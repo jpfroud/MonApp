@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { boardStylePatch, copyBoardObjectStyle } from '../../src/board-style-clipboard.ts';
+
+function object(type, fields = {}) {
+  return { type, id: 'object', x: 10, y: 20, w: 90, h: 65, ...fields };
+}
+
+test('captures the actual defaults and legacy text and contour colors', () => {
+  const text = object('text', { color: '#314789', fill: '#eee', stroke: '#aaa', strokeWidth: 5 });
+  assert.deepEqual(copyBoardObjectStyle(text), {
+    kind: 'text', textColor: '#314789', fontSize: 23, fontWeight: 'normal', fontStyle: 'normal', textAlign: 'left', opacity: 1,
+  });
+  assert.deepEqual(copyBoardObjectStyle(object('ellipse', { color: '#998844', opacity: 0 })), {
+    kind: 'shape', textColor: '#29263d', fontSize: 17, fontWeight: 'normal', fontStyle: 'normal', textAlign: 'left', opacity: 0,
+    fill: '#fff', stroke: '#998844', strokeWidth: 1.8,
+  });
+  assert.equal(copyBoardObjectStyle(object('rect')).stroke, '#8065e9');
+});
+
+test('copies only style changes, even when the source is subsequently edited', () => {
+  const source = object('rect', {
+    id: 'source', shape: 'triangle', text: 'Original', color: '#456', textColor: '#123', fontSize: 21,
+    fontWeight: 'bold', fontStyle: 'italic', textAlign: 'right', opacity: 0.4, fill: '#ddd', stroke: '#987', strokeWidth: 0,
+    tags: ['Garder'], layer: 32, locked: true, frameParentId: 'frame', linkUrl: 'https://example.test/',
+  });
+  const sample = copyBoardObjectStyle(source);
+  source.fontSize = 99;
+  const target = object('ellipse', { id: 'target', shape: 'diamond', text: 'Cible', color: '#fff', fill: '#DDDDDD',
+    linkUrl: 'https://example.test/target', groupId: 'target-group', frameParentId: 'target-frame' });
+  const patch = boardStylePatch(sample, target);
+  assert.deepEqual(patch, {
+    textColor: '#123', fontSize: 21, fontWeight: 'bold', fontStyle: 'italic', textAlign: 'right', opacity: 0.4, stroke: '#987', strokeWidth: 0,
+  });
+  assert.equal(boardStylePatch(sample, { ...target, ...patch }), null);
+});
+
+test('only typographic and opacity fields cross between text and shapes', () => {
+  const sourceShape = copyBoardObjectStyle(object('rect', { color: '#f12', fill: '#f77', textColor: '#24a', opacity: 0.2 }));
+  const text = object('text', { color: '#141', text: 'Le texte reste', fontWeight: 'bold' });
+  assert.deepEqual(boardStylePatch(sourceShape, text), { fontSize: 17, fontWeight: 'normal', textColor: '#24a', opacity: 0.2 });
+  const targetShape = object('ellipse', { stroke: '#fff', strokeWidth: 3 });
+  assert.deepEqual(boardStylePatch(copyBoardObjectStyle(text), targetShape), {
+    fontSize: 23, fontWeight: 'bold', textColor: '#141',
+  });
+  for (const type of ['sticky', 'card', 'image', 'frame', 'connector', 'document']) {
+    assert.equal(copyBoardObjectStyle(object(type)), null);
+    assert.equal(boardStylePatch(sourceShape, object(type)), null);
+  }
+});
+
+test('recognizes equivalent color encodings and preserves explicit zero opacity or stroke', () => {
+  const accent = copyBoardObjectStyle(object('ellipse', { opacity: 0, stroke: '#aAbBccFF', fill: '#ffe8', strokeWidth: 0 }));
+  const equivalent = object('rect', { opacity: 0, stroke: '#abc', fill: '#ffffee88', strokeWidth: 0 });
+  assert.equal(boardStylePatch(accent, equivalent), null);
+  assert.deepEqual(boardStylePatch(accent, { ...equivalent, opacity: undefined, strokeWidth: 2 }), { opacity: 0, strokeWidth: 0 });
+  assert.equal(boardStylePatch(copyBoardObjectStyle(object('rect')), object('rect', { fill: '#ffffff', strokeWidth: 1.8 })), null);
+});
+
+test('matches board-surface ink and centered BPMN labels while preserving the target shape', () => {
+  const text = object('text');
+  const gate = object('rect', { shape: 'bpmn-exclusive' });
+  const task = object('rect', { shape: 'bpmn-task' });
+  const style = copyBoardObjectStyle(gate, 'night');
+  assert.equal(style.textColor, '#f2f6fc');
+  assert.equal(style.textAlign, 'center');
+  assert.equal(copyBoardObjectStyle(text, 'night').textColor, '#f2f6fc');
+  assert.equal(copyBoardObjectStyle(task, 'night').textColor, '#29263d');
+  assert.equal(copyBoardObjectStyle({ ...gate, textColor: '#112233' }, 'night').textColor, '#112233');
+  assert.deepEqual(boardStylePatch(style, text, 'night'), { fontSize: 17, textAlign: 'center' });
+  assert.deepEqual(boardStylePatch(style, task, 'night'), { textColor: '#f2f6fc' });
+});

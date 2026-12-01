@@ -1,0 +1,107 @@
+.audience-join-card {
+  margin-block-start: 8px;
+}
+
+.audience-join-card h2 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.audience-join-form,
+.activity-audience-body,
+.audience-invitation-details {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+}
+
+.audience-join-form label,
+.audience-copy-row label {
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.audience-join-form input,
+.audience-copy-row :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background-color: #fff;
+  color: var(--ink);
+  font: inherit;
+}
+
+.audience-code {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .12em;
+}
+
+.audience-participant-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.activity-audience-controls {
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background-color: #f1f8f7;
+}
+
+.activity-audience-controls > summary {
+  cursor: pointer;
+  color: var(--ink);
+  font-size: .86rem;
+  font-weight: 700;
+}
+
+.activity-audience-body {
+  margin-block-start: 10px;
+}
+
+.activity-audience-body :is(p, form) {
+  margin: 0;
+}
+
+.activity-audience-body .workshop-text-button {
+  justify-self: start;
+}
+
+.audience-copy-row {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.audience-copy-row label {
+  display: grid;
+  flex: 1 1 10rem;
+  min-width: 0;
+  gap: 4px;
+  font-size: .79rem;
+}
+
+.audience-qr {
+  width: min(100%, 196px);
+  height: auto;
+  justify-self: center;
+  image-rendering: pixelated;
+}
+
+.audience-revoke-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.audience-revoke-confirm p {
+  flex-basis: 100%;
+  font-size: .78rem;
+}

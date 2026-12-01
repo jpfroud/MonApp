@@ -1,0 +1,132 @@
+.board-accessibility,
+.accessibility-results {
+  display: grid;
+  gap: 12px;
+  min-inline-size: 0;
+}
+
+.board-accessibility-intro {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  color: var(--muted);
+  font-size: .84rem;
+  line-height: 1.45;
+}
+
+.board-accessibility button:focus-visible {
+  outline: 2px solid #007c78;
+  outline-offset: 3px;
+}
+
+.board-accessibility .accessibility-stale {
+  padding: 9px 11px;
+  border: 1px solid #dfc690;
+  border-radius: 7px;
+  background: #fff8e8;
+  color: #624818;
+  font-size: .8rem;
+}
+
+.accessibility-results {
+  border-top: 1px solid var(--border);
+  padding-block-start: 12px;
+}
+
+.accessibility-results h3,
+.accessibility-tally {
+  margin: 0;
+  font-size: .94rem;
+}
+
+.accessibility-tally {
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.accessibility-coverage {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr));
+  gap: 6px;
+  margin: 0;
+}
+
+.accessibility-coverage > div {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: #f6f9fb;
+}
+
+.accessibility-coverage dt,
+.accessibility-pages > span {
+  color: var(--muted);
+  font-size: .74rem;
+}
+
+.accessibility-coverage dd {
+  margin: 0;
+  color: var(--ink);
+  font-size: 1.12rem;
+  font-weight: 650;
+}
+
+.accessibility-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+}
+
+.accessibility-pages [aria-disabled='true'] {
+  opacity: .6;
+  cursor: default;
+}
+
+.accessibility-findings {
+  display: grid;
+  margin: 0;
+  padding-inline-start: 1.65rem;
+}
+
+.accessibility-findings > li {
+  padding: 9px 0 9px 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.accessibility-findings > li::marker {
+  color: var(--muted);
+  font-size: .76rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.accessibility-finding-row {
+  display: grid;
+  gap: 6px;
+  align-items: start;
+  justify-items: start;
+}
+
+.accessibility-finding-row > button {
+  min-block-size: 32px;
+}
+
+.accessibility-finding-copy {
+  display: grid;
+  gap: 3px;
+  color: var(--ink);
+  font-size: .81rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 510px) {
+  .accessibility-finding-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px;
+  }
+}

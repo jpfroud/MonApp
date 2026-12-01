@@ -1,0 +1,51 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { register, share } from './support.mjs';
+
+test('a saved starting view opens for readers while a direct object link still targets its object', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
+  try {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const reader = await context.newPage();
+    const email = await register(reader, 'Julie Dubreuil');
+    await register(page, 'Alex Morin');
+    const first = { id: randomUUID(), type: 'sticky', x: 30, y: 30, w: 220, h: 150, text: 'Repère initial' };
+    const later = { ...first, id: randomUUID(), x: 28700, y: 14000, text: 'Zone de travail distante' };
+    const created = await page.request.post('/api/boards/import', { data: { name: 'Navigation de la revue', objects: [first, later] } });
+    expect(created.status()).toBe(201);
+    const { board } = await created.json();
+    const link = `/?board=${board.id}`;
+    await page.goto(link);
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    await share(page, email, 'viewer');
+    await page.locator('.outline-list').getByRole('button', { name: /^Zone de travail distante/ }).click();
+    await expect(page.locator('.zoom-percent')).toHaveText('100%');
+    await page.getByRole('button', { name: 'Augmenter le zoom', exact: true }).click();
+    await expect(page.locator('.zoom-percent')).toHaveText('120%');
+    const menu = page.getByRole('button', { name: 'Options du tableau', exact: true });
+    const dialog = page.getByRole('dialog', { name: 'Vue de départ' });
+    await menu.click();
+    await page.getByRole('button', { name: 'Vue de départ', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Enregistrer la vue actuelle' }).click();
+    await expect(dialog).toHaveCount(0);
+    const { startView } = await (await page.request.get(`/api/boards/${board.id}?metadata=1`)).json();
+    expect(startView.zoom).toBe(1.2);
+    expect(startView.x).toBeGreaterThan(28000);
+
+    await reader.goto(link);
+    await expect(reader.locator('#connection-status')).toContainText('En direct');
+    await expect(reader.locator('.zoom-percent')).toHaveText('120%');
+    await reader.goto('/');
+    await reader.goto(`${link}#object=${first.id}`);
+    await expect(reader.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(first.text);
+    await expect(reader.locator('.zoom-percent')).toHaveText('100%');
+
+    await menu.click();
+    await page.getByRole('button', { name: 'Vue de départ', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Rétablir la vue d’ensemble' }).click();
+    await expect(dialog).toHaveCount(0);
+    await reader.goto('/');
+    await reader.goto(link);
+    await expect(reader.locator('.zoom-percent')).toHaveText('12%');
+  } finally { await context.close(); }
+});

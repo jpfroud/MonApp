@@ -1,0 +1,50 @@
+.note-summary {
+  display: grid;
+  min-inline-size: 0;
+  gap: 12px;
+}
+
+.note-summary h3,
+.note-summary blockquote {
+  margin: 0;
+}
+
+.note-summary h3 {
+  color: var(--ink);
+  font-size: .94rem;
+}
+
+.note-summary ol {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-inline-start: 1.4rem;
+}
+
+.note-summary li {
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #f7fafb;
+}
+
+.note-summary blockquote {
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.note-summary-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-block-start: 4px;
+}
+
+.note-summary-sources .text-button {
+  min-block-size: 28px;
+}
+
+.note-summary-keywords {
+  overflow-wrap: anywhere;
+}

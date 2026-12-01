@@ -1,0 +1,531 @@
+import { randomUUID } from 'node:crypto';
+import { captureVersionObjects, captureVersionPresentation, captureVersionTableFields, maximumVersionObjects, maximumVersionPresentationBytes,
+  maximumVersionSnapshotBytes, maximumVersionTableFieldBytes, prepareAutomaticVersionBasis, prepareVersionOwnershipGeneration,
+  sameAutomaticVersionClaim, versionQuotaExceeded } from './board-version-capture.mjs';
+import { boardUnderRetentionHold } from './board-retention.mjs';
+import { maximumTimelineMilestones, timelineMilestoneBodyLimit } from './timeline-milestones.mjs';
+import { detachVideoAttachment, RequestError, stripCardAssignee } from './validation.mjs';
+import { withTableFormulaDefinitions } from './table-field-data.mjs';
+
+const maxVersions = 20;
+const maxBoardVersionBytes = 64 * 1024 * 1024;
+const automaticInterval = 60 * 60 * 1000;
+const automaticLifetime = 90 * 24 * automaticInterval;
+const automaticDepartureDelay = 3000;
+const automaticRetryDelay = 30_000;
+const automaticSweepInterval = 1000;
+const maxEarlyDepartures = 1024;
+const automaticLimits = { perBoardCount: 90, perBoardBytes: 64 * 1024 * 1024, totalCount: 4096, totalBytes: 512 * 1024 * 1024 };
+const isOwner = (role) => role === 'owner';
+
+export const versionSchema = `
+  CREATE TABLE IF NOT EXISTS board_versions (
+    ordinal INTEGER PRIMARY KEY,
+    id TEXT NOT NULL UNIQUE,
+    board_id TEXT NOT NULL REFERENCES boards(id),
+    created_by TEXT NOT NULL REFERENCES users(id),
+    name TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    thumbnail_color TEXT NOT NULL,
+    object_count INTEGER NOT NULL CHECK (object_count BETWEEN 0 AND ${maximumVersionObjects}),
+    byte_count INTEGER NOT NULL CHECK (byte_count BETWEEN 2 AND ${maximumVersionSnapshotBytes}),
+    snapshot TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS board_versions_by_board ON board_versions(board_id, ordinal DESC);
+  CREATE TABLE IF NOT EXISTS board_version_presentations (
+    version_id TEXT PRIMARY KEY REFERENCES board_versions(id) ON DELETE CASCADE,
+    presentation TEXT NOT NULL CHECK (
+      length(CAST(presentation AS BLOB)) <= ${maximumVersionPresentationBytes} AND json_valid(presentation)
+    )
+  ) STRICT, WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS board_version_timeline_milestones (
+    version_id TEXT PRIMARY KEY REFERENCES board_versions(id) ON DELETE CASCADE,
+    milestones TEXT NOT NULL CHECK (length(CAST(milestones AS BLOB)) BETWEEN 2 AND ${timelineMilestoneBodyLimit}
+      AND json_valid(milestones) AND json_type(milestones) = 'array' AND json_array_length(milestones) <= ${maximumTimelineMilestones})
+  ) STRICT, WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS board_version_table_fields (
+    version_id TEXT PRIMARY KEY REFERENCES board_versions(id) ON DELETE CASCADE,
+    layouts TEXT NOT NULL CHECK (length(CAST(layouts AS BLOB)) <= ${maximumVersionTableFieldBytes}
+      AND json_valid(layouts) AND json_type(layouts) = 'array' AND json_array_length(layouts) BETWEEN 1 AND ${maximumVersionObjects})
+  ) STRICT, WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS board_version_restores (
+    board_id TEXT PRIMARY KEY REFERENCES boards(id),
+    version_id TEXT NOT NULL REFERENCES board_versions(id)
+  ) STRICT, WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS board_auto_versions (
+    ordinal INTEGER PRIMARY KEY,
+    id TEXT NOT NULL UNIQUE,
+    board_id TEXT NOT NULL REFERENCES boards(id),
+    name TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    thumbnail_color TEXT NOT NULL,
+    object_count INTEGER NOT NULL CHECK (object_count BETWEEN 0 AND ${maximumVersionObjects}),
+    byte_count INTEGER NOT NULL CHECK (byte_count BETWEEN 2 AND ${maximumVersionSnapshotBytes}),
+    snapshot TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS board_auto_versions_by_board ON board_auto_versions(board_id, ordinal DESC);
+  CREATE INDEX IF NOT EXISTS board_auto_versions_by_age ON board_auto_versions(created_at, ordinal);
+  CREATE INDEX IF NOT EXISTS board_auto_versions_sizes ON board_auto_versions(ordinal, board_id, byte_count);
+  CREATE TABLE IF NOT EXISTS board_auto_version_table_fields (
+    version_id TEXT PRIMARY KEY REFERENCES board_auto_versions(id) ON DELETE CASCADE,
+    layouts TEXT NOT NULL CHECK (json_valid(layouts) AND json_type(layouts) = 'array'
+      AND json_array_length(layouts) BETWEEN 1 AND ${maximumVersionObjects}),
+    byte_count INTEGER NOT NULL CHECK (byte_count BETWEEN 2 AND ${maximumVersionTableFieldBytes}
+      AND byte_count = length(CAST(layouts AS BLOB)))
+  ) STRICT, WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS board_auto_version_restores (
+    board_id TEXT PRIMARY KEY REFERENCES boards(id),
+    source_board_id TEXT NOT NULL REFERENCES boards(id),
+    source_version_id TEXT NOT NULL,
+    source_revision INTEGER NOT NULL,
+    source_created_at TEXT NOT NULL
+  ) STRICT, WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS board_version_jobs (
+    board_id TEXT PRIMARY KEY REFERENCES boards(id) ON DELETE CASCADE,
+    due_at INTEGER NOT NULL,
+    retry_at INTEGER NOT NULL DEFAULT 0
+  ) STRICT, WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS board_version_job_leases (
+    board_id TEXT PRIMARY KEY REFERENCES board_version_jobs(board_id) ON DELETE CASCADE,
+    token TEXT NOT NULL
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS board_version_jobs_due ON board_version_jobs(due_at, board_id);
+  CREATE TRIGGER IF NOT EXISTS board_version_mark_dirty AFTER UPDATE OF revision ON boards
+    WHEN NEW.revision > OLD.revision AND NEW.archived = 0
+      AND NOT EXISTS (SELECT 1 FROM board_version_jobs WHERE board_id = NEW.id)
+    BEGIN
+      INSERT INTO board_version_jobs (board_id, due_at)
+        VALUES (NEW.id, CAST(round(unixepoch(NEW.updated_at, 'subsec') * 1000) AS INTEGER) + ${automaticInterval});
+    END;
+  CREATE TRIGGER IF NOT EXISTS board_version_archive AFTER UPDATE OF archived ON boards WHEN NEW.archived != 0
+    BEGIN
+      DELETE FROM board_version_jobs WHERE board_id = NEW.id;
+    END;
+`;
+
+function versionSummary({ id, name, revision, created_at, object_count, kind }) {
+  return { id, name, revision, createdAt: created_at, objectCount: object_count, ...(kind ? { kind } : {}) };
+}
+
+function automaticCutoff(time) {
+  return new Date(time - automaticLifetime).toISOString();
+}
+
+function trimCandidates(rows, boardId, incomingBytes, limits) {
+  const sameBoard = rows.filter(row => row.board_id === boardId);
+  const removed = new Set();
+  let boardCount = sameBoard.length;
+  let boardBytes = sameBoard.reduce((total, row) => total + row.byte_count, 0);
+  let totalCount = rows.length;
+  let totalBytes = rows.reduce((total, row) => total + row.byte_count, 0);
+  function choose(row) {
+    removed.add(row);
+    totalCount--;
+    totalBytes -= row.byte_count;
+  }
+  for (const row of sameBoard) {
+    if (boardCount < limits.perBoardCount && boardBytes + incomingBytes <= limits.perBoardBytes) break;
+    if (row.held) continue;
+    choose(row);
+    boardCount--;
+    boardBytes -= row.byte_count;
+  }
+  if (boardCount >= limits.perBoardCount || boardBytes + incomingBytes > limits.perBoardBytes) return null;
+  for (const row of rows) {
+    if (totalCount < limits.totalCount && totalBytes + incomingBytes <= limits.totalBytes) break;
+    if (!row.held && !removed.has(row)) choose(row);
+  }
+  return totalCount >= limits.totalCount || totalBytes + incomingBytes > limits.totalBytes ? null : removed;
+}
+
+function versionTableFields(layouts) {
+  return JSON.parse(layouts).map(({ objectId, fields, formulaFields, rowLayout }) => ({
+    objectId, fields: formulaFields ? withTableFormulaDefinitions(fields, formulaFields) : fields,
+    ...(rowLayout && { rowLayout }),
+  }));
+}
+
+export function createVersions(db, {
+  requireBoard, requireOrganizationSso = () => {}, requireCurrentSession, transaction, iterateObjects, copyBoard, readPresentation, readTimelineMilestones, restoreTimelineMilestones,
+  readTableFields, writeVersionNoteText,
+  now = Date.now, limits = automaticLimits,
+}) {
+  const ownershipGeneration = prepareVersionOwnershipGeneration(db);
+  const listVersions = db.prepare(`SELECT id, name, revision, created_at, object_count FROM board_versions
+    WHERE board_id = ? ORDER BY ordinal DESC`);
+  const versionUsage = db.prepare(`SELECT COUNT(*) AS count,
+      COALESCE(SUM(v.byte_count + COALESCE(octet_length(p.presentation), 0) + COALESCE(octet_length(t.milestones), 0)
+        + COALESCE(octet_length(f.layouts), 0)), 0) AS bytes
+    FROM board_versions v
+    LEFT JOIN board_version_presentations p ON p.version_id = v.id
+    LEFT JOIN board_version_timeline_milestones t ON t.version_id = v.id
+    LEFT JOIN board_version_table_fields f ON f.version_id = v.id
+    WHERE v.board_id = ?`);
+  const insertVersion = db.prepare(`INSERT INTO board_versions
+    (id, board_id, created_by, name, revision, created_at, thumbnail_color, object_count, byte_count, snapshot)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const findVersion = db.prepare(`SELECT v.id, v.name, v.revision, v.created_at, v.object_count, v.thumbnail_color, v.snapshot,
+      t.milestones AS timeline_milestones, f.layouts AS table_fields
+    FROM board_versions v LEFT JOIN board_version_timeline_milestones t ON t.version_id = v.id
+    LEFT JOIN board_version_table_fields f ON f.version_id = v.id
+    WHERE v.board_id = ? AND v.id = ?`);
+  const insertTimelineMilestones = db.prepare('INSERT INTO board_version_timeline_milestones (version_id, milestones) VALUES (?, ?)');
+  const insertTableFields = db.prepare('INSERT INTO board_version_table_fields (version_id, layouts) VALUES (?, ?)');
+  const insertPresentation = db.prepare('INSERT INTO board_version_presentations (version_id, presentation) VALUES (?, ?)');
+  const findPresentation = db.prepare('SELECT presentation FROM board_version_presentations WHERE version_id = ?');
+  const recordRestore = db.prepare('INSERT INTO board_version_restores (board_id, version_id) VALUES (?, ?)');
+  const listAutos = db.prepare(`SELECT id, name, revision, created_at, object_count, 'automatic' AS kind
+    FROM board_auto_versions WHERE board_id = ? AND created_at > ? ORDER BY ordinal DESC`);
+  const findAuto = db.prepare(`SELECT a.id, a.name, a.revision, a.created_at, a.object_count, a.thumbnail_color, a.snapshot,
+      f.layouts AS table_fields, 'automatic' AS kind
+    FROM board_auto_versions a LEFT JOIN board_auto_version_table_fields f ON f.version_id = a.id
+    WHERE a.board_id = ? AND a.id = ? AND a.created_at > ?`);
+  const recordAutoRestore = db.prepare(`INSERT INTO board_auto_version_restores
+    (board_id, source_board_id, source_version_id, source_revision, source_created_at) VALUES (?, ?, ?, ?, ?)`);
+  const insertAuto = db.prepare(`INSERT INTO board_auto_versions
+    (id, board_id, name, revision, created_at, thumbnail_color, object_count, byte_count, snapshot)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const insertAutoTableFields = db.prepare('INSERT INTO board_auto_version_table_fields (version_id, layouts, byte_count) VALUES (?, ?, ?)');
+  const autoSizes = db.prepare(`SELECT a.ordinal, a.board_id, a.byte_count + COALESCE(f.byte_count, 0) AS byte_count,
+    ${boardUnderRetentionHold('a.board_id')} AS held
+    FROM board_auto_versions a INDEXED BY board_auto_versions_sizes
+    LEFT JOIN board_auto_version_table_fields f ON f.version_id = a.id
+    ORDER BY a.ordinal`);
+  const deleteAuto = db.prepare('DELETE FROM board_auto_versions WHERE ordinal = ?');
+  const findExpiredAuto = db.prepare(`SELECT ordinal, board_id FROM board_auto_versions WHERE created_at <= ?
+    AND NOT ${boardUnderRetentionHold('board_auto_versions.board_id')} ORDER BY created_at, ordinal LIMIT 1`);
+  const nextJob = db.prepare(`SELECT board_id FROM board_version_jobs WHERE due_at <= ? AND retry_at <= ?
+    ORDER BY due_at, board_id LIMIT 1`);
+  const findJob = db.prepare(`SELECT b.archived, b.revision, b.thumbnail_color, j.retry_at
+    FROM board_version_jobs j JOIN boards b ON b.id = j.board_id WHERE j.board_id = ?`);
+  const deferJob = db.prepare('UPDATE board_version_jobs SET retry_at = ? WHERE board_id = ?');
+  const completeJob = db.prepare('DELETE FROM board_version_jobs WHERE board_id = ?');
+  const automaticBasis = prepareAutomaticVersionBasis(db);
+  const claimJob = db.prepare(`INSERT INTO board_version_job_leases (board_id, token) VALUES (?, ?)
+    ON CONFLICT (board_id) DO UPDATE SET token = excluded.token`);
+  const scheduleNextJob = db.prepare('UPDATE board_version_jobs SET due_at = ?, retry_at = 0 WHERE board_id = ?');
+  const clearJobLease = db.prepare('DELETE FROM board_version_job_leases WHERE board_id = ?');
+
+  function versionForBoard(boardId, versionId) {
+    const version = versionId.startsWith('auto-')
+      ? findAuto.get(boardId, versionId, automaticCutoff(now()))
+      : findVersion.get(boardId, versionId);
+    if (!version) throw new RequestError(404, 'version_not_found', 'Version introuvable.');
+    return version;
+  }
+
+  function remainingManualBytes(boardId) {
+    const { count, bytes } = versionUsage.get(boardId);
+    if (count >= maxVersions || maxBoardVersionBytes - bytes < 2) throw versionQuotaExceeded();
+    return maxBoardVersionBytes - bytes;
+  }
+
+  function writeNamedVersion(boardId, userId, name, capture, liveRevision, byteBudget) {
+    const { revision, thumbnailColor, snapshot, bytes, objectCount, presentation, milestones, tableFields } = capture;
+    if (bytes + Buffer.byteLength(presentation ?? '') + Buffer.byteLength(milestones)
+      + Buffer.byteLength(tableFields ?? '') > byteBudget) throw versionQuotaExceeded();
+    const id = randomUUID();
+    const createdAt = new Date(now()).toISOString();
+    insertVersion.run(id, boardId, userId, name, revision, createdAt, thumbnailColor, objectCount, bytes, snapshot);
+    if (presentation) insertPresentation.run(id, presentation);
+    insertTimelineMilestones.run(id, milestones);
+    if (tableFields) insertTableFields.run(id, tableFields);
+    if (liveRevision === revision) completeJob.run(boardId);
+    return { id, name, revision, createdAt, objectCount };
+  }
+
+  const automaticBudget = Math.min(limits.perBoardBytes, limits.totalBytes);
+
+  function writeAutomaticVersion(boardId, time, capture) {
+    const { revision, thumbnailColor, snapshot, bytes, objectCount, tableFields } = capture;
+    const fieldBytes = Buffer.byteLength(tableFields ?? '');
+    const capturedBytes = bytes + fieldBytes;
+    if (capturedBytes > automaticBudget) return [];
+    const replacements = trimCandidates(autoSizes.all(), boardId, capturedBytes, limits);
+    if (!replacements) return [];
+    const changedBoards = new Set([boardId]);
+    for (const row of replacements) {
+      deleteAuto.run(row.ordinal);
+      changedBoards.add(row.board_id);
+    }
+    const createdAt = new Date(time).toISOString();
+    const name = `Version automatique · ${createdAt.slice(0, 16).replace('T', ' ')} UTC`;
+    const id = `auto-${randomUUID()}`;
+    insertAuto.run(id, boardId, name, revision, createdAt, thumbnailColor, objectCount, bytes, snapshot);
+    if (tableFields) insertAutoTableFields.run(id, tableFields, fieldBytes);
+    return changedBoards;
+  }
+
+  function namedCaptureAccess(boardId, userId, sessionHash, principal) {
+    requireCurrentSession(userId, sessionHash, Date.now());
+    const board = requireBoard(boardId, userId, isOwner, principal?.sessionHash === sessionHash ? principal : undefined);
+    return { board, anchor: { ownerId: board.owner_id, draftScope: board.draft_scope,
+      ownershipGeneration: ownershipGeneration.get(boardId).generation } };
+  }
+
+  return {
+    list(boardId, userId, principal) {
+      return transaction(() => {
+        requireBoard(boardId, userId, isOwner, principal);
+        const manual = listVersions.all(boardId);
+        const automatic = listAutos.all(boardId, automaticCutoff(now()));
+        const versions = automatic.length ? [...manual, ...automatic].sort((left, right) => right.created_at.localeCompare(left.created_at)) : manual;
+        return versions.map(versionSummary);
+      }, 'DEFERRED');
+    },
+    preview(boardId, userId, versionId, principal) {
+      return transaction(() => {
+        const board = requireBoard(boardId, userId, isOwner, principal);
+        const version = versionForBoard(boardId, versionId);
+        const stored = version.kind === 'automatic' ? null : findPresentation.get(version.id);
+        const result = { version: versionSummary(version), objects: JSON.parse(version.snapshot).map(object => detachVideoAttachment(stripCardAssignee(object))),
+          ...(stored && { presentation: JSON.parse(stored.presentation) }),
+          ...(typeof version.table_fields === 'string' && { tableFields: versionTableFields(version.table_fields) }),
+          ...(typeof version.timeline_milestones === 'string' && { timelineMilestones: JSON.parse(version.timeline_milestones) }) };
+        requireOrganizationSso(board.organization_id, userId, principal);
+        return result;
+      }, 'DEFERRED');
+    },
+    save(boardId, userId, name, principal) {
+      return transaction(() => {
+        const board = requireBoard(boardId, userId, isOwner, principal);
+        const byteBudget = remainingManualBytes(boardId);
+        const milestones = readTimelineMilestones(boardId);
+        const objects = captureVersionObjects(iterateObjects(boardId), byteBudget - Buffer.byteLength(milestones));
+        const tableFields = captureVersionTableFields(readTableFields(boardId));
+        const presentation = captureVersionPresentation(readPresentation?.(boardId, objects.snapshot), objects.objectCount);
+        const version = writeNamedVersion(boardId, userId, name, { ...objects, revision: board.revision,
+          thumbnailColor: board.thumbnail_color, presentation, milestones, tableFields }, board.revision, byteBudget);
+        requireOrganizationSso(board.organization_id, userId, principal);
+        return version;
+      });
+    },
+    prepareNamedCapture(boardId, userId, sessionHash, principal) {
+      return transaction(() => ({ anchor: namedCaptureAccess(boardId, userId, sessionHash, principal).anchor,
+        byteBudget: remainingManualBytes(boardId) }), 'DEFERRED');
+    },
+    saveNamedCapture(boardId, userId, sessionHash, name, anchor, capture, principal) {
+      return transaction(() => {
+        const scopedPrincipal = principal?.sessionHash === sessionHash ? principal : undefined;
+        const current = namedCaptureAccess(boardId, userId, sessionHash, scopedPrincipal);
+        if (anchor.ownerId !== userId || current.anchor.ownerId !== anchor.ownerId ||
+          current.anchor.draftScope !== anchor.draftScope || current.anchor.ownershipGeneration !== anchor.ownershipGeneration ||
+          current.board.revision < capture.revision) {
+          throw new RequestError(409, 'version_capture_changed', 'Le tableau a changé de propriétaire ou a été restauré. Relancez la capture.');
+        }
+        const version = writeNamedVersion(boardId, userId, name, capture, current.board.revision, remainingManualBytes(boardId));
+        requireOrganizationSso(current.board.organization_id, userId, scopedPrincipal);
+        return version;
+      });
+    },
+    restoreNoteText(boardId, userId, sessionHash, versionId, input, principal) {
+      return transaction(() => {
+        requireCurrentSession(userId, sessionHash, Date.now());
+        if (principal?.kind !== 'member' || principal.accountId !== userId || principal.sessionHash !== sessionHash
+          || principal.accountPins?.length !== 1 || principal.accountPins[0] !== userId) {
+          throw new RequestError(403, 'version_account_changed', 'Le compte actif a changé. Rouvrez la version.');
+        }
+        const board = requireBoard(boardId, userId, isOwner, principal);
+        if (!board.draft_scope || board.draft_scope !== input.draftScope) {
+          throw new RequestError(403, 'write_scope_changed', 'Les droits d’édition ont changé. Rouvrez le tableau.');
+        }
+        const result = writeVersionNoteText(board, userId, versionId, input, () => {
+          const version = versionForBoard(boardId, versionId);
+          const note = JSON.parse(version.snapshot).find(object => object.id === input.objectId && object.type === 'sticky');
+          if (!note) throw new RequestError(404, 'version_note_not_found', 'Cette note n’est pas présente dans la version.');
+          return { text: note.text ?? '', revision: version.revision };
+        });
+        requireOrganizationSso(board.organization_id, userId, principal);
+        return result;
+      });
+    },
+    restore(boardId, userId, versionId, name, principal) {
+      return transaction(() => {
+        const source = requireBoard(boardId, userId, isOwner, principal);
+        const version = versionForBoard(boardId, versionId);
+        const copyName = name ?? `${version.name.slice(0, 112).trimEnd()} (copie)`;
+        const payloads = JSON.parse(version.snapshot).map((object) => JSON.stringify(object));
+        const columnLayouts = typeof version.table_fields === 'string'
+          ? new Map(versionTableFields(version.table_fields).map(({ objectId, ...layout }) => [objectId, layout])) : undefined;
+        const board = copyBoard(userId, copyName, payloads, {
+          thumbnailColor: version.thumbnail_color, organizationId: source.organization_id, auditType: 'board.version_restored',
+          classificationSourceId: boardId, columnLayouts,
+        });
+        if (version.kind === 'automatic') {
+          recordAutoRestore.run(board.id, boardId, versionId, version.revision, version.created_at);
+        } else {
+          if (typeof version.timeline_milestones === 'string') restoreTimelineMilestones(board.id, version.timeline_milestones);
+          recordRestore.run(board.id, versionId);
+        }
+        requireOrganizationSso(source.organization_id, userId, principal);
+        return board;
+      });
+    },
+    nextAutomatic(time) { return nextJob.get(time, time)?.board_id; },
+    deferAutomatic(boardId, time) { deferJob.run(time, boardId); },
+    expireAutomatic(time) {
+      const cutoff = automaticCutoff(time);
+      if (!findExpiredAuto.get(cutoff)) return undefined;
+      return transaction(() => {
+        const expired = findExpiredAuto.get(cutoff);
+        if (!expired) return undefined;
+        deleteAuto.run(expired.ordinal);
+        return expired.board_id;
+      });
+    },
+    claimAutomatic(boardId, time, { early = false } = {}) {
+      return transaction(() => {
+        const current = automaticBasis.get(boardId);
+        if (!current || current.retryAt > time || (!early && current.dueAt > time)) return undefined;
+        const { ownerId, draftScope, ownershipGeneration, dueAt } = current;
+        const retryAt = time + automaticRetryDelay;
+        const token = randomUUID();
+        deferJob.run(retryAt, boardId);
+        claimJob.run(boardId, token);
+        return { anchor: { ownerId, draftScope, ownershipGeneration, dueAt, retryAt, token }, byteBudget: automaticBudget };
+      });
+    },
+    saveAutomaticCapture(boardId, time, anchor, capture) {
+      return transaction(() => {
+        const current = automaticBasis.get(boardId);
+        if (!sameAutomaticVersionClaim(current, anchor) || current.revision < capture.revision || now() >= anchor.retryAt) return [];
+        const changed = capture.oversized ? [] : writeAutomaticVersion(boardId, time, capture);
+        if (current.revision === capture.revision) completeJob.run(boardId);
+        else {
+          scheduleNextJob.run(time + automaticInterval, boardId);
+          clearJobLease.run(boardId);
+        }
+        return changed;
+      });
+    },
+    captureAutomatic(boardId, time) {
+      return transaction(() => {
+        const board = findJob.get(boardId);
+        if (!board || board.retry_at > time) return [];
+        completeJob.run(boardId);
+        if (board.archived) return [];
+        let content;
+        let tableFields;
+        try {
+          content = captureVersionObjects(iterateObjects(boardId), automaticBudget);
+          tableFields = captureVersionTableFields(readTableFields(boardId));
+        } catch (error) {
+          if (error instanceof RequestError && ['version_too_large', 'version_quota'].includes(error.code)) return [];
+          throw error;
+        }
+        return writeAutomaticVersion(boardId, time, { ...content, revision: board.revision, thumbnailColor: board.thumbnail_color, tableFields });
+      });
+    },
+  };
+}
+
+function scheduleAutomaticTick(tick, interval) {
+  const timer = setInterval(tick, interval).unref();
+  return () => clearInterval(timer);
+}
+
+export function startAutomaticVersions(versions, { now = Date.now, schedule = scheduleAutomaticTick, onChange, captureExecutor }) {
+  const departures = new Map();
+  const lifetime = captureExecutor ? new AbortController() : null;
+  let closed = false;
+  let inFlight;
+
+  function select(time) {
+    const dueBoard = versions.nextAutomatic(time);
+    if (dueBoard) return { boardId: dueBoard, departure: departures.get(dueBoard), early: false };
+    for (const [boardId, departure] of departures) {
+      if (departure.readyAt <= time) return { boardId, departure, early: true };
+    }
+  }
+
+  function finishDeparture(boardId, departure, retryAt) {
+    if (!departure || departures.get(boardId) !== departure) return;
+    if (retryAt === undefined) departures.delete(boardId);
+    else departures.set(boardId, { readyAt: retryAt });
+  }
+
+  function finishTick(time, changed) {
+    try {
+      const expiredBoard = versions.expireAutomatic(time);
+      if (expiredBoard) changed.add(expiredBoard);
+    } catch (error) {
+      console.error('MonApp automatic version cleanup:', error.code ?? error.name);
+    }
+    try {
+      for (const changedBoard of changed) onChange(changedBoard);
+    } catch (error) {
+      console.error('MonApp automatic version notification:', error.code ?? error.name);
+    }
+  }
+
+  async function captureInWorker({ boardId, departure }, time, { anchor, byteBudget }) {
+    const changed = new Set();
+    try {
+      const capture = await captureExecutor.captureAutomatic(boardId, anchor, { byteBudget, signal: lifetime.signal });
+      if (closed) return;
+      for (const changedBoard of versions.saveAutomaticCapture(boardId, time, anchor, capture)) changed.add(changedBoard);
+      finishDeparture(boardId, departure);
+    } catch (error) {
+      if (closed) return;
+      if (error.code !== 'version_capture_changed') console.error('MonApp automatic version:', error.code ?? error.name);
+      // The existing lease is also the durable retry; never defer a replacement job.
+      finishDeparture(boardId, departure, anchor.retryAt);
+    } finally {
+      inFlight = undefined;
+      if (!closed) finishTick(time, changed);
+    }
+  }
+
+  function tick() {
+    if (closed) return;
+    if (inFlight) return inFlight;
+    const time = now();
+    const changed = new Set();
+    let selected;
+    try {
+      if (!captureExecutor || captureExecutor.automaticAvailable()) selected = select(time);
+      if (selected) {
+        const { boardId, departure, early } = selected;
+        if (captureExecutor) {
+          const claim = versions.claimAutomatic(boardId, time, { early });
+          if (claim) {
+            inFlight = captureInWorker(selected, time, claim);
+            return inFlight;
+          }
+        } else {
+          for (const changedBoard of versions.captureAutomatic(boardId, time)) changed.add(changedBoard);
+        }
+        finishDeparture(boardId, departure);
+      }
+    } catch (error) {
+      console.error('MonApp automatic version:', error.code ?? error.name);
+      if (selected) {
+        const { boardId, departure } = selected;
+        const retryAt = time + automaticRetryDelay;
+        finishDeparture(boardId, departure, retryAt);
+        if (!captureExecutor) {
+          try { versions.deferAutomatic(boardId, retryAt); } catch (retryError) {
+            console.error('MonApp automatic version retry:', retryError.code ?? retryError.name);
+          }
+        }
+      }
+    }
+    finishTick(time, changed);
+  }
+
+  const stop = schedule(tick, automaticSweepInterval);
+  return {
+    editorConnected(boardId) { departures.delete(boardId); },
+    editorDeparted(boardId) {
+      if (!closed && departures.size < maxEarlyDepartures) departures.set(boardId, { readyAt: now() + automaticDepartureDelay });
+    },
+    close() {
+      closed = true;
+      stop();
+      lifetime?.abort();
+      departures.clear();
+    },
+  };
+}

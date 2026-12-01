@@ -1,0 +1,2895 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
+import type { BoardObject, BoardOperation, CanvasProps, ObjectType, Presence, ShapeKind,
+  SyncedCopyContent, SyncedFramePreview } from './model';
+import { videoTileColors, videoTileLayout } from './board-video-tile';
+import Minimap from './Minimap';
+import type { MinimapHandle } from './Minimap';
+import { boardBackgrounds, defaultBoardBackground } from './board-background';
+import { bpmnContains, bpmnObjectGeometry, isBpmnShape, type BpmnGeometry } from './bpmn-shape';
+import { chartStyle, layoutBoardChart } from './board-chart-geometry';
+import { readBoardChart } from './board-chart-view';
+import { documentPreviewStyle, layoutDocumentPreview } from './board-document-preview';
+import { defaultBrushPresets, resolveBrushPreset } from './brush-settings';
+import { cardMirrorContentChanged, cardMirrorSource, isCardMirror, resolveCardMirror } from './card-mirrors';
+import { canvasInk as INK, objectBodyFill, orderObjects, renderedLabelColor, textStyle } from './canvas-object-style';
+import { codeBlockColors, codeBlockMetrics, layoutCodeBlock } from './code-block';
+import { alignMovement, buildAlignmentTargets, type AlignmentGuide, type AlignmentTargets, type GuideBox } from './alignment-guides';
+import { connectionGeometry, connectionLabelArea, connectionLabelBackground, connectionLabelStyle, connectionLanePair,
+  connectionLineBounds, connectionMidpoint, connectionStrokeHit, invalidateConnectionLanes, isConnectionLine as lineObject,
+  layoutConnectionLabel, reuseConnectionLanes } from './connection-line';
+import { framePreviewDrawing } from './synced-frame-preview';
+import { laserBatchInterval, laserPointLimit, laserTrailOpacity, pruneLaserTrails, updateLaserTrails, type VisibleLaserTrail } from './laser-trail';
+import { hiddenMembersOfSelectedGroups } from './arrange';
+import { frameMoveSelection, frameParentCandidates, frameTranslation } from './frame-layout';
+import { constrainFrameCamera, frameLockMinimumZoom } from './frame-camera-lock';
+import { snapGridMove, snapGridPoint, visibleGridSpacing, type GridStyle } from './grid-settings';
+import { deriveMindMapBranches, isMindMapNode } from './mind-map';
+import { stickyTagBadge, stickyTagBadgeStyle } from './sticky-tag-badge';
+import { shapeTextAreas, shapeVertices } from './shape-geometry';
+import { isCreationClick, shapeDimensionHint } from './shape-dimensions';
+import { recognizeSmartStroke } from './smart-stroke';
+import { parseTableText, type TableRows } from './table';
+import { blankBoardChart, encodeBoardChart } from '../server/board-chart.mjs';
+import { blankBoardDocument, encodeBoardDocument } from '../server/board-document.mjs';
+import './canvas.css';
+
+type Vector = { x: number; y: number };
+type Viewport = Vector & { zoom: number };
+type CanvasDimensions = { width: number; height: number; ratio: number };
+type CameraMotionKind = 'command' | 'wheel' | 'follow';
+type CameraMotion = { from: Viewport; to: Viewport; start: number; kind: CameraMotionKind };
+type Box = Vector & { width: number; height: number };
+type FrameBounds = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;
+type CursorSprite = { source: HTMLCanvasElement; width: number; height: number; name: string; color: string; ratio: number };
+type OverviewTile = { x: number; y: number; ids: Set<string>; dirty: boolean; bitmap?: HTMLCanvasElement };
+type Overview = Map<string, OverviewTile>;
+type OverviewPaint = {
+  tiles: Overview;
+  camera: Viewport;
+  dimensions: CanvasDimensions;
+  gridStyle: CanvasProps['gridStyle'];
+  background: CanvasProps['background'];
+  selectedIds: CanvasProps['selectedIds'];
+  canEdit: boolean;
+};
+type CanvasGroup = { members: Set<string>; lockedMembers: number };
+type FramePreviewDrawing = ReturnType<typeof framePreviewDrawing>;
+
+const SELECTED = '#007c78';
+const selectionOutlinePadding = 5;
+const selectionHandleHalfSize = 3.5;
+const selectionStrokeWidth = 1.45;
+const drawingPointLimit = 1800;
+const BOARD_FONT = 'Inter, Segoe UI, sans-serif';
+const MIN_ZOOM = 0.12;
+const MIN_FRAME_ZOOM = 0.0001;
+const MAX_ZOOM = 4;
+const MAX_INTERACTION_CHANGES = 200;
+const ERASER_RADIUS = 7;
+const CAMERA_DURATION = { command: 180, wheel: 72, follow: 80 };
+const EMBEDDED_IMAGE = /^data:image\/(?:png|jpeg|gif|webp|avif);base64,/i;
+const OVERVIEW_ZOOM = 0.35;
+const OVERVIEW_TILE_SIZE = 1024;
+const OVERVIEW_TILE_PIXELS = 256;
+const gridPatterns = new WeakMap<CanvasRenderingContext2D, { style: GridStyle; color: string; pattern: CanvasPattern }>();
+const tableLayouts = new WeakMap<BoardObject, TableRows>();
+const strokeExtents = new WeakMap<BoardObject, Box>();
+
+function clamp(value: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, value));
+}
+
+function distance(a: Vector, b: Vector) {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function toWorld(point: Vector, viewport: Viewport): Vector {
+  return { x: (point.x - viewport.x) / viewport.zoom, y: (point.y - viewport.y) / viewport.zoom };
+}
+
+function toScreen(point: Vector, viewport: Viewport): Vector {
+  return { x: point.x * viewport.zoom + viewport.x, y: point.y * viewport.zoom + viewport.y };
+}
+
+function sceneView(camera: Viewport, width: number, height: number): Box {
+  const margin = 65;
+  return {
+    ...toWorld({ x: -margin, y: -margin }, camera),
+    width: (width + 2 * margin) / camera.zoom,
+    height: (height + 2 * margin) / camera.zoom,
+  };
+}
+
+function dragBox(start: Vector, end: Vector): Box {
+  return {
+    x: Math.min(start.x, end.x),
+    y: Math.min(start.y, end.y),
+    width: Math.abs(start.x - end.x),
+    height: Math.abs(start.y - end.y),
+  };
+}
+
+function intersects(a: Box, b: Box) {
+  return a.x <= b.x + b.width && a.x + a.width >= b.x && a.y <= b.y + b.height && a.y + a.height >= b.y;
+}
+
+function contains(box: Box, point: Vector, margin = 0) {
+  return point.x >= box.x - margin && point.x <= box.x + box.width + margin
+    && point.y >= box.y - margin && point.y <= box.y + box.height + margin;
+}
+
+function segmentDistance(point: Vector, start: Vector, end: Vector) {
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const lengthSquared = dx * dx + dy * dy;
+  const fraction = lengthSquared ? clamp(((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared, 0, 1) : 0;
+  return Math.hypot(point.x - start.x - dx * fraction, point.y - start.y - dy * fraction);
+}
+
+function cross(a: Vector, b: Vector, point: Vector) {
+  return (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x);
+}
+
+function sweptStrokeHit(object: BoardObject, start: Vector, end: Vector, sweep: Box, zoom: number) {
+  const points = object.points;
+  if (!points?.length) return false;
+  let extent = strokeExtents.get(object);
+  if (!extent) {
+    let left = points[0].x;
+    let right = left;
+    let top = points[0].y;
+    let bottom = top;
+    for (const point of points) {
+      left = Math.min(left, point.x);
+      right = Math.max(right, point.x);
+      top = Math.min(top, point.y);
+      bottom = Math.max(bottom, point.y);
+    }
+    extent = { x: object.x + left, y: object.y + top, width: right - left, height: bottom - top };
+    strokeExtents.set(object, extent);
+  }
+  const radius = ERASER_RADIUS / zoom + (object.strokeWidth ?? 2.5) / 2;
+  if (extent.x > sweep.x + sweep.width + radius || extent.x + extent.width < sweep.x - radius ||
+    extent.y > sweep.y + sweep.height + radius || extent.y + extent.height < sweep.y - radius) return false;
+
+  const from = { x: start.x - object.x, y: start.y - object.y };
+  const to = { x: end.x - object.x, y: end.y - object.y };
+  if (points.length === 1) return segmentDistance(points[0], from, to) <= radius;
+  const left = sweep.x - object.x - radius;
+  const right = left + sweep.width + radius * 2;
+  const top = sweep.y - object.y - radius;
+  const bottom = top + sweep.height + radius * 2;
+  for (let index = 1; index < points.length; index += 1) {
+    const a = points[index - 1];
+    const b = points[index];
+    if (Math.min(a.x, b.x) > right || Math.max(a.x, b.x) < left || Math.min(a.y, b.y) > bottom || Math.max(a.y, b.y) < top) continue;
+    if (cross(from, to, a) * cross(from, to, b) < 0 && cross(a, b, from) * cross(a, b, to) < 0) return true;
+    if (segmentDistance(a, from, to) <= radius || segmentDistance(b, from, to) <= radius ||
+      segmentDistance(from, a, b) <= radius || segmentDistance(to, a, b) <= radius) return true;
+  }
+  return false;
+}
+
+function roundedRect(context: CanvasRenderingContext2D, box: Box, radius: number) {
+  context.beginPath();
+  context.roundRect(box.x, box.y, Math.max(0, box.width), Math.max(0, box.height), radius);
+}
+
+function drawGrid(context: CanvasRenderingContext2D, viewport: Viewport, width: number, height: number, style: GridStyle, color: string) {
+  const unit = visibleGridSpacing(viewport.zoom) * viewport.zoom;
+  const startX = ((viewport.x % unit) + unit) % unit;
+  const startY = ((viewport.y % unit) + unit) % unit;
+  let textureCache = gridPatterns.get(context);
+  if (!textureCache || textureCache.color !== color || textureCache.style !== style) {
+    const source = document.createElement('canvas');
+    source.width = source.height = 24;
+    const texture = source.getContext('2d');
+    if (!texture) return;
+    texture.fillStyle = color;
+    if (style === 'lines') {
+      texture.fillRect(0, 0, 24, .8);
+      texture.fillRect(0, .8, .8, 23.2);
+    } else texture.fillRect(0, 0, 1.3, 1.3);
+    const pattern = context.createPattern(source, 'repeat');
+    if (!pattern) return;
+    textureCache = { color, style, pattern };
+    gridPatterns.set(context, textureCache);
+  }
+  const { pattern } = textureCache;
+  const scale = unit / 24;
+  pattern.setTransform(new DOMMatrix([scale, 0, 0, scale, startX, startY]));
+  context.fillStyle = pattern;
+  context.fillRect(0, 0, width, height);
+}
+
+function drawWrappedText(context: CanvasRenderingContext2D, text: string, box: Box, lineHeight: number, align: 'left' | 'center' | 'right' = 'left') {
+  if (!text || box.width <= 0 || box.height <= 0) return;
+  let y = box.y;
+  const x = box.x + (align === 'center' ? box.width / 2 : align === 'right' ? box.width : 0);
+  context.save();
+  context.textAlign = align;
+  context.beginPath();
+  context.rect(box.x, box.y, box.width, box.height);
+  context.clip();
+  for (const paragraph of text.split('\n')) {
+    let line = '';
+    for (const word of paragraph.split(/\s+/)) {
+      const candidate = line ? `${line} ${word}` : word;
+      if (line && context.measureText(candidate).width > box.width) {
+        context.fillText(line, x, y);
+        y += lineHeight;
+        line = word;
+      } else {
+        line = candidate;
+      }
+    }
+    context.fillText(line, x, y);
+    y += lineHeight;
+    if (y >= box.y + box.height) break;
+  }
+  context.restore();
+}
+
+function drawCursor(context: CanvasRenderingContext2D, point: Vector, name: string, color: string) {
+  context.save();
+  context.translate(point.x, point.y);
+  context.lineJoin = 'round';
+  context.beginPath();
+  context.moveTo(0, 0);
+  context.lineTo(14, 9);
+  context.lineTo(8.8, 10.8);
+  context.lineTo(6, 16);
+  context.closePath();
+  context.lineWidth = 2.2;
+  context.strokeStyle = '#fff';
+  context.stroke();
+  context.fillStyle = color;
+  context.fill();
+  if (name) {
+    context.font = `650 11px ${BOARD_FONT}`;
+    const cursorName = name.length > 28 ? `${name.slice(0, 26)}…` : name;
+    roundedRect(context, { x: 11, y: 11, width: context.measureText(cursorName).width + 14, height: 23 }, 5);
+    context.fill();
+    context.textBaseline = 'middle';
+    context.fillStyle = '#fff';
+    context.fillText(cursorName, 18, 22);
+  }
+  context.restore();
+}
+
+function buildCursorSprite(name: string, color: string, ratio: number): CursorSprite | undefined {
+  const source = document.createElement('canvas');
+  const context = source.getContext('2d');
+  if (!context) return undefined;
+  const label = name.length > 28 ? `${name.slice(0, 26)}…` : name;
+  const height = label ? 37 : 20;
+  if (label) context.font = `650 11px ${BOARD_FONT}`;
+  const width = label ? Math.ceil(context.measureText(label).width + 30) : 19;
+  source.width = Math.ceil(width * ratio);
+  source.height = Math.ceil(height * ratio);
+  context.scale(ratio, ratio);
+  drawCursor(context, { x: 2, y: 2 }, label, color);
+  return { source, width, height, ratio, name, color };
+}
+
+function bounds(object: FrameBounds): Box {
+  return { x: object.x, y: object.y, width: object.w, height: object.h };
+}
+
+function center(object: BoardObject): Vector {
+  return { x: object.x + object.w / 2, y: object.y + object.h / 2 };
+}
+
+function objectBounds(object: BoardObject, objects: Map<string, BoardObject>, zoom = 1) {
+  return bounds(lineObject(object) ? connectionLineBounds(object, objects, zoom) : object);
+}
+
+function objectIsVisible(object: BoardObject, view: Box, objects: Map<string, BoardObject>, zoom = 1) {
+  if (lineObject(object)) return intersects(objectBounds(object, objects, zoom), view);
+  return object.x <= view.x + view.width && object.x + object.w >= view.x
+    && object.y <= view.y + view.height && object.y + object.h >= view.y;
+}
+
+function offscreenShape(object: BoardObject, view: Box) {
+  return (object.type === 'sticky' || object.type === 'rect' || object.type === 'ellipse' || object.type === 'card')
+    && !object.groupId && !object.linkUrl && !intersects(bounds(object), view);
+}
+
+function hasAnchors(object: BoardObject) {
+  return lineObject(object) && Boolean(object.fromId || object.toId);
+}
+
+function effectiveShape(object: BoardObject): ShapeKind {
+  return object.shape ?? (object.type === 'ellipse' ? 'ellipse' : 'rounded-rectangle');
+}
+
+function shapePath(context: CanvasRenderingContext2D, object: BoardObject, box: Box) {
+  const shape = effectiveShape(object);
+  if (shape === 'rounded-rectangle') {
+    roundedRect(context, box, 10);
+    return;
+  }
+  context.beginPath();
+  if (shape === 'ellipse') {
+    context.ellipse(box.x + box.width / 2, box.y + box.height / 2, box.width / 2, box.height / 2, 0, 0, 2 * Math.PI);
+  } else if (shape === 'rectangle') {
+    context.rect(box.x, box.y, box.width, box.height);
+  } else if (!isBpmnShape(shape)) {
+    shapeVertices[shape]?.forEach(([x, y], index) => {
+      const px = box.x + x * box.width;
+      const py = box.y + y * box.height;
+      if (index === 0) context.moveTo(px, py);
+      else context.lineTo(px, py);
+    });
+    context.closePath();
+  }
+}
+
+function bpmnBodyPath(context: CanvasRenderingContext2D, { body, center, outline, radius }: BpmnGeometry) {
+  if (outline === 'rounded-rectangle') {
+    roundedRect(context, bounds(body), radius);
+    return;
+  }
+  context.beginPath();
+  if (outline === 'ellipse') {
+    context.ellipse(center.x, center.y, body.w / 2, body.h / 2, 0, 0, 2 * Math.PI);
+  } else {
+    context.moveTo(center.x, body.y);
+    context.lineTo(body.x + body.w, center.y);
+    context.lineTo(center.x, body.y + body.h);
+    context.lineTo(body.x, center.y);
+    context.closePath();
+  }
+}
+
+function strokeBpmn(context: CanvasRenderingContext2D, geometry: BpmnGeometry, width: number) {
+  context.lineWidth = width * geometry.strokeFactor;
+  context.stroke();
+  for (const marker of geometry.markers) {
+    context.lineWidth = width * marker.strokeFactor;
+    context.beginPath();
+    if (marker.kind === 'ellipse') {
+      context.ellipse(marker.cx, marker.cy, marker.rx, marker.ry, 0, 0, 2 * Math.PI);
+    } else {
+      const [first, ...rest] = marker.points;
+      context.moveTo(first.x, first.y);
+      for (const point of rest) context.lineTo(point.x, point.y);
+    }
+    context.stroke();
+  }
+}
+
+function hitPolygon(vertices: readonly (readonly [number, number])[], box: Box, point: Vector, margin: number) {
+  let inside = false;
+  for (let index = 0; index < vertices.length; index += 1) {
+    const [ax, ay] = vertices[index];
+    const [bx, by] = vertices[(index + 1) % vertices.length];
+    const a = { x: box.x + ax * box.width, y: box.y + ay * box.height };
+    const b = { x: box.x + bx * box.width, y: box.y + by * box.height };
+    if (segmentDistance(point, a, b) <= margin) return true;
+    if ((a.y > point.y) !== (b.y > point.y) && point.x < a.x + (b.x - a.x) * (point.y - a.y) / (b.y - a.y)) inside = !inside;
+  }
+  return inside;
+}
+
+function distantFill(object: BoardObject, zoom: number) {
+  if (zoom >= 0.55 || object.type === 'text' || object.type === 'pen' || lineObject(object)) return null;
+  if (object.shape && object.shape !== 'rectangle' && object.shape !== 'rounded-rectangle' && object.w * zoom >= 8 && object.h * zoom >= 8) return null;
+  if (object.w * zoom >= 54 && object.h * zoom >= 42) return null;
+  if (object.type === 'code') return codeBlockColors.surface;
+  if (object.type === 'document') return documentPreviewStyle.paper;
+  if (object.type === 'chart') return chartStyle.paper;
+  if (object.type === 'sticky') return object.fill ?? object.color ?? '#fff1a5';
+  return object.fill ?? (object.type === 'frame' ? '#ffffffc9' : object.color ?? '#e3e8f0');
+}
+
+function canTile(object: BoardObject) {
+  return Math.max(object.w, object.h) <= OVERVIEW_TILE_SIZE / 2 && Boolean(distantFill(object, OVERVIEW_ZOOM));
+}
+
+const projectedObjects = new WeakMap<SyncedCopyContent, WeakMap<BoardObject, BoardObject>>();
+const framePreviewDrawings = new WeakMap<SyncedFramePreview, FramePreviewDrawing>();
+const noPreviewImage = () => undefined;
+
+function presentedObject(placed: BoardObject, copies?: ReadonlyMap<string, SyncedCopyContent>): BoardObject {
+  const content = copies?.get(placed.id);
+  if (!content) return placed;
+  let placements = projectedObjects.get(content);
+  if (!placements) {
+    placements = new WeakMap();
+    projectedObjects.set(content, placements);
+  }
+  let object = placements.get(placed);
+  if (!object) {
+    object = { ...content, id: placed.id, x: placed.x, y: placed.y, w: placed.w, h: placed.h, rotation: placed.rotation };
+    placements.set(placed, object);
+  }
+  return object;
+}
+
+function updateOverview(overview: Overview, object: BoardObject, add: boolean, captureDamage = false): Box | null {
+  const left = Math.floor(object.x / OVERVIEW_TILE_SIZE);
+  const top = Math.floor(object.y / OVERVIEW_TILE_SIZE);
+  const right = Math.floor((object.x + object.w) / OVERVIEW_TILE_SIZE);
+  const bottom = Math.floor((object.y + object.h) / OVERVIEW_TILE_SIZE);
+  for (let col = left; col <= right; col += 1) {
+    for (let row = top; row <= bottom; row += 1) {
+      const key = `${col},${row}`;
+      let tile = overview.get(key);
+      if (!tile && add) {
+        tile = { x: col * OVERVIEW_TILE_SIZE, y: row * OVERVIEW_TILE_SIZE, ids: new Set(), dirty: true };
+        overview.set(key, tile);
+      }
+      if (!tile) continue;
+      if (add) tile.ids.add(object.id);
+      else tile.ids.delete(object.id);
+      if (tile.ids.size) tile.dirty = true;
+      else overview.delete(key);
+    }
+  }
+  return captureDamage ? {
+    x: left * OVERVIEW_TILE_SIZE, y: top * OVERVIEW_TILE_SIZE,
+    width: (right - left + 1) * OVERVIEW_TILE_SIZE, height: (bottom - top + 1) * OVERVIEW_TILE_SIZE,
+  } : null;
+}
+
+function tileBitmap(
+  tile: OverviewTile,
+  indexed: Map<string, BoardObject>,
+  order: Map<string, number>,
+  copies?: ReadonlyMap<string, SyncedCopyContent>,
+) {
+  if (!tile.bitmap) {
+    tile.bitmap = document.createElement('canvas');
+    tile.bitmap.width = tile.bitmap.height = OVERVIEW_TILE_PIXELS;
+  }
+  if (!tile.dirty) return tile.bitmap;
+  const texture = tile.bitmap.getContext('2d');
+  if (!texture) return undefined;
+  const scale = OVERVIEW_TILE_PIXELS / OVERVIEW_TILE_SIZE;
+  texture.setTransform(1, 0, 0, 1, 0, 0);
+  texture.clearRect(0, 0, OVERVIEW_TILE_PIXELS, OVERVIEW_TILE_PIXELS);
+  texture.setTransform(scale, 0, 0, scale, -tile.x * scale, -tile.y * scale);
+  const ids = [...tile.ids].sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
+  let fill = '';
+  let opacity = -1;
+  for (const id of ids) {
+    const placed = indexed.get(id);
+    if (!placed) continue;
+    const object = presentedObject(placed, copies);
+    const color = distantFill(object, OVERVIEW_ZOOM);
+    if (!color) continue;
+    if (color !== fill) {
+      texture.fillStyle = color;
+      fill = color;
+    }
+    if ((object.opacity ?? 1) !== opacity) {
+      opacity = object.opacity ?? 1;
+      texture.globalAlpha = opacity;
+    }
+    texture.fillRect(object.x, object.y, object.w, object.h);
+  }
+  tile.dirty = false;
+  return tile.bitmap;
+}
+
+function overviewBackingView(canvas: HTMLCanvasElement, camera: Viewport, ratio: number): Box | undefined {
+  const scale = camera.zoom * ratio;
+  const x = camera.x * ratio;
+  const y = camera.y * ratio;
+  // Large translations can magnify the GPU's floating-point error near the viewport edge.
+  if (!(scale >= 2 ** -12 && Number.isFinite(scale) && Math.max(Math.abs(x), Math.abs(y)) <= 2 ** 18
+    && canvas.width > 0 && canvas.height > 0)) return undefined;
+  const halo = 4;
+  return { x: (-halo - x) / scale, y: (-halo - y) / scale,
+    width: (canvas.width + 2 * halo) / scale, height: (canvas.height + 2 * halo) / scale };
+}
+
+function paintOverview(
+  context: CanvasRenderingContext2D,
+  overview: Overview,
+  view: Box,
+  indexed: Map<string, BoardObject>,
+  order: Map<string, number>,
+  backing?: Box,
+  damage?: Box,
+  copies?: ReadonlyMap<string, SyncedCopyContent>,
+) {
+  const retained: Box = {
+    x: view.x - OVERVIEW_TILE_SIZE, y: view.y - OVERVIEW_TILE_SIZE,
+    width: view.width + 2 * OVERVIEW_TILE_SIZE, height: view.height + 2 * OVERVIEW_TILE_SIZE,
+  };
+  for (const tile of overview.values()) {
+    const bounds = { x: tile.x, y: tile.y, width: OVERVIEW_TILE_SIZE, height: OVERVIEW_TILE_SIZE };
+    if (!intersects(bounds, view)) {
+      if (tile.bitmap && !intersects(bounds, retained)) {
+        tile.bitmap = undefined;
+        tile.dirty = true;
+      }
+      continue;
+    }
+    if ((backing && !intersects(bounds, backing)) || (damage && !intersects(bounds, damage))) continue;
+    const bitmap = tileBitmap(tile, indexed, order, copies);
+    if (bitmap) context.drawImage(bitmap, tile.x, tile.y, OVERVIEW_TILE_SIZE, OVERVIEW_TILE_SIZE);
+  }
+}
+
+function overviewDamageClip(damage: Box, viewport: Viewport, { width, height, ratio }: CanvasDimensions) {
+  const scaledWidth = width * ratio;
+  const scaledHeight = height * ratio;
+  const pixelWidth = Math.round(scaledWidth);
+  const pixelHeight = Math.round(scaledHeight);
+  const x = Math.max(0, Math.floor((damage.x * viewport.zoom + viewport.x) * ratio) - 1);
+  const y = Math.max(0, Math.floor((damage.y * viewport.zoom + viewport.y) * ratio) - 1);
+  const right = Math.min(pixelWidth, Math.ceil(((damage.x + damage.width) * viewport.zoom + viewport.x) * ratio) + 1);
+  const bottom = Math.min(pixelHeight, Math.ceil(((damage.y + damage.height) * viewport.zoom + viewport.y) * ratio) + 1);
+  // The full clear can preserve fractional coverage at the backing edge.
+  if ((right === pixelWidth && !Number.isInteger(scaledWidth)) || (bottom === pixelHeight && !Number.isInteger(scaledHeight))) return undefined;
+  const clip = { x, y, width: right - x, height: bottom - y };
+  if (!(clip.width > 0 && clip.height > 0) || clip.width * clip.height > pixelWidth * pixelHeight / 2) return undefined;
+  const scale = viewport.zoom * ratio;
+  return {
+    clip,
+    world: {
+      ...toWorld({ x: x / ratio, y: y / ratio }, viewport),
+      width: clip.width / scale, height: clip.height / scale,
+    },
+  };
+}
+
+function tracePolyline(context: CanvasRenderingContext2D, points: readonly Vector[]) {
+  context.moveTo(points[0].x, points[0].y);
+  for (let index = 1; index < points.length; index++) context.lineTo(points[index].x, points[index].y);
+}
+
+function strokeConnection(context: CanvasRenderingContext2D, { path, heads, dash }: ReturnType<typeof connectionGeometry>) {
+  context.beginPath();
+  if (path.kind === 'curve') {
+    const [start, first, second, end] = path.points;
+    context.moveTo(start.x, start.y);
+    context.bezierCurveTo(first.x, first.y, second.x, second.y, end.x, end.y);
+  } else tracePolyline(context, path.points);
+  if (dash.length) context.setLineDash(dash);
+  else for (const head of heads) tracePolyline(context, head);
+  context.stroke();
+  if (dash.length && heads.length) {
+    context.setLineDash([]);
+    context.beginPath();
+    for (const head of heads) tracePolyline(context, head);
+    context.stroke();
+  }
+}
+
+function measuredConnectionLabel(context: CanvasRenderingContext2D, object: BoardObject, area: NonNullable<ReturnType<typeof connectionLabelArea>>) {
+  const { italic, weight, size } = connectionLabelStyle(object);
+  context.font = `${italic} ${weight} ${size}px ${BOARD_FONT}`;
+  return layoutConnectionLabel(area, text => context.measureText(text).width);
+}
+
+function drawConnectionLabel(context: CanvasRenderingContext2D, object: BoardObject, start: Vector, end: Vector, zoom: number, loopRight?: number, labelCenter?: Vector) {
+  const area = connectionLabelArea(object, start, end, zoom, loopRight, labelCenter);
+  const label = area && measuredConnectionLabel(context, object, area);
+  if (!label) return;
+  roundedRect(context, bounds(label), 5);
+  context.fillStyle = connectionLabelBackground;
+  context.fill();
+  context.fillStyle = connectionLabelStyle(object).color;
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  context.fillText(label.text, label.center.x, label.center.y);
+}
+
+function drawTable(context: CanvasRenderingContext2D, object: BoardObject, box: Box, zoom: number) {
+  let rows = tableLayouts.get(object);
+  if (!rows) {
+    rows = parseTableText(object.text);
+    tableLayouts.set(object, rows);
+  }
+  const columns = rows[0].length;
+  const cellWidth = box.width / columns;
+  const cellHeight = box.height / rows.length;
+  context.beginPath();
+  for (let column = 1; column < columns; column += 1) {
+    const x = box.x + cellWidth * column;
+    context.moveTo(x, box.y);
+    context.lineTo(x, box.y + box.height);
+  }
+  for (let row = 1; row < rows.length; row += 1) {
+    const y = box.y + cellHeight * row;
+    context.moveTo(box.x, y);
+    context.lineTo(box.x + box.width, y);
+  }
+  context.stroke();
+  const padding = Math.min(8, cellHeight * 0.17, cellWidth * 0.1);
+  const maxFont = Math.min(object.fontSize ?? 15, cellHeight - padding * 2);
+  if (maxFont * zoom < 7) return;
+  context.textBaseline = 'top';
+  context.fillStyle = object.textColor ?? INK;
+  rows.forEach((row, rowIndex) => {
+    const weight = object.fontWeight === 'bold' ? 700 : rowIndex === 0 ? 675 : 500;
+    context.font = `${object.fontStyle ?? 'normal'} ${weight} ${maxFont}px ${BOARD_FONT}`;
+    row.forEach((text, column) => drawWrappedText(context, text, {
+      x: box.x + cellWidth * column + padding,
+      y: box.y + cellHeight * rowIndex + padding,
+      width: cellWidth - padding * 2,
+      height: cellHeight - padding * 2,
+    }, maxFont * 1.26, object.textAlign));
+  });
+}
+
+function drawCode(context: CanvasRenderingContext2D, object: BoardObject, box: Box, zoom: number) {
+  const { radius, fontFamily, fontSize, headerFontSize } = codeBlockMetrics;
+  const colors = codeBlockColors;
+  roundedRect(context, box, radius);
+  context.fillStyle = colors.surface;
+  context.fill();
+  const showText = fontSize * zoom >= 7;
+  const layout = layoutCodeBlock(showText ? object.text : undefined, object);
+  if (!layout) return;
+  const { header, textClip, label, lineNumberX, lines } = layout;
+  context.save();
+  context.clip();
+  context.fillStyle = colors.header;
+  context.fillRect(header.x, header.y, header.w, header.h);
+  if (headerFontSize * zoom >= 7) {
+    context.font = `600 ${headerFontSize}px ${fontFamily}`;
+    context.textBaseline = 'alphabetic';
+    context.textAlign = 'left';
+    context.fillStyle = colors.label;
+    context.fillText('Bloc de code', label.x, label.baseline);
+  }
+  if (showText && lines.length) {
+    context.font = `${fontSize}px ${fontFamily}`;
+    context.textBaseline = 'alphabetic';
+    context.textAlign = 'right';
+    context.fillStyle = colors.muted;
+    for (const line of lines) context.fillText(String(line.number), lineNumberX, line.baseline);
+    context.beginPath();
+    context.rect(textClip.x, textClip.y, textClip.w, textClip.h);
+    context.clip();
+    context.textAlign = 'left';
+    context.fillStyle = colors.text;
+    for (const line of lines) context.fillText(line.text, textClip.x, line.baseline);
+  }
+  context.restore();
+  roundedRect(context, box, radius);
+  context.lineWidth = 1;
+  context.strokeStyle = colors.border;
+  context.stroke();
+}
+
+function drawDocument(context: CanvasRenderingContext2D, object: BoardObject, box: Box, zoom: number) {
+  const style = documentPreviewStyle;
+  roundedRect(context, box, style.radius);
+  context.fillStyle = style.paper;
+  context.fill();
+  context.lineWidth = 1;
+  context.strokeStyle = style.border;
+  context.stroke();
+  if (zoom * 23 < 7) return;
+  const { clip, lines } = layoutDocumentPreview(object);
+  context.beginPath();
+  context.rect(clip.x, clip.y, clip.w, clip.h);
+  context.clip();
+  context.textAlign = 'left';
+  context.textBaseline = 'alphabetic';
+  for (const line of lines) {
+    if (line.size * zoom < 7) continue;
+    context.fillStyle = line.color;
+    context.font = `${line.weight} ${line.size}px ${BOARD_FONT}`;
+    context.fillText(line.text, line.x, line.y);
+  }
+}
+
+function drawChart(context: CanvasRenderingContext2D, object: BoardObject, box: Box, zoom: number) {
+  roundedRect(context, box, chartStyle.radius);
+  context.fillStyle = chartStyle.paper;
+  context.fill();
+  context.lineWidth = 1;
+  context.strokeStyle = chartStyle.border;
+  context.stroke();
+  const chart = zoom >= .32 && readBoardChart(object);
+  if (!chart) return;
+  context.clip();
+  const layout = layoutBoardChart(chart, object);
+  for (const stroke of layout.strokes) {
+    context.beginPath();
+    stroke.points.forEach((point, index) => {
+      if (index) context.lineTo(point.x, point.y);
+      else context.moveTo(point.x, point.y);
+    });
+    context.lineWidth = stroke.width;
+    context.strokeStyle = stroke.color;
+    context.stroke();
+  }
+  for (const item of layout.rects) {
+    context.fillStyle = item.color;
+    context.fillRect(item.x, item.y, item.w, item.h);
+  }
+  for (const sector of layout.sectors) {
+    context.beginPath();
+    context.moveTo(sector.x, sector.y);
+    context.arc(sector.x, sector.y, sector.r, sector.start, sector.end);
+    context.closePath();
+    context.fillStyle = sector.color;
+    context.fill();
+  }
+  for (const dot of layout.dots) {
+    context.beginPath();
+    context.arc(dot.x, dot.y, dot.r, 0, Math.PI * 2);
+    context.fillStyle = dot.color;
+    context.fill();
+  }
+  context.textBaseline = 'alphabetic';
+  for (const item of layout.texts) {
+    if (item.size * zoom < 6) continue;
+    context.font = `${item.weight ?? 500} ${item.size}px ${BOARD_FONT}`;
+    context.fillStyle = item.color;
+    context.textAlign = item.align ?? 'left';
+    context.fillText(item.text, item.x, item.y);
+  }
+}
+
+function drawObject(
+  context: CanvasRenderingContext2D,
+  item: BoardObject,
+  objects: Map<string, BoardObject>,
+  editing: boolean,
+  loadImage: (url: string) => HTMLImageElement | undefined,
+  zoom = 1,
+  surfaceInk?: string,
+) {
+  const object = item.type === 'card' ? resolveCardMirror(item, objects) : item;
+  const box = bounds(object);
+  const isFrame = object.type === 'frame';
+  const isSticky = object.type === 'sticky';
+  const isShape = object.type === 'rect' || object.type === 'ellipse';
+  const bpmn = isShape ? bpmnObjectGeometry(object) : undefined;
+  const isPen = object.type === 'pen';
+  const isLine = lineObject(object);
+  const strokeWidth = object.strokeWidth ?? (isLine || isPen ? 2.5 : isSticky || isFrame ? 1 : 1.8);
+  context.save();
+  context.globalAlpha *= object.opacity ?? 1;
+  context.lineCap = 'round';
+  context.lineJoin = 'round';
+  context.lineWidth = strokeWidth || 1;
+  context.strokeStyle = object.stroke ?? object.color ?? '#8065e9';
+  if (object.type === 'video') {
+    const { radius, fontSize, disc, center, play, label, labelBaseline, labelWidth } = videoTileLayout(object);
+    if (box.width > 0 && box.height > 0) {
+      roundedRect(context, box, radius);
+      context.fillStyle = object.fill ?? videoTileColors.surface;
+      context.fill();
+      context.strokeStyle = object.stroke ?? videoTileColors.border;
+      if (strokeWidth) context.stroke();
+      if (disc * zoom >= 3) {
+        context.beginPath();
+        context.arc(center.x, center.y, disc, 0, Math.PI * 2);
+        context.fillStyle = videoTileColors.disc;
+        context.fill();
+        context.beginPath();
+        context.moveTo(play[0].x, play[0].y);
+        context.lineTo(play[1].x, play[1].y);
+        context.lineTo(play[2].x, play[2].y);
+        context.closePath();
+        context.fillStyle = object.attachmentId ? videoTileColors.play : videoTileColors.border;
+        context.fill();
+      }
+      if (fontSize * zoom >= 7) {
+        context.font = `600 ${fontSize}px ${BOARD_FONT}`;
+        context.textAlign = 'center';
+        context.fillStyle = object.textColor ?? videoTileColors.label;
+        context.fillText(label, center.x, labelBaseline, labelWidth);
+      }
+    }
+  } else if (object.type === 'chart') {
+    drawChart(context, object, box, zoom);
+  } else if (object.type === 'document') {
+    drawDocument(context, object, box, zoom);
+  } else if (object.type === 'code') {
+    drawCode(context, object, box, zoom);
+  } else if (isLine) {
+    const geometry = connectionGeometry(object, objects);
+    if (strokeWidth) strokeConnection(context, geometry);
+    if (!editing) drawConnectionLabel(context, object, geometry.start, geometry.end, zoom, geometry.loopRight, geometry.labelCenter);
+  } else if (isPen) {
+    const points = object.points ?? [];
+    if (strokeWidth && points.length > 0) {
+      const start = points[0];
+      context.beginPath();
+      context.moveTo(object.x + start.x, object.y + start.y);
+      for (const point of points.slice(1)) context.lineTo(object.x + point.x, object.y + point.y);
+      if (points.length === 1) context.lineTo(object.x + start.x + 0.1, object.y + start.y);
+      context.stroke();
+    }
+  } else {
+    if (object.type !== 'text') {
+      if (bpmn) bpmnBodyPath(context, bpmn);
+      else if (isShape) shapePath(context, object, box);
+      else roundedRect(context, box, isSticky ? 7 : isFrame ? 8 : 10);
+      if ((isSticky || object.type === 'card') && zoom >= 0.65 && box.width * zoom >= 55) {
+        context.shadowColor = '#34365419';
+        context.shadowBlur = 13;
+        context.shadowOffsetY = 5;
+      }
+      context.fillStyle = objectBodyFill(object);
+      context.fill();
+      context.shadowColor = 'transparent';
+      if (!object.stroke) {
+        if (isFrame) context.strokeStyle = '#cfd2e4';
+        if (isSticky) context.strokeStyle = '#25244614';
+        if (object.type === 'card' || object.type === 'table' || object.type === 'image') context.strokeStyle = '#d7d9e9';
+      }
+      if (strokeWidth) {
+        if (bpmn) strokeBpmn(context, bpmn, strokeWidth);
+        else context.stroke();
+      }
+      if (object.type === 'table') drawTable(context, object, box, zoom);
+      if (object.type === 'image' && object.url) {
+        const image = loadImage(object.url);
+        if (image?.complete && image.naturalWidth) {
+          context.save();
+          roundedRect(context, box, 10);
+          context.clip();
+          const scale = Math.min(box.width / image.naturalWidth, box.height / image.naturalHeight);
+          const width = image.naturalWidth * scale;
+          const height = image.naturalHeight * scale;
+          context.drawImage(image, box.x + (box.width - width) / 2, box.y + (box.height - height) / 2, width, height);
+          context.restore();
+        }
+      }
+    }
+    const imageLabel = object.type === 'image' && (!object.url || !EMBEDDED_IMAGE.test(object.url)) ? 'Image non intégrée' : '';
+    const text = object.type === 'table' ? '' : object.text || imageLabel;
+    const tag = !editing && isSticky && stickyTagBadgeStyle.size * zoom >= 7 ? stickyTagBadge(object) : null;
+    if (!editing && text) {
+      const { fontSize, padding, fontWeight, fontStyle, textColor, textAlign } = textStyle(object, !!bpmn);
+      const onBoardSurface = object.type === 'text' || isFrame || (bpmn && bpmn.outline !== 'rounded-rectangle');
+      const ink = renderedLabelColor(object, textColor, onBoardSurface ? surfaceInk : undefined);
+      if (fontSize * zoom >= 7) {
+        context.font = `${fontStyle} ${fontWeight} ${fontSize}px ${BOARD_FONT}`;
+        context.textBaseline = 'top';
+        context.fillStyle = ink;
+        const area = isShape && object.shape && !isBpmnShape(object.shape) ? shapeTextAreas[object.shape] : undefined;
+        const labelArea = bpmn ? bounds(bpmn.label) : area ? { x: box.x + area[0] * box.width, y: box.y + area[1] * box.height, width: area[2] * box.width, height: area[3] * box.height } : box;
+        const inset = area || bpmn ? Math.min(padding, labelArea.width * 0.1, labelArea.height * 0.1) : padding;
+        const labelBox = { x: labelArea.x + inset, y: labelArea.y + inset, width: labelArea.width - inset * 2, height: labelArea.height - inset * 2 };
+        if (isFrame) {
+          labelBox.y = box.y - fontSize - 8;
+          labelBox.height = fontSize + 4;
+        }
+        if (tag) labelBox.height = tag.y - labelBox.y - 3;
+        drawWrappedText(context, text, labelBox, fontSize * 1.35, textAlign);
+      } else if (object.type === 'text') {
+        const width = Math.min(box.width, text.length * fontSize * 0.45);
+        const x = box.x + (textAlign === 'center' ? (box.width - width) * 0.5 : textAlign === 'right' ? box.width - width : 0);
+        context.fillStyle = ink;
+        context.globalAlpha *= 0.5;
+        context.fillRect(x, box.y + fontSize / 4, width, fontSize / 3);
+      }
+    }
+    if (tag) {
+      const style = stickyTagBadgeStyle;
+      roundedRect(context, { x: tag.x, y: tag.y, width: tag.w, height: tag.h }, 5);
+      context.fillStyle = style.fill;
+      context.fill();
+      context.font = `650 ${style.size}px ${BOARD_FONT}`;
+      context.textAlign = 'left';
+      context.textBaseline = 'middle';
+      context.fillStyle = style.ink;
+      context.fillText(tag.label, tag.x + 7, tag.y + tag.h / 2, tag.labelWidth);
+      if (tag.count) {
+        context.textAlign = 'right';
+        context.fillText(tag.count, tag.x + tag.w - 7, tag.y + tag.h / 2);
+      }
+    }
+  }
+  context.restore();
+}
+
+function drawSyncedFramePreview(context: CanvasRenderingContext2D, placed: BoardObject, preview: SyncedFramePreview, zoom: number) {
+  if (!preview.objects?.length) return;
+  const scale = Math.min(placed.w / preview.width, placed.h / preview.height);
+  if (!(scale > 0 && Number.isFinite(scale))) return;
+  const width = preview.width * scale;
+  const height = preview.height * scale;
+  const x = placed.x + (placed.w - width) / 2;
+  const y = placed.y + (placed.h - height) / 2;
+  let drawing = framePreviewDrawings.get(preview);
+  if (!drawing) {
+    drawing = framePreviewDrawing(preview);
+    framePreviewDrawings.set(preview, drawing);
+  }
+  context.save();
+  context.beginPath();
+  context.rect(x, y, width, height);
+  context.clip();
+  context.translate(x, y);
+  context.scale(scale, scale);
+  for (const child of drawing.objects) drawObject(context, child, drawing.byId, false, noPreviewImage, zoom * scale);
+  context.restore();
+}
+
+function hitObject(object: BoardObject, point: Vector, zoom: number, objects: Map<string, BoardObject>, context?: CanvasRenderingContext2D | null) {
+  if (lineObject(object)) {
+    const geometry = connectionGeometry(object, objects);
+    if (connectionStrokeHit(point, geometry, zoom)) return true;
+    const area = connectionLabelArea(object, geometry.start, geometry.end, zoom, geometry.loopRight, geometry.labelCenter);
+    if (!context || !area || !contains(bounds(area), point)) return false;
+    context.save();
+    const label = measuredConnectionLabel(context, object, area);
+    context.restore();
+    return !!label && contains(bounds(label), point);
+  }
+  const box = bounds(object);
+  const shape = object.type === 'rect' || object.type === 'ellipse' ? effectiveShape(object) : undefined;
+  const geometry = bpmnObjectGeometry(object);
+  if (geometry) {
+    const margin = 7 / zoom + (object.strokeWidth ?? 1.8) * geometry.strokeFactor / 2;
+    return bpmnContains(geometry, point, margin) || contains(bounds(geometry.label), point);
+  }
+  const margin = 7 / zoom + (object.type === 'pen' ? (object.strokeWidth ?? 2.5) / 2 : 0);
+  if (object.type === 'frame' && contains({ ...box, y: box.y - 25, height: 25 }, point, margin)) return true;
+  if (!contains(box, point, margin)) return false;
+  if (object.type === 'frame') {
+    return Math.min(Math.abs(point.x - box.x), Math.abs(point.x - box.x - box.width), Math.abs(point.y - box.y), Math.abs(point.y - box.y - box.height)) <= margin;
+  }
+  if (shape) {
+    if (shape === 'ellipse') {
+      const pos = center(object);
+      return Math.hypot((point.x - pos.x) / (box.width / 2 + margin), (point.y - pos.y) / (box.height / 2 + margin)) <= 1;
+    }
+    const vertices = isBpmnShape(shape) ? undefined : shapeVertices[shape];
+    if (vertices) return hitPolygon(vertices, box, point, margin);
+  }
+  if (object.type === 'pen') {
+    const points = object.points ?? [];
+    const localPoint = { x: point.x - object.x, y: point.y - object.y };
+    if (points.length === 1) return distance(points[0], localPoint) <= margin;
+    return points.some((next, index) => index > 0 && segmentDistance(localPoint, points[index - 1], next) <= margin);
+  }
+  return true;
+}
+
+type StrokeStyle = ReturnType<typeof resolveBrushPreset>;
+type DrawableObjectType = Exclude<ObjectType, 'video'>;
+
+function makeObject(tool: DrawableObjectType | 'highlight', id: string, start: Vector, end: Vector, color: string, path: Vector[], click: boolean, shape?: ShapeKind, strokeStyle?: StrokeStyle): BoardObject {
+  const type = tool === 'highlight' ? 'pen' : tool;
+  const box = dragBox(start, end);
+  const dimensions: Record<DrawableObjectType, [number, number]> = {
+    sticky: [188, 160], rect: [180, 106], ellipse: [155, 108], text: [260, 74], pen: [1, 1],
+    line: [162, 0], arrow: [162, 0], frame: [560, 340], image: [255, 155], connector: [162, 0], card: [228, 125], table: [280, 185], code: [410, 236], document: [405, 300], chart: [490, 300],
+  };
+  const [width, height] = dimensions[type];
+  const object: BoardObject = { id, type, x: box.x, y: box.y, w: Math.max(box.width, 8), h: Math.max(box.height, 8) };
+  if (click) Object.assign(object, { x: start.x, y: start.y, w: width, h: height });
+  if (type === 'line' || type === 'arrow' || type === 'connector') {
+    if (click) return { ...object, color };
+    return {
+      ...object,
+      color,
+      w: box.width,
+      h: box.height,
+      points: [{ x: start.x - box.x, y: start.y - box.y }, { x: end.x - box.x, y: end.y - box.y }],
+    };
+  }
+  if (type === 'pen') {
+    const brush = tool === 'highlight' ? 'highlight' : 'pen';
+    let left = start.x;
+    let top = start.y;
+    let right = start.x;
+    let bottom = start.y;
+    for (const point of path) {
+      left = Math.min(left, point.x);
+      top = Math.min(top, point.y);
+      right = Math.max(right, point.x);
+      bottom = Math.max(bottom, point.y);
+    }
+    return { ...object, x: left, y: top, w: right - left, h: bottom - top,
+      ...(strokeStyle ?? resolveBrushPreset(brush, defaultBrushPresets[brush], color)),
+      points: path.map((point) => ({ x: point.x - left, y: point.y - top })),
+    };
+  }
+  if (type === 'sticky') return { ...object, color, text: '' };
+  if (type === 'text' || type === 'code') return { ...object, text: '' };
+  if (type === 'document') return { ...object, text: encodeBoardDocument(blankBoardDocument()) };
+  if (type === 'chart') return { ...object, text: encodeBoardChart(blankBoardChart()) };
+  if (type === 'ellipse') return { ...object, shape: 'ellipse', stroke: color, fill: `${color}20` };
+  if (type === 'rect') return { ...object, ...(shape && { shape }), stroke: color, fill: `${color}20` };
+  if (type === 'frame') return { ...object, text: 'Cadre' };
+  if (type === 'card') return { ...object, text: 'Carte' };
+  return object;
+}
+
+type Corner = 'nw' | 'ne' | 'sw' | 'se';
+type Interaction =
+  | { kind: 'pan'; screen: Vector; origin: Viewport }
+  | { kind: 'marquee'; start: Vector; end: Vector; add: boolean }
+  | { kind: 'move'; start: Vector; end: Vector; ids: string[]; snap?: { origin: Vector; spacing: number };
+      frameLayout?: ReturnType<typeof frameMoveSelection>; nestingFrame?: BoardObject;
+      alignment?: { box: GuideBox; targets: AlignmentTargets; guides: AlignmentGuide[] } }
+  | { kind: 'resize'; id: string; anchor: Vector; end: Vector; snap?: { pointer: Vector; handle: Vector; spacing: number } }
+  | { kind: 'erase'; start: Vector; end: Vector; candidates: string[]; hits: Map<string, BoardObject>; dragged: boolean; toggle: boolean }
+  | { kind: 'laser'; last: Vector; points: Vector[]; lastSent: number; dirty: boolean }
+  | { kind: 'create'; id: string; type: DrawableObjectType | 'highlight'; start: Vector; end: Vector; path: Vector[]; strokeStyle?: StrokeStyle;
+      assistedDrawing?: boolean;
+      snap?: { pointer: Vector; rawEnd: Vector; spacing: number } };
+
+type TouchAnchor = { ids: [number, number]; world: Vector; separation: number; zoom: number };
+type TouchGesture = {
+  points: Map<number, Vector>;
+  navigating: boolean;
+  anchor: TouchAnchor | null;
+  selection: string[] | null;
+  zoomDirty: boolean;
+  suppressDoubleClick: boolean;
+};
+
+type Edit = { object: BoardObject; value: string };
+
+function corners(box: Box): Record<Corner, Vector> {
+  return {
+    nw: { x: box.x, y: box.y },
+    ne: { x: box.x + box.width, y: box.y },
+    sw: { x: box.x, y: box.y + box.height },
+    se: { x: box.x + box.width, y: box.y + box.height },
+  };
+}
+
+function canResize(object: BoardObject) {
+  return object.type !== 'pen' && !lineObject(object) && !object.locked;
+}
+
+function canType(object: BoardObject) {
+  return object.type !== 'pen' && object.type !== 'table' && !object.locked;
+}
+
+function resized(interaction: Extract<Interaction, { kind: 'resize' }>) {
+  const box = dragBox(interaction.anchor, interaction.end);
+  return { x: box.x, y: box.y, w: Math.max(16, box.width), h: Math.max(16, box.height) };
+}
+
+function drawSelection(context: CanvasRenderingContext2D, box: Box, handles: boolean) {
+  const padding = selectionOutlinePadding;
+  const outline = { x: box.x - padding, y: box.y - padding, width: box.width + 2 * padding, height: box.height + 2 * padding };
+  context.lineWidth = selectionStrokeWidth;
+  context.strokeStyle = SELECTED;
+  roundedRect(context, outline, 4);
+  context.stroke();
+  if (!handles) return;
+  context.fillStyle = '#fff';
+  const halfSize = selectionHandleHalfSize;
+  for (const point of Object.values(corners(outline))) {
+    roundedRect(context, { x: point.x - halfSize, y: point.y - halfSize, width: 2 * halfSize, height: 2 * halfSize }, 1.7);
+    context.fill();
+    context.stroke();
+  }
+}
+
+function selectionDamageBox(object: BoardObject, zoom: number, canEdit: boolean): Box {
+  const handle = canEdit && canResize(object) ? selectionHandleHalfSize : 0;
+  const padding = (selectionOutlinePadding + handle + selectionStrokeWidth / 2 + 1) / zoom;
+  return { x: object.x - padding, y: object.y - padding, width: object.w + 2 * padding, height: object.h + 2 * padding };
+}
+
+function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<string, BoardObject>, area: { width: number; height: number }): CSSProperties {
+  if (lineObject(object)) {
+    const { start, end, labelCenter } = connectionGeometry(object, objects);
+    const point = toScreen(labelCenter ?? connectionMidpoint(start, end), viewport);
+    const label = connectionLabelStyle(object);
+    const fontSize = clamp(label.size * viewport.zoom, 11, 72);
+    const width = Math.min(Math.max(1, area.width - 16), clamp(distance(start, end) * viewport.zoom * 0.8, 150, 360));
+    const height = Math.min(Math.max(1, area.height - 16), Math.max(36, fontSize * 1.45 + 12));
+    return {
+      left: clamp(point.x - width / 2, 8, Math.max(8, area.width - width - 8)),
+      top: clamp(point.y - height / 2, 8, Math.max(8, area.height - height - 8)),
+      width, height, fontSize, padding: 5,
+      fontWeight: label.weight, fontStyle: label.italic, textAlign: 'center', color: label.color,
+      backgroundColor: connectionLabelBackground, outlineColor: SELECTED,
+    };
+  }
+  const bpmn = bpmnObjectGeometry(object);
+  const box = bounds(bpmn?.label ?? object);
+  const { fontSize, padding, fontWeight, fontStyle, textColor, textAlign } = textStyle(object, !!bpmn);
+  const inset = bpmn ? Math.min(padding, box.width * 0.1, box.height * 0.1) : padding;
+  const point = toScreen({ x: box.x, y: object.type === 'frame' ? box.y - 26 : box.y }, viewport);
+  return {
+    left: point.x,
+    top: point.y,
+    width: Math.max(bpmn ? 1 : 80, box.width * viewport.zoom),
+    height: Math.max(bpmn ? 1 : 30, (object.type === 'frame' ? 29 : box.height) * viewport.zoom),
+    ...(bpmn && { minWidth: 0, minHeight: 0 }),
+    padding: clamp(inset * viewport.zoom, bpmn ? 0 : 3, 35),
+    fontSize: clamp(fontSize * viewport.zoom, 11, 72),
+    fontWeight,
+    fontStyle,
+    textAlign,
+    color: textColor,
+    backgroundColor: object.type === 'sticky' ? object.fill ?? object.color ?? '#fff1a5' : '#fff',
+    outlineColor: SELECTED,
+  };
+}
+
+function sameObjectOrder(before: BoardObject, after: BoardObject) {
+  return before.id === after.id && before.type === after.type && before.layer === after.layer;
+}
+
+function positionChangeIndices(changes: CanvasProps['positionChanges'], before: BoardObject[], after: BoardObject[]) {
+  if (changes?.before !== before || changes.after !== after || before.length !== after.length) return undefined;
+  let last = -1;
+  for (const index of changes.indices) {
+    if (!Number.isInteger(index) || index <= last || index >= after.length
+      || !before[index] || !after[index] || !sameObjectOrder(before[index], after[index])) return undefined;
+    last = index;
+  }
+  return changes.indices;
+}
+
+function drawMindMapBranches(context: CanvasRenderingContext2D, branches: BoardObject[], objects: Map<string, BoardObject>, view: Box, loadImage: (url: string) => HTMLImageElement | undefined) {
+  for (const branch of branches) {
+    if (objectIsVisible(branch, view, objects)) drawObject(context, branch, objects, false, loadImage);
+  }
+}
+
+function toolCursor({ tool, canEdit, canLaser }: Pick<CanvasProps, 'tool' | 'canEdit' | 'canLaser'>) {
+  if (tool === 'hand') return 'grab';
+  if (tool === 'laser') return canLaser ? 'crosshair' : 'default';
+  if (tool === 'select' || !canEdit) return 'default';
+  return tool === 'text' ? 'text' : 'crosshair';
+}
+
+const exportImages = new Map<string, Promise<HTMLImageElement | undefined>>();
+
+function decodeExportImage(url: string) {
+  const previous = exportImages.get(url);
+  if (previous) {
+    exportImages.delete(url);
+    exportImages.set(url, previous);
+    return previous;
+  }
+  const image = new Image();
+  image.referrerPolicy = 'no-referrer';
+  image.src = url;
+  const decoded = image.decode().then(() => image, () => undefined);
+  if (exportImages.size >= 24) {
+    const oldest = exportImages.keys().next().value;
+    if (oldest !== undefined) exportImages.delete(oldest);
+  }
+  exportImages.set(url, decoded);
+  return decoded;
+}
+
+function fullExportBounds(objects: BoardObject[], indexed: Map<string, BoardObject>): Box {
+  let left = objects.length ? Number.POSITIVE_INFINITY : 0;
+  let top = left;
+  let right = objects.length ? Number.NEGATIVE_INFINITY : 640;
+  let bottom = objects.length ? Number.NEGATIVE_INFINITY : 360;
+  for (const object of objects) {
+    const box = objectBounds(object, indexed);
+    left = Math.min(left, box.x);
+    top = Math.min(top, box.y - (object.type === 'frame' ? 35 : 0));
+    right = Math.max(right, box.x + box.width);
+    bottom = Math.max(bottom, box.y + box.height);
+  }
+  const padding = 32;
+  return { x: left - padding, y: top - padding, width: right - left + padding * 2, height: bottom - top + padding * 2 };
+}
+
+async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'image/jpeg', maxSide: number, area?: FrameBounds,
+  referenceScene: readonly BoardObject[] = objects) {
+  if (area && (![area.x, area.y, area.w, area.h].every(Number.isFinite) || area.w <= 0 || area.h <= 0)) {
+    throw new Error('La zone d’export doit avoir une largeur et une hauteur positives.');
+  }
+  const indexed = new Map(referenceScene.map((object) => [object.id, object]));
+  const bounds = area ? { x: area.x, y: area.y, width: area.w, height: area.h } : fullExportBounds(objects, indexed);
+  const scale = Math.min(2, maxSide / bounds.width, maxSide / bounds.height);
+  // Raster effects can reach into the page even when the object's geometry is just outside it.
+  const margin = Math.max(48, 36 / scale);
+  const bleed = { x: bounds.x - margin, y: bounds.y - margin, width: bounds.width + margin * 2, height: bounds.height + margin * 2 };
+  const scene = [...objects, ...deriveMindMapBranches(objects).map(branch => ({ ...branch, layer: Number.MIN_SAFE_INTEGER }))];
+  const visible = area ? scene.filter((object) => {
+    if (object.type !== 'frame') return objectIsVisible(object, bleed, indexed);
+    const titleHeight = (object.fontSize ?? 14) + 8;
+    return intersects({ x: object.x, y: object.y - titleHeight, width: object.w, height: object.h + titleHeight }, bleed);
+  }) : scene;
+  const urls = new Set(visible.flatMap((object) => object.type === 'image' && object.url && EMBEDDED_IMAGE.test(object.url) ? [object.url] : []));
+  const images = new Map(await Promise.all([...urls].map(async (url) => [url, await decodeExportImage(url)] as const)));
+  const width = Math.min(maxSide, Math.max(1, Math.ceil(bounds.width * scale)));
+  const height = Math.min(maxSide, Math.max(1, Math.ceil(bounds.height * scale)));
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('L’export d’image est indisponible dans ce navigateur.');
+  context.fillStyle = '#ffffff';
+  context.fillRect(0, 0, width, height);
+  context.setTransform(scale, 0, 0, scale, -bounds.x * scale, -bounds.y * scale);
+  if (area) {
+    context.beginPath();
+    context.rect(bounds.x, bounds.y, bounds.width, bounds.height);
+    context.clip();
+  }
+  for (const object of [...visible].sort(orderObjects)) {
+    drawObject(context, object, indexed, false, (url) => images.get(url));
+  }
+  const image = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      canvas.width = canvas.height = 0;
+      if (blob?.type === type) resolve(blob);
+      else reject(new Error('L’export d’image a échoué.'));
+    }, type, type === 'image/jpeg' ? 0.9 : undefined);
+  });
+  return { image, width, height };
+}
+
+export async function renderBoardImage(objects: BoardObject[]): Promise<Blob> {
+  return (await renderBoardRaster(objects, 'image/png', 4_096)).image;
+}
+
+export function renderBoardPage(objects: BoardObject[], area?: FrameBounds,
+  referenceScene?: readonly BoardObject[]): Promise<{ image: Blob; width: number; height: number }> {
+  return renderBoardRaster(objects, 'image/jpeg', 2_048, area, referenceScene);
+}
+
+export default function Canvas(props: CanvasProps) {
+  const layoutLockedGroups = useMemo(() => {
+    const groups = new Set<string>();
+    for (const object of props.layoutObjects ?? []) {
+      if (object.groupId && object.locked) groups.add(object.groupId);
+    }
+    return groups;
+  }, [props.layoutObjects]);
+  const surface = useRef<HTMLCanvasElement>(null);
+  const cursorSurface = useRef<HTMLCanvasElement>(null);
+  const minimap = useRef<MinimapHandle>(null);
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const shapeDimensionsLabel = useRef<HTMLSpanElement>(null);
+  const current = useRef(props);
+  const viewport = useRef<Viewport>({ x: 0, y: 0, zoom: 1 });
+  const reportedCenter = useRef<Viewport | null>(null);
+  const cameraMotion = useRef<CameraMotion | null>(null);
+  const motionPreference = useRef<MediaQueryList | null>(null);
+  const focusedFrame = useRef<FrameBounds | null>(null);
+  const appliedNavigationFrame = useRef<CanvasProps['navigationFrame']>(undefined);
+  const dimensions = useRef<CanvasDimensions>({ width: 0, height: 0, ratio: 1 });
+  const previousObjects = useRef<BoardObject[]>([]);
+  const previousCopyContent = useRef(props.syncedCopies);
+  const orderedObjects = useRef<BoardObject[]>([]);
+  const orderedIndices = useRef(new Map<string, number>());
+  // Undefined is unbuilt, null indicates a board that needs ordered vector drawing.
+  const overview = useRef<Overview | null | undefined>(undefined);
+  const objectsById = useRef(new Map<string, BoardObject>());
+  const mirrorsBySource = useRef(new Map<string, Set<string>>());
+  const anchoredLines = useRef(0);
+  const mindMapBranches = useRef<BoardObject[]>([]);
+  const editedRequest = useRef<string | null>(null);
+  const localLaser = useRef<VisibleLaserTrail[]>([]);
+  const usedLaser = useRef(false);
+  const objectGroups = useRef(new Map<string, CanvasGroup>());
+  const images = useRef(new Map<string, HTMLImageElement>());
+  const remoteCursors = useRef(new Map<string, Vector>());
+  const cursorSprites = useRef(new Map<string, CursorSprite>());
+  const cursorStamps = useRef(new Map<string, CursorSprite>());
+  const interaction = useRef<Interaction | null>(null);
+  const activePointer = useRef<number | null>(null);
+  const touchGesture = useRef<TouchGesture>({
+    points: new Map(), navigating: false, anchor: null, selection: null, zoomDirty: false, suppressDoubleClick: false,
+  });
+  const eraserCursor = useRef<HTMLSpanElement>(null);
+  const pendingFrame = useRef(0);
+  const sceneDirty = useRef<'full' | Box | null>('full');
+  const lastOverviewPaint = useRef<OverviewPaint | null>(null);
+  const cursorInk = useRef<Box | null>(null);
+  const space = useRef(false);
+  const lastShare = useRef(-Infinity);
+  const receivedObjects = useRef(false);
+  const editing = useRef<Edit | null>(null);
+  const [edit, setEdit] = useState<Edit | null>(null);
+  current.current = props;
+
+  function makeImage(url: string) {
+    if (images.current.has(url)) return images.current.get(url);
+    if (!EMBEDDED_IMAGE.test(url)) return undefined;
+    if (images.current.size >= 64) {
+      const oldest = images.current.keys().next().value;
+      if (oldest !== undefined) images.current.delete(oldest);
+    }
+    const image = new Image();
+    image.referrerPolicy = 'no-referrer';
+    image.onload = () => requestDraw();
+    images.current.set(url, image);
+    image.src = url;
+    return image;
+  }
+
+  function mappedObjects(action: Interaction | null) {
+    if (action?.kind !== 'move' && action?.kind !== 'resize') return objectsById.current;
+    const positions = new Map(objectsById.current);
+    reuseConnectionLanes(objectsById.current, positions);
+    if (action.kind === 'move') {
+      const dx = action.end.x - action.start.x;
+      const dy = action.end.y - action.start.y;
+      for (const id of action.ids) {
+        const object = positions.get(id);
+        if (object && canMove(object)) {
+          positions.set(id, { ...object, x: object.x + dx, y: object.y + dy });
+        }
+      }
+    } else {
+      const object = positions.get(action.id);
+      if (object) positions.set(action.id, { ...object, ...resized(action) });
+    }
+    return positions;
+  }
+
+  function drawPeers(context: CanvasRenderingContext2D, camera: Viewport, width: number, height: number, ratio: number, peers: Presence[]) {
+    const visibleIds = new Set<string>();
+    const occupied = peers.length >= 32 ? new Set<number>() : null;
+    const stackWidth = Math.ceil((width + 180) / 15) + 1;
+    let markers = 0;
+    let moving = false;
+    let left = Infinity;
+    let top = Infinity;
+    let right = -Infinity;
+    let bottom = -Infinity;
+    for (const peer of peers) {
+      if (peer.active === false) continue;
+      visibleIds.add(peer.userId);
+      const previous = remoteCursors.current.get(peer.userId) ?? peer;
+      const difference = distance(peer, previous) * camera.zoom;
+      const next = difference < 0.5 ? peer : { x: previous.x + (peer.x - previous.x) * 0.3, y: previous.y + (peer.y - previous.y) * 0.3 };
+      remoteCursors.current.set(peer.userId, next);
+      const point = toScreen(next, camera);
+      if (point.x >= -180 && point.x <= width && point.y >= -44 && point.y <= height) {
+        if (occupied) {
+          const cell = Math.floor((point.y + 44) / 15) * stackWidth + Math.floor((point.x + 180) / 15);
+          if (occupied.has(cell)) continue;
+          occupied.add(cell);
+        }
+        const name = occupied && markers >= 10 ? '' : peer.name;
+        const sprites = name ? cursorSprites.current : cursorStamps.current;
+        const spriteKey = name ? peer.userId : peer.color;
+        let sprite = sprites.get(spriteKey);
+        if (!sprite || sprite.ratio !== ratio || sprite.name !== name || sprite.color !== peer.color) {
+          sprite = buildCursorSprite(name, peer.color, ratio);
+          if (sprite) sprites.set(spriteKey, sprite);
+        }
+        if (sprite) context.drawImage(sprite.source, point.x - 2, point.y - 2, sprite.width, sprite.height);
+        else drawCursor(context, point, name, peer.color);
+        left = Math.min(left, point.x - 4);
+        top = Math.min(top, point.y - 4);
+        right = Math.max(right, point.x + (sprite?.width ?? 230));
+        bottom = Math.max(bottom, point.y + (sprite?.height ?? 40));
+        markers += 1;
+        moving ||= difference >= 0.5;
+      }
+    }
+    for (const id of remoteCursors.current.keys()) {
+      if (!visibleIds.has(id)) {
+        remoteCursors.current.delete(id);
+        cursorSprites.current.delete(id);
+      }
+    }
+    return { moving, ink: markers ? dragBox({ x: left, y: top }, { x: right, y: bottom }) : null };
+  }
+
+  function drawScene(context: CanvasRenderingContext2D, camera: Viewport, damage?: ReturnType<typeof overviewDamageClip>) {
+    const { width, height, ratio } = dimensions.current;
+    const { color, shape, selectedIds, gridStyle = 'dots', background = defaultBoardBackground, canEdit, syncedCopies } = current.current;
+    const appearance = boardBackgrounds[background];
+    const surfaceInk = 'ink' in appearance ? appearance.ink : undefined;
+    const action = interaction.current;
+    const objects = mappedObjects(action);
+    const selected = new Set(selectedIds);
+    const view = sceneView(camera, width, height);
+    if (damage) {
+      const { clip } = damage;
+      context.save();
+      context.setTransform(1, 0, 0, 1, 0, 0);
+      context.beginPath();
+      context.rect(clip.x, clip.y, clip.width, clip.height);
+      context.clip();
+      context.clearRect(clip.x, clip.y, clip.width, clip.height);
+    }
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    if (!damage) context.clearRect(0, 0, width, height);
+    if (gridStyle !== 'none') drawGrid(context, camera, width, height, gridStyle, appearance.grid);
+    context.save();
+    context.translate(camera.x, camera.y);
+    context.scale(camera.zoom, camera.zoom);
+    const previewingPosition = action?.kind === 'move' || action?.kind === 'resize';
+    let useOverview = !previewingPosition && !focusedFrame.current
+      && camera.zoom <= OVERVIEW_ZOOM && orderedObjects.current.length >= 300;
+    if (useOverview && syncedCopies) {
+      for (const id of syncedCopies.keys()) {
+        const placed = objects.get(id);
+        if (placed && !canTile(presentedObject(placed, syncedCopies))) {
+          useOverview = false;
+          break;
+        }
+      }
+    }
+    if (useOverview && overview.current === undefined) {
+      const ordered = orderedObjects.current;
+      overview.current = ordered.every(canTile) ? new Map() : null;
+      if (overview.current) {
+        for (const object of ordered) updateOverview(overview.current, object, true);
+      }
+    }
+    const tiles = useOverview ? overview.current : null;
+    if (tiles) {
+      drawMindMapBranches(context, mindMapBranches.current, objects, view, makeImage);
+      const backing = !mindMapBranches.current.length ? overviewBackingView(context.canvas, camera, ratio) : undefined;
+      paintOverview(context, tiles, view, objects, orderedIndices.current, backing, damage?.world, syncedCopies);
+    } else {
+      const editingId = editing.current?.object.id;
+      let fill = '';
+      let opacity = 1;
+      let branchesDrawn = !mindMapBranches.current.length;
+      for (const original of orderedObjects.current) {
+        if (!branchesDrawn && original.type !== 'frame') {
+          drawMindMapBranches(context, mindMapBranches.current, objects, view, makeImage);
+          branchesDrawn = true;
+        }
+        const placed = previewingPosition ? objects.get(original.id) ?? original : original;
+        if (!objectIsVisible(placed, view, objects, camera.zoom)) continue;
+        const object = presentedObject(placed, syncedCopies);
+        const simpleColor = distantFill(object, camera.zoom);
+        if (simpleColor) {
+          if (simpleColor !== fill) {
+            context.fillStyle = simpleColor;
+            fill = simpleColor;
+          }
+          if ((object.opacity ?? 1) !== opacity) {
+            opacity = object.opacity ?? 1;
+            context.globalAlpha = opacity;
+          }
+          context.fillRect(object.x, object.y, object.w, object.h);
+        } else {
+          if (opacity !== 1) {
+            opacity = 1;
+            context.globalAlpha = opacity;
+          }
+          drawObject(context, object, objects, editingId === object.id, makeImage, camera.zoom, surfaceInk);
+          if (object.type === 'frame' && object !== placed) {
+            const content = syncedCopies?.get(placed.id);
+            if (content?.type === 'frame') drawSyncedFramePreview(context, object, content.framePreview, camera.zoom);
+          }
+        }
+      }
+    }
+    const dimensionsLabel = shapeDimensionsLabel.current;
+    let measuredShape: BoardObject | undefined;
+    if (action?.kind === 'create') {
+      const preview = makeObject(action.type, action.id, action.start, action.end, color, action.path, false, shape, action.strokeStyle);
+      if (dimensionsLabel && !isCreationClick(action, camera.zoom)) measuredShape = preview;
+      context.globalAlpha = 0.72;
+      drawObject(context, preview, objects, false, makeImage);
+    } else if (dimensionsLabel && action?.kind === 'resize') {
+      measuredShape = objects.get(action.id);
+    }
+    if (dimensionsLabel) {
+      const hint = canEdit && measuredShape && (measuredShape.type === 'rect' || measuredShape.type === 'ellipse')
+        && !measuredShape.locked && !isMindMapNode(measuredShape) && !current.current.linkedCopyIds?.has(measuredShape.id)
+        ? shapeDimensionHint(measuredShape, camera, dimensions.current) : null;
+      if (hint) {
+        const transform = `translate(${hint.x}px, ${hint.y}px) translateX(-50%)`;
+        if (dimensionsLabel.style.transform !== transform) dimensionsLabel.style.transform = transform;
+        if (dimensionsLabel.textContent !== hint.text) dimensionsLabel.textContent = hint.text;
+        if (dimensionsLabel.hidden) dimensionsLabel.hidden = false;
+      } else if (!dimensionsLabel.hidden) {
+        dimensionsLabel.hidden = true;
+      }
+    }
+    if (action?.kind === 'erase') {
+      context.globalAlpha = 1;
+      for (const [id, stroke] of action.hits) {
+        if (objects.get(id) !== stroke || !canErase(stroke) || !objectIsVisible(stroke, view, objects)) continue;
+        drawObject(context, { ...stroke, stroke: SELECTED, strokeWidth: (stroke.strokeWidth ?? 2.5) + 3 / camera.zoom, opacity: .5 }, objects, false, makeImage);
+      }
+    }
+    if (action?.kind === 'move' && action.alignment?.guides.length) {
+      context.save();
+      context.globalAlpha = 1;
+      context.strokeStyle = surfaceInk ? '#c6a8f9' : '#8156c3';
+      context.lineWidth = 1 / camera.zoom;
+      context.setLineDash([5 / camera.zoom, 3 / camera.zoom]);
+      context.beginPath();
+      const padding = 10 / camera.zoom;
+      for (const guide of action.alignment.guides) {
+        if (guide.axis === 'x') {
+          context.moveTo(guide.position, guide.from - padding);
+          context.lineTo(guide.position, guide.to + padding);
+        } else {
+          context.moveTo(guide.from - padding, guide.position);
+          context.lineTo(guide.to + padding, guide.position);
+        }
+      }
+      context.stroke();
+      context.restore();
+    }
+    context.restore();
+    for (const id of selected) {
+      const object = objects.get(id);
+      if (!object) continue;
+      const box = objectBounds(object, objects, camera.zoom);
+      if (intersects(box, view)) {
+        drawSelection(context, { ...toScreen(box, camera), width: box.width * camera.zoom, height: box.height * camera.zoom }, canEdit && selected.size === 1 && canResize(object));
+      }
+    }
+    if (action?.kind === 'marquee') {
+      const box = dragBox(toScreen(action.start, camera), toScreen(action.end, camera));
+      context.fillStyle = '#007c7819';
+      context.strokeStyle = SELECTED;
+      context.lineWidth = 1;
+      context.fillRect(box.x, box.y, box.width, box.height);
+      context.strokeRect(box.x, box.y, box.width, box.height);
+    }
+    if (editor.current && editing.current) {
+      const original = editing.current.object;
+      const object = objects.get(original.id) ?? original;
+      const style = editorStyle(object, camera, objects, { width, height });
+      editor.current.style.left = `${style.left}px`;
+      editor.current.style.top = `${style.top}px`;
+      editor.current.style.width = `${style.width}px`;
+      editor.current.style.height = `${style.height}px`;
+      editor.current.style.padding = `${style.padding}px`;
+      editor.current.style.fontSize = `${style.fontSize}px`;
+    }
+    if (damage) context.restore();
+    return tiles;
+  }
+
+  function reportViewCenter(camera: Viewport) {
+    const update = current.current.onViewCenter;
+    const { width, height } = dimensions.current;
+    if (!update || !width || !height) return;
+    const point = toWorld({ x: width / 2, y: height / 2 }, camera);
+    const previous = reportedCenter.current;
+    if (previous?.x === point.x && previous.y === point.y && previous.zoom === camera.zoom) return;
+    reportedCenter.current = { ...point, zoom: camera.zoom };
+    update(point, camera.zoom);
+  }
+
+  function drawLasers(context: CanvasRenderingContext2D, trails: VisibleLaserTrail[], camera: Viewport, now: number, view: Box) {
+    let ink: Box | null = null;
+    const reduce = (motionPreference.current ??= window.matchMedia('(prefers-reduced-motion: reduce)')).matches;
+    context.save();
+    context.lineWidth = 5;
+    context.lineCap = 'round';
+    context.lineJoin = 'round';
+    for (const trail of trails) {
+      const points = trail.points.map(point => toScreen(point, camera));
+      const first = points[0];
+      if (!first) continue;
+      let left = first.x, top = first.y, right = first.x, bottom = first.y;
+      for (const { x, y } of points) {
+        left = Math.min(left, x); top = Math.min(top, y); right = Math.max(right, x); bottom = Math.max(bottom, y);
+      }
+      const region = { x: left - 4, y: top - 4, width: right - left + 8, height: bottom - top + 8 };
+      if (!intersects(view, region)) continue;
+      ink = unionBoxes(ink, region);
+      context.globalAlpha = reduce ? .85 : laserTrailOpacity(trail, now);
+      context.beginPath();
+      if (points.length === 1) {
+        context.fillStyle = trail.color;
+        context.arc(first.x, first.y, 3, 0, 2 * Math.PI);
+        context.fill();
+      } else {
+        context.strokeStyle = trail.color;
+        context.moveTo(first.x, first.y);
+        for (let index = 1; index < points.length; index++) context.lineTo(points[index].x, points[index].y);
+        context.stroke();
+      }
+    }
+    context.restore();
+    return ink;
+  }
+
+  function unionBoxes(first: Box | null, second: Box | null) {
+    if (!first || !second) return first ?? second;
+    return dragBox({ x: Math.min(first.x, second.x), y: Math.min(first.y, second.y) },
+      { x: Math.max(first.x + first.width, second.x + second.width), y: Math.max(first.y + first.height, second.y + second.height) });
+  }
+
+  function stableOverview(camera: Viewport) {
+    return camera.zoom <= OVERVIEW_ZOOM && orderedObjects.current.length >= 300 && !!overview.current
+      && !interaction.current && activePointer.current === null && !touchGesture.current.navigating && !editing.current
+      && !cameraMotion.current && !focusedFrame.current && !current.current.navigationFrame && !mindMapBranches.current.length
+      && !current.current.syncedCopies?.size;
+  }
+
+  function clipPreviousOverview(damage: Box, camera: Viewport) {
+    const previous = lastOverviewPaint.current;
+    const { gridStyle, background, selectedIds, canEdit } = current.current;
+    if (!previous || !stableOverview(camera) || previous.tiles !== overview.current || previous.dimensions !== dimensions.current
+      || previous.camera.x !== camera.x || previous.camera.y !== camera.y || previous.camera.zoom !== camera.zoom
+      || previous.gridStyle !== gridStyle || previous.background !== background || previous.selectedIds !== selectedIds
+      || previous.canEdit !== canEdit) return undefined;
+    return overviewDamageClip(damage, camera, dimensions.current);
+  }
+
+  function render(now: number) {
+    pendingFrame.current = 0;
+    const motion = cameraMotion.current;
+    if (motion) {
+      const progress = clamp((now - motion.start) / CAMERA_DURATION[motion.kind], 0, 1);
+      const eased = 1 - (1 - progress) ** 3;
+      viewport.current = limitNavigation({
+        x: motion.from.x + (motion.to.x - motion.from.x) * eased,
+        y: motion.from.y + (motion.to.y - motion.from.y) * eased,
+        zoom: motion.from.zoom + (motion.to.zoom - motion.from.zoom) * eased,
+      });
+      if (progress === 1) cameraMotion.current = null;
+      else requestDraw(false);
+    }
+    const camera = viewport.current;
+    if (touchGesture.current.zoomDirty) {
+      touchGesture.current.zoomDirty = false;
+      if (!motion) current.current.onZoomChange?.(camera.zoom);
+    }
+    if (sceneDirty.current || motion) {
+      const context = surface.current?.getContext('2d');
+      const requestedPaint = sceneDirty.current;
+      sceneDirty.current = null;
+      if (context) {
+        const damage = !motion && requestedPaint && requestedPaint !== 'full' ? clipPreviousOverview(requestedPaint, camera) : undefined;
+        const tiles = drawScene(context, camera, damage);
+        const { gridStyle, background, selectedIds, canEdit } = current.current;
+        lastOverviewPaint.current = tiles && stableOverview(camera) ? {
+          tiles, camera: { ...camera }, dimensions: dimensions.current, gridStyle, background, selectedIds, canEdit,
+        } : null;
+        if (motion?.kind !== 'follow' || !cameraMotion.current) reportViewCenter(camera);
+        const map = minimap.current;
+        if (map) {
+          const { width, height } = dimensions.current;
+          if (width && height) map.setViewport({ ...toWorld({ x: 0, y: 0 }, camera), width: width / camera.zoom, height: height / camera.zoom });
+        }
+      }
+    }
+    const { peers, showCursors, laserOverlay } = current.current;
+    const paintCursors = showCursors !== false && peers.some(peer => peer.active !== false);
+    if (laserOverlay?.trails.length) laserOverlay.trails = pruneLaserTrails(laserOverlay.trails, now);
+    if (localLaser.current.length) localLaser.current = pruneLaserTrails(localLaser.current, now);
+    const paintLasers = Boolean(laserOverlay?.trails.length || localLaser.current.length);
+    if (!paintCursors && !paintLasers && !cursorInk.current) return;
+    const overlay = cursorSurface.current?.getContext('2d');
+    if (!overlay) return;
+    const { width, height, ratio } = dimensions.current;
+    overlay.setTransform(ratio, 0, 0, ratio, 0, 0);
+    const ink = cursorInk.current;
+    if (ink) overlay.clearRect(Math.floor(ink.x), Math.floor(ink.y), Math.ceil(ink.width) + 1, Math.ceil(ink.height) + 1);
+    if (paintCursors) {
+      const drawn = drawPeers(overlay, camera, width, height, ratio, peers);
+      cursorInk.current = drawn.ink;
+      if (drawn.moving) requestDraw(false);
+    } else {
+      cursorInk.current = null;
+      remoteCursors.current.clear();
+      cursorSprites.current.clear();
+      cursorStamps.current.clear();
+    }
+    if (paintLasers) {
+      const view = { x: 0, y: 0, width, height };
+      const trails = laserOverlay?.trails.length ? [...laserOverlay.trails, ...localLaser.current] : localLaser.current;
+      cursorInk.current = unionBoxes(cursorInk.current, drawLasers(overlay, trails, camera, now, view));
+      requestDraw(false);
+    }
+  }
+
+  function requestDraw(scene = true) {
+    if (scene) sceneDirty.current = 'full';
+    if (!pendingFrame.current) pendingFrame.current = requestAnimationFrame(render);
+  }
+
+  function requestOverviewDraw(damage: Box) {
+    if (sceneDirty.current === 'full') return;
+    sceneDirty.current = unionBoxes(sceneDirty.current, damage);
+    requestDraw(false);
+  }
+
+  function limitNavigation(view: Viewport) {
+    const frame = current.current.navigationFrame;
+    return frame ? constrainFrameCamera(view, frame, dimensions.current) : view;
+  }
+
+  function navigationMinimumZoom(fallback: number) {
+    const frame = current.current.navigationFrame;
+    return frame ? frameLockMinimumZoom(frame, dimensions.current) ?? fallback : fallback;
+  }
+
+  function setCamera(view: Viewport, kind?: CameraMotionKind) {
+    const next = limitNavigation(view);
+    if (kind && current.current.navigationFrame) {
+      const target = cameraTarget(kind);
+      if (target.x === next.x && target.y === next.y && target.zoom === next.zoom) return;
+    }
+    const previousZoom = cameraMotion.current?.to.zoom ?? viewport.current.zoom;
+    if (kind && !(motionPreference.current ??= window.matchMedia('(prefers-reduced-motion: reduce)')).matches) {
+      cameraMotion.current = { start: performance.now(), from: viewport.current, to: next, kind };
+    } else {
+      cameraMotion.current = null;
+      viewport.current = next;
+    }
+    if (!kind || kind === 'command' || previousZoom !== next.zoom) current.current.onZoomChange?.(next.zoom);
+    requestDraw();
+  }
+
+  function navigateMinimap(point: Vector) {
+    manualNavigation();
+    const { width, height } = dimensions.current;
+    const { zoom } = viewport.current;
+    setCamera({ x: width / 2 - point.x * zoom, y: height / 2 - point.y * zoom, zoom });
+  }
+
+  function fit(toScale?: number, animate = false) {
+    const { width, height } = dimensions.current;
+    const frame = current.current.navigationFrame;
+    if (frame) {
+      const minimum = frameLockMinimumZoom(frame, dimensions.current);
+      if (minimum === undefined) return;
+      const zoom = Math.max(minimum, toScale ?? minimum);
+      setCamera({ x: width / 2 - (frame.x + frame.w / 2) * zoom, y: height / 2 - (frame.y + frame.h / 2) * zoom, zoom },
+        animate ? 'command' : undefined);
+      return;
+    }
+    let first = true;
+    let left = 0;
+    let top = 0;
+    let right = 0;
+    let bottom = 0;
+    for (const object of orderedObjects.current) {
+      const box = objectBounds(object, objectsById.current);
+      left = first ? box.x : Math.min(left, box.x);
+      top = first ? box.y : Math.min(top, box.y);
+      right = first ? box.x + box.width : Math.max(right, box.x + box.width);
+      bottom = first ? box.y + box.height : Math.max(bottom, box.y + box.height);
+      first = false;
+    }
+    const zoom = toScale ?? clamp(Math.min((width - 160) / Math.max(1, right - left), (height - 150) / Math.max(1, bottom - top)), MIN_ZOOM, 1);
+    setCamera({ x: width / 2 - (left + right) * zoom / 2, y: height / 2 - (top + bottom) * zoom / 2, zoom }, animate ? 'command' : undefined);
+  }
+
+  function focusFrame(target: FrameBounds, animate: boolean) {
+    const { width, height } = dimensions.current;
+    if (!width || !height) return;
+    const frame = dragBox(target, { x: target.x + target.w, y: target.y + target.h });
+    const horizontalSpace = Math.min(82, width * 0.12);
+    const topSpace = Math.min(48, height * 0.12);
+    const bottomSpace = Math.min(90, height * 0.27);
+    const visibleHeight = height - topSpace - bottomSpace;
+    const zoom = clamp(Math.min((width - horizontalSpace * 2) / Math.max(1, frame.width), visibleHeight / Math.max(1, frame.height)), MIN_FRAME_ZOOM, MAX_ZOOM);
+    setCamera({
+      x: width / 2 - (frame.x + frame.width / 2) * zoom,
+      y: topSpace + visibleHeight / 2 - (frame.y + frame.height / 2) * zoom,
+      zoom,
+    }, animate ? 'command' : undefined);
+  }
+
+  function centerObject(target: FrameBounds) {
+    const { width, height } = dimensions.current;
+    if (!width || !height) return;
+    const frame = dragBox(target, { x: target.x + target.w, y: target.y + target.h });
+    const horizontalSpace = Math.min(80, width * 0.12);
+    const verticalSpace = Math.min(70, height * 0.12);
+    const fitScale = Math.min((width - horizontalSpace * 2) / Math.max(1, frame.width), (height - verticalSpace * 2) / Math.max(1, frame.height));
+    const zoom = clamp(Math.min(fitScale, Math.max(1, viewport.current.zoom)), MIN_FRAME_ZOOM, MAX_ZOOM);
+    setCamera({
+      x: width / 2 - (frame.x + frame.width / 2) * zoom,
+      y: height / 2 - (frame.y + frame.height / 2) * zoom,
+      zoom,
+    }, 'command');
+  }
+
+  function followView(target: Viewport, animate: boolean) {
+    if (current.current.navigationFrame) return false;
+    const { width, height } = dimensions.current;
+    const { x, y, zoom } = target;
+    if (!width || !height || activePointer.current !== null || touchGesture.current.navigating || !Number.isFinite(x) || !Number.isFinite(y)
+      || !Number.isFinite(zoom) || zoom < MIN_FRAME_ZOOM || zoom > MAX_ZOOM) return false;
+    const camera = cameraTarget('follow');
+    const next = { x: width / 2 - x * zoom, y: height / 2 - y * zoom, zoom };
+    if (!Number.isFinite(next.x) || !Number.isFinite(next.y)) return false;
+    if (camera.x !== next.x || camera.y !== next.y || camera.zoom !== next.zoom) {
+      setCamera(next, animate ? 'follow' : undefined);
+    } else if (cameraMotion.current?.kind !== 'follow') stopCameraMotion();
+    return true;
+  }
+
+  function cameraTarget(kind: CameraMotionKind) {
+    return cameraMotion.current?.kind === kind ? cameraMotion.current.to : viewport.current;
+  }
+
+  function zoomAt(point: Vector, amount: number, kind: CameraMotionKind) {
+    const camera = cameraTarget(kind);
+    const world = toWorld(point, camera);
+    const zoom = clamp(camera.zoom * amount, navigationMinimumZoom(MIN_ZOOM), MAX_ZOOM);
+    if (zoom === camera.zoom) return;
+    setCamera({ x: point.x - world.x * zoom, y: point.y - world.y * zoom, zoom }, kind);
+  }
+
+  function stopCameraMotion() {
+    if (!cameraMotion.current) return;
+    cameraMotion.current = null;
+    current.current.onZoomChange?.(viewport.current.zoom);
+  }
+
+  function manualNavigation() {
+    if (cameraMotion.current?.kind === 'follow') {
+      stopCameraMotion();
+      requestDraw();
+    }
+    current.current.onManualNavigate?.();
+  }
+
+  useEffect(() => {
+    const previous = previousObjects.current;
+    const next = props.objects;
+    const indices = positionChangeIndices(props.positionChanges, previous, next);
+    const orderChanged = indices === undefined && (next.length !== previous.length
+      || next.some((object, index) => !sameObjectOrder(previous[index], object)));
+    const { width, height } = dimensions.current;
+    let needsDraw = orderChanged || !width || !height || !receivedObjects.current
+      || !!interaction.current || !!editing.current || !!cameraMotion.current || !!focusedFrame.current
+      || anchoredLines.current > 0 || mindMapBranches.current.length > 0;
+    const view = needsDraw ? null : sceneView(viewport.current, width, height);
+    let captureDamage = !!view && !!lastOverviewPaint.current && stableOverview(viewport.current) && sceneDirty.current !== 'full';
+    let tileDamage: Box | null = null;
+    let mindMapChanged = orderChanged;
+    let laneTopologyChanged = orderChanged;
+    if (orderChanged) {
+      overview.current = undefined;
+      const ordered = [...next].sort(orderObjects);
+      orderedObjects.current = ordered;
+      orderedIndices.current.clear();
+      objectsById.current.clear();
+      objectGroups.current.clear();
+      mirrorsBySource.current.clear();
+      anchoredLines.current = 0;
+      ordered.forEach((object, index) => {
+        orderedIndices.current.set(object.id, index);
+        objectsById.current.set(object.id, object);
+        addGroupMember(object);
+        if (isCardMirror(object)) changeMirrorIndex(object.cardMirrorOf, object.id, true);
+        if (hasAnchors(object)) anchoredLines.current++;
+      });
+    } else {
+      const count = indices?.length ?? next.length;
+      for (let step = 0; step < count; step += 1) {
+        const index = indices?.[step] ?? step;
+        const object = next[index];
+        const before = previous[index];
+        if (object === before) continue;
+        let selectionNeedsDraw = (captureDamage || (!!view && !needsDraw)) && props.selectedIds.includes(object.id);
+        if (selectionNeedsDraw && captureDamage) {
+          if (view && indices && props.selectedIds.length === 1 && lastOverviewPaint.current?.selectedIds === props.selectedIds
+            && (object.type === 'sticky' || object.type === 'rect' || object.type === 'ellipse')
+            && !object.groupId && !object.frameParentId && !object.linkUrl && !props.linkedCopyIds?.has(object.id)) {
+            const { zoom } = viewport.current;
+            // The selection is painted in screen space and can extend beyond the object's tile.
+            const oldOutline = selectionDamageBox(before, zoom, props.canEdit);
+            const newOutline = selectionDamageBox(object, zoom, props.canEdit);
+            const oldVisible = intersects(oldOutline, view);
+            const newVisible = intersects(newOutline, view);
+            if (oldVisible) tileDamage = unionBoxes(tileDamage, oldOutline);
+            if (newVisible) tileDamage = unionBoxes(tileDamage, newOutline);
+            selectionNeedsDraw = oldVisible || newVisible;
+          } else captureDamage = false;
+        }
+        if (view && !needsDraw && (selectionNeedsDraw || !offscreenShape(before, view) || !offscreenShape(object, view))) needsDraw = true;
+        if (object.type === 'card') {
+          const previousSourceId = isCardMirror(before) ? before.cardMirrorOf : undefined;
+          const sourceId = isCardMirror(object) ? object.cardMirrorOf : undefined;
+          if (previousSourceId !== sourceId) {
+            if (previousSourceId !== undefined) changeMirrorIndex(previousSourceId, object.id, false);
+            if (sourceId !== undefined) changeMirrorIndex(sourceId, object.id, true);
+          }
+          const mirrors = mirrorsBySource.current.get(object.id);
+          if (view && !needsDraw && mirrors && cardMirrorContentChanged(before, object)) {
+            for (const id of mirrors) {
+              const mirror = objectsById.current.get(id);
+              if (mirror && intersects(bounds(mirror), view)) { needsDraw = true; break; }
+            }
+          }
+        }
+        if (before.mindMapParentId !== object.mindMapParentId) mindMapChanged = true;
+        if (!laneTopologyChanged && connectionLanePair(before) !== connectionLanePair(object)) laneTopologyChanged = true;
+        if (before.fromId !== object.fromId || before.toId !== object.toId) {
+          anchoredLines.current += Number(hasAnchors(object)) - Number(hasAnchors(before));
+        }
+        if (before.groupId !== object.groupId || before.locked !== object.locked) {
+          removeGroupMember(before);
+          addGroupMember(object);
+        }
+        if (overview.current) {
+          if (!canTile(object)) {
+            overview.current = null;
+            captureDamage = false;
+            needsDraw = true;
+          } else if (object.x !== before.x || object.y !== before.y || object.w !== before.w || object.h !== before.h
+            || object.opacity !== before.opacity || distantFill(object, OVERVIEW_ZOOM) !== distantFill(before, OVERVIEW_ZOOM)) {
+            const beforeDamage = updateOverview(overview.current, before, false, captureDamage);
+            const afterDamage = updateOverview(overview.current, object, true, captureDamage);
+            if (view && beforeDamage && intersects(beforeDamage, view)) tileDamage = unionBoxes(tileDamage, beforeDamage);
+            if (view && afterDamage && intersects(afterDamage, view)) tileDamage = unionBoxes(tileDamage, afterDamage);
+          }
+        } else if (overview.current === null && !canTile(before) && canTile(object)) {
+          overview.current = undefined;
+          needsDraw = true;
+        }
+        objectsById.current.set(object.id, object);
+        const position = orderedIndices.current.get(object.id);
+        if (position !== undefined) orderedObjects.current[position] = object;
+      }
+    }
+    if (laneTopologyChanged) {
+      invalidateConnectionLanes(objectsById.current);
+      captureDamage = false;
+      needsDraw = true;
+    }
+    if (mindMapChanged) {
+      mindMapBranches.current = deriveMindMapBranches(next);
+      captureDamage = false;
+      needsDraw = true;
+    }
+    previousObjects.current = next;
+    const activeEdit = editing.current;
+    if (activeEdit && (lineObject(activeEdit.object) || activeEdit.object.type === 'card') && !hasEditableTextTarget(activeEdit.object)) stopEditing(false);
+    if (props.objects.length && !receivedObjects.current && dimensions.current.width) {
+      receivedObjects.current = true;
+      const command = current.current.cameraCommand;
+      const hasCameraTarget = command?.action === 'follow' || command?.action === 'start'
+        ? command.view : command?.bounds && (command.action === 'center' || command.action === 'focus');
+      if (!hasCameraTarget) fit();
+    }
+    const alreadyPartial = sceneDirty.current !== null && sceneDirty.current !== 'full';
+    if (captureDamage && tileDamage && (needsDraw || alreadyPartial)) requestOverviewDraw(tileDamage);
+    else if (needsDraw) requestDraw();
+  }, [props.objects]);
+
+  useLayoutEffect(() => {
+    if (editing.current && props.linkedCopyIds?.has(editing.current.object.id)) stopEditing(false);
+    const previous = previousCopyContent.current;
+    const next = props.syncedCopies;
+    previousCopyContent.current = next;
+    if (overview.current) {
+      for (const id of new Set([...(previous?.keys() ?? []), ...(next?.keys() ?? [])])) {
+        if (previous?.get(id) === next?.get(id)) continue;
+        const placed = objectsById.current.get(id);
+        if (placed) updateOverview(overview.current, placed, true);
+      }
+    }
+    requestDraw();
+  }, [props.syncedCopies, props.linkedCopyIds]);
+
+  useEffect(() => {
+    const canvas = surface.current;
+    if (!canvas) return;
+    const resize = () => {
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      const ratio = Math.min(window.devicePixelRatio || 1, 2);
+      const previous = dimensions.current;
+      if (previous.width === width && previous.height === height && previous.ratio === ratio) return;
+      dimensions.current = { width, height, ratio };
+      canvas.width = Math.round(width * ratio);
+      canvas.height = Math.round(height * ratio);
+      if (cursorSurface.current) {
+        cursorSurface.current.width = canvas.width;
+        cursorSurface.current.height = canvas.height;
+      }
+      if (current.current.navigationFrame) {
+        if (!width || !height) return;
+        if (previous.width && previous.height) setCamera({
+          ...viewport.current, x: viewport.current.x + (width - previous.width) / 2, y: viewport.current.y + (height - previous.height) / 2,
+        });
+        else fit();
+        resetCameraGesture(canvas);
+        return;
+      }
+      if (focusedFrame.current) {
+        focusFrame(focusedFrame.current, false);
+        return;
+      }
+      const cameraCommand = current.current.cameraCommand;
+      if (cameraCommand?.action === 'center' && cameraCommand.bounds
+        && (!previous.width || !previous.height || cameraMotion.current?.kind === 'command')) {
+        centerObject(cameraCommand.bounds);
+        return;
+      }
+      if (previous.width && previous.height) {
+        const x = (width - previous.width) / 2;
+        const y = (height - previous.height) / 2;
+        const motion = cameraMotion.current;
+        if (motion?.kind === 'follow' && width && height) {
+          const shift = (camera: Viewport) => ({ ...camera, x: camera.x + x, y: camera.y + y });
+          motion.from = shift(motion.from);
+          motion.to = shift(motion.to);
+        } else stopCameraMotion();
+        viewport.current.x += x;
+        viewport.current.y += y;
+      } else {
+        receivedObjects.current = orderedObjects.current.length > 0;
+        if ((cameraCommand?.action !== 'follow' && cameraCommand?.action !== 'start') || !cameraCommand.view || !followView(cameraCommand.view, false)) fit();
+      }
+      if (touchGesture.current.navigating) rebaseTouchGesture(canvas);
+      requestDraw();
+    };
+    const wheel = (event: WheelEvent) => {
+      event.preventDefault();
+      if (activePointer.current !== null || touchGesture.current.navigating || (!event.deltaX && !event.deltaY)) return;
+      manualNavigation();
+      const multiplier = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? dimensions.current.height : 1;
+      if (event.ctrlKey || event.metaKey || event.altKey) {
+        const bounds = canvas.getBoundingClientRect();
+        const delta = clamp(event.deltaY * multiplier, -200, 200);
+        zoomAt({ x: event.clientX - bounds.left, y: event.clientY - bounds.top }, Math.exp(-delta * 0.009), 'wheel');
+      } else {
+        const camera = cameraTarget('wheel');
+        const dx = (event.shiftKey && !event.deltaX ? event.deltaY : event.deltaX) * multiplier;
+        const dy = (!event.shiftKey || event.deltaX ? event.deltaY : 0) * multiplier;
+        if (dx || dy) setCamera({ ...camera, x: camera.x - dx, y: camera.y - dy }, 'wheel');
+      }
+    };
+    const observer = new ResizeObserver(resize);
+    observer.observe(canvas);
+    canvas.addEventListener('wheel', wheel, { passive: false });
+    resize();
+    return () => {
+      observer.disconnect();
+      canvas.removeEventListener('wheel', wheel);
+      cancelAnimationFrame(pendingFrame.current);
+      pendingFrame.current = 0;
+    };
+  }, []);
+
+  useEffect(() => {
+    requestDraw();
+  }, [props.selectedIds, props.gridStyle, props.background, props.showMinimap, props.showShapeDimensions, props.canEdit, props.color, props.shape]);
+
+  useEffect(() => {
+    if (interaction.current?.kind === 'erase' && (props.tool !== 'eraser' || !props.canEdit)) {
+      interaction.current = null;
+      requestDraw();
+    }
+    if (!props.canEdit && editing.current) stopEditing(false);
+  }, [props.tool, props.canEdit]);
+
+  useEffect(() => {
+    requestDraw(false);
+  }, [props.peers, props.showCursors]);
+
+  useEffect(() => {
+    const overlay = props.laserOverlay;
+    if (!overlay) return;
+    overlay.repaint = () => requestDraw(false);
+    return () => { overlay.repaint = undefined; };
+  }, [props.laserOverlay]);
+
+  useEffect(() => {
+    if (props.tool === 'laser' && props.canLaser) return;
+    if (interaction.current?.kind === 'laser') interaction.current = null;
+    if (usedLaser.current) clearLocalLaser();
+  }, [props.tool, props.canLaser]);
+
+  useEffect(() => {
+    const command = props.cameraCommand;
+    if (!command) return;
+    if (command.action === 'focus') {
+      if (command.bounds) {
+        focusedFrame.current = props.navigationFrame ? null : command.bounds;
+        focusFrame(command.bounds, true);
+      }
+      return;
+    }
+    focusedFrame.current = null;
+    if (command.action === 'follow' || command.action === 'start') {
+      if (command.view) followView(command.view, command.action === 'follow');
+      return;
+    }
+    if (command.action === 'center') {
+      if (command.bounds) centerObject(command.bounds);
+      return;
+    }
+    const { width, height } = dimensions.current;
+    if (command.action === 'fit') fit(undefined, true);
+    else if (command.action === 'reset') fit(1, true);
+    else zoomAt({ x: width / 2, y: height / 2 }, command.action === 'in' ? 1.2 : 1 / 1.2, 'command');
+  }, [props.cameraCommand]);
+
+  useLayoutEffect(() => {
+    const previous = appliedNavigationFrame.current;
+    const frame = props.navigationFrame;
+    appliedNavigationFrame.current = frame;
+    if (!previous && !frame) return;
+    if (previous && frame && previous.id === frame.id && previous.x === frame.x && previous.y === frame.y && previous.w === frame.w && previous.h === frame.h) return;
+    focusedFrame.current = null;
+    if (frame) {
+      if (previous?.id === frame.id) setCamera(viewport.current);
+      else fit();
+    } else stopCameraMotion();
+    const canvas = surface.current;
+    if (canvas) resetCameraGesture(canvas);
+    requestDraw();
+  }, [props.navigationFrame]);
+
+  useEffect(() => {
+    const id = props.nodeToEdit;
+    if (!id || id === editedRequest.current || !props.canEdit) return;
+    const object = objectsById.current.get(id);
+    if (!isMindMapNode(object)) return;
+    editedRequest.current = id;
+    manualNavigation();
+    const { width, height } = dimensions.current;
+    const camera = viewport.current;
+    const topLeft = toScreen(object, camera);
+    const bottomRight = toScreen({ x: object.x + object.w, y: object.y + object.h }, camera);
+    if (camera.zoom < 0.6 || topLeft.x < 16 || topLeft.y < 16 || bottomRight.x > width - 16 || bottomRight.y > height - 16) centerObject(object);
+    beginEditing(object);
+  }, [props.nodeToEdit, props.objects, props.canEdit]);
+
+  useEffect(() => {
+    if (!edit || !editor.current) return;
+    editor.current.focus();
+    editor.current.select();
+    requestDraw();
+  }, [edit?.object.id]);
+
+  function localPoint(event: { clientX: number; clientY: number }, canvas: HTMLCanvasElement) {
+    const box = canvas.getBoundingClientRect();
+    return { x: event.clientX - box.left, y: event.clientY - box.top };
+  }
+
+  function hitTest(point: Vector, omitLines = false, omitStrokes = false) {
+    const objects = orderedObjects.current;
+    const context = surface.current?.getContext('2d');
+    for (let index = objects.length - 1; index >= 0; index -= 1) {
+      const object = objects[index];
+      if (omitStrokes && object.type === 'pen') continue;
+      if (omitLines && (lineObject(object) || object.type === 'pen' || object.type === 'frame')) continue;
+      if (hitObject(object, point, viewport.current.zoom, objectsById.current, context)) return object;
+    }
+    return undefined;
+  }
+
+  function addGroupMember(object: BoardObject) {
+    if (!object.groupId) return;
+    let group = objectGroups.current.get(object.groupId);
+    if (!group) {
+      group = { members: new Set(), lockedMembers: 0 };
+      objectGroups.current.set(object.groupId, group);
+    }
+    group.members.add(object.id);
+    if (object.locked) group.lockedMembers += 1;
+  }
+
+  function removeGroupMember(object: BoardObject) {
+    if (!object.groupId) return;
+    const group = objectGroups.current.get(object.groupId);
+    if (!group?.members.delete(object.id)) return;
+    if (object.locked) group.lockedMembers -= 1;
+    if (!group.members.size) objectGroups.current.delete(object.groupId);
+  }
+
+  function changeMirrorIndex(sourceId: string, mirrorId: string, add: boolean) {
+    const mirrors = mirrorsBySource.current.get(sourceId);
+    if (add) {
+      if (mirrors) mirrors.add(mirrorId);
+      else mirrorsBySource.current.set(sourceId, new Set([mirrorId]));
+    } else if (mirrors?.delete(mirrorId) && !mirrors.size) mirrorsBySource.current.delete(sourceId);
+  }
+
+  function canMove(object: BoardObject) {
+    if (object.locked) return false;
+    return !object.groupId || (!layoutLockedGroups.has(object.groupId) && !objectGroups.current.get(object.groupId)?.lockedMembers);
+  }
+
+  function alignmentForSelection(ids: string[]) {
+    const excluded = new Set(ids);
+    const isAnchor = (object: BoardObject) => object.type !== 'pen' && !lineObject(object);
+    const selected = ids.flatMap(id => {
+      const object = objectsById.current.get(id);
+      return object && isAnchor(object) && canMove(object) ? [object] : [];
+    });
+    if (!selected.length) return undefined;
+    const x = Math.min(...selected.map(object => object.x));
+    const y = Math.min(...selected.map(object => object.y));
+    const w = Math.max(...selected.map(object => object.x + object.w)) - x;
+    const h = Math.max(...selected.map(object => object.y + object.h)) - y;
+    const camera = viewport.current;
+    const { width, height } = dimensions.current;
+    const view = { ...toWorld({ x: -20, y: -20 }, camera), width: (width + 40) / camera.zoom, height: (height + 40) / camera.zoom };
+    const candidates = orderedObjects.current.filter(object => !excluded.has(object.id) && isAnchor(object) && intersects(bounds(object), view));
+    if (!candidates.length) return undefined;
+    return { box: { x, y, w, h }, targets: buildAlignmentTargets(candidates), guides: [] };
+  }
+
+  function canErase(object: BoardObject | undefined): object is BoardObject {
+    return object?.type === 'pen' && Boolean(object.points?.length) && object.strokeWidth !== 0 && object.opacity !== 0 && canMove(object);
+  }
+
+  function placeEraserCursor(point?: Vector) {
+    const cursor = eraserCursor.current;
+    if (!cursor) return;
+    cursor.hidden = !point;
+    if (point) cursor.style.transform = `translate(${point.x - ERASER_RADIUS}px, ${point.y - ERASER_RADIUS}px)`;
+  }
+
+  function sweepEraser(action: Extract<Interaction, { kind: 'erase' }>, end: Vector) {
+    const start = action.end;
+    const { zoom } = viewport.current;
+    action.end = end;
+    action.dragged ||= distance(action.start, end) * zoom > 4;
+    const sweep = dragBox(start, end);
+    const previousCount = action.hits.size;
+    for (const id of action.candidates) {
+      if (action.hits.size >= MAX_INTERACTION_CHANGES) break;
+      if (action.hits.has(id)) continue;
+      const object = objectsById.current.get(id);
+      if (canErase(object) && sweptStrokeHit(object, start, end, sweep, zoom)) action.hits.set(id, object);
+    }
+    if (action.hits.size !== previousCount) requestDraw();
+  }
+
+  function selectTarget(target: BoardObject, selectedIds: string[], toggle: boolean) {
+    const members = target.groupId ? objectGroups.current.get(target.groupId)?.members : undefined;
+    if (!members || members.size < 2) {
+      const selected = selectedIds.includes(target.id);
+      if (!toggle) return selected ? selectedIds : [target.id];
+      return selected ? selectedIds.filter((id) => id !== target.id) : [...selectedIds, target.id];
+    }
+    const selected = new Set(selectedIds);
+    const entireGroupSelected = [...members].every((id) => selected.has(id));
+    if (!toggle) return entireGroupSelected ? selectedIds : [...members];
+    return entireGroupSelected ? selectedIds.filter((id) => !members.has(id)) : [...new Set([...selectedIds, ...members])];
+  }
+
+  function expandGroups(objects: BoardObject[], selectedIds: string[]) {
+    const selection = new Set(selectedIds);
+    const expanded = new Set<string>();
+    for (const object of objects) {
+      selection.add(object.id);
+      const group = object.groupId;
+      if (!group || expanded.has(group)) continue;
+      expanded.add(group);
+      for (const id of objectGroups.current.get(group)?.members ?? []) selection.add(id);
+    }
+    return [...selection];
+  }
+
+  function prepareFrameMove(ids: string[], nestingFrame?: BoardObject) {
+    if (!nestingFrame && !ids.some(id => objectsById.current.get(id)?.type === 'frame')) return undefined;
+    const layoutObjects = current.current.layoutObjects ?? previousObjects.current;
+    const selected = new Set(ids);
+    if (!nestingFrame && !layoutObjects.some(object => object.frameParentId && selected.has(object.frameParentId))) return undefined;
+    const hidden = current.current.layoutObjects ? hiddenMembersOfSelectedGroups(layoutObjects, previousObjects.current, ids) : [];
+    return frameMoveSelection(layoutObjects, hidden.length ? [...ids, ...hidden.map(object => object.id)] : ids);
+  }
+
+  function frameAtDrop(frame: BoardObject, dx: number, dy: number) {
+    const x = frame.x + dx;
+    const y = frame.y + dy;
+    let parent: BoardObject | undefined;
+    for (const candidate of frameParentCandidates(previousObjects.current, frame.id)) {
+      if (candidate.w < frame.w || candidate.h < frame.h || (candidate.w === frame.w && candidate.h === frame.h)) continue;
+      if (x < candidate.x || y < candidate.y || x + frame.w > candidate.x + candidate.w || y + frame.h > candidate.y + candidate.h) continue;
+      if (!parent || candidate.w * candidate.h < parent.w * parent.h) parent = candidate;
+    }
+    return parent?.id ?? null;
+  }
+
+  function moveSelection(ids: string[], dx: number, dy: number, prepared?: ReturnType<typeof frameMoveSelection>, nesting?: { frame: BoardObject; parentId: string | null }) {
+    const { onOperation, onOperations, layoutObjects } = current.current;
+    const layout = prepared ?? prepareFrameMove(ids);
+    if (layout) {
+      if (!layout.ok) return current.current.onInteractionError?.(layout.error.message);
+      const translation = frameTranslation(layout.objects, { x: dx, y: dy });
+      if (!translation.ok) return current.current.onInteractionError?.(translation.error.message);
+      const operations: BoardOperation[] = translation.operations.map(operation => ({
+        id: crypto.randomUUID(), ...operation,
+        ...(nesting?.frame.id === operation.objectId && nesting.parentId !== (nesting.frame.frameParentId ?? null)
+          ? { patch: { ...operation.patch, frameParentId: nesting.parentId } } : {}),
+      }));
+      if (operations.length === 1) onOperation(operations[0]);
+      else if (operations.length && onOperations) onOperations(operations);
+      return;
+    }
+    const changes: { operation: BoardOperation; groupId?: string | null }[] = [];
+    const batches = new Map<string, BoardOperation[]>();
+    const visible = ids.flatMap(id => {
+      const object = objectsById.current.get(id);
+      return object ? [object] : [];
+    });
+    const hidden = layoutObjects ? hiddenMembersOfSelectedGroups(layoutObjects, previousObjects.current, ids) : [];
+    for (const object of [...visible, ...hidden]) {
+      if (!canMove(object)) continue;
+      const operation: BoardOperation = { id: crypto.randomUUID(), kind: 'update', objectId: object.id, patch: { x: object.x + dx, y: object.y + dy } };
+      changes.push({ operation, groupId: object.groupId });
+      if (onOperations && object.groupId) {
+        const batch = batches.get(object.groupId);
+        if (batch) batch.push(operation);
+        else batches.set(object.groupId, [operation]);
+      }
+    }
+    if (onOperations && changes.length <= MAX_INTERACTION_CHANGES && [...batches.values()].some((batch) => batch.length > 1)) {
+      onOperations(changes.map(({ operation }) => operation));
+      return;
+    }
+    const dispatched = new Set<string>();
+    for (const { operation, groupId } of changes) {
+      const batch = groupId ? batches.get(groupId) : undefined;
+      if (onOperations && groupId && batch && batch.length > 1) {
+        if (!dispatched.has(groupId)) {
+          dispatched.add(groupId);
+          onOperations(batch);
+        }
+      } else {
+        onOperation(operation);
+      }
+    }
+  }
+
+  function beginEditing(object: BoardObject) {
+    if (current.current.linkedCopyIds?.has(object.id)) return;
+    if (object.type === 'video') {
+      current.current.onVideoRequest?.(object, surface.current);
+      return;
+    }
+    if (object.type === 'chart') {
+      current.current.onChartRequest?.(object, surface.current);
+      return;
+    }
+    if (object.type === 'document') {
+      current.current.onDocumentRequest?.(object, surface.current);
+      return;
+    }
+    if (object.type === 'code') {
+      current.current.onCodeRequest?.(object, surface.current);
+      return;
+    }
+    if (!current.current.canEdit || object.locked) return;
+    if (object.type === 'image') {
+      current.current.onImageRequest?.(object);
+      return;
+    }
+    if (!canType(object)) return;
+    if (isCardMirror(object)) {
+      const source = cardMirrorSource(object, objectsById.current);
+      if (!source || source.locked) return;
+      object = resolveCardMirror(object, objectsById.current);
+    }
+    const next = { object, value: object.text ?? '' };
+    editing.current = next;
+    setEdit(next);
+  }
+
+  function hasEditableTextTarget(original: BoardObject) {
+    const latest = objectsById.current.get(original.id);
+    if (!latest || latest.locked || latest.type !== original.type) return false;
+    if (!isCardMirror(original)) return !isCardMirror(latest);
+    if (!isCardMirror(latest) || latest.cardMirrorOf !== original.cardMirrorOf) return false;
+    const source = cardMirrorSource(latest, objectsById.current);
+    return !!source && !source.locked;
+  }
+
+  function stopEditing(save: boolean) {
+    const active = editing.current;
+    if (!active) return;
+    editing.current = null;
+    setEdit(null);
+    requestDraw();
+    const { object, value } = active;
+    if (!save || !current.current.canEdit || (object.text ?? '') === value) return;
+    const guarded = lineObject(object) || object.type === 'card';
+    if (guarded && !hasEditableTextTarget(object)) return;
+    const patch = { text: value };
+    current.current.onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: object.id, patch,
+      ...(guarded ? { expectedText: object.text ?? null } : {}),
+    });
+  }
+
+  function clearLocalLaser() {
+    usedLaser.current = false;
+    localLaser.current = [];
+    current.current.onLaser?.(null);
+    requestDraw(false);
+  }
+
+  function showLocalLaser(points: Vector[], now: number) {
+    localLaser.current = updateLaserTrails(localLaser.current, [{ id: 'local', userId: '', color: '#e53964', points }], now);
+    requestDraw(false);
+  }
+
+  function sendLaser(action: Extract<Interaction, { kind: 'laser' }>, now: number, immediately = false) {
+    if (!action.dirty || (!immediately && now - action.lastSent < laserBatchInterval)) return;
+    current.current.onLaser?.(action.points);
+    action.lastSent = now;
+    action.dirty = false;
+    action.points = [action.last];
+  }
+
+  function touchMidpoint(first: Vector, second: Vector, canvas: HTMLCanvasElement) {
+    return localPoint({ clientX: (first.x + second.x) / 2, clientY: (first.y + second.y) / 2 }, canvas);
+  }
+
+  function rebaseTouchGesture(canvas: HTMLCanvasElement) {
+    const touch = touchGesture.current;
+    const points = touch.points.entries();
+    const first = points.next().value;
+    const second = points.next().value;
+    if (!first || !second) { touch.anchor = null; return; }
+    const camera = viewport.current;
+    touch.anchor = {
+      ids: [first[0], second[0]],
+      world: toWorld(touchMidpoint(first[1], second[1], canvas), camera),
+      separation: Math.max(1, distance(first[1], second[1])),
+      zoom: camera.zoom,
+    };
+  }
+
+  function resetCameraGesture(canvas: HTMLCanvasElement) {
+    const touch = touchGesture.current;
+    if (touch.navigating) {
+      rebaseTouchGesture(canvas);
+      return;
+    }
+    const pointer = activePointer.current;
+    if (pointer === null) return;
+    if (interaction.current?.kind === 'laser') clearLocalLaser();
+    activePointer.current = null;
+    interaction.current = null;
+    touch.points.delete(pointer);
+    touch.selection = null;
+    placeEraserCursor();
+    canvas.style.cursor = space.current ? 'grab' : toolCursor(current.current);
+    if (canvas.hasPointerCapture(pointer)) canvas.releasePointerCapture(pointer);
+  }
+
+  function updateTouchCamera(event: ReactPointerEvent<HTMLCanvasElement>, touch: TouchGesture) {
+    const anchor = touch.anchor;
+    if (!anchor?.ids.includes(event.pointerId)) return;
+    const first = touch.points.get(anchor.ids[0]);
+    const second = touch.points.get(anchor.ids[1]);
+    if (!first || !second) return;
+    const center = touchMidpoint(first, second, event.currentTarget);
+    const separation = Math.max(1, distance(first, second));
+    const zoom = clamp(anchor.zoom * separation / anchor.separation, navigationMinimumZoom(Math.min(anchor.zoom, MIN_ZOOM)), MAX_ZOOM);
+    const next = limitNavigation({ x: center.x - anchor.world.x * zoom, y: center.y - anchor.world.y * zoom, zoom });
+    const previous = viewport.current;
+    if (next.x === previous.x && next.y === previous.y && zoom === previous.zoom) return;
+    touch.zoomDirty ||= zoom !== previous.zoom;
+    viewport.current = next;
+    requestDraw();
+  }
+
+  function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
+    if (event.button !== 0 && event.button !== 1) return;
+    const touching = event.pointerType === 'touch';
+    const touch = touchGesture.current;
+    const active = activePointer.current;
+    if (active !== null && !(touching && touch.points.has(active))) return;
+    if (touching ? touch.points.has(event.pointerId) : touch.points.size > 0) return;
+    const canvas = event.currentTarget;
+    try { canvas.setPointerCapture(event.pointerId); }
+    catch (error) {
+      if (error instanceof DOMException && error.name === 'NotFoundError') return;
+      throw error;
+    }
+    if (touching) {
+      touch.points.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (touch.navigating || touch.points.size > 1) {
+        if (!touch.navigating) {
+          touch.navigating = true;
+          touch.suppressDoubleClick = true;
+          touch.selection = null;
+          activePointer.current = null;
+          interaction.current = null;
+          if (usedLaser.current) clearLocalLaser();
+          placeEraserCursor();
+          canvas.style.cursor = 'grabbing';
+          lastShare.current = -Infinity;
+          current.current.onPresence(null);
+          manualNavigation();
+          stopCameraMotion();
+          receivedObjects.current = true;
+          requestDraw();
+        }
+        if (!touch.anchor) rebaseTouchGesture(canvas);
+        event.preventDefault();
+        return;
+      }
+    }
+    touch.suppressDoubleClick = false;
+    manualNavigation();
+    const { assistedDrawing, brushPresets, canEdit, canLaser, color, tool, selectedIds, onSelection, snapToGrid, gridStyle, alignObjects } = current.current;
+    stopCameraMotion();
+    const opensInlineEditor = canEdit && (tool === 'sticky' || tool === 'text');
+    // A compatibility mouse press must not steal focus after the touch opens the editor.
+    if (touching && (editing.current || opensInlineEditor)) event.preventDefault();
+    // A second contact can still turn this into navigation without blurring an open text editor.
+    if (!touching || !editing.current) canvas.focus({ preventScroll: true });
+    const screen = localPoint(event, canvas);
+    const start = toWorld(screen, viewport.current);
+    const spacing = snapToGrid && gridStyle !== 'none' ? visibleGridSpacing(viewport.current.zoom) : 0;
+    activePointer.current = event.pointerId;
+    if (tool === 'hand' || space.current || event.button === 1) {
+      interaction.current = { kind: 'pan', screen, origin: viewport.current };
+      placeEraserCursor();
+      canvas.style.cursor = 'grabbing';
+      event.preventDefault();
+      return;
+    }
+    if (tool === 'laser' && canLaser) {
+      if (Math.abs(start.x) > 1e8 || Math.abs(start.y) > 1e8) return;
+      const now = performance.now();
+      const action: Extract<Interaction, { kind: 'laser' }> = { kind: 'laser', last: start, points: [start], lastSent: -Infinity, dirty: true };
+      interaction.current = action;
+      usedLaser.current = true;
+      showLocalLaser([start], now);
+      sendLaser(action, now);
+      return;
+    }
+    if (tool === 'eraser' && canEdit) {
+      const action: Extract<Interaction, { kind: 'erase' }> = {
+        kind: 'erase', start, end: start, hits: new Map(), dragged: false, toggle: event.shiftKey,
+        candidates: orderedObjects.current.filter(canErase).map(object => object.id).reverse(),
+      };
+      interaction.current = action;
+      placeEraserCursor(screen);
+      sweepEraser(action, start);
+      return;
+    }
+    if (tool !== 'select' && tool !== 'eraser' && tool !== 'laser' && canEdit) {
+      receivedObjects.current = true;
+      const strokeStyle = tool === 'pen' || tool === 'highlight' ? resolveBrushPreset(tool, brushPresets[tool], color) : undefined;
+      const snap = spacing && !strokeStyle && tool !== 'connector' ? { pointer: start, rawEnd: start, spacing } : undefined;
+      const origin = snap ? snapGridPoint(start, spacing) : start;
+      interaction.current = { kind: 'create', id: crypto.randomUUID(), type: tool, start: origin, end: origin, path: [start], strokeStyle, snap,
+        assistedDrawing: tool === 'pen' && assistedDrawing };
+      requestDraw();
+      return;
+    }
+    if (selectedIds.length === 1 && canEdit && !event.shiftKey) {
+      const selected = objectsById.current.get(selectedIds[0]);
+      if (selected && canResize(selected)) {
+        const box = bounds(selected);
+        const hitRadius = 10 / viewport.current.zoom;
+        const handles = corners(box);
+        const corner = (Object.keys(handles) as Corner[]).find((key) => distance(handles[key], start) <= hitRadius);
+        if (corner) {
+          const opposite: Record<Corner, Corner> = { nw: 'se', ne: 'sw', sw: 'ne', se: 'nw' };
+          interaction.current = { kind: 'resize', id: selected.id, anchor: handles[opposite[corner]], end: handles[corner],
+            snap: spacing ? { pointer: start, handle: handles[corner], spacing } : undefined };
+          canvas.style.cursor = corner === 'nw' || corner === 'se' ? 'nwse-resize' : 'nesw-resize';
+          return;
+        }
+      }
+    }
+    const target = hitTest(start);
+    if (target) {
+      const ids = selectTarget(target, selectedIds, event.shiftKey);
+      if (touching) touch.selection = ids;
+      else onSelection(ids);
+      if (canEdit && ids.includes(target.id) && canMove(target)) {
+        const nestingFrame = target.type === 'frame' && ids.length === 1 ? target : undefined;
+        const frameLayout = prepareFrameMove(ids, nestingFrame);
+        const movingIds = frameLayout ? frameLayout.ok ? frameLayout.objects.map(object => object.id) : [] : ids;
+        interaction.current = { kind: 'move', start, end: start, ids: movingIds, frameLayout, nestingFrame,
+          snap: spacing ? { origin: { x: target.x, y: target.y }, spacing } : undefined,
+          alignment: alignObjects && movingIds.length ? alignmentForSelection(movingIds) : undefined };
+      }
+    } else {
+      if (!event.shiftKey) {
+        if (touching) touch.selection = [];
+        else onSelection([]);
+      }
+      interaction.current = { kind: 'marquee', start, end: start, add: event.shiftKey };
+    }
+    requestDraw();
+  }
+
+  function onPointerMove(event: ReactPointerEvent<HTMLCanvasElement>) {
+    const touch = touchGesture.current;
+    const trackedTouch = touch.points.has(event.pointerId);
+    if (trackedTouch) touch.points.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (touch.navigating) {
+      if (trackedTouch) updateTouchCamera(event, touch);
+      return;
+    }
+    if (event.pointerType === 'touch' && !trackedTouch) return;
+    if (activePointer.current !== null && activePointer.current !== event.pointerId) return;
+    const screen = localPoint(event, event.currentTarget);
+    const action = interaction.current;
+    if (eraserCursor.current) placeEraserCursor(action?.kind === 'erase' || (action?.kind !== 'pan' && !space.current) ? screen : undefined);
+    if (action?.kind === 'pan') {
+      viewport.current = limitNavigation({ ...action.origin, x: action.origin.x + screen.x - action.screen.x, y: action.origin.y + screen.y - action.screen.y });
+    }
+    const point = toWorld(screen, viewport.current);
+    if (action?.kind === 'laser') {
+      if (current.current.canLaser && Math.abs(point.x) <= 1e8 && Math.abs(point.y) <= 1e8
+        && Math.hypot(point.x - action.last.x, point.y - action.last.y) * viewport.current.zoom >= 1) {
+        const now = performance.now();
+        showLocalLaser([action.last, point], now);
+        action.last = point;
+        if (action.points.length < laserPointLimit) action.points.push(point);
+        else action.points[laserPointLimit - 1] = point;
+        action.dirty = true;
+        sendLaser(action, now);
+      }
+      return;
+    }
+    if (event.timeStamp - lastShare.current >= 36) {
+      lastShare.current = event.timeStamp;
+      current.current.onPresence(point);
+    }
+    if (!action || activePointer.current !== event.pointerId) return;
+    if (action.kind === 'erase') {
+      if (current.current.canEdit && current.current.tool === 'eraser') {
+        const { width, height } = dimensions.current;
+        sweepEraser(action, toWorld({ x: clamp(screen.x, 0, width), y: clamp(screen.y, 0, height) }, viewport.current));
+      }
+      return;
+    }
+    if (action.kind === 'create' && action.snap) {
+      action.snap.rawEnd = point;
+      action.end = snapGridPoint(point, action.snap.spacing);
+    } else if (action.kind === 'resize' && action.snap) {
+      action.end = distance(action.snap.pointer, point) * viewport.current.zoom > 3 ? snapGridPoint(point, action.snap.spacing) : action.snap.handle;
+    } else if (action.kind === 'move' && (action.snap || action.alignment)) {
+      const zoom = viewport.current.zoom;
+      const dragging = distance(action.start, point) * zoom > 3;
+      action.end = dragging && action.snap ? snapGridMove(point, action.start, action.snap.origin, action.snap.spacing)
+        : dragging ? point : action.start;
+      if (action.alignment) {
+        const { box, targets } = action.alignment;
+        const delta = { x: point.x - action.start.x, y: point.y - action.start.y };
+        const aligned = dragging ? alignMovement(box, delta, targets, 6 / zoom) : null;
+        action.alignment.guides = aligned?.guides ?? [];
+        if (aligned?.guides.length) {
+          const end = { ...action.end };
+          for (const guide of aligned.guides) end[guide.axis] = action.start[guide.axis] + aligned.delta[guide.axis];
+          action.end = end;
+          action.alignment.guides = aligned.guides.map(guide => {
+            const other = guide.axis === 'x' ? 'y' : 'x';
+            const start = box[other] + end[other] - action.start[other];
+            const span = other === 'x' ? box.w : box.h;
+            return { ...guide, from: Math.min(guide.from, start), to: Math.max(guide.to, start + span) };
+          });
+        }
+      }
+    } else if (action.kind !== 'pan') action.end = point;
+    if (action.kind === 'create' && (action.type === 'pen' || action.type === 'highlight') && action.path.length < drawingPointLimit && distance(action.path[action.path.length - 1], point) >= 1 / viewport.current.zoom) {
+      action.path.push(point);
+    }
+    requestDraw();
+  }
+
+  function finishPointer(event: ReactPointerEvent<HTMLCanvasElement>, save: boolean) {
+    const canvas = event.currentTarget;
+    const { pointerId } = event;
+    const touch = touchGesture.current;
+    if (touch.navigating && touch.points.delete(pointerId)) {
+      if (touch.anchor?.ids.includes(pointerId)) rebaseTouchGesture(canvas);
+      if (!touch.points.size) {
+        touch.navigating = false;
+        canvas.style.cursor = space.current ? 'grab' : toolCursor(current.current);
+      }
+      if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
+      return;
+    }
+    if (activePointer.current !== pointerId) return;
+    if (save) onPointerMove(event);
+    activePointer.current = null;
+    const action = interaction.current;
+    interaction.current = null;
+    const touching = touch.points.delete(pointerId);
+    if (touching) {
+      const selection = touch.selection;
+      touch.selection = null;
+      if (save) {
+        if (editing.current) canvas.focus({ preventScroll: true });
+        if (selection) current.current.onSelection(selection);
+      }
+    }
+    if (!save || touching) placeEraserCursor();
+    canvas.style.cursor = space.current ? 'grab' : toolCursor(current.current);
+    if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
+    if (action?.kind === 'laser') {
+      if (save && current.current.canLaser) sendLaser(action, performance.now(), true);
+      else clearLocalLaser();
+      return;
+    }
+    requestDraw();
+    if (!save || !action || action.kind === 'pan') return;
+    const { canEdit, selectedIds, color, shape, onOperation, onSelection, onToolChange } = current.current;
+    if (action.kind === 'marquee') {
+      if (distance(action.start, action.end) * viewport.current.zoom > 4) {
+        const area = dragBox(action.start, action.end);
+        const matching = orderedObjects.current.filter((object) => {
+          const box = objectBounds(object, objectsById.current, viewport.current.zoom);
+          return object.type === 'frame' ? contains(area, box) && contains(area, { x: box.x + box.width, y: box.y + box.height }) : intersects(area, box);
+        });
+        onSelection(expandGroups(matching, action.add ? selectedIds : []));
+      }
+      return;
+    }
+    if (!canEdit) return;
+    if (action.kind === 'erase') {
+      if (current.current.tool !== 'eraser') return;
+      const ids = Array.from(action.hits).filter(([id, object]) => objectsById.current.get(id) === object && canErase(object)).map(([id]) => id);
+      if (ids.length) current.current.onEraseStrokes?.(ids);
+      else if (!action.hits.size && !action.dragged) {
+        const target = hitTest(action.start, false, true);
+        if (target) onSelection(selectTarget(target, selectedIds, action.toggle));
+      }
+    } else if (action.kind === 'move') {
+      const dx = action.end.x - action.start.x;
+      const dy = action.end.y - action.start.y;
+      if (Math.hypot(dx, dy) * viewport.current.zoom <= 3) return;
+      const frame = action.nestingFrame;
+      const nesting = frame && !event.ctrlKey && !event.metaKey ? { frame, parentId: frameAtDrop(frame, dx, dy) } : undefined;
+      moveSelection(action.ids, dx, dy, action.frameLayout, nesting);
+    } else if (action.kind === 'resize') {
+      if (action.snap && action.end === action.snap.handle) return;
+      onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: action.id, patch: resized(action) });
+    } else {
+      const click = isCreationClick(action, viewport.current.zoom);
+      const recognized = action.assistedDrawing && action.path.length < drawingPointLimit
+        ? recognizeSmartStroke(action.path, viewport.current.zoom) : null;
+      let object: BoardObject;
+      if (recognized) {
+        const { kind, start, end } = recognized;
+        const ink = action.strokeStyle?.color ?? color;
+        const type = kind === 'line' || kind === 'ellipse' ? kind : 'rect';
+        object = makeObject(type, action.id, start, end, ink, [], false, kind === 'line' ? undefined : kind);
+        object.strokeWidth = action.strokeStyle?.strokeWidth;
+        if (type !== 'line') object.fill = '#00000000';
+      } else {
+        object = makeObject(action.type, action.id, action.start, action.end, color, action.path, click, shape, action.strokeStyle);
+      }
+      if (action.type === 'connector' && !click) {
+        const from = hitTest(action.start, true);
+        const to = hitTest(action.end, true);
+        if (from) object.fromId = from.id;
+        if (to && to.id !== from?.id) object.toId = to.id;
+        if (isBpmnShape(from?.shape) || isBpmnShape(to?.shape)) object.lineAnchors = 'outline';
+      }
+      onOperation({ id: crypto.randomUUID(), kind: 'create', object });
+      onSelection([object.id]);
+      if (object.type !== 'pen' && !recognized) onToolChange('select');
+      if (action.type === 'sticky' || action.type === 'text' || action.type === 'image' || action.type === 'code' || action.type === 'document' || action.type === 'chart') beginEditing(object);
+    }
+  }
+
+  function onKeyboard(event: ReactKeyboardEvent<HTMLCanvasElement>) {
+    const { canEdit, selectedIds, onOperation, onSelection, onToolChange, onDeleteSelection } = current.current;
+    if (event.code === 'Space') {
+      event.preventDefault();
+      space.current = true;
+      event.currentTarget.style.cursor = 'grab';
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      interaction.current = null;
+      onSelection([]);
+      onToolChange('select');
+      requestDraw();
+    } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
+      event.preventDefault();
+      onSelection(current.current.objects.map(object => object.id));
+    } else if (event.key === 'Enter' && selectedIds.length === 1) {
+      const object = objectsById.current.get(selectedIds[0]);
+      if (object && (canEdit || object.type === 'code' || object.type === 'document' || object.type === 'chart' || object.type === 'video')) {
+        event.preventDefault();
+        beginEditing(object);
+      }
+    } else if (event.key === 'Delete' || event.key === 'Backspace') {
+      if (!canEdit || !selectedIds.length) return;
+      event.preventDefault();
+      if (onDeleteSelection) {
+        onDeleteSelection();
+        return;
+      }
+      for (const id of selectedIds) {
+        const object = objectsById.current.get(id);
+        if (object && !object.locked) onOperation({ id: crypto.randomUUID(), kind: 'delete', objectId: id });
+      }
+      onSelection([]);
+    } else if (event.key.startsWith('Arrow') && canEdit && selectedIds.length) {
+      const directions: Record<string, Vector> = {
+        ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 }, ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 },
+      };
+      const direction = directions[event.key];
+      if (!direction) return;
+      event.preventDefault();
+      const increment = event.shiftKey ? 10 : 1;
+      moveSelection(selectedIds, direction.x * increment, direction.y * increment);
+    }
+  }
+
+  function clearSpace(canvas: HTMLCanvasElement) {
+    space.current = false;
+    canvas.style.cursor = toolCursor(current.current);
+  }
+
+  return (
+    <div className="monapp-canvas" style={props.background && props.background !== defaultBoardBackground ? { backgroundColor: boardBackgrounds[props.background].surface } : undefined}>
+      <canvas
+        className="monapp-canvas__surface"
+        data-testid="board-canvas"
+        aria-label="Surface du tableau collaboratif"
+        ref={surface}
+        tabIndex={0}
+        style={{ cursor: toolCursor(props) }}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={(event) => finishPointer(event, true)}
+        onPointerCancel={(event) => finishPointer(event, false)}
+        onLostPointerCapture={(event) => finishPointer(event, false)}
+        onPointerLeave={() => {
+          placeEraserCursor();
+          lastShare.current = -Infinity;
+          current.current.onPresence(null);
+        }}
+        onDoubleClick={(event) => {
+          if (touchGesture.current.suppressDoubleClick) return;
+          if (current.current.tool === 'laser' || (current.current.tool === 'eraser' && current.current.canEdit)) return;
+          const point = toWorld(localPoint(event, event.currentTarget), viewport.current);
+          const object = hitTest(point);
+          if (object) {
+            if (object.groupId) current.current.onSelection([object.id]);
+            beginEditing(object);
+          }
+        }}
+        onKeyDown={onKeyboard}
+        onKeyUp={(event) => { if (event.code === 'Space') clearSpace(event.currentTarget); }}
+        onBlur={(event) => clearSpace(event.currentTarget)}
+      />
+      <canvas className="monapp-canvas__surface" aria-hidden="true" ref={cursorSurface} style={{ pointerEvents: 'none' }}/>
+      {props.showShapeDimensions && <span className="monapp-canvas__dimensions" ref={shapeDimensionsLabel}
+        data-testid="shape-dimensions" aria-hidden="true" hidden/>}
+      {props.tool === 'eraser' && props.canEdit && <span ref={eraserCursor} aria-hidden="true" hidden style={{
+        position: 'absolute', top: 0, left: 0, width: ERASER_RADIUS * 2, height: ERASER_RADIUS * 2, pointerEvents: 'none',
+        border: `1px solid ${SELECTED}`, borderRadius: '50%', boxShadow: '0 0 0 1px #fff', background: '#007c781b',
+      }}/>}
+      {props.showMinimap && (props.navigationFrame || props.cameraCommand?.action !== 'focus') && <Minimap ref={minimap} objects={props.objects} onNavigate={navigateMinimap}/>}
+      {edit && <>
+        {isMindMapNode(edit.object) && <span className="sr-only" id="mind-map-editor-keys">Tab ajoute un enfant. Entrée ajoute un nœud frère ou valide le nœud racine. Maj et Entrée insèrent un saut de ligne. Maj et Tab quittent le champ.</span>}
+        <textarea
+          aria-label={lineObject(edit.object) ? 'Libellé de la ligne' : 'Texte de l’objet'}
+          aria-describedby={isMindMapNode(edit.object) ? 'mind-map-editor-keys' : undefined}
+          className="monapp-canvas__editor"
+          data-testid="canvas-text-editor"
+          maxLength={8192}
+          ref={editor}
+          style={editorStyle(edit.object, viewport.current, objectsById.current, dimensions.current)}
+          value={edit.value}
+          onBlur={() => stopEditing(true)}
+          onChange={(event) => {
+            const next = { ...edit, value: event.target.value };
+            editing.current = next;
+            setEdit(next);
+          }}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return;
+            if (isMindMapNode(edit.object) && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey
+              && (event.key === 'Tab' || event.key === 'Enter') && current.current.onMindMapBranch) {
+              event.preventDefault();
+              const relation = event.key === 'Tab' ? 'child' : 'sibling';
+              stopEditing(true);
+              const created = (relation === 'child' || edit.object.mindMapParentId !== null) && current.current.onMindMapBranch(edit.object.id, relation);
+              if (!created) surface.current?.focus({ preventScroll: true });
+              return;
+            }
+            if (event.key === 'Escape' || (event.key === 'Enter' && (event.ctrlKey || event.metaKey || (lineObject(edit.object) && !event.shiftKey)))) {
+              event.preventDefault();
+              stopEditing(event.key !== 'Escape');
+              surface.current?.focus({ preventScroll: true });
+            }
+          }}
+        />
+      </>}
+    </div>
+  );
+}

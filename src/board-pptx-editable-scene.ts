@@ -1,0 +1,123 @@
+import {
+  editableBoardPresentationPptxLimits as limits,
+  type EditableBoardPresentationShape,
+  type EditableBoardPresentationSlide,
+} from './board-pptx.ts';
+import { objectBodyFill, orderObjects, textStyle } from './canvas-object-style.ts';
+import { frameContentSelection } from './frame-layout.ts';
+import { isMindMapNode } from './mind-map.ts';
+import type { BoardObject } from './model';
+import { orderedPresentationFrames, type PresentationSequence } from './presentation-sequence.ts';
+
+const forbiddenXmlText = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/u;
+const blankText = /^[\s\p{Default_Ignorable_Code_Point}]*$/u;
+const titleLimit = 160;
+
+type Refuse = (reason: string) => never;
+
+function validBounds({ x, y, w, h }: BoardObject) {
+  return [x, y].every(Number.isFinite)
+    && [w, h].every(side => Number.isFinite(side) && side > 0 && side <= limits.maxFrameSide);
+}
+
+function normalizedColor(value: string, refuse: Refuse): string | null {
+  let color = value.toLowerCase();
+  if (color === 'transparent') return null;
+  if (/^#[0-9a-f]{3,4}$/u.test(color)) color = '#' + Array.from(color.slice(1), digit => digit.repeat(2)).join('');
+  if (/^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/u.test(color)) {
+    if (color.length === 9 && color.endsWith('00')) return null;
+    return color.length === 9 && color.endsWith('ff') ? color.slice(0, 7) : color;
+  }
+  return refuse('une couleur ou une transparence n’est pas prise en charge.');
+}
+
+function shapeKind(object: BoardObject, refuse: Refuse): EditableBoardPresentationShape['kind'] {
+  if (object.type === 'text') return 'text';
+  if (object.type === 'rect' || object.type === 'ellipse') {
+    const shape = object.shape ?? (object.type === 'ellipse' ? 'ellipse' : 'rounded-rectangle');
+    if (shape === 'rectangle') return 'rect';
+    if (shape === 'ellipse' || shape === 'diamond' || shape === 'triangle') return shape;
+  }
+  return refuse(object.type === 'frame' ? 'un sous-cadre est rattaché à ce cadre.'
+    : 'un objet rattaché n’est pas une forme compatible ni un texte natif.');
+}
+
+function verifyObject(object: BoardObject, linkedCopyIds: ReadonlySet<string>, refuse: Refuse) {
+  if (linkedCopyIds.has(object.id)) refuse('le cadre contient une copie liée ou est lui-même une copie liée.');
+  if (isMindMapNode(object)) refuse('un nœud de carte mentale ne peut pas conserver ses relations.');
+  if (object.groupId != null) refuse('un objet est groupé.');
+  if ((object.rotation ?? 0) !== 0 || (object.opacity ?? 1) !== 1) refuse('une rotation ou une opacité n’est pas prise en charge.');
+  if (!validBounds(object) || !Number.isFinite(object.layer ?? 0)) refuse('un objet présente une géométrie invalide.');
+}
+
+function projectShape(object: BoardObject, frame: BoardObject, linkedCopyIds: ReadonlySet<string>, refuse: Refuse): EditableBoardPresentationShape {
+  verifyObject(object, linkedCopyIds, refuse);
+  const kind = shapeKind(object, refuse);
+  const text = object.text ?? '';
+  if (text.length > limits.textUnits || forbiddenXmlText.test(text)) refuse('un texte est trop long ou contient un caractère incompatible.');
+  if (kind === 'text' && blankText.test(text)) refuse('un objet texte est vide.');
+  if ((object.fontWeight ?? 'normal') !== 'normal' || (object.fontStyle ?? 'normal') !== 'normal') {
+    refuse('un style de texte n’est pas pris en charge.');
+  }
+
+  const x = object.x - frame.x;
+  const y = object.y - frame.y;
+  const { w: width, h: height } = object;
+  const fill = kind === 'text' ? null : normalizedColor(objectBodyFill(object), refuse);
+  const strokeWidth = kind === 'text' ? 0 : object.strokeWidth ?? 1.8;
+  if (!Number.isFinite(strokeWidth) || strokeWidth < 0 || strokeWidth > 32) refuse('une épaisseur de contour est invalide.');
+  const stroke = strokeWidth === 0 ? null : normalizedColor(object.stroke ?? object.color ?? '#8065e9', refuse);
+  const border = stroke === null ? 0 : strokeWidth / 2;
+  if (x < border || y < border || x + width + border > frame.w || y + height + border > frame.h) {
+    refuse('un objet rattaché dépasse les limites du cadre.');
+  }
+  if (fill === null && stroke === null && blankText.test(text)) refuse('un objet rattaché est invisible.');
+
+  const shape: EditableBoardPresentationShape = {
+    kind, x, y, width, height,
+    ...(kind !== 'text' && { fill, stroke, strokeWidth: stroke === null ? 0 : strokeWidth }),
+  };
+  if (!text) return shape;
+
+  const style = textStyle(object);
+  const textColor = normalizedColor(style.textColor, refuse);
+  if (!textColor || textColor.length !== 7 || !Number.isFinite(style.fontSize) || style.fontSize <= 0
+    || (style.textAlign !== 'left' && style.textAlign !== 'center' && style.textAlign !== 'right')) {
+    return refuse('le style rend le texte invisible ou illisible.');
+  }
+  return { ...shape, text, textColor, fontSize: style.fontSize, textAlign: style.textAlign };
+}
+
+export function buildEditablePowerPointScene(
+  objects: readonly BoardObject[],
+  sequence: PresentationSequence | undefined,
+  linkedCopyIds: ReadonlySet<string>,
+): EditableBoardPresentationSlide[] {
+  // Presentation inherits a permissive root fallback for legacy dangling parents.
+  const frames = orderedPresentationFrames(objects.filter(object => object.frameParentId == null), sequence);
+  if (!frames.length) throw new Error('Aucun cadre principal inclus dans la présentation à exporter.');
+  if (frames.length > limits.slides) throw new Error('Réduisez la présentation à ' + limits.slides + ' cadres pour l’export PowerPoint modifiable.');
+
+  let count = 0;
+  return frames.map((frame, index) => {
+    const fallbackTitle = 'Cadre ' + (index + 1);
+    const title = frame.text?.trim() || fallbackTitle;
+    const label = forbiddenXmlText.test(title) || Array.from(title).length > titleLimit ? fallbackTitle : title;
+    const refuse: Refuse = reason => {
+      throw new Error('Le cadre « ' + label + ' » ne peut pas être exporté en PowerPoint modifiable : ' + reason);
+    };
+    if (label !== title) refuse('son titre est trop long ou contient un caractère incompatible.');
+    verifyObject(frame, linkedCopyIds, refuse);
+    if (frame.fill !== undefined && normalizedColor(frame.fill, refuse) !== '#ffffff') {
+      refuse('son arrière-plan n’est pas blanc.');
+    }
+    const branch = frameContentSelection(objects, [frame.id]);
+    count += branch.length;
+    if (count > limits.objects) refuse('la présentation dépasse ' + limits.objects + ' objets, cadres compris.');
+    if (new Set(branch.map(object => object.id)).size !== branch.length) refuse('la hiérarchie du cadre est invalide.');
+    const shapes = branch.filter(object => object.id !== frame.id)
+      .sort(orderObjects).map(object => projectShape(object, frame, linkedCopyIds, refuse));
+    return { title, width: frame.w, height: frame.h, shapes };
+  });
+}
+

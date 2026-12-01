@@ -1,0 +1,79 @@
+.diagram-batch-destination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #f6f9fb;
+  font-size: .82rem;
+  overflow-wrap: anywhere;
+}
+
+.diagram-batch-destination span {
+  color: var(--muted);
+}
+
+.diagram-batch-files,
+.diagram-batch-result {
+  display: grid;
+  gap: 8px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.diagram-batch-file {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-inline-size: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.diagram-batch-file img {
+  flex: none;
+  inline-size: min(100px, 18vw);
+  block-size: 74px;
+  object-fit: contain;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #f6f9fb;
+}
+
+.diagram-batch-file-body {
+  display: grid;
+  flex: 1;
+  gap: 5px;
+  min-inline-size: 0;
+}
+
+.diagram-batch-file-body p {
+  margin: 0;
+}
+
+.diagram-batch-file-body label {
+  margin-block-start: 3px;
+}
+
+.diagram-batch-result li {
+  padding-block: 6px;
+  border-block-end: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 520px) {
+  .diagram-batch-file {
+    flex-wrap: wrap;
+  }
+
+  .diagram-batch-file-body {
+    flex-basis: 150px;
+  }
+}

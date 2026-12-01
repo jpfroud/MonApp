@@ -1,0 +1,411 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { grantByApi, registerByApi } from './support.mjs';
+
+const button = (view, name) => view.getByRole('button', { name, exact: true });
+const ordinary = view => view.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true });
+const placeLabel = 'Verrouiller pour l’animation';
+const releaseLabel = 'Lever le verrou d’animation';
+
+test.use({ serviceWorkers: 'block' });
+
+test('only the owner manages the protected lock and rereads it after a conflict or lost response', async ({ page, browser, baseURL }) => {
+  const viewport = { width: 1200, height: 760 };
+  const editorContext = await browser.newContext({ baseURL, viewport, serviceWorkers: 'block' });
+  let releaseHeldRead;
+  let heldReadReady;
+  const heldRead = new Promise(resolve => { releaseHeldRead = resolve; });
+  const heldReadStarted = new Promise(resolve => { heldReadReady = resolve; });
+  try {
+    await page.setViewportSize(viewport);
+    const editor = await editorContext.newPage();
+    const [, editorEmail] = await Promise.all([
+      registerByApi(page, 'Anne Animation'),
+      registerByApi(editor, 'Lou Édition'),
+    ]);
+    const { user: owner } = await (await page.request.get('/api/auth/me')).json();
+    const note = { id: randomUUID(), type: 'sticky', text: 'Note de l’atelier', x: 60, y: 120, w: 175, h: 90 };
+    const frame = { id: randomUUID(), type: 'frame', text: 'Cadre de l’atelier', x: 300, y: 50, w: 360, h: 260 };
+    const framed = { ...note, id: randomUUID(), text: 'Note rattachée', x: 360, frameParentId: frame.id };
+    const imported = await page.request.post('/api/boards/import', {
+      data: { name: 'Verrouillage de l’atelier', objects: [note, frame, framed] },
+    });
+    expect(imported.status()).toBe(201);
+    const { board: { id: boardId } } = await imported.json();
+    await grantByApi(page, boardId, editorEmail, 'editor');
+    const lockPath = '/api/boards/' + boardId + '/object-lock/' + note.id;
+    const writes = [];
+    let inspections = 0;
+    let inspectionFailure = null;
+    const editorInspections = [];
+    editor.on('request', request => {
+      if (new URL(request.url()).pathname.includes('/object-lock/')) editorInspections.push(request.method());
+    });
+    await page.route('**' + lockPath, async route => {
+      const request = route.request();
+      expect(request.headers()['x-monapp-account']).toBe(owner.id);
+      if (request.method() === 'GET') {
+        inspections++;
+        if (inspectionFailure) return route.fulfill({ status: 404, json: inspectionFailure });
+        if (inspections === 1) {
+          const response = await route.fetch();
+          expect(response.status()).toBe(200);
+          heldReadReady();
+          await heldRead;
+          return route.fulfill({ response });
+        }
+        return route.continue();
+      }
+      expect(request.method()).toBe('PUT');
+      const change = request.postDataJSON();
+      expect(change).toEqual({ operationId: expect.any(String), draftScope: expect.any(String),
+        expectedGeneration: expect.any(Number), expectedToken: change.mode === 'open' ? expect.any(String) : null,
+        mode: change.mode });
+      writes.push(change);
+      if (writes.length === 1) {
+        return route.fulfill({ status: 409, json: { code: 'facilitator_lock_changed',
+          message: 'Le verrou ou la note a changé. Relisez son état.' } });
+      }
+      if (writes.length === 2) {
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        return route.abort('failed');
+      }
+      return route.continue();
+    });
+
+    const boardPath = '/?board=' + boardId + '#object=';
+    await editor.goto(boardPath + framed.id);
+    await expect(editor.locator('#connection-status')).toContainText('En direct');
+    const horizontal = editor.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
+    await expect(horizontal).toHaveValue(String(framed.x));
+    const ownerConnection = page.waitForEvent('websocket', socket =>
+      new URL(socket.url()).pathname === '/api/boards/' + boardId + '/live');
+    await page.goto(boardPath + note.id);
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    const live = await ownerConnection;
+    await heldReadStarted;
+    const movement = live.waitForEvent('framereceived', ({ payload }) => {
+      if (typeof payload !== 'string') return false;
+      const frame = JSON.parse(payload);
+      const operations = frame.type === 'op' ? [frame.op] : frame.type === 'ops' ? frame.operations.map(change => change.op) : [];
+      return operations.some(op => op.objectId === framed.id && op.patch?.x === framed.x + 14);
+    });
+    await horizontal.fill(String(framed.x + 14));
+    await horizontal.press('Tab');
+    await movement;
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    expect(inspections).toBe(1);
+    releaseHeldRead();
+    await expect(button(page, placeLabel)).toBeEnabled();
+    expect(inspections).toBe(1);
+    await editor.evaluate(id => { window.location.hash = new URLSearchParams({ object: id }).toString(); }, note.id);
+    await expect(button(editor, placeLabel)).toHaveCount(0);
+    await expect(ordinary(editor)).toBeEnabled();
+
+    await ordinary(page).check();
+    await expect(ordinary(editor)).toBeChecked();
+    await expect(ordinary(editor)).toBeEnabled();
+    await expect(ordinary(page)).toBeEnabled();
+    await expect(button(page, placeLabel)).toHaveCount(0);
+    expect(writes).toHaveLength(0);
+    await ordinary(page).uncheck();
+    await expect(ordinary(editor)).not.toBeChecked();
+    await expect(button(page, placeLabel)).toBeEnabled();
+
+    await button(page, placeLabel).click();
+    await button(page, 'Annuler').click();
+    await expect(button(page, placeLabel)).toBeEnabled();
+    expect(writes).toHaveLength(0);
+    await button(page, placeLabel).click();
+    await button(page, 'Confirmer le verrouillage').click();
+    await expect(page.getByText('Le verrou ou la note a changé. Relisez son état.', { exact: true })).toBeVisible();
+    await expect(button(page, placeLabel)).toBeEnabled();
+    expect(writes).toHaveLength(1);
+    await expect(ordinary(editor)).not.toBeChecked();
+
+    await button(page, placeLabel).click();
+    await button(page, 'Confirmer le verrouillage').click();
+    await expect(page.getByText('Verrou d’animation actif.', { exact: true })).toBeVisible();
+    await expect(ordinary(page)).toHaveCount(0);
+    await expect(ordinary(editor)).toBeChecked();
+    await expect(editor.getByText('Déverrouillage ordinaire indisponible.', { exact: true })).toBeVisible();
+    await expect(ordinary(editor)).toBeDisabled();
+    await expect(button(editor, releaseLabel)).toHaveCount(0);
+    expect(writes.map(({ mode }) => mode)).toEqual(['facilitator', 'facilitator']);
+    expect(writes.at(-1).operationId).not.toBe(writes[0].operationId);
+
+    await button(page, releaseLabel).click();
+    await button(page, 'Confirmer le déverrouillage').click();
+    await expect(button(page, placeLabel)).toBeEnabled();
+    await expect(ordinary(editor)).not.toBeChecked();
+    expect(writes.map(({ mode }) => mode)).toEqual(['facilitator', 'facilitator', 'open']);
+    expect(editorInspections.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(editorInspections)).toEqual(new Set(['GET']));
+    await page.evaluate(id => { window.location.hash = new URLSearchParams({ object: id }).toString(); }, framed.id);
+    await expect(page.getByRole('spinbutton', { name: 'Position horizontale', exact: true })).toHaveValue(String(framed.x + 14));
+    await expect(button(page, placeLabel)).toHaveCount(0);
+    await expect(ordinary(page)).toBeEnabled();
+
+    inspectionFailure = { code: 'board_not_found', message: 'Tableau introuvable.' };
+    await page.evaluate(id => { window.location.hash = new URLSearchParams({ object: id }).toString(); }, note.id);
+    await expect(page.getByText('Tableau introuvable.', { exact: true })).toBeVisible();
+    await expect(ordinary(page)).toBeDisabled();
+    inspectionFailure = { code: 'not_found', message: 'Ressource introuvable.' };
+    await button(page, 'Relire le verrou').click();
+    await expect(ordinary(page)).toBeEnabled();
+    await expect(button(page, placeLabel)).toHaveCount(0);
+  } finally {
+    releaseHeldRead();
+    await editorContext.close();
+  }
+});
+
+test('an editor unlocks only after acknowledgement and never projects a rejected unlock', async ({ page, browser, baseURL }) => {
+  const viewport = { width: 1200, height: 760 };
+  const editorContext = await browser.newContext({ baseURL, viewport, serviceWorkers: 'block' });
+  let firstCheckArrived;
+  let releaseFirstCheck;
+  const firstCheck = new Promise(resolve => { firstCheckArrived = resolve; });
+  const heldCheck = new Promise(resolve => { releaseFirstCheck = resolve; });
+  try {
+    await page.setViewportSize(viewport);
+    const editor = await editorContext.newPage();
+    const [, editorEmail] = await Promise.all([
+      registerByApi(page, 'Anne Verrou'),
+      registerByApi(editor, 'Lou Déverrouillage'),
+    ]);
+    const { user: editorUser } = await (await editor.request.get('/api/auth/me')).json();
+    const note = { id: randomUUID(), type: 'sticky', text: 'Note verrouillée', x: 70, y: 120, w: 175, h: 90, locked: true };
+    const imported = await page.request.post('/api/boards/import', {
+      data: { name: 'Déverrouillage confirmé', objects: [note] },
+    });
+    expect(imported.status()).toBe(201);
+    const { board: { id: boardId } } = await imported.json();
+    await grantByApi(page, boardId, editorEmail, 'editor');
+    const boardPath = '/api/boards/' + boardId;
+    const lockPath = boardPath + '/object-lock/' + note.id;
+    const reads = [];
+    let simulateStale = false;
+    await editor.route('**' + lockPath, async route => {
+      const request = route.request();
+      expect(request.method()).toBe('GET');
+      expect(request.headers()['x-monapp-account']).toBe(editorUser.id);
+      expect(request.headers()['x-monapp-draft-scope']).toEqual(expect.any(String));
+      const response = await route.fetch();
+      expect(response.status()).toBe(200);
+      const body = await response.json();
+      expect(body).toEqual({ ordinaryUnlockAllowed: expect.any(Boolean) });
+      reads.push(body.ordinaryUnlockAllowed);
+      if (reads.length === 1) {
+        expect(body.ordinaryUnlockAllowed).toBe(true);
+        firstCheckArrived();
+        await heldCheck;
+        return route.fulfill({ status: 404, json: { code: 'not_found', message: 'Ressource introuvable.' } });
+      }
+      if (simulateStale && !body.ordinaryUnlockAllowed) {
+        simulateStale = false;
+        return route.fulfill({ status: 200, json: { ordinaryUnlockAllowed: true } });
+      }
+      return route.fulfill({ response });
+    });
+    const heldCommands = [];
+    await editor.routeWebSocket(url => url.pathname === boardPath + '/live', downstream => {
+      const upstream = downstream.connectToServer();
+      downstream.onMessage(message => {
+        if (typeof message === 'string') {
+          const packet = JSON.parse(message);
+          if (packet.type === 'op' && packet.op.kind === 'update' && packet.op.objectId === note.id
+            && packet.op.patch.locked === false) {
+            heldCommands.push(() => upstream.send(message));
+            return;
+          }
+        }
+        upstream.send(message);
+      });
+      upstream.onMessage(message => downstream.send(message));
+    });
+
+    const boardUrl = '/?board=' + boardId + '#object=' + note.id;
+    await Promise.all([page, editor].map(view => view.goto(boardUrl)));
+    for (const view of [page, editor]) await expect(view.locator('#connection-status')).toContainText('En direct');
+    await firstCheck;
+    const lockedLabel = editor.getByText('Objet verrouillé', { exact: true });
+    await expect(ordinary(editor)).toBeChecked();
+    await expect(ordinary(editor)).toBeDisabled();
+    releaseFirstCheck();
+    await expect(ordinary(editor)).toBeEnabled();
+    await ordinary(editor).click();
+    await expect.poll(() => heldCommands.length).toBe(1);
+    await expect(ordinary(editor)).toBeChecked();
+    await expect(ordinary(editor)).toBeDisabled();
+    await expect(lockedLabel).toBeVisible();
+    heldCommands[0]();
+    await expect(ordinary(editor)).not.toBeChecked();
+
+    simulateStale = true;
+    await button(page, placeLabel).click();
+    await button(page, 'Confirmer le verrouillage').click();
+    await expect(page.getByText('Verrou d’animation actif.', { exact: true })).toBeVisible();
+    await expect(ordinary(editor)).toBeChecked();
+    await expect(ordinary(editor)).toBeEnabled();
+    await ordinary(editor).click();
+    await expect.poll(() => heldCommands.length).toBe(2);
+    await expect(ordinary(editor)).toBeChecked();
+    await expect(lockedLabel).toBeVisible();
+    heldCommands[1]();
+    await expect(editor.getByText('Déverrouillage ordinaire indisponible.', { exact: true })).toBeVisible();
+    await expect(ordinary(editor)).toBeChecked();
+    await expect(ordinary(editor)).toBeDisabled();
+    expect(reads).toEqual([true, false, false]);
+    const snapshot = await (await editor.request.get(boardPath)).json();
+    expect(snapshot.objects.find(object => object.id === note.id)?.locked).toBe(true);
+  } finally {
+    releaseFirstCheck();
+    await editorContext.close();
+  }
+});
+
+test('a pending owner unlock waits for confirmation after the owner becomes an editor', async ({ page, browser, baseURL }) => {
+  const viewport = { width: 1200, height: 760 };
+  const successorContext = await browser.newContext({ baseURL, viewport, serviceWorkers: 'block' });
+  try {
+    await page.setViewportSize(viewport);
+    const successor = await successorContext.newPage();
+    const [, successorEmail] = await Promise.all([
+      registerByApi(page, 'Anne Transfert'),
+      registerByApi(successor, 'Lou Nouveau propriétaire'),
+    ]);
+    const { user: owner } = await (await page.request.get('/api/auth/me')).json();
+    const { user: newOwner } = await (await successor.request.get('/api/auth/me')).json();
+    const note = { id: randomUUID(), type: 'sticky', text: 'Note avant transfert', x: 70, y: 120, w: 175, h: 90, locked: true };
+    const imported = await page.request.post('/api/boards/import', {
+      data: { name: 'Transfert en cours de déverrouillage', objects: [note] },
+    });
+    expect(imported.status()).toBe(201);
+    const { board: { id: boardId } } = await imported.json();
+    await grantByApi(page, boardId, successorEmail, 'editor');
+    const boardPath = '/api/boards/' + boardId;
+    async function readBoard(actor) {
+      const response = await actor.request.get(boardPath);
+      expect(response.status()).toBe(200);
+      return response.json();
+    }
+    const original = await readBoard(page);
+    const pending = [];
+    const snapshots = [];
+    const confirmed = [];
+    await page.routeWebSocket(url => url.pathname === boardPath + '/live', downstream => {
+      const upstream = downstream.connectToServer();
+      downstream.onMessage(message => {
+        if (typeof message === 'string') {
+          const packet = JSON.parse(message);
+          if (packet.type === 'op' && packet.op.kind === 'update' && packet.op.objectId === note.id
+            && packet.op.patch.locked === false) {
+            pending.push({ packet, release: () => upstream.send(message) });
+            return;
+          }
+        }
+        upstream.send(message);
+      });
+      upstream.onMessage(message => {
+        if (typeof message === 'string') {
+          const frame = JSON.parse(message);
+          if (frame.type === 'snapshot') snapshots.push({ role: frame.board.role, scope: frame.draftScope });
+          const entries = frame.type === 'ops' ? frame.operations : [frame];
+          for (const entry of entries) if (entry.op?.id === pending[0]?.packet.op.id && entry.op) confirmed.push(entry.revision);
+        }
+        downstream.send(message);
+      });
+    });
+
+    await page.goto('/?board=' + boardId + '#object=' + note.id);
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    await expect(ordinary(page)).toBeChecked();
+    await expect(ordinary(page)).toBeEnabled();
+    await ordinary(page).uncheck();
+    await expect.poll(() => pending.length).toBe(1);
+    await expect(ordinary(page)).not.toBeChecked();
+    const scope = snapshots.find(snapshot => snapshot.role === 'owner')?.scope;
+    expect(scope).toEqual(expect.any(String));
+    expect(pending[0].packet).toMatchObject({ draftScope: scope, op: { patch: { locked: false } } });
+
+    const transfer = await page.request.post(boardPath + '/ownership', {
+      headers: { 'X-MonApp-Account': owner.id }, data: { userId: newOwner.id },
+    });
+    expect(transfer.status()).toBe(200);
+    expect((await transfer.json()).board.role).toBe('editor');
+    await expect.poll(() => snapshots.find(snapshot => snapshot.role === 'editor')?.scope).toBe(scope);
+    await expect(ordinary(page)).toBeChecked();
+    await expect(ordinary(page)).toBeDisabled();
+    await expect(page.getByText('Objet verrouillé', { exact: true })).toBeVisible();
+    await expect(page.getByText('Attente de la confirmation du déverrouillage…', { exact: true })).toBeVisible();
+    expect(confirmed).toHaveLength(0);
+    const transferred = await readBoard(successor);
+    expect(transferred.board.role).toBe('owner');
+    expect(transferred.revision).toBe(original.revision);
+    expect(transferred.objects.find(object => object.id === note.id)?.locked).toBe(true);
+
+    pending[0].release();
+    await expect.poll(() => confirmed).toEqual([original.revision + 1]);
+    await expect(ordinary(page)).not.toBeChecked();
+    await expect(page.getByText('Objet verrouillé', { exact: true })).toHaveCount(0);
+    const committed = await readBoard(successor);
+    expect(committed.revision).toBe(original.revision + 1);
+    expect(committed.objects.find(object => object.id === note.id)?.locked).toBe(false);
+  } finally {
+    await successorContext.close();
+  }
+});
+
+test('a facilitator can protect standalone text and ellipses across both editors', async ({ page, browser, baseURL }) => {
+  const viewport = { width: 1200, height: 760 };
+  const editorContext = await browser.newContext({ baseURL, viewport, serviceWorkers: 'block' });
+  try {
+    await page.setViewportSize(viewport);
+    const editor = await editorContext.newPage();
+    const [, editorEmail] = await Promise.all([
+      registerByApi(page, 'Anne Animation'),
+      registerByApi(editor, 'Lou Édition'),
+    ]);
+    const text = { id: randomUUID(), type: 'text', text: 'Consigne de l’atelier', x: 70, y: 120, w: 175, h: 90 };
+    const ellipse = { id: randomUUID(), type: 'ellipse', x: 330, y: 120, w: 175, h: 90 };
+    const frame = { id: randomUUID(), type: 'frame', text: 'Cadre de l’atelier', x: 600, y: 50, w: 360, h: 260 };
+    const framed = { ...text, id: randomUUID(), text: 'Consigne rattachée', x: 660, frameParentId: frame.id };
+    const imported = await page.request.post('/api/boards/import', {
+      data: { name: 'Verrous des formes de l’atelier', objects: [text, ellipse, frame, framed] },
+    });
+    expect(imported.status()).toBe(201);
+    const { board: { id: boardId } } = await imported.json();
+    await grantByApi(page, boardId, editorEmail, 'editor');
+    const boardPath = '/?board=' + boardId + '#object=';
+    await Promise.all([page, editor].map(view => view.goto(boardPath + text.id)));
+    for (const view of [page, editor]) await expect(view.locator('#connection-status')).toContainText('En direct');
+
+    for (const target of [text, ellipse]) {
+      for (const view of [page, editor]) {
+        await view.evaluate(id => { window.location.hash = new URLSearchParams({ object: id }).toString(); }, target.id);
+        await expect(view.getByRole('spinbutton', { name: 'Position horizontale', exact: true })).toHaveValue(String(target.x));
+      }
+      await expect(button(page, placeLabel)).toBeEnabled();
+      await button(page, placeLabel).click();
+      await button(page, 'Confirmer le verrouillage').click();
+      await expect(page.getByText('Verrou d’animation actif.', { exact: true })).toBeVisible();
+      await expect(ordinary(editor)).toBeChecked();
+      await expect(editor.getByText('Déverrouillage ordinaire indisponible.', { exact: true })).toBeVisible();
+      await expect(ordinary(editor)).toBeDisabled();
+      await expect(button(editor, releaseLabel)).toHaveCount(0);
+      await button(page, releaseLabel).click();
+      await button(page, 'Confirmer le déverrouillage').click();
+      await expect(button(page, placeLabel)).toBeEnabled();
+      await expect(ordinary(editor)).not.toBeChecked();
+    }
+
+    await page.evaluate(id => { window.location.hash = new URLSearchParams({ object: id }).toString(); }, framed.id);
+    await expect(page.getByRole('spinbutton', { name: 'Position horizontale', exact: true })).toHaveValue(String(framed.x));
+    await expect(button(page, placeLabel)).toHaveCount(0);
+    await expect(ordinary(page)).toBeEnabled();
+  } finally {
+    await editorContext.close();
+  }
+});

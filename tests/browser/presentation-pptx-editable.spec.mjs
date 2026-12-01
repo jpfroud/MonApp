@@ -1,0 +1,185 @@
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { expect, test } from '@playwright/test';
+import { strFromU8, unzipSync } from 'fflate';
+import { grantByApi, registerByApi } from './support.mjs';
+
+const command = 'Exporter en PowerPoint modifiable';
+const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+const deckMime = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+const caption = 'Équipe <Ouest> & Est 🧭\nDeuxième ligne.';
+const omittedText = 'JadeChardonCadreOmis';
+const outsideText = 'SépiaAmandeObjetLibre';
+const internalUrl = 'https://example.test/usage-prive-export-pptx';
+
+function scene() {
+  const frame = (text, x, w, h) => ({ id: randomUUID(), type: 'frame', text, x, y: 30, w, h });
+  const first = frame('Ouverture & contexte', 0, 480, 250);
+  const second = frame('Décisions « finales »', 580, 280, 390);
+  const omitted = frame('Cadre écarté', 950, 420, 230);
+  const make = (parent, fields = {}) => ({
+    id: randomUUID(), type: 'rect', shape: 'rectangle', x: parent.x + 30, y: parent.y + 35,
+    w: 150, h: 80, frameParentId: parent.id, fill: '#8065e920', ...fields,
+  });
+  const text = make(first, { type: 'text', shape: undefined, text: caption, textColor: '#204060',
+    fontSize: 17, layer: 3, x: first.x + 218, w: 230 });
+  const rectangle = make(first, { text: 'Rectangle éditable', linkUrl: internalUrl, layer: 2 });
+  const ellipse = make(second, { type: 'ellipse', shape: 'ellipse', fill: '#79dec7', stroke: '#168170', text: 'Ellipse éditable' });
+  const hidden = make(omitted, { type: 'sticky', shape: undefined, text: omittedText });
+  const outside = make(first, { type: 'sticky', shape: undefined, frameParentId: undefined, text: outsideText });
+  return { first, second, omitted, objects: [text, first, hidden, omitted, rectangle, outside, second, ellipse] };
+}
+
+async function json(response, status = 200) {
+  expect(response.status()).toBe(status);
+  return response.json();
+}
+
+async function importScene(page, name, model) {
+  const { first, second, omitted, objects } = model;
+  const presentationSequence = [second, omitted, first].map(({ id }) => ({ id, omitted: id === omitted.id }));
+  return (await json(await page.request.post('/api/boards/import', {
+    data: { name, objects, presentationSequence },
+  }), 201)).board;
+}
+
+async function openBoard(page, id) {
+  await page.goto('/?board=' + id);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+}
+
+async function exportAction(page) {
+  await button(page, 'Options du tableau').click();
+  return button(page, command);
+}
+
+test('editable PowerPoint contains native shapes in the confirmed frame order and reimports them', async ({ page }, testInfo) => {
+  await registerByApi(page, 'Léa Export');
+  const model = scene();
+  const name = 'Revue modifiable';
+  const board = await importScene(page, name, model);
+  const path = '/api/boards/' + board.id;
+  const notePath = path + '/presenter-notes/' + model.second.id;
+  const headers = { 'X-MonApp-Account': board.ownerId };
+  const privateNote = 'BleuetFauveRepèrePrivé';
+  const { note } = await json(await page.request.get(notePath, { headers }));
+  await json(await page.request.put(notePath, { headers, data: {
+    text: privateNote, expectedVersion: note.version, frameRevision: note.frameRevision,
+  } }));
+  await openBoard(page, board.id);
+
+  const commandButton = await exportAction(page);
+  const [file] = await Promise.all([page.waitForEvent('download'), commandButton.click()]);
+  expect(file.suggestedFilename()).toBe(name + '-modifiable.pptx');
+  const output = testInfo.outputPath('presentation-modifiable.pptx');
+  await file.saveAs(output);
+  const bytes = await readFile(output);
+  const parts = unzipSync(bytes);
+  const entries = Object.keys(parts);
+  expect(entries.filter(entry => /^ppt\/slides\/slide\d+\.xml$/u.test(entry)).sort())
+    .toEqual(['ppt/slides/slide1.xml', 'ppt/slides/slide2.xml']);
+  expect(entries.some(entry => /media\/|notesSlide|notesMaster|vbaProject/iu.test(entry))).toBe(false);
+  const deckContent = entries.map(entry => strFromU8(parts[entry])).join('\n');
+  for (const secret of [privateNote, internalUrl, outsideText, omittedText, ...model.objects.map(object => object.id)]) {
+    expect(deckContent).not.toContain(secret);
+  }
+  expect(deckContent).not.toMatch(/<p:pic\b|TargetMode="External"/u);
+  const slides = [1, 2].map(number => strFromU8(parts['ppt/slides/slide' + number + '.xml']));
+  expect(slides[0]).toContain('name="Décisions « finales »"');
+  expect(slides[0]).toMatch(/prst="ellipse"/u);
+  expect(slides[1]).toContain('name="Ouverture &amp; contexte"');
+  expect(slides[1]).toContain('txBox="1"');
+  expect(slides[1]).toContain('val="12549"');
+  expect(slides[1]).toContain('Équipe &lt;Ouest&gt; &amp; Est 🧭');
+  expect(slides[1].indexOf('Rectangle éditable')).toBeLessThan(slides[1].indexOf('Deuxième ligne.'));
+  expect((await json(await page.request.get(path))).revision).toBe(0);
+
+  await page.goto('/');
+  await button(page, 'Importer une présentation').click();
+  const dialog = page.getByRole('dialog', { name: 'Importer une présentation PowerPoint', exact: true });
+  await dialog.getByLabel('Fichier PowerPoint', { exact: true }).setInputFiles({
+    name: file.suggestedFilename(), mimeType: deckMime, buffer: bytes,
+  });
+  await expect(dialog.getByRole('listitem')).toHaveText([model.second.text, model.first.text]);
+  await dialog.getByRole('textbox', { name: 'Nom du tableau', exact: true }).fill('Retour du PowerPoint modifiable');
+  await button(dialog, 'Créer le tableau').click();
+  await expect(page).toHaveURL(/[?&]board=[\da-f-]+/u);
+  const importedId = new URL(page.url()).searchParams.get('board');
+  const { objects } = await json(await page.request.get('/api/boards/' + importedId));
+  const frames = objects.filter(object => object.type === 'frame');
+  expect(frames.map(frame => frame.text)).toEqual([model.second.text, model.first.text]);
+  expect(objects.filter(object => object.frameParentId === frames[0].id))
+    .toEqual([expect.objectContaining({ type: 'rect', shape: 'ellipse', text: 'Ellipse éditable' })]);
+  expect(objects.filter(object => object.frameParentId === frames[1].id)).toEqual([
+    expect.objectContaining({ type: 'rect', shape: 'rectangle', text: 'Rectangle éditable' }),
+    expect.objectContaining({ type: 'text', text: caption, textColor: '#204060' }),
+  ]);
+});
+
+test('editable PowerPoint refuses a frame with incompatible attached objects and raster export stays available', async ({ page }) => {
+  await registerByApi(page, 'Lou Export');
+  const model = scene();
+  model.objects.find(object => object.text === outsideText).frameParentId = model.first.id;
+  const name = 'Revue à rendre sous forme d’images';
+  const board = await importScene(page, name, model);
+  await openBoard(page, board.id);
+  const downloads = [];
+  page.on('download', file => downloads.push(file));
+  await (await exportAction(page)).click();
+  await expect(page.getByText(/Le cadre « Ouverture & contexte » ne peut pas être exporté en PowerPoint modifiable/u)).toBeVisible();
+  expect(downloads).toEqual([]);
+
+  await button(page, 'Options du tableau').click();
+  const [file] = await Promise.all([page.waitForEvent('download'), button(page, 'Exporter en PowerPoint').click()]);
+  expect(file.suggestedFilename()).toBe(name + '.pptx');
+  expect(Object.keys(unzipSync(await readFile(await file.path()))).filter(part => part.startsWith('ppt/media/'))).toHaveLength(2);
+});
+
+test('editable PowerPoint drops an in-flight export after board access is revoked', async ({ page: owner, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  const reader = await context.newPage();
+  try {
+    const [, email] = await Promise.all([registerByApi(owner, 'Sacha Export'), registerByApi(reader, 'Camille Lecture')]);
+    const board = await importScene(owner, 'Revue à accès retiré', scene());
+    await grantByApi(owner, board.id, email, 'viewer');
+    await openBoard(reader, board.id);
+    const path = '/api/boards/' + board.id;
+    await reader.evaluate(({ endpoint, mime }) => {
+      const fetch = window.fetch.bind(window);
+      const createObjectURL = URL.createObjectURL.bind(URL);
+      const hold = Promise.withResolvers();
+      const started = { status: 0, delivered: false, urls: 0, release: hold.resolve };
+      window.editableExportReceipt = started;
+      window.fetch = async (...args) => {
+        const response = await fetch(...args);
+        if (new URL(args[0], location.href).pathname !== endpoint) return response;
+        const body = await response.text();
+        started.status = response.status;
+        await hold.promise;
+        started.delivered = true;
+        return new Response(body, { status: response.status, headers: response.headers });
+      };
+      URL.createObjectURL = value => {
+        if (value.type === mime) started.urls++;
+        return createObjectURL(value);
+      };
+    }, { endpoint: path + '/presentation-sequence/editable-export', mime: deckMime });
+    const downloads = [];
+    reader.on('download', file => downloads.push(file));
+    await (await exportAction(reader)).click();
+    await expect.poll(() => reader.evaluate(() => window.editableExportReceipt.status)).toBe(200);
+    await json(await owner.request.delete(path + '/share?email=' + encodeURIComponent(email)));
+    expect((await reader.request.get(path)).status()).toBe(404);
+    await expect(reader.locator('#board-app')).toHaveCount(0);
+    await reader.evaluate(async () => {
+      window.editableExportReceipt.release();
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    expect(await reader.evaluate(() => ({ delivered: window.editableExportReceipt.delivered,
+      urls: window.editableExportReceipt.urls }))).toEqual({ delivered: true, urls: 0 });
+    expect(downloads).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+

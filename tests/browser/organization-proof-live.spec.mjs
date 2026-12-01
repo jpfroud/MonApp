@@ -1,0 +1,98 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { registerByApi } from './support.mjs';
+
+for (const clock of ['monotonic', 'wall', null]) {
+  const name = clock ? 'a protected scene expires by the ' + clock + ' clock without a server closure' : 'a personal scene remains editable offline';
+  test(name, async ({ context, page }) => {
+    await registerByApi(page, 'Recette tableau hors ligne');
+    const { user } = await (await page.request.get('/api/auth/me')).json();
+    const marker = 'Note locale de recette';
+    const note = { id: randomUUID(), type: 'sticky', text: marker, x: 40, y: 60, w: 180, h: 100 };
+    const response = await page.request.post('/api/boards/import', { data: { name: 'Tableau de recette', objects: [note] } });
+    expect(response.status()).toBe(201);
+    const { board } = await response.json();
+
+    const budget = 30_000;
+    const livePath = '/api/boards/' + board.id + '/live';
+    let forwarding;
+    let liveSnapshot;
+    let networkLost = false;
+    if (clock) {
+      // The socket budget and browser clocks are controlled here. The real key endpoint is exercised in the OIDC scenario.
+      await page.addInitScript(({ userId, boardId, organizationId, key, budget }) => {
+        const fetchNetwork = window.fetch.bind(window);
+        window.fetch = (input, init) => {
+          const url = new URL(String(input), location.origin);
+          if (url.origin === location.origin && url.pathname === '/api/auth/oidc/config') {
+            return Promise.resolve(Response.json({ enabled: true, linked: true }));
+          }
+          if (url.origin === location.origin && url.pathname === '/api/boards/' + boardId + '/local-data-key') {
+            const { purpose, draftScope } = JSON.parse(init.body);
+            if (purpose === 'outbox' && new Headers(init.headers).get('X-MonApp-Account') === userId) {
+              return Promise.resolve(Response.json({ mode: 'sso', userId, boardId, organizationId, purpose, draftScope,
+                keyId: 'clock-test-board-key', key, leaseMs: budget }));
+            }
+          }
+          return fetchNetwork(input, init);
+        };
+      }, { userId: user.id, boardId: board.id, organizationId: randomUUID(), key: Buffer.alloc(32, 13).toString('base64url'), budget });
+    }
+    await page.routeWebSocket(url => url.pathname === livePath, route => {
+      if (networkLost) return;
+      forwarding = route;
+      const upstream = route.connectToServer();
+      upstream.onMessage(message => {
+        const data = JSON.parse(String(message));
+        if (data.type !== 'snapshot') return route.send(message);
+        liveSnapshot = clock ? { ...data, organizationProofRemainingMs: budget } : data;
+        route.send(JSON.stringify(liveSnapshot));
+      });
+    });
+
+    await page.clock.install();
+    await page.goto('/?board=' + board.id);
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    await expect(page.getByTestId('board-canvas')).toBeVisible();
+    const noteButton = page.locator('.outline-list').getByRole('button', { name: marker + ' Note', exact: true });
+    await noteButton.click();
+    const input = page.getByRole('textbox', { name: 'Texte', exact: true });
+    await expect(input).toHaveValue(marker);
+
+    if (clock) {
+      // A later snapshot that repeats a longer budget must not extend the first deadline.
+      forwarding.send(JSON.stringify({ ...liveSnapshot, organizationProofRemainingMs: budget * 4 }));
+    }
+    await context.setOffline(true);
+    networkLost = true;
+    await forwarding.close({ code: 4001, reason: 'Lien de recette interrompu' });
+    await expect(page.locator('#connection-status')).toContainText('Hors ligne');
+    await input.fill('Saisie locale confidentielle');
+    await expect(input).toHaveValue('Saisie locale confidentielle');
+
+    const wall = await page.evaluate(() => Date.now());
+    if (clock === 'wall') {
+      await page.clock.setSystemTime(new Date(wall + budget * 2));
+      await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    } else {
+      await page.clock.setSystemTime(new Date(wall - budget * 4));
+      await page.clock.fastForward(budget + 500);
+    }
+
+    if (clock) {
+      await expect(page.getByRole('heading', { name: 'Vérifier l’identité d’organisation', exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Continuer vers mon organisation', exact: true })).toBeVisible();
+      await expect(page.getByTestId('board-canvas')).toHaveCount(0);
+      await expect(input).toHaveCount(0);
+      await expect(page).toHaveURL(new RegExp('\\?board=' + board.id + '$'));
+      await context.setOffline(false);
+      const request = page.waitForRequest(item => new URL(item.url()).pathname === '/api/auth/oidc/verify');
+      await page.getByRole('button', { name: 'Continuer vers mon organisation', exact: true }).click();
+      expect(await (await request).headerValue('x-monapp-account')).toBe(user.id);
+    } else {
+      await expect(page.getByTestId('board-canvas')).toBeVisible();
+      await expect(input).toHaveValue('Saisie locale confidentielle');
+      await expect(page.locator('#board-app')).toBeVisible();
+    }
+  });
+}

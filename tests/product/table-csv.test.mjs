@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { operationInput } from '../../server/validation.mjs';
+import { csvFileByteLimit, parseTableCsv, parseTableText, tableFromCsv, tableToCsv, tableViewRowIndices } from '../../src/table.ts';
+
+test('table sorting compares large and fractional cell numbers exactly and keeps equal rows stable', () => {
+  const rows = ['Montant', '9007199254740993', '9007199254740992', '-9007199254740992', '-9007199254740993',
+    '0,1000', '.10000000000000000000000001', '0.1', `1${'0'.repeat(400)}`, '-0', 'Témoin'].map(value => [value]);
+  const view = { query: '', filterColumn: null, sortColumn: 0 };
+  assert.deepEqual(tableViewRowIndices(rows, { ...view, sortDirection: 'asc' }), [0, 4, 3, 9, 5, 7, 6, 2, 1, 8, 10]);
+  assert.deepEqual(tableViewRowIndices(rows, { ...view, sortDirection: 'desc' }), [0, 10, 8, 1, 2, 6, 5, 7, 9, 3, 4]);
+});
+
+test('CSV preserves escaped quotes, quoted newlines, whitespace and empty cells', () => {
+  const csv = '\uFEFF"Nom";"Remarque";"Valeur"\r\n"Paris, centre";"Il a dit ""oui""\r\npuis est parti.";12,50\r\n  Lyon  ;\r';
+  assert.deepEqual(parseTableCsv(csv), [
+    ['Nom', 'Remarque', 'Valeur'],
+    ['Paris, centre', 'Il a dit "oui"\r\npuis est parti.', '12,50'],
+    ['  Lyon  ', '', ''],
+  ]);
+  assert.deepEqual(parseTableCsv('a\tb\n\nc\t'), [['a', 'b'], ['', ''], ['c', '']]);
+  assert.deepEqual(parseTableCsv('"\uFEFFCellule"\r\n'), [['\uFEFFCellule']]);
+});
+
+test('CSV stays literal on import and keeps formula defenses on export', () => {
+  const columns = ['Texte', 'Valeur'];
+  const original = [columns, ['  =1+2', '\t@A1'], ['Avec une virgule, et un "mot"', 'Texte']];
+  const input = '\uFEFF"Texte","Valeur"\r\n"  =1+2","\t@A1"\r\n"Avec une virgule, et un ""mot""","Texte"\r\n';
+  assert.deepEqual(parseTableCsv(input), original);
+  const exported = tableToCsv(parseTableCsv(input));
+  assert.equal(exported, '\uFEFF"Texte","Valeur"\r\n"\'  =1+2","\'\t@A1"\r\n"Avec une virgule, et un ""mot""","Texte"\r\n');
+  assert.deepEqual(parseTableCsv(exported), [columns, ["'  =1+2", "'\t@A1"], original[2]]);
+});
+
+test('CSV rejects malformed quoting and the same limits as the grid', () => {
+  for (const invalid of ['a,"fermeture manquante', 'a,b"c', '"a"suite,"b"']) {
+    assert.throws(() => parseTableCsv(invalid), /guillemets du CSV/);
+  }
+  assert.throws(() => parseTableCsv('\uFEFF'), /vide/);
+  assert.throws(() => parseTableCsv(Array(25).fill('x').join('\n')), /24 lignes/);
+  assert.throws(() => parseTableCsv(Array(11).fill('x').join(',')), /10 colonnes/);
+  assert.throws(() => parseTableCsv('x'.repeat(1025)), /1024 caractères/);
+  assert.throws(() => parseTableCsv(Array(9).fill('x'.repeat(1024)).join('\n')), /texte total/);
+});
+
+test('a UTF-8 CSV file becomes one editable, centered grid', async () => {
+  const file = new File(['\uFEFFPrénom,Équipe\r\nAna,Développement\r\n'], 'contacts.csv', { type: 'text/csv' });
+  const boardObject = await tableFromCsv(file, { x: 320, y: 200 });
+  assert.match(boardObject.id, /^[\da-f-]{36}$/i);
+  assert.equal(boardObject.type, 'table');
+  assert.equal(boardObject.x + boardObject.w / 2, 320);
+  assert.equal(boardObject.y + boardObject.h / 2, 200);
+  assert.deepEqual(parseTableText(boardObject.text), [['Prénom', 'Équipe'], ['Ana', 'Développement']]);
+  const validated = operationInput({ id: 'csv-import', kind: 'create', object: boardObject });
+  assert.deepEqual(validated.object, boardObject);
+  await assert.rejects(tableFromCsv(new File([new Uint8Array([0xc3, 0x28])], 'invalid.csv'), { x: 0, y: 0 }), /UTF-8/);
+  await assert.rejects(tableFromCsv(new File([new Uint8Array(csvFileByteLimit + 1)], 'too-large.csv'), { x: 0, y: 0 }), /32 Kio/);
+});

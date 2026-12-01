@@ -1,0 +1,581 @@
+import { decodeBoardChart } from './board-chart.mjs';
+import { decodeBoardDocument } from './board-document.mjs';
+import { normalizeObjectLink } from './object-link.mjs';
+import { stickyTagKey, stickyTagLabel, stickyTagLength, stickyTagLimit } from './sticky-tags.mjs';
+import { normalizeTableRowLayout, validateLegacyRowColumns } from './table-row-layout.mjs';
+import { normalizeTableFieldLayout, normalizeTableFieldState, validateTableFieldCells } from './table-field-data.mjs';
+
+export class RequestError extends Error {
+  constructor(status, code, message) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export function invalid(message = 'Données invalides.') {
+  return new RequestError(400, 'invalid_request', message);
+}
+
+export function isRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+export function requireRecord(value) {
+  if (!isRecord(value)) throw invalid();
+  return value;
+}
+
+export function requiredText(value, label, maxLength) {
+  if (typeof value !== 'string' || !value.trim() || value.trim().length > maxLength) {
+    throw invalid(`${label} doit contenir entre 1 et ${maxLength} caractères.`);
+  }
+  return value.trim();
+}
+
+export function emailAddress(value) {
+  const email = requiredText(value, 'L’adresse e-mail', 254).toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(email)) throw invalid('Adresse e-mail invalide.');
+  return email;
+}
+
+export function identifier(value) {
+  if (typeof value !== 'string' || !/^[a-z0-9][a-z0-9_.:-]{0,127}$/i.test(value)) {
+    throw invalid('Identifiant invalide.');
+  }
+  return value;
+}
+
+export function coordinate(value, limit = 1e8) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > limit) {
+    throw invalid('Coordonnée ou dimension invalide.');
+  }
+  return value;
+}
+
+export function operationInput(input) {
+  const { id: operationId, kind, object, objectId, patch, expectedText, expectedImageAlt, expectedTags, expectedCardDates,
+    expectedCardDetails, expectedCreatedRevision, expectedFrameLayout, expectedPrototypeTargetId, expectedTableFields } = requireRecord(input);
+  if (Object.hasOwn(input, 'expectedDiagramMove')) throw invalid('Utilisez la commande de déplacement du diagramme.');
+  if (Object.hasOwn(input, 'expectedDocumentRevision')) throw invalid('Utilisez la commande de fusion du document.');
+  const id = identifier(operationId);
+  const comparesText = Object.hasOwn(input, 'expectedText');
+  const comparesImageAlt = Object.hasOwn(input, 'expectedImageAlt');
+  const comparesTags = Object.hasOwn(input, 'expectedTags');
+  const comparesCardDates = Object.hasOwn(input, 'expectedCardDates');
+  const comparesCardDetails = Object.hasOwn(input, 'expectedCardDetails');
+  const comparesCreation = Object.hasOwn(input, 'expectedCreatedRevision');
+  const comparesFrameLayout = Object.hasOwn(input, 'expectedFrameLayout');
+  const comparesPrototype = Object.hasOwn(input, 'expectedPrototypeTargetId');
+  const comparesTableFields = Object.hasOwn(input, 'expectedTableFields');
+  if (comparesText && kind !== 'update') throw invalid('Le texte attendu doit accompagner une modification de texte.');
+  if (comparesImageAlt && kind !== 'update') throw invalid('La description attendue doit accompagner une modification du texte alternatif.');
+  if (comparesTags && kind !== 'update') throw invalid('Les étiquettes attendues doivent accompagner une modification d’étiquettes.');
+  if (comparesCardDates && kind !== 'update') throw invalid('Les dates attendues doivent accompagner une modification de dates.');
+  if (comparesCardDetails && kind !== 'update') throw invalid('Les champs attendus doivent accompagner une modification de carte.');
+  if (comparesFrameLayout && kind !== 'update') throw invalid('La position attendue doit accompagner une modification de cadre.');
+  if (comparesPrototype && kind !== 'update') throw invalid('L’écran attendu doit accompagner une modification de prototype.');
+  if (comparesTableFields && kind !== 'update') throw invalid('Indiquez les champs de grille actuels lors de leur modification.');
+  if (comparesCreation && (kind !== 'delete' || !Number.isSafeInteger(expectedCreatedRevision) || expectedCreatedRevision < 0)) {
+    throw invalid('La révision de création attendue doit accompagner une suppression.');
+  }
+  switch (kind) {
+    case 'create':
+      return { id, kind, object: boardObjectInput(object) };
+    case 'update': {
+      if (isRecord(patch) && Object.hasOwn(patch, 'cardMirrorOf')) {
+        throw new RequestError(409, 'card_mirror_immutable', 'La carte d’origine d’un miroir ne peut pas être changée.');
+      }
+      const currentTags = comparesTags ? tagsInput(expectedTags, { comparison: true }) : undefined;
+      const updatesTableFields = isRecord(patch) && Object.hasOwn(patch, 'tableFields');
+      if (updatesTableFields !== comparesTableFields) throw invalid('Indiquez les champs actuels et les nouveaux champs de la grille.');
+      let tableFieldGuard;
+      let fields;
+      if (updatesTableFields) {
+        const updatesRows = Object.hasOwn(patch, 'tableRowLayout');
+        if (!comparesText || Object.keys(patch).length !== (updatesRows ? 3 : 2) || !Object.hasOwn(patch, 'text')) {
+          throw invalid('Accompagnez les champs de grille de ses cellules actuelles et de ses nouvelles cellules.');
+        }
+        const { tableFields, tableRowLayout, ...textPatch } = patch;
+        fields = validateObjectFields(textPatch, currentTags);
+        try {
+          tableFieldGuard = normalizeTableFieldState(expectedTableFields);
+          fields.tableFields = normalizeTableFieldLayout(tableFields);
+          validateTableFieldCells(fields.text, fields.tableFields);
+          if (tableFieldGuard.rowLayout && !updatesRows) throw new Error('Indiquez les identifiants des lignes parmi les champs de la grille.');
+          if (updatesRows) {
+            if (tableRowLayout !== null && !fields.tableFields) throw new Error('Un profil de colonnes est nécessaire aux dépendances de lignes.');
+            fields.tableRowLayout = tableRowLayout === null ? null : normalizeTableRowLayout(tableRowLayout, fields.text);
+            validateLegacyRowColumns(fields.tableRowLayout, tableFieldGuard, fields.tableFields, expectedText, fields.text);
+          }
+        } catch (cause) { throw invalid(cause.message); }
+      } else {
+        fields = validateObjectFields(patch, currentTags);
+      }
+      if (Object.hasOwn(fields, 'mindMapParentId')) throw invalid('Le parent d’un nœud de carte mentale ne peut pas être modifié.');
+      if (Object.hasOwn(fields, 'cardDependency')) throw invalid('Une dépendance est définie à la création du connecteur.');
+      if (Object.hasOwn(fields, 'attachmentId')) throw invalid('La référence vidéo est définie à la création de l’objet.');
+      if (comparesText && !Object.hasOwn(fields, 'text')) throw invalid('Le texte attendu doit accompagner une modification de texte.');
+      if (comparesImageAlt !== Object.hasOwn(fields, 'imageAlt')) throw invalid('Indiquez le texte alternatif actuel et sa nouvelle valeur.');
+      if (comparesTags !== Object.hasOwn(fields, 'tags')) throw invalid('Indiquez les étiquettes actuelles et la nouvelle liste pour les modifier.');
+      if (comparesCardDates && !hasCardDates(fields)) throw invalid('Les dates attendues doivent accompagner une modification de dates.');
+      if (comparesCardDetails !== hasCardDetails(fields)) throw invalid('Indiquez les valeurs actuelles des champs de carte modifiés.');
+      const assignsFrame = Object.hasOwn(fields, 'frameParentId');
+      if (comparesPrototype !== Object.hasOwn(fields, 'prototypeTargetId')) throw invalid('Indiquez l’écran actuel et le nouvel écran pour modifier cette interaction.');
+      if (assignsFrame && !comparesFrameLayout) throw invalid('Indiquez le cadre et la position actuels avant de modifier le rattachement.');
+      if (comparesFrameLayout && !assignsFrame && !Object.hasOwn(fields, 'x') && !Object.hasOwn(fields, 'y')) {
+        throw invalid('La position attendue doit accompagner un déplacement ou un rattachement.');
+      }
+      return { id, kind, objectId: identifier(objectId), patch: fields,
+        ...(comparesText ? { expectedText: expectedText === null ? null : boundedString(expectedText, 8192) } : {}),
+        ...(comparesImageAlt ? { expectedImageAlt: imageAlt(expectedImageAlt) } : {}),
+        ...(currentTags ? { expectedTags: currentTags } : {}),
+        ...(comparesCardDates ? { expectedCardDates: cardDateComparison(expectedCardDates) } : {}),
+        ...(comparesCardDetails ? { expectedCardDetails: cardDetailComparison(fields, expectedCardDetails) } : {}),
+        ...(comparesFrameLayout ? { expectedFrameLayout: frameLayoutComparison(expectedFrameLayout) } : {}),
+        ...(comparesPrototype ? { expectedPrototypeTargetId: expectedPrototypeTargetId === null ? null : identifier(expectedPrototypeTargetId) } : {}),
+        ...(tableFieldGuard ? { expectedTableFields: tableFieldGuard } : {}),
+      };
+    }
+    case 'delete':
+      return { id, kind, objectId: identifier(objectId), ...(comparesCreation ? { expectedCreatedRevision } : {}) };
+    default:
+      throw invalid('Type d’opération inconnu.');
+  }
+}
+
+export function diagramMoveOperationInput(input) {
+  const { expectedDiagramMove, ...operation } = requireRecord(input);
+  const patch = requireRecord(operation.patch);
+  const expected = requireRecord(expectedDiagramMove);
+  if (operation.kind !== 'update' || Object.keys(operation).length !== 4
+    || Object.keys(patch).length !== 2 || !Object.hasOwn(patch, 'x') || !Object.hasOwn(patch, 'y')
+    || Object.keys(expected).length !== 4 || !Number.isSafeInteger(expected.observedRevision) || expected.observedRevision < 0) {
+    throw invalid('Déplacement de diagramme invalide.');
+  }
+  return {
+    id: identifier(operation.id), kind: 'update', objectId: identifier(operation.objectId),
+    patch: { x: coordinate(patch.x), y: coordinate(patch.y) },
+    expectedDiagramMove: {
+      frameId: identifier(expected.frameId), observedRevision: expected.observedRevision,
+      x: coordinate(expected.x), y: coordinate(expected.y),
+    },
+  };
+}
+
+export function documentMergeOperationInput(input) {
+  const { expectedDocumentRevision, ...operation } = requireRecord(input);
+  const patch = requireRecord(operation.patch);
+  if (operation.kind !== 'update' || Object.keys(operation).length !== 5 || typeof operation.expectedText !== 'string'
+    || Object.keys(patch).length !== 1 || typeof patch.text !== 'string'
+    || !Number.isSafeInteger(expectedDocumentRevision) || expectedDocumentRevision < 0) {
+    throw invalid('Enregistrement de la fusion du document invalide.');
+  }
+  return { ...operationInput(operation), expectedDocumentRevision };
+}
+
+function frameLayoutComparison(input) {
+  const guard = requireRecord(input);
+  if (Object.keys(guard).length !== 3 || !['x', 'y', 'parentId'].every(key => Object.hasOwn(guard, key))) {
+    throw invalid('Position de cadre attendue invalide.');
+  }
+  return { x: coordinate(guard.x), y: coordinate(guard.y), parentId: guard.parentId === null ? null : identifier(guard.parentId) };
+}
+
+export function boardObjectInput(input) {
+  const { id, type, ...fields } = requireRecord(input);
+  if (!objectTypes.has(type)) throw invalid('Type d’objet inconnu.');
+  if (type !== 'card' && hasCardFields(fields)) throw invalid('Ces propriétés sont réservées aux cartes.');
+  if (type !== 'sticky' && Object.hasOwn(fields, 'tags')) throw invalid('Les étiquettes sont réservées aux notes autocollantes.');
+  if (type !== 'image' && Object.hasOwn(fields, 'imageAlt')) throw invalid('Le texte alternatif est réservé aux images.');
+  if (type !== 'video' && Object.hasOwn(fields, 'attachmentId')) throw invalid('Cette référence est réservée aux objets vidéo.');
+  if (type === 'video' && Object.hasOwn(fields, 'url')) throw invalid('Une vidéo utilise une pièce jointe du tableau.');
+  validateLineStyleTarget(type, fields);
+  if (Object.hasOwn(fields, 'mindMapParentId') && (type !== 'rect' || fields.mindMapParentId === id)) {
+    throw invalid('Nœud de carte mentale invalide.');
+  }
+  if (fields.frameParentId !== null && fields.frameParentId === id) throw invalid('Un objet ne peut pas être son propre cadre parent.');
+  const validated = validateObjectFields(fields);
+  if (Object.hasOwn(validated, 'cardDependency')) validateCardDependencyShape({ type, ...validated });
+  if (Object.hasOwn(validated, 'cardMirrorOf')) validateCardMirrorShape({ id, type, ...validated });
+  if (type === 'card') validateCardDateRange(validated);
+  if (type === 'document') validateDocumentText(validated.text);
+  if (type === 'chart') validateChartText(validated.text);
+  return {
+    ...validated,
+    id: identifier(id),
+    type,
+    x: coordinate(fields.x),
+    y: coordinate(fields.y),
+    w: dimension(fields.w),
+    h: dimension(fields.h),
+  };
+}
+
+export function validateDocumentText(text) {
+  if (!decodeBoardDocument(text)) throw invalid('Le contenu du document est invalide.');
+}
+
+export function validateChartText(text) {
+  if (!decodeBoardChart(text)) throw invalid('Les données du graphique sont invalides.');
+}
+
+export function validateCardDependencyShape(object) {
+  if (object.cardDependency !== true || object.type !== 'connector' || object.fromId === object.toId
+    || typeof object.fromId !== 'string' || typeof object.toId !== 'string') {
+    throw invalid('Une dépendance doit relier deux cartes distinctes par un connecteur.');
+  }
+}
+
+export function hasCardMirrorContent(fields) {
+  return Object.hasOwn(fields, 'text') || hasCardFields(fields);
+}
+
+export function validateCardMirrorShape(object) {
+  if (object.type !== 'card' || identifier(object.cardMirrorOf) === object.id) {
+    throw invalid('Un miroir doit désigner une autre carte du tableau.');
+  }
+  if (hasCardMirrorContent(object)) throw invalid('Modifiez le contenu sur la carte d’origine.');
+}
+
+export function hasCardFields(fields) {
+  return Object.hasOwn(fields, 'cardStatus') || Object.hasOwn(fields, 'cardPriority')
+    || hasCardDates(fields) || hasCardDetails(fields) || Object.hasOwn(fields, 'cardAssigneeId');
+}
+
+export function hasCardDates(fields) {
+  return Object.hasOwn(fields, 'cardStartDate') || Object.hasOwn(fields, 'cardDueDate');
+}
+
+function hasCardDetails(fields) {
+  return Object.hasOwn(fields, 'cardDescription') || Object.hasOwn(fields, 'cardEstimate');
+}
+
+export function validateCardDateRange({ cardStartDate, cardDueDate }) {
+  if (cardStartDate && cardDueDate && cardStartDate > cardDueDate) throw invalid('Le début de la carte doit précéder ou égaler son échéance.');
+}
+
+export function validateLineStyleTarget(type, fields) {
+  const hasLineStyle = Object.hasOwn(fields, 'lineRoute') || Object.hasOwn(fields, 'linePattern')
+    || Object.hasOwn(fields, 'lineStartArrow') || Object.hasOwn(fields, 'lineEndArrow') || Object.hasOwn(fields, 'lineAnchors');
+  if (hasLineStyle && !lineTypes.has(type)) throw invalid('Ces propriétés sont réservées aux lignes, flèches et connecteurs.');
+  return hasLineStyle;
+}
+
+export function stripCardAssignee(input) {
+  if (!isRecord(input) || !Object.hasOwn(input, 'cardAssigneeId')) return input;
+  const { cardAssigneeId, ...portable } = input;
+  return portable;
+}
+
+export function attachmentId(value) {
+  if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(value)) {
+    throw invalid('Identifiant de fichier invalide.');
+  }
+  return value.toLowerCase();
+}
+
+export function detachVideoAttachment(input) {
+  if (!isRecord(input) || input.type !== 'video' || input.attachmentId == null) return input;
+  return { ...input, attachmentId: null };
+}
+
+const arrangementFields = new Set(['x', 'y', 'w', 'h', 'layer', 'groupId']);
+const shapeFormattingFields = new Set(['fill', 'stroke', 'strokeWidth']);
+const formattingFields = new Set(['textColor', 'fontWeight', 'fontStyle', 'textAlign', 'fontSize', 'opacity', ...shapeFormattingFields]);
+export const atomicUpdateMessageLimit = 128 * 1024;
+export const atomicLifecycleMessageLimit = 512 * 1024;
+
+function isFormattingPatch(patch) {
+  const fields = Object.keys(patch);
+  return fields.length > 0 && fields.every(field => formattingFields.has(field));
+}
+
+export function isFormattingUpdate(operation) {
+  return operation.kind === 'update' && isFormattingPatch(operation.patch);
+}
+
+export function validateGroupedFormattingTarget(object, patch) {
+  if (!isFormattingPatch(patch) || object.type === 'rect' || object.type === 'ellipse') return;
+  if (object.type !== 'text' || Object.keys(patch).some(field => shapeFormattingFields.has(field))) {
+    throw invalid('La mise en forme groupée exige des textes ou des formes compatibles.');
+  }
+}
+
+export function atomicUpdateOperations(input) {
+  if (!Array.isArray(input) || input.length < 1 || input.length > 200) {
+    throw invalid('Une action groupée accepte de 1 à 200 objets.');
+  }
+  const operations = input.map(item => {
+    if (requireRecord(item).kind !== 'update') throw invalid('Seules les modifications d’objets sont autorisées dans une action groupée.');
+    const operation = operationInput(item);
+    if (operation.expectedImageAlt !== undefined) throw invalid('Une modification de texte alternatif porte sur une seule image à la fois.');
+    if (operation.expectedTags !== undefined) throw invalid('Une modification d’étiquettes porte sur une seule note à la fois.');
+    if (operation.expectedCardDates !== undefined) throw invalid('Une modification de dates porte sur une seule carte à la fois.');
+    if (operation.expectedCardDetails !== undefined) throw invalid('Une modification de description ou d’estimation porte sur une seule carte à la fois.');
+    return operation;
+  });
+  const comparesText = operations[0].expectedText !== undefined;
+  const formatting = isFormattingPatch(operations[0].patch);
+  const guardedFrameMove = operations.some(operation => operation.expectedFrameLayout !== undefined);
+  const ids = new Set();
+  const objects = new Set();
+  for (const operation of operations) {
+    const keys = Object.keys(operation.patch);
+    if (guardedFrameMove && objects.has(operation.objectId)) throw invalid('Un déplacement de cadre exige des objets distincts.');
+    if (comparesText) {
+      const textOnly = keys.length === 1 && keys[0] === 'text';
+      const typedCells = operation.expectedTableFields && keys.length === (keys.includes('tableRowLayout') ? 3 : 2)
+        && keys.includes('text') && keys.includes('tableFields');
+      if (operation.expectedText === undefined || (!textOnly && !typedCells) || objects.has(operation.objectId)) {
+        throw invalid('Un remplacement groupé requiert un texte attendu et une modification par objet distinct.');
+      }
+      objects.add(operation.objectId);
+    } else if (formatting) {
+      if (guardedFrameMove || !isFormattingPatch(operation.patch) || objects.has(operation.objectId)) {
+        throw invalid('Une mise en forme groupée exige des styles seuls et des objets distincts.');
+      }
+      objects.add(operation.objectId);
+    } else if (operation.expectedText !== undefined || !keys.length || keys.some(key => !arrangementFields.has(key)
+      && !(key === 'frameParentId' && operation.expectedFrameLayout))) {
+      throw invalid('Propriété de disposition invalide.');
+    }
+    if (ids.has(operation.id)) throw invalid('Identifiant d’opération en double dans l’action.');
+    ids.add(operation.id);
+    if (guardedFrameMove) objects.add(operation.objectId);
+  }
+  return operations;
+}
+
+export function atomicLifecycleOperations(input, kind) {
+  if (!Array.isArray(input) || input.length < 1 || input.length > 200) {
+    throw invalid('Une action groupée accepte de 1 à 200 objets.');
+  }
+  if (kind !== 'create' && kind !== 'delete') throw invalid('Type d’action groupée invalide.');
+  const ids = new Set();
+  const objects = new Set();
+  return Array.from(input, item => {
+    if (requireRecord(item).kind !== kind) throw invalid('Une action groupée doit contenir uniquement des créations ou uniquement des suppressions.');
+    const operation = operationInput(item);
+    if (kind === 'delete' && operation.expectedCreatedRevision === undefined) {
+      throw invalid('Indiquez la révision de création de chaque objet à supprimer.');
+    }
+    const objectId = kind === 'create' ? operation.object.id : operation.objectId;
+    if (ids.has(operation.id)) throw invalid('Identifiant d’opération en double dans l’action.');
+    if (objects.has(objectId)) throw invalid('Une action groupée exige des objets distincts.');
+    ids.add(operation.id);
+    objects.add(objectId);
+    return operation;
+  });
+}
+
+export function signature(value) {
+  if (Array.isArray(value)) return `[${value.map(signature).join(',')}]`;
+  if (!isRecord(value)) return JSON.stringify(value);
+  return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${signature(value[key])}`).join(',')}}`;
+}
+
+const objectTypes = new Set([
+  'sticky', 'rect', 'ellipse', 'text', 'pen', 'line', 'arrow', 'frame', 'image', 'connector', 'card', 'table', 'code', 'document', 'chart', 'video',
+]);
+const shapes = new Set(['rectangle', 'rounded-rectangle', 'ellipse', 'triangle', 'diamond', 'hexagon', 'star',
+  'parallelogram', 'trapezoid', 'pentagon', 'chevron', 'octagon', 'block-arrow',
+  'bpmn-start', 'bpmn-intermediate', 'bpmn-end', 'bpmn-timer', 'bpmn-task', 'bpmn-user-task', 'bpmn-exclusive', 'bpmn-parallel']);
+const lineTypes = new Set(['line', 'arrow', 'connector']);
+const lineRoutes = new Set(['straight', 'elbow', 'curve']);
+const lineAnchors = new Set(['center', 'outline']);
+const linePatterns = new Set(['solid', 'dashed', 'dotted']);
+const lineArrows = new Set(['none', 'arrow']);
+const fontWeights = new Set(['normal', 'bold']);
+const fontStyles = new Set(['normal', 'italic']);
+const textAlignments = new Set(['left', 'center', 'right']);
+
+function dimension(value) {
+  const result = coordinate(value, 1e6);
+  if (result < 0) throw invalid('Dimension négative.');
+  return result;
+}
+
+function boundedString(value, maxLength) {
+  if (typeof value !== 'string' || value.length > maxLength) throw invalid('Texte ou style invalide.');
+  return value;
+}
+
+function imageAlt(value) {
+  if (value === null) return null;
+  const invalidAlt = () => invalid('Saisissez un texte alternatif d’une seule ligne et de 240 caractères maximum.');
+  if (typeof value !== 'string' || !value.isWellFormed() || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(value)) throw invalidAlt();
+  const text = value.normalize('NFC');
+  if (text.length > 240 || (text !== '' && /^[\s\p{Default_Ignorable_Code_Point}]+$/u.test(text))) throw invalidAlt();
+  return text;
+}
+
+function points(value) {
+  if (!Array.isArray(value) || value.length > 8192) throw invalid('Tracé invalide.');
+  return value.map((point) => {
+    const { x, y } = requireRecord(point);
+    return { x: coordinate(x), y: coordinate(y) };
+  });
+}
+
+function color(value) {
+  const input = boundedString(value, 64);
+  if (!/^[\w#(),.%+\s/-]+$/u.test(input)) throw invalid('Couleur invalide.');
+  return input;
+}
+
+function styleNumber(value, maximum) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > maximum) {
+    throw invalid('Valeur de style hors limites.');
+  }
+  return value;
+}
+
+function styleOption(value, choices) {
+  if (!choices.has(value)) throw invalid('Style d’objet inconnu.');
+  return value;
+}
+
+const cardStatuses = new Set(['todo', 'doing', 'done']);
+const cardPriorities = new Set(['low', 'normal', 'high']);
+
+function taskOption(value, choices, message) {
+  if (!choices.has(value)) throw invalid(message);
+  return value;
+}
+
+export function calendarDateInput(value, error = 'Date civile invalide.') {
+  if (typeof value === 'string' && /^(?!0000)\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const date = new Date(`${value}T00:00:00.000Z`);
+    if (Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value) return value;
+  }
+  throw invalid(error);
+}
+
+const cardStartDate = value => value === null ? null : calendarDateInput(value, 'Date de début de carte invalide.');
+const cardDueDate = value => value === null ? null : calendarDateInput(value, 'Date d’échéance de carte invalide.');
+
+function cardDateComparison(value) {
+  const dates = requireRecord(value);
+  if (Object.keys(dates).length !== 2 || !Object.hasOwn(dates, 'cardStartDate') || !Object.hasOwn(dates, 'cardDueDate')) {
+    throw invalid('Indiquez le début et l’échéance actuels de la carte.');
+  }
+  const comparison = { cardStartDate: cardStartDate(dates.cardStartDate), cardDueDate: cardDueDate(dates.cardDueDate) };
+  validateCardDateRange(comparison);
+  return comparison;
+}
+
+const cardDescriptionLimit = 4096;
+const cardEstimateLimit = 10_000;
+const unsafeDescriptionControls = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e]/u;
+
+function cardDescription(value) {
+  if (value === null) return null;
+  const errorMessage = `La description accepte jusqu’à ${cardDescriptionLimit} caractères de texte.`;
+  if (typeof value !== 'string' || !value.isWellFormed() || unsafeDescriptionControls.test(value)) throw invalid(errorMessage);
+  const text = value.replace(/\r\n?/gu, '\n').trim();
+  if (text.length > cardDescriptionLimit) throw invalid(errorMessage);
+  return text || null;
+}
+
+function cardEstimate(value) {
+  if (value === null) return null;
+  if (!Number.isSafeInteger(value) || value < 0 || value > cardEstimateLimit) {
+    throw invalid(`L’estimation doit être un entier de 0 à ${cardEstimateLimit}.`);
+  }
+  return value === 0 ? 0 : value;
+}
+
+function cardDetailComparison(fields, value) {
+  const input = requireRecord(value);
+  const keys = ['cardDescription', 'cardEstimate'].filter(key => Object.hasOwn(fields, key));
+  if (Object.keys(input).length !== keys.length || keys.some(key => !Object.hasOwn(input, key))) {
+    throw invalid('Indiquez exactement les valeurs actuelles des champs de carte modifiés.');
+  }
+  return Object.fromEntries(keys.map(key => [key, fieldValidators.get(key)(input[key])]));
+}
+
+function cardAssignee(value) {
+  if (value === null) return null;
+  if (typeof value !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value)) {
+    throw invalid('Identifiant de membre invalide.');
+  }
+  return value.toLowerCase();
+}
+
+function imageUrl(value) {
+  const input = boundedString(value, 750_000);
+  if (!input) return input;
+  if (/^data:image\/(?:png|jpeg|gif|webp|avif);base64,[a-z0-9+/=]+$/i.test(input)) return input;
+  throw invalid('Importez un fichier image depuis votre appareil.');
+}
+
+function tagsInput(value, { comparison = false, existing = [] } = {}) {
+  if (!Array.isArray(value) || value.length > stickyTagLimit) throw invalid(`Une note accepte au maximum ${stickyTagLimit} étiquettes.`);
+  const tags = new Map();
+  for (const input of value) {
+    const label = stickyTagLabel(input, comparison || existing.includes(input));
+    if (label === null) throw invalid(`Une étiquette doit contenir une lettre ou un chiffre et tenir sur une ligne de ${stickyTagLength} caractères au maximum.`);
+    const key = stickyTagKey(label);
+    if (!tags.has(key)) tags.set(key, label);
+  }
+  return [...tags.values()];
+}
+
+function objectLink(value) {
+  if (value === null) return null;
+  const href = normalizeObjectLink(value);
+  if (!href) throw invalid('Ce lien doit être une adresse HTTP ou HTTPS complète, sans identifiants.');
+  return href;
+}
+
+const fieldValidators = new Map([
+  ['x', coordinate], ['y', coordinate], ['w', dimension], ['h', dimension],
+  ['text', (value) => boundedString(value, 8192)],
+  ['tags', tagsInput],
+  ['color', color], ['fill', color], ['stroke', color], ['textColor', color],
+  ['shape', (value) => styleOption(value, shapes)],
+  ['strokeWidth', (value) => styleNumber(value, 32)], ['opacity', (value) => styleNumber(value, 1)],
+  ['lineRoute', (value) => styleOption(value, lineRoutes)],
+  ['lineAnchors', (value) => styleOption(value, lineAnchors)],
+  ['linePattern', (value) => styleOption(value, linePatterns)],
+  ['lineStartArrow', (value) => styleOption(value, lineArrows)],
+  ['lineEndArrow', (value) => styleOption(value, lineArrows)],
+  ['fontWeight', (value) => styleOption(value, fontWeights)],
+  ['fontStyle', (value) => styleOption(value, fontStyles)],
+  ['textAlign', (value) => styleOption(value, textAlignments)],
+  ['fontSize', (value) => dimension(value)], ['rotation', coordinate], ['layer', coordinate],
+  ['groupId', (value) => value === null ? null : identifier(value)],
+  ['locked', (value) => {
+    if (typeof value !== 'boolean') throw invalid('Verrou d’objet invalide.');
+    return value;
+  }],
+  ['points', points], ['url', imageUrl], ['imageAlt', imageAlt], ['fromId', identifier], ['toId', identifier],
+  ['attachmentId', (value) => value === null ? null : attachmentId(value)],
+  ['cardDependency', (value) => {
+    if (value !== true) throw invalid('Type de dépendance invalide.');
+    return value;
+  }],
+  ['cardMirrorOf', identifier],
+  ['linkUrl', objectLink],
+  ['mindMapParentId', (value) => value === null ? null : identifier(value)],
+  ['frameParentId', (value) => value === null ? null : identifier(value)],
+  ['prototypeTargetId', (value) => value === null ? null : identifier(value)],
+  ['cardStatus', (value) => taskOption(value, cardStatuses, 'Statut de carte inconnu.')],
+  ['cardPriority', (value) => taskOption(value, cardPriorities, 'Priorité de carte inconnue.')],
+  ['cardStartDate', cardStartDate],
+  ['cardDueDate', cardDueDate],
+  ['cardDescription', cardDescription],
+  ['cardEstimate', cardEstimate],
+  ['cardAssigneeId', cardAssignee],
+]);
+
+function validateObjectFields(input, currentTags) {
+  const fields = {};
+  for (const [key, value] of Object.entries(requireRecord(input))) {
+    const validate = fieldValidators.get(key);
+    if (!validate) throw invalid('Propriété d’objet invalide.');
+    fields[key] = key === 'tags' && currentTags ? tagsInput(value, { existing: currentTags }) : validate(value);
+  }
+  return fields;
+}

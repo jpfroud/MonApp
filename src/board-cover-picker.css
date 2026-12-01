@@ -1,0 +1,55 @@
+.board-cover-picker {
+  position: absolute;
+  z-index: 7;
+  inset: 0;
+  overflow: hidden;
+}
+
+.board-cover-picker-surface {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.board-cover-picker-surface:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: -3px;
+}
+
+.board-cover-selection {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px #2b786f, 0 0 0 100vmax #10243085;
+  pointer-events: none;
+}
+
+.board-cover-picker-actions {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  left: 50%;
+  bottom: 18px;
+  translate: -50%;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: var(--shadow);
+}
+
+.board-cover-picker-actions p {
+  padding: 0 4px;
+  font-size: 13px;
+}
+
+@media (forced-colors: active) {
+  .board-cover-selection { border-color: Highlight; }
+}

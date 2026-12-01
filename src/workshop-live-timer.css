@@ -1,0 +1,36 @@
+.workshop-live-timer {
+  position: absolute;
+  z-index: 4;
+  inset-inline-start: 16px;
+  inset-block-end: 64px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid #31515b;
+  border-radius: 9px;
+  background: var(--graphite, #263440);
+  color: #f0fafb;
+  font-size: 12px;
+  font-weight: 650;
+  pointer-events: none;
+}
+
+.workshop-live-timer time {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.workshop-live-timer[data-finished="true"] {
+  border-color: #366f69;
+  background: #d8f5ef;
+  color: #184b47;
+}
+
+.is-presenting .workshop-live-timer {
+  inset-block: max(16px, env(safe-area-inset-top, 0px)) auto;
+}
+
+@media (max-width: 700px) {
+  .workshop-live-timer { inset-block-end: 106px; }
+}

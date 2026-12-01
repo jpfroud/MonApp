@@ -1,0 +1,135 @@
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { createMonAppServer } from '../../server/index.mjs';
+import { organizationSsoPolicySchema } from '../../server/organization-sso-policy.mjs';
+import { organizationSsoProfileFingerprint } from '../../server/organization-sso-proof.mjs';
+import { createStore } from '../../server/store.mjs';
+import { temporaryDatabase } from './support.mjs';
+
+const origin = 'https://monapp.recette.example.test:8443';
+const issuer = 'https://identite.recette.example.test/oidc';
+const clientId = 'monapp-fixture';
+const secret = 'fixture-client-secret';
+const subject = 'fixture-owner-subject';
+const runtimeFlag = 'MONAPP_ORGANIZATION_SSO_RUNTIME';
+const common = {
+  MONAPP_SECURE_COOKIES: '1', MONAPP_PUBLIC_ORIGIN: origin,
+  MONAPP_OIDC_ISSUER: issuer, MONAPP_OIDC_CLIENT_ID: clientId, MONAPP_OIDC_CLIENT_SECRET: secret,
+};
+const code = suffix => ({ code: 'organization_sso_' + suffix });
+const fileHash = file => createHash('sha256').update(readFileSync(file)).digest('hex');
+
+function productionStart(path, overrides = {}) {
+  const keys = new Set([...Object.keys(process.env).filter(key => key.startsWith('MONAPP_')), ...Object.keys(common), runtimeFlag, 'NODE_ENV']);
+  const previous = new Map([...keys].map(key => [key, process.env[key]]));
+  try {
+    for (const key of keys) delete process.env[key];
+    Object.assign(process.env, common, { NODE_ENV: 'production' });
+    for (const [key, value] of Object.entries(overrides)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    return createMonAppServer({ dbPath: path, staticDir: null });
+  } finally {
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+}
+
+function change(path, work) {
+  const db = new DatabaseSync(path);
+  try { return work(db); } finally { db.close(); }
+}
+
+function seeded(path, identityIssuer = issuer) {
+  const store = createStore(path);
+  let owner, other, organization;
+  try {
+    const person = name => store.createUser(name, randomUUID() + '@example.test', 'fixture-unused');
+    owner = person('Propriétaire de recette');
+    other = person('Autre identité de recette');
+    organization = store.organizations.create(owner.id, 'Organisation de recette');
+  } finally { store.close(); }
+  change(path, db => {
+    db.exec(organizationSsoPolicySchema);
+    db.prepare(`
+      INSERT INTO organization_sso_policies(organization_id,enforced,issuer,profile_fingerprint,minimum_auth_time,max_auth_age_seconds)
+      VALUES (?,1,?,?,?,120)
+    `).run(organization.id, issuer, organizationSsoProfileFingerprint({ publicOrigin: origin, issuer, clientId }), Math.floor(Date.now() / 1000));
+    if (identityIssuer) bind(db, identityIssuer, owner.id, subject);
+  });
+  return { owner, other, organization };
+}
+
+function bind(db, identityIssuer, accountId, identitySubject) {
+  db.prepare('INSERT INTO oidc_identities (issuer, subject, user_id, linked_at) VALUES (?, ?, ?, ?)')
+    .run(identityIssuer, identitySubject, accountId, new Date().toISOString());
+}
+
+test('explicit organization SSO startup uses the exact production profile before changing an existing database', async t => {
+  const { path, close } = await temporaryDatabase();
+  t.after(close);
+  seeded(path);
+  const initialHash = fileHash(path);
+  for (const [settings, expected] of [
+    [{}, code('policy_activation_unavailable')],
+    [{ [runtimeFlag]: '0' }, code('policy_activation_unavailable')],
+    [{ [runtimeFlag]: 'true' }, code('runtime_config_invalid')],
+    [{ [runtimeFlag]: '1', MONAPP_PUBLIC_ORIGIN: 'https://autre.recette.example.test' }, code('runtime_profile_mismatch')],
+    [{ [runtimeFlag]: '1', MONAPP_OIDC_ISSUER: issuer + '-unexpected' }, code('runtime_profile_mismatch')],
+    [{ [runtimeFlag]: '1', MONAPP_OIDC_CLIENT_ID: 'other-fixture-client' }, code('runtime_profile_mismatch')],
+    [{ [runtimeFlag]: '1', MONAPP_OIDC_ISSUER: issuer.replace('identite', 'IDENTITE') }, code('runtime_config_invalid')],
+    [{ [runtimeFlag]: '1', MONAPP_OIDC_ISSUER: undefined, MONAPP_OIDC_CLIENT_ID: undefined, MONAPP_OIDC_CLIENT_SECRET: undefined },
+      code('runtime_config_invalid')],
+  ]) {
+    assert.throws(() => productionStart(path, settings), expected);
+    assert.equal(fileHash(path), initialHash);
+  }
+  for (let restart = 0; restart < 2; restart++) {
+    await productionStart(path, { [runtimeFlag]: '1' }).close();
+  }
+  assert.equal(change(path, db => db.prepare('SELECT count(*) AS total FROM sessions').get().total), 0);
+});
+
+test('explicit organization SSO startup requires an active provisioned registry and an active current linked owner', async t => {
+  const { path, close } = await temporaryDatabase();
+  t.after(close);
+  const start = () => productionStart(path, { [runtimeFlag]: '1' });
+  assert.throws(start, code('active_registry_required'));
+  assert.equal(existsSync(path), false);
+  const { owner, other, organization } = seeded(path, 'https://autre-idp.recette.example.test');
+  function failUnchanged(expected) {
+    const original = fileHash(path);
+    assert.throws(start, code(expected));
+    assert.equal(fileHash(path), original);
+  }
+  failUnchanged('runtime_owner_unavailable');
+  change(path, db => db.prepare('UPDATE organization_sso_policies SET enforced = 0').run());
+  failUnchanged('active_registry_required');
+  change(path, db => {
+    db.prepare('UPDATE organization_sso_policies SET enforced = 1').run();
+    bind(db, issuer, owner.id, subject);
+    db.prepare("DELETE FROM organization_members WHERE organization_id = ? AND role = 'owner'").run(organization.id);
+    db.prepare("INSERT INTO organization_members (organization_id, user_id, role) VALUES (?, ?, 'owner')").run(organization.id, other.id);
+  });
+  failUnchanged('runtime_owner_unavailable');
+
+  const directoryId = randomUUID();
+  change(path, db => {
+    bind(db, issuer, other.id, subject + '-current');
+    db.prepare('INSERT INTO scim_directories (id, organization_id, oidc_issuer) VALUES (?, ?, ?)').run(directoryId, organization.id, issuer);
+    const time = new Date().toISOString();
+    db.prepare(`
+      INSERT INTO scim_directory_users (user_id,directory_id,active,created_at,last_modified)
+      VALUES (?, ?, 0, ?, ?)
+    `).run(other.id, directoryId, time, time);
+  });
+  failUnchanged('runtime_owner_unavailable');
+  change(path, db => db.prepare('UPDATE scim_directory_users SET active = 1 WHERE user_id = ?').run(other.id));
+  await start().close();
+});

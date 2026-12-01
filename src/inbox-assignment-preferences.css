@@ -1,0 +1,36 @@
+.inbox-assignment-preferences {
+  border-block: 1px solid var(--border);
+  padding-block: 7px;
+}
+
+.inbox-assignment-preferences > summary {
+  width: fit-content;
+  max-width: 100%;
+  padding-block: 4px;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.inbox-assignment-preferences > summary:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 3px;
+}
+
+.inbox-assignment-preference {
+  padding-block: 7px 2px;
+  font-size: 13px;
+}
+
+.inbox-assignment-preference .checkbox-field {
+  min-height: 24px;
+  font-size: inherit;
+}
+
+.inbox-assignment-preference label + p:not(:empty) {
+  margin-block-start: 4px;
+}
+
+.inbox-assignment-preference .text-button {
+  margin-block-start: 4px;
+}

@@ -1,0 +1,163 @@
+.wireframe-picker {
+  display: grid;
+  gap: 12px;
+}
+
+.wireframe-picker__group {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 6px 0 0;
+  border: 0;
+}
+
+.wireframe-picker__group legend {
+  padding: 0;
+  color: var(--muted);
+  font-size: .78rem;
+  font-weight: 700;
+}
+
+.wireframe-picker__choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.wireframe-picker__choice.button {
+  min-inline-size: 0;
+  min-block-size: 48px;
+  justify-content: flex-start;
+  gap: 7px;
+  padding: 5px 8px;
+  background: var(--panel);
+  color: var(--ink);
+  font-size: .76rem;
+  overflow-wrap: anywhere;
+  text-align: start;
+  white-space: normal;
+}
+
+.wireframe-picker__choice.button:hover {
+  border-color: var(--accent-strong);
+  background: var(--accent-surface);
+}
+
+.wireframe-picker__group:first-child .wireframe-picker__choices {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.wireframe-picker__group:first-child .wireframe-picker__choice {
+  align-content: start;
+  justify-items: center;
+  display: grid;
+  justify-content: stretch;
+  padding-inline: 4px;
+  text-align: center;
+}
+
+.wireframe-picker__preview {
+  display: grid;
+  flex: none;
+  inline-size: 38px;
+  block-size: 33px;
+  place-items: center;
+  border-radius: 6px;
+  background: var(--board-surface);
+  color: var(--accent-strong);
+}
+
+.wireframe-picker__glyph {
+  position: relative;
+  inline-size: 27px;
+  block-size: 14px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+}
+
+.wireframe-picker__glyph::before,
+.wireframe-picker__glyph::after {
+  position: absolute;
+  content: '';
+}
+
+[data-kind="desktop"] > .wireframe-picker__glyph {
+  inline-size: 29px;
+  block-size: 18px;
+  margin-block-end: 5px;
+}
+
+.wireframe-picker__preview:is([data-kind="desktop"], [data-kind="tablet"]) > .wireframe-picker__glyph::before {
+  inset: 4px 2px auto;
+  border-block-start: 1px solid currentColor;
+}
+
+[data-kind="desktop"] > .wireframe-picker__glyph::after {
+  inset-block-end: -5px;
+  inset-inline: 8px;
+  block-size: 5px;
+  border-block-end: 1px solid currentColor;
+  background: linear-gradient(currentColor, currentColor) center / 1px 100% no-repeat;
+}
+
+[data-kind="tablet"] > .wireframe-picker__glyph { inline-size: 22px; block-size: 24px; }
+[data-kind="phone"] > .wireframe-picker__glyph { inline-size: 13px; block-size: 25px; border-radius: 4px; }
+
+[data-kind="phone"] > .wireframe-picker__glyph::after {
+  inset-block-end: 2px;
+  inset-inline: 3px;
+  border-block-end: 1px solid currentColor;
+}
+
+[data-kind="button"] > .wireframe-picker__glyph { background: var(--accent-surface); }
+[data-kind="button"] > .wireframe-picker__glyph::before { inset: 5px 6px auto; border-block-start: 1px solid currentColor; }
+[data-kind="field"] > .wireframe-picker__glyph::before { inset: 2px auto 2px 3px; border-inline-start: 1px solid currentColor; }
+[data-kind="field"] > .wireframe-picker__glyph::after { inset: 5px 6px auto 7px; border-block-start: 1px dotted currentColor; }
+
+.wireframe-picker__preview:is([data-kind="checkbox"], [data-kind="radio"]) > .wireframe-picker__glyph { border: 0; }
+
+.wireframe-picker__preview:is([data-kind="checkbox"], [data-kind="radio"]) > .wireframe-picker__glyph::before {
+  inset-block-start: 2px;
+  inset-inline-start: 0;
+  inline-size: 10px;
+  block-size: 10px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+}
+
+[data-kind="radio"] > .wireframe-picker__glyph::before {
+  border-radius: 50%;
+  background: radial-gradient(circle, currentColor 0 1.5px, transparent 2px);
+}
+
+.wireframe-picker__preview:is([data-kind="checkbox"], [data-kind="radio"]) > .wireframe-picker__glyph::after {
+  inset: 6px 0 auto 14px;
+  border-block-start: 1px solid currentColor;
+}
+
+[data-kind="tabs"] > .wireframe-picker__glyph { border: 0; border-block-end: 1px solid currentColor; border-radius: 0; }
+
+[data-kind="tabs"] > .wireframe-picker__glyph::before,
+[data-kind="tabs"] > .wireframe-picker__glyph::after {
+  inset-block-end: 0;
+  inline-size: 11px;
+  block-size: 9px;
+  border: 1px solid currentColor;
+  border-block-end: 0;
+  border-radius: 3px 3px 0 0;
+}
+
+[data-kind="tabs"] > .wireframe-picker__glyph::before { inset-inline-start: 0; background: var(--accent-surface); }
+[data-kind="tabs"] > .wireframe-picker__glyph::after { inset-inline-start: 13px; }
+
+[data-kind="navigation"] > .wireframe-picker__glyph::before {
+  inset: 3px auto auto 3px;
+  inline-size: 5px;
+  block-size: 6px;
+  border-block: 1px solid currentColor;
+}
+
+[data-kind="navigation"] > .wireframe-picker__glyph::after { inset: 5px 3px auto 11px; border-block-start: 1px solid currentColor; }
+
+@media (prefers-reduced-motion: reduce) {
+  .wireframe-picker__choice.button { transition: none; }
+}

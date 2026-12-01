@@ -1,0 +1,56 @@
+export const classificationColors = ['neutral', 'teal', 'blue', 'amber', 'violet', 'red'] as const;
+
+export type ClassificationColor = typeof classificationColors[number];
+export type ClassificationLabel = {
+  id: string;
+  name: string;
+  description: string;
+  color: ClassificationColor;
+  guidelineUrl: string | null;
+  restrictReplication?: true;
+};
+export type ClassificationCatalog = { labels: ClassificationLabel[]; defaultId: string | null };
+export type ClassificationState = {
+  version: number;
+  publishedVersion: number;
+  published: ClassificationCatalog | null;
+  draft: ClassificationCatalog | null;
+};
+export type BoardClassification = {
+  version: number;
+  catalogVersion: number;
+  labelId: string | null;
+  labels: ClassificationLabel[];
+  automatic?: { baseLabelId: string | null; restrictReplication: boolean };
+};
+export type ClassificationAudit = {
+  previous: Pick<ClassificationLabel, 'id' | 'name'> | null;
+  label: Pick<ClassificationLabel, 'id' | 'name'> | null;
+  reason: string | null;
+};
+export type ClassificationImpactChange = 'added' | 'removed' | 'name' | 'description' | 'color' | 'guide' | 'rank' | 'replication' | 'orphaned';
+type ImpactLevel = Pick<ClassificationLabel, 'id' | 'name' | 'color' | 'restrictReplication'> & { rank: number };
+type LevelChange = { previous: ImpactLevel | null; next: ImpactLevel | null };
+export type ClassificationImpact = {
+  version: number;
+  publishedVersion: number;
+  hasDraft: boolean;
+  defaultChange: LevelChange | null;
+  rows: (LevelChange & {
+    id: string;
+    changes: ClassificationImpactChange[];
+    counts: { active: number; recoverable: number; spaces: number; rules?: number };
+    blocked: boolean;
+  })[];
+  blocked: boolean;
+};
+
+export const initialClassificationCatalog: ClassificationCatalog = {
+  defaultId: 'internal',
+  labels: [
+    { id: 'public', name: 'Public', description: 'Information destinée à être diffusée.', color: 'teal', guidelineUrl: null },
+    { id: 'internal', name: 'Interne', description: 'Information utilisée dans l’organisation.', color: 'blue', guidelineUrl: null },
+    { id: 'confidential', name: 'Confidentiel', description: 'Information sensible à diffusion limitée.', color: 'amber', guidelineUrl: null },
+    { id: 'restricted', name: 'Restreint', description: 'Information réservée aux personnes habilitées.', color: 'red', guidelineUrl: null },
+  ],
+};

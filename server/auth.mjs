@@ -1,0 +1,153 @@
+import { createHash, randomBytes, scrypt as derivePassword, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
+import { emailAddress, invalid, requiredText, RequestError } from './validation.mjs';
+
+const scrypt = promisify(derivePassword);
+const cookieName = 'monapp_session';
+const sessionDuration = 7 * 24 * 60 * 60 * 1000;
+const attemptWindow = 5 * 60 * 1000;
+const tokenDigest = (token) => createHash('sha256').update(token).digest('hex');
+const publicSessionPattern = /^[a-f0-9]{32}$/;
+
+export function publicSessionId(value) {
+  if (typeof value !== 'string' || !publicSessionPattern.test(value)) throw invalid('Identifiant de session invalide.');
+  return value;
+}
+
+export function sessionQuery(params) {
+  const limit = params.get('limit');
+  const cursor = params.get('cursor');
+  if (limit !== null && (!/^\d{1,3}$/.test(limit) || Number(limit) < 1 || Number(limit) > 100)) {
+    throw invalid('Pagination des sessions invalide.');
+  }
+  return { limit: limit === null ? 50 : Number(limit), cursor: cursor === null ? null : publicSessionId(cursor) };
+}
+
+function passwordInput(password, register) {
+  if (typeof password !== 'string' || password.length > 256 || password.length < (register ? 8 : 1)) {
+    throw invalid(register ? 'Le mot de passe doit contenir entre 8 et 256 caractères.' : 'Mot de passe invalide.');
+  }
+  return password;
+}
+
+function sessionHash(request) {
+  const cookie = request.headers.cookie?.split(';').map((part) => part.trim())
+    .find((part) => part.startsWith(`${cookieName}=`));
+  const token = cookie?.slice(cookieName.length + 1);
+  return token && /^[a-z0-9_\-]{43}$/i.test(token) ? tokenDigest(token) : null;
+}
+
+export function createAuth(store, { secureCookies, authRateLimit, clientAddress }) {
+  const attempts = new Map();
+
+  function increment(key, limit) {
+    const time = Date.now();
+    let bucket = attempts.get(key);
+    if (!bucket || bucket.until <= time) {
+      bucket = { count: 0, until: time + attemptWindow };
+      attempts.set(key, bucket);
+    }
+    if (bucket.count >= limit) {
+      throw new RequestError(429, 'rate_limited', 'Trop de tentatives. Réessaie dans quelques minutes.');
+    }
+    bucket.count++;
+  }
+
+  function attempt(request, email) {
+    if (!authRateLimit) return;
+    increment(`ip:${clientAddress(request)}`, 500);
+    increment(`email:${email}`, 12);
+  }
+
+  function cookie(request, token, maxAge) {
+    const secure = secureCookies || request.socket.encrypted;
+    return `${cookieName}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
+  }
+
+  function readSession(request) {
+    const hash = sessionHash(request);
+    const session = store.sessionInfo(hash);
+    return session ? { ...session, hash } : null;
+  }
+
+  function issueSession(request, response, persist) {
+    const previous = sessionHash(request);
+    const token = randomBytes(32).toString('base64url');
+    const time = Date.now();
+    const hash = tokenDigest(token);
+    const user = persist(previous, hash, time, time + sessionDuration);
+    if (!user) return null;
+    response.appendHeader('Set-Cookie', cookie(request, token, sessionDuration / 1000));
+    return { user, previous };
+  }
+
+  function startSession(request, response, user, authMethod, oidcProof) {
+    return issueSession(request, response, (previous, hash, createdAt, expiresAt) => {
+      store.replaceSession(previous, hash, user.id, createdAt, expiresAt, authMethod, oidcProof);
+      return user;
+    });
+  }
+
+  async function verifyPassword(request, email, input) {
+    const password = passwordInput(input, false);
+    attempt(request, email);
+    const candidate = store.userByEmail(email);
+    const row = candidate && !store.scimDirectory.managed(candidate.id) ? candidate : null;
+    const [salt, hash] = row?.password_hash.split(':') ?? ['0'.repeat(32), '0'.repeat(128)];
+    const derived = await scrypt(password, salt, 64);
+    if (!timingSafeEqual(derived, Buffer.from(hash, 'hex')) || !row) {
+      throw new RequestError(401, 'invalid_credentials', 'Adresse e-mail ou mot de passe incorrect.');
+    }
+    return { id: row.id, name: row.name, email: row.email };
+  }
+
+  return {
+    readSession,
+    startSession,
+    completeOidcVerification(request, response, session, proof) {
+      return issueSession(request, response, (previous, hash, createdAt, expiresAt) => previous === session.hash
+        ? store.replaceVerifiedOidcSession(previous, hash, session.user.id, createdAt, expiresAt, proof) : null);
+    },
+    throttleOidc(request) {
+      if (authRateLimit) increment(`oidc:${clientAddress(request)}`, 60);
+    },
+    requireSession(request) {
+      const session = readSession(request);
+      if (!session) throw new RequestError(401, 'unauthorized', 'Connecte-toi pour continuer.');
+      return session;
+    },
+    async register(request, response, input) {
+      const name = requiredText(input.name, 'Le nom', 100);
+      const email = emailAddress(input.email);
+      const password = passwordInput(input.password, true);
+      attempt(request, email);
+      const salt = randomBytes(16).toString('hex');
+      const derived = await scrypt(password, salt, 64);
+      return startSession(request, response, store.createUser(name, email, `${salt}:${derived.toString('hex')}`), 'password');
+    },
+    async login(request, response, input) {
+      const email = emailAddress(input.email);
+      return startSession(request, response, await verifyPassword(request, email, input.password), 'password');
+    },
+    async confirmPassword(request, password) {
+      const session = readSession(request);
+      if (!session) throw new RequestError(401, 'unauthorized', 'Connecte-toi pour continuer.');
+      await verifyPassword(request, session.user.email, password);
+      if (!store.sessionInfo(session.hash)) throw new RequestError(401, 'unauthorized', 'Connecte-toi pour continuer.');
+      return session;
+    },
+    logout(request, response) {
+      const hash = sessionHash(request);
+      if (hash) store.deleteSession(hash);
+      response.setHeader('Set-Cookie', cookie(request, '', 0));
+      return hash;
+    },
+    cleanup() {
+      const time = Date.now();
+      for (const [key, bucket] of attempts) {
+        if (bucket.until <= time) attempts.delete(key);
+      }
+      store.deleteExpiredSessions();
+    },
+  };
+}

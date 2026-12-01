@@ -1,0 +1,259 @@
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import type { BoardObject } from './model';
+import './presentation.css';
+
+interface Props {
+  frames: BoardObject[];
+  onFocus: (frame: BoardObject) => void;
+  onExit: () => void;
+  onReact?: (origin: HTMLButtonElement) => void;
+  laserActive?: boolean;
+  onLaser?: () => void;
+  renderNotes?: (frame: BoardObject) => ReactNode;
+  onHandOff?: (origin: HTMLButtonElement) => void;
+  onCanvas?: () => void;
+  onVeil?: (veiled: boolean) => void;
+  comments?: { key: string; available: boolean; onAvailabilityChange?: (enabled: boolean) => void; render: () => ReactNode };
+  shared?: { frameId: string; index: number; count: number; hostName: string; veiled: boolean; select?: (id: string) => void };
+}
+
+const icons = {
+  notes: <><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 8h8m-8 4h8m-8 4h5"/></>,
+  previous: <path d="m15 6-6 6 6 6"/>,
+  next: <path d="m9 6 6 6-6 6"/>,
+  expand: <path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/>,
+  contract: <path d="M4 9h5V4m11 5h-5V4M4 15h5v5m11-5h-5v5"/>,
+  close: <path d="m6 6 12 12M18 6 6 18"/>,
+  react: <path d="M12 2c0 5.5 4.5 10 10 10-5.5 0-10 4.5-10 10 0-5.5-4.5-10-10-10 5.5 0 10-4.5 10-10Z"/>,
+  laser: <><path d="m4 20 3.4-3.4m1.8-1.8L12 12m3-3 1.1-1.1"/><circle cx="18.5" cy="5.5" r="2.5"/></>,
+  handoff: <><path d="M4 8h14m-4-4 4 4-4 4m6 4H6m4-4-4 4 4 4"/></>,
+  canvas: <><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h7v6H7zm10 0h1m-1 3h1m-1 3h1"/></>,
+  veil: <><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9v6m4-6v6"/></>,
+  comments: <path d="M20 5H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3v4l4-4h9a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1ZM7 9h10m-10 4h7"/>,
+};
+
+function Icon({ name }: { name: keyof typeof icons }) {
+  return <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{icons[name]}</svg>;
+}
+
+function frameLabel(frame: BoardObject, index: number) {
+  return frame.text?.trim().replace(/\s+/g, ' ') || `Cadre ${index + 1}`;
+}
+
+function frameForKey(frames: BoardObject[], current: string, key: string) {
+  const index = Math.max(0, frames.findIndex(frame => frame.id === current));
+  if (key === 'Home') return frames[0]?.id ?? current;
+  if (key === 'End') return frames.at(-1)?.id ?? current;
+  const direction = key === 'ArrowLeft' || key === 'PageUp' ? -1 : 1;
+  return frames[index + direction]?.id ?? current;
+}
+
+export default function Presentation({ frames, onFocus, onExit, onReact, laserActive, onLaser, renderNotes, shared, onHandOff, onCanvas, onVeil, comments }: Props) {
+  const controls = useRef<HTMLDivElement>(null);
+  const selection = useRef<HTMLSelectElement>(null);
+  const fullscreenTarget = useRef<Element | null>(null);
+  const notesButton = useRef<HTMLButtonElement>(null);
+  const notesPanel = useRef<HTMLElement>(null);
+  const lastNotesFocus = useRef<HTMLElement | null>(null);
+  const commentsButton = useRef<HTMLButtonElement>(null);
+  const commentsPanel = useRef<HTMLElement>(null);
+  const lastCommentsFocus = useRef<HTMLElement | null>(null);
+  const previousOrder = useRef(frames.map(frame => frame.id));
+  const callbacks = useRef({ frames, onFocus, onExit, shared });
+  const [frameId, setFrameId] = useState(() => frames[0]?.id ?? '');
+  const [fullscreen, setFullscreen] = useState(() => Boolean(document.fullscreenElement));
+  const [fullscreenError, setFullscreenError] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [openCommentsKey, setOpenCommentsKey] = useState<string>();
+  const activeIndex = Math.max(0, frames.findIndex(frame => frame.id === (shared?.frameId ?? frameId)));
+  const active = shared ? frames.find(frame => frame.id === shared.frameId) : frames[activeIndex];
+  const position = shared?.index ?? activeIndex;
+  const frameCount = shared?.count ?? frames.length;
+  const controlsShared = Boolean(shared?.select);
+  const previousControl = useRef(controlsShared);
+  const canNavigate = !shared || controlsShared;
+  const veiled = shared?.veiled === true;
+  const commentsKey = !veiled && comments?.available && active ? comments.key : undefined;
+  const commentsOpen = commentsKey !== undefined && commentsKey === openCommentsKey;
+
+  useLayoutEffect(() => {
+    if (commentsOpen) {
+      commentsPanel.current?.focus({ preventScroll: true });
+    } else {
+      if (openCommentsKey !== undefined) setOpenCommentsKey(undefined);
+      const former = lastCommentsFocus.current;
+      if (former && !former.isConnected && document.activeElement === document.body) {
+        (commentsButton.current ?? controls.current)?.focus({ preventScroll: true });
+      }
+      lastCommentsFocus.current = null;
+    }
+  }, [commentsOpen, openCommentsKey]);
+  const chooseFrame = (id: string) => {
+    if (shared) shared.select?.(id);
+    else setFrameId(id);
+  };
+  const activeId = active?.id;
+  const activeX = active?.x;
+  const activeY = active?.y;
+  const activeWidth = active?.w;
+  const activeHeight = active?.h;
+  callbacks.current = { frames, onFocus, onExit, shared };
+
+  useEffect(() => {
+    const frame = callbacks.current.frames.find(item => item.id === activeId);
+    if (frame) callbacks.current.onFocus(frame);
+  }, [activeId, activeX, activeY, activeWidth, activeHeight]);
+
+  useEffect(() => {
+    const formerFocus = document.activeElement;
+    controls.current?.focus({ preventScroll: true });
+    const syncFullscreen = () => setFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFullscreen);
+      if (fullscreenTarget.current && document.fullscreenElement === fullscreenTarget.current) {
+        void document.exitFullscreen().catch(() => {});
+      }
+      if (formerFocus instanceof HTMLElement && formerFocus !== document.body && formerFocus.isConnected) {
+        formerFocus.focus({ preventScroll: true });
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (notesOpen) notesPanel.current?.focus({ preventScroll: true });
+  }, [notesOpen]);
+
+  useLayoutEffect(() => {
+    if (shared) return;
+    const previous = previousOrder.current;
+    const current = frames.map(frame => frame.id);
+    previousOrder.current = current;
+    if (current.includes(frameId)) return;
+    const position = previous.indexOf(frameId);
+    const remains = new Set(current);
+    const successor = position >= 0 ? previous.slice(position + 1).find(id => remains.has(id)) : undefined;
+    const predecessor = position >= 0 ? previous.slice(0, position).reverse().find(id => remains.has(id)) : undefined;
+    const next = successor ?? predecessor ?? current[0] ?? '';
+    if (next !== frameId) setFrameId(next);
+  }, [frameId, frames, shared]);
+
+  useLayoutEffect(() => {
+    if (controlsShared !== previousControl.current) controls.current?.focus({ preventScroll: true });
+    previousControl.current = controlsShared;
+  }, [controlsShared]);
+
+  useLayoutEffect(() => {
+    const previous = lastNotesFocus.current;
+    if (notesOpen && previous && !previous.isConnected && document.activeElement === document.body) notesPanel.current?.focus({ preventScroll: true });
+  }, [activeId, notesOpen]);
+
+  useEffect(() => {
+    function navigate(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
+      if (event.target instanceof Element && event.target.closest('dialog[open]')) return;
+      if (event.target instanceof Element && event.target.closest('.presentation__comments')) {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          setOpenCommentsKey(undefined);
+          commentsButton.current?.focus({ preventScroll: true });
+        }
+        return;
+      }
+      if (event.target instanceof Element && event.target.closest('.presentation__notes')) {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          setNotesOpen(false);
+          notesButton.current?.focus();
+        }
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        callbacks.current.onExit();
+        return;
+      }
+      if (event.target === selection.current) return;
+      if (!['ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End'].includes(event.key)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const { frames: currentFrames, shared: live } = callbacks.current;
+      if (live) live.select?.(frameForKey(currentFrames, live.frameId, event.key));
+      else setFrameId(previous => frameForKey(currentFrames, previous, event.key));
+    }
+
+    window.addEventListener('keydown', navigate, true);
+    return () => window.removeEventListener('keydown', navigate, true);
+  }, []);
+
+  async function toggleFullscreen() {
+    const target = controls.current?.closest('.board-app') ?? document.documentElement;
+    setFullscreenError(false);
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+        fullscreenTarget.current = null;
+      } else {
+        fullscreenTarget.current = target;
+        await target.requestFullscreen();
+        if (!controls.current && document.fullscreenElement === target) await document.exitFullscreen();
+      }
+    } catch {
+      fullscreenTarget.current = null;
+      if (controls.current) setFullscreenError(true);
+    }
+  }
+
+  const fullscreenLabel = fullscreen ? 'Quitter le plein écran' : 'Plein écran';
+  return (
+    <div className="presentation" ref={controls} role="region" aria-label="Commandes de présentation" tabIndex={-1}>
+      <p className="presentation__announcement" role="status" aria-live="polite">
+        {veiled ? 'Projection en pause.' : active ? `Cadre ${position + 1} sur ${frameCount} · ${frameLabel(active, position)}` : shared ? 'Chargement du cadre…' : 'Aucun cadre à présenter.'}
+      </p>
+      {!veiled && notesOpen && active && renderNotes && <section ref={notesPanel} className="presentation__notes" aria-label="Notes du présentateur" tabIndex={-1}
+        onFocusCapture={event => { if (event.target instanceof HTMLElement) lastNotesFocus.current = event.target; }}>
+        {renderNotes(active)}
+      </section>}
+      {commentsOpen && comments && <section ref={commentsPanel} className="presentation__comments"
+        aria-label="Commentaires du cadre" tabIndex={-1}
+        onFocusCapture={event => { if (event.target instanceof HTMLElement) lastCommentsFocus.current = event.target; }}>
+        {comments.render()}
+      </section>}
+      <div className="presentation__controls">
+        <button className="presentation__button" type="button" title="Cadre précédent (←)" aria-label="Cadre précédent" disabled={!canNavigate || !active || activeIndex === 0} onClick={() => chooseFrame(frames[activeIndex - 1].id)}><Icon name="previous"/></button>
+        {active ? (
+          <select className="presentation__select" ref={selection} value={active.id} aria-label="Cadre présenté" disabled={!canNavigate} onChange={event => chooseFrame(event.target.value)}>
+            {frames.map((frame, index) => {
+              const frameIndex = canNavigate ? index : position;
+              return <option key={frame.id} value={frame.id}>{veiled ? `Cadre ${frameIndex + 1}` : frameLabel(frame, frameIndex)}</option>;
+            })}
+          </select>
+        ) : <span className="presentation__empty">Aucun cadre</span>}
+        {active && <span className="presentation__count" aria-hidden="true">{position + 1} / {frameCount}</span>}
+        <button className="presentation__button" type="button" title="Cadre suivant (→)" aria-label="Cadre suivant" disabled={!canNavigate || !active || activeIndex >= frames.length - 1} onClick={() => chooseFrame(frames[activeIndex + 1].id)}><Icon name="next"/></button>
+        <span className="presentation__divider" aria-hidden="true"/>
+        {onReact && <button className="presentation__button" type="button" title="Réagir" aria-label="Réagir" onClick={event => onReact(event.currentTarget)}><Icon name="react"/></button>}
+        {onLaser && <button className="presentation__button" type="button" title="Pointeur laser" aria-label="Pointeur laser" aria-pressed={laserActive} disabled={veiled} onClick={onLaser}><Icon name="laser"/></button>}
+        {active && renderNotes && <button ref={notesButton} className="presentation__button" type="button" title="Notes du présentateur" aria-label="Notes du présentateur" aria-expanded={!veiled && notesOpen} disabled={veiled} onClick={() => { setOpenCommentsKey(undefined); setNotesOpen(open => !open); }}><Icon name="notes"/></button>}
+        {comments?.onAvailabilityChange && !veiled && <button className="presentation__button" type="button"
+          title="Commentaires des participants" aria-label="Commentaires des participants" aria-pressed={comments.available}
+          onClick={() => comments.onAvailabilityChange?.(!comments.available)}><Icon name="comments"/></button>}
+        {commentsKey !== undefined && <button ref={commentsButton} className="presentation__button" type="button"
+          title="Commentaires du cadre" aria-label="Commentaires du cadre" aria-expanded={commentsOpen}
+          onClick={() => { setNotesOpen(false); setOpenCommentsKey(commentsOpen ? undefined : commentsKey); }}><Icon name="comments"/></button>}
+        {onHandOff && <button className="presentation__button" type="button" title="Passer la main" aria-label="Passer la main" onClick={event => onHandOff(event.currentTarget)}><Icon name="handoff"/></button>}
+        {onVeil && <button className="presentation__button" type="button" title={veiled ? 'Révéler la projection' : 'Mettre la projection en pause'} aria-label="Voile de projection" aria-pressed={veiled} onClick={() => onVeil(!veiled)}><Icon name="veil"/></button>}
+        {onCanvas && <button className="presentation__button" type="button" title="Ouvrir le canevas" aria-label="Ouvrir le canevas" disabled={veiled} onClick={onCanvas}><Icon name="canvas"/></button>}
+        {document.fullscreenEnabled && (
+          <button className="presentation__button" type="button" title={fullscreenLabel} aria-label={fullscreenLabel} onClick={() => void toggleFullscreen()}><Icon name={fullscreen ? 'contract' : 'expand'}/></button>
+        )}
+        {shared && <span className="presentation__host" title={shared.hostName}>{shared.hostName}</span>}
+        <button className="presentation__button presentation__exit" type="button" aria-label={shared?.select ? 'Arrêter la présentation commune' : 'Quitter la présentation'} title={shared?.select ? 'Arrêter la présentation commune (Échap)' : 'Quitter la présentation (Échap)'} onClick={onExit}><Icon name="close"/></button>
+      </div>
+      {fullscreenError && <p className="presentation__error" role="status">Le plein écran est indisponible.</p>}
+    </div>
+  );
+}

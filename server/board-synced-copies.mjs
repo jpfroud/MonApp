@@ -1,0 +1,375 @@
+import { normalizeTableFieldState } from './table-field-data.mjs';
+import { isPortableTableText, parseTableText, serializeTableText, tableTextLimit } from './table-text.mjs';
+import { boardObjectInput, coordinate, identifier, invalid, isRecord, RequestError, requireRecord } from './validation.mjs';
+
+const scalarSourceTypes = ['sticky', 'text', 'rect', 'ellipse', 'document', 'chart', 'code', 'table'];
+const sourceTypes = new Set([...scalarSourceTypes, 'frame']);
+const contentFields = [
+  'text', 'color', 'fill', 'stroke', 'textColor', 'shape', 'strokeWidth', 'opacity', 'fontWeight', 'fontStyle', 'textAlign', 'fontSize',
+];
+const scalarTypesSql = scalarSourceTypes.map(type => `'${type}'`).join(', ');
+const changedProjectionFields = ['type', ...contentFields]
+  .map(field => `OLD.payload -> '$.${field}' IS NOT NEW.payload -> '$.${field}'`).join(' OR ');
+
+const boardSyncedCopiesSchema = `
+  CREATE TABLE IF NOT EXISTS board_synced_copies (
+    board_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    revision INTEGER NOT NULL CHECK (revision > 0),
+    source_board_id TEXT NOT NULL,
+    source_object_id TEXT NOT NULL,
+    source_generation INTEGER NOT NULL,
+    organization_id TEXT REFERENCES organizations(id),
+    personal_owner_id TEXT REFERENCES users(id),
+    actor_id TEXT NOT NULL REFERENCES users(id),
+    digest TEXT NOT NULL CHECK (length(digest) = 64 AND digest NOT GLOB '*[^0-9a-f]*'),
+    PRIMARY KEY (board_id, id),
+    FOREIGN KEY (board_id, id) REFERENCES board_objects(board_id, id),
+    FOREIGN KEY (source_board_id, source_object_id) REFERENCES board_objects(board_id, id),
+    CHECK (board_id <> source_board_id OR id <> source_object_id),
+    CHECK ((organization_id IS NOT NULL) <> (personal_owner_id IS NOT NULL))
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS board_synced_copies_source_generation
+    ON board_synced_copies(source_board_id, source_object_id, source_generation, board_id, id);
+
+  CREATE TABLE IF NOT EXISTS board_synced_table_edit_receipts (
+    actor_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    request_id TEXT NOT NULL,
+    board_id TEXT NOT NULL,
+    copy_id TEXT NOT NULL,
+    digest TEXT NOT NULL CHECK (length(digest) = 64 AND digest NOT GLOB '*[^0-9a-f]*'),
+    revision INTEGER NOT NULL CHECK (revision > 0),
+    PRIMARY KEY (actor_id, request_id),
+    FOREIGN KEY (board_id, copy_id) REFERENCES board_synced_copies(board_id, id) ON DELETE CASCADE
+  ) STRICT, WITHOUT ROWID;
+
+  CREATE TABLE IF NOT EXISTS board_synced_copy_source_versions (
+    board_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    generation INTEGER NOT NULL,
+    revision INTEGER NOT NULL CHECK (revision > 0),
+    PRIMARY KEY (board_id, id, generation),
+    FOREIGN KEY (board_id, id) REFERENCES board_objects(board_id, id) ON DELETE CASCADE
+  ) STRICT, WITHOUT ROWID;
+
+  CREATE TABLE IF NOT EXISTS board_synced_copy_migrations (
+    name TEXT PRIMARY KEY
+  ) STRICT, WITHOUT ROWID;
+
+  CREATE TRIGGER IF NOT EXISTS board_synced_copy_watch_source AFTER INSERT ON board_synced_copies
+    BEGIN
+      INSERT INTO board_synced_copy_source_versions(board_id, id, generation, revision)
+        SELECT original.board_id, original.id, original.created_revision, 1 FROM board_objects original
+        WHERE original.board_id = NEW.source_board_id AND original.id = NEW.source_object_id
+          AND original.created_revision = NEW.source_generation AND original.deleted = 0
+          AND CASE
+            WHEN EXISTS (SELECT 1 FROM board_synced_copy_source_versions
+              WHERE board_id = original.board_id AND id = original.id AND generation = original.created_revision) THEN 0
+            WHEN json_valid(original.payload) THEN original.payload ->> '$.type' IN (${scalarTypesSql})
+            ELSE 0 END
+        ON CONFLICT DO NOTHING;
+    END;
+
+  CREATE TRIGGER IF NOT EXISTS board_synced_copy_change_source AFTER UPDATE OF payload ON board_objects
+    WHEN NEW.deleted = 0 AND OLD.deleted = 0 AND NEW.created_revision = OLD.created_revision
+      AND CASE WHEN EXISTS (SELECT 1 FROM board_synced_copy_source_versions
+          WHERE board_id = NEW.board_id AND id = NEW.id AND generation = NEW.created_revision)
+        THEN CASE WHEN json_valid(OLD.payload) AND json_valid(NEW.payload) THEN (${changedProjectionFields}) ELSE 1 END
+        ELSE 0 END
+    BEGIN
+      UPDATE board_synced_copy_source_versions SET revision = revision + 1
+        WHERE board_id = NEW.board_id AND id = NEW.id AND generation = NEW.created_revision;
+    END;
+
+  CREATE TRIGGER IF NOT EXISTS board_synced_copy_retire_source AFTER UPDATE OF deleted, created_revision ON board_objects
+    WHEN NEW.deleted <> OLD.deleted OR NEW.created_revision <> OLD.created_revision
+    BEGIN
+      DELETE FROM board_synced_copy_source_versions
+        WHERE board_id = OLD.board_id AND id = OLD.id AND generation = OLD.created_revision;
+    END;
+`;
+
+const sourceVersionsBackfill = `
+  INSERT INTO board_synced_copy_source_versions(board_id, id, generation, revision)
+    SELECT DISTINCT original.board_id, original.id, original.created_revision, 1
+      FROM board_synced_copies copy
+      JOIN board_objects target ON target.board_id = copy.board_id AND target.id = copy.id
+        AND target.created_revision = copy.revision AND target.deleted = 0
+      JOIN board_objects original ON original.board_id = copy.source_board_id AND original.id = copy.source_object_id
+        AND original.created_revision = copy.source_generation AND original.deleted = 0
+    WHERE CASE
+      WHEN EXISTS (SELECT 1 FROM board_synced_copy_source_versions
+        WHERE board_id = original.board_id AND id = original.id AND generation = original.created_revision) THEN 0
+      WHEN json_valid(original.payload) THEN original.payload ->> '$.type' IN (${scalarTypesSql})
+      ELSE 0 END
+    ON CONFLICT DO NOTHING;
+`;
+
+export function initializeBoardSyncedCopies(db) {
+  db.exec(boardSyncedCopiesSchema);
+  const name = 'source-versions-1';
+  if (db.prepare('SELECT 1 FROM board_synced_copy_migrations WHERE name = ?').get(name)) return;
+  db.exec(sourceVersionsBackfill);
+  db.prepare('INSERT INTO board_synced_copy_migrations (name) VALUES (?)').run(name);
+}
+
+const identifierPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+const inputFields = ['id', 'sourceBoardId', 'sourceObjectId', 'draftScope', 'x', 'y'];
+const lineTypes = new Set(['line', 'arrow', 'connector']);
+const lineFields = ['points', 'lineRoute', 'lineAnchors', 'linePattern', 'lineStartArrow', 'lineEndArrow'];
+
+function diagramType(type) { return type === 'pen' || lineTypes.has(type); }
+
+function copyIdentifier(value) {
+  if (typeof value !== 'string' || !identifierPattern.test(value)) throw invalid('Identifiant de copie liée invalide.');
+  return value;
+}
+
+export function syncedCopyInput(raw) {
+  const input = requireRecord(raw);
+  if (Object.keys(input).length !== inputFields.length || inputFields.some(key => !Object.hasOwn(input, key))) {
+    throw invalid('Création de copie liée invalide.');
+  }
+  return {
+    id: copyIdentifier(input.id),
+    sourceBoardId: copyIdentifier(input.sourceBoardId),
+    sourceObjectId: identifier(input.sourceObjectId),
+    draftScope: identifier(input.draftScope),
+    x: coordinate(input.x),
+    y: coordinate(input.y),
+  };
+}
+
+const tableEditFields = ['id', 'draftScope', 'expectedText', 'expectedTableFields', 'text'];
+export const syncedTableEditBodyLimit = 112 * 1024;
+
+export function syncedTableEditInput(raw) {
+  const input = requireRecord(raw);
+  if (Object.keys(input).length !== tableEditFields.length || tableEditFields.some(key => !Object.hasOwn(input, key))) {
+    throw invalid('Modification de grille synchronisée invalide.');
+  }
+  const { expectedText, text } = input;
+  if (typeof text !== 'string' || text.length > tableTextLimit
+    || (expectedText !== null && (typeof expectedText !== 'string' || expectedText.length > tableTextLimit))) {
+    throw invalid('Le contenu de la grille dépasse la capacité disponible.');
+  }
+  let expectedTableFields;
+  try {
+    expectedTableFields = normalizeTableFieldState(input.expectedTableFields);
+  } catch (error) {
+    throw invalid(error.message);
+  }
+  return { id: copyIdentifier(input.id).toLowerCase(), draftScope: identifier(input.draftScope), expectedText, expectedTableFields, text };
+}
+
+export function validateSyncedTableEditText(expectedText, text) {
+  const rows = parseTableText(text);
+  try {
+    if (serializeTableText(rows) !== text) throw new Error('Enregistrez les cellules au format de grille MonApp.');
+  } catch (error) {
+    throw invalid(error.message);
+  }
+  const previous = parseTableText(expectedText);
+  if (previous.length !== rows.length || previous[0].length !== rows[0].length) {
+    throw invalid('Modifiez la structure de la grille sur son tableau d’origine.');
+  }
+}
+
+export function syncedCopyContent(raw, drawings = false) {
+  try {
+    const original = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (!isRecord(original)) return null;
+    const diagram = drawings && diagramType(original.type);
+    if (!sourceTypes.has(original.type) && !diagram) return null;
+    if (original.type === 'frame' && ![original.w, original.h].every(value => Number.isFinite(value) && value > 0 && value <= 1e6)) return null;
+    const visible = diagram ? [...contentFields, ...(original.type === 'pen' ? ['points'] : lineFields)] : contentFields;
+    const fields = Object.fromEntries(visible.filter(key => Object.hasOwn(original, key)).map(key => [key, original[key]]));
+    const { id, x, y, w, h, ...content } = boardObjectInput({
+      id: 'linked-copy-projection', type: original.type, x: 0, y: 0, w: 1, h: 1, ...fields,
+    });
+    if (content.type === 'table' && !isPortableTableText(content.text)) return null;
+    return content;
+  } catch (error) {
+    if (error instanceof SyntaxError || error instanceof RequestError) return null;
+    throw error;
+  }
+}
+
+export const syncedFrameLimits = Object.freeze({ origins: 8, perFrameBytes: 128 * 1024, totalBytes: 512 * 1024 });
+
+function insideFrame(root, x, y, right, bottom, padding = 0) {
+  return x - padding <= root.x + root.w && y - padding <= root.y + root.h && right + padding >= root.x && bottom + padding >= root.y;
+}
+
+function drawingTouchesFrame(root, child, content) {
+  const { x, y, w, h } = child;
+  const points = content.type === 'pen' ? content.points : content.points?.slice(0, 2);
+  const padding = (content.strokeWidth ?? 2.5) / 2;
+  if (!points?.length) return insideFrame(root, x, y, x + w, y + h, padding);
+  let left = Infinity;
+  let top = Infinity;
+  let right = -Infinity;
+  let bottom = -Infinity;
+  for (const point of points) {
+    left = Math.min(left, x + point.x);
+    top = Math.min(top, y + point.y);
+    right = Math.max(right, x + point.x);
+    bottom = Math.max(bottom, y + point.y);
+  }
+  if (content.type !== 'pen' && points.length === 1) {
+    left = Math.min(left, x + w);
+    top = Math.min(top, y + h);
+    right = Math.max(right, x + w);
+    bottom = Math.max(bottom, y + h);
+  }
+  return insideFrame(root, left, top, right, bottom, padding);
+}
+
+export function syncedFramePreview(root, descendants, availableBytes, readPayload, drawings, rankIds = false) {
+  const preview = { width: root.w, height: root.h };
+  if (availableBytes < 2) return { preview, bytes: 0 };
+  const ordered = descendants.filter(child => sourceTypes.has(child.type) || (drawings && diagramType(child.type)))
+    .sort((a, b) => Number(b.type === 'frame') - Number(a.type === 'frame') || (a.layer ?? 0) - (b.layer ?? 0)
+      || a.generation - b.generation || (a.id < b.id ? -1 : 1));
+  const nodes = new Map();
+  let estimatedBytes = 2;
+  const byDependency = drawings ? [...ordered.filter(child => !lineTypes.has(child.type)), ...ordered.filter(child => lineTypes.has(child.type))] : ordered;
+  for (const child of byDependency) {
+    const { x, y, w, h } = child;
+    if (![x, y, w, h].every(Number.isFinite)) continue;
+    const drawing = diagramType(child.type);
+    const line = lineTypes.has(child.type);
+    if (!drawing && !insideFrame(root, x, y, x + w, y + h)) continue;
+    const raw = readPayload(child);
+    if (!raw) continue;
+    const original = JSON.parse(raw);
+    const content = syncedCopyContent(original, drawings);
+    if (!content) continue;
+    const fromId = line ? original.fromId : undefined;
+    const toId = line ? original.toId : undefined;
+    if ((drawing && !fromId && !toId && !drawingTouchesFrame(root, child, content)) || [fromId, toId].some(id => id !== undefined
+      && (!nodes.has(id) || diagramType(nodes.get(id).object.type)))) continue;
+    const object = { ...content, x: x - root.x, y: y - root.y, w, h };
+    estimatedBytes += Buffer.byteLength(JSON.stringify(object)) + (nodes.size ? 1 : 0);
+    if (estimatedBytes > availableBytes) return { preview, bytes: 0 };
+    nodes.set(child.id, { object, fromId, toId });
+  }
+  const active = ordered.filter(child => nodes.has(child.id));
+  const indices = new Map(active.map((child, index) => [child.id, index]));
+  const objects = active.map(child => {
+    const { object, fromId, toId } = nodes.get(child.id);
+    return { ...object, ...(fromId !== undefined && { fromIndex: indices.get(fromId) }), ...(toId !== undefined && { toIndex: indices.get(toId) }) };
+  });
+  // Use only included items, keeping the indices of the paint order independent.
+  let idRanks;
+  if (rankIds) {
+    idRanks = [];
+    for (const [rank, id] of [...indices.keys()].sort().entries()) idRanks[indices.get(id)] = rank;
+  }
+  const ranksBytes = idRanks ? Buffer.byteLength(`,"idRanks":${JSON.stringify(idRanks)}`) : 0;
+  const bytes = Buffer.byteLength(JSON.stringify(objects)) + ranksBytes;
+  if (bytes > availableBytes) return { preview, bytes: 0 };
+  return { preview: { ...preview, objects, ...(idRanks && { idRanks }) }, bytes };
+}
+
+export function syncedCopyNavigationCursor(params) {
+  if (!params.size) return { afterBoardId: null, afterObjectId: null };
+  const token = params.get('cursor');
+  if (params.size !== 1 || !token || token.length > 512 || !/^[a-z0-9_-]+$/iu.test(token)) throw invalid('Curseur des copies liées invalide.');
+  try {
+    const bytes = Buffer.from(token, 'base64url');
+    const pair = JSON.parse(bytes.toString('utf8'));
+    if (!Array.isArray(pair) || pair.length !== 2 || bytes.toString('base64url') !== token) throw invalid('Curseur des copies liées invalide.');
+    return { afterBoardId: identifier(pair[0]), afterObjectId: identifier(pair[1]) };
+  } catch (error) {
+    if (error instanceof RequestError) throw error;
+    if (error instanceof SyntaxError) throw invalid('Curseur des copies liées invalide.');
+    throw error;
+  }
+}
+
+const activeTargets = `
+  FROM board_synced_copies copy
+  JOIN board_objects target ON target.board_id = copy.board_id AND target.id = copy.id
+    AND target.created_revision = copy.revision AND target.deleted = 0
+`;
+
+export function createBoardSyncedCopies(db) {
+  const receipt = db.prepare(`SELECT id, revision, actor_id AS actorId, digest
+    FROM board_synced_copies WHERE board_id = ? AND id = ?`);
+  const tableEditReceipt = db.prepare(`SELECT revision, digest FROM board_synced_table_edit_receipts
+    WHERE actor_id = ? AND request_id = ?`);
+  const saveTableEditReceipt = db.prepare(`INSERT INTO board_synced_table_edit_receipts
+    (actor_id, request_id, board_id, copy_id, digest, revision) VALUES (?, ?, ?, ?, ?, ?)`);
+  const count = db.prepare(`SELECT count(*) AS count ${activeTargets} WHERE copy.board_id = ?`);
+  const hasActive = db.prepare(`SELECT 1 ${activeTargets} WHERE copy.board_id = ? LIMIT 1`);
+  const match = db.prepare(`SELECT 1 ${activeTargets} WHERE copy.board_id = ? AND copy.id = ? AND copy.revision = ?`);
+  const insert = db.prepare(`INSERT INTO board_synced_copies
+    (board_id, id, revision, source_board_id, source_object_id, source_generation, organization_id, personal_owner_id, actor_id, digest)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const activeRows = db.prepare(`SELECT copy.id, copy.source_board_id AS sourceBoardId, copy.source_object_id AS sourceObjectId,
+      copy.source_generation AS sourceGeneration, copy.organization_id AS organizationId, copy.personal_owner_id AS personalOwnerId,
+      original.id IS NOT NULL AS sourceAvailable, material.revision AS sourceVersion
+    ${activeTargets}
+    LEFT JOIN board_objects original ON original.board_id = copy.source_board_id AND original.id = copy.source_object_id
+      AND original.created_revision = copy.source_generation AND original.deleted = 0
+      AND EXISTS (SELECT 1 FROM board_members member WHERE member.board_id = copy.source_board_id AND member.user_id = @userId)
+    LEFT JOIN board_synced_copy_source_versions material ON material.board_id = original.board_id AND material.id = original.id
+      AND material.generation = original.created_revision
+    WHERE copy.board_id = @boardId ORDER BY copy.revision, copy.id`);
+  const relatedBoards = db.prepare(`WITH changedOrigins AS (
+    SELECT copy.source_board_id, copy.source_object_id, copy.source_generation ${activeTargets}
+      WHERE copy.board_id = @changedBoardId
+  ), related AS (
+    SELECT copy.board_id AS boardId ${activeTargets} WHERE copy.source_board_id = @changedBoardId
+    UNION
+    SELECT source_board_id FROM changedOrigins
+    UNION
+    SELECT copy.board_id ${activeTargets} JOIN changedOrigins original
+      ON copy.source_board_id = original.source_board_id AND copy.source_object_id = original.source_object_id
+      AND copy.source_generation = original.source_generation
+  )
+  SELECT boardId FROM related WHERE boardId <> @changedBoardId AND boardId IN (SELECT value FROM json_each(@activeBoards))`);
+  const visibleSourcePayload = db.prepare(`SELECT json_remove(payload, '$.url') AS payload FROM board_objects
+    WHERE board_id = ? AND id = ? AND created_revision = ? AND deleted = 0`);
+  const origin = db.prepare(`SELECT copy.source_board_id AS boardId, copy.source_object_id AS objectId,
+      copy.source_generation AS generation, copy.organization_id AS organizationId, copy.personal_owner_id AS personalOwnerId
+    ${activeTargets} WHERE copy.board_id = ? AND copy.id = ? AND copy.revision = ?`);
+  const visibleCopies = db.prepare(`SELECT copy.board_id AS boardId, b.name AS boardName, copy.id AS objectId
+    ${activeTargets}
+    JOIN boards b ON b.id = copy.board_id AND b.archived = 0
+    JOIN board_members member ON member.board_id = b.id AND member.user_id = @userId
+    LEFT JOIN organization_boards placement ON placement.board_id = b.id
+    WHERE copy.source_board_id = @sourceBoardId AND copy.source_object_id = @sourceObjectId AND copy.source_generation = @generation
+      AND copy.organization_id IS @organizationId AND copy.personal_owner_id IS @personalOwnerId
+      AND placement.organization_id IS @organizationId AND (@personalOwnerId IS NULL OR b.owner_id = @personalOwnerId)
+      AND (@afterBoardId IS NULL OR (copy.board_id, copy.id) > (@afterBoardId, @afterObjectId))
+    ORDER BY copy.board_id, copy.id LIMIT 51`);
+  return {
+    find(boardId, id) { return receipt.get(boardId, id); },
+    tableEditReceipt(userId, id) { return tableEditReceipt.get(userId, id); },
+    recordTableEdit(userId, id, boardId, copyId, digest, revision) {
+      if (!db.isTransaction) throw new Error('Une édition de grille liée exige une transaction SQLite.');
+      saveTableEditReceipt.run(userId, id, boardId, copyId, digest, revision);
+    },
+    activeCount(boardId) { return count.get(boardId).count; },
+    has(boardId) { return hasActive.get(boardId) !== undefined; },
+    isLinked(boardId, id, generation) { return match.get(boardId, id, generation) !== undefined; },
+    add({ boardId, id, revision, sourceBoardId, sourceObjectId, sourceGeneration, organizationId = null, personalOwnerId = null, actorId, digest }) {
+      if (!db.isTransaction) throw new Error('Une copie liée exige une transaction SQLite.');
+      insert.run(boardId, id, revision, sourceBoardId, sourceObjectId, sourceGeneration, organizationId, personalOwnerId, actorId, digest);
+    },
+    rows(boardId, userId) { return activeRows.all({ boardId, userId }); },
+    relatedBoards(changedBoardId, activeBoards) { return relatedBoards.all({ changedBoardId, activeBoards: JSON.stringify(activeBoards) }); },
+    sourcePayload(boardId, id, generation) { return visibleSourcePayload.get(boardId, id, generation)?.payload; },
+    origin(boardId, id, generation) { return origin.get(boardId, id, generation); },
+    navigation(input) {
+      const copies = visibleCopies.all(input);
+      const hasNext = copies.length > 50;
+      if (hasNext) copies.pop();
+      const last = copies.at(-1);
+      const nextCursor = hasNext ? Buffer.from(JSON.stringify([last.boardId, last.objectId]), 'utf8').toString('base64url') : null;
+      return { copies, nextCursor };
+    },
+  };
+}

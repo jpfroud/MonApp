@@ -1,0 +1,68 @@
+.sticky-batch-field,
+.sticky-batch-preview {
+  display: grid;
+  min-inline-size: 0;
+  gap: 8px;
+}
+
+.sticky-batch-field textarea {
+  min-inline-size: 0;
+  min-block-size: 112px;
+  max-block-size: min(40dvh, 300px);
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.sticky-batch p {
+  margin: 0;
+}
+
+.sticky-batch-field textarea[aria-invalid="true"] {
+  border-color: #a13643;
+}
+
+.sticky-batch-preview > p {
+  color: var(--ink);
+  font-size: .85rem;
+  font-weight: 650;
+}
+
+.sticky-batch-preview ul {
+  display: grid;
+  min-inline-size: 0;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+}
+
+.sticky-batch-preview li {
+  padding: 5px 9px;
+  border-inline-start: 3px solid #d7b972;
+  border-radius: 4px;
+  background: #fff9e9;
+  color: var(--ink);
+  font-size: .82rem;
+  list-style-type: none;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.sticky-batch-preview small {
+  color: var(--muted);
+  font-size: .74rem;
+}
+
+.sticky-batch-cell {
+  display: grid;
+  gap: 3px;
+}
+
+.sticky-batch-cell-position {
+  color: #624c22;
+  font-size: .73rem;
+  font-weight: 600;
+}
+
+.sticky-batch .dialog-actions {
+  flex-wrap: wrap;
+}

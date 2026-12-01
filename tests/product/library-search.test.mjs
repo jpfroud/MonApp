@@ -1,0 +1,357 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { request as httpRequest } from 'node:http';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { backupMonApp } from '../../scripts/backup.mjs';
+import { createLibrarySearch, librarySearchSchema } from '../../server/library-search.mjs';
+import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
+
+const sticky = (id, text) => ({ id, type: 'sticky', x: 10, y: 20, w: 100, h: 80, text });
+
+async function fixture(t, path = ':memory:') {
+  let app = await startServer(path);
+  const sockets = [];
+  t.after(async () => {
+    await Promise.all(sockets.map(peer => peer.close()));
+    await app.close();
+  });
+  const call = (user, path, method = 'GET', body) => request(app.url, path, { cookie: user?.cookie, method, body });
+  return {
+    call,
+    account: (name) => account(app.url, name),
+    search: (user, query) => call(user, '/api/search', 'POST', { query }),
+    async board(user, name, objects = []) {
+      const result = await call(user, '/api/boards/import', 'POST', { name, objects });
+      assert.equal(result.status, 201);
+      return `/api/boards/${result.data.board.id}`;
+    },
+    async socket(user, path) {
+      const peer = connectBoard(app.url, path.split('/').at(-1), user.cookie);
+      sockets.push(peer);
+      await peer.open;
+      await peer.next(frame => frame.type === 'snapshot');
+      return peer;
+    },
+    get url() { return app.url; },
+    async stop() { await app.close(); },
+    async restart(nextPath) { app = await startServer(nextPath); },
+  };
+}
+
+async function mutate(peer, body) {
+  const op = { id: randomUUID(), ...body };
+  peer.send({ type: 'op', op });
+  await peer.next(frame => frame.type === 'op' && frame.op.id === op.id);
+}
+
+function deferredSearch(url, user, query) {
+  const bytes = Buffer.from(JSON.stringify({ query }));
+  const req = httpRequest(`${url}/api/search`, { method: 'POST', headers: {
+    Cookie: user.cookie, Origin: url, 'Content-Type': 'application/json', 'Content-Length': bytes.length,
+  } });
+  const result = once(req, 'response').then(async ([response]) => {
+    const body = [];
+    for await (const part of response) body.push(part);
+    return { status: response.statusCode, data: JSON.parse(Buffer.concat(body)), cache: response.headers['cache-control'] };
+  });
+  req.write(bytes.subarray(0, 4));
+  return { result, finish: () => req.end(bytes.subarray(4)) };
+}
+
+test('search joins effective access before its cap and checks access after receiving a request body', async (t) => {
+  const f = await fixture(t);
+  const [owner, reader] = await Promise.all([f.account('Nina'), f.account('Alix')]);
+  await f.board(owner, 'Réunion privée ancienne', [sticky('older-private', 'Réunion invisible')]);
+  const path = await f.board(owner, 'Réunion atelier', [sticky('visible', 'Re\u0301union portuaire')]);
+  const boardId = path.split('/').at(-1);
+  await f.board(owner, 'Réunion privée intercalée', [sticky('interleaved-private', 'Réunion invisible')]);
+  const org = await f.call(owner, '/api/organizations', 'POST', { name: 'Collectif de recette' });
+  const orgPath = `/api/organizations/${org.data.organization.id}`;
+  const space = await f.call(owner, `${orgPath}/spaces`, 'POST', { name: 'Dossiers' });
+  const spacePath = `/api/spaces/${space.data.space.id}/members/${reader.id}`;
+  const invite = await f.call(owner, `${orgPath}/invites`, 'POST');
+  assert.equal((await f.call(reader, '/api/organization-invites/redeem', 'POST', { token: invite.data.token })).status, 200);
+  assert.equal((await f.call(owner, spacePath, 'PUT', { role: 'viewer' })).status, 200);
+  const inherited = await f.call(owner, '/api/boards', 'POST', { name: 'Réunion organisation', spaceId: space.data.space.id });
+  const inheritedId = inherited.data.board.id;
+  assert.equal((await f.call(owner, `${path}/share`, 'POST', { email: reader.email, role: 'viewer' })).status, 200);
+  const comment = await f.call(owner, `${path}/comments`, 'POST', { text: 'Réunion à venir', objectId: 'visible' });
+  await f.board(owner, 'Réunion confidentielle', Array.from({ length: 36 }, (_, index) => sticky(`other-${index}`, 'Réunion invisible')));
+  assert.equal((await f.search(null, 'réunion')).status, 401);
+
+  const { status, data } = await f.search(reader, 'REUNION');
+  assert.equal(status, 200);
+  assert.deepEqual(data.results.map(hit => hit.sourceId), [comment.data.comment.id, inheritedId, 'visible', boardId]);
+  assert.ok(data.results.every(hit => Object.keys(hit).sort().join(',') === 'boardId,boardName,excerpt,kind,sourceId'));
+  assert.equal((await f.search(owner, 'réunion')).data.results.length, 30);
+  assert.deepEqual((await f.search(reader, 'réunion" OR "confidentielle*')).data.results, []);
+  assert.deepEqual((await f.search(reader, '() !! **')).data.results, []);
+  assert.equal((await f.search(reader, 'x'.repeat(81))).status, 400);
+  assert.equal((await f.search(reader, 'a b c d e f g h i')).status, 400);
+
+  const pending = deferredSearch(f.url, reader, 'réunion');
+  try {
+    assert.equal((await f.call(owner, spacePath, 'DELETE')).status, 200);
+    assert.equal((await f.call(owner, `${path}/share?email=${encodeURIComponent(reader.email)}`, 'DELETE')).status, 200);
+  } finally { pending.finish(); }
+  const denied = await pending.result;
+  assert.deepEqual(denied, { status: 200, data: { results: [] }, cache: 'no-store' });
+});
+
+test('a pinned library read rejects a different or repeated account and keeps unpinned callers', async t => {
+  const f = await fixture(t);
+  const [first, second] = await Promise.all([f.account('Compte Atlas A'), f.account('Compte Atlas B')]);
+  async function seed(actor, suffix) {
+    const org = await f.call(actor, '/api/organizations', 'POST', { name: 'Équipe de recette ' + suffix });
+    assert.equal(org.status, 201);
+    const organization = org.data.organization.id;
+    const space = await f.call(actor, '/api/organizations/' + organization + '/spaces', 'POST', { name: 'Espace ' + suffix });
+    assert.equal(space.status, 201);
+    const board = await f.call(actor, '/api/boards', 'POST', { name: 'Atlas de recette ' + suffix, spaceId: space.data.space.id });
+    assert.equal(board.status, 201);
+    return { organizations: organization, boards: board.data.board.id, results: board.data.board.id };
+  }
+  await seed(first, 'A');
+  const expected = await seed(second, 'B');
+
+  async function aggregate(path, method, body, pins) {
+    const bytes = body === undefined ? undefined : JSON.stringify(body);
+    const req = httpRequest(f.url + path, { method, signal: AbortSignal.timeout(5000), headers: {
+      Cookie: second.cookie, Origin: f.url,
+      ...(pins !== undefined && { 'X-MonApp-Account': pins }),
+      ...(bytes !== undefined && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(bytes) }),
+    } });
+    req.end(bytes);
+    const [response] = await once(req, 'response');
+    const parts = [];
+    for await (const part of response) parts.push(part);
+    assert.equal(response.headers['cache-control'], 'no-store');
+    return { status: response.statusCode, data: JSON.parse(Buffer.concat(parts)) };
+  }
+
+  for (const [path, key, method, body] of [
+    ['/api/organizations', 'organizations', 'GET'],
+    ['/api/boards', 'boards', 'GET'],
+    ['/api/search', 'results', 'POST', { query: 'Atlas' }],
+  ]) {
+    for (const pins of [undefined, second.id]) {
+      const result = await aggregate(path, method, body, pins);
+      assert.equal(result.status, 200);
+      assert.deepEqual(result.data[key].map(item => item.boardId ?? item.id), [expected[key]]);
+    }
+    for (const pins of [first.id, '', [second.id, second.id], second.id + ', ' + second.id]) {
+      const result = await aggregate(path, method, body, pins);
+      assert.equal(result.status, 403);
+      assert.deepEqual(Object.keys(result.data).sort(), ['code', 'message']);
+      assert.equal(result.data.code, 'library_account_changed');
+    }
+  }
+});
+
+test('search follows shared text mutations and inserts note content only on workshop reveal', async (t) => {
+  const f = await fixture(t);
+  const owner = await f.account('Amin');
+  const path = await f.board(owner, 'Orchidée', [sticky('drawing', 'Pivoine'), { ...sticky('table', 'monapp-table/1\n[["Phi", "Marmotte"]]'), type: 'table' }]);
+  const results = async (query) => {
+    const response = await f.search(owner, query);
+    assert.equal(response.status, 200);
+    return response.data.results;
+  };
+  const comment = (await f.call(owner, `${path}/comments`, 'POST', { text: 'Papyrus', objectId: 'drawing' })).data.comment;
+  const commentPath = `${path}/comments/${comment.id}`;
+  assert.equal((await results('marmo'))[0].excerpt, 'Phi Marmotte');
+  assert.equal((await results('papyrus'))[0].sourceId, comment.id);
+  assert.equal((await f.call(owner, commentPath, 'PATCH', { text: 'Poupée', expectedVersion: 0 })).status, 200);
+  assert.deepEqual(await results('papyrus'), []);
+  assert.equal((await results('poupee'))[0].kind, 'comment');
+  assert.equal((await f.call(owner, `${commentPath}?expectedVersion=1`, 'DELETE')).status, 200);
+  assert.deepEqual(await results('poupee'), []);
+  assert.equal((await f.call(owner, path, 'PATCH', { name: 'Tilleul' })).status, 200);
+  assert.deepEqual(await results('orchidee'), []);
+  assert.equal((await results('tilleul'))[0].kind, 'board');
+
+  const peer = await f.socket(owner, path);
+  await mutate(peer, { kind: 'update', objectId: 'drawing', patch: { x: 600 } });
+  assert.equal((await results('pivoine'))[0].sourceId, 'drawing');
+  await mutate(peer, { kind: 'update', objectId: 'drawing', patch: { text: 'Ancolie' } });
+  assert.deepEqual(await results('pivoine'), []);
+  assert.equal((await results('ancolie'))[0].sourceId, 'drawing');
+  await mutate(peer, { kind: 'delete', objectId: 'drawing' });
+  assert.deepEqual(await results('ancolie'), []);
+
+  const workshop = (body) => f.call(owner, `${path}/private-workshop`, 'POST', body);
+  const round = await workshop({ action: 'start', anonymous: true, allowOthersToClose: false });
+  const roundId = round.data.round.id;
+  assert.equal((await workshop({ action: 'save-note', roundId, noteId: 'private-note', text: 'Quartz', x: 30, y: 80 })).status, 200);
+  assert.deepEqual(await results('quartz'), []);
+  assert.equal((await workshop({ action: 'close', roundId })).status, 200);
+  const hits = await results('quartz');
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].kind, 'object');
+  assert.notEqual(hits[0].sourceId, 'private-note');
+  await peer.close();
+  assert.equal((await f.call(owner, path, 'DELETE')).status, 200);
+  assert.deepEqual(await results('quartz'), []);
+});
+
+test('an existing database backfills visible rows and SQLite backup keeps the derived search consistent', async (t) => {
+  const database = await temporaryDatabase();
+  const backup = await temporaryDatabase();
+  const f = await fixture(t, database.path);
+  t.after(async () => { await database.close(); await backup.close(); });
+  const owner = await f.account('Lou');
+  const path = await f.board(owner, 'Zoé', [sticky('old-note', 'Écureuil')]);
+  const archive = await f.board(owner, 'Ancien terrier', [sticky('old-archived', 'Chrysalide')]);
+  assert.equal((await f.call(owner, archive, 'DELETE')).status, 200);
+  const comment = await f.call(owner, `${path}/comments`, 'POST', { text: 'Étang' });
+  assert.equal(comment.status, 201);
+  await f.stop();
+
+  const documents = db => db.prepare('SELECT * FROM library_search_documents ORDER BY document_id').all();
+  const withoutIndex = new DatabaseSync(database.path);
+  let existingDocuments;
+  try {
+    existingDocuments = documents(withoutIndex);
+    withoutIndex.exec('DROP INDEX library_search_documents_first_by_board');
+  } finally { withoutIndex.close(); }
+
+  await f.restart(database.path);
+  assert.equal((await f.search(owner, 'ecureuil')).data.results[0].sourceId, 'old-note');
+  await f.stop();
+  const old = new DatabaseSync(database.path);
+  try {
+    assert.deepEqual(documents(old), existingDocuments);
+    const columns = old.prepare("PRAGMA index_info('library_search_documents_first_by_board')").all();
+    assert.deepEqual(columns.map(column => column.name), ['board_id', 'document_id']);
+    old.exec('DROP TABLE library_search_fts; DROP TABLE library_search_documents; DROP TABLE library_search_state;');
+  } finally { old.close(); }
+  await f.restart(database.path);
+  assert.equal((await f.search(owner, 'zoe')).data.results[0].kind, 'board');
+  assert.equal((await f.search(owner, 'ecureuil')).data.results[0].sourceId, 'old-note');
+  assert.equal((await f.search(owner, 'etang')).data.results[0].sourceId, comment.data.comment.id);
+  assert.deepEqual((await f.search(owner, 'chrysalide')).data.results, []);
+
+  const clone = await f.call(owner, `${path}/duplicate`, 'POST');
+  const named = await f.call(owner, `${path}/versions`, 'POST', { name: 'Au printemps' });
+  const restored = await f.call(owner, `${path}/versions/${named.data.version.id}`, 'POST');
+  assert.equal(clone.status, 201);
+  assert.equal(restored.status, 201);
+  const result = (await f.search(owner, 'ecureuil')).data.results;
+  assert.equal(result.length, 3);
+  assert.equal(new Set(result.map(hit => hit.boardId)).size, 3);
+  assert.ok(result.every(hit => hit.sourceId === 'old-note'));
+  await backupMonApp(database.path, backup.path);
+  await f.stop();
+  await f.restart(backup.path);
+  assert.deepEqual((await f.search(owner, 'ecureuil')).data.results, result);
+  assert.deepEqual((await f.search(owner, 'chrysalide')).data.results, []);
+});
+
+test('an account exhausts its search window without limiting another account', async (t) => {
+  const f = await fixture(t);
+  const [first, second] = await Promise.all([f.account('Eli'), f.account('Camille')]);
+  for (let index = 0; index < 20; index++) {
+    assert.deepEqual((await f.search(first, 'fiction')).data, { results: [] });
+  }
+  const rejected = await f.search(first, 'fiction');
+  assert.equal(rejected.status, 429);
+  assert.equal(rejected.data.code, 'rate_limited');
+  assert.deepEqual((await f.search(second, 'fiction')).data, { results: [] });
+});
+
+test('the per-board object index generation follows committed object writes and board lifecycle changes only', t => {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  db.exec(`
+    PRAGMA foreign_keys = ON;
+    CREATE TABLE boards (id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT '', archived INTEGER NOT NULL DEFAULT 0) STRICT;
+    CREATE TABLE board_members (board_id TEXT, user_id TEXT, PRIMARY KEY (board_id, user_id)) STRICT;
+    CREATE TABLE board_objects (board_id TEXT REFERENCES boards(id), id TEXT, payload TEXT NOT NULL,
+      deleted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (board_id, id)) STRICT;
+    CREATE TABLE board_details (board_id TEXT PRIMARY KEY, description TEXT, status TEXT) STRICT;
+    CREATE TABLE comments (id TEXT PRIMARY KEY, board_id TEXT REFERENCES boards(id), body TEXT NOT NULL) STRICT;
+    CREATE TABLE comment_revisions (comment_id TEXT PRIMARY KEY, deleted_at TEXT) STRICT;
+    ${librarySearchSchema}
+    INSERT INTO boards (id, name) VALUES ('board-a', 'Titre de recette'), ('board-b', 'Second tableau');
+  `);
+  function transaction(work) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = work();
+      db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+  const library = createLibrarySearch(db, transaction);
+  const row = db.prepare('SELECT version FROM library_search_object_generations WHERE board_id = ?');
+  const insert = db.prepare('INSERT INTO board_objects (board_id, id, payload) VALUES (?, ?, ?)');
+  const update = db.prepare('UPDATE board_objects SET payload = ? WHERE board_id = ? AND id = ?');
+  const hits = db.prepare(`SELECT COUNT(*) AS n FROM library_search_fts
+    JOIN library_search_documents d ON d.document_id = library_search_fts.rowid
+    WHERE library_search_fts MATCH ? AND d.board_id = 'board-a' AND d.kind = 'object'`);
+  const generation = (boardId = 'board-a') => row.get(boardId)?.version ?? 0;
+  const initial = sticky('legacy', 'Pervenche');
+  const other = sticky('second', 'Mimosa');
+  insert.run('board-a', initial.id, JSON.stringify(initial));
+  insert.run('board-a', other.id, JSON.stringify(other));
+  library.initialize();
+  assert.equal(hits.get('Pervenche').n, 1);
+  assert.equal(hits.get('Mimosa').n, 1);
+  assert.equal(generation(), 0);
+
+  library.setBoard('board-a', 'Titre révisé');
+  library.setComment('board-a', 'comment', 'Commentaire révisé');
+  library.setObject('board-a', sticky('empty', '  '));
+  library.setObject('board-a', { ...sticky('unsupported', 'Texte ignoré'), type: 'image' });
+  library.removeObject('board-a', 'empty');
+  assert.equal(generation(), 0);
+
+  const edited = { ...initial, text: 'Gentiane' };
+  assert.throws(() => transaction(() => {
+    update.run(JSON.stringify(edited), 'board-a', edited.id);
+    library.setObject('board-a', edited);
+    assert.equal(generation(), 1);
+    assert.equal(hits.get('Gentiane').n, 1);
+    throw new Error('Rollback fixture');
+  }), /Rollback fixture/u);
+  assert.equal(generation(), 0);
+  assert.equal(hits.get('Pervenche').n, 1);
+  assert.equal(hits.get('Gentiane').n, 0);
+
+  transaction(() => {
+    update.run(JSON.stringify(edited), 'board-a', edited.id);
+    library.setObject('board-a', edited);
+  });
+  assert.equal(generation(), 1);
+  assert.equal(hits.get('Gentiane').n, 1);
+  library.removeObject('board-a', initial.id);
+  assert.equal(generation(), 2);
+  assert.equal(hits.get('Gentiane').n, 0);
+  library.removeObject('board-a', initial.id);
+  assert.equal(generation(), 2);
+
+  db.exec('UPDATE library_search_state SET version = 5');
+  library.initialize();
+  assert.equal(hits.get('Gentiane').n, 1);
+  assert.equal(hits.get('Mimosa').n, 1);
+  assert.equal(generation(), 2);
+  transaction(() => {
+    db.exec("UPDATE boards SET archived = 1 WHERE id = 'board-a'");
+    library.removeBoard('board-a');
+  });
+  assert.equal(generation(), 3);
+  assert.equal(hits.get('Gentiane').n, 0);
+  transaction(() => {
+    db.exec("UPDATE boards SET archived = 0 WHERE id = 'board-a'");
+    library.restoreBoard('board-a', 'Titre révisé');
+  });
+  assert.equal(generation(), 4);
+  assert.equal(hits.get('Gentiane').n, 1);
+  assert.equal(hits.get('Mimosa').n, 1);
+  assert.equal(generation('board-b'), 0);
+});

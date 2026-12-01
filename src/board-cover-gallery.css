@@ -1,0 +1,53 @@
+.board-cover-illustrations {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.board-cover-illustrations > summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.board-cover-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.board-cover-preset {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  padding: 5px;
+  color: var(--ink);
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.board-cover-preset:hover,
+.board-cover-preset[aria-pressed='true'] {
+  color: var(--accent-strong);
+  background: var(--accent-surface);
+  border-color: var(--accent-strong);
+}
+
+.board-cover-preset-art {
+  display: block;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  border-radius: 5px;
+  background: var(--cover-colors);
+}
+
+.board-cover-preset-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}

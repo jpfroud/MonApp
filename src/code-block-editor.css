@@ -1,0 +1,43 @@
+.code-editor {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.code-editor label {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+  font-weight: 650;
+}
+
+.code-editor textarea {
+  width: 100%;
+  min-width: 0;
+  max-height: 54vh;
+  resize: vertical;
+  border: 1px solid #49627c;
+  border-radius: 12px;
+  padding: 13px 15px;
+  color: #e4f0fb;
+  background: #17253a;
+  caret-color: #a5f3e7;
+  font: 400 0.875rem/1.55 ui-monospace, Consolas, monospace;
+  tab-size: 4;
+}
+
+.code-editor textarea:focus-visible {
+  outline: 2px solid #087871;
+  outline-offset: 3px;
+}
+
+.code-editor-conflict {
+  background: #f6f8fc;
+  border-radius: 9px;
+  padding: 10px 12px;
+}
+
+.code-editor-conflict p { margin: 0 0 8px; }
+.code-editor-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.code-editor-status { margin-inline-end: auto; color: #44556b; }
+.code-editor .dialog-actions { flex-wrap: wrap; }

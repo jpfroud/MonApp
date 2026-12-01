@@ -1,0 +1,209 @@
+.canvas-area[data-projection-veiled='true'] > .monapp-canvas {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.presentation__veil {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #222f38;
+  color: #e9f6f8;
+  font-size: clamp(1rem, 3vw, 1.4rem);
+  pointer-events: none;
+}
+
+.presentation {
+  position: absolute;
+  z-index: 8;
+  right: 0;
+  bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  left: 0;
+  display: grid;
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  justify-items: center;
+  gap: 7px;
+  margin-inline: auto;
+  outline: none;
+}
+
+.presentation__controls {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 5px;
+  padding: 5px;
+  border: 1px solid #3e525f;
+  border-radius: 13px;
+  background: var(--graphite, #263440);
+  color: #e9f6f8;
+  box-shadow: 0 12px 30px #182b433e, 0 2px 8px #182b4328;
+}
+
+.presentation__button {
+  display: grid;
+  width: 35px;
+  height: 35px;
+  flex: 0 0 auto;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #d9e9ee;
+  cursor: pointer;
+}
+
+.presentation__notes,
+.presentation__comments { max-height: min(48dvh, 480px); width: min(360px, calc(100vw - 28px)); overflow: auto; padding: 12px; border: 1px solid #a7c8cd; border-radius: 10px; background: #fbfdfd; color: var(--ink); box-shadow: 0 8px 22px #253d4930; }
+.presentation__comments { overscroll-behavior: contain; }
+.presentation__comments h2 { margin: 0; font-size: 1rem; }
+.presentation__comments > p { margin: 6px 0 12px; color: var(--muted); font-size: .82rem; }
+.presentation__comments .comment-message p { overflow-wrap: anywhere; white-space: pre-wrap; }
+
+.presenter-notes { display: grid; gap: 8px; min-width: 0; }
+.presenter-notes label { display: grid; gap: 5px; color: #3e5a69; font-size: .81rem; }
+.presenter-notes textarea { width: 100%; min-width: 0; padding: 7px; resize: vertical; border: 1px solid var(--border); border-radius: 7px; background: white; color: var(--ink); }
+.presenter-notes > .button { justify-self: start; }
+.presenter-notes-frame { font-size: .81rem; font-weight: 680; overflow-wrap: anywhere; }
+.presenter-notes-conflict { display: grid; gap: 7px; padding: 7px; border: 1px solid var(--border); border-radius: 6px; color: var(--muted); font-size: .78rem; }
+.presenter-notes-conflict blockquote { max-height: 114px; overflow: auto; margin: 0; padding-inline-start: 7px; border-inline-start: 2px solid #7ab8b1; overflow-wrap: anywhere; white-space: pre-wrap; }
+.presentation-sequence { display: grid; gap: 8px; }
+.presentation-sequence-list { display: grid; max-height: 48dvh; gap: 5px; overflow: auto; padding: 0; list-style: none; }
+.presentation-sequence-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; padding: 7px; border: 1px solid var(--border); border-radius: 7px; background: #f8fbfc; }
+.presentation-sequence-name { display: flex; flex: 1 1 120px; flex-wrap: wrap; gap: 4px 8px; min-width: 0; color: var(--ink); font-size: .85rem; overflow-wrap: anywhere; }
+.presentation-sequence-name span { color: var(--muted); font-size: .72rem; }
+.presentation-sequence-controls { display: flex; align-items: center; gap: 5px; }
+.presentation-sequence-controls label { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: .75rem; }
+.presentation-sequence-controls button { min-height: 30px; min-width: 32px; padding: 2px; }
+.presentation-sequence-conflict { display: grid; gap: 7px; color: var(--muted); font-size: .79rem; }
+
+.presentation__button:hover:not(:disabled) {
+  background: #39505e;
+  color: #fff;
+}
+
+.presentation__button[aria-pressed='true'] {
+  background: #71394e;
+  color: #fff0f4;
+}
+
+.presentation__button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.presentation__button.presentation__exit {
+  background: var(--accent, #a5f5ee);
+  color: #154752;
+}
+
+.presentation__button.presentation__exit:hover {
+  background: #c5fff7;
+  color: #154752;
+}
+
+.presentation__host {
+  max-width: 92px;
+  overflow: hidden;
+  color: #d9e9ee;
+  font-size: .74rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-attention.presentation-handoff-offer { z-index: 9; }
+.presentation-canvas-status { flex-wrap: wrap; }
+.presentation-handoff-form { display: grid; gap: 12px; }
+.presentation-handoff-form label { display: grid; gap: 6px; font-size: .84rem; }
+.presentation-handoff-form select { width: 100%; min-width: 0; padding: 8px; }
+
+.presentation .presentation__select,
+.presentation__empty {
+  width: clamp(80px, 25vw, 230px);
+  min-width: 0;
+  height: 34px;
+  padding: 0 7px;
+  border: 1px solid #59727f;
+  border-radius: 7px;
+  background: #344c59;
+  color: #f0fafb;
+  font: inherit;
+  font-size: 0.79rem;
+  font-weight: 650;
+  text-overflow: ellipsis;
+}
+
+.presentation .presentation__select {
+  color-scheme: dark;
+}
+
+.presentation__empty {
+  display: grid;
+  align-content: center;
+}
+
+.presentation .presentation__button:focus-visible,
+.presentation .presentation__select:focus-visible {
+  outline: 2px solid var(--accent, #a5f5ee);
+  outline-offset: 2px;
+}
+
+.presentation__count {
+  flex: 0 0 auto;
+  padding: 0 2px;
+  color: #dae8ec;
+  font-size: 0.73rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.presentation__divider {
+  width: 1px;
+  height: 20px;
+  flex: 0 0 auto;
+  background: #62727a;
+}
+
+.presentation__announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.presentation__error {
+  max-width: 100%;
+  padding: 7px 10px;
+  border: 1px solid #edc9b9;
+  border-radius: 8px;
+  background: #fff2e9;
+  color: #70341b;
+  font-size: 0.78rem;
+}
+
+@media (max-width: 480px) {
+  .presentation__controls {
+    max-width: 100%;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 365px) {
+  .presentation__controls {
+    gap: 4px;
+  }
+
+  .presentation__button {
+    width: 32px;
+  }
+
+  .presentation__count {
+    display: none;
+  }
+}

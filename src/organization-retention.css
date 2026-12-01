@@ -1,0 +1,63 @@
+.organization-retention-inventory,
+.organization-retention-inventory ul,
+.organization-retention-entry {
+  display: grid;
+  min-inline-size: 0;
+  gap: 7px;
+}
+
+.organization-retention-inventory h4 {
+  color: #2d4757;
+  font-size: .82rem;
+}
+
+.organization-retention-inventory ul {
+  max-block-size: min(58dvh, 430px);
+  padding: 3px;
+  overflow: auto;
+  list-style: none;
+  scrollbar-width: thin;
+}
+
+.organization-retention-entry {
+  padding: 8px;
+  border: 1px solid #e0e9ee;
+  border-radius: 7px;
+  background: #fff;
+  overflow-wrap: anywhere;
+}
+
+.organization-retention-title,
+.organization-retention-facts {
+  display: flex;
+  min-inline-size: 0;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+}
+
+.organization-retention-title {
+  align-items: baseline;
+  justify-content: space-between;
+  color: #2d4757;
+  font-size: .82rem;
+}
+
+.organization-retention-title [data-state='held'] {
+  background: #dcefeb;
+  color: #23564b;
+}
+
+.organization-retention-title [data-state='expired'] {
+  background: #f7ede3;
+  color: #734a36;
+}
+
+.organization-retention-facts {
+  color: #506a7a;
+  font-size: .75rem;
+}
+
+.organization-retention-facts dd {
+  margin: 0;
+  color: #2d4757;
+}

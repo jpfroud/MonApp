@@ -1,0 +1,62 @@
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { expect, test } from '@playwright/test';
+import { parseTableCsv } from '../../src/table.ts';
+import { grantByApi, registerByApi } from './support.mjs';
+
+const headers = ['Identifiant', 'Type', 'Texte', 'Description', 'Lien', 'Étiquettes'];
+const button = (view, name) => view.getByRole('button', { name, exact: true });
+
+async function readExport(view, label, filename) {
+  const [download] = await Promise.all([view.waitForEvent('download'), button(view, label).click()]);
+  expect(download.suggestedFilename()).toBe(filename);
+  const bytes = await readFile(await download.path());
+  expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+  const csv = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  const [columns, ...rows] = parseTableCsv(csv);
+  expect(columns).toEqual(headers);
+  return rows;
+}
+
+test('board and selection CSV exports preserve text and neutralize spreadsheet formulas', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, acceptDownloads: true });
+  try {
+    const reader = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Maël Responsable'), registerByApi(reader, 'Ana Lectrice')]);
+    const name = 'Notes de l’atelier';
+    const formula = {
+      id: randomUUID(), type: 'sticky', x: 20, y: 30, w: 200, h: 110, text: '=SOMME(1,2)', tags: ['Bilan', 'À vérifier'],
+    };
+    const decision = {
+      id: randomUUID(), type: 'sticky', x: 300, y: 90, w: 200, h: 110, text: 'Réunion, « bilan » et "décisions"', linkUrl: 'https://example.test/brief?rev=2',
+    };
+    const fixture = await page.request.post('/api/boards/import', { data: { name, objects: [formula, decision] } });
+    expect(fixture.status()).toBe(201);
+    const { board } = await fixture.json();
+    await grantByApi(page, board.id, email, 'viewer');
+    const readerSnapshot = await reader.request.get(`/api/boards/${board.id}`);
+    expect(readerSnapshot.ok()).toBe(true);
+    expect((await readerSnapshot.json()).board.role).toBe('viewer');
+    await Promise.all([page, reader].map(async view => {
+      await view.goto(`/?board=${board.id}`);
+      await expect(view.locator('#connection-status')).toContainText('En direct');
+    }));
+
+    const formulaRow = [formula.id, 'Note', `'${formula.text}`, '', '', 'Bilan, À vérifier'];
+    const decisionRow = [decision.id, 'Note', decision.text, '', decision.linkUrl, ''];
+    await button(page, 'Options du tableau').click();
+    await expect(button(page, 'Exporter la sélection en CSV')).toHaveCount(0);
+    const all = await readExport(page, 'Exporter en CSV', `${name}.csv`);
+    expect(all).toHaveLength(2);
+    expect(all).toEqual(expect.arrayContaining([formulaRow, decisionRow]));
+
+    await button(reader, 'Plan du tableau').click();
+    const outline = reader.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+    await outline.getByRole('button').filter({ hasText: formula.text }).click();
+    await button(reader, 'Options du tableau').click();
+    const selection = await readExport(reader, 'Exporter la sélection en CSV', `${name}-selection.csv`);
+    expect(selection).toEqual([formulaRow]);
+  } finally {
+    await context.close();
+  }
+});

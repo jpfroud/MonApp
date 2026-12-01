@@ -1,0 +1,233 @@
+.board-chart-editor,
+.chart-data-fields,
+.chart-from-grid {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+
+.chart-data-fields,
+.chart-metadata {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.chart-metadata,
+.chart-grid-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.board-chart-editor label,
+.chart-from-grid label {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  color: var(--ink, #202b36);
+  font-size: .8125rem;
+  font-weight: 650;
+}
+
+:is(.board-chart-editor, .chart-from-grid) :is(input:not([type='checkbox']), select, textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 7px 9px;
+  border: 1px solid var(--border, #dce3eb);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink, #202b36);
+  font: inherit;
+  font-size: .875rem;
+  font-weight: 450;
+}
+
+:is(.board-chart-editor, .chart-from-grid) :is(input, select, textarea, button, .chart-table-scroll):focus-visible {
+  outline: 2px solid var(--accent-strong, #006e6c);
+  outline-offset: 2px;
+}
+
+.chart-editor-preview {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid var(--border, #dce3eb);
+  border-radius: 11px;
+  background: #f7f9fc;
+}
+
+.chart-reading-heading h3,
+.chart-reading-heading p,
+.chart-from-grid h3,
+.chart-editor-hint {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.chart-reading-heading h3 {
+  font-size: clamp(1.125rem, 3vw, 1.4rem);
+}
+
+.chart-reading-heading p,
+.chart-editor-hint,
+.chart-editor-progress {
+  color: var(--muted, #637182);
+  font-size: .8125rem;
+  line-height: 1.45;
+}
+
+.chart-table-scroll {
+  min-width: 0;
+  overflow: auto;
+  border: 1px solid var(--border, #dce3eb);
+  border-radius: 10px;
+}
+
+.chart-data-table {
+  width: 100%;
+  min-width: 438px;
+  border-collapse: collapse;
+  background: #fff;
+  color: var(--ink, #202b36);
+  font-size: .8125rem;
+}
+
+.chart-data-table.is-reading {
+  min-width: min(100%, 240px);
+}
+
+.chart-data-table :is(th, td) {
+  padding: 7px 8px;
+  border-block-end: 1px solid var(--border, #dce3eb);
+  text-align: start;
+  vertical-align: top;
+}
+
+.chart-data-table th {
+  font-weight: 650;
+}
+
+.chart-data-table thead {
+  background: #eff4f8;
+}
+
+.chart-data-table tbody tr:last-child :is(th, td) {
+  border-block-end: 0;
+}
+
+.chart-data-table tbody td:nth-child(2) {
+  width: 45%;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.chart-data-table :is(th, td):nth-child(3) {
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-data-table.is-reading :is(th, td):nth-child(3) {
+  text-align: end;
+}
+
+.board-chart-editor .chart-data-table :is(input, textarea)[aria-invalid='true'] {
+  border-color: #ab634a;
+}
+
+.chart-cell-error {
+  display: block;
+  margin-block-start: 4px;
+  color: #8b3c22;
+  font-size: .75rem;
+  line-height: 1.35;
+  white-space: normal;
+}
+
+.chart-row-actions,
+.chart-conflict-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.chart-row-actions {
+  flex-wrap: nowrap;
+  min-height: 38px;
+}
+
+.chart-row-actions > .button {
+  width: 32px;
+  min-height: 32px;
+  padding: 0;
+}
+
+.chart-row-actions > [aria-disabled='true'] {
+  opacity: .55;
+  cursor: default;
+}
+
+.chart-editor-conflict,
+.chart-grid-errors {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: #f3f4fb;
+}
+
+.chart-editor-conflict p {
+  margin: 0 0 7px;
+}
+
+.board-chart-editor .dialog-actions {
+  flex-wrap: wrap;
+}
+
+.chart-editor-progress {
+  margin-inline-end: auto;
+}
+
+.chart-add-row,
+.chart-from-grid > .button {
+  justify-self: start;
+}
+
+.chart-from-grid {
+  padding: 11px;
+  border: 1px solid var(--border, #dce3eb);
+  border-radius: 10px;
+  background: #f7f9fc;
+}
+
+.chart-from-grid h3 {
+  font-size: .9rem;
+}
+
+.chart-from-grid .chart-grid-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.chart-grid-check input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent-strong, #006e6c);
+}
+
+.chart-grid-errors {
+  padding-inline-start: 25px;
+  background: #fff2ea;
+  color: #783817;
+  font-size: .78rem;
+  line-height: 1.4;
+}
+
+@media (max-width: 520px) {
+  .chart-metadata {
+    grid-template-columns: 1fr;
+  }
+}

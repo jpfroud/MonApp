@@ -1,0 +1,4 @@
+minimumReleaseAgeExclude:
+  - lucide-react@1.83.0
+overrides:
+  'pdfjs-dist>@napi-rs/canvas': '-'

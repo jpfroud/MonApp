@@ -1,0 +1,387 @@
+export type Role = 'owner' | 'editor' | 'commenter' | 'viewer';
+export type ObjectType = 'sticky' | 'rect' | 'ellipse' | 'text' | 'pen' | 'line' | 'arrow' | 'frame' | 'image' | 'connector' | 'card' | 'table' | 'code' | 'document' | 'chart' | 'video';
+import type { BrushPresets } from './brush-settings';
+import type { CardDates, CardDetails, CardFields } from './card-fields';
+import type { LaserOverlay, LaserTrail } from './laser-trail';
+import type { MindMapRelation } from './mind-map';
+import type { BoardBackground } from './board-background';
+import type { ClassificationLabel } from './board-classification';
+import type { CallRoster, CallSignal, CallTurnCredentials, OutgoingCallSignal } from './boardCallMedia';
+import type { GridStyle } from './grid-settings';
+import type { BpmnShapeKind } from './bpmn-shape';
+import type { BreakoutSession } from './BreakoutFrames';
+import type { TableRowLayout } from '../server/table-row-layout.mjs';
+import type { TableFieldLayout, TableFieldState } from '../server/table-field-data.mjs';
+
+export type ApiRequest = <T>(path: string, method?: string, body?: unknown, signal?: AbortSignal,
+  headers?: Record<string, string>, inspectHeaders?: (headers: Headers) => void) => Promise<T>;
+
+export type Tool = 'select' | 'hand' | 'highlight' | 'eraser' | 'laser' | Exclude<ObjectType, 'video'>;
+export type ShapeKind = BpmnShapeKind | 'rectangle' | 'rounded-rectangle' | 'ellipse' | 'triangle' | 'diamond' | 'hexagon' | 'star'
+  | 'parallelogram' | 'trapezoid' | 'pentagon' | 'chevron' | 'octagon' | 'block-arrow';
+export type LineRoute = 'straight' | 'elbow' | 'curve';
+export type LinePattern = 'solid' | 'dashed' | 'dotted';
+export type LineArrow = 'none' | 'arrow';
+
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+}
+
+export type BoardStatus = 'draft' | 'in-review' | 'approved' | 'done' | 'outdated';
+
+export interface BoardSummary {
+  id: string;
+  name: string;
+  description: string | null;
+  status: BoardStatus | null;
+  background?: BoardBackground;
+  role: Role;
+  ownerId: string;
+  createdAt: string;
+  updatedAt: string;
+  thumbnailColor?: string;
+  coverTag?: string;
+  classification?: ClassificationLabel;
+  favorite?: boolean;
+  organizationId?: string;
+  spaceId?: string;
+  hasSyncedCopies?: true;
+}
+
+export interface Member {
+  userId: string;
+  name: string;
+  email: string;
+  role: Role;
+  directRole?: Role | null;
+  inheritedRole?: Exclude<Role, 'owner'> | null;
+  groupRole?: Exclude<Role, 'owner'>;
+}
+
+export interface Point { x: number; y: number }
+export interface BoardView extends Point { zoom: number }
+export interface PresenterNote { text: string | null; version: string | null; frameRevision: number }
+export type ReactionKind = 'approve' | 'love' | 'laugh' | 'surprise' | 'think' | 'celebrate';
+export interface BoardReaction { id: string; userId: string; name: string; kind: ReactionKind }
+export interface SharedPresentation {
+  id: string;
+  step: number;
+  frameId: string;
+  index: number;
+  count: number;
+  host: { id: string; name: string };
+  canControl?: true;
+  canvas?: true;
+  veiled?: true;
+  veilSupported?: true;
+  commentsSupported?: true;
+  commentsAvailable?: true;
+  commentsPosting?: true;
+  frameIds?: string[];
+}
+
+export interface SharedPresentationOffer {
+  id: string;
+  sessionId: string;
+  host: SharedPresentation['host'];
+  expiresInMs: number;
+}
+
+export interface BoardObject extends CardFields, CardDetails {
+  id: string;
+  type: ObjectType;
+  cardAssigneeId?: string | null;
+  readonly cardMirrorOf?: string;
+  cardDependency?: true;
+  tags?: string[];
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  text?: string;
+  color?: string;
+  fill?: string;
+  stroke?: string;
+  shape?: ShapeKind;
+  strokeWidth?: number;
+  lineRoute?: LineRoute;
+  lineAnchors?: 'center' | 'outline';
+  linePattern?: LinePattern;
+  lineStartArrow?: LineArrow;
+  lineEndArrow?: LineArrow;
+  opacity?: number;
+  fontSize?: number;
+  textColor?: string;
+  fontWeight?: 'normal' | 'bold';
+  fontStyle?: 'normal' | 'italic';
+  textAlign?: 'left' | 'center' | 'right';
+  rotation?: number;
+  layer?: number;
+  groupId?: string | null;
+  locked?: boolean;
+  points?: Point[];
+  url?: string;
+  imageAlt?: string | null;
+  attachmentId?: string | null;
+  linkUrl?: string | null;
+  fromId?: string;
+  toId?: string;
+  mindMapParentId?: string | null;
+  frameParentId?: string | null;
+  prototypeTargetId?: string | null;
+}
+
+type SyncedPortableType = 'sticky' | 'text' | 'rect' | 'ellipse' | 'document' | 'chart' | 'code' | 'table';
+type SyncedDisplayFields = Pick<BoardObject, 'text' | 'fill' | 'color' | 'stroke' | 'shape' | 'strokeWidth'
+  | 'textColor' | 'fontSize' | 'fontWeight' | 'fontStyle' | 'textAlign' | 'opacity'>;
+export type SyncedFrameItem = SyncedDisplayFields & Pick<BoardObject, 'x' | 'y' | 'w' | 'h' | 'points'
+  | 'lineRoute' | 'lineAnchors' | 'linePattern' | 'lineStartArrow' | 'lineEndArrow'> & {
+  type: SyncedPortableType | 'frame' | 'pen' | 'line' | 'arrow' | 'connector';
+  fromIndex?: number;
+  toIndex?: number;
+};
+export interface SyncedFramePreview {
+  width: number;
+  height: number;
+  objects?: readonly SyncedFrameItem[];
+  idRanks?: readonly number[];
+}
+export type SyncedCopyContent = SyncedDisplayFields & ({ type: SyncedPortableType } | { type: 'frame'; framePreview: SyncedFramePreview });
+export interface SyncedCopySource { boardId: string; objectId: string }
+
+export interface Presence extends Point {
+  userId: string;
+  name: string;
+  color: string;
+  active?: boolean;
+}
+
+export interface Comment {
+  id: string;
+  boardId: string;
+  objectId: string | null;
+  parentId: string | null;
+  userId: string;
+  authorName: string;
+  text: string;
+  resolved: boolean;
+  createdAt: string;
+  version?: number;
+  editedAt?: string | null;
+  deletedAt?: string | null;
+}
+
+export type InboxNotification = {
+  id: string;
+  boardId: string;
+  boardName: string;
+  authorName: string;
+  snippet: string;
+  createdAt: string;
+  read: boolean;
+} & (
+  | { kind: 'mention' | 'board-mention' | 'thread-reply' | 'board-comment'; commentId: string; objectId: string | null }
+  | { kind: 'card-assignment'; commentId: null; objectId: string }
+);
+
+export interface InboxPage {
+  notifications: InboxNotification[];
+  unreadCount: number;
+  nextCursor: string | null;
+}
+
+export interface DiagramMoveGuard { frameId: string; observedRevision: number; x: number; y: number }
+
+export type BoardOperation =
+  | { id: string; kind: 'create'; object: BoardObject }
+  | { id: string; kind: 'update'; objectId: string; patch: Partial<Omit<BoardObject, 'id' | 'type' | 'mindMapParentId' | 'attachmentId' | 'cardMirrorOf'>>
+      & { tableFields?: TableFieldLayout; tableRowLayout?: TableRowLayout | null };
+      expectedText?: string | null; expectedDocumentRevision?: number; expectedImageAlt?: string | null; expectedTags?: string[]; expectedCardDates?: CardDates; expectedCardDetails?: CardDetails;
+      expectedFrameLayout?: { x: number; y: number; parentId: string | null }; expectedDiagramMove?: DiagramMoveGuard; expectedPrototypeTargetId?: string | null; expectedTableFields?: TableFieldState }
+  | { id: string; kind: 'delete'; objectId: string; expectedCreatedRevision?: number };
+
+export interface WorkshopTimerState {
+  endsAt: number | null;
+  durationSeconds: number;
+  serverNow: number;
+  pausedRemainingMs?: number;
+}
+
+export interface Snapshot {
+  board: BoardSummary;
+  objects: BoardObject[];
+  members: Member[];
+  comments: Comment[];
+  startView?: BoardView | null;
+  revision: number;
+  directGrants?: boolean;
+  visitorLinks?: boolean;
+  activityAudience?: boolean;
+  versionEmbeds?: boolean;
+  liveBoardEmbeds?: boolean;
+  boardNoteGrants?: boolean;
+  recordingAvailable?: boolean;
+  draftScope?: string;
+  privateRoundActive?: boolean;
+  workshopTimer?: WorkshopTimerState;
+  tableFieldEdits?: boolean;
+  tableRowFormulas?: boolean;
+  tableRowRelations?: boolean;
+  nativeTableFieldArchive?: boolean;
+  facilitatorLockShapes?: boolean;
+  connectedShapeActions?: boolean;
+  diagramMoves?: boolean;
+  documentMerges?: boolean;
+}
+
+export interface CursorChatUpdate {
+  id: string;
+  userId: string;
+  name: string;
+  color: string;
+  text: string;
+  x: number;
+  y: number;
+  ttlMs: number;
+}
+
+export interface BoardCallStatus { type: 'call-status'; active: boolean; available: boolean }
+
+export type BoardCallEvent = CallRoster | CallSignal
+  | { type: 'call-ended'; callId: string }
+  | { type: 'call-lease'; callId: string; leaseStamp: number; turn?: CallTurnCredentials }
+  | { type: 'call-error'; code: string; message: string };
+
+export type BoardCallAction = OutgoingCallSignal
+  | { type: 'call-start' | 'call-join' }
+  | { type: 'call-leave'; callId: string }
+  | { type: 'call-screen'; callId: string; active: boolean };
+
+type CommittedOperation = { op: BoardOperation; revision: number; userId: string; tableFields?: TableFieldState; tableRowLayout?: TableRowLayout };
+
+export type ServerMessage = BoardCallStatus | BoardCallEvent
+  | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean } & Snapshot)
+  | ({ type: 'board-details' } & Pick<BoardSummary, 'name' | 'description' | 'status' | 'updatedAt'>)
+  | { type: 'board-background'; background: BoardBackground }
+  | { type: 'board-cover-changed'; tag: string | null }
+  | { type: 'board-classification-changed'; label: ClassificationLabel | null }
+  | { type: 'board-classification-invalidated'; label: ClassificationLabel | null }
+  | { type: 'synced-copies-added' | 'synced-copies-invalidated' }
+  | { type: 'presentation-sequence-changed' }
+  | { type: 'document-suggestions-changed'; objectId: string }
+  | ({ type: 'op' } & CommittedOperation)
+  | { type: 'ops'; operations: CommittedOperation[] }
+  | { type: 'ack'; opId: string; revision: number }
+  | { type: 'presence'; peers: Presence[] }
+  | { type: 'cursor-chat-policy'; epoch: string | null }
+  | { type: 'cursor-chat'; updates: CursorChatUpdate[]; removed: string[] }
+  | { type: 'room-chat-changed' }
+  | { type: 'comment'; comment: Comment }
+  | ({ type: 'shared-presentation-comment-result'; requestId: string } & ({ accepted: true } | { accepted: false; code: string }))
+  | { type: 'members'; members: Member[]; draftScope?: string }
+  | { type: 'follow-view'; userId: string; view: BoardView }
+  | { type: 'follow-ended'; userId: string }
+  | { type: 'focus-request'; userId: string; name: string }
+  | { type: 'reactions'; reactions: BoardReaction[] }
+  | { type: 'private-workshop-changed'; active: boolean }
+  | { type: 'workshop-timer'; timer: WorkshopTimerState }
+  | { type: 'notifications-changed' }
+  | { type: 'comment-follows-changed' }
+  | { type: 'attachments-changed' }
+  | { type: 'timeline-milestones-changed'; version: number }
+  | { type: 'board-space-changed'; spaceId: string }
+  | { type: 'shared-presentation'; presentation: SharedPresentation | null }
+  | { type: 'breakout-state'; session: BreakoutSession | null }
+  | { type: 'shared-presentation-offer'; offer: SharedPresentationOffer | null }
+  | { type: 'shared-presentation-offer-status'; sessionId: string; pending: boolean }
+  | { type: 'card-assignees'; assignments: { objectId: string; assigneeId: string }[] }
+  | { type: 'versions-changed' }
+  | { type: 'laser'; trails: LaserTrail[] }
+  | { type: 'laser-clear'; ids: string[] }
+  | { type: 'access-requests-changed' }
+  | { type: 'organizations-changed' }
+  | { type: 'batch-error'; id: string; code: string; message: string }
+  | { type: 'error'; code: string; message: string; opId?: string };
+
+export interface CameraCommand {
+  action: 'in' | 'out' | 'fit' | 'reset' | 'focus' | 'center' | 'follow' | 'start';
+  token: number;
+  bounds?: { x: number; y: number; w: number; h: number };
+  view?: BoardView;
+}
+
+export interface BoardVersion {
+  id: string;
+  name: string;
+  revision: number;
+  createdAt: string;
+  objectCount: number;
+  kind?: 'automatic';
+}
+
+export type ScenePositionChanges = { before: BoardObject[]; after: BoardObject[]; indices: readonly number[] };
+
+export interface CanvasProps {
+  objects: BoardObject[];
+  layoutObjects?: readonly BoardObject[];
+  positionChanges?: ScenePositionChanges;
+  syncedCopies?: ReadonlyMap<string, SyncedCopyContent>;
+  linkedCopyIds?: ReadonlySet<string>;
+  selectedIds: string[];
+  tool: Tool;
+  shape?: ShapeKind;
+  peers: Presence[];
+  canEdit: boolean;
+  color: string;
+  brushPresets: BrushPresets;
+  assistedDrawing?: boolean;
+  onSelection: (ids: string[]) => void;
+  onToolChange: (tool: Tool) => void;
+  onOperation: (operation: BoardOperation) => void;
+  onInteractionError?: (message: string) => void;
+  onOperations?: (operations: BoardOperation[]) => void;
+  onEraseStrokes?: (ids: string[]) => void | boolean;
+  canLaser?: boolean;
+  laserOverlay?: LaserOverlay;
+  onLaser?: (points: Point[] | null) => void;
+  nodeToEdit?: string | null;
+  onMindMapBranch?: (nodeId: string, relation: MindMapRelation) => boolean;
+  onDeleteSelection?: () => void;
+  onImageRequest?: (object: BoardObject) => void;
+  onCodeRequest?: (object: BoardObject, trigger: HTMLCanvasElement | null) => void;
+  onDocumentRequest?: (object: BoardObject, trigger: HTMLCanvasElement | null) => void;
+  onChartRequest?: (object: BoardObject, trigger: HTMLCanvasElement | null) => void;
+  onVideoRequest?: (object: BoardObject, trigger: HTMLCanvasElement | null) => void;
+  onPresence: (point: Point | null) => void;
+  onViewCenter?: (point: Point, zoom: number) => void;
+  onManualNavigate?: () => void;
+  onZoomChange?: (zoom: number) => void;
+  cameraCommand?: CameraCommand;
+  navigationFrame?: Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h'>;
+  background?: BoardBackground;
+  gridStyle?: GridStyle;
+  snapToGrid?: boolean;
+  alignObjects?: boolean;
+  showCursors?: boolean;
+  showMinimap?: boolean;
+  showShapeDimensions?: boolean;
+}
+
+export function applyOperation(objects: BoardObject[], operation: BoardOperation): BoardObject[] {
+  if (operation.kind === 'create') {
+    return objects.some((object) => object.id === operation.object.id) ? objects : [...objects, operation.object];
+  }
+  if (operation.kind === 'delete') {
+    return objects.filter((object) => object.id !== operation.objectId);
+  }
+  return objects.map((object) => object.id === operation.objectId ? { ...object, ...operation.patch } : object);
+}
+
+export function getApiError(body: unknown, fallback: string): string {
+  if (body && typeof body === 'object' && 'message' in body && typeof body.message === 'string') {
+    return body.message;
+  }
+  return fallback;
+}

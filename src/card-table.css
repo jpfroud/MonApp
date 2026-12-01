@@ -1,0 +1,33 @@
+.card-table { display: grid; gap: 12px; min-width: 0; }
+.card-table-controls, .card-table-summary, .card-table-pagination { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 7px 11px; }
+.card-table label { display: grid; gap: 4px; min-width: 0; color: #486177; font-size: .76rem; font-weight: 650; }
+.card-table-controls label:first-child { flex: 1 1 190px; }
+.card-table input, .card-table select, .card-table textarea { width: 100%; min-width: 0; min-height: 34px; padding: 6px 8px; border: 1px solid #cbd9e7; border-radius: 7px; background: #fafcff; color: #263d51; }
+.card-table textarea { resize: vertical; }
+.card-table-scroll { overflow: auto; max-height: min(480px, 54dvh); border: 1px solid #dbe6f1; border-radius: 10px; scrollbar-width: thin; }
+.card-table-scroll table { width: 100%; min-width: 670px; border-collapse: separate; border-spacing: 0; color: #30485e; font-size: .81rem; }
+.card-table-scroll thead { position: sticky; z-index: 1; top: 0; background: #edf4fb; }
+.card-table-scroll th, .card-table-scroll td { padding: 7px 8px; border-bottom: 1px solid #e3edf6; text-align: start; vertical-align: top; }
+.card-table-scroll thead th { white-space: nowrap; }
+.card-table-scroll tbody tr:nth-child(even) { background: #f8fbff; }
+.card-table-scroll tbody td:nth-child(5), .card-table-scroll tbody td:nth-child(6) { white-space: nowrap; }
+.card-table-scroll th:first-child { min-width: 130px; }
+.card-table-scroll td:nth-child(2) { width: 35%; min-width: 170px; }
+.card-table-group th { background: #edf4fb; color: #3e5872; font-size: .76rem; }
+.card-table-cell { display: -webkit-box; max-width: 100%; min-height: 24px; overflow: hidden; padding: 2px 3px; border: 0; border-radius: 5px; background: transparent; color: inherit; text-align: start; overflow-wrap: anywhere; white-space: pre-wrap; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+button.card-table-cell:hover { background: #e6f1fc; color: #245d98; }
+.card-table-assignee { min-width: 140px; }
+.card-table-assignment-editor { display: grid; gap: 4px; margin-top: 5px; }
+.card-table-assignment-editor select { max-width: 13rem; }
+.card-table-assignment-editor p { margin: 0; color: #486177; font-size: .76rem; }
+.card-table-summary { align-items: center; justify-content: space-between; color: #486177; font-size: .8rem; }
+.card-table-summary p, .card-table-summary h3, .card-table-conflict p { margin: 0; }
+.card-table-summary label { display: flex; flex-wrap: wrap; align-items: center; }
+.card-table-summary select { width: auto; }
+.card-table-summary output { color: #234e7c; font-weight: 720; }
+.card-table-form, .card-table-empty { padding: 10px 12px; border: 1px solid #dae7f3; border-radius: 8px; background: #f6faff; }
+.card-table-empty { margin: 0; color: #486177; font-size: .85rem; }
+.card-table-edit { display: grid; gap: 8px; }
+.card-table-edit .button-primary { justify-self: end; }
+.card-table-conflict { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 9px; padding: 8px 9px; border-radius: 6px; background: #fff2d9; color: #674a0e; font-size: .8rem; }
+.card-table-pagination { align-items: center; justify-content: center; color: #486177; font-size: .77rem; }

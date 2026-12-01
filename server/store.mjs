@@ -1,0 +1,3490 @@
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { setImmediate as yieldImportTurn } from 'node:timers/promises';
+import { atomicLifecycleMessageLimit, boardObjectInput, detachVideoAttachment, hasCardDates, hasCardFields, invalid, isFormattingUpdate, operationInput, RequestError, signature, stripCardAssignee,
+  validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLineStyleTarget } from './validation.mjs';
+import { createVisitorLinks } from './visitor-links.mjs';
+import { connectedShapePair, isConnectedShapeSource } from './connected-shape.mjs';
+import { createFacilitatorLocks, initializeFacilitatorLocks, requireFacilitatorLockPrincipal } from './facilitator-locks.mjs';
+import { accessRequestSchema, createAccessRequests } from './access-requests.mjs';
+import { activitiesSchema, createActivities, migrateActivities } from './activities.mjs';
+import { activityMaterializationsSchema, createActivityExportBudget, materializeActivity } from './activity-materialization.mjs';
+import { activityAudienceSchema, createActivityAudience } from './activity-audience.mjs';
+import { attachmentPageOperations, attachmentPageReceiptLimits, attachmentPageReceiptSchema, attachmentPagesTooLarge } from './attachment-pages.mjs';
+import { attachmentTranscriptSchema, createAttachmentTranscripts } from './attachment-transcripts.mjs';
+import { boardAppearanceSchema, createBoardAppearance, defaultBoardBackground } from './board-appearance.mjs';
+import { archiveRecoveryWindow, boardArchiveSchema, createBoardArchive } from './board-archive.mjs';
+import { boardRetentionSchema, boardUnderRetentionHold, createBoardRetention } from './board-retention.mjs';
+import { boardAttachmentsSchema, createBoardAttachments } from './board-attachments.mjs';
+import { boardBatchImportDigest } from './board-batch-import-plan.mjs';
+import { boardBatchImportStagingSchema, createBoardBatchImportStaging, importedObjectChunkBytes, importedObjectChunkSize, importChunkEnd, importStagingBusy,
+  maximumImportStages } from './board-batch-import-staging.mjs';
+import { boardTableFieldsSchema, createBoardTableFields } from './board-table-fields.mjs';
+import { boardTableSharedViewSchema, createBoardTableSharedViews } from './board-table-shared-view.mjs';
+import { boardReadGrantSchema, createBoardReadGrants, initializeBoardReadGrantChangeFeed } from './board-read-grants.mjs';
+import { boardNoteGrantSchema, createBoardNoteGrants } from './board-note-grants.mjs';
+import { portableTableFields, sameTableFieldState, validateTableFieldCells } from './table-field-data.mjs';
+import { validateTableEditText } from './table-text.mjs';
+import { boardClassificationSchema, classificationWithFloor, createBoardClassification } from './board-classification.mjs';
+import { boardCoversSchema, createBoardCovers } from './board-covers.mjs';
+import { boardDetailsSchema, createBoardDetails } from './board-details.mjs';
+import { boardSpaceMoveChanged, boardSpaceMoveImpact, boardSpaceMoveSchema, createBoardSpaceMoveReceipts } from './board-space-move.mjs';
+import { createSyncedTablePresentations, syncedTablePresentationSchema } from './board-synced-table-presentations.mjs';
+import { createBoardSyncedCopies, initializeBoardSyncedCopies, syncedCopyContent, syncedFrameLimits, syncedFramePreview,
+  validateSyncedTableEditText } from './board-synced-copies.mjs';
+import { cardAssigneeSchema, createCardAssignees } from './card-assignees.mjs';
+import { cardDependencyRejection, cardDependencySchema, createCardDependencies, isCardDependencyRejection, validateCardDependencyArchive } from './card-dependencies.mjs';
+import { cardMirrorRejection, cardMirrorSchema, createCardMirrors, isCardMirrorRejection, validateCardMirrorArchive } from './card-mirrors.mjs';
+import { commentFollowSchema, createCommentFollows } from './comment-follows.mjs';
+import { changedComment, commentRevisionSchema, deletedComment } from './comment-revisions.mjs';
+import { createDeletedObjectRecovery, deletedObjectSchema } from './deleted-objects.mjs';
+import { createDocumentSuggestions, documentSuggestionsSchema } from './document-suggestions.mjs';
+import { decodeBoardDocument } from './board-document.mjs';
+import { createFrameStages, frameStageSchema } from './frame-stages.mjs';
+import { createFrameHierarchy, frameHierarchyRejection, frameHierarchySchema, frameRootFrames, isFrameHierarchyRejection, validateFrameHierarchyArchive } from './frame-hierarchy.mjs';
+import { createLibrarySearch, librarySearchSchema } from './library-search.mjs';
+import { normalizeMindMapArchive, validateMindMapCreation } from './mind-map.mjs';
+import { planNoteCluster } from './note-cluster-layout.mjs';
+import { clusterAnchors, clusterCommits, clusterPositionOperations, createNoteClusterReceipts,
+  noteClusterChanged, noteClusterLayoutDigest, noteClusterSchema } from './note-clusters.mjs';
+import { colorClusterGroups, planNoteColorClusters } from './note-color-cluster-layout.mjs';
+import { createNotePartitionClusterCommands, tagClusterSource } from './note-partition-clusters.mjs';
+import { planNoteTagClusters } from './note-tag-cluster-layout.mjs';
+import { createNoteAuthorAttribution, initializeNoteAuthorAttribution, noteAuthorAttributionSchema } from './note-author-attribution.mjs';
+import { planNoteAuthorClusters } from './note-author-cluster-layout.mjs';
+import { planNoteKeywordClusters } from './note-keyword-cluster-layout.mjs';
+import { cardAssignmentNotificationSchema, createNotifications, migrateNotificationKinds, notificationSchema } from './notifications.mjs';
+import { createOrganizationAudit, organizationAuditSchema } from './organization-audit.mjs';
+import { createOrganizationClassificationAutomation, organizationClassificationAutomationSchema } from './organization-classification-automation.mjs';
+import { createOrganizationDiscovery, organizationDiscoverySchema } from './organization-discovery.mjs';
+import { createOrganizationDiscoveryReport } from './organization-discovery-report.mjs';
+import { createOrganizationDiscoverySchedule, organizationDiscoveryScheduleSchema } from './organization-discovery-schedule.mjs';
+import { createOrganizationDiscoveryExecutor } from './organization-discovery-worker.mjs';
+import { createOrganizations, organizationSchema } from './organizations.mjs';
+import { createOrganizationSsoPreflight } from './organization-sso-preflight.mjs';
+import { createOrganizationSsoGate, organizationSsoBoardVisibility } from './organization-sso-gate.mjs';
+import { openOrganizationSsoPolicyRegistry } from './organization-sso-policy.mjs';
+import { isOrganizationSsoFingerprint, organizationSsoSubjectFingerprint } from './organization-sso-proof.mjs';
+import { requireOrganizationSsoRuntimeRegistry, organizationSsoStartupError } from './organization-sso-runtime.mjs';
+import { createPresentationSequences, presentationSequenceSchema } from './presentation-sequence.mjs';
+import { editablePresentationLimits } from './presentation-limits.mjs';
+import { createTimelineMilestones, timelineMilestoneSchema } from './timeline-milestones.mjs';
+import { createPresenterNotes, presenterNoteSchema } from './presenter-notes.mjs';
+import { canBePrototypeHotspot, prototypeTargetUnavailable, validatePrototypeArchive, validatePrototypeTarget } from './prototype-targets.mjs';
+import { anonymousWorkshopIdentity, createPrivateWorkshop, privateWorkshopSchema } from './private-workshop.mjs';
+import { createRoomChat, roomChatSchema } from './room-chat.mjs';
+import { createScimDirectory, scimDirectorySchema } from './scim-directory.mjs';
+import { createScimGroups, scimGroupsSchema } from './scim-groups-directory.mjs';
+import { boardGroupGrantsSchema, createBoardGroupGrants } from './board-group-grants.mjs';
+import { createSpaceGroupGrants, spaceGroupGrantsSchema } from './space-group-grants.mjs';
+import { ScimError } from './scim-protocol.mjs';
+import { createStartViews, startViewSchema } from './start-view.mjs';
+import { createVersions, versionSchema } from './versions.mjs';
+import { createVersionEmbeds, versionEmbedSchema } from './version-embeds.mjs';
+import { createLiveBoardEmbeds, liveBoardEmbedSchema } from './live-board-embeds.mjs';
+import { createVersionReplays, versionReplaySchema } from './version-replays.mjs';
+import { createWorkshop, workshopSchema } from './workshop.mjs';
+
+export const canEdit = (role) => role === 'owner' || role === 'editor';
+export const canComment = (role) => canEdit(role) || role === 'commenter';
+const classificationIdentity = level => level && { id: level.id, name: level.name };
+
+const forbidden = () => new RequestError(403, 'forbidden', 'Cette action requiert une autorisation supplémentaire.');
+const missingBoard = () => new RequestError(404, 'board_not_found', 'Tableau introuvable.');
+const missingObject = () => new RequestError(409, 'object_not_found', 'Cet objet a été supprimé ou n’existe plus.');
+const terminalOperationErrors = new Set(['object_not_found', 'object_exists', 'object_locked', 'object_replaced', 'operation_id_conflict', 'invalid_request', 'card_assignee_unavailable', 'text_changed', 'table_fields_changed', 'image_alt_changed', 'tags_changed', 'card_dates_changed', 'card_details_changed', 'frame_stage_protected', 'frame_layout_changed', 'prototype_target_changed', 'prototype_target_unavailable', 'video_attachment_unavailable', 'synced_copy_read_only', 'board_replication_restricted', 'connected_shape_private_workshop', 'diagram_move_private_workshop']);
+
+const textChanged = () => new RequestError(409, 'text_changed', 'Le texte d’un objet a changé. Actualisez la recherche avant de réessayer.');
+const tableFieldsChanged = () => new RequestError(409, 'table_fields_changed', 'Les champs de la grille ont changé. Actualisez la grille avant de réessayer.');
+const imageAltChanged = () => new RequestError(409, 'image_alt_changed', 'Le texte alternatif de l’image a changé. Relisez-le avant de réessayer.');
+const tagsChanged = () => new RequestError(409, 'tags_changed', 'Les étiquettes de la note ont changé. Vérifiez la liste avant de réessayer.');
+const cardDatesChanged = () => new RequestError(409, 'card_dates_changed', 'Les dates de la carte ont changé. Vérifiez le début et l’échéance avant de réessayer.');
+const cardDetailsChanged = () => new RequestError(409, 'card_details_changed', 'Les champs de la carte ont changé. Relisez leurs valeurs avant de réessayer.');
+const connectedShapePrivateWorkshop = () => new RequestError(409, 'connected_shape_private_workshop', 'Terminez l’atelier privé avant d’ajouter une forme connectée.');
+const diagramMovePrivateWorkshop = () => new RequestError(409, 'diagram_move_private_workshop', 'Terminez l’atelier privé avant de déplacer une forme dans le diagramme.');
+const objectReplaced = () => new RequestError(409, 'object_replaced', 'L’objet récupéré n’est plus présent dans sa version d’origine.');
+const frameStageProtected = () => new RequestError(409, 'frame_stage_protected', 'Révélez ou effacez la préparation avant de modifier la géométrie ou de supprimer ce cadre.');
+const frameLayoutChanged = () => new RequestError(409, 'frame_layout_changed', 'Un objet ou son rattachement a changé. Vérifiez la disposition avant de réessayer.');
+const prototypeTargetChanged = () => new RequestError(409, 'prototype_target_changed', 'L’écran de cette interaction a changé. Relisez le lien avant de réessayer.');
+const videoAttachmentUnavailable = () => new RequestError(409, 'video_attachment_unavailable', 'Cette pièce jointe vidéo est indisponible sur ce tableau.');
+const frameGeometryFields = ['x', 'y', 'w', 'h', 'rotation', 'groupId', 'frameParentId'];
+const syncedCopyLayoutFields = new Set([...frameGeometryFields, 'layer', 'locked']);
+const maximumSyncedCopies = 200;
+const sceneExpansionLimit = 6 * 1024 * 1024;
+const syncedCopyReadOnly = () => new RequestError(409, 'synced_copy_read_only', 'Modifiez le contenu et le style sur l’objet d’origine.');
+const formattingRestricted = () => new RequestError(403, 'board_replication_restricted', 'La classification réserve l’application groupée du style au propriétaire du tableau.');
+const unavailableSyncSource = (status = 409) => new RequestError(status, 'synced_copy_source_unavailable', 'L’objet d’origine est indisponible pour cette copie.');
+
+function operationSignature(operation) {
+  if (operation.expectedText === undefined && operation.expectedImageAlt === undefined && operation.expectedTags === undefined
+    && operation.expectedCardDates === undefined && operation.expectedCardDetails === undefined
+    && operation.expectedFrameLayout === undefined && operation.expectedPrototypeTargetId === undefined && operation.expectedTableFields === undefined
+    && operation.expectedDiagramMove === undefined && operation.expectedDocumentRevision === undefined) return signature(operation);
+  const { expectedText, expectedImageAlt, expectedTags, expectedCardDates, expectedCardDetails, expectedFrameLayout, expectedPrototypeTargetId,
+    expectedTableFields, expectedDiagramMove, expectedDocumentRevision, ...applied } = operation;
+  const guardHash = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  return signature({ ...applied,
+    ...(expectedText !== undefined ? { expectedTextHash: guardHash(expectedText) } : {}),
+    ...(expectedImageAlt !== undefined ? { expectedImageAltHash: guardHash(expectedImageAlt) } : {}),
+    ...(expectedTags !== undefined ? { expectedTagsHash: guardHash(expectedTags) } : {}),
+    ...(expectedCardDates !== undefined ? { expectedCardDatesHash: guardHash(expectedCardDates) } : {}),
+    ...(expectedCardDetails !== undefined ? { expectedCardDetailsHash: guardHash(expectedCardDetails) } : {}),
+    ...(expectedFrameLayout !== undefined ? { expectedFrameLayoutHash: guardHash(expectedFrameLayout) } : {}),
+    ...(expectedPrototypeTargetId !== undefined ? { expectedPrototypeTargetIdHash: guardHash(expectedPrototypeTargetId) } : {}),
+    ...(expectedTableFields !== undefined ? { expectedTableFieldsHash: guardHash(expectedTableFields) } : {}),
+    ...(expectedDiagramMove !== undefined ? { expectedDiagramMoveHash: guardHash(expectedDiagramMove) } : {}),
+    ...(expectedDocumentRevision !== undefined ? { expectedDocumentRevisionHash: guardHash(expectedDocumentRevision) } : {}),
+  });
+}
+
+const busyTimeoutMilliseconds = 2500;
+const sqliteBusy = 5;
+const sqliteLocked = 6;
+const schema = `
+  PRAGMA foreign_keys = ON;
+  PRAGMA busy_timeout = ${busyTimeoutMilliseconds};
+  PRAGMA journal_mode = WAL;
+  PRAGMA synchronous = FULL;
+
+  CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS user_draft_keys (
+    user_id TEXT NOT NULL PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    draft_key TEXT NOT NULL CHECK (length(draft_key) = 43)
+  ) STRICT, WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS oidc_identities (
+    issuer TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    linked_at TEXT NOT NULL,
+    PRIMARY KEY (issuer, subject),
+    UNIQUE (issuer, user_id)
+  ) STRICT, WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), expires_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires_at);
+  CREATE INDEX IF NOT EXISTS sessions_by_account ON sessions(user_id, expires_at DESC, token_hash DESC);
+  CREATE TABLE IF NOT EXISTS session_metadata (
+    token_hash TEXT PRIMARY KEY REFERENCES sessions(token_hash) ON DELETE CASCADE,
+    public_id TEXT NOT NULL UNIQUE CHECK (length(public_id) = 32),
+    created_at INTEGER,
+    auth_method TEXT CHECK (auth_method IN ('password', 'oidc'))
+  ) STRICT, WITHOUT ROWID;
+  INSERT INTO session_metadata (token_hash, public_id, created_at)
+    SELECT s.token_hash, lower(hex(randomblob(16))), NULL FROM sessions s
+    WHERE NOT EXISTS (SELECT 1 FROM session_metadata m WHERE m.token_hash = s.token_hash);
+  CREATE TABLE IF NOT EXISTS session_oidc_proofs (
+    token_hash TEXT PRIMARY KEY REFERENCES sessions(token_hash) ON DELETE CASCADE,
+    issuer TEXT NOT NULL CHECK (issuer <> ''),
+    verified_at INTEGER NOT NULL CHECK (verified_at >= 0),
+    auth_time INTEGER CHECK (auth_time >= 0),
+    profile_fingerprint TEXT CHECK (length(profile_fingerprint) = 64 AND profile_fingerprint NOT GLOB '*[^0-9a-f]*'),
+    subject_fingerprint TEXT CHECK (length(subject_fingerprint) = 64 AND subject_fingerprint NOT GLOB '*[^0-9a-f]*')
+  ) STRICT, WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS boards (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, owner_id TEXT NOT NULL REFERENCES users(id),
+    revision INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+    thumbnail_color TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS board_import_requests (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    request_id TEXT NOT NULL, request_digest TEXT NOT NULL,
+    board_id TEXT REFERENCES boards(id) ON DELETE SET NULL,
+    PRIMARY KEY (user_id, request_id)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS board_import_requests_by_board ON board_import_requests(board_id);
+  CREATE TABLE IF NOT EXISTS board_batch_import_requests (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    request_id TEXT NOT NULL, request_digest TEXT NOT NULL, board_ids TEXT NOT NULL CHECK(json_valid(board_ids)),
+    PRIMARY KEY (user_id, request_id)
+  ) STRICT, WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS board_members (
+    board_id TEXT NOT NULL REFERENCES boards(id), user_id TEXT NOT NULL REFERENCES users(id),
+    role TEXT NOT NULL CHECK(role IN ('owner','editor','commenter','viewer')),
+    PRIMARY KEY (board_id, user_id)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS board_members_by_user ON board_members(user_id, board_id);
+  CREATE UNIQUE INDEX IF NOT EXISTS board_members_one_owner ON board_members(board_id) WHERE role = 'owner';
+  CREATE TABLE IF NOT EXISTS board_ownership_transfers (
+    id INTEGER PRIMARY KEY,
+    board_id TEXT NOT NULL REFERENCES boards(id),
+    actor_id TEXT NOT NULL REFERENCES users(id),
+    target_id TEXT NOT NULL REFERENCES users(id),
+    created_at TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS board_ownership_transfers_by_board ON board_ownership_transfers(board_id, id);
+  CREATE TABLE IF NOT EXISTS board_draft_scopes (
+    board_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    draft_scope TEXT NOT NULL UNIQUE,
+    PRIMARY KEY (board_id, user_id),
+    FOREIGN KEY (board_id, user_id) REFERENCES board_members(board_id, user_id) ON DELETE CASCADE
+  ) STRICT, WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS board_local_data_keys (
+    board_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    purpose TEXT NOT NULL CHECK (purpose IN ('outbox', 'table-views')),
+    draft_scope TEXT REFERENCES board_draft_scopes(draft_scope) ON DELETE CASCADE,
+    key_id TEXT NOT NULL UNIQUE CHECK (length(key_id) = 36),
+    data_key TEXT NOT NULL CHECK (length(data_key) = 43),
+    PRIMARY KEY (board_id, user_id, organization_id, purpose),
+    FOREIGN KEY (board_id, user_id) REFERENCES board_members(board_id, user_id) ON DELETE CASCADE,
+    CHECK ((purpose = 'outbox') = (draft_scope IS NOT NULL))
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS board_local_data_keys_by_user ON board_local_data_keys(user_id);
+  CREATE TABLE IF NOT EXISTS board_operation_rejections (
+    draft_scope TEXT NOT NULL REFERENCES board_draft_scopes(draft_scope) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('op','batch')),
+    entry_id TEXT NOT NULL,
+    code TEXT NOT NULL,
+    PRIMARY KEY (draft_scope, kind, entry_id)
+  ) STRICT, WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS board_favorites (
+    board_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    PRIMARY KEY (board_id, user_id),
+    FOREIGN KEY (board_id, user_id) REFERENCES board_members(board_id, user_id) ON DELETE CASCADE
+  ) STRICT, WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS board_objects (
+    board_id TEXT NOT NULL REFERENCES boards(id), id TEXT NOT NULL,
+    payload TEXT NOT NULL, created_revision INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (board_id, id)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS board_objects_visible ON board_objects(board_id, created_revision, id) WHERE deleted = 0;
+  CREATE TABLE IF NOT EXISTS board_operations (
+    board_id TEXT NOT NULL REFERENCES boards(id), revision INTEGER NOT NULL,
+    user_id TEXT NOT NULL REFERENCES users(id), operation_id TEXT NOT NULL,
+    payload TEXT NOT NULL, created_at TEXT NOT NULL,
+    PRIMARY KEY (board_id, revision), UNIQUE (board_id, user_id, operation_id)
+  ) STRICT, WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS comments (
+    id TEXT PRIMARY KEY, board_id TEXT NOT NULL REFERENCES boards(id), object_id TEXT,
+    parent_id TEXT REFERENCES comments(id), user_id TEXT NOT NULL REFERENCES users(id),
+    body TEXT NOT NULL, resolved INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS comments_by_board ON comments(board_id, created_at, id);
+`;
+
+const colors = ['#decff5', '#c7e9e0', '#fff0bc', '#f7cedf', '#c8dcfa'];
+const now = () => new Date().toISOString();
+const userSummary = ({ id, name, email }) => ({ id, name, email });
+const boardMemberJoins = `JOIN board_members m ON b.id = m.board_id
+  LEFT JOIN organization_boards l ON l.board_id = b.id`;
+const activeBoardAccess = `b.archived = 0
+  AND NOT EXISTS (SELECT 1 FROM scim_directory_users s WHERE s.user_id = m.user_id AND s.active = 0)`;
+const backfillDraftScopes = `INSERT INTO board_draft_scopes (board_id, user_id, draft_scope)
+  SELECT m.board_id, m.user_id, lower(hex(randomblob(16))) FROM board_members m JOIN boards b ON b.id = m.board_id
+  WHERE b.archived = 0 AND m.role IN ('owner', 'editor') AND NOT EXISTS (
+    SELECT 1 FROM board_draft_scopes s WHERE s.board_id = m.board_id AND s.user_id = m.user_id
+  ) AND NOT EXISTS (SELECT 1 FROM scim_directory_users s WHERE s.user_id = m.user_id AND s.active = 0);`;
+const sessionProjection = `SELECT s.token_hash, s.expires_at, m.public_id, m.created_at, m.auth_method
+  FROM sessions s JOIN session_metadata m ON m.token_hash = s.token_hash`;
+const sessionSummary = ({ public_id, created_at, expires_at, token_hash, auth_method }, currentHash) => ({
+  id: public_id, createdAt: created_at === null ? null : new Date(created_at).toISOString(),
+  expiresAt: new Date(expires_at).toISOString(), current: token_hash === currentHash, authMethod: auth_method ?? 'legacy',
+});
+const commentProjection = `SELECT c.*, u.name AS author_name, coalesce(r.version, 0) AS comment_version, r.edited_at, r.deleted_at
+  FROM comments c JOIN users u ON u.id = c.user_id LEFT JOIN comment_revisions r ON r.comment_id = c.id`;
+const commentSummary = ({ id, board_id, object_id, parent_id, user_id, author_name, body, resolved, created_at, comment_version, edited_at, deleted_at }) => ({
+  id, boardId: board_id, objectId: object_id, parentId: parent_id, userId: user_id,
+  authorName: author_name, text: deleted_at ? '' : body, resolved: Boolean(resolved), createdAt: created_at,
+  version: comment_version, editedAt: edited_at, deletedAt: deleted_at,
+});
+
+export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Date.now } = {}, deletedObjectOptions, {
+  visitorLinksEnabled = false, activityAudienceEnabled = false, directoryScope = null, versionEmbedsOrigin = null, liveBoardEmbedsOrigin = null, discoveryScheduleNow, keywordPlanner,
+  batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow, boardNoteGrantsEnabled = false,
+  organizationSsoProfile, organizationSsoNow, allowOrganizationSsoPolicySlice = false,
+  discoveryScanExecutor, organizationSsoRuntime = false,
+} = {}) {
+  if (allowOrganizationSsoPolicySlice && process.env.NODE_ENV !== 'test') throw new Error('SSO policy slice requires an isolated test');
+  if (organizationSsoRuntime && (dbPath === ':memory:' || !existsSync(dbPath))) {
+    throw organizationSsoStartupError('organization_sso_active_registry_required');
+  }
+  if (dbPath !== ':memory:') mkdirSync(dirname(resolve(dbPath)), { recursive: true });
+  const db = new DatabaseSync(dbPath);
+  const revisionTime = versionOptions.now ? () => new Date(versionOptions.now()).toISOString() : now;
+  let librarySearch;
+  let importStaging;
+  let tableFields;
+  let ssoRegistry;
+  let readGrantSsoPolicies;
+  let flushCanvasWritesBeforeTransaction;
+  try {
+    readGrantSsoPolicies = transaction(() => {
+      const registry = openOrganizationSsoPolicyRegistry(db, {
+        allowEnforced: allowOrganizationSsoPolicySlice || organizationSsoRuntime, includeDisabled: true,
+      });
+      if (organizationSsoRuntime) requireOrganizationSsoRuntimeRegistry(db, registry, organizationSsoProfile);
+      return registry;
+    }, 'DEFERRED');
+    if (readGrantSsoPolicies?.hasEnforcedPolicies) ssoRegistry = readGrantSsoPolicies;
+    db.exec(schema + workshopSchema + versionSchema + versionReplaySchema + privateWorkshopSchema + noteAuthorAttributionSchema + notificationSchema
+      + cardAssignmentNotificationSchema
+      + accessRequestSchema + organizationSchema + commentFollowSchema + organizationAuditSchema + organizationDiscoverySchema
+      + boardClassificationSchema + organizationDiscoveryScheduleSchema + organizationClassificationAutomationSchema + scimDirectorySchema + scimGroupsSchema
+      + boardGroupGrantsSchema + spaceGroupGrantsSchema + boardSpaceMoveSchema + activityMaterializationsSchema + versionEmbedSchema + liveBoardEmbedSchema
+      + noteClusterSchema + backfillDraftScopes + boardReadGrantSchema + boardNoteGrantSchema);
+    transaction(() => initializeFacilitatorLocks(db));
+    const hasAuthMethod = db.prepare("SELECT 1 FROM pragma_table_info('session_metadata') WHERE name = 'auth_method'");
+    if (!hasAuthMethod.get()) transaction(() => {
+      if (!hasAuthMethod.get()) db.exec("ALTER TABLE session_metadata ADD COLUMN auth_method TEXT CHECK (auth_method IN ('password', 'oidc'))");
+    });
+    const hasOidcProofColumn = db.prepare("SELECT 1 FROM pragma_table_info('session_oidc_proofs') WHERE name = ?");
+    const oidcProofColumns = [
+      ['auth_time', 'INTEGER CHECK (auth_time >= 0)'],
+      ...['profile_fingerprint', 'subject_fingerprint'].map(column =>
+        [column, `TEXT CHECK (length(${column}) = 64 AND ${column} NOT GLOB '*[^0-9a-f]*')`]),
+    ];
+    if (oidcProofColumns.some(([column]) => !hasOidcProofColumn.get(column))) transaction(() => {
+      for (const [column, definition] of oidcProofColumns) {
+        if (!hasOidcProofColumn.get(column)) db.exec(`ALTER TABLE session_oidc_proofs ADD COLUMN ${column} ${definition}`);
+      }
+    });
+    initializeBoardReadGrantChangeFeed(db, transaction);
+    initializeNoteAuthorAttribution(db);
+    migrateNotificationKinds(db);
+    db.exec(commentRevisionSchema);
+    db.exec(boardDetailsSchema + librarySearchSchema + boardArchiveSchema + startViewSchema + boardAppearanceSchema + boardCoversSchema
+      + timelineMilestoneSchema + boardBatchImportStagingSchema + boardTableFieldsSchema + boardTableSharedViewSchema);
+    db.exec(cardAssigneeSchema + deletedObjectSchema + documentSuggestionsSchema + presenterNoteSchema + presentationSequenceSchema + roomChatSchema);
+    db.exec(cardDependencySchema + cardMirrorSchema + frameStageSchema + activitiesSchema + boardAttachmentsSchema + attachmentPageReceiptSchema
+      + attachmentTranscriptSchema + frameHierarchySchema);
+    transaction(() => db.exec(boardRetentionSchema));
+    transaction(() => {
+      initializeBoardSyncedCopies(db);
+      db.exec(syncedTablePresentationSchema);
+    });
+    migrateActivities(db);
+    db.exec(activityAudienceSchema);
+    librarySearch = createLibrarySearch(db, transaction, { ssoScoped: Boolean(ssoRegistry) });
+    librarySearch.initialize();
+    importStaging = createBoardBatchImportStaging(db, batchImportStageOptions);
+    tableFields = createBoardTableFields(db);
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+
+  const boardList = (predicate = '') => `SELECT b.*, d.description, d.status, a.background, c.tag AS cover_tag, m.role, l.organization_id, l.space_id,
+      k.label_id AS classification_label_id, automatic.base_label_id AS classification_floor_id, f.user_id IS NOT NULL AS favorite
+      FROM boards b JOIN board_members m ON b.id = m.board_id
+      LEFT JOIN board_details d ON d.board_id = b.id
+      LEFT JOIN board_appearance a ON a.board_id = b.id
+      LEFT JOIN board_covers c ON c.board_id = b.id
+      LEFT JOIN organization_boards l ON l.board_id = b.id
+      LEFT JOIN board_classifications k ON k.board_id = l.board_id AND k.organization_id = l.organization_id
+      LEFT JOIN board_automatic_classifications automatic ON automatic.board_id = l.board_id AND automatic.organization_id = l.organization_id
+      LEFT JOIN board_favorites f ON f.board_id = m.board_id AND f.user_id = m.user_id
+      WHERE m.user_id = ? AND b.archived = 0${predicate} ORDER BY b.updated_at DESC, b.id`;
+  const statement = Object.fromEntries(Object.entries({
+    userByEmail: 'SELECT * FROM users WHERE email = ?',
+    oidcUser: `SELECT u.id, u.name, u.email FROM oidc_identities i JOIN users u ON u.id = i.user_id
+      WHERE i.issuer = ? AND i.subject = ?`,
+    oidcPrincipal: 'SELECT subject FROM oidc_identities WHERE issuer = ? AND user_id = ?',
+    oidcLink: 'INSERT INTO oidc_identities (issuer, subject, user_id, linked_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING',
+    insertUser: 'INSERT INTO users (id, name, email, password_hash) VALUES (?, ?, ?, ?)',
+    draftKey: 'SELECT draft_key FROM user_draft_keys WHERE user_id = ?',
+    insertDraftKey: 'INSERT INTO user_draft_keys (user_id, draft_key) VALUES (?, ?) ON CONFLICT (user_id) DO NOTHING',
+    boardLocalDataKey: 'SELECT key_id AS keyId, data_key AS key FROM board_local_data_keys WHERE board_id = ? AND user_id = ? AND organization_id = ? AND purpose = ? AND draft_scope IS ?',
+    boardHasLocalDataKeys: 'SELECT 1 FROM board_local_data_keys WHERE board_id = ? AND organization_id = ? LIMIT 1',
+    insertBoardLocalDataKey: 'INSERT INTO board_local_data_keys (board_id, user_id, organization_id, purpose, draft_scope, key_id, data_key) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING key_id AS keyId, data_key AS key',
+    deleteBoardLocalDataKeys: 'DELETE FROM board_local_data_keys WHERE user_id = ?',
+    insertSession: 'INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)',
+    insertSessionMetadata: 'INSERT INTO session_metadata (token_hash, public_id, created_at, auth_method) VALUES (?, ?, ?, ?)',
+    sessionUser: 'SELECT u.id, u.name, u.email, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?',
+    currentSession: `${sessionProjection} WHERE s.user_id = ? AND s.token_hash = ? AND s.expires_at > ?`,
+    insertSessionOidcProof: `INSERT INTO session_oidc_proofs
+      (token_hash, issuer, verified_at, auth_time, profile_fingerprint, subject_fingerprint) VALUES (?, ?, ?, ?, ?, ?)`,
+    sessionOidcProof: `SELECT p.issuer, p.verified_at AS verifiedAt, p.auth_time AS authTime,
+      p.profile_fingerprint AS profileFingerprint, p.subject_fingerprint AS subjectFingerprint,
+      s.expires_at AS expiresAt, m.auth_method AS authMethod FROM session_oidc_proofs p
+      JOIN sessions s ON s.token_hash = p.token_hash JOIN session_metadata m ON m.token_hash = s.token_hash
+      WHERE s.user_id = ? AND s.token_hash = ? AND s.expires_at > ? AND m.auth_method = 'oidc'`,
+    sessionByPublicId: `${sessionProjection} WHERE s.user_id = ? AND m.public_id = ? AND s.expires_at > ?`,
+    otherSessions: `${sessionProjection}
+      WHERE s.user_id = ? AND s.token_hash <> ? AND s.expires_at > ?
+      ORDER BY s.expires_at DESC, s.token_hash DESC LIMIT ?`,
+    olderSessions: `${sessionProjection}
+      WHERE s.user_id = ? AND s.token_hash <> ? AND s.expires_at > ? AND (s.expires_at, s.token_hash) < (?, ?)
+      ORDER BY s.expires_at DESC, s.token_hash DESC LIMIT ?`,
+    deleteSession: 'DELETE FROM sessions WHERE token_hash = ?',
+    hasExpiredSessions: 'SELECT 1 FROM sessions WHERE expires_at <= ? LIMIT 1',
+    deleteExpiredSessions: 'DELETE FROM sessions WHERE expires_at <= ?',
+    deleteOtherSessions: `DELETE FROM sessions WHERE user_id = ? AND token_hash <> ? AND expires_at > ? RETURNING token_hash`,
+    ...(ssoRegistry && { notificationBoardScope: `SELECT p.organization_id FROM boards b
+      LEFT JOIN organization_boards p ON p.board_id = b.id WHERE b.id = ?` }),
+    boardsByUser: boardList(),
+    ...(ssoRegistry && { ssoBoardsByUser: boardList(` AND ${organizationSsoBoardVisibility('b.id', '?')}`) }),
+    boardByUser: `SELECT b.*, m.role, s.draft_scope, l.organization_id, l.space_id FROM boards b ${boardMemberJoins}
+      LEFT JOIN board_draft_scopes s ON s.board_id = m.board_id AND s.user_id = m.user_id
+      WHERE b.id = ? AND m.user_id = ? AND ${activeBoardAccess}`,
+    linkedCopySourcesByUser: `SELECT b.id, b.owner_id, b.revision, m.role, l.organization_id
+      FROM json_each(?) source CROSS JOIN boards b ON b.id = source.value ${boardMemberJoins}
+      WHERE m.user_id = ? AND ${activeBoardAccess}`,
+    insertBoard: 'INSERT INTO boards (id, name, owner_id, created_at, updated_at, thumbnail_color) VALUES (?, ?, ?, ?, ?, ?)',
+    insertStagedBoard: `INSERT INTO boards (id, name, owner_id, created_at, updated_at, thumbnail_color, archived)
+      VALUES (?, '', ?, ?, ?, ?, 2)`,
+    activateStagedBoard: `UPDATE boards SET name = ?, created_at = ?, updated_at = ?, archived = 0
+      WHERE id = ? AND owner_id = ? AND archived = 2 AND revision = 0`,
+    readBoardImport: 'SELECT board_id, request_digest FROM board_import_requests WHERE user_id = ? AND request_id = ?',
+    recordBoardImport: 'INSERT INTO board_import_requests (user_id, request_id, request_digest, board_id) VALUES (?, ?, ?, ?)',
+    readBoardBatchImport: 'SELECT board_ids, request_digest FROM board_batch_import_requests WHERE user_id = ? AND request_id = ?',
+    recordBoardBatchImport: 'INSERT INTO board_batch_import_requests (user_id, request_id, request_digest, board_ids) VALUES (?, ?, ?, ?)',
+    insertMember: `INSERT INTO board_members (board_id, user_id, role) VALUES (?, ?, ?)
+      ON CONFLICT (board_id, user_id) DO UPDATE SET role = excluded.role WHERE board_members.role <> 'owner'`,
+    deleteMember: "DELETE FROM board_members WHERE board_id = ? AND user_id = ? AND role <> 'owner'",
+    deleteBoardMemberships: `DELETE FROM board_members
+      WHERE user_id = ? AND board_id IN (SELECT value FROM json_each(?)) AND role <> 'owner'`,
+    demoteOwner: "UPDATE board_members SET role = 'editor' WHERE board_id = ? AND user_id = ? AND role = 'owner'",
+    updateOwner: 'UPDATE boards SET owner_id = ?, updated_at = ? WHERE id = ?',
+    recordOwnershipTransfer: 'INSERT INTO board_ownership_transfers (board_id, actor_id, target_id, created_at) VALUES (?, ?, ?, ?)',
+    insertDraftScope: 'INSERT INTO board_draft_scopes (board_id, user_id, draft_scope) VALUES (?, ?, ?) ON CONFLICT (board_id, user_id) DO NOTHING',
+    deleteDraftScope: 'DELETE FROM board_draft_scopes WHERE board_id = ? AND user_id = ?',
+    deleteBoardDraftScopes: 'DELETE FROM board_draft_scopes WHERE board_id = ?',
+    insertFavorite: 'INSERT INTO board_favorites (board_id, user_id) VALUES (?, ?) ON CONFLICT (board_id, user_id) DO NOTHING',
+    deleteFavorite: 'DELETE FROM board_favorites WHERE board_id = ? AND user_id = ?',
+    updateBoardDetails: 'UPDATE boards SET name = ?, updated_at = ? WHERE id = ?',
+    archiveBoard: 'UPDATE boards SET archived = 1, updated_at = ? WHERE id = ?',
+    restoreBoard: 'UPDATE boards SET archived = 0, updated_at = ? WHERE id = ?',
+    removeBoardGuests: 'DELETE FROM board_members WHERE board_id = ? AND user_id <> ?',
+    boardMembers: `SELECT u.id AS user_id, u.name, u.email, m.role, l.organization_id, l.space_id, g.role AS direct_role
+      FROM board_members m JOIN users u ON m.user_id = u.id
+      LEFT JOIN organization_boards l ON l.board_id = m.board_id
+      LEFT JOIN organization_board_grants g ON g.board_id = m.board_id AND g.user_id = m.user_id
+      WHERE m.board_id = ? ORDER BY m.role <> 'owner', u.name, u.id`,
+    boardObjects: 'SELECT payload FROM board_objects WHERE board_id = ? AND deleted = 0 ORDER BY created_revision, id',
+    objectById: 'SELECT payload, deleted, created_revision FROM board_objects WHERE board_id = ? AND id = ?',
+    authorName: 'SELECT name FROM users WHERE id = ?',
+    insertObject: 'INSERT INTO board_objects (board_id, id, payload, created_revision) VALUES (?, ?, ?, ?)',
+    restoreObject: 'UPDATE board_objects SET payload = ?, created_revision = ?, deleted = 0 WHERE board_id = ? AND id = ?',
+    updateObject: 'UPDATE board_objects SET payload = ? WHERE board_id = ? AND id = ?',
+    deleteObject: "UPDATE board_objects SET payload = '{}', deleted = 1 WHERE board_id = ? AND id = ?",
+    operationById: `SELECT revision, payload, NULL AS code FROM board_operations WHERE board_id = ? AND user_id = ? AND operation_id = ?
+      UNION ALL SELECT NULL, NULL, code FROM board_operation_rejections WHERE draft_scope = ? AND kind = 'op' AND entry_id = ?`,
+    batchRejection: "SELECT code FROM board_operation_rejections WHERE draft_scope = ? AND kind = 'batch' AND entry_id = ?",
+    activityExportReceipt: `SELECT request_digest, receipt FROM board_activity_materializations
+      WHERE board_id = ? AND user_id = ? AND request_id = ?`,
+    recordActivityExport: `INSERT INTO board_activity_materializations (board_id, user_id, request_id, request_digest, receipt)
+      VALUES (?, ?, ?, ?, ?)`,
+    attachmentPageReceipt: `SELECT actor_id, request_digest, first_revision, last_revision FROM board_attachment_page_receipts
+      WHERE board_id = ? AND request_id = ?`,
+    attachmentPageBoardReceipts: 'SELECT count(*) AS count FROM board_attachment_page_receipts WHERE board_id = ?',
+    attachmentPageServiceReceipts: 'SELECT count(*) AS count FROM board_attachment_page_receipts',
+    attachmentPageSceneBytes: `SELECT coalesce(sum(length(CAST(payload AS BLOB)) + 1), 0) AS bytes
+      FROM board_objects WHERE board_id = ? AND deleted = 0`,
+    recordAttachmentPages: `INSERT INTO board_attachment_page_receipts
+      (board_id, request_id, actor_id, request_digest, first_revision, last_revision) VALUES (?, ?, ?, ?, ?, ?)`,
+    rememberRejection: 'INSERT INTO board_operation_rejections (draft_scope, kind, entry_id, code) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING',
+    insertOperation: 'INSERT INTO board_operations (board_id, revision, user_id, operation_id, payload, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    updateRevision: 'UPDATE boards SET revision = ?, updated_at = ? WHERE id = ?',
+    markAnonymousOperation: 'INSERT INTO private_workshop_anonymous_operations (board_id, revision) VALUES (?, ?)',
+    boardHistory: `SELECT o.revision, o.payload, o.created_at, u.id AS user_id, u.name AS author_name,
+        a.revision IS NOT NULL AS anonymous, r.ordinal IS NOT NULL AS restorable
+      FROM board_operations o JOIN users u ON u.id = o.user_id
+      LEFT JOIN private_workshop_anonymous_operations a ON a.board_id = o.board_id AND a.revision = o.revision
+      LEFT JOIN board_object_preimages r ON r.board_id = o.board_id AND r.delete_revision = o.revision AND r.expires_at > ?
+      WHERE o.board_id = ? ORDER BY o.revision DESC LIMIT 100`,
+    deletedHistory: `SELECT o.revision, o.payload, o.created_at, u.id AS user_id, u.name AS author_name, 1 AS restorable
+      FROM board_object_preimages r JOIN board_operations o ON o.board_id = r.board_id AND o.revision = r.delete_revision
+      JOIN users u ON u.id = o.user_id
+      WHERE r.board_id = ? AND r.expires_at > ? ORDER BY r.delete_revision DESC LIMIT 100`,
+    boardComments: `${commentProjection} WHERE c.board_id = ? ORDER BY c.created_at, c.id`,
+    commentById: `${commentProjection} WHERE c.id = ? AND c.board_id = ?`,
+    commentHasReplies: 'SELECT 1 FROM comments WHERE board_id = ? AND parent_id = ? LIMIT 1',
+    insertComment: 'INSERT INTO comments (id, board_id, object_id, parent_id, user_id, body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    setCommentResolved: 'UPDATE comments SET resolved = ? WHERE id = ? AND board_id = ?',
+    setCommentBody: 'UPDATE comments SET body = ? WHERE id = ? AND board_id = ?',
+    setCommentRevision: `INSERT INTO comment_revisions (comment_id, version, edited_at, deleted_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT (comment_id) DO UPDATE SET version = excluded.version, edited_at = excluded.edited_at, deleted_at = excluded.deleted_at`,
+  }).map(([name, sql]) => [name, db.prepare(sql)]));
+
+  const cardDependencies = createCardDependencies(db, (boardId, objectId) => statement.objectById.get(boardId, objectId));
+  const cardMirrors = createCardMirrors(db, (boardId, objectId) => statement.objectById.get(boardId, objectId));
+  const frameHierarchy = createFrameHierarchy(db, (boardId, objectId) => statement.objectById.get(boardId, objectId));
+  const facilitatorLocks = createFacilitatorLocks(db);
+
+  function transaction(work, mode = 'IMMEDIATE') {
+    flushCanvasWritesBeforeTransaction?.();
+    db.exec(`BEGIN ${mode}`);
+    try {
+      const result = work();
+      db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      if (db.isTransaction) db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  let writingActivityBatch = false;
+
+  function activityTransaction(work, mode) {
+    return writingActivityBatch ? work() : transaction(work, mode);
+  }
+
+  function independentWrites(requests) {
+    return requests.map(work => {
+      db.exec('SAVEPOINT queued_write');
+      try {
+        const value = work();
+        db.exec('RELEASE queued_write');
+        return { ok: true, value };
+      } catch (error) {
+        if (!db.isTransaction) throw error;
+        db.exec('ROLLBACK TO queued_write; RELEASE queued_write');
+        return { ok: false, error };
+      }
+    });
+  }
+
+  function commitActivityRequests(requests) {
+    return transaction(() => {
+      writingActivityBatch = true;
+      try {
+        return independentWrites(requests);
+      } finally {
+        writingActivityBatch = false;
+      }
+    });
+  }
+
+  function access(boardId, userId) {
+    return statement.boardByUser.get(boardId, userId) ?? null;
+  }
+
+  function requireCurrentSession(userId, sessionHash, time) {
+    const current = statement.currentSession.get(userId, sessionHash, time);
+    if (!current || !accountActive(userId)) throw new RequestError(401, 'unauthorized', 'Connecte-toi pour continuer.');
+    return current;
+  }
+
+  function persistSession(previous, tokenHash, userId, createdAt, expiresAt, authMethod, oidcProof) {
+    if (previous) statement.deleteSession.run(previous);
+    statement.insertSession.run(tokenHash, userId, expiresAt);
+    statement.insertSessionMetadata.run(tokenHash, randomBytes(16).toString('hex'), createdAt, authMethod);
+    if (oidcProof !== null) {
+      const { issuer, verifiedAt, authTime = null, profileFingerprint = null, subjectFingerprint = null } = oidcProof;
+      statement.insertSessionOidcProof.run(tokenHash, issuer, verifiedAt, authTime, profileFingerprint, subjectFingerprint);
+    }
+  }
+
+  const organizationSsoGate = ssoRegistry && createOrganizationSsoGate({
+    readPolicy: ssoRegistry.read, profile: organizationSsoProfile, now: organizationSsoNow,
+    readSessionEvidence(userId, sessionHash, time) {
+      const proof = statement.sessionOidcProof.get(userId, sessionHash, time);
+      if (!proof || !accountActive(userId)) return null;
+      const subject = statement.oidcPrincipal.get(proof.issuer, userId)?.subject;
+      return {
+        proof: { ...proof, userId }, linkedSubjectFingerprint: organizationSsoSubjectFingerprint(proof.issuer, subject),
+      };
+    },
+  });
+
+  function ssoVisibilityFor(userId, principal) {
+    if (!organizationSsoGate) return null;
+    if (principal?.accountId !== userId) return '[]';
+    const allowed = [];
+    const check = organizationSsoGate.forPrincipal(principal);
+    for (const { id } of ssoRegistry.activeForMember(userId)) {
+      if (check(id).allowed) allowed.push(id);
+    }
+    return JSON.stringify(allowed);
+  }
+
+  function organizationSsoDecision(organizationId, userId, principal) {
+    return organizationSsoGate?.check(organizationId, principal?.accountId === userId ? principal : undefined);
+  }
+
+  function requireOrganizationSso(organizationId, userId, principal) {
+    const decision = organizationSsoDecision(organizationId, userId, principal);
+    if (!decision) return null;
+    if (!decision.allowed) throw new RequestError(403, 'organization_sso_required',
+      'Vérifiez votre identité d’organisation pour accéder à cette ressource.');
+    return decision.validUntil === null ? null : { validUntil: decision.validUntil, policyVersion: decision.policyVersion };
+  }
+
+  function requireOrganizationOwnerWithSso(organizationId, userId, principal) {
+    organizations.requireOwner(organizationId, userId);
+    return requireOrganizationSso(organizationId, userId, principal);
+  }
+
+  function requireBoard(boardId, userId, permits = () => true) {
+    const board = access(boardId, userId);
+    if (!board) throw missingBoard();
+    if (!permits(board.role)) throw forbidden();
+    return board;
+  }
+
+  function projectMember(boardId, userId, role) {
+    if (!role) {
+      const notificationsChanged = notifications.discardRecipient(boardId, userId);
+      if (statement.deleteMember.run(boardId, userId).changes) objectSnapshots.delete(boardId);
+      privateWorkshop.discardMember(boardId, userId);
+      accessRequests.discardMemberRequest(boardId, userId);
+      return { notificationsChanged };
+    }
+    statement.insertMember.run(boardId, userId, role);
+    if (canEdit(role) && accountActive(userId)) statement.insertDraftScope.run(boardId, userId, randomUUID());
+    else {
+      statement.deleteDraftScope.run(boardId, userId);
+      privateWorkshop.discardMember(boardId, userId);
+    }
+    accessRequests.discardFulfilled(boardId, userId, role);
+    return { notificationsChanged: false };
+  }
+
+  function projectGroupRevocations(userId, boardIds) {
+    const boards = JSON.stringify(boardIds);
+    const notificationsChanged = notifications.hasRecipientOnBoards(userId, boards);
+    statement.deleteBoardMemberships.run(userId, boards);
+    privateWorkshop.discardBoardNotesByMember(userId, boards);
+    accessRequests.discardBoardRequestsByMember(userId, boards);
+    for (const boardId of boardIds) objectSnapshots.delete(boardId);
+    return notificationsChanged;
+  }
+
+  function recordBoardEvent(boardId, type, actorId, details = {}) {
+    const scope = organizations.boardScope(boardId);
+    if (scope) {
+      organizationAudit.record(scope.organization_id, { type, actorId, boardId, spaceId: scope.space_id, ...details });
+    }
+  }
+
+  function updateMembership(boardId, userId, role, { auditActorId, preserveStronger } = {}) {
+    const change = organizations.setDirectGrant(boardId, userId, role, { preserveStronger });
+    if (auditActorId && change.previousDirectRole !== change.directRole) {
+      recordBoardEvent(boardId, 'board.member.role_changed', auditActorId, {
+        subjectId: userId, previousRole: change.previousDirectRole, role: change.directRole,
+      });
+    }
+    return change;
+  }
+
+  function requireBoardWithSso(boardId, userId, permits, principal) {
+    const board = requireBoard(boardId, userId, permits);
+    requireOrganizationSso(board.organization_id, userId, principal);
+    return board;
+  }
+
+  function requireWriteBoard(boardId, userId, scope) {
+    const board = requireBoard(boardId, userId, canEdit);
+    if (scope !== board.draft_scope) {
+      throw new RequestError(403, 'write_scope_changed', 'Les droits d’édition ont changé. Rouvrez le tableau.');
+    }
+    return board;
+  }
+
+  function previousRejection(code) {
+    if (code === 'text_changed') return textChanged();
+    if (code === 'table_fields_changed') return tableFieldsChanged();
+    if (code === 'image_alt_changed') return imageAltChanged();
+    if (code === 'object_replaced') return objectReplaced();
+    if (code === 'connected_shape_private_workshop') return connectedShapePrivateWorkshop();
+  if (code === 'diagram_move_private_workshop') return diagramMovePrivateWorkshop();
+    if (code === 'card_dates_changed') return cardDatesChanged();
+    if (code === 'card_details_changed') return cardDetailsChanged();
+    if (code === 'frame_stage_protected') return frameStageProtected();
+    if (code === 'frame_layout_changed') return frameLayoutChanged();
+    if (code === 'prototype_target_changed') return prototypeTargetChanged();
+    if (code === 'prototype_target_unavailable') return prototypeTargetUnavailable();
+    if (code === 'video_attachment_unavailable') return videoAttachmentUnavailable();
+    if (code === 'synced_copy_read_only') return syncedCopyReadOnly();
+    if (code === 'board_replication_restricted') return formattingRestricted();
+    return frameHierarchyRejection(code) ?? cardDependencyRejection(code) ?? cardMirrorRejection(code)
+      ?? new RequestError(409, code, 'Cette modification avait déjà été refusée.');
+  }
+
+  function isTerminalFailure(error) {
+    return error instanceof RequestError && (terminalOperationErrors.has(error.code) || isCardDependencyRejection(error.code)
+      || isCardMirrorRejection(error.code) || isFrameHierarchyRejection(error.code));
+  }
+
+  function operationEntry(boardId, userId, operation, scope) {
+    const payload = operationSignature(operation);
+    const previous = statement.operationById.get(boardId, userId, operation.id, scope, operation.id);
+    if (previous?.code) throw previousRejection(previous.code);
+    if (previous && previous.payload !== payload) {
+      throw new RequestError(409, 'operation_id_conflict', 'Cet identifiant désigne déjà une autre opération.');
+    }
+    return { payload, previous };
+  }
+
+  function requireWriteBoardWithSso(boardId, userId, scope, principal) {
+    const board = requireWriteBoard(boardId, userId, scope);
+    requireOrganizationSso(board.organization_id, userId, principal);
+    return board;
+  }
+
+  function checkFrameLayout(object, expected) {
+    if (expected && (object.x !== expected.x || object.y !== expected.y || (object.frameParentId ?? null) !== expected.parentId)) {
+      throw frameLayoutChanged();
+    }
+  }
+
+  function checkDiagramMove(board, { objectId, expectedDiagramMove: { frameId, observedRevision, x, y } }) {
+    if (privateWorkshop.isActive(board.id)) throw diagramMovePrivateWorkshop();
+    const target = statement.objectById.get(board.id, objectId);
+    const container = statement.objectById.get(board.id, frameId);
+    if (!target || target.deleted || !container || container.deleted) throw missingObject();
+    if (target.created_revision > observedRevision || container.created_revision > observedRevision || observedRevision > board.revision) {
+      throw objectReplaced();
+    }
+    const object = JSON.parse(target.payload);
+    const frame = JSON.parse(container.payload);
+    if (frame.type !== 'frame' || (object.type !== 'rect' && object.type !== 'ellipse') || object.groupId != null
+      || Object.hasOwn(object, 'mindMapParentId')) {
+      throw invalid('Choisissez une forme native non groupée dans ce cadre.');
+    }
+    if (object.locked || frame.locked) throw new RequestError(409, 'object_locked', 'La forme ou son cadre est verrouillé.');
+    if (boardSyncedCopies.isLinked(board.id, objectId, target.created_revision)
+      || boardSyncedCopies.isLinked(board.id, frameId, container.created_revision)) throw syncedCopyReadOnly();
+    checkFrameLayout(object, { x, y, parentId: frameId });
+  }
+
+  function prototypeTarget(boardId, targetId) {
+    const row = statement.objectById.get(boardId, targetId);
+    return row && !row.deleted ? JSON.parse(row.payload) : undefined;
+  }
+
+  function checkFrameBatch(boardId, operations) {
+    if (!operations.some(operation => operation.expectedFrameLayout)) return false;
+    const updates = operations.filter(operation => operation.kind === 'update');
+    const batch = new Map(updates.map(operation => [operation.objectId, operation]));
+    if (batch.size !== updates.length) throw invalid('Un déplacement de cadre exige des objets distincts.');
+    for (const operation of updates) {
+      const current = statement.objectById.get(boardId, operation.objectId);
+      if (!current || current.deleted) throw missingObject();
+      const object = JSON.parse(current.payload);
+      checkFrameLayout(object, operation.expectedFrameLayout);
+      if (object.type === 'frame') frameHierarchy.validateTranslation(boardId, object, operation.patch, batch);
+    }
+    return true;
+  }
+
+  function writeOperation(boardId, userId, operation, payload, revision, time, {
+    requireUnlocked = false, validatedFrameBatch = false, verifiedRecovery = false,
+  } = {}) {
+    facilitatorLocks.requireMutable(boardId, operation.kind === 'create' ? operation.object.id : operation.objectId);
+    let fieldChange;
+    let notificationRecipients;
+    if (operation.kind === 'create') {
+      const { object } = operation;
+      const previous = statement.objectById.get(boardId, object.id);
+      if (previous && !previous.deleted) {
+        throw new RequestError(409, 'object_exists', 'Cet identifiant d’objet est déjà utilisé.');
+      }
+      if (object.type === 'video' && object.attachmentId && !boardAttachments.isActiveVideo(boardId, object.attachmentId)) {
+        const deletionRevision = previous?.deleted ? deletedObjects.latestRevision(boardId, object.id) : undefined;
+        const saved = deletionRevision === undefined ? undefined : deletedObjects.find(boardId, deletionRevision);
+        const deleted = saved ? JSON.parse(saved.payload) : undefined;
+        if (deleted?.type !== 'video' || deleted.attachmentId !== object.attachmentId) throw videoAttachmentUnavailable();
+      }
+      if (object.frameParentId) {
+        if (previous?.deleted) {
+          const parent = statement.objectById.get(boardId, object.frameParentId);
+          const deletionRevision = deletedObjects.latestRevision(boardId, object.id);
+          if (!parent || deletionRevision === undefined || parent.created_revision >= deletionRevision) {
+            throw frameHierarchyRejection('frame_parent_unavailable');
+          }
+        }
+        frameHierarchy.assign(boardId, object, object.frameParentId);
+      }
+      if (object.prototypeTargetId !== undefined && !canBePrototypeHotspot(object)) throw invalid('Cet objet ne peut pas servir d’interaction de prototype.');
+      if (object.prototypeTargetId) validatePrototypeTarget(object, prototypeTarget(boardId, object.prototypeTargetId));
+      if (object.cardDependency === true) cardDependencies.create(boardId, object, previous);
+      if (object.cardMirrorOf !== undefined) cardMirrors.create(boardId, object, previous);
+      const assignment = object.cardAssigneeId;
+      if (assignment !== undefined) cardAssignees.validate(boardId, assignment);
+      validateMindMapCreation(object, (parentId) => {
+        const parent = statement.objectById.get(boardId, parentId);
+        return parent && !parent.deleted ? JSON.parse(parent.payload) : undefined;
+      });
+      const stored = assignment === undefined ? object : stripCardAssignee(object);
+      if (previous) {
+        const recoverable = stored.type === 'table' || (stored.type === 'card' && stored.cardMirrorOf === undefined);
+        const deletedRevision = recoverable && !verifiedRecovery ? deletedObjects.latestRevision(boardId, object.id) : undefined;
+        const recovered = deletedRevision === undefined ? undefined : deletedObjects.find(boardId, deletedRevision);
+        const exactRecovery = verifiedRecovery || (recovered && signature(stored) === signature(JSON.parse(recovered.payload)));
+        if (stored.type === 'card' && stored.cardMirrorOf === undefined && exactRecovery) {
+          cardMirrors.recordRecovery(boardId, object, previous, revision);
+        }
+        statement.restoreObject.run(JSON.stringify(stored), revision, boardId, object.id);
+        if (stored.type === 'table' && exactRecovery) {
+          const prior = tableFields.read(boardId, object.id, previous.created_revision, stored.text);
+          if (prior.fields) fieldChange = tableFields.write(boardId, object.id, revision, stored.text, prior.fields, prior.rowLayout);
+        }
+        deletedObjects.clearObject(boardId, object.id);
+      } else {
+        statement.insertObject.run(boardId, object.id, JSON.stringify(stored), revision);
+      }
+      if (assignment != null) cardAssignees.set(boardId, object.id, assignment);
+      if (stored.text || stored.tags?.length || stored.cardDescription || stored.imageAlt) librarySearch.setObject(boardId, stored);
+    } else {
+      const current = statement.objectById.get(boardId, operation.objectId);
+      if (operation.kind === 'delete' && operation.expectedCreatedRevision !== undefined
+        && (!current || current.deleted || current.created_revision !== operation.expectedCreatedRevision)) throw objectReplaced();
+      const observedDocument = operation.expectedDocumentRevision;
+      if (observedDocument !== undefined
+        && (!current || current.deleted || current.created_revision > observedDocument || observedDocument >= revision)) throw objectReplaced();
+      if (!current || current.deleted) throw missingObject();
+      const object = JSON.parse(current.payload);
+      if (observedDocument !== undefined && object.type !== 'document') throw invalid('La fusion doit viser un document.');
+      if (operation.kind === 'update' && object.type === 'rect' && Object.keys(operation.patch).some(key => !syncedCopyLayoutFields.has(key))
+        && boardSyncedCopies.isLinked(boardId, object.id, current.created_revision)) throw syncedCopyReadOnly();
+      if (object.type === 'frame' && (operation.kind === 'delete' || frameGeometryFields.some(key => Object.hasOwn(operation.patch, key)))
+        && frameStages.hasPreparedFrame(boardId, object.id)) throw frameStageProtected();
+      if (operation.kind === 'delete') {
+        if (requireUnlocked && operation.expectedCreatedRevision !== undefined && object.locked) {
+          throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
+        }
+        if (object.type === 'frame') frameHierarchy.assertCanDelete(boardId, object);
+        cardDependencies.remove(boardId, object);
+        if (object.type === 'card') {
+          cardMirrors.remove(boardId, object);
+          const recipients = notifications.discardCardAssignments(boardId, object.id);
+          if (recipients.length) notificationRecipients = recipients;
+        }
+        deletedObjects.capture(boardId, operation.objectId, revision, current.payload);
+        statement.deleteObject.run(boardId, operation.objectId);
+        librarySearch.removeObject(boardId, operation.objectId);
+      } else {
+        const updatesTableFields = Object.hasOwn(operation.patch, 'tableFields');
+        if (updatesTableFields && (object.type !== 'table' || operation.expectedText === undefined || !operation.expectedTableFields ||
+          !Object.hasOwn(operation.patch, 'text')
+          || Object.keys(operation.patch).length !== (Object.hasOwn(operation.patch, 'tableRowLayout') ? 3 : 2))) {
+          throw invalid('La modification des champs doit viser les cellules d’une grille.');
+        }
+        if (object.type === 'video' && Object.hasOwn(operation.patch, 'url')) throw invalid('Une vidéo utilise une pièce jointe du tableau.');
+        if (object.cardDependency === true) cardDependencies.update(object, operation.patch);
+        if (object.cardMirrorOf !== undefined || Object.hasOwn(operation.patch, 'cardMirrorOf')) cardMirrors.update(object, operation.patch);
+        const cardPatch = hasCardFields(operation.patch);
+        if (cardPatch && object.type !== 'card') throw invalid('Ces propriétés sont réservées aux cartes.');
+        const tagPatch = Object.hasOwn(operation.patch, 'tags');
+        if (tagPatch && object.type !== 'sticky') throw invalid('Les étiquettes sont réservées aux notes autocollantes.');
+        const imageAltPatch = Object.hasOwn(operation.patch, 'imageAlt');
+        if (imageAltPatch && object.type !== 'image') throw invalid('Le texte alternatif est réservé aux images.');
+        const lineStylePatch = validateLineStyleTarget(object.type, operation.patch);
+        if (requireUnlocked) validateGroupedFormattingTarget(object, operation.patch);
+        const comparesText = operation.expectedText !== undefined;
+        const textPatch = Object.hasOwn(operation.patch, 'text');
+        const documentTextPatch = object.type === 'document' && textPatch;
+        const chartTextPatch = object.type === 'chart' && textPatch;
+        const tableTextPatch = object.type === 'table' && textPatch;
+        const assignsFrame = Object.hasOwn(operation.patch, 'frameParentId');
+        const linksPrototype = Object.hasOwn(operation.patch, 'prototypeTargetId');
+        if (object.type === 'code' && textPatch && !comparesText) {
+          throw invalid('Indiquez le texte actuel pour modifier un bloc de code.');
+        }
+        if (documentTextPatch && !comparesText) throw invalid('Indiquez la version actuelle du document pour le modifier.');
+        if (chartTextPatch && !comparesText) throw invalid('Indiquez les données actuelles du graphique pour le modifier.');
+        if (tableTextPatch && !comparesText) throw invalid('Indiquez les cellules actuelles du tableau pour les modifier.');
+        if (object.locked && (requireUnlocked || cardPatch || tagPatch || imageAltPatch || lineStylePatch || comparesText || operation.expectedFrameLayout
+          || assignsFrame || linksPrototype || Object.hasOwn(operation.patch, 'linkUrl'))) {
+          throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
+        }
+        checkFrameLayout(object, operation.expectedFrameLayout);
+        if (linksPrototype) {
+          if (!canBePrototypeHotspot(object)) throw invalid('Cet objet ne peut pas servir d’interaction de prototype.');
+          if (operation.expectedPrototypeTargetId === undefined) throw invalid('Indiquez l’écran courant avant de modifier cette interaction.');
+          if ((object.prototypeTargetId ?? null) !== operation.expectedPrototypeTargetId) throw prototypeTargetChanged();
+          if (operation.patch.prototypeTargetId) validatePrototypeTarget(object, prototypeTarget(boardId, operation.patch.prototypeTargetId));
+        }
+        if (assignsFrame && (object.frameParentId ?? null) !== operation.patch.frameParentId) {
+          if (!operation.expectedFrameLayout) throw invalid('Indiquez le cadre et la position actuels avant de modifier le rattachement.');
+          frameHierarchy.assign(boardId, object, operation.patch.frameParentId);
+        }
+        if (object.type === 'frame' && !validatedFrameBatch && (Object.hasOwn(operation.patch, 'x') || Object.hasOwn(operation.patch, 'y'))) {
+          frameHierarchy.validateTranslation(boardId, object, operation.patch);
+        }
+        if (comparesText && (object.text ?? null) !== operation.expectedText) throw textChanged();
+        if (tableTextPatch) {
+          const state = tableFields.read(boardId, object.id, current.created_revision, object.text);
+          if (updatesTableFields) {
+            const guard = operation.expectedTableFields;
+            if (!sameTableFieldState(state, guard)) throw tableFieldsChanged();
+            if (state.rowLayout && !Object.hasOwn(operation.patch, 'tableRowLayout')) {
+              throw invalid('Indiquez les identifiants des lignes parmi les champs de la grille.');
+            }
+          } else if (state.fields !== null) {
+            throw invalid('Ouvrez la grille avec ses champs actuels pour modifier ses cellules.');
+          }
+          try {
+            if (updatesTableFields && operation.patch.tableFields !== null) {
+              validateTableFieldCells(operation.patch.text, operation.patch.tableFields);
+            } else if (operation.patch.text !== object.text) {
+              validateTableEditText(operation.patch.text);
+            }
+          } catch (cause) {
+            throw invalid(cause.message);
+          }
+        }
+        if (imageAltPatch) {
+          if (operation.expectedImageAlt === undefined) throw invalid('Indiquez le texte alternatif actuel et sa nouvelle valeur.');
+          if ((object.imageAlt ?? null) !== operation.expectedImageAlt) throw imageAltChanged();
+        }
+        if (documentTextPatch) validateDocumentText(operation.patch.text);
+        if (chartTextPatch) validateChartText(operation.patch.text);
+        if (operation.expectedTags !== undefined) {
+          const tags = object.tags ?? [];
+          if (operation.expectedTags.length !== tags.length || operation.expectedTags.some((label, index) => label !== tags[index])) throw tagsChanged();
+        }
+        const expectedDates = operation.expectedCardDates;
+        if (expectedDates && (expectedDates.cardStartDate !== (object.cardStartDate ?? null)
+          || expectedDates.cardDueDate !== (object.cardDueDate ?? null))) throw cardDatesChanged();
+        if (operation.expectedCardDetails && Object.entries(operation.expectedCardDetails)
+          .some(([field, expected]) => (object[field] ?? null) !== expected)) throw cardDetailsChanged();
+        const assignment = operation.patch.cardAssigneeId;
+        if (assignment !== undefined) cardAssignees.validate(boardId, assignment);
+        const storedPatch = updatesTableFields ? { text: operation.patch.text }
+          : assignment === undefined ? operation.patch : stripCardAssignee(operation.patch);
+        if (assignment === undefined || Object.keys(storedPatch).length) {
+          const next = { ...object, ...storedPatch };
+          if (hasCardDates(storedPatch)) validateCardDateRange(next);
+          statement.updateObject.run(JSON.stringify(next), boardId, operation.objectId);
+          if (object.text !== next.text || object.tags !== next.tags || (object.cardDescription ?? null) !== (next.cardDescription ?? null)
+            || (object.imageAlt ?? null) !== (next.imageAlt ?? null)) {
+            librarySearch.setObject(boardId, next);
+          }
+        }
+        if (assignment !== undefined) {
+          const notify = assignment && assignment !== userId && accountActive(assignment)
+            && cardAssignees.current(boardId, object.id) !== assignment;
+          cardAssignees.set(boardId, operation.objectId, assignment);
+          if (notify) {
+            const delivered = notifications.deliverCardAssignment({ boardId, objectId: object.id, generation: current.created_revision, revision,
+              authorId: userId, recipientId: assignment, time });
+            if (delivered) notificationRecipients = [assignment];
+          }
+        }
+        if (updatesTableFields) {
+          fieldChange = tableFields.write(boardId, object.id, current.created_revision, operation.patch.text,
+            operation.patch.tableFields, operation.patch.tableRowLayout);
+        }
+      }
+    }
+    statement.insertOperation.run(boardId, revision, userId, operation.id, payload, time);
+    if (fieldChange || notificationRecipients) return { tableFields: fieldChange, notificationRecipients };
+  }
+
+  function writeVersionNoteText(board, userId, versionId, { operationId, draftScope, objectId, expectedText }, readSavedNote) {
+    if (privateWorkshop.isActive(board.id)) {
+      throw new RequestError(409, 'version_note_private_workshop', 'Terminez l’atelier privé avant de rétablir un texte.');
+    }
+    const requestHash = createHash('sha256').update(JSON.stringify([versionId, draftScope, objectId, expectedText])).digest('hex');
+    const previous = statement.operationById.get(board.id, userId, operationId, draftScope, operationId);
+    if (previous) {
+      if (previous.code || JSON.parse(previous.payload).versionNoteRestoreHash !== requestHash) {
+        throw new RequestError(409, 'operation_id_conflict', 'Cet identifiant désigne déjà une autre opération.');
+      }
+      return { revision: previous.revision };
+    }
+    const current = statement.objectById.get(board.id, objectId);
+    if (!current || current.deleted) throw missingObject();
+    const object = JSON.parse(current.payload);
+    if (object.type !== 'sticky') throw objectReplaced();
+    if (object.locked) throw new RequestError(409, 'object_locked', 'Cette note est verrouillée.');
+    if ((object.text ?? null) !== expectedText) {
+      throw new RequestError(409, 'text_changed', 'La note a changé depuis cette comparaison. Recalculez la comparaison.');
+    }
+    const saved = readSavedNote();
+    if (current.created_revision > saved.revision) throw objectReplaced();
+    if (saved.text === (object.text ?? '')) {
+      throw new RequestError(409, 'version_note_unchanged', 'La note contient déjà le texte de cette version.');
+    }
+    const op = operationInput({ id: operationId, kind: 'update', objectId, expectedText, patch: { text: saved.text } });
+    const revision = board.revision + 1;
+    const time = revisionTime();
+    writeOperation(board.id, userId, op, operationSignature({ ...op, versionNoteRestoreHash: requestHash }), revision, time);
+    statement.updateRevision.run(revision, time, board.id);
+    return { revision, commit: { op: { id: op.id, kind: 'update', objectId, patch: op.patch }, revision, userId } };
+  }
+
+  function publishNotes(board, notes, anonymous, time) {
+    const commits = notes.map(({ userId, object }, index) => {
+      const op = { id: randomUUID(), kind: 'create', object };
+      const revision = board.revision + index + 1;
+      writeOperation(board.id, userId, op, signature(op), revision, time);
+      if (anonymous) statement.markAnonymousOperation.run(board.id, revision);
+      return { op, revision, userId: anonymous ? anonymousWorkshopIdentity.userId : userId };
+    });
+    statement.updateRevision.run(commits.at(-1).revision, time, board.id);
+    return commits;
+  }
+
+  const privateWorkshop = createPrivateWorkshop(db, { canEdit, requireBoard: requireBoardWithSso, transaction, publish: publishNotes });
+  const frameStages = createFrameStages(db, {
+    requireBoard, requireWriteBoard, requireOrganizationSso, transaction,
+    readBoardObject: (boardId, frameId) => statement.objectById.get(boardId, frameId),
+    publish: (board, userId, objects) => publishNotes(board, objects.map(object => ({ userId, object })), false, revisionTime()),
+  });
+  const cardAssignees = createCardAssignees(db);
+  const deletedObjects = createDeletedObjectRecovery(db, transaction, deletedObjectOptions);
+  const notifications = createNotifications(db, {
+    canEdit, transaction, ssoVisibilityFor: organizationSsoGate ? ssoVisibilityFor : undefined,
+  });
+  const commentFollows = createCommentFollows(db, { requireBoard: requireBoardWithSso, transaction });
+  const organizationAudit = createOrganizationAudit(db, { transaction, requireOrganizationSso });
+
+  function members(boardId, userId, role) {
+    const rows = statement.boardMembers.all(boardId);
+    const spaceId = role === 'owner' ? rows[0]?.space_id : null;
+    const spaceRoles = spaceId ? new Map(spaceGroupGrants.roster(spaceId).map(({ userId, role }) => [userId, role])) : null;
+    return rows.map(({ user_id, name, email, role: memberRole, organization_id, direct_role }) => {
+      const member = { userId: user_id, name, role: memberRole, email: role === 'owner' || user_id === userId ? email : '' };
+      if (!organization_id || role !== 'owner') return member;
+      const groupRole = memberRole === 'owner' ? null : boardGroupGrants.role(boardId, user_id);
+      return { ...member, directRole: memberRole === 'owner' ? 'owner' : direct_role, inheritedRole: spaceRoles?.get(user_id) ?? null,
+        ...(groupRole && { groupRole }) };
+    });
+  }
+
+  const boardDetails = createBoardDetails(db);
+  const boardAppearance = createBoardAppearance(db, { transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso });
+  const timelineMilestones = createTimelineMilestones(db, { transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso });
+  const boardCovers = createBoardCovers(db);
+  const organizationDiscovery = createOrganizationDiscovery(db);
+  const boardClassification = createBoardClassification(db, { archiveNow, discoveryLevelReferences: organizationDiscovery.levelReferences });
+  const boardReadGrants = createBoardReadGrants(db, {
+    access, requireBoard: requireBoardWithSso, requireCurrentSession, accountActive, transaction, recordBoardEvent, now: boardReadGrantNow,
+    readDetails: boardDetails.read,
+    policy(board) {
+      const organizationId = board.organization_id;
+      if (!organizationId) return { restricted: false, guard: 'personal' };
+      const sso = readGrantSsoPolicies?.read(organizationId);
+      if (sso && sso.enforced !== 0) return { ssoRestricted: true };
+      const policy = boardClassification.delegation(board.id, organizationId);
+      const guard = [organizationId, board.space_id, policy.catalogVersion, policy.version];
+      // A disabled policy still carries its version so an earlier bearer cannot regain access on a restart.
+      if (sso) guard.push(sso.version);
+      return { restricted: policy.restricted, guard: JSON.stringify(guard) };
+    },
+  });
+  const boardNoteGrants = boardNoteGrantsEnabled ? createBoardNoteGrants(db, {
+    access, requireBoard: requireBoardWithSso, requireCurrentSession, accountActive, transaction, now: boardNoteGrantNow,
+    privateRound: privateWorkshop.isActive,
+    readObject: (boardId, objectId) => statement.objectById.get(boardId, objectId),
+    publishNote: (board, userId, object) => publishNotes(board, [{ userId, object }], false, revisionTime()),
+    changeNote(board, userId, op) {
+      const revision = board.revision + 1;
+      const time = revisionTime();
+      writeOperation(board.id, userId, op, operationSignature(op), revision, time, { requireUnlocked: true });
+      statement.updateRevision.run(revision, time, board.id);
+      return [{ op, revision, userId }];
+    },
+  }) : undefined;
+  const discoverySchedule = createOrganizationDiscoverySchedule(db, { transaction, now: discoveryScheduleNow });
+  const discoveryReport = createOrganizationDiscoveryReport(db, {
+    publishedLabels: boardClassification.publishedLabels, readSchedule: discoverySchedule.read,
+  });
+  const classificationAutomation = createOrganizationClassificationAutomation(db);
+  const currentAutomaticBasis = db.prepare(`SELECT COALESCE(generation.version, 0) AS textGeneration, COALESCE(search.version, 0) AS indexVersion,
+    COALESCE(rules.version, 0) AS discoveryVersion, COALESCE(catalog.published_version, 0) AS catalogVersion,
+    COALESCE(policy.published_version, 0) AS automationVersion, COALESCE(assignment.version, 0) AS classificationVersion, policy.enabled
+    FROM organization_boards scope JOIN boards b ON b.id = scope.board_id AND b.archived = 0
+    LEFT JOIN library_search_object_generations generation ON generation.board_id = b.id
+    LEFT JOIN library_search_state search ON search.id = 1
+    LEFT JOIN organization_discovery rules ON rules.organization_id = scope.organization_id
+    LEFT JOIN organization_classifications catalog ON catalog.organization_id = scope.organization_id
+    LEFT JOIN organization_classification_automation policy ON policy.organization_id = scope.organization_id
+    LEFT JOIN board_classifications assignment ON assignment.board_id = b.id AND assignment.organization_id = scope.organization_id
+    WHERE scope.board_id = ? AND scope.organization_id = ?`);
+  const rememberedManual = db.prepare('SELECT basis FROM board_classification_manual_overrides WHERE board_id = ? AND organization_id = ?');
+  const rememberManual = db.prepare(`INSERT INTO board_classification_manual_overrides (board_id, organization_id, basis) VALUES (?, ?, ?)
+    ON CONFLICT (board_id) DO UPDATE SET basis = excluded.basis WHERE organization_id = excluded.organization_id`);
+  const forgetManual = db.prepare('DELETE FROM board_classification_manual_overrides WHERE board_id = ? AND organization_id = ?');
+  const basisKey = basis => [basis.textGeneration, basis.indexVersion, basis.discoveryVersion, basis.catalogVersion, basis.automationVersion].join(':');
+  const discoveryExecutor = discoveryScanExecutor ?? (dbPath === ':memory:' ? null : createOrganizationDiscoveryExecutor(dbPath));
+  const discoveryUsage = new Map();
+  let discoveryWindowEnd = 0;
+  let discoveryScans = 0;
+
+  function admitDiscovery(userId) {
+    const time = performance.now();
+    if (time >= discoveryWindowEnd) {
+      discoveryUsage.clear();
+      discoveryScans = 0;
+      discoveryWindowEnd = time + 2_000;
+    }
+    const count = discoveryUsage.get(userId) ?? 0;
+    if (count >= 4 || discoveryScans >= 24) {
+      throw new RequestError(429, 'discovery_rate_limited', 'Patientez un instant avant de relancer l’analyse.');
+    }
+    discoveryUsage.set(userId, count + 1);
+    discoveryScans++;
+  }
+
+  function requireDiscoveryOrganization(boardId, userId, scope, principal) {
+    const { organization_id: organizationId } = requireWriteBoard(boardId, userId, scope);
+    if (!organizationId) throw missingBoard();
+    const lease = requireOrganizationOwnerWithSso(organizationId, userId, principal);
+    return { organizationId, policyVersion: lease?.policyVersion };
+  }
+
+  function discoveryAdminView(organizationId, discovery) {
+    const classification = organizationDiscovery.published(organizationId);
+    return { discovery, ...(classification && { classification }) };
+  }
+
+  function applyScheduledClassification(job, result, snapshot) {
+    const { boardId, organizationId, automationVersion } = job;
+    const current = currentAutomaticBasis.get(boardId, organizationId);
+    if (current?.enabled !== 1) return null;
+    const observed = { ...snapshot, discoveryVersion: result.version, automationVersion };
+    const currentKey = basisKey(current);
+    if (currentKey !== basisKey(observed) || current.classificationVersion !== snapshot.classificationVersion) {
+      discoverySchedule.revisit(boardId, organizationId);
+      return null;
+    }
+    const overridden = rememberedManual.get(boardId, organizationId);
+    if (overridden?.basis === currentKey) return null;
+    if (overridden) forgetManual.run(boardId, organizationId);
+    const applied = boardClassification.applyAutomatic(boardId, organizationId, {
+      catalogVersion: current.catalogVersion, classificationVersion: current.classificationVersion, suggestedId: result.suggestion?.id ?? null,
+    });
+    if (!applied.changed) return null;
+    recordBoardEvent(boardId, 'board.classification.automatic_changed', 'system', {
+      classification: { previous: classificationIdentity(applied.previous), label: classificationIdentity(applied.label), reason: null } });
+    return { boardId, label: applied.label };
+  }
+
+  function boardSummary(row, classification = row.organization_id ? boardClassification.label(row.id, row.organization_id) : null) {
+    const { id, name, role, owner_id, created_at, updated_at, thumbnail_color, organization_id, space_id } = row;
+    const { description, status } = row.description === undefined ? boardDetails.read(id) : row;
+    const background = row.background === undefined ? boardAppearance.read(id) : row.background;
+    const coverTag = row.cover_tag === undefined ? boardCovers.metadata(id)?.tag : row.cover_tag;
+    return {
+      id, name, description, status, role, ownerId: owner_id, createdAt: created_at, updatedAt: updated_at, thumbnailColor: thumbnail_color,
+      ...(background && background !== defaultBoardBackground ? { background } : {}),
+      ...(coverTag && { coverTag }),
+      ...(classification && { classification }),
+      ...(organization_id ? { organizationId: organization_id } : {}),
+      ...(space_id ? { spaceId: space_id } : {}),
+    };
+  }
+
+  function initializeBoardRows(id, userId, name, {
+    placement, details = {}, background, classificationLabelId, classificationFloorId,
+  } = {}) {
+    const { description = null, status = null } = details;
+    if (description !== null || status !== null) boardDetails.set(id, description, status);
+    if (background !== undefined && background !== defaultBoardBackground) boardAppearance.write(id, background);
+    librarySearch.setBoard(id, name, description);
+    if (placement) organizations.attachBoard(id, placement, userId);
+    projectMember(id, userId, 'owner');
+    const board = access(id, userId);
+    if (board.organization_id) {
+      boardClassification.initialize(id, board.organization_id, classificationLabelId, classificationFloorId);
+      discoverySchedule.enqueue(id, board.organization_id);
+    }
+    return board;
+  }
+
+  function createBoardRows(userId, name, options = {}) {
+    const { thumbnailColor = colors[Math.floor(Math.random() * colors.length)] } = options;
+    const id = randomUUID();
+    const time = now();
+    statement.insertBoard.run(id, name, userId, time, time, thumbnailColor);
+    return initializeBoardRows(id, userId, name, options);
+  }
+
+  function validateArchiveObjects(objects) {
+    validateCardDependencyArchive(objects);
+    validateCardMirrorArchive(objects);
+    validateFrameHierarchyArchive(objects);
+    validatePrototypeArchive(objects);
+  }
+
+  const searchableImportedObject = object => object.text || object.tags?.length || object.cardDescription || object.imageAlt;
+
+  function boardWithObjects(userId, name, payloads, { thumbnailColor, organizationId, placement = organizationId && { organizationId }, auditType, details, presentationSequence, background,
+    copyAttachmentsFrom, classificationSourceId, bulkSearchIndex = false, columnLayouts } = {}) {
+    const objects = payloads.map(payload => JSON.parse(payload));
+    validateArchiveObjects(objects);
+    const sourceClassification = organizationId && classificationSourceId
+      ? boardClassification.read(classificationSourceId, organizationId) : undefined;
+    const board = createBoardRows(userId, name, { thumbnailColor, placement, details, background,
+      classificationLabelId: sourceClassification?.labelId, classificationFloorId: sourceClassification?.automatic?.baseLabelId });
+    const attachmentIds = new Map();
+    if (copyAttachmentsFrom) {
+      boardAttachments.copyActive(copyAttachmentsFrom, board.id, userId, attachmentIds);
+      attachmentTranscripts.copyActive(copyAttachmentsFrom, board.id, userId, attachmentIds);
+    }
+    const searchObjects = bulkSearchIndex ? [] : null;
+    for (const [index, source] of objects.entries()) {
+      const portable = stripCardAssignee(source);
+      const attachmentId = portable.type === 'video' ? attachmentIds.get(portable.attachmentId) : undefined;
+      const object = attachmentId ? { ...portable, attachmentId } : detachVideoAttachment(portable);
+      const generation = index - objects.length;
+      statement.insertObject.run(board.id, object.id, object === source ? payloads[index] : JSON.stringify(object), generation);
+      const layout = columnLayouts?.get(object.id);
+      if (layout) tableFields.write(board.id, object.id, generation, object.text, layout.fields, layout.rowLayout);
+      if (searchableImportedObject(object)) {
+        if (searchObjects) searchObjects.push(object);
+        else librarySearch.setObject(board.id, object);
+      }
+    }
+    if (searchObjects?.length) librarySearch.addNewObjects(board.id, searchObjects);
+    if (presentationSequence !== undefined) presentationSequences.import(board.id, presentationSequence);
+    if (placement) recordBoardEvent(board.id, auditType, userId, { role: 'owner' });
+    return boardSummary(board);
+  }
+
+  function authorizeBoardPlacement(spaceId, userId, principal) {
+    if (!spaceId) return undefined;
+    const placement = organizations.boardPlacement(spaceId, userId);
+    requireOrganizationSso(placement.organizationId, userId, principal);
+    return placement;
+  }
+
+  function readBoardBatchImport(userId, { requestId, digest }, principal) {
+    const previous = statement.readBoardBatchImport.get(userId, requestId);
+    if (!previous) return null;
+    const assertDigest = () => {
+      if (previous.request_digest !== digest) {
+        throw new RequestError(409, 'board_import_request_changed', 'Cette tentative désigne un autre import.');
+      }
+    };
+    if (!organizationSsoGate) assertDigest();
+    const boards = JSON.parse(previous.board_ids).map(boardId => {
+      const board = requireBoard(boardId, userId);
+      requireOrganizationSso(board.organization_id, userId, principal);
+      return board;
+    });
+    if (organizationSsoGate) assertDigest();
+    return boards.map(board => boardSummary(board));
+  }
+
+  function writeBoardBatchImport(userId, inputs, { spaceId, requestId, digest, sessionHash, principal }) {
+    return transaction(() => {
+      if (sessionHash !== undefined) requireCurrentSession(userId, sessionHash, Date.now());
+      const previous = readBoardBatchImport(userId, { requestId, digest }, principal);
+      if (previous) return previous;
+      const placement = authorizeBoardPlacement(spaceId, userId, principal);
+      const reservation = importStaging.read(userId, requestId);
+      if (reservation) {
+        importStaging.assertCurrent(reservation, { digest, spaceId });
+        throw new RequestError(409, 'board_import_staging_in_progress', 'Cet import est déjà en préparation. Relancez la même demande.');
+      }
+      const boards = inputs.map(({ name, objects }) => {
+        const payloads = normalizeMindMapArchive(objects).map(object => JSON.stringify(object));
+        return boardWithObjects(userId, name, payloads, { placement, auditType: 'board.created', bulkSearchIndex: true });
+      });
+      if (placement) requireOrganizationSso(placement.organizationId, userId, principal);
+      statement.recordBoardBatchImport.run(userId, requestId, digest, JSON.stringify(boards.map(board => board.id)));
+      return boards;
+    });
+  }
+
+  function prepareReservedScene({ name, objects }) {
+    // Keep the legacy post-normalization representation, including the JSON round trip before validation.
+    const encoded = normalizeMindMapArchive(objects).map(object => JSON.stringify(object));
+    const parsed = encoded.map(payload => JSON.parse(payload));
+    validateArchiveObjects(parsed);
+    const searchObjects = [];
+    const rows = parsed.map((source, index) => {
+      const object = detachVideoAttachment(stripCardAssignee(source));
+      const payload = object === source ? encoded[index] : JSON.stringify(object);
+      if (searchableImportedObject(object)) searchObjects.push(object);
+      return { id: object.id, payload, bytes: Buffer.byteLength(payload) };
+    });
+    return { name, rows, searchObjects };
+  }
+
+  function reserveBoardBatchImport(userId, sessionHash, plan, scenes, principal) {
+    return transaction(() => {
+      requireCurrentSession(userId, sessionHash, Date.now());
+      const previous = readBoardBatchImport(userId, plan, principal);
+      if (previous) return { boards: previous };
+      authorizeBoardPlacement(plan.spaceId, userId, principal);
+      const reservation = importStaging.read(userId, plan.requestId);
+      if (reservation) {
+        importStaging.assertCurrent(reservation, plan);
+        return { stageId: reservation.id };
+      }
+      const id = randomUUID();
+      importStaging.open(id, userId, plan);
+      for (const [ordinal, scene] of scenes.entries()) {
+        const boardId = randomUUID();
+        const time = now();
+        statement.insertStagedBoard.run(boardId, userId, time, time, colors[Math.floor(Math.random() * colors.length)]);
+        importStaging.stageBoard(id, ordinal, boardId, scene.rows.length);
+      }
+      return { stageId: id };
+    });
+  }
+
+  function advanceBoardBatchImport(userId, sessionHash, plan, prepared, stageId, principal) {
+    return transaction(() => {
+      requireCurrentSession(userId, sessionHash, Date.now());
+      const previous = readBoardBatchImport(userId, plan, principal);
+      if (previous) return { boards: previous };
+      const placement = authorizeBoardPlacement(plan.spaceId, userId, principal);
+      const reservation = importStaging.read(userId, plan.requestId);
+      if (reservation?.id !== stageId) {
+        throw new RequestError(409, 'board_import_staging_expired', 'Cette préparation a expiré. Relancez l’import.');
+      }
+      importStaging.assertCurrent(reservation, plan);
+      const stagedBoards = importStaging.rows(reservation);
+      if (stagedBoards.length !== prepared.length || stagedBoards.some((board, index) => board.ordinal !== index ||
+        board.object_count !== prepared[index].rows.length)) throw new Error('Invalid import reservation');
+      const pending = stagedBoards.find(board => board.written < board.object_count);
+      if (pending) {
+        const { rows } = prepared[pending.ordinal];
+        const end = importChunkEnd(rows, pending.written);
+        for (let index = pending.written; index < end; index++) {
+          const row = rows[index];
+          statement.insertObject.run(pending.board_id, row.id, row.payload, index - rows.length);
+        }
+        importStaging.advance(stageId, pending, end);
+        return { progress: { boardId: pending.board_id, written: end, total: pending.object_count } };
+      }
+
+      const boards = stagedBoards.map((staged, index) => {
+        if (!importStaging.complete(staged)) throw new Error('Reserved import content is incomplete');
+        const { name, searchObjects } = prepared[index];
+        const time = now();
+        if (statement.activateStagedBoard.run(name, time, time, staged.board_id, userId).changes !== 1) {
+          throw new Error('Reserved import board could not be activated');
+        }
+        const board = initializeBoardRows(staged.board_id, userId, name, { placement });
+        if (searchObjects.length) librarySearch.addNewObjects(board.id, searchObjects);
+        if (placement) recordBoardEvent(board.id, 'board.created', userId, { role: 'owner' });
+        return boardSummary(board);
+      });
+      if (placement) requireOrganizationSso(placement.organizationId, userId, principal);
+      statement.recordBoardBatchImport.run(userId, plan.requestId, plan.digest, JSON.stringify(boards.map(board => board.id)));
+      importStaging.finish(stageId);
+      return { boards };
+    });
+  }
+
+  async function runStagedBoardBatch(userId, sessionHash, plan, signal, checkRequest, principal) {
+    const previous = transaction(() => {
+      requireCurrentSession(userId, sessionHash, Date.now());
+      const replay = readBoardBatchImport(userId, plan, principal);
+      if (replay) return replay;
+      authorizeBoardPlacement(plan.spaceId, userId, principal);
+      const reservation = importStaging.read(userId, plan.requestId);
+      if (reservation) importStaging.assertCurrent(reservation, plan);
+      return null;
+    }, 'DEFERRED');
+    if (previous) return previous;
+
+    const prepared = [];
+    for (const scene of plan.inputs) {
+      await yieldImportTurn();
+      checkRequest();
+      prepared.push(prepareReservedScene(scene));
+    }
+    checkRequest();
+    const reserved = reserveBoardBatchImport(userId, sessionHash, plan, prepared, principal);
+    if (reserved.boards) return reserved.boards;
+    while (true) {
+      await yieldImportTurn();
+      checkRequest();
+      const step = advanceBoardBatchImport(userId, sessionHash, plan, prepared, reserved.stageId, principal);
+      if (step.boards) return step.boards;
+      if (batchImportStageOptions?.afterChunk) await batchImportStageOptions.afterChunk({ ...step.progress, signal });
+    }
+  }
+
+  const stagedImportAccounts = new Set();
+  async function importStagedBoardBatch(userId, sessionHash, plan, { signal, checkConnection, principal } = {}) {
+    const checkRequest = checkConnection ?? (() => signal?.throwIfAborted());
+    const scopedPrincipal = principal?.sessionHash === sessionHash ? principal : undefined;
+    checkRequest();
+    if (plan.encodedBytes <= importedObjectChunkBytes &&
+      plan.inputs.reduce((count, scene) => count + scene.objects.length, 0) <= importedObjectChunkSize) {
+      return writeBoardBatchImport(userId, plan.inputs, { ...plan, sessionHash: sessionHash ?? null, principal: scopedPrincipal });
+    }
+    if (stagedImportAccounts.has(userId) || stagedImportAccounts.size >= maximumImportStages) throw importStagingBusy();
+    stagedImportAccounts.add(userId);
+    try { return await runStagedBoardBatch(userId, sessionHash, plan, signal, checkRequest, scopedPrincipal); }
+    finally { stagedImportAccounts.delete(userId); }
+  }
+
+  const objectSnapshots = new Map();
+  function snapshotObjects(board) {
+    const cached = objectSnapshots.get(board.id);
+    if (cached?.revision === board.revision) return cached.objects;
+    const rows = statement.boardObjects.all(board.id);
+    const assignments = new Map(cardAssignees.list(board.id).map(({ objectId, assigneeId }) => [objectId, assigneeId]));
+    const objects = rows.map(({ payload }) => {
+      const object = stripCardAssignee(JSON.parse(payload));
+      const assigneeId = assignments.get(object.id);
+      return assigneeId && object.type === 'card' ? { ...object, cardAssigneeId: assigneeId } : object;
+    });
+    objectSnapshots.delete(board.id);
+    if (rows.reduce((bytes, { payload }) => bytes + Buffer.byteLength(payload), assignments.size * 60) <= 6 * 1024 * 1024) {
+      objectSnapshots.set(board.id, { revision: board.revision, objects });
+      if (objectSnapshots.size > 4) objectSnapshots.delete(objectSnapshots.keys().next().value);
+    }
+    return objects;
+  }
+
+  db.exec(`CREATE TABLE IF NOT EXISTS board_invites (
+    token_hash TEXT PRIMARY KEY,
+    board_id TEXT NOT NULL REFERENCES boards(id),
+    role TEXT NOT NULL CHECK (role IN ('editor', 'commenter', 'viewer')),
+    expires_at INTEGER NOT NULL
+  ); CREATE INDEX IF NOT EXISTS board_invites_board ON board_invites(board_id);`);
+  const insertInvite = db.prepare('INSERT INTO board_invites (token_hash, board_id, role, expires_at) VALUES (?, ?, ?, ?)');
+  const clearInvites = db.prepare('DELETE FROM board_invites WHERE expires_at <= ?');
+  const inviteCount = db.prepare('SELECT COUNT(*) AS count FROM board_invites WHERE board_id = ?');
+  const findInvite = db.prepare(`SELECT i.board_id, i.role FROM board_invites i
+    JOIN boards b ON b.id = i.board_id WHERE i.token_hash = ? AND i.expires_at > ? AND b.archived = 0`);
+  const useInvite = db.prepare('DELETE FROM board_invites WHERE token_hash = ?');
+  const expireBoardInvites = db.prepare('DELETE FROM board_invites WHERE board_id = ?');
+  const activeBoardInvites = db.prepare(`SELECT token_hash, role, expires_at FROM board_invites
+    WHERE board_id = ? AND expires_at > ? ORDER BY token_hash`);
+  const roleLevels = new Map([['viewer', 1], ['commenter', 2], ['editor', 3], ['owner', 4]]);
+  const accessRequests = createAccessRequests(db, {
+    requireBoard: requireBoardWithSso, transaction, updateMembership, roleLevels,
+    canRequestBoard: (boardId, userId) => organizations.canJoinBoard(boardId, userId),
+    canSubmit(boardId, userId, principal) {
+      if (!organizationSsoGate) return true;
+      const organizationId = organizations.boardScope(boardId)?.organization_id ?? null;
+      return organizationSsoDecision(organizationId, userId, principal).allowed;
+    },
+  });
+  const boardGroupGrants = createBoardGroupGrants(db, { roleLevels });
+  const spaceGroupGrants = createSpaceGroupGrants(db, { roleLevels });
+  const organizations = createOrganizations(db, {
+    transaction, roleLevels, projectMember, projectGroupRevocations,
+    audit: organizationAudit, boardGroupGrants, spaceGroupGrants,
+    ssoVisibilityFor: organizationSsoGate ? ssoVisibilityFor : undefined, requireOrganizationSso,
+  });
+  const spaceMoveReceipts = createBoardSpaceMoveReceipts(db);
+  const noteClusterReceipts = createNoteClusterReceipts(db);
+  const noteColorClusterReceipts = createNoteClusterReceipts(db, 'color');
+  const noteTagClusterReceipts = createNoteClusterReceipts(db, 'tags');
+  const noteAuthorClusterReceipts = createNoteClusterReceipts(db, 'authors');
+  const noteKeywordClusterReceipts = createNoteClusterReceipts(db, 'keywords');
+  const noteAuthorAttribution = createNoteAuthorAttribution(db, {
+    activeName: (boardId, authorId) => access(boardId, authorId) ? statement.authorName.get(authorId)?.name : undefined,
+  });
+  const clusterComment = db.prepare(`SELECT 1 FROM comments c LEFT JOIN comment_revisions r ON r.comment_id = c.id
+    WHERE c.board_id = ? AND c.object_id IN (SELECT value FROM json_each(?)) AND r.deleted_at IS NULL LIMIT 1`);
+  const clusterObjectLinks = db.prepare(`WITH targets AS (SELECT value FROM json_each(?))
+    SELECT 1 FROM board_objects WHERE board_id = ? AND deleted = 0 AND (
+      json_extract(payload, '$.fromId') IN (SELECT value FROM targets) OR
+      json_extract(payload, '$.toId') IN (SELECT value FROM targets) OR
+      json_extract(payload, '$.prototypeTargetId') IN (SELECT value FROM targets)
+    ) LIMIT 1`);
+  const clusterLocalSyncedCopies = db.prepare(`SELECT 1 FROM board_synced_copies copy
+    JOIN board_objects source ON source.board_id = copy.source_board_id AND source.id = copy.source_object_id
+      AND source.created_revision = copy.source_generation AND source.deleted = 0
+    JOIN board_objects target ON target.board_id = copy.board_id AND target.id = copy.id
+      AND target.created_revision = copy.revision AND target.deleted = 0
+    WHERE copy.source_board_id = ? AND copy.board_id = copy.source_board_id
+      AND copy.source_object_id IN (SELECT value FROM json_each(?)) LIMIT 1`);
+
+  function clusterObjectsReferenced(boardId, ids) {
+    const targets = JSON.stringify(ids);
+    return Boolean(clusterObjectLinks.get(targets, boardId) || clusterComment.get(boardId, targets) || clusterLocalSyncedCopies.get(boardId, targets));
+  }
+
+  function requireNoteClusterContext(boardId, userId, sessionHash, scope, time, principal) {
+    requireCurrentSession(userId, sessionHash, time);
+    const board = requireWriteBoard(boardId, userId, scope);
+    const lease = requireOrganizationSso(board.organization_id, userId, principal);
+    const authorization = JSON.stringify([board.organization_id, board.space_id, board.role, lease?.policyVersion ?? null]);
+    return { board, authorization };
+  }
+
+  const notePartitionPolicy = {
+    transaction, readSelection: clusterSelection, objectRow: (boardId, id) => statement.objectById.get(boardId, id),
+    writeOperationBatch, objectsReferenced: clusterObjectsReferenced, requireContext: requireNoteClusterContext,
+    requireCopy(board) {
+      if (replicationRestricted(board)) {
+        throw new RequestError(403, 'board_replication_restricted', 'La classification réserve la copie de contenu au propriétaire du tableau.');
+      }
+    },
+    requireSceneBudget(boardId, created, positionGrowth) {
+      const incomingBytes = created.reduce((bytes, object) => bytes + Buffer.byteLength(JSON.stringify(object)) + 1, 0);
+      if (statement.attachmentPageSceneBytes.get(boardId).bytes + incomingBytes + positionGrowth > sceneExpansionLimit) {
+        throw new RequestError(413, 'note_tag_cluster_scene_too_large', 'Le tableau dépasserait sa capacité avec ces copies. Réduisez la sélection.');
+      }
+    },
+  };
+  const noteTagClusters = createNotePartitionClusterCommands(noteTagClusterReceipts, { ...notePartitionPolicy,
+    namespace: 'note-tag-cluster', planNotes: planNoteTagClusters, readSource: tagClusterSource });
+  const noteAuthorClusters = createNotePartitionClusterCommands(noteAuthorClusterReceipts, { ...notePartitionPolicy,
+    namespace: 'note-author-cluster',
+    planNotes: (notes, options, authors) => planNoteAuthorClusters(notes, authors, options),
+    readSource(boardId, selection) {
+      const data = noteAuthorAttribution(boardId, selection);
+      const evidence = selection.map(({ anchor: { id } }) => ({ id, attribution: data.get(id) }));
+      return { data, evidence };
+    },
+    readOptions: ({ publishNames }) => ({ publishNames }),
+    requirePlan(board, options, { groups }) {
+      if (options.publishNames && groups.some(({ kind }) => kind === 'active')) notePartitionPolicy.requireCopy(board);
+    },
+  });
+  const noteKeywordClusters = createNotePartitionClusterCommands(noteKeywordClusterReceipts, { ...notePartitionPolicy,
+    namespace: 'note-keyword-cluster', planNotes: planNoteKeywordClusters, dispatchPlan: keywordPlanner?.plan,
+    checkPlanCapacity: keywordPlanner?.checkCapacity,
+    readSource(_boardId, selection) {
+      return { evidence: selection.map(({ anchor, object }) => ({ id: anchor.id, text: object.text ?? '' })) };
+    },
+    requirePlan(board, _options, { groups }) {
+      if (groups.some(({ keyword }) => keyword !== null)) notePartitionPolicy.requireCopy(board);
+    },
+  });
+
+  function clusterSelection(boardId, noteIds) {
+    return noteIds.map(id => {
+      const row = statement.objectById.get(boardId, id);
+      if (!row || row.deleted) throw noteClusterChanged();
+      const object = JSON.parse(row.payload);
+      return { object, anchor: { id, generation: row.created_revision, x: object.x, y: object.y, w: object.w, h: object.h,
+        parentId: object.frameParentId ?? null, groupId: object.groupId ?? null, type: object.type, locked: Boolean(object.locked) } };
+    });
+  }
+
+  function clusterBinding(boardId, userId, hash, { draftScope, requestId, title }, selection, authorization) {
+    return [boardId, userId, hash, draftScope, requestId, title, authorization, selection.map(({ anchor }) => anchor)];
+  }
+
+  function clusterUpdates(selection, nextParent) {
+    return selection.map(({ anchor }) => operationInput({ id: randomUUID(), kind: 'update', objectId: anchor.id,
+      patch: { frameParentId: nextParent }, expectedFrameLayout: { x: anchor.x, y: anchor.y, parentId: anchor.parentId } }));
+  }
+
+  function saveClusterAction(board, userId, action, input, frame, selection, operations) {
+    const result = writeOperationBatch(board, userId, operations, `note-cluster-${input.requestId}`, input.draftScope);
+    if (result.rejection) return result;
+    if (result.duplicate) throw noteClusterChanged();
+    const { revisions } = result;
+    const receipt = { requestId: input.requestId, frameId: frame.id, firstRevision: revisions[0], lastRevision: revisions.at(-1) };
+    const parentId = action === 'undo' ? null : frame.id;
+    noteClusterReceipts.record(board.id, userId, action, input, { action, draftScope: input.draftScope, frame, receipt,
+      notes: selection.map(({ anchor }) => ({ ...anchor, parentId })) });
+    return { receipt, commits: clusterCommits(operations, userId, revisions[0]) };
+  }
+
+  function colorClusterAnchorDigest(selection, placements) {
+    return noteClusterLayoutDigest(clusterAnchors(selection, placements));
+  }
+
+  function colorClusterFills(selection) {
+    return selection.map(({ anchor, object }) => [anchor.id, object.fill ?? object.color ?? null]);
+  }
+
+  function colorClusterFillDigest(selection) {
+    return createHash('sha256').update(signature(colorClusterFills(selection))).digest('hex');
+  }
+
+  function colorClusterBinding(boardId, userId, hash, { draftScope, requestId, noteIds, titles }, selection, authorization) {
+    return [boardId, userId, hash, draftScope, requestId, noteIds, titles, authorization, clusterAnchors(selection), colorClusterFills(selection)];
+  }
+
+  function checkedColorClusterPlan(boardId, selection, { requestId, titles }) {
+    const notes = selection.map(({ object }) => object);
+    const requested = titles ?? colorClusterGroups(notes).map(({ color }, index) => ({ color, title: `Groupe ${index + 1}` }));
+    const plan = planNoteColorClusters(notes, { requestId, titles: requested });
+    if (plan.groups.some(({ frame }) => statement.objectById.get(boardId, frame.id))) throw noteClusterChanged();
+    return plan;
+  }
+
+  function saveColorClusterAction(board, userId, action, input, { groups, original, selection, placements, operations, fillDigest }) {
+    const result = writeOperationBatch(board, userId, operations, `note-color-cluster-${input.requestId}`, input.draftScope);
+    if (result.rejection) return result;
+    if (result.duplicate) throw noteClusterChanged();
+    const { revisions } = result;
+    const frameIds = groups.map(({ frame }) => frame.id);
+    const receipt = { requestId: input.requestId, frameId: frameIds[0], frameIds, firstRevision: revisions[0], lastRevision: revisions.at(-1) };
+    noteColorClusterReceipts.record(board.id, userId, action, input, { action, draftScope: input.draftScope, groups, original, receipt,
+      selectionDigest: colorClusterAnchorDigest(selection, placements), fillDigest });
+    return { receipt, commits: clusterCommits(operations, userId, revisions[0]) };
+  }
+
+  function putNoteColorClusters(board, userId, action, input, selection, { groups, notes }) {
+    const operations = [...groups.map(({ frame }) => ({ id: randomUUID(), kind: 'create', object: frame })), ...clusterPositionOperations(selection, notes)];
+    const original = notes.map(({ id, before: { x, y } }) => ({ id, x, y, parentId: null }));
+    const byId = new Map(selection.map(item => [item.anchor.id, item]));
+    const ordered = original.map(({ id }) => byId.get(id));
+    return saveColorClusterAction(board, userId, action, input, { groups, original, selection: ordered, placements: notes, operations,
+      fillDigest: colorClusterFillDigest(ordered) });
+  }
+
+  function takeNoteColorClustersApart(board, userId, input, selection, previous) {
+    const removed = previous.groups.map(({ frame }, index) => {
+      const row = statement.objectById.get(board.id, frame.id);
+      if (!row || row.deleted || row.created_revision !== previous.receipt.firstRevision + index ||
+        signature(JSON.parse(row.payload)) !== signature(frame)) throw noteClusterChanged();
+      return { id: randomUUID(), kind: 'delete', objectId: frame.id, expectedCreatedRevision: row.created_revision };
+    });
+    if (clusterObjectsReferenced(board.id, previous.receipt.frameIds)) {
+      throw new RequestError(409, 'note_cluster_referenced', 'Un cadre est utilisé par un lien, un connecteur ou un commentaire. Retirez cette référence avant d’annuler le regroupement.');
+    }
+    const operations = [...clusterPositionOperations(selection, previous.original), ...removed];
+    return saveColorClusterAction(board, userId, 'undo', input, { groups: previous.groups, original: previous.original, selection,
+      placements: previous.original, operations, fillDigest: previous.fillDigest });
+  }
+
+  function ownedBoardForMove(boardId, userId, sessionHash, time, scope, principal) {
+    requireCurrentSession(userId, sessionHash, time);
+    const board = scope === undefined ? requireBoard(boardId, userId) : requireWriteBoard(boardId, userId, scope);
+    if (board.role !== 'owner' || board.owner_id !== userId) throw forbidden();
+    if (!board.space_id || !organizations.canJoinBoard(boardId, userId)) throw missingBoard();
+    requireOrganizationSso(board.organization_id, userId, principal?.sessionHash === sessionHash ? principal : undefined);
+    return board;
+  }
+
+  function inspectBoardMove(board, destination, binding, version, time) {
+    const plan = organizations.planBoardMove(board, destination);
+    const state = boardClassification.read(board.id, board.organization_id);
+    const assigned = state.labels.find(label => label.id === state.labelId) ?? null;
+    const manual = state.automatic ? state.labels.find(label => label.id === state.automatic.baseLabelId) ?? null : assigned;
+    const effective = classificationWithFloor(assigned, manual);
+    const summary = label => label && { id: label.id, name: label.name, color: label.color,
+      ...(label.restrictReplication && { restrictReplication: true }) };
+    const classification = { effective: summary(effective), manual: summary(manual) };
+    const invitations = activeBoardInvites.all(board.id, time);
+    const basis = [binding, version, plan.source, destination, plan.rows, plan.destinationActiveBoards, classification,
+      state.version, state.catalogVersion, state.labelId, state.automatic?.baseLabelId ?? null, invitations];
+    return { plan, basis, classification, invitationsToExpire: invitations.length };
+  }
+
+  function boardMoveBinding(board, userId, sessionHash, destinationId) {
+    return [board.id, board.organization_id, userId, sessionHash, board.draft_scope, destinationId];
+  }
+
+  const boardArchive = createBoardArchive(db, transaction, archiveNow, organizationSsoGate ? ssoVisibilityFor : undefined);
+  const boardRetention = createBoardRetention(db, { transaction, requireOwner: requireOrganizationOwnerWithSso, requireCurrentSession,
+    audit: organizationAudit, now: archiveNow });
+  const boardSyncedCopies = createBoardSyncedCopies(db);
+  const syncedTablePresentation = createSyncedTablePresentations(db);
+  const tableSharedViews = createBoardTableSharedViews(db);
+  const syncedCopyValidatorKey = randomBytes(32);
+
+  function replicationRestricted(board) {
+    return board.role !== 'owner' && board.organization_id && boardClassification.label(board.id, board.organization_id)?.restrictReplication === true;
+  }
+
+  function requireReplication(board) {
+    if (replicationRestricted(board)) {
+      throw new RequestError(403, 'board_replication_restricted', 'La classification réserve l’accès aux fichiers au propriétaire du tableau.');
+    }
+  }
+
+  function syncedCopySso(userId, principal) {
+    if (!organizationSsoGate) return () => null;
+    const leases = new Map();
+    return board => {
+      const organizationId = board.organization_id;
+      if (!leases.has(organizationId)) leases.set(organizationId, requireOrganizationSso(organizationId, userId, principal));
+      return leases.get(organizationId);
+    };
+  }
+
+  function syncedCopyScope(source, target) {
+    if (target.organization_id) return source.organization_id === target.organization_id
+      ? { organizationId: target.organization_id, personalOwnerId: null } : null;
+    return !source.organization_id && source.owner_id === target.owner_id
+      ? { organizationId: null, personalOwnerId: target.owner_id } : null;
+  }
+  function readableSyncedOriginal(board, userId, objectId, requireSso, linkedOnly = false) {
+    const anchor = statement.objectById.get(board.id, objectId);
+    if (!anchor || anchor.deleted) throw unavailableSyncSource(404);
+    const link = boardSyncedCopies.origin(board.id, objectId, anchor.created_revision);
+    if (linkedOnly && !link) throw unavailableSyncSource(404);
+    const source = link ? access(link.boardId, userId) : board;
+    if (!source || replicationRestricted(source)) throw unavailableSyncSource(404);
+    const scope = syncedCopyScope(source, board);
+    if (!scope || (link && (scope.organizationId !== link.organizationId || scope.personalOwnerId !== link.personalOwnerId))) {
+      throw unavailableSyncSource(404);
+    }
+    const sourceObjectId = link?.objectId ?? objectId;
+    const original = link ? statement.objectById.get(source.id, sourceObjectId) : anchor;
+    if (!original || original.deleted || (link && original.created_revision !== link.generation)) {
+      throw unavailableSyncSource(404);
+    }
+    requireSso(source);
+    const content = syncedCopyContent(original.payload);
+    if (!content) throw unavailableSyncSource(404);
+    return { source, scope, sourceObjectId, generation: original.created_revision, content, anchor, original };
+  }
+
+  function syncedTable(board, userId, objectId, requireSso) {
+    const { source, sourceObjectId, generation, content, anchor, original, scope } = readableSyncedOriginal(board, userId, objectId, requireSso, true);
+    if (content.type !== 'table') throw unavailableSyncSource(404);
+    const locked = Boolean(JSON.parse(anchor.payload).locked || JSON.parse(original.payload).locked);
+    const table = {
+      text: content.text ?? null,
+      columnFields: tableFields.read(source.id, sourceObjectId, generation, content.text),
+      adjustable: !locked && canEdit(source.role) && canEdit(board.role) && !replicationRestricted(board),
+    };
+    return { table, source, sourceObjectId, generation, copyGeneration: anchor.created_revision, locked, scope };
+  }
+
+  const attachmentAccess = { requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso, requireReplication, transaction };
+  const boardAttachments = createBoardAttachments(db, { ...attachmentAccess, boardUnderRetentionHold });
+  function requireAttachmentPageSource(boardId, userId, scope, fileId, fileVersion, principal) {
+    const board = requireWriteBoardWithSso(boardId, userId, scope, principal);
+    requireReplication(board);
+    boardAttachments.requirePdf(boardId, fileId, fileVersion);
+    return board;
+  }
+  const attachmentTranscripts = createAttachmentTranscripts(db, {
+    ...attachmentAccess, requireVideo: boardAttachments.requireVideo,
+  });
+  const documentSuggestions = createDocumentSuggestions(db, {
+    transaction, requireWriteBoard: requireWriteBoardWithSso, readBoardObject: (boardId, objectId) => statement.objectById.get(boardId, objectId),
+    writeDocument(board, userId, operation) {
+      const revision = board.revision + 1;
+      const time = revisionTime();
+      writeOperation(board.id, userId, operation, operationSignature(operation), revision, time, { requireUnlocked: true });
+      statement.updateRevision.run(revision, time, board.id);
+      return revision;
+    },
+  });
+  const startViews = createStartViews(db, { requireBoard: requireBoardWithSso, transaction, recordBoardEvent });
+  const presenterNotes = createPresenterNotes(db, { requireBoard: requireBoardWithSso, transaction });
+  const presentationSequences = createPresentationSequences(db, { requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso, transaction });
+  const versionReplays = createVersionReplays(db, {
+    requireBoard: requireBoardWithSso, requireOrganizationSso, transaction, recordEvent: recordBoardEvent,
+  });
+  const workshop = createWorkshop(db, requireBoardWithSso, transaction);
+  const versionEmbeds = createVersionEmbeds(db, { transaction, appOrigin: versionEmbedsOrigin, now: versionOptions.now,
+    requireOwner: (boardId, userId) => requireBoard(boardId, userId, role => role === 'owner'),
+  });
+  const liveBoardEmbeds = createLiveBoardEmbeds(db, { transaction, requireCurrentSession, appOrigin: liveBoardEmbedsOrigin, now: versionOptions.now,
+    requireOwner: (boardId, userId) => requireBoard(boardId, userId, role => role === 'owner'), readBackground: boardAppearance.read,
+  });
+  const roomChat = createRoomChat(db, { requireBoard: requireBoardWithSso, canComment, transaction });
+  const activities = createActivities(db, requireBoardWithSso, activityTransaction);
+  const activityAudience = createActivityAudience(db, { transaction: activityTransaction, requireBoard, activities });
+  const limitActivityExports = createActivityExportBudget();
+  const visitorLinks = createVisitorLinks(db, {
+    transaction, requireOwner: (boardId, userId) => requireBoard(boardId, userId, (role) => role === 'owner'),
+    readBackground: boardAppearance.read, readStartView: startViews.read,
+    iterateObjects: (boardId) => statement.boardObjects.iterate(boardId),
+  });
+  const scimDirectory = createScimDirectory(db, {
+    transaction, eraseBoardLocalDataKeys: userId => statement.deleteBoardLocalDataKeys.run(userId),
+    revokeOwnedVisitorLinks(userId) {
+      visitorLinks.revokeOwner(userId);
+      activityAudience.revokeOwner(userId);
+    },
+    enrollOrganizationMember(organizationId, userId) {
+      try { organizations.enrollDirectoryMember(organizationId, userId); }
+      catch (error) {
+        if (error instanceof RequestError && error.code === 'organization_not_found') {
+          throw new ScimError(404, undefined, 'Organisation d’annuaire introuvable.');
+        }
+        if (error instanceof RequestError && error.code === 'organization_limit') throw new ScimError(409, undefined, error.message);
+        throw error;
+      }
+    },
+  });
+  const scimGroups = createScimGroups(db, {
+    transaction, ensureDirectory: scimDirectory.ensure,
+    linkedTargets(directoryId, groupId) {
+      const spaceIds = spaceGroupGrants.linkedSpaces(directoryId, groupId);
+      const boardIds = new Set([...boardGroupGrants.linkedBoards(directoryId, groupId), ...spaceGroupGrants.boardsForSpaces(spaceIds)]);
+      return { boardIds: [...boardIds], spaceIds };
+    },
+    updateMemberships: organizations.applyGroupMemberships,
+  });
+
+  function groupGrantContext(boardId, userId, principal) {
+    requireBoardWithSso(boardId, userId, role => role === 'owner', principal);
+    const scope = organizations.boardScope(boardId);
+    if (!scope) throw missingBoard();
+    const { organization_id: organizationId } = scope;
+    const canAdd = directoryScope?.organizationId === organizationId && organizations.isOwner(organizationId, userId);
+    return { organizationId, canAdd, spaceId: scope.space_id };
+  }
+
+  const groupedPatchFields = new Set(['x', 'y', 'text']);
+  const groupedOperationFields = new Set(['kind', 'id', 'objectId', 'patch', 'expectedText']);
+
+  function canGroupCanvasOperation(boardId, operation) {
+    if (operation.kind !== 'update' || Object.keys(operation).some(key => !groupedOperationFields.has(key))) return false;
+    const fields = Object.keys(operation.patch);
+    if (!fields.length || fields.some(key => !groupedPatchFields.has(key))) return false;
+    const row = statement.objectById.get(boardId, operation.objectId);
+    if (!row || row.deleted) return false;
+    const object = JSON.parse(row.payload);
+    return object.type === 'sticky' && !object.frameParentId;
+  }
+
+  function applyOperationWithinTransaction(board, userId, operation, scope) {
+    const boardId = board.id;
+    const { payload, previous } = operationEntry(boardId, userId, operation, scope);
+    if (previous) return { duplicate: true, revision: previous.revision };
+    const revision = board.revision + 1;
+    const time = revisionTime();
+    let changes;
+    try {
+      if (operation.expectedDiagramMove) checkDiagramMove(board, operation);
+      changes = writeOperation(boardId, userId, operation, payload, revision, time);
+    }
+    catch (error) {
+      if (!isTerminalFailure(error)) throw error;
+      statement.rememberRejection.run(scope, 'op', operation.id, error.code);
+      return { rejection: error };
+    }
+    statement.updateRevision.run(revision, time, boardId);
+    return { duplicate: false, revision, ...(changes?.tableFields && { tableFields: changes.tableFields }),
+      ...(changes?.notificationRecipients && { notificationRecipients: changes.notificationRecipients }) };
+  }
+
+  function applyCurrentSessionOperation(boardId, userId, operation, scope, sessionHash, principal) {
+    const result = transaction(() => {
+      requireCurrentSession(userId, sessionHash, Date.now());
+      const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
+      return applyOperationWithinTransaction(board, userId, operation, scope);
+    });
+    if (result.rejection) throw result.rejection;
+    return result;
+  }
+
+  function writeOperationBatch(board, userId, operations, id, scope, connectedShape) {
+    const boardId = board.id;
+    const rejected = statement.batchRejection.get(scope, id);
+    if (rejected) throw previousRejection(rejected.code);
+    let fresh = false;
+    db.exec('SAVEPOINT arrangement');
+    try {
+      const entries = operations.map(operation => operationEntry(boardId, userId, operation, scope));
+      const previousEntries = entries.filter(({ previous }) => previous);
+      if (previousEntries.length === entries.length) {
+        db.exec('RELEASE arrangement');
+        return { duplicate: true, revisions: entries.map(({ previous }) => previous.revision) };
+      }
+      if (previousEntries.length) {
+        throw new RequestError(409, 'operation_id_conflict', 'Cette action mêle des opérations déjà enregistrées et de nouvelles opérations.');
+      }
+      fresh = true;
+      if (connectedShape) {
+        if (privateWorkshop.isActive(boardId)) throw connectedShapePrivateWorkshop();
+        const { sourceId, sourceRevision, direction } = connectedShape;
+        const row = statement.objectById.get(boardId, sourceId);
+        if (!row || row.deleted) throw missingObject();
+        if (row.created_revision > sourceRevision || sourceRevision > board.revision) throw objectReplaced();
+        const source = JSON.parse(row.payload);
+        if (!isConnectedShapeSource(source) || boardSyncedCopies.isLinked(boardId, sourceId, row.created_revision)) {
+          throw invalid('Cette forme ne peut plus être prolongée.');
+        }
+        const [shape, connector] = operations.map(operation => operation.object);
+        const expected = connectedShapePair(source, direction, shape.id, connector.id);
+        if (signature([shape, connector]) !== signature(expected)) {
+          throw new RequestError(409, 'object_replaced', 'La forme a changé. Sélectionnez-la à nouveau pour la prolonger.');
+        }
+      }
+      if (isFormattingUpdate(operations[0]) && replicationRestricted(board)) throw formattingRestricted();
+      const validatedFrameBatch = checkFrameBatch(boardId, operations);
+      const time = revisionTime();
+      let fieldChanges;
+      let notificationRecipients;
+      const revisions = operations.map((operation, index) => {
+        const revision = board.revision + index + 1;
+        const changes = writeOperation(boardId, userId, operation, entries[index].payload, revision, time, { requireUnlocked: true, validatedFrameBatch });
+        if (changes?.tableFields) (fieldChanges ??= [])[index] = changes.tableFields;
+        if (changes?.notificationRecipients) {
+          notificationRecipients ??= new Set();
+          for (const recipient of changes.notificationRecipients) notificationRecipients.add(recipient);
+        }
+        return revision;
+      });
+      statement.updateRevision.run(revisions.at(-1), time, boardId);
+      db.exec('RELEASE arrangement');
+      return { duplicate: false, revisions, ...(fieldChanges && { tableFields: fieldChanges }),
+        ...(notificationRecipients && { notificationRecipients }) };
+    } catch (error) {
+      if (!isTerminalFailure(error)) throw error;
+      db.exec('ROLLBACK TO arrangement; RELEASE arrangement;');
+      statement.rememberRejection.run(scope, 'batch', id, error.code);
+      if (fresh) for (const { id: operationId } of operations) statement.rememberRejection.run(scope, 'op', operationId, error.code);
+      return { rejection: error };
+    }
+  }
+
+  function accountActive(userId) { return scimDirectory.managed(userId)?.active !== false; }
+
+  function clearArchivedBoardState(boardId) {
+    statement.deleteBoardDraftScopes.run(boardId);
+    expireBoardInvites.run(boardId);
+    visitorLinks.revokeBoard(boardId);
+    activityAudience.revokeBoard(boardId);
+    versionReplays.revokeBoard(boardId);
+    privateWorkshop.discardRound(boardId);
+    activities.discardActive(boardId);
+    roomChat.discard(boardId);
+    accessRequests.discardBoard(boardId);
+    commentFollows.discardBoard(boardId);
+    cardAssignees.clear(boardId);
+    objectSnapshots.delete(boardId);
+    return notifications.discardBoard(boardId);
+  }
+
+  function readSnapshot(boardId, userId, board, { metadataOnly = false, includeWorkshopTimer = false } = {}) {
+    return {
+      board: { ...boardSummary(board), ...(boardSyncedCopies.has(boardId) && { hasSyncedCopies: true }) }, revision: board.revision,
+      ...(canEdit(board.role) && board.draft_scope ? { draftScope: board.draft_scope } : {}),
+      ...(visitorLinksEnabled && board.role === 'owner' && visitorLinks.eligible(boardId) ? { visitorLinks: true } : {}),
+      ...(board.role === 'owner' && versionEmbeds.eligible(boardId) ? { versionEmbeds: true } : {}),
+      ...(board.role === 'owner' && liveBoardEmbeds.eligible(boardId) ? { liveBoardEmbeds: true } : {}),
+      ...(boardNoteGrants && board.role === 'owner' && !board.organization_id ? { boardNoteGrants: true } : {}),
+      ...(activityAudienceEnabled && board.role === 'owner' && !board.organization_id ? { activityAudience: true } : {}),
+      privateRoundActive: privateWorkshop.isActive(boardId),
+      ...(includeWorkshopTimer && { workshopTimer: workshop.liveTimer(boardId) }),
+      startView: startViews.read(boardId),
+      objects: metadataOnly ? [] : snapshotObjects(board),
+      members: members(boardId, userId, board.role),
+      comments: metadataOnly ? [] : statement.boardComments.all(boardId).map(commentSummary),
+    };
+  }
+
+  const ssoPreflight = createOrganizationSsoPreflight(db, {
+    transaction, requireOwner: requireOrganizationOwnerWithSso, requireCurrentSession,
+  });
+
+  return {
+    close() {
+      discoveryExecutor?.close();
+      db.close();
+    },
+    scimDirectory, scimGroups, noteTagClusters, noteAuthorClusters, noteKeywordClusters, ssoPreflight,
+    directoryGroups(organizationId, userId, cursor, principal) {
+      return transaction(() => {
+        requireOrganizationOwnerWithSso(organizationId, userId, principal);
+        const page = scimGroups.catalog(organizationId, cursor);
+        if (!page) throw new RequestError(409, 'directory_group_cursor_changed', 'Actualisez le catalogue des groupes.');
+        return page;
+      }, 'DEFERRED');
+    },
+    groupGrants(boardId, userId, principal) {
+      return transaction(() => {
+        const { organizationId, canAdd } = groupGrantContext(boardId, userId, principal);
+        return boardGroupGrants.list(boardId, organizationId, directoryScope, canAdd);
+      }, 'DEFERRED');
+    },
+    changeGroupGrant(boardId, userId, groupId, role, expectedRole, principal) {
+      return transaction(() => {
+        const { organizationId, canAdd, spaceId } = groupGrantContext(boardId, userId, principal);
+        const { previousRole, userIds, changed } = boardGroupGrants.change(boardId, organizationId, groupId, role, expectedRole, directoryScope, canAdd);
+        const access = changed ? organizations.applyGroupMemberships([boardId], userIds) : null;
+        if (changed) organizationAudit.record(organizationId, {
+          type: 'board.group.role_changed', actorId: userId, subjectId: groupId, boardId, spaceId, previousRole, role,
+        });
+        return { access, catalog: boardGroupGrants.list(boardId, organizationId, directoryScope, canAdd) };
+      });
+    },
+    spaceGroupGrants(spaceId, userId, principal) {
+      return transaction(() => {
+        const organizationId = organizations.organizationForOwnedSpace(spaceId, userId, principal);
+        return spaceGroupGrants.list(spaceId, organizationId, directoryScope, true);
+      }, 'DEFERRED');
+    },
+    changeSpaceGroupGrant(spaceId, userId, groupId, role, expectedRole, principal) {
+      return transaction(() => {
+        const organizationId = organizations.organizationForOwnedSpace(spaceId, userId, principal);
+        const { previousRole, userIds, changed } = spaceGroupGrants.change(spaceId, organizationId, groupId, role, expectedRole, directoryScope, true);
+        const access = changed ? organizations.applyGroupMemberships(spaceGroupGrants.boardsForSpaces([spaceId]), userIds, [spaceId]) : null;
+        if (changed) organizationAudit.record(organizationId, {
+          type: 'space.group.role_changed', actorId: userId, subjectId: groupId, spaceId, previousRole, role,
+        });
+        return { access, catalog: spaceGroupGrants.list(spaceId, organizationId, directoryScope, true) };
+      });
+    },
+    accessRequests,
+    boardAppearance,
+    boardReadGrants, boardNoteGrants,
+    timelineMilestones,
+    frameStages,
+    commentFollows,
+    cardAssignees: cardAssignees.list,
+    organizations,
+    presentationSequences,
+    editablePresentationScene(boardId, userId, principal) {
+      return transaction(() => {
+        const board = requireBoardWithSso(boardId, userId, undefined, principal);
+        requireReplication(board);
+        if (privateWorkshop.isActive(boardId)) {
+          throw new RequestError(409, 'editable_presentation_private_workshop', 'Terminez le tour privé avant d’exporter des objets modifiables.');
+        }
+        const sequence = presentationSequences.editableRootOrder(boardId);
+        const { slides, objects: objectLimit, sceneBytes } = editablePresentationLimits;
+        if (sequence.frames.length > slides) {
+          throw new RequestError(409, 'editable_presentation_limit', 'Réduisez la présentation à ' + slides + ' cadres pour l’export PowerPoint modifiable.');
+        }
+        const objects = [];
+        const linkedCopyIds = [];
+        const fields = ['id', 'type', 'shape', 'x', 'y', 'w', 'h', 'frameParentId', 'groupId', 'mindMapParentId',
+          'rotation', 'opacity', 'layer', 'text', 'fill', 'stroke', 'strokeWidth', 'color', 'textColor',
+          'fontSize', 'fontWeight', 'fontStyle', 'textAlign'];
+        let bytes = 0;
+        for (const { id } of sequence.frames) {
+          const row = statement.objectById.get(boardId, id);
+          const frame = JSON.parse(row.payload);
+          const members = frameHierarchy.publishedDescendants(boardId, frame).sort((a, b) =>
+            a.generation - b.generation || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+          if (objects.length + members.length + 1 > objectLimit) {
+            throw new RequestError(409, 'editable_presentation_limit', 'La présentation dépasse ' + objectLimit + ' objets, cadres compris.');
+          }
+          add(row, frame);
+          for (const member of members) {
+            // Only native candidate objects can contribute content to this projection.
+            if (member.type !== 'rect' && member.type !== 'ellipse' && member.type !== 'text') {
+              const label = frame.text?.trim().slice(0, 160) || 'sans titre';
+              throw new RequestError(409, 'editable_presentation_object', 'Le cadre « ' + label
+                + ' » ne peut pas être exporté en PowerPoint modifiable : un objet rattaché est incompatible.');
+            }
+            add(statement.objectById.get(boardId, member.id));
+          }
+        }
+        return { sequence, objects, linkedCopyIds };
+
+        function add(row, object) {
+          bytes += Buffer.byteLength(row.payload);
+          if (bytes > sceneBytes) {
+            throw new RequestError(409, 'editable_presentation_limit', 'La présentation dépasse la taille disponible pour l’export PowerPoint modifiable.');
+          }
+          const source = object ?? JSON.parse(row.payload);
+          if (boardSyncedCopies.isLinked(boardId, source.id, row.created_revision)) linkedCopyIds.push(source.id);
+          objects.push(Object.fromEntries(fields.filter(field => Object.hasOwn(source, field)).map(field => [field, source[field]])));
+        }
+      }, 'DEFERRED');
+    },
+    visitorLinks,
+    presenterNotes,
+    roomChat,
+    organizationAudit,
+    discovery: {
+      report(organizationId, userId, filters, principal) {
+        return transaction(() => {
+          requireOrganizationOwnerWithSso(organizationId, userId, principal);
+          return discoveryReport(organizationId, userId, filters);
+        }, 'DEFERRED');
+      },
+      admin(organizationId, userId, principal) {
+        return transaction(() => {
+          requireOrganizationOwnerWithSso(organizationId, userId, principal);
+          return discoveryAdminView(organizationId, organizationDiscovery.read(organizationId));
+        }, 'DEFERRED');
+      },
+      save(organizationId, userId, input, principal) {
+        return transaction(() => {
+          requireOrganizationOwnerWithSso(organizationId, userId, principal);
+          const { discovery, changed } = organizationDiscovery.save(organizationId, input);
+          if (changed) {
+            discoverySchedule.refresh(organizationId);
+            organizationAudit.record(organizationId, { type: 'organization.discovery.changed', actorId: userId });
+          }
+          return discoveryAdminView(organizationId, discovery);
+        });
+      },
+      async scan(boardId, userId, scope, signal, principal) {
+        signal?.throwIfAborted();
+        const { organizationId, policyVersion } = transaction(() => {
+          const authorized = requireDiscoveryOrganization(boardId, userId, scope, principal);
+          admitDiscovery(userId);
+          return authorized;
+        }, 'DEFERRED');
+        const result = discoveryExecutor ? await discoveryExecutor.scan(boardId, organizationId, signal)
+          : organizationDiscovery.scan(boardId, organizationId);
+        signal?.throwIfAborted();
+        transaction(() => {
+          const current = requireDiscoveryOrganization(boardId, userId, scope, principal);
+          if (current.organizationId !== organizationId) throw missingBoard();
+          if (current.policyVersion !== policyVersion) {
+            throw new RequestError(409, 'discovery_sso_policy_changed', 'La politique SSO a changé. Relancez l’analyse.');
+          }
+        }, 'DEFERRED');
+        return result;
+      },
+    },
+    discoverySchedule: {
+      read(organizationId, userId, principal) {
+        return transaction(() => {
+          requireOrganizationOwnerWithSso(organizationId, userId, principal);
+          return discoverySchedule.read(organizationId);
+        }, 'DEFERRED');
+      },
+      save(organizationId, userId, input, principal) {
+        return transaction(() => {
+          requireOrganizationOwnerWithSso(organizationId, userId, principal);
+          const { schedule, changed } = discoverySchedule.save(organizationId, input);
+          if (changed) organizationAudit.record(organizationId, {
+            type: schedule.enabled ? 'organization.discovery.schedule_enabled' : 'organization.discovery.schedule_disabled', actorId: userId,
+          });
+          return schedule;
+        });
+      },
+      latest(boardId, userId, scope, principal) {
+        return transaction(() => {
+          const { organizationId } = requireDiscoveryOrganization(boardId, userId, scope, principal);
+          return discoverySchedule.latest(boardId, organizationId);
+        }, 'DEFERRED');
+      },
+      claim() {
+        const job = discoverySchedule.claim();
+        if (!job) return null;
+        return { ...job, automationVersion: classificationAutomation.read(job.organizationId).publishedVersion };
+      },
+      scan({ boardId, organizationId }, signal) {
+        signal.throwIfAborted();
+        return discoveryExecutor ? discoveryExecutor.scanSnapshot(boardId, organizationId, signal)
+          : organizationDiscovery.scanSnapshot(boardId, organizationId);
+      },
+      finish(job, analysis) {
+        let changed = null;
+        discoverySchedule.finish(job, analysis, (result, snapshot) => { changed = applyScheduledClassification(job, result, snapshot); });
+        return changed;
+      },
+      fail: discoverySchedule.fail,
+    },
+    classificationAutomation: {
+      read(organizationId, userId, principal) {
+        return transaction(() => {
+          requireOrganizationOwnerWithSso(organizationId, userId, principal);
+          return classificationAutomation.read(organizationId);
+        }, 'DEFERRED');
+      },
+      impact(organizationId, userId, input, principal) {
+        return transaction(() => {
+          requireOrganizationOwnerWithSso(organizationId, userId, principal);
+          return classificationAutomation.impact(organizationId, input);
+        }, 'DEFERRED');
+      },
+      edit(organizationId, userId, input, action, principal) {
+        return transaction(() => {
+          requireOrganizationOwnerWithSso(organizationId, userId, principal);
+          if (action === 'save') return classificationAutomation.save(organizationId, input);
+          if (action === 'discard') return classificationAutomation.discard(organizationId, input);
+          const { automation, changed } = classificationAutomation.publish(organizationId, input);
+          if (changed) {
+            if (automation.enabled) discoverySchedule.refresh(organizationId);
+            organizationAudit.record(organizationId, {
+              type: automation.enabled ? 'organization.classification.automation_enabled' : 'organization.classification.automation_disabled', actorId: userId,
+            });
+          }
+          return automation;
+        });
+      },
+    },
+    startViews,
+    notifications,
+    workshop,
+    activities,
+    activityAudience,
+    commitActivityRequests,
+    attachments: {
+      list: boardAttachments.list, put: boardAttachments.put, download: boardAttachments.download,
+      transcriptionSource: boardAttachments.transcriptionSource,
+      remove: boardAttachments.remove, restore: boardAttachments.restore,
+      requireWrite(boardId, userId, scope, principal) {
+        return transaction(() => requireWriteBoardWithSso(boardId, userId, scope, principal), 'DEFERRED');
+      },
+      requirePageSource(boardId, userId, scope, fileId, fileVersion, principal) {
+        transaction(() => requireAttachmentPageSource(boardId, userId, scope, fileId, fileVersion, principal), 'DEFERRED');
+      },
+      pruneExpired: () => boardAttachments.pruneExpired({ limit: 4, archivedBefore: archiveNow() - archiveRecoveryWindow }),
+    },
+    attachmentTranscripts,
+    documentSuggestions,
+    privateWorkshop,
+    versionEmbeds,
+    liveBoardEmbeds,
+    versionReplays,
+    versions: createVersions(db, {
+      requireBoard: requireBoardWithSso, requireOrganizationSso, requireCurrentSession, transaction,
+      iterateObjects: (boardId) => statement.boardObjects.iterate(boardId), copyBoard: boardWithObjects,
+      readTimelineMilestones: timelineMilestones.capture, restoreTimelineMilestones: timelineMilestones.restoreSnapshot,
+      readTableFields: tableFields.active, writeVersionNoteText,
+      readPresentation(boardId, snapshot) {
+        const ordered = presentationSequences.captureFrameOrder(boardId);
+        if (!ordered.length) return null;
+        const roots = new Set(frameRootFrames(JSON.parse(snapshot)).map(frame => frame.id));
+        const frameIds = ordered.filter(id => roots.has(id));
+        return frameIds.length ? { frameIds, background: boardAppearance.read(boardId) } : null;
+      },
+      now: versionOptions.now, limits: versionOptions.limits,
+    }),
+    userByEmail: (email) => statement.userByEmail.get(email),
+    setNotificationPreferences(userId, sessionHash, cardAssignments) {
+      return transaction(() => {
+        requireCurrentSession(userId, sessionHash, Date.now());
+        return notifications.setPreferences(userId, cardAssignments);
+      });
+    },
+    createUser(name, email, passwordHash) {
+      if (statement.userByEmail.get(email)) throw new RequestError(409, 'email_taken', 'Cette adresse est déjà utilisée.');
+      const id = randomUUID();
+      try {
+        statement.insertUser.run(id, name, email, passwordHash);
+      } catch (error) {
+        if (statement.userByEmail.get(email)) throw new RequestError(409, 'email_taken', 'Cette adresse est déjà utilisée.');
+        throw error;
+      }
+      return { id, name, email };
+    },
+    replaceSession(previous, tokenHash, userId, createdAt, expiresAt, authMethod = null, oidcProof = null) {
+      if (oidcProof !== null && authMethod !== 'oidc') throw new TypeError('OIDC proof requires an OIDC login');
+      transaction(() => {
+        if (!accountActive(userId)) throw new RequestError(401, 'unauthorized', 'Connexion indisponible.');
+        // Only the explicit verification path can persist signed authentication and binding fields.
+        const loginProof = oidcProof && { issuer: oidcProof.issuer, verifiedAt: oidcProof.verifiedAt };
+        persistSession(previous, tokenHash, userId, createdAt, expiresAt, authMethod, loginProof);
+      });
+    },
+    replaceVerifiedOidcSession(previous, tokenHash, userId, createdAt, expiresAt, proof) {
+      if (!Number.isSafeInteger(proof.authTime) || proof.authTime < 0
+        || !isOrganizationSsoFingerprint(proof.profileFingerprint) || !isOrganizationSsoFingerprint(proof.subjectFingerprint)) {
+        throw new TypeError('Verified OIDC session requires a bound authentication proof');
+      }
+      return transaction(() => {
+        requireCurrentSession(userId, previous, createdAt);
+        const subject = statement.oidcPrincipal.get(proof.issuer, userId)?.subject;
+        if (organizationSsoSubjectFingerprint(proof.issuer, subject) !== proof.subjectFingerprint) return null;
+        const user = statement.oidcUser.get(proof.issuer, subject);
+        if (user?.id !== userId) return null;
+        persistSession(previous, tokenHash, userId, createdAt, expiresAt, 'oidc', proof);
+        return userSummary(user);
+      });
+    },
+    sessions(userId, currentHash, { cursor, limit }) {
+      return transaction(() => {
+        const time = Date.now();
+        const current = requireCurrentSession(userId, currentHash, time);
+        let rows;
+        if (cursor === null) {
+          rows = [current, ...statement.otherSessions.all(userId, currentHash, time, limit)];
+        } else if (cursor === current.public_id) {
+          rows = statement.otherSessions.all(userId, currentHash, time, limit + 1);
+        } else {
+          const position = statement.sessionByPublicId.get(userId, cursor, time);
+          if (!position) throw new RequestError(409, 'session_cursor_changed', 'Actualise la liste des sessions.');
+          rows = statement.olderSessions.all(userId, currentHash, time, position.expires_at, position.token_hash, limit + 1);
+        }
+        const sessions = rows.slice(0, limit).map((row) => sessionSummary(row, currentHash));
+        return { sessions, nextCursor: rows.length > limit ? sessions.at(-1).id : null };
+      }, 'DEFERRED');
+    },
+    endSessions(userId, currentHash, publicId) {
+      return transaction(() => {
+        const time = Date.now();
+        const current = requireCurrentSession(userId, currentHash, time);
+        if (publicId === null) {
+          return statement.deleteOtherSessions.all(userId, currentHash, time).map(({ token_hash }) => token_hash);
+        }
+        if (publicId === current.public_id) {
+          throw new RequestError(409, 'current_session', 'Cette action conserve la session en cours.');
+        }
+        const selected = statement.sessionByPublicId.get(userId, publicId, time);
+        if (!selected) throw new RequestError(404, 'session_not_found', 'Session introuvable.');
+        statement.deleteSession.run(selected.token_hash);
+        return [selected.token_hash];
+      });
+    },
+    oidcUser(issuer, subject) {
+      const row = statement.oidcUser.get(issuer, subject);
+      return row && accountActive(row.id) ? userSummary(row) : null;
+    },
+    oidcLinked: (issuer, userId) => Boolean(statement.oidcPrincipal.get(issuer, userId)),
+    oidcSubject: (issuer, userId) => statement.oidcPrincipal.get(issuer, userId)?.subject ?? null,
+    linkOidcIdentity(issuer, subject, sessionHash, userId) {
+      return transaction(() => {
+        const session = statement.sessionUser.get(sessionHash, Date.now());
+        if (session?.id !== userId || scimDirectory.managed(userId)) return false;
+        statement.oidcLink.run(issuer, subject, userId, now());
+        return statement.oidcUser.get(issuer, subject)?.id === userId;
+      });
+    },
+    draftKey(userId) {
+      if (!accountActive(userId)) throw new RequestError(401, 'unauthorized', 'Connecte-toi pour continuer.');
+      const stored = statement.draftKey.get(userId);
+      if (stored) return stored.draft_key;
+      return transaction(() => {
+        statement.insertDraftKey.run(userId, randomBytes(32).toString('base64url'));
+        return statement.draftKey.get(userId).draft_key;
+      });
+    },
+    boardLocalDataKey(boardId, principal, purpose, draftScope) {
+      return transaction(() => {
+        const userId = principal.accountId;
+        const session = requireCurrentSession(userId, principal.sessionHash, Date.now());
+        const outbox = purpose === 'outbox';
+        const board = outbox ? requireWriteBoard(boardId, userId, draftScope) : requireBoard(boardId, userId);
+        const organizationId = board.organization_id;
+        const lease = requireOrganizationSso(organizationId, userId, principal);
+        if (!outbox) requireReplication(board);
+        if (!lease) {
+          if (organizationId !== null && statement.boardHasLocalDataKeys.get(boardId, organizationId)) {
+            throw new RequestError(403, 'organization_sso_required', 'Vérifiez votre identité d’organisation pour accéder à cette ressource.');
+          }
+          return { mode: 'account' };
+        }
+
+        const scope = outbox ? draftScope : null;
+        const context = [boardId, userId, organizationId, purpose, scope];
+        const stored = statement.boardLocalDataKey.get(...context)
+          ?? statement.insertBoardLocalDataKey.get(...context, randomUUID(), randomBytes(32).toString('base64url'));
+        const leaseMs = Math.floor(Math.min(lease.validUntil - (organizationSsoNow ?? Date.now)(), session.expires_at - Date.now()));
+        if (!Number.isSafeInteger(leaseMs) || leaseMs < 1) {
+          throw new RequestError(403, 'organization_sso_required', 'Vérifiez votre identité d’organisation pour accéder à cette ressource.');
+        }
+        return { mode: 'sso', userId, boardId, organizationId, purpose,
+          ...(outbox && { draftScope }), ...stored, leaseMs };
+      });
+    },
+    sessionInfo(tokenHash) {
+      const row = tokenHash ? statement.sessionUser.get(tokenHash, Date.now()) : null;
+      return row && accountActive(row.id) ? { user: userSummary(row), expiresAt: row.expires_at } : null;
+    },
+    sessionOidcProof(userId, tokenHash, time = Date.now()) {
+      if (!tokenHash) return null;
+      const proof = statement.sessionOidcProof.get(userId, tokenHash, time);
+      if (!proof || !accountActive(userId)) return null;
+      const { issuer, verifiedAt, authTime, profileFingerprint, subjectFingerprint } = proof;
+      return {
+        issuer, verifiedAt, ...(authTime !== null && { authTime }),
+        ...(profileFingerprint !== null && { profileFingerprint }), ...(subjectFingerprint !== null && { subjectFingerprint }),
+      };
+    },
+    deleteSession: (tokenHash) => statement.deleteSession.run(tokenHash),
+    deleteExpiredSessions() {
+      const time = Date.now();
+      // This synchronous maintenance pass skips contention and leaves the normal write timeout in place.
+      db.exec('PRAGMA busy_timeout = 0');
+      try {
+        if (statement.hasExpiredSessions.get(time)) return statement.deleteExpiredSessions.run(time);
+      } catch (error) {
+        const primaryCode = error.errcode & 0xff;
+        if (error.code !== 'ERR_SQLITE_ERROR' || (primaryCode !== sqliteBusy && primaryCode !== sqliteLocked)) throw error;
+      } finally {
+        db.exec(`PRAGMA busy_timeout = ${busyTimeoutMilliseconds}`);
+      }
+    },
+    boards(userId, principal) {
+      return transaction(() => {
+        const scope = ssoVisibilityFor(userId, principal);
+        const rows = scope === null ? statement.boardsByUser.all(userId) : statement.ssoBoardsByUser.all(userId, scope);
+        const organizationsWithLabels = new Set(rows.filter(row => row.classification_label_id !== null).map(row => row.organization_id));
+        const labels = boardClassification.publishedLabels(organizationsWithLabels);
+        return rows.map(row => {
+          const catalog = labels.get(row.organization_id);
+          const label = classificationWithFloor(catalog?.get(row.classification_label_id) ?? null, catalog?.get(row.classification_floor_id));
+          return { ...boardSummary(row, label), favorite: Boolean(row.favorite) };
+        });
+      }, 'DEFERRED');
+    },
+    archivedBoards: boardArchive.list,
+    boardRetention,
+    searchLibrary(userId, query, principal) {
+      if (!organizationSsoGate) return librarySearch.search(userId, query);
+      return transaction(() => librarySearch.search(userId, query, ssoVisibilityFor(userId, principal)), 'DEFERRED');
+    },
+    setFavorite(boardId, userId, favorite, principal) {
+      return transaction(() => {
+        requireBoardWithSso(boardId, userId, undefined, principal);
+        const change = favorite ? statement.insertFavorite : statement.deleteFavorite;
+        change.run(boardId, userId);
+        return favorite;
+      });
+    },
+    createBoard: (userId, name, spaceId, principal) => transaction(() => {
+      const placement = authorizeBoardPlacement(spaceId, userId, principal);
+      const board = createBoardRows(userId, name, { placement });
+      if (placement) recordBoardEvent(board.id, 'board.created', userId, { role: 'owner' });
+      return boardSummary(board);
+    }),
+    importBoard(userId, name, objects, options, requestId, principal) {
+      const digest = requestId && createHash('sha256').update(signature({ name, objects, ...options })).digest('hex');
+      return transaction(() => {
+        if (requestId) {
+          const previous = statement.readBoardImport.get(userId, requestId);
+          if (previous) {
+            const board = requireBoard(previous.board_id, userId);
+            requireOrganizationSso(board.organization_id, userId, principal);
+            if (previous.request_digest !== digest) {
+              throw new RequestError(409, 'board_import_request_changed', 'Cette tentative désigne un autre import.');
+            }
+            return boardSummary(board);
+          }
+        }
+        const payloads = normalizeMindMapArchive(objects).map(object => JSON.stringify(object));
+        const columnLayouts = options?.tableFields && new Map(options.tableFields.map(({ objectId, ...layout }) => [objectId, layout]));
+        const board = boardWithObjects(userId, name, payloads, { ...options, columnLayouts });
+        if (options?.timelineMilestones !== undefined) {
+          timelineMilestones.restoreSnapshot(board.id, JSON.stringify(options.timelineMilestones));
+        }
+        if (requestId) statement.recordBoardImport.run(userId, requestId, digest, board.id);
+        return board;
+      });
+    },
+    importBoardBatch(userId, inputs, { spaceId, requestId }) {
+      return writeBoardBatchImport(userId, inputs, { spaceId, requestId, digest: boardBatchImportDigest(inputs, spaceId) });
+    },
+    importPreparedBoardBatch(userId, sessionHash, { inputs, spaceId, requestId, digest }, principal) {
+      const scopedPrincipal = principal?.sessionHash === sessionHash ? principal : undefined;
+      return writeBoardBatchImport(userId, inputs, { spaceId, requestId, digest, sessionHash: sessionHash ?? null, principal: scopedPrincipal });
+    },
+    importStagedBoardBatch,
+    abandonBoardBatchImport(userId, sessionHash, requestId) {
+      return transaction(() => {
+        requireCurrentSession(userId, sessionHash, Date.now());
+        return importStaging.abandon(userId, requestId);
+      });
+    },
+    pruneExpiredBoardBatchImports() {
+      return importStaging.hasExpired() && transaction(() => importStaging.prune());
+    },
+    access,
+    members,
+    facilitatorLock(boardId, userId, objectId, principal, change, editorDraftScopes) {
+      return transaction(() => {
+        requireFacilitatorLockPrincipal(userId, principal);
+        requireCurrentSession(userId, principal.sessionHash, Date.now());
+        const board = requireBoardWithSso(boardId, userId, change ? role => role === 'owner' : canEdit, principal);
+        const owner = board.role === 'owner';
+        if (owner && board.owner_id !== userId) throw forbidden();
+        if (!owner && (!board.draft_scope || !Array.isArray(editorDraftScopes)
+            || editorDraftScopes.length !== 1 || editorDraftScopes[0] !== board.draft_scope)) {
+          throw new RequestError(403, 'write_scope_changed', 'Les droits d’édition ont changé. Rouvrez le tableau.');
+        }
+        if (privateWorkshop.isActive(boardId)) {
+          throw new RequestError(409, 'facilitator_lock_private_workshop', 'Terminez l’atelier privé avant de gérer ce verrou.');
+        }
+        const read = () => facilitatorLocks.state(boardId, objectId, statement.objectById.get(boardId, objectId));
+        if (!change) {
+          const state = read();
+          return owner ? state : { ordinaryUnlockAllowed: state.mode === 'ordinary' };
+        }
+        const { operationId, draftScope, expectedGeneration, expectedToken, mode } = change;
+        if (!board.draft_scope || draftScope !== board.draft_scope) {
+          throw new RequestError(403, 'write_scope_changed', 'Les droits d’édition ont changé. Rouvrez le tableau.');
+        }
+        const requestHash = createHash('sha256').update(JSON.stringify([objectId, draftScope, expectedGeneration, expectedToken, mode])).digest('hex');
+        const previous = statement.operationById.get(boardId, userId, operationId, draftScope, operationId);
+        if (previous) {
+          if (previous.code || JSON.parse(previous.payload).facilitatorLockRequestHash !== requestHash) {
+            throw new RequestError(409, 'operation_id_conflict', 'Cet identifiant désigne déjà une autre opération.');
+          }
+          return { revision: previous.revision };
+        }
+        const state = read();
+        facilitatorLocks.requireTransition(state, change);
+        const locked = mode === 'facilitator';
+        if (!locked) facilitatorLocks.release(boardId, objectId, state);
+        const op = operationInput({ id: operationId, kind: 'update', objectId, patch: { locked } });
+        const revision = board.revision + 1;
+        const time = revisionTime();
+        writeOperation(boardId, userId, op, operationSignature({ ...op, facilitatorLockRequestHash: requestHash }), revision, time);
+        if (locked) facilitatorLocks.place(boardId, objectId, state.generation);
+        statement.updateRevision.run(revision, time, boardId);
+        requireCurrentSession(userId, principal.sessionHash, Date.now());
+        requireOrganizationSso(board.organization_id, userId, principal);
+        return { revision, commit: { op, revision, userId } };
+      }, change ? 'IMMEDIATE' : 'DEFERRED');
+    },
+    tableSharedView(boardId, userId, objectId, generation, principal, change) {
+      return transaction(() => {
+        requireCurrentSession(userId, principal.sessionHash, Date.now());
+        const board = requireBoardWithSso(boardId, userId, change ? role => role === 'owner' : undefined, principal);
+        requireReplication(board);
+        if (privateWorkshop.isActive(boardId)) {
+          throw new RequestError(409, 'shared_table_view_private_workshop', 'Terminez l’atelier privé avant d’utiliser une vue partagée.');
+        }
+        const row = statement.objectById.get(boardId, objectId);
+        const object = row && !row.deleted ? JSON.parse(row.payload) : null;
+        if (object?.type !== 'table' || boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)) {
+          throw new RequestError(404, 'table_not_found', 'Grille d’origine introuvable.');
+        }
+        if (row.created_revision !== generation) {
+          throw new RequestError(409, 'shared_table_view_generation', 'La grille a été remplacée. Rouvrez-la.');
+        }
+        if (change) {
+          if (change.draftScope !== board.draft_scope) {
+            throw new RequestError(403, 'write_scope_changed', 'Les droits d’édition ont changé. Rouvrez le tableau.');
+          }
+          if (object.locked) throw new RequestError(409, 'shared_table_view_locked', 'Déverrouillez la grille avant de modifier sa vue partagée.');
+        }
+        const { fields } = tableFields.read(boardId, objectId, generation, object.text);
+        return tableSharedViews.state(board, objectId, generation, fields, change);
+      }, change ? 'IMMEDIATE' : 'DEFERRED');
+    },
+    readTableFields(boardId, userId, objectId, principal) {
+      return transaction(() => {
+        const board = requireBoard(boardId, userId);
+        requireOrganizationSso(board.organization_id, userId, principal);
+        const row = statement.objectById.get(boardId, objectId);
+        const object = row && !row.deleted ? JSON.parse(row.payload) : null;
+        if (object?.type !== 'table') throw new RequestError(404, 'table_not_found', 'Grille introuvable.');
+        return tableFields.read(boardId, objectId, row.created_revision, object.text);
+      }, 'DEFERRED');
+    },
+    publishedDocumentExport(boardId, userId, objectId, principal, validator) {
+      return transaction(() => {
+        requireCurrentSession(userId, principal.sessionHash, Date.now());
+        const board = requireBoardWithSso(boardId, userId, undefined, principal);
+        requireReplication(board);
+        if (privateWorkshop.isActive(boardId)) {
+          throw new RequestError(409, 'document_export_private_workshop', 'Terminez le tour privé avant d’exporter le document.');
+        }
+        const row = statement.objectById.get(boardId, objectId);
+        if (!row || row.deleted) throw missingObject();
+        const object = JSON.parse(row.payload);
+        if (object.type !== 'document' || !decodeBoardDocument(object.text)) throw missingObject();
+
+        const digest = createHash('sha256').update(JSON.stringify([
+          'published-document-export/1', boardId, board.draft_scope, objectId, row.created_revision,
+          userId, principal.sessionHash, object.text,
+        ])).digest('hex');
+        const etag = '"document-' + digest + '"';
+        if (validator) {
+          if (validator !== etag) {
+            throw new RequestError(412, 'document_export_changed', 'Le document publié a changé. Relancez son export.');
+          }
+          return { revision: board.revision };
+        }
+        return { text: object.text, etag };
+      }, 'DEFERRED');
+    },
+    nativeArchiveScene(boardId, userId, principal) {
+      return transaction(() => {
+        const board = requireBoard(boardId, userId);
+        requireOrganizationSso(board.organization_id, userId, principal);
+        requireReplication(board);
+        const objects = snapshotObjects(board).map(object => detachVideoAttachment(stripCardAssignee(object)));
+        const layouts = tableFields.active(boardId);
+        return { revision: board.revision, objects,
+          ...portableTableFields(Array.from(layouts, ([objectId, layout]) => ({ objectId, ...layout }))) };
+      }, 'DEFERRED');
+    },
+    organizationSsoActive: Boolean(organizationSsoGate),
+    snapshot(boardId, userId, options, principal) {
+      return transaction(() => {
+        const board = requireBoard(boardId, userId);
+        requireOrganizationSso(board.organization_id, userId, principal);
+        return readSnapshot(boardId, userId, board, options);
+      }, 'DEFERRED');
+    },
+    liveAdmission(boardId, principal) {
+      return transaction(() => {
+        const userId = principal.accountId;
+        const board = requireBoard(boardId, userId);
+        const ssoLease = requireOrganizationSso(board.organization_id, userId, principal);
+        return { ssoLease, snapshot: readSnapshot(boardId, userId, board, { includeWorkshopTimer: true }) };
+      }, 'DEFERRED');
+    },
+    liveAccess(boardId, principal) {
+      return transaction(() => {
+        const userId = principal.accountId;
+        const board = access(boardId, userId);
+        return board ? { board, ssoLease: requireOrganizationSso(board.organization_id, userId, principal) } : null;
+      }, 'DEFERRED');
+    },
+    mayReceiveBoardHint(boardId, principal) {
+      if (!organizationSsoGate) return true;
+      if (!boardId || !principal) return false;
+      return transaction(() => {
+        const scope = statement.notificationBoardScope.get(boardId);
+        return Boolean(scope && organizationSsoGate.check(scope.organization_id, principal).allowed);
+      }, 'DEFERRED');
+    },
+    syncedCopies: {
+      table(boardId, userId, objectId, principal, includePresentation = false) {
+        return transaction(() => {
+          if (includePresentation) requireCurrentSession(userId, principal.sessionHash, Date.now());
+          const board = requireBoard(boardId, userId);
+          const requireSso = syncedCopySso(userId, principal);
+          const ssoLease = requireSso(board);
+          const origin = syncedTable(board, userId, objectId, requireSso);
+          const { table } = origin;
+          if (includePresentation && table.adjustable && table.columnFields.fields) {
+            table.savedPresentation = syncedTablePresentation(board, objectId, origin);
+          }
+          return { table, ssoLease };
+        }, 'DEFERRED');
+      },
+      setTablePresentation(boardId, userId, sessionHash, objectId, change, principal) {
+        return transaction(() => {
+          requireCurrentSession(userId, sessionHash, Date.now());
+          const board = requireWriteBoard(boardId, userId, change.draftScope);
+          if (board.role !== 'owner') throw forbidden();
+          const requireSso = syncedCopySso(userId, principal);
+          const ssoLease = requireSso(board);
+          const origin = syncedTable(board, userId, objectId, requireSso);
+          if (!origin.table.adjustable) throw forbidden();
+          if (!origin.table.columnFields.fields) throw tableFieldsChanged();
+          return { savedPresentation: syncedTablePresentation(board, objectId, origin, change), ssoLease };
+        });
+      },
+      editTable(boardId, userId, sessionHash, objectId, { id, draftScope, expectedText, expectedTableFields, text }, principal) {
+        return transaction(() => {
+          const time = revisionTime();
+          requireCurrentSession(userId, sessionHash, Date.now());
+          const board = requireWriteBoard(boardId, userId, draftScope);
+          const requireSso = syncedCopySso(userId, principal);
+          const ssoLease = requireSso(board);
+          const { table, source, sourceObjectId, generation, copyGeneration, locked } = syncedTable(board, userId, objectId, requireSso);
+          requireReplication(board);
+          if (!canEdit(source.role) || !source.draft_scope) throw forbidden();
+          if (locked) throw new RequestError(409, 'object_locked', 'La grille ou sa copie est verrouillée.');
+          const digest = createHash('sha256').update(JSON.stringify([
+            boardId, objectId, copyGeneration, draftScope, source.id, sourceObjectId, generation, source.draft_scope,
+            expectedText, expectedTableFields, text,
+          ])).digest('hex');
+          const conflict = () => new RequestError(409, 'operation_id_conflict', 'Cet identifiant désigne déjà une autre opération.');
+          const receipt = boardSyncedCopies.tableEditReceipt(userId, id);
+          if (receipt) {
+            if (receipt.digest !== digest) throw conflict();
+            return { table, revision: receipt.revision, ssoLease };
+          }
+
+          if (table.text !== expectedText) throw textChanged();
+          if (!sameTableFieldState(table.columnFields, expectedTableFields)) throw tableFieldsChanged();
+          validateSyncedTableEditText(expectedText, text);
+          const op = operationInput({
+            id, kind: 'update', objectId: sourceObjectId, expectedText, expectedTableFields,
+            patch: { text, tableFields: table.columnFields.fields,
+              ...(table.columnFields.rowLayout && { tableRowLayout: table.columnFields.rowLayout }) },
+          });
+          const { payload, previous } = operationEntry(source.id, userId, op, source.draft_scope);
+          if (previous) throw conflict();
+          const revision = source.revision + 1;
+          const changes = writeOperation(source.id, userId, op, payload, revision, time);
+          statement.updateRevision.run(revision, time, source.id);
+          boardSyncedCopies.recordTableEdit(userId, id, boardId, objectId, digest, revision);
+          return {
+            table: { ...table, text, columnFields: changes.tableFields }, revision, sourceBoardId: source.id, ssoLease,
+            commit: { op: { id, kind: 'update', objectId: sourceObjectId, patch: { text } }, revision, userId, tableFields: changes.tableFields },
+          };
+        });
+      },
+      relatedBoards(changedBoardId, activeBoards) {
+        return boardSyncedCopies.relatedBoards(changedBoardId, activeBoards);
+      },
+      navigation(boardId, userId, objectId, cursor, principal) {
+        return transaction(() => {
+          const board = requireBoard(boardId, userId);
+          const requireSso = syncedCopySso(userId, principal);
+          const ssoLease = requireSso(board);
+          const { source, scope, sourceObjectId, generation } = readableSyncedOriginal(board, userId, objectId, requireSso);
+          const items = boardSyncedCopies.navigation({ ...cursor, ...scope, userId,
+            sourceBoardId: source.id, sourceObjectId, generation });
+          return { original: { boardId: source.id, boardName: source.name, objectId: sourceObjectId }, ...items, ...(ssoLease && { ssoLease }) };
+        }, 'DEFERRED');
+      },
+      read(boardId, userId, validator, compact, frameVersion, principal) {
+        return transaction(() => {
+          const board = requireBoard(boardId, userId);
+          const requireSso = syncedCopySso(userId, principal);
+          const ssoLease = requireSso(board);
+          const rows = boardSyncedCopies.rows(boardId, userId);
+          const sourceBoards = new Set(rows.filter(row => row.sourceAvailable).map(row => row.sourceBoardId));
+          const origins = new Map();
+          if (sourceBoards.size) {
+            for (const source of statement.linkedCopySourcesByUser.all(JSON.stringify([...sourceBoards]), userId)) {
+              const scope = syncedCopyScope(source, board);
+              if (scope) {
+                requireSso(source);
+                origins.set(source.id, { ...scope, revision: source.revision, role: source.role });
+              }
+            }
+          }
+          if (board.organization_id && origins.size) {
+            const classify = new Set();
+            for (const [id, origin] of origins) if (origin.role !== 'owner') classify.add(id);
+            if (classify.size) {
+              const classified = new Map(boardClassification.labelsForActiveBoards(board.organization_id, classify)
+                .map(({ boardId, label }) => [boardId, label]));
+              for (const id of classify) {
+                if (!classified.has(id) || classified.get(id)?.restrictReplication === true) origins.delete(id);
+              }
+            }
+          }
+          const visible = rows.map(row => {
+            const { id, sourceBoardId } = row;
+            if (!row.sourceAvailable) return { id, origin: null };
+            const origin = origins.get(sourceBoardId);
+            if (!origin || origin.organizationId !== row.organizationId || origin.personalOwnerId !== row.personalOwnerId) return { id, origin: null };
+            const { revision, ...accessScope } = origin;
+            const version = row.sourceVersion === null ? ['board', revision] : ['scalar', row.sourceVersion];
+            return { id, origin: accessScope, version, sourceBoardId, sourceObjectId: row.sourceObjectId, generation: row.sourceGeneration };
+          });
+          const rankIds = frameVersion === '3';
+          const drawings = rankIds || frameVersion === '2';
+          const variant = rankIds ? 'linked-copy-projection/frames-v3' : drawings ? 'linked-copy-projection/frames-v2'
+            : frameVersion ? 'linked-copy-projection/frames' : compact ? 'linked-copy-projection/compact' : 'linked-copy-projection/v1';
+          const basis = [variant, userId, boardId, board.role, board.draft_scope, board.organization_id, visible];
+          const digest = createHmac('sha256', syncedCopyValidatorKey).update(JSON.stringify(basis)).digest('hex');
+          const etag = `"linked-${digest}"`;
+          if (validator === etag) return { etag, ...(ssoLease && { ssoLease }) };
+          const originsWithContent = new Map();
+          const materials = [];
+          let projectedFrames = 0;
+          let frameBytes = 0;
+          function frameContent(boardId, original, content) {
+            const available = Math.min(syncedFrameLimits.perFrameBytes, syncedFrameLimits.totalBytes - frameBytes);
+            if (++projectedFrames > syncedFrameLimits.origins || available < 2) {
+              return { ...content, framePreview: { width: original.w, height: original.h } };
+            }
+            const descendants = frameHierarchy.publishedDescendants(boardId, original);
+            const { preview, bytes } = syncedFramePreview(original, descendants, available, child => {
+              if (boardSyncedCopies.isLinked(boardId, child.id, child.generation)) return null;
+              return boardSyncedCopies.sourcePayload(boardId, child.id, child.generation);
+            }, drawings, rankIds);
+            frameBytes += bytes;
+            return { ...content, framePreview: preview };
+          }
+          const copies = visible.map(({ id, origin, sourceBoardId, sourceObjectId, generation }) => {
+            if (!origin) return { id };
+            const key = JSON.stringify([sourceBoardId, sourceObjectId, generation]);
+            if (!originsWithContent.has(key)) {
+              const raw = boardSyncedCopies.sourcePayload(sourceBoardId, sourceObjectId, generation);
+              const original = raw ? JSON.parse(raw) : null;
+              const content = syncedCopyContent(original);
+              const projected = content?.type === 'frame'
+                ? (frameVersion ? frameContent(sourceBoardId, original, content) : null) : content;
+              const body = projected ? { content: projected, source: { boardId: sourceBoardId, objectId: sourceObjectId } } : null;
+              originsWithContent.set(key, content ? { body, index: materials.length } : null);
+              if (body && compact) materials.push(body);
+            }
+            const material = originsWithContent.get(key);
+            if (!material?.body) return { id };
+            return compact ? { id, material: material.index } : { id, ...material.body };
+          });
+          const valid = [...originsWithContent.values()].every(Boolean);
+          return { etag: valid ? etag : undefined, copies, ...(compact && { materials }), ...(ssoLease && { ssoLease }) };
+        }, 'DEFERRED');
+      },
+      create(boardId, userId, input, principal) {
+        const { id, sourceBoardId, sourceObjectId, draftScope, x, y } = input;
+        const digest = createHash('sha256').update(signature([sourceBoardId, sourceObjectId, x, y])).digest('hex');
+        return transaction(() => {
+          const board = requireWriteBoard(boardId, userId, draftScope);
+          const requireSso = syncedCopySso(userId, principal);
+          requireSso(board);
+          const source = requireBoard(sourceBoardId, userId, canEdit);
+          const scope = syncedCopyScope(source, board);
+          if (!scope) throw unavailableSyncSource(404);
+          requireSso(source);
+          if (replicationRestricted(source)) {
+            throw new RequestError(403, 'board_replication_restricted', 'La classification réserve la copie au propriétaire du tableau d’origine.');
+          }
+          const previous = boardSyncedCopies.find(boardId, id);
+          if (previous) {
+            if (previous.actorId !== userId || previous.digest !== digest) {
+              throw new RequestError(409, 'synced_copy_request_changed', 'Cette tentative désigne déjà une autre copie liée.');
+            }
+            return { copyId: id, revision: previous.revision, commit: null };
+          }
+          const original = statement.objectById.get(sourceBoardId, sourceObjectId);
+          if (!original || original.deleted || boardSyncedCopies.isLinked(sourceBoardId, sourceObjectId, original.created_revision)
+            || !syncedCopyContent(original.payload)) throw unavailableSyncSource();
+          if (statement.objectById.get(boardId, id)) throw new RequestError(409, 'synced_copy_request_changed', 'Cet identifiant est déjà utilisé.');
+          if (boardSyncedCopies.activeCount(boardId) >= maximumSyncedCopies) {
+            throw new RequestError(409, 'synced_copy_limit', 'Ce tableau contient déjà 200 copies liées.');
+          }
+          const { w, h } = JSON.parse(original.payload);
+          const op = operationInput({ id, kind: 'create', object: {
+            id, type: 'rect', x, y, w: Math.max(w, 36), h: Math.max(h, 28), text: 'Copie liée', fill: '#e6e2f2', stroke: '#7157a6',
+          } });
+          const { payload, previous: previousOperation } = operationEntry(boardId, userId, op, draftScope);
+          if (previousOperation) {
+            throw new RequestError(409, 'synced_copy_request_changed', 'Cet identifiant est déjà utilisé.');
+          }
+          const revision = board.revision + 1;
+          const time = revisionTime();
+          writeOperation(boardId, userId, op, payload, revision, time);
+          boardSyncedCopies.add({ boardId, id, revision, sourceBoardId, sourceObjectId, sourceGeneration: original.created_revision,
+            actorId: userId, digest, ...scope });
+          statement.updateRevision.run(revision, time, boardId);
+          recordBoardEvent(boardId, 'board.synced_copy.created', userId);
+          return { copyId: id, revision, commit: { op, revision, userId } };
+        });
+      },
+    },
+    updateBoardDetails(boardId, userId, patch, principal) {
+      return transaction(() => {
+        const board = requireBoard(boardId, userId, canEdit);
+        if (patch.name !== undefined && board.role !== 'owner') throw forbidden();
+        requireOrganizationSso(board.organization_id, userId, principal);
+        const current = boardDetails.read(boardId);
+        const { name = board.name, description = current.description, status = current.status } = patch;
+        const nameChanged = name !== board.name;
+        const descriptionChanged = description !== current.description;
+        const detailsChanged = descriptionChanged || status !== current.status;
+        if (!nameChanged && !detailsChanged) return { board: boardSummary({ ...board, ...current }), changed: false };
+
+        const time = now();
+        statement.updateBoardDetails.run(name, time, boardId);
+        if (detailsChanged) boardDetails.set(boardId, description, status);
+        if (nameChanged || descriptionChanged) librarySearch.setBoard(boardId, name, description);
+        if (nameChanged) recordBoardEvent(boardId, 'board.renamed', userId, { createdAt: time });
+        if (detailsChanged) recordBoardEvent(boardId, 'board.details_changed', userId, { createdAt: time });
+        return { board: boardSummary({ ...board, name, description, status, updated_at: time }), changed: true };
+      });
+    },
+    boardCover(boardId, userId, principal) {
+      return transaction(() => {
+        requireBoardWithSso(boardId, userId, undefined, principal);
+        return boardCovers.get(boardId);
+      }, 'DEFERRED');
+    },
+    classifications: {
+      forOpenBoards(organizationId, boardIds) {
+        return transaction(() => boardClassification.labelsForActiveBoards(organizationId, boardIds), 'DEFERRED');
+      },
+      admin(organizationId, userId, principal) {
+        return transaction(() => {
+          requireOrganizationOwnerWithSso(organizationId, userId, principal);
+          return boardClassification.admin(organizationId);
+        }, 'DEFERRED');
+      },
+      impact(organizationId, userId, expectedVersion, principal) {
+        return transaction(() => {
+          requireOrganizationOwnerWithSso(organizationId, userId, principal);
+          return boardClassification.impact(organizationId, expectedVersion);
+        }, 'DEFERRED');
+      },
+      save(organizationId, userId, expectedVersion, catalog, principal) {
+        return transaction(() => {
+          requireOrganizationOwnerWithSso(organizationId, userId, principal);
+          return boardClassification.save(organizationId, expectedVersion, catalog);
+        });
+      },
+      publish(organizationId, userId, expectedVersion, principal) {
+        return transaction(() => {
+          requireOrganizationOwnerWithSso(organizationId, userId, principal);
+          const result = boardClassification.publish(organizationId, expectedVersion);
+          if (result.publishedChanged) {
+            discoverySchedule.refresh(organizationId);
+            organizationAudit.record(organizationId, { type: 'organization.classification.published', actorId: userId });
+          }
+          return result;
+        });
+      },
+      discard(organizationId, userId, expectedVersion, principal) {
+        return transaction(() => {
+          requireOrganizationOwnerWithSso(organizationId, userId, principal);
+          return boardClassification.discard(organizationId, expectedVersion);
+        });
+      },
+      read(boardId, userId, principal) {
+        return transaction(() => {
+          const board = requireBoardWithSso(boardId, userId, undefined, principal);
+          const classification = boardClassification.read(boardId, board.organization_id);
+          const canAnalyzeDiscovery = board.organization_id && canEdit(board.role) && organizations.isOwner(board.organization_id, userId);
+          return { classification, ...(canAnalyzeDiscovery && { canAnalyzeDiscovery: true }) };
+        }, 'DEFERRED');
+      },
+      spaceDefault(spaceId, userId, principal) {
+        return transaction(() => {
+          const organizationId = organizations.organizationForOwnedSpace(spaceId, userId, principal);
+          return boardClassification.spaceDefault(spaceId, organizationId);
+        }, 'DEFERRED');
+      },
+      setSpaceDefault(spaceId, userId, input, principal) {
+        return transaction(() => {
+          const organizationId = organizations.organizationForOwnedSpace(spaceId, userId, principal);
+          const { classification, changed, previous, label } = boardClassification.setSpaceDefault(spaceId, organizationId, input);
+          if (changed) organizationAudit.record(organizationId, {
+            type: 'space.classification.default_changed', actorId: userId, spaceId,
+            classification: { previous: classificationIdentity(previous), label: classificationIdentity(label), reason: null },
+          });
+          return classification;
+        });
+      },
+      assign(boardId, userId, scope, input, principal) {
+        return transaction(() => {
+          const board = requireWriteBoardWithSso(boardId, userId, scope, principal);
+          const result = boardClassification.assign(boardId, board.organization_id, input);
+          if (board.role !== 'owner' && result.previous?.restrictReplication && !result.label?.restrictReplication) {
+            throw new RequestError(403, 'classification_replication_protected', 'Le propriétaire du tableau doit confirmer un niveau qui lève la restriction de réplication.');
+          }
+          if (result.changed) {
+            const basis = currentAutomaticBasis.get(boardId, board.organization_id);
+            if (basis?.enabled === 1) rememberManual.run(boardId, board.organization_id, basisKey(basis));
+            recordBoardEvent(boardId, 'board.classification.changed', userId, {
+              classification: { previous: classificationIdentity(result.previous), label: classificationIdentity(result.label), reason: result.reason },
+            });
+          }
+          return result;
+        });
+      },
+    },
+    changeBoardCover(boardId, userId, scope, expectedTag, bytes, principal) {
+      return transaction(() => {
+        const board = requireWriteBoardWithSso(boardId, userId, scope, principal);
+        if (board.role !== 'owner') throw forbidden();
+        const result = bytes === null ? boardCovers.clear(boardId, expectedTag) : boardCovers.set(boardId, expectedTag, bytes);
+        if (result.changed) recordBoardEvent(boardId, 'board.details_changed', userId, { createdAt: now() });
+        return result;
+      });
+    },
+    boardMoveDestinations(boardId, userId, sessionHash, principal) {
+      return transaction(() => {
+        const board = ownedBoardForMove(boardId, userId, sessionHash, Date.now(), undefined, principal);
+        return organizations.boardMoveDestinations(board, userId);
+      }, 'DEFERRED');
+    },
+    previewBoardMove(boardId, userId, sessionHash, { destinationSpaceId, draftScope }, principal) {
+      return transaction(() => {
+        const time = Date.now();
+        const board = ownedBoardForMove(boardId, userId, sessionHash, time, draftScope, principal);
+        const destination = organizations.boardMoveTarget(board, userId, destinationSpaceId);
+        if (destination.id === board.space_id) throw boardSpaceMoveChanged();
+        const binding = boardMoveBinding(board, userId, sessionHash, destination.id);
+        const version = spaceMoveReceipts.read(boardId)?.version ?? 0;
+        const { plan, basis, classification, invitationsToExpire } = inspectBoardMove(board, destination, binding, version, time);
+        return { source: plan.source, destination, access: boardSpaceMoveImpact(plan.rows, roleLevels), classification,
+          invitationsToExpire, destinationActiveBoards: plan.destinationActiveBoards, destinationBoardLimit: plan.destinationBoardLimit,
+          canMove: plan.destinationActiveBoards < plan.destinationBoardLimit, ...spaceMoveReceipts.issue(time, basis) };
+      }, 'DEFERRED');
+    },
+    moveBoard(boardId, userId, sessionHash, { destinationSpaceId, draftScope, previewToken }, principal) {
+      return transaction(() => {
+        const time = Date.now();
+        const board = ownedBoardForMove(boardId, userId, sessionHash, time, draftScope, principal);
+        const destination = organizations.boardMoveTarget(board, userId, destinationSpaceId);
+        const binding = boardMoveBinding(board, userId, sessionHash, destination.id);
+        const previous = spaceMoveReceipts.read(boardId);
+        if (destination.id === board.space_id) {
+          if (!spaceMoveReceipts.matches(previous, time, previewToken, binding)) throw boardSpaceMoveChanged();
+          return { board: boardSummary(board), changed: false };
+        }
+        const { plan, basis } = inspectBoardMove(board, destination, binding, previous?.version ?? 0, time);
+        const expires = spaceMoveReceipts.verify(time, previewToken, basis);
+        const changes = organizations.moveBoardSpace(board, destination, plan);
+        expireBoardInvites.run(boardId);
+        spaceMoveReceipts.record(boardId, expires, previewToken, binding);
+        recordBoardEvent(boardId, 'board.moved', userId, { previousSpaceId: plan.source.id, createdAt: new Date(time).toISOString() });
+        const moved = requireBoardWithSso(boardId, userId, undefined, principal);
+        return { board: boardSummary(moved), changed: true, ...changes };
+      });
+    },
+    transferOwnership(boardId, actorId, targetId, principal) {
+      return transaction(() => {
+        const board = requireBoardWithSso(boardId, actorId, (role) => role === 'owner', principal);
+        if (board.owner_id !== actorId) throw forbidden();
+        if (actorId === targetId) {
+          return { board: boardSummary(board), members: members(boardId, actorId, board.role), changed: false };
+        }
+        const target = access(boardId, targetId);
+        if (!target || !organizations.canJoinBoard(boardId, targetId)) {
+          throw new RequestError(404, 'board_member_not_found', 'Membre du tableau introuvable.');
+        }
+        if (frameStages.hasPreparedBoard(boardId)) {
+          throw new RequestError(409, 'frame_stage_transfer_blocked', 'Révélez ou effacez les préparations privées avant de transmettre ce tableau.');
+        }
+
+        const time = now();
+        statement.demoteOwner.run(boardId, actorId);
+        updateMembership(boardId, actorId, 'editor');
+        projectMember(boardId, targetId, 'owner');
+        statement.updateOwner.run(targetId, time, boardId);
+        expireBoardInvites.run(boardId);
+        visitorLinks.revokeBoard(boardId);
+        activityAudience.revokeBoard(boardId);
+        statement.recordOwnershipTransfer.run(boardId, actorId, targetId, time);
+        recordBoardEvent(boardId, 'board.ownership.transferred', actorId, {
+          subjectId: targetId, previousRole: target.role, role: 'owner', createdAt: time,
+        });
+
+        const updated = requireBoard(boardId, actorId);
+        return { board: boardSummary(updated), members: members(boardId, actorId, updated.role), changed: true };
+      });
+    },
+    archiveBoard(boardId, userId, principal) {
+      return transaction(() => {
+        const board = requireBoard(boardId, userId, (role) => role === 'owner');
+        if (board.owner_id !== userId) throw forbidden();
+        requireOrganizationSso(board.organization_id, userId, principal);
+        facilitatorLocks.requireArchiveAllowed(boardId);
+        const archivedAt = archiveNow();
+        const time = new Date(archivedAt).toISOString();
+        const assignmentRecipients = notifications.cardAssignmentBoardRecipients(boardId);
+        statement.archiveBoard.run(time, boardId);
+        boardGroupGrants.clearBoard(boardId);
+        boardArchive.mark(boardId, userId, archivedAt);
+        librarySearch.removeBoard(boardId);
+        deletedObjects.clearBoard(boardId);
+        const recipients = clearArchivedBoardState(boardId);
+        recordBoardEvent(boardId, 'board.archived', userId, { createdAt: time });
+        return assignmentRecipients.length ? [...new Set([...recipients, ...assignmentRecipients])] : recipients;
+      });
+    },
+    restoreArchivedBoard(boardId, userId, principal) {
+      return transaction(() => {
+        const restoredAt = archiveNow();
+        const board = boardArchive.find(boardId, userId, restoredAt);
+        if (!board) throw missingBoard();
+        requireOrganizationSso(board.organization_id, userId, principal);
+        if (board.organization_id) {
+          const { labelId, labels, automatic } = boardClassification.read(boardId, board.organization_id);
+          if ([labelId, automatic?.baseLabelId].some(id => id != null && !labels.some(label => label.id === id))) throw missingBoard();
+        }
+
+        const time = new Date(restoredAt).toISOString();
+        organizations.preparePrivateRestore(boardId, userId);
+        clearArchivedBoardState(boardId);
+        deletedObjects.clearBoard(boardId);
+        statement.removeBoardGuests.run(boardId, userId);
+        statement.restoreBoard.run(time, boardId);
+        projectMember(boardId, userId, 'owner');
+        const restored = boardSummary(requireBoard(boardId, userId));
+        librarySearch.restoreBoard(boardId, restored.name, restored.description);
+        if (board.organization_id) discoverySchedule.enqueue(boardId, board.organization_id);
+        boardArchive.unmark(boardId);
+        recordBoardEvent(boardId, 'board.restored', userId, { createdAt: time });
+        return restored;
+      });
+    },
+    duplicateBoard(boardId, userId, name, principal) {
+      return transaction(() => {
+        const source = requireBoardWithSso(boardId, userId, (role) => role === 'owner', principal);
+        const copyName = name ?? `${source.name.slice(0, 111)} (copie)`;
+        const payloads = statement.boardObjects.all(boardId).map(({ payload }) => payload);
+        const copy = boardWithObjects(userId, copyName, payloads, {
+          thumbnailColor: source.thumbnail_color, organizationId: source.organization_id,
+          auditType: 'board.duplicated', details: boardDetails.read(boardId),
+          background: boardAppearance.read(boardId), copyAttachmentsFrom: boardId,
+          classificationSourceId: boardId, columnLayouts: tableFields.active(boardId),
+        });
+        presentationSequences.copy(boardId, copy.id);
+        timelineMilestones.copy(boardId, copy.id);
+        requireOrganizationSso(source.organization_id, userId, principal);
+        return copy;
+      });
+    },
+    grant(boardId, userId, email, role, principal) {
+      return transaction(() => {
+        requireBoardWithSso(boardId, userId, (value) => value === 'owner', principal);
+        const member = statement.userByEmail.get(email);
+        if (!member || !organizations.canJoinBoard(boardId, member.id)) {
+          throw new RequestError(404, 'user_not_found', 'Aucun compte accessible ne correspond à cette adresse.');
+        }
+        if (member.id === userId) throw forbidden();
+        updateMembership(boardId, member.id, role, { auditActorId: userId });
+        return members(boardId, userId, 'owner');
+      });
+    },
+    createInvite(boardId, userId, role, tokenHash, expiresAt, principal) {
+      return transaction(() => {
+        requireBoardWithSso(boardId, userId, (value) => value === 'owner', principal);
+        clearInvites.run(Date.now());
+        if (inviteCount.get(boardId).count >= 50) throw new RequestError(409, 'invite_limit', 'Ce tableau a déjà 50 invitations actives.');
+        insertInvite.run(tokenHash, boardId, role, expiresAt);
+        recordBoardEvent(boardId, 'board.invite.created', userId, { role });
+      });
+    },
+    redeemInvite(tokenHash, userId, principal) {
+      return transaction(() => {
+        const invite = findInvite.get(tokenHash, Date.now());
+        if (!invite || !organizations.canJoinBoard(invite.board_id, userId)) {
+          throw new RequestError(404, 'invite_unavailable', 'Cette invitation a expiré ou a déjà été utilisée.');
+        }
+        const placement = organizations.boardScope(invite.board_id);
+        requireOrganizationSso(placement?.organization_id ?? null, userId, principal);
+        const member = access(invite.board_id, userId);
+        if (placement) {
+          if (member?.role !== 'owner') {
+            updateMembership(invite.board_id, userId, invite.role, { preserveStronger: true, auditActorId: userId });
+          }
+        } else if (!member || roleLevels.get(member.role) < roleLevels.get(invite.role)) {
+          updateMembership(invite.board_id, userId, invite.role);
+        }
+        useInvite.run(tokenHash);
+        const updated = access(invite.board_id, userId);
+        recordBoardEvent(invite.board_id, 'board.invite.redeemed', userId, {
+          subjectId: userId, previousRole: member?.role, role: updated.role,
+        });
+        return boardSummary(updated);
+      });
+    },
+    revoke(boardId, userId, email, principal) {
+      return transaction(() => {
+        requireBoardWithSso(boardId, userId, (role) => role === 'owner', principal);
+        const member = statement.userByEmail.get(email);
+        if (member?.id === userId) throw forbidden();
+        const notified = member && organizations.canJoinBoard(boardId, member.id)
+          && updateMembership(boardId, member.id, null, { auditActorId: userId }).notificationsChanged;
+        return { members: members(boardId, userId, 'owner'), notificationRecipients: notified ? [member.id] : [] };
+      });
+    },
+    canGroupCanvasOperation,
+    setCanvasWriteBarrier(flush) { flushCanvasWritesBeforeTransaction = flush; },
+    commitCanvasOperations(requests) {
+      if (requests.length < 1 || requests.length > 32) throw new RangeError('1–32 canvas operations expected');
+      return transaction(() => independentWrites(requests.map(({ boardId, userId, sessionHash, operation, scope, principal }) => () => {
+        requireCurrentSession(userId, sessionHash, Date.now());
+        if (organizationSsoGate && (principal?.accountId !== userId || principal?.sessionHash !== sessionHash)) {
+          throw new RequestError(403, 'organization_sso_required',
+            'Vérifiez votre identité d’organisation pour accéder à cette ressource.');
+        }
+        const board = requireWriteBoardWithSso(boardId, userId, scope, principal);
+        if (!canGroupCanvasOperation(boardId, operation)) throw invalid('La note ne peut plus recevoir cette écriture groupée.');
+        return applyOperationWithinTransaction(board, userId, operation, scope);
+      })));
+    },
+    applyOperation(boardId, userId, operation, scope, principal) {
+      const result = transaction(() => applyOperationWithinTransaction(
+        requireWriteBoardWithSso(boardId, userId, scope, principal), userId, operation, scope));
+      if (result.rejection) throw result.rejection;
+      return result;
+    },
+    applyDiagramMove: applyCurrentSessionOperation,
+    applyDocumentMerge: applyCurrentSessionOperation,
+    applyOperationBatch(boardId, userId, operations, id, scope, principal) {
+      const result = transaction(() => {
+        const board = requireWriteBoard(boardId, userId, scope);
+        requireOrganizationSso(board.organization_id, userId, principal);
+        return writeOperationBatch(board, userId, operations, id, scope);
+      });
+      if (result.rejection) throw result.rejection;
+      return result;
+    },
+    applyConnectedShapeBatch(boardId, userId, operations, id, scope, principal, connectedShape) {
+      const result = transaction(() => {
+        const board = requireWriteBoardWithSso(boardId, userId, scope, principal);
+        if (operations.length !== 2 || operations[0].kind !== 'create' || operations[1].kind !== 'create'
+          || operations[1].object.fromId !== connectedShape.sourceId || operations[1].object.toId !== operations[0].object.id) {
+          throw invalid('Cette action exige exactement une nouvelle forme et son connecteur.');
+        }
+        return writeOperationBatch(board, userId, operations, id, scope, connectedShape);
+      });
+      if (result.rejection) throw result.rejection;
+      return result;
+    },
+    previewNoteCluster(boardId, userId, sessionHash, input, principal) {
+      return transaction(() => {
+        const time = Date.now();
+        const { authorization } = requireNoteClusterContext(boardId, userId, sessionHash, input.draftScope, time, principal);
+        if (statement.objectById.get(boardId, input.requestId)) throw noteClusterChanged();
+        const selection = clusterSelection(boardId, input.noteIds);
+        const { frame } = planNoteCluster(selection.map(({ object }) => object), { frameId: input.requestId, title: input.title });
+        const token = noteClusterReceipts.issue(time, clusterBinding(boardId, userId, sessionHash, input, selection, authorization));
+        return { frame, noteCount: selection.length, token };
+      }, 'DEFERRED');
+    },
+    applyNoteCluster(boardId, userId, sessionHash, input, principal) {
+      const result = transaction(() => {
+        const time = Date.now();
+        const { board, authorization } = requireNoteClusterContext(boardId, userId, sessionHash, input.draftScope, time, principal);
+        const replay = noteClusterReceipts.replay(boardId, userId, 'apply', input);
+        if (replay) return { receipt: replay, commits: [] };
+        if (statement.objectById.get(boardId, input.requestId)) throw noteClusterChanged();
+        const selection = clusterSelection(boardId, input.noteIds);
+        noteClusterReceipts.verify(time, input.previewToken, clusterBinding(boardId, userId, sessionHash, input, selection, authorization));
+        const { frame } = planNoteCluster(selection.map(({ object }) => object), { frameId: input.requestId, title: input.title });
+        const operations = [{ id: randomUUID(), kind: 'create', object: frame }, ...clusterUpdates(selection, frame.id)];
+        return saveClusterAction(board, userId, 'apply', input, frame, selection, operations);
+      });
+      if (result.rejection) throw result.rejection;
+      return result;
+    },
+    changeNoteClusterHistory(boardId, userId, sessionHash, input, principal) {
+      const result = transaction(() => {
+        const { board } = requireNoteClusterContext(boardId, userId, sessionHash, input.draftScope, Date.now(), principal);
+        const { direction } = input;
+        const replay = noteClusterReceipts.replay(boardId, userId, direction, input);
+        if (replay) return { receipt: replay, commits: [] };
+        const previous = noteClusterReceipts.previous(boardId, userId, input.previousRequestId, input.draftScope);
+        if ((direction === 'redo') !== (previous.action === 'undo')) throw noteClusterChanged();
+        const selection = clusterSelection(boardId, previous.noteIds ?? previous.notes.map(({ id }) => id));
+        const anchors = selection.map(({ anchor }) => anchor);
+        const matches = previous.noteIds ? noteClusterLayoutDigest(anchors) === previous.layoutDigest : signature(anchors) === signature(previous.notes);
+        if (!matches) throw noteClusterChanged();
+
+        if (direction === 'undo') {
+          const { frame } = previous;
+          const row = statement.objectById.get(boardId, frame.id);
+          if (!row || row.deleted || row.created_revision !== previous.receipt.firstRevision ||
+            signature(JSON.parse(row.payload)) !== signature(frame)) throw noteClusterChanged();
+          if (clusterObjectsReferenced(boardId, [frame.id])) {
+            throw new RequestError(409, 'note_cluster_referenced', 'Le cadre est utilisé par un lien, un connecteur ou un commentaire. Retirez cette référence avant d’annuler le regroupement.');
+          }
+          const operations = [...clusterUpdates(selection, null), { id: randomUUID(), kind: 'delete', objectId: frame.id,
+            expectedCreatedRevision: row.created_revision }];
+          return saveClusterAction(board, userId, direction, input, frame, selection, operations);
+        }
+
+        if (statement.objectById.get(boardId, input.requestId)) throw noteClusterChanged();
+        const { frame } = planNoteCluster(selection.map(({ object }) => object), { frameId: input.requestId, title: previous.frame.text });
+        const operations = [{ id: randomUUID(), kind: 'create', object: frame }, ...clusterUpdates(selection, frame.id)];
+        return saveClusterAction(board, userId, direction, input, frame, selection, operations);
+      });
+      if (result.rejection) throw result.rejection;
+      return result;
+    },
+    previewNoteColorClusters(boardId, userId, sessionHash, input, principal) {
+      return transaction(() => {
+        const time = Date.now();
+        const { authorization } = requireNoteClusterContext(boardId, userId, sessionHash, input.draftScope, time, principal);
+        const selection = clusterSelection(boardId, input.noteIds);
+        const { groups, notes } = checkedColorClusterPlan(boardId, selection, input);
+        const dimensions = new Map(selection.map(({ anchor }) => [anchor.id, { w: anchor.w, h: anchor.h }]));
+        const token = noteColorClusterReceipts.issue(time, colorClusterBinding(boardId, userId, sessionHash, input, selection, authorization));
+        return { groups, notes: notes.map(note => ({ ...note, ...dimensions.get(note.id) })), token };
+      }, 'DEFERRED');
+    },
+    applyNoteColorClusters(boardId, userId, sessionHash, input, principal) {
+      const result = transaction(() => {
+        const time = Date.now();
+        const { board, authorization } = requireNoteClusterContext(boardId, userId, sessionHash, input.draftScope, time, principal);
+        const replay = noteColorClusterReceipts.replay(boardId, userId, 'apply', input);
+        if (replay) return { receipt: replay, commits: [] };
+        const selection = clusterSelection(boardId, input.noteIds);
+        noteColorClusterReceipts.verify(time, input.previewToken, colorClusterBinding(boardId, userId, sessionHash, input, selection, authorization));
+        return putNoteColorClusters(board, userId, 'apply', input, selection, checkedColorClusterPlan(boardId, selection, input));
+      });
+      if (result.rejection) throw result.rejection;
+      return result;
+    },
+    changeNoteColorClusterHistory(boardId, userId, sessionHash, input, principal) {
+      const result = transaction(() => {
+        const { board } = requireNoteClusterContext(boardId, userId, sessionHash, input.draftScope, Date.now(), principal);
+        const { direction } = input;
+        const replay = noteColorClusterReceipts.replay(boardId, userId, direction, input);
+        if (replay) return { receipt: replay, commits: [] };
+        const previous = noteColorClusterReceipts.previous(boardId, userId, input.previousRequestId, input.draftScope);
+        if ((direction === 'redo') !== (previous.action === 'undo')) throw noteClusterChanged();
+        const selection = clusterSelection(boardId, previous.original.map(({ id }) => id));
+        if (colorClusterAnchorDigest(selection) !== previous.selectionDigest) throw noteClusterChanged();
+        if (direction === 'undo') return takeNoteColorClustersApart(board, userId, input, selection, previous);
+        if (colorClusterFillDigest(selection) !== previous.fillDigest) throw noteClusterChanged();
+        const titles = previous.groups.map(({ color, frame }) => ({ color, title: frame.text }));
+        const plan = checkedColorClusterPlan(boardId, selection, { requestId: input.requestId, titles });
+        return putNoteColorClusters(board, userId, direction, input, selection, plan);
+      });
+      if (result.rejection) throw result.rejection;
+      return result;
+    },
+    publishAttachmentPages(boardId, userId, sessionHash, scope, fileId, fileVersion, input, principal) {
+      const { requestId } = input;
+      const digest = createHash('sha256').update(JSON.stringify([fileId, fileVersion, input])).digest('hex');
+      const operations = attachmentPageOperations(boardId, userId, input);
+      const objectIds = operations.map(operation => operation.object.id);
+      const changed = () => new RequestError(409, 'attachment_pages_request_changed', 'Cette tentative désigne une autre extraction.');
+      const result = transaction(() => {
+        const session = typeof sessionHash === 'string' ? statement.sessionUser.get(sessionHash, Date.now()) : null;
+        if (session?.id !== userId) throw new RequestError(401, 'unauthorized', 'Connectez-vous pour continuer.');
+        const board = requireAttachmentPageSource(boardId, userId, scope, fileId, fileVersion,
+          principal?.sessionHash === sessionHash ? principal : undefined);
+        const previous = statement.attachmentPageReceipt.get(boardId, requestId);
+        if (previous) {
+          if (previous.actor_id !== userId || previous.request_digest !== digest) throw changed();
+          return { receipt: { objectIds, firstRevision: previous.first_revision, lastRevision: previous.last_revision }, commits: [] };
+        }
+        if (statement.attachmentPageBoardReceipts.get(boardId).count >= attachmentPageReceiptLimits.board
+          || statement.attachmentPageServiceReceipts.get().count >= attachmentPageReceiptLimits.service) {
+          throw new RequestError(409, 'attachment_pages_quota', 'Le nombre maximal d’extractions de pages a été atteint.');
+        }
+        if (objectIds.some(id => statement.objectById.get(boardId, id))) throw changed();
+        const commits = operations.map((op, index) => ({ op, revision: board.revision + index + 1, userId }));
+        if (Buffer.byteLength(JSON.stringify({ type: 'ops', operations: commits })) > atomicLifecycleMessageLimit) throw attachmentPagesTooLarge();
+        // This budget covers active object payloads. Snapshot comments and metadata are additional.
+        const incomingBytes = operations.reduce((bytes, { object }) => bytes + Buffer.byteLength(JSON.stringify(object)) + 1, 0);
+        if (statement.attachmentPageSceneBytes.get(boardId).bytes + incomingBytes > sceneExpansionLimit) {
+          throw new RequestError(413, 'attachment_pages_scene_too_large', 'Le tableau dépasserait sa capacité pour cette extraction. Réduisez la sélection.');
+        }
+        const written = writeOperationBatch(board, userId, operations, `attachment-pages-${requestId}`, scope);
+        if (written.rejection) return written;
+        if (written.duplicate) throw changed();
+        const receipt = { objectIds, firstRevision: written.revisions[0], lastRevision: written.revisions.at(-1) };
+        statement.recordAttachmentPages.run(boardId, requestId, userId, digest, receipt.firstRevision, receipt.lastRevision);
+        return { receipt, commits };
+      });
+      if (result.rejection) throw result.rejection;
+      return result;
+    },
+    exportActivity(boardId, userId, input, principal) {
+      const { activityId, requestId, draftScope, format, x, y } = input;
+      const digest = createHash('sha256').update(JSON.stringify([activityId, format, x, y])).digest('hex');
+      const result = transaction(() => {
+        const board = requireWriteBoardWithSso(boardId, userId, draftScope, principal);
+        const previous = statement.activityExportReceipt.get(boardId, userId, requestId);
+        if (previous) {
+          if (previous.request_digest !== digest) throw new RequestError(409, 'activity_export_request_changed', 'Cette tentative désigne une autre insertion.');
+          return { receipt: JSON.parse(previous.receipt), commits: [] };
+        }
+        const activity = activities.closedResult(boardId, activityId);
+        const operations = materializeActivity(activity, input).map(operationInput);
+        limitActivityExports(boardId, userId, operations.length);
+        if (operations.some(operation => statement.objectById.get(boardId, operation.object.id))) {
+          throw new RequestError(409, 'activity_export_object_exists', 'Les identifiants de ce lot sont déjà utilisés sur ce tableau.');
+        }
+        const written = writeOperationBatch(board, userId, operations, `activity-export-${requestId}`, draftScope);
+        if (written.rejection) return written;
+        if (written.duplicate) throw new RequestError(409, 'activity_export_request_changed', 'Cette tentative correspond déjà à des objets du tableau.');
+        const { revisions } = written;
+        const receipt = { objectIds: operations.map(operation => operation.object.id), firstRevision: revisions[0], lastRevision: revisions.at(-1) };
+        statement.recordActivityExport.run(boardId, userId, requestId, digest, JSON.stringify(receipt));
+        return { receipt, commits: operations.map((op, index) => ({ op, revision: revisions[index], userId })) };
+      });
+      if (result.rejection) throw result.rejection;
+      return result;
+    },
+    history(boardId, userId, deletedOnly = false, principal) {
+      return transaction(() => {
+        const board = requireBoardWithSso(boardId, userId, deletedOnly ? canEdit : undefined, principal);
+        const time = deletedObjects.now();
+        const rows = deletedOnly ? statement.deletedHistory.all(boardId, time) : statement.boardHistory.all(time, boardId);
+        return rows.map(({ revision, payload, created_at, user_id, author_name, anonymous, restorable }) => {
+          const operation = JSON.parse(payload);
+          const identity = anonymous ? anonymousWorkshopIdentity : { userId: user_id, authorName: author_name };
+          return { revision, kind: operation.kind, objectId: operation.objectId ?? operation.object.id,
+            ...identity, createdAt: created_at,
+            ...(canEdit(board.role) && restorable ? { restorable: true } : {}),
+            ...(operation.restoredFromRevision === undefined ? {} : { restoredFromRevision: operation.restoredFromRevision }),
+          };
+        });
+      }, 'DEFERRED');
+    },
+    restoreDeletedObject(boardId, userId, { deletionRevision, operationId, draftScope }, principal) {
+      return transaction(() => {
+        const board = requireWriteBoard(boardId, userId, draftScope);
+        requireOrganizationSso(board.organization_id, userId, principal);
+        const previous = statement.operationById.get(boardId, userId, operationId, draftScope, operationId);
+        if (previous?.code) throw previousRejection(previous.code);
+        if (previous) {
+          const { restoredFromRevision, ...op } = JSON.parse(previous.payload);
+          if (op.kind !== 'create' || restoredFromRevision !== deletionRevision) {
+            throw new RequestError(409, 'operation_id_conflict', 'Cet identifiant désigne déjà une autre opération.');
+          }
+          return { op, revision: previous.revision, userId, duplicate: true };
+        }
+        const saved = deletedObjects.find(boardId, deletionRevision);
+        if (!saved) throw new RequestError(404, 'object_restore_unavailable', 'Cette suppression ne peut plus être récupérée.');
+        const object = stripCardAssignee(boardObjectInput(JSON.parse(saved.payload)));
+        if (object.id !== saved.object_id) throw new Error('Deleted object preimage has an inconsistent id');
+        if (object.frameParentId) {
+          const parent = statement.objectById.get(boardId, object.frameParentId);
+          if (!parent || parent.deleted || parent.created_revision >= deletionRevision) delete object.frameParentId;
+          else {
+            try { frameHierarchy.assign(boardId, object, object.frameParentId); }
+            catch (error) {
+              if (!(error instanceof RequestError) || (!isFrameHierarchyRejection(error.code) && error.code !== 'object_locked')) throw error;
+              delete object.frameParentId;
+            }
+          }
+        }
+        if (object.prototypeTargetId && prototypeTarget(boardId, object.prototypeTargetId)?.type !== 'frame') delete object.prototypeTargetId;
+        const op = { id: operationId, kind: 'create', object };
+        const revision = board.revision + 1;
+        const time = revisionTime();
+        try {
+          writeOperation(boardId, userId, op, signature({ ...op, restoredFromRevision: deletionRevision }), revision, time, { verifiedRecovery: true });
+        } catch (error) {
+          if (error instanceof RequestError && error.code === 'object_not_found') {
+            throw new RequestError(409, 'restore_dependency_missing', 'Récupérez d’abord le nœud parent de la carte mentale.');
+          }
+          throw error;
+        }
+        statement.updateRevision.run(revision, time, boardId);
+        return { op, revision, userId, duplicate: false };
+      });
+    },
+    pruneDeletedObjects: deletedObjects.prune,
+    createComment(boardId, userId, { text, objectId, parentId, mentions = [], mentionBoard = false }, principal, presentation) {
+      return transaction(() => {
+        if (presentation) requireCurrentSession(userId, presentation.sessionHash, Date.now());
+        const board = requireBoardWithSso(boardId, userId, canComment, principal);
+        let id;
+        if (presentation) {
+          const { state, frame } = presentation.currentContext();
+          const { host, scope } = state;
+          try {
+            const { user, hash } = host.session;
+            requireCurrentSession(user.id, hash, Date.now());
+            const hostBoard = requireBoardWithSso(boardId, user.id, canEdit, host.ssoPrincipal);
+            if (hostBoard.draft_scope !== scope) throw forbidden();
+          } catch (error) {
+            if (!(error instanceof RequestError)) throw error;
+            throw new RequestError(409, 'shared_presentation_host_unavailable', 'L’animation de cette présentation est terminée.');
+          }
+          if (privateWorkshop.isActive(boardId) || !presentationSequences.isLiveRootFrame(boardId, frame.id, frame.generation)) {
+            throw new RequestError(409, 'shared_presentation_comments_unavailable', 'Les commentaires du cadre sont indisponibles.');
+          }
+          objectId = frame.id;
+          // The same request can be acknowledged again without writing or broadcasting.
+          const fingerprint = createHash('sha256').update(JSON.stringify([
+            boardId, state.id, state.step, frame.id, frame.generation, userId, presentation.requestId,
+          ])).digest('hex');
+          id = 'presentation-' + fingerprint.slice(0, 32);
+          const previous = statement.commentById.get(id, boardId);
+          if (previous) {
+            if (previous.user_id !== userId || previous.object_id !== objectId || previous.parent_id !== null
+              || previous.comment_version !== 0 || previous.body !== text) {
+              throw new RequestError(409, 'shared_presentation_comment_changed', 'Ce commentaire a déjà été envoyé ou modifié.');
+            }
+            return { comment: commentSummary(previous), duplicate: true };
+          }
+        }
+        let parent;
+        if (parentId) {
+          parent = statement.commentById.get(parentId, boardId);
+          if (!parent) throw new RequestError(404, 'comment_not_found', 'Commentaire introuvable.');
+          if (parent.deleted_at && !statement.commentHasReplies.get(boardId, parentId)) throw deletedComment();
+          if (objectId !== null && objectId !== parent.object_id) {
+            throw new RequestError(400, 'invalid_request', 'La réponse doit concerner le même objet.');
+          }
+          objectId = parent.object_id;
+        } else if (objectId) {
+          const object = statement.objectById.get(boardId, objectId);
+          if (!object || object.deleted) throw missingObject();
+        }
+        const recipients = notifications.recipientsFor(board, userId, { mentions, mentionBoard });
+        if (parent) commentFollows.notifyReply(boardId, parent, userId, recipients);
+        else commentFollows.notifyRoot(boardId, userId, recipients);
+        id ??= randomUUID();
+        statement.insertComment.run(id, boardId, objectId, parentId, userId, text, now());
+        librarySearch.setComment(boardId, id, text);
+        notifications.deliver(boardId, id, recipients);
+        return { comment: commentSummary(statement.commentById.get(id, boardId)), notificationRecipients: [...recipients.keys()] };
+      });
+    },
+    updateComment(boardId, userId, commentId, { text, expectedVersion }, principal) {
+      return transaction(() => {
+        requireBoardWithSso(boardId, userId, canComment, principal);
+        const current = statement.commentById.get(commentId, boardId);
+        if (!current) throw new RequestError(404, 'comment_not_found', 'Commentaire introuvable.');
+        if (current.user_id !== userId) throw forbidden();
+        const remove = text === null;
+        if (current.deleted_at && !remove) return { comment: commentSummary(current), conflict: deletedComment() };
+        if (!current.deleted_at && current.comment_version !== expectedVersion) {
+          return { comment: commentSummary(current), conflict: changedComment() };
+        }
+        if (current.deleted_at || current.body === text) {
+          return { comment: commentSummary(current), changed: false, notificationRecipients: [], followRecipients: [] };
+        }
+
+        const time = now();
+        statement.setCommentBody.run(text ?? '', commentId, boardId);
+        librarySearch.setComment(boardId, commentId, text);
+        statement.setCommentRevision.run(commentId, expectedVersion + 1, remove ? current.edited_at : time, remove ? time : null);
+        const notificationRecipients = notifications.commentRecipients(boardId, commentId, { remove });
+        const followRecipients = remove && current.parent_id === null && !statement.commentHasReplies.get(boardId, commentId)
+          ? commentFollows.discardRoot(boardId, commentId) : [];
+        return { comment: commentSummary(statement.commentById.get(commentId, boardId)), changed: true, notificationRecipients, followRecipients };
+      });
+    },
+    resolveComment(boardId, userId, commentId, resolved, principal) {
+      return transaction(() => {
+        const board = requireBoardWithSso(boardId, userId, canComment, principal);
+        const comment = statement.commentById.get(commentId, boardId);
+        if (!comment) throw new RequestError(404, 'comment_not_found', 'Commentaire introuvable.');
+        if (!canEdit(board.role) && comment.user_id !== userId) throw forbidden();
+        if (Boolean(comment.resolved) === resolved) return commentSummary(comment);
+        statement.setCommentResolved.run(Number(resolved), commentId, boardId);
+        statement.setCommentRevision.run(commentId, comment.comment_version + 1, comment.edited_at, comment.deleted_at);
+        return commentSummary(statement.commentById.get(commentId, boardId));
+      });
+    },
+  };
+}

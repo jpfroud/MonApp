@@ -1,0 +1,100 @@
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { codeBlockMetrics } from './code-block';
+import './code-block-editor.css';
+
+interface Completion {
+  accept: () => void;
+  reject: (message?: string) => void;
+}
+
+interface CodeBlockEditorProps {
+  text: string | null;
+  readOnly: boolean;
+  canReplicateContent?: boolean;
+  save: (next: string, expectedText: string | null, completion: Completion) => boolean;
+  close: () => void;
+}
+
+export default function CodeBlockEditor({ text, readOnly, canReplicateContent = true, save, close }: CodeBlockEditorProps) {
+  const [draft, setDraft] = useState<{ value: string; base: string | null } | null>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const [copied, setCopied] = useState(false);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const mounted = useRef(false);
+  const replicationAllowed = useRef(canReplicateContent);
+  const committed = text ?? '';
+  const value = readOnly ? committed : draft?.value ?? committed;
+  const stale = Boolean(draft && draft.base !== text && draft.value !== committed);
+
+  useEffect(() => {
+    mounted.current = true;
+    field.current?.focus({ preventScroll: true });
+    return () => { mounted.current = false; };
+  }, []);
+
+  useLayoutEffect(() => {
+    replicationAllowed.current = canReplicateContent;
+    if (!canReplicateContent) setCopied(false);
+  }, [canReplicateContent]);
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (readOnly || pending || stale || !draft || draft.value === committed) return;
+    setError('');
+    setPending(true);
+    if (!save(draft.value, draft.base, {
+      accept: () => { if (mounted.current) close(); },
+      reject: message => {
+        if (!mounted.current) return;
+        setPending(false);
+        setError(message ?? 'Le code n’a pas pu être enregistré.');
+      },
+    })) {
+      setPending(false);
+      setError('Attendez la synchronisation du tableau, puis réessayez.');
+    }
+  }
+
+  async function copy() {
+    if (!replicationAllowed.current || !value) return;
+    setError('');
+    try {
+      await navigator.clipboard.writeText(value);
+      if (mounted.current && replicationAllowed.current) setCopied(true);
+    } catch {
+      if (mounted.current && replicationAllowed.current) setError('Le code n’a pas pu être copié.');
+    }
+  }
+
+  return <form className="code-editor" onSubmit={submit}>
+    <label>Code
+      <textarea ref={field} value={value} readOnly={readOnly || pending} rows={12} wrap="off" dir="ltr"
+        maxLength={codeBlockMetrics.sourceLimit} spellCheck={false} autoCapitalize="off" autoComplete="off"
+        onChange={event => {
+          setDraft({ value: event.currentTarget.value, base: draft ? draft.base : text });
+          setError('');
+          setCopied(false);
+        }}
+        onKeyDown={event => {
+          if (!event.nativeEvent.isComposing && event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+            event.preventDefault();
+            event.currentTarget.form?.requestSubmit();
+          }
+        }}/>
+    </label>
+    {error && <p className="form-error" role="alert">{error}</p>}
+    {!readOnly && !pending && stale && <div className="code-editor-conflict" role="status">
+      <p>Le code a changé sur le tableau. Votre texte est encore dans l’éditeur.</p>
+      <div className="code-editor-choices">
+        <button type="button" className="button button-secondary" onClick={() => { setDraft(null); setError(''); setCopied(false); }}>Charger la version actuelle</button>
+        <button type="button" className="button button-secondary" onClick={() => { setDraft({ value, base: text }); setError(''); }}>Conserver mon texte</button>
+      </div>
+    </div>}
+    <div className="dialog-actions">
+      <span role="status" className="code-editor-status">{pending ? 'Enregistrement…' : canReplicateContent && copied ? 'Code copié.' : ''}</span>
+      <button type="button" className="button button-secondary" disabled={!canReplicateContent || !value} onClick={() => void copy()}>Copier le code</button>
+      {!readOnly && <button type="submit" className="button button-primary" disabled={pending || stale || value === committed}>Enregistrer le code</button>}
+    </div>
+  </form>;
+}

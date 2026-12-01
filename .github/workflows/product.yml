@@ -1,0 +1,237 @@
+name: MonApp product checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-monapp
+      - run: pnpm check
+      - run: find server scripts tests/product tests/browser -name '*.mjs' -print0 | xargs -0 -r -n1 node --check
+  unit-integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-monapp
+      - run: node --experimental-test-coverage --test tests/product/*.test.mjs
+      - run: node scripts/load.mjs --clients 12 --objects 250 --seconds 8
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-monapp
+      - run: pnpm build
+      - run: pnpm list --prod --depth Infinity --json | node scripts/build-record.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: monapp-production
+          include-hidden-files: true
+          if-no-files-found: error
+          path: |
+            dist/
+            server/
+            scripts/backup.mjs
+            scripts/check-classification-rollback.mjs
+            scripts/managed-release-preflight.mjs
+            scripts/prepare-facilitator-lock-return.mjs
+            package.json
+            pnpm-lock.yaml
+            pnpm-workspace.yaml
+            .local/build-record/
+  runtime-package:
+    needs: [build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: runtime-package
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: monapp-production
+          path: runtime-package
+      - name: Vérifier le contenu de livraison
+        run: |
+          manifest=.local/build-record/sha256.txt
+          for file in dist/index.html server/index.mjs scripts/backup.mjs scripts/check-classification-rollback.mjs scripts/managed-release-preflight.mjs scripts/prepare-facilitator-lock-return.mjs package.json pnpm-lock.yaml pnpm-workspace.yaml .local/build-record/sbom.json .local/build-record/build.json; do
+            test -f "$file"
+            awk -v path="$file" 'substr($0, 67) == path { count++ } END { exit count != 1 }' "$manifest"
+          done
+          sha256sum --check --strict "$manifest"
+          diff -u <({ cut -c67- "$manifest"; echo "$manifest"; } | LC_ALL=C sort) <(find . -type f -printf '%P\n' | LC_ALL=C sort)
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.0.2
+        with:
+          node-version: 24.22.3
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: runtime-package/package.json
+      - run: pnpm install --prod --frozen-lockfile --ignore-scripts
+      - name: Lancer le paquet et vérifier sa sauvegarde
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { execFile, spawn } from 'node:child_process';
+          import { createHash, randomUUID } from 'node:crypto';
+          import { once } from 'node:events';
+          import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+          import { tmpdir } from 'node:os';
+          import { join } from 'node:path';
+          import { createInterface } from 'node:readline';
+          import { DatabaseSync } from 'node:sqlite';
+          import { promisify } from 'node:util';
+
+          const temporary = await mkdtemp(join(tmpdir(), 'monapp-runtime-'));
+          const dbPath = join(temporary, 'application.sqlite');
+          const backupPath = join(temporary, 'backup.sqlite');
+          const service = spawn(process.execPath, ['server/index.mjs'], {
+            env: { ...process.env, NODE_ENV: 'production', HOST: '127.0.0.1', PORT: '0', MONAPP_DB: dbPath, MONAPP_SECURE_COOKIES: '1' },
+            stdio: ['ignore', 'pipe', 'inherit'],
+          });
+          const exited = once(service, 'exit');
+          const output = createInterface({ input: service.stdout });
+          try {
+            const started = await Promise.race([
+              once(output, 'line', { signal: AbortSignal.timeout(10000) }).then(([line]) => line),
+              exited.then(([code, signal]) => { throw new Error(`MonApp stopped before listening (${code ?? signal})`); }),
+            ]);
+            const origin = /http:\/\/127\.0\.0\.1:[1-9]\d*$/.exec(started)?.[0];
+            assert.ok(origin, 'The runtime CLI must announce its loopback address');
+            const get = (path) => fetch(origin + path, { signal: AbortSignal.timeout(5000) });
+            const health = await get('/api/health');
+            assert.equal(health.status, 200);
+            assert.deepEqual(await health.json(), { ok: true });
+            const document = await get('/');
+            assert.equal(document.status, 200);
+            assert.deepEqual(Buffer.from(await document.arrayBuffer()), await readFile('dist/index.html'));
+            const account = await fetch(origin + '/api/auth/register', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(5000),
+              body: JSON.stringify({ name: 'Compte de recette', email: 'fixture@example.test', password: `Qa-${randomUUID()}` }),
+            });
+            assert.equal(account.status, 201);
+            assert.match(account.headers.get('set-cookie'), /; Secure(?:;|$)/);
+            await account.arrayBuffer();
+
+            await promisify(execFile)(process.execPath, ['scripts/backup.mjs', '--db', dbPath, '--out', backupPath], { timeout: 10000 });
+            const { stdout: rollback } = await promisify(execFile)(process.execPath, ['scripts/check-classification-rollback.mjs', '--db', backupPath], { timeout: 10000 });
+            assert.deepEqual(JSON.parse(rollback), { scope: 'release-before-automatic-classification', safe: true,
+              counts: { enabledAutomationPolicies: 0, activeOrRecoverableAutomaticAssignments: 0 } });
+            const manifest = await readFile('.local/build-record/sha256.txt');
+            const releaseDigest = createHash('sha256').update(manifest).digest('hex');
+            const registry = join(temporary, 'approved.json');
+            await writeFile(registry, JSON.stringify({ [releaseDigest]: { sso: 'pre-sso', facilitatorLock: 'sqlite-v2' } }), { flag: 'wx' });
+            const backupDigest = createHash('sha256').update(await readFile(backupPath)).digest('hex');
+            const { stdout: managed } = await promisify(execFile)(process.execPath, [
+              'scripts/managed-release-preflight.mjs', '--release', process.cwd(), '--registry', registry, '--db', backupPath,
+              '--stopped-db-sha256', backupDigest,
+            ], { timeout: 10000 });
+            assert.deepEqual(JSON.parse(managed), { scope: 'managed-release-preflight', safe: true, installedDependenciesVerified: false,
+              manifestSha256: releaseDigest, contract: 'pre-sso', policyState: 'absent', databaseSha256: backupDigest,
+              databaseInspection: 'stopped-immutable', facilitatorLockState: 'empty',
+              facilitatorLockContract: 'sqlite-v2', facilitatorLockSchema: 'sqlite-v2' });
+            const backup = new DatabaseSync(backupPath, { readOnly: true });
+            try {
+              assert.equal(backup.prepare('PRAGMA quick_check').get().quick_check, 'ok');
+              assert.deepEqual(backup.prepare('PRAGMA foreign_key_check').all(), []);
+              assert.equal(backup.prepare('SELECT COUNT(*) AS total FROM users').get().total, 1);
+            } finally { backup.close(); }
+          } finally {
+            output.close();
+            if (service.exitCode === null && service.signalCode === null) service.kill('SIGTERM');
+            const deadline = setTimeout(() => service.kill('SIGKILL'), 5000).unref();
+            try {
+              assert.deepEqual(await exited, [0, null]);
+            } finally {
+              clearTimeout(deadline);
+              await rm(temporary, { recursive: true, force: true });
+            }
+          }
+          NODE
+  e2e:
+    needs: [build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    env:
+      MONAPP_ALL_BROWSERS: '1'
+      MONAPP_BROWSER: ${{ matrix.browser }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-monapp
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: monapp-production
+      - run: sha256sum --check .local/build-record/sha256.txt
+      - name: Certificats HTTPS de test
+        shell: pwsh
+        run: |
+          $fixture = Join-Path $env:RUNNER_TEMP ('monapp-browser-tls-' + [guid]::NewGuid().ToString('N'))
+          $null = & ./tests/support/new-oidc-test-cert.ps1 -Directory $fixture
+          "MONAPP_OIDC_BROWSER_CERTS=$fixture" | Add-Content -LiteralPath $env:GITHUB_ENV
+          "NODE_EXTRA_CA_CERTS=$(Join-Path $fixture 'ca.pem')" | Add-Content -LiteralPath $env:GITHUB_ENV
+      - run: pnpm exec playwright install --with-deps "$MONAPP_BROWSER"
+      - run: pnpm test:e2e --project "$MONAPP_BROWSER"
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: monapp-browser-failures-${{ matrix.browser }}
+          path: test-results/
+  security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-monapp
+      - run: pnpm audit --audit-level high
+      - name: Analyse statique
+        run: |
+          python3 -m venv "$RUNNER_TEMP/semgrep"
+          "$RUNNER_TEMP/semgrep/bin/pip" install 'semgrep==1.187.0'
+          "$RUNNER_TEMP/semgrep/bin/semgrep" scan --metrics=off --config p/javascript --config p/typescript --error server src
+      - name: Détection de secrets avec résultats masqués
+        shell: bash
+        run: |
+          scanner="$RUNNER_TEMP/gitleaks"
+          mkdir -p "$scanner"
+          curl --fail --silent --show-error --location 'https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz' --output "$scanner/archive.tar.gz"
+          printf '%s  %s\n' '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb' "$scanner/archive.tar.gz" | sha256sum -c
+          tar -xzf "$scanner/archive.tar.gz" -C "$scanner" gitleaks
+          "$scanner/gitleaks" git --redact --no-banner .
+  linux-container:
+    uses: ./.github/workflows/container.yml
+  gate:
+    name: CI Success
+    if: ${{ always() }}
+    needs: [quality, unit-integration, build, runtime-package, e2e, security, linux-container]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/check_ci_gate.py --required quality unit-integration build runtime-package e2e security linux-container
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}

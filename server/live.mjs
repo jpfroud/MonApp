@@ -1,0 +1,1246 @@
+import { randomUUID } from 'node:crypto';
+import { WebSocket, WebSocketServer } from 'ws';
+import { createBoardCalls } from './board-calls.mjs';
+import { connectedShapeBatchType, connectedShapeGuardInput } from './connected-shape.mjs';
+import { breakoutTypes, createBreakoutFrames } from './breakout-frames.mjs';
+import { createCursorChat, cursorChatInput } from './cursor-chat.mjs';
+import { createLiveSnapshotEncoder } from './live-snapshot.mjs';
+import { createSharedPresentations, sharedPresentationTypes } from './shared-presentation.mjs';
+import { canComment, canEdit } from './store.mjs';
+import { atomicLifecycleMessageLimit, atomicLifecycleOperations, atomicUpdateMessageLimit, atomicUpdateOperations,
+  coordinate, diagramMoveOperationInput, documentMergeOperationInput, identifier, invalid, operationInput, RequestError, requireRecord, requiredText } from './validation.mjs';
+import { startAutomaticVersions } from './versions.mjs';
+
+const presenceInterval = 100;
+const cursorChatBusyInterval = 1000;
+const cursorChatBusyNotice = JSON.stringify({
+  type: 'error', code: 'cursor_chat_busy', message: 'Le chat du curseur est ouvert dans un autre onglet.',
+});
+const focusRequestInterval = 5_000;
+const reactionInterval = 800;
+const reactionKinds = new Set(['approve', 'love', 'laugh', 'surprise', 'think', 'celebrate']);
+const laserInterval = 50;
+const laserLifetime = 900;
+const laserPointLimit = 24;
+const laserMessageLimit = 2048;
+const laserStreamLimit = 16;
+const laserBurst = 2;
+const operationInterval = 12;
+const operationBatchLimit = 128 * 1024;
+const documentMergeMessageLimit = 64 * 1024;
+const atomicOperationLimit = 400;
+const lifecycleBatchKinds = new Map([['op-batch-create', 'create'], ['op-batch-delete', 'delete']]);
+const heartbeatInterval = 25_000;
+const ephemeralBufferLimit = 256 * 1024;
+const ephemeralBackpressure = Symbol('ephemeralBackpressure');
+const durableBufferLimit = 8 * 1024 * 1024;
+const presenceColors = ['#7b4dd8', '#0f8278', '#bb496a', '#4169cc', '#bf711d', '#407536'];
+const callTypes = new Set(['call-start', 'call-join', 'call-leave', 'call-signal', 'call-screen']);
+
+function presenceColor(id) {
+  return presenceColors[Number.parseInt(id.slice(0, 4), 16) % presenceColors.length] ?? presenceColors[0];
+}
+
+function rejectUpgrade(socket, status, reason) {
+  socket.end(`HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+}
+
+export function publicOperation(operation) {
+  if (operation.expectedTableFields !== undefined) {
+    const { expectedText, expectedTableFields, patch, ...applied } = operation;
+    return { ...applied, patch: { text: patch.text } };
+  }
+  if (operation.expectedText !== undefined || operation.expectedImageAlt !== undefined || operation.expectedTags !== undefined || operation.expectedCardDates !== undefined
+    || operation.expectedCardDetails !== undefined || operation.expectedFrameLayout !== undefined || operation.expectedPrototypeTargetId !== undefined
+    || operation.expectedDocumentRevision !== undefined) {
+    const { expectedText, expectedImageAlt, expectedTags, expectedCardDates, expectedCardDetails, expectedFrameLayout, expectedPrototypeTargetId,
+      expectedDocumentRevision, ...applied } = operation;
+    return applied;
+  }
+  if (operation.expectedCreatedRevision !== undefined) {
+    const { expectedCreatedRevision, ...applied } = operation;
+    return applied;
+  }
+  if (operation.expectedDiagramMove !== undefined) {
+    const { expectedDiagramMove, ...applied } = operation;
+    return applied;
+  }
+  return operation;
+}
+
+function publicCommit(commit) {
+  if (!commit.tableFields?.rowLayout) return commit;
+  const { rowLayout, ...tableFields } = commit.tableFields;
+  // T212 clients use the field state as an edit guard. The new sibling is safe for them to ignore.
+  return { ...commit, tableFields, tableRowLayout: rowLayout };
+}
+
+export function createLive(store, auth, versionOptions, allowsOrigin, allowsCalls, sharedPresentationOptions,
+  organizationSsoNow = Date.now, issueTurnCredentials, allowsBoardNoteGrants, groupCanvasWrites = false) {
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024, perMessageDeflate: false });
+  const rooms = new Map();
+  const sessions = new Map();
+  const connectedUsers = new Map();
+  const encodeSnapshot = createLiveSnapshotEncoder();
+  const organizationSsoActive = store.organizationSsoActive === true;
+  const canvasWriteGroupEnabled = groupCanvasWrites === true;
+  let canvasWrites = [];
+  let canvasWriteTimer;
+  if (canvasWriteGroupEnabled) store.setCanvasWriteBarrier(flushCanvasWrites);
+  const ssoCloseReason = 'Organization verification required';
+
+  function closeExpiredSso(client) {
+    if (client.closed || client.accessRevoked) return;
+    // Sending can run inside a broadcast traversal. Fence delivery before detaching.
+    client.accessRevoked = true;
+    queueMicrotask(() => disconnect(client, ssoCloseReason, 1008, false));
+  }
+
+  function leaseCurrent(client) {
+    if (!client.ssoLease || client.ssoLease.validUntil > organizationSsoNow()) return true;
+    closeExpiredSso(client);
+    return false;
+  }
+
+  function setSsoLease(client, lease) {
+    if (client.ssoLease?.validUntil === lease?.validUntil) {
+      client.ssoLease = lease;
+      return;
+    }
+    clearTimeout(client.ssoTimer);
+    client.ssoLease = lease;
+    if (!lease) return;
+
+    function schedule() {
+      if (!leaseCurrent(client) || client.closed) return;
+      client.ssoTimer = setTimeout(schedule, Math.max(1, lease.validUntil - organizationSsoNow())).unref();
+    }
+    schedule();
+  }
+
+  function sendSnapshot(client, snapshot) {
+    const remaining = client.ssoLease ? Math.floor(client.ssoLease.validUntil - organizationSsoNow()) : undefined;
+    if (remaining !== undefined && remaining <= 0) return closeExpiredSso(client);
+    send(client, encodeSnapshot({ type: 'snapshot', ...snapshot, tableFieldEdits: true, tableRowFormulas: true, tableRowRelations: true,
+      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, diagramMoves: true, documentMerges: true,
+      boardNoteGrants: client.noteGrantsAvailable ? snapshot.boardNoteGrants : undefined,
+      ...(client.presentationCommentPosting && client.presentationVeil && { presentationIdle: !client.room.sharedPresentation }),
+      organizationProofRemainingMs: remaining }));
+  }
+
+  function deliveryOpen(client) {
+    return !client.closed && !client.accessRevoked && client.socket.readyState === WebSocket.OPEN;
+  }
+
+  function canDeliver(client) {
+    return deliveryOpen(client) && (!organizationSsoActive || leaseCurrent(client));
+  }
+  function hasPresentationSession(client) {
+    return canDeliver(client) && store.sessionInfo(client.session.hash)?.user.id === client.session.user.id;
+  }
+
+  function workshopRights(client) {
+    if (!organizationSsoActive) return store.access(client.boardId, client.session.user.id);
+    try {
+      return store.liveAccess(client.boardId, client.ssoPrincipal)?.board ?? null;
+    } catch (error) {
+      if (error instanceof RequestError && error.code === 'organization_sso_required') closeExpiredSso(client);
+      else console.error('MonApp workshop scope:', error.code ?? error.name);
+      return null;
+    }
+  }
+
+  const presentations = createSharedPresentations({
+    send: sendGroupEvent, distribute: distributeGroupEvent, flushOperations,
+    readDeck: store.presentationSequences.sharedDeck,
+    isLiveRootFrame: store.presentationSequences.isLiveRootFrame,
+    editorScope(client) {
+      if (!hasPresentationSession(client)) return null;
+      const rights = workshopRights(client);
+      return rights && canEdit(rights.role) && rights.draft_scope === client.draftScope ? rights.draft_scope : null;
+    },
+    verifyEditor(client, scope) {
+      if (!hasPresentationSession(client)) return disconnect(client, 'Session ended');
+      const rights = workshopRights(client);
+      if (!rights) return disconnect(client, client.accessRevoked ? ssoCloseReason : 'Access revoked', 1008, false);
+      if (!canEdit(rights.role)) {
+        presentations.detach(client);
+        throw new RequestError(403, 'forbidden', 'Ce tableau est en lecture seule pour ce compte.');
+      }
+      if (client.room.sharedPresentation?.host === client && client.room.sharedPresentation.scope !== rights.draft_scope) {
+        presentations.detach(client);
+      }
+      if (scope !== client.draftScope || scope !== rights.draft_scope) {
+        throw new RequestError(403, 'write_scope_changed', 'Les droits d’édition ont changé. Rouvrez le tableau.');
+      }
+    },
+  }, sharedPresentationOptions);
+  const breakouts = createBreakoutFrames({
+    send: sendGroupEvent,
+    flushOperations,
+    readDeck: store.presentationSequences.sharedDeck,
+    isLiveRootFrame: store.presentationSequences.isLiveRootFrame,
+    editorRole(client, scope) {
+      const rights = hasPresentationSession(client) && workshopRights(client);
+      if (!rights || !canEdit(rights.role)) {
+        throw new RequestError(403, 'breakout_forbidden', 'Les groupes d’atelier sont réservés aux éditeurs du tableau.');
+      }
+      if (scope !== client.draftScope || scope !== rights.draft_scope) {
+        throw new RequestError(403, 'write_scope_changed', 'Les droits d’édition ont changé. Rouvrez le tableau.');
+      }
+      return rights.role;
+    },
+    editorScope(boardId, userId) {
+      const rights = store.access(boardId, userId);
+      return rights && canEdit(rights.role) ? rights.draft_scope : null;
+    },
+  });
+  const calls = allowsCalls ? createBoardCalls({
+    issueTurnCredentials,
+    turnDeadline(client) {
+      if (!canDeliver(client)) return null;
+      const session = store.sessionInfo(client.session.hash);
+      if (session?.user.id !== client.session.user.id) return null;
+      if (!organizationSsoActive) return session.expiresAt;
+      try {
+        const current = store.liveAccess(client.boardId, client.ssoPrincipal);
+        if (!current) return null;
+        setSsoLease(client, current.ssoLease);
+        return Math.min(session.expiresAt, current.ssoLease?.validUntil ?? Infinity);
+      } catch (error) {
+        if (error instanceof RequestError && error.code === 'organization_sso_required') closeExpiredSso(client);
+        else console.error('MonApp call TURN scope:', error.code ?? error.name);
+        return null;
+      }
+    },
+    eligible(client) {
+      if (!client.callsEnabled || !canDeliver(client) || client.session.expiresAt <= Date.now()) return null;
+      return store.access(client.boardId, client.session.user.id)?.role ?? null;
+    },
+    send(client, message) {
+      if (!canDeliver(client) || client.session.expiresAt <= Date.now()) return false;
+      const ceiling = message.type === 'call-status' ? durableBufferLimit : ephemeralBufferLimit;
+      if (client.socket.bufferedAmount > ceiling) {
+        if (message.type === 'call-ended' || message.type === 'call-status') client.socket.terminate();
+        return false;
+      }
+      client.socket.send(JSON.stringify(message));
+      return true;
+    },
+    broadcast(room, message) {
+      const payload = JSON.stringify(message);
+      for (const client of room.clients) if (client.callsEnabled) send(client, payload);
+    },
+  }) : null;
+  const callTimer = calls ? setInterval(() => calls.tick(), 5000).unref() : undefined;
+  const automaticVersions = startAutomaticVersions(store.versions, {
+    ...versionOptions,
+    onChange(boardId) {
+      for (const client of rooms.get(boardId)?.clients ?? []) {
+        if (client.role === 'owner') send(client, '{"type":"versions-changed"}');
+      }
+    },
+  });
+
+  function detach(client, editingDeparture = true) {
+    if (client.closed) return;
+    client.closed = true;
+    if (client.ssoTimer) clearTimeout(client.ssoTimer);
+    const { room, session } = client;
+    const userId = session.user.id;
+    room.clients.delete(client);
+    room.presencePending.delete(client);
+    calls?.detach(client);
+    if (room.sharedPresentation) presentations.detach(client);
+    room.presenceDirty = true;
+    if (canEdit(client.role) && --room.editors === 0 && editingDeparture) automaticVersions.editorDeparted(client.boardId);
+    unfollow(client);
+    clearLaser(client);
+    room.cursorChat?.clear(client);
+    const tabs = room.clientsByUser.get(userId);
+    tabs.delete(client);
+    if (!tabs.size) {
+      room.clientsByUser.delete(userId);
+      room.dirtyViews.delete(userId);
+      room.reactions.delete(userId);
+      endFollowing(room, userId);
+    } else if (client.view && room.followers.has(userId)) {
+      room.dirtyViews.add(userId);
+    }
+    if (room.breakoutSession) breakouts.detach(client);
+    if (!room.clients.size) {
+      clearTimeout(room.laser?.timer);
+      rooms.delete(client.boardId);
+    }
+    const connections = sessions.get(client.session.hash);
+    connections?.delete(client);
+    if (!connections?.size) sessions.delete(client.session.hash);
+    const userConnections = connectedUsers.get(userId);
+    userConnections?.delete(client);
+    if (!userConnections?.size) connectedUsers.delete(userId);
+  }
+
+  function disconnect(client, reason, code = 1008, editingDeparture = true) {
+    detach(client, editingDeparture);
+    if (client.socket.readyState === WebSocket.OPEN) client.socket.close(code, reason);
+  }
+
+  function send(client, message, ephemeral = false) {
+    if (!canDeliver(client)) return;
+    if (client.session.expiresAt <= Date.now()) {
+      disconnect(client, 'Session expired');
+      return;
+    }
+    const queued = client.socket.bufferedAmount;
+    if (queued > durableBufferLimit) {
+      disconnect(client, 'Reconnect to resync', 1013);
+      return;
+    }
+    if (ephemeral) {
+      if (queued > ephemeralBufferLimit) return ephemeralBackpressure;
+      if (typeof message === 'function') message = message();
+    }
+    client.socket.send(message);
+  }
+
+  function distribute(room, payload, ephemeral = false) {
+    if (!room?.clients.size) return;
+    for (const client of room.clients) send(client, payload, ephemeral);
+  }
+
+  function broadcast(room, message, ephemeral = false) {
+    distribute(room, JSON.stringify(message), ephemeral);
+  }
+
+  function canReceiveContribution(client, permits) {
+    if (!organizationSsoActive) return !permits || permits(client.role);
+    if (!canDeliver(client)) return false;
+    try {
+      const current = store.liveAccess(client.boardId, client.ssoPrincipal);
+      return Boolean(current && (!permits || permits(current.board.role)));
+    } catch (error) {
+      if (error instanceof RequestError && error.code === 'organization_sso_required') closeExpiredSso(client);
+      else console.error('MonApp contribution scope:', error.code ?? error.name);
+      return false;
+    }
+  }
+
+  function broadcastContribution(room, message) {
+    if (!room?.clients.size) return;
+    if (!organizationSsoActive) return broadcast(room, message);
+    const payload = JSON.stringify(message);
+    for (const client of room.clients) if (canReceiveContribution(client)) send(client, payload);
+  }
+
+  function sendGroupEvent(client, payload) {
+    if (!canReceiveContribution(client)) return false;
+    return send(client, payload);
+  }
+
+  function distributeGroupEvent(room, payload) {
+    if (!organizationSsoActive) return distribute(room, payload);
+    for (const client of room?.clients ?? []) sendGroupEvent(client, payload);
+  }
+
+  function publishNotifications(userIds, boardId) {
+    if (!userIds) return;
+    const hint = '{"type":"notifications-changed"}';
+    for (const userId of userIds) sendToUser(userId, hint, boardId);
+  }
+
+  function sendToUser(userId, payload, boardId) {
+    for (const client of connectedUsers.get(userId) ?? []) {
+      if (organizationSsoActive) {
+        if (!boardId || !canDeliver(client)) continue;
+        try {
+          if (!store.mayReceiveBoardHint(boardId, client.ssoPrincipal)) continue;
+        } catch (error) {
+          // The triggering write may already be committed. Drop the hint if its scope cannot be established.
+          console.error('MonApp notification scope:', error.code ?? error.name);
+          continue;
+        }
+      }
+      send(client, payload);
+    }
+  }
+
+  function publishAccountHint(userId, type) {
+    const message = JSON.stringify({ type });
+    for (const client of connectedUsers.get(userId) ?? []) send(client, message);
+  }
+
+  function unfollow(client) {
+    if (!client.following) return;
+    const followers = client.room.followers.get(client.following);
+    followers?.delete(client);
+    if (!followers?.size) client.room.followers.delete(client.following);
+    client.following = null;
+  }
+
+  function endFollowing(room, userId) {
+    const followers = room.followers.get(userId);
+    if (!followers) return;
+    room.followers.delete(userId);
+    const message = JSON.stringify({ type: 'follow-ended', userId });
+    for (const follower of followers) {
+      follower.following = null;
+      send(follower, message);
+    }
+  }
+
+  function latestView(room, userId) {
+    let latest;
+    for (const tab of room.clientsByUser.get(userId) ?? []) {
+      if (tab.view && (!latest || tab.viewSequence > latest.viewSequence)) latest = tab;
+    }
+    return latest?.view;
+  }
+
+  function startsCycle(room, source, target) {
+    const visited = new Set();
+    const queue = [target];
+    while (queue.length) {
+      const userId = queue.pop();
+      if (userId === source) return true;
+      if (visited.has(userId)) continue;
+      visited.add(userId);
+      for (const tab of room.clientsByUser.get(userId) ?? []) {
+        if (tab.following) queue.push(tab.following);
+      }
+    }
+    return false;
+  }
+
+  function follow(client, target) {
+    const userId = target === null ? null : identifier(target);
+    const { room, session } = client;
+    if (client.following === userId) return;
+    unfollow(client);
+    if (userId === null) return;
+    if (!room.clientsByUser.has(userId) || startsCycle(room, session.user.id, userId)) {
+      send(client, JSON.stringify({ type: 'follow-ended', userId }));
+      return;
+    }
+    let followers = room.followers.get(userId);
+    if (!followers) {
+      followers = new Set();
+      room.followers.set(userId, followers);
+    }
+    followers.add(client);
+    client.following = userId;
+    const view = latestView(room, userId);
+    if (view) send(client, JSON.stringify({ type: 'follow-view', userId, view }), true);
+  }
+
+  function updateView(client, input) {
+    const { x, y, zoom } = requireRecord(input);
+    const scale = coordinate(zoom, 4);
+    if (scale < 0.0001) throw invalid('Zoom de suivi invalide.');
+    client.view = { x: coordinate(x), y: coordinate(y), zoom: scale };
+    client.viewSequence = ++client.room.viewSequence;
+    const userId = client.session.user.id;
+    if (client.room.followers.has(userId)) client.room.dirtyViews.add(userId);
+  }
+
+  function requestFocus(client, target, time) {
+    requireEditor(client);
+    const { room, session: { user } } = client;
+    const userId = target === undefined ? undefined : identifier(target);
+    if (userId === user.id || userId !== undefined && !room.clientsByUser.has(userId)) {
+      throw new RequestError(404, 'participant_not_found', 'Ce participant n’est pas disponible sur le tableau.');
+    }
+    const previous = room.focusRequests.get(user.id);
+    if (previous !== undefined && time - previous < focusRequestInterval) {
+      throw new RequestError(429, 'focus_rate_limited', 'Attendez avant d’envoyer une autre invitation à suivre votre vue.');
+    }
+    room.focusRequests.set(user.id, time);
+    const message = JSON.stringify({ type: 'focus-request', userId: user.id, name: user.name });
+    if (userId !== undefined) {
+      for (const tab of room.clientsByUser.get(userId)) send(tab, message, true);
+    } else {
+      for (const tab of room.clients) if (tab.session.user.id !== user.id) send(tab, message, true);
+    }
+  }
+
+  function receiveReaction(client, kind, time) {
+    if (!canComment(client.role)) throw new RequestError(403, 'forbidden', 'Ce rôle permet de voir les réactions du tableau.');
+    if (!reactionKinds.has(kind)) throw invalid('Réaction inconnue.');
+    const { room, session: { user } } = client;
+    const previous = room.reactionTimes.get(user.id);
+    if (previous !== undefined && time - previous < reactionInterval) {
+      throw new RequestError(429, 'reaction_rate_limited', 'Patientez avant de réagir de nouveau.');
+    }
+    if (room.reactions.size >= 300) throw new RequestError(429, 'reaction_rate_limited', 'Les réactions sont nombreuses. Réessayez dans un instant.');
+    room.reactionTimes.set(user.id, time);
+    room.reactions.set(user.id, { id: randomUUID(), userId: user.id, name: user.name, kind });
+  }
+
+  function scheduleLaserFlush(room) {
+    const laser = room.laser;
+    laser.timer ??= setTimeout(() => flushLaser(room), laserInterval).unref();
+  }
+
+  function clearLaser(client, time = Date.now()) {
+    const { room, session: { user } } = client;
+    const laser = room.laser;
+    const stream = laser?.streams.get(user.id);
+    if (stream?.client !== client) return;
+    if (stream.visibleUntil > time && room.clients.size) {
+      laser.cleared.add(stream.id);
+      scheduleLaserFlush(room);
+    }
+    stream.client = null;
+    stream.id = null;
+    stream.pending = [];
+    stream.visibleUntil = 0;
+  }
+
+  function pruneLaserStreams(laser, time) {
+    for (const [userId, stream] of laser.streams) {
+      const retention = stream.client ? laserLifetime : laserBurst * laserInterval;
+      if (stream.visibleUntil <= time && time - stream.updatedAt >= retention) laser.streams.delete(userId);
+    }
+  }
+
+  function receiveLaser(client, input, byteLength, time) {
+    requireEditor(client);
+    const { points } = input;
+    if (byteLength > laserMessageLimit || !Array.isArray(points) || points.length < 1 || points.length > laserPointLimit) {
+      throw invalid('Traînée du pointeur invalide.');
+    }
+    const path = points.map(point => {
+      const { x, y } = requireRecord(point);
+      return { x: coordinate(x), y: coordinate(y) };
+    });
+    const { room, session: { user } } = client;
+    const laser = room.laser ??= { streams: new Map(), cleared: new Set(), timer: null };
+    pruneLaserStreams(laser, time);
+    let stream = laser.streams.get(user.id);
+    if (!stream) {
+      if (laser.streams.size >= laserStreamLimit) return;
+      stream = { client: null, id: null, pending: [], visibleUntil: 0, credits: laserBurst, updatedAt: time };
+      laser.streams.set(user.id, stream);
+    }
+    if (stream.client && stream.client !== client) return;
+    const credits = Math.min(laserBurst, stream.credits + (time - stream.updatedAt) / laserInterval);
+    if (credits < 1) {
+      if (stream.client !== client) return;
+      const latest = stream.pending.at(-1);
+      if (latest) {
+        const end = latest.points.at(-1);
+        if (end.x !== path[0].x || end.y !== path[0].y) return;
+        latest.points = [...latest.points, ...path.slice(1)].slice(-laserPointLimit);
+        latest.time = time;
+      } else stream.pending.push({ points: path, time });
+      scheduleLaserFlush(room);
+      return;
+    }
+    stream.credits = credits - 1;
+    stream.updatedAt = time;
+    stream.client = client;
+    stream.id ??= randomUUID();
+    if (stream.pending.length === laserBurst) stream.pending.shift();
+    stream.pending.push({ points: path, time });
+    scheduleLaserFlush(room);
+  }
+
+  function flushLaser(room) {
+    const laser = room.laser;
+    if (!laser) return;
+    laser.timer = null;
+    if (laser.cleared.size) {
+      const ids = Array.from(laser.cleared);
+      laser.cleared.clear();
+      broadcast(room, { type: 'laser-clear', ids }, true);
+    }
+    const time = Date.now();
+    pruneLaserStreams(laser, time);
+    const trails = [];
+    for (const [userId, stream] of laser.streams) {
+      if (!stream.pending.length) continue;
+      const { client, id, pending } = stream;
+      if (client.session.expiresAt <= time) {
+        disconnect(client, 'Session expired');
+        continue;
+      }
+      stream.pending = [];
+      for (const frame of pending) {
+        if (time - frame.time >= laserLifetime) continue;
+        stream.visibleUntil = time + laserLifetime;
+        trails.push({ id, userId, color: client.presence.color, points: frame.points });
+      }
+    }
+    if (trails.length) broadcast(room, { type: 'laser', trails }, true);
+  }
+
+  function flushViews(room) {
+    if (!room.dirtyViews.size) return;
+    const dirty = [...room.dirtyViews];
+    room.dirtyViews.clear();
+    for (const userId of dirty) {
+      const followers = room.followers.get(userId);
+      if (!followers?.size) continue;
+      const view = latestView(room, userId);
+      if (!view) continue;
+      const message = JSON.stringify({ type: 'follow-view', userId, view });
+      for (const follower of followers) send(follower, message, true);
+    }
+  }
+
+  function flushOperations(room) {
+    if (!room.operations.length) return;
+    const operations = room.operations;
+    room.operations = [];
+    room.operationBytes = 0;
+    const payload = operations.length === 1
+      ? `{\"type\":\"op\",${operations[0].slice(1)}`
+      : `{\"type\":\"ops\",\"operations\":[${operations.join(',')}]}`;
+    distribute(room, payload);
+  }
+
+  function refreshSharedPresentation(room, commits) {
+    if (!room.sharedPresentation) return;
+    try { presentations.sceneChanged(room, commits); }
+    catch (error) {
+      console.error('MonApp shared presentation:', error.code ?? error.name);
+      presentations.stop(room);
+    }
+  }
+
+  function refreshBreakouts(room, commits) {
+    try { breakouts.sceneChanged(room, commits); }
+    catch (error) {
+      console.error('MonApp breakout groups:', error.code ?? error.name);
+      breakouts.stop(room);
+    }
+  }
+
+  function commitOperation(room, commit) {
+    const affectsPresentation = room.sharedPresentation && presentations.affects(room, commit.op);
+    const affectsBreakout = room.breakoutSession && breakouts.affects(room, commit.op);
+    if (room.clients.size < 24 || affectsPresentation || affectsBreakout) {
+      flushOperations(room);
+      broadcast(room, { type: 'op', ...publicCommit(commit) });
+      if (affectsPresentation) refreshSharedPresentation(room, [commit]);
+      if (affectsBreakout) refreshBreakouts(room, [commit]);
+      return;
+    }
+    const serialized = JSON.stringify(publicCommit(commit));
+    const bytes = Buffer.byteLength(serialized);
+    if (room.operationBytes + bytes > operationBatchLimit) flushOperations(room);
+    if (bytes > operationBatchLimit) {
+      broadcast(room, { type: 'op', ...publicCommit(commit) });
+      return;
+    }
+    room.operations.push(serialized);
+    room.operationBytes += bytes;
+  }
+
+  function broadcastOperationBatch(room, operations, publish = broadcast) {
+    if (!room || !operations.length) return;
+    flushOperations(room);
+    publish(room, { type: 'ops', operations: operations.map(publicCommit) });
+    if (room.sharedPresentation) refreshSharedPresentation(room, operations);
+    if (room.breakoutSession && operations.some(({ op }) => breakouts.affects(room, op))) refreshBreakouts(room, operations);
+  }
+
+  function sendCursorChatPolicy(client, publish = send) {
+    const epoch = canEdit(client.role) && !client.room.privateRoundActive ? randomUUID() : null;
+    client.cursorChatEpoch = epoch;
+    publish(client, JSON.stringify({ type: 'cursor-chat-policy', epoch }));
+  }
+
+  function receiveCursorChat(client, input, byteLength) {
+    requireEditor(client);
+    const { room } = client;
+    if (room.privateRoundActive) throw new RequestError(403, 'cursor_chat_paused', 'Le chat de curseur est suspendu pendant l’atelier privé.');
+    if (input.epoch !== client.cursorChatEpoch) throw new RequestError(409, 'cursor_chat_policy_changed', 'Le chat de curseur a changé. Rouvrez le champ.');
+    const update = cursorChatInput(input, byteLength);
+    if (!update) return room.cursorChat?.clear(client);
+    room.cursorChat ??= createCursorChat();
+    const time = performance.now();
+    if (room.cursorChat.update(client, update, time) === 'busy'
+      && time - (client.cursorChatBusyAnnouncedAt ?? -Infinity) >= cursorChatBusyInterval) {
+      client.cursorChatBusyAnnouncedAt = time;
+      send(client, cursorChatBusyNotice);
+    }
+  }
+
+  function presencePayload(room) {
+    const peers = new Map();
+    const now = Date.now();
+    const proofNow = organizationSsoActive ? organizationSsoNow() : undefined;
+    for (const client of room.clients) {
+      // A tab can lose its lease before the asynchronous socket detach.
+      if (!deliveryOpen(client) || client.session.expiresAt <= now
+          || (organizationSsoActive && client.ssoLease && client.ssoLease.validUntil <= proofNow)) continue;
+      const previous = peers.get(client.session.user.id);
+      if (!previous || previous.changedAt < client.presence.changedAt) {
+        peers.set(client.session.user.id, client.presence);
+      }
+    }
+    const presence = Array.from(peers.values(), ({ changedAt, ...peer }) => ({
+      ...peer, active: peer.active && now - changedAt < 30_000,
+    }));
+    return JSON.stringify({ type: 'presence', peers: presence });
+  }
+
+  function flushPresence() {
+    for (const room of rooms.values()) {
+      flushViews(room);
+      if (room.cursorChat) {
+        const time = Date.now();
+        const frame = room.cursorChat.flush(performance.now(), client => (
+          !room.privateRoundActive && !client.closed && client.session.expiresAt > time && canEdit(client.role)
+        ));
+        if (room.cursorChat.idle) room.cursorChat = undefined;
+        if (frame) broadcast(room, frame, true);
+      }
+      if (room.reactions.size) {
+        const reactions = Array.from(room.reactions.values());
+        room.reactions.clear();
+        broadcast(room, { type: 'reactions', reactions }, true);
+      }
+      const dirty = room.presenceDirty;
+      if (!dirty && !room.presencePending.size) continue;
+      room.presenceDirty = false;
+      let payload = dirty ? presencePayload(room) : undefined;
+      // Quiet retries build one fresh projection only after the send guards accept a recipient.
+      const message = payload ?? (() => payload ??= presencePayload(room));
+      for (const client of dirty ? room.clients : room.presencePending) {
+        if (send(client, message, true) === ephemeralBackpressure) room.presencePending.add(client);
+        else room.presencePending.delete(client);
+      }
+    }
+  }
+
+  function requireEditor(client) {
+    if (!canEdit(client.role)) throw new RequestError(403, 'forbidden', 'Ce tableau est en lecture seule pour ce compte.');
+  }
+
+  function writeScope(client, supplied) {
+    const scope = supplied === undefined ? client.draftScope : identifier(supplied);
+    if (scope !== client.draftScope) {
+      throw new RequestError(403, 'write_scope_changed', 'Les droits d’édition ont changé. Rouvrez le tableau.');
+    }
+    return scope;
+  }
+
+  function receiveOperationBatch(client, input, byteLength, id, lifecycleKind) {
+    flushCanvasWrites();
+    const scope = writeScope(client, lifecycleKind ? identifier(input.draftScope) : input.draftScope);
+    requireEditor(client);
+    const byteLimit = lifecycleKind ? atomicLifecycleMessageLimit : atomicUpdateMessageLimit;
+    if (byteLength > byteLimit) throw invalid('Cette action groupée est trop volumineuse.');
+    const operations = lifecycleKind ? atomicLifecycleOperations(input.operations, lifecycleKind) : atomicUpdateOperations(input.operations);
+    if (client.atomicOperations + operations.length > atomicOperationLimit) {
+      throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessaie dans un instant.');
+    }
+    client.atomicOperations += operations.length;
+    const userId = client.session.user.id;
+    const result = input.type === connectedShapeBatchType
+      ? store.applyConnectedShapeBatch(client.boardId, userId, operations, id, scope, client.ssoPrincipal, connectedShapeGuardInput(input.connectedShape))
+      : store.applyOperationBatch(client.boardId, userId, operations, id, scope, client.ssoPrincipal);
+    const { duplicate, revisions, tableFields, notificationRecipients } = result;
+    if (duplicate) {
+      flushOperations(client.room);
+      operations.forEach((op, index) => send(client, JSON.stringify({ type: 'ack', opId: op.id, revision: revisions[index] })));
+    } else {
+      broadcastOperationBatch(client.room, operations.map((op, index) => ({
+        op: publicOperation(op), revision: revisions[index], userId,
+        ...(tableFields?.[index] && { tableFields: tableFields[index] }),
+      })));
+      publishNotifications(notificationRecipients, client.boardId);
+    }
+  }
+
+  function publishSingleOperation(client, operation, result) {
+    if (result.duplicate) {
+      flushOperations(client.room);
+      send(client, JSON.stringify({ type: 'ack', opId: operation.id, revision: result.revision }));
+    } else {
+      commitOperation(client.room, { op: publicOperation(operation), revision: result.revision, userId: client.session.user.id,
+        ...(result.tableFields && { tableFields: result.tableFields }) });
+      publishNotifications(result.notificationRecipients, client.boardId);
+    }
+  }
+
+  function sendOperationError(client, error, opId, batchId) {
+    const expected = error instanceof RequestError;
+    if (expected && error.code === 'organization_sso_required') {
+      closeExpiredSso(client);
+      return;
+    }
+    if (!expected) console.error('MonApp live operation:', error.code ?? error.name);
+    send(client, JSON.stringify({
+      ...(batchId ? { type: 'batch-error', id: batchId } : { type: 'error', opId }),
+      code: expected ? error.code : 'internal_error',
+      message: expected ? error.message : 'L’opération n’a pas pu être enregistrée.',
+    }));
+  }
+
+  function flushCanvasWrites() {
+    if (!canvasWrites.length) return;
+    clearTimeout(canvasWriteTimer);
+    canvasWriteTimer = undefined;
+    const pending = canvasWrites;
+    const room = pending[0].client.room;
+    canvasWrites = [];
+    const time = Date.now();
+    const current = pending.filter(({ client }) => canDeliver(client) && client.session.expiresAt > time
+      && rooms.get(client.boardId) === room);
+    if (!current.length) return;
+    let results;
+    try { results = store.commitCanvasOperations(current.map(({ request }) => request)); }
+    catch (error) {
+      flushOperations(room);
+      for (const { client, request: { operation } } of current) sendOperationError(client, error, operation.id);
+      return;
+    }
+    for (const [index, { client, request: { operation } }] of current.entries()) {
+      const outcome = results[index];
+      const error = outcome.ok ? outcome.value.rejection : outcome.error;
+      if (error) {
+        flushOperations(room);
+        sendOperationError(client, error, operation.id);
+      } else publishSingleOperation(client, operation, outcome.value);
+    }
+    flushOperations(room);
+  }
+
+  function queueCanvasWrite(client, operation, scope, byteLength) {
+    const room = client.room;
+    if (!canvasWriteGroupEnabled || byteLength > 16 * 1024 || room.clients.size < 24 || room.privateRoundActive || room.sharedPresentation ||
+      room.breakoutSession || !store.canGroupCanvasOperation(client.boardId, operation)) return false;
+    if (canvasWrites.length && canvasWrites[0].client.room !== room) flushCanvasWrites();
+    const { boardId, session: { user: { id: userId }, hash: sessionHash }, ssoPrincipal: principal } = client;
+    const request = { boardId, userId, sessionHash, operation, scope, principal };
+    canvasWrites.push({ client, request });
+    if (canvasWrites.length === 32) flushCanvasWrites();
+    else canvasWriteTimer ??= setTimeout(flushCanvasWrites, 10).unref();
+    return true;
+  }
+
+  function presentationCommentView(client, input, bytes) {
+    if (bytes > 1_024 || Object.keys(input).length !== 5 || typeof input.open !== 'boolean') {
+      throw invalid('Ouverture du volet de commentaires invalide.');
+    }
+    const key = presentationCommentKey(input);
+    if (!input.open) {
+      if (client.presentationCommentView === key) client.presentationCommentView = undefined;
+      return;
+    }
+    if (!canComment(client.role)) throw new RequestError(403, 'forbidden', 'Ce tableau est en lecture seule pour ce compte.');
+    presentations.commentContext(client, input);
+    client.presentationCommentView = key;
+  }
+
+  function presentationCommentKey({ id, step, frameId }) {
+    if (!Number.isSafeInteger(step) || step < 0) throw invalid('Étape de présentation invalide.');
+    return JSON.stringify([identifier(id), step, identifier(frameId)]);
+  }
+
+  function postPresentationComment(client, input, bytes) {
+    const { requestId } = input;
+    if (typeof requestId !== 'string' || requestId.length !== 36 ||
+      !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(requestId)) {
+      throw invalid('Identifiant de commentaire invalide.');
+    }
+    const { room, boardId, session: { user, hash }, ssoPrincipal } = client;
+    const respond = result => send(client, JSON.stringify({ type: 'shared-presentation-comment-result', requestId, ...result }));
+    try {
+      if (bytes > 32 * 1024 || Object.keys(input).length !== 6) throw invalid('Commentaire de présentation invalide.');
+      const text = requiredText(input.text, 'Le commentaire', 4000);
+      if (client.presentationCommentView !== presentationCommentKey(input)) {
+        throw new RequestError(409, 'shared_presentation_comments_unavailable', 'Ouvrez les commentaires du cadre avant de publier.');
+      }
+      flushOperations(room);
+      const { comment, duplicate, notificationRecipients } = store.createComment(boardId, user.id, {
+        text, parentId: null,
+      }, ssoPrincipal, { sessionHash: hash, requestId, currentContext: () => presentations.commentContext(client, input) });
+      if (!duplicate) {
+        broadcastContribution(room, { type: 'comment', comment });
+        publishNotifications(notificationRecipients, boardId);
+      }
+      respond({ accepted: true });
+    } catch (error) {
+      const expected = error instanceof RequestError;
+      if (expected && error.code === 'organization_sso_required') return closeExpiredSso(client);
+      if (expected && error.code === 'shared_presentation_host_unavailable') presentations.stop(room);
+      if (!expected) console.error('MonApp presentation comment:', error.code ?? error.name);
+      respond({ accepted: false, code: expected ? error.code : 'internal_error' });
+    }
+  }
+
+  function receive(client, raw, binary) {
+    if (client.closed || client.accessRevoked || (organizationSsoActive && !leaseCurrent(client))) return;
+    const time = Date.now();
+    if (client.session.expiresAt <= time) return disconnect(client, 'Session expired');
+    if (binary) return disconnect(client, 'Use JSON messages', 1003);
+    client.lastSeen = time;
+    if (time - client.messageWindow >= 1000) {
+      client.messageWindow = time;
+      client.messages = 0;
+      client.atomicOperations = 0;
+    }
+    if (++client.messages > 120) return disconnect(client, 'Message limit exceeded');
+
+    let opId;
+    let batchId;
+    try {
+      let input;
+      try { input = requireRecord(JSON.parse(raw.toString('utf8'))); } catch { throw invalid('Message JSON invalide.'); }
+      if (organizationSsoActive && !leaseCurrent(client)) return;
+      if (input.type === 'presence') {
+        const active = input.active === undefined ? true : input.active;
+        if (typeof active !== 'boolean') throw invalid('Présence invalide.');
+        const x = active || input.x !== undefined ? coordinate(input.x) : client.presence.x;
+        const y = active || input.y !== undefined ? coordinate(input.y) : client.presence.y;
+        client.presence = { ...client.presence, x, y, active, changedAt: time };
+        client.room.presenceDirty = true;
+        if (active) client.room.cursorChat?.move(client, x, y);
+        return;
+      }
+      if (input.type === 'cursor-chat') return receiveCursorChat(client, input, raw.length);
+      if (input.type === 'shared-presentation-comment-view') return presentationCommentView(client, input, raw.length);
+      if (input.type === 'shared-presentation-comment-post') return postPresentationComment(client, input, raw.length);
+      if (client.callsEnabled && callTypes.has(input.type)) return calls.handle(client, input, raw.length);
+      if (input.type === 'view') return updateView(client, input.view);
+      if (input.type === 'follow') return follow(client, input.userId);
+      if (input.type === 'focus-request') return requestFocus(client, input.userId, time);
+      if (input.type === 'reaction') return receiveReaction(client, input.kind, time);
+      if (input.type === 'laser') return receiveLaser(client, input, raw.length, time);
+      if (input.type === 'laser-clear') {
+        if (raw.length > laserMessageLimit) throw invalid('Message du pointeur invalide.');
+        return clearLaser(client, time);
+      }
+      const lifecycleKind = input.type === connectedShapeBatchType ? 'create' : lifecycleBatchKinds.get(input.type);
+      if (input.type === 'op-batch' || lifecycleKind) {
+        batchId = identifier(input.id);
+        if (Object.hasOwn(input, 'expectedDiagramMove')) throw invalid('Utilisez la commande de déplacement du diagramme.');
+        if (Object.hasOwn(input, 'expectedDocumentRevision')) throw invalid('Utilisez la commande de fusion du document.');
+        return receiveOperationBatch(client, input, raw.length, batchId, lifecycleKind);
+      }
+      const diagramMove = input.type === 'op-diagram-move';
+      const documentMerge = input.type === 'op-document-merge';
+      if (input.type !== 'op' && !diagramMove && !documentMerge) {
+        flushCanvasWrites();
+        if (breakoutTypes.has(input.type)) return breakouts.handle(client, input, raw.length, time);
+        if (sharedPresentationTypes.has(input.type)) return presentations.handle(client, input, raw.length, time);
+        throw invalid('Message inconnu.');
+      }
+      if (typeof input.op?.id === 'string' && input.op.id.length <= 128) opId = input.op.id;
+      if (diagramMove) {
+        requireEditor(client);
+        const scope = writeScope(client, identifier(input.draftScope));
+        if (raw.length > 2048 || Object.keys(input).length !== 3) throw invalid('Déplacement de diagramme invalide.');
+        const operation = diagramMoveOperationInput(input.op);
+        return publishSingleOperation(client, operation, store.applyDiagramMove(
+          client.boardId, client.session.user.id, operation, scope, client.session.hash, client.ssoPrincipal));
+      }
+      if (documentMerge) {
+        requireEditor(client);
+        const scope = writeScope(client, identifier(input.draftScope));
+        if (raw.length > documentMergeMessageLimit || Object.keys(input).length !== 3) {
+          throw invalid('Enregistrement de la fusion du document invalide.');
+        }
+        const operation = documentMergeOperationInput(input.op);
+        return publishSingleOperation(client, operation, store.applyDocumentMerge(
+          client.boardId, client.session.user.id, operation, scope, client.session.hash, client.ssoPrincipal));
+      }
+      const scope = writeScope(client, input.draftScope);
+      requireEditor(client);
+      if (Object.hasOwn(input, 'expectedDiagramMove')) throw invalid('Utilisez la commande de déplacement du diagramme.');
+      if (Object.hasOwn(input, 'expectedDocumentRevision')) throw invalid('Utilisez la commande de fusion du document.');
+      const operation = operationInput(input.op);
+      if (queueCanvasWrite(client, operation, scope, raw.length)) return;
+      publishSingleOperation(client, operation,
+        store.applyOperation(client.boardId, client.session.user.id, operation, scope, client.ssoPrincipal));
+    } catch (error) {
+      sendOperationError(client, error, opId, batchId);
+    }
+  }
+
+  function upgrade(request, socket, head, url) {
+    socket.on('error', () => socket.destroy());
+    const match = /^\/api\/boards\/([^/]+)\/live$/.exec(url.pathname);
+    if (!match || request.method !== 'GET') return rejectUpgrade(socket, 404, 'Not Found');
+    if (!allowsOrigin(request)) return rejectUpgrade(socket, 403, 'Forbidden');
+
+    let boardId, session, snapshot, ssoPrincipal, ssoLease, accounts;
+    try {
+      boardId = identifier(decodeURIComponent(match[1]));
+      session = auth.readSession(request);
+      if (!session) return rejectUpgrade(socket, 401, 'Unauthorized');
+      accounts = url.searchParams.getAll('account');
+      if (accounts.length && (accounts.length !== 1 || accounts[0] !== session.user.id)) return rejectUpgrade(socket, 403, 'Forbidden');
+      if (organizationSsoActive) {
+        ssoPrincipal = { kind: 'member', accountId: session.user.id, sessionHash: session.hash, accountPins: accounts };
+        ({ snapshot, ssoLease } = store.liveAdmission(boardId, ssoPrincipal));
+        if (ssoLease && ssoLease.validUntil <= organizationSsoNow()) return rejectUpgrade(socket, 403, 'Forbidden');
+      } else {
+        snapshot = store.snapshot(boardId, session.user.id, { includeWorkshopTimer: true });
+      }
+    } catch (error) {
+      if (error instanceof RequestError && error.code === 'organization_sso_required') return rejectUpgrade(socket, 403, 'Forbidden');
+      if (error instanceof RequestError || error instanceof URIError) return rejectUpgrade(socket, 404, 'Not Found');
+      console.error('MonApp live upgrade:', error.code ?? error.name);
+      return rejectUpgrade(socket, 500, 'Internal Server Error');
+    }
+    wss.handleUpgrade(request, socket, head, (websocket) => {
+      let room = rooms.get(boardId);
+      if (!room) {
+        room = {
+          clients: new Set(), clientsByUser: new Map(), editors: 0, presenceDirty: true, presencePending: new Set(), operations: [], operationBytes: 0,
+          privateRoundActive: snapshot.privateRoundActive,
+          reactions: new Map(), reactionTimes: new Map(),
+          followers: new Map(), dirtyViews: new Set(), viewSequence: 0, focusRequests: new Map(),
+        };
+        rooms.set(boardId, room);
+      }
+      const { user } = session;
+      const presentationVeil = url.searchParams.getAll('presentationVeil');
+      const presentationComments = url.searchParams.getAll('presentationComments');
+      const presentationCommentPosting = url.searchParams.getAll('presentationCommentPosting');
+      const commentsSupported = presentationComments.length === 1 && presentationComments[0] === '1';
+      const client = {
+        socket: websocket, room, boardId, session, role: snapshot.board.role, draftScope: snapshot.draftScope, ssoPrincipal,
+        presentationVeil: presentationVeil.length === 1 && presentationVeil[0] === '1',
+        presentationComments: commentsSupported,
+        presentationCommentPosting: accounts.length === 1 && commentsSupported
+          && presentationCommentPosting.length === 1 && presentationCommentPosting[0] === '1',
+        callsEnabled: allowsCalls?.(request) === true,
+        noteGrantsAvailable: allowsBoardNoteGrants?.(request) === true,
+        lastSeen: Date.now(), closed: false,
+        messages: 0, messageWindow: Date.now(), atomicOperations: 0,
+        following: null, viewSequence: 0,
+        presence: { userId: user.id, name: user.name, color: presenceColor(user.id), x: 0, y: 0, active: false, changedAt: 0 },
+      };
+      room.clients.add(client);
+      if (canEdit(client.role) && ++room.editors === 1) automaticVersions.editorConnected(boardId);
+      if (!room.clientsByUser.has(user.id)) room.clientsByUser.set(user.id, new Set());
+      room.clientsByUser.get(user.id).add(client);
+      room.presenceDirty = true;
+      if (!sessions.has(session.hash)) sessions.set(session.hash, new Set());
+      sessions.get(session.hash).add(client);
+      if (!connectedUsers.has(user.id)) connectedUsers.set(user.id, new Set());
+      connectedUsers.get(user.id).add(client);
+      websocket.on('error', () => {
+        detach(client);
+        websocket.terminate();
+      });
+      websocket.once('close', () => detach(client));
+      websocket.on('pong', () => { client.lastSeen = Date.now(); });
+      websocket.on('message', (raw, binary) => receive(client, raw, binary));
+      if (ssoLease) setSsoLease(client, ssoLease);
+      sendSnapshot(client, snapshot);
+      sendCursorChatPolicy(client);
+      calls?.attach(client);
+      if (room.sharedPresentation) presentations.attach(client);
+      if (room.breakoutSession) breakouts.attach(client);
+    });
+  }
+
+  const timer = setInterval(flushPresence, presenceInterval);
+  const operationTimer = setInterval(() => {
+    for (const room of rooms.values()) flushOperations(room);
+  }, operationInterval);
+  const recoveryTimer = setInterval(() => {
+    try { store.pruneDeletedObjects(); } catch (error) {
+      console.error('MonApp deleted-object recovery cleanup:', error.code ?? error.name);
+    }
+  }, 5000).unref();
+  const heartbeat = setInterval(() => {
+    const time = Date.now();
+    for (const room of rooms.values()) {
+      if (room.laser) {
+        pruneLaserStreams(room.laser, time);
+        if (!room.laser.timer && !room.laser.streams.size) room.laser = undefined;
+      }
+      for (const [userId, lastRequest] of room.focusRequests) {
+        if (time - lastRequest >= focusRequestInterval) room.focusRequests.delete(userId);
+      }
+      for (const [userId, lastReaction] of room.reactionTimes) {
+        if (time - lastReaction >= reactionInterval) room.reactionTimes.delete(userId);
+      }
+      for (const client of room.clients) {
+        if (time - client.lastSeen > heartbeatInterval * 3 || client.session.expiresAt <= time) {
+          detach(client);
+          client.socket.terminate();
+          continue;
+        }
+        if (organizationSsoActive && !leaseCurrent(client)) continue;
+        client.socket.ping();
+        if (client.presence.active && time - client.presence.changedAt >= 30_000) {
+          client.presence.active = false;
+          room.presenceDirty = true;
+        }
+      }
+    }
+  }, heartbeatInterval);
+  timer.unref();
+  operationTimer.unref();
+  heartbeat.unref();
+
+  return {
+    upgrade,
+    broadcast(boardId, message) { broadcast(rooms.get(boardId), message); },
+    broadcastContribution(boardId, message) { broadcastContribution(rooms.get(boardId), message); },
+    publishOperation(boardId, commit) {
+      const room = rooms.get(boardId);
+      if (room) commitOperation(room, commit);
+    },
+    publishOperations(boardId, operations) { broadcastOperationBatch(rooms.get(boardId), operations); },
+    publishContributionOperations(boardId, operations) {
+      broadcastOperationBatch(rooms.get(boardId), operations, broadcastContribution);
+    },
+    publishDocumentSuggestionChange(boardId, objectId) {
+      const room = rooms.get(boardId);
+      if (!room?.clients.size) return;
+      const hint = JSON.stringify({ type: 'document-suggestions-changed', objectId });
+      for (const client of room.clients) if (canReceiveContribution(client, canEdit)) send(client, hint);
+    },
+    publishAccessRequests(userId, boardId) { sendToUser(userId, '{"type":"access-requests-changed"}', boardId); },
+    publishOrganizationChange(userId) { publishAccountHint(userId, 'organizations-changed'); },
+    publishAccountNotificationsChange(userId) { publishAccountHint(userId, 'notifications-changed'); },
+    refreshClassifications(organizationId) {
+      if (!rooms.size) return;
+      for (const { boardId, label } of store.classifications.forOpenBoards(organizationId, rooms.keys())) {
+        broadcast(rooms.get(boardId), { type: 'board-classification-invalidated', label });
+      }
+    },
+    publishCommentFollowChange(userId, boardId) { sendToUser(userId, '{"type":"comment-follows-changed"}', boardId); },
+    disconnectMember(boardId, userId) {
+      const room = rooms.get(boardId);
+      const clients = room?.clientsByUser.get(userId);
+      if (clients) {
+        for (const client of clients) client.accessRevoked = true;
+        for (const client of clients) disconnect(client, 'Access revoked', 1008, false);
+      }
+      if (room?.breakoutSession) breakouts.revalidate(room);
+    },
+    publishNotifications,
+    publishPrivateWorkshop(boardId, operations, active, authorId) {
+      const room = rooms.get(boardId);
+      if (!room) return;
+      if (room.privateRoundActive !== active) {
+        room.privateRoundActive = active;
+        if (active) room.cursorChat?.clearAll();
+        if (active && room.breakoutSession) breakouts.stop(room);
+        calls?.pause(room);
+        if (room.sharedPresentation) presentations.pause(room);
+        for (const client of room.clients) sendCursorChatPolicy(client, sendGroupEvent);
+      }
+      broadcastOperationBatch(room, operations, broadcastContribution);
+      const change = JSON.stringify({ type: 'private-workshop-changed', active });
+      if (authorId) {
+        for (const client of room.clientsByUser.get(authorId) ?? []) sendGroupEvent(client, change);
+      } else {
+        distributeGroupEvent(room, change);
+      }
+    },
+    refreshMembers(boardId, { sceneUnchanged = false } = {}) {
+      if (organizationSsoActive && rooms.size) {
+        for (const { boardId: targetId } of store.syncedCopies.relatedBoards(boardId, [...rooms.keys()])) {
+          broadcast(rooms.get(targetId), { type: 'synced-copies-invalidated' });
+        }
+      }
+      const room = rooms.get(boardId);
+      if (!room) return;
+      const revoked = [];
+      const retained = [];
+      // Detaching even one socket may send room state. Update all delivery gates first.
+      for (const client of room.clients) {
+        const userId = client.session.user.id;
+        let access;
+        try {
+          if (organizationSsoActive) {
+            const validated = store.liveAccess(boardId, client.ssoPrincipal);
+            access = validated?.board;
+            if (validated) setSsoLease(client, validated.ssoLease);
+          } else access = store.access(boardId, userId);
+        } catch (error) {
+          if (!(error instanceof RequestError) || error.code !== 'organization_sso_required') throw error;
+          client.accessRevoked = true;
+          revoked.push([client, ssoCloseReason]);
+          continue;
+        }
+        if (!access) {
+          client.accessRevoked = true;
+          revoked.push([client, 'Access revoked']);
+          continue;
+        }
+        const previousRole = client.role;
+        const wasEditing = canEdit(previousRole);
+        client.role = access.role;
+        client.draftScope = access.draft_scope ?? undefined;
+        const isEditing = canEdit(client.role);
+        if (wasEditing && !isEditing) room.editors--;
+        if (!wasEditing && isEditing && ++room.editors === 1) automaticVersions.editorConnected(boardId);
+        retained.push({ client, userId, previousRole, wasEditing, isEditing });
+      }
+      for (const [client, reason] of revoked) disconnect(client, reason, 1008, false);
+      for (const { client, userId, previousRole, wasEditing, isEditing } of retained) {
+        if (client.closed || (organizationSsoActive && !leaseCurrent(client))) continue;
+        const roleChanged = client.role !== previousRole;
+        const ownershipChanged = roleChanged && (client.role === 'owner' || previousRole === 'owner');
+        if (!canComment(client.role)) {
+          room.reactions.delete(userId);
+          client.presentationCommentView = undefined;
+        }
+        if (!isEditing) {
+          clearLaser(client);
+          room.cursorChat?.clear(client);
+        }
+        if (room.sharedPresentation) presentations.revalidate(client, isEditing);
+        let members;
+        if (roleChanged && (!sceneUnchanged || ownershipChanged)) {
+          let snapshot;
+          try { snapshot = store.snapshot(boardId, userId, { includeWorkshopTimer: true }, client.ssoPrincipal); }
+          catch (error) {
+            if (!(error instanceof RequestError) || error.code !== 'organization_sso_required') throw error;
+            closeExpiredSso(client);
+            continue;
+          }
+          sendSnapshot(client, snapshot);
+          members = snapshot.members;
+        } else {
+          members = store.members(boardId, userId, client.role);
+        }
+        if (wasEditing !== isEditing) sendCursorChatPolicy(client);
+        send(client, JSON.stringify({ type: 'members', members, draftScope: client.draftScope }));
+      }
+      if (room.clients.size) {
+        if (room.breakoutSession) breakouts.revalidate(room);
+        if (calls) calls.revalidate(room.clients.values().next().value);
+        flushOperations(room);
+        broadcast(room, { type: 'card-assignees', assignments: store.cardAssignees(boardId) });
+      }
+    },
+    endSession(hash, { renewed = false } = {}) {
+      const connections = sessions.get(hash);
+      if (!connections) return;
+      const reason = renewed ? 'Session renewed' : 'Session ended';
+      for (const client of connections) client.accessRevoked = true;
+      for (const client of connections) disconnect(client, reason);
+    },
+    close() {
+      flushCanvasWrites();
+      automaticVersions.close();
+      clearInterval(timer);
+      clearInterval(operationTimer);
+      clearInterval(recoveryTimer);
+      clearInterval(heartbeat);
+      clearInterval(callTimer);
+      calls?.close();
+      for (const room of rooms.values()) {
+        clearTimeout(room.laser?.timer);
+        room.laser = undefined;
+        if (room.sharedPresentation) presentations.stop(room);
+        if (room.breakoutSession) breakouts.stop(room);
+      }
+      for (const socket of wss.clients) socket.terminate();
+      wss.close();
+    },
+  };
+}

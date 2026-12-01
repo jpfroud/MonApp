@@ -1,0 +1,17 @@
+.identity-sign-in {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin-block-start: 10px;
+}
+
+.identity-sign-in .button,
+.identity-link-form .dialog-actions .button {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  text-align: center;
+  white-space: normal;
+}
+
+.identity-link-form .dialog-subtitle { margin-block-start: 0; }
+.identity-link-form .dialog-actions { flex-wrap: wrap; }

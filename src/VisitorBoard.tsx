@@ -1,0 +1,362 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import CodeBlockEditor from './CodeBlockEditor';
+import type { BoardBackground } from './board-background';
+import { defaultBrushPresets } from './brush-settings';
+import type { BoardObject, BoardView, CameraCommand } from './model';
+import './visitor-board.css';
+
+interface VisitorSnapshot {
+  version: string;
+  linkId: string;
+  expiresAt: string;
+  board: { id: string; name: string; background?: BoardBackground };
+  startView: BoardView | null;
+  revision: number;
+  objects: BoardObject[];
+}
+
+interface UnchangedSnapshot { unchanged: true; version: string; expiresAt: string; linkId: string }
+interface ReadTarget { id: string; boardId: string; linkId: string }
+type VisitorTextObject = BoardObject & { type: 'code' | 'document' | 'chart' };
+type CanvasModule = typeof import('./Canvas');
+type DocumentModule = typeof import('./BoardDocumentEditor');
+type ChartModule = typeof import('./BoardChartPanel');
+const noAction = () => {};
+const noSave = () => false;
+const passphraseRequiredCode = 'visitor_passphrase_required';
+const readingLabels = {
+  code: { title: 'Bloc de code', open: 'Lire le code', close: 'Fermer le bloc de code' },
+  document: { title: 'Document', open: 'Lire le document', close: 'Fermer le document' },
+  chart: { title: 'Graphique', open: 'Lire le graphique', close: 'Fermer le graphique' },
+};
+
+function isReadable(object: BoardObject): object is VisitorTextObject {
+  return object.type === 'code' || object.type === 'document' || object.type === 'chart';
+}
+
+function findReadable(objects: BoardObject[], id: string) {
+  return objects.find((object): object is VisitorTextObject => object.id === id && isReadable(object));
+}
+
+class VisitorRequestError extends Error {
+  constructor(readonly status: number, readonly code?: string) { super(`Visitor request ${status}`); }
+}
+
+async function request<T>(path: string, method = 'GET', body?: object, signal?: AbortSignal, linkId?: string): Promise<T> {
+  const redemption = path === '/redeem';
+  const response = await fetch(`/api/visitors${path}`, { method, signal, credentials: 'same-origin', cache: 'no-store',
+    ...(redemption ? { redirect: 'error' } as const : {}),
+    headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(linkId ? { 'X-MonApp-Visit': linkId } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {}) });
+  if (!response.ok) {
+    const error: { code?: unknown } | null = redemption && response.status === 401
+      ? await response.json().catch(() => null) : null;
+    const code = error?.code === passphraseRequiredCode ? passphraseRequiredCode : undefined;
+    throw new VisitorRequestError(response.status, code);
+  }
+  return response.json() as Promise<T>;
+}
+
+function VisitorStructuredReader({ kind, text, close }: { kind: 'document' | 'chart'; text: string; close: () => void }) {
+  const [module, setModule] = useState<DocumentModule | ChartModule>();
+  const [failed, setFailed] = useState(false);
+  const label = kind === 'document' ? 'document' : 'graphique';
+
+  useEffect(() => {
+    let cancelled = false;
+    const loading = kind === 'document' ? import('./BoardDocumentEditor') : import('./BoardChartPanel');
+    void loading.then(value => { if (!cancelled) setModule(value); })
+      .catch(() => { if (!cancelled) setFailed(true); });
+    return () => { cancelled = true; };
+  }, [kind]);
+
+  if (!module) return failed ? <p className="form-error" role="alert">Le {label} n’a pas pu être chargé.</p>
+    : <p role="status">Chargement du {label}…</p>;
+  const Reader = module.default;
+  return <Reader text={text} readOnly save={noSave} close={close}/>;
+}
+
+function VisitorReadingDialog({ object, trigger, close }: { object: VisitorTextObject; trigger: HTMLElement | null; close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const labels = readingLabels[object.type];
+  const headingId = `visitor-${object.type}-title`;
+  useLayoutEffect(() => {
+    const modal = dialog.current;
+    if (!modal) return;
+    modal.showModal();
+    return () => {
+      if (modal.open) modal.close();
+      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+    };
+  }, [trigger]);
+
+  return <dialog ref={dialog} className="dialog dialog-wide" aria-labelledby={headingId}
+    onCancel={event => { event.preventDefault(); close(); }}>
+    <div className="dialog-content">
+      <div className="dialog-heading">
+        <h2 id={headingId}>{labels.title}</h2>
+        <button type="button" className="button button-secondary" onClick={close}>{labels.close}</button>
+      </div>
+      {object.type === 'code' ? <CodeBlockEditor text={object.text ?? null} readOnly save={noSave} close={close}/>
+        : <VisitorStructuredReader kind={object.type} text={object.text ?? ''} close={close}/>}
+    </div>
+  </dialog>;
+}
+
+export default function VisitorBoard({ initialToken, invalidLink }: { initialToken: string | null; invalidLink: boolean }) {
+  const [token, setToken] = useState(initialToken);
+  const [active, setActive] = useState(!initialToken && !invalidLink);
+  const [snapshot, setSnapshot] = useState<VisitorSnapshot | null>(null);
+  const [canvasModule, setCanvasModule] = useState<CanvasModule>();
+  const [state, setState] = useState<'checking' | 'ready' | 'closed' | 'retry'>(invalidLink ? 'closed' : 'checking');
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState('');
+  const [needsPassphrase, setNeedsPassphrase] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [readTarget, setReadTarget] = useState<ReadTarget | null>(null);
+  const [tool, setTool] = useState<'hand' | 'select'>('hand');
+  const [minimap, setMinimap] = useState(false);
+  const [cameraCommand, setCameraCommand] = useState<CameraCommand>();
+  const readOrigin = useRef<HTMLElement | null>(null);
+  const version = useRef<string | null>(null);
+  const sessionEpoch = useRef(0);
+  const visit = useRef<string | undefined>(undefined);
+  const submitting = useRef(false);
+  const redemption = useRef<AbortController | null>(null);
+  const passphraseField = useRef<HTMLInputElement>(null);
+  const hasBoard = snapshot !== null;
+  const hasReadable = useMemo(() => Boolean(snapshot?.objects.some(isReadable)), [snapshot]);
+  const openedObject = snapshot && readTarget && snapshot.board.id === readTarget.boardId && snapshot.linkId === readTarget.linkId
+    ? findReadable(snapshot.objects, readTarget.id) : undefined;
+
+  useLayoutEffect(() => {
+    if (needsPassphrase && !busy) passphraseField.current?.focus();
+  }, [busy, needsPassphrase]);
+
+  useLayoutEffect(() => {
+    function clearRedemption() {
+      if (passphraseField.current) passphraseField.current.value = '';
+      redemption.current?.abort();
+    }
+    window.addEventListener('pagehide', clearRedemption);
+    return () => {
+      window.removeEventListener('pagehide', clearRedemption);
+      clearRedemption();
+      redemption.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (readTarget && !openedObject) closeReader();
+  }, [readTarget, openedObject]);
+
+  useEffect(() => {
+    if (!active) return;
+    const controller = new AbortController();
+    const epoch = sessionEpoch.current;
+    let reading = false;
+
+    async function load() {
+      if (reading || controller.signal.aborted || document.hidden) return;
+      reading = true;
+      try {
+        const before = version.current;
+        const query = before ? `?version=${encodeURIComponent(before)}` : '';
+        const data = await request<VisitorSnapshot | UnchangedSnapshot>(`/board${query}`, 'GET', undefined,
+          AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), visit.current);
+        if (controller.signal.aborted || epoch !== sessionEpoch.current) return;
+        if (visit.current && visit.current !== data.linkId) throw new VisitorRequestError(401);
+        visit.current = data.linkId;
+        if (!('unchanged' in data)) {
+          if (before === null) {
+            const view = data.startView;
+            setCameraCommand(view ? { action: 'start', view, token: 0 } : { action: 'fit', token: 0 });
+          }
+          setSnapshot(data);
+          const current = new Set(data.objects.map(object => object.id));
+          setSelectedIds(ids => ids.filter(id => current.has(id)));
+        }
+        version.current = data.version;
+        setState('ready');
+        setFailure('');
+      } catch (error) {
+        if (controller.signal.aborted || epoch !== sessionEpoch.current) return;
+        version.current = null;
+        setSnapshot(null);
+        setActive(false);
+        if (error instanceof VisitorRequestError && [401, 403, 404, 410].includes(error.status)) setState('closed');
+        else {
+          setState('retry');
+          setFailure('Le tableau est momentanément indisponible.');
+        }
+      } finally { reading = false; }
+    }
+
+    void load();
+    const timer = window.setInterval(() => void load(), 10000);
+    function onVisible() { if (!document.hidden) void load(); }
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    window.addEventListener('online', onVisible);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+      window.removeEventListener('online', onVisible);
+    };
+  }, [active]);
+
+  useEffect(() => {
+    if (!snapshot) return;
+    const remaining = Math.max(0, Date.parse(snapshot.expiresAt) - Date.now());
+    const timer = window.setTimeout(() => {
+      sessionEpoch.current++;
+      version.current = null;
+      setActive(false);
+      setSnapshot(null);
+      setState('closed');
+    }, remaining);
+    return () => window.clearTimeout(timer);
+  }, [snapshot]);
+
+  useEffect(() => {
+    if (!hasBoard || canvasModule) return;
+    let cancelled = false;
+    void import('./Canvas').then(module => { if (!cancelled) setCanvasModule(module); })
+      .catch(() => {
+        if (!cancelled) {
+          version.current = null;
+          setActive(false);
+          setSnapshot(null);
+          setState('retry');
+          setFailure('Le canevas n’a pas pu être chargé. Rechargez cette page pour réessayer.');
+        }
+      });
+    return () => { cancelled = true; };
+  }, [canvasModule, hasBoard]);
+
+  async function redeem() {
+    if (!token || submitting.current) return;
+    const field = passphraseField.current;
+    const passphrase = needsPassphrase ? field?.value : undefined;
+    if (needsPassphrase && !passphrase) return;
+    if (field) field.value = '';
+    const controller = new AbortController();
+    redemption.current = controller;
+    submitting.current = true;
+    setBusy(true);
+    setFailure('');
+    try {
+      const body = passphrase === undefined ? { token } : { token, passphrase };
+      const result = await request<{ linkId: string }>('/redeem', 'POST', body,
+        AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]));
+      if (controller.signal.aborted) return;
+      visit.current = result.linkId;
+      sessionEpoch.current++;
+      setToken(null);
+      setNeedsPassphrase(false);
+      setState('checking');
+      setActive(true);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      if (error instanceof VisitorRequestError && error.code === passphraseRequiredCode) {
+        setNeedsPassphrase(true);
+        if (passphrase !== undefined) setFailure('La phrase secrète est incorrecte. Réessayez.');
+      } else if (error instanceof VisitorRequestError && [401, 403, 404, 410].includes(error.status)) {
+        setToken(null);
+        setNeedsPassphrase(false);
+        setState('closed');
+      } else if (error instanceof VisitorRequestError && error.status === 429) {
+        setFailure('Trop de tentatives. Réessayez dans un instant.');
+      } else setFailure('L’ouverture n’a pas abouti. Réessayez dans un instant.');
+    } finally {
+      if (redemption.current === controller) {
+        redemption.current = null;
+        submitting.current = false;
+        setBusy(false);
+      }
+    }
+  }
+
+  async function leave() {
+    if (submitting.current) return;
+    submitting.current = true;
+    setBusy(true);
+    try {
+      await request('/session', 'DELETE', undefined, AbortSignal.timeout(8000), visit.current);
+      closeVisit();
+    } catch (error) {
+      if (error instanceof VisitorRequestError && error.status === 401) closeVisit();
+      else setFailure('La session de visite n’a pas pu être fermée.');
+    }
+    finally { submitting.current = false; setBusy(false); }
+  }
+
+  function camera(action: 'fit' | 'in' | 'out') {
+    setCameraCommand(previous => ({ action, token: (previous?.token ?? 0) + 1 }));
+  }
+
+  function closeVisit() {
+    sessionEpoch.current++;
+    setActive(false);
+    version.current = null;
+    setSnapshot(null);
+    setState('closed');
+  }
+
+  function readObject(object: BoardObject, trigger: HTMLElement | null) {
+    if (!snapshot || !isReadable(object)) return;
+    readOrigin.current = trigger;
+    setReadTarget({ id: object.id, boardId: snapshot.board.id, linkId: snapshot.linkId });
+  }
+
+  function closeReader() {
+    readOrigin.current = null;
+    setReadTarget(null);
+  }
+
+  if (snapshot && canvasModule) {
+    const { default: Canvas } = canvasModule;
+    const selectedObject = selectedIds.length === 1 ? findReadable(snapshot.objects, selectedIds[0]) : undefined;
+    return <div className="visitor-board">
+      <header><div><h1>{snapshot.board.name}</h1><span>Lecture seule</span></div><a href="/" className="button button-secondary">Mes tableaux</a>
+        <button type="button" className="button button-secondary" disabled={busy} onClick={() => void leave()}>Fermer la visite</button></header>
+      <main aria-label={`Tableau ${snapshot.board.name}`}>
+        <Canvas objects={snapshot.objects} background={snapshot.board.background} selectedIds={selectedIds} peers={[]} canEdit={false} tool={tool}
+          color="#8065e9" brushPresets={defaultBrushPresets} cameraCommand={cameraCommand} showCursors={false} showMinimap={minimap}
+          onSelection={setSelectedIds} onToolChange={next => { if (next === 'hand' || next === 'select') setTool(next); }}
+          onOperation={noAction} onPresence={noAction} onCodeRequest={readObject} onDocumentRequest={readObject} onChartRequest={readObject}/>
+        <div className="visitor-navigation" role="toolbar" aria-label="Navigation du tableau">
+          {hasReadable && <button type="button" className="button button-secondary" aria-pressed={tool === 'select'}
+            onClick={() => setTool(current => current === 'select' ? 'hand' : 'select')}>Sélection</button>}
+          {selectedObject && <button type="button" className="button button-secondary" onClick={event => readObject(selectedObject, event.currentTarget)}>{readingLabels[selectedObject.type].open}</button>}
+          <button type="button" className="button button-secondary" aria-label="Vue d’ensemble" aria-pressed={minimap} onClick={() => setMinimap(value => !value)}>Plan</button>
+          <button type="button" className="button button-secondary" aria-label="Réduire le zoom" onClick={() => camera('out')}>−</button>
+          <button type="button" className="button button-secondary" aria-label="Augmenter le zoom" onClick={() => camera('in')}>+</button>
+          <button type="button" className="button button-secondary" onClick={() => camera('fit')}>Ajuster au contenu</button>
+        </div>
+        {openedObject && <VisitorReadingDialog key={`${openedObject.type}:${openedObject.id}`} object={openedObject}
+          trigger={readOrigin.current} close={closeReader}/>}
+        {failure && <p className="visitor-error" role="alert">{failure}</p>}
+      </main>
+    </div>;
+  }
+
+  return <main className="visitor-landing"><div className="visitor-card">
+    <div className="visitor-wordmark">MonApp</div>
+    {token ? <><h1>Ouvrir un tableau partagé</h1><p>Accès en lecture seule par lien visiteur.</p>
+      <form className="visitor-redeem" autoComplete="off" onSubmit={event => { event.preventDefault(); void redeem(); }}>
+        {needsPassphrase && <label>Phrase secrète du lien
+          <input ref={passphraseField} type="password" autoComplete="off" autoCapitalize="none" spellCheck={false}
+            aria-describedby={failure ? 'visitor-landing-feedback' : undefined} required disabled={busy}/>
+        </label>}
+        <button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Ouverture…' : 'Ouvrir en lecture seule'}</button>
+      </form></>
+      : state === 'closed' ? <><h1>Visite indisponible</h1><p>Ce lien a expiré ou a été retiré.</p></>
+        : state === 'retry' ? <><h1>Ouverture du tableau</h1><button type="button" className="button button-secondary" onClick={() => { setFailure(''); setState('checking'); setActive(true); }}>Réessayer</button></>
+          : <><h1>Ouverture du tableau</h1><p role="status">Chargement de la visite…</p></>}
+    {failure && <p id="visitor-landing-feedback" className="form-error" role="alert">{failure}</p>}
+    <a href="/" className="text-button">Mes tableaux</a>
+  </div></main>;
+}

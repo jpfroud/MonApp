@@ -1,0 +1,163 @@
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
+
+const boardPath = id => `/api/boards/${id}`;
+const frame = text => ({ id: randomUUID(), type: 'frame', text, x: 100, y: 20, w: 360, h: 220 });
+const box = text => ({ id: randomUUID(), type: 'rect', text, x: 25, y: 40, w: 80, h: 40 });
+const operation = input => ({ id: randomUUID(), ...input });
+const link = (source, previous, target) => operation({
+  kind: 'update', objectId: source.id, expectedPrototypeTargetId: previous, patch: { prototypeTargetId: target },
+});
+
+async function fixture(t, memberNames = []) {
+  const database = await temporaryDatabase();
+  const app = await startServer(database.path);
+  t.after(async () => { try { await app.close(); } finally { await database.close(); } });
+  const [owner, ...members] = await Promise.all(['Nora', ...memberNames].map(name => account(app.url, name)));
+  const call = (user, path, method = 'GET', body) => request(app.url, path, { cookie: user.cookie, method, body });
+  const importBoard = objects => call(owner, '/api/boards/import', 'POST', { name: 'Prototype de recette', objects });
+  async function importObjects(objects) {
+    const response = await importBoard(objects);
+    assert.equal(response.status, 201);
+    return response.data.board;
+  }
+  async function snapshot(board, user = owner) {
+    const response = await call(user, boardPath(board.id));
+    assert.equal(response.status, 200);
+    return response.data;
+  }
+  async function open(board, user = owner) {
+    const live = connectBoard(app.url, board.id, user.cookie);
+    await live.open;
+    const state = await live.next(event => event.type === 'snapshot');
+    return { live, draftScope: state.draftScope };
+  }
+  const share = (board, user, role) => call(owner, `${boardPath(board.id)}/share`, 'POST', { email: user.email, role });
+  const restore = (board, revision, draftScope) => call(owner, `${boardPath(board.id)}/history/${revision}`, 'POST', {
+    operationId: randomUUID(), draftScope,
+  });
+  return { database, owner, members, call, importBoard, importObjects, snapshot, open, share, restore };
+}
+
+function submit({ live, draftScope }, op) {
+  live.send({ type: 'op', op, draftScope });
+  return live.next(event => event.opId === op.id || (event.type === 'op' && event.op.id === op.id));
+}
+
+async function commit(client, op) {
+  const event = await submit(client, op);
+  assert.equal(event.type, 'op', event.message);
+  return event;
+}
+
+test('prototype links require an editor, a current comparison and a live frame on the same board', { timeout: 15_000 }, async t => {
+  const f = await fixture(t, ['Salomé', 'Victor']);
+  const [editor, reader] = f.members;
+  const source = box('Ouvrir');
+  const ordinary = box('Annotation');
+  const first = frame('Écran A');
+  const next = frame('Écran B');
+  const foreign = frame('Écran privé');
+  const board = await f.importObjects([source, ordinary, first, next]);
+  await f.importObjects([foreign]);
+  assert.equal((await f.share(board, editor, 'editor')).status, 200);
+  assert.equal((await f.share(board, reader, 'viewer')).status, 200);
+  const [host, contributor, observer] = await Promise.all([f.open(board), f.open(board, editor), f.open(board, reader)]);
+
+  assert.equal((await submit(observer, link(source, null, first.id))).code, 'forbidden');
+  for (const invalid of [foreign, ordinary]) {
+    assert.equal((await submit(host, link(source, null, invalid.id))).code, 'prototype_target_unavailable');
+  }
+  assert.equal((await submit(host, link(first, null, next.id))).code, 'invalid_request');
+  assert.equal((await submit(host, link(first, null, null))).code, 'invalid_request');
+  for (const prototypeTargetId of [next.id, null]) {
+    assert.equal((await submit(host, operation({ kind: 'create', object: { ...frame('Cadre incompatible'), prototypeTargetId } }))).code,
+      'invalid_request');
+  }
+  assert.equal((await submit(host, operation({ kind: 'update', objectId: source.id, patch: { prototypeTargetId: first.id } }))).code,
+    'invalid_request');
+  assert.equal((await submit(host, operation({ kind: 'update', objectId: source.id, expectedPrototypeTargetId: null, patch: { x: 7 } }))).code,
+    'invalid_request');
+  assert.equal((await f.snapshot(board)).revision, 0);
+
+  const firstCommit = await commit(host, link(source, null, first.id));
+  assert.equal(firstCommit.revision, 1);
+  assert.equal((await submit(contributor, link(source, null, next.id))).code, 'prototype_target_changed');
+  const redirect = link(source, first.id, next.id);
+  const broadcast = await commit(contributor, redirect);
+  const applied = { id: redirect.id, kind: 'update', objectId: source.id, patch: { prototypeTargetId: next.id } };
+  assert.deepEqual(broadcast.op, applied);
+  assert.deepEqual((await observer.live.next(event => event.type === 'op' && event.op.id === redirect.id)).op, applied);
+  assert.equal(broadcast.revision, 2);
+
+  const db = new DatabaseSync(f.database.path, { readOnly: true });
+  try {
+    const row = db.prepare('SELECT payload FROM board_operations WHERE board_id = ? AND operation_id = ?').get(board.id, redirect.id);
+    assert.deepEqual(JSON.parse(row.payload), { ...applied,
+      expectedPrototypeTargetIdHash: createHash('sha256').update(JSON.stringify(first.id)).digest('hex') });
+  } finally { db.close(); }
+  contributor.live.send({ type: 'op', draftScope: contributor.draftScope, op: redirect });
+  const replayed = await contributor.live.next(event => event.type === 'ack' && event.opId === redirect.id);
+  assert.equal(replayed.revision, broadcast.revision);
+  contributor.live.send({ type: 'op', draftScope: contributor.draftScope, op: { ...redirect, expectedPrototypeTargetId: null } });
+  assert.equal((await contributor.live.next(event => event.type === 'error' && event.opId === redirect.id)).code, 'operation_id_conflict');
+  assert.equal((await submit(host, link(source, first.id, null))).code, 'prototype_target_changed');
+  assert.equal((await submit(host, operation({ kind: 'update', objectId: source.id, patch: { prototypeTargetId: null } }))).code,
+    'invalid_request');
+  const detached = await commit(host, link(source, next.id, null));
+  assert.equal(detached.revision, 3);
+  assert.equal((await f.snapshot(board, reader)).objects.find(object => object.id === source.id).prototypeTargetId, null);
+});
+
+test('portable copies keep prototype links and a deleted target is inert until recovered', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  const target = frame('Destination');
+  const source = { ...box('Aller à la destination'), prototypeTargetId: target.id };
+  const board = await f.importObjects([source, target]);
+  const state = await f.snapshot(board);
+  assert.deepEqual(state.objects, [source, target]);
+  const roundtrip = await f.importObjects(state.objects);
+  assert.deepEqual((await f.snapshot(roundtrip)).objects, state.objects);
+  const responses = await Promise.all([
+    f.importBoard([source, { ...box('Fausse destination'), id: target.id }]),
+    f.importBoard([{ ...frame('Fausse interaction'), prototypeTargetId: target.id }, target]),
+    f.importBoard([{ ...frame('Fausse interaction vide'), prototypeTargetId: null }]),
+  ]);
+  for (const response of responses) {
+    assert.equal(response.status, 400);
+    assert.equal(response.data.code, 'invalid_request');
+  }
+  const duplicated = await f.call(f.owner, `${boardPath(board.id)}/duplicate`, 'POST');
+  assert.equal(duplicated.status, 201);
+  assert.deepEqual((await f.snapshot(duplicated.data.board)).objects, state.objects);
+
+  const client = await f.open(board);
+  const removed = await commit(client, operation({ kind: 'delete', objectId: target.id }));
+  assert.deepEqual((await f.snapshot(board)).objects, [source]);
+  assert.equal((await submit(client, link(source, target.id, target.id))).code, 'prototype_target_unavailable');
+  const inertImport = await f.importObjects((await f.snapshot(board)).objects);
+  assert.deepEqual((await f.snapshot(inertImport)).objects, [source]);
+  const saved = await f.call(f.owner, `${boardPath(board.id)}/versions`, 'POST', { name: 'Écran retiré' });
+  assert.equal(saved.status, 201);
+  const versionPath = `${boardPath(board.id)}/versions/${saved.data.version.id}`;
+  assert.deepEqual((await f.call(f.owner, versionPath)).data.objects, [source]);
+  const restoredVersion = await f.call(f.owner, versionPath, 'POST');
+  assert.equal(restoredVersion.status, 201);
+  assert.deepEqual((await f.snapshot(restoredVersion.data.board)).objects, [source]);
+
+  const restoredTarget = await f.restore(board, removed.revision, client.draftScope);
+  assert.equal(restoredTarget.status, 200);
+  const afterRestore = (await f.snapshot(board)).objects;
+  assert.deepEqual(afterRestore.find(object => object.id === target.id), target);
+  assert.deepEqual(afterRestore.find(object => object.id === source.id), source);
+  const removedHotspot = await commit(client, operation({ kind: 'delete', objectId: source.id }));
+  await commit(client, operation({ kind: 'delete', objectId: target.id }));
+  const recoveredHotspot = await f.restore(board, removedHotspot.revision, client.draftScope);
+  assert.equal(recoveredHotspot.status, 200);
+  const { prototypeTargetId, ...plainSource } = source;
+  assert.deepEqual((await f.snapshot(board)).objects, [plainSource]);
+  assert.deepEqual((await f.snapshot(duplicated.data.board)).objects, state.objects);
+});

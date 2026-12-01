@@ -1,0 +1,63 @@
+import { decodeBoardChart } from '../server/board-chart.mjs';
+import { boardDocumentMarkdown, boardDocumentText, decodeBoardDocument } from '../server/board-document.mjs';
+import { normalizeObjectLink } from '../server/object-link.mjs';
+import type { BoardObject } from './model';
+import { parseTableText, tableToCsv, type TableRows } from './table';
+
+const typeLabels: Record<BoardObject['type'], string> = {
+  sticky: 'Note', rect: 'Rectangle', ellipse: 'Ellipse', text: 'Texte', pen: 'Tracé', line: 'Ligne',
+  arrow: 'Flèche', frame: 'Cadre', image: 'Image', connector: 'Connecteur', card: 'Carte',
+  table: 'Grille', code: 'Bloc de code', document: 'Document', chart: 'Graphique', video: 'Vidéo',
+};
+
+function hasText(value: string): boolean {
+  return value.trim().length > 0;
+}
+
+function tabulatedLine(cells: readonly string[]): string {
+  return cells.map(cell => /[\t\r\n"]/u.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell).join('\t');
+}
+
+function gridText(text: string): string {
+  if (!hasText(text)) return '';
+  const rows = parseTableText(text);
+  // The grid reader keeps its input as the first cell when it falls back to legacy text.
+  if (rows[0][0] === text) return /^monapp-table\/\d+\r?\n/u.test(text) ? '' : text;
+  return rows.some(row => row.some(hasText)) ? rows.map(tabulatedLine).join('\n') : '';
+}
+
+function objectText(object: BoardObject): string {
+  const text = object.text ?? '';
+  switch (object.type) {
+    case 'table':
+      return gridText(text);
+    case 'document': {
+      const document = decodeBoardDocument(text);
+      return document && hasText(boardDocumentText(document)) ? boardDocumentMarkdown(document) : '';
+    }
+    case 'chart': {
+      const chart = decodeBoardChart(text);
+      if (!chart) return '';
+      const series = hasText(chart.series) ? chart.series : 'Valeur';
+      const heading = hasText(chart.unit) ? `${series} (${chart.unit})` : chart.series;
+      return [chart.title, heading, ...chart.rows.map(row => tabulatedLine([row.label, String(row.value)]))]
+        .filter(hasText).join('\n');
+    }
+    default:
+      return text;
+  }
+}
+
+export function boardTextCsv(objects: readonly BoardObject[]): string {
+  const rows: TableRows = [['Identifiant', 'Type', 'Texte', 'Description', 'Lien', 'Étiquettes']];
+  for (const object of objects) {
+    const text = objectText(object);
+    const description = object.type === 'card' ? object.cardDescription ?? '' : '';
+    const link = normalizeObjectLink(object.linkUrl) ?? '';
+    const tags = object.tags?.filter(hasText).join(', ') ?? '';
+    if (hasText(text) || hasText(description) || link || tags) {
+      rows.push([object.id, typeLabels[object.type], text, description, link, tags]);
+    }
+  }
+  return tableToCsv(rows);
+}

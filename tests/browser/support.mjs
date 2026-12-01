@@ -1,0 +1,53 @@
+import { randomUUID } from 'node:crypto';
+import { expect } from '@playwright/test';
+
+export async function register(page, name, entry = '/', landing = '#create-board') {
+  const email = `${randomUUID()}@example.test`;
+  await page.goto(entry);
+  await page.getByRole('button', { name: 'Créer un compte', exact: true }).click();
+  await page.getByLabel('Nom', { exact: true }).fill(name);
+  await page.getByLabel('Adresse e-mail').fill(email);
+  await page.getByLabel('Mot de passe', { exact: false }).fill(`Qa-${randomUUID()}`);
+  await page.getByRole('button', { name: 'Créer mon compte' }).click();
+  await expect(page.locator(landing)).toBeVisible();
+  return email;
+}
+
+export async function registerByApi(page, name) {
+  const email = `${randomUUID()}@example.test`;
+  const response = await page.request.post('/api/auth/register', { data: { name, email, password: `Qa-${randomUUID()}` } });
+  expect(response.status()).toBe(201);
+  return email;
+}
+
+export async function grantByApi(page, boardId, email, role) {
+  const response = await page.request.post(`/api/boards/${boardId}/share`, { data: { email, role } });
+  expect(response.ok()).toBe(true);
+}
+
+export async function createBoardByApi(page, name) {
+  const response = await page.request.post('/api/boards', { data: { name } });
+  expect(response.status()).toBe(201);
+  return (await response.json()).board.id;
+}
+
+export async function makeBoard(page, name) {
+  await page.locator('#create-board').click();
+  await page.getByLabel('Nom du tableau').fill(name);
+  await page.getByRole('button', { name: 'Créer le tableau', exact: true }).click();
+  await expect(page.locator('#board-app')).toBeVisible();
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const id = new URL(page.url()).searchParams.get('board');
+  expect(id).toBeTruthy();
+  return id;
+}
+
+export async function share(page, email, role) {
+  await page.locator('#share-board').click();
+  const dialog = page.getByRole('dialog', { name: 'Partager le tableau' });
+  await dialog.getByLabel('Adresse e-mail').fill(email);
+  await dialog.locator('select[name="role"]').selectOption(role);
+  await dialog.getByRole('button', { name: 'Donner accès' }).click();
+  await expect(dialog.getByText(email)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Terminé', exact: true }).click();
+}

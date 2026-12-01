@@ -1,0 +1,192 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import { expect, test as base } from '@playwright/test';
+import { createBoardByApi, registerByApi } from './support.mjs';
+
+const test = base.extend({
+  oidcRedirect: async ({ baseURL }, use) => {
+    let authorize;
+    const provider = createServer((request, response) => {
+      if (!authorize || request.method !== 'GET' || !request.url.startsWith('/authorize?')) {
+        response.writeHead(404).end();
+        return;
+      }
+      const result = authorize(request.url, request.headers.referer);
+      const destination = new URL('/?oidc=' + result, baseURL);
+      response.writeHead(303, { Location: destination.href, 'Cache-Control': 'no-store' }).end();
+    });
+    try {
+      provider.listen(0, '127.0.0.1');
+      await once(provider, 'listening');
+      await use({ origin: 'http://127.0.0.1:' + provider.address().port, onAuthorize: callback => { authorize = callback; } });
+    } finally {
+      provider.closeAllConnections();
+      await new Promise(resolve => provider.close(resolve));
+    }
+  },
+});
+
+async function fixture(page, context, baseURL, oidcRedirect, kind, { linked = true, interrupted = false, changeAccount = false, boardRecovery = false } = {}) {
+  await registerByApi(page, 'Compte invitation synthétique');
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const token = randomBytes(32).toString('hex');
+  const header = 'x-monapp-account';
+  const authority = oidcRedirect.origin + '/authorize';
+  const redeemPath = kind === 'organization' ? '/api/organization-invites/redeem' : '/api/invites/redeem';
+  const invitationUrl = new URL('/', baseURL);
+  invitationUrl.hash = new URLSearchParams({ [kind === 'organization' ? 'organization-invite' : 'invite']: token }).toString();
+  const headers = { 'X-MonApp-Account': user.id };
+  let target;
+  let space;
+  if (kind === 'organization') {
+    const created = await page.request.post('/api/organizations', { data: { name: 'Organisation privée de recette' } });
+    expect(created.status()).toBe(201);
+    const { organization } = await created.json();
+    target = { organization };
+    const child = await page.request.post(`/api/organizations/${organization.id}/spaces`, { headers, data: { name: 'Espace privé de recette' } });
+    expect(child.status()).toBe(201);
+    ({ space } = await child.json());
+  } else target = { board: { id: await createBoardByApi(page, 'Tableau privé de recette') } };
+
+  let activeUser = user;
+  let nextReturn;
+  let verified = false;
+  const attempts = [];
+  const identityPosts = [];
+  const providerRequests = [];
+  const adminReads = new Map();
+  oidcRedirect.onAuthorize((url, referer) => {
+    providerRequests.push({ url, referer });
+    if (url.includes(token) || referer?.includes(token)) return 'leaked-invitation';
+    if (nextReturn === 'linked') linked = true;
+    if (changeAccount && nextReturn === 'verify') activeUser = { ...user, id: randomUUID(), name: 'Autre compte de recette' };
+    return nextReturn;
+  });
+  await context.route('**/api/**', async route => {
+    const incoming = route.request();
+    const url = new URL(incoming.url());
+    const path = url.pathname;
+    if (boardRecovery && !verified && path === `/api/boards/${target.board.id}` && url.searchParams.has('metadata')) {
+      return route.fulfill({ status: 403, json: { code: 'organization_sso_required', message: 'Vérifiez votre identité.' } });
+    }
+    const pin = await incoming.headerValue(header);
+    if (path === '/api/auth/me') return route.fulfill({ json: { user: activeUser } });
+    if (path === '/api/auth/oidc/config') return route.fulfill({ json: { enabled: true, linked } });
+    if (path === '/api/auth/oidc/link' || path === '/api/auth/oidc/verify') {
+      expect(pin).toBe(user.id);
+      expect(incoming.postData()).not.toContain(token);
+      identityPosts.push(path);
+      nextReturn = interrupted ? 'error' : path.endsWith('/link') ? 'linked' : 'verify';
+      return route.fulfill({ json: { authorizationUrl: `${authority}?state=test-flow` } });
+    }
+    if (path === '/api/auth/oidc/complete-verification') {
+      expect(pin).toBe(user.id);
+      expect(incoming.postDataJSON()).toEqual({});
+      identityPosts.push(path);
+      verified = true;
+      return route.fulfill({ json: { user: activeUser } });
+    }
+    if (path === redeemPath) {
+      expect(incoming.postDataJSON()).toEqual({ token });
+      attempts.push({ pin, verified });
+      return verified
+        ? route.fulfill({ status: 200, json: target })
+        : route.fulfill({ status: 403, json: { code: 'organization_sso_required', message: 'Vérifiez votre identité.' } });
+    }
+    if (kind === 'organization' && incoming.method() === 'GET' && /\/api\/(?:organizations|spaces)(?:\/|$)/u.test(path)) {
+      adminReads.set(path, pin);
+    }
+    return route.continue();
+  });
+  if (boardRecovery) {
+    await page.goto(`/?board=${target.board.id}`);
+    await expect(page.getByRole('heading', { name: 'Vérifier l’identité d’organisation' })).toBeVisible();
+  } else {
+    await page.goto(invitationUrl.href);
+    await expect(page.getByRole('heading', { name: 'Vérifier l’identité pour cette invitation' })).toBeVisible();
+    expect(new URL(page.url()).hash).toBe(invitationUrl.hash);
+    expect(attempts).toEqual([{ pin: user.id, verified: false }]);
+  }
+  const expectPrivateRedirect = () => {
+    expect(providerRequests.some(({ url, referer }) => url.includes(token) || referer?.includes(token))).toBe(false);
+  };
+  return { user, target, space, attempts, identityPosts, providerRequests, adminReads, invitationUrl, expectPrivateRedirect };
+}
+
+const verificationButton = page => page.getByRole('button', { name: 'Continuer vers mon organisation', exact: true });
+
+test.use({ serviceWorkers: 'block', trace: 'off', screenshot: 'off', video: 'off' });
+
+test('organization invitation resumes after association and proof and pins private administration reads', async ({ page, context, baseURL, oidcRedirect }) => {
+  const f = await fixture(page, context, baseURL, oidcRedirect, 'organization', { linked: false });
+  await page.getByLabel('Mot de passe actuel').fill('Mot de passe factice');
+  await page.getByRole('button', { name: 'Associer mon identité', exact: true }).click();
+  await expect(verificationButton(page)).toBeVisible();
+  expect(new URL(page.url()).hash).toBe(f.invitationUrl.hash);
+  expect(f.attempts).toHaveLength(1);
+  await verificationButton(page).click();
+  await expect(page.getByRole('heading', { name: 'Espaces privés', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: f.space.name, exact: true }).click();
+  await page.getByText('Journal d’audit', { exact: true }).click();
+  await expect(page.getByRole('list', { name: 'Actions de l’organisation' })).toBeVisible();
+
+  const org = `/api/organizations/${f.target.organization.id}`;
+  for (const path of ['/api/organizations', `${org}/spaces`, `${org}/members`, `${org}/audit`, `/api/spaces/${f.space.id}/members`]) {
+    expect(f.adminReads.get(path)).toBe(f.user.id);
+  }
+  expect(f.attempts).toEqual([{ pin: f.user.id, verified: false }, { pin: f.user.id, verified: true }]);
+  expect(f.identityPosts.map(path => path.split('/').pop())).toEqual(['link', 'verify', 'complete-verification']);
+  expect(f.providerRequests).toHaveLength(2);
+  f.expectPrivateRedirect();
+  expect(new URL(page.url()).hash).toBe('');
+  expect(await page.evaluate(() => sessionStorage.getItem('monapp-oidc-invitation'))).toBeNull();
+});
+
+test('board invitation resumes the same link once with the verified account', async ({ page, context, baseURL, oidcRedirect }) => {
+  const f = await fixture(page, context, baseURL, oidcRedirect, 'board');
+  await verificationButton(page).click();
+  await expect(page.locator('#board-app')).toBeVisible();
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  expect(new URL(page.url()).searchParams.get('board')).toBe(f.target.board.id);
+  expect(new URL(page.url()).hash).toBe('');
+  expect(f.attempts).toEqual([{ pin: f.user.id, verified: false }, { pin: f.user.id, verified: true }]);
+  expect(f.providerRequests).toHaveLength(1);
+  f.expectPrivateRedirect();
+});
+
+test('a provider rejection keeps the invitation available until cancellation', async ({ page, context, baseURL, oidcRedirect }) => {
+  const f = await fixture(page, context, baseURL, oidcRedirect, 'board', { interrupted: true });
+  await verificationButton(page).click();
+  await expect(page.getByRole('alert')).toHaveText('La vérification n’a pas pu être confirmée. Réessayez depuis cette invitation.');
+  f.expectPrivateRedirect();
+  expect(new URL(page.url()).hash).toBe(f.invitationUrl.hash);
+  await page.getByRole('button', { name: 'Annuler', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Mes tableaux' })).toBeVisible();
+  expect(new URL(page.url()).hash).toBe('');
+  expect(f.attempts).toHaveLength(1);
+  expect(await page.evaluate(() => sessionStorage.getItem('monapp-oidc-invitation'))).toBeNull();
+});
+
+test('a changed account after authorization cannot consume the invitation or finish its proof', async ({ page, context, baseURL, oidcRedirect }) => {
+  const f = await fixture(page, context, baseURL, oidcRedirect, 'board', { changeAccount: true });
+  await verificationButton(page).click();
+  await expect(page.getByText('Rouvrez l’invitation avec le compte utilisé pour la vérification.', { exact: true })).toBeVisible();
+  f.expectPrivateRedirect();
+  expect(f.attempts).toHaveLength(1);
+  expect(f.identityPosts.map(path => path.split('/').pop())).toEqual(['verify']);
+  expect(new URL(page.url()).hash).toBe('');
+  expect(await page.evaluate(() => sessionStorage.getItem('monapp-oidc-invitation'))).toBeNull();
+});
+
+test('a direct board verification resumes the existing board path independently from invitations', async ({ page, context, baseURL, oidcRedirect }) => {
+  const f = await fixture(page, context, baseURL, oidcRedirect, 'board', { boardRecovery: true });
+  await verificationButton(page).click();
+  await expect(page.locator('#board-app')).toBeVisible();
+  expect(new URL(page.url()).searchParams.get('board')).toBe(f.target.board.id);
+  expect(new URL(page.url()).hash).toBe('');
+  expect(f.attempts).toEqual([]);
+  expect(f.identityPosts.map(path => path.split('/').pop())).toEqual(['verify', 'complete-verification']);
+  expect(await page.evaluate(() => sessionStorage.getItem('monapp-oidc-verification'))).toBeNull();
+  f.expectPrivateRedirect();
+});

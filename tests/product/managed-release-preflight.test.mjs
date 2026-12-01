@@ -1,0 +1,262 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { checkManagedRelease } from '../../scripts/managed-release-preflight.mjs';
+import { createStore } from '../../server/store.mjs';
+import { restoreFacilitatorLocksV1 } from '../../server/facilitator-locks.mjs';
+import { organizationSsoPolicySchema, organizationSsoProfileFingerprint } from '../../server/organization-sso-policy.mjs';
+
+const manifestName = '.local/build-record/sha256.txt';
+const ssoRegistryV1 = 'organization-sso-registry-v1';
+const members = [
+  'dist/index.html', 'dist/assets/monapp.js', 'server/index.mjs', 'scripts/backup.mjs', 'scripts/check-classification-rollback.mjs',
+  'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.local/build-record/sbom.json', '.local/build-record/build.json',
+];
+const digest = data => createHash('sha256').update(data).digest('hex');
+
+function fixture(t) {
+  const temporaryRoot = realpathSync(tmpdir());
+  const root = mkdtempSync(join(temporaryRoot, 'monapp-managed-preflight-'));
+  t.after(() => {
+    const verified = realpathSync(root);
+    assert.equal(verified, root);
+    assert.equal(dirname(verified), temporaryRoot);
+    assert.ok(basename(verified).startsWith('monapp-managed-preflight-'));
+    rmSync(verified, { recursive: true, force: true });
+  });
+  const releasePath = join(root, 'release');
+  const registryPath = join(root, 'operator-registry.json');
+  const databasePath = join(root, 'fixture.sqlite');
+  const manifestPath = join(releasePath, manifestName);
+
+  function write(path, value) {
+    const destination = join(releasePath, path);
+    mkdirSync(dirname(destination), { recursive: true });
+    writeFileSync(destination, value);
+  }
+  for (const member of members) write(member, member);
+  write('package.json', '{"version":"999.0.0","ssoEnforcement":true}');
+  write('node_modules/example/not-in-artifact.js', 'installed dependencies are a separate qualification');
+  function manifest(extra = '') {
+    const rows = members.map(member => digest(readFileSync(join(releasePath, member))) + '  ' + member);
+    return rows.join('\n') + '\n' + extra;
+  }
+  function approve(value, contract = 'pre-sso') {
+    write(manifestName, value);
+    const hash = digest(value);
+    writeFileSync(registryPath, JSON.stringify({ [hash]: contract }));
+    return hash;
+  }
+  const manifestHash = approve(manifest());
+  const store = createStore(databasePath);
+  try {
+    const owner = store.createUser('Propriétaire de recette', 'managed@example.test', 'not-used');
+    const organization = store.organizations.create(owner.id, 'Organisation de recette');
+    const inspect = (values = {}) => checkManagedRelease({ releasePath, registryPath, databasePath, ...values });
+    return { manifestHash, manifestPath, root, releasePath, databasePath, write, manifest, approve, inspect, organization };
+  } finally {
+    store.close();
+    // These fixtures exercise pre-v2 package profiles independently of the current default.
+    using db = new DatabaseSync(databasePath);
+    db.exec('BEGIN IMMEDIATE');
+    restoreFacilitatorLocksV1(db);
+    db.exec('COMMIT');
+  }
+}
+
+test('approved legacy artifact passes before SSO enforcement and must stop after a WAL commit', t => {
+  const f = fixture(t);
+  assert.deepEqual(f.inspect(), {
+    scope: 'managed-release-preflight', safe: true, installedDependenciesVerified: false,
+    manifestSha256: f.manifestHash, contract: 'pre-sso', policyState: 'absent',
+  });
+  const db = new DatabaseSync(f.databasePath);
+  try {
+    db.exec('CREATE TABLE organization_sso_policies (organization_id TEXT PRIMARY KEY, enforced INTEGER NOT NULL) STRICT');
+    db.prepare('INSERT INTO organization_sso_policies VALUES (?, 0)').run(f.organization.id);
+    assert.equal(f.inspect().policyState, 'disabled');
+    db.exec('BEGIN IMMEDIATE; UPDATE organization_sso_policies SET enforced = 1');
+    assert.equal(f.inspect().policyState, 'disabled');
+    db.exec('COMMIT');
+    const before = readFileSync(f.databasePath);
+    const report = f.inspect();
+    assert.equal(report.safe, false);
+    assert.equal(report.policyState, 'enforced');
+    assert.equal(report.reason, 'sso_enforcement_unsupported');
+    assert.doesNotMatch(JSON.stringify(report), /fixture\.sqlite|Organisation de recette|Propriétaire/u);
+    assert.deepEqual(readFileSync(f.databasePath), before);
+  } finally { db.close(); }
+});
+
+test('the container runtime inventory covers its packaged tools and is accepted by the rollback gate', t => {
+  const f = fixture(t);
+  const healthPath = 'scripts/container-healthcheck.mjs';
+  const storagePath = 'scripts/container-storage.mjs';
+  const preparationPath = 'scripts/prepare-organization-sso.mjs';
+  f.write(healthPath, 'the container health probe');
+  f.write(storagePath, 'storage preparation for the container');
+  f.write(preparationPath, 'offline SSO preparation for the container');
+  const lockPreparationPath = 'scripts/prepare-facilitator-lock-return.mjs';
+  f.write(lockPreparationPath, 'offline facilitator lock preparation for the container');
+  f.write('scripts/managed-release-preflight.mjs', 'the packaged rollback gate');
+  const recorder = fileURLToPath(new URL('../../scripts/build-record.mjs', import.meta.url));
+  const build = spawnSync(process.execPath, [recorder, '--container'], {
+    cwd: f.releasePath,
+    input: JSON.stringify([{ name: 'monapp', version: '0.1.0', dependencies: {} }]),
+    encoding: 'utf8',
+    timeout: 6_000,
+  });
+  assert.equal(build.status, 0, build.stderr || build.error?.message);
+  const manifest = readFileSync(f.manifestPath, 'utf8');
+  assert.ok(manifest.split('\n').includes(digest('the container health probe') + '  ' + healthPath));
+  assert.ok(manifest.split('\n').includes(digest('storage preparation for the container') + '  ' + storagePath));
+  assert.ok(manifest.split('\n').includes(digest('offline SSO preparation for the container') + '  ' + preparationPath));
+  assert.ok(manifest.split('\n').includes(digest('offline facilitator lock preparation for the container') + '  ' + lockPreparationPath));
+  f.approve(manifest);
+  assert.equal(f.inspect().safe, true);
+  f.write(preparationPath, 'changed preparation');
+  assert.equal(f.inspect().reason, 'release_integrity_failed');
+});
+
+test('self-reported capabilities and rewritten manifests never replace the operator digest', t => {
+  const f = fixture(t);
+  f.write('server/index.mjs', 'changed runtime and claimed new compatibility');
+  assert.equal(f.inspect().reason, 'release_integrity_failed');
+  writeFileSync(f.manifestPath, f.manifest());
+  assert.equal(f.inspect().reason, 'unapproved_manifest');
+  f.approve(f.manifest(), 'org-sso-required-v1');
+  assert.equal(f.inspect().reason, 'invalid_registry');
+  f.approve(f.manifest());
+  f.write('operator-registry.json', JSON.stringify({ [digest(f.manifest())]: 'pre-sso' }));
+  assert.equal(f.inspect({ registryPath: join(f.releasePath, 'operator-registry.json') }).reason, 'invalid_registry');
+});
+
+test('the release inventory refuses missing, excess, aliased, and unconfined entries', t => {
+  const f = fixture(t);
+  f.write('dist/unlisted.js', 'unlisted file');
+  assert.equal(f.inspect().reason, 'release_integrity_failed');
+  rmSync(join(f.releasePath, 'dist/unlisted.js'));
+  const extraDigest = digest('additional row');
+  for (const path of ['../escaped.mjs', 'server/INDEX.mjs', 'server/index.mjs:alternate', '.local/build-record/sha256.txt']) {
+    f.approve(f.manifest(extraDigest + '  ' + path + '\n'));
+    assert.equal(f.inspect().reason, 'invalid_manifest');
+  }
+  f.approve(f.manifest());
+  const outside = join(f.root, 'outside');
+  mkdirSync(outside);
+  const link = join(f.releasePath, 'dist/link');
+  symlinkSync(outside, link, process.platform === 'win32' ? 'junction' : 'dir');
+  assert.equal(f.inspect().reason, 'release_integrity_failed');
+  rmSync(link, { force: true });
+  rmSync(join(f.releasePath, 'dist/assets/monapp.js'));
+  assert.equal(f.inspect().reason, 'release_integrity_failed');
+});
+
+test('unknown or malformed SQLite policy state and invalid databases fail closed', t => {
+  const f = fixture(t);
+  const missing = join(f.root, 'missing.sqlite');
+  assert.equal(f.inspect({ databasePath: missing }).reason, 'invalid_database');
+  const db = new DatabaseSync(f.databasePath);
+  try {
+    db.exec('CREATE VIEW organization_sso_policies AS SELECT \'synthetic\' AS organization_id, 0 AS enforced');
+    assert.equal(f.inspect().reason, 'unknown_sso_state');
+    db.exec('DROP VIEW organization_sso_policies; CREATE TABLE organization_sso_policies (organization_id TEXT)');
+    assert.equal(f.inspect().reason, 'unknown_sso_state');
+    db.exec('DROP TABLE organization_sso_policies; CREATE TABLE organization_sso_policies (organization_id TEXT, enforced INTEGER)');
+    const insert = db.prepare('INSERT INTO organization_sso_policies VALUES (?, ?)');
+    insert.run(f.organization.id, 2);
+    assert.equal(f.inspect().reason, 'unknown_sso_state');
+    db.exec('DELETE FROM organization_sso_policies');
+    insert.run(' \t', 0);
+    assert.equal(f.inspect().reason, 'unknown_sso_state');
+    db.exec('DELETE FROM organization_sso_policies');
+    insert.run(f.organization.id, 0);
+    insert.run(f.organization.id, 0);
+    assert.equal(f.inspect().reason, 'unknown_sso_state');
+  } finally { db.close(); }
+});
+
+test('operator pins and manifest rows accept Windows SHA-256 casing without allowing aliases', t => {
+  const f = fixture(t);
+  const upperRows = f.manifest().replace(/^[a-f0-9]{64}/gmu, value => value.toUpperCase());
+  const hash = f.approve(upperRows);
+  const registry = join(f.root, 'operator-registry.json');
+  writeFileSync(registry, JSON.stringify({ [hash.toUpperCase()]: 'pre-sso' }));
+  assert.equal(f.inspect().safe, true);
+  if (hash.toUpperCase() !== hash) {
+    writeFileSync(registry, JSON.stringify({ [hash]: 'pre-sso', [hash.toUpperCase()]: 'pre-sso' }));
+    assert.equal(f.inspect().reason, 'invalid_registry');
+  }
+});
+
+function writeSsoPolicy(db, organizationId) {
+  const issuer = 'https://identite.example.test/connexion';
+  const fingerprint = organizationSsoProfileFingerprint({
+    issuer, publicOrigin: 'https://tableaux.example.test', clientId: 'recette',
+  });
+  db.exec(organizationSsoPolicySchema);
+  db.prepare(`INSERT INTO organization_sso_policies
+    (organization_id, enforced, version, issuer, profile_fingerprint, minimum_auth_time, max_auth_age_seconds)
+    VALUES (?, 0, 7, ?, ?, 1, 120)`).run(organizationId, issuer, fingerprint);
+}
+
+test('the exact operator pin admits a valid SSO v1 register and reads only committed policy state', t => {
+  const f = fixture(t);
+  const manifest = f.manifest();
+  const hash = f.approve(manifest, ssoRegistryV1);
+  const expected = {
+    scope: 'managed-release-preflight', safe: true, installedDependenciesVerified: false,
+    manifestSha256: hash, contract: ssoRegistryV1,
+  };
+  assert.deepEqual(f.inspect(), { ...expected, policyState: 'absent' });
+  const db = new DatabaseSync(f.databasePath);
+  try {
+    assert.equal(db.prepare('PRAGMA journal_mode').get().journal_mode, 'wal');
+    writeSsoPolicy(db, f.organization.id);
+    assert.deepEqual(f.inspect(), { ...expected, policyState: 'disabled' });
+    db.exec('BEGIN IMMEDIATE; UPDATE organization_sso_policies SET enforced = 1;');
+    assert.deepEqual(f.inspect(), { ...expected, policyState: 'disabled' });
+    db.exec('COMMIT');
+    const before = [f.databasePath, f.databasePath + '-wal'].map(path => readFileSync(path));
+    assert.deepEqual(f.inspect(), { ...expected, policyState: 'enforced' });
+    assert.deepEqual([f.databasePath, f.databasePath + '-wal'].map(path => readFileSync(path)), before);
+    f.approve(manifest, 'pre-sso');
+    const blocked = f.inspect();
+    assert.equal(blocked.safe, false);
+    assert.equal(blocked.reason, 'sso_enforcement_unsupported');
+    assert.equal(blocked.policyState, 'enforced');
+
+    f.approve(manifest, ssoRegistryV1);
+    f.write('server/index.mjs', 'a replacement execution file');
+    assert.equal(f.inspect().reason, 'release_integrity_failed');
+    writeFileSync(f.manifestPath, f.manifest());
+    assert.equal(f.inspect().reason, 'unapproved_manifest');
+  } finally { db.close(); }
+});
+
+test('the SSO v1 contract refuses a partial register, corrupt policy values and orphan organizations', t => {
+  const f = fixture(t);
+  f.approve(f.manifest(), ssoRegistryV1);
+  const db = new DatabaseSync(f.databasePath);
+  try {
+    db.exec('CREATE TABLE organization_sso_policies (organization_id TEXT PRIMARY KEY, enforced INTEGER NOT NULL) STRICT');
+    db.prepare('INSERT INTO organization_sso_policies VALUES (?, 1)').run(f.organization.id);
+    assert.equal(f.inspect().reason, 'unknown_sso_state');
+    db.exec('DROP TABLE organization_sso_policies;');
+    writeSsoPolicy(db, f.organization.id);
+    db.exec("UPDATE organization_sso_policies SET enforced = 1, issuer = 'https://identite.example.test/connexion?parametre=interdit'");
+    const invalid = f.inspect();
+    assert.equal(invalid.safe, false);
+    assert.equal(invalid.reason, 'unknown_sso_state');
+    assert.doesNotMatch(JSON.stringify(invalid), /parametre|fixture\.sqlite|Organisation de recette/u);
+
+    db.exec("PRAGMA foreign_keys = OFF; UPDATE organization_sso_policies SET issuer = 'https://identite.example.test/connexion', organization_id = 'missing'");
+    assert.equal(f.inspect().reason, 'unknown_sso_state');
+  } finally { db.close(); }
+});

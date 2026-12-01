@@ -1,0 +1,118 @@
+import { identifier, invalid, requireRecord } from './validation.mjs';
+
+const recoverableForMs = 30 * 60 * 1000;
+const maxItemBytes = 8 * 1024 * 1024;
+const retention = { boardCount: 100, boardBytes: 32 * 1024 * 1024, totalCount: 4096, totalBytes: 256 * 1024 * 1024 };
+const expiryBatchCount = 64;
+
+export const deletedObjectSchema = `
+  CREATE TABLE IF NOT EXISTS board_object_preimages (
+    ordinal INTEGER PRIMARY KEY,
+    board_id TEXT NOT NULL REFERENCES boards(id),
+    object_id TEXT NOT NULL,
+    delete_revision INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    byte_count INTEGER NOT NULL CHECK (byte_count BETWEEN 2 AND ${maxItemBytes}),
+    payload TEXT NOT NULL,
+    UNIQUE (board_id, object_id),
+    UNIQUE (board_id, delete_revision),
+    FOREIGN KEY (board_id, object_id) REFERENCES board_objects(board_id, id) ON DELETE CASCADE
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS board_object_preimages_expiry ON board_object_preimages(expires_at, ordinal, byte_count);
+  CREATE INDEX IF NOT EXISTS board_object_preimages_sizes ON board_object_preimages(ordinal, byte_count);
+  CREATE INDEX IF NOT EXISTS board_object_preimages_by_board ON board_object_preimages(board_id, ordinal, byte_count);
+  CREATE TABLE IF NOT EXISTS board_object_recovery_totals (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    item_count INTEGER NOT NULL CHECK (item_count >= 0),
+    bytes INTEGER NOT NULL CHECK (bytes >= 0)
+  ) STRICT;
+  INSERT OR IGNORE INTO board_object_recovery_totals (id, item_count, bytes)
+    SELECT 1, COUNT(*), COALESCE(SUM(byte_count), 0) FROM board_object_preimages;
+  CREATE TRIGGER IF NOT EXISTS board_object_preimages_added AFTER INSERT ON board_object_preimages
+    BEGIN
+      UPDATE board_object_recovery_totals SET item_count = item_count + 1, bytes = bytes + NEW.byte_count WHERE id = 1;
+    END;
+  CREATE TRIGGER IF NOT EXISTS board_object_preimages_removed AFTER DELETE ON board_object_preimages
+    BEGIN
+      UPDATE board_object_recovery_totals SET item_count = item_count - 1, bytes = bytes - OLD.byte_count WHERE id = 1;
+    END;
+`;
+
+export function historyFilter(params) {
+  const filters = params.getAll('kind');
+  if (!filters.length || (filters.length === 1 && filters[0] === '')) return false;
+  if (filters.length !== 1 || filters[0] !== 'deleted') throw invalid('Filtre d’historique invalide.');
+  return true;
+}
+
+export function deletedObjectRestoreInput(revision, input) {
+  if (!/^[1-9]\d{0,15}$/.test(revision) || !Number.isSafeInteger(Number(revision))) {
+    throw invalid('Révision de suppression invalide.');
+  }
+  const { operationId, draftScope } = requireRecord(input);
+  return { deletionRevision: Number(revision), operationId: identifier(operationId), draftScope: identifier(draftScope) };
+}
+
+function evictionBoundary({ item_count, bytes }, incoming, maxCount, maxBytes, rows) {
+  if (item_count < maxCount && bytes + incoming <= maxBytes) return undefined;
+  for (const row of rows()) {
+    item_count--;
+    bytes -= row.byte_count;
+    if (item_count < maxCount && bytes + incoming <= maxBytes) return row.ordinal;
+  }
+  throw new Error('Inconsistent deleted-object recovery usage');
+}
+
+export function createDeletedObjectRecovery(db, transaction, { now = Date.now, limits = retention } = {}) {
+  const boardUsage = db.prepare(`SELECT COUNT(*) AS item_count, COALESCE(SUM(byte_count), 0) AS bytes
+    FROM board_object_preimages INDEXED BY board_object_preimages_by_board WHERE board_id = ?`);
+  const totals = db.prepare('SELECT item_count, bytes FROM board_object_recovery_totals WHERE id = 1');
+  const boardOldest = db.prepare(`SELECT ordinal, byte_count FROM board_object_preimages INDEXED BY board_object_preimages_by_board
+    WHERE board_id = ? ORDER BY ordinal`);
+  const globalOldest = db.prepare(`SELECT ordinal, byte_count FROM board_object_preimages INDEXED BY board_object_preimages_sizes
+    ORDER BY ordinal`);
+  const trimBoard = db.prepare('DELETE FROM board_object_preimages WHERE board_id = ? AND ordinal <= ?');
+  const trimGlobal = db.prepare('DELETE FROM board_object_preimages WHERE ordinal <= ?');
+  const insert = db.prepare(`INSERT INTO board_object_preimages (board_id, object_id, delete_revision, expires_at, byte_count, payload)
+    VALUES (?, ?, ?, ?, ?, ?)`);
+  const find = db.prepare(`SELECT r.object_id, r.payload FROM board_object_preimages r
+    JOIN board_objects o ON o.board_id = r.board_id AND o.id = r.object_id
+    WHERE r.board_id = ? AND r.delete_revision = ? AND r.expires_at > ? AND o.deleted = 1 AND o.created_revision < r.delete_revision`);
+  const latest = db.prepare(`SELECT delete_revision FROM board_object_preimages
+    WHERE board_id = ? AND object_id = ? AND expires_at > ?`);
+  const clearObject = db.prepare('DELETE FROM board_object_preimages WHERE board_id = ? AND object_id = ?');
+  const clearBoard = db.prepare('DELETE FROM board_object_preimages WHERE board_id = ?');
+  const firstExpired = db.prepare('SELECT 1 FROM board_object_preimages WHERE expires_at <= ? LIMIT 1');
+  const expired = db.prepare(`SELECT ordinal, byte_count FROM board_object_preimages WHERE expires_at <= ?
+    ORDER BY expires_at, ordinal LIMIT ?`);
+  const removeOne = db.prepare('DELETE FROM board_object_preimages WHERE ordinal = ?');
+
+  return {
+    now,
+    capture(boardId, objectId, deleteRevision, payload) {
+      const bytes = Buffer.byteLength(payload);
+      if (bytes > Math.min(maxItemBytes, limits.boardBytes, limits.totalBytes)) return;
+      const forBoard = evictionBoundary(boardUsage.get(boardId), bytes, limits.boardCount, limits.boardBytes, () => boardOldest.iterate(boardId));
+      if (forBoard !== undefined) trimBoard.run(boardId, forBoard);
+      const forGlobal = evictionBoundary(totals.get(), bytes, limits.totalCount, limits.totalBytes, () => globalOldest.iterate());
+      if (forGlobal !== undefined) trimGlobal.run(forGlobal);
+      insert.run(boardId, objectId, deleteRevision, now() + recoverableForMs, bytes, payload);
+    },
+    find(boardId, deleteRevision) { return find.get(boardId, deleteRevision, now()); },
+    latestRevision(boardId, objectId) { return latest.get(boardId, objectId, now())?.delete_revision; },
+    clearObject(boardId, objectId) { clearObject.run(boardId, objectId); },
+    clearBoard(boardId) { clearBoard.run(boardId); },
+    prune() {
+      const cutoff = now();
+      if (!firstExpired.get(cutoff)) return;
+      transaction(() => {
+        let bytes = 0;
+        for (const row of expired.all(cutoff, expiryBatchCount)) {
+          if (bytes + row.byte_count > maxItemBytes) break;
+          removeOne.run(row.ordinal);
+          bytes += row.byte_count;
+        }
+      });
+    },
+  };
+}

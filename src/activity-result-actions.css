@@ -1,0 +1,43 @@
+.activity-result-actions,
+.activity-result-confirmation {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+
+.activity-result-actions {
+  padding-top: 8px;
+  border-top: 1px solid var(--border, #dce3eb);
+}
+
+.activity-result-action-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.activity-result-actions .button {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+}
+
+.activity-result-confirmation {
+  padding: 8px;
+  border: 1px solid var(--border, #dce3eb);
+  border-radius: 8px;
+  background: #f7fafc;
+}
+
+.activity-result-actions p {
+  font-size: .8rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.activity-result-actions:focus-visible {
+  outline: 2px solid var(--accent-strong, #006e6c);
+  outline-offset: 2px;
+}

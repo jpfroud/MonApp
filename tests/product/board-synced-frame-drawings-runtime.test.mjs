@@ -1,0 +1,264 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { account, connectBoard, startServer, temporaryDatabase } from './support.mjs';
+
+
+import { connectionGeometry } from '../../src/connection-line.ts';
+import { framePreviewDrawing, previousSyncedFrameProjection, readSyncedFrameIdRanks } from '../../src/synced-frame-preview.ts';
+
+const boardPath = board => `/api/boards/${board.id}`;
+const copiesPath = board => `${boardPath(board)}/synced-copies`;
+const variantTag = /^"linked-[a-f0-9]{64}"$/u;
+
+function shape(type, text, fields = {}) {
+  return { id: randomUUID(), type, text, x: 150, y: 230, w: 60, h: 40, ...fields };
+}
+
+async function fixture(t) {
+  const database = await temporaryDatabase();
+  const sockets = [];
+  let app;
+  t.after(async () => {
+    try { await Promise.all(sockets.map(socket => socket.close())); }
+    finally {
+      try { await app?.close(); }
+      finally { await database.close(); }
+    }
+  });
+  app = await startServer(database.path, { staticDir: null, secureCookies: false });
+
+  async function call(actor, path, { method = 'GET', body, frames, tag, status = 200, code } = {}) {
+    const response = await fetch(app.url + path, {
+      method, signal: AbortSignal.timeout(5_000), headers: {
+        Cookie: actor.cookie, 'X-MonApp-Account': actor.id,
+        ...(method !== 'GET' && { Origin: app.url }), ...(body !== undefined && { 'Content-Type': 'application/json' }),
+        ...(frames && { 'X-MonApp-Projection': 'compact', 'X-MonApp-Frame-Projection': frames }),
+        ...(tag && { 'If-None-Match': tag }),
+      },
+      ...(body !== undefined && { body: JSON.stringify(body) }),
+    });
+    const raw = await response.text();
+    const data = raw ? JSON.parse(raw) : undefined;
+    assert.equal(response.status, status, `${method} ${path} ${data?.code ?? ''}`);
+    assert.equal(response.headers.get('Cache-Control'), 'no-store');
+    if (code) assert.equal(data.code, code);
+    return { data, bytes: Buffer.byteLength(raw), tag: response.headers.get('ETag'), vary: response.headers.get('Vary') };
+  }
+
+  async function importBoard(owner, name, objects) {
+    const { data } = await call(owner, '/api/boards/import', { method: 'POST', status: 201, body: { name, objects } });
+    return data.board;
+  }
+
+  async function connect(actor, board) {
+    const live = connectBoard(app.url, board.id, actor.cookie);
+    sockets.push(live);
+    await live.open;
+    const snapshot = await live.next(message => message.type === 'snapshot');
+    return { live, snapshot };
+  }
+
+  const share = (owner, reader, board) => call(owner, `${boardPath(board)}/share`, { method: 'POST', body: { email: reader.email, role: 'viewer' } });
+  const revoke = (owner, reader, board) => call(owner, `${boardPath(board)}/share?email=${encodeURIComponent(reader.email)}`, { method: 'DELETE' });
+  return { call, importBoard, connect, share, revoke, actor: name => account(app.url, name) };
+}
+
+async function update({ live, snapshot }, object, patch) {
+  assert.ok(snapshot.draftScope);
+  const op = { id: randomUUID(), kind: 'update', objectId: object.id, patch };
+  live.send({ type: 'op', draftScope: snapshot.draftScope, op });
+  const result = await live.next(message => message.op?.id === op.id || message.opId === op.id);
+  assert.equal(result.type, 'op', result.code);
+  assert.deepEqual(result.op.patch, patch);
+  return { ...object, ...patch };
+}
+
+function local(root, object, endpoints = {}) {
+  const { id, frameParentId, groupId, linkUrl, fromId, toId, layer, ...appearance } = object;
+  return { ...appearance, x: appearance.x - root.x, y: appearance.y - root.y, ...endpoints };
+}
+
+test('frame drawings preserve local paths and restrict anchors to the final visible preview nodes', { timeout: 22_000 }, async t => {
+  const f = await fixture(t);
+  const [owner, reader, targetOnly] = await Promise.all(['Noa Origine', 'Camille Deux tableaux', 'Lou Destination'].map(f.actor));
+  const root = shape('frame', 'Cadre Quartz', { x: 100, y: 200, w: 400, h: 300 });
+  const child = (type, text, fields) => shape(type, text, { frameParentId: root.id, ...fields });
+  const from = child('rect', 'Ancre initiale', { x: 152, y: 280, shape: 'diamond', fill: '#dce8f3', layer: -10 });
+  let to = child('ellipse', 'Ancre finale', { x: 360, y: 360, fill: '#a9e4d0', layer: 10 });
+  let connector = child('connector', 'Trajet Quartz', { x: 750, y: 810, w: 40, h: 20, layer: -5,
+    fromId: from.id, toId: to.id, lineRoute: 'elbow', lineAnchors: 'outline', linePattern: 'dashed', lineStartArrow: 'arrow', lineEndArrow: 'arrow',
+    strokeWidth: 5, stroke: '#203485', textColor: '#19203a', fontSize: 16 });
+  let pen = child('pen', 'Crayon Quartz', { x: 20, y: 252, w: 2, h: 3, layer: 0, groupId: randomUUID(),
+    points: [{ x: 40, y: 0 }, { x: 290, y: 75 }, { x: 550, y: 30 }], stroke: '#626b25', strokeWidth: 11, opacity: 0.43,
+    linkUrl: 'https://example.test/annotation-source-quartz' });
+  const line = child('line', 'Ligne Quartz', { x: 650, y: 390, w: 0, h: 0, layer: 1,
+    points: [{ x: -620, y: 10 }, { x: -80, y: -50 }], linePattern: 'dotted', strokeWidth: 3, stroke: '#942a63' });
+  const arrow = child('arrow', 'Flèche Quartz', { x: 196, y: 305, w: 95, h: 0, layer: 2,
+    points: [{ x: 0, y: 0 }, { x: 95, y: 0 }], lineRoute: 'straight', lineEndArrow: 'arrow', stroke: '#252c36' });
+  const loop = child('connector', 'Boucle Quartz', { x: 720, y: 750, w: 0, h: 0, layer: 3,
+    fromId: from.id, toId: from.id, lineAnchors: 'outline', lineEndArrow: 'arrow' });
+  const exterior = shape('rect', 'Ancre hors branche', { x: 200, y: 310 });
+  const foreign = child('connector', 'Connecteur vers une ancre exclue', { fromId: from.id, toId: exterior.id, layer: -20 });
+  const drawnAnchor = child('arrow', 'Pointe sur un dessin', { fromId: pen.id, toId: from.id, layer: -19 });
+  const outside = child('pen', 'Trait entièrement extérieur', { x: 780, y: 355, points: [{ x: 0, y: 0 }, { x: 30, y: 20 }] });
+  const outsideArrow = child('arrow', 'Flèche entièrement extérieure', { x: 800, y: 320, w: 25, h: 0 });
+  const source = await f.importBoard(owner, 'Source Quartz', [root, connector, loop, from, to, pen, line, arrow, exterior, foreign, drawnAnchor, outside, outsideArrow]);
+  const target = await f.importBoard(owner, 'Synthèse Quartz', []);
+  await Promise.all([f.share(owner, reader, source), f.share(owner, reader, target), f.share(owner, targetOnly, target)]);
+  const [writer, targetObserver] = await Promise.all([f.connect(owner, source), f.connect(targetOnly, target)]);
+  const { data: { draftScope } } = await f.call(owner, boardPath(target));
+  const linkBody = original => ({ id: randomUUID(), sourceBoardId: source.id, sourceObjectId: original.id, draftScope, x: 60, y: 40 });
+  for (const drawing of [pen, line, arrow, connector]) {
+    await f.call(owner, copiesPath(target), { method: 'POST', body: linkBody(drawing), status: 409, code: 'synced_copy_source_unavailable' });
+  }
+  const { data: { copyId, revision } } = await f.call(owner, copiesPath(target), { method: 'POST', body: linkBody(root), status: 201 });
+  assert.equal(revision, 1);
+  const anchor = { boardId: source.id, objectId: root.id };
+  const expected = objects => ({ copies: [{ id: copyId, material: 0 }], materials: [{ source: anchor, content: {
+    type: 'frame', text: root.text, framePreview: { width: root.w, height: root.h, objects },
+  } }] });
+  const drawingNodes = () => [local(root, from), local(root, connector, { fromIndex: 0, toIndex: 6 }), local(root, pen), local(root, line),
+    local(root, arrow), local(root, loop, { fromIndex: 0, toIndex: 0 }), local(root, to)];
+  const neutral = { copies: [{ id: copyId }], materials: [] };
+  const read = (actor, frames, options) => f.call(actor, copiesPath(target), { frames, ...options });
+
+  async function unchanged(actor, frames, tag) {
+    const match = await read(actor, frames, { tag, status: 304 });
+    assert.equal(match.tag, tag);
+    assert.equal(match.bytes, 0);
+    assert.equal(match.data, undefined);
+    assert.equal(match.vary, 'X-MonApp-Projection, X-MonApp-Frame-Projection');
+  }
+
+  const common = await read(reader, '1');
+  const diagrams = await read(reader, '2');
+  const hidden = await read(targetOnly, '2');
+  for (const result of [common, diagrams, hidden]) assert.match(result.tag, variantTag);
+  assert.equal(new Set([common.tag, diagrams.tag, hidden.tag]).size, 3);
+  assert.deepEqual(common.data, expected([local(root, from), local(root, to)]));
+  assert.deepEqual(diagrams.data, expected(drawingNodes()));
+  assert.deepEqual(hidden.data, neutral);
+  await unchanged(reader, '1', common.tag);
+  await unchanged(reader, '2', diagrams.tag);
+  assert.deepEqual((await read(reader, '2', { tag: common.tag })).data, diagrams.data);
+  assert.deepEqual((await read(reader, '1', { tag: diagrams.tag })).data, common.data);
+
+  to = await update(writer, to, { x: to.x + 22 });
+  const moved = await read(reader, '2', { tag: diagrams.tag });
+  assert.notEqual(moved.tag, diagrams.tag);
+  assert.deepEqual(moved.data, expected(drawingNodes()));
+  connector = await update(writer, connector, { lineRoute: 'curve', linePattern: 'dotted', lineStartArrow: 'none' });
+  const restyled = await read(reader, '2', { tag: moved.tag });
+  assert.notEqual(restyled.tag, moved.tag);
+  assert.deepEqual(restyled.data, expected(drawingNodes()));
+  pen = await update(writer, pen, { points: [{ x: 40, y: 0 }, { x: 221, y: 31 }, { x: 550, y: 30 }] });
+  const redrawn = await read(reader, '2', { tag: restyled.tag });
+  assert.notEqual(redrawn.tag, restyled.tag);
+  assert.deepEqual(redrawn.data, expected(drawingNodes()));
+
+  await update(writer, to, { x: 620 });
+  const cropped = await read(reader, '2', { tag: redrawn.tag });
+  assert.notEqual(cropped.tag, redrawn.tag);
+  assert.deepEqual(cropped.data, expected([local(root, from), local(root, pen), local(root, line), local(root, arrow),
+    local(root, loop, { fromIndex: 0, toIndex: 0 })]));
+  assert.deepEqual((await read(reader, '1', { tag: common.tag })).data, expected([local(root, from)]));
+  await unchanged(targetOnly, '2', hidden.tag);
+
+  const event = await targetObserver.live.next(message => message.type === 'op' && message.op.object?.id === copyId);
+  const { data: snapshot } = await f.call(reader, boardPath(target));
+  assert.equal(snapshot.revision, revision);
+  assert.deepEqual(snapshot.objects, [event.op.object]);
+  assert.deepEqual({ type: event.op.object.type, text: event.op.object.text }, { type: 'rect', text: 'Copie liée' });
+  for (const signal of [root.id, root.text, pen.id, pen.text, connector.id, connector.text, source.id]) {
+    assert.ok(!JSON.stringify({ event, snapshot }).includes(signal));
+  }
+
+  await f.revoke(owner, reader, source);
+  const revoked = await read(reader, '2', { tag: cropped.tag });
+  assert.notEqual(revoked.tag, cropped.tag);
+  assert.deepEqual(revoked.data, neutral);
+  await unchanged(reader, '2', revoked.tag);
+});
+
+
+test('ranked frame drawings keep the native lanes with the same paint order and authorized links', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  const [owner, reader] = await Promise.all(['Propriétaire cadres de recette', 'Lectrice cadres de recette'].map(f.actor));
+  const root = shape('frame', 'Projection lexicale', { x: 100, y: 200, w: 600, h: 400 });
+  const child = (type, text, fields) => shape(type, text, { frameParentId: root.id, ...fields });
+  const from = child('rect', 'Origine', { id: 'z-private-origin', x: 150, y: 325, layer: -10 });
+  const to = child('rect', 'Destination', { id: 'a-private-destination', x: 520, y: 325, layer: 10 });
+  const link = { fromId: from.id, toId: to.id, lineRoute: 'curve', lineAnchors: 'outline', lineEndArrow: 'arrow' };
+  const pathA = child('connector', 'Premier parcours', { id: 'm-private-edge', layer: -4, ...link });
+  const pathB = child('connector', 'Second parcours', { id: 'n-private-edge', layer: -2, ...link });
+  const loopA = child('connector', 'Premier retour', { id: 's-private-loop', layer: 2, ...link, toId: from.id });
+  const loopB = child('connector', 'Second retour', { id: 't-private-loop', layer: 3, ...link, toId: from.id });
+  const excluded = child('rect', 'Hors du cadre', { id: 'b-private-excluded', x: 950 });
+  const orphan = child('connector', 'Vers la forme exclue', { id: 'c-private-orphan', ...link, toId: excluded.id });
+  const members = [from, pathA, pathB, loopA, loopB, to];
+  const source = await f.importBoard(owner, 'Source voies', [root, pathA, pathB, to, loopA, from, loopB, excluded, orphan]);
+  const target = await f.importBoard(owner, 'Destination voies', []);
+  await Promise.all([f.share(owner, reader, source), f.share(owner, reader, target)]);
+  const { data: { draftScope } } = await f.call(owner, boardPath(target));
+  const { data: { copyId } } = await f.call(owner, copiesPath(target), { method: 'POST', status: 201,
+    body: { id: randomUUID(), sourceBoardId: source.id, sourceObjectId: root.id, draftScope, x: 0, y: 0 } });
+  const route = copiesPath(target);
+  const read = (frames, options) => f.call(reader, route, { frames, ...options });
+  const previewOf = data => data.materials[0].content.framePreview;
+  const legacy = await read('1');
+  const previous = await read('2');
+  const ranked = await read('3', { tag: previous.tag });
+  const allTags = [legacy.tag, previous.tag, ranked.tag];
+  assert.ok(allTags.every(tag => variantTag.test(tag)));
+  assert.equal(new Set(allTags).size, 3);
+  assert.equal(ranked.vary, 'X-MonApp-Projection, X-MonApp-Frame-Projection');
+  const retained = await read('3', { tag: ranked.tag, status: 304 });
+  assert.equal(retained.tag, ranked.tag);
+  assert.equal(retained.bytes, 0);
+  assert.deepEqual((await read('2', { tag: ranked.tag })).data, previous.data);
+
+  assert.deepEqual(previewOf(legacy.data), { width: root.w, height: root.h, objects: [local(root, from), local(root, to)] });
+  const { idRanks, ...projected } = previewOf(ranked.data);
+  assert.deepEqual(projected, previewOf(previous.data));
+  assert.deepEqual(projected.objects.map(({ text }) => text), members.map(({ text }) => text));
+  assert.deepEqual(idRanks, [5, 1, 2, 3, 4, 0]);
+  const transmitted = JSON.stringify(ranked.data);
+  for (const object of [...members, excluded, orphan]) assert.ok(!transmitted.includes(object.id), object.type);
+  for (const object of [excluded, orphan]) assert.ok(!transmitted.includes(object.text), object.type);
+
+  const localScene = new Map(members.map(object => [object.id, { ...object, x: object.x - root.x, y: object.y - root.y }]));
+  const scene = framePreviewDrawing(previewOf(ranked.data));
+  const oldDrawing = framePreviewDrawing(previewOf(previous.data));
+  for (const [index, original] of members.entries()) {
+    if (original.type !== 'connector') continue;
+    assert.deepEqual(connectionGeometry(scene.objects[index], scene.byId), connectionGeometry(localScene.get(original.id), localScene));
+  }
+  assert.notDeepEqual(connectionGeometry(oldDrawing.objects[1], oldDrawing.byId).path,
+    connectionGeometry(scene.objects[1], scene.byId).path);
+
+  await f.revoke(owner, reader, source);
+  const revoked = await read('3', { tag: ranked.tag });
+  assert.notEqual(revoked.tag, ranked.tag);
+  assert.deepEqual(revoked.data, { copies: [{ id: copyId }], materials: [] });
+});
+
+test('frame rank validation and negotiation fail closed for malformed layouts and authorization denials', () => {
+  assert.deepEqual(readSyncedFrameIdRanks([], 0), []);
+  assert.deepEqual(readSyncedFrameIdRanks([2, 0, 1], 3), [2, 0, 1]);
+  for (const ranks of [undefined, [0], [1, 1, 0], [2, 0, 3], [2, 0, '1'], [2, 0, -1], [2, 0, 1.5], [, 0, 1]]) {
+    assert.equal(readSyncedFrameIdRanks(ranks, 3), undefined);
+  }
+  const shapes = Array.from({ length: 12 }, () => ({ type: 'rect', x: 0, y: 0, w: 1, h: 1 }));
+  const ranks = shapes.map((_, index) => 11 - index);
+  const scene = framePreviewDrawing({ width: 1, height: 1, objects: shapes, idRanks: ranks });
+  assert.equal(scene.objects[1].id, 'linked-frame-item-010');
+  assert.equal(scene.objects[9].id, 'linked-frame-item-002');
+  assert.ok(scene.objects[9].id < scene.objects[1].id);
+  assert.equal(previousSyncedFrameProjection(400, 3), 2);
+  assert.equal(previousSyncedFrameProjection(400, 2), 1);
+  assert.equal(previousSyncedFrameProjection(400, 1), undefined);
+  for (const status of [200, 304, 401, 403, 404, 429, 500]) {
+    assert.equal(previousSyncedFrameProjection(status, 3), undefined);
+  }
+});

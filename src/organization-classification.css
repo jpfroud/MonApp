@@ -1,0 +1,154 @@
+.organization-classification .classification-content {
+  min-inline-size: 0;
+  gap: 10px;
+}
+
+.organization-classification .classification-draft-state {
+  color: #205d56;
+  font-size: .78rem;
+  font-weight: 680;
+}
+
+.organization-classification .classification-form,
+.organization-classification .classification-levels,
+.organization-classification .classification-level-editor {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-inline-size: 0;
+}
+
+.organization-classification .classification-workbench {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  align-items: start;
+  gap: 12px;
+}
+
+.organization-classification .classification-level-editor {
+  padding: 10px;
+  border: 1px solid var(--border, #dce3eb);
+  border-radius: 8px;
+  background: #f8fbfc;
+}
+
+.organization-classification .classification-level-editor h4 {
+  color: #314858;
+  font-size: .85rem;
+}
+
+.organization-classification .classification-level-list {
+  display: grid;
+  gap: 5px;
+  max-block-size: 18rem;
+  margin: 0;
+  padding: 2px 4px 2px 1.75em;
+  overflow: auto;
+  color: #466171;
+  font-size: .8rem;
+}
+
+.organization-classification .classification-level-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  min-inline-size: 0;
+  gap: 4px;
+}
+
+.organization-classification .classification-level {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-block-size: 34px;
+  padding: 4px 6px;
+  border: 1px solid var(--border, #dce3eb);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--ink, #202b36);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.organization-classification .classification-level[aria-pressed='true'] {
+  border-color: #8bc5bd;
+  background: #e6f5f1;
+  color: #205d56;
+}
+
+.organization-classification .classification-level small {
+  font-size: .68rem;
+  color: #466171;
+}
+
+.organization-classification .classification-swatch {
+  flex: 0 0 10px;
+  block-size: 10px;
+  border: 1px solid #152b3055;
+  border-radius: 50%;
+  background: #75838b;
+}
+
+.organization-classification .classification-swatch[data-color='teal'] { background: #18847a; }
+.organization-classification .classification-swatch[data-color='blue'] { background: #416ace; }
+.organization-classification .classification-swatch[data-color='amber'] { background: #b7720d; }
+.organization-classification .classification-swatch[data-color='violet'] { background: #7853b7; }
+.organization-classification .classification-swatch[data-color='red'] { background: #b44452; }
+
+.organization-classification .classification-reorder[aria-disabled='true'] {
+  opacity: .42;
+  cursor: default;
+}
+
+.organization-classification .classification-form label {
+  display: grid;
+  min-inline-size: 0;
+  gap: 4px;
+  color: #466171;
+  font-size: .77rem;
+  font-weight: 650;
+}
+
+.organization-classification .classification-form :is(input, textarea, select) {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 34px;
+  padding: 5px 7px;
+  border: 1px solid var(--border, #dce3eb);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--ink, #202b36);
+  font: inherit;
+  font-weight: 500;
+}
+
+.organization-classification .classification-form textarea { resize: vertical; }
+.organization-classification .classification-default { inline-size: min(100%, 21rem); }
+.organization-classification .classification-refresh,
+.organization-classification .classification-levels > .button,
+.organization-classification .classification-level-editor > .text-button { justify-self: start; }
+.organization-classification .classification-level:focus-visible { outline: 2px solid #007c78; outline-offset: 1px; }
+
+.classification-impact {
+  display: grid;
+  min-inline-size: 0;
+  gap: 8px;
+  font-size: .8rem;
+}
+
+.classification-impact-scroll { overflow: auto; }
+.classification-impact-scroll:focus-visible { outline: 2px solid #007c78; outline-offset: 2px; }
+.classification-impact table { width: 100%; border-collapse: collapse; }
+.classification-impact :is(th, td) {
+  padding: 6px 8px;
+  border-block-end: 1px solid var(--border, #dce3eb);
+  text-align: start;
+}
+.classification-impact th small {
+  display: block;
+  margin-block-start: 2px;
+  font-weight: 500;
+}
+.classification-impact td { font-variant-numeric: tabular-nums; }

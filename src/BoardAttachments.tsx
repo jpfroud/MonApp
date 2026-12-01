@@ -1,0 +1,435 @@
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { downloadFile } from './board-files';
+import { AttachmentError, attachmentRequest, sendBoardAttachment } from './board-attachment-request';
+import AttachmentPdfPages, { type AttachmentPageAttempts, type AttachmentPageReceipt } from './AttachmentPdfPages';
+import AttachmentVideo from './AttachmentVideo';
+import type { AttachmentTranscript, PublishedTranscript, TranscriptAccess, TranscriptCue } from './attachment-transcript';
+import './board-attachments.css';
+
+type Props = { boardId: string; accountId: string; draftScope?: string; canEdit: boolean; canRetrieveFiles: boolean; connected: boolean; revision: number;
+  initialVideoId?: string; onPlaceVideo: (id: string, name: string) => void;
+  getViewCenter: () => { x: number; y: number }; pdfPageAttempts: AttachmentPageAttempts;
+  onPublishingPdfPages: (publishing: boolean) => void; onPlacedPdfPages: (receipt: AttachmentPageReceipt) => void };
+
+type BoardAttachment = {
+  id: string;
+  name: string;
+  byteLength: number;
+  mediaType: string;
+  createdAt: string;
+  version: number;
+  deletedAt: string | null;
+  undoUntil: string | null;
+};
+
+type AttachmentList = {
+  files: BoardAttachment[];
+  deleted: BoardAttachment[];
+  quota: { files: number; bytes: number; maxFiles: number; maxBytes: number; maxFileBytes: number };
+  transcriptionAvailable?: boolean;
+};
+
+type Upload = { id: string; file: File; retry: boolean };
+type Operation = { kind: 'upload'; upload: Upload } | { kind: 'download' | 'preview' | 'remove' | 'restore'; file: BoardAttachment };
+type Preview = { blob: Blob; file: BoardAttachment };
+
+const quantity = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
+const date = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
+const unauthorized = new Set([401, 403, 404]);
+const videoTypes = new Set(['video/webm', 'video/mp4']);
+
+function byteSize(bytes: number) {
+  if (bytes < 1024) return `${quantity.format(bytes)} o`;
+  if (bytes < 1024 ** 2) return `${quantity.format(bytes / 1024)} Kio`;
+  return `${quantity.format(bytes / 1024 ** 2)} Mio`;
+}
+
+function errorText(error: unknown, fallback: string) {
+  if (error instanceof AttachmentError) return error.message;
+  if (error instanceof DOMException && error.name === 'TimeoutError') return 'Le transfert a pris trop de temps. Réessayez.';
+  return fallback;
+}
+
+function stillAvailable(list: AttachmentList | null, file: BoardAttachment) {
+  return list?.files.some(candidate => candidate.id === file.id && candidate.version === file.version);
+}
+
+export default function BoardAttachments(props: Props) {
+  // Abort old reads and transfers at commit when the authenticated board or write scope changes.
+  const scope = JSON.stringify([props.boardId, props.accountId, props.draftScope, props.canEdit, props.connected, props.initialVideoId]);
+  return <AttachmentSession key={scope} {...props}/>;
+}
+
+function AttachmentSession({ boardId, accountId, draftScope, canEdit, canRetrieveFiles, connected, revision, initialVideoId, onPlaceVideo,
+  getViewCenter, pdfPageAttempts, onPublishingPdfPages, onPlacedPdfPages }: Props) {
+  const boardPath = `/api/boards/${encodeURIComponent(boardId)}`;
+  const path = `${boardPath}/attachments`;
+  const writable = canEdit && !!draftScope;
+  const [list, setList] = useState<AttachmentList | null>(null);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [pdf, setPdf] = useState<BoardAttachment | null>(null);
+  const canExtractPdf = writable && canRetrieveFiles && connected;
+  const openPdf = canExtractPdf && pdf && stillAvailable(list, pdf) ? pdf : null;
+  const hadOpenPdf = useRef(false);
+  const readingFile = useRef<AbortController | null>(null);
+  const [captionChecks, setCaptionChecks] = useState(0);
+  const initialPreview = useRef(initialVideoId);
+  const currentList = useRef<AttachmentList | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [selected, setSelected] = useState<Upload | null>(null);
+  const [confirm, setConfirm] = useState<BoardAttachment | null>(null);
+  const [pending, setPending] = useState<Operation['kind'] | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const [notice, setNotice] = useState('');
+  const lifetime = useRef<AbortController | null>(null);
+  const reading = useRef<AbortController | null>(null);
+  const acting = useRef<AbortController | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const listTitle = useRef<HTMLHeadingElement>(null);
+  const cancelRemove = useRef<HTMLButtonElement>(null);
+  const removeTrigger = useRef<HTMLButtonElement | null>(null);
+  const pickerId = useId();
+  const hintId = useId();
+  const filesId = useId();
+  const removedId = useId();
+
+  useLayoutEffect(() => {
+    if (canRetrieveFiles) return;
+    readingFile.current?.abort();
+    setPreview(null);
+    setPdf(null);
+  }, [canRetrieveFiles]);
+
+  useLayoutEffect(() => {
+    if (hadOpenPdf.current && !openPdf) listTitle.current?.focus({ preventScroll: true });
+    hadOpenPdf.current = Boolean(openPdf);
+  }, [openPdf]);
+
+  const captions = useMemo<TranscriptAccess | undefined>(() => {
+    if (!preview) return undefined;
+    const file = preview.file;
+    const route = `${boardPath}/attachment-transcripts/${encodeURIComponent(file.id)}`;
+    const account = { 'X-MonApp-Account': accountId };
+    const transferSignal = (signal: AbortSignal) => AbortSignal.any([signal, AbortSignal.timeout(8000)]);
+    async function withCurrentAccess(signal: AbortSignal, options: RequestInit, message: string) {
+      try {
+        return await attachmentRequest(route, { ...options, signal: transferSignal(signal) }, message);
+      } catch (failure) {
+        if (!signal.aborted && failure instanceof AttachmentError && unauthorized.has(failure.status)) {
+          setPreview(open => open?.file.id === file.id && open.file.version === file.version ? null : open);
+        }
+        throw failure;
+      }
+    }
+    async function read(signal: AbortSignal) {
+      const response = await withCurrentAccess(signal, { headers: account }, 'Les sous-titres sont indisponibles.');
+      return ((await response.json()) as { transcript: PublishedTranscript | null }).transcript;
+    }
+    if (!writable || !draftScope) return { read };
+    const headers = { ...account, 'Content-Type': 'application/json', 'X-MonApp-Draft-Scope': draftScope, 'If-Match': `"${file.version}"` };
+    async function save(expectedVersion: string | null, cues: TranscriptCue[], signal: AbortSignal) {
+      const response = await withCurrentAccess(signal, { method: 'PUT', headers, body: JSON.stringify({ expectedVersion, cues }) }, 'La publication a échoué.');
+      return ((await response.json()) as { transcript: PublishedTranscript }).transcript;
+    }
+    async function remove(expectedVersion: string, signal: AbortSignal) {
+      await withCurrentAccess(signal, { method: 'DELETE', headers, body: JSON.stringify({ expectedVersion }) }, 'Le retrait a échoué.');
+    }
+    return { read, save, remove };
+  }, [accountId, boardPath, draftScope, preview, writable]);
+
+  const clearSelection = useCallback(() => {
+    if (fileInput.current) fileInput.current.value = '';
+    setSelected(null);
+  }, []);
+
+  useLayoutEffect(() => {
+    const scope = new AbortController();
+    lifetime.current = scope;
+    return () => {
+      scope.abort();
+      reading.current?.abort();
+      acting.current?.abort();
+    };
+  }, []);
+
+  const reload = useCallback(async () => {
+    const life = lifetime.current?.signal;
+    if (!life || life.aborted) return;
+    reading.current?.abort();
+    const controller = new AbortController();
+    reading.current = controller;
+    const current = () => !life.aborted && !controller.signal.aborted;
+    setLoading(true);
+    setLoadError('');
+    try {
+      const response = await attachmentRequest(path, {
+        signal: AbortSignal.any([life, controller.signal, AbortSignal.timeout(8000)]),
+        headers: { 'X-MonApp-Account': accountId },
+      }, 'La liste des fichiers est indisponible.');
+      const result = await response.json() as AttachmentList;
+      if (!current()) return;
+      currentList.current = result;
+      for (const [key, attempt] of pdfPageAttempts) {
+        if (!result.files.some(file => file.id === attempt.fileId && file.version === attempt.fileVersion)) pdfPageAttempts.delete(key);
+      }
+      setList(result);
+      setPreview(previous => previous && stillAvailable(result, previous.file) ? previous : null);
+      setPdf(previous => previous && stillAvailable(result, previous) ? previous : null);
+    } catch (failure) {
+      if (!current()) return;
+      if (failure instanceof AttachmentError && unauthorized.has(failure.status)) {
+        acting.current?.abort();
+        pdfPageAttempts.clear();
+        setPending(null);
+        currentList.current = null;
+        setList(null);
+        setPreview(null);
+        setPdf(null);
+        setConfirm(null);
+        setNotice('');
+        setActionError('');
+        clearSelection();
+      }
+      setLoadError(errorText(failure, 'La liste des fichiers est indisponible.'));
+    } finally { if (current()) setLoading(false); }
+  }, [accountId, clearSelection, path, pdfPageAttempts]);
+
+  useEffect(() => { void reload(); }, [reload, revision]);
+  useLayoutEffect(() => { if (confirm) cancelRemove.current?.focus(); }, [confirm]);
+  useEffect(() => {
+    if (!preview && !openPdf) return;
+    const refreshVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      void reload();
+      setCaptionChecks(count => count + 1);
+    };
+    const interval = window.setInterval(refreshVisible, 8000);
+    window.addEventListener('focus', refreshVisible);
+    document.addEventListener('visibilitychange', refreshVisible);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', refreshVisible);
+      document.removeEventListener('visibilitychange', refreshVisible);
+    };
+  }, [preview, openPdf, reload]);
+
+  function choose(file: File) {
+    if (!writable || !list || acting.current || confirm) return;
+    setNotice('');
+    if (!file.size || file.size > list.quota.maxFileBytes) {
+      clearSelection();
+      setActionError(file.size ? `Choisissez un fichier de ${byteSize(list.quota.maxFileBytes)} maximum.` : 'Choisissez un fichier non vide.');
+      return;
+    }
+    setActionError('');
+    setSelected({ id: crypto.randomUUID(), file, retry: false });
+  }
+
+  function dragOver(event: DragEvent) {
+    if (!event.dataTransfer.types.includes('Files')) return;
+    event.preventDefault();
+    const canDrop = writable && !acting.current && !confirm;
+    event.dataTransfer.dropEffect = canDrop ? 'copy' : 'none';
+    if (canDrop) setDragging(true);
+  }
+
+  function drop(event: DragEvent) {
+    event.preventDefault();
+    setDragging(false);
+    if (!writable || acting.current || confirm) return;
+    const files = event.dataTransfer.files;
+    if (files.length > 1) {
+      setActionError('Déposez un seul fichier à la fois.');
+      return;
+    }
+    if (files[0]) {
+      if (fileInput.current) fileInput.current.value = '';
+      choose(files[0]);
+    }
+  }
+
+  const perform = useCallback(async (operation: Operation) => {
+    const life = lifetime.current?.signal;
+    const read = operation.kind === 'download' || operation.kind === 'preview';
+    if (!life || life.aborted || acting.current || (read ? !canRetrieveFiles : !writable) || (operation.kind === 'preview' && !connected)) return;
+    const controller = new AbortController();
+    acting.current = controller;
+    if (read) readingFile.current = controller;
+    const current = () => !life.aborted && !controller.signal.aborted;
+    const signal = AbortSignal.any([life, controller.signal, AbortSignal.timeout(25_000)]);
+    const headers: Record<string, string> = { 'X-MonApp-Account': accountId };
+    if (!read && draftScope) headers['X-MonApp-Draft-Scope'] = draftScope;
+    setPending(operation.kind);
+    setNotice('');
+    setActionError('');
+    try {
+      if (operation.kind === 'upload') {
+        const { id, file } = operation.upload;
+        await sendBoardAttachment(path, id, file.name, file, headers, signal);
+      } else {
+        const filePath = `${path}/${encodeURIComponent(operation.file.id)}`;
+        if (operation.kind === 'download' || operation.kind === 'preview') {
+          const response = await attachmentRequest(filePath, { headers, signal }, 'Le téléchargement a échoué.');
+          const content = await response.blob();
+          if (signal.aborted) return;
+          if (operation.kind === 'preview') {
+            const { file } = operation;
+            if (!stillAvailable(currentList.current, file) || response.headers.get('ETag') !== `"${file.version}"`
+              || content.size !== file.byteLength || !videoTypes.has(file.mediaType)) {
+              throw new AttachmentError(409, undefined, 'Ce fichier a changé. Ouvrez-le de nouveau.');
+            }
+            setPreview({ blob: new Blob([content], { type: file.mediaType }), file });
+            return;
+          }
+          downloadFile(content, operation.file.name);
+          setNotice('Téléchargement lancé.');
+          return;
+        }
+        headers['If-Match'] = `"${operation.file.version}"`;
+        const restore = operation.kind === 'restore';
+        if (restore) headers['Content-Type'] = 'application/json';
+        await attachmentRequest(filePath, {
+          method: restore ? 'PATCH' : 'DELETE', body: restore ? JSON.stringify({ action: 'restore' }) : undefined, headers, signal,
+        }, restore ? 'La restauration a échoué.' : 'Le retrait a échoué.');
+      }
+      if (!current()) return;
+      if (operation.kind === 'upload') clearSelection();
+      if (operation.kind === 'remove') {
+        setConfirm(null);
+        const removedId = operation.file.id;
+        setPreview(previous => previous?.file.id === removedId ? null : previous);
+      }
+      setNotice({ upload: 'Fichier ajouté.', remove: 'Fichier retiré.', restore: 'Fichier restauré.' }[operation.kind]);
+      listTitle.current?.focus({ preventScroll: true });
+      void reload();
+    } catch (failure) {
+      if (!current()) return;
+      if (operation.kind === 'upload') {
+        const id = operation.upload.id;
+        setSelected((previous) => previous?.id === id ? { ...previous, retry: true } : previous);
+      }
+      setActionError(errorText(failure, 'Le transfert du fichier a échoué.'));
+      if (failure instanceof AttachmentError) {
+        if (failure.status === 409 && operation.kind === 'remove') {
+          setConfirm(null);
+          listTitle.current?.focus({ preventScroll: true });
+        }
+        if (unauthorized.has(failure.status) || failure.status === 409 || failure.status === 410) void reload();
+      }
+    } finally {
+      if (readingFile.current === controller) readingFile.current = null;
+      if (acting.current === controller) {
+        acting.current = null;
+        if (!life.aborted) setPending(null);
+      }
+    }
+  }, [accountId, canRetrieveFiles, clearSelection, connected, draftScope, path, reload, writable]);
+
+  useEffect(() => {
+    const id = initialPreview.current;
+    if (!list || !connected || !canRetrieveFiles || !id) return;
+    initialPreview.current = undefined;
+    const file = list.files.find(candidate => candidate.id === id && videoTypes.has(candidate.mediaType));
+    if (file) void perform({ kind: 'preview', file });
+    else setActionError('Cette vidéo a été retirée des fichiers du tableau.');
+  }, [canRetrieveFiles, connected, list, perform]);
+
+  const locked = pending !== null || confirm !== null;
+  const transcribe = writable && connected && list?.transcriptionAvailable && draftScope && preview ? async (signal: AbortSignal) => {
+    try {
+      const response = await attachmentRequest(`${path}/${encodeURIComponent(preview.file.id)}`, {
+        method: 'POST', body: '{}', signal: AbortSignal.any([signal, AbortSignal.timeout(105_000)]),
+        headers: { 'Content-Type': 'application/json', 'X-MonApp-Account': accountId, 'X-MonApp-Draft-Scope': draftScope, 'If-Match': `"${preview.file.version}"` },
+      }, 'La transcription a échoué.');
+      return await response.json() as AttachmentTranscript;
+    } catch (failure) {
+      if (failure instanceof AttachmentError && unauthorized.has(failure.status)) void reload();
+      throw new Error(errorText(failure, 'La transcription a échoué.'));
+    }
+  } : undefined;
+  const statusText = pending ? { upload: 'Envoi en cours…', download: 'Téléchargement en cours…', preview: 'Chargement de la vidéo…', remove: 'Retrait en cours…', restore: 'Restauration en cours…' }[pending]
+    : notice || (loading ? 'Chargement des fichiers…' : '');
+
+  if (openPdf && draftScope) return <div className="board-attachments">
+    <AttachmentPdfPages key={`${openPdf.id}:${openPdf.version}`} file={openPdf} boardPath={boardPath} accountId={accountId} draftScope={draftScope}
+      getViewCenter={getViewCenter} attempts={pdfPageAttempts} onPublishing={onPublishingPdfPages} onPublished={onPlacedPdfPages} close={() => setPdf(null)}/>
+  </div>;
+
+  return <div className="board-attachments">
+    {list && <p className="board-attachments-meta">{list.quota.files} / {list.quota.maxFiles} fichiers · {byteSize(list.quota.bytes)} / {byteSize(list.quota.maxBytes)}</p>}
+    {writable && list && <div className="board-attachments-drop" data-dragging={dragging} onDragOver={dragOver} onDragLeave={event => {
+      if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDragging(false);
+    }} onDrop={drop}>
+      <label htmlFor={pickerId}>Ajouter un fichier</label>
+      <input id={pickerId} ref={fileInput} type="file" disabled={locked} aria-describedby={hintId}
+        onChange={event => { const file = event.currentTarget.files?.[0]; if (file) choose(file); }}/>
+      <p className="board-attachments-meta" id={hintId}>Vous pouvez aussi le déposer ici. {byteSize(list.quota.maxFileBytes)} maximum par fichier.</p>
+      {selected && <div className="board-attachments-selection">
+        <span><strong><bdi>{selected.file.name}</bdi></strong> · {byteSize(selected.file.size)}</span>
+        <div className="board-attachments-actions">
+          <button type="button" className="button button-secondary" disabled={locked} onClick={() => { clearSelection(); setActionError(''); fileInput.current?.focus(); }}>Annuler la sélection</button>
+          <button type="button" className="button button-primary" disabled={locked} onClick={() => void perform({ kind: 'upload', upload: selected })}>{selected.retry ? 'Réessayer l’envoi' : 'Ajouter le fichier'}</button>
+        </div>
+      </div>}
+    </div>}
+    {statusText && <p className="board-attachments-meta" role="status">{statusText}</p>}
+    {loadError && <div className="board-attachments-problem"><p className="form-error" role="alert">{loadError}</p><button type="button" className="button button-secondary" disabled={loading} onClick={() => void reload()}>Actualiser les fichiers</button></div>}
+    {actionError && <p className="form-error" role="alert">{actionError}</p>}
+    {canRetrieveFiles && preview && captions && <AttachmentVideo key={`${preview.file.id}:${preview.file.version}`} blob={preview.blob} name={preview.file.name}
+      close={() => setPreview(null)} transcribe={transcribe} captions={captions} revision={revision + captionChecks}/>}
+
+    <section className="board-attachments-section" aria-labelledby={filesId}>
+      <h3 ref={listTitle} id={filesId} tabIndex={-1}>Fichiers disponibles</h3>
+      {!canRetrieveFiles && <p className="board-attachments-meta" role="status">La classification réserve la lecture et le téléchargement des fichiers au propriétaire du tableau.</p>}
+      {list?.files.length === 0 && <p className="board-attachments-meta">Aucun fichier sur ce tableau.</p>}
+      {!!list?.files.length && <ul>{list.files.map(file => <li key={file.id}>
+        <div className="board-attachments-file">
+          <strong><bdi>{file.name}</bdi></strong>
+          <small>{byteSize(file.byteLength)} · <time dateTime={file.createdAt}>{date.format(new Date(file.createdAt))}</time></small>
+        </div>
+        <div className="board-attachments-actions">
+          {videoTypes.has(file.mediaType) && <button type="button" className="button button-secondary"
+            disabled={locked || !canRetrieveFiles || !connected || (preview?.file.id === file.id && preview.file.version === file.version)}
+            aria-label={`Lire ${file.name}`} onClick={() => void perform({ kind: 'preview', file })}>Lire</button>}
+          {writable && videoTypes.has(file.mediaType) && <button type="button" className="button button-secondary" disabled={locked} aria-label={`Placer ${file.name} sur le tableau`} onClick={() => onPlaceVideo(file.id, file.name)}>Placer sur le tableau</button>}
+          {canExtractPdf && file.mediaType === 'application/pdf' && <button type="button" className="button button-secondary" disabled={locked}
+            aria-label={`Extraire les pages de ${file.name}`} onClick={() => setPdf(file)}>Extraire les pages</button>}
+          <button type="button" className="button button-secondary" disabled={locked || !canRetrieveFiles} aria-label={`Télécharger ${file.name}`} onClick={() => void perform({ kind: 'download', file })}>Télécharger</button>
+          {writable && <button type="button" className="button button-secondary" disabled={locked} aria-label={`Retirer ${file.name}`} onClick={event => {
+            removeTrigger.current = event.currentTarget;
+            setNotice('');
+            setActionError('');
+            setConfirm(file);
+          }}>Retirer</button>}
+        </div>
+      </li>)}</ul>}
+      {confirm && <form className="board-attachments-confirm" onSubmit={event => { event.preventDefault(); void perform({ kind: 'remove', file: confirm }); }}>
+        <p>Retirer « <bdi>{confirm.name}</bdi> » ? Les membres ne pourront plus le télécharger. Il restera temporairement dans les fichiers retirés.</p>
+        <div className="board-attachments-actions">
+          <button type="button" className="button button-secondary" ref={cancelRemove} disabled={pending !== null} onClick={() => {
+            setConfirm(null);
+            setActionError('');
+            requestAnimationFrame(() => {
+              if (!lifetime.current?.signal.aborted) (removeTrigger.current?.isConnected ? removeTrigger.current : listTitle.current)?.focus({ preventScroll: true });
+            });
+          }}>Annuler le retrait</button>
+          <button type="submit" className="button button-danger" disabled={pending !== null}>Confirmer le retrait</button>
+        </div>
+      </form>}
+    </section>
+
+    {canEdit && list && <section className="board-attachments-section" aria-labelledby={removedId}>
+      <h3 id={removedId}>Fichiers retirés</h3>
+      {!list.deleted.length && <p className="board-attachments-meta">Aucun fichier retiré à restaurer.</p>}
+      {!!list.deleted.length && <ul>{list.deleted.map(file => <li key={file.id}>
+        <div className="board-attachments-file">
+          <strong><bdi>{file.name}</bdi></strong>
+          <small>{byteSize(file.byteLength)}{file.undoUntil && <> · Restaurable jusqu’au <time dateTime={file.undoUntil}>{date.format(new Date(file.undoUntil))}</time></>}</small>
+        </div>
+        <button type="button" className="button button-secondary" disabled={locked || !writable} aria-label={`Restaurer ${file.name}`} onClick={() => void perform({ kind: 'restore', file })}>Restaurer</button>
+      </li>)}</ul>}
+    </section>}
+  </div>;
+}

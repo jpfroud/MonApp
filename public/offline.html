@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f3f6fa">
+    <title>MonApp est hors ligne</title>
+    <style>
+      :root { color-scheme: light; font-family: system-ui, sans-serif; color: #152437; background: #f3f6fa; }
+      body { margin: 0; display: grid; place-items: center; min-height: 100vh; }
+      main { width: min(26rem, calc(100% - 4rem)); padding: 1rem; }
+      h1 { font-size: clamp(1.6rem, 5vw, 2.25rem); line-height: 1.15; margin: 1rem 0 0.65rem; }
+      p { color: #46546a; line-height: 1.5; margin: 0 0 1.4rem; }
+      a { display: inline-block; padding: 0.65rem 1rem; border-radius: 0.5rem; color: white; background: #125f5b; font-weight: 600; }
+      a:focus-visible { outline: 3px solid #125f5b; outline-offset: 4px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <svg width="48" height="48" viewBox="0 0 40 40" aria-hidden="true">
+        <rect width="40" height="40" rx="11" fill="#152437"/>
+        <path d="m10 19 10-6 10 6-10 6Zm0 5 10 6 10-6m-20-9 10-6 10 6" fill="none" stroke="#a5f3e7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <h1>MonApp est hors ligne</h1>
+      <p>Vérifiez votre connexion pour ouvrir votre espace de travail.</p>
+      <a href="/">Réessayer</a>
+    </main>
+  </body>
+</html>

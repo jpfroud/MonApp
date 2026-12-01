@@ -1,0 +1,274 @@
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { detachVideoAttachment, invalid, requireRecord, RequestError } from './validation.mjs';
+import { visitorPassword } from './visitor-passwords.mjs';
+
+const cookieName = '__Host-monapp_visitor';
+const tokenPattern = /^[A-Za-z0-9_-]{43}$/u;
+const protectedSessionPrefix = 'p1.';
+const versionPattern = /^[a-f0-9]{64}$/u;
+const linkIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
+const embeddedImage = /^data:image\/(?:png|jpeg|gif|webp|avif);base64,[a-z0-9+/=]+$/iu;
+const durations = new Set([1, 24, 168]);
+const oneHour = 60 * 60 * 1000;
+const maximumSessionCount = 50;
+const snapshotByteLimit = 16 * 1024 * 1024;
+const notAvailable = () => new RequestError(404, 'visitor_link_unavailable', 'Ce lien visiteur est indisponible.');
+const accessUnavailable = () => new RequestError(401, 'visitor_access_unavailable', 'L’accès visiteur a expiré ou a été fermé.');
+export const visitorPassphraseRequired = () => new RequestError(401, 'visitor_passphrase_required', 'Saisissez la phrase secrète de ce lien.');
+const hash = (domain, data) => createHash('sha256').update(`monapp:visitor:${domain}:`).update(data).digest('hex');
+const freshToken = () => randomBytes(32).toString('base64url');
+const isoDate = time => new Date(time).toISOString();
+
+const visitorSchema = `
+  CREATE TABLE IF NOT EXISTS board_visitor_links (
+    id TEXT PRIMARY KEY, board_id TEXT NOT NULL UNIQUE REFERENCES boards(id) ON DELETE CASCADE,
+    owner_id TEXT NOT NULL REFERENCES users(id), token_hash TEXT NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL CHECK (expires_at > created_at)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS board_visitor_links_expiry ON board_visitor_links(expires_at, id);
+  CREATE INDEX IF NOT EXISTS board_visitor_links_owner ON board_visitor_links(owner_id);
+  CREATE TABLE IF NOT EXISTS board_visitor_link_secrets (
+    link_id TEXT PRIMARY KEY REFERENCES board_visitor_links(id) ON DELETE CASCADE,
+    salt TEXT NOT NULL CHECK (length(salt) = 32 AND salt NOT GLOB '*[^0-9a-f]*'),
+    digest TEXT NOT NULL CHECK (length(digest) = 64 AND digest NOT GLOB '*[^0-9a-f]*')
+  ) STRICT, WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS board_visitor_sessions (
+    token_hash TEXT PRIMARY KEY, link_id TEXT NOT NULL REFERENCES board_visitor_links(id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS board_visitor_sessions_link ON board_visitor_sessions(link_id);
+`;
+
+export function visitorLinkOrigin(env, secureCookies) {
+  if (env.MONAPP_VISITOR_LINKS !== '1') return null;
+  const value = env.MONAPP_PUBLIC_ORIGIN;
+  let url;
+  try { url = new URL(value); } catch {}
+  if (!secureCookies || url?.protocol !== 'https:' || (value !== url.origin && value !== `${url.origin}/`)) {
+    throw new Error('Visitor links require secure cookies and a canonical HTTPS public origin');
+  }
+  return url.origin;
+}
+
+export function visitorLinkIssue(input) {
+  const { durationHours, passphrase } = requireRecord(input);
+  if (Object.keys(input).some(key => !['durationHours', 'passphrase'].includes(key)) || !durations.has(durationHours)) {
+    throw invalid('Durée du lien visiteur invalide.');
+  }
+  return { lifetime: durationHours * oneHour, passphrase: passphrase === undefined ? null : visitorPassword(passphrase, { creating: true }) };
+}
+
+export function visitorLinkRedemption(input) {
+  const { token, passphrase } = requireRecord(input);
+  if (Object.keys(input).some(key => !['token', 'passphrase'].includes(key)) || typeof token !== 'string' || !tokenPattern.test(token)) {
+    throw notAvailable();
+  }
+  return { token, passphrase: passphrase === undefined ? null : visitorPassword(passphrase) };
+}
+
+export function visitorBoardVersion(url) {
+  if ([...url.searchParams.keys()].some(name => name !== 'version')) throw invalid('Paramètre de consultation invalide.');
+  const versions = url.searchParams.getAll('version');
+  if (!versions.length) return null;
+  if (versions.length !== 1 || !versionPattern.test(versions[0])) throw invalid('Version de consultation invalide.');
+  return versions[0];
+}
+
+export function visitorLinkPin(request) {
+  const pins = request.headersDistinct['x-monapp-visit'];
+  if (!pins) return null;
+  if (pins.length !== 1 || !linkIdPattern.test(pins[0])) throw accessUnavailable();
+  return pins[0];
+}
+
+export function visitorSessionHash(request) {
+  const cookies = request.headers.cookie?.split(';').map(part => part.trim()) ?? [];
+  const scoped = cookies.filter(part => part.startsWith(`${cookieName}=`));
+  if (scoped.length !== 1) return null;
+  const token = scoped[0].slice(cookieName.length + 1);
+  if (token.startsWith(protectedSessionPrefix)) {
+    const protectedToken = token.slice(protectedSessionPrefix.length);
+    return tokenPattern.test(protectedToken) ? hash('protected-session', protectedToken) : null;
+  }
+  return tokenPattern.test(token) ? hash('session', token) : null;
+}
+
+export function visitorCookie(token, maxAgeSeconds) {
+  return `${cookieName}=${token}; Path=/; HttpOnly; SameSite=Strict; Secure; Max-Age=${maxAgeSeconds}`;
+}
+
+export function createVisitorRateLimits({ now = Date.now } = {}) {
+  const windowMs = 60_000;
+  const buckets = new Map();
+  const limits = { issue: 12, redeem: 120, read: 400, 'password-ip': 20, 'password-link': 60 };
+
+  function take(key, limit, time) {
+    let bucket = buckets.get(key);
+    if (!bucket || bucket.until <= time) {
+      if (buckets.size >= 4096 && !bucket) {
+        for (const [id, entry] of buckets) if (entry.until <= time) buckets.delete(id);
+        if (buckets.size >= 4096) return false;
+      }
+      bucket = { count: 0, until: time + windowMs };
+      buckets.set(key, bucket);
+    }
+    if (bucket.count >= limit) return false;
+    bucket.count++;
+    return true;
+  }
+
+  return (action, key) => {
+    const time = now();
+    if (!take(`${action}:${key}`, limits[action], time) || !take(`${action}:all`, limits[action] * 12, time)) {
+      throw new RequestError(429, 'rate_limited', 'Trop de requêtes. Réessaie dans une minute.');
+    }
+  };
+}
+
+function linkSummary(row) {
+  return { id: row.id, createdAt: isoDate(row.created_at), expiresAt: isoDate(row.expires_at), ...(row.protected && { protected: true }) };
+}
+
+function portableObject(payload) {
+  const { cardAssigneeId, linkUrl, ...object } = detachVideoAttachment(JSON.parse(payload));
+  if (object.type !== 'image' || typeof object.url !== 'string' || !embeddedImage.test(object.url)) delete object.url;
+  return object;
+}
+
+export function createVisitorLinks(db, { transaction, requireOwner, readBackground, readStartView, iterateObjects, now = Date.now }) {
+  db.exec(visitorSchema);
+  const personalBoard = 'b.archived = 0 AND NOT EXISTS (SELECT 1 FROM organization_boards o WHERE o.board_id = b.id)';
+  const activeBoard = `FROM board_visitor_links l JOIN boards b ON b.id = l.board_id AND b.owner_id = l.owner_id AND ${personalBoard}`;
+  const boardEligible = db.prepare(`SELECT 1 FROM boards b WHERE b.id = ? AND ${personalBoard}`);
+  const boardLink = db.prepare(`SELECT l.id, l.created_at, l.expires_at, s.link_id IS NOT NULL AS protected
+    FROM board_visitor_links l LEFT JOIN board_visitor_link_secrets s ON s.link_id = l.id WHERE l.board_id = ? AND l.expires_at > ?`);
+  const byToken = db.prepare(`SELECT l.id, l.expires_at, l.token_hash, s.salt, s.digest ${activeBoard}
+    LEFT JOIN board_visitor_link_secrets s ON s.link_id = l.id WHERE l.token_hash IN (?, ?) AND l.expires_at > ?`);
+  const guestSession = db.prepare(`SELECT l.id AS link_id, s.expires_at, b.id, b.name, b.revision ${activeBoard}
+    JOIN board_visitor_sessions s ON s.link_id = l.id
+    WHERE s.token_hash = ? AND s.expires_at > ? AND l.expires_at > ?`);
+  const insertLink = db.prepare('INSERT INTO board_visitor_links (id, board_id, owner_id, token_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)');
+  const insertSecret = db.prepare('INSERT INTO board_visitor_link_secrets (link_id, salt, digest) VALUES (?, ?, ?)');
+  const insertSession = db.prepare('INSERT INTO board_visitor_sessions (token_hash, link_id, expires_at) VALUES (?, ?, ?)');
+  const deleteLink = db.prepare('DELETE FROM board_visitor_links WHERE board_id = ? AND id = ?');
+  const deleteBoard = db.prepare('DELETE FROM board_visitor_links WHERE board_id = ?');
+  const deleteOwner = db.prepare('DELETE FROM board_visitor_links WHERE owner_id = ?');
+  const deleteSession = db.prepare('DELETE FROM board_visitor_sessions WHERE token_hash = ?');
+  const sessionCount = db.prepare('SELECT count(*) AS total FROM board_visitor_sessions WHERE link_id = ?');
+  const deleteExpiredBoardLink = db.prepare('DELETE FROM board_visitor_links WHERE board_id = ? AND expires_at <= ?');
+  const deleteExpiredLinks = db.prepare(`DELETE FROM board_visitor_links WHERE id IN (
+    SELECT id FROM board_visitor_links WHERE expires_at <= ? ORDER BY expires_at, id LIMIT 50)`);
+
+  function eligible(boardId) { return Boolean(boardEligible.get(boardId)); }
+
+  function authorizeOwner(boardId, actorId) {
+    const board = requireOwner(boardId, actorId);
+    if (board.owner_id !== actorId || !eligible(boardId)) throw notAvailable();
+  }
+
+  function requireVacantLink(boardId, actorId, time) {
+    authorizeOwner(boardId, actorId);
+    if (boardLink.get(boardId, time)) throw new RequestError(409, 'visitor_link_exists', 'Ce tableau a déjà un lien visiteur actif.');
+  }
+
+  function authorizedSession(sessionHash, linkPin, time) {
+    const session = sessionHash ? guestSession.get(sessionHash, time, time) : null;
+    if (!session || (linkPin !== null && session.link_id !== linkPin)) throw accessUnavailable();
+    return session;
+  }
+
+  function linkForToken(token, time) {
+    const protectedHash = hash('protected-link', token);
+    const row = byToken.get(hash('link', token), protectedHash, time);
+    if (!row || Boolean(row.salt) !== (row.token_hash === protectedHash)) throw notAvailable();
+    return row;
+  }
+
+  return {
+    eligible,
+    current(boardId, actorId) {
+      return transaction(() => {
+        authorizeOwner(boardId, actorId);
+        const row = boardLink.get(boardId, now());
+        return row ? linkSummary(row) : null;
+      }, 'DEFERRED');
+    },
+    prepareIssue(boardId, actorId) { requireVacantLink(boardId, actorId, now()); },
+    create(boardId, actorId, lifetime, secret = null) {
+      return transaction(() => {
+        const time = now();
+        requireVacantLink(boardId, actorId, time);
+        deleteExpiredBoardLink.run(boardId, time);
+        const token = freshToken();
+        const link = { id: randomUUID(), created_at: time, expires_at: time + lifetime, protected: Boolean(secret) };
+        insertLink.run(link.id, boardId, actorId, hash(secret ? 'protected-link' : 'link', token), time, link.expires_at);
+        if (secret) insertSecret.run(link.id, secret.salt, secret.digest);
+        return { link: linkSummary(link), token };
+      });
+    },
+    revoke(boardId, actorId, linkId) {
+      return transaction(() => {
+        authorizeOwner(boardId, actorId);
+        return deleteLink.run(boardId, linkId).changes > 0;
+      });
+    },
+    revokeBoard(boardId) { return deleteBoard.run(boardId).changes > 0; },
+    revokeOwner(ownerId) { return deleteOwner.run(ownerId).changes; },
+    passwordChallenge(token, previousHash) {
+      const time = now();
+      const link = linkForToken(token, time);
+      if (!link.salt) return null;
+      const previous = previousHash ? guestSession.get(previousHash, time, time) : null;
+      if (previous?.link_id === link.id) return null;
+      return { linkId: link.id, salt: link.salt, digest: link.digest };
+    },
+    redeem(token, previousHash, verified = null) {
+      return transaction(() => {
+        const time = now();
+        const link = linkForToken(token, time);
+        const maxAgeSeconds = Math.floor((link.expires_at - time) / 1000);
+        if (maxAgeSeconds < 1) throw notAvailable();
+        const previous = previousHash ? guestSession.get(previousHash, time, time) : null;
+        const expiresAt = isoDate(link.expires_at);
+        if (previous?.link_id === link.id) return { linkId: link.id, expiresAt, token: null, maxAgeSeconds: 0 };
+        if (link.salt && (verified?.linkId !== link.id || verified.salt !== link.salt || verified.digest !== link.digest)) {
+          throw visitorPassphraseRequired();
+        }
+        if (sessionCount.get(link.id).total >= maximumSessionCount) {
+          throw new RequestError(429, 'visitor_session_limit', 'Ce lien a atteint le nombre maximal de sessions actives.');
+        }
+        const session = freshToken();
+        if (previousHash) deleteSession.run(previousHash);
+        insertSession.run(hash(link.salt ? 'protected-session' : 'session', session), link.id, link.expires_at);
+        return { linkId: link.id, expiresAt, token: link.salt ? `${protectedSessionPrefix}${session}` : session, maxAgeSeconds };
+      });
+    },
+    snapshot(sessionHash, cachedVersion, linkPin = null) {
+      return transaction(() => {
+        const session = authorizedSession(sessionHash, linkPin, now());
+        const { id, name, revision, link_id: linkId, expires_at: expiry } = session;
+        const background = readBackground(id);
+        const startView = readStartView(id);
+        const version = hash('snapshot', JSON.stringify([linkId, id, name, revision, background, startView]));
+        const expiresAt = isoDate(expiry);
+        if (version === cachedVersion) return { unchanged: true, linkId, version, expiresAt };
+
+        let bytes = 0;
+        const objects = [];
+        for (const { payload } of iterateObjects(id)) {
+          bytes += Buffer.byteLength(payload);
+          if (bytes > snapshotByteLimit) throw new RequestError(413, 'visitor_board_too_large', 'Ce tableau est trop volumineux pour la consultation par lien.');
+          objects.push(portableObject(payload));
+        }
+        return { linkId, version, expiresAt, board: { id, name, background }, startView, revision, objects };
+      }, 'DEFERRED');
+    },
+    leave(sessionHash, linkPin = null) {
+      return transaction(() => {
+        if (linkPin !== null) authorizedSession(sessionHash, linkPin, now());
+        return sessionHash ? deleteSession.run(sessionHash).changes > 0 : false;
+      });
+    },
+    prune() { return deleteExpiredLinks.run(now()).changes; },
+  };
+}

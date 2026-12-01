@@ -1,0 +1,145 @@
+.access-request-form,
+.owner-access-requests {
+  display: grid;
+  min-inline-size: 0;
+  gap: 8px;
+  text-align: start;
+}
+
+.access-request-form {
+  inline-size: min(100%, 360px);
+  padding: 12px;
+  border: 1px solid var(--border, #dce3eb);
+  border-radius: 11px;
+  background: #fff;
+}
+
+.dialog .access-request-form,
+.owner-access-requests {
+  inline-size: 100%;
+  padding: 10px 0 0;
+  border: 0;
+  border-block-start: 1px solid #e6eef3;
+  border-radius: 0;
+}
+
+.access-request-form :is(h2, h3),
+.owner-access-requests h3 {
+  color: #314b5c;
+  font-size: .85rem;
+  font-weight: 750;
+}
+
+.access-request-fields,
+.access-request-actions {
+  display: flex;
+  min-inline-size: 0;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 6px 8px;
+}
+
+.access-request-fields > label {
+  display: grid;
+  min-inline-size: min(100%, 130px);
+  flex: 1;
+  gap: 4px;
+  color: #435b6d;
+  font-size: .75rem;
+  font-weight: 650;
+}
+
+.access-request-fields select {
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 34px;
+  padding-inline: 7px;
+  border: 1px solid var(--border, #dce3eb);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--ink, #202b36);
+  font-size: .81rem;
+}
+
+.access-request-button.button {
+  min-inline-size: 0;
+  min-block-size: 34px;
+  max-inline-size: 100%;
+  padding: 5px 8px;
+  text-align: center;
+  white-space: normal;
+  font-size: .75rem;
+}
+
+.access-request-notice,
+.access-request-error {
+  color: #536b7a;
+  font-size: .78rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.access-request-notice:empty {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.access-request-error {
+  color: #884331;
+}
+
+.access-request-list {
+  display: grid;
+  max-block-size: min(42dvh, 330px);
+  gap: 6px;
+  padding: 3px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+
+.access-request-item {
+  display: grid;
+  min-inline-size: 0;
+  gap: 7px;
+  padding: 8px;
+  border: 1px solid #dce7ef;
+  border-radius: 8px;
+  background: #f8fbfc;
+}
+
+.access-request-person {
+  display: grid;
+  gap: 2px;
+  color: #526b7e;
+  font-size: .74rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.access-request-person strong {
+  color: #263f50;
+  font-size: .81rem;
+}
+
+.access-request-dismiss {
+  min-block-size: 28px;
+  justify-self: start;
+  padding-inline: 5px;
+  font-size: .75rem;
+}
+
+.access-request-confirmation {
+  display: grid;
+  gap: 7px;
+  padding: 8px;
+  border: 1px solid #bbdedb;
+  border-radius: 8px;
+  background: #f0fbf9;
+  color: #2b5558;
+  font-size: .78rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}

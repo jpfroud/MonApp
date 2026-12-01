@@ -1,0 +1,8 @@
+.frame-stage-form { display: grid; gap: 9px; }
+.frame-stage-summary { margin: 0; color: #496075; font-size: .81rem; }
+.frame-stage-note { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 6px; padding: 8px; border: 1px solid #e4dcf1; border-radius: 8px; background: #fbf8ff; }
+.frame-stage-note label { display: grid; gap: 4px; color: #56486c; font-size: .78rem; }
+.frame-stage-note textarea { width: 100%; min-height: 48px; resize: vertical; padding: 6px 8px; border: 1px solid #d8cde7; border-radius: 6px; color: #33214d; background: #fff; font-size: .85rem; }
+.frame-stage-add { justify-self: start; }
+.frame-stage-conflict { display: grid; gap: 5px; justify-items: start; padding: 8px 10px; border-radius: 7px; background: #fff1d8; color: #654819; font-size: .8rem; }
+.frame-stage-conflict p, .frame-stage-feedback p { margin: 0; }

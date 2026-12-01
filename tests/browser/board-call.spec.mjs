@@ -1,0 +1,329 @@
+import { once } from 'node:events';
+import { createServer } from 'node:net';
+import { chromium, expect, test } from '@playwright/test';
+import { startServer, temporaryDatabase } from '../product/support.mjs';
+import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+
+const noCapture = 'camera=(), microphone=(), display-capture=()';
+const sameOriginCapture = 'camera=(self), microphone=(self), display-capture=(self)';
+const callSelector = { name: 'Appel du tableau', exact: true };
+
+function startCallServer(dbPath, relay = {}) {
+  const settings = { MONAPP_BOARD_CALLS: '1', ...relay };
+  const previous = Object.keys(settings).map(key => [key, process.env[key]]);
+  Object.assign(process.env, settings);
+  try { return startServer(dbPath, { secureCookies: false }); }
+  finally {
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+}
+
+function probeMedia({ relayOnly = false } = {}) {
+  const connections = [];
+  const captures = { audio: [], video: [], display: [] };
+  const requests = { audio: 0, video: 0, display: 0 };
+  const NativeConnection = window.RTCPeerConnection;
+  if (typeof NativeConnection !== 'function' || typeof MediaStream !== 'function') return;
+  window.RTCPeerConnection = new Proxy(NativeConnection, {
+    construct(Target, args) {
+      const config = relayOnly ? { ...args[0], iceTransportPolicy: 'relay' } : args[0];
+      const connection = Reflect.construct(Target, [config]);
+      connections.push(connection);
+      return connection;
+    },
+  });
+
+  const devices = navigator.mediaDevices;
+  const nativeGetUserMedia = devices.getUserMedia.bind(devices);
+  devices.getUserMedia = async constraints => {
+    if (constraints.audio) requests.audio++;
+    if (constraints.video) requests.video++;
+    const stream = await nativeGetUserMedia(constraints);
+    for (const track of stream.getTracks()) captures[track.kind].push(track);
+    return stream;
+  };
+
+  // Only the OS source picker is substituted. The browser still encodes and sends a real track.
+  devices.getDisplayMedia = async options => {
+    requests.display++;
+    if (!navigator.userActivation.isActive || options.audio !== false) throw new DOMException('Invalid synthetic capture request', 'NotAllowedError');
+    const canvas = document.createElement('canvas');
+    canvas.width = 320;
+    canvas.height = 180;
+    const context = canvas.getContext('2d');
+    const stream = canvas.captureStream(12);
+    const track = stream.getVideoTracks()[0];
+    captures.display.push(track);
+    let frame = 0;
+    function paint() {
+      context.fillStyle = '#0cd120';
+      context.fillRect(0, 0, 320, 180);
+      context.fillStyle = '#1729dc';
+      context.fillRect(frame++ % 100, 15, 30, 25);
+    }
+    paint();
+    const timer = setInterval(() => {
+      if (track.readyState === 'ended') clearInterval(timer);
+      else paint();
+    }, 85);
+    return stream;
+  };
+
+  window.callProbe = {
+    requests: () => ({ ...requests }),
+    states: kind => captures[kind].map(track => track.readyState),
+    connections: () => connections.map(connection => connection.connectionState),
+    iceServers: () => connections.map(connection => connection.getConfiguration().iceServers),
+    async selectedIcePair() {
+      for (const connection of connections) {
+        const stats = await connection.getStats();
+        for (const transport of stats.values()) {
+          if (transport.type !== 'transport' || !transport.selectedCandidatePairId) continue;
+          const pair = stats.get(transport.selectedCandidatePairId);
+          const local = pair && stats.get(pair.localCandidateId);
+          const remote = pair && stats.get(pair.remoteCandidateId);
+          if (local && remote) return { local: local.candidateType, remote: remote.candidateType };
+        }
+      }
+      return null;
+    },
+    endDisplay() {
+      const track = captures.display.at(-1);
+      track.stop();
+      track.dispatchEvent(new Event('ended'));
+    },
+    async received() {
+      let audioBytes = 0;
+      let videoFrames = 0;
+      for (const connection of connections) {
+        if (connection.connectionState !== 'connected') continue;
+        for (const stat of (await connection.getStats()).values()) {
+          if (stat.type !== 'inbound-rtp') continue;
+          if (stat.kind === 'audio') audioBytes += stat.bytesReceived ?? 0;
+          if (stat.kind === 'video') videoFrames += stat.framesDecoded ?? 0;
+        }
+      }
+      return { audioBytes, videoFrames };
+    },
+  };
+}
+
+function observeCallMessages(page) {
+  const messages = [];
+  page.on('websocket', socket => {
+    if (!new URL(socket.url()).pathname.endsWith('/live')) return;
+    socket.on('framereceived', ({ payload }) => {
+      const data = JSON.parse(payload.toString());
+      if (data.type === 'call-status') messages.push({ type: data.type, active: data.active, available: data.available });
+      else if (data.type.startsWith('call-')) messages.push({ type: data.type });
+    });
+  });
+  return messages;
+}
+
+async function openCallPanel(page) {
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await page.getByRole('button', callSelector).click();
+  const panel = page.getByRole('region', callSelector);
+  await expect(panel.getByRole('heading', callSelector)).toBeVisible();
+  return panel;
+}
+
+async function renderedSyntheticScreen(video) {
+  return video.evaluate(element => {
+    if (!element.videoWidth || element.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return false;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    const context = canvas.getContext('2d');
+    context.drawImage(element, Math.floor(element.videoWidth / 2), Math.floor(element.videoHeight / 2), 1, 1, 0, 0, 1, 1);
+    const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
+    return red < 65 && green > 145 && blue < 90;
+  });
+}
+
+test('ordinary boards leave calls and all capture permissions disabled', async ({ page }) => {
+  await registerByApi(page, 'Compte sans appel');
+  const boardId = await createBoardByApi(page, 'Tableau sans appel');
+  const response = await page.goto(`/?board=${boardId}`);
+  expect(await response.headerValue('permissions-policy')).toBe(noCapture);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await expect(page.getByRole('button', callSelector)).toHaveCount(0);
+});
+
+test.describe('real browser media with synthetic sources', () => {
+  test.skip(({ browserName }) => browserName !== 'chromium', 'Uses Chromium fake microphone and camera devices.');
+
+  test('consenting members exchange live media and revocation stops capture', async () => {
+    const database = await temporaryDatabase();
+    const contexts = [];
+    let fixture;
+    let browser;
+    try {
+      browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--auto-accept-camera-and-microphone-capture', '--mute-audio'] });
+      const relayUrl = process.env.MONAPP_TEST_CALL_TURN_URL;
+      const relaySecret = process.env.MONAPP_TEST_CALL_TURN_SECRET;
+      if (relayUrl || relaySecret) {
+        if (!/^turn:127[.]0[.]0[.]1:\d{1,5}\?transport=tcp$/u.test(relayUrl ?? '') || !relaySecret) {
+          throw new Error('Le relais de recette doit utiliser un service TURN isolé en boucle locale.');
+        }
+      }
+      fixture = await startCallServer(database.path, relayUrl ? {
+        MONAPP_CALL_TURN_URLS: relayUrl, MONAPP_CALL_TURN_SECRET: relaySecret,
+      } : {});
+      async function pageFor(name, instrumented) {
+        const context = await browser.newContext({ baseURL: fixture.url });
+        contexts.push(context);
+        const page = await context.newPage();
+        if (instrumented) await page.addInitScript(probeMedia, { relayOnly: Boolean(relayUrl) });
+        const email = await registerByApi(page, name);
+        return { page, email };
+      }
+
+      const callerName = 'Camille Hôte';
+      const viewerName = 'Lou Lecture';
+      const [{ page: owner }, { page: viewer, email: viewerEmail }, { page: observer, email: observerEmail }] = await Promise.all([
+        pageFor(callerName, true), pageFor(viewerName, true), pageFor('Alix Observation', false),
+      ]);
+      const observerMessages = observeCallMessages(observer);
+      const boardId = await createBoardByApi(owner, 'Conversation synthétique');
+      await grantByApi(owner, boardId, viewerEmail, 'viewer');
+      await grantByApi(owner, boardId, observerEmail, 'viewer');
+      const boardPath = `/?board=${boardId}`;
+      const [response] = await Promise.all([owner.goto(boardPath), viewer.goto(boardPath), observer.goto(boardPath)]);
+      expect(await response.headerValue('permissions-policy')).toBe(sameOriginCapture);
+      const visitorShell = await owner.request.get('/visiteur');
+      expect(visitorShell.headers()['permissions-policy']).toBe(noCapture);
+
+      const [ownerPanel, viewerPanel, observerPanel] = await Promise.all([openCallPanel(owner), openCallPanel(viewer), openCallPanel(observer)]);
+      const start = { name: 'Ouvrir un appel', exact: true };
+      const join = { name: 'Rejoindre l’appel', exact: true };
+      const microphone = { name: 'Micro', exact: true };
+      const camera = { name: 'Caméra', exact: true };
+      const share = { name: 'Partager l’écran', exact: true };
+      const stop = { name: 'Arrêter le partage', exact: true };
+      const leave = { name: 'Quitter l’appel', exact: true };
+
+      await expect(viewerPanel.getByRole('button', start)).toHaveCount(0);
+      await ownerPanel.getByRole('button', start).click();
+      await expect(observerPanel.getByRole('button', join)).toBeVisible();
+      await viewerPanel.getByRole('button', join).click();
+      await expect(ownerPanel.getByRole('button', microphone)).toHaveAttribute('aria-pressed', 'false');
+      await expect(viewerPanel.getByRole('button', camera)).toHaveAttribute('aria-pressed', 'false');
+      for (const participant of [owner, viewer]) {
+        expect(await participant.evaluate(() => window.callProbe.requests())).toEqual({ audio: 0, video: 0, display: 0 });
+      }
+
+      await ownerPanel.getByRole('button', microphone).click();
+      await expect(ownerPanel.getByRole('button', microphone)).toHaveAttribute('aria-pressed', 'true');
+      await ownerPanel.getByRole('button', camera).click();
+      if (relayUrl) {
+        for (const participant of [owner, viewer]) {
+          await expect.poll(() => participant.evaluate(() => window.callProbe.selectedIcePair()), { timeout: 15_000 })
+            .toEqual({ local: 'relay', remote: 'relay' });
+        }
+      }
+
+      const remoteCamera = viewerPanel.locator(`video[aria-label="Vidéo de ${callerName}"]`);
+      await expect(remoteCamera).toBeVisible({ timeout: 15_000 });
+      await expect.poll(async () => viewer.evaluate(async () => {
+        const { audioBytes, videoFrames } = await window.callProbe.received();
+        return audioBytes > 0 && videoFrames > 0;
+      }), { timeout: 15_000 }).toBe(true);
+
+      await ownerPanel.getByRole('button', share).click();
+      await expect(ownerPanel.getByRole('button', stop)).toHaveAttribute('aria-pressed', 'true');
+      await expect(ownerPanel.getByRole('button', camera)).toHaveAttribute('aria-pressed', 'false');
+      expect(await owner.evaluate(() => window.callProbe.states('video'))).toEqual(['ended']);
+      const remoteScreen = viewerPanel.locator(`video[aria-label="Écran de ${callerName}"]`);
+      await expect(remoteScreen).toBeVisible({ timeout: 15_000 });
+      await expect.poll(() => renderedSyntheticScreen(remoteScreen), { timeout: 15_000 }).toBe(true);
+      await owner.evaluate(() => window.callProbe.endDisplay());
+      await expect(ownerPanel.getByRole('button', share)).toBeEnabled();
+      await expect(remoteScreen).toHaveCount(0);
+      await expect(viewerPanel.getByRole('button', share)).toBeEnabled();
+      expect(await owner.evaluate(() => window.callProbe.states('display'))).toEqual(['ended']);
+
+      await viewerPanel.getByRole('button', camera).click();
+      await expect(ownerPanel.locator(`video[aria-label="Vidéo de ${viewerName}"]`)).toBeVisible({ timeout: 15_000 });
+      const revoked = await owner.request.delete(`/api/boards/${boardId}/share?email=${encodeURIComponent(viewerEmail)}`);
+      expect(revoked.status()).toBe(200);
+      await expect(viewer.getByRole('alert')).toHaveText('Vous n’avez plus accès à ce tableau.');
+      await expect(ownerPanel.getByText(viewerName, { exact: true })).toHaveCount(0);
+      for (const participant of [owner, viewer]) {
+        await expect.poll(() => participant.evaluate(() => window.callProbe.connections())).toEqual(['closed']);
+      }
+      expect(await viewer.evaluate(() => window.callProbe.states('video'))).toEqual(['ended']);
+      await ownerPanel.getByRole('button', leave).click();
+      await expect(ownerPanel.getByRole('button', start)).toBeVisible();
+      expect(await owner.evaluate(() => window.callProbe.states('audio'))).toEqual(['ended']);
+      await expect(observerPanel.getByRole('button', join)).toHaveCount(0);
+      expect(observerMessages).toContainEqual({ type: 'call-status', active: true, available: true });
+      expect(observerMessages.every(message => message.type === 'call-status')).toBe(true);
+    } finally {
+      try { await Promise.all(contexts.map(context => context.close())); }
+      finally {
+        try { await Promise.all([browser?.close(), fixture?.close()]); }
+        finally { await database.close(); }
+      }
+    }
+  });
+});
+
+
+test('a configured application passes participant-specific TURN settings to real browser peers', async ({ browser }) => {
+  const database = await temporaryDatabase();
+  const turn = createServer(socket => socket.destroy());
+  const contexts = [];
+  let fixture;
+  try {
+    const ready = once(turn, 'listening');
+    turn.listen(0, '127.0.0.1');
+    await ready;
+    const url = 'turn:127.0.0.1:' + turn.address().port + '?transport=tcp';
+    fixture = await startCallServer(database.path, { MONAPP_CALL_TURN_URLS: url,
+      MONAPP_CALL_TURN_SECRET: 'synthetic-turn-browser-secret-for-this-test' });
+    async function member(name) {
+      const context = await browser.newContext({ baseURL: fixture.url });
+      contexts.push(context);
+      const page = await context.newPage();
+      await page.addInitScript(probeMedia);
+      const email = await registerByApi(page, name);
+      return { page, email };
+    }
+    const [owner, reader] = await Promise.all([member('Camille Relais'), member('Lou Relais')]);
+    const board = await createBoardByApi(owner.page, 'Appel avec relais de recette');
+    await grantByApi(owner.page, board, reader.email, 'viewer');
+    await Promise.all([owner.page.goto('/?board=' + board), reader.page.goto('/?board=' + board)]);
+    const [hostPanel, readerPanel] = await Promise.all([openCallPanel(owner.page), openCallPanel(reader.page)]);
+    const supportsCalls = await owner.page.evaluate(() => isSecureContext && typeof RTCPeerConnection === 'function'
+      && typeof MediaStream === 'function');
+    if (!supportsCalls) {
+      await expect(hostPanel.getByText('L’appel nécessite un navigateur compatible et une connexion sécurisée.')).toBeVisible();
+      await expect(readerPanel.getByRole('button', { name: 'Rejoindre l’appel', exact: true })).toHaveCount(0);
+      return;
+    }
+    await hostPanel.getByRole('button', { name: 'Ouvrir un appel', exact: true }).click();
+    await readerPanel.getByRole('button', { name: 'Rejoindre l’appel', exact: true }).click();
+    const settings = [];
+    for (const participant of [owner.page, reader.page]) {
+      const servers = () => participant.evaluate(() => window.callProbe.iceServers());
+      await expect.poll(async () => (await servers()).length).toBe(1);
+      const [[first]] = await servers();
+      expect([first.urls].flat()).toEqual([url]);
+      expect(first.username).toMatch(/^\d+:[0-9a-f]{32}$/u);
+      expect(first.credential).toMatch(/^[a-zA-Z0-9+/]{27}=$/u);
+      settings.push(first);
+    }
+    expect(settings[0].username).not.toEqual(settings[1].username);
+    expect(settings[0].credential).not.toEqual(settings[1].credential);
+  } finally {
+    try { await Promise.all(contexts.map(context => context.close())); }
+    finally {
+      try { await Promise.all([fixture?.close(), new Promise(resolve => turn.close(resolve))]); }
+      finally { await database.close(); }
+    }
+  }
+});

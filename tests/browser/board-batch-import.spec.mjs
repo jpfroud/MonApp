@@ -1,0 +1,283 @@
+import { expect, test } from '@playwright/test';
+import { visioFixture, visioFixtureText, visioFixtureTitles } from './fixtures/visio.mjs';
+import { registerByApi } from './support.mjs';
+
+const importPath = '/api/boards/import-batch';
+const title = 'Importer des diagrammes en lot';
+const choice = (scope, name) => scope.getByRole('button', { name, exact: true });
+
+function pdf() {
+  const stream = content => `<< /Length ${Buffer.byteLength(content)} >>\nstream\n${content}\nendstream`;
+  const parts = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 220 330] /Resources << >> /Contents 5 0 R >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 330 220] /Resources << >> /Contents 6 0 R >>',
+    stream('0.78 0.22 0.19 rg 0 0 220 330 re f'),
+    stream('0.16 0.67 0.27 rg 0 0 330 220 re f'),
+  ];
+  let document = '%PDF-1.4\n';
+  const positions = [];
+  for (const [index, part] of parts.entries()) {
+    positions.push(Buffer.byteLength(document));
+    document += `${index + 1} 0 obj\n${part}\nendobj\n`;
+  }
+  const reference = Buffer.byteLength(document);
+  document += `xref\n0 ${positions.length + 1}\n0000000000 65535 f \n`;
+  for (const position of positions) document += `${String(position).padStart(10, '0')} 00000 n \n`;
+  document += `trailer\n<< /Size ${positions.length + 1} /Root 1 0 R >>\nstartxref\n${reference}\n%%EOF\n`;
+  return Buffer.from(document, 'ascii');
+}
+
+async function json(response, status = 200) {
+  expect(response.status()).toBe(status);
+  return response.json();
+}
+
+async function organization(owner, reader) {
+  const { user } = await json(await owner.request.get('/api/auth/me'));
+  const { user: observer } = await json(await reader.request.get('/api/auth/me'));
+  const extra = { headers: { 'X-MonApp-Account': user.id } };
+  const { organization } = await json(await owner.request.post('/api/organizations', { ...extra, data: { name: 'Atelier importé' } }), 201);
+  const root = `/api/organizations/${organization.id}`;
+  const { space } = await json(await owner.request.post(`${root}/spaces`, { ...extra, data: { name: 'Espace de dépôt' } }), 201);
+  const { token } = await json(await owner.request.post(`${root}/invites`, extra), 201);
+  await json(await reader.request.post('/api/organization-invites/redeem', { data: { token }, headers: { 'X-MonApp-Account': observer.id } }));
+  await json(await owner.request.put(`/api/spaces/${space.id}/members/${observer.id}`, { ...extra, data: { role: 'viewer' } }));
+  return { organization, space, owner: user };
+}
+
+async function pixels(page, images) {
+  return page.evaluate(async urls => Promise.all(urls.map(async url => {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    const width = canvas.width = image.naturalWidth;
+    const height = canvas.height = image.naturalHeight;
+    const context = canvas.getContext('2d');
+    context.drawImage(image, 0, 0);
+    return { width, height, colors: Array.from(context.getImageData(Math.floor(width / 2), Math.floor(height / 2), 1, 1).data) };
+  })), images);
+}
+
+test('an authenticated PDF and Visio batch lands in one selected space and recovers its lost receipt', async ({ page, browser, baseURL }) => {
+  test.setTimeout(100_000);
+  const readerContext = await browser.newContext({ baseURL });
+  const outsideContext = await browser.newContext({ baseURL });
+  try {
+    const [reader, outsider] = await Promise.all([readerContext.newPage(), outsideContext.newPage()]);
+    await Promise.all([registerByApi(page, 'Lou Import'), registerByApi(reader, 'Ari Lecture'), registerByApi(outsider, 'Mina Autre compte')]);
+    const { organization: tenant, space, owner } = await organization(page, reader);
+    await page.goto('/');
+    await page.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption(tenant.id);
+    await choice(page, space.name).click();
+    await choice(page, title).click();
+    const dialog = page.getByRole('dialog', { name: title, exact: true });
+    const fileInput = dialog.getByLabel('Fichiers PDF et Visio', { exact: true });
+    const list = dialog.getByRole('list', { name: 'Fichiers à importer', exact: true });
+    const submit = choice(dialog, 'Importer les tableaux');
+    await expect(dialog.getByText(space.name, { exact: false })).toBeVisible();
+    await expect(submit).toBeDisabled();
+    const writes = [];
+    const abandonRequests = [];
+    page.on('request', request => {
+      if (new URL(request.url()).pathname !== importPath) return;
+      if (request.method() === 'POST') writes.push(request);
+      if (request.method() === 'DELETE') abandonRequests.push(request);
+    });
+    await fileInput.setInputFiles({ name: 'archive-abimee.vsdx', mimeType: 'application/vnd.ms-visio.drawing', buffer: Buffer.from('Dessin de test incomplet') });
+    const invalid = list.getByRole('listitem').filter({ hasText: 'archive-abimee.vsdx' });
+    await expect(invalid.getByRole('alert')).toBeVisible();
+    await expect(submit).toBeDisabled();
+    await choice(invalid, 'Retirer archive-abimee.vsdx').click();
+
+    const files = [
+      { name: 'pages.pdf', mimeType: 'application/pdf', buffer: pdf() },
+      { name: 'dessin.vsdx', mimeType: 'application/vnd.ms-visio.drawing', buffer: Buffer.from(visioFixture()) },
+    ];
+    const names = ['Pages de recette PDF', 'Dessin de recette Visio'];
+    await fileInput.setInputFiles(files);
+    await expect(list.getByRole('listitem')).toHaveCount(2);
+    for (const [index, { name }] of files.entries()) {
+      const row = list.getByRole('listitem').filter({ hasText: name });
+      await expect(row.getByText('2 pages', { exact: true })).toBeVisible();
+      await row.getByRole('textbox', { name: `Nom du tableau pour ${name}`, exact: true }).fill(names[index]);
+    }
+    await expect(submit).toBeEnabled();
+    expect(writes).toHaveLength(0);
+    const listing = async actor => (await json(await actor.request.get('/api/boards'))).boards;
+    expect(await listing(reader)).toEqual([]);
+
+    // The original response is committed and readable on the server. Simulate the interrupted client response in all engines.
+    await page.evaluate(path => {
+      const original = window.fetch.bind(window);
+      window.batchImportResults = [];
+      window.fetch = async (url, init) => {
+        const response = await original(url, init);
+        if (init?.method !== 'POST' || new URL(url instanceof Request ? url.url : url, location.href).pathname !== path) return response;
+        const body = JSON.parse(init.body);
+        window.batchImportResults.push({ request: body, status: response.status, receipt: await response.clone().json(),
+          actor: new Headers(init.headers).get('X-MonApp-Account') });
+        if (window.batchImportResults.length === 1) throw new TypeError('Réponse de recette perdue.');
+        return response;
+      };
+    }, importPath);
+    await submit.click();
+    await expect(dialog.getByText('La confirmation n’a pas été reçue. Réessayez le même import.', { exact: true })).toBeVisible();
+    const first = (await page.evaluate(() => window.batchImportResults))[0];
+    expect(first.status).toBe(201);
+    expect(first.actor).toBe(owner.id);
+    expect(first.request.importId).toMatch(/^[0-9a-f-]{36}$/u);
+    expect(first.request.spaceId).toBe(space.id);
+    expect(first.request.boards.map(board => board.name)).toEqual(names);
+    expect(first.receipt.boards.map(board => [board.name, board.spaceId, board.organizationId])).toEqual(
+      names.map(name => [name, space.id, tenant.id]));
+    const importedIds = first.receipt.boards.map(board => board.id);
+    expect((await listing(reader)).map(board => board.id).sort()).toEqual(importedIds.toSorted());
+
+    const currentNames = ['Pages PDF révisées', names[1]];
+    const { board: renamed } = await json(await page.request.patch(`/api/boards/${importedIds[0]}`, { data: { name: currentNames[0] } }));
+    expect(renamed).toMatchObject({ id: importedIds[0], name: currentNames[0] });
+
+    await choice(dialog, 'Réessayer l’import').click();
+    await expect(dialog.getByText('2 tableaux importés.', { exact: true })).toBeVisible();
+    const resultList = dialog.getByRole('list', { name: 'Tableaux importés', exact: true });
+    await expect(resultList.getByRole('listitem')).toHaveText(currentNames);
+    const attempts = await page.evaluate(() => window.batchImportResults);
+    expect(attempts).toHaveLength(2);
+    expect(attempts[0]).toEqual(first);
+    expect(attempts[1]).toMatchObject({ status: 201, actor: first.actor });
+    expect(attempts[1].request).toEqual(first.request);
+    expect(attempts[1].receipt.boards.map(({ id, name }) => [id, name])).toEqual(importedIds.map((id, index) => [id, currentNames[index]]));
+    expect(writes).toHaveLength(2);
+    await choice(dialog, 'Terminé').click();
+    await expect(dialog).toBeHidden();
+    expect(abandonRequests).toHaveLength(0);
+    for (const name of currentNames) await expect(page.locator('.board-card').getByText(name, { exact: true })).toBeVisible();
+    await expect(page.locator('.board-card').getByText(names[0], { exact: true })).toHaveCount(0);
+
+    const [pages, drawing] = await Promise.all(first.receipt.boards.map(async ({ id }) => {
+      expect((await outsider.request.get(`/api/boards/${id}`)).status()).toBe(404);
+      const scene = await json(await reader.request.get(`/api/boards/${id}`));
+      expect(scene.revision).toBe(0);
+      expect(scene.board.role).toBe('viewer');
+      expect(scene.draftScope).toBeUndefined();
+      return scene.objects;
+    }));
+    const pdfFrames = pages.filter(object => object.type === 'frame');
+    expect(pdfFrames.map(frame => frame.text)).toEqual(['Page 1', 'Page 2']);
+    const images = pdfFrames.map(frame => {
+      const children = pages.filter(object => object.frameParentId === frame.id);
+      expect(children).toHaveLength(1);
+      expect(children[0].type).toBe('image');
+      expect(children[0].url).toMatch(/^data:image\/jpeg;base64,/u);
+      return children[0].url;
+    });
+    const [red, green] = await pixels(page, images);
+    expect(red.width).toBeLessThan(red.height);
+    expect(green.width).toBeGreaterThan(green.height);
+    expect(red.colors[0]).toBeGreaterThan(red.colors[1] + 80);
+    expect(green.colors[1]).toBeGreaterThan(green.colors[0] + 80);
+
+    const visioFrames = drawing.filter(object => object.type === 'frame');
+    expect(visioFrames.map(frame => frame.text)).toEqual(visioFixtureTitles);
+    expect(drawing.find(object => object.text === visioFixtureText)).toMatchObject({ type: 'text', frameParentId: visioFrames[0].id });
+    expect(drawing.find(object => object.type === 'connector')).toMatchObject({ frameParentId: visioFrames[0].id,
+      fromId: drawing.find(object => object.text === 'Dossier reçu').id, toId: drawing.find(object => object.text === 'Valider le dossier').id });
+    expect((await listing(reader)).map(board => board.id).sort()).toEqual(importedIds.toSorted());
+  } finally {
+    await Promise.all([readerContext.close(), outsideContext.close()]);
+  }
+});
+
+test('abandoning an uncertain batch holds the original import ID until the server confirms', async ({ page }) => {
+  test.setTimeout(100_000);
+  await registerByApi(page, 'Lou Annulation de lot');
+  const { user } = await json(await page.request.get('/api/auth/me'));
+  const { board: existing } = await json(await page.request.post('/api/boards', { data: { name: 'Tableau témoin avant annulation' } }), 201);
+  await page.goto('/');
+  const opener = choice(page, title);
+  const dialog = page.getByRole('dialog', { name: title, exact: true });
+  const files = dialog.getByLabel('Fichiers PDF et Visio', { exact: true });
+
+  // A temporary POST failure leaves the outcome uncertain without creating a small, immediate import.
+  // The second DELETE goes to the real API. The server test uses a reservation with staged rows.
+  await page.evaluate(path => {
+    const fetchOriginal = window.fetch.bind(window);
+    const firstDelete = new Promise(resolve => { window.finishFirstBatchDelete = resolve; });
+    window.batchCancellationTrace = [];
+    window.fetch = async (url, init) => {
+      const method = init?.method;
+      if (method !== 'POST' && method !== 'DELETE') return fetchOriginal(url, init);
+      const target = new URL(url instanceof Request ? url.url : url, location.href).pathname;
+      if (target !== path) return fetchOriginal(url, init);
+      const body = JSON.parse(init.body);
+      const { importId, boards } = body;
+      const attempt = { method, importId, actor: new Headers(init.headers).get('X-MonApp-Account'),
+        ...(boards ? { names: boards.map(board => board.name) } : {}), fields: Object.keys(body).sort() };
+      window.batchCancellationTrace.push(attempt);
+      const isFirstDelete = method === 'DELETE' && window.batchCancellationTrace.filter(request => request.method === 'DELETE').length === 1;
+      if (method === 'POST' || isFirstDelete) {
+        if (isFirstDelete) await firstDelete;
+        attempt.status = 503;
+        return new Response(JSON.stringify({ code: 'temporarily_unavailable', message: 'Réponse temporaire de recette.' }),
+          { status: 503, headers: { 'Content-Type': 'application/json' } });
+      }
+      const response = await fetchOriginal(url, init);
+      attempt.status = response.status;
+      attempt.receipt = await response.clone().json();
+      return response;
+    };
+  }, importPath);
+  const trace = () => page.evaluate(() => window.batchCancellationTrace);
+  const library = async () => (await json(await page.request.get('/api/boards'))).boards.map(board => board.id);
+
+  await opener.click();
+  await expect(files).toBeVisible();
+  await choice(dialog, 'Annuler').click();
+  await expect(dialog).toBeHidden();
+  await expect(opener).toBeFocused();
+  expect(await trace()).toEqual([]);
+
+  await opener.click();
+  await expect(files).toBeVisible();
+  await files.setInputFiles({ name: 'dessin-en-attente.vsdx', mimeType: 'application/vnd.ms-visio.drawing', buffer: Buffer.from(visioFixture()) });
+  const submit = choice(dialog, 'Importer les tableaux');
+  await expect(submit).toBeEnabled();
+  expect(await trace()).toEqual([]);
+  await submit.click();
+  await expect(dialog.getByText('La confirmation n’a pas été reçue. Réessayez le même import.', { exact: true })).toBeVisible();
+  const [post] = await trace();
+  expect(post).toMatchObject({ method: 'POST', actor: user.id, status: 503, names: ['dessin-en-attente'] });
+  expect(post.importId).toMatch(/^[0-9a-f-]{36}$/u);
+  expect(await library()).toEqual([existing.id]);
+
+  await page.keyboard.press('Escape');
+  await expect(dialog.getByText('Libération du lot…', { exact: true })).toBeVisible();
+  const retry = choice(dialog, 'Réessayer l’abandon');
+  await expect(retry).toBeDisabled();
+  await expect(choice(dialog, 'Fermer')).toBeDisabled();
+  await expect.poll(async () => (await trace()).map(({ method }) => method)).toEqual(['POST', 'DELETE']);
+  await page.keyboard.press('Escape');
+  expect(await trace()).toHaveLength(2);
+  await page.evaluate(() => window.finishFirstBatchDelete());
+
+  await expect(dialog.getByRole('alert')).toHaveText('L’abandon du lot n’a pas été confirmé. Réessayez l’abandon.');
+  await expect(retry).toBeEnabled();
+  await expect(retry).toBeFocused();
+  await expect(files).toBeDisabled();
+  await expect(choice(dialog, 'Réessayer l’import')).toHaveCount(0);
+  expect(await library()).toEqual([existing.id]);
+  await retry.click();
+  await expect(dialog).toBeHidden();
+  await expect(opener).toBeFocused();
+  expect(await trace()).toEqual([
+    post,
+    { method: 'DELETE', importId: post.importId, actor: user.id, fields: ['importId'], status: 503 },
+    { method: 'DELETE', importId: post.importId, actor: user.id, fields: ['importId'], status: 200, receipt: { abandoned: false } },
+  ]);
+  expect(await library()).toEqual([existing.id]);
+  await expect(page.locator('.board-card').getByText(existing.name, { exact: true })).toBeVisible();
+  await expect(page.locator('.board-card').getByText('dessin-en-attente', { exact: true })).toHaveCount(0);
+});

@@ -1,0 +1,332 @@
+import { editablePresentationLimits } from '../server/presentation-limits.mjs';
+
+export interface BoardPresentationSlide { title: string; image: Blob; width: number; height: number }
+
+export interface EditableBoardPresentationShape {
+  kind: 'text' | 'rect' | 'ellipse' | 'diamond' | 'triangle';
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  text?: string;
+  fill?: string | null;
+  stroke?: string | null;
+  strokeWidth?: number;
+  textColor?: string;
+  fontSize?: number;
+  textAlign?: 'left' | 'center' | 'right';
+}
+
+export interface EditableBoardPresentationSlide {
+  title: string;
+  width: number;
+  height: number;
+  shapes: readonly EditableBoardPresentationShape[];
+}
+
+export const boardPresentationPptxLimits = Object.freeze({
+  slides: editablePresentationLimits.slides,
+  imageBytes: 24 * 1024 ** 2,
+  fileBytes: 25 * 1024 ** 2,
+  maxImageSide: 2048,
+});
+
+export const editableBoardPresentationPptxLimits = Object.freeze({
+  slides: editablePresentationLimits.slides,
+  objects: editablePresentationLimits.objects,
+  textUnits: 8192,
+  xmlBytes: 4 * 1024 ** 2,
+  maxFrameSide: 1e8,
+});
+
+const mime = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+const xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+const office = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const packageNamespace = 'http://schemas.openxmlformats.org/package/2006';
+const drawing = 'http://schemas.openxmlformats.org/drawingml/2006/main';
+const presentation = 'http://schemas.openxmlformats.org/presentationml/2006/main';
+const namespaces = `xmlns:a="${drawing}" xmlns:r="${office}" xmlns:p="${presentation}"`;
+const contentType = 'application/vnd.openxmlformats-officedocument';
+const slideWidth = 12_192_000;
+const slideHeight = 6_858_000;
+
+const group = `<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
+  <p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>`;
+const colorMapOverride = '<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>';
+const frameBackground = '<p:bg><p:bgPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>';
+
+function relationships(entries: Array<readonly [kind: string, target: string]>) {
+  return `${xml}<Relationships xmlns="${packageNamespace}/relationships">${entries.map(([kind, target], i) =>
+    `<Relationship Id="rId${i + 1}" Type="${office}/${kind}" Target="${target}"/>`).join('')}</Relationships>`;
+}
+
+function contentTypes(slideIds: number[], includesImages: boolean) {
+  const overrides = [
+    ['presentation.xml', `${mime}.main+xml`],
+    ['slideMasters/slideMaster1.xml', `${contentType}.presentationml.slideMaster+xml`],
+    ['slideLayouts/slideLayout1.xml', `${contentType}.presentationml.slideLayout+xml`],
+    ['theme/theme1.xml', `${contentType}.theme+xml`],
+    ...slideIds.map(number => [`slides/slide${number}.xml`, `${contentType}.presentationml.slide+xml`]),
+  ];
+  return `${xml}<Types xmlns="${packageNamespace}/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>${includesImages ? '\n  <Default Extension="jpg" ContentType="image/jpeg"/>' : ''}
+  ${overrides.map(([part, type]) => `<Override PartName="/ppt/${part}" ContentType="${type}"/>`).join('')}
+</Types>`;
+}
+
+function theme() {
+  const colorScheme = {
+    dk1: '17242B', lt1: 'FFFFFF', dk2: '314A56', lt2: 'EEF5F7', accent1: '007C78', accent2: '4B728C',
+    accent3: '8A5A3B', accent4: '8562A1', accent5: '749951', accent6: 'A24D67', hlink: '065C9C', folHlink: '754A85',
+  };
+  const hues = Object.entries(colorScheme).map(([name, color]) => `<a:${name}><a:srgbClr val="${color}"/></a:${name}>`).join('');
+  const font = '<a:latin typeface="Arial"/><a:ea typeface=""/><a:cs typeface=""/>';
+  const fill = '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>';
+  // The theme style lists each require at least three entries.
+  const lines = [9525, 25400, 38100].map(width => `<a:ln w="${width}">${fill}<a:prstDash val="solid"/></a:ln>`).join('');
+  return `${xml}<a:theme xmlns:a="${drawing}" name="MonApp"><a:themeElements>
+  <a:clrScheme name="MonApp">${hues}</a:clrScheme>
+  <a:fontScheme name="MonApp"><a:majorFont>${font}</a:majorFont><a:minorFont>${font}</a:minorFont></a:fontScheme>
+  <a:fmtScheme name="MonApp"><a:fillStyleLst>${fill.repeat(3)}</a:fillStyleLst>
+  <a:lnStyleLst>${lines}</a:lnStyleLst><a:effectStyleLst>${'<a:effectStyle><a:effectLst/></a:effectStyle>'.repeat(3)}</a:effectStyleLst>
+  <a:bgFillStyleLst>${fill.repeat(3)}</a:bgFillStyleLst></a:fmtScheme>
+</a:themeElements></a:theme>`;
+}
+
+function slideMaster() {
+  return `${xml}<p:sldMaster ${namespaces}>
+  <p:cSld name="MonApp"><p:spTree>${group}</p:spTree></p:cSld>
+  <p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3"
+    accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>
+  <p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst>
+  <p:txStyles><p:titleStyle/><p:bodyStyle/><p:otherStyle/></p:txStyles>
+</p:sldMaster>`;
+}
+
+function slideLayout() {
+  return `${xml}<p:sldLayout ${namespaces} type="blank" preserve="1">
+  <p:cSld name="Vierge"><p:spTree>${group}</p:spTree></p:cSld>${colorMapOverride}
+</p:sldLayout>`;
+}
+
+function presentationPart(slideIds: number[]) {
+  return `${xml}<p:presentation ${namespaces}>
+  <p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst>
+  <p:sldIdLst>${slideIds.map(number => `<p:sldId id="${255 + number}" r:id="rId${1 + number}"/>`).join('')}</p:sldIdLst>
+  <p:sldSz cx="${slideWidth}" cy="${slideHeight}" type="screen16x9"/>
+  <p:notesSz cx="6858000" cy="9144000"/>
+</p:presentation>`;
+}
+
+const entities: Readonly<Record<string, string>> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' };
+
+function escapeXml(value: string) {
+  return value.replace(/[&<>"']/gu, char => entities[char]);
+}
+
+function slideName(value: string, number: number) {
+  const printable = value.replace(/\s+/gu, ' ').replace(/[\u0000-\u001F\u007F-\u009F\uD800-\uDFFF\uFFFE\uFFFF]/gu, '').trim();
+  return Array.from(printable).slice(0, 160).join('') || `Cadre ${number}`;
+}
+
+function slideGeometry(width: number, height: number) {
+  const scale = Math.min(slideWidth / width, slideHeight / height);
+  const w = Math.round(width * scale);
+  const h = Math.round(height * scale);
+  return { scale, w, h, x: Math.floor((slideWidth - w) / 2), y: Math.floor((slideHeight - h) / 2) };
+}
+
+function slidePart(slide: BoardPresentationSlide, number: number) {
+  const { w, h, x, y } = slideGeometry(slide.width, slide.height);
+  const title = escapeXml(slideName(slide.title, number));
+  return `${xml}<p:sld ${namespaces}>
+  <p:cSld name="${title}">${frameBackground}<p:spTree>${group}
+    <p:pic>
+      <p:nvPicPr><p:cNvPr id="2" name="${title}" descr="${title}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>
+      <p:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>
+      <p:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${w}" cy="${h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>
+    </p:pic>
+  </p:spTree></p:cSld>${colorMapOverride}
+</p:sld>`;
+}
+
+type PresentationParts = Record<string, Uint8Array>;
+type EncodeXml = (value: string) => Uint8Array;
+
+function presentationParts(slideIds: number[], encode: EncodeXml, includesImages: boolean): PresentationParts {
+  return {
+    '[Content_Types].xml': encode(contentTypes(slideIds, includesImages)),
+    '_rels/.rels': encode(relationships([['officeDocument', 'ppt/presentation.xml']])),
+    'ppt/presentation.xml': encode(presentationPart(slideIds)),
+    'ppt/_rels/presentation.xml.rels': encode(relationships([['slideMaster', 'slideMasters/slideMaster1.xml'], ...slideIds.map(number =>
+      ['slide', `slides/slide${number}.xml`] as const)])),
+    'ppt/slideMasters/slideMaster1.xml': encode(slideMaster()),
+    'ppt/slideMasters/_rels/slideMaster1.xml.rels': encode(relationships([['slideLayout', '../slideLayouts/slideLayout1.xml'], ['theme', '../theme/theme1.xml']])),
+    'ppt/slideLayouts/slideLayout1.xml': encode(slideLayout()),
+    'ppt/slideLayouts/_rels/slideLayout1.xml.rels': encode(relationships([['slideMaster', '../slideMasters/slideMaster1.xml']])),
+    'ppt/theme/theme1.xml': encode(theme()),
+  };
+}
+
+function addSlideParts(files: PresentationParts, number: number, markup: string, encode: EncodeXml, jpeg?: Uint8Array) {
+  const references: Array<readonly [string, string]> = [['slideLayout', '../slideLayouts/slideLayout1.xml']];
+  if (jpeg) {
+    files[`ppt/media/slide${number}.jpg`] = jpeg;
+    references.push(['image', `../media/slide${number}.jpg`]);
+  }
+  files[`ppt/slides/slide${number}.xml`] = encode(markup);
+  files[`ppt/slides/_rels/slide${number}.xml.rels`] = encode(relationships(references));
+}
+
+export async function renderBoardPresentationPptx(slides: readonly BoardPresentationSlide[], signal?: AbortSignal): Promise<Blob> {
+  const limits = boardPresentationPptxLimits;
+  if (!slides.length) throw new Error('Aucun cadre inclus dans la présentation à exporter.');
+  if (slides.length > limits.slides) throw new Error(`Réduisez la présentation à ${limits.slides} diapositives pour l’export PowerPoint.`);
+  let imageBytes = 0;
+  for (const { image, width, height } of slides) {
+    if (image.type !== 'image/jpeg' || image.size < 4 || [width, height].some(side => !Number.isSafeInteger(side) || side < 1 || side > limits.maxImageSide)) {
+      throw new Error('Le rendu d’une diapositive PowerPoint est indisponible.');
+    }
+    imageBytes += image.size;
+    if (imageBytes > limits.imageBytes) throw new Error(`Les images de l’export PowerPoint dépassent ${limits.imageBytes / 1024 ** 2} Mio.`);
+  }
+  signal?.throwIfAborted();
+
+  const { strToU8, zipSync } = await import('fflate');
+  const slideIds = slides.map((_, index) => index + 1);
+  const files = presentationParts(slideIds, strToU8, true);
+
+  for (const number of slideIds) {
+    signal?.throwIfAborted();
+    const slide = slides[number - 1];
+    const jpeg = new Uint8Array(await slide.image.arrayBuffer());
+    if (jpeg[0] !== 0xff || jpeg[1] !== 0xd8 || jpeg.at(-2) !== 0xff || jpeg.at(-1) !== 0xd9) {
+      throw new Error('Le rendu d’une diapositive PowerPoint est indisponible.');
+    }
+    addSlideParts(files, number, slidePart(slide, number), strToU8, jpeg);
+  }
+  signal?.throwIfAborted();
+  // The JPEG streams are already compressed. Store them directly in the package.
+  const output = zipSync(files, { level: 0, mtime: new Date(2020, 0, 1) });
+  if (output.byteLength > limits.fileBytes) throw new Error(`L’export PowerPoint dépasse ${limits.fileBytes / 1024 ** 2} Mio.`);
+  return new Blob([output], { type: mime });
+}
+
+const editablePresets = { text: 'rect', rect: 'rect', ellipse: 'ellipse', diamond: 'diamond', triangle: 'triangle' } as const;
+const paragraphAlignment = { left: 'l', center: 'ctr', right: 'r' } as const;
+const invalidXmlText = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/u;
+
+function solidFill(color: string | null | undefined, allowAlpha = true) {
+  if (allowAlpha && (color == null || color === 'transparent')) return '';
+  if (typeof color !== 'string' || !/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/iu.test(color)
+    || !allowAlpha && (color.length === 5 || color.length === 9)) {
+    throw new Error('Une couleur doit être un code hexadécimal PowerPoint compatible.');
+  }
+  const hex = color.slice(1).toUpperCase();
+  const rgba = hex.length < 6 ? [...hex].map(digit => digit + digit).join('') : hex;
+  const rgb = rgba.slice(0, 6);
+  const alpha = rgba.length === 8 ? Number.parseInt(rgba.slice(6), 16) : 255;
+  if (alpha === 0) return '';
+  const colorPart = alpha === 255 ? `<a:srgbClr val="${rgb}"/>`
+    : `<a:srgbClr val="${rgb}"><a:alpha val="${Math.round(alpha * 100_000 / 255)}"/></a:srgbClr>`;
+  return `<a:solidFill>${colorPart}</a:solidFill>`;
+}
+
+function editableTextBody(shape: EditableBoardPresentationShape, scale: number) {
+  const text = shape.text ?? '';
+  if (text.length > editableBoardPresentationPptxLimits.textUnits || invalidXmlText.test(text)) {
+    throw new Error('Un texte dépasse la longueur permise ou contient un caractère interdit en XML.');
+  }
+  if (shape.kind === 'text' && !text.trim()) throw new Error('Une zone de texte vide ne peut pas être reprise à l’import.');
+  if (!text) return '';
+  const fontSize = Math.round((shape.fontSize ?? (shape.kind === 'text' ? 23 : 17)) * scale / 127);
+  if (!Number.isSafeInteger(fontSize) || fontSize < 100 || fontSize > 400_000) {
+    throw new Error('Une taille de texte sort de la plage PowerPoint.');
+  }
+  const align = shape.textAlign ?? 'left';
+  if (!Object.hasOwn(paragraphAlignment, align)) throw new Error('Un alignement de texte est invalide.');
+  const ink = solidFill(shape.textColor ?? '#29263d', false);
+  const inset = Math.round((shape.kind === 'text' ? 2 : 15) * scale);
+  if (!Number.isSafeInteger(inset) || inset > 2_147_483_647) throw new Error('Une marge de texte sort de la plage PowerPoint.');
+  const paragraphs = text.split('\n').map(line => `<a:p><a:pPr algn="${paragraphAlignment[align]}"/><a:r>`
+    + `<a:rPr sz="${fontSize}">${ink}</a:rPr><a:t>${escapeXml(line).replaceAll('\r', '&#13;')}</a:t></a:r></a:p>`).join('');
+  return `<p:txBody><a:bodyPr lIns="${inset}" tIns="${inset}" rIns="${inset}" bIns="${inset}" vertOverflow="clip" horzOverflow="clip"><a:noAutofit/></a:bodyPr><a:lstStyle/>${paragraphs}</p:txBody>`;
+}
+
+function editableShapePart(shape: EditableBoardPresentationShape, slide: EditableBoardPresentationSlide,
+  geometry: ReturnType<typeof slideGeometry>, id: number) {
+  const { kind, x, y, width, height, fill, stroke } = shape;
+  if (!Object.hasOwn(editablePresets, kind) || ![x, y, width, height].every(Number.isFinite)
+    || x < 0 || y < 0 || width <= 0 || height <= 0 || x + width > slide.width || y + height > slide.height) {
+    throw new Error('Une forme est incompatible ou dépasse les limites du cadre.');
+  }
+  const { scale } = geometry;
+  const left = Math.round(x * scale);
+  const top = Math.round(y * scale);
+  const w = Math.round((x + width) * scale) - left;
+  const h = Math.round((y + height) * scale) - top;
+  if (w < 1 || h < 1) throw new Error('Une forme est trop petite à l’échelle de la diapositive.');
+  const strokeWidth = shape.strokeWidth ?? 1.8;
+  if (!Number.isFinite(strokeWidth) || strokeWidth < 0) throw new Error('Une épaisseur de trait est invalide.');
+  const strokeColor = solidFill(stroke);
+  const lineWidth = Math.round(strokeWidth * scale);
+  if (strokeColor && strokeWidth && (lineWidth < 1 || lineWidth > 20_116_800)) {
+    throw new Error('Un trait sort de la plage PowerPoint.');
+  }
+  const line = strokeColor && strokeWidth ? `<a:ln w="${lineWidth}">${strokeColor}</a:ln>` : '<a:ln><a:noFill/></a:ln>';
+  const paint = solidFill(fill) || '<a:noFill/>';
+  const textbox = kind === 'text' ? ' txBox="1"' : '';
+  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="Objet ${id - 1}"/><p:cNvSpPr${textbox}/><p:nvPr/></p:nvSpPr>`
+    + `<p:spPr><a:xfrm><a:off x="${geometry.x + left}" y="${geometry.y + top}"/><a:ext cx="${w}" cy="${h}"/></a:xfrm>`
+    + `<a:prstGeom prst="${editablePresets[kind]}"><a:avLst/></a:prstGeom>${paint}${line}</p:spPr>${editableTextBody(shape, scale)}</p:sp>`;
+}
+
+export async function renderEditableBoardPresentationPptx(
+  slides: readonly EditableBoardPresentationSlide[], signal?: AbortSignal,
+): Promise<Blob> {
+  const limits = editableBoardPresentationPptxLimits;
+  signal?.throwIfAborted();
+  if (!slides.length) throw new Error('Aucun cadre inclus dans la présentation à exporter.');
+  if (slides.length > limits.slides) throw new Error(`Réduisez la présentation à ${limits.slides} diapositives pour l’export PowerPoint.`);
+  let objectCount = slides.length;
+  for (const slide of slides) {
+    objectCount += slide.shapes.length;
+    if (objectCount > limits.objects) throw new Error(`Réduisez la présentation à ${limits.objects} objets, cadres inclus.`);
+  }
+
+  const { strToU8, zipSync } = await import('fflate');
+  const slideIds = slides.map((_, index) => index + 1);
+  const files = presentationParts(slideIds, strToU8, false);
+  const encoder = new TextEncoder();
+  let xmlBytes = 0;
+  function countXml(markup: string) {
+    xmlBytes += encoder.encode(markup).byteLength;
+    if (xmlBytes > limits.xmlBytes) throw new Error('Les diapositives dépassent la taille de l’export PowerPoint modifiable.');
+    return markup;
+  }
+
+  for (const number of slideIds) {
+    signal?.throwIfAborted();
+    const slide = slides[number - 1];
+    if (slide.title.length > limits.textUnits || invalidXmlText.test(slide.title)) {
+      throw new Error(`Le titre du cadre ${number} est trop long ou contient un caractère interdit en XML.`);
+    }
+    const name = slideName(slide.title, number);
+    try {
+      if (![slide.width, slide.height].every(side => Number.isFinite(side) && side > 0 && side <= limits.maxFrameSide)) {
+        throw new Error('Les dimensions du cadre sont invalides.');
+      }
+      const geometry = slideGeometry(slide.width, slide.height);
+      if (!Number.isFinite(geometry.scale) || geometry.w < 1 || geometry.h < 1) throw new Error('Le cadre est trop étroit à l’échelle de la diapositive.');
+      const open = countXml(`${xml}<p:sld ${namespaces}><p:cSld name="${escapeXml(name)}">${frameBackground}<p:spTree>${group}`);
+      const shapes = slide.shapes.map((shape, index) => countXml(editableShapePart(shape, slide, geometry, index + 2)));
+      const close = countXml(`</p:spTree></p:cSld>${colorMapOverride}</p:sld>`);
+      addSlideParts(files, number, open + shapes.join('') + close, strToU8);
+    } catch (error) {
+      throw new Error(`Cadre « ${name} ». ${error instanceof Error ? error.message : 'Le rendu PowerPoint est indisponible.'}`);
+    }
+  }
+  signal?.throwIfAborted();
+  const output = zipSync(files, { level: 0, mtime: new Date(2020, 0, 1) });
+  return new Blob([output], { type: mime });
+}

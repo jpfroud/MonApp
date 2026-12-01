@@ -1,0 +1,380 @@
+import { atomicLifecycleOperations, operationInput } from '../server/validation.mjs';
+import type { BoardOperation } from './model';
+import type { ProtectedBoardLocalDataKey } from './board-local-data-key';
+
+export interface DraftEntry {
+  id: string;
+  atomic: boolean;
+  operations: BoardOperation[];
+  requiresRowFormulas?: boolean;
+  requiresRowRelations?: boolean;
+}
+
+interface DraftRecord {
+  userId: string;
+  boardId: string;
+  scope: string;
+  id: string;
+  iv: Uint8Array<ArrayBuffer>;
+  ciphertext: ArrayBuffer;
+  quarantined?: boolean;
+}
+
+interface StoredDraft extends DraftRecord {
+  sequence: number;
+}
+
+const personalVersions = [1, 2, 4, 6] as const;
+const ssoVersions = [3, 5, 7] as const;
+type PersonalVersion = typeof personalVersions[number];
+type SsoVersion = typeof ssoVersions[number];
+type CipherVersion = PersonalVersion | SsoVersion;
+const cipherVersions = [...personalVersions, ...ssoVersions];
+
+const databaseName = 'monapp-drafts';
+const storeName = 'operations';
+const keys = new Map<string, Promise<CryptoKey>>();
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+let openingDatabase: Promise<IDBDatabase> | undefined;
+
+function openDatabase() {
+  openingDatabase ??= new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open(databaseName, 1);
+    request.onupgradeneeded = () => {
+      const store = request.result.createObjectStore(storeName, { keyPath: 'sequence', autoIncrement: true });
+      store.createIndex('board', ['userId', 'boardId', 'scope']);
+      store.createIndex('draft', ['userId', 'boardId', 'scope', 'id'], { unique: true });
+    };
+    request.onerror = () => reject(request.error ?? new Error('Stockage local indisponible.'));
+    request.onsuccess = () => {
+      const database = request.result;
+      database.onversionchange = () => { database.close(); openingDatabase = undefined; };
+      resolve(database);
+    };
+  }).catch(error => { openingDatabase = undefined; throw error; });
+  return openingDatabase;
+}
+
+// Older readers query the lanes they support. Every lane shares the IndexedDB sequence.
+function personalScope(scope: string, version: PersonalVersion) {
+  if (version === 1) return scope;
+  if (version === 2) return `\u0000monapp-table-fields:${scope}`;
+  return version === 4 ? `\u0000monapp-table-formulas:${scope}` : `\u0000monapp-table-relations:${scope}`;
+}
+
+function ssoPrefix(version: SsoVersion) {
+  if (version === 3) return '\u0000monapp-sso:';
+  return version === 5 ? '\u0000monapp-sso-formulas:' : '\u0000monapp-sso-relations:';
+}
+
+function isSsoVersion(version: CipherVersion): version is SsoVersion {
+  return version === 3 || version === 5 || version === 7;
+}
+
+export function usesRowFormula(operation: BoardOperation) {
+  return operation.kind === 'update' && (operation.patch.tableFields?.some(field => field.formula)
+    || operation.expectedTableFields?.fields?.some(field => field.formula)) === true;
+}
+
+export function usesRowRelations(operation: BoardOperation) {
+  return operation.kind === 'update' && (Object.hasOwn(operation.patch, 'tableRowLayout') || !!operation.expectedTableFields?.rowLayout);
+}
+
+function boardKey(userId: string, boardId: string, scope: string) {
+  return IDBKeyRange.only([userId, boardId, scope]);
+}
+
+function write(database: IDBDatabase, run: (store: IDBObjectStore) => void, access?: ProtectedBoardLocalDataKey) {
+  access?.assertCurrent();
+  return new Promise<void>((resolve, reject) => {
+    const transaction = database.transaction(storeName, 'readwrite', { durability: 'strict' });
+    const abort = () => { try { transaction.abort(); } catch {} };
+    const cleanup = () => access?.signal.removeEventListener('abort', abort);
+    access?.signal.addEventListener('abort', abort, { once: true });
+    transaction.oncomplete = () => { cleanup(); resolve(); };
+    transaction.onabort = () => { cleanup(); reject(access?.signal.reason ?? transaction.error ?? new Error('Écriture locale interrompue.')); };
+    try { run(transaction.objectStore(storeName)); }
+    catch (error) { cleanup(); abort(); reject(error); }
+  });
+}
+
+async function loadKey(userId: string) {
+  const response = await fetch('/api/auth/draft-key', {
+    method: 'POST', credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(5000),
+  });
+  if (!response.ok) throw new Error('Clé de récupération indisponible.');
+  const result: { userId?: unknown; key?: unknown } = await response.json();
+  if (result.userId !== userId || typeof result.key !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(result.key)) {
+    throw new Error('Clé de récupération invalide.');
+  }
+  const bytes = Uint8Array.from(atob(`${result.key.replaceAll('-', '+').replaceAll('_', '/')}=`), character => character.charCodeAt(0));
+  return crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['encrypt', 'decrypt']);
+}
+
+function draftKey(userId: string) {
+  const existing = keys.get(userId);
+  if (existing) return existing;
+  const loading = loadKey(userId).catch(error => {
+    if (keys.get(userId) === loading) keys.delete(userId);
+    throw error;
+  });
+  keys.set(userId, loading);
+  return loading;
+}
+
+export { draftKey as localBoardDataKey };
+
+export function forgetDraftKey(userId: string) {
+  keys.delete(userId);
+}
+
+function sameStoredDraft(record: StoredDraft, current: StoredDraft | undefined) {
+  return current && current.scope === record.scope && current.id === record.id
+    && current.quarantined === record.quarantined && current.iv.length === record.iv.length
+    && current.iv.every((byte, index) => byte === record.iv[index]);
+}
+
+function decodeEntry(raw: string, id: string): DraftEntry {
+  const value: { atomic?: unknown; operations?: unknown } = JSON.parse(raw);
+  if (typeof value?.atomic !== 'boolean' || !Array.isArray(value.operations) || !value.operations.length || value.operations.length > 200) {
+    throw new Error('Brouillon local invalide.');
+  }
+  const first = value.operations[0] as { kind?: unknown } | null | undefined;
+  if (value.atomic && (first?.kind === 'create' || first?.kind === 'delete')) {
+    return { id, atomic: true, operations: atomicLifecycleOperations(value.operations, first.kind) };
+  }
+  const operations = value.operations.map(operationInput);
+  if (new Set(operations.map(operation => operation.id)).size !== operations.length ||
+    (value.atomic ? operations.some(operation => operation.kind !== 'update') : operations.length !== 1 || operations[0].id !== id)) {
+    throw new Error('Opérations locales invalides.');
+  }
+  return { id, atomic: value.atomic, operations };
+}
+
+export async function clearBoardDrafts(userId: string, boardId: string, scope: string) {
+  const database = await openDatabase();
+  // On a confirmed scope revocation, every matching ciphertext can be deleted without opening its key.
+  const ranges = personalVersions.map(version => boardKey(userId, boardId, personalScope(scope, version)));
+  for (const version of ssoVersions) {
+    const prefix = ssoPrefix(version) + JSON.stringify([scope]).slice(0, -1) + ',';
+    ranges.push(IDBKeyRange.bound([userId, boardId, prefix], [userId, boardId, prefix + '\uffff']));
+  }
+  await write(database, store => {
+    const board = store.index('board');
+    for (const range of ranges) {
+      const request = board.openKeyCursor(range);
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return;
+        store.delete(cursor.primaryKey);
+        cursor.continue();
+      };
+    }
+  });
+}
+
+export class BoardOutbox {
+  private tail = Promise.resolve();
+
+  private constructor(private userId: string, private boardId: string, private scope: string, private database: IDBDatabase,
+    private key: CryptoKey, private access?: ProtectedBoardLocalDataKey) {}
+
+  static async open(userId: string, boardId: string, scope: string, access?: ProtectedBoardLocalDataKey) {
+    access?.assertCurrent();
+    const [database, key] = await Promise.all([openDatabase(), access?.key ?? draftKey(userId)]);
+    access?.assertCurrent();
+    return new BoardOutbox(userId, boardId, scope, database, key, access);
+  }
+
+  private scopeFor(version: CipherVersion) {
+    if (!isSsoVersion(version)) return personalScope(this.scope, version);
+    if (!this.access) throw new Error('La clé du tableau protégé est indisponible.');
+    return ssoPrefix(version) + JSON.stringify([this.scope, this.access.keyId]);
+  }
+
+  private lanes() {
+    return this.versions().map(version => this.scopeFor(version));
+  }
+
+  private versions(): readonly CipherVersion[] {
+    return this.access ? ssoVersions : personalVersions;
+  }
+
+  private versionFor(record: DraftRecord): CipherVersion {
+    const version = cipherVersions.find(version => (!isSsoVersion(version) || this.access) && record.scope === this.scopeFor(version));
+    if (version === undefined) throw new Error('Portée locale invalide.');
+    return version;
+  }
+
+  private queue(task: () => Promise<void>) {
+    const operation = this.tail.then(task);
+    this.tail = operation.catch(() => {});
+    return operation;
+  }
+
+  private params(version: CipherVersion, id: string, iv: Uint8Array<ArrayBuffer>) {
+    const data = isSsoVersion(version) ? [version, 'board-outbox', this.userId, this.boardId, this.scope, this.access!.keyId, id]
+      : [version, this.userId, this.boardId, this.scope, id];
+    return { name: 'AES-GCM', iv, additionalData: encoder.encode(JSON.stringify(data)) };
+  }
+
+  private seal(entries: DraftEntry[], version: CipherVersion): Promise<DraftRecord[]> {
+    this.access?.assertCurrent();
+    const scope = this.scopeFor(version);
+    return Promise.all(entries.map(async ({ id, atomic, operations }) => {
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const clear = encoder.encode(JSON.stringify({ atomic, operations }));
+      const ciphertext = await crypto.subtle.encrypt(this.params(version, id, iv), this.key, clear);
+      this.access?.assertCurrent();
+      return { userId: this.userId, boardId: this.boardId, scope, id, iv, ciphertext };
+    }));
+  }
+
+  private records(lanes: string[]) {
+    this.access?.assertCurrent();
+    return new Promise<StoredDraft[]>((resolve, reject) => {
+      const transaction = this.database.transaction(storeName, 'readonly');
+      const board = transaction.objectStore(storeName).index('board');
+      const requests = lanes.map(scope => board.getAll(boardKey(this.userId, this.boardId, scope)));
+      transaction.onabort = () => reject(transaction.error ?? new Error('Lecture locale interrompue.'));
+      transaction.oncomplete = () => resolve(requests.flatMap(request => request.result as StoredDraft[]));
+    });
+  }
+
+  private async openRecord(record: DraftRecord, key: CryptoKey) {
+    this.access?.assertCurrent();
+    const version = this.versionFor(record);
+    const clear = await crypto.subtle.decrypt(this.params(version, record.id, record.iv), key, record.ciphertext);
+    this.access?.assertCurrent();
+    const entry = decodeEntry(decoder.decode(clear), record.id);
+    return { ...entry, ...(version >= 4 && { requiresRowFormulas: true }), ...(version >= 6 && { requiresRowRelations: true }) };
+  }
+
+  private async migrateLegacy() {
+    const records = await this.records(cipherVersions.map(version => this.scopeFor(version)));
+    this.access?.assertCurrent();
+    const pending = records.filter(record => !record.quarantined)
+      .sort((left, right) => left.sequence - right.sequence)
+      .map(record => ({ record, version: this.versionFor(record) }));
+    const firstFormula = pending.find(({ version }) => version === 4 || version === 5)?.record.sequence ?? Infinity;
+    const firstRelation = pending.find(({ version }) => version === 6 || version === 7)?.record.sequence ?? Infinity;
+    const targetVersion = (sequence: number) => sequence >= firstRelation ? 7 : sequence >= firstFormula ? 5 : 3;
+    const migration = pending.filter(({ record, version }) => !isSsoVersion(version) || version < targetVersion(record.sequence));
+    if (!migration.length) return 0;
+    const legacyKey = migration.some(({ version }) => !isSsoVersion(version)) ? await draftKey(this.userId) : this.key;
+    const replacements: { old: StoredDraft; next?: DraftRecord }[] = [];
+    let unreadable = 0;
+    for (const { record: old, version } of migration) {
+      let entry: DraftEntry;
+      try { entry = await this.openRecord(old, isSsoVersion(version) ? this.key : legacyKey); }
+      catch {
+        this.access?.assertCurrent();
+        replacements.push({ old });
+        unreadable++;
+        continue;
+      }
+      // Keep later edits in the lane of the earliest operation the previous release cannot replay.
+      const [next] = await this.seal([entry], targetVersion(old.sequence));
+      replacements.push({ old, next });
+    }
+    await write(this.database, store => {
+      const drafts = store.index('draft');
+      for (const { old, next } of replacements) {
+        const request = store.openCursor(old.sequence);
+        request.onsuccess = () => {
+          const cursor = request.result;
+          if (!cursor || !sameStoredDraft(old, cursor.value as StoredDraft)) return;
+          if (!next) {
+            cursor.update({ ...old, quarantined: true });
+            return;
+          }
+          const existing = drafts.getKey([this.userId, this.boardId, next.scope, next.id]);
+          existing.onsuccess = () => {
+            try { this.access?.assertCurrent(); } catch { return; }
+            if (existing.result === undefined) cursor.update({ ...next, sequence: old.sequence });
+            else cursor.delete();
+          };
+        };
+      }
+    }, this.access);
+    return unreadable;
+  }
+
+  async read() {
+    await this.tail;
+    const legacyUnreadable = this.access ? await this.migrateLegacy() : 0;
+    const records = await this.records(this.lanes());
+    const entries: DraftEntry[] = [];
+    const unreadable: StoredDraft[] = [];
+    for (const record of records.sort((first, second) => first.sequence - second.sequence)) {
+      if (record.quarantined) continue;
+      try { entries.push(await this.openRecord(record, this.key)); }
+      catch { this.access?.assertCurrent(); unreadable.push(record); }
+    }
+    this.access?.assertCurrent();
+    if (unreadable.length) {
+      await write(this.database, store => {
+        for (const record of unreadable) {
+          const request = store.openCursor(record.sequence);
+          request.onsuccess = () => {
+            const cursor = request.result;
+            if (cursor && sameStoredDraft(record, cursor.value as StoredDraft)) cursor.update({ ...record, quarantined: true });
+          };
+        }
+      }, this.access);
+    }
+    this.access?.assertCurrent();
+    return { entries, unreadable: legacyUnreadable + unreadable.length };
+  }
+
+  append(entries: DraftEntry[]) {
+    return this.queue(async () => {
+      const operations = entries.flatMap(entry => entry.operations);
+      const formula = operations.some(usesRowFormula);
+      const relations = operations.some(usesRowRelations);
+      let version: CipherVersion = this.access ? (relations ? 7 : formula ? 5 : 3) : (relations ? 6 : formula ? 4 : 1);
+      if (version === 1 && operations.some(operation => operation.kind === 'update' && operation.expectedTableFields !== undefined)) version = 2;
+      for (;;) {
+        const records = await this.seal(entries, version);
+        const higher = this.versions().filter(candidate => candidate > version).reverse();
+        let pending: CipherVersion | undefined;
+        await write(this.database, store => {
+          const board = store.index('board');
+          const findPending = (index: number) => {
+            const candidate = higher[index];
+            if (candidate === undefined) {
+              for (const record of records) store.add(record);
+              return;
+            }
+            const request = board.openCursor(boardKey(this.userId, this.boardId, this.scopeFor(candidate)));
+            request.onsuccess = () => {
+              const cursor = request.result;
+              if (!cursor) findPending(index + 1);
+              else if ((cursor.value as StoredDraft).quarantined) cursor.continue();
+              else pending = candidate;
+            };
+          };
+          findPending(0);
+        }, this.access);
+        // Keep the entire suffix in the first lane an older release cannot read.
+        if (pending === undefined) return;
+        version = pending;
+      }
+    });
+  }
+
+  remove(id: string) {
+    return this.queue(() => write(this.database, store => {
+      const drafts = store.index('draft');
+      for (const scope of this.lanes()) {
+        const request = drafts.getKey([this.userId, this.boardId, scope, id]);
+        request.onsuccess = () => { if (request.result !== undefined) store.delete(request.result); };
+      }
+    }, this.access));
+  }
+
+  clear() {
+    return this.queue(() => clearBoardDrafts(this.userId, this.boardId, this.scope));
+  }
+}

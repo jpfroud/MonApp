@@ -1,0 +1,15 @@
+{
+  "starter_version": "0.2.1",
+  "profile": "enterprise",
+  "stage": "implementation",
+  "project_name": "MonApp",
+  "stack": "TypeScript, React, Canvas 2D, Node.js 24, WebSocket et SQLite",
+  "hosting": null,
+  "tools": {
+    "gstack": "1.104.2.0",
+    "spec_kit": "1.4.5",
+    "claude_code": null,
+    "codex": "0.171.0-alpha.13.2"
+  },
+  "agent": "codex"
+}

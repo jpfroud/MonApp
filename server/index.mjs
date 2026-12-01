@@ -1,0 +1,2022 @@
+import { createServer } from 'node:http';
+import { createHash, randomBytes } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { extname, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { accessRequestDecision, accessRequestRole } from './access-requests.mjs';
+import { activityAction, activityExportInput, activityHistoryQuery } from './activities.mjs';
+import { audienceAdvanceInput, audienceCodeInput, audienceCookie, audienceIssueInput, audienceRequestHash, audienceScope, createAudienceRateLimits } from './activity-audience-http.mjs';
+import { createActivityWriteQueue } from './activity-write-queue.mjs';
+import { createAuth, publicSessionId, sessionQuery } from './auth.mjs';
+import { boardAppearanceInput, boardBackgroundInput } from './board-appearance.mjs';
+import { archiveQuery } from './board-archive.mjs';
+import { boardRetentionHoldInput, boardRetentionQuery } from './board-retention.mjs';
+import { attachmentPagesBodyLimit, attachmentPagesInput } from './attachment-pages.mjs';
+import { attachmentId } from './board-attachments.mjs';
+import { attachmentUploadInfo, attachmentVersion, attachmentWriteScope, createAttachmentTransfers, finishAttachmentTransfer, readAttachmentBytes, sendAttachment,
+  withAttachmentReadDeadline } from './board-attachments-http.mjs';
+import { createTranscriber, transcriptionConfig } from './attachment-transcription.mjs';
+import { attachmentTranscriptInput, attachmentTranscriptRemoval, transcriptBodyLimit } from './attachment-transcripts.mjs';
+import { createBoardBatchImportExecutor } from './board-batch-import-executor.mjs';
+import { boardBatchImportBodyLimit, normalizeImportedObjects } from './board-batch-import-plan.mjs';
+import { boardDetailsInput, boardUpdateInput } from './board-details.mjs';
+import { boardReadChangesQuery, boardReadGrantInput, boardReadPageQuery, delegatedBoardBearer } from './board-read-grants.mjs';
+import { boardNoteGrantInput, delegatedNoteBearer, delegatedNoteChange, delegatedNoteInput } from './board-note-grants.mjs';
+import { boardCoverBodyLimit, decodeBoardCoverBase64 } from './board-covers.mjs';
+import { boardSpaceMoveInput } from './board-space-move.mjs';
+import { sharedTableViewGeneration, sharedTableViewUpdate } from './board-table-shared-view.mjs';
+import { syncedTablePresentationInput } from './board-synced-table-presentations.mjs';
+import { syncedCopyInput, syncedCopyNavigationCursor, syncedTableEditBodyLimit, syncedTableEditInput } from './board-synced-copies.mjs';
+import { createBoardVersionCaptureExecutor } from './board-version-capture.mjs';
+import { commentDeleteVersion, commentVersion } from './comment-revisions.mjs';
+import { deletedObjectRestoreInput, historyFilter } from './deleted-objects.mjs';
+import { documentSuggestionBodyLimit, documentSuggestionInput } from './document-suggestions.mjs';
+import { facilitatorLockChange, requireFacilitatorLockPrincipal } from './facilitator-locks.mjs';
+import { frameStageBodyLimit, frameStageRevealInput, frameStageSaveInput } from './frame-stages.mjs';
+import { createLive, publicOperation } from './live.mjs';
+import { commentMentions, notificationQuery } from './notifications.mjs';
+import { noteClusterBodyLimit, noteClusterInput } from './note-clusters.mjs';
+import { createNoteKeywordExecutor } from './note-keyword-executor.mjs';
+import { createOidc, oidcCallbackPath, oidcOptions } from './oidc.mjs';
+import { callTurnCredentials } from './call-turn.mjs';
+import { organizationSsoProfileFingerprint } from './organization-sso-proof.mjs';
+import { organizationSsoRuntimeEnabled } from './organization-sso-runtime.mjs';
+import { auditQuery } from './organization-audit.mjs';
+import { discoveryReportQuery } from './organization-discovery-report.mjs';
+import { runOrganizationDiscoverySchedule } from './organization-discovery-schedule-runner.mjs';
+import { presentationFramesInput, presentationSequenceBodyLimit, presentationSequenceInput } from './presentation-sequence.mjs';
+import { presenterNoteInput } from './presenter-notes.mjs';
+import { privateWorkshopAction } from './private-workshop.mjs';
+import { createPublicIngress, requireCanonicalOrigin } from './public-ingress.mjs';
+import { createRoomChatHints, roomChatBodyLimit, roomChatInput, roomChatQuery } from './room-chat.mjs';
+import { createScimHandler, scimOptions } from './scim-http.mjs';
+import { startViewInput } from './start-view.mjs';
+import { timelineMilestoneBodyLimit, timelineMilestoneList, timelineMilestonesInput } from './timeline-milestones.mjs';
+import { createStore } from './store.mjs';
+import { normalizeTableFieldArchive } from './table-field-data.mjs';
+import { emailAddress, identifier, invalid, requiredText, RequestError, requireRecord } from './validation.mjs';
+import { versionEmbedBearer, versionEmbedId, versionEmbedOrigin } from './version-embeds.mjs';
+import { liveBoardEmbedOrigin } from './live-board-embeds.mjs';
+import { createVisitorRateLimits, visitorBoardVersion, visitorCookie, visitorLinkIssue, visitorLinkOrigin, visitorLinkPin, visitorLinkRedemption, visitorPassphraseRequired, visitorSessionHash } from './visitor-links.mjs';
+import { createVisitorPasswordVerifier } from './visitor-passwords.mjs';
+import { liveWorkshopTimer, workshopAction } from './workshop.mjs';
+
+const defaultStaticDir = fileURLToPath(new URL('../dist/', import.meta.url));
+const bodyLimit = 32 * 1024;
+const roles = new Set(['editor', 'viewer', 'commenter']);
+const inviteLifetime = 24 * 60 * 60 * 1000;
+
+function inviteDigest(token) {
+  return createHash('sha256').update(token).digest('hex');
+}
+const organizationInviteDigest = (token) => createHash('sha256').update('monapp:organization-invite:').update(token).digest('hex');
+const mimeTypes = new Map([
+  ['.html', 'text/html; charset=utf-8'], ['.js', 'text/javascript; charset=utf-8'],
+  ['.mjs', 'text/javascript; charset=utf-8'], ['.css', 'text/css; charset=utf-8'],
+  ['.json', 'application/json; charset=utf-8'], ['.webmanifest', 'application/manifest+json; charset=utf-8'],
+  ['.svg', 'image/svg+xml'], ['.png', 'image/png'],
+  ['.webp', 'image/webp'], ['.jpg', 'image/jpeg'], ['.ico', 'image/x-icon'], ['.woff2', 'font/woff2'], ['.ttf', 'font/ttf'],
+]);
+
+function json(response, status, data) {
+  const payload = JSON.stringify(data);
+  response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  response.end(payload);
+}
+
+function organizationMemberPrincipal(request, user, sessionHash, { requireAccountPin = false } = {}) {
+  const pins = request.headersDistinct['x-monapp-account'];
+  return { kind: 'member', accountId: user.id, sessionHash, accountPins: pins ?? (requireAccountPin ? [] : undefined) };
+}
+
+function notificationPrincipal(request, user, sessionHash) {
+  const principal = organizationMemberPrincipal(request, user, sessionHash);
+  const pins = principal.accountPins;
+  if (pins && (pins.length !== 1 || pins[0] !== user.id)) {
+    throw new RequestError(403, 'notification_account_changed', 'Rouvrez l’activité avec le compte actif.');
+  }
+  return principal;
+}
+
+function failNotFound() {
+  throw new RequestError(404, 'not_found', 'Ressource introuvable.');
+}
+
+function requestUrl(request) {
+  try { return new URL(request.url, 'http://monapp.local'); } catch { throw invalid('Adresse de requête invalide.'); }
+}
+
+function segment(value) {
+  try { return identifier(decodeURIComponent(value)); } catch { throw invalid('Identifiant invalide.'); }
+}
+
+async function readJson(request, optional = false, maximum = bodyLimit, transfer = false) {
+  const contentLength = request.headers['content-length'];
+  const hasBody = Number(contentLength) > 0 || Boolean(request.headers['transfer-encoding']);
+  if (!hasBody && optional) return {};
+  if (request.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+    throw new RequestError(415, 'unsupported_media_type', 'Les données doivent être au format JSON.');
+  }
+  const tooLarge = () => new RequestError(413, 'body_too_large', 'Requête trop volumineuse.');
+  if (Number(contentLength) > maximum) throw tooLarge();
+  const chunks = [];
+  let length = 0;
+  for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+    length += chunk.length;
+    if (length > maximum) throw tooLarge();
+    chunks.push(chunk);
+  }
+  if (transfer) {
+    // Own the backing store so transferring it never exposes unrelated Buffer slab bytes.
+    const bytes = new Uint8Array(length);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.length;
+    }
+    return bytes.buffer;
+  }
+  try { return requireRecord(JSON.parse(Buffer.concat(chunks, length).toString('utf8'))); } catch { throw invalid('Données JSON invalides.'); }
+}
+
+function requireImportAccount(request, userId) {
+  const pins = request.headersDistinct['x-monapp-account'];
+  if (pins?.length !== 1 || pins[0] !== userId) {
+    throw new RequestError(403, 'board_import_account_changed', 'Le compte actif a changé. Rouvrez la bibliothèque pour importer.');
+  }
+}
+
+function libraryPrincipal(request, user, hash) {
+  const principal = organizationMemberPrincipal(request, user, hash);
+  const pins = principal.accountPins;
+  if (pins && (pins.length !== 1 || pins[0] !== user.id)) {
+    throw new RequestError(403, 'library_account_changed', 'Le compte actif a changé. Rouvrez la bibliothèque avec ce compte.');
+  }
+  return principal;
+}
+
+async function fileInfo(path) {
+  try {
+    const info = await stat(path);
+    return info.isFile() ? info : null;
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
+    throw error;
+  }
+}
+
+async function serveStatic(request, response, url, root, memberPage) {
+  if (!root || (request.method !== 'GET' && request.method !== 'HEAD')) return failNotFound();
+  let pathname;
+  try { pathname = decodeURIComponent(url.pathname); } catch { return failNotFound(); }
+  if (pathname.includes('\\') || pathname.includes('\0')) return failNotFound();
+  let path = resolve(root, `.${pathname}`);
+  if (path !== root && !path.startsWith(root.endsWith(sep) ? root : `${root}${sep}`)) return failNotFound();
+  let info = await fileInfo(path);
+  if (!info && (!extname(pathname) || request.headers.accept?.includes('text/html'))) {
+    path = resolve(root, 'index.html');
+    info = await fileInfo(path);
+  }
+  if (!info) return failNotFound();
+  const ext = extname(path);
+  response.setHeader('Content-Security-Policy', [
+    "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:", "connect-src 'self' ws: wss:", "object-src 'none'",
+    ...(memberPage ? ['media-src blob:'] : []),
+    "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'",
+  ].join('; '));
+  response.writeHead(200, {
+    'Content-Type': mimeTypes.get(ext) ?? 'application/octet-stream', 'Content-Length': info.size,
+    'Cache-Control': /[/\\]assets[/\\]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache',
+  });
+  if (request.method === 'HEAD') response.end();
+  else createReadStream(path).on('error', () => response.destroy()).pipe(response);
+}
+
+export function createMonAppServer({
+  dbPath = process.env.MONAPP_DB ?? resolve('.local', 'monapp.sqlite'), staticDir = defaultStaticDir,
+  secureCookies = process.env.MONAPP_SECURE_COOKIES === '1', authRateLimit = true, oidcTest, transcriptionTest, versionOptions, archiveOptions, deletedObjectOptions,
+  sharedPresentationOptions, discoveryScheduleOptions, batchImportExecutor = createBoardBatchImportExecutor(), batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow,
+  groupCanvasWrites,
+} = {}) {
+  const env = oidcTest?.env ?? process.env;
+  const canvasWriteBatching = groupCanvasWrites ?? (env.MONAPP_CANVAS_WRITE_BATCHING !== '0');
+  const ingress = createPublicIngress(env);
+  const hasPublicOrigin = Boolean(env.MONAPP_PUBLIC_ORIGIN);
+  const allowsBoardReadGrants = hasPublicOrigin
+    ? request => secureCookies && ingress.allowsHost(request)
+    : ingress.allowsLoopback;
+  const allowsBoardNoteGrants = env.MONAPP_BOARD_NOTE_API === '1' ? allowsBoardReadGrants : undefined;
+  if (allowsBoardNoteGrants && hasPublicOrigin && !secureCookies) {
+    throw new Error('MONAPP_BOARD_NOTE_API requires secure cookies at a public HTTPS origin');
+  }
+  const noteApiOrigin = allowsBoardNoteGrants && hasPublicOrigin ? new URL(env.MONAPP_PUBLIC_ORIGIN).origin : null;
+  const allowsCalls = env.MONAPP_BOARD_CALLS === '1' ? hasPublicOrigin ? ingress.allowsHost : ingress.allowsLoopback : undefined;
+  if (allowsCalls && hasPublicOrigin && !secureCookies) {
+    throw new Error('MONAPP_BOARD_CALLS requires secure cookies at a public HTTPS origin');
+  }
+  const issueTurnCredentials = allowsCalls ? callTurnCredentials(env) : undefined;
+  const allowsRecording = env.MONAPP_BOARD_RECORDING === '1' ? hasPublicOrigin ? ingress.allowsHost : ingress.allowsLoopback : undefined;
+  if (allowsRecording && hasPublicOrigin && !secureCookies) {
+    throw new Error('MONAPP_BOARD_RECORDING requires secure cookies at a public HTTPS origin');
+  }
+  const transcriber = transcriptionTest ?? createTranscriber(transcriptionConfig(env));
+  const allowsTranscription = transcriber.enabled ? hasPublicOrigin ? ingress.allowsHost : ingress.allowsLoopback : undefined;
+  if (allowsTranscription && hasPublicOrigin && !secureCookies) {
+    throw new Error('Local transcription requires secure cookies at a public HTTPS origin');
+  }
+  const oidcConfig = oidcOptions(env, secureCookies, oidcTest);
+  const organizationSsoNow = oidcConfig?.now ?? Date.now;
+  function setSyncedCopyLease(response, lease) {
+    if (!lease) return;
+    const remaining = Math.floor(lease.validUntil - organizationSsoNow());
+    if (remaining <= 0) throw new RequestError(403, 'organization_sso_required',
+      'Vérifiez votre identité d’organisation pour accéder à cette ressource.');
+    response.setHeader('X-MonApp-View-Lease-Ms', String(remaining));
+  }
+  const organizationSsoProfile = oidcConfig && {
+    issuer: oidcConfig.issuer,
+    fingerprint: organizationSsoProfileFingerprint({
+      publicOrigin: oidcConfig.publicOrigin.origin, issuer: oidcConfig.issuer, clientId: oidcConfig.clientId,
+    }),
+  };
+  const organizationSsoRuntime = organizationSsoRuntimeEnabled(env, organizationSsoProfile);
+  const scimConfig = scimOptions(env, secureCookies, oidcConfig);
+  const visitorOrigin = visitorLinkOrigin(env, secureCookies);
+  const versionEmbedsOrigin = versionEmbedOrigin(env, secureCookies);
+  const liveBoardEmbedsOrigin = liveBoardEmbedOrigin(env, secureCookies);
+  const audienceEnabled = env.MONAPP_ACTIVITY_AUDIENCE === '1';
+  if (audienceEnabled && (!secureCookies || !hasPublicOrigin)) {
+    throw new Error('Activity audience requires secure cookies and a canonical HTTPS public origin');
+  }
+  const audienceOrigin = audienceEnabled ? new URL(env.MONAPP_PUBLIC_ORIGIN).origin : null;
+  const directoryScope = scimConfig && { id: scimConfig.id, organizationId: scimConfig.organizationId, oidcIssuer: scimConfig.oidcIssuer };
+  const keywordExecutor = createNoteKeywordExecutor();
+  const store = createStore(dbPath, versionOptions, archiveOptions, deletedObjectOptions, {
+    visitorLinksEnabled: visitorOrigin !== null, activityAudienceEnabled: audienceEnabled, directoryScope, versionEmbedsOrigin, liveBoardEmbedsOrigin,
+    discoveryScheduleNow: discoveryScheduleOptions?.now, discoveryScanExecutor: discoveryScheduleOptions?.executor, keywordPlanner: keywordExecutor,
+    batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow, boardNoteGrantsEnabled: Boolean(allowsBoardNoteGrants),
+    organizationSsoProfile, organizationSsoNow: oidcConfig?.now,
+    organizationSsoRuntime, allowOrganizationSsoPolicySlice: oidcTest?.allowOrganizationSsoPolicySlice === true,
+  });
+  const versionCapture = dbPath === ':memory:' ? null : (versionOptions?.captureExecutor ?? createBoardVersionCaptureExecutor(dbPath));
+  const auth = createAuth(store, { secureCookies, authRateLimit, clientAddress: ingress.clientAddress });
+  const activityWrites = createActivityWriteQueue(store.commitActivityRequests);
+  const oidc = createOidc(oidcConfig, auth, store);
+  const live = createLive(store, auth, { ...versionOptions, captureExecutor: versionCapture }, ingress.allowsOrigin, allowsCalls,
+    sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching);
+  const scheduledDiscovery = runOrganizationDiscoverySchedule(store.discoverySchedule, {
+    pollMilliseconds: discoveryScheduleOptions?.pollMilliseconds,
+    onClassification: ({ boardId, label }) => live.broadcast(boardId, { type: 'board-classification-changed', label }),
+  });
+  const scim = createScimHandler(scimConfig, {
+    directory: store.scimDirectory, groups: store.scimGroups, allowsOrigin: ingress.allowsOrigin, endSessions, publishGroupAccess,
+  });
+  const chatHints = createRoomChatHints(boardId => live.broadcastContribution(boardId, { type: 'room-chat-changed' }));
+  const reserveAttachmentTransfer = createAttachmentTransfers();
+  const sessionCleanup = setInterval(() => {
+    try { auth.cleanup(); } catch (error) {
+      console.error('MonApp session cleanup:', error.code ?? error.name, error.errcode ?? '');
+    }
+  }, 25_000).unref();
+  const attachmentCleanup = setInterval(() => {
+    try { store.attachments.pruneExpired(); } catch (error) { console.error('MonApp attachment cleanup:', error.code ?? error.name); }
+  }, 60_000).unref();
+  const batchImportLifetime = new AbortController();
+  const batchImportCleanup = setInterval(() => {
+    try { store.pruneExpiredBoardBatchImports(); } catch (error) { console.error('MonApp import cleanup:', error.code ?? error.name); }
+  }, 1000).unref();
+  const staticRoot = staticDir ? resolve(staticDir) : null;
+  const limitVisitors = visitorOrigin ? createVisitorRateLimits() : null;
+  const limitEmbeds = versionEmbedsOrigin ? createVisitorRateLimits() : null;
+  const limitLiveEmbeds = liveBoardEmbedsOrigin ? createVisitorRateLimits() : null;
+  const reserveLiveEmbedTransfer = liveBoardEmbedsOrigin ? createAttachmentTransfers() : null;
+  const limitBoardReadGrants = createVisitorRateLimits();
+  const limitBoardNoteGrants = allowsBoardNoteGrants ? createVisitorRateLimits() : undefined;
+  const reserveEmbedTransfer = versionEmbedsOrigin ? createAttachmentTransfers() : null;
+  const limitActivity = createAudienceRateLimits();
+  const visitorVerifier = visitorOrigin ? createVisitorPasswordVerifier() : null;
+  const visitorCleanup = visitorOrigin ? setInterval(() => {
+    try { store.visitorLinks.prune(); } catch (error) {
+      console.error('MonApp visitor link cleanup:', error.code ?? error.name);
+    }
+  }, 60_000).unref() : undefined;
+  const audienceCleanup = audienceOrigin ? setInterval(() => {
+    try { store.activityAudience.prune(); } catch (error) {
+      console.error('MonApp activity audience cleanup:', error.code ?? error.name);
+    }
+  }, 60_000).unref() : undefined;
+  const embedCleanup = versionEmbedsOrigin ? setInterval(() => {
+    try { store.versionEmbeds.pruneExpired(); } catch (error) {
+      console.error('MonApp version embed cleanup:', error.code ?? error.name);
+    }
+  }, 60_000).unref() : undefined;
+
+  const liveEmbedCleanup = liveBoardEmbedsOrigin ? setInterval(() => {
+    try { store.liveBoardEmbeds.pruneExpired(); } catch (error) {
+      console.error('MonApp live board embed cleanup:', error.code ?? error.name);
+    }
+  }, 60_000).unref() : undefined;
+
+  function endSessions(hashes, { renewed = false } = {}) {
+    const ended = hashes.filter(Boolean);
+    oidc.endSessions(ended);
+    for (const hash of ended) live.endSession(hash, { renewed });
+  }
+
+  function refreshOrganizationAccess(change, userId) {
+    for (const boardId of change.revokedBoardIds) live.disconnectMember(boardId, userId);
+    for (const boardId of change.boardIds) live.refreshMembers(boardId);
+    if (change.notificationsChanged) live.publishAccountNotificationsChange(userId);
+    if (change.changed) live.publishOrganizationChange(userId);
+  }
+
+  function publishGroupAccess(access) {
+    for (const boardId of access.boardIds) live.refreshMembers(boardId, { sceneUnchanged: true });
+    const affectedAccounts = new Set(access.spaceAccounts);
+    for (const change of access.changes) {
+      if (change.notificationsChanged) live.publishAccountNotificationsChange(change.userId);
+      affectedAccounts.add(change.userId);
+    }
+    for (const userId of affectedAccounts) live.publishOrganizationChange(userId);
+  }
+
+  async function readGroupGrant(request) {
+    const input = await readJson(request, false, 512);
+    auth.requireSession(request);
+    const { role, expectedRole } = input;
+    if (Object.keys(input).length !== 2 || (role !== null && !roles.has(role)) || (expectedRole !== null && !roles.has(expectedRole))) {
+      throw invalid('Rôle de groupe invalide.');
+    }
+    return { role, expectedRole };
+  }
+
+  function commentUpdateResponse(response, boardId, { comment, conflict, changed, notificationRecipients, followRecipients }) {
+    if (conflict) return json(response, conflict.status, { code: conflict.code, message: conflict.message, comment });
+    if (changed) {
+      live.broadcastContribution(boardId, { type: 'comment', comment });
+      live.publishNotifications(notificationRecipients, boardId);
+      for (const userId of followRecipients) live.publishCommentFollowChange(userId, boardId);
+    }
+    return json(response, 200, { comment });
+  }
+
+  function requireAttachmentAccount(request, userId) {
+    const pins = request.headersDistinct['x-monapp-account'];
+    if (pins?.length !== 1 || pins[0] !== userId) {
+      throw new RequestError(403, 'attachment_account_changed', 'Le compte actif a changé. Rouvrez les fichiers du tableau.');
+    }
+  }
+
+  function requirePrincipalSession(request, principal) {
+    const current = auth.requireSession(request);
+    if (current.user.id !== principal.accountId || current.hash !== principal.sessionHash) failNotFound();
+  }
+
+  async function transcribeAttachment(request, response, boardId, principal, scope, fileId, version) {
+    const userId = principal.accountId;
+    const input = await readJson(request, false, 64);
+    if (Object.keys(input).length) throw invalid('Demande de transcription invalide.');
+    function check(headOnly) {
+      requirePrincipalSession(request, principal);
+      const media = store.attachments.transcriptionSource(boardId, userId, scope, fileId, headOnly, principal);
+      if (media.file.version !== version) throw new RequestError(409, 'attachment_changed', 'Le fichier a changé. Ouvrez de nouveau la vidéo.');
+      return media;
+    }
+    const { file } = check(true);
+    if (file.mediaType !== 'video/webm' && file.mediaType !== 'video/mp4') {
+      throw new RequestError(415, 'transcription_media_type', 'Choisissez une vidéo WebM ou MP4.');
+    }
+    const lifetime = new AbortController();
+    const disconnected = () => lifetime.abort(new DOMException('La demande est terminée.', 'AbortError'));
+    response.once('close', disconnected);
+    if (response.destroyed) disconnected();
+    const validation = setInterval(() => {
+      try { check(true); } catch (error) { lifetime.abort(error); }
+    }, 1000).unref();
+    try {
+      const result = await transcriber.transcribe(() => check(false).bytes, file.mediaType, lifetime.signal, () => check(true));
+      lifetime.signal.throwIfAborted();
+      check(true);
+      return json(response, 200, result);
+    } finally {
+      clearInterval(validation);
+      response.off('close', disconnected);
+    }
+  }
+
+  async function saveNamedVersion(response, boardId, userId, sessionHash, name, principal) {
+    if (!versionCapture) return store.versions.save(boardId, userId, name, principal);
+    const { anchor, byteBudget } = store.versions.prepareNamedCapture(boardId, userId, sessionHash, principal);
+    const lifetime = new AbortController();
+    const disconnected = () => lifetime.abort(new DOMException('La demande est terminée.', 'AbortError'));
+    response.once('close', disconnected);
+    if (response.destroyed) disconnected();
+    try {
+      const capture = await versionCapture.capture(boardId, anchor, { byteBudget, signal: lifetime.signal });
+      lifetime.signal.throwIfAborted();
+      return store.versions.saveNamedCapture(boardId, userId, sessionHash, name, anchor, capture, principal);
+    } finally {
+      response.off('close', disconnected);
+    }
+  }
+
+  async function route(request, response) {
+    const url = requestUrl(request);
+    const { method } = request;
+    const path = url.pathname;
+    if (path === '/scim/v2' || path.startsWith('/scim/v2/')) return scim(request, response, url);
+    if (path === '/embed' || path.startsWith('/embed/') || path === '/embed.html') {
+      response.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      const presentation = /^\/embed\/(?:(live)\/)?([a-f0-9-]{36})$/u.exec(path);
+      const liveBoard = presentation?.[1] === 'live';
+      const origin = liveBoard ? liveBoardEmbedsOrigin : versionEmbedsOrigin;
+      if (!origin || !staticRoot || !presentation || url.search || !ingress.allowsHost(request)
+        || (method !== 'GET' && method !== 'HEAD')) return failNotFound();
+      (liveBoard ? limitLiveEmbeds : limitEmbeds)('read', ingress.clientAddress(request));
+      const entry = resolve(staticRoot, 'embed.html');
+      const info = await fileInfo(entry);
+      if (!info) return failNotFound();
+      const id = presentation[2];
+      const { parentOrigin } = (liveBoard ? store.liveBoardEmbeds : store.versionEmbeds).frame(id);
+      response.removeHeader('X-Frame-Options');
+      response.setHeader('Content-Security-Policy', [
+        "default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", 'img-src data:', "font-src 'self'",
+        `connect-src ${origin}/api/embeds/${liveBoard ? 'live/' : ''}${id}`, `frame-ancestors ${parentOrigin}`,
+        "frame-src 'none'", "object-src 'none'", "base-uri 'none'", "form-action 'none'",
+        'sandbox allow-scripts allow-same-origin',
+      ].join('; '));
+      response.setHeader('Permissions-Policy', 'camera=(), microphone=(), display-capture=()');
+      response.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8', 'Content-Length': info.size, 'Cache-Control': 'no-store',
+      });
+      if (method === 'HEAD') return response.end();
+      return createReadStream(entry).on('error', () => response.destroy()).pipe(response);
+    }
+    const audiencePage = /^\/participer\/?$/u.test(path);
+    const visitorPage = /^\/visiteur\/?$/u.test(path);
+    if (audiencePage || visitorPage || path.startsWith('/api/visitors/') || path.startsWith('/api/audience/')) {
+      response.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    }
+    if (!path.startsWith('/api/')) {
+      if (audiencePage && (!audienceOrigin || !ingress.allowsHost(request))) return failNotFound();
+      const memberPage = !visitorPage && !audiencePage;
+      const callsAllowed = memberPage && Boolean(allowsCalls?.(request));
+      const recordingAllowed = memberPage && Boolean(allowsRecording?.(request));
+      const camera = callsAllowed ? '(self)' : '()';
+      const capture = callsAllowed || recordingAllowed ? '(self)' : '()';
+      response.setHeader('Permissions-Policy', `camera=${camera}, microphone=${capture}, display-capture=${capture}`);
+      return serveStatic(request, response, url, staticRoot, memberPage);
+    }
+    if (method === 'GET' && path === oidcCallbackPath && oidc.enabled) {
+      const { location, previous } = ingress.allowsHost(request)
+        ? await oidc.callback(request, response, url)
+        : { location: '/?oidc=error' };
+      endSessions([previous]);
+      response.writeHead(303, { Location: location, 'Cache-Control': 'no-store' });
+      return response.end();
+    }
+    if (!ingress.allowsOrigin(request)) throw new RequestError(403, 'invalid_origin', 'Origine de requête refusée.');
+
+    if (path.startsWith('/api/v1/')) {
+      const route = /^\/api\/v1\/boards(?:\/([^/]+)(?:\/(?:(items)(?:\/([^/]+))?|(changes)))?)?$/u.exec(path);
+      const note = /^\/api\/v1\/boards\/([^/]+)\/sticky-notes(?:\/([^/]+))?$/u.exec(path);
+      const noteMethod = note?.[2] ? ['GET', 'PATCH', 'DELETE'].includes(method) : method === 'POST';
+      try {
+        if (note && noteMethod && !url.search && allowsBoardNoteGrants?.(request)) {
+          limitBoardNoteGrants('redeem', ingress.clientAddress(request));
+          const token = delegatedNoteBearer(request);
+          const boardId = identifier(segment(note[1]));
+          if (method === 'POST') {
+            const input = delegatedNoteInput(request, await readJson(request, false, 16 * 1024));
+            const { receipt, commits } = store.boardNoteGrants.create(token, boardId, input);
+            if (commits.length) live.publishOperations(boardId, commits);
+            return json(response, commits.length ? 201 : 200, receipt);
+          }
+          const objectId = identifier(segment(note[2]));
+          if (method === 'GET') {
+            const { item, etag } = store.boardNoteGrants.item(token, boardId, objectId);
+            response.setHeader('ETag', etag);
+            return json(response, 200, { item });
+          }
+          const input = delegatedNoteChange(request, await readJson(request, method === 'DELETE', 16 * 1024));
+          const { receipt, commits, etag } = store.boardNoteGrants.change(token, boardId, objectId, input);
+          if (commits.length) live.publishOperations(boardId, commits.map(commit => ({ ...commit, op: publicOperation(commit.op) })));
+          if (etag) response.setHeader('ETag', etag);
+          return json(response, 200, receipt);
+        }
+        if (!route || method !== 'GET' || !allowsBoardReadGrants(request)) return failNotFound();
+        limitBoardReadGrants('read', ingress.clientAddress(request));
+        const digest = delegatedBoardBearer(request);
+        const [, rawBoard, collection, rawItem, changes] = route;
+        if (((!collection && !changes) || rawItem) && url.search) throw invalid('Cette lecture ne prend pas de paramètres.');
+        if (!rawBoard) return json(response, 200, store.boardReadGrants.boards(digest));
+        const boardId = identifier(segment(rawBoard));
+        if (changes) return json(response, 200, store.boardReadGrants.changes(digest, boardId, boardReadChangesQuery(url.searchParams)));
+        if (!collection) return json(response, 200, store.boardReadGrants.board(digest, boardId));
+        if (rawItem) return json(response, 200, store.boardReadGrants.item(digest, boardId, identifier(segment(rawItem))));
+        return json(response, 200, store.boardReadGrants.items(digest, boardId, boardReadPageQuery(url.searchParams)));
+      } catch (error) {
+        if (error instanceof RequestError) {
+          if (error.status === 401) response.setHeader('WWW-Authenticate', 'Bearer realm="MonApp"');
+          if (error.status === 429) response.setHeader('Retry-After', '60');
+        }
+        throw error;
+      }
+    }
+
+    if (path === '/api/embeds' || path.startsWith('/api/embeds/')) {
+      response.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      response.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+      if (path === '/api/embeds/live' || path.startsWith('/api/embeds/live/')) {
+        const embed = /^\/api\/embeds\/live\/([a-f0-9-]{36})$/u.exec(path);
+        if (!liveBoardEmbedsOrigin || !embed || url.search || !ingress.allowsHost(request)
+          || (method !== 'GET' && method !== 'HEAD')) return failNotFound();
+        const address = ingress.clientAddress(request);
+        limitLiveEmbeds('read', address);
+        let finish = reserveLiveEmbedTransfer('download', address);
+        try {
+          const { body, etag, leaseMs } = store.liveBoardEmbeds.read(embed[1], versionEmbedBearer(request));
+          const headers = { ETag: etag, 'X-MonApp-View-Lease-Ms': String(leaseMs), 'Cache-Control': 'private, no-store', Vary: 'Authorization' };
+          if (request.headersDistinct['if-none-match']?.length === 1 && request.headersDistinct['if-none-match'][0] === etag) {
+            finish();
+            response.writeHead(304, headers);
+            return response.end();
+          }
+          finish = finishAttachmentTransfer(response, finish);
+          response.writeHead(200, { ...headers, 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body) });
+          return response.end(method === 'HEAD' ? undefined : body);
+        } catch (error) { finish(); throw error; }
+      }
+      const embed = /^\/api\/embeds\/([a-f0-9-]{36})$/u.exec(path);
+      if (!versionEmbedsOrigin || !embed || url.search || (method !== 'GET' && method !== 'HEAD')) return failNotFound();
+      const address = ingress.clientAddress(request);
+      limitEmbeds('read', address);
+      const token = versionEmbedBearer(request);
+      if (method === 'HEAD') {
+        store.versionEmbeds.read(embed[1], token, { metadataOnly: true });
+        response.writeHead(200, { 'Cache-Control': 'no-store' });
+        return response.end();
+      }
+      let finish = reserveEmbedTransfer('download', address);
+      try {
+        const data = store.versionEmbeds.read(embed[1], token);
+        finish = finishAttachmentTransfer(response, finish);
+        return json(response, 200, data);
+      } catch (error) { finish(); throw error; }
+    }
+
+    if (method === 'GET' && path === '/api/health') return json(response, 200, { ok: true });
+    if (method === 'GET' && path === '/api/auth/me') {
+      return json(response, 200, { user: auth.readSession(request)?.user ?? null });
+    }
+    if (method === 'GET' && path === '/api/auth/oidc/config') {
+      return json(response, 200, { enabled: oidc.enabled, linked: oidc.enabled && oidc.isLinked(request) });
+    }
+    if (method === 'POST' && (path === '/api/auth/oidc/start' || path === '/api/auth/oidc/link')) {
+      if (!oidc.enabled) return failNotFound();
+      const linking = path.endsWith('/link');
+      const input = await readJson(request, !linking, 1024);
+      if (!linking && Object.keys(input).length) throw invalid('Cette connexion ne prend pas de paramètres.');
+      return json(response, 200, await oidc.start(request, response, linking ? 'link' : 'login', input.password));
+    }
+    if (method === 'POST' && (path === '/api/auth/oidc/verify' || path === '/api/auth/oidc/complete-verification')) {
+      if (!oidc.enabled || url.search) return failNotFound();
+      requireCanonicalOrigin(request, oidcConfig.publicOrigin.origin);
+      const input = await readJson(request, false, 256);
+      if (Object.keys(input).length) throw invalid('Cette vérification ne prend pas de paramètres.');
+      if (path === '/api/auth/oidc/verify') return json(response, 200, await oidc.start(request, response, 'verify'));
+      const { user, previous } = oidc.completeVerification(request, response);
+      try { return json(response, 200, { user }); }
+      finally { endSessions([previous], { renewed: true }); }
+    }
+    if (method === 'POST' && (path === '/api/auth/register' || path === '/api/auth/login')) {
+      const input = await readJson(request);
+      const registering = path.endsWith('/register');
+      const authenticate = registering ? auth.register : auth.login;
+      const { user, previous } = await authenticate(request, response, input);
+      endSessions([previous]);
+      oidc.cancel(request, response);
+      return json(response, registering ? 201 : 200, { user });
+    }
+    if (method === 'POST' && path === '/api/auth/logout') {
+      endSessions([auth.logout(request, response)]);
+      oidc.cancel(request, response);
+      return json(response, 200, { ok: true });
+    }
+    if (path.startsWith('/api/visitors/')) {
+      if (!visitorOrigin) return failNotFound();
+      if (method === 'POST' && path === '/api/visitors/redeem') {
+        requireCanonicalOrigin(request, visitorOrigin);
+        const address = ingress.clientAddress(request);
+        limitVisitors('redeem', address);
+        const { token, passphrase } = visitorLinkRedemption(await readJson(request, false, 1_024));
+        const previous = visitorSessionHash(request);
+        const challenge = store.visitorLinks.passwordChallenge(token, previous);
+        if (challenge) {
+          if (passphrase === null) throw visitorPassphraseRequired();
+          limitVisitors('password-ip', address);
+          limitVisitors('password-link', challenge.linkId);
+          if (!await visitorVerifier.verify(passphrase, challenge)) throw visitorPassphraseRequired();
+          if (response.destroyed) return;
+        }
+        const result = store.visitorLinks.redeem(token, previous, challenge);
+        if (result.token) response.setHeader('Set-Cookie', visitorCookie(result.token, result.maxAgeSeconds));
+        return json(response, 200, { linkId: result.linkId, expiresAt: result.expiresAt });
+      }
+      if (method === 'GET' && path === '/api/visitors/board') {
+        limitVisitors('read', ingress.clientAddress(request));
+        const snapshot = store.visitorLinks.snapshot(visitorSessionHash(request), visitorBoardVersion(url), visitorLinkPin(request));
+        return json(response, 200, snapshot);
+      }
+      if (method === 'DELETE' && path === '/api/visitors/session') {
+        requireCanonicalOrigin(request, visitorOrigin);
+        const linkPin = visitorLinkPin(request);
+        store.visitorLinks.leave(visitorSessionHash(request), linkPin);
+        if (linkPin === null) response.setHeader('Set-Cookie', visitorCookie('', 0));
+        return json(response, 200, { ok: true });
+      }
+      return failNotFound();
+    }
+
+    if (path.startsWith('/api/audience/')) {
+      if (!audienceOrigin || url.search) return failNotFound();
+      const address = ingress.clientAddress(request);
+      if (method === 'POST' && path === '/api/audience/join') {
+        requireCanonicalOrigin(request, audienceOrigin);
+        limitActivity('join', address);
+        const input = await readJson(request, false, 512);
+        const { token, maxAgeSeconds, ...participation } = await activityWrites.write(() => {
+          limitActivity('invalid', address, { checkOnly: true });
+          try {
+            const code = audienceCodeInput(input);
+            return store.activityAudience.join(code, audienceRequestHash(request));
+          } catch (error) {
+            if (error instanceof RequestError && error.status === 404) limitActivity('invalid', address);
+            throw error;
+          }
+        });
+        if (token) response.setHeader('Set-Cookie', audienceCookie(token, maxAgeSeconds));
+        return json(response, 200, participation);
+      }
+      if (method === 'GET' && path === '/api/audience/round') {
+        limitActivity('read', address);
+        const conditions = request.headersDistinct['if-none-match'];
+        const { tag, notModified, ...participation } = store.activityAudience.read(
+          audienceRequestHash(request), audienceScope(request), conditions?.length === 1 ? conditions[0] : null,
+        );
+        if (tag) response.setHeader('ETag', tag);
+        if (notModified) {
+          response.writeHead(304, { 'Cache-Control': 'no-store' });
+          return response.end();
+        }
+        return json(response, 200, participation);
+      }
+      if (method === 'POST' && path === '/api/audience/round') {
+        requireCanonicalOrigin(request, audienceOrigin);
+        limitActivity('answer', address);
+        const scope = audienceScope(request);
+        const input = activityAction(await readJson(request, false, 4 * 1024));
+        if (input.action !== 'answer') throw invalid('Seule une réponse peut être envoyée depuis cette session.');
+        const participation = await activityWrites.write(() => store.activityAudience.answer(audienceRequestHash(request), scope, input));
+        return json(response, 200, participation);
+      }
+      if (method === 'DELETE' && path === '/api/audience/session') {
+        requireCanonicalOrigin(request, audienceOrigin);
+        const scope = audienceScope(request);
+        const hash = audienceRequestHash(request);
+        if (hash) {
+          limitActivity('leave', address);
+          await activityWrites.write(() => store.activityAudience.leave(hash, scope));
+        }
+        return json(response, 200, { ok: true });
+      }
+      return failNotFound();
+    }
+
+    const { user, hash } = auth.requireSession(request);
+    if (path === '/api/auth/sessions' && method === 'GET') {
+      return json(response, 200, store.sessions(user.id, hash, sessionQuery(url.searchParams)));
+    }
+    const sessionMatch = /^\/api\/auth\/sessions(?:\/([^/]+))?$/.exec(path);
+    if (sessionMatch && method === 'DELETE') {
+      const publicId = sessionMatch[1] === undefined ? null : publicSessionId(segment(sessionMatch[1]));
+      const ended = store.endSessions(user.id, hash, publicId);
+      endSessions(ended);
+      return json(response, 200, { endedCount: ended.length });
+    }
+    if (path === '/api/search' && method === 'POST') {
+      const principal = libraryPrincipal(request, user, hash);
+      const { query } = await readJson(request, false, 2048);
+      requirePrincipalSession(request, principal);
+      return json(response, 200, { results: store.searchLibrary(user.id, query, principal) });
+    }
+    if (path === '/api/organizations') {
+      if (method === 'GET') return json(response, 200, { organizations: store.organizations.list(user.id, libraryPrincipal(request, user, hash)) });
+      if (method === 'POST') {
+        const { name } = await readJson(request, false, 1024);
+        auth.requireSession(request);
+        const organization = store.organizations.create(user.id, requiredText(name, 'Le nom de l’organisation', 120));
+        return json(response, 201, { organization });
+      }
+      return failNotFound();
+    }
+    if (path === '/api/organization-invites/redeem' && method === 'POST') {
+      const principal = organizationMemberPrincipal(request, user, hash);
+      const { token } = await readJson(request, false, 1024);
+      requirePrincipalSession(request, principal);
+      if (typeof token !== 'string' || !/^[0-9a-f]{64}$/.test(token)) throw invalid('Lien d’invitation invalide.');
+      const change = store.organizations.redeemInvite(organizationInviteDigest(token), user.id, principal);
+      refreshOrganizationAccess(change, user.id);
+      return json(response, 200, { organization: change.organization });
+    }
+    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention)(?:\/([^/]+))?$/.exec(path);
+    if (organizationMatch) {
+      const [, encodedOrg, section, target] = organizationMatch;
+      const organizationId = segment(encodedOrg);
+      if (section === 'retention') {
+        if (target ? method !== 'PUT' || url.search : method !== 'GET') return failNotFound();
+        const pins = request.headersDistinct['x-monapp-account'];
+        if (pins?.length !== 1 || pins[0] !== user.id) {
+          throw new RequestError(403, 'board_retention_account_changed', 'Rouvrez la rétention avec le compte actif.');
+        }
+        const principal = organizationMemberPrincipal(request, user, hash);
+        if (!target) return json(response, 200, store.boardRetention.list(organizationId, principal, boardRetentionQuery(url.searchParams)));
+        const boardId = segment(target);
+        const input = boardRetentionHoldInput(await readJson(request, false, 512));
+        requirePrincipalSession(request, principal);
+        return json(response, 200, store.boardRetention.setHold(organizationId, boardId, principal, input));
+      }
+      if (section === 'sso') {
+        if (target !== 'preflight' || method !== 'GET' || url.search) return failNotFound();
+        const pins = request.headersDistinct['x-monapp-account'];
+        if (pins?.length !== 1 || pins[0] !== user.id) {
+          throw new RequestError(403, 'sso_preflight_account_changed', 'Rouvrez le bilan SSO avec le compte actif.');
+        }
+        return json(response, 200, { preflight: store.ssoPreflight(organizationId, organizationMemberPrincipal(request, user, hash), {
+          issuer: oidcConfig?.issuer ?? null, verificationOwner: oidc.verificationOwner, scim: scimConfig,
+        }) });
+      }
+      if (section === 'data-discovery') {
+        const reportRequest = target === 'report' && method === 'GET';
+        if (!reportRequest && ((target && target !== 'schedule') || url.search || (method !== 'GET' && method !== 'PUT'))) return failNotFound();
+        const pins = request.headersDistinct['x-monapp-account'];
+        if (pins?.length !== 1 || pins[0] !== user.id) throw new RequestError(403, 'discovery_account_changed', 'Rouvrez la détection avec le compte actif.');
+        const principal = organizationMemberPrincipal(request, user, hash);
+        if (reportRequest) {
+          return json(response, 200, { report: store.discovery.report(organizationId, user.id, discoveryReportQuery(url.searchParams), principal) });
+        }
+        if (method === 'GET') return json(response, 200, target ? { schedule: store.discoverySchedule.read(organizationId, user.id, principal) }
+          : store.discovery.admin(organizationId, user.id, principal));
+        const input = await readJson(request, false, target ? 512 : 256 * 1024);
+        requirePrincipalSession(request, principal);
+        return json(response, 200, target ? { schedule: store.discoverySchedule.save(organizationId, user.id, input, principal) }
+          : store.discovery.save(organizationId, user.id, input, principal));
+      }
+      if (section === 'classification') {
+        const pins = request.headersDistinct['x-monapp-account'];
+        if (pins?.length !== 1 || pins[0] !== user.id) throw new RequestError(403, 'classification_account_changed', 'Rouvrez la classification avec le compte actif.');
+        const principal = organizationMemberPrincipal(request, user, hash);
+        if (target === 'automation-impact' && method === 'GET') {
+          const expected = url.searchParams.get('version');
+          if (url.searchParams.size !== 1 || expected === null || !/^(0|[1-9][0-9]{0,15})$/u.test(expected)) {
+            throw invalid('Version de la politique automatique invalide.');
+          }
+          return json(response, 200, { impact: store.classificationAutomation.impact(organizationId, user.id, { expectedVersion: Number(expected) }, principal) });
+        }
+        if (target === 'automation') {
+          if (url.search) return failNotFound();
+          if (method === 'GET') return json(response, 200, { automation: store.classificationAutomation.read(organizationId, user.id, principal) });
+          const action = { PUT: 'save', POST: 'publish', DELETE: 'discard' }[method];
+          if (!action) return failNotFound();
+          const input = await readJson(request, false, 1_024);
+          requirePrincipalSession(request, principal);
+          return json(response, 200, { automation: store.classificationAutomation.edit(organizationId, user.id, input, action, principal) });
+        }
+        if (!target && method === 'GET') {
+          return json(response, 200, { state: store.classifications.admin(organizationId, user.id, principal) });
+        }
+        if (target === 'impact' && method === 'GET') {
+          const version = url.searchParams.get('version');
+          if (url.searchParams.size !== 1 || version === null || !/^(0|[1-9][0-9]{0,15})$/u.test(version)) throw invalid('Version de l’aperçu de classification invalide.');
+          return json(response, 200, { impact: store.classifications.impact(organizationId, user.id, Number(version), principal) });
+        }
+        if (!target && method === 'PUT') {
+          const input = requireRecord(await readJson(request, false, 128 * 1024));
+          if (Object.keys(input).length !== 2 || !Object.hasOwn(input, 'expectedVersion') || !Object.hasOwn(input, 'catalog')) {
+            throw invalid('Brouillon de classification invalide.');
+          }
+          requirePrincipalSession(request, principal);
+          const { state } = store.classifications.save(organizationId, user.id, input.expectedVersion, input.catalog, principal);
+          return json(response, 200, { state });
+        }
+        const publish = target === 'publish' && method === 'POST';
+        const discard = target === 'draft' && method === 'DELETE';
+        if (publish || discard) {
+          const input = requireRecord(await readJson(request, false, 256));
+          if (Object.keys(input).length !== 1 || !Object.hasOwn(input, 'expectedVersion')) throw invalid('Version de classification requise.');
+          requirePrincipalSession(request, principal);
+          const result = publish ? store.classifications.publish(organizationId, user.id, input.expectedVersion, principal)
+            : store.classifications.discard(organizationId, user.id, input.expectedVersion, principal);
+          if (result.publishedChanged) live.refreshClassifications(organizationId);
+          return json(response, 200, { state: result.state });
+        }
+        return failNotFound();
+      }
+      if (section === 'audit' && !target && method === 'GET') {
+        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+        return json(response, 200, store.organizationAudit.list(organizationId, user.id, auditQuery(url.searchParams), principal));
+      }
+      if (section === 'audit' && target === 'export' && method === 'GET') {
+        const pins = request.headersDistinct['x-monapp-account'];
+        if (pins?.length !== 1 || pins[0] !== user.id) {
+          throw new RequestError(403, 'audit_account_changed', 'Le compte actif a changé. Rouvrez le journal d’audit.');
+        }
+        const principal = organizationMemberPrincipal(request, user, hash);
+        const csv = store.organizationAudit.exportCsv(organizationId, user.id, auditQuery(url.searchParams, { exportFile: true }), principal);
+        return response.writeHead(200, {
+          'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="journal-audit.csv"',
+          'Content-Length': Buffer.byteLength(csv), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+        }).end(csv);
+      }
+      if (section === 'directory-groups' && !target && method === 'GET') {
+        const pins = request.headersDistinct['x-monapp-account'];
+        if (pins?.length !== 1 || pins[0] !== user.id) {
+          throw new RequestError(403, 'directory_group_account_changed', 'Le compte actif a changé. Rouvrez le catalogue des groupes.');
+        }
+        const cursors = url.searchParams.getAll('cursor');
+        if (url.searchParams.size !== cursors.length || cursors.length > 1) throw invalid('Pagination du catalogue invalide.');
+        const cursor = cursors.length ? identifier(cursors[0]) : null;
+        return json(response, 200, store.directoryGroups(organizationId, user.id, cursor,
+          organizationMemberPrincipal(request, user, hash)));
+      }
+      if (section === 'members') {
+        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+        if (!target && method === 'GET') return json(response, 200, { members: store.organizations.members(organizationId, user.id, principal) });
+        if (target && method === 'DELETE') {
+          const memberId = segment(target);
+          refreshOrganizationAccess(store.organizations.revokeMember(organizationId, user.id, memberId, principal), memberId);
+          return json(response, 200, { ok: true });
+        }
+      }
+      if (section === 'spaces' && !target) {
+        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+        if (method === 'GET') return json(response, 200, { spaces: store.organizations.listSpaces(organizationId, user.id, principal) });
+        if (method === 'POST') {
+          const { name } = await readJson(request, false, 1024);
+          requirePrincipalSession(request, principal);
+          const space = store.organizations.createSpace(organizationId, user.id, requiredText(name, 'Le nom de l’espace', 120), principal);
+          return json(response, 201, { space });
+        }
+      }
+      if (section === 'invites' && !target && method === 'POST') {
+        const principal = organizationMemberPrincipal(request, user, hash);
+        await readJson(request, true, 1024);
+        requirePrincipalSession(request, principal);
+        const token = randomBytes(32).toString('hex');
+        const expiry = Date.now() + inviteLifetime;
+        store.organizations.createInvite(organizationId, user.id, organizationInviteDigest(token), expiry, principal);
+        return json(response, 201, { token, expiresAt: new Date(expiry).toISOString() });
+      }
+      return failNotFound();
+    }
+    const spaceMatch = /^\/api\/spaces\/([^/]+)\/(members|group-grants|classification-default)(?:\/([^/]+))?$/.exec(path);
+    if (spaceMatch) {
+      const [, encodedSpace, section, target] = spaceMatch;
+      const spaceId = segment(encodedSpace);
+      if (section === 'classification-default') {
+        if (target || (method !== 'GET' && method !== 'PUT')) return failNotFound();
+        const pins = request.headersDistinct['x-monapp-account'];
+        if (pins?.length !== 1 || pins[0] !== user.id) throw new RequestError(403, 'classification_account_changed', 'Rouvrez la classification avec le compte actif.');
+        const principal = organizationMemberPrincipal(request, user, hash);
+        if (method === 'GET') {
+          return json(response, 200, { classification: store.classifications.spaceDefault(spaceId, user.id, principal) });
+        }
+        const input = await readJson(request, false, 1024);
+        requirePrincipalSession(request, principal);
+        return json(response, 200, { classification: store.classifications.setSpaceDefault(spaceId, user.id, input, principal) });
+      }
+      const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+      if (section === 'group-grants') {
+        const pins = request.headersDistinct['x-monapp-account'];
+        if (pins?.length !== 1 || pins[0] !== user.id) {
+          throw new RequestError(403, 'space_group_account_changed', 'Le compte actif a changé. Rouvrez le partage de l’espace.');
+        }
+        if (!target && method === 'GET') return json(response, 200, store.spaceGroupGrants(spaceId, user.id, principal));
+        if (!target || method !== 'PUT') return failNotFound();
+        const groupId = segment(target);
+        const { role, expectedRole } = await readGroupGrant(request);
+        const { access, catalog } = store.changeSpaceGroupGrant(spaceId, user.id, groupId, role, expectedRole, principal);
+        if (access) publishGroupAccess(access);
+        return json(response, 200, catalog);
+      }
+      if (!target && method === 'GET') return json(response, 200, { members: store.organizations.spaceMembers(spaceId, user.id, principal) });
+      if (target && (method === 'PUT' || method === 'DELETE')) {
+        let role = null;
+        if (method === 'PUT') {
+          ({ role } = await readJson(request, false, 1024));
+          requirePrincipalSession(request, principal);
+          if (!roles.has(role)) throw invalid('Rôle dans l’espace invalide.');
+        }
+        const memberId = segment(target);
+        const change = store.organizations.changeSpaceMember(spaceId, user.id, memberId, role, principal);
+        refreshOrganizationAccess(change, memberId);
+        return json(response, 200, { members: change.members });
+      }
+      return failNotFound();
+    }
+    if (path === '/api/auth/draft-key' && method === 'POST') {
+      return json(response, 200, { userId: user.id, key: store.draftKey(user.id) });
+    }
+    if (path === '/api/notifications/preferences') {
+      if (url.search || (method !== 'GET' && method !== 'PUT')) return failNotFound();
+      const pins = request.headersDistinct['x-monapp-account'];
+      if (pins?.length !== 1 || pins[0] !== user.id) {
+        throw new RequestError(403, 'notification_preferences_account_changed', 'Rouvrez l’activité avec le compte actif.');
+      }
+      if (method === 'GET') return json(response, 200, store.notifications.preferences(user.id));
+      const input = await readJson(request, false, 128);
+      if (Object.keys(input).length !== 1 || typeof input.cardAssignments !== 'boolean') {
+        throw invalid('La préférence d’attribution doit être activée ou désactivée.');
+      }
+      return json(response, 200, store.setNotificationPreferences(user.id, hash, input.cardAssignments));
+    }
+    if (path === '/api/notifications' && method === 'GET') {
+      const principal = notificationPrincipal(request, user, hash);
+      return json(response, 200, store.notifications.list(user.id, notificationQuery(url.searchParams), principal));
+    }
+    const notificationMatch = /^\/api\/notifications\/([^/]+)$/.exec(path);
+    if (notificationMatch && method === 'PATCH') {
+      const principal = notificationPrincipal(request, user, hash);
+      const { read } = await readJson(request);
+      requirePrincipalSession(request, principal);
+      if (typeof read !== 'boolean') throw invalid('État de lecture invalide.');
+      const { notification, unreadCount, changed } = store.notifications.setRead(user.id, segment(notificationMatch[1]), read, principal);
+      if (changed) live.publishNotifications([user.id], notification.boardId);
+      return json(response, 200, { notification, unreadCount });
+    }
+    if (path === '/api/invites/redeem' && method === 'POST') {
+      const principal = organizationMemberPrincipal(request, user, hash);
+      const { token } = await readJson(request);
+      requirePrincipalSession(request, principal);
+      if (typeof token !== 'string' || !/^[0-9a-f]{64}$/.test(token)) throw invalid('Lien d’invitation invalide.');
+      const board = store.redeemInvite(inviteDigest(token), user.id, principal);
+      live.refreshMembers(board.id);
+      return json(response, 200, { board });
+    }
+    if (path === '/api/boards/import' && method === 'POST') {
+      const input = await readJson(request, false, 16 * 1024 * 1024);
+      const { name, objects, presentationSequence, background, timelineMilestones, importId } = input;
+      auth.requireSession(request);
+      const requestId = importId === undefined ? undefined : identifier(importId);
+      if (requestId) requireImportAccount(request, user.id);
+      const details = boardDetailsInput(input);
+      const normalized = normalizeImportedObjects(objects);
+      let tableFields;
+      try { tableFields = normalizeTableFieldArchive(input.tableFields, normalized, input.tableFormulas, input.tableRowLayouts); }
+      catch (error) { throw invalid(error.message); }
+      const frames = presentationSequence === undefined ? undefined : presentationFramesInput(presentationSequence);
+      const board = store.importBoard(user.id, requiredText(name, 'Le nom du tableau', 120), normalized, {
+        details, presentationSequence: frames, background: background === undefined ? undefined : boardBackgroundInput(background),
+        ...(timelineMilestones !== undefined && { timelineMilestones: timelineMilestoneList(timelineMilestones) }),
+        ...(tableFields && { tableFields }),
+      }, requestId, organizationMemberPrincipal(request, user, hash));
+      return json(response, 201, { board });
+    }
+    if (path === '/api/boards/import-batch' && method === 'DELETE') {
+      requireImportAccount(request, user.id);
+      const { importId } = await readJson(request);
+      const abandoned = store.abandonBoardBatchImport(user.id, hash, identifier(importId));
+      return json(response, 200, { abandoned });
+    }
+    if (path === '/api/boards/import-batch' && method === 'POST') {
+      requireImportAccount(request, user.id);
+      const lifetime = new AbortController();
+      const signal = AbortSignal.any([lifetime.signal, batchImportLifetime.signal]);
+      const disconnected = () => lifetime.abort(new DOMException('La demande est terminée.', 'AbortError'));
+      response.once('close', disconnected);
+      const checkConnection = () => {
+        if (response.destroyed) disconnected();
+        signal.throwIfAborted();
+      };
+      try {
+        checkConnection();
+        const bytes = await readJson(request, false, boardBatchImportBodyLimit, true);
+        checkConnection();
+        requireImportAccount(request, auth.requireSession(request).user.id);
+        const plan = await batchImportExecutor.prepare(bytes, { signal });
+        checkConnection();
+        requireImportAccount(request, user.id);
+        const boards = await store.importStagedBoardBatch(user.id, hash, plan, {
+          signal, checkConnection, principal: organizationMemberPrincipal(request, user, hash),
+        });
+        return json(response, 201, { boards });
+      } finally {
+        response.off('close', disconnected);
+      }
+    }
+    if (path === '/api/boards/archived' && method === 'GET') {
+      return json(response, 200, store.archivedBoards(user.id, archiveQuery(url.searchParams),
+        organizationMemberPrincipal(request, user, hash)));
+    }
+    if (path === '/api/boards') {
+      if (method === 'GET') return json(response, 200, { boards: store.boards(user.id, libraryPrincipal(request, user, hash)) });
+      if (method === 'POST') {
+        const { name, spaceId } = await readJson(request);
+        auth.requireSession(request);
+        const board = store.createBoard(user.id, requiredText(name, 'Le nom du tableau', 120),
+          spaceId == null ? undefined : identifier(spaceId), organizationMemberPrincipal(request, user, hash));
+        return json(response, 201, { board });
+      }
+      return failNotFound();
+    }
+
+    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|comments|comment-follows|history|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|private-workshop|access-requests|ownership|start-view|presenter-notes|presentation-sequence|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock)(?:\/([^/]+))?)?$/.exec(path);
+    if (!boardMatch) return failNotFound();
+    const boardId = segment(boardMatch[1]);
+    const [, , section, itemId] = boardMatch;
+
+    switch (section) {
+      case 'read-grants':
+      case 'note-grants': {
+        const notes = section === 'note-grants';
+        const allowsGrants = notes ? allowsBoardNoteGrants : allowsBoardReadGrants;
+        if (!allowsGrants?.(request) || url.search || (itemId ? method !== 'DELETE' : !['GET', 'POST'].includes(method))) break;
+        const pins = request.headersDistinct['x-monapp-account'];
+        if (pins?.length !== 1 || pins[0] !== user.id) {
+          const code = notes ? 'note_grant_account_changed' : 'read_grant_account_changed';
+          throw new RequestError(403, code, 'Rouvrez le tableau avec le compte actif.');
+        }
+        const principal = organizationMemberPrincipal(request, user, hash);
+        const grants = notes ? store.boardNoteGrants : store.boardReadGrants;
+        if (method === 'GET') return json(response, 200, grants.list(boardId, user.id, principal));
+        if (notes && noteApiOrigin) requireCanonicalOrigin(request, noteApiOrigin);
+        if (method === 'DELETE') return json(response, 200, grants.revoke(boardId, user.id, hash, identifier(segment(itemId)), principal));
+        const limit = notes ? limitBoardNoteGrants : limitBoardReadGrants;
+        limit('issue', user.id);
+        const parse = notes ? boardNoteGrantInput : boardReadGrantInput;
+        const input = parse(await readJson(request, false, 1024));
+        requirePrincipalSession(request, principal);
+        return json(response, 201, grants.issue(boardId, user.id, hash, input, principal));
+      }
+      case 'native-archive': {
+        if (method !== 'GET' || itemId || url.search) break;
+        const pins = request.headersDistinct['x-monapp-account'];
+        if (pins && (pins.length !== 1 || pins[0] !== user.id)) {
+          throw new RequestError(403, 'native_archive_account_changed', 'Rouvrez le tableau avec le compte actif.');
+        }
+        return json(response, 200, store.nativeArchiveScene(boardId, user.id, organizationMemberPrincipal(request, user, hash)));
+      }
+      case 'object-lock': {
+        if (!itemId || url.search || (method !== 'GET' && method !== 'PUT')) break;
+        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+        requireFacilitatorLockPrincipal(user.id, principal);
+        const objectId = segment(itemId);
+        const change = method === 'PUT' ? facilitatorLockChange(await readJson(request, false, 2048)) : undefined;
+        const editorDraftScopes = method === 'GET' ? request.headersDistinct['x-monapp-draft-scope'] : undefined;
+        requirePrincipalSession(request, principal);
+        const { commit, ...receipt } = store.facilitatorLock(boardId, user.id, objectId, principal, change, editorDraftScopes);
+        if (commit) live.publishOperation(boardId, commit);
+        return json(response, 200, receipt);
+      }
+      case 'table-shared-view': {
+        if (!itemId || (method !== 'GET' && method !== 'PUT')) break;
+        const pins = request.headersDistinct['x-monapp-account'];
+        if (pins?.length !== 1 || pins[0] !== user.id) {
+          throw new RequestError(403, 'shared_table_view_account_changed', 'Rouvrez la grille avec le compte actif.');
+        }
+        const principal = organizationMemberPrincipal(request, user, hash);
+        const generation = sharedTableViewGeneration(url.searchParams);
+        const change = method === 'PUT' ? sharedTableViewUpdate(await readJson(request, false, 8192)) : undefined;
+        requirePrincipalSession(request, principal);
+        return json(response, 200, store.tableSharedView(boardId, user.id, segment(itemId), generation, principal, change));
+      }
+      case 'table-fields': {
+        if (method !== 'GET' || !itemId || url.search) break;
+        const pins = request.headersDistinct['x-monapp-account'];
+        if (pins && (pins.length !== 1 || pins[0] !== user.id)) {
+          throw new RequestError(403, 'table_fields_account_changed', 'Rouvrez la grille avec le compte actif.');
+        }
+        const principal = organizationMemberPrincipal(request, user, hash);
+        const { rowLayout, ...fields } = store.readTableFields(boardId, user.id, identifier(segment(itemId)), principal);
+        return json(response, 200, { ...fields, ...(rowLayout && request.headers['x-monapp-table-relations'] === '1' && { rowLayout }) });
+      }
+      case 'space-move': {
+        const isPreview = itemId === 'preview';
+        if (url.search || (itemId && !isPreview) || (method !== 'POST' && (method !== 'GET' || itemId))) break;
+        const pins = request.headersDistinct['x-monapp-account'];
+        if (pins?.length !== 1 || pins[0] !== user.id) {
+          throw new RequestError(403, 'board_space_move_account_changed', 'Rouvrez le tableau avec le compte actif.');
+        }
+        const principal = organizationMemberPrincipal(request, user, hash);
+        if (method === 'GET') return json(response, 200, store.boardMoveDestinations(boardId, user.id, hash, principal));
+        const input = boardSpaceMoveInput(await readJson(request, false, 768), isPreview);
+        const session = auth.requireSession(request);
+        if (session.hash !== hash || session.user.id !== user.id) return failNotFound();
+        if (isPreview) return json(response, 200, { preview: store.previewBoardMove(boardId, user.id, hash, input, principal) });
+        const { board, changed, notifications } = store.moveBoard(boardId, user.id, hash, input, principal);
+        if (changed) {
+          live.refreshMembers(boardId, { sceneUnchanged: true });
+          if (notifications.length) live.publishNotifications(notifications, boardId);
+          live.broadcast(boardId, { type: 'board-space-changed', spaceId: board.spaceId });
+        }
+        return json(response, 200, { board, changed });
+      }
+      case 'synced-copies': {
+        const writesPresentation = itemId && method === 'PUT' && url.searchParams.get('view') === 'table-presentation';
+        if (itemId ? !writesPresentation && method !== 'GET' && (method !== 'PATCH' || !url.search)
+          : url.search || (method !== 'GET' && method !== 'POST')) break;
+        const pins = request.headersDistinct['x-monapp-account'];
+        if (pins?.length !== 1 || pins[0] !== user.id) throw new RequestError(403, 'synced_copy_account_changed', 'Rouvrez le tableau avec le compte actif.');
+        const principal = organizationMemberPrincipal(request, user, hash);
+        if (writesPresentation) {
+          if (url.searchParams.size !== 1) throw invalid('Vue de copie liée invalide.');
+          const change = syncedTablePresentationInput(await readJson(request, false, 1024));
+          requirePrincipalSession(request, principal);
+          const { savedPresentation, ssoLease } = store.syncedCopies.setTablePresentation(boardId, user.id, hash, segment(itemId), change, principal);
+          setSyncedCopyLease(response, ssoLease);
+          return json(response, 200, { savedPresentation });
+        }
+        if (itemId && (method === 'PATCH' || url.searchParams.has('view'))) {
+          if (url.searchParams.size !== 1 || url.searchParams.get('view') !== 'table') throw invalid('Vue de copie liée invalide.');
+          const copyId = identifier(segment(itemId));
+          if (method === 'GET') {
+            const format = request.headersDistinct['x-monapp-table-presentation'];
+            if (format && (format.length !== 1 || format[0] !== '1')) throw invalid('Format de disposition invalide.');
+            const includePresentation = !!format && request.headers['x-monapp-table-relations'] === '1';
+            const { table, ssoLease } = store.syncedCopies.table(boardId, user.id, copyId, principal, includePresentation);
+            setSyncedCopyLease(response, ssoLease);
+            const { rowLayout, ...fields } = table.columnFields;
+            if (rowLayout && request.headers['x-monapp-table-relations'] !== '1') {
+              return json(response, 200, { table: { ...table, columnFields: fields, adjustable: false } });
+            }
+            return json(response, 200, { table });
+          }
+          const input = syncedTableEditInput(await readJson(request, false, syncedTableEditBodyLimit));
+          const { table, revision, commit, sourceBoardId, ssoLease } =
+            store.syncedCopies.editTable(boardId, user.id, hash, copyId, input, principal);
+          if (commit) live.publishOperation(sourceBoardId, commit);
+          setSyncedCopyLease(response, ssoLease);
+          return json(response, 200, { table, revision });
+        }
+        if (itemId) {
+          const { ssoLease, ...navigation } = store.syncedCopies.navigation(boardId, user.id, identifier(segment(itemId)),
+            syncedCopyNavigationCursor(url.searchParams), principal);
+          setSyncedCopyLease(response, ssoLease);
+          return json(response, 200, { navigation });
+        }
+        if (method === 'GET') {
+          const validators = request.headersDistinct['if-none-match'];
+          const formats = request.headersDistinct['x-monapp-projection'];
+          const frames = request.headersDistinct['x-monapp-frame-projection'];
+          if (formats && (formats.length !== 1 || formats[0] !== 'compact')) throw invalid('Format de projection invalide.');
+          if (frames && (!formats || frames.length !== 1 || !['1', '2', '3'].includes(frames[0]))) throw invalid('Format d’aperçu de cadre invalide.');
+          const { etag, copies, materials, ssoLease } = store.syncedCopies.read(boardId, user.id,
+            validators?.length === 1 ? validators[0] : undefined, Boolean(formats), frames?.[0], principal);
+          setSyncedCopyLease(response, ssoLease);
+          response.setHeader('Vary', formats ? 'X-MonApp-Projection, X-MonApp-Frame-Projection' : 'X-MonApp-Projection');
+          if (etag) response.setHeader('ETag', etag);
+          if (copies) return json(response, 200, { copies, ...(materials && { materials }) });
+          response.writeHead(304, { 'Cache-Control': 'no-store' });
+          response.end();
+          return;
+        }
+        const input = syncedCopyInput(await readJson(request, false, 1_024));
+        const active = auth.requireSession(request);
+        if (active.user.id !== user.id || active.hash !== hash) return failNotFound();
+        const { copyId, revision, commit } = store.syncedCopies.create(boardId, user.id, input, principal);
+        if (commit) {
+          live.publishOperation(boardId, commit);
+          live.broadcast(boardId, { type: 'synced-copies-added' });
+        }
+        return json(response, commit ? 201 : 200, { copyId, revision });
+      }
+      case 'data-discovery': {
+        if (itemId || url.search || (method !== 'POST' && method !== 'GET')) break;
+        const pins = request.headersDistinct['x-monapp-account'];
+        if (pins?.length !== 1 || pins[0] !== user.id) throw new RequestError(403, 'discovery_account_changed', 'Rouvrez le tableau avec le compte actif.');
+        const principal = organizationMemberPrincipal(request, user, hash);
+        if (method === 'GET') {
+          const scopes = request.headersDistinct['x-monapp-draft-scope'];
+          if (scopes?.length !== 1) throw invalid('Portée d’analyse du tableau manquante.');
+          return json(response, 200, { scheduled: store.discoverySchedule.latest(boardId, user.id, identifier(scopes[0]), principal) });
+        }
+        const input = await readJson(request, false, 512);
+        if (Object.keys(input).length !== 1 || !Object.hasOwn(input, 'draftScope')) throw invalid('Portée d’analyse du tableau manquante.');
+        requirePrincipalSession(request, principal);
+        const lifetime = new AbortController();
+        const disconnected = () => lifetime.abort();
+        response.once('close', disconnected);
+        if (response.destroyed) disconnected();
+        try {
+          const result = await store.discovery.scan(boardId, user.id, identifier(input.draftScope), lifetime.signal, principal);
+          if (response.destroyed) return;
+          requirePrincipalSession(request, principal);
+          return json(response, 200, { result });
+        } finally {
+          response.off('close', disconnected);
+        }
+      }
+      case undefined:
+        if (method === 'GET') {
+          const pins = request.headersDistinct['x-monapp-account'];
+          if (pins && (pins.length !== 1 || pins[0] !== user.id)) {
+            throw new RequestError(403, 'board_account_changed', 'Rouvrez le tableau avec le compte actif.');
+          }
+          const snapshot = store.snapshot(boardId, user.id, { metadataOnly: url.searchParams.get('metadata') === '1' },
+            organizationMemberPrincipal(request, user, hash));
+          return json(response, 200, { ...snapshot, directGrants: !secureCookies,
+            boardNoteGrants: allowsBoardNoteGrants?.(request) ? snapshot.boardNoteGrants : undefined,
+            ...(allowsRecording?.(request) ? { recordingAvailable: true } : {}),
+          });
+        }
+        if (method === 'PATCH') {
+          const input = await readJson(request);
+          auth.requireSession(request);
+          const { board, changed } = store.updateBoardDetails(boardId, user.id, boardUpdateInput(input),
+            organizationMemberPrincipal(request, user, hash));
+          if (changed) {
+            const { name, description, status, updatedAt } = board;
+            live.broadcast(boardId, { type: 'board-details', name, description, status, updatedAt });
+          }
+          return json(response, 200, { board });
+        }
+        if (method === 'DELETE') {
+          const recipients = store.archiveBoard(boardId, user.id, organizationMemberPrincipal(request, user, hash));
+          live.refreshMembers(boardId);
+          live.publishNotifications(recipients, boardId);
+          return json(response, 200, { ok: true });
+        }
+        break;
+      case 'share': {
+        const principal = organizationMemberPrincipal(request, user, hash);
+        if (method === 'POST' && !itemId) {
+          if (secureCookies) throw new RequestError(403, 'invite_required', 'Créez un lien d’invitation pour ajouter une personne.');
+          const { email, role } = await readJson(request);
+          requirePrincipalSession(request, principal);
+          if (!roles.has(role)) throw invalid('Rôle de partage invalide.');
+          const members = store.grant(boardId, user.id, emailAddress(email), role, principal);
+          live.refreshMembers(boardId);
+          return json(response, 200, { members });
+        }
+        if (method === 'DELETE' && !itemId) {
+          const { members, notificationRecipients } = store.revoke(boardId, user.id, emailAddress(url.searchParams.get('email')), principal);
+          live.refreshMembers(boardId);
+          live.publishNotifications(notificationRecipients, boardId);
+          return json(response, 200, { members });
+        }
+        break;
+      }
+      case 'group-grants': {
+        const pins = request.headersDistinct['x-monapp-account'];
+        if (pins?.length !== 1 || pins[0] !== user.id) {
+          throw new RequestError(403, 'board_group_account_changed', 'Le compte actif a changé. Rouvrez le partage du tableau.');
+        }
+        const principal = organizationMemberPrincipal(request, user, hash);
+        if (!itemId && method === 'GET') return json(response, 200, store.groupGrants(boardId, user.id, principal));
+        if (!itemId || method !== 'PUT') break;
+        const groupId = segment(itemId);
+        const { role, expectedRole } = await readGroupGrant(request);
+        const { access, catalog } = store.changeGroupGrant(boardId, user.id, groupId, role, expectedRole, principal);
+        if (access) publishGroupAccess(access);
+        return json(response, 200, catalog);
+      }
+      case 'invite':
+        if (method === 'POST' && !itemId) {
+          const principal = organizationMemberPrincipal(request, user, hash);
+          const { role } = await readJson(request);
+          requirePrincipalSession(request, principal);
+          if (!roles.has(role)) throw invalid('Rôle d’invitation invalide.');
+          const token = randomBytes(32).toString('hex');
+          const expiry = Date.now() + inviteLifetime;
+          store.createInvite(boardId, user.id, role, inviteDigest(token), expiry, principal);
+          return json(response, 201, { token, expiresAt: new Date(expiry).toISOString() });
+        }
+        break;
+      case 'visitor-link':
+        if (!visitorOrigin) return failNotFound();
+        if (method === 'GET' && !itemId) {
+          return json(response, 200, { link: store.visitorLinks.current(boardId, user.id) });
+        }
+        if (method === 'POST' && !itemId) {
+          requireCanonicalOrigin(request, visitorOrigin);
+          const { lifetime, passphrase } = visitorLinkIssue(await readJson(request, false, 1_024));
+          auth.requireSession(request);
+          limitVisitors('issue', user.id);
+          let secret = null;
+          if (passphrase !== null) {
+            store.visitorLinks.prepareIssue(boardId, user.id);
+            secret = await visitorVerifier.derive(passphrase);
+            if (response.destroyed) return;
+            auth.requireSession(request);
+          }
+          return json(response, 201, store.visitorLinks.create(boardId, user.id, lifetime, secret));
+        }
+        if (method === 'DELETE' && itemId) {
+          requireCanonicalOrigin(request, visitorOrigin);
+          store.visitorLinks.revoke(boardId, user.id, identifier(segment(itemId)));
+          return json(response, 200, { ok: true });
+        }
+        break;
+      case 'access-requests': {
+        const principal = organizationMemberPrincipal(request, user, hash);
+        if (method === 'POST' && !itemId) {
+          const { role } = await readJson(request, false, 1024);
+          requirePrincipalSession(request, principal);
+          const ownerId = store.accessRequests.submit(boardId, user.id, accessRequestRole(role), principal);
+          if (ownerId) live.publishAccessRequests(ownerId, boardId);
+          return json(response, 202, { ok: true });
+        }
+        if (method === 'GET' && !itemId) {
+          return json(response, 200, { requests: store.accessRequests.list(boardId, user.id, principal) });
+        }
+        if (method === 'PATCH' && itemId) {
+          const decision = accessRequestDecision(await readJson(request, false, 1024));
+          requirePrincipalSession(request, principal);
+          const requesterId = store.accessRequests.decide(boardId, user.id, segment(itemId), decision, principal);
+          if (requesterId) {
+            live.refreshMembers(boardId);
+            live.publishAccessRequests(requesterId, boardId);
+          }
+          return json(response, 200, { ok: true });
+        }
+        break;
+      }
+      case 'comments': {
+        const principal = organizationMemberPrincipal(request, user, hash);
+        if (method === 'POST' && !itemId) {
+          const input = await readJson(request);
+          requirePrincipalSession(request, principal);
+          const { text, objectId, parentId } = input;
+          const { comment, notificationRecipients } = store.createComment(boardId, user.id, {
+            text: requiredText(text, 'Le commentaire', 4000), objectId: objectId == null ? null : identifier(objectId),
+            parentId: parentId == null ? null : identifier(parentId),
+            ...commentMentions(input),
+          }, principal);
+          live.broadcastContribution(boardId, { type: 'comment', comment });
+          live.publishNotifications(notificationRecipients, boardId);
+          return json(response, 201, { comment });
+        }
+        if (method === 'PATCH' && itemId) {
+          const input = await readJson(request);
+          requirePrincipalSession(request, principal);
+          const id = segment(itemId);
+          if (Object.hasOwn(input, 'text')) {
+            if (Object.hasOwn(input, 'resolved')) throw invalid('Modifie le texte ou l’état de résolution dans une seule requête.');
+            return commentUpdateResponse(response, boardId, store.updateComment(boardId, user.id, id, {
+              text: requiredText(input.text, 'Le commentaire', 4000), expectedVersion: commentVersion(input.expectedVersion),
+            }, principal));
+          }
+          const { resolved } = input;
+          if (typeof resolved !== 'boolean') throw invalid('État de résolution invalide.');
+          const comment = store.resolveComment(boardId, user.id, id, resolved, principal);
+          live.broadcastContribution(boardId, { type: 'comment', comment });
+          return json(response, 200, { comment });
+        }
+        if (method === 'DELETE' && itemId) {
+          return commentUpdateResponse(response, boardId, store.updateComment(boardId, user.id, segment(itemId), {
+            text: null, expectedVersion: commentDeleteVersion(url.searchParams),
+          }, principal));
+        }
+        break;
+      }
+      case 'comment-follows': {
+        const pinned = request.headers['x-monapp-account'];
+        if ((method === 'PATCH' || pinned !== undefined) && pinned !== user.id) {
+          throw new RequestError(403, 'comment_account_changed', 'Le compte actif a changé. Rouvrez le tableau pour ajuster vos notifications.');
+        }
+        const principal = organizationMemberPrincipal(request, user, hash);
+        const followState = () => ({ commentIds: store.commentFollows.list(boardId, user.id, principal),
+          ...store.commentFollows.preferences(boardId, user.id, principal) });
+        if (method === 'GET' && !itemId) {
+          return json(response, 200, pinned ? followState() : { commentIds: store.commentFollows.list(boardId, user.id, principal) });
+        }
+        if (method === 'PATCH' && !itemId) {
+          const body = await readJson(request, false, 1024);
+          if (Object.keys(body).length !== 1 || typeof body.followAll !== 'boolean') throw invalid('Préférence de suivi invalide.');
+          requirePrincipalSession(request, principal);
+          const { followAll, mutedCommentIds, changed } = store.commentFollows.setFollowAll(boardId, user.id, body.followAll, principal);
+          if (changed) live.publishCommentFollowChange(user.id, boardId);
+          return json(response, 200, { followAll, mutedCommentIds });
+        }
+        if (itemId && (method === 'PUT' || method === 'DELETE')) {
+          const { commentId, following, changed } = store.commentFollows.set(boardId, user.id, segment(itemId), method === 'PUT', principal);
+          if (changed) live.publishCommentFollowChange(user.id, boardId);
+          return json(response, 200, { commentId, following, ...(pinned ? followState() : {}) });
+        }
+        break;
+      }
+      case 'history':
+        if (method === 'GET' && !itemId) return json(response, 200, { history: store.history(boardId, user.id, historyFilter(url.searchParams), organizationMemberPrincipal(request, user, hash)) });
+        if (method === 'POST' && itemId) {
+          const input = deletedObjectRestoreInput(segment(itemId), await readJson(request, false, 2048));
+          auth.requireSession(request);
+          const { duplicate, ...commit } = store.restoreDeletedObject(boardId, user.id, input, organizationMemberPrincipal(request, user, hash));
+          if (!duplicate) live.publishOperation(boardId, commit);
+          return json(response, 200, commit);
+        }
+        break;
+      case 'note-clusters':
+      case 'note-color-clusters':
+      case 'note-tag-clusters':
+      case 'note-author-clusters':
+      case 'note-keyword-clusters': {
+        if (method !== 'POST' || url.search || (itemId && itemId !== 'preview' && itemId !== 'history')) break;
+        const pins = request.headersDistinct['x-monapp-account'];
+        if (pins?.length !== 1 || pins[0] !== user.id) {
+          throw new RequestError(403, 'note_cluster_account_changed', 'Le compte actif a changé. Rouvrez le tableau.');
+        }
+        const principal = organizationMemberPrincipal(request, user, hash);
+        const action = itemId ?? 'apply';
+        const options = {
+          'note-clusters': { mode: 'manual', preview: store.previewNoteCluster, apply: store.applyNoteCluster, history: store.changeNoteClusterHistory },
+          'note-color-clusters': { mode: 'color', preview: store.previewNoteColorClusters, apply: store.applyNoteColorClusters, history: store.changeNoteColorClusterHistory },
+          'note-tag-clusters': { mode: 'tags', ...store.noteTagClusters },
+          'note-author-clusters': { mode: 'authors', ...store.noteAuthorClusters },
+          'note-keyword-clusters': { mode: 'keywords', ...store.noteKeywordClusters },
+        }[section];
+        const input = noteClusterInput(await readJson(request, false, noteClusterBodyLimit), action, options.mode);
+        requirePrincipalSession(request, principal);
+        let prepared;
+        if (options.preparePlan && input.direction !== 'undo') {
+          const lifetime = new AbortController();
+          const disconnected = () => lifetime.abort(new DOMException('La demande est terminée.', 'AbortError'));
+          response.once('close', disconnected);
+          if (response.destroyed) disconnected();
+          try {
+            prepared = await options.preparePlan(action, boardId, user.id, hash, input, lifetime.signal, principal);
+            if (response.destroyed) disconnected();
+            lifetime.signal.throwIfAborted();
+            requirePrincipalSession(request, principal);
+          } finally {
+            response.off('close', disconnected);
+          }
+        }
+        const result = options[action](boardId, user.id, hash, input, principal, prepared);
+        if (action === 'preview') return json(response, 200, { preview: result });
+        const { receipt, commits } = result;
+        if (commits.length) live.publishOperations(boardId, commits);
+        return json(response, action === 'apply' && commits.length ? 201 : 200, { receipt });
+      }
+      case 'versions': {
+        const principal = organizationMemberPrincipal(request, user, hash);
+        if (!itemId && method === 'GET') return json(response, 200, { versions: store.versions.list(boardId, user.id, principal) });
+        if (itemId && method === 'GET') {
+          const pins = request.headersDistinct['x-monapp-account'];
+          if (pins && (pins.length !== 1 || pins[0] !== user.id)) throw new RequestError(403, 'version_account_changed', 'Le compte actif a changé. Rouvrez la version.');
+          return json(response, 200, store.versions.preview(boardId, user.id, segment(itemId), principal));
+        }
+        if (itemId && method === 'PATCH' && !url.search) {
+          const pin = request.headersDistinct['x-monapp-account'];
+          if (pin?.length !== 1 || pin[0] !== user.id) {
+            throw new RequestError(403, 'version_account_changed', 'Le compte actif a changé. Rouvrez la version.');
+          }
+          const input = requireRecord(await readJson(request, false, 64 * 1024));
+          const { operationId, draftScope, objectId, expectedText } = input;
+          if (Object.keys(input).length !== 4 || !(expectedText === null || typeof expectedText === 'string' && expectedText.length <= 8192)) {
+            throw invalid('Rétablissement du texte invalide.');
+          }
+          requirePrincipalSession(request, principal);
+          const { revision, commit } = store.versions.restoreNoteText(boardId, user.id, hash, segment(itemId), {
+            operationId: identifier(operationId), draftScope: identifier(draftScope), objectId: identifier(objectId), expectedText,
+          }, principal);
+          if (commit) live.publishOperation(boardId, commit);
+          return json(response, 200, { revision });
+        }
+        if (method === 'POST') {
+          const { name } = await readJson(request, Boolean(itemId));
+          auth.requireSession(request);
+          if (itemId) {
+            const copyName = name === undefined ? undefined : requiredText(name, 'Le nom du tableau', 120);
+            return json(response, 201, { board: store.versions.restore(boardId, user.id, segment(itemId), copyName, principal) });
+          }
+          const version = await saveNamedVersion(response, boardId, user.id, hash, requiredText(name, 'Le nom de la version', 120), principal);
+          return json(response, 201, { version });
+        }
+        break;
+      }
+      case 'replays': {
+        const principal = organizationMemberPrincipal(request, user, hash);
+        const pins = request.headersDistinct['x-monapp-account'];
+        if (pins?.length !== 1 || pins[0] !== user.id) {
+          throw new RequestError(403, 'replay_account_changed', 'Le compte actif a changé. Rouvrez le parcours.');
+        }
+        if (method === 'GET' && itemId) {
+          const metadataOnly = url.searchParams.size === 1 && url.searchParams.get('metadata') === '1';
+          if (url.search && !metadataOnly) throw invalid('Paramètre de lecture du parcours invalide.');
+          const result = store.versionReplays.read(boardId, user.id, segment(itemId), { metadataOnly }, principal);
+          if (metadataOnly) return json(response, 200, result);
+          response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': result.length, 'Cache-Control': 'no-store' });
+          return response.end(result);
+        }
+        if (url.search) throw invalid('Paramètre de partage du parcours invalide.');
+        if (method === 'GET' && !itemId) return json(response, 200, store.versionReplays.list(boardId, user.id, principal));
+        if (method === 'POST' && !itemId) {
+          const body = await readJson(request, false, 512);
+          if (Object.keys(body).length !== 1) throw invalid('Indiquez la version dont le parcours sera partagé.');
+          auth.requireSession(request);
+          const result = store.versionReplays.publish(boardId, user.id, identifier(body.versionId), principal);
+          return json(response, result.created ? 201 : 200, result);
+        }
+        if (method === 'DELETE' && itemId) {
+          store.versionReplays.revoke(boardId, user.id, segment(itemId), principal);
+          return json(response, 200, { ok: true });
+        }
+        break;
+      }
+      case 'live-embed': {
+        if (!liveBoardEmbedsOrigin || itemId || url.search || !ingress.allowsHost(request) || !['GET', 'POST', 'DELETE'].includes(method)) return failNotFound();
+        const pins = request.headersDistinct['x-monapp-account'];
+        if (pins?.length !== 1 || pins[0] !== user.id) {
+          throw new RequestError(403, 'live_board_embed_account_changed', 'Le compte actif a changé. Rouvrez le tableau.');
+        }
+        if (method === 'GET') return json(response, 200, store.liveBoardEmbeds.current(boardId, user.id, hash));
+        requireCanonicalOrigin(request, liveBoardEmbedsOrigin);
+        const input = requireRecord(await readJson(request, false, 1_024));
+        const current = auth.requireSession(request);
+        if (current.user.id !== user.id || current.hash !== hash) return failNotFound();
+        if (method === 'POST') {
+          limitLiveEmbeds('issue', user.id);
+          const result = store.liveBoardEmbeds.publish(boardId, current.user.id, current.hash, input);
+          return json(response, result.created ? 201 : 200, result);
+        }
+        if (Object.keys(input).length !== 1) throw invalid('Indiquez la publication à retirer.');
+        return json(response, 200, store.liveBoardEmbeds.revoke(boardId, current.user.id, current.hash, versionEmbedId(input.id)));
+      }
+      case 'version-embed': {
+        if (!versionEmbedsOrigin || itemId || url.search || !['GET', 'POST', 'DELETE'].includes(method)) return failNotFound();
+        const pins = request.headersDistinct['x-monapp-account'];
+        if (pins?.length !== 1 || pins[0] !== user.id) {
+          throw new RequestError(403, 'version_embed_account_changed', 'Le compte actif a changé. Rouvrez le tableau.');
+        }
+        if (method === 'GET') return json(response, 200, store.versionEmbeds.current(boardId, user.id));
+        requireCanonicalOrigin(request, versionEmbedsOrigin);
+        const payload = await readJson(request, false, 1_024);
+        auth.requireSession(request);
+        if (method === 'POST') {
+          limitEmbeds('issue', user.id);
+          const result = store.versionEmbeds.publish(boardId, user.id, payload);
+          return json(response, result.created ? 201 : 200, result);
+        }
+        if (Object.keys(payload).length !== 1) throw invalid('Indiquez la publication à retirer.');
+        return json(response, 200, store.versionEmbeds.revoke(boardId, user.id, versionEmbedId(payload.id)));
+      }
+      case 'duplicate':
+        if (method === 'POST' && !itemId) {
+          const { name } = await readJson(request, true);
+          auth.requireSession(request);
+          const copyName = name === undefined ? undefined : requiredText(name, 'Le nom du tableau', 120);
+          return json(response, 201, {
+            board: store.duplicateBoard(boardId, user.id, copyName, organizationMemberPrincipal(request, user, hash)),
+          });
+        }
+        break;
+      case 'ownership':
+        if (method === 'POST' && !itemId) {
+          const principal = organizationMemberPrincipal(request, user, hash);
+          const { userId } = await readJson(request, false, 1024);
+          requirePrincipalSession(request, principal);
+          const { board, members, changed } = store.transferOwnership(boardId, user.id, identifier(userId), principal);
+          if (changed) live.refreshMembers(boardId);
+          return json(response, 200, { board, members });
+        }
+        break;
+      case 'classification': {
+        if (itemId || (method !== 'GET' && method !== 'PUT')) break;
+        const pins = request.headersDistinct['x-monapp-account'];
+        if (pins?.length !== 1 || pins[0] !== user.id) throw new RequestError(403, 'classification_account_changed', 'Rouvrez la classification avec le compte actif.');
+        const principal = organizationMemberPrincipal(request, user, hash);
+        if (method === 'GET') return json(response, 200, store.classifications.read(boardId, user.id, principal));
+        const input = requireRecord(await readJson(request, false, 4096));
+        const required = ['expectedVersion', 'catalogVersion', 'labelId', 'draftScope'];
+        if (!required.every(key => Object.hasOwn(input, key)) || Object.keys(input).some(key => key !== 'reason' && !required.includes(key))) {
+          throw invalid('Modification de classification invalide.');
+        }
+        requirePrincipalSession(request, principal);
+        const { draftScope, ...assignment } = input;
+        const { classification, label, changed } = store.classifications.assign(boardId, user.id, identifier(draftScope), assignment, principal);
+        if (changed) live.broadcast(boardId, { type: 'board-classification-changed', label });
+        return json(response, 200, { classification });
+      }
+      case 'start-view':
+        if (!itemId && (method === 'PUT' || method === 'DELETE')) {
+          const principal = organizationMemberPrincipal(request, user, hash);
+          const view = method === 'PUT' ? startViewInput(await readJson(request, false, 1024)) : null;
+          requirePrincipalSession(request, principal);
+          return json(response, 200, { startView: store.startViews.set(boardId, user.id, view, principal) });
+        }
+        break;
+      case 'appearance': {
+        const principal = organizationMemberPrincipal(request, user, hash);
+        if (!itemId && method === 'GET') return json(response, 200, { background: store.boardAppearance.get(boardId, user.id, principal) });
+        if (!itemId && method === 'PATCH') {
+          const input = boardAppearanceInput(await readJson(request, false, 1024));
+          requirePrincipalSession(request, principal);
+          const { background, changed } = store.boardAppearance.update(boardId, user.id, input, principal);
+          if (changed) live.broadcast(boardId, { type: 'board-background', background });
+          return json(response, 200, { background });
+        }
+        break;
+      }
+      case 'cover': {
+        const principal = organizationMemberPrincipal(request, user, hash);
+        if (!itemId && (method === 'GET' || method === 'HEAD')) {
+          const cover = store.boardCover(boardId, user.id, principal);
+          if (!cover) return failNotFound();
+          response.writeHead(200, {
+            'Content-Type': 'image/jpeg', 'Content-Length': cover.byteLength, 'Cache-Control': 'private, no-store',
+            'Cross-Origin-Resource-Policy': 'same-origin',
+          });
+          return response.end(method === 'HEAD' ? undefined : cover.bytes);
+        }
+        if (!itemId && method === 'PUT') {
+          const pins = request.headersDistinct['x-monapp-account'];
+          if (pins?.length !== 1 || pins[0] !== user.id) throw new RequestError(403, 'board_cover_account_changed', 'Rouvrez la couverture avec le compte actif.');
+          const input = requireRecord(await readJson(request, false, boardCoverBodyLimit));
+          if (Object.keys(input).length !== 3 || !Object.hasOwn(input, 'image') || !Object.hasOwn(input, 'expectedTag') || !Object.hasOwn(input, 'draftScope')) {
+            throw invalid('Demande de couverture invalide.');
+          }
+          requirePrincipalSession(request, principal);
+          const scope = identifier(input.draftScope);
+          const bytes = input.image === null ? null : decodeBoardCoverBase64(input.image);
+          const { cover, changed } = store.changeBoardCover(boardId, user.id, scope, input.expectedTag, bytes, principal);
+          if (changed) live.broadcast(boardId, { type: 'board-cover-changed', tag: cover?.tag ?? null });
+          return json(response, 200, { cover });
+        }
+        break;
+      }
+      case 'presentation-sequence': {
+        const principal = organizationMemberPrincipal(request, user, hash);
+        if (itemId === 'editable-export' && method === 'GET' && !url.search) {
+          const pins = request.headersDistinct['x-monapp-account'];
+          if (pins?.length !== 1 || pins[0] !== user.id) {
+            throw new RequestError(403, 'editable_presentation_account_changed', 'Rouvrez le tableau avec le compte actif.');
+          }
+          requirePrincipalSession(request, principal);
+          return json(response, 200, store.editablePresentationScene(boardId, user.id, principal));
+        }
+        if (!itemId && method === 'GET') return json(response, 200, { sequence: store.presentationSequences.read(boardId, user.id, principal) });
+        if (!itemId && method === 'PATCH') {
+          const input = presentationSequenceInput(await readJson(request, false, presentationSequenceBodyLimit));
+          requirePrincipalSession(request, principal);
+          const { sequence, changed } = store.presentationSequences.set(boardId, user.id, input, principal);
+          if (changed) live.broadcast(boardId, { type: 'presentation-sequence-changed' });
+          return json(response, 200, { sequence });
+        }
+        break;
+      }
+      case 'timeline-milestones': {
+        if (itemId || url.search || (method !== 'GET' && method !== 'PUT')) break;
+        const pins = request.headersDistinct['x-monapp-account'];
+        if (pins?.length !== 1 || pins[0] !== user.id) {
+          throw new RequestError(403, 'timeline_milestones_account_changed', 'Le compte actif a changé. Rouvrez la chronologie.');
+        }
+        const principal = organizationMemberPrincipal(request, user, hash);
+        if (method === 'GET') return json(response, 200, store.timelineMilestones.read(boardId, user.id, principal));
+        const raw = await readJson(request, false, timelineMilestoneBodyLimit);
+        requirePrincipalSession(request, principal);
+        const { state, changed } = store.timelineMilestones.update(boardId, user.id, timelineMilestonesInput(raw), principal);
+        if (changed) live.broadcast(boardId, { type: 'timeline-milestones-changed', version: state.version });
+        return json(response, 200, state);
+      }
+      case 'presenter-notes': {
+        if (!itemId || (method !== 'GET' && method !== 'PUT')) break;
+        if (request.headers['x-monapp-account'] !== user.id) {
+          throw new RequestError(403, 'presenter_account_changed', 'Le compte actif a changé. Rouvrez le tableau pour accéder à vos notes privées.');
+        }
+        const frameId = segment(itemId);
+        const principal = organizationMemberPrincipal(request, user, hash);
+        if (method === 'GET') return json(response, 200, { note: store.presenterNotes.read(boardId, user.id, frameId, principal) });
+        const note = presenterNoteInput(await readJson(request, false, 16 * 1024));
+        requirePrincipalSession(request, principal);
+        return json(response, 200, { note: store.presenterNotes.set(boardId, user.id, frameId, note, principal) });
+      }
+      case 'frame-stages': {
+        if (!itemId || !['GET', 'PUT', 'POST'].includes(method)) break;
+        if (request.headers['x-monapp-account'] !== user.id) {
+          throw new RequestError(403, 'frame_stage_account_changed', 'Le compte actif a changé. Rouvrez le tableau pour accéder à votre préparation privée.');
+        }
+        const frameId = segment(itemId);
+        const principal = organizationMemberPrincipal(request, user, hash);
+        if (method === 'GET') return json(response, 200, store.frameStages.read(boardId, user.id, frameId, principal));
+        const raw = await readJson(request, false, method === 'PUT' ? frameStageBodyLimit : 1024);
+        requirePrincipalSession(request, principal);
+        if (method === 'PUT') {
+          return json(response, 200, store.frameStages.save(boardId, user.id, frameId, frameStageSaveInput(raw), principal));
+        }
+        const { receipt, commits } = store.frameStages.reveal(boardId, user.id, frameId, frameStageRevealInput(raw), principal);
+        live.publishContributionOperations(boardId, commits);
+        return json(response, 200, { receipt });
+      }
+      case 'room-chat': {
+        if (itemId || (method !== 'GET' && method !== 'POST')) break;
+        if (request.headers['x-monapp-account'] !== user.id) {
+          throw new RequestError(403, 'room_chat_account_changed', 'Le compte actif a changé. Rouvrez le tableau pour accéder à la conversation.');
+        }
+        const principal = organizationMemberPrincipal(request, user, hash);
+        if (method === 'GET') return json(response, 200, store.roomChat.read(boardId, user.id, roomChatQuery(url.searchParams), principal));
+        const input = roomChatInput(await readJson(request, false, roomChatBodyLimit));
+        requirePrincipalSession(request, principal);
+        const { message, created } = store.roomChat.send(boardId, user, input, principal);
+        if (created) chatHints.note(boardId);
+        return json(response, created ? 201 : 200, { message });
+      }
+      case 'archive':
+        if (method === 'POST' && !itemId) {
+          const recipients = store.archiveBoard(boardId, user.id, organizationMemberPrincipal(request, user, hash));
+          live.refreshMembers(boardId);
+          live.publishNotifications(recipients, boardId);
+          return json(response, 200, { ok: true });
+        }
+        break;
+      case 'restore':
+        if (method === 'POST' && !itemId) {
+          const body = await readJson(request, true, 1024);
+          auth.requireSession(request);
+          if (Object.keys(body).length) throw invalid('La restauration ne demande aucune option.');
+          return json(response, 200, { board: store.restoreArchivedBoard(boardId, user.id, organizationMemberPrincipal(request, user, hash)) });
+        }
+        break;
+      case 'local-data-key': {
+        if (itemId || url.search || method !== 'POST') break;
+        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+        if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
+          throw new RequestError(403, 'board_local_data_account_changed', 'Rouvrez le tableau avec le compte actif.');
+        }
+        const input = requireRecord(await readJson(request, false, 1024));
+        requirePrincipalSession(request, principal);
+        const fields = Object.keys(input).length;
+        if (input.purpose === 'outbox' && fields === 2) {
+          return json(response, 200, store.boardLocalDataKey(boardId, principal, input.purpose, identifier(input.draftScope)));
+        }
+        if (input.purpose === 'table-views' && fields === 1) {
+          return json(response, 200, store.boardLocalDataKey(boardId, principal, input.purpose));
+        }
+        throw invalid('Usage de clé locale invalide.');
+      }
+      case 'favorite':
+        if (!itemId && (method === 'PUT' || method === 'DELETE')) {
+          const principal = organizationMemberPrincipal(request, user, hash);
+          return json(response, 200, { favorite: store.setFavorite(boardId, user.id, method === 'PUT', principal) });
+        }
+        break;
+      case 'workshop': {
+        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+        const pauseSupported = url.searchParams.get('timerPause') === '1';
+        if (method === 'GET' && !itemId) return json(response, 200, store.workshop.read(boardId, user.id, principal, pauseSupported));
+        if (method === 'POST' && !itemId) {
+          const action = workshopAction(await readJson(request));
+          requirePrincipalSession(request, principal);
+          const state = store.workshop.change(boardId, user.id, action, principal, pauseSupported);
+          if (action.action.startsWith('timer-')) {
+            live.broadcastContribution(boardId, { type: 'workshop-timer', timer: liveWorkshopTimer(state.timer) });
+          }
+          return json(response, 200, state);
+        }
+        break;
+      }
+      case 'activities': {
+        if (itemId !== 'audience' && method !== 'POST' && method !== 'GET') break;
+        const pins = request.headersDistinct['x-monapp-account'];
+        if (pins?.length !== 1 || pins[0] !== user.id) {
+          throw new RequestError(403, 'activity_account_changed', 'Le compte actif a changé. Rouvrez le tableau pour participer à l’activité.');
+        }
+        if (itemId === 'audience') {
+          if (!audienceOrigin || url.search) return failNotFound();
+          if (method === 'GET') return json(response, 200, store.activityAudience.current(boardId, user.id));
+          if (method !== 'POST' && method !== 'PUT' && method !== 'DELETE') break;
+          requireCanonicalOrigin(request, audienceOrigin);
+          limitActivity('issue', user.id);
+          const body = await readJson(request, false, 512);
+          const invitation = await activityWrites.write(() => {
+            auth.requireSession(request);
+            if (method === 'POST') return store.activityAudience.issue(boardId, user.id, audienceIssueInput(body));
+            if (method === 'PUT') return store.activityAudience.advance(boardId, user.id, audienceAdvanceInput(body));
+            if (Object.keys(body).length !== 1) throw invalid('Identifiant d’invitation invalide.');
+            return store.activityAudience.revoke(boardId, user.id, identifier(body.id));
+          });
+          return json(response, method === 'POST' ? 201 : 200, invitation);
+        }
+        const principal = organizationMemberPrincipal(request, user, hash);
+        if (method === 'GET') {
+          if (itemId === 'history') return json(response, 200, store.activities.history(boardId, user.id, activityHistoryQuery(url.searchParams), principal));
+          if (!itemId) return json(response, 200, store.activities.read(boardId, user.id, principal));
+          if (url.search) return failNotFound();
+          return json(response, 200, store.activities.readClosed(boardId, user.id, segment(itemId), principal));
+        }
+        if (itemId) {
+          const input = activityExportInput(segment(itemId), await readJson(request, false, 1_024));
+          requirePrincipalSession(request, principal);
+          const { commits, receipt } = store.exportActivity(boardId, user.id, input, principal);
+          if (commits.length) live.publishOperations(boardId, commits);
+          return json(response, commits.length ? 201 : 200, receipt);
+        }
+        limitActivity('member', user.id);
+        const input = activityAction(await readJson(request, false, 12 * 1024));
+        const snapshot = await activityWrites.write(() => {
+          requirePrincipalSession(request, principal);
+          return store.activities.change(boardId, user.id, input, principal);
+        });
+        return json(response, 200, snapshot);
+      }
+      case 'attachments': {
+        requireAttachmentAccount(request, user.id);
+        const principal = organizationMemberPrincipal(request, user, hash);
+        if (!itemId && method === 'GET') return json(response, 200, {
+          ...store.attachments.list(boardId, user.id, principal), ...(allowsTranscription?.(request) ? { transcriptionAvailable: true } : {}),
+        });
+        if (!itemId || !['GET', 'HEAD', 'PUT', 'DELETE', 'PATCH', 'POST'].includes(method)) break;
+        if (method === 'POST' && !allowsTranscription?.(request)) break;
+        const id = attachmentId(segment(itemId));
+        if (method === 'GET' || method === 'HEAD') {
+          const release = method === 'GET' ? reserveAttachmentTransfer('download', user.id) : undefined;
+          let finish = release;
+          try {
+            const { file, bytes } = store.attachments.download(boardId, user.id, id, method === 'HEAD', principal);
+            if (release) finish = finishAttachmentTransfer(response, release);
+            return sendAttachment(response, file, bytes);
+          } catch (error) { finish?.(); throw error; }
+        }
+        const scope = attachmentWriteScope(request);
+        store.attachments.requireWrite(boardId, user.id, scope, principal);
+        if (method === 'POST') return transcribeAttachment(request, response, boardId, principal, scope, id, attachmentVersion(request));
+        let result;
+        if (method === 'PUT') {
+          const { length, name } = attachmentUploadInfo(request);
+          const release = reserveAttachmentTransfer('upload', user.id);
+          try {
+            const bytes = await readAttachmentBytes(request, length);
+            requirePrincipalSession(request, principal);
+            result = store.attachments.put(boardId, user.id, scope, { id, name, bytes }, principal);
+          } finally { release(); }
+        } else {
+          const version = attachmentVersion(request);
+          if (method === 'PATCH') {
+            const input = await readJson(request, false, 256);
+            if (input.action !== 'restore' || Object.keys(input).length !== 1) throw invalid('Rétablissement de fichier invalide.');
+            requirePrincipalSession(request, principal);
+            result = store.attachments.restore(boardId, user.id, scope, id, version, principal);
+          } else result = store.attachments.remove(boardId, user.id, scope, id, version, principal);
+        }
+        if (result.changed) live.broadcast(boardId, { type: 'attachments-changed' });
+        return json(response, result.changed && method === 'PUT' ? 201 : 200, result);
+      }
+      case 'attachment-pages': {
+        if (!itemId || method !== 'POST' || url.search) break;
+        let release;
+        try {
+          requireAttachmentAccount(request, user.id);
+          const id = attachmentId(segment(itemId));
+          const fileVersion = attachmentVersion(request);
+          const scope = attachmentWriteScope(request);
+          const principal = organizationMemberPrincipal(request, user, hash);
+          store.attachments.requirePageSource(boardId, user.id, scope, id, fileVersion, principal);
+          release = reserveAttachmentTransfer('publication', user.id);
+          const raw = await withAttachmentReadDeadline(request, () => readJson(request, false, attachmentPagesBodyLimit));
+          requirePrincipalSession(request, principal);
+          const input = attachmentPagesInput(raw);
+          const { commits, receipt } = store.publishAttachmentPages(boardId, user.id, hash, scope, id, fileVersion, input, principal);
+          if (commits.length) live.publishOperations(boardId, commits);
+          return json(response, commits.length ? 201 : 200, receipt);
+        } catch (error) {
+          if (!request.complete && !response.destroyed) response.setHeader('Connection', 'close');
+          throw error;
+        } finally { release?.(); }
+      }
+      case 'attachment-transcripts': {
+        if (!itemId || !['GET', 'PUT', 'DELETE'].includes(method)) break;
+        requireAttachmentAccount(request, user.id);
+        const id = attachmentId(segment(itemId));
+        const principal = organizationMemberPrincipal(request, user, hash);
+        if (method === 'GET') return json(response, 200, store.attachmentTranscripts.read(boardId, user.id, id, principal));
+        const scope = attachmentWriteScope(request);
+        store.attachments.requireWrite(boardId, user.id, scope, principal);
+        const fileVersion = attachmentVersion(request);
+        const input = await readJson(request, false, method === 'PUT' ? transcriptBodyLimit : 256);
+        requirePrincipalSession(request, principal);
+        const result = method === 'PUT'
+          ? store.attachmentTranscripts.set(boardId, user.id, scope, id, fileVersion, attachmentTranscriptInput(input), principal)
+          : store.attachmentTranscripts.remove(boardId, user.id, scope, id, fileVersion, attachmentTranscriptRemoval(input), principal);
+        if (result.changed) live.broadcast(boardId, { type: 'attachments-changed' });
+        return json(response, 200, result);
+      }
+      case 'document-export': {
+        if (!itemId || method !== 'GET' || url.search) break;
+        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+        if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
+          throw new RequestError(403, 'document_export_account_changed', 'Rouvrez le tableau avec le compte actif.');
+        }
+        const validators = request.headersDistinct['if-match'];
+        if (validators && (validators.length !== 1 || !/^"document-[a-f0-9]{64}"$/u.test(validators[0]))) {
+          throw invalid('La vérification de la version publiée est invalide.');
+        }
+        requirePrincipalSession(request, principal);
+        const document = store.publishedDocumentExport(boardId, user.id, segment(itemId), principal, validators?.[0]);
+        if (validators) {
+          response.writeHead(204, { 'Cache-Control': 'no-store', 'X-MonApp-Board-Revision': String(document.revision) });
+          return response.end();
+        }
+        response.setHeader('ETag', document.etag);
+        return json(response, 200, { text: document.text });
+      }
+      case 'document-suggestions': {
+        if (!itemId || !['GET', 'POST'].includes(method)) break;
+        if (request.headers['x-monapp-account'] !== user.id) {
+          throw new RequestError(403, 'document_suggestion_account_changed', 'Le compte actif a changé. Rouvrez le document.');
+        }
+        const objectId = identifier(segment(itemId));
+        const principal = organizationMemberPrincipal(request, user, hash);
+        if (method === 'GET') return json(response, 200,
+          store.documentSuggestions.read(boardId, user.id, objectId, request.headers['x-monapp-draft-scope'], principal));
+        const input = documentSuggestionInput(await readJson(request, false, documentSuggestionBodyLimit));
+        requirePrincipalSession(request, principal);
+        const { receipt, changed, commits, conflict } = store.documentSuggestions.change(boardId, user.id, objectId, input, principal);
+        if (commits.length) live.publishContributionOperations(boardId, commits);
+        if (changed) live.publishDocumentSuggestionChange(boardId, objectId);
+        if (conflict) throw conflict;
+        return json(response, changed && input.action === 'propose' ? 201 : 200, { receipt, changed });
+      }
+      case 'private-workshop': {
+        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+        if (method === 'GET' && !itemId) return json(response, 200, store.privateWorkshop.read(boardId, user.id, principal));
+        if (method === 'POST' && !itemId) {
+          const action = privateWorkshopAction(await readJson(request, false, 8 * 1024));
+          requirePrincipalSession(request, principal);
+          const { state, commits, notify } = store.privateWorkshop.change(boardId, user.id, action, principal);
+          live.publishPrivateWorkshop(boardId, commits, Boolean(state.round), notify === 'author' ? user.id : undefined);
+          return json(response, 200, state);
+        }
+        break;
+      }
+    }
+    return failNotFound();
+  }
+
+  const server = createServer((request, response) => {
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('X-Frame-Options', 'DENY');
+    response.setHeader('Referrer-Policy', 'no-referrer');
+    route(request, response).catch((error) => {
+      if (response.headersSent || response.destroyed) return response.destroy();
+      const expected = error instanceof RequestError;
+      if (!expected) console.error('MonApp request:', error.code ?? error.name);
+      return json(response, expected ? error.status : 500, {
+        code: expected ? error.code : 'internal_error', message: expected ? error.message : 'Une erreur est survenue.',
+      });
+    });
+  });
+  if (versionCapture) server.once('listening', versionCapture.warm);
+  server.once('listening', () => batchImportExecutor.warm?.());
+  server.on('upgrade', (request, socket, head) => {
+    try { live.upgrade(request, socket, head, requestUrl(request)); } catch (error) {
+      console.error('MonApp WebSocket:', error.code ?? error.name);
+      socket.destroy();
+    }
+  });
+
+  let closing;
+  function close() {
+    if (!closing) {
+      clearInterval(visitorCleanup);
+      clearInterval(audienceCleanup);
+      clearInterval(embedCleanup);
+    clearInterval(liveEmbedCleanup);
+      clearInterval(sessionCleanup);
+      clearInterval(attachmentCleanup);
+      clearInterval(batchImportCleanup);
+      batchImportLifetime.abort(new RequestError(503, 'board_batch_import_unavailable', 'La préparation de l’import est indisponible. Réessayez.'));
+      transcriber.stop();
+      activityWrites.flush();
+      chatHints.close();
+      live.close();
+      const discoveryShutdown = scheduledDiscovery.close();
+      const versionCaptureShutdown = versionCapture?.close();
+      const keywordShutdown = keywordExecutor.close();
+      const batchImportShutdown = batchImportExecutor.close();
+      closing = new Promise((complete, reject) => {
+        server.close(async (error) => {
+          try {
+            await Promise.all([discoveryShutdown, versionCaptureShutdown, keywordShutdown, batchImportShutdown]);
+            activityWrites.close();
+            store.close();
+            if (error && error.code !== 'ERR_SERVER_NOT_RUNNING') reject(error);
+            else complete();
+          } catch (storageError) { reject(storageError); }
+        });
+      });
+    }
+    return closing;
+  }
+  return { server, close };
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const { server, close } = createMonAppServer();
+  const port = Number(process.env.PORT ?? 4173);
+  const host = process.env.HOST ?? '127.0.0.1';
+  server.listen(port, host, () => console.log(`MonApp · http://${host}:${server.address().port}`));
+  for (const signal of ['SIGINT', 'SIGTERM']) {
+    process.once(signal, () => close().catch(() => { process.exitCode = 1; }));
+  }
+}

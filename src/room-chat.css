@@ -1,0 +1,13 @@
+.room-chat { display: flex; flex: 1; min-height: 0; flex-direction: column; }
+.room-chat-history { flex: 1; min-height: 0; overflow: auto; overflow-anchor: none; overscroll-behavior: contain; padding: 10px 12px; scrollbar-width: thin; }
+.room-chat-scope, .room-chat-problem { margin: 8px 12px 0; padding: 8px 10px; border: 1px solid #dce7f4; border-radius: 8px; background: #f4f8fe; color: #465d72; font-size: 12px; }
+.room-chat-problem p { margin: 0; }
+.room-chat-earlier, .room-chat-latest { display: block; align-self: center; margin: 3px auto 9px; }
+.room-chat-messages { display: flex; flex-direction: column; gap: 9px; margin: 0; padding: 0; list-style: none; }
+.room-chat-message { align-self: flex-start; max-width: 94%; min-width: 0; padding: 7px 10px; border: 1px solid #e0eaf3; border-radius: 10px 10px 10px 3px; background: #f6f9fd; }
+.room-chat-message[data-own='true'] { align-self: flex-end; border-color: #dce9fa; border-radius: 10px 10px 3px 10px; background: #edf5ff; }
+.room-chat-message > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 9px; }
+.room-chat-message strong { color: #29465d; font-size: 12px; overflow-wrap: anywhere; }
+.room-chat-message time { color: #50687c; font-size: 11px; }
+.room-chat-message p { margin: 3px 0 0; color: #263d51; font-size: 13px; line-height: 1.42; overflow-wrap: anywhere; white-space: pre-wrap; }
+.room-chat-compose .form-error { margin: 0; }

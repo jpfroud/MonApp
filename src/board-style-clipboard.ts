@@ -1,0 +1,61 @@
+import { boardBackgrounds, defaultBoardBackground, type BoardBackground } from './board-background.ts';
+import { bpmnObjectGeometry } from './bpmn-shape.ts';
+import { objectBodyFill, renderedLabelColor, textStyle } from './canvas-object-style.ts';
+import type { BoardObject } from './model';
+
+const labelFields = ['fontSize', 'fontWeight', 'fontStyle', 'textAlign', 'textColor', 'opacity'] as const;
+const shapeFields = ['fill', 'stroke', 'strokeWidth'] as const;
+type LabelStyle = Required<Pick<BoardObject, typeof labelFields[number]>>;
+type ShapeStyle = Required<Pick<BoardObject, typeof shapeFields[number]>>;
+type StyleValues = LabelStyle & ShapeStyle;
+
+export type BoardObjectStyle = Readonly<LabelStyle & ({ kind: 'text' } | { kind: 'shape' } & ShapeStyle)>;
+export type BoardStylePatch = Partial<StyleValues>;
+
+export function copyBoardObjectStyle(source: BoardObject, background: BoardBackground = defaultBoardBackground): BoardObjectStyle | null {
+  const shape = source.type === 'rect' || source.type === 'ellipse';
+  if (!shape && source.type !== 'text') return null;
+  const bpmn = shape ? bpmnObjectGeometry(source) : undefined;
+  const appearance = boardBackgrounds[background];
+  const onBoardSurface = source.type === 'text' || (bpmn !== undefined && bpmn.outline !== 'rounded-rectangle');
+  const surfaceInk = onBoardSurface && 'ink' in appearance ? appearance.ink : undefined;
+  const { fontSize, fontWeight, fontStyle, textAlign, textColor } = textStyle(source, bpmn !== undefined);
+  const label: LabelStyle = {
+    fontSize, fontWeight: fontWeight === 700 ? 'bold' : 'normal', fontStyle, textAlign,
+    textColor: renderedLabelColor(source, textColor, surfaceInk), opacity: source.opacity ?? 1,
+  };
+  return shape ? {
+    kind: 'shape', ...label, fill: objectBodyFill(source),
+    stroke: source.stroke ?? source.color ?? '#8065e9', strokeWidth: source.strokeWidth ?? 1.8,
+  } : { kind: 'text', ...label };
+}
+
+function colorKey(color: string): string {
+  const value = color.trim();
+  if (!/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/iu.test(value)) return value;
+  const hex = value.toLowerCase();
+  const expanded = hex.length <= 5 ? hex.replace(/([0-9a-f])/gu, '$1$1') : hex;
+  return expanded.length === 9 && expanded.endsWith('ff') ? expanded.slice(0, 7) : expanded;
+}
+
+function addStyleChanges<K extends keyof StyleValues>(patch: BoardStylePatch,
+  sample: Pick<StyleValues, K>, current: Pick<StyleValues, K>, fields: readonly K[]) {
+  for (const field of fields) {
+    const before = current[field];
+    const after = sample[field];
+    if (before === after) continue;
+    if ((field === 'textColor' || field === 'fill' || field === 'stroke') && typeof before === 'string'
+      && typeof after === 'string' && colorKey(before) === colorKey(after)) continue;
+    patch[field] = after;
+  }
+}
+
+export function boardStylePatch(sample: BoardObjectStyle, target: BoardObject,
+  background: BoardBackground = defaultBoardBackground): BoardStylePatch | null {
+  const current = copyBoardObjectStyle(target, background);
+  if (!current) return null;
+  const patch: BoardStylePatch = {};
+  addStyleChanges(patch, sample, current, labelFields);
+  if (sample.kind === 'shape' && current.kind === 'shape') addStyleChanges(patch, sample, current, shapeFields);
+  return Object.keys(patch).length ? patch : null;
+}

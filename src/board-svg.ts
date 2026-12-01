@@ -1,0 +1,373 @@
+import type { BoardObject, Point } from './model';
+import { chartSectorPath, chartStyle, layoutBoardChart } from './board-chart-geometry';
+import { readBoardChart } from './board-chart-view';
+import { documentPreviewStyle, layoutDocumentPreview } from './board-document-preview';
+import { bpmnObjectGeometry, isBpmnShape, type BpmnGeometry } from './bpmn-shape.ts';
+import { codeBlockColors, codeBlockMetrics, layoutCodeBlock } from './code-block';
+import { resolveCardMirror } from './card-mirrors.ts';
+import { connectionGeometry, connectionLabelArea, connectionLabelBackground, connectionLabelStyle, connectionVisualBounds, isConnectionLine, layoutConnectionLabel } from './connection-line';
+import { deriveMindMapBranches } from './mind-map';
+import { shapeTextAreas, shapeVertices } from './shape-geometry';
+import { stickyTagBadge, stickyTagBadgeStyle } from './sticky-tag-badge';
+import { parseTableText } from './table';
+import { videoTileColors, videoTileLayout } from './board-video-tile';
+
+type Box = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;
+type Label = { size: number; weight: number; color: string; leading: number; align?: BoardObject['textAlign'] };
+type Scene = {
+  include: (box: Box) => void;
+  clip: (box: Box, radius?: number) => string;
+  measure: CanvasRenderingContext2D | null;
+  hasShadow: boolean;
+};
+
+const fontFamily = 'Inter, Segoe UI, sans-serif';
+const ink = '#29263d';
+const rasterUrl = /^data:image\/(png|jpeg|gif|webp|avif);base64,([a-z0-9+/]+={0,2})$/i;
+const paintValue = /^(?:#[\da-f]{3,4}|#[\da-f]{6}|#[\da-f]{8}|[a-z]+|(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([\da-z.%+,/\s-]+\))$/i;
+const maxBytes = 32 * 1024 ** 2;
+
+function xml(text: string) {
+  return text.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/gu, '\uFFFD')
+    .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;').replaceAll("'", '&apos;');
+}
+
+function n(value: number) {
+  if (!Number.isFinite(value)) throw new Error('Une coordonnée du tableau empêche l’export SVG.');
+  return Number(value.toFixed(4));
+}
+
+function paint(value: string | undefined, fallback: string) {
+  const color = value?.trim().replace(/\s+/g, ' ');
+  return color && paintValue.test(color) ? color : fallback;
+}
+
+function rasterSource(value?: string) {
+  if (!value || value.length > 750_000) return undefined;
+  const match = rasterUrl.exec(value);
+  if (!match) return undefined;
+  try {
+    // Reject non-raster data with a misleading image MIME type.
+    const bytes = atob(match[2].slice(0, 32));
+    switch (match[1].toLowerCase()) {
+      case 'png': return bytes.startsWith('\x89PNG\r\n\x1a\n') ? value : undefined;
+      case 'jpeg': return bytes.startsWith('\xff\xd8\xff') ? value : undefined;
+      case 'gif': return /^GIF8[79]a/.test(bytes) ? value : undefined;
+      case 'webp': return bytes.startsWith('RIFF') && bytes.slice(8, 12) === 'WEBP' ? value : undefined;
+      case 'avif': return bytes.slice(4, 8) === 'ftyp' ? value : undefined;
+    }
+  } catch {
+    return undefined;
+  }
+}
+
+function rect(box: Box, radius = 0) {
+  const { x, y, w, h } = box;
+  return `x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}"${radius ? ` rx="${n(Math.min(radius, w / 2, h / 2))}"` : ''}`;
+}
+
+function shapeElement(object: BoardObject, attrs: string) {
+  const shape = object.shape ?? (object.type === 'ellipse' ? 'ellipse' : 'rounded-rectangle');
+  const { x, y, w, h } = object;
+  if (shape === 'ellipse') return `<ellipse cx="${n(x + w / 2)}" cy="${n(y + h / 2)}" rx="${n(w / 2)}" ry="${n(h / 2)}" ${attrs}/>`;
+  const points = isBpmnShape(shape) ? undefined : shapeVertices[shape];
+  if (points) return `<polygon points="${points.map(([px, py]) => `${n(x + px * w)},${n(y + py * h)}`).join(' ')}" ${attrs}/>`;
+  return `<rect ${rect(object, shape === 'rounded-rectangle' ? 10 : 0)} ${attrs}/>`;
+}
+
+function bpmnElement({ body, center, outline, radius, strokeFactor, markers }: BpmnGeometry, fill: string, stroke: string, width: number) {
+  const attrs = `fill="${fill}"${width ? ` stroke="${stroke}" stroke-width="${n(width * strokeFactor)}"` : ''}`;
+  let bodyMarkup: string;
+  if (outline === 'ellipse') {
+    bodyMarkup = `<ellipse cx="${n(center.x)}" cy="${n(center.y)}" rx="${n(body.w / 2)}" ry="${n(body.h / 2)}" ${attrs}/>`;
+  } else if (outline === 'diamond') {
+    const points = `${n(center.x)},${n(body.y)} ${n(body.x + body.w)},${n(center.y)} ${n(center.x)},${n(body.y + body.h)} ${n(body.x)},${n(center.y)}`;
+    bodyMarkup = `<polygon points="${points}" ${attrs}/>`;
+  } else bodyMarkup = `<rect ${rect(body, radius)} ${attrs}/>`;
+  if (!width) return bodyMarkup;
+  const marks = markers.map(marker => {
+    const style = `fill="none" stroke="${stroke}" stroke-width="${n(width * marker.strokeFactor)}"`;
+    if (marker.kind === 'ellipse') {
+      return `<ellipse cx="${n(marker.cx)}" cy="${n(marker.cy)}" rx="${n(marker.rx)}" ry="${n(marker.ry)}" ${style}/>`;
+    }
+    const points = marker.points.map(point => `${n(point.x)},${n(point.y)}`).join(' ');
+    return `<polyline points="${points}" ${style}/>`;
+  }).join('');
+  return bodyMarkup + marks;
+}
+
+function pointAt(object: Box, local: Point): Point {
+  return { x: object.x + local.x, y: object.y + local.y };
+}
+
+function pathData(paths: readonly (readonly Point[])[]) {
+  return paths.map(points => points.map(({ x, y }, i) => `${i === 0 ? 'M' : 'L'} ${n(x)} ${n(y)}`).join(' ')).join(' ');
+}
+
+function penPath(object: BoardObject) {
+  const path = object.points?.map(point => pointAt(object, point)) ?? [];
+  if (path.length === 1) path.push({ x: path[0].x + 0.1, y: path[0].y });
+  return path;
+}
+
+function connectionMarkup({ path, heads, dash }: ReturnType<typeof connectionGeometry>, stroke: string, width: number) {
+  let route: string;
+  if (path.kind === 'curve') {
+    const [start, ...points] = path.points;
+    route = `M ${n(start.x)} ${n(start.y)} C ${points.map(({ x, y }) => `${n(x)} ${n(y)}`).join(' ')}`;
+  } else route = pathData([path.points]);
+  const arrows = pathData(heads);
+  const style = `fill="none" stroke="${stroke}" stroke-width="${width}"`;
+  if (!dash.length) return `<path d="${arrows ? `${route} ${arrows}` : route}" ${style}/>`;
+  return `<path d="${route}" ${style} stroke-dasharray="${dash.map(n).join(' ')}"/>`
+    + (arrows ? `<path d="${arrows}" ${style}/>` : '');
+}
+
+function connectionLabel(scene: Scene, object: BoardObject, start: Point, end: Point, loopRight?: number, labelCenter?: Point) {
+  const area = connectionLabelArea(object, start, end, 1, loopRight, labelCenter);
+  if (!area) return '';
+  const { italic, weight, size, color } = connectionLabelStyle(object);
+  if (scene.measure) scene.measure.font = `${italic} ${weight} ${size}px ${fontFamily}`;
+  const label = layoutConnectionLabel(area, text => scene.measure?.measureText(text).width ?? Array.from(text).length * size * 0.55);
+  if (!label) return '';
+  return `<rect ${rect(label, 5)} fill="${connectionLabelBackground}"/>`
+    + `<text x="${n(label.center.x)}" y="${n(label.center.y)}" dominant-baseline="central" text-anchor="middle" font-family="${fontFamily}" font-size="${n(size)}" font-weight="${weight}" font-style="${italic}" fill="${paint(color, ink)}">${xml(label.text)}</text>`;
+}
+
+function label(scene: Scene, object: BoardObject, text: string, box: Box, style: Label) {
+  if (!text || style.size <= 0 || box.w <= 0 || box.h <= 0) return '';
+  const italic = object.fontStyle === 'italic' ? 'italic' : 'normal';
+  const align = object.textAlign ?? style.align;
+  const anchor = align === 'center' ? 'middle' : align === 'right' ? 'end' : 'start';
+  const x = n(box.x + (anchor === 'middle' ? box.w / 2 : anchor === 'end' ? box.w : 0));
+  const lines: string[] = [];
+  if (scene.measure) scene.measure.font = `${italic} ${style.weight} ${style.size}px ${fontFamily}`;
+  const width = (value: string) => scene.measure?.measureText(value).width ?? [...value].length * style.size * 0.55;
+  // SVG viewers can apply text-before-edge differently to tspans. Position
+  // each line by its alphabetic baseline before clipping to the label box.
+  const ascent = scene.measure?.measureText('Égj').fontBoundingBoxAscent ?? style.size * 0.9;
+  const maxLines = Math.max(1, Math.ceil(box.h / style.leading));
+  for (const paragraph of text.split(/\r\n?|\n/)) {
+    let line = '';
+    for (const word of paragraph.split(/\s+/)) {
+      const candidate = line ? `${line} ${word}` : word;
+      if (line && width(candidate) > box.w) {
+        lines.push(line);
+        line = word;
+        if (lines.length === maxLines) break;
+      } else {
+        line = candidate;
+      }
+    }
+    if (lines.length === maxLines) break;
+    lines.push(line);
+    if (lines.length === maxLines) break;
+  }
+  const spans = lines.map((line, i) => `<tspan x="${x}" y="${n(box.y + ascent + i * style.leading)}">${xml(line)}</tspan>`).join('');
+  return `<text font-family="${fontFamily}" font-size="${n(style.size)}" font-weight="${style.weight}" font-style="${italic}" text-anchor="${anchor}" fill="${style.color}" clip-path="${scene.clip(box)}">${spans}</text>`;
+}
+
+function objectLabel(scene: Scene, object: BoardObject, text: string, tag?: ReturnType<typeof stickyTagBadge>, bpmnLabel?: Box) {
+  if (!text) return '';
+  const frame = object.type === 'frame';
+  const textOnly = object.type === 'text';
+  const size = object.fontSize ?? (textOnly ? 23 : frame ? 14 : 17);
+  const area = (object.type === 'rect' || object.type === 'ellipse') && object.shape && !isBpmnShape(object.shape) ? shapeTextAreas[object.shape] : undefined;
+  const { x, y, w, h } = object;
+  const box = bpmnLabel ?? (area ? { x: x + area[0] * w, y: y + area[1] * h, w: area[2] * w, h: area[3] * h } : object);
+  const padding = textOnly ? 2 : frame ? 8 : 15;
+  const inset = area || bpmnLabel ? Math.min(padding, box.w * 0.1, box.h * 0.1) : padding;
+  const labelBox = { x: box.x + inset, y: frame ? y - size - 8 : box.y + inset, w: box.w - 2 * inset, h: frame ? size + 4 : box.h - 2 * inset };
+  if (tag) labelBox.h = tag.y - labelBox.y - 3;
+  if (frame && size > 0 && labelBox.w > 0) scene.include(labelBox);
+  return label(scene, object, text, labelBox, {
+    size,
+    weight: object.fontWeight === 'bold' ? 700 : frame ? 650 : 550,
+    color: paint(object.textColor, textOnly ? paint(object.color, ink) : frame ? '#676581' : ink),
+    leading: size * 1.35,
+    align: bpmnLabel ? 'center' : undefined,
+  });
+}
+
+function table(scene: Scene, object: BoardObject, stroke: string, strokeWidth: number) {
+  const rows = parseTableText(object.text);
+  const columns = rows[0].length;
+  const { x, y, w, h } = object;
+  const cellW = w / columns;
+  const cellH = h / rows.length;
+  const lines: Point[][] = [];
+  for (let column = 1; column < columns; column++) lines.push([{ x: x + column * cellW, y }, { x: x + column * cellW, y: y + h }]);
+  for (let row = 1; row < rows.length; row++) lines.push([{ x, y: y + row * cellH }, { x: x + w, y: y + row * cellH }]);
+  const padding = Math.min(8, cellH * 0.17, cellW * 0.1);
+  const size = Math.min(object.fontSize ?? 15, cellH - padding * 2);
+  const color = paint(object.textColor, ink);
+  const cells = rows.map((row, i) => row.map((text, j) => label(scene, object, text, {
+    x: x + j * cellW + padding, y: y + i * cellH + padding, w: cellW - padding * 2, h: cellH - padding * 2,
+  }, { size, weight: object.fontWeight === 'bold' ? 700 : i === 0 ? 675 : 500, color, leading: size * 1.26 })).join('')).join('');
+  const grid = lines.length ? `<path d="${pathData(lines)}" fill="none" stroke="${stroke}" stroke-width="${n(strokeWidth || 1)}"/>` : '';
+  return grid + cells;
+}
+
+function codeBlock(scene: Scene, object: BoardObject) {
+  const layout = layoutCodeBlock(object.text, object);
+  if (!layout) return '';
+  const { header, textClip, label, lineNumberX, lines } = layout;
+  const { radius, fontFamily, fontSize, headerFontSize } = codeBlockMetrics;
+  const { surface, header: headerFill, border, muted, text, label: labelFill } = codeBlockColors;
+  const outerClip = scene.clip(object, radius);
+  const chrome = `<rect ${rect(object, radius)} fill="${surface}"/>`
+    + `<rect ${rect(header)} fill="${headerFill}"/>`
+    + `<text x="${n(label.x)}" y="${n(label.baseline)}" font-family="${xml(fontFamily)}" font-size="${headerFontSize}" font-weight="600" fill="${labelFill}">Bloc de code</text>`;
+  const outline = `<rect ${rect(object, radius)} fill="none" stroke="${border}"/>`;
+  if (!lines.length) return `<g clip-path="${outerClip}">${chrome}</g>${outline}`;
+  const numbers = lines.map(line => `<tspan x="${n(lineNumberX)}" y="${n(line.baseline)}">${line.number}</tspan>`).join('');
+  const source = lines.map(line => `<tspan x="${n(textClip.x)}" y="${n(line.baseline)}">${xml(line.text)}</tspan>`).join('');
+  return `<g clip-path="${outerClip}">${chrome}`
+    + `<g font-family="${xml(fontFamily)}" font-size="${fontSize}">`
+    + `<text text-anchor="end" fill="${muted}">${numbers}</text>`
+    + `<text xml:space="preserve" fill="${text}" clip-path="${scene.clip(textClip)}">${source}</text>`
+    + `</g></g>${outline}`;
+}
+
+function documentPreview(scene: Scene, object: BoardObject) {
+  const { paper, border, radius } = documentPreviewStyle;
+  const surface = `<rect ${rect(object, radius)} fill="${paper}" stroke="${border}"/>`;
+  const { clip, lines } = layoutDocumentPreview(object);
+  if (!lines.length) return surface;
+  const content = lines.map(line => `<text x="${n(line.x)}" y="${n(line.y)}" font-size="${line.size}" font-weight="${line.weight}" fill="${line.color}">${xml(line.text)}</text>`).join('');
+  return `${surface}<g clip-path="${scene.clip(clip)}" font-family="${fontFamily}">${content}</g>`;
+}
+
+function chartPreview(scene: Scene, object: BoardObject) {
+  const { paper, border, radius } = chartStyle;
+  const surface = `<rect ${rect(object, radius)} fill="${paper}" stroke="${border}"/>`;
+  const chart = readBoardChart(object);
+  if (!chart || object.w <= 0 || object.h <= 0) return surface;
+  const layout = layoutBoardChart(chart, object);
+  const lines = layout.strokes.map(item => `<path d="${pathData([item.points])}" fill="none" stroke="${item.color}" stroke-width="${item.width}" stroke-linejoin="round"/>`).join('');
+  const bars = layout.rects.map(item => `<rect ${rect(item)} fill="${item.color}"/>`).join('');
+  const slices = layout.sectors.map(item => `<path d="${chartSectorPath(item)}" fill="${item.color}"/>`).join('');
+  const dots = layout.dots.map(item => `<circle cx="${n(item.x)}" cy="${n(item.y)}" r="${item.r}" fill="${item.color}"/>`).join('');
+  const labels = layout.texts.map(item => `<text x="${n(item.x)}" y="${n(item.y)}" text-anchor="${item.align === 'right' ? 'end' : item.align === 'center' ? 'middle' : 'start'}" font-size="${item.size}" font-weight="${item.weight ?? 500}" fill="${item.color}">${xml(item.text)}</text>`).join('');
+  return `${surface}<g clip-path="${scene.clip(object, radius)}" font-family="${fontFamily}">${lines}${bars}${slices}${dots}${labels}</g>`;
+}
+
+function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObject>) {
+  const object = item.type === 'card' ? resolveCardMirror(item, index) : item;
+  const { type } = object;
+  const line = isConnectionLine(object);
+  const pen = type === 'pen';
+  const frame = type === 'frame';
+  const sticky = type === 'sticky';
+  const shape = type === 'rect' || type === 'ellipse';
+  const bpmn = shape ? bpmnObjectGeometry(object) : undefined;
+  const strokeWidth = object.strokeWidth ?? (line || pen ? 2.5 : sticky || frame ? 1 : 1.8);
+  const defaultStroke = frame ? '#cfd2e4' : sticky ? '#25244614'
+    : type === 'card' || type === 'table' || type === 'image' ? '#d7d9e9' : paint(object.color, '#8065e9');
+  const stroke = paint(object.stroke, defaultStroke);
+  const width = n(Math.max(strokeWidth, 0));
+  let content = '';
+  if (!line) scene.include(object);
+  if (line) {
+    const geometry = connectionGeometry(object, index);
+    scene.include(connectionVisualBounds(object, geometry));
+    if (width) content = connectionMarkup(geometry, stroke, width);
+    content += connectionLabel(scene, object, geometry.start, geometry.end, geometry.loopRight, geometry.labelCenter);
+  } else if (pen) {
+    const points = penPath(object);
+    for (const { x, y } of points) scene.include({ x, y, w: 0, h: 0 });
+    if (points.length && width) content = `<path d="${pathData([points])}" fill="none" stroke="${stroke}" stroke-width="${width}"/>`;
+  } else if (type === 'code') {
+    content = codeBlock(scene, object);
+  } else if (type === 'document') {
+    content = documentPreview(scene, object);
+  } else if (type === 'chart') {
+    content = chartPreview(scene, object);
+  } else if (type === 'video' && object.w > 0 && object.h > 0) {
+    const { radius, fontSize, disc, center, play, label, labelBaseline, labelWidth } = videoTileLayout(object);
+    const outline = width ? ` stroke="${paint(object.stroke, videoTileColors.border)}" stroke-width="${width}"` : '';
+    const fill = paint(object.fill, videoTileColors.surface);
+    const ink = paint(object.textColor, videoTileColors.label);
+    const labelClip = scene.clip({ x: center.x - labelWidth / 2, y: labelBaseline - fontSize, w: labelWidth, h: fontSize * 1.3 });
+    content = `<rect ${rect(object, radius)} fill="${fill}"${outline}/>`
+      + `<circle cx="${n(center.x)}" cy="${n(center.y)}" r="${n(disc)}" fill="${videoTileColors.disc}"/>`
+      + `<path d="${pathData([play])} Z" fill="${videoTileColors.play}"/>`
+      + `<text x="${n(center.x)}" y="${n(labelBaseline)}" clip-path="${labelClip}" text-anchor="middle" font-family="${fontFamily}" font-size="${n(fontSize)}" font-weight="600" fill="${ink}">${xml(label)}</text>`;
+  } else {
+    const source = type === 'image' ? rasterSource(object.url) : undefined;
+    const tag = sticky ? stickyTagBadge(object) : null;
+    if (type !== 'text') {
+      const fill = paint(object.fill, sticky ? paint(object.color, '#fff1a5') : frame ? '#ffffffc9' : '#fff');
+      const shadow = (sticky || type === 'card') && object.w >= 55;
+      scene.hasShadow ||= shadow;
+      const attrs = `fill="${fill}"${width ? ` stroke="${stroke}" stroke-width="${width}"` : ''}${shadow ? ' filter="url(#board-shadow)"' : ''}`;
+      if (bpmn) content = bpmnElement(bpmn, fill, stroke, Math.max(0, strokeWidth));
+      else content = shape ? shapeElement(object, attrs) : `<rect ${rect(object, sticky ? 7 : frame ? 8 : 10)} ${attrs}/>`;
+    }
+    if (source) {
+      const alternative = object.imageAlt === '' ? ' aria-hidden="true"'
+        : object.imageAlt ? ` role="img" aria-label="${xml(object.imageAlt)}"` : '';
+      content += `<image ${rect(object)} clip-path="${scene.clip(object, 10)}" preserveAspectRatio="xMidYMid meet" xlink:href="${source}"${alternative}/>`;
+    }
+    content += type === 'table' ? table(scene, object, stroke, width)
+      : objectLabel(scene, object, object.text || (type === 'image' && !source ? 'Image non intégrée' : ''), tag, bpmn?.label);
+    if (tag) {
+      const style = stickyTagBadgeStyle;
+      const styleAttrs = `y="${n(tag.y + tag.h / 2)}" dominant-baseline="central" font-family="${fontFamily}" font-size="${style.size}" font-weight="650" fill="${style.ink}"`;
+      content += `<rect ${rect(tag, 5)} fill="${style.fill}"/>`;
+      content += `<text x="${n(tag.x + 7)}" ${styleAttrs} clip-path="${scene.clip({ x: tag.x + 6, y: tag.y, w: tag.labelWidth + 1, h: tag.h })}">${xml(tag.label)}</text>`;
+      if (tag.count) content += `<text x="${n(tag.x + tag.w - 7)}" text-anchor="end" ${styleAttrs}>${tag.count}</text>`;
+    }
+  }
+  const opacity = n(Math.min(1, Math.max(0, object.opacity ?? 1)));
+  return content && (opacity === 1 ? content : `<g opacity="${opacity}">${content}</g>`);
+}
+
+type BoardSvgOptions = { area?: Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>; referenceScene?: readonly BoardObject[] };
+
+export function renderBoardSvg(objects: BoardObject[], { area, referenceScene = objects }: BoardSvgOptions = {}): Blob {
+  if (area && (![area.x, area.y, area.w, area.h].every(Number.isFinite) || area.w <= 0 || area.h <= 0)) {
+    throw new Error('La zone à exporter en SVG est invalide.');
+  }
+  let left = objects.length ? Infinity : 0;
+  let top = left;
+  let right = objects.length ? -Infinity : 640;
+  let bottom = objects.length ? -Infinity : 360;
+  const definitions: string[] = [];
+  let totalLength = 0;
+  const limitError = 'L’export SVG dépasse 32 Mio. Réduisez le contenu du tableau.';
+  function bounded(markup: string) {
+    totalLength += markup.length;
+    if (totalLength > maxBytes) throw new Error(limitError);
+    return markup;
+  }
+  const scene: Scene = {
+    include: ({ x, y, w, h }) => {
+      left = Math.min(left, x);
+      top = Math.min(top, y);
+      right = Math.max(right, x + w);
+      bottom = Math.max(bottom, y + h);
+    },
+    clip: (box, radius) => {
+      const id = `board-clip-${definitions.length}`;
+      definitions.push(bounded(`<clipPath id="${id}" clipPathUnits="userSpaceOnUse"><rect ${rect(box, radius)}/></clipPath>`));
+      return `url(#${id})`;
+    },
+    measure: typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d'),
+    hasShadow: false,
+  };
+  const index = new Map(referenceScene.map(object => [object.id, object]));
+  const branches = deriveMindMapBranches(objects).map(branch => ({ ...branch, layer: Number.MIN_SAFE_INTEGER }));
+  const ordered = [...objects, ...branches].sort((a, b) => Number(b.type === 'frame') - Number(a.type === 'frame') || (a.layer ?? 0) - (b.layer ?? 0));
+  const content = ordered.map(object => bounded(drawObject(scene, object, index)));
+  if (scene.hasShadow) {
+    definitions.push('<filter id="board-shadow" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="5" stdDeviation="6.5" flood-color="#343654" flood-opacity="0.098"/></filter>');
+  }
+  const box = area ?? { x: left - 32, y: top - 32, w: right - left + 64, h: bottom - top + 64 };
+  const scale = Math.min(1, 4096 / Math.max(box.w, box.h));
+  const header = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${n(Math.max(1, box.w * scale))}" height="${n(Math.max(1, box.h * scale))}" viewBox="${n(box.x)} ${n(box.y)} ${n(box.w)} ${n(box.h)}"${area ? ' overflow="hidden"' : ''} stroke-linecap="round" stroke-linejoin="round">`;
+  const svg = new Blob([header, '<defs>', ...definitions, '</defs>', `<rect ${rect(box)} fill="#fff"/>`, ...content, '</svg>'], { type: 'image/svg+xml' });
+  if (svg.size > maxBytes) throw new Error(limitError);
+  return svg;
+}

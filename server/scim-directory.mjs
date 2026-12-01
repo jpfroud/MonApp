@@ -1,0 +1,165 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { ScimError } from './scim-protocol.mjs';
+
+export const scimDirectorySchema = `
+  CREATE TABLE IF NOT EXISTS scim_directories (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id),
+    oidc_issuer TEXT
+  ) STRICT, WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS scim_directory_users (
+    user_id TEXT PRIMARY KEY REFERENCES users(id),
+    directory_id TEXT NOT NULL REFERENCES scim_directories(id),
+    external_id TEXT,
+    active INTEGER NOT NULL CHECK (active IN (0, 1)),
+    created_at TEXT NOT NULL,
+    last_modified TEXT NOT NULL,
+    UNIQUE (directory_id, external_id),
+    UNIQUE (directory_id, user_id)
+  ) STRICT, WITHOUT ROWID;
+  CREATE TRIGGER IF NOT EXISTS scim_active_user_session
+    BEFORE INSERT ON sessions
+    WHEN EXISTS (SELECT 1 FROM scim_directory_users WHERE user_id = NEW.user_id AND active = 0)
+    BEGIN
+      SELECT RAISE(ABORT, 'SCIM account is suspended');
+    END;
+  CREATE TABLE IF NOT EXISTS scim_directory_audit (
+    ordinal INTEGER PRIMARY KEY AUTOINCREMENT,
+    directory_id TEXT NOT NULL,
+    subject_user_id TEXT NOT NULL,
+    type TEXT NOT NULL CHECK (type IN ('scim.user.created', 'scim.user.suspended', 'scim.user.reactivated', 'scim.user.name_changed')),
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (directory_id, subject_user_id) REFERENCES scim_directory_users(directory_id, user_id)
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS scim_directory_audit_by_directory ON scim_directory_audit(directory_id, ordinal DESC);
+`;
+
+const auditRetention = 10_000;
+const missingUser = () => new ScimError(404, undefined, 'Utilisateur d’annuaire introuvable.');
+const missingOrganization = () => new ScimError(404, undefined, 'Organisation d’annuaire introuvable.');
+const duplicateIdentity = () => new ScimError(409, 'uniqueness', 'Un identifiant de cet utilisateur est déjà utilisé.');
+const subject = /^[\x20-\x7e]{1,255}$/;
+
+const summary = ({ user_id, email, name, external_id, active, created_at, last_modified }) => ({
+  id: user_id, userName: email, displayName: name, externalId: external_id,
+  active: Boolean(active), createdAt: created_at, lastModified: last_modified,
+});
+
+export function createScimDirectory(db, { transaction, enrollOrganizationMember, revokeOwnedVisitorLinks, eraseBoardLocalDataKeys }) {
+  const scoped = `FROM scim_directory_users s JOIN scim_directories d ON d.id = s.directory_id
+    JOIN users u ON u.id = s.user_id
+    WHERE d.id = $directoryId AND d.organization_id = $organizationId AND d.oidc_issuer IS $issuer`;
+  const projection = 's.user_id, u.email, u.name, s.external_id, s.active, s.created_at, s.last_modified';
+  const filter = `AND ($attribute IS NULL OR ($attribute = 'userName' AND u.email = $value)
+    OR ($attribute = 'externalId' AND s.external_id = $value))`;
+  const statement = Object.fromEntries(Object.entries({
+    organization: 'SELECT 1 FROM organizations WHERE id = ?',
+    directory: `SELECT 1 FROM scim_directories WHERE id = $directoryId AND organization_id = $organizationId AND oidc_issuer IS $issuer`,
+    addDirectory: 'INSERT INTO scim_directories (id, organization_id, oidc_issuer) VALUES (?, ?, ?) ON CONFLICT (id) DO NOTHING',
+    read: `SELECT ${projection} ${scoped} AND s.user_id = $id`,
+    total: `SELECT count(*) AS totalResults ${scoped} ${filter}`,
+    page: `SELECT ${projection} ${scoped} ${filter} ORDER BY u.email, s.user_id LIMIT $count OFFSET $offset`,
+    managed: 'SELECT active FROM scim_directory_users WHERE user_id = ?',
+    addUser: 'INSERT INTO users (id, name, email, password_hash) VALUES (?, ?, ?, ?) ON CONFLICT (email) DO NOTHING',
+    addManaged: `INSERT INTO scim_directory_users (user_id, directory_id, external_id, active, created_at, last_modified)
+      VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (directory_id, external_id) DO NOTHING`,
+    addIdentity: `INSERT INTO oidc_identities (issuer, subject, user_id, linked_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT (issuer, subject) DO NOTHING`,
+    rename: 'UPDATE users SET name = ? WHERE id = ?',
+    update: 'UPDATE scim_directory_users SET active = ?, last_modified = ? WHERE user_id = ?',
+    endSessions: 'DELETE FROM sessions WHERE user_id = ? RETURNING token_hash',
+    eraseDraftKey: 'DELETE FROM user_draft_keys WHERE user_id = ?',
+    eraseDraftScopes: 'DELETE FROM board_draft_scopes WHERE user_id = ?',
+    issueDraftScopes: `INSERT INTO board_draft_scopes (board_id, user_id, draft_scope)
+      SELECT m.board_id, m.user_id, lower(hex(randomblob(16))) FROM board_members m JOIN boards b ON b.id = m.board_id
+      WHERE m.user_id = ? AND m.role IN ('owner', 'editor') AND b.archived = 0`,
+    audit: 'INSERT INTO scim_directory_audit (directory_id, subject_user_id, type, created_at) VALUES (?, ?, ?, ?)',
+    trimAudit: `DELETE FROM scim_directory_audit WHERE directory_id = ? AND ordinal < (
+      SELECT ordinal FROM scim_directory_audit WHERE directory_id = ? ORDER BY ordinal DESC LIMIT 1 OFFSET ?
+    )`,
+  }).map(([name, sql]) => [name, db.prepare(sql)]));
+
+  const scope = ({ id, organizationId, oidcIssuer }) => ({ directoryId: id, organizationId, issuer: oidcIssuer });
+
+  function user(directory, id) {
+    const row = statement.read.get({ ...scope(directory), id });
+    if (!row) throw missingUser();
+    return summary(row);
+  }
+
+  function record(directoryId, userId, type, time) {
+    statement.audit.run(directoryId, userId, type, time);
+    statement.trimAudit.run(directoryId, directoryId, auditRetention - 1);
+  }
+
+  function ensure(directory) {
+    if (!statement.organization.get(directory.organizationId)) throw missingOrganization();
+    statement.addDirectory.run(directory.id, directory.organizationId, directory.oidcIssuer);
+    if (!statement.directory.get(scope(directory))) throw duplicateIdentity();
+  }
+
+  return {
+    ensure,
+    read: user,
+    list(directory, { startIndex, count, filter }) {
+      return transaction(() => {
+        const params = { ...scope(directory), attribute: filter?.attribute ?? null, value: filter?.value ?? null };
+        const { totalResults } = statement.total.get(params);
+        const rows = count === 0 ? [] : statement.page.all({ ...params, count, offset: startIndex - 1 }).map(summary);
+        return { totalResults, rows };
+      }, 'DEFERRED');
+    },
+    create(directory, { userName, displayName, externalId, active }) {
+      if (directory.oidcIssuer !== null && (typeof externalId !== 'string' || !subject.test(externalId))) {
+        throw new ScimError(400, 'invalidValue', 'Un identifiant externe OIDC valide est requis.');
+      }
+      return transaction(() => {
+        ensure(directory);
+        const id = randomUUID();
+        const time = new Date().toISOString();
+        const passwordHash = `${randomBytes(16).toString('hex')}:${randomBytes(64).toString('hex')}`;
+        if (!statement.addUser.run(id, displayName, userName, passwordHash).changes
+          || !statement.addManaged.run(id, directory.id, externalId, Number(active), time, time).changes
+          || (directory.oidcIssuer !== null && !statement.addIdentity.run(directory.oidcIssuer, externalId, id, time).changes)) {
+          throw duplicateIdentity();
+        }
+        enrollOrganizationMember(directory.organizationId, id);
+        record(directory.id, id, 'scim.user.created', time);
+        return user(directory, id);
+      });
+    },
+    patch(directory, id, changes) {
+      return transaction(() => {
+        const row = user(directory, id);
+        const { displayName = row.displayName, active = row.active } = changes;
+        const renamed = displayName !== row.displayName;
+        const statusChanged = active !== row.active;
+        if (!renamed && !statusChanged) return { row, endedSessionHashes: [] };
+        let endedSessionHashes = [];
+        const lastModified = new Date(Math.max(Date.now(), Date.parse(row.lastModified) + 1)).toISOString();
+        statement.update.run(Number(active), lastModified, id);
+        if (renamed) {
+          statement.rename.run(displayName, id);
+          record(directory.id, id, 'scim.user.name_changed', lastModified);
+        }
+        if (statusChanged) {
+          statement.eraseDraftScopes.run(id);
+          if (active) {
+            statement.issueDraftScopes.run(id);
+          } else {
+            endedSessionHashes = statement.endSessions.all(id).map(({ token_hash }) => token_hash);
+            statement.eraseDraftKey.run(id);
+            eraseBoardLocalDataKeys?.(id);
+            revokeOwnedVisitorLinks(id);
+          }
+          record(directory.id, id, active ? 'scim.user.reactivated' : 'scim.user.suspended', lastModified);
+        }
+        return { row: { ...row, displayName, active, lastModified }, endedSessionHashes };
+      });
+    },
+    managed(userId) {
+      const row = statement.managed.get(userId);
+      return row ? { active: Boolean(row.active) } : undefined;
+    },
+  };
+}

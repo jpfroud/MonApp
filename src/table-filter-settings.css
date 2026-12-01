@@ -1,0 +1,66 @@
+.table-filter-settings {
+  min-width: 0;
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.table-filter-settings > summary {
+  width: fit-content;
+  max-width: 100%;
+  color: #33495d;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.table-filter-settings > summary:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 3px;
+}
+
+.table-filter-settings-content {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+}
+
+.table-filter-settings-rule {
+  display: grid;
+  gap: 6px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 6px 8px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.table-filter-settings-rule legend {
+  padding-inline: 3px;
+  color: #33495d;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.table-filter-settings-rule .text-button {
+  justify-self: start;
+  font-size: 11px;
+}
+
+.table-filter-settings-rule :is(input, select)[aria-invalid="true"] {
+  border-color: #b54451;
+}
+
+.table-filter-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+  font-size: 11px;
+}
+
+.table-filter-settings-actions .button {
+  min-height: 30px;
+  padding-inline: 8px;
+  font-size: inherit;
+}

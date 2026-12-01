@@ -1,0 +1,175 @@
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import { test } from 'node:test';
+import { encodeBoardChart } from '../../server/board-chart.mjs';
+import { encodeBoardDocument } from '../../server/board-document.mjs';
+
+// Native Node tests resolve the extensionless Vite imports used by the SVG renderer.
+const hook = registerHooks({
+  resolve(specifier, context, nextResolve) {
+    const useSource = ['./table', './mind-map', './connection-line', './sticky-tag-badge', './shape-geometry', './code-block', './board-document-preview', './board-chart-geometry', './board-chart-view', './board-video-tile'].includes(specifier)
+      && context.parentURL?.endsWith('/src/board-svg.ts');
+    return nextResolve(useSource ? `${specifier}.ts` : specifier, context);
+  },
+});
+const { renderBoardSvg } = await import('../../src/board-svg.ts');
+hook.deregister();
+
+const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jvyoAAAAASUVORK5CYII=';
+const object = (type, id, settings = {}) => ({ type, id, x: 0, y: 0, w: 200, h: 100, ...settings });
+
+test('SVG bounds include the full scene and preserve an empty viewport', async () => {
+  const blank = renderBoardSvg([]);
+  assert.equal(blank.type, 'image/svg+xml');
+  assert.match(await blank.text(), /width="704" height="424" viewBox="-32 -32 704 424"/);
+  const wide = await renderBoardSvg([
+    object('rect', 'left', { x: -1e8 }),
+    object('rect', 'right', { x: 1e8 }),
+  ]).text();
+  assert.match(wide, /width="4096" height="1" viewBox="-100000032 -32 200000264 164"/);
+  assert.throws(() => renderBoardSvg([object('rect', 'invalid', { x: NaN })]), /coordonnée/);
+});
+
+test('SVG draws the frame first, then layers, keeping shape geometry and styles', async () => {
+  const svg = await renderBoardSvg([
+    object('card', 'front', { text: 'Carte supérieure', layer: 4 }),
+    object('frame', 'frame', { text: 'Cadre', layer: 100, fontSize: 66 }),
+    object('rect', 'star', { x: 80, y: -50, w: 100, h: 200, shape: 'star', strokeWidth: 4, fill: '#abccdd', stroke: '#155756', opacity: 0.5, layer: -2 }),
+    object('ellipse', 'circle', { w: 80, h: 40, fill: 'rgb(10, 20, 30)' }),
+    object('sticky', 'sticky', { text: 'Note jaune', fill: '#fff1a5', layer: 1 }),
+  ]).text();
+  assert.match(svg, /viewBox="-32 -106 264 288"/);
+  assert.ok(svg.indexOf('Cadre</tspan>') < svg.indexOf('<polygon'));
+  assert.ok(svg.indexOf('<polygon') < svg.indexOf('<ellipse'));
+  assert.ok(svg.indexOf('Note jaune</tspan>') < svg.indexOf('Carte supérieure</tspan>'));
+  assert.match(svg, /<g opacity="0\.5"><polygon points="130,-50 142,18 180,26 152,74 162,150 130,108 98,150 108,74 80,26 118,18" fill="#abccdd" stroke="#155756" stroke-width="4"/);
+  assert.match(svg, /<ellipse cx="40" cy="20" rx="40" ry="20" fill="rgb\(10, 20, 30\)"/);
+  assert.match(svg, /filter="url\(#board-shadow\)"/);
+});
+
+test('SVG resolves connectors to current object centers and renders loose lines and pen strokes', async () => {
+  const svg = await renderBoardSvg([
+    object('connector', 'linked', { fromId: 'one', toId: 'two', points: [{ x: 300, y: 600 }, { x: 600, y: 600 }], stroke: '#007c78' }),
+    object('rect', 'one', { x: -100, y: 50, w: 40, h: 20 }),
+    object('rect', 'two', { x: 500, y: -150, w: 30, h: 40 }),
+    object('line', 'loose', { x: 10, y: 20, points: [{ x: 1, y: 2 }, { x: 10, y: 20 }] }),
+    object('arrow', 'arrow', { x: 100, y: 100, w: 30, h: 0 }),
+    object('pen', 'dot', { x: 50, y: 70, points: [{ x: 12, y: 16 }] }),
+    object('pen', 'path', { x: 15, y: 25, points: [{ x: 0, y: 0 }, { x: 20, y: 30 }, { x: 30, y: 20 }] }),
+  ]).text();
+  assert.match(svg, /d="M -80 60 L 515 -130 M [^"]+ L 515 -130 L [^"]+" fill="none" stroke="#007c78"/);
+  assert.match(svg, /d="M 11 22 L 20 40" fill="none"/);
+  assert.match(svg, /d="M 100 100 L 130 100 M [^"]+ L 130 100 L [^"]+"/);
+  assert.match(svg, /d="M 62 86 L 62\.1 86"/);
+  assert.match(svg, /d="M 15 25 L 35 55 L 45 45"/);
+});
+
+test('SVG keeps French text and table cells editable and permits only safe embedded images', async () => {
+  const svg = await renderBoardSvg([
+    object('text', 'literal', { h: 400, w: 500, text: 'Équipe française 🤝\r\n<script>& "déjà"</script>\u0000\uD800', textAlign: 'right', fontStyle: 'italic', fontWeight: 'bold', textColor: 'url(//exemple.invalid/couleur)' }),
+    object('table', 'grid', { w: 300, h: 100, text: 'monapp-table/1\n[["Équipe","Statut"],["R&D","À lancer"]]' }),
+    object('sticky', 'link', { text: 'Guide', linkUrl: 'https://exemple.invalid/lien' }),
+    object('image', 'inline', { url: png }),
+    object('image', 'remote', { url: 'https://exemple.invalid/image.png' }),
+    object('image', 'active', { url: 'data:image/svg+xml;base64,PHN2Zy8+' }),
+    object('image', 'pretending', { url: 'data:image/png;base64,PHN2Zy8+' }),
+  ]).text();
+  assert.match(svg, /font-weight="700" font-style="italic" text-anchor="end"[^>]+fill="#29263d"/);
+  assert.match(svg, /Équipe française 🤝<\/tspan><tspan [^>]+>&lt;script&gt;&amp; &quot;déjà&quot;&lt;\/script&gt;��<\/tspan>/);
+  assert.match(svg, /<path d="M 150 0 L 150 100 M 0 50 L 300 50"/);
+  for (const cell of ['Équipe', 'Statut', 'R&amp;D', 'À lancer']) assert.ok(svg.includes(`${cell}</tspan>`));
+  assert.equal([...svg.matchAll(/xlink:href="([^"]+)"/g)][0][1], png);
+  assert.equal((svg.match(/<image\b/g) ?? []).length, 1);
+  assert.equal((svg.match(/Image non intégrée/g) ?? []).length, 3);
+  assert.doesNotMatch(svg, /<script|<foreignObject|exemple\.invalid|data:image\/svg\+xml/);
+});
+
+test('SVG rejects an export above the document budget', () => {
+  const nearLimit = png.slice(0, -1).padEnd(749_998, 'A');
+  const images = Array.from({ length: 45 }, (_, i) => object('image', `image-${i}`, { url: nearLimit }));
+  assert.throws(() => renderBoardSvg(images), /32 Mio/);
+});
+
+test('SVG draws a static video tile without embedding the file reference or active markup', async () => {
+  const attachmentId = '8fed2481-324a-431f-8b82-2e6af30c329c';
+  const svg = await renderBoardSvg([object('video', 'tile', { attachmentId, text: 'Écran & <suite>' })]).text();
+  assert.match(svg, /<rect [^>]+fill="#1d2d4b"/u);
+  assert.match(svg, /<circle [^>]+fill="#dfebfd"/u);
+  assert.match(svg, />Écran &amp; &lt;suite&gt;<\/text>/u);
+  assert.ok(!svg.includes(attachmentId));
+  assert.doesNotMatch(svg, /<(video|script|foreignObject)\b/u);
+});
+
+test('SVG code retains whitespace, blank lines and literal markup inside its clip', async () => {
+  const svg = await renderBoardSvg([
+    object('code', 'snippet', { w: 410, h: 122, text: '  let café = 1\n\n\t<élément>&\n    fin' }),
+  ]).text();
+  assert.match(svg, /font-family="ui-monospace, /);
+  assert.match(svg, /xml:space="preserve" fill="#[\da-f]{6}" clip-path="url\(#[^\)]+\)">/u);
+  assert.match(svg, />  let café = 1<\/tspan><tspan[^>]*><\/tspan><tspan[^>]*>    &lt;élément&gt;&amp;<\/tspan><tspan[^>]*>    fin<\/tspan>/u);
+  assert.doesNotMatch(svg, /<élément>/u);
+});
+
+test('SVG chart uses vector marks, numeric axes and literal data labels', async () => {
+  const settings = { w: 490, h: 300 };
+  const title = 'Recettes & charges';
+  const columnChart = encodeBoardChart({ kind: 'bar', title, series: 'Atelier', unit: '€',
+    rows: [{ label: '<Coûts>', value: -3.5 }, { label: 'Ventes', value: 4 }] });
+  const pieChart = encodeBoardChart({ kind: 'pie', title: 'Part unique', series: '', unit: '', rows: [{ label: 'Tout', value: 1 }] });
+  const svg = await renderBoardSvg([object('chart', 'bar', { ...settings, text: columnChart }),
+    object('chart', 'pie', { ...settings, x: 520, text: pieChart })]).text();
+  assert.match(svg, />Recettes &amp; charges<\/text>/u);
+  assert.match(svg, />&lt;Coûts&gt;<\/text>/u);
+  assert.match(svg, />-4<\/text>/u);
+  assert.match(svg, /<rect [^>]+ fill="#0e7770"\/>/u);
+  assert.match(svg, /<path d="M [^"]+ A [^"]+ A [^"]+ Z" fill="#0e7770"/u);
+  assert.doesNotMatch(svg, /<Coûts>|monapp-chart\/|<foreignObject/u);
+});
+
+test('SVG document preview preserves structured line order and escapes the editable content inside its clip', async () => {
+  const text = encodeBoardDocument({ title: 'Réunion & <suite>', blocks: [
+    { id: 'internal-heading', kind: 'heading', text: 'Ordre du jour' },
+    { id: 'internal-body', kind: 'paragraph', text: 'Relire "notes" et <repère>' },
+    { id: 'internal-bullet', kind: 'bullet', text: 'Premier point' },
+    { id: 'internal-done', kind: 'checklist', text: 'Validé', checked: true },
+    { id: 'internal-open', kind: 'checklist', text: 'À vérifier', checked: false },
+  ] });
+  const document = object('document', 'internal-object', { x: 24, y: 36, w: 380, h: 230, text });
+  const svg = await renderBoardSvg([document]).text();
+
+  const clip = svg.match(/<clipPath id="([^"]+)" clipPathUnits="userSpaceOnUse"><rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"\/><\/clipPath>/u);
+  assert.ok(clip, 'The document preview has its own clip rectangle');
+  const [, clipId, ...geometry] = clip;
+  const [x, y, width, height] = geometry.map(Number);
+  assert.ok(x > document.x && y > document.y && width > 0 && height > 0);
+  assert.ok(x + width < document.x + document.w && y + height < document.y + document.h);
+  const group = svg.split(`<g clip-path="url(#${clipId})"`)[1]?.split('</g>')[0];
+  assert.ok(group, 'The document text uses its preview clip');
+  assert.deepEqual([...group.matchAll(/<text\b[^>]*>([^<]*)<\/text>/gu)].map(([, line]) => line), [
+    'Document', 'Réunion &amp; &lt;suite&gt;', 'Ordre du jour', 'Relire &quot;notes&quot; et &lt;repère&gt;',
+    '•  Premier point', '✓  Validé', '□  À vérifier',
+  ]);
+  assert.doesNotMatch(svg, /monapp-document\/1|internal-|<suite>|<repère>|&quot;checked&quot;/u);
+
+  const compact = await renderBoardSvg([{ ...document, w: 110, h: 68 }]).text();
+  assert.match(compact, /clip-path="url\(#[^")]+\)"/u);
+  assert.match(compact, /Réunion &amp; &lt;suite&gt;/u);
+  assert.doesNotMatch(compact, /Ordre du jour|Relire|Premier point|Validé|À vérifier/u);
+});
+
+test('an SVG subset retains the lanes of its reference scene without rendering excluded siblings', async () => {
+  const first = object('rect', 'from', { x: 0 });
+  const last = object('rect', 'to', { x: 480 });
+  const line = label => object('connector', label, { fromId: first.id, toId: last.id, lineAnchors: 'outline', lineRoute: 'curve', text: label });
+  const left = line('Trajet-un'), right = line('Trajet-deux');
+  const referenceScene = [first, last, left, right];
+  const full = await renderBoardSvg(referenceScene).text();
+  const crop = await renderBoardSvg([left], { referenceScene }).text();
+  const route = Array.from(full.matchAll(/<path d="([^"]* C [^"]+)"/gu), match => match[1]);
+  assert.equal(new Set(route).size, 2);
+  assert.equal(route.filter(item => crop.includes(item)).length, 1);
+  assert.match(crop, /Trajet-un<\/text>/u);
+  assert.doesNotMatch(crop, /Trajet-deux/u);
+  const independent = await renderBoardSvg([left], { referenceScene: [first, last, left] }).text();
+  assert.doesNotMatch(independent, /<path d="[^"]* C /u);
+});

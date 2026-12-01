@@ -1,0 +1,214 @@
+import { randomUUID } from 'node:crypto';
+import { invalid, RequestError } from './validation.mjs';
+
+export const organizationAuditSchema = `
+  CREATE TABLE IF NOT EXISTS organization_audit (
+    ordinal INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    organization_id TEXT NOT NULL REFERENCES organizations(id),
+    type TEXT NOT NULL,
+    actor_id TEXT NOT NULL,
+    subject_id TEXT,
+    board_id TEXT,
+    space_id TEXT,
+    previous_role TEXT,
+    role TEXT,
+    created_at TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS organization_audit_by_org ON organization_audit(organization_id, ordinal DESC);
+  CREATE TABLE IF NOT EXISTS organization_classification_audit (
+    event_id TEXT PRIMARY KEY REFERENCES organization_audit(id) ON DELETE CASCADE,
+    details TEXT NOT NULL CHECK (json_valid(details))
+  ) STRICT, WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS organization_board_move_audit (
+    event_id TEXT PRIMARY KEY REFERENCES organization_audit(id) ON DELETE CASCADE,
+    previous_space_id TEXT NOT NULL
+  ) STRICT, WITHOUT ROWID;
+`;
+
+const eventTypes = new Set([
+  'organization.created', 'organization.invite.created', 'organization.invite.redeemed', 'organization.member.removed',
+  'organization.classification.published', 'organization.discovery.changed', 'board.classification.changed',
+  'organization.discovery.schedule_enabled', 'organization.discovery.schedule_disabled',
+  'organization.classification.automation_enabled', 'organization.classification.automation_disabled', 'board.classification.automatic_changed',
+  'space.created', 'space.member.role_changed', 'space.group.role_changed', 'space.classification.default_changed',
+  'board.created', 'board.renamed', 'board.duplicated', 'board.version_restored', 'board.archived', 'board.restored', 'board.synced_copy.created', 'board.moved',
+  'board.details_changed', 'board.start_view_changed', 'board.retention_hold.placed', 'board.retention_hold.released',
+  'board.replay.published', 'board.replay.revoked',
+  'board.read_grant.created', 'board.read_grant.revoked',
+  'board.ownership.transferred', 'board.invite.created', 'board.invite.redeemed', 'board.member.role_changed', 'board.group.role_changed',
+]);
+const roles = new Set(['owner', 'member', 'editor', 'commenter', 'viewer', null]);
+const eventsWithClassification = new Set(['board.classification.changed', 'board.classification.automatic_changed', 'space.classification.default_changed']);
+const auditRetention = 10_000;
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const datePattern = /^\d{4}-\d{2}-\d{2}$/u;
+const queryKeys = new Set(['limit', 'cursor', 'from', 'to', 'actor', 'type', 'affected']);
+const filterLimit = 10;
+const auditColumns = ['id', 'type', 'actor_id', 'subject_id', 'board_id', 'space_id', 'previous_role', 'role', 'created_at'];
+const classificationColumns = [
+  'previous_classification_id', 'previous_classification_name', 'classification_id', 'classification_name', 'classification_reason',
+];
+
+function single(params, key) {
+  const values = params.getAll(key);
+  if (values.length > 1) throw invalid('Un filtre simple du journal est répété.');
+  return values[0] ?? null;
+}
+
+function dateFilter(params, key) {
+  const value = single(params, key);
+  if (value === null) return null;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  if (!datePattern.test(value) || !Number.isFinite(date.valueOf()) || date.toISOString().slice(0, 10) !== value) {
+    throw invalid('Les dates du journal doivent être des jours UTC au format AAAA-MM-JJ.');
+  }
+  return value;
+}
+
+function repeated(params, key, validate, normalize = value => value) {
+  const values = params.getAll(key);
+  if (values.length > filterLimit || !values.every(validate)) throw invalid('Un filtre du journal est invalide.');
+  return [...new Set(values.map(normalize))];
+}
+
+export function auditQuery(params, { exportFile = false } = {}) {
+  for (const key of params.keys()) {
+    if (!queryKeys.has(key) && !(exportFile && key === 'details')) throw invalid('Un paramètre du journal est inconnu.');
+  }
+  const limit = single(params, 'limit');
+  const cursor = single(params, 'cursor');
+  const details = single(params, 'details');
+  if (details !== null && details !== 'classification') throw invalid('Le détail de l’export du journal est invalide.');
+  if (exportFile && (limit !== null || cursor !== null)) throw invalid('L’export du journal s’effectue sans pagination.');
+  if ((limit !== null && (!/^\d{1,3}$/.test(limit) || Number(limit) < 1 || Number(limit) > 100))
+    || (cursor !== null && !uuidPattern.test(cursor))) {
+    throw invalid('Pagination du journal d’audit invalide.');
+  }
+  const from = dateFilter(params, 'from');
+  const to = dateFilter(params, 'to');
+  if (from !== null && to !== null && from > to) throw invalid('La date de début du journal doit précéder la date de fin.');
+  const isUuid = value => uuidPattern.test(value);
+  const normalizedId = value => value.toLowerCase();
+  const filters = {
+    from, to, actor: repeated(params, 'actor', isUuid, normalizedId),
+    type: repeated(params, 'type', value => eventTypes.has(value)),
+    affected: repeated(params, 'affected', isUuid, normalizedId),
+  };
+  if (exportFile) return { ...filters, ...(details && { details }) };
+  return { ...filters, limit: limit === null ? 50 : Number(limit), cursor: cursor?.toLowerCase() ?? null };
+}
+
+const summary = ({ id, type, actor_id, subject_id, board_id, space_id, previous_role, role, created_at, classification, previous_space_id }) => ({
+  id, type, actorId: actor_id, subjectId: subject_id, boardId: board_id, spaceId: space_id,
+  previousRole: previous_role, role, createdAt: created_at,
+  ...(classification !== null && classification !== undefined && { classification: JSON.parse(classification) }),
+  ...(previous_space_id && { placement: { previousSpaceId: previous_space_id, spaceId: space_id } }),
+});
+
+function csvCell(value) {
+  const text = value ?? '';
+  const formula = /^[\s\u0000-\u001F\u007F\u200B\uFEFF]*[=+\-@＝＋－＠]/u.test(text) || /^[\t\r\n]/u.test(text);
+  const literal = formula ? `'${text}` : text;
+  return `"${literal.replaceAll('"', '""')}"`;
+}
+
+function auditCsv(rows, withClassification) {
+  const header = [...auditColumns.slice(0, -1), 'created_at_utc'];
+  if (withClassification) header.push(...classificationColumns);
+  const lines = rows.map(row => {
+    const cells = auditColumns.map(column => row[column]);
+    if (withClassification) {
+      const details = JSON.parse(row.classification);
+      cells.push(details?.previous?.id, details?.previous?.name, details?.label?.id, details?.label?.name, details?.reason);
+    }
+    return cells.map(csvCell).join(',');
+  });
+  return [`\uFEFF${header.join(',')}`, ...lines, ''].join('\r\n');
+}
+
+const selectedEvents = `SELECT ${auditColumns.join(', ')},
+  (SELECT details FROM organization_classification_audit WHERE event_id = organization_audit.id) AS classification,
+  (SELECT previous_space_id FROM organization_board_move_audit WHERE event_id = organization_audit.id) AS previous_space_id
+  FROM organization_audit
+  WHERE organization_id = @organizationId
+  AND ordinal >= @firstRetained
+  AND (@from IS NULL OR created_at >= @from)
+  AND (@to IS NULL OR created_at <= @to)
+  AND (@actor IS NULL OR actor_id IN (SELECT value FROM json_each(@actor)))
+  AND (@type IS NULL OR type IN (SELECT value FROM json_each(@type)))
+  AND (@affected IS NULL OR
+    subject_id IN (SELECT value FROM json_each(@affected)) OR
+    board_id IN (SELECT value FROM json_each(@affected)) OR
+    space_id IN (SELECT value FROM json_each(@affected)) OR EXISTS (
+      SELECT 1 FROM organization_board_move_audit move WHERE move.event_id = organization_audit.id
+        AND move.previous_space_id IN (SELECT value FROM json_each(@affected))))`;
+
+export function createOrganizationAudit(db, { transaction, requireOrganizationSso = () => {} }) {
+  const statement = Object.fromEntries(Object.entries({
+    member: 'SELECT role FROM organization_members WHERE organization_id = ? AND user_id = ?',
+    insert: `INSERT INTO organization_audit
+      (id, organization_id, type, actor_id, subject_id, board_id, space_id, previous_role, role, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    insertClassification: 'INSERT INTO organization_classification_audit (event_id, details) VALUES (?, ?)',
+    insertBoardMove: 'INSERT INTO organization_board_move_audit (event_id, previous_space_id) VALUES (?, ?)',
+    trim: `DELETE FROM organization_audit WHERE organization_id = ? AND ordinal < (
+      SELECT ordinal FROM organization_audit WHERE organization_id = ? ORDER BY ordinal DESC LIMIT 1 OFFSET ?
+    )`,
+    firstRetained: 'SELECT ordinal FROM organization_audit WHERE organization_id = ? ORDER BY ordinal DESC LIMIT 1 OFFSET ?',
+    before: 'SELECT ordinal FROM organization_audit WHERE organization_id = ? AND id = ?',
+    latest: `${selectedEvents} ORDER BY ordinal DESC LIMIT @limit`,
+    page: `${selectedEvents} AND ordinal < @ordinal ORDER BY ordinal DESC LIMIT @limit`,
+  }).map(([name, sql]) => [name, db.prepare(sql)]));
+
+  function read(organizationId, userId, { cursor = null, limit, from = null, to = null, actor = [], type = [], affected = [] }, principal) {
+    const membership = statement.member.get(organizationId, userId);
+    if (!membership) throw new RequestError(404, 'organization_not_found', 'Organisation introuvable.');
+    if (membership.role !== 'owner') throw new RequestError(403, 'forbidden', 'Ce journal est réservé au propriétaire de l’organisation.');
+    requireOrganizationSso(organizationId, userId, principal);
+    const firstRetained = statement.firstRetained.get(organizationId, auditRetention - 1)?.ordinal ?? 0;
+    const params = {
+      organizationId, limit, firstRetained,
+      from: from === null ? null : `${from}T00:00:00.000Z`, to: to === null ? null : `${to}T23:59:59.999Z`,
+      actor: actor.length ? JSON.stringify(actor) : null, type: type.length ? JSON.stringify(type) : null,
+      affected: affected.length ? JSON.stringify(affected) : null,
+    };
+    if (cursor === null) return statement.latest.all(params);
+    const position = statement.before.get(organizationId, cursor);
+    if (!position || position.ordinal < firstRetained) throw new RequestError(409, 'audit_cursor_changed', 'Actualise le journal d’audit.');
+    return statement.page.all({ ...params, ordinal: position.ordinal });
+  }
+
+  return {
+    record(organizationId, {
+      type, actorId, subjectId = null, boardId = null, spaceId = null, previousRole = null, role = null,
+      classification = null, previousSpaceId = null, createdAt = new Date().toISOString(),
+    }) {
+      if (!db.isTransaction) throw new Error('Audit mutation requires a transaction');
+      if (!eventTypes.has(type) || !roles.has(previousRole) || !roles.has(role)) throw new Error('Unknown audit event or role');
+      if (eventsWithClassification.has(type) !== (classification !== null)) throw new Error('Invalid classification audit details');
+      if ((type === 'board.moved') !== (previousSpaceId !== null) || (previousSpaceId !== null && (!spaceId || !boardId))) {
+        throw new Error('Invalid board move audit details');
+      }
+      const id = randomUUID();
+      statement.insert.run(id, organizationId, type, actorId, subjectId, boardId, spaceId, previousRole, role, createdAt);
+      if (classification !== null) statement.insertClassification.run(id, JSON.stringify(classification));
+      if (previousSpaceId !== null) statement.insertBoardMove.run(id, previousSpaceId);
+      statement.trim.run(organizationId, organizationId, auditRetention - 1);
+    },
+    list(organizationId, userId, query, principal) {
+      return transaction(() => {
+        const { limit } = query;
+        const rows = read(organizationId, userId, { ...query, limit: limit + 1 }, principal);
+        const events = rows.slice(0, limit).map(summary);
+        return { events, nextCursor: rows.length > limit ? events.at(-1).id : null };
+      }, 'DEFERRED');
+    },
+    exportCsv(organizationId, userId, filters, principal) {
+      const rows = transaction(() => read(organizationId, userId, {
+        ...filters, cursor: null, limit: auditRetention,
+      }, principal), 'DEFERRED');
+      return auditCsv(rows, filters.details === 'classification');
+    },
+  };
+}

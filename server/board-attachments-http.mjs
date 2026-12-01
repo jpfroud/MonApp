@@ -1,0 +1,116 @@
+import { attachmentLimits, attachmentName } from './board-attachments.mjs';
+import { RequestError, invalid } from './validation.mjs';
+
+const transferLimit = 4;
+const transferTimeout = 20_000;
+
+function onlyHeader(request, name) {
+  const values = request.headersDistinct[name];
+  if (values?.length === 1) return values[0];
+  if (values !== undefined) throw invalid('En-tête de fichier répété.');
+  return undefined;
+}
+
+function oversized() {
+  return new RequestError(413, 'attachment_too_large', 'Ce fichier dépasse la taille autorisée.');
+}
+
+export function attachmentUploadInfo(request) {
+  if (onlyHeader(request, 'content-type') !== 'application/octet-stream' || onlyHeader(request, 'content-encoding')) {
+    throw new RequestError(415, 'unsupported_attachment_type', 'Le fichier doit être transmis sous forme binaire.');
+  }
+  const declared = onlyHeader(request, 'content-length');
+  if (!declared || !/^\d+$/u.test(declared)) throw new RequestError(411, 'attachment_length_required', 'La taille du fichier doit être indiquée.');
+  const length = Number(declared);
+  if (length > attachmentLimits.fileBytes) throw oversized();
+  if (length < 1) throw invalid('Le fichier est vide.');
+  const encoded = onlyHeader(request, 'x-monapp-file-name');
+  if (!encoded || encoded.length > 2400) throw invalid('Nom de fichier invalide.');
+  let filename;
+  try { filename = decodeURIComponent(encoded); } catch { throw invalid('Nom de fichier invalide.'); }
+  return { length, name: attachmentName(filename) };
+}
+
+export function attachmentVersion(request) {
+  const value = onlyHeader(request, 'if-match');
+  if (!value || !/^"[1-9]\d{0,14}"$/u.test(value)) throw invalid('Version de fichier invalide.');
+  return Number(value.slice(1, -1));
+}
+
+export function attachmentWriteScope(request) {
+  return onlyHeader(request, 'x-monapp-draft-scope');
+}
+
+export function createAttachmentTransfers() {
+  const active = { upload: new Map(), download: new Map(), publication: new Map() };
+  return function reserve(kind, accountId) {
+    const transfers = active[kind];
+    const current = transfers.get(accountId) ?? 0;
+    const accountLimit = kind === 'upload' ? 1 : 2;
+    if (current >= accountLimit || Array.from(transfers.values()).reduce((total, count) => total + count, 0) >= transferLimit) {
+      throw new RequestError(429, 'attachment_transfer_busy', 'Trop de fichiers sont en cours de transfert. Réessayez.');
+    }
+    transfers.set(accountId, current + 1);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const remaining = transfers.get(accountId) - 1;
+      if (remaining) transfers.set(accountId, remaining);
+      else transfers.delete(accountId);
+    };
+  };
+}
+
+export async function withAttachmentReadDeadline(request, read) {
+  const timeout = setTimeout(() => request.destroy(), transferTimeout).unref();
+  try { return await read(); }
+  finally { clearTimeout(timeout); }
+}
+
+export function readAttachmentBytes(request, length) {
+  return withAttachmentReadDeadline(request, async () => {
+    const data = Buffer.allocUnsafe(length);
+    let received = 0;
+    for await (const part of request.iterator({ destroyOnReturn: false })) {
+      if (part.length > length - received) throw oversized();
+      data.set(part, received);
+      received += part.length;
+    }
+    if (!request.complete || received !== length) throw invalid('Le transfert du fichier est incomplet.');
+    return data;
+  });
+}
+
+export function finishAttachmentTransfer(response, release) {
+  const timeout = setTimeout(() => response.destroy(), transferTimeout).unref();
+  function finish() {
+    clearTimeout(timeout);
+    response.off('close', finish);
+    response.off('finish', finish);
+    release();
+  }
+  response.once('close', finish);
+  response.once('finish', finish);
+  return finish;
+}
+
+function disposition(name) {
+  const fallback = name.normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^a-z0-9_. -]/giu, '_');
+  const encoded = encodeURIComponent(name).replace(/['()*!]/gu, character => `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
+}
+
+export function sendAttachment(response, file, bytes) {
+  response.writeHead(200, {
+    'Content-Type': 'application/octet-stream',
+    'Content-Length': file.byteLength,
+    'Content-Disposition': disposition(file.name),
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Cross-Origin-Resource-Policy': 'same-origin',
+    'Content-Security-Policy': "sandbox; default-src 'none'; frame-ancestors 'none'",
+    ETag: `"${file.version}"`,
+  });
+  response.end(bytes ?? undefined);
+}

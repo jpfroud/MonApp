@@ -1,0 +1,38 @@
+export type PolygonShapeKind = 'triangle' | 'diamond' | 'hexagon' | 'star'
+  | 'parallelogram' | 'trapezoid' | 'pentagon' | 'chevron' | 'octagon' | 'block-arrow';
+
+export type NormalizedPoint = readonly [x: number, y: number];
+export type NormalizedLabelArea = readonly [x: number, y: number, width: number, height: number];
+
+type RectangularShape = 'rectangle' | 'rounded-rectangle';
+type PolygonVertices = readonly NormalizedPoint[];
+
+export const shapeVertices: Readonly<Record<PolygonShapeKind, PolygonVertices>
+  & Partial<Record<RectangularShape | 'ellipse', PolygonVertices>>> = {
+  triangle: [[0.5, 0], [1, 1], [0, 1]],
+  diamond: [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]],
+  hexagon: [[0.25, 0], [0.75, 0], [1, 0.5], [0.75, 1], [0.25, 1], [0, 0.5]],
+  star: [[0.5, 0], [0.62, 0.34], [1, 0.38], [0.72, 0.62], [0.82, 1], [0.5, 0.79], [0.18, 1], [0.28, 0.62], [0, 0.38], [0.38, 0.34]],
+  parallelogram: [[0.2, 0], [1, 0], [0.8, 1], [0, 1]],
+  trapezoid: [[0.18, 0], [0.82, 0], [1, 1], [0, 1]],
+  pentagon: [[0.5, 0], [1, 0.38], [0.81, 1], [0.19, 1], [0, 0.38]],
+  chevron: [[0, 0], [0.68, 0], [1, 0.5], [0.68, 1], [0, 1], [0.23, 0.5]],
+  octagon: [[0.22, 0], [0.78, 0], [1, 0.22], [1, 0.78], [0.78, 1], [0.22, 1], [0, 0.78], [0, 0.22]],
+  'block-arrow': [[0, 0.28], [0.57, 0.28], [0.57, 0], [1, 0.5], [0.57, 1], [0.57, 0.72], [0, 0.72]],
+};
+
+// Base label areas in each shape's coordinate space, before renderer-specific text padding.
+export const shapeTextAreas: Readonly<Record<PolygonShapeKind | 'ellipse', NormalizedLabelArea>
+  & Partial<Record<RectangularShape, NormalizedLabelArea>>> = {
+  ellipse: [0.16, 0.16, 0.68, 0.68],
+  triangle: [0.29, 0.45, 0.42, 0.49],
+  diamond: [0.2, 0.3, 0.6, 0.4],
+  hexagon: [0.2, 0.12, 0.6, 0.76],
+  star: [0.29, 0.34, 0.42, 0.33],
+  parallelogram: [0.23, 0.16, 0.54, 0.68],
+  trapezoid: [0.2, 0.16, 0.6, 0.68],
+  pentagon: [0.22, 0.28, 0.56, 0.58],
+  chevron: [0.26, 0.18, 0.39, 0.64],
+  octagon: [0.17, 0.14, 0.66, 0.72],
+  'block-arrow': [0.07, 0.32, 0.48, 0.36],
+};

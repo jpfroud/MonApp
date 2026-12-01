@@ -1,0 +1,43 @@
+.board-space-move .dialog-actions {
+  flex-wrap: wrap;
+}
+
+.board-space-move-impact {
+  display: grid;
+  min-inline-size: 0;
+  gap: 9px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.board-space-move-impact h3 {
+  font-size: .9rem;
+}
+
+.board-space-move-impact p,
+.board-space-move-impact dl,
+.board-space-move-impact dd {
+  margin: 0;
+}
+
+.board-space-move-impact dl {
+  display: grid;
+  gap: 4px;
+  font-size: .82rem;
+}
+
+.board-space-move-impact dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.board-space-move-impact dd {
+  display: grid;
+  max-inline-size: 11rem;
+  justify-items: end;
+  text-align: end;
+}

@@ -1,0 +1,275 @@
+import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:https';
+import { join } from 'node:path';
+import { expect, test } from '@playwright/test';
+import { createMonAppServer } from '../../server/index.mjs';
+import { temporaryDatabase } from '../product/support.mjs';
+import { createBoardByApi, registerByApi } from './support.mjs';
+
+const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
+test.use({ trace: 'off', screenshot: 'off' });
+
+function application(origin, dbPath) {
+  const previous = { MONAPP_PUBLIC_ORIGIN: process.env.MONAPP_PUBLIC_ORIGIN, MONAPP_ACTIVITY_AUDIENCE: process.env.MONAPP_ACTIVITY_AUDIENCE };
+  process.env.MONAPP_PUBLIC_ORIGIN = origin;
+  process.env.MONAPP_ACTIVITY_AUDIENCE = '1';
+  try { return createMonAppServer({ dbPath, secureCookies: true, authRateLimit: false }); }
+  finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+}
+
+const button = (container, name) => container.getByRole('button', { name, exact: true });
+const panel = page => page.getByRole('region', { name: 'Activités', exact: true });
+
+function hasHeader(request, name, expected) {
+  const values = request.headersDistinct[name];
+  return Boolean(expected) && values?.length === 1 && values[0] === expected;
+}
+
+test('a temporary HTTPS invitation lets a mobile guest vote across activities until the owner revokes it', async ({ browser }) => {
+  test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+  const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
+  const database = await temporaryDatabase();
+  let app;
+  let ownerContext;
+  let guestContext;
+  let origin;
+  let ownerId;
+  let guestScope;
+  const mutationOrigins = new Map();
+  const roundReads = [];
+  const roundVotes = [];
+  const advances = [];
+  const tls = createServer({ key, cert }, (request, response) => {
+    if (request.method === 'POST' && (request.url.startsWith('/api/audience/') || request.url.endsWith('/activities/audience'))) {
+      mutationOrigins.set(request.url, request.headers.origin);
+    }
+    if (request.method === 'PUT' && request.url.endsWith('/activities/audience')) {
+      const canonicalOrigin = hasHeader(request, 'origin', origin);
+      const accountPinned = hasHeader(request, 'x-monapp-account', ownerId);
+      response.once('finish', () => advances.push({ status: response.statusCode, canonicalOrigin, accountPinned }));
+    }
+    if (request.method === 'POST' && request.url === '/api/audience/round') {
+      const canonicalOrigin = hasHeader(request, 'origin', origin);
+      const originalScope = hasHeader(request, 'x-monapp-activity-session', guestScope);
+      response.once('finish', () => roundVotes.push({ status: response.statusCode, canonicalOrigin, originalScope }));
+    }
+    if (request.method === 'GET' && request.url === '/api/audience/round') {
+      const conditions = request.headersDistinct['if-none-match'];
+      response.once('finish', () => {
+        roundReads.push({
+          status: response.statusCode,
+          conditional: conditions?.length === 1,
+          matchingTag: conditions?.length === 1 && response.getHeader('etag') === conditions[0],
+        });
+      });
+    }
+    app.server.emit('request', request, response);
+  });
+  try {
+    const listening = once(tls, 'listening');
+    tls.listen(0, '127.0.0.1');
+    await listening;
+    origin = `https://127.0.0.1:${tls.address().port}`;
+    app = application(origin, database.path);
+    tls.on('upgrade', (request, socket, head) => app.server.emit('upgrade', request, socket, head));
+    ownerContext = await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
+    guestContext = await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true, viewport: { width: 360, height: 760 }, hasTouch: true });
+    const [owner, guest] = await Promise.all([ownerContext.newPage(), guestContext.newPage()]);
+    await registerByApi(owner, 'Équipe Animation');
+    const ownerSession = await owner.request.get('/api/auth/me');
+    expect(ownerSession.status()).toBe(200);
+    ownerId = (await ownerSession.json()).user.id;
+    const boardId = await createBoardByApi(owner, 'Atelier sur invitation');
+    await owner.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+        async writeText(text) { window.copiedAudienceLink = text; },
+      } });
+    });
+    await owner.goto(`/?board=${boardId}`);
+    await expect(owner.locator('#connection-status')).toContainText('En direct');
+    await button(owner, 'Atelier').click();
+    const ownerActivity = panel(owner);
+    await button(ownerActivity, 'Créer une activité').click();
+    await ownerActivity.getByRole('combobox', { name: 'Type d’activité', exact: true }).selectOption('quiz');
+    const question = 'Quel créneau est retenu ?';
+    await ownerActivity.getByRole('textbox', { name: 'Question de l’activité', exact: true }).fill(question);
+    await ownerActivity.getByRole('textbox', { name: 'Option 1', exact: true }).fill('Matin');
+    await ownerActivity.getByRole('textbox', { name: 'Option 2', exact: true }).fill('Après-midi');
+    await ownerActivity.getByRole('combobox', { name: 'Réponse correcte', exact: true }).selectOption('2');
+    await button(ownerActivity, 'Démarrer l’activité').click();
+
+    const invitationPath = `/api/boards/${boardId}/activities/audience`;
+    await ownerActivity.getByText('Participation sans compte', { exact: true }).click();
+    const issue = owner.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === invitationPath);
+    await button(ownerActivity, 'Créer une invitation').click();
+    const issued = await issue;
+    expect(issued.status()).toBe(201);
+    expect(mutationOrigins.get(invitationPath)).toBe(origin);
+    const privateInvite = await issued.json();
+    const expiry = ownerActivity.locator('.activity-audience-controls time');
+    await expect(expiry).toHaveAttribute('datetime', privateInvite.audience.expiresAt);
+    await expect(ownerActivity.getByRole('img', { name: 'Code QR de participation', exact: true })).toBeVisible();
+    await button(ownerActivity, 'Copier le lien').click();
+    const link = new URL(await owner.evaluate(() => window.copiedAudienceLink));
+    expect(link.origin).toBe(origin);
+    expect(link.pathname).toBe('/participer');
+    expect(link.search).toBe('');
+    expect(new URLSearchParams(link.hash.slice(1)).get('code') === privateInvite.code).toBe(true);
+
+    const boardRequests = [];
+    const sockets = [];
+    guest.on('request', request => {
+      const path = new URL(request.url()).pathname;
+      if (path.startsWith('/api/') && !path.startsWith('/api/audience/')) boardRequests.push(path);
+    });
+    guest.on('websocket', socket => sockets.push(socket.url()));
+    await guest.clock.install();
+    await guest.goto(link.href);
+    await expect(guest.getByRole('heading', { name: 'Participer sans compte', exact: true })).toBeVisible();
+    expect(new URL(guest.url()).hash).toBe('');
+    const joinResponse = guest.waitForResponse(response => new URL(response.url()).pathname === '/api/audience/join');
+    await button(guest, 'Rejoindre l’activité').click();
+    const joined = await joinResponse;
+    expect(joined.status()).toBe(200);
+    expect(mutationOrigins.get('/api/audience/join')).toBe(origin);
+    guestScope = (await joined.json()).scope;
+    const guestCookie = (await joined.headerValues('set-cookie')).find(cookie => cookie.startsWith('__Host-monapp_activity='));
+    const cookieAttributes = guestCookie?.split(';').slice(1).map(attribute => attribute.trim().toLowerCase()) ?? [];
+    expect(cookieAttributes).toEqual(expect.arrayContaining(['secure', 'httponly', 'samesite=strict', 'path=/']));
+    expect(cookieAttributes.some(attribute => attribute.startsWith('domain='))).toBe(false);
+    const guestCookies = await guestContext.cookies(origin);
+    expect(guestCookies.some(cookie => cookie.name === 'monapp_session')).toBe(false);
+    const originalCookie = guestCookies.find(cookie => cookie.name === '__Host-monapp_activity');
+    expect(Boolean(originalCookie)).toBe(true);
+    const guestActivity = panel(guest);
+    await expect(guestActivity.getByText(question, { exact: true })).toBeVisible();
+    await expect(guest.locator('canvas')).toHaveCount(0);
+    await expect(guestActivity.getByText(/^Bonne réponse/u)).toHaveCount(0);
+    expect(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await guestActivity.getByRole('radio', { name: 'Après-midi', exact: true }).check();
+    const voteResponse = guest.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/audience/round');
+    await button(guestActivity, 'Envoyer ma réponse').click();
+    const vote = await voteResponse;
+    expect(vote.status()).toBe(200);
+    expect(mutationOrigins.get('/api/audience/round')).toBe(origin);
+    const pinnedVote = { status: 200, canonicalOrigin: true, originalScope: true };
+    await expect.poll(() => roundVotes).toEqual([pinnedVote]);
+    await expect(guestActivity.getByText('Votre réponse a été enregistrée.', { exact: true })).toBeVisible();
+    await guest.reload();
+    await expect(guestActivity.getByRole('radio', { name: 'Après-midi', exact: true })).toBeChecked();
+    await button(ownerActivity, 'Clore l’activité').click();
+    const results = guestActivity.getByRole('region', { name: 'Résultats de l’activité', exact: true });
+    await expect(results.getByText(/Bonne réponse · Après-midi \(1\/1\)/u)).toBeVisible();
+    const expired = guestActivity.getByText('Cette participation a expiré ou a été fermée.', { exact: true });
+    async function refreshGuest() {
+      await guest.bringToFront();
+      await guest.evaluate(() => window.dispatchEvent(new Event('focus')));
+    }
+    async function expectUnchangedResults() {
+      const firstRead = roundReads.length;
+      await refreshGuest();
+      await expect.poll(() => roundReads.slice(firstRead), { timeout: 8_000 }).toContainEqual({
+        status: 304,
+        conditional: true,
+        matchingTag: true,
+      });
+      await expect(results.getByText(/Bonne réponse · Après-midi \(1\/1\)/u)).toBeVisible();
+    }
+    await test.step('Relire les résultats sur le serveur HTTPS avec un ETag', expectUnchangedResults, { timeout: 12_000 });
+
+    await test.step('Masquer les résultats expirés hors ligne puis revenir en ligne', async () => {
+      await guestContext.setOffline(true);
+      await guest.clock.fastForward(61 * 60_000);
+      await expect(expired).toBeVisible();
+      await expect(results).toHaveCount(0);
+      await guestContext.setOffline(false);
+      await guest.reload();
+      await expect(results).toBeVisible();
+    }, { timeout: 15_000 });
+
+    const nextQuestion = 'Ce créneau convient-il à votre équipe ?';
+    await test.step('Ouvrir une autre activité sans modifier l’accès invité', async () => {
+      await button(ownerActivity, 'Créer une activité').click();
+      await ownerActivity.getByRole('combobox', { name: 'Type d’activité', exact: true }).selectOption('scale');
+      await ownerActivity.getByRole('textbox', { name: 'Question de l’activité', exact: true }).fill(nextQuestion);
+      await button(ownerActivity, 'Démarrer l’activité').click();
+      await expect(ownerActivity.getByText(nextQuestion, { exact: true })).toBeVisible();
+      await expect(button(ownerActivity, 'Partager l’activité suivante')).toBeEnabled();
+      await expectUnchangedResults();
+      await expect(guestActivity.getByText(nextQuestion, { exact: true })).toHaveCount(0);
+      expect(advances).toEqual([]);
+    }, { timeout: 16_000 });
+
+    await test.step('Partager la nouvelle activité avec la même invitation et voter', async () => {
+      await owner.bringToFront();
+      await button(ownerActivity, 'Partager l’activité suivante').click();
+      const confirmation = ownerActivity.getByRole('group', { name: 'Confirmation du passage', exact: true });
+      await expect(confirmation).toBeVisible();
+      expect(advances).toEqual([]);
+      const firstRead = roundReads.length;
+      const [advanced] = await Promise.all([
+        owner.waitForResponse(response => response.request().method() === 'PUT' && new URL(response.url()).pathname === invitationPath, { timeout: 8_000 }),
+        button(confirmation, 'Confirmer le passage').click(),
+      ]);
+      expect(advanced.status()).toBe(200);
+      await expect.poll(() => advances).toEqual([{ status: 200, canonicalOrigin: true, accountPinned: true }]);
+      const current = (await advanced.json()).audience;
+      expect(current.id === privateInvite.audience.id && current.activityId !== privateInvite.audience.activityId).toBe(true);
+      expect(current.expiresAt).toBe(privateInvite.audience.expiresAt);
+      await expect(expiry).toHaveAttribute('datetime', privateInvite.audience.expiresAt);
+      const codeField = ownerActivity.getByRole('textbox', { name: 'Code de participation', exact: true });
+      const copyLink = button(ownerActivity, 'Copier le lien');
+      await expect(copyLink).toBeEnabled();
+      expect(await codeField.inputValue() === privateInvite.code).toBe(true);
+      await owner.evaluate(() => { window.copiedAudienceLink = ''; });
+      await copyLink.click();
+      expect(await owner.evaluate(expected => window.copiedAudienceLink === expected, link.href)).toBe(true);
+
+      await refreshGuest();
+      await expect(guestActivity.getByText(nextQuestion, { exact: true })).toBeVisible();
+      expect(roundReads.slice(firstRead)).toContainEqual({ status: 200, conditional: true, matchingTag: false });
+      await expect(results).toHaveCount(0);
+      const currentCookie = (await guestContext.cookies(origin)).find(cookie => cookie.name === '__Host-monapp_activity');
+      expect(currentCookie?.value === originalCookie?.value).toBe(true);
+      const rating = guestActivity.getByRole('radio', { name: '4', exact: true });
+      await expect(rating).not.toBeChecked();
+      await rating.check();
+      const [nextVote] = await Promise.all([
+        guest.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/audience/round', { timeout: 8_000 }),
+        button(guestActivity, 'Envoyer ma réponse').click(),
+      ]);
+      expect(nextVote.status()).toBe(200);
+      await expect.poll(() => roundVotes).toEqual([pinnedVote, pinnedVote]);
+      const response = (await nextVote.json()).activity;
+      expect(response.id === current.activityId).toBe(true);
+      expect(response.myResponse).toEqual({ version: 1, value: 4 });
+      await expect(guestActivity.getByText('Votre réponse a été enregistrée.', { exact: true })).toBeVisible();
+    }, { timeout: 25_000 });
+
+    await test.step('Retirer l’accès invité depuis le tableau', async () => {
+      await button(ownerActivity, 'Retirer l’invitation').click();
+      const [revoked] = await Promise.all([
+        owner.waitForResponse(response => response.request().method() === 'DELETE' && new URL(response.url()).pathname === invitationPath, { timeout: 8_000 }),
+        button(ownerActivity, 'Confirmer le retrait').click(),
+      ]);
+      expect(revoked.status()).toBe(200);
+      await refreshGuest();
+      await expect(expired).toBeVisible();
+      await expect(guestActivity.getByText(question, { exact: true })).toHaveCount(0);
+      await expect(guestActivity.getByText(nextQuestion, { exact: true })).toHaveCount(0);
+    }, { timeout: 15_000 });
+    expect(boardRequests).toEqual([]);
+    expect(sockets).toEqual([]);
+  } finally {
+    await Promise.all([ownerContext?.close(), guestContext?.close()]);
+    tls.closeAllConnections();
+    await Promise.all([new Promise(resolve => tls.close(resolve)), app?.close()]);
+    await database.close();
+  }
+});

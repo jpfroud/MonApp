@@ -1,0 +1,229 @@
+import { randomUUID } from 'node:crypto';
+import { identifier, invalid, RequestError, requiredText } from './validation.mjs';
+
+export const workshopSchema = `
+  CREATE TABLE IF NOT EXISTS workshop_timers (
+    board_id TEXT PRIMARY KEY REFERENCES boards(id), ends_at INTEGER,
+    duration_seconds INTEGER NOT NULL CHECK(duration_seconds BETWEEN 1 AND 7200)
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS workshop_timer_phases (
+    board_id TEXT PRIMARY KEY REFERENCES workshop_timers(board_id) ON DELETE CASCADE,
+    token TEXT NOT NULL, remaining_ms INTEGER CHECK(remaining_ms BETWEEN 1 AND 7200000)
+  ) STRICT, WITHOUT ROWID;
+  CREATE TRIGGER IF NOT EXISTS workshop_timer_insert_phase AFTER INSERT ON workshop_timers
+  WHEN NEW.ends_at IS NOT NULL
+  BEGIN
+    INSERT INTO workshop_timer_phases (board_id, token) VALUES (NEW.board_id, lower(hex(randomblob(16))));
+  END;
+  CREATE TRIGGER IF NOT EXISTS workshop_timer_replace_phase AFTER UPDATE OF ends_at ON workshop_timers
+  BEGIN
+    DELETE FROM workshop_timer_phases WHERE board_id = NEW.board_id;
+    INSERT INTO workshop_timer_phases (board_id, token)
+      SELECT NEW.board_id, lower(hex(randomblob(16))) WHERE NEW.ends_at IS NOT NULL;
+  END;
+  INSERT INTO workshop_timer_phases (board_id, token)
+    SELECT board_id, lower(hex(randomblob(16))) FROM workshop_timers WHERE ends_at IS NOT NULL
+    ON CONFLICT(board_id) DO NOTHING;
+  CREATE TABLE IF NOT EXISTS workshop_polls (
+    ordinal INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, board_id TEXT NOT NULL REFERENCES boards(id),
+    title TEXT NOT NULL, opened_at INTEGER NOT NULL, closed_at INTEGER
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS workshop_polls_by_board ON workshop_polls(board_id, ordinal DESC);
+  CREATE UNIQUE INDEX IF NOT EXISTS workshop_active_poll ON workshop_polls(board_id) WHERE closed_at IS NULL;
+  CREATE TABLE IF NOT EXISTS workshop_options (
+    poll_id TEXT NOT NULL REFERENCES workshop_polls(id), id TEXT NOT NULL,
+    position INTEGER NOT NULL, label TEXT NOT NULL,
+    PRIMARY KEY (poll_id, id), UNIQUE (poll_id, position)
+  ) STRICT, WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS workshop_ballots (
+    poll_id TEXT NOT NULL, user_id TEXT NOT NULL REFERENCES users(id), option_id TEXT NOT NULL,
+    PRIMARY KEY (poll_id, user_id),
+    FOREIGN KEY (poll_id, option_id) REFERENCES workshop_options(poll_id, id)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS workshop_ballots_by_option ON workshop_ballots(poll_id, option_id);
+`;
+
+const isOwner = (role) => role === 'owner';
+const timerExtensionSeconds = 60;
+const timerMaximumSeconds = 7200;
+
+export function workshopAction(input) {
+  switch (input.action) {
+    case 'timer-start': {
+      const { durationSeconds } = input;
+      if (!Number.isInteger(durationSeconds) || durationSeconds < 1 || durationSeconds > timerMaximumSeconds) {
+        throw invalid('Le minuteur doit durer entre 1 et 7 200 secondes.');
+      }
+      return { action: input.action, durationSeconds };
+    }
+    case 'timer-extend':
+    case 'timer-pause': {
+      const { expectedEndsAt } = input;
+      if (!Number.isSafeInteger(expectedEndsAt) || expectedEndsAt < 1) {
+        throw invalid('Indiquez l’échéance actuelle du minuteur.');
+      }
+      return { action: input.action, expectedEndsAt,
+        ...((input.action === 'timer-pause' || input.expectedTimerToken !== undefined)
+          && { expectedTimerToken: identifier(input.expectedTimerToken) }) };
+    }
+    case 'timer-resume':
+      return { action: input.action, expectedPauseToken: identifier(input.expectedPauseToken) };
+    case 'vote-start': {
+      const title = requiredText(input.title, 'La question', 140);
+      if (!Array.isArray(input.options) || input.options.length < 2 || input.options.length > 10) {
+        throw invalid('Le vote doit proposer entre 2 et 10 choix.');
+      }
+      const options = input.options.map((option) => requiredText(option, 'Le choix', 100));
+      const distinct = new Set(options.map((option) => option.normalize('NFKC').toLowerCase()));
+      if (distinct.size !== options.length) throw invalid('Les choix doivent être différents.');
+      return { action: input.action, title, options };
+    }
+    case 'vote-cast':
+      return { action: input.action, optionId: identifier(input.optionId) };
+    case 'timer-stop':
+    case 'vote-close':
+      return { action: input.action };
+    default:
+      throw invalid('Action d’atelier inconnue.');
+  }
+}
+
+const timerChanged = () => new RequestError(409, 'workshop_timer_changed', 'Le minuteur a changé. Vérifiez son état avant de réessayer.');
+
+export function liveWorkshopTimer({ endsAt, durationSeconds, pausedRemainingMs }, serverNow = Date.now()) {
+  return { endsAt: endsAt > serverNow ? endsAt : null, durationSeconds, serverNow,
+    ...(endsAt === null && pausedRemainingMs && { pausedRemainingMs }) };
+}
+
+export function createWorkshop(db, requireBoard, transaction) {
+  const statement = Object.fromEntries(Object.entries({
+    timer: `SELECT t.ends_at, t.duration_seconds, p.token, p.remaining_ms
+      FROM workshop_timers t LEFT JOIN workshop_timer_phases p ON t.board_id = p.board_id
+      WHERE t.board_id = ?`,
+    pauseTimer: 'INSERT INTO workshop_timer_phases (board_id, token, remaining_ms) VALUES (?, ?, ?)',
+    startTimer: `INSERT INTO workshop_timers (board_id, ends_at, duration_seconds) VALUES (?, ?, ?)
+      ON CONFLICT(board_id) DO UPDATE SET ends_at = excluded.ends_at, duration_seconds = excluded.duration_seconds`,
+    stopTimer: 'UPDATE workshop_timers SET ends_at = NULL WHERE board_id = ?',
+    latestPoll: 'SELECT id, title, closed_at FROM workshop_polls WHERE board_id = ? ORDER BY ordinal DESC LIMIT 1',
+    startPoll: 'INSERT INTO workshop_polls (id, board_id, title, opened_at) VALUES (?, ?, ?, ?)',
+    closePoll: 'UPDATE workshop_polls SET closed_at = ? WHERE id = ? AND closed_at IS NULL',
+    options: 'SELECT id, label FROM workshop_options WHERE poll_id = ? ORDER BY position',
+    insertOption: 'INSERT INTO workshop_options (poll_id, id, position, label) VALUES (?, ?, ?, ?)',
+    selectedOption: 'SELECT id FROM workshop_options WHERE poll_id = ? AND id = ?',
+    myBallot: 'SELECT option_id FROM workshop_ballots WHERE poll_id = ? AND user_id = ?',
+    countBallots: 'SELECT option_id, count(*) AS votes FROM workshop_ballots WHERE poll_id = ? GROUP BY option_id',
+    upsertBallot: `INSERT INTO workshop_ballots (poll_id, user_id, option_id) VALUES (?, ?, ?)
+      ON CONFLICT(poll_id, user_id) DO UPDATE SET option_id = excluded.option_id`,
+  }).map(([name, sql]) => [name, db.prepare(sql)]));
+
+  function readTimer(boardId) {
+    const row = statement.timer.get(boardId);
+    return { endsAt: row?.ends_at ?? null, durationSeconds: row?.duration_seconds ?? 0,
+      ...(row?.token && (row.ends_at === null
+        ? { pauseToken: row.token, pausedRemainingMs: row.remaining_ms }
+        : { timerToken: row.token })) };
+  }
+
+  function state(boardId, userId, pauseSupported, owner) {
+    const stored = readTimer(boardId);
+    const { endsAt, durationSeconds, serverNow, pausedRemainingMs } = liveWorkshopTimer(stored);
+    const timer = { endsAt, durationSeconds,
+      ...(pausedRemainingMs && { pausedRemainingMs }),
+      ...(pauseSupported && { serverNow }),
+      ...(pauseSupported && owner && stored.pauseToken && { pauseToken: stored.pauseToken }),
+      ...(pauseSupported && owner && endsAt !== null && stored.timerToken && { timerToken: stored.timerToken }) };
+    const poll = statement.latestPoll.get(boardId);
+    const workshop = { timer, ...(pauseSupported && { timerPauseSupported: true }) };
+    if (!poll) return { ...workshop, vote: null };
+
+    const active = poll.closed_at === null;
+    const totals = new Map(active ? [] : statement.countBallots.all(poll.id).map(({ option_id, votes }) => [option_id, votes]));
+    const options = statement.options.all(poll.id).map(({ id, label }) => ({ id, label, count: totals.get(id) ?? 0 }));
+    return {
+      ...workshop,
+      vote: { id: poll.id, title: poll.title, options, active, myOptionId: statement.myBallot.get(poll.id, userId)?.option_id ?? null },
+    };
+  }
+
+  function apply(boardId, userId, input) {
+    const time = Date.now();
+    switch (input.action) {
+      case 'timer-start':
+        statement.startTimer.run(boardId, time + input.durationSeconds * 1000, input.durationSeconds);
+        break;
+      case 'timer-extend': {
+        const timer = readTimer(boardId);
+        if (timer.endsAt !== input.expectedEndsAt || timer.endsAt <= time
+            || (input.expectedTimerToken !== undefined && timer.timerToken !== input.expectedTimerToken)) {
+          throw timerChanged();
+        }
+        const duration = timer.durationSeconds + timerExtensionSeconds;
+        const endsAt = timer.endsAt + timerExtensionSeconds * 1000;
+        if (duration > timerMaximumSeconds || endsAt > time + timerMaximumSeconds * 1000) {
+          throw new RequestError(409, 'workshop_timer_limit', 'L’ajout d’une minute dépasserait la durée maximale de deux heures.');
+        }
+        statement.startTimer.run(boardId, endsAt, duration);
+        break;
+      }
+      case 'timer-pause': {
+        const timer = readTimer(boardId);
+        if (!timer.timerToken || timer.timerToken !== input.expectedTimerToken || timer.endsAt !== input.expectedEndsAt || timer.endsAt <= time) {
+          throw timerChanged();
+        }
+        const remaining = Math.min(timer.endsAt - time, timer.durationSeconds * 1000);
+        // Existing clients update the same timer row, which clears any prior pause.
+        statement.stopTimer.run(boardId);
+        statement.pauseTimer.run(boardId, randomUUID(), remaining);
+        break;
+      }
+      case 'timer-resume': {
+        const timer = readTimer(boardId);
+        if (timer.pauseToken !== input.expectedPauseToken) throw timerChanged();
+        statement.startTimer.run(boardId, time + timer.pausedRemainingMs, timer.durationSeconds);
+        break;
+      }
+      case 'timer-stop':
+        statement.stopTimer.run(boardId);
+        break;
+      case 'vote-start': {
+        const previous = statement.latestPoll.get(boardId);
+        if (previous?.closed_at === null) throw new RequestError(409, 'vote_open', 'Ferme le vote ouvert avant d’en lancer un autre.');
+        const id = randomUUID();
+        statement.startPoll.run(id, boardId, input.title, time);
+        for (const [position, label] of input.options.entries()) statement.insertOption.run(id, randomUUID(), position, label);
+        break;
+      }
+      case 'vote-cast': {
+        const poll = statement.latestPoll.get(boardId);
+        if (!poll || poll.closed_at !== null) throw new RequestError(409, 'vote_closed', 'Ce vote est fermé.');
+        if (!statement.selectedOption.get(poll.id, input.optionId)) throw invalid('Choix introuvable dans ce vote.');
+        statement.upsertBallot.run(poll.id, userId, input.optionId);
+        break;
+      }
+      case 'vote-close': {
+        const poll = statement.latestPoll.get(boardId);
+        if (poll) statement.closePoll.run(time, poll.id);
+        break;
+      }
+    }
+  }
+
+  return {
+    liveTimer(boardId) {
+      return liveWorkshopTimer(readTimer(boardId));
+    },
+    read(boardId, userId, principal, pauseSupported) {
+      return transaction(() => {
+        const board = requireBoard(boardId, userId, undefined, principal);
+        return state(boardId, userId, pauseSupported, isOwner(board.role));
+      }, 'DEFERRED');
+    },
+    change(boardId, userId, input, principal, pauseSupported) {
+      return transaction(() => {
+        const board = requireBoard(boardId, userId, input.action === 'vote-cast' ? undefined : isOwner, principal);
+        apply(boardId, userId, input);
+        return state(boardId, userId, pauseSupported, isOwner(board.role));
+      });
+    },
+  };
+}

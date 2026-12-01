@@ -1,0 +1,142 @@
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { account, request, startServer, temporaryDatabase } from './support.mjs';
+
+async function fixture(t) {
+  const database = await temporaryDatabase();
+  const options = { secureCookies: true };
+  let app = await startServer(database.path, options);
+  t.after(async () => { await app.close(); await database.close(); });
+  const [admin, editor, reader, outsider] = await Promise.all([
+    account(app.url, 'Nour'), account(app.url, 'Camille'), account(app.url, 'Luc'), account(app.url, 'Robin'),
+  ]);
+  const call = (user, path, method = 'GET', body) => request(app.url, path, { cookie: user?.cookie, method, body });
+  const org = (await call(admin, '/api/organizations', 'POST', { name: 'Organisation privée' })).data.organization;
+  const path = `/api/organizations/${org.id}`;
+  const space = (await call(admin, `${path}/spaces`, 'POST', { name: 'Espace privé' })).data.space;
+  const roster = `/api/spaces/${space.id}/members`;
+  const tokens = [];
+  for (const user of [editor, reader]) {
+    const { token } = (await call(admin, `${path}/invites`, 'POST')).data;
+    tokens.push(token);
+    await call(user, '/api/organization-invites/redeem', 'POST', { token });
+  }
+  await call(admin, `${roster}/${editor.id}`, 'PUT', { role: 'editor' });
+  await call(admin, `${roster}/${reader.id}`, 'PUT', { role: 'viewer' });
+  return {
+    database, admin, editor, reader, outsider, org, path, space, roster, tokens, call,
+    audit: (user, query = '') => call(user, `${path}/audit${query}`),
+    async restart() { await app.close(); app = await startServer(database.path, options); },
+  };
+}
+
+test('organization audit is owner-only, metadata-only and paginates a stable keyset', { timeout: 15_000 }, async (t) => {
+  const { admin, editor, reader, outsider, path, space, roster, tokens, call, audit, restart } = await fixture(t);
+  assert.equal((await audit(null)).status, 401);
+  assert.equal((await audit(outsider)).status, 404);
+  assert.equal((await audit(reader)).status, 403);
+  assert.equal((await audit(editor)).status, 403);
+  assert.equal((await audit(admin, '?limit=101')).status, 400);
+  const secretName = 'Titre de tableau strictement confidentiel';
+  const secretText = 'Texte privé dans la discussion';
+  const { board } = (await call(editor, '/api/boards', 'POST', { name: secretName, spaceId: space.id })).data;
+  const boardPath = `/api/boards/${board.id}`;
+  assert.equal((await call(admin, boardPath)).status, 404);
+  await call(editor, `${boardPath}/comments`, 'POST', { text: secretText });
+  await call(editor, boardPath, 'PATCH', { name: 'Nouveau nom confidentiel' });
+  await call(editor, boardPath, 'PATCH', { name: 'Nouveau nom confidentiel' });
+  const { token } = (await call(editor, `${boardPath}/invite`, 'POST', { role: 'viewer' })).data;
+  assert.equal((await call(reader, '/api/invites/redeem', 'POST', { token })).status, 200);
+  assert.equal((await call(reader, '/api/invites/redeem', 'POST', { token })).status, 404);
+  assert.equal((await call(editor, `${boardPath}/share?email=${encodeURIComponent(reader.email)}`, 'DELETE')).status, 200);
+  assert.equal((await call(editor, `${boardPath}/share?email=${encodeURIComponent(reader.email)}`, 'DELETE')).status, 200);
+  await call(reader, `${boardPath}/access-requests`, 'POST', { role: 'editor' });
+  const [request] = (await call(editor, `${boardPath}/access-requests`)).data.requests;
+  await call(editor, `${boardPath}/access-requests/${request.id}`, 'PATCH', { action: 'approve', role: 'commenter' });
+  const duplicate = (await call(editor, `${boardPath}/duplicate`, 'POST', { name: 'Copie privée' })).data.board;
+  const version = (await call(editor, `${boardPath}/versions`, 'POST', { name: 'Version privée' })).data.version;
+  const restored = (await call(editor, `${boardPath}/versions/${version.id}`, 'POST', { name: 'Restauration privée' })).data.board;
+  assert.equal((await call(editor, `${boardPath}/ownership`, 'POST', { userId: reader.id })).status, 200);
+  await call(admin, `${roster}/${reader.id}`, 'PUT', { role: 'editor' });
+
+  const full = (await audit(admin, '?limit=100')).data.events;
+  const encoded = JSON.stringify(full);
+  for (const protectedValue of [
+    ...tokens, token, secretName, secretText, reader.email, editor.name, 'Nouveau nom confidentiel', 'Version privée', 'Copie privée',
+  ]) {
+    assert.equal(encoded.includes(protectedValue), false);
+  }
+  assert.ok(full.length > 10);
+  for (const event of full) {
+    assert.deepEqual(Object.keys(event), ['id', 'type', 'actorId', 'subjectId', 'boardId', 'spaceId', 'previousRole', 'role', 'createdAt']);
+  }
+  assert.equal(full.filter(({ type }) => type === 'board.renamed').length, 1);
+  assert.equal(full.find(({ type }) => type === 'board.created').spaceId, space.id);
+  assert.equal(full.find(({ type }) => type === 'board.duplicated').boardId, duplicate.id);
+  assert.equal(full.find(({ type }) => type === 'board.version_restored').boardId, restored.id);
+  const ownership = full.find(({ type }) => type === 'board.ownership.transferred');
+  assert.equal(ownership.actorId, editor.id);
+  assert.equal(ownership.subjectId, reader.id);
+  assert.equal(ownership.previousRole, 'commenter');
+  assert.equal(ownership.role, 'owner');
+  assert.deepEqual(full.filter(({ type }) => type === 'board.member.role_changed').map(({ previousRole, role }) => [previousRole, role]), [
+    [null, 'commenter'], ['viewer', null], [null, 'viewer'],
+  ]);
+
+  const first = (await audit(admin, '?limit=3')).data;
+  assert.deepEqual(first.events, full.slice(0, 3));
+  const otherOrg = (await call(admin, '/api/organizations', 'POST', { name: 'Autre organisation' })).data.organization;
+  const other = await call(admin, `/api/organizations/${otherOrg.id}/audit?cursor=${first.nextCursor}`);
+  assert.equal(other.data.code, 'audit_cursor_changed');
+  assert.equal((await call(reader, boardPath, 'DELETE')).status, 200);
+  const subsequent = (await audit(admin, `?limit=100&cursor=${first.nextCursor}`)).data;
+  assert.deepEqual(subsequent.events, full.slice(3));
+  assert.equal(subsequent.nextCursor, null);
+  assert.equal((await audit(admin, '?limit=1')).data.events[0].type, 'board.archived');
+
+  await call(editor, `/api/boards/${duplicate.id}`, 'DELETE');
+  await call(editor, `/api/boards/${restored.id}`, 'DELETE');
+  await call(admin, `${path}/members/${editor.id}`, 'DELETE');
+  await restart();
+  const removed = (await audit(admin, '?limit=1')).data.events[0];
+  assert.equal(removed.type, 'organization.member.removed');
+  assert.equal(removed.subjectId, editor.id);
+  assert.equal(removed.previousRole, 'member');
+  assert.equal((await audit(editor)).status, 404);
+});
+
+test('audit failures roll back governance mutations and retention invalidates only old cursors', { timeout: 15_000 }, async (t) => {
+  const { database, admin, editor, reader, org, space, roster, call, audit } = await fixture(t);
+  const { board } = (await call(admin, '/api/boards', 'POST', { name: 'Plan de contrôle', spaceId: space.id })).data;
+  const boardPath = `/api/boards/${board.id}`;
+  const original = (await audit(admin)).data.events;
+  const db = new DatabaseSync(database.path);
+  try {
+    db.exec(`CREATE TRIGGER test_org_audit_failure BEFORE INSERT ON organization_audit
+      WHEN NEW.type IN ('space.member.role_changed', 'board.ownership.transferred')
+      BEGIN SELECT RAISE(ABORT, 'synthetic audit failure'); END;`);
+    assert.equal((await call(admin, `${roster}/${editor.id}`, 'DELETE')).status, 500);
+    assert.equal((await call(editor, boardPath)).data.board.role, 'editor');
+    assert.equal((await call(admin, `${boardPath}/ownership`, 'POST', { userId: reader.id })).status, 500);
+    assert.equal((await call(admin, boardPath)).data.board.role, 'owner');
+    assert.equal((await call(reader, boardPath)).data.board.role, 'viewer');
+    assert.equal(db.prepare('SELECT count(*) AS count FROM board_ownership_transfers').get().count, 0);
+    assert.deepEqual((await audit(admin)).data.events, original);
+    db.exec('DROP TRIGGER test_org_audit_failure;');
+
+    const fill = db.prepare(`WITH RECURSIVE rows(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM rows WHERE n < 10000)
+      INSERT INTO organization_audit (id, organization_id, type, actor_id, created_at)
+      SELECT printf('00000000-0000-4000-8000-%012d', n), ?, 'organization.created', ?, '2026-01-01T00:00:00.000Z' FROM rows`);
+    fill.run(org.id, admin.id);
+    assert.equal((await call(admin, boardPath, 'PATCH', { name: 'Plan actualisé' })).status, 200);
+    const count = db.prepare('SELECT count(*) AS count FROM organization_audit WHERE organization_id = ?').get(org.id);
+    assert.equal(count.count, 10_000);
+    assert.equal((await audit(admin, `?cursor=${original.at(-1).id}`)).data.code, 'audit_cursor_changed');
+    const first = (await audit(admin, '?limit=1')).data;
+    assert.equal(first.events[0].type, 'board.renamed');
+    assert.equal((await audit(admin, `?limit=1&cursor=${first.nextCursor}`)).data.events[0].type, 'organization.created');
+  } finally {
+    db.close();
+  }
+});

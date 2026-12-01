@@ -1,0 +1,91 @@
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import type { ApiRequest, BoardSummary } from './model';
+
+type ArchivedBoard = { id: string; name: string; archivedAt: string };
+type ArchivePage = { boards: ArchivedBoard[]; nextCursor: string | null };
+const shortDate = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium' });
+
+export default function ArchiveLibrary({ request, openBoard }: { request: ApiRequest; openBoard: (id: string) => void }) {
+  const [page, setPage] = useState<ArchivePage | null>(null);
+  const [trail, setTrail] = useState<string[]>([]);
+  const [picked, setPicked] = useState<ArchivedBoard | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const [error, setError] = useState('');
+  const [returnFocus, setReturnFocus] = useState(false);
+  const read = useRef<AbortController | null>(null);
+  const mutation = useRef<AbortController | null>(null);
+  const source = useRef<HTMLButtonElement | null>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+
+  const load = useCallback(async (target: string[]) => {
+    read.current?.abort();
+    const controller = new AbortController();
+    read.current = controller;
+    setError('');
+    setLoading(true);
+    const params = new URLSearchParams({ limit: '20' });
+    const cursor = target.at(-1);
+    if (cursor) params.set('cursor', cursor);
+    try {
+      const result = await request<ArchivePage>(`/boards/archived?${params}`, 'GET', undefined, controller.signal);
+      if (!controller.signal.aborted) { setPage(result); setTrail(target); }
+    } catch (failure) {
+      if (!controller.signal.aborted) { setPage(null); setError(failure instanceof Error ? failure.message : 'Les archives sont indisponibles.'); }
+    } finally {
+      if (!controller.signal.aborted) setLoading(false);
+    }
+  }, [request]);
+
+  useEffect(() => {
+    void load([]);
+    return () => { read.current?.abort(); mutation.current?.abort(); };
+  }, [load]);
+  useEffect(() => {
+    if (picked) cancel.current?.focus();
+    else if (returnFocus) { source.current?.focus({ preventScroll: true }); setReturnFocus(false); }
+  }, [picked, returnFocus]);
+
+  async function restore(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!picked || mutation.current) return;
+    const controller = new AbortController();
+    mutation.current = controller;
+    setRestoring(true);
+    setError('');
+    try {
+      const { board } = await request<{ board: BoardSummary }>(`/boards/${encodeURIComponent(picked.id)}/restore`, 'POST', {}, controller.signal);
+      if (!controller.signal.aborted) openBoard(board.id);
+    } catch (failure) {
+      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'La restauration est indisponible.');
+    } finally {
+      if (mutation.current === controller) mutation.current = null;
+      if (!controller.signal.aborted) setRestoring(false);
+    }
+  }
+
+  const busy = loading || restoring;
+  return <div className="archive-library">
+    <p className="dialog-subtitle">Vous pouvez récupérer les tableaux que vous avez archivés depuis moins de 90 jours.</p>
+    {error && <p className="form-error" role="alert">{error}</p>}
+    {loading && <p className="dialog-subtitle" role="status">Chargement des tableaux archivés…</p>}
+    {page?.boards.length === 0 && <p className="dialog-subtitle">Aucun tableau récupérable.</p>}
+    {!!page?.boards.length && <ul className="archive-library-list" aria-label="Tableaux récupérables">{page.boards.map(board => <li key={board.id}>
+      <span><strong>{board.name}</strong><small>Archivé le <time dateTime={board.archivedAt}>{shortDate.format(new Date(board.archivedAt))}</time></small></span>
+      <button type="button" className="text-button" aria-label={`Sélectionner ${board.name} pour restauration`} disabled={busy || picked !== null}
+        onClick={event => { source.current = event.currentTarget; setPicked(board); setError(''); }}>Restaurer</button>
+    </li>)}</ul>}
+    {picked && <form className="archive-library-confirm" onSubmit={restore}>
+      <p>Récupérer « {picked.name} » comme tableau privé ? Vous pourrez ensuite choisir avec qui le partager.</p>
+      <div className="button-row">
+        <button ref={cancel} className="button button-secondary" type="button" disabled={restoring} onClick={() => { setPicked(null); setReturnFocus(true); setError(''); }}>Annuler</button>
+        <button className="button button-primary" type="submit" disabled={restoring}>{restoring ? 'Restauration…' : 'Restaurer en privé'}</button>
+      </div>
+    </form>}
+    {!picked && <div className="button-row">
+      {error && <button type="button" className="button button-secondary" disabled={busy} onClick={() => void load([])}>Actualiser</button>}
+      {trail.length > 0 && <button type="button" className="button button-secondary" disabled={busy} onClick={() => void load(trail.slice(0, -1))}>Page précédente</button>}
+      {page?.nextCursor && <button type="button" className="button button-secondary" disabled={busy} onClick={() => page.nextCursor && void load([...trail, page.nextCursor])}>Page suivante</button>}
+    </div>}
+  </div>;
+}

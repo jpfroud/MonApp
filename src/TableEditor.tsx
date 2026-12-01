@@ -1,0 +1,1159 @@
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode } from 'react';
+import { normalizeTableFieldLayout, sameTableFieldLayout, sameTableFieldState, tableFieldKinds, validateTableFieldCells,
+  type FieldKind, type TableField, type TableFieldLayout, type TableFieldState } from '../server/table-field-data.mjs';
+import { normalizeTableRowLayout, projectTableRows, sameTableRowLayout, type TableRowLayout } from '../server/table-row-layout.mjs';
+import { applyTableFormulas, formatTableFormula, parseTableFormula } from '../server/table-formula.mjs';
+import { downloadFile } from './board-files';
+import { gridToXlsx, gridWorkbookMime } from './excel-grid-export';
+import TableFilterSettings from './TableFilterSettings';
+import TableKanban from './TableKanban';
+import TableTimeline, { defaultTableTimelineSettings, tableTimelineColumns, tableTimelineDatesAreValid, type TableTimelineDateEdit } from './TableTimeline';
+import TableRowRelations, { type TableRelationAnchor } from './TableRowRelations';
+import TableSavedViews from './TableSavedViews';
+import TableSharedView from './TableSharedView';
+import { tableViewPresentationFits } from '../server/table-view-schema.mjs';
+import { captureTableView, projectTableView, remapTablePresentation, type SavedTableView, type SyncedTablePresentation,
+  type TableViewGrid, type TableViewPresentation, type TableViewSettings } from './table-saved-view';
+import { calendarDate, parseCalendarDay } from './timeline';
+import type { TableViewContext } from './table-saved-view-storage';
+import { calculateTableColumn, csvFileByteLimit, fieldKindLabels, groupTableRows, parseTableText, readDelimitedRows, serializeTableText,
+  tableCellLimit, tableColumnLimit, tableFilterOperators, tableRowLimit, tableToCsv, tableViewRowIndices, validTableFilterValue, type TableFilterDraft, type TableRows } from './table';
+import './table-editor.css';
+
+interface Completion {
+  accept: () => void;
+  reject: (message?: string) => void;
+}
+
+export type TableEditorExpansion = {
+  expanded: boolean;
+  open: () => void;
+  render: (content: ReactNode) => ReactNode;
+};
+
+interface Props {
+  text: string | undefined;
+  canEdit: boolean;
+  canReplicateContent?: boolean;
+  expansion?: TableEditorExpansion;
+  columnFields?: TableFieldState;
+  rowFormulas?: boolean;
+  rowRelations?: boolean;
+  viewContext?: TableViewContext & { objectId: string };
+  linkedView?: {
+    adjustable: boolean;
+    refreshing?: boolean;
+    canStageEdit: () => boolean;
+    finishEditing: () => void;
+    savedPresentation?: SyncedTablePresentation;
+    savePresentation?: (presentation: TableViewPresentation<string> | null) => Promise<void>;
+    savingPresentation?: boolean;
+  };
+  onSave: (text: string, expectedText: string | null, completion: Completion, fieldChange?: TableFieldChange) => boolean;
+}
+
+export type TableFieldChange = { expected: TableFieldState; fields: TableFieldLayout; rowLayout?: TableRowLayout | null };
+interface Draft {
+  source: string | null;
+  sourceFields?: TableFieldState;
+  rows: TableRows;
+  reference: TableRows;
+  columnIds: number[];
+  fields: TableFieldLayout;
+  rowLayout?: TableRowLayout;
+}
+interface ConfirmedColumns {
+  ids: number[];
+  fieldIds: Map<string, number>;
+  nextFieldId: number;
+  state?: TableFieldState;
+}
+interface RowSelection { indices: ReadonlySet<number>; column: number; value: string }
+type ColumnCalculation = Parameters<typeof calculateTableColumn>[3];
+
+const calculationLabels: Record<ColumnCalculation, string> = {
+  count: 'Décompte', sum: 'Somme', average: 'Moyenne', min: 'Minimum', max: 'Maximum',
+};
+
+const emptyRowSelection: RowSelection = { indices: new Set(), column: 0, value: '' };
+const noCollapsedGroups: ReadonlySet<string> = new Set();
+const noHiddenColumns: ReadonlySet<number> = new Set();
+
+function columnLabel(index: number) { return String.fromCharCode(65 + index); }
+const saveFailure = 'Les cellules n’ont pas pu être enregistrées.';
+
+// External text has no column IDs. Keep the known positions and assign IDs to appended columns.
+function resizeColumnIds(ids: number[], columns: number) {
+  if (ids.length === columns) return ids;
+  const next = ids.slice(0, columns);
+  for (let index = next.length; index < columns; index++) {
+    let id = index;
+    while (next.includes(id)) id += tableColumnLimit;
+    next.push(id);
+  }
+  return next;
+}
+
+function reconcileColumns(current: ConfirmedColumns, width: number, incoming?: TableFieldState): ConfirmedColumns {
+  const state = incoming ?? current.state;
+  const replaced = !!current.state && !!incoming && current.state.generation !== incoming.generation;
+  const stateChanged = !sameTableFieldState(current.state, state);
+  let fieldIds = replaced ? new Map<string, number>() : current.fieldIds;
+  if (stateChanged && !replaced) {
+    // The preceding layout can still arrive while an acknowledgement reaches the editor.
+    const retained = new Set([...(current.state?.fields ?? []), ...(state?.fields ?? [])].map(field => field.id));
+    if ([...fieldIds.keys()].some(id => !retained.has(id))) fieldIds = new Map([...fieldIds].filter(([id]) => retained.has(id)));
+  }
+  const sized = resizeColumnIds(current.ids, width);
+  let nextId = Math.max(current.nextFieldId, Math.max(0, ...sized) + 1);
+  if (!state?.fields || state.fields.length !== width) {
+    return sized === current.ids && !stateChanged ? current : { ids: sized, fieldIds, nextFieldId: nextId, state };
+  }
+  // On adoption, keep the current view positions. Afterwards, follow known UUIDs through moves.
+  const adoptPositions = !replaced && fieldIds.size === 0;
+  let resolved = fieldIds;
+  const ids = state.fields.map(({ id }, column) => {
+    const known = resolved.get(id);
+    if (known !== undefined) return known;
+    const assigned = adoptPositions ? sized[column] : nextId++;
+    if (resolved === fieldIds) resolved = new Map(fieldIds);
+    resolved.set(id, assigned);
+    return assigned;
+  });
+  return resolved === current.fieldIds && !stateChanged
+    && ids.length === current.ids.length && ids.every((id, index) => id === current.ids[index])
+    ? current : { ids, fieldIds: resolved, nextFieldId: nextId, state };
+}
+
+function textField(): TableField { return { id: crypto.randomUUID(), kind: 'text' }; }
+
+function TableFormulaControl({ expression, sourceColumns, disabled, onApply }: {
+  expression: string; sourceColumns: { label: string; letter: string }[]; disabled: boolean; onApply: (value: string) => void;
+}) {
+  const [value, setValue] = useState(expression);
+  const hint = useId();
+  const input = useRef<HTMLInputElement>(null);
+  return <div className="table-editor-formula">
+    <label>Formule par ligne<input ref={input} value={value} maxLength={240} disabled={disabled} aria-describedby={hint}
+      onChange={event => setValue(event.currentTarget.value)}/></label>
+    <p id={hint}>Utilisez les lettres des colonnes décimales, des nombres et les signes + − × ÷.</p>
+    <div className="table-editor-resize">
+      {!!sourceColumns.length && <label>Ajouter une colonne décimale<select value="" disabled={disabled} onChange={event => {
+        const letter = event.currentTarget.value;
+        setValue(current => (current.trimEnd() + ' ' + letter).trimStart().slice(0, 240));
+        input.current?.focus();
+      }}>
+        <option value="" disabled>Choisir une colonne</option>
+        {sourceColumns.map(({ label, letter }) => <option key={letter} value={letter}>{letter} · {label}</option>)}
+      </select></label>}
+      <button className="button button-secondary" type="button" disabled={disabled || !value.trim() || value === expression}
+        onClick={() => onApply(value)}>Appliquer au brouillon</button>
+      {expression && <button className="text-button" type="button" disabled={disabled}
+        onClick={() => onApply('')}>Retirer la formule</button>}
+    </div>
+  </div>;
+}
+
+function columnIndex(ids: number[], id: number | null) {
+  const index = id === null ? -1 : ids.indexOf(id);
+  return index < 0 ? null : index;
+}
+
+function selectedColumnId(ids: number[], value: string) {
+  return value === '' ? null : ids[Number(value)] ?? null;
+}
+
+export default function TableEditor({ text, canEdit, canReplicateContent = true, expansion, columnFields, rowFormulas, rowRelations, viewContext, linkedView, onSave }: Props) {
+  const expanded = expansion?.expanded ?? false;
+  const canAdjustView = linkedView?.adjustable !== false;
+  const canChangeStructure = canEdit && !linkedView;
+  const source = text ?? null;
+  const original = useMemo(() => parseTableText(text), [text]);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [presentation, setPresentation] = useState<'grid' | 'kanban' | 'timeline'>('grid');
+  const [linkedEditMode, setLinkedEditMode] = useState<typeof presentation>();
+  const [kanbanGroupId, setKanbanGroupId] = useState<number | null>(null);
+  const [kanbanTitleId, setKanbanTitleId] = useState<number | null>(null);
+  const [timelineSettings, setTimelineSettings] = useState(defaultTableTimelineSettings);
+  const [pending, setPending] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState('');
+  const [workbookError, setWorkbookError] = useState('');
+  const [query, setQuery] = useState('');
+  const [filterColumnId, setFilterColumnId] = useState<number | null>(null);
+  const [filterMode, setFilterMode] = useState<'all' | 'any'>('all');
+  const [filterRules, setFilterRules] = useState<TableFilterDraft[]>([]);
+  const nextFilterId = useRef(0);
+  const [sortColumnId, setSortColumnId] = useState<number | null>(null);
+  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
+  const [groupColumnId, setGroupColumnId] = useState<number | null>(null);
+  const [collapsedGroups, setCollapsedGroups] = useState(noCollapsedGroups);
+  const [rowSelection, setRowSelection] = useState(emptyRowSelection);
+  const [columnCalculations, setColumnCalculations] = useState(() => new Map<number, ColumnCalculation>());
+  const [confirmed, setConfirmed] = useState<ConfirmedColumns>(() => ({
+    ids: resizeColumnIds([], original[0].length), fieldIds: new Map(), nextFieldId: original[0].length,
+  }));
+  const [columnDisplayOrder, setColumnDisplayOrder] = useState<number[] | null>(null);
+  const [hiddenColumnIds, setHiddenColumnIds] = useState(noHiddenColumns);
+  const [structureColumnId, setStructureColumnId] = useState<number | null>(null);
+  const nextDraftColumnId = useRef(-1);
+  const [displaySettingsOpen, setDisplaySettingsOpen] = useState(false);
+  const [calculationsOpen, setCalculationsOpen] = useState(false);
+  const [structureOpen, setStructureOpen] = useState(false);
+  const expansionTrigger = useRef<HTMLButtonElement>(null);
+  const wasExpanded = useRef(expanded);
+  const submission = useRef<{ text: string; fieldChange?: TableFieldChange } | null>(null);
+  const gridScroll = useRef<HTMLDivElement>(null);
+  const selectVisibleRows = useRef<HTMLInputElement>(null);
+  const groupId = useId();
+  const editingGroupCell = useRef<HTMLTextAreaElement | null>(null);
+  const reorderedColumnButton = useRef<HTMLButtonElement | null>(null);
+  const activeDraft = canEdit ? draft : null;
+  const rows = activeDraft?.rows ?? original;
+  const columns = rows[0].length;
+  const originalWidth = original[0].length;
+  const availableFields = columnFields?.fields && columnFields.fields.length !== originalWidth ? undefined : columnFields;
+  const linkedFieldsUnavailable = Boolean(linkedView && !availableFields?.fields);
+  const canChoosePresentation = !linkedView || (canAdjustView && !canEdit && !linkedFieldsUnavailable);
+  const canEditLinkedViews = !!linkedView && canEdit && canAdjustView && !linkedFieldsUnavailable
+    && availableFields?.rowLayout?.ids.length === original.length - 1;
+  const canEditLinkedTimeline = canEditLinkedViews && availableFields?.fields?.some(field => field.kind === 'date');
+  const linkedMode = linkedEditMode ?? presentation;
+  const mode = canEditLinkedViews ? (linkedMode === 'timeline' && !canEditLinkedTimeline ? 'grid' : linkedMode)
+    : canChoosePresentation ? presentation : 'grid';
+  const gridMode = mode === 'grid';
+  const kanban = mode === 'kanban';
+  const confirmedColumns = useMemo(() => reconcileColumns(confirmed, originalWidth, availableFields), [confirmed, originalWidth, availableFields]);
+  const confirmedColumnIds = confirmedColumns.ids;
+  const confirmedLayout = confirmedColumns.state?.fields;
+  const fields = activeDraft ? activeDraft.fields : confirmedLayout?.length === columns ? confirmedLayout : null;
+  const rowLayout = activeDraft ? activeDraft.rowLayout : confirmedColumns.state?.rowLayout;
+  const draftColumnIds = activeDraft?.columnIds;
+  const columnIds = draftColumnIds ?? confirmedColumnIds;
+  const displayOrder = columnDisplayOrder
+    ? [...columnDisplayOrder, ...columnIds.filter(id => !columnDisplayOrder.includes(id))]
+    : columnIds;
+  const displayedColumnIds = displayOrder.filter(id => columnIds.includes(id));
+  const shownColumnIds = displayedColumnIds.filter(id => !hiddenColumnIds.has(id));
+  const fallbackColumnId = shownColumnIds.length ? null : displayedColumnIds[0];
+  const visibleColumnIds = fallbackColumnId === null ? shownColumnIds : [fallbackColumnId];
+  const visibleColumns = visibleColumnIds.map(id => columnIds.indexOf(id));
+  const activeFilterColumn = columnIndex(columnIds, filterColumnId);
+  const activeSortColumn = columnIndex(columnIds, sortColumnId);
+  const activeGroupColumn = columnIndex(columnIds, groupColumnId);
+  const structureColumn = columnIndex(columnIds, structureColumnId) ?? 0;
+  const filterColumns = columnIds.map((id, index) => ({ id, label: rows[0][index]?.trim() || `Colonne ${columnLabel(index)}`,
+    kind: fields?.[index]?.kind ?? 'text' as const }));
+  const textColumns = filterColumns.filter(column => column.kind === 'text');
+  const kanbanGroup = textColumns.find(column => column.id === kanbanGroupId) ?? textColumns[1] ?? textColumns[0];
+  const kanbanTitle = filterColumns.find(column => column.id === kanbanTitleId)
+    ?? filterColumns.find(column => column.id !== kanbanGroup?.id) ?? filterColumns[0];
+  const kanbanGroupColumn = kanbanGroup ? columnIds.indexOf(kanbanGroup.id) : -1;
+  const visibleFilterRules = filterRules.flatMap(rule => {
+    const column = filterColumns.findIndex(column => column.id === rule.columnId);
+    if (column === -1) return [];
+    const kind = filterColumns[column].kind;
+    const operators = tableFilterOperators(kind);
+    const operator = operators.includes(rule.operator) ? rule.operator : operators[0];
+    return [{ ...rule, column, kind, operator }];
+  });
+  const rememberedFields = viewContext?.localKeyMode === 'account' ? confirmed.state : undefined;
+  const viewFields = availableFields ?? (rememberedFields?.fields && rememberedFields.fields.length !== originalWidth ? undefined : rememberedFields);
+  const stableViewLayout = !activeDraft || !!viewFields && sameTableFieldLayout(activeDraft.fields, viewFields.fields)
+    && columnIds.length === confirmedColumnIds.length && columnIds.every((id, index) => id === confirmedColumnIds[index])
+    && (viewFields.fields !== null || rows[0].every((label, index) => label === original[0][index]));
+  const savedViewGrid = useMemo<TableViewGrid | null>(() => viewFields && canReplicateContent && stableViewLayout
+    ? { columnIds: confirmedColumnIds, headers: original[0], fields: viewFields.fields, legacyColumnIds: viewFields.rowLayout?.legacyColumnIds, source } : null,
+  [viewFields, canReplicateContent, confirmedColumnIds, original, source, stableViewLayout]);
+  const currentViewGrid = useRef(savedViewGrid);
+  currentViewGrid.current = savedViewGrid;
+  const visible = tableViewRowIndices(rows, { query, filterColumn: activeFilterColumn, sortColumn: activeSortColumn, sortDirection,
+    filters: { mode: filterMode, rules: visibleFilterRules } }, activeDraft?.reference);
+  const submittedFields = submission.current?.fieldChange;
+  const currentIsSubmitted = pending && submission.current?.text === source && (!submittedFields || !!availableFields
+    && availableFields.generation === submittedFields.expected.generation && sameTableFieldLayout(availableFields.fields, submittedFields.fields)
+    && sameTableRowLayout(availableFields.rowLayout, submittedFields.rowLayout ?? undefined));
+  const fieldsChanged = !!activeDraft && !!availableFields && (activeDraft.sourceFields
+    ? !sameTableFieldState(activeDraft.sourceFields, availableFields) : availableFields.fields !== null);
+  const conflict = !!activeDraft && (activeDraft.source !== source || fieldsChanged) && !currentIsSubmitted;
+  const waitingForFields = !!activeDraft && (activeDraft.fields !== null || !!activeDraft.sourceFields?.fields) && !availableFields;
+  const canStageCellChange = canEdit && !pending && !conflict && !!availableFields;
+  const matchingRows = visible.slice(1);
+  const groups = activeGroupColumn === null ? null : [...groupTableRows(rows, matchingRows, activeGroupColumn, activeDraft?.reference)];
+  const visibleDataRows = groups ? groups.flatMap(([value, indices]) => collapsedGroups.has(value) ? [] : indices) : matchingRows;
+  const selectedRows = visibleDataRows.filter(index => rowSelection.indices.has(index)).sort((left, right) => left - right);
+  const selectedCount = selectedRows.length;
+  const allVisibleSelected = selectedCount > 0 && selectedCount === visibleDataRows.length;
+  const partiallySelected = selectedCount > 0 && !allVisibleSelected;
+  const duplicateFits = rows.length + selectedCount <= tableRowLimit;
+  const valueChangesRows = !fields?.[rowSelection.column]?.formula
+    && selectedRows.some(index => rows[index][rowSelection.column] !== rowSelection.value);
+
+  useLayoutEffect(() => {
+    setRowSelection(emptyRowSelection);
+  }, [source, canEdit]);
+
+  useLayoutEffect(() => {
+    if (selectedCount === rowSelection.indices.size) return;
+    const visibleIndices = new Set(visibleDataRows);
+    setRowSelection(current => {
+      const indices = new Set([...current.indices].filter(index => visibleIndices.has(index)));
+      return indices.size ? { ...current, indices } : emptyRowSelection;
+    });
+  }, [rowSelection.indices, selectedCount, visibleDataRows]);
+
+  useLayoutEffect(() => {
+    if (selectVisibleRows.current) selectVisibleRows.current.indeterminate = partiallySelected;
+  }, [partiallySelected, canEdit, expanded, gridMode]);
+
+  useLayoutEffect(() => {
+    if (wasExpanded.current && !expanded) expansionTrigger.current?.focus({ preventScroll: true });
+    wasExpanded.current = expanded;
+  }, [expanded]);
+
+  useLayoutEffect(() => {
+    if (!canEdit) {
+      setDraft(null);
+      setLinkedEditMode(undefined);
+      setPending(false);
+      setSaved(false);
+      setError('');
+    }
+    return () => { submission.current = null; };
+  }, [canEdit]);
+
+  useLayoutEffect(() => {
+    if (confirmedColumns !== confirmed) setConfirmed(confirmedColumns);
+  }, [confirmed, confirmedColumns]);
+
+  useLayoutEffect(() => {
+    // Keep confirmed-column preferences available while a structural draft can still be cancelled.
+    const retained = new Set([...confirmedColumnIds, ...(draftColumnIds ?? [])]);
+    const keep = (id: number | null) => id !== null && retained.has(id) ? id : null;
+    setFilterColumnId(keep);
+    setSortColumnId(keep);
+    setStructureColumnId(keep);
+    setKanbanGroupId(keep);
+    setKanbanTitleId(keep);
+    if (groupColumnId !== null && !retained.has(groupColumnId)) {
+      setGroupColumnId(null);
+      setCollapsedGroups(noCollapsedGroups);
+    }
+    setColumnCalculations(current => {
+      if ([...current.keys()].every(id => retained.has(id))) return current;
+      return new Map([...current].filter(([id]) => retained.has(id)));
+    });
+    setColumnDisplayOrder(current => current?.some(id => !retained.has(id)) ? current.filter(id => retained.has(id)) : current);
+    setHiddenColumnIds(current => {
+      const next = [...current].filter(id => retained.has(id) && (draftColumnIds || id !== fallbackColumnId));
+      return next.length === current.size ? current : new Set(next);
+    });
+  }, [confirmedColumnIds, draftColumnIds, fallbackColumnId, groupColumnId]);
+
+  useLayoutEffect(() => {
+    const input = editingGroupCell.current;
+    editingGroupCell.current = null;
+    if (!input?.isConnected || document.activeElement === input) return;
+    const { selectionStart, selectionEnd, selectionDirection } = input;
+    input.focus();
+    input.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
+  });
+
+  useLayoutEffect(() => {
+    const button = reorderedColumnButton.current;
+    reorderedColumnButton.current = null;
+    if (button?.isConnected && document.activeElement !== button) button.focus();
+  }, [columnDisplayOrder]);
+
+  function changeColumnVisibility(id: number, visible: boolean) {
+    if (!visible && visibleColumnIds.length === 1) return;
+    setHiddenColumnIds(current => {
+      const next = new Set(current);
+      if (visible) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function moveDisplayedColumn(id: number, offset: -1 | 1, button: HTMLButtonElement) {
+    const neighbour = visibleColumnIds[visibleColumnIds.indexOf(id) + offset];
+    if (neighbour === undefined) return;
+    const next = displayOrder.slice();
+    const from = next.indexOf(id);
+    const to = next.indexOf(neighbour);
+    [next[from], next[to]] = [next[to], next[from]];
+    if (document.activeElement === button) reorderedColumnButton.current = button;
+    setColumnDisplayOrder(next.length === columns && next.every((id, index) => id === columnIds[index]) ? null : next);
+  }
+
+  function change(next: TableRows, reference = activeDraft?.reference ?? original, nextColumnIds = columnIds,
+    nextFields = fields, sourceFields = activeDraft ? activeDraft.sourceFields : confirmedColumns.state, nextRowLayout = rowLayout) {
+    if (!canEdit || submission.current) return;
+    setDraft({ source: activeDraft ? activeDraft.source : source, sourceFields,
+      rows: applyTableFormulas(next, nextFields), reference, columnIds: nextColumnIds, fields: nextFields, rowLayout: nextRowLayout });
+    setError('');
+    setSaved(false);
+  }
+
+  function changeStructure(next: TableRows, reference?: TableRows, nextColumnIds?: number[], nextFields?: TableFieldLayout) {
+    if (!canChangeStructure || submission.current) return;
+    change(next, reference, nextColumnIds, nextFields);
+    setRowSelection(emptyRowSelection);
+  }
+
+  function changeRows(next: TableRows, retained: (number | null)[], reference?: TableRows) {
+    if (!canChangeStructure || submission.current) return;
+    change(next, reference, undefined, undefined, undefined, projectTableRows(rowLayout, retained));
+    setRowSelection(emptyRowSelection);
+  }
+
+  function changeRelation(prerequisite: TableRelationAnchor, blocked: TableRelationAnchor, add: boolean) {
+    if (!rowRelations || !canChangeStructure || !availableFields || conflict || submission.current) return;
+    const isCurrent = ({ index, id, cells }: TableRelationAnchor) => rows[index + 1] === cells
+      && (rowLayout?.ids[index] ?? String(index)) === id;
+    if (!isCurrent(prerequisite) || !isCurrent(blocked)) {
+      setError('Une ligne a changé. Choisissez de nouveau les lignes à relier.');
+      return;
+    }
+    const nextFields = fields ?? rows[0].map(textField);
+    const preservesColumns = !availableFields.fields && !fields && columnIds.length === confirmedColumnIds.length
+      && columnIds.every((id, index) => id === confirmedColumnIds[index] && rows[0][index] === original[0][index]);
+    const current = rowLayout ?? { ids: rows.slice(1).map(() => crypto.randomUUID()), edges: [],
+      ...(preservesColumns && { legacyColumnIds: nextFields.map(field => field.id) }) };
+    const from = current.ids[prerequisite.index];
+    const to = current.ids[blocked.index];
+    const edges = add ? [...current.edges, [from, to]] : current.edges.filter(edge => edge[0] !== from || edge[1] !== to);
+    try {
+      const next = normalizeTableRowLayout({ ...current, edges });
+      change(rows, undefined, undefined, nextFields, undefined, next);
+      return next;
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'La dépendance n’a pas pu être ajoutée.');
+    }
+  }
+
+  function moveKanbanRow(index: number, value: string) {
+    if (!canStageCellChange || submission.current || kanbanGroupColumn < 0 || value.length > tableCellLimit
+      || !matchingRows.includes(index) || rows[index][kanbanGroupColumn] === value) return false;
+    if (linkedView && (!canEditLinkedViews || !rowLayout?.ids[index - 1] || !linkedView.canStageEdit())) return false;
+    const next = rows.slice();
+    next[index] = rows[index].slice();
+    next[index][kanbanGroupColumn] = value;
+    change(next);
+    return true;
+  }
+
+  function changeTimelineDates({ index, rowId, before, startId, endId, start, end }: TableTimelineDateEdit) {
+    if (!canStageCellChange || submission.current || !matchingRows.includes(index) || rows[index] !== before
+      || (rowLayout?.ids[index - 1] ?? index) !== rowId) return false;
+    if (linkedView && (!canEditLinkedTimeline || typeof rowId !== 'string' || !linkedView.canStageEdit())) return false;
+    const first = columnIndex(columnIds, startId);
+    const last = columnIndex(columnIds, endId);
+    if (first === null || fields?.[first]?.kind !== 'date') return false;
+    if (endId !== null && (last === null || last === first || fields?.[last]?.kind !== 'date')) return false;
+    if (!tableTimelineDatesAreValid(start.trim(), end.trim()) || last === null && end !== '') return false;
+    const next = rows.slice();
+    const updated = before.slice();
+    updated[first] = start;
+    if (last !== null) updated[last] = end;
+    if (updated.every((value, column) => value === before[column])) return false;
+    next[index] = updated;
+    change(next);
+    return true;
+  }
+
+  function addColumn() {
+    if (!canEdit || submission.current || columns >= tableColumnLimit) return;
+    const id = nextDraftColumnId.current--;
+    changeStructure(rows.map(row => [...row, '']), undefined, [...columnIds, id], fields ? [...fields, textField()] : null);
+  }
+
+  function projectColumns(order: number[]) {
+    const project = (row: string[]) => order.map(index => row[index] ?? '');
+    changeStructure(rows.map(project), (activeDraft?.reference ?? original).map(project),
+      order.map(index => columnIds[index]), fields && order.map(index => fields[index]));
+  }
+
+  function moveColumn(index: number, offset: -1 | 1) {
+    const target = index + offset;
+    if (!canEdit || submission.current || target < 0 || target >= columns) return;
+    const order = columnIds.map((_, position) => position);
+    [order[index], order[target]] = [order[target], order[index]];
+    setStructureColumnId(columnIds[index]);
+    projectColumns(order);
+  }
+
+  function removeColumn(index: number) {
+    if (!canEdit || submission.current || columns <= 1) return;
+    if (fields?.some(field => field.formula?.some(token => typeof token === 'object' && 'fieldId' in token && token.fieldId === fields[index].id))) {
+      setError('Modifiez les formules qui utilisent cette colonne avant de la retirer.');
+      return;
+    }
+    projectColumns(columnIds.map((_, position) => position).filter(position => position !== index));
+  }
+
+  function changeColumnName(index: number, name: string) {
+    if (rows[0][index] === name) return;
+    const heading = rows[0].slice();
+    heading[index] = name;
+    change([heading, ...rows.slice(1)]);
+  }
+
+  function changeColumnKind(index: number, kind: FieldKind) {
+    if (!canEdit || submission.current || !availableFields || conflict || (fields?.[index].kind ?? 'text') === kind) return;
+    const next = fields?.slice() ?? columnIds.map(textField);
+    next[index] = { id: next[index].id, kind };
+    changeFieldLayout(next);
+  }
+
+  function changeFieldLayout(next: TableField[]) {
+    try {
+      change(rows, undefined, undefined, normalizeTableFieldLayout(next), activeDraft?.sourceFields ?? availableFields);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'La formule est invalide.');
+    }
+  }
+
+  function editFormula(index: number, expression: string) {
+    if (!canChangeStructure || !availableFields || !rowFormulas || submission.current || conflict) return;
+    const next = fields?.slice() ?? columnIds.map(textField);
+    try {
+      const formula = expression.trim() ? parseTableFormula(expression, next, index) : undefined;
+      if (!formula && !next[index].formula) return;
+      next[index] = { id: next[index].id, kind: 'decimal', ...(formula && { formula }) };
+      changeFieldLayout(next);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'La formule est invalide.');
+    }
+  }
+
+  function selectRow(index: number, checked: boolean) {
+    setRowSelection(current => {
+      const indices = new Set(current.indices);
+      if (checked) indices.add(index);
+      else indices.delete(index);
+      return { ...current, indices };
+    });
+  }
+
+  function applyRowValue() {
+    if (!valueChangesRows || rowSelection.value.length > tableCellLimit) return;
+    const next = rows.slice();
+    for (const index of selectedRows) {
+      const row = rows[index].slice();
+      row[rowSelection.column] = rowSelection.value;
+      next[index] = row;
+    }
+    change(next);
+  }
+
+  function duplicateRows() {
+    if (!selectedCount || !duplicateFits) return;
+    changeRows([...rows, ...selectedRows.map(index => rows[index].slice())],
+      [...rows.slice(1).map((_, index) => index), ...selectedRows.map(() => null)]);
+    gridScroll.current?.focus();
+  }
+
+  function removeRows() {
+    if (!selectedCount) return;
+    const indices = new Set(selectedRows);
+    const keep = (_row: string[], index: number) => !indices.has(index);
+    changeRows(rows.filter(keep), rows.slice(1).flatMap((_, index) => indices.has(index + 1) ? [] : [index]),
+      (activeDraft?.reference ?? original).filter(keep));
+    gridScroll.current?.focus();
+  }
+
+  function edit(row: number, column: number, input: HTMLTextAreaElement) {
+    if (!canEdit || submission.current || row > 0 && fields?.[column]?.formula) return;
+    const next = rows.slice();
+    next[row] = rows[row].slice();
+    next[row][column] = input.value;
+    if (row > 0 && column === activeGroupColumn && activeDraft && !activeDraft.reference[row]) {
+      // A new row can move between groups while its value is still being typed.
+      if (document.activeElement === input) editingGroupCell.current = input;
+      const value = input.value.trim();
+      if (collapsedGroups.has(value)) setCollapsedGroups(current => {
+        const groups = new Set(current);
+        groups.delete(value);
+        return groups;
+      });
+    }
+    change(next);
+  }
+
+  function pasteRange(row: number, column: number, event: ClipboardEvent<HTMLTextAreaElement>) {
+    if (!canEdit || submission.current) return;
+    const text = event.clipboardData.getData('text/plain');
+    if (!text.includes('\t') && (!/[\r\n]/u.test(text) || !/<table(?:\s|>)/iu.test(event.clipboardData.getData('text/html')))) return;
+    const fitsClipboard = text.length <= csvFileByteLimit && new TextEncoder().encode(text).byteLength <= csvFileByteLimit;
+    const block = fitsClipboard ? readDelimitedRows(text.replace(/^\uFEFF/u, ''), '\t') : null;
+    if (block?.length === 1 && block[0].length === 1) return;
+    event.preventDefault();
+    if (!fitsClipboard) { setError('Le bloc à coller dépasse la taille maximale.'); return; }
+    if (!block?.length) { setError('Les guillemets du bloc à coller sont mal formés.'); return; }
+    const width = block[0].length;
+    if (block.some(cells => cells.length !== width)) { setError('Les lignes du bloc doivent avoir le même nombre de cellules.'); return; }
+
+    const displayedRows = [0, ...visibleDataRows];
+    const startRow = displayedRows.indexOf(row);
+    const startColumn = visibleColumns.indexOf(column);
+    if (startRow < 0 || startColumn < 0 || startRow + block.length > displayedRows.length || startColumn + width > visibleColumns.length) {
+      setError('Le bloc dépasse les cellules visibles. Affichez plus de lignes ou de colonnes.');
+      return;
+    }
+    if (startRow + block.length > 1 && visibleColumns.slice(startColumn, startColumn + width).some(index => fields?.[index]?.formula)) {
+      setError('Le bloc recouvre une colonne à formule. Collez-le dans des colonnes à saisir.');
+      return;
+    }
+    const next = rows.slice();
+    block.forEach((cells, offset) => {
+      const rowIndex = displayedRows[startRow + offset];
+      const updated = rows[rowIndex].slice();
+      cells.forEach((cell, index) => { updated[visibleColumns[startColumn + index]] = cell.replace(/\r\n?/gu, '\n'); });
+      next[rowIndex] = updated;
+    });
+    try {
+      serializeTableText(next);
+      change(next);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Le bloc n’a pas pu être collé.');
+    }
+  }
+
+  function toggleGroup(value: string) {
+    setCollapsedGroups(current => {
+      const groups = new Set(current);
+      if (!groups.delete(value)) groups.add(value);
+      return groups;
+    });
+  }
+
+  function undoDraft() {
+    if (submission.current) return;
+    setDraft(null);
+    setRowSelection(emptyRowSelection);
+    setError('');
+    setSaved(false);
+  }
+
+  function save() {
+    if (!canEdit || !activeDraft || conflict || waitingForFields || linkedView?.refreshing || submission.current) return;
+    const fieldChange = activeDraft.fields && activeDraft.sourceFields ? { expected: activeDraft.sourceFields, fields: activeDraft.fields,
+      ...(activeDraft.rowLayout && { rowLayout: activeDraft.rowLayout }) } : undefined;
+    if (activeDraft.fields && !fieldChange) {
+      setError('Rechargez les types de colonnes avant d’enregistrer.');
+      return;
+    }
+    let next: string;
+    try {
+      next = serializeTableText(activeDraft.rows);
+      if (fieldChange) validateTableFieldCells(next, fieldChange.fields);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : saveFailure);
+      return;
+    }
+    if (next === source && (!fieldChange || sameTableFieldLayout(fieldChange.expected.fields, fieldChange.fields)
+      && sameTableRowLayout(fieldChange.expected.rowLayout, fieldChange.rowLayout))) {
+      undoDraft();
+      return;
+    }
+    const attempt = { text: next, columnIds: activeDraft.columnIds, fieldChange };
+    submission.current = attempt;
+    setPending(true);
+    setError('');
+    function finish(accepted: boolean, message = saveFailure) {
+      if (submission.current !== attempt) return;
+      submission.current = null;
+      setPending(false);
+      if (accepted) {
+        setConfirmed(current => {
+          if (!fieldChange) return { ...current, ids: attempt.columnIds };
+          const state = { generation: fieldChange.expected.generation, fields: fieldChange.fields,
+            ...(fieldChange.rowLayout && { rowLayout: fieldChange.rowLayout }) };
+          const fieldIds = new Map(current.state?.generation === state.generation ? current.fieldIds : undefined);
+          state.fields.forEach(({ id }, index) => fieldIds.set(id, attempt.columnIds[index]));
+          return { ...current, ids: attempt.columnIds, fieldIds, state };
+        });
+        setDraft(null);
+        setRowSelection(emptyRowSelection);
+        setSaved(true);
+      } else setError(message);
+    }
+    try {
+      const completion: Completion = { accept: () => finish(true), reject: message => finish(false, message) };
+      const started = fieldChange ? onSave(next, activeDraft.source, completion, fieldChange) : onSave(next, activeDraft.source, completion);
+      if (!started) {
+        finish(false, 'Attendez la synchronisation du tableau, puis réessayez.');
+      }
+    } catch (cause) {
+      finish(false, cause instanceof Error ? cause.message : saveFailure);
+    }
+  }
+
+  function canExportCells() {
+    return !linkedView && canReplicateContent && !viewContext?.protectAccess(new AbortController().signal).aborted;
+  }
+
+  function exportCsv() {
+    if (!canExportCells()) return;
+    downloadFile(new Blob([tableToCsv(rows)], { type: 'text/csv;charset=utf-8' }), 'tableau.csv');
+  }
+
+  function exportExcel() {
+    if (!canExportCells()) return;
+    try {
+      const bytes = gridToXlsx(rows, fields);
+      downloadFile(new Blob([bytes], { type: gridWorkbookMime }), 'tableau.xlsx');
+      setWorkbookError('');
+    } catch (cause) {
+      setWorkbookError(cause instanceof Error ? cause.message : 'Le classeur Excel n’a pas pu être créé.');
+    }
+  }
+
+  const columnOptions = rows[0].map((_, column) => <option key={column} value={column}>Colonne {columnLabel(column)}</option>);
+  function renderRow(rowIndex: number) {
+    const selected = canEdit && rowSelection.indices.has(rowIndex);
+    return <tr key={rowIndex} data-selected={selected || undefined}>
+      <th scope="row">{canEdit && rowIndex > 0
+        ? <label className="table-editor-row-select">
+            <input type="checkbox" aria-label={`Sélectionner la ligne ${rowIndex + 1}`} checked={selected} disabled={pending}
+              onChange={event => selectRow(rowIndex, event.currentTarget.checked)}/>
+            {rowIndex + 1}
+          </label>
+        : rowIndex + 1}</th>
+      {visibleColumns.map(column => {
+        const cell = rows[rowIndex][column];
+        const calculated = rowIndex > 0 && Boolean(fields?.[column]?.formula);
+        return <td key={columnIds[column]}>
+          {canEdit
+            ? <textarea aria-label={`Cellule ${columnLabel(column)}${rowIndex + 1}`} rows={1} maxLength={Math.max(tableCellLimit, cell.length)}
+                value={cell} readOnly={pending || calculated} onChange={event => edit(rowIndex, column, event.currentTarget)}
+                onPaste={event => pasteRange(rowIndex, column, event)}/>
+            : <span>{cell}</span>}
+        </td>;
+      })}
+    </tr>;
+  }
+
+  function renderGroup([value, indices]: [string, number[]], index: number) {
+    const expanded = !collapsedGroups.has(value);
+    const label = value || 'Sans valeur';
+    const captionId = `${groupId}-${index}`;
+    const heading = <tr key={`group:${value}`} className="table-editor-group-row">
+      <td colSpan={visibleColumns.length + 1}>
+        <button className="table-editor-group-toggle" type="button" aria-expanded={expanded}
+          aria-label={value ? `Groupe « ${value} »` : 'Groupe Sans valeur'} aria-describedby={captionId}
+          onClick={() => toggleGroup(value)}>
+          <span className="table-editor-group-chevron" aria-hidden="true"/>
+          <bdi className="table-editor-group-name" data-empty={!value || undefined} title={label}>{label}</bdi>
+          <span id={captionId} className="table-editor-group-count">{indices.length} {indices.length === 1 ? 'ligne' : 'lignes'}</span>
+        </button>
+      </td>
+    </tr>;
+    return expanded ? [heading, ...indices.map(renderRow)] : [heading];
+  }
+
+  function currentPresentation(): TableViewSettings<number>['presentation'] {
+    if (kanban && kanbanGroup && kanbanTitle) return { mode: 'kanban', group: kanbanGroup.id, title: kanbanTitle.id };
+    if (mode !== 'timeline' || timelineSettings.anchor === null) return;
+    const { title, start, end } = tableTimelineColumns(filterColumns, timelineSettings);
+    const anchor = calendarDate(timelineSettings.anchor);
+    if (title && start && anchor) return {
+      mode: 'timeline', title: title.id, start: start.id, end: end?.id ?? null, scale: timelineSettings.scale, anchor,
+    };
+  }
+  const presentationForView = currentPresentation();
+  const viewReady = !!savedViewGrid && (gridMode || !!presentationForView);
+
+  function choosePresentation(next: typeof presentation) {
+    if (presentation === 'timeline' && next !== 'timeline') setTimelineSettings(defaultTableTimelineSettings);
+    setPresentation(next);
+  }
+
+  async function saveView(name: string, shared = false) {
+    if (!savedViewGrid || !viewReady || (shared ? !savedViewGrid.fields
+      : visibleFilterRules.some(rule => !validTableFilterValue(rule.kind, rule.operator, rule.value)))) return null;
+    return captureTableView(name, savedViewGrid, {
+      query: shared ? '' : query, filterColumn: shared ? null : filterColumnId, sortColumn: sortColumnId, sortDirection, groupColumn: groupColumnId,
+      filterMode: shared ? 'all' : filterMode,
+      rules: shared ? [] : visibleFilterRules.map(rule => ({ column: rule.columnId, kind: rule.kind, operator: rule.operator, value: rule.value })),
+      order: displayedColumnIds, hidden: displayedColumnIds.filter(id => !visibleColumnIds.includes(id)), presentation: presentationForView,
+    });
+  }
+
+  const appliedViewOrigin = useRef<'personal' | 'shared' | null>(null);
+  const clearViewLayout = useCallback(() => {
+    appliedViewOrigin.current = null;
+    setPresentation('grid');
+    setKanbanGroupId(null);
+    setKanbanTitleId(null);
+    setTimelineSettings(defaultTableTimelineSettings);
+    setSortColumnId(null);
+    setSortDirection('asc');
+    setGroupColumnId(null);
+    setCollapsedGroups(noCollapsedGroups);
+    setColumnDisplayOrder(null);
+    setHiddenColumnIds(noHiddenColumns);
+    setRowSelection(emptyRowSelection);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (linkedFieldsUnavailable && presentation !== 'grid') clearViewLayout();
+  }, [linkedFieldsUnavailable, presentation, clearViewLayout]);
+
+  const applyPresentation = useCallback((target?: TableViewPresentation<number>) => {
+    setPresentation(target?.mode ?? 'grid');
+    setKanbanGroupId(target?.mode === 'kanban' ? target.group : null);
+    setKanbanTitleId(target?.mode === 'kanban' ? target.title : null);
+    setTimelineSettings(target?.mode === 'timeline' ? {
+      titleId: target.title, startId: target.start, endId: target.end, scale: target.scale, anchor: parseCalendarDay(target.anchor),
+    } : defaultTableTimelineSettings);
+  }, []);
+
+  const initializedLinkedPresentation = useRef<string | null>(null);
+  const savedLinkedPresentation = linkedView?.savedPresentation;
+  const confirmedLinkedFields = availableFields?.fields;
+  useLayoutEffect(() => {
+    if (!savedLinkedPresentation || !confirmedLinkedFields || !canChoosePresentation) return;
+    const { copyGeneration, sourceGeneration, presentation: saved } = savedLinkedPresentation;
+    const basis = copyGeneration + ':' + sourceGeneration;
+    if (initializedLinkedPresentation.current === basis) return;
+    initializedLinkedPresentation.current = basis;
+    const currentFields = new Map(confirmedLinkedFields.map((field, index) => [field.id, confirmedColumnIds[index]]));
+    const projected = saved && tableViewPresentationFits(saved, id => confirmedLinkedFields.find(field => field.id === id)?.kind)
+      ? remapTablePresentation(saved, currentFields) : null;
+    applyPresentation(projected ?? undefined);
+  }, [applyPresentation, canChoosePresentation, confirmedColumnIds, confirmedLinkedFields, savedLinkedPresentation]);
+
+  const clearSavedProjection = useCallback(() => {
+    if (appliedViewOrigin.current !== 'personal') return;
+    clearViewLayout();
+    setQuery('');
+    setFilterColumnId(null);
+    setFilterMode('all');
+    setFilterRules([]);
+  }, [clearViewLayout]);
+
+  const clearSharedProjection = useCallback(() => {
+    if (appliedViewOrigin.current === 'shared') clearViewLayout();
+  }, [clearViewLayout]);
+
+  async function applyView(view: SavedTableView, assertCurrent: () => void, origin: 'personal' | 'shared' = 'personal') {
+    if (!savedViewGrid) return false;
+    const restored = await projectTableView(view, savedViewGrid);
+    assertCurrent();
+    if (!restored || currentViewGrid.current !== savedViewGrid) return false;
+    appliedViewOrigin.current = origin;
+    applyPresentation(restored.presentation);
+    setQuery(restored.query);
+    setFilterColumnId(restored.filterColumn);
+    setFilterMode(restored.filterMode);
+    setFilterRules(restored.rules.map(rule => ({
+      id: nextFilterId.current++, columnId: rule.column, value: rule.value, operator: rule.operator,
+    })));
+    setSortColumnId(restored.sortColumn);
+    setSortDirection(restored.sortDirection);
+    setGroupColumnId(restored.groupColumn);
+    setCollapsedGroups(noCollapsedGroups);
+    setColumnDisplayOrder(restored.order);
+    setHiddenColumnIds(new Set(restored.hidden));
+    setRowSelection(emptyRowSelection);
+    return true;
+  }
+
+  const linkedLayoutToSave = linkedView?.savePresentation && confirmedLinkedFields && presentationForView
+    ? remapTablePresentation(presentationForView, new Map(confirmedLinkedFields.map((field, index) => [confirmedColumnIds[index], field.id])))
+    : null;
+
+  const content = <section className={expanded ? 'table-editor table-editor-expanded' : 'table-editor'} aria-label="Données du tableau">
+    <div className="table-editor-heading">
+      <h3>Cellules</h3>
+      <div className="table-editor-heading-actions">
+        <span>{rows.length} × {columns}</span>
+        {expansion && !expanded && <button ref={expansionTrigger} className="button button-secondary" type="button"
+          aria-haspopup="dialog" onClick={expansion.open}>Agrandir la grille</button>}
+      </div>
+    </div>
+    {(canChoosePresentation || canEditLinkedViews) && <div className="table-editor-mode" role="group" aria-label="Présentation des lignes">
+      <button className="button button-secondary" type="button" aria-pressed={gridMode}
+        onClick={() => canEditLinkedViews ? setLinkedEditMode('grid') : choosePresentation('grid')}>Grille</button>
+      <button className="button button-secondary" type="button" aria-pressed={kanban}
+        onClick={() => canEditLinkedViews ? setLinkedEditMode('kanban') : choosePresentation('kanban')}>Kanban</button>
+      {(canChoosePresentation || canEditLinkedTimeline) && <button className="button button-secondary" type="button" aria-pressed={mode === 'timeline'}
+        onClick={() => canEditLinkedTimeline ? setLinkedEditMode('timeline') : choosePresentation('timeline')}>Chronologie</button>}
+    </div>}
+    {canChoosePresentation && linkedView?.savePresentation && <div className="table-editor-actions">
+      <button className="button button-secondary" type="button"
+        disabled={linkedView.refreshing || linkedView.savingPresentation || (!gridMode && !linkedLayoutToSave)}
+        onClick={() => void linkedView.savePresentation?.(gridMode ? null : linkedLayoutToSave)}>
+        Enregistrer la disposition de cette copie
+      </button>
+    </div>}
+    {!linkedView && viewContext && canReplicateContent && viewFields && <TableSavedViews
+      key={JSON.stringify([viewContext.accountId, viewContext.boardId, viewContext.objectId, viewFields.generation, viewContext.localKeyMode])}
+      scope={{ accountId: viewContext.accountId, boardId: viewContext.boardId, objectId: viewContext.objectId, generation: viewFields.generation }}
+      protectAccess={viewContext.protectAccess} localKeyMode={viewContext.localKeyMode ?? 'board'}
+      ready={!!savedViewGrid} saveReady={viewReady} capture={saveView} project={applyView} clearProjection={clearSavedProjection}/>}
+    {!linkedView && viewContext?.shared && canReplicateContent && availableFields?.fields && <TableSharedView
+      key={JSON.stringify([viewContext.accountId, viewContext.boardId, viewContext.objectId, availableFields.generation])}
+      access={viewContext.shared} objectId={viewContext.objectId} generation={availableFields.generation}
+      ready={viewReady} writable={canEdit} capture={name => saveView(name, true)}
+      project={(view, assertCurrent) => applyView(view, assertCurrent, 'shared')} clearProjection={clearSharedProjection}/>}
+    {canAdjustView && <><div className="table-editor-view" role="group" aria-label="Vue des cellules">
+      <label>Filtrer les lignes
+        <input type="search" maxLength={tableCellLimit} value={query} onChange={event => {
+          setQuery(event.currentTarget.value);
+          setRowSelection(emptyRowSelection);
+        }}/>
+      </label>
+      <label>Colonne du filtre
+        <select value={activeFilterColumn ?? ''} onChange={event => {
+          setFilterColumnId(selectedColumnId(columnIds, event.currentTarget.value));
+          setRowSelection(emptyRowSelection);
+        }}>
+          <option value="">Toutes les colonnes</option>{columnOptions}
+        </select>
+      </label>
+      <label>Colonne du tri
+        <select value={activeSortColumn ?? ''} onChange={event => setSortColumnId(selectedColumnId(columnIds, event.currentTarget.value))}>
+          <option value="">Ordre d’origine</option>{columnOptions}
+        </select>
+      </label>
+      <label>Sens du tri
+        <select value={sortDirection} disabled={activeSortColumn === null} onChange={event => setSortDirection(event.currentTarget.value === 'desc' ? 'desc' : 'asc')}>
+          <option value="asc">Croissant</option><option value="desc">Décroissant</option>
+        </select>
+      </label>
+      {gridMode && <label>Grouper les lignes
+        <select value={activeGroupColumn ?? ''} onChange={event => {
+          setGroupColumnId(selectedColumnId(columnIds, event.currentTarget.value));
+          setCollapsedGroups(noCollapsedGroups);
+          setRowSelection(emptyRowSelection);
+        }}>
+          <option value="">Aucun regroupement</option>{columnOptions}
+        </select>
+      </label>}
+    </div>
+    <TableFilterSettings columns={filterColumns} rules={visibleFilterRules} mode={filterMode}
+      onModeChange={mode => { setFilterMode(mode); setRowSelection(emptyRowSelection); }}
+      onRuleChange={rule => {
+        setFilterRules(previous => previous.map(current => current.id === rule.id ? rule : current));
+        setRowSelection(emptyRowSelection);
+      }}
+      onAddRule={() => {
+        if (visibleFilterRules.length >= tableColumnLimit || !filterColumns.length) return;
+        const column = filterColumns.find(item => !visibleFilterRules.some(rule => rule.columnId === item.id)) ?? filterColumns[0];
+        const rule = { id: nextFilterId.current++, columnId: column.id, operator: tableFilterOperators(column.kind)[0], value: '' };
+        setFilterRules(previous => [...previous, rule]);
+        setRowSelection(emptyRowSelection);
+      }}
+      onRemoveRule={id => {
+        setFilterRules(previous => previous.filter(rule => rule.id !== id));
+        setRowSelection(emptyRowSelection);
+      }}/>
+    {gridMode && <details className="table-editor-columns" open={displaySettingsOpen} onToggle={event => setDisplaySettingsOpen(event.currentTarget.open)}>
+      <summary>Colonnes affichées</summary>
+      <div className="table-editor-column-settings">
+        <ul className="table-editor-column-list" aria-label="Ordre d’affichage des colonnes">
+          {displayedColumnIds.map(id => {
+            const label = columnLabel(columnIds.indexOf(id));
+            const position = visibleColumnIds.indexOf(id);
+            const visible = position >= 0;
+            return <li className="table-editor-column-choice" key={id}>
+              <label>
+                <input type="checkbox" aria-label={`Afficher la colonne ${label}`} checked={visible}
+                  disabled={visible && visibleColumns.length === 1}
+                  onChange={event => changeColumnVisibility(id, event.currentTarget.checked)}/>
+                Colonne {label}
+              </label>
+              {visible && <div className="table-editor-column-moves">
+                <button className="button button-secondary" type="button" aria-label={`Monter la colonne ${label}`}
+                  aria-disabled={position === 0} onClick={event => moveDisplayedColumn(id, -1, event.currentTarget)}>↑</button>
+                <button className="button button-secondary" type="button" aria-label={`Descendre la colonne ${label}`}
+                  aria-disabled={position === visibleColumns.length - 1} onClick={event => moveDisplayedColumn(id, 1, event.currentTarget)}>↓</button>
+              </div>}
+            </li>;
+          })}
+        </ul>
+        {columns > 1 && <button className="text-button" type="button" aria-disabled={visibleColumns.length === columns}
+          onClick={() => {
+            if (visibleColumns.length < columns) setHiddenColumnIds(current => new Set([...current].filter(id => !columnIds.includes(id))));
+          }}>Tout réafficher</button>}
+        {visibleColumns.length === 1 && columns > 1 && <p>Au moins une colonne reste affichée.</p>}
+      </div>
+    </details>}</>}
+    {visible.length === 1 && query.trim() && rows.length > 1 && <p className="panel-empty" role="status">Aucune ligne correspondante.</p>}
+    {kanban && (kanbanGroup && kanbanTitle ? <>
+      <div className="table-editor-view" role="group" aria-label="Champs du Kanban">
+        <label>Colonne de regroupement<select value={kanbanGroup.id} disabled={canEditLinkedViews}
+          onChange={event => setKanbanGroupId(Number(event.currentTarget.value))}>
+          {textColumns.map(column => <option key={column.id} value={column.id}>{column.label}</option>)}
+        </select></label>
+        <label>Titre des cartes<select value={kanbanTitle.id} disabled={canEditLinkedViews}
+          onChange={event => setKanbanTitleId(Number(event.currentTarget.value))}>
+          {filterColumns.map(column => <option key={column.id} value={column.id}>{column.label}</option>)}
+        </select></label>
+      </div>
+      <TableKanban key={kanbanGroup.id} rows={rows} visibleRows={matchingRows} groupColumn={kanbanGroupColumn}
+        titleColumn={columnIds.indexOf(kanbanTitle.id)} rowIds={rowLayout?.ids}
+        onMove={canStageCellChange && (!linkedView || (canEditLinkedViews && !linkedView.refreshing)) ? moveKanbanRow : undefined}/>
+    </> : <p className="panel-empty">Cette grille ne contient aucune colonne de type Texte.</p>)}
+    {mode === 'timeline' && <TableTimeline rows={rows} visibleRows={matchingRows} columns={filterColumns} rowLayout={rowLayout}
+      settings={timelineSettings} setSettings={setTimelineSettings}
+      editRelations={rowRelations && canChangeStructure && availableFields
+        ? { generation: availableFields.generation, ready: !pending && !conflict, change: changeRelation } : undefined}
+      editDates={canEdit && (!linkedView || canEditLinkedTimeline)
+        ? { ready: canStageCellChange && !linkedView?.refreshing, change: changeTimelineDates } : undefined}/>}
+    {gridMode && <>
+    <div ref={gridScroll} className="table-editor-scroll" role="region" aria-label="Grille défilante" tabIndex={0}>
+      <table className="table-editor-grid" aria-label="Cellules du tableau">
+        <thead><tr><td className={canEdit ? 'table-editor-select-all' : undefined}>{canEdit && <label className="table-editor-row-select">
+          <input ref={selectVisibleRows} type="checkbox" aria-label="Sélectionner les lignes visibles" checked={allVisibleSelected}
+            disabled={pending || !visibleDataRows.length} onChange={event => {
+              const indices = event.currentTarget.checked ? new Set(visibleDataRows) : emptyRowSelection.indices;
+              setRowSelection(current => ({ ...current, indices }));
+            }}/>
+        </label>}</td>{visibleColumns.map(column => <th key={columnIds[column]} scope="col"
+          aria-sort={column === activeSortColumn ? sortDirection === 'asc' ? 'ascending' : 'descending' : undefined}>
+          {columnLabel(column)}
+          {availableFields && fields && <span className="table-editor-field-kind">{fields[column].formula ? 'Formule' : fieldKindLabels[fields[column].kind]}</span>}
+        </th>)}</tr>
+          {renderRow(0)}</thead>
+        <tbody>{groups ? groups.flatMap(renderGroup) : visibleDataRows.map(renderRow)}</tbody>
+      </table>
+    </div>
+    {canEdit && selectedCount > 0 && <div className="table-editor-bulk" role="group" aria-label="Actions sur les lignes sélectionnées">
+      <span className="table-editor-bulk-count" role="status">
+        {selectedCount} {selectedCount === 1 ? 'ligne sélectionnée' : 'lignes sélectionnées'}
+      </span>
+      <div className="table-editor-bulk-fields">
+        <label>Colonne à modifier
+          <select value={rowSelection.column} disabled={pending} onChange={event => {
+            const column = Number(event.currentTarget.value);
+            setRowSelection(current => ({ ...current, column }));
+          }}>{columnOptions}</select>
+        </label>
+        <label>Valeur à appliquer
+          <textarea rows={1} maxLength={tableCellLimit} value={rowSelection.value} readOnly={pending} onChange={event => {
+            const value = event.currentTarget.value;
+            setRowSelection(current => ({ ...current, value }));
+          }}/>
+        </label>
+      </div>
+      <div className="table-editor-resize">
+        <button className="button button-secondary" type="button" disabled={pending || !valueChangesRows} onClick={applyRowValue}>Appliquer la valeur</button>
+        {canChangeStructure && <>
+          <button className="button button-secondary" type="button" disabled={pending || !duplicateFits} onClick={duplicateRows}>Dupliquer les lignes</button>
+          <button className="text-button" type="button" disabled={pending} onClick={removeRows}>Retirer les lignes</button>
+        </>}
+      </div>
+      {canChangeStructure && !duplicateFits && <p>La grille accepte jusqu’à {tableRowLimit} lignes.</p>}
+    </div>}
+    {canChangeStructure && <div className="table-editor-resize">
+      <button className="button button-secondary" type="button" disabled={pending || rows.length >= tableRowLimit}
+        onClick={() => changeRows([...rows, Array<string>(columns).fill('')], [...rows.slice(1).map((_, index) => index), null])}>Ajouter une ligne</button>
+      <button className="button button-secondary" type="button" disabled={pending || columns >= tableColumnLimit}
+        onClick={addColumn}>Ajouter une colonne</button>
+      <button className="text-button" type="button" disabled={pending || rows.length === 1}
+        title="Retire la dernière ligne dans l’ordre d’origine."
+        onClick={() => changeRows(rows.slice(0, -1), rows.slice(2).map((_, index) => index),
+          (activeDraft?.reference ?? original).slice(0, rows.length - 1))}>Retirer la dernière ligne</button>
+      <button className="text-button" type="button" disabled={pending || columns === 1}
+        onClick={() => removeColumn(columns - 1)}>Retirer la dernière colonne</button>
+    </div>}
+    {(rowLayout || rowRelations && canChangeStructure && !!availableFields && rows.length > 2) && <TableRowRelations rows={rows}
+      layout={rowLayout} editable={!!rowRelations && canChangeStructure && !!availableFields && !pending && !conflict} onChange={changeRelation}/>}
+    {canChangeStructure && <details className="table-editor-structure" open={structureOpen} onToggle={event => setStructureOpen(event.currentTarget.open)}>
+      <summary>Modifier les colonnes du tableau</summary>
+      <div className="table-editor-column-settings">
+        <p>Ces changements seront partagés après l’enregistrement.</p>
+        <label className="table-editor-structure-column">Colonne à modifier dans le tableau
+          <select value={structureColumn} disabled={pending} onChange={event => setStructureColumnId(selectedColumnId(columnIds, event.currentTarget.value))}>
+            {columnOptions}
+          </select>
+        </label>
+        {availableFields && <div className="table-editor-bulk-fields table-editor-field-settings">
+          <label>Nom de la colonne {columnLabel(structureColumn)}
+            <textarea rows={1} value={rows[0][structureColumn]} maxLength={Math.max(tableCellLimit, rows[0][structureColumn].length)} readOnly={pending}
+              onChange={event => changeColumnName(structureColumn, event.currentTarget.value)}/>
+          </label>
+          <label>Type de la colonne {columnLabel(structureColumn)}
+            <select value={fields?.[structureColumn].kind ?? 'text'} disabled={pending || conflict} onChange={event => {
+              const kind = tableFieldKinds.find(value => value === event.currentTarget.value);
+              if (kind) changeColumnKind(structureColumn, kind);
+            }}>
+              {tableFieldKinds.map(kind => <option key={kind} value={kind}>{fieldKindLabels[kind]}</option>)}
+            </select>
+          </label>
+        </div>}
+        {availableFields && rowFormulas && <TableFormulaControl key={JSON.stringify([columnIds[structureColumn], fields])}
+          expression={fields ? formatTableFormula(fields[structureColumn]?.formula, fields) : ''}
+          sourceColumns={fields?.flatMap((field, index) => field.kind === 'decimal' && !field.formula && index !== structureColumn
+            ? [{ label: rows[0][index].trim() || 'Colonne ' + columnLabel(index), letter: columnLabel(index) }] : []) ?? []}
+          disabled={pending || conflict} onApply={value => editFormula(structureColumn, value)}/>}
+        <div className="table-editor-resize">
+          <button className="button button-secondary" type="button" aria-disabled={pending || structureColumn === 0}
+            onClick={() => moveColumn(structureColumn, -1)}>Déplacer avant</button>
+          <button className="button button-secondary" type="button" aria-disabled={pending || structureColumn === columns - 1}
+            onClick={() => moveColumn(structureColumn, 1)}>Déplacer après</button>
+          <button className="text-button" type="button" aria-disabled={pending || columns === 1}
+            onClick={() => removeColumn(structureColumn)}>Supprimer la colonne</button>
+        </div>
+      </div>
+    </details>}
+    {canAdjustView && <details className="table-editor-calculations" open={calculationsOpen} onToggle={event => setCalculationsOpen(event.currentTarget.open)}>
+      <summary>Calculs de colonnes</summary>
+      <div className="table-editor-calculation-list">
+        {visibleColumns.map(column => {
+          const label = columnLabel(column);
+          const id = columnIds[column];
+          const mode = columnCalculations.get(id) ?? '';
+          const result = mode ? calculateTableColumn(rows, visibleDataRows, column, mode) : null;
+          return <div className="table-editor-calculation" key={id}>
+            <label>Colonne {label}
+              <select aria-label={`Calcul de la colonne ${label}`} value={mode} onChange={event => {
+                const nextMode = event.currentTarget.value as ColumnCalculation | '';
+                setColumnCalculations(current => {
+                  const next = new Map(current);
+                  if (nextMode) next.set(id, nextMode);
+                  else next.delete(id);
+                  return next;
+                });
+              }}>
+                <option value="">Aucun calcul</option>
+                {Object.entries(calculationLabels).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+              </select>
+            </label>
+            {mode && <output className="table-editor-calculation-result" aria-label={`Résultat de la colonne ${label}`}>
+              {result ? <>
+                <strong>{result.text}</strong>
+                {result.approximate && <span>{mode === 'average' ? 'Moyenne arrondie' : 'Valeur arrondie'}</span>}
+              </> : 'Aucune valeur numérique'}
+            </output>}
+          </div>;
+        })}
+      </div>
+    </details>}
+    </>}
+    {canEdit && error && <p className="form-error" role="alert">{error}</p>}
+    {canReplicateContent && workbookError && <p className="form-error" role="alert">{workbookError}</p>}
+    {waitingForFields && <p className="field-hint" role="status">Les types de colonnes sont en cours de synchronisation.</p>}
+    {conflict && <p className="form-error" role="alert">Le tableau a changé depuis le début de votre saisie.{' '}
+      {canReplicateContent ? 'Vous pouvez exporter votre brouillon, puis recharger les cellules.' : 'Rechargez les cellules pour reprendre.'}</p>}
+    {(!linkedView || canEdit) && <div className="table-editor-actions">
+      {canEdit && <button className="button button-primary" type="button" disabled={!activeDraft || conflict || pending || waitingForFields || linkedView?.refreshing}
+        onClick={save}>Enregistrer les cellules</button>}
+      {!linkedView && <>
+        <button className="button button-secondary" type="button" disabled={!canReplicateContent} onClick={exportCsv}>Exporter en CSV</button>
+        <button className="button button-secondary" type="button" disabled={!canReplicateContent} onClick={exportExcel}>Exporter en Excel</button>
+      </>}
+      {activeDraft && <button className="text-button" type="button" disabled={pending || linkedView?.refreshing} onClick={undoDraft}>{conflict ? 'Recharger les cellules' : 'Annuler le brouillon'}</button>}
+      {linkedView && !activeDraft && <button className="text-button" type="button" onClick={linkedView.finishEditing}>Terminer l’édition</button>}
+    </div>}
+    {canEdit && <span className="table-editor-status" role="status">
+      {pending ? 'Enregistrement des cellules…' : linkedView?.refreshing ? 'Actualisation des cellules…' : saved ? 'Cellules enregistrées.' : ''}
+    </span>}
+  </section>;
+
+  return expanded && expansion ? expansion.render(content) : content;
+}

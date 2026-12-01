@@ -1,0 +1,103 @@
+import { randomUUID } from 'node:crypto';
+import { EventEmitter, once } from 'node:events';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { WebSocket } from 'ws';
+import { createMonAppServer } from '../../server/index.mjs';
+
+export async function temporaryDatabase() {
+  const parent = await realpath(tmpdir());
+  const directory = await realpath(await mkdtemp(join(parent, 'monapp-test-')));
+  return {
+    path: join(directory, 'board.sqlite'),
+    async close() {
+      if (dirname(directory) !== parent) throw new Error('Unexpected temporary directory');
+      await rm(directory, { recursive: true, force: true, maxRetries: 3 });
+    },
+  };
+}
+
+export async function startServer(dbPath, options = {}) {
+  const app = createMonAppServer({ dbPath, authRateLimit: false, ...options });
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  return { url: `http://127.0.0.1:${app.server.address().port}`, close: app.close };
+}
+
+export async function request(url, path, { cookie, method = 'GET', body, headers: extraHeaders } = {}) {
+  const headers = { ...extraHeaders };
+  if (cookie) headers.Cookie = cookie;
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const response = await fetch(`${url}${path}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const raw = await response.text();
+  return {
+    status: response.status,
+    data: raw ? JSON.parse(raw) : undefined,
+    cookie: response.headers.get('set-cookie')?.split(';')[0],
+  };
+}
+
+export async function account(url, name, { headers } = {}) {
+  const email = `${randomUUID()}@example.test`;
+  const response = await request(url, '/api/auth/register', {
+    method: 'POST', headers, body: { name, email, password: `Qa-${randomUUID()}` },
+  });
+  if (!response.cookie || !response.data?.user) {
+    throw new Error(`Account creation failed (${response.status}): ${JSON.stringify(response.data)}`);
+  }
+  return { ...response.data.user, cookie: response.cookie };
+}
+
+export function connectBoard(url, boardId, cookie, query = []) {
+  const endpoint = new URL(`${url.replace(/^http/, 'ws')}/api/boards/${boardId}/live`);
+  for (const [name, value] of query) endpoint.searchParams.append(name, value);
+  const socket = new WebSocket(endpoint, {
+    headers: { Cookie: cookie, Origin: url },
+  });
+  const inbox = [];
+  const events = new EventEmitter();
+  socket.on('message', (raw) => {
+    const message = JSON.parse(raw.toString());
+    const messages = message.type === 'ops' ? message.operations.map((operation) => ({ type: 'op', ...operation })) : [message];
+    for (const item of messages) {
+      inbox.push(item);
+      if (inbox.length > 300) inbox.shift();
+      events.emit('message', item);
+    }
+  });
+  const open = once(socket, 'open');
+  socket.on('error', () => {});
+  return {
+    socket,
+    open,
+    send(message) { socket.send(JSON.stringify(message)); },
+    async next(predicate, timeout = 4000) {
+      const existing = inbox.find(predicate);
+      if (existing) return existing;
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          events.off('message', receive);
+          reject(new Error('WebSocket message timed out'));
+        }, timeout);
+        function receive(message) {
+          if (!predicate(message)) return;
+          clearTimeout(timer);
+          events.off('message', receive);
+          resolve(message);
+        }
+        events.on('message', receive);
+      });
+    },
+    async close() {
+      if (socket.readyState === WebSocket.CLOSED) return;
+      const closed = once(socket, 'close');
+      socket.close();
+      await closed;
+    },
+  };
+}

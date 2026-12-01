@@ -1,0 +1,449 @@
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+import { request as httpRequest } from 'node:http';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { WebSocket } from 'ws';
+import { createVisitorRateLimits, visitorLinkOrigin } from '../../server/visitor-links.mjs';
+import { startServer, temporaryDatabase } from './support.mjs';
+
+const origin = 'https://boards.example.test:8443';
+const host = new URL(origin).host;
+const environment = ['MONAPP_PUBLIC_ORIGIN', 'MONAPP_TRUSTED_PROXY_IPS', 'MONAPP_VISITOR_LINKS',
+  'MONAPP_OIDC_ISSUER', 'MONAPP_OIDC_CLIENT_ID', 'MONAPP_OIDC_CLIENT_SECRET'];
+const hour = 60 * 60 * 1000;
+const visitorBoard = '/api/visitors/board';
+
+function read(app, path, { cookie, method = 'GET', body, visit, requestOrigin = origin, requestHost = host } = {}) {
+  const json = body === undefined ? undefined : JSON.stringify(body);
+  const headers = { Host: requestHost };
+  if (requestOrigin !== null) headers.Origin = requestOrigin;
+  if (cookie) headers.Cookie = cookie;
+  if (visit !== undefined) headers['X-MonApp-Visit'] = visit;
+  if (json !== undefined) Object.assign(headers, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(json) });
+  return new Promise((resolve, reject) => {
+    const request = httpRequest(`${app.url}${path}`, { method, headers, timeout: 5000 }, response => {
+      const chunks = [];
+      response.on('data', chunk => chunks.push(chunk));
+      response.on('error', reject);
+      response.on('end', () => {
+        try {
+          const setCookie = response.headers['set-cookie']?.[0];
+          const raw = Buffer.concat(chunks).toString('utf8');
+          resolve({ status: response.statusCode, data: raw ? JSON.parse(raw) : undefined, setCookie,
+            cookie: setCookie?.split(';')[0], cache: response.headers['cache-control'] });
+        } catch (error) { reject(error); }
+      });
+    });
+    request.on('error', reject);
+    request.on('timeout', () => request.destroy(new Error(`Fixture HTTP timeout ${method} ${path}`)));
+    request.end(json);
+  });
+}
+
+function upgrade(app, boardId, cookie, readSnapshot) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(`${app.url.replace(/^http/u, 'ws')}/api/boards/${boardId}/live`, {
+      headers: { Host: host, Origin: origin, Cookie: cookie }, handshakeTimeout: 4000,
+    });
+    ws.on('error', reject);
+    if (readSnapshot) {
+      ws.once('message', raw => {
+        try { resolve(JSON.parse(raw.toString())); } catch (error) { reject(error); }
+        finally { ws.close(); }
+      });
+    } else ws.once('open', () => { ws.close(); resolve(101); });
+    ws.once('unexpected-response', (request, response) => {
+      resolve(response.statusCode);
+      response.resume();
+      request.destroy();
+    });
+  });
+}
+
+async function fixture(t, enabled = true) {
+  const database = await temporaryDatabase();
+  let app;
+  t.after(async () => { await app?.close(); await database.close(); });
+
+  function start() {
+    const previous = new Map(environment.map(name => [name, process.env[name]]));
+    try {
+      for (const name of environment) delete process.env[name];
+      process.env.MONAPP_PUBLIC_ORIGIN = origin;
+      if (enabled) process.env.MONAPP_VISITOR_LINKS = '1';
+      return startServer(database.path, { secureCookies: true });
+    } finally {
+      for (const [name, value] of previous) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  }
+
+  app = await start();
+  const call = (...args) => read(app, ...args);
+  return {
+    call, database: () => new DatabaseSync(database.path),
+    upgrade: (boardId, cookie, readSnapshot = false) => upgrade(app, boardId, cookie, readSnapshot),
+    async restart() { await app.close(); app = await start(); },
+    async account(name) {
+      const response = await call('/api/auth/register', { method: 'POST', body: { name, email: `${randomUUID()}@visitors.example.test`, password: randomUUID() } });
+      assert.equal(response.status, 201);
+      return { ...response.data.user, cookie: response.cookie };
+    },
+    async board(owner, name, options = {}) {
+      const response = await call('/api/boards', { cookie: owner.cookie, method: 'POST', body: { name, ...options } });
+      assert.equal(response.status, 201);
+      return response.data.board;
+    },
+  };
+}
+
+const linkPath = boardId => `/api/boards/${boardId}/visitor-link`;
+const issue = ({ call }, boardId, owner, durationHours = 1, passphrase) =>
+  call(linkPath(boardId), { cookie: owner.cookie, method: 'POST', body: { durationHours, passphrase } });
+const redeem = ({ call }, token, cookie, passphrase) =>
+  call('/api/visitors/redeem', { method: 'POST', body: { token, passphrase }, cookie });
+const guestCookieToken = cookie => cookie.split('=')[1];
+
+async function member({ call }, owner, boardId, invitee) {
+  const invited = await call(`/api/boards/${boardId}/invite`, { cookie: owner.cookie, method: 'POST', body: { role: 'viewer' } });
+  assert.equal(invited.status, 201);
+  const joined = await call('/api/invites/redeem', { cookie: invitee.cookie, method: 'POST', body: { token: invited.data.token } });
+  assert.equal(joined.data.board.role, 'viewer');
+}
+
+test('visitor links require explicit secure ingress and enforce a separate bounded rate window', () => {
+  assert.equal(visitorLinkOrigin({ MONAPP_PUBLIC_ORIGIN: origin }, true), null);
+  assert.equal(visitorLinkOrigin({ MONAPP_VISITOR_LINKS: '1', MONAPP_PUBLIC_ORIGIN: `${origin}/` }, true), origin);
+  for (const value of [undefined, origin.replace('https:', 'http:'), `${origin}/a`, `${origin}#`]) {
+    assert.throws(() => visitorLinkOrigin({ MONAPP_VISITOR_LINKS: '1', MONAPP_PUBLIC_ORIGIN: value }, true), /canonical HTTPS public origin/u);
+  }
+  assert.throws(() => visitorLinkOrigin({ MONAPP_VISITOR_LINKS: '1', MONAPP_PUBLIC_ORIGIN: origin }, false), /secure cookies/u);
+  let time = 1000;
+  const rate = createVisitorRateLimits({ now: () => time });
+  for (let attempt = 0; attempt < 12; attempt++) rate('issue', 'owner-a');
+  for (let attempt = 0; attempt < 150; attempt++) assert.throws(() => rate('issue', 'owner-a'), { status: 429 });
+  rate('redeem', 'owner-a');
+  rate('issue', 'owner-b');
+  time += 60_000;
+  rate('issue', 'owner-a');
+});
+
+test('disabled visitor routes do not change registered readers or board metadata', { timeout: 15_000 }, async t => {
+  const fixtureData = await fixture(t, false);
+  const { call } = fixtureData;
+  const owner = await fixtureData.account('Lou');
+  const board = await fixtureData.board(owner, 'Tableau fermé');
+  const snapshot = await call(`/api/boards/${board.id}?metadata=1`, { cookie: owner.cookie });
+  assert.equal(snapshot.status, 200);
+  assert.equal(Object.hasOwn(snapshot.data, 'visitorLinks'), false);
+  assert.equal((await issue(fixtureData, board.id, owner)).status, 404);
+  assert.equal((await call(visitorBoard)).status, 404);
+});
+
+test('an owner can share one projected reader board without exposing a member identity or broadening normal rights', { timeout: 20_000 }, async t => {
+  const fixtureData = await fixture(t);
+  const { call } = fixtureData;
+  const [owner, reader] = await Promise.all([fixtureData.account('Lou'), fixtureData.account('Nour')]);
+  const card = { id: 'card-one', type: 'card', x: 0, y: 0, w: 180, h: 100, text: 'Titre partagé',
+    linkUrl: 'https://notes.example.test/#private-link' };
+  const image = { id: 'opaque-image', type: 'image', x: 0, y: 0, w: 30, h: 40 };
+  const imported = await call('/api/boards/import', { method: 'POST', cookie: owner.cookie, body: { name: 'Travail partagé', objects: [card, image] } });
+  assert.equal(imported.status, 201);
+  const { id } = imported.data.board;
+  const path = `/api/boards/${id}`;
+  await member(fixtureData, owner, id, reader);
+  const db = fixtureData.database();
+  try {
+    db.prepare('INSERT INTO board_card_assignees (board_id, object_id, assignee_id) VALUES (?, ?, ?)').run(id, card.id, reader.id);
+    db.prepare('UPDATE board_objects SET payload = ? WHERE board_id = ? AND id = ?')
+      .run(JSON.stringify({ ...image, url: 'https://images.example.test/legacy?signature=fixture' }), id, image.id);
+  }
+  finally { db.close(); }
+  const memberView = await call(path, { cookie: owner.cookie });
+  assert.equal(memberView.data.visitorLinks, true);
+  assert.equal(memberView.data.objects[0].cardAssigneeId, reader.id);
+  assert.equal(Object.hasOwn((await call(path, { cookie: reader.cookie })).data, 'visitorLinks'), false);
+  assert.equal((await fixtureData.upgrade(id, owner.cookie, true)).visitorLinks, true);
+  assert.equal(Object.hasOwn(await fixtureData.upgrade(id, reader.cookie, true), 'visitorLinks'), false);
+  assert.equal((await call(`${path}/comments`, { method: 'POST', cookie: owner.cookie, body: { objectId: card.id, text: 'Commentaire réservé' } })).status, 201);
+  assert.equal((await issue(fixtureData, id, reader)).status, 403);
+  assert.equal((await issue(fixtureData, id, owner, 3)).status, 400);
+  assert.equal((await call(linkPath(id), { method: 'POST', cookie: owner.cookie, body: { durationHours: 1 }, requestOrigin: null })).status, 403);
+  const issued = await issue(fixtureData, id, owner, 24);
+  assert.equal(issued.status, 201);
+  assert.equal(issued.cache, 'no-store');
+  const { link, token } = issued.data;
+  assert.match(token, /^[A-Za-z0-9_-]{43}$/u);
+  assert.equal(Date.parse(link.expiresAt) - Date.parse(link.createdAt), 24 * hour);
+  assert.deepEqual((await call(linkPath(id), { cookie: owner.cookie })).data, { link });
+  assert.equal((await issue(fixtureData, id, owner)).data.code, 'visitor_link_exists');
+  assert.equal((await call('/api/visitors/redeem', { method: 'POST', body: { token }, requestOrigin: null })).status, 403);
+  assert.equal((await call('/api/visitors/redeem', { method: 'POST', body: { token }, requestOrigin: 'https://other.example.test' })).status, 403);
+  assert.equal((await redeem(fixtureData, 'A'.repeat(43))).data.code, 'visitor_link_unavailable');
+
+  const acquired = await redeem(fixtureData, token, owner.cookie);
+  assert.equal(acquired.status, 200);
+  assert.deepEqual(acquired.data, { linkId: link.id, expiresAt: link.expiresAt });
+  assert.match(acquired.setCookie, /^__Host-monapp_visitor=[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; SameSite=Strict; Secure; Max-Age=\d+$/u);
+  assert.equal((await redeem(fixtureData, token, acquired.cookie)).setCookie, undefined);
+  const guest = { cookie: acquired.cookie };
+  const visible = await call(visitorBoard, guest);
+  assert.equal(visible.cache, 'no-store');
+  assert.equal(visible.status, 200);
+  assert.deepEqual(visible.data.board, { id, name: 'Travail partagé', background: 'mist' });
+  assert.equal(visible.data.startView, null);
+  assert.deepEqual(visible.data.objects, [{ id: card.id, type: 'card', x: 0, y: 0, w: 180, h: 100, text: card.text }, image]);
+  assert.deepEqual(Object.keys(visible.data).sort(), ['board', 'expiresAt', 'linkId', 'objects', 'revision', 'startView', 'version']);
+  assert.equal(visible.data.linkId, link.id);
+  assert.equal((await call('/api/auth/me', guest)).data.user, null);
+  assert.equal((await call('/api/auth/me', { cookie: `${owner.cookie}; ${acquired.cookie}` })).data.user.id, owner.id);
+  for (const protectedPath of [path, '/api/boards', '/api/organizations', '/api/notifications', `${path}/versions`, `${path}/private-workshop`]) {
+    assert.equal((await call(protectedPath, guest)).status, 401);
+  }
+  assert.equal((await call(`${visitorBoard}?board=other`, guest)).status, 400);
+  assert.equal((await call(visitorBoard, { cookie: `${acquired.cookie}; ${acquired.cookie}` })).status, 401);
+  assert.equal(await fixtureData.upgrade(id, acquired.cookie), 401);
+  assert.deepEqual((await call(`${visitorBoard}?version=${visible.data.version}`, { ...guest, visit: link.id })).data,
+    { unchanged: true, linkId: link.id, version: visible.data.version, expiresAt: link.expiresAt });
+
+  const startView = { x: 20, y: 5, zoom: 1.2 };
+  assert.equal((await call(`${path}/start-view`, { cookie: owner.cookie, method: 'PUT', body: startView })).status, 200);
+  const updated = (await call(`${visitorBoard}?version=${visible.data.version}`, guest)).data;
+  assert.notEqual(updated.version, visible.data.version);
+  assert.equal(updated.revision, visible.data.revision);
+  assert.deepEqual(updated.startView, startView);
+  await fixtureData.restart();
+  assert.equal((await call(visitorBoard, guest)).data.version, updated.version);
+
+  const persisted = fixtureData.database();
+  try {
+    const rawSession = guestCookieToken(acquired.cookie);
+    const digest = (domain, raw) => createHash('sha256').update(`monapp:visitor:${domain}:`).update(raw).digest('hex');
+    assert.equal(persisted.prepare('SELECT token_hash FROM board_visitor_links WHERE id = ?').get(link.id).token_hash, digest('link', token));
+    assert.equal(persisted.prepare('SELECT token_hash FROM board_visitor_sessions WHERE link_id = ?').get(link.id).token_hash, digest('session', rawSession));
+    assert.equal(persisted.prepare('SELECT count(*) AS count FROM users').get().count, 2);
+    assert.equal(persisted.prepare('SELECT count(*) AS count FROM board_members WHERE board_id = ?').get(id).count, 2);
+  } finally { persisted.close(); }
+
+  const removed = await call(`${linkPath(id)}/${link.id}`, { method: 'DELETE', cookie: owner.cookie });
+  assert.equal(removed.status, 200);
+  assert.equal((await call(`${visitorBoard}?version=${updated.version}`, guest)).data.code, 'visitor_access_unavailable');
+  assert.equal((await redeem(fixtureData, token)).data.code, 'visitor_link_unavailable');
+  assert.equal((await call(path, { cookie: reader.cookie })).status, 200);
+  const replacement = await issue(fixtureData, id, owner);
+  assert.equal(replacement.status, 201);
+  assert.equal((await call(`${linkPath(id)}/${link.id}`, { method: 'DELETE', cookie: owner.cookie })).status, 200);
+  assert.deepEqual((await call(linkPath(id), { cookie: owner.cookie })).data, { link: replacement.data.link });
+  const next = await redeem(fixtureData, replacement.data.token);
+  const leaving = await call('/api/visitors/session', { method: 'DELETE', cookie: `${owner.cookie}; ${next.cookie}` });
+  assert.match(leaving.setCookie, /^__Host-monapp_visitor=; .*Max-Age=0$/u);
+  assert.equal((await call(visitorBoard, { cookie: next.cookie })).status, 401);
+  assert.equal((await call(path, { cookie: owner.cookie })).status, 200);
+});
+
+test('protected links keep previous access on failed proof and persist only domain-separated credentials', { timeout: 25_000 }, async t => {
+  const fixtureData = await fixture(t);
+  const { call } = fixtureData;
+  const [owner, outsider] = await Promise.all([fixtureData.account('Lou'), fixtureData.account('Nour')]);
+  const openBoard = await fixtureData.board(owner, 'Premier tableau');
+  const protectedBoard = await fixtureData.board(owner, 'Tableau avec phrase secrète');
+  const openLink = (await issue(fixtureData, openBoard.id, owner)).data;
+  const previous = await redeem(fixtureData, openLink.token);
+  assert.equal(previous.status, 200);
+  const previousCookies = `${outsider.cookie}; ${previous.cookie}`;
+  const ownerRequest = { cookie: owner.cookie };
+  const protectedLinkPath = linkPath(protectedBoard.id);
+  assert.equal((await issue(fixtureData, protectedBoard.id, owner, 24, '  onze  ')).status, 400);
+  assert.deepEqual((await call(protectedLinkPath, ownerRequest)).data, { link: null });
+
+  const passphrase = `  Cle\u0301 de recette ${randomUUID()}  `;
+  const issued = await issue(fixtureData, protectedBoard.id, owner, 24, passphrase);
+  assert.equal(issued.status, 201);
+  assert.equal(issued.cache, 'no-store');
+  const { link, token } = issued.data;
+  assert.deepEqual(Object.keys(issued.data).sort(), ['link', 'token']);
+  assert.deepEqual(Object.keys(link).sort(), ['createdAt', 'expiresAt', 'id', 'protected']);
+  assert.equal(link.protected, true);
+  assert.match(token, /^[A-Za-z0-9_-]{43}$/u);
+  assert.deepEqual((await call(protectedLinkPath, ownerRequest)).data, { link });
+
+  const missing = await redeem(fixtureData, token, previousCookies);
+  const incorrect = await redeem(fixtureData, token, previousCookies, passphrase.trim());
+  for (const refused of [missing, incorrect]) {
+    assert.equal(refused.status, 401);
+    assert.equal(refused.data.code, 'visitor_passphrase_required');
+    assert.equal(refused.setCookie, undefined);
+    assert.equal(refused.cache, 'no-store');
+    assert.ok(!JSON.stringify(refused.data).includes(passphrase.trim()));
+  }
+  assert.deepEqual(incorrect.data, missing.data);
+  const previousBoard = await call(visitorBoard, { cookie: previousCookies, visit: openLink.link.id });
+  assert.equal(previousBoard.status, 200);
+  assert.equal(previousBoard.data.board.id, openBoard.id);
+
+  const accepted = await redeem(fixtureData, token, previousCookies, passphrase);
+  assert.equal(accepted.status, 200);
+  assert.deepEqual(accepted.data, { linkId: link.id, expiresAt: link.expiresAt });
+  assert.match(accepted.setCookie, /^__Host-monapp_visitor=p1\.[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; SameSite=Strict; Secure; Max-Age=\d+$/u);
+  const authenticated = { cookie: `${outsider.cookie}; ${accepted.cookie}`, visit: link.id };
+  const boardPath = `/api/boards/${protectedBoard.id}`;
+  const viewed = await call(visitorBoard, authenticated);
+  assert.equal(viewed.status, 200);
+  assert.equal(viewed.data.linkId, link.id);
+  assert.equal(viewed.data.board.id, protectedBoard.id);
+  assert.equal((await call(visitorBoard, { cookie: previous.cookie })).status, 401);
+  assert.equal((await call('/api/auth/me', authenticated)).data.user.id, outsider.id);
+  assert.equal((await call(boardPath, authenticated)).status, 404);
+  assert.equal((await call(boardPath, { cookie: accepted.cookie })).status, 401);
+  assert.equal(await fixtureData.upgrade(protectedBoard.id, authenticated.cookie), 404);
+  assert.equal((await redeem(fixtureData, token, authenticated.cookie)).setCookie, undefined);
+
+  const rawCookie = guestCookieToken(accepted.cookie);
+  const rawSession = rawCookie.slice('p1.'.length);
+  const rawLegacyCookie = accepted.cookie.replace('p1.', '');
+  assert.equal((await call(visitorBoard, { cookie: rawLegacyCookie })).status, 401);
+  const digest = (domain, value) => createHash('sha256').update(`monapp:visitor:${domain}:`).update(value).digest('hex');
+  const db = fixtureData.database();
+  try {
+    const persistedLink = db.prepare('SELECT * FROM board_visitor_links WHERE id = ?').get(link.id);
+    const persistedSecret = db.prepare('SELECT * FROM board_visitor_link_secrets WHERE link_id = ?').get(link.id);
+    const persistedSessions = db.prepare('SELECT * FROM board_visitor_sessions WHERE link_id = ?').all(link.id);
+    assert.equal(persistedLink.token_hash, digest('protected-link', token));
+    assert.notEqual(persistedLink.token_hash, digest('link', token));
+    assert.match(persistedSecret.salt, /^[0-9a-f]{32}$/u);
+    assert.match(persistedSecret.digest, /^[0-9a-f]{64}$/u);
+    assert.equal(persistedSessions.length, 1);
+    assert.equal(persistedSessions[0].token_hash, digest('protected-session', rawSession));
+    assert.notEqual(persistedSessions[0].token_hash, digest('session', rawSession));
+    const persisted = JSON.stringify({ persistedLink, persistedSecret, persistedSessions });
+    for (const cleartext of [passphrase, passphrase.trim(), token, rawCookie, rawSession]) assert.ok(!persisted.includes(cleartext));
+    assert.equal(db.prepare('SELECT count(*) AS count FROM board_members WHERE board_id = ?').get(protectedBoard.id).count, 1);
+  } finally { db.close(); }
+
+  await fixtureData.restart();
+  assert.deepEqual((await call(protectedLinkPath, ownerRequest)).data, { link });
+  assert.equal((await call(visitorBoard, authenticated)).data.version, viewed.data.version);
+  const independent = await redeem(fixtureData, token, undefined, passphrase);
+  assert.equal(independent.status, 200);
+  assert.match(independent.cookie, /^__Host-monapp_visitor=p1\.[A-Za-z0-9_-]{43}$/u);
+  assert.equal((await call(`${protectedLinkPath}/${link.id}`, { ...ownerRequest, method: 'DELETE' })).status, 200);
+  const deleted = await redeem(fixtureData, token, authenticated.cookie, passphrase);
+  assert.equal(deleted.status, 404);
+  assert.equal(deleted.data.code, 'visitor_link_unavailable');
+  assert.equal(deleted.setCookie, undefined);
+  for (const cookie of [accepted.cookie, independent.cookie]) {
+    const revoked = await call(visitorBoard, { cookie, visit: link.id });
+    assert.equal(revoked.status, 401);
+    assert.equal(revoked.data.code, 'visitor_access_unavailable');
+  }
+  const removed = fixtureData.database();
+  try {
+    assert.equal(removed.prepare('SELECT count(*) AS count FROM board_visitor_link_secrets WHERE link_id = ?').get(link.id).count, 0);
+  } finally { removed.close(); }
+});
+
+test('expiry, archive and transfer close outstanding visitor grants, with atomic rollback', { timeout: 20_000 }, async t => {
+  const fixtureData = await fixture(t);
+  const { call } = fixtureData;
+  const [oldOwner, newOwner] = await Promise.all([fixtureData.account('Lou'), fixtureData.account('Nour')]);
+  const { id } = await fixtureData.board(oldOwner, 'Lifecycle');
+  const path = `/api/boards/${id}`;
+  await member(fixtureData, oldOwner, id, newOwner);
+  const first = await issue(fixtureData, id, oldOwner);
+  const guest = (await redeem(fixtureData, first.data.token)).cookie;
+  const db = fixtureData.database();
+  try {
+    const time = Date.now();
+    db.prepare('UPDATE board_visitor_links SET created_at = ?, expires_at = ? WHERE id = ?').run(time - hour - 1000, time - 1000, first.data.link.id);
+    assert.equal((await call(visitorBoard, { cookie: guest })).status, 401);
+    assert.equal((await redeem(fixtureData, first.data.token)).status, 404);
+    const renewed = await issue(fixtureData, id, oldOwner);
+    assert.equal(renewed.status, 201);
+    assert.equal(db.prepare('SELECT count(*) AS count FROM board_visitor_sessions WHERE link_id = ?').get(first.data.link.id).count, 0);
+    const renewedGuest = (await redeem(fixtureData, renewed.data.token)).cookie;
+
+    const transfer = () => call(`${path}/ownership`, { method: 'POST', cookie: oldOwner.cookie, body: { userId: newOwner.id } });
+    db.exec(`CREATE TRIGGER test_visitor_transfer_failure BEFORE INSERT ON board_ownership_transfers
+      BEGIN SELECT RAISE(ABORT, 'synthetic ownership audit failure'); END;`);
+    assert.equal((await transfer()).status, 500);
+    assert.equal((await call(visitorBoard, { cookie: renewedGuest })).status, 200);
+    assert.equal((await call(linkPath(id), { cookie: oldOwner.cookie })).data.link.id, renewed.data.link.id);
+    db.exec('DROP TRIGGER test_visitor_transfer_failure;');
+    assert.equal((await transfer()).status, 200);
+    assert.equal((await call(visitorBoard, { cookie: renewedGuest })).status, 401);
+    assert.equal((await redeem(fixtureData, renewed.data.token)).status, 404);
+    assert.equal((await issue(fixtureData, id, oldOwner)).status, 403);
+    assert.deepEqual((await call(linkPath(id), { cookie: newOwner.cookie })).data, { link: null });
+
+    const afterTransfer = await issue(fixtureData, id, newOwner);
+    const afterTransferGuest = (await redeem(fixtureData, afterTransfer.data.token)).cookie;
+    assert.equal((await call(path, { method: 'DELETE', cookie: newOwner.cookie })).status, 200);
+    assert.equal((await call(visitorBoard, { cookie: afterTransferGuest })).status, 401);
+    assert.equal((await call(`${path}/restore`, { method: 'POST', cookie: newOwner.cookie })).status, 200);
+    assert.equal((await redeem(fixtureData, afterTransfer.data.token)).status, 404);
+    assert.deepEqual((await call(linkPath(id), { cookie: newOwner.cookie })).data, { link: null });
+
+    const org = await call('/api/organizations', { method: 'POST', cookie: newOwner.cookie, body: { name: 'Organisation de test' } });
+    const space = await call(`/api/organizations/${org.data.organization.id}/spaces`, { method: 'POST', cookie: newOwner.cookie, body: { name: 'Privé' } });
+    const scoped = await fixtureData.board(newOwner, 'Tableau privé', { spaceId: space.data.space.id });
+    assert.equal((await issue(fixtureData, scoped.id, newOwner)).status, 404);
+    assert.equal(Object.hasOwn((await call(`/api/boards/${scoped.id}`, { cookie: newOwner.cookie })).data, 'visitorLinks'), false);
+  } finally { db.close(); }
+});
+
+test('a full visitor link preserves existing sessions and freeing one does not change another board', { timeout: 15_000 }, async t => {
+  const fixtureData = await fixture(t);
+  const owner = await fixtureData.account('Lou');
+  const first = await fixtureData.board(owner, 'Premier tableau');
+  const second = await fixtureData.board(owner, 'Deuxième tableau');
+  const firstLink = (await issue(fixtureData, first.id, owner)).data;
+  const secondLink = (await issue(fixtureData, second.id, owner)).data;
+  const existing = (await redeem(fixtureData, firstLink.token)).cookie;
+  const db = fixtureData.database();
+  try {
+    const insert = db.prepare('INSERT INTO board_visitor_sessions (token_hash, link_id, expires_at) VALUES (?, ?, ?)');
+    db.exec('BEGIN');
+    for (let index = 0; index < 49; index++) {
+      const tokenHash = createHash('sha256').update(`synthetic-capped-visitor-${index}`).digest('hex');
+      insert.run(tokenHash, firstLink.link.id, Date.parse(firstLink.link.expiresAt));
+    }
+    db.exec('COMMIT');
+  } finally { db.close(); }
+
+  const full = await redeem(fixtureData, firstLink.token);
+  assert.equal(full.status, 429);
+  assert.equal(full.data.code, 'visitor_session_limit');
+  assert.equal((await redeem(fixtureData, firstLink.token, existing)).status, 200);
+  assert.equal((await fixtureData.call(visitorBoard, { cookie: existing })).data.board.id, first.id);
+
+  const switched = await redeem(fixtureData, secondLink.token, existing);
+  assert.equal(switched.status, 200);
+  assert.equal(switched.data.linkId, secondLink.link.id);
+  assert.equal((await fixtureData.call(visitorBoard, { cookie: existing })).status, 401);
+  const currentBrowser = { cookie: switched.cookie };
+  assert.equal((await fixtureData.call(visitorBoard, currentBrowser)).data.board.id, second.id);
+  for (const visit of [firstLink.link.id, [secondLink.link.id, secondLink.link.id], 'malformed']) {
+    const staleView = await fixtureData.call(visitorBoard, { ...currentBrowser, visit });
+    assert.equal(staleView.status, 401);
+    assert.equal(staleView.data.code, 'visitor_access_unavailable');
+    const staleExit = await fixtureData.call('/api/visitors/session', { ...currentBrowser, visit, method: 'DELETE' });
+    assert.equal(staleExit.status, 401);
+    assert.equal(staleExit.data.code, 'visitor_access_unavailable');
+    assert.equal(staleExit.setCookie, undefined);
+  }
+  const currentView = await fixtureData.call(visitorBoard, { ...currentBrowser, visit: secondLink.link.id });
+  assert.equal(currentView.data.board.id, second.id);
+  assert.equal(currentView.data.linkId, secondLink.link.id);
+  const refill = await redeem(fixtureData, firstLink.token);
+  assert.equal(refill.status, 200);
+  assert.equal((await fixtureData.call(visitorBoard, { cookie: refill.cookie })).data.board.id, first.id);
+  assert.equal((await fixtureData.call(visitorBoard, { cookie: switched.cookie })).data.board.id, second.id);
+  const pinnedExit = await fixtureData.call('/api/visitors/session', { ...currentBrowser, visit: secondLink.link.id, method: 'DELETE' });
+  assert.equal(pinnedExit.status, 200);
+  assert.equal(pinnedExit.setCookie, undefined);
+  assert.equal((await fixtureData.call(visitorBoard, currentBrowser)).status, 401);
+  assert.equal((await fixtureData.call(visitorBoard, { cookie: refill.cookie })).data.board.id, first.id);
+});

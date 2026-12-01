@@ -1,0 +1,68 @@
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const permittedLicenses = new Set(['MIT', 'ISC', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', '0BSD']);
+const reviewedExpressions = new Map([
+  ['dompurify@3.5.0', { declared: '(MPL-2.0 OR Apache-2.0)', selected: 'Apache-2.0' }],
+  ['pako@2.2.0', { declared: '(MIT AND Zlib)' }],
+  ['rgbcolor@1.0.1', { declared: 'MIT OR SEE LICENSE IN FEEL-FREE.md', selected: 'MIT' }],
+]);
+const [root] = JSON.parse(readFileSync(0, 'utf8'));
+const components = new Map();
+function inventory(dependencies = {}) {
+  for (const [name, packageRecord] of Object.entries(dependencies)) {
+    const { version, path } = packageRecord;
+    if (!path || !version) throw new Error(`Dépendance non résolue : ${name}`);
+    const reference = `pkg:npm/${name.replace('@', '%40')}@${version}`;
+    if (!components.has(reference)) {
+      const { license } = JSON.parse(readFileSync(join(path, 'package.json'), 'utf8'));
+      const reviewed = reviewedExpressions.get(`${name}@${version}`);
+      const single = permittedLicenses.has(license);
+      if (!single && (!reviewed || reviewed.declared !== license)) throw new Error(`Licence à examiner : ${name}@${version} (${license ?? 'absente'})`);
+      components.set(reference, {
+        type: 'library', name, version, purl: reference, 'bom-ref': reference,
+        licenses: [single || reviewed?.selected ? { license: { id: reviewed?.selected ?? license } } : { expression: license }],
+        ...(reviewed?.selected && { properties: [{ name: 'monapp:license:declared', value: license }] }),
+      });
+    }
+    inventory(packageRecord.dependencies);
+  }
+}
+
+function files(directory) {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const path = `${directory}/${entry.name}`;
+    return entry.isDirectory() ? files(path) : [path];
+  });
+}
+
+inventory(root.dependencies);
+const destination = '.local/build-record';
+mkdirSync(destination, { recursive: true });
+const bom = {
+  bomFormat: 'CycloneDX', specVersion: '1.5', version: 1,
+  metadata: {
+    timestamp: new Date().toISOString(), component: { type: 'application', name: root.name, version: root.version },
+  },
+  components: [...components.values()].sort((left, right) => left.purl.localeCompare(right.purl)),
+};
+const bomPath = `${destination}/sbom.json`;
+writeFileSync(bomPath, JSON.stringify(bom, null, 2) + '\n');
+const buildPath = `${destination}/build.json`;
+const containerFiles = process.argv.includes('--container') ? [
+  'scripts/container-healthcheck.mjs', 'scripts/container-storage.mjs', 'scripts/prepare-organization-sso.mjs',
+] : [];
+const releaseFiles = [
+  ...files('dist'), ...files('server'), 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
+  'scripts/backup.mjs', 'scripts/check-classification-rollback.mjs', 'scripts/managed-release-preflight.mjs',
+  'scripts/prepare-facilitator-lock-return.mjs', bomPath, buildPath,
+  ...containerFiles,
+].sort();
+writeFileSync(buildPath, JSON.stringify({ revision: process.env.GITHUB_SHA ?? null, node: process.version, files: releaseFiles.length }, null, 2) + '\n');
+const checksums = releaseFiles.map((path) => {
+  const digest = createHash('sha256').update(readFileSync(path)).digest('hex');
+  return `${digest}  ${path}`;
+});
+writeFileSync(`${destination}/sha256.txt`, checksums.join('\n') + '\n');
+console.log(`${components.size} dépendances d’exécution inventoriées, ${checksums.length} empreintes SHA-256.`);

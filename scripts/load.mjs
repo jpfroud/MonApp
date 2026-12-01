@@ -1,0 +1,343 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { cpus, totalmem } from 'node:os';
+import { parseArgs } from 'node:util';
+import { setTimeout as wait } from 'node:timers/promises';
+import { Worker } from 'node:worker_threads';
+import { WebSocket } from 'ws';
+import { createStore } from '../server/store.mjs';
+import { account, request, temporaryDatabase } from '../tests/product/support.mjs';
+import { createSearchExercise } from './load-search.mjs';
+
+const { values } = parseArgs({ options: {
+  clients: { type: 'string', default: '120' },
+  objects: { type: 'string', default: '5000' },
+  seconds: { type: 'string', default: '60' },
+  'rtt-ms': { type: 'string', default: '80' },
+  'exercise-versions': { type: 'boolean', default: false },
+  'exercise-arrangement': { type: 'boolean', default: false },
+  'exercise-search': { type: 'boolean', default: false },
+  output: { type: 'string', default: '.local/recette-charge.json' },
+} });
+
+function integer(value, min, max, label) {
+  const number = Number(value);
+  if (!Number.isInteger(number) || number < min || number > max) throw new Error(`${label}: ${min}–${max} attendu.`);
+  return number;
+}
+
+const clients = integer(values.clients, 2, 300, 'clients');
+const objects = integer(values.objects, clients, 20_000, 'objects');
+const seconds = integer(values.seconds, 5, 3600, 'seconds');
+const rtt = integer(values['rtt-ms'], 0, 1000, 'rtt-ms');
+const delay = rtt / 2;
+const presencePeriod = 100;
+const exerciseVersions = values['exercise-versions'];
+if (exerciseVersions && objects > 10_000) throw new Error('Le scénario de version accepte au maximum 10 000 objets.');
+
+function percentile(values, point) {
+  if (!values.length) return null;
+  values.sort((left, right) => left - right);
+  return Math.round(values[Math.ceil(values.length * point) - 1] * 10) / 10;
+}
+
+async function isolatedServer(path) {
+  const worker = new Worker(new URL('./load-server.mjs', import.meta.url), { workerData: { dbPath: path } });
+  const [url] = await once(worker, 'message');
+  return { url, async close() {
+    const exit = once(worker, 'exit');
+    worker.postMessage('close');
+    const [code] = await exit;
+    assert.equal(code, 0);
+  } };
+}
+
+async function createFixture(url, dbPath) {
+  // The synchronous SQLite seed can outlast the HTTP connection's idle lifetime.
+  const setupHeaders = { Connection: 'close' };
+  const owner = await account(url, 'Responsable de la recette', { headers: setupHeaders });
+  const response = await request(url, '/api/boards', {
+    cookie: owner.cookie, method: 'POST', headers: setupHeaders, body: { name: 'Recette collaborative' },
+  });
+  const boardId = response.data.board.id;
+  const path = `/api/boards/${boardId}`;
+  const initialIds = Array.from({ length: objects }, () => randomUUID());
+  const fixtureStore = createStore(dbPath);
+  try {
+    const { draftScope } = fixtureStore.snapshot(boardId, owner.id, { metadataOnly: true });
+    initialIds.forEach((id, index) => fixtureStore.applyOperation(boardId, owner.id, {
+      id: randomUUID(), kind: 'create', object: {
+        id, type: 'sticky', x: (index % 70) * 190, y: Math.floor(index / 70) * 170,
+        w: 150, h: 132, text: `Note ${index + 1}`, color: '#fff1aa',
+      },
+    }, draftScope));
+  } finally {
+    fixtureStore.close();
+  }
+  console.log(`${objects} objets persistés. Création des ${clients} comptes de recette.`);
+  const actors = [owner];
+  for (let batch = 1; batch < clients; batch += 8) {
+    const guests = await Promise.all(Array.from({ length: Math.min(8, clients - batch) }, (_, index) => account(url, `Éditeur ${batch + index + 1}`)));
+    for (const guest of guests) {
+      const response = await request(url, `${path}/share`, {
+        cookie: owner.cookie, method: 'POST', body: { email: guest.email, role: 'editor' },
+      });
+      assert.equal(response.status, 200);
+      actors.push(guest);
+    }
+  }
+  return { boardId, path, actors, initialIds, owner };
+}
+
+const database = await temporaryDatabase();
+let service;
+const sockets = [];
+try {
+  service = await isolatedServer(database.path);
+  const { boardId, path, actors, initialIds, owner } = await createFixture(service.url, database.path);
+  const search = values['exercise-search'] ? createSearchExercise({ actors, boardId, objectIds: initialIds }) : null;
+  const groupId = values['exercise-arrangement'] ? randomUUID() : null;
+  const arrangement = groupId ? {
+    id: randomUUID(),
+    operations: initialIds.slice(0, 200).map(objectId => ({ id: randomUUID(), kind: 'update', objectId, patch: { groupId } })),
+    deliveryTimes: new Map(),
+    started: 0,
+    firstRevision: 0,
+  } : null;
+  const pending = new Map();
+  const participantCounts = Array(clients).fill(0);
+  const presenceSlots = new Int32Array(clients).fill(-1);
+  const presencePhases = Array.from({ length: clients }, (_, index) => Math.floor(index * presencePeriod / clients));
+  const presenceSent = new Uint32Array(clients);
+  const receivedRevisions = Array(clients).fill(objects);
+  const joinTimes = [];
+  const ackTimes = [];
+  const remoteTimes = [];
+  const errors = new Map();
+  const disconnects = [];
+  const schedule = [];
+  const versionJournal = [];
+  let versionRequest;
+  let scheduled = 0;
+  let sent = 0;
+  let acknowledged = 0;
+  let presenceEvents = 0;
+  let finishing = false;
+
+  for (const [index, actor] of actors.entries()) {
+    const started = performance.now();
+    const socket = new WebSocket(`${service.url.replace(/^http/, 'ws')}${path}/live`, {
+      headers: { Cookie: actor.cookie, Origin: service.url },
+    });
+    sockets.push(socket);
+    socket.on('close', (code, reason) => {
+      if (finishing) return;
+      const event = { editor: index + 1, code, reason: reason.toString() };
+      disconnects.push(event);
+      console.error(`Déconnexion imprévue de l’éditeur ${event.editor}: ${code} ${event.reason}`);
+    });
+    const joined = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`Session ${index + 1} indisponible.`)), 10_000);
+      socket.once('error', (error) => { clearTimeout(timer); reject(error); });
+      socket.on('message', (raw) => {
+        const message = JSON.parse(raw.toString());
+        if (message.type === 'snapshot') {
+          assert.equal(message.objects.length, objects);
+          joinTimes.push(performance.now() - started + rtt);
+          clearTimeout(timer);
+          resolve();
+          return;
+        }
+        if (message.type === 'error') {
+          errors.set(message.code, (errors.get(message.code) ?? 0) + 1);
+          return;
+        }
+        if (message.type === 'presence') {
+          presenceEvents += 1;
+          return;
+        }
+        if (message.type !== 'op' && message.type !== 'ops') return;
+        const commits = message.type === 'op' ? [message] : message.operations;
+        for (const commit of commits) {
+          receivedRevisions[index] = Math.max(receivedRevisions[index], commit.revision);
+          if (exerciseVersions && index === 0 && commit.op.kind === 'update' && typeof commit.op.patch.x === 'number') {
+            versionJournal.push({ revision: commit.revision, objectId: commit.op.objectId, x: commit.op.patch.x });
+          }
+          if (arrangement && commit.op.id === arrangement.operations[0].id && !arrangement.deliveryTimes.has(index)) {
+            assert.equal(message.type, 'ops');
+            assert.deepEqual(commits.map(entry => entry.op.id), arrangement.operations.map(operation => operation.id));
+            assert.ok(commits.every((entry, order) => entry.revision === commit.revision + order));
+            arrangement.firstRevision = commit.revision;
+            arrangement.deliveryTimes.set(index, performance.now() - arrangement.started + delay);
+          }
+          const operation = pending.get(commit.op.id);
+          if (!operation) continue;
+          if (operation.index === index && operation.ack !== true) {
+            operation.ack = true;
+            acknowledged += 1;
+            search?.acknowledge(commit);
+            participantCounts[index] += 1;
+            ackTimes.push(performance.now() - operation.started + delay);
+          } else if (index === (operation.index + 1) % clients && operation.observed !== true) {
+            operation.observed = true;
+            remoteTimes.push(performance.now() - operation.started + delay);
+          }
+          if (operation.ack && operation.observed) pending.delete(commit.op.id);
+        }
+      });
+    });
+    schedule.push(joined);
+  }
+  await Promise.all(schedule);
+  console.log(`Charge active ${clients} éditeurs, ${seconds}s, RTT synthétique ${rtt}ms.`);
+
+  const start = performance.now();
+  const duration = seconds * 1000;
+  const normalRate = clients * 2;
+  const burstStart = Math.max(1000, Math.floor(duration / 2) - 2000);
+  const burstLength = Math.min(4000, Math.floor(duration / 3));
+  let lastReport = 0;
+  for (let elapsed = 0; ; elapsed = Math.min(duration, performance.now() - start)) {
+    const burstTime = Math.max(0, Math.min(elapsed - burstStart, burstLength));
+    const due = Math.floor((elapsed * normalRate + burstTime * clients * 3) / 1000);
+    while (scheduled < due) {
+      const index = scheduled % clients;
+      const object = initialIds[scheduled % 20 === 0 ? 0 : (scheduled * 17) % objects];
+      const id = `load-${index}-${scheduled}`;
+      const op = { id, kind: 'update', objectId: object, patch: { x: (scheduled % 600) * 4 } };
+      const withText = search?.addText(op, scheduled, index);
+      pending.set(id, { index, started: performance.now() });
+      setTimeout(() => {
+        if (sockets[index].readyState === WebSocket.OPEN) {
+          sockets[index].send(JSON.stringify({ type: 'op', op }));
+          sent += 1;
+          if (withText) search.markSent();
+        }
+      }, delay);
+      scheduled += 1;
+    }
+    search?.scheduleRead(service.url, elapsed);
+    if (exerciseVersions && !versionRequest && elapsed >= duration / 2) {
+      const started = performance.now();
+      versionRequest = request(service.url, `${path}/versions`, {
+        cookie: owner.cookie, method: 'POST', body: { name: 'État pendant la charge' },
+      }).then(response => ({ response, elapsedMs: Math.round(performance.now() - started) }), failure => ({ failure }));
+    }
+    if (arrangement && !arrangement.started && elapsed >= duration / 2) {
+      arrangement.started = performance.now();
+      const payload = JSON.stringify({ type: 'op-batch', id: arrangement.id, operations: arrangement.operations });
+      setTimeout(() => { if (sockets[0].readyState === WebSocket.OPEN) sockets[0].send(payload); }, delay);
+    }
+    const presenceElapsed = performance.now() - start;
+    if (presenceElapsed < duration) {
+      for (const [index, socket] of sockets.entries()) {
+        const slot = Math.floor((presenceElapsed - presencePhases[index]) / presencePeriod);
+        if (slot <= presenceSlots[index] || socket.readyState !== WebSocket.OPEN) continue;
+        // A late tick publishes the latest position and leaves missed slots skipped.
+        socket.send(JSON.stringify({ type: 'presence', x: index * 3, y: Math.floor(presenceElapsed) % 800, active: true }));
+        presenceSlots[index] = slot;
+        presenceSent[index]++;
+      }
+    }
+    if (elapsed - lastReport >= 15_000) {
+      console.log(`${Math.floor(elapsed / 1000)} s | ${acknowledged}/${sent} acquittées | ${pending.size} en attente`);
+      lastReport = elapsed;
+    }
+    if (elapsed === duration) break;
+    await wait(10);
+  }
+  const drainUntil = performance.now() + 5000;
+  while (pending.size && performance.now() < drainUntil) await wait(30);
+  if (search) await search.drain();
+
+  const before = await request(service.url, path, { cookie: owner.cookie });
+  const searchBefore = search ? await search.verify(service.url, before.data.objects) : undefined;
+  const recorded = versionRequest ? await versionRequest : undefined;
+  if (recorded?.failure) throw recorded.failure;
+  const converged = before.data.objects.length === objects && before.data.revision === objects + acknowledged + (arrangement?.operations.length ?? 0)
+    && receivedRevisions.every((revision) => revision === before.data.revision);
+  finishing = true;
+  await Promise.all(sockets.map(async (socket) => {
+    if (socket.readyState === WebSocket.CLOSED) return;
+    const closed = once(socket, 'close');
+    socket.close();
+    await closed;
+  }));
+  await service.close();
+  service = null;
+  service = await isolatedServer(database.path);
+  const after = await request(service.url, path, { cookie: owner.cookie });
+  assert.equal(after.data.revision, before.data.revision);
+  assert.deepEqual(after.data.objects, before.data.objects);
+  const searchAfter = search ? await search.verify(service.url, after.data.objects) : undefined;
+
+  let groupedArrangement;
+  if (arrangement) {
+    assert.equal(arrangement.deliveryTimes.size, clients, 'Chaque éditeur doit recevoir le même lot entier.');
+    assert.deepEqual(new Set(after.data.objects.filter(object => object.groupId === groupId).map(object => object.id)), new Set(arrangement.operations.map(operation => operation.objectId)));
+    groupedArrangement = {
+      objects: arrangement.operations.length, receivingEditors: arrangement.deliveryTimes.size, firstRevision: arrangement.firstRevision,
+      deliveryP95Ms: percentile([...arrangement.deliveryTimes.values()], 0.95), durableAfterRestart: true,
+    };
+  }
+
+  let namedVersion;
+  if (recorded) {
+    assert.equal(recorded.response.status, 201, 'La version doit être enregistrée pendant la charge.');
+    const { version } = recorded.response.data;
+    assert.equal(version.objectCount, objects);
+    assert.ok(version.revision > objects && version.revision < before.data.revision, 'La version doit capturer une révision intermédiaire.');
+    const restored = await request(service.url, `${path}/versions/${version.id}`, {
+      cookie: owner.cookie, method: 'POST', body: { name: 'Restauration de recette' },
+    });
+    assert.equal(restored.status, 201);
+    const copy = await request(service.url, `/api/boards/${restored.data.board.id}`, { cookie: owner.cookie });
+    assert.equal(copy.status, 200);
+    assert.deepEqual(copy.data.members.map(member => member.userId), [owner.id]);
+    const expectedPositions = new Map(initialIds.map((id, index) => [id, (index % 70) * 190]));
+    for (const change of versionJournal) {
+      if (change.revision <= version.revision) expectedPositions.set(change.objectId, change.x);
+    }
+    assert.deepEqual(new Map(copy.data.objects.map(object => [object.id, object.x])), expectedPositions);
+    namedVersion = { revision: version.revision, objects: version.objectCount, captureMs: recorded.elapsedMs, restoredFromIntermediateRevision: true };
+  }
+
+  const presencePlannedPerEditor = duration / presencePeriod;
+  const presencePlanned = clients * presencePlannedPerEditor;
+  const presenceEmitted = presenceSent.reduce((total, count) => total + count, 0);
+  const report = {
+    date: new Date().toISOString(), clients, objects, seconds, simulatedRttMs: rtt,
+    platform: process.platform, node: process.version, cpu: cpus()[0]?.model,
+    logicalCpus: cpus().length, memoryGiB: Math.round(totalmem() / 1024 ** 3),
+    scheduled, sent, acknowledged, ratio: acknowledged / scheduled,
+    activeEditors: participantCounts.filter(Boolean).length,
+    presenceMessages: presenceEvents, remoteSamples: remoteTimes.length,
+    presence: { periodMs: presencePeriod, schedule: 'actor-phased-deadlines', planned: presencePlanned,
+      emitted: presenceEmitted, skipped: presencePlanned - presenceEmitted,
+      editors: Array.from(presenceSent, (emitted, index) => ({ client: index + 1, planned: presencePlannedPerEditor,
+        emitted, skipped: presencePlannedPerEditor - emitted })),
+    },
+    joinP95Ms: percentile(joinTimes, 0.95), ackP95Ms: percentile(ackTimes, 0.95),
+    remoteProtocolP95Ms: percentile(remoteTimes, 0.95), errors: Object.fromEntries(errors),
+    disconnects, finalRevision: after.data.revision, converged, durableAfterRestart: true,
+    ...(namedVersion ? { namedVersion } : {}),
+    ...(groupedArrangement ? { groupedArrangement } : {}),
+    ...(search ? { searchExercise: search.report(percentile, searchBefore, searchAfter) } : {}),
+    sampling: 'WebSocket synthétique. Le délai demandé est ajouté à l’aller et à l’arrivée. Rendu navigateur mesuré à part.',
+  };
+  await mkdir('.local', { recursive: true });
+  await writeFile(values.output, JSON.stringify(report, null, 2) + '\n');
+  console.log(JSON.stringify(report, null, 2));
+  assert.ok(report.converged, 'Les révisions confirmées ne convergent pas sur tous les clients.');
+  assert.equal(report.activeEditors, clients);
+  assert.equal(report.disconnects.length, 0, 'Connexions interrompues pendant la charge stable.');
+  assert.ok(report.ratio >= 0.999, `${report.ratio} opérations admises, minimum 0,999`);
+  assert.ok(report.remoteSamples > 0 && report.remoteProtocolP95Ms <= 250, 'Latence protocolaire hors seuil');
+  search?.assertComplete(duration, searchBefore, searchAfter);
+} finally {
+  for (const socket of sockets) socket.terminate();
+  if (service) await service.close();
+  await database.close();
+}

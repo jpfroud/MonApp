@@ -1,0 +1,95 @@
+.breakout-frames {
+  display: grid;
+  gap: 14px;
+}
+
+.breakout-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.breakout-fieldset legend {
+  margin-bottom: 7px;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.breakout-list {
+  display: grid;
+  gap: 7px;
+  max-height: 27dvh;
+  margin: 0;
+  padding: 2px;
+  overflow: auto;
+}
+
+.breakout-frame-option,
+.breakout-room-list li {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.breakout-frames .breakout-frame-check {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 170px;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.breakout-frames .breakout-frame-check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex: none;
+}
+
+.breakout-frame-option > input[type='text'] {
+  flex: 1 1 160px;
+}
+
+.breakout-room-list li > div {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+  overflow-wrap: anywhere;
+}
+
+.breakout-assignments label,
+.breakout-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+}
+
+.breakout-assignments select,
+.breakout-control label {
+  flex: 1 1 140px;
+}
+
+.breakout-copies {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.breakout-copies > summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.breakout-copies > div, .breakout-copies > p {
+  margin-top: 10px;
+}

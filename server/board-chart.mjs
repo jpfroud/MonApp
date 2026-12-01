@@ -1,0 +1,92 @@
+const prefix = 'monapp-chart/1\n';
+const kinds = new Set(['bar', 'line', 'pie']);
+const chartKeys = ['kind', 'title', 'series', 'unit', 'rows'];
+const rowKeys = ['label', 'value'];
+const decimal = /^[+-]?(?:\d+(?:[.,]\d{1,6})?|[.,]\d{1,6})$/u;
+const nonPortableText = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\ud800-\udfff\ufffe\uffff]/u;
+const spreadsheetFormula = /^[\s\u0000-\u001f\u007f\u200b\ufeff]*[=+\-@＝＋－＠]|^[\t\r\n]/u;
+
+export const boardChartLimits = Object.freeze({ title: 160, series: 80, unit: 24, label: 80, rows: 23, encoded: 8192 });
+
+export function blankBoardChart() {
+  return { kind: 'bar', title: '', series: '', unit: '', rows: [] };
+}
+
+function hasExactKeys(value, keys) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
+}
+
+function boundedText(value, limit, label) {
+  if (typeof value !== 'string' || nonPortableText.test(value)) throw new TypeError(`${label} contient du texte invalide.`);
+  const text = value.replace(/\r\n?/gu, '\n');
+  if (text.length > limit) throw new RangeError(`${label} accepte jusqu’à ${limit} caractères.`);
+  return text;
+}
+
+function validValue(value) {
+  return typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 1e9 && Number(value.toFixed(6)) === value;
+}
+
+export function parseChartNumber(raw) {
+  if (typeof raw !== 'string') return null;
+  const text = raw.trim();
+  if (!decimal.test(text)) return null;
+  const value = Number(text.replace(',', '.'));
+  return validValue(value) ? (value === 0 ? 0 : value) : null;
+}
+
+function normalizeChart(chart) {
+  if (!hasExactKeys(chart, chartKeys) || !kinds.has(chart.kind) || !Array.isArray(chart.rows)) {
+    throw new TypeError('Le format du graphique est invalide.');
+  }
+  if (chart.rows.length > boardChartLimits.rows) throw new RangeError(`Le graphique accepte jusqu’à ${boardChartLimits.rows} lignes.`);
+  const { kind } = chart;
+  const title = boundedText(chart.title, boardChartLimits.title, 'Le titre du graphique');
+  const series = boundedText(chart.series, boardChartLimits.series, 'Le nom de la série');
+  const unit = boundedText(chart.unit, boardChartLimits.unit, 'L’unité');
+  const rows = [];
+  for (const row of chart.rows) {
+    if (!hasExactKeys(row, rowKeys)) throw new TypeError('Une ligne du graphique est invalide.');
+    const label = boundedText(row.label, boardChartLimits.label, 'Un libellé');
+    if (!/[^\s\p{Cf}]/u.test(label)) throw new TypeError('Chaque ligne du graphique doit avoir un libellé.');
+    if (!validValue(row.value)) throw new RangeError('Saisissez un nombre entre −1 000 000 000 et 1 000 000 000 avec six décimales au maximum.');
+    if (kind === 'pie' && row.value < 0) throw new RangeError('Les secteurs exigent des valeurs positives ou nulles.');
+    const value = row.value === 0 ? 0 : row.value;
+    rows.push({ label, value });
+  }
+  return { kind, title, series, unit, rows };
+}
+
+export function encodeBoardChart(chart) {
+  const encoded = prefix + JSON.stringify(normalizeChart(chart));
+  if (encoded.length > boardChartLimits.encoded) throw new RangeError('Les données du graphique dépassent la taille disponible. Raccourcissez quelques libellés.');
+  return encoded;
+}
+
+export function decodeBoardChart(value) {
+  if (typeof value !== 'string' || value.length > boardChartLimits.encoded || !value.startsWith(prefix)) return null;
+  try {
+    const chart = JSON.parse(value.slice(prefix.length));
+    return encodeBoardChart(chart) === value ? chart : null;
+  } catch {
+    return null;
+  }
+}
+
+export function boardChartText(chart) {
+  return [chart.title, chart.series, chart.unit, ...chart.rows.map(row => row.label)].filter(Boolean).join('\n');
+}
+
+function csvText(value) {
+  const literal = spreadsheetFormula.test(value) ? `'${value}` : value;
+  return `"${literal.replaceAll('"', '""')}"`;
+}
+
+export function boardChartCsv(chart) {
+  const { series, unit, rows } = normalizeChart(chart);
+  const seriesLabel = series.trim() ? series : 'Valeur';
+  const valueHeading = unit.trim() ? `${seriesLabel} (${unit})` : seriesLabel;
+  const lines = [`${csvText('Catégorie')},${csvText(valueHeading)}`, ...rows.map(row => `${csvText(row.label)},${row.value}`)];
+  return `\ufeff${lines.join('\r\n')}\r\n`;
+}

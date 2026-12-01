@@ -1,0 +1,122 @@
+.private-workshop-card {
+  gap: 11px;
+}
+
+.private-workshop-icon {
+  background: #eceef8;
+  color: #535e89;
+}
+
+.private-workshop-detail,
+.private-workshop-feedback {
+  color: #566778;
+  font-size: .81rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.private-workshop-form,
+.private-workshop-options,
+.private-workshop-field,
+.private-workshop-notes,
+.private-workshop-confirm {
+  display: grid;
+  min-inline-size: 0;
+  gap: 8px;
+}
+
+.private-workshop-options {
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.private-workshop-options legend,
+.private-workshop-field > span {
+  padding: 0;
+  color: #324858;
+  font-size: .81rem;
+  font-weight: 700;
+}
+
+.private-workshop-options legend { margin-block-end: 7px; }
+
+.private-workshop-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  color: #425664;
+  font-size: .79rem;
+  line-height: 1.35;
+}
+
+.private-workshop-check input {
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+  margin: 1px 0 0;
+  accent-color: var(--accent-strong, #006e6c);
+}
+
+.private-workshop-field textarea {
+  min-inline-size: 0;
+  inline-size: 100%;
+  min-block-size: 82px;
+  padding: 8px;
+  resize: vertical;
+  border: 1px solid #d8e3ea;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink, #202b36);
+  font: inherit;
+  font-size: .83rem;
+  line-height: 1.42;
+}
+
+.private-workshop-actions {
+  display: flex;
+  min-inline-size: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 7px;
+}
+
+.private-workshop-button.button {
+  min-inline-size: 0;
+  min-block-size: 34px;
+  max-inline-size: 100%;
+  padding: 5px 9px;
+  text-align: center;
+  white-space: normal;
+  font-size: .75rem;
+}
+
+.private-workshop-notes li {
+  min-inline-size: 0;
+  padding: 8px 9px 4px;
+  border: 1px solid #eee3bd;
+  border-radius: 8px;
+  background: #fff9e6;
+}
+
+.private-workshop-notes p {
+  color: #3f4239;
+  font-size: .8rem;
+  line-height: 1.42;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.private-workshop-confirm,
+.private-workshop-feedback {
+  padding: 9px;
+  border: 1px solid #eedaba;
+  border-radius: 8px;
+  background: #fff7e9;
+  color: #664c25;
+}
+
+.private-workshop-confirm p {
+  font-size: .81rem;
+  line-height: 1.4;
+}

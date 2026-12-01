@@ -1,0 +1,56 @@
+.directory-groups {
+  display: grid;
+  min-inline-size: 0;
+  gap: 7px;
+}
+
+.directory-groups-message,
+.directory-groups-feedback .text-button {
+  font-size: .78rem;
+}
+
+.directory-groups-message {
+  color: var(--muted, #637182);
+}
+
+.directory-groups-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.directory-groups-list {
+  display: grid;
+  max-block-size: 220px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+
+.directory-groups-list:focus-visible {
+  outline: 2px solid var(--accent-strong, #006e6c);
+  outline-offset: 3px;
+}
+
+.directory-groups-list > li {
+  display: grid;
+  min-inline-size: 0;
+  gap: 3px;
+  padding: 6px 4px;
+  border-block-start: 1px solid #e8eff2;
+  overflow-wrap: anywhere;
+}
+
+.directory-groups-list strong {
+  color: var(--ink, #202b36);
+  font-size: .81rem;
+}
+
+.directory-groups-meta {
+  display: flex;
+  min-inline-size: 0;
+  flex-wrap: wrap;
+  gap: 3px 11px;
+  color: var(--muted, #637182);
+  font-size: .73rem;
+}

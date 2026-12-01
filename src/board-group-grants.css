@@ -1,0 +1,104 @@
+.board-group-grants {
+  min-width: 0;
+  padding-block: 11px;
+  border-block-start: 1px solid var(--border);
+}
+
+.board-group-grants > summary {
+  width: fit-content;
+  max-width: 100%;
+  color: var(--ink);
+  font-size: .88rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.board-group-grants-body {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  padding-top: 10px;
+}
+
+.board-group-grants-message {
+  margin: 0;
+  color: var(--muted);
+  font-size: .81rem;
+}
+
+.board-group-grants-list {
+  display: grid;
+  width: 100%;
+  max-height: min(34dvh, 16rem);
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+
+.board-group-grant {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+  padding-block-end: 8px;
+  border-block-end: 1px solid var(--border);
+}
+
+.board-group-grant-identity {
+  display: grid;
+  flex: 1 1 8rem;
+  min-width: 0;
+  color: var(--ink);
+  font-size: .84rem;
+  overflow-wrap: anywhere;
+}
+
+.board-group-grant-identity > span {
+  color: var(--muted);
+  font-size: .75rem;
+}
+
+.board-group-grant-actions,
+.board-group-grants-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 6px;
+  min-width: 0;
+}
+
+.board-group-grants-add {
+  width: 100%;
+}
+
+.board-group-grants-add label {
+  display: grid;
+  flex: 1 1 9rem;
+  gap: 4px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: .78rem;
+  font-weight: 650;
+}
+
+.board-group-grants select {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 34px;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--ink);
+  background: #fff;
+  font: inherit;
+}
+
+.board-group-grants .button {
+  min-height: 34px;
+  padding-inline: 8px;
+  font-size: .78rem;
+}

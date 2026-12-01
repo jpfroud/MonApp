@@ -1,0 +1,27 @@
+.excel-import-preview {
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.excel-import-preview table {
+  width: 100%;
+  border-collapse: collapse;
+  color: #334253;
+  font-size: 13px;
+}
+
+.excel-import-preview th,
+.excel-import-preview td {
+  min-width: 80px;
+  padding: 8px 10px;
+  border-block-end: 1px solid var(--border);
+  text-align: start;
+  vertical-align: top;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.excel-import-preview th { background: #edf4fb; }
+.excel-import-preview tbody tr:last-child td { border-block-end: 0; }

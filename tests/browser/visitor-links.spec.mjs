@@ -1,0 +1,390 @@
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:https';
+import { join } from 'node:path';
+import { expect, test } from '@playwright/test';
+import { encodeBoardChart } from '../../server/board-chart.mjs';
+import { encodeBoardDocument } from '../../server/board-document.mjs';
+import { createMonAppServer } from '../../server/index.mjs';
+import { temporaryDatabase } from '../product/support.mjs';
+import { createBoardByApi, registerByApi } from './support.mjs';
+
+const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
+const guestCookie = '__Host-monapp_visitor';
+const publicBoard = '/api/visitors/board';
+const redeemPath = '/api/visitors/redeem';
+const otherSitePath = '/recette-visiteur-intersite';
+
+test.use({ trace: 'off', screenshot: 'off' });
+
+async function expectStrictVisitorCookie(response) {
+  const cookies = (await response.headerValues('set-cookie')).filter(value => value.startsWith(`${guestCookie}=`));
+  expect(cookies.length).toBe(1);
+  const attributes = cookies[0].split(';').slice(1).map(value => value.trim().toLowerCase());
+  expect(attributes.filter(value => value.startsWith('samesite='))).toEqual(['samesite=strict']);
+  for (const attribute of ['secure', 'httponly', 'path=/']) expect(attributes.includes(attribute)).toBe(true);
+  expect(attributes.some(value => value.startsWith('domain='))).toBe(false);
+}
+
+function makeVisitorApp(origin, dbPath) {
+  const settings = {
+    MONAPP_PUBLIC_ORIGIN: origin,
+    MONAPP_VISITOR_LINKS: '1',
+    MONAPP_TRUSTED_PROXY_IPS: undefined,
+    MONAPP_OIDC_ISSUER: undefined,
+    MONAPP_OIDC_CLIENT_ID: undefined,
+    MONAPP_OIDC_CLIENT_SECRET: undefined,
+  };
+  const before = Object.fromEntries(Object.keys(settings).map(name => [name, process.env[name]]));
+  function apply(values) {
+    for (const [name, value] of Object.entries(values)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+  try {
+    apply(settings);
+    return createMonAppServer({ dbPath, secureCookies: true, authRateLimit: false });
+  } finally {
+    apply(before);
+  }
+}
+
+test('a loopback HTTPS visitor link gives a separate read-only session and revokes it live', async ({ browser }) => {
+  test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+  const [key, cert] = await Promise.all([
+    readFile(join(certificates, 'server.key')), readFile(join(certificates, 'server.pem')),
+  ]);
+  const database = await temporaryDatabase();
+  let app;
+  let ownerContext;
+  let guestContext;
+  const tls = createServer({ key, cert }, (request, response) => {
+    const { port } = tls.address();
+    if (request.headers.host === `localhost:${port}` && request.url === otherSitePath) {
+      response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      return response.end(`<form method="post" action="https://127.0.0.1:${port}${redeemPath}"><button>Ouvrir depuis un autre site</button></form>`);
+    }
+    app.server.emit('request', request, response);
+  });
+  try {
+    const listening = once(tls, 'listening');
+    tls.listen(0, '127.0.0.1');
+    await listening;
+    const origin = `https://127.0.0.1:${tls.address().port}`;
+    app = makeVisitorApp(origin, database.path);
+    tls.on('upgrade', (request, socket, head) => app.server.emit('upgrade', request, socket, head));
+    ownerContext = await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
+    guestContext = await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true, reducedMotion: 'reduce' });
+    const [owner, guest] = await Promise.all([ownerContext.newPage(), guestContext.newPage()]);
+
+    await registerByApi(owner, 'Lou Propriétaire');
+    const name = 'Compte rendu de visite';
+    const card = { id: randomUUID(), type: 'card', x: 20, y: 40, w: 220, h: 120, text: 'Synthèse de l’atelier' };
+    const code = { id: randomUUID(), type: 'code', x: 440, y: 50, w: 410, h: 160, text: '  exemple\n\t<texte>&\n\n    fin' };
+    const sharedDocument = {
+      title: 'Décisions de l’atelier', blocks: [
+        { id: randomUUID(), kind: 'heading', text: 'Plan de travail' },
+        { id: randomUUID(), kind: 'paragraph', text: 'Texte <balise>& à conserver.' },
+        { id: randomUUID(), kind: 'checklist', text: 'Relire la synthèse', checked: true },
+      ],
+    };
+    const documentObject = { id: randomUUID(), type: 'document', x: 175, y: 232, w: 520, h: 250, text: encodeBoardDocument(sharedDocument) };
+    const sharedChart = { kind: 'line', title: 'Écarts des essais', series: 'Écart', unit: '€', rows: [
+      { label: 'Avant <balise>', value: -3.5 }, { label: 'Après', value: 7.125 },
+    ] };
+    const chartObject = { id: randomUUID(), type: 'chart', x: 770, y: 240, w: 460, h: 242, text: encodeBoardChart(sharedChart) };
+    const objects = [card, code, documentObject, chartObject];
+    const privateLink = 'https://notes.example.test/#fixture-privee';
+    const imported = await owner.request.post('/api/boards/import', { data: { name, objects: [{ ...card, linkUrl: privateLink }, code, documentObject, chartObject] } });
+    expect(imported.status()).toBe(201);
+    const { board } = await imported.json();
+    const memberPath = `/api/boards/${board.id}`;
+    const memberBoard = async () => {
+      const response = await owner.request.get(memberPath);
+      expect(response.status()).toBe(200);
+      return response.json();
+    };
+    await owner.goto(`/?board=${board.id}#object=${card.id}`);
+    await expect(owner.locator('#connection-status')).toContainText('En direct');
+    const properties = owner.getByRole('complementary', { name: 'Propriétés', exact: true });
+    await properties.getByRole('combobox', { name: 'Responsable', exact: true }).selectOption(board.ownerId);
+    await expect.poll(async () => (await memberBoard()).objects).toMatchObject([
+      { ...card, linkUrl: privateLink, cardAssigneeId: board.ownerId }, code, documentObject, chartObject,
+    ]);
+    const before = await memberBoard();
+
+    await owner.locator('#share-board').click();
+    const share = owner.getByRole('dialog', { name: 'Partager le tableau', exact: true });
+    const links = share.getByRole('region', { name: 'Lien visiteur', exact: true });
+    await links.getByRole('button', { name: 'Créer un lien visiteur', exact: true }).click();
+    const link = links.getByRole('textbox', { name: 'Lien de lecture seule', exact: true });
+    await expect(link).toBeVisible();
+    await expect(link).not.toBeEditable();
+    const destination = new URL(await link.inputValue());
+    expect(destination.origin).toBe(origin);
+    expect(destination.pathname).toBe('/visiteur');
+    expect(destination.search).toBe('');
+    expect(destination.hash).toMatch(/^#visiteur=[\w-]{43}$/u);
+
+    let redemptions = 0;
+    guest.on('request', request => { if (new URL(request.url()).pathname === redeemPath) redemptions += 1; });
+    await guest.goto(destination.href);
+    const open = guest.getByRole('button', { name: 'Ouvrir en lecture seule', exact: true });
+    await expect(open).toBeVisible();
+    await expect(guest).toHaveURL(`${origin}/visiteur`);
+    expect(redemptions).toBe(0);
+    expect((await guest.request.get(publicBoard)).status()).toBe(401);
+
+    const [redeemed] = await Promise.all([
+      guest.waitForResponse(response => new URL(response.url()).pathname === redeemPath && response.request().method() === 'POST'),
+      open.click(),
+    ]);
+    expect(redeemed.status()).toBe(200);
+    await expectStrictVisitorCookie(redeemed);
+    const canvas = guest.getByTestId('board-canvas');
+    await expect(guest.getByRole('heading', { name, exact: true })).toBeVisible();
+    await expect(guest.getByText('Lecture seule', { exact: true })).toBeVisible();
+    await expect(canvas).toBeVisible();
+    await expect(guest.getByRole('toolbar', { name: 'Navigation du tableau', exact: true })).toBeVisible();
+    await expect(guest.getByRole('button', { name: 'Rectangle (R)', exact: true })).toHaveCount(0);
+    await canvas.press('Control+a');
+    await canvas.press('Delete');
+    expect((await memberBoard()).revision).toBe(before.revision);
+
+    const cookies = await guestContext.cookies(origin);
+    const visitor = cookies.find(cookie => cookie.name === guestCookie);
+    expect({ secure: visitor?.secure, httpOnly: visitor?.httpOnly, path: visitor?.path }).toEqual({ secure: true, httpOnly: true, path: '/' });
+    expect(cookies.map(cookie => cookie.name)).not.toContain('monapp_session');
+    expect((await ownerContext.cookies(origin)).map(cookie => cookie.name)).not.toContain(guestCookie);
+    expect((await guest.request.get(memberPath)).status()).toBe(401);
+    const me = await guest.request.get('/api/auth/me');
+    expect(me.status()).toBe(200);
+    expect(await me.json()).toEqual({ user: null });
+    const visible = await guest.request.get(publicBoard);
+    expect(visible.status()).toBe(200);
+    const projection = await visible.json();
+    expect(projection).toMatchObject({ board: { id: board.id, name }, revision: before.revision, objects });
+    expect(projection).not.toHaveProperty('members');
+    expect(projection.objects[0]).not.toHaveProperty('linkUrl');
+    expect(projection.objects[0]).not.toHaveProperty('cardAssigneeId');
+
+    async function openVisitorObject(view, target, openName, dialogName) {
+      const surface = view.getByTestId('board-canvas');
+      const navigation = view.getByRole('toolbar', { name: 'Navigation du tableau', exact: true });
+      const selection = navigation.getByRole('button', { name: 'Sélection', exact: true });
+      await expect(selection).toBeVisible();
+      if (await selection.getAttribute('aria-pressed') !== 'true') await selection.click();
+      await expect(selection).toHaveAttribute('aria-pressed', 'true');
+      // The reader's Delete command retains the selection from the Ctrl+A check above.
+      await surface.press('Escape');
+      await navigation.getByRole('button', { name: 'Ajuster au contenu', exact: true }).click();
+      const viewport = await surface.boundingBox();
+      expect(viewport).toBeTruthy();
+      const { width, height } = viewport;
+      const left = Math.min(...objects.map(object => object.x));
+      const right = Math.max(...objects.map(object => object.x + object.w));
+      const top = Math.min(...objects.map(object => object.y));
+      const bottom = Math.max(...objects.map(object => object.y + object.h));
+      const zoom = Math.min(1, (width - 160) / (right - left), (height - 150) / (bottom - top));
+      await surface.click({ position: {
+        x: width / 2 + (target.x + target.w / 2 - (left + right) / 2) * zoom,
+        y: height / 2 + (target.y + target.h / 2 - (top + bottom) / 2) * zoom,
+      } });
+      const opener = navigation.getByRole('button', { name: openName, exact: true });
+      await expect(opener).toBeVisible();
+      await opener.press('Enter');
+      const dialog = view.getByRole('dialog', { name: dialogName, exact: true });
+      await expect(dialog).toBeVisible();
+      return { dialog, opener };
+    }
+
+    async function readVisitorCode() {
+      const { dialog, opener } = await openVisitorObject(guest, code, 'Lire le code', 'Bloc de code');
+      const field = dialog.getByRole('textbox', { name: 'Code', exact: true });
+      await expect(field).toHaveValue(code.text);
+      await expect(field).not.toBeEditable();
+      await expect(dialog.getByRole('button', { name: 'Enregistrer le code', exact: true })).toHaveCount(0);
+      return { dialog, opener };
+    }
+
+    async function readVisitorDocument(view) {
+      const { dialog, opener } = await openVisitorObject(view, documentObject, 'Lire le document', 'Document');
+      const article = dialog.getByRole('article', { name: sharedDocument.title, exact: true });
+      await expect(article.getByRole('heading', { name: sharedDocument.blocks[0].text, exact: true })).toBeVisible();
+      await expect(article.getByText(sharedDocument.blocks[1].text, { exact: true })).toBeVisible();
+      await expect(article.locator('balise')).toHaveCount(0);
+      const task = article.getByRole('checkbox', { name: sharedDocument.blocks[2].text, exact: true });
+      await expect(task).toBeChecked();
+      await expect(task).toBeDisabled();
+      await expect(dialog.getByRole('textbox')).toHaveCount(0);
+      await expect(dialog.getByRole('button', { name: 'Enregistrer le document', exact: true })).toHaveCount(0);
+      await expect(dialog.getByRole('button', { name: 'Exporter le document publié en PDF', exact: true })).toHaveCount(0);
+      return { dialog, opener };
+    }
+
+    const openedCode = await readVisitorCode();
+    await openedCode.dialog.getByRole('button', { name: 'Fermer le bloc de code', exact: true }).click();
+    await expect(openedCode.opener).toBeFocused();
+    const openedDocument = await readVisitorDocument(guest);
+    await openedDocument.dialog.getByRole('button', { name: 'Fermer le document', exact: true }).press('Enter');
+    await expect(openedDocument.dialog).toHaveCount(0);
+    await expect(openedDocument.opener).toBeFocused();
+
+    const openedChart = await openVisitorObject(guest, chartObject, 'Lire le graphique', 'Graphique');
+    const chartPreview = openedChart.dialog.getByRole('region', { name: 'Aperçu du graphique', exact: true });
+    await expect(chartPreview.getByRole('img', { name: `Aperçu du graphique ${sharedChart.title}`, exact: true })).toBeVisible();
+    const chartData = openedChart.dialog.getByRole('table', { name: 'Données du graphique', exact: true });
+    await expect(chartData.getByRole('cell', { name: 'Avant <balise>', exact: true })).toBeVisible();
+    await expect(chartData.getByRole('cell', { name: '-3,5', exact: true })).toBeVisible();
+    await expect(chartData.getByRole('cell', { name: '7,125', exact: true })).toBeVisible();
+    await expect(openedChart.dialog.getByRole('textbox')).toHaveCount(0);
+    await expect(openedChart.dialog.getByRole('button', { name: 'Enregistrer le graphique', exact: true })).toHaveCount(0);
+    await openedChart.dialog.getByRole('button', { name: 'Fermer le graphique', exact: true }).press('Enter');
+    await expect(openedChart.dialog).toHaveCount(0);
+    await expect(openedChart.opener).toBeFocused();
+
+    const otherSite = await guestContext.newPage();
+    try {
+      await otherSite.goto(`https://localhost:${tls.address().port}${otherSitePath}`);
+      const [rejected] = await Promise.all([
+        otherSite.waitForResponse(response => response.url() === `${origin}${redeemPath}` && response.request().method() === 'POST'),
+        otherSite.getByRole('button', { name: 'Ouvrir depuis un autre site', exact: true }).click(),
+      ]);
+      expect(rejected.status()).toBe(403);
+      expect(await rejected.json()).toMatchObject({ code: 'invalid_origin' });
+    } finally {
+      await otherSite.close();
+    }
+
+    await guest.reload();
+    await expect(canvas).toBeVisible();
+    await expect(guest).toHaveURL(`${origin}/visiteur`);
+    expect(redemptions).toBe(1);
+    const codeAtRevocation = await readVisitorCode();
+    const documentTab = await guestContext.newPage();
+    await documentTab.goto('/visiteur');
+    const documentAtRevocation = await readVisitorDocument(documentTab);
+    await links.getByRole('button', { name: 'Retirer le lien visiteur', exact: true }).click();
+    await expect(links.getByText('Lien retiré.', { exact: true })).toBeVisible();
+    await guest.bringToFront();
+    await expect(guest.getByRole('heading', { name: 'Visite indisponible', exact: true })).toBeVisible({ timeout: 13_000 });
+    await expect(canvas).toHaveCount(0);
+    await expect(codeAtRevocation.dialog).toHaveCount(0);
+    await documentTab.bringToFront();
+    await expect(documentTab.getByRole('heading', { name: 'Visite indisponible', exact: true })).toBeVisible({ timeout: 13_000 });
+    await expect(documentAtRevocation.dialog).toHaveCount(0);
+    expect((await guest.request.get(publicBoard)).status()).toBe(401);
+  } finally {
+    await Promise.all([ownerContext?.close(), guestContext?.close()]);
+    tls.closeAllConnections();
+    await Promise.all([new Promise(resolve => tls.close(resolve)), app?.close()]);
+    await database.close();
+  }
+});
+
+test.describe('protected visitor link', () => {
+  test('a visitor retries the masked passphrase on HTTPS and loses access after revocation', async ({ browser }) => {
+    test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+    const [key, cert] = await Promise.all([
+      readFile(join(certificates, 'server.key')), readFile(join(certificates, 'server.pem')),
+    ]);
+    const database = await temporaryDatabase();
+    let app;
+    let ownerContext;
+    let guestContext;
+    const tls = createServer({ key, cert }, (request, response) => app.server.emit('request', request, response));
+    try {
+      const listening = once(tls, 'listening');
+      tls.listen(0, '127.0.0.1');
+      await listening;
+      const origin = `https://127.0.0.1:${tls.address().port}`;
+      app = makeVisitorApp(origin, database.path);
+      tls.on('upgrade', (request, socket, head) => app.server.emit('upgrade', request, socket, head));
+      ownerContext = await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
+      guestContext = await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
+      const [owner, guest] = await Promise.all([ownerContext.newPage(), guestContext.newPage()]);
+
+      async function enterSecret(field, text) {
+        await expect(field).toBeEditable();
+        try { await field.fill(text); }
+        catch { throw new Error('La saisie de la phrase de recette a échoué.'); }
+      }
+
+      const phrase = `Accès synthétique – vérification ${randomUUID()}`;
+      await registerByApi(owner, 'Léa Responsable');
+      const name = 'Atelier en lecture protégée';
+      const boardId = await createBoardByApi(owner, name);
+      await owner.goto(`/?board=${boardId}`);
+      await expect(owner.locator('#connection-status')).toContainText('En direct');
+      await owner.locator('#share-board').click();
+      const share = owner.getByRole('dialog', { name: 'Partager le tableau', exact: true });
+      const links = share.getByRole('region', { name: 'Lien visiteur', exact: true });
+      await links.getByRole('checkbox', { name: 'Protéger par une phrase secrète', exact: true }).check();
+      const ownerSecret = links.getByLabel('Phrase secrète', { exact: true });
+      await expect(ownerSecret).toHaveAttribute('type', 'password');
+      await enterSecret(ownerSecret, phrase);
+      await links.getByRole('button', { name: 'Créer un lien visiteur', exact: true }).click();
+      const link = links.getByRole('textbox', { name: 'Lien de lecture seule', exact: true });
+      await expect(link).toBeVisible();
+      const destination = new URL(await link.inputValue());
+      expect(destination.origin).toBe(origin);
+      expect(destination.search).toBe('');
+      expect(/^#visiteur=[\w-]{43}$/u.test(destination.hash)).toBe(true);
+      await expect(ownerSecret).toHaveCount(0);
+
+      const open = guest.getByRole('button', { name: 'Ouvrir en lecture seule', exact: true });
+      const guestSecret = guest.getByLabel('Phrase secrète du lien', { exact: true });
+      async function redeem(action) {
+        const [response] = await Promise.all([
+          guest.waitForResponse(response => new URL(response.url()).pathname === redeemPath && response.request().method() === 'POST'),
+          action(),
+        ]);
+        return response;
+      }
+      async function expectChallenge(response) {
+        expect(response.status()).toBe(401);
+        expect((await response.json()).code).toBe('visitor_passphrase_required');
+        expect((await guestContext.cookies(origin)).some(cookie => cookie.name === guestCookie)).toBe(false);
+        await expect(guest).toHaveURL(`${origin}/visiteur`);
+        await expect(guestSecret).toBeFocused();
+      }
+
+      await guest.goto(destination.href);
+      await expect(open).toBeVisible();
+      await expect(guest).toHaveURL(`${origin}/visiteur`);
+      await expect(guestSecret).toHaveCount(0);
+      await expectChallenge(await redeem(() => open.click()));
+      await expect(guestSecret).toHaveAttribute('type', 'password');
+
+      await enterSecret(guestSecret, `Valeur synthétique erronée ${randomUUID()}`);
+      await expectChallenge(await redeem(() => guestSecret.press('Enter')));
+      await expect(guest.getByRole('alert')).toHaveText('La phrase secrète est incorrecte. Réessayez.');
+      await expect.poll(async () => (await guestSecret.inputValue()).length).toBe(0);
+
+      await enterSecret(guestSecret, phrase);
+      const redeemed = await redeem(() => guestSecret.press('Enter'));
+      expect(redeemed.status()).toBe(200);
+      await expectStrictVisitorCookie(redeemed);
+      await expect(guest.getByRole('heading', { name, exact: true })).toBeVisible();
+      await expect(guest.getByText('Lecture seule', { exact: true })).toBeVisible();
+      await expect(guestSecret).toHaveCount(0);
+      const canvas = guest.getByTestId('board-canvas');
+      await expect(canvas).toBeVisible();
+      await expect(guest.getByRole('button', { name: 'Rectangle (R)', exact: true })).toHaveCount(0);
+
+      await links.getByRole('button', { name: 'Retirer le lien visiteur', exact: true }).click();
+      await expect(links.getByText('Lien retiré.', { exact: true })).toBeVisible();
+      await guest.bringToFront();
+      await expect(guest.getByRole('heading', { name: 'Visite indisponible', exact: true })).toBeVisible({ timeout: 13_000 });
+      await expect(canvas).toHaveCount(0);
+      expect((await guest.request.get(publicBoard)).status()).toBe(401);
+    } finally {
+      await Promise.all([ownerContext?.close(), guestContext?.close()]);
+      tls.closeAllConnections();
+      await Promise.all([new Promise(resolve => tls.close(resolve)), app?.close()]);
+      await database.close();
+    }
+  });
+});

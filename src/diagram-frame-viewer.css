@@ -1,0 +1,116 @@
+.diagram-frame-viewer__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  gap: 12px;
+  padding: 6px clamp(12px, 3vw, 28px);
+  border-bottom: 1px solid var(--border, #e1e6ef);
+}
+
+.diagram-frame-viewer__header > div {
+  min-width: 0;
+}
+
+.diagram-frame-viewer__header h1 {
+  margin: 0;
+  font-size: 1.05rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.diagram-frame-viewer__header span,
+.diagram-frame-viewer__selection span {
+  font-size: 0.81rem;
+  color: var(--muted, #526175);
+}
+
+.diagram-frame-viewer .diagram-frame-viewer__workspace {
+  grid-template-columns: minmax(0, 1fr) clamp(220px, 25vw, 310px);
+}
+
+.diagram-frame-viewer__sidebar {
+  min-width: 0;
+  overflow: auto;
+  padding: 16px;
+  border-inline-start: 1px solid var(--border, #e1e6ef);
+}
+
+.diagram-frame-viewer__sidebar h2 {
+  margin: 0 0 8px;
+  font-size: 0.92rem;
+}
+
+.diagram-frame-viewer__selection {
+  display: grid;
+  padding-bottom: 14px;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.diagram-frame-viewer__move {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.diagram-frame-viewer__move button {
+  white-space: normal;
+}
+
+.diagram-frame-viewer__move button[aria-disabled='true'] {
+  opacity: 0.62;
+  cursor: wait;
+}
+
+.diagram-frame-viewer__move-status:not(:empty) {
+  margin: 8px 0 14px;
+  font-size: 0.82rem;
+}
+
+.diagram-frame-viewer__outline {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  gap: 4px;
+}
+
+.diagram-frame-viewer__outline button {
+  justify-content: flex-start;
+  width: 100%;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.diagram-frame-viewer__outline button[aria-pressed='true'] {
+  border-color: var(--brand, #4a58c3);
+}
+
+.diagram-frame-viewer__zoom {
+  position: absolute;
+  inset: auto 12px 12px auto;
+  display: flex;
+  gap: 4px;
+}
+
+.diagram-frame-viewer__pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+@media (max-width: 620px) {
+  .diagram-frame-viewer .diagram-frame-viewer__workspace {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(140px, 3fr) minmax(100px, 2fr);
+  }
+
+  .diagram-frame-viewer__sidebar {
+    border-inline-start: 0;
+    border-top: 1px solid var(--border, #e1e6ef);
+  }
+}

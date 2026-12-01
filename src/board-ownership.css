@@ -1,0 +1,82 @@
+.board-ownership {
+  display: grid;
+  min-inline-size: 0;
+  justify-items: start;
+  gap: 8px;
+  padding-block-start: 11px;
+  border-block-start: 1px solid #e6eef3;
+}
+
+.board-ownership h3 {
+  color: #435d70;
+  font-size: .84rem;
+  font-weight: 750;
+}
+
+.board-ownership-controls,
+.board-ownership-confirm {
+  display: grid;
+  inline-size: 100%;
+  min-inline-size: 0;
+  gap: 8px;
+}
+
+.board-ownership-fields,
+.board-ownership-actions {
+  display: flex;
+  min-inline-size: 0;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 6px 8px;
+}
+
+.board-ownership-fields label {
+  display: grid;
+  min-inline-size: min(100%, 146px);
+  flex: 1;
+  gap: 4px;
+  color: #476172;
+  font-size: .76rem;
+  font-weight: 660;
+}
+
+.board-ownership-fields select {
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 34px;
+  padding-inline: 7px;
+  border: 1px solid var(--border, #dce3eb);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--ink, #202b36);
+  font-size: .81rem;
+}
+
+.board-ownership-button.button {
+  min-inline-size: 0;
+  min-block-size: 34px;
+  max-inline-size: 100%;
+  padding: 5px 8px;
+  text-align: center;
+  white-space: normal;
+  font-size: .75rem;
+}
+
+.board-ownership-confirm,
+.board-ownership-detail,
+.board-ownership-error {
+  color: #536b7a;
+  font-size: .78rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.board-ownership-confirm {
+  padding: 9px;
+  border: 1px solid #eed8d3;
+  border-radius: 8px;
+  background: #fff6f3;
+  color: #774e47;
+}
+
+.board-ownership-error { color: #932d42; }

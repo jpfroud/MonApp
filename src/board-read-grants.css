@@ -1,0 +1,46 @@
+.board-read-grants {
+  display: grid;
+  gap: 16px;
+}
+
+.board-read-grants > p, .board-read-grants h3, .board-read-grants li p {
+  margin: 0;
+}
+
+.board-read-grants h3 {
+  font-size: 14px;
+}
+
+.board-read-grants code, .board-read-grants li strong {
+  overflow-wrap: anywhere;
+}
+
+.board-read-grants-header, .board-read-grants-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.board-read-grants-list {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.board-read-grants-list > li, .board-read-secret, .board-read-revoke {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.board-read-secret textarea {
+  font-family: monospace;
+}
+
+.board-read-grants .button-row {
+  flex-wrap: wrap;
+}

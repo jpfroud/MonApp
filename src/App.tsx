@@ -1,0 +1,7795 @@
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode } from 'react';
+import { normalizeTableFieldArchive, normalizeTableFieldState, portableTableFields,
+  type PortableTableFieldArchive, type TableFieldState } from '../server/table-field-data.mjs';
+import ImageAltEditor from './ImageAltEditor';
+import type { AttachmentPageAttempts } from './AttachmentPdfPages';
+import type { BoardSpaceMoveOptions, BoardSpaceMovePreview, BoardSpaceMoveResult } from './BoardSpaceMove';
+import { timelineMilestoneLimit, type TimelineMilestone, type TimelineMilestoneAccess, type TimelineMilestoneState } from './timeline-milestone';
+import AccountSessions from './AccountSessions';
+import BoardReadGrants from './BoardReadGrants';
+import ArchiveLibrary from './ArchiveLibrary';
+import { OwnerAccessRequests, RequestBoardAccess } from './AccessRequests';
+import BoardOwnership from './BoardOwnership';
+import BoardReactions, { ReactionsPicker } from './BoardReactions';
+import { SyncedCopyForm, supportsSyncedCopy, syncedCopyClipboardText, syncedCopyLinkFromClipboard, useSyncedBoardCopies, type SyncedCopyAttempt } from './BoardSyncedCopies';
+import type { BoardClassificationView, BoardDiscoveryResult, ClassificationChange, ScheduledBoardDiscovery } from './BoardClassificationDialog';
+import type { CoverDraft } from './BoardCoverDialog';
+import type { BreakoutAction, BreakoutSession } from './BreakoutFrames';
+import type { DiagramBatchSubmission } from './DiagramBatchImport';
+import DiagramFrameViewer, { type DiagramMoveControls } from './DiagramFrameViewer';
+import { diagramMoveOffsets, isMovableDiagramShape, projectDiagramFrame, type DiagramFrameProjection } from './diagram-frame';
+import BrushSettings from './BrushSettings';
+import CommentMentionField, { type CommentMention } from './CommentMentionField';
+import type { CommentFollowPreferences } from './CommentNotificationPreferences';
+import CommentRevisionActions from './CommentRevisionActions';
+import FacilitatorLock, { EditorOrdinaryUnlock, type EditorUnlockTransport, type FacilitatorLockTransport } from './FacilitatorLock';
+import { CursorChatComposer, CursorChatLayer, useCursorChat, type CursorChatLayerHandle } from './CursorChat';
+import { forgetIdentityInvitation, forgetIdentityVerification, IdentityLinkForm, IdentitySignIn, IdentityVerificationForm,
+  rememberIdentityInvitation, takeIdentityInvitation, takeIdentityVerification } from './IdentityConnection';
+import { identityInvitationForReturn, invitationDestination, isIdentityInvitation, isOrganizationSsoClosure, isOrganizationSsoDenial,
+  isVerificationBoardId, sameInvitation, verifiedBoardDestination, type IdentityInvitation, type IdentityInvitationIntent } from './identity-verification-intent';
+import InboxAssignmentPreferences from './InboxAssignmentPreferences';
+import Kanban, { CardAssigneePicker, CardFieldsEditor, type CardUpdate } from './Kanban';
+import LibrarySearch, { type SearchResult } from './LibrarySearch';
+import LinkedCopyNavigation from './LinkedCopyNavigation';
+import type { NoteClusterInput, NoteClusterPreview, NoteColorClusterInput, NoteColorClusterPreview, NoteTagClusterInput,
+  NoteTagClusterPreview, NoteAuthorClusterInput, NoteAuthorClusterPreview, NoteKeywordClusterInput, NoteKeywordClusterPreview } from './NoteClusterDialog';
+import ObjectDestination, { ObjectDestinationLink } from './ObjectDestination';
+import Presentation from './Presentation';
+import PresenterNotes, { type PresenterNoteDrafts } from './PresenterNotes';
+import type { RoomChatDraft } from './RoomChatPanel';
+import type { DocumentSuggestionTransport } from './DocumentSuggestions';
+import type { DocumentMergeAnchor } from './BoardDocumentEditor';
+import type { FrameStageDrafts } from './FrameStage';
+import StickyTags from './StickyTags';
+import type { StickyBatchSubmission } from './StickyBatch';
+import TableEditor, { type TableEditorExpansion, type TableFieldChange } from './TableEditor';
+import type { TableViewContext } from './table-saved-view-storage';
+import type { SharedTableViewAccess, SharedTableViewState } from './TableSharedView';
+import SyncedTableReader from './SyncedTableReader';
+import WireframePicker from './WireframePicker';
+import { wireframeObjects, type WireframeKind } from './wireframe-components';
+import WorkshopLiveTimer, { workshopLiveDeadline, type WorkshopLiveDeadline } from './WorkshopLiveTimer';
+import type { SpaceSelection } from './WorkspaceLibrary';
+import { downloadFile, imageFromFile } from './board-files';
+import { boardSelectionMermaid } from './board-mermaid-export';
+import { forgetParticipationIntent, participationBoard, participationLink, rememberParticipationIntent, takeParticipationIntent } from './activity-participation';
+import { forgetReplayIntent, rememberReplayIntent, replayFromUrl, replayLink, takeReplayIntent } from './version-replay-link';
+import type { ActivityResultAttemptCache } from './ActivityResultActions';
+import { matchesObjectText, replaceObjectText, searchableObjectTypes, textSearchPattern, type TextSearchType } from './board-find';
+import { boardBackgrounds, defaultBoardBackground, isBoardBackground, type BoardBackground } from './board-background';
+import { boardStylePatch, copyBoardObjectStyle, type BoardObjectStyle } from './board-style-clipboard';
+import { chartSearchText, readBoardChart } from './board-chart-view';
+import { boardDocumentPreview } from './board-document-preview';
+import type { BoardClassification, ClassificationLabel } from './board-classification';
+import type { BoardCoverRegion } from './board-cover-region';
+import { bpmnGeometry, bpmnShapeKinds, bpmnShapeLabels, isBpmnShape, type BpmnShapeKind } from './bpmn-shape';
+import { buildBreakoutFrameCopies } from './breakout-frame-copies';
+import { boardStatusLabels, boardStatuses, isBoardStatus } from './board-status';
+import { organizeLibraryBoards, type BoardLibraryOwnership, type BoardLibrarySort } from './board-library-results';
+import { readBrushPresets, saveBrushPresets, type BrushPreset, type BrushTool } from './brush-settings';
+import { createCardDependency, isCardDependency, type DependencyChange } from './card-dependencies';
+import { cardDates, defaultCardFields, hasCardDates, isCard, stripCardAssignee, type CardDates, type CardStatus, type CardTableEdit } from './card-fields';
+import { cardMirrorSource, isCardMirror, isPlanningCard, mirroredCardFields, resolveCardMirror } from './card-mirrors';
+import { BoardOutbox, clearBoardDrafts, forgetDraftKey, usesRowFormula, usesRowRelations, type DraftEntry } from './board-outbox';
+import { BoardLocalDataKeyError, requestBoardLocalDataKey, type ProtectedBoardLocalDataKey } from './board-local-data-key';
+import { arrange, arrangementUnitCount, selectionWithGroups, type Arrangement } from './arrange';
+import { copyObjects, detachExternalLinks, readSelection, writeSelection } from './clipboard';
+import { connectionLabelFontSize, connectionLanePair, connectionLineBounds, connectionStyle, isConnectionLine } from './connection-line';
+import { readGridPreferences, saveGridPreferences, type GridPreferences } from './grid-settings';
+import { frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation } from './frame-layout';
+import { clearLaserTrails, updateLaserTrails, type LaserOverlay } from './laser-trail';
+import { connectedShapeBatchType, connectedShapePair, isConnectedShapeSource,
+  type ConnectedShapeDirection, type ConnectedShapeGuard } from '../server/connected-shape.mjs';
+import { createMindMapBranch, createMindMapRoot, isMindMapNode, mindMapAncestors, mindMapDescendantCount, projectMindMapView, type MindMapNode, type MindMapRelation } from './mind-map';
+import { orderedPresentationFrames, projectPresentationFrames, type PresentationSequence } from './presentation-sequence';
+import { shapeVertices } from './shape-geometry';
+import { stickyTagKey, stickyTagLength } from './sticky-tags';
+import { maximumSummaryNotes } from './note-summary';
+import { tableFromCsv, tableFromNotes } from './table';
+import { atomicLifecycleMessageLimit, atomicUpdateMessageLimit, detachVideoAttachment } from '../server/validation.mjs';
+import { facilitatorLockV1, facilitatorLockV2, isFacilitatorLockTarget } from '../server/facilitator-lock-contract.mjs';
+import { canBePrototypeHotspot } from '../server/prototype-targets.mjs';
+import { maximumClusterNotes } from '../server/note-cluster-layout.mjs';
+import type { BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, BoardOperation, BoardReaction, BoardStatus, BoardSummary, BoardVersion, BoardView, CameraCommand, Comment, InboxNotification, InboxPage, LineArrow, LinePattern, LineRoute, Member, Point, Presence, ReactionKind, Role, ScenePositionChanges, ServerMessage, ShapeKind, SharedPresentation, SharedPresentationOffer, Snapshot, Tool, User } from './model';
+
+type CanvasModule = typeof import('./Canvas');
+type DiagramSession = { frameId: string; connection: WebSocket; role: Role; draftScope?: string; view: BoardView };
+const loadTimeline = () => import('./BoardTimeline');
+const loadRoomChat = () => import('./RoomChatPanel');
+const loadBoardAppearance = () => import('./BoardAppearance');
+const loadBoardCover = () => import('./BoardCoverDialog');
+const loadLiveBoardEmbed = () => import('./VersionEmbedControls');
+const loadExcelGridImport = () => import('./ExcelGridImport');
+const loadWordDocumentImport = () => import('./WordDocumentImport');
+const loadVersionPreview = () => import('./VersionPreview');
+const loadBoardClassificationDialog = () => import('./BoardClassificationDialog');
+const loadBoardSpaceMove = () => import('./BoardSpaceMove');
+const loadBoardAccessibility = () => import('./BoardAccessibility');
+const loadStickyBatch = () => import('./StickyBatch');
+const loadNoteCluster = () => import('./NoteClusterDialog');
+const loadNoteSummary = () => import('./NoteSummaryDialog');
+const loadWorkspaceLibrary = () => import('./WorkspaceLibrary');
+const loadCardTable = () => import('./BoardCardTable');
+const loadFrameStage = () => import('./FrameStage');
+const loadVisitorLinkControls = () => import('./VisitorLinkControls');
+const loadBoardGroupGrants = () => import('./BoardGroupGrants');
+const loadBoardWorkshop = () => import('./BoardWorkshop');
+const loadBreakoutFrames = () => import('./BreakoutFrames');
+const loadActivityParticipation = () => import('./ActivityParticipation');
+const loadCodeBlockEditor = () => import('./CodeBlockEditor');
+const loadBoardDocument = () => import('./BoardDocumentEditor');
+const loadBoardChart = () => import('./BoardChartPanel');
+const loadCommentPreferences = () => import('./CommentNotificationPreferences');
+const loadBoardCall = () => import('./BoardCallPanel');
+const loadBoardRecording = () => import('./BoardRecordingPanel');
+const loadBoardAttachments = () => import('./BoardAttachments');
+const loadPrototypePlayer = () => import('./PrototypePlayer');
+const loadPresentationSequenceEditor = () => import('./PresentationSequenceEditor');
+const loadMermaidImport = () => import('./MermaidImport');
+const loadOrgChartImport = () => import('./OrgChartImport');
+const loadOfficeBoardImport = () => import('./OfficeBoardImport');
+const loadPdfBoardImport = () => import('./PdfBoardImport');
+const loadDiagramBatchImport = () => import('./DiagramBatchImport');
+
+function useBoardModule<T>(open: boolean, load: () => Promise<T>) {
+  const [module, setModule] = useState<T>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!open || module) return;
+    let closed = false;
+    setFailed(false);
+    void load().then(loaded => { if (!closed) setModule(loaded); })
+      .catch(() => { if (!closed) setFailed(true); });
+    return () => { closed = true; };
+  }, [load, module, open]);
+  return [module, failed] as const;
+}
+
+type IconName = 'boards' | 'chevron' | 'chevrons' | 'plus' | 'minus' | 'close' | 'undo' | 'redo' | 'share' | 'more' | 'select' | 'hand' | 'note' | 'text' | 'rectangle' | 'ellipse' | 'connector' | 'pen' | 'comment' | 'discussion' | 'frame' | 'layers' | 'settings' | 'history' | 'search' | 'expand' | 'keyboard' | 'arrow' | 'link' | 'logout' | 'check' | 'trash' | 'download' | 'upload' | 'copy' | 'edit' | 'people' | 'spark' | 'panel' | 'play' | 'star' | 'map' | 'bell' | 'marker' | 'eraser' | 'laser' | 'code' | 'document' | 'chart' | 'video' | 'ruler';
+
+const iconPaths: Record<IconName, ReactNode> = {
+  code: <path d="m7 7-5 5 5 5m10-10 5 5-5 5m-3-13-4 16"/>,
+  document: <path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h4"/>,
+  chart: <path d="M4 4v16h16M8 16v-4m5 4V8m5 8V5"/>,
+  video: <><rect x="3" y="6" width="12" height="12" rx="2"/><path d="m15 10 5-3v10l-5-3"/></>,
+  boards: <><rect x="3" y="3" width="7" height="7" rx="1.4"/><rect x="14" y="3" width="7" height="7" rx="1.4"/><rect x="3" y="14" width="7" height="7" rx="1.4"/><rect x="14" y="14" width="7" height="7" rx="1.4"/></>,
+  chevron: <path d="m9 18 6-6-6-6"/>, chevrons: <path d="m8 9 4-4 4 4m-8 6 4 4 4-4"/>,
+  plus: <path d="M12 5v14M5 12h14"/>, minus: <path d="M5 12h14"/>, close: <path d="m6 6 12 12M18 6 6 18"/>,
+  ruler: <><rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 7v4m4-4v3m4-3v4m3-4v3"/></>,
+  undo: <path d="m9 15-5-5 5-5M4 10h9a6 6 0 0 1 6 6v2"/>, redo: <path d="m15 15 5-5-5-5m5 5h-9a6 6 0 0 0-6 6v2"/>,
+  share: <><path d="M12 15V3m-4 4 4-4 4 4M5 11v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8"/></>,
+  more: <><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></>,
+  select: <path d="m5 4 15 8-7 2-3 7-5-17Z"/>, hand: <path d="M8 13V6a1.5 1.5 0 0 1 3 0v5-6a1.5 1.5 0 0 1 3 0v6-4a1.5 1.5 0 0 1 3 0v5-2a1.5 1.5 0 0 1 3 0v4a7 7 0 0 1-7 7h-1a6 6 0 0 1-5-2.7l-3-4.1a1.5 1.5 0 0 1 2.5-1.7l1.5 1.5"/>,
+  note: <path d="M19 13V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h7l6-6Zm-6 6v-5a1 1 0 0 1 1-1h5M8 9h7m-7 4h2"/>,
+  text: <path d="M5 7V4h14v3M12 4v16m-4 0h8"/>, rectangle: <rect x="4" y="5" width="16" height="14" rx="2"/>, ellipse: <ellipse cx="12" cy="12" rx="8" ry="7"/>, connector: <path d="M4 19h6a3 3 0 0 0 3-3v-6a3 3 0 0 1 3-3h4m-4-4 4 4-4 4"/>,
+  pen: <path d="m4 20 4.5-1L20 7.5 16.5 4 5 15.5 4 20ZM14.5 6l3.5 3.5M5 15.5 8.5 19"/>,
+  marker: <path d="m15.4 3.8 4.8 4.8-8.1 8.1-4.8-4.8 8.1-8.1ZM7.3 11.9l-1.4 4.3 2 2 4.2-1.5M5.9 16.2l-2 2v1.9h4.1M13.1 6.1l4.8 4.8"/>,
+  eraser: <path d="M11 19H7.5a2 2 0 0 1-1.4-.6L3.6 16a2 2 0 0 1 0-2.8l9-9a2 2 0 0 1 2.8 0L20 8.8a2 2 0 0 1 0 2.8L12.6 19M7.5 9.3l8 8M11 19h10"/>,
+  laser: <><path d="m4 20 3.4-3.4m1.8-1.8L12 12m3-3 1.1-1.1"/><circle cx="18.5" cy="5.5" r="2.5"/></>,
+  comment: <path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l1.6-3A7.5 7.5 0 1 1 20 11.5ZM9 10h7m-7 4h5"/>,
+  discussion: <path d="M15 4H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h1v3l4-3h5a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2Zm5 5h1v9a1 1 0 0 1-1 1h-1v2l-3-2h-5M7 9h6"/>,
+  frame: <path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M8 13h8m-8-3h8"/>, layers: <><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5m-18 4 9 5 9-5"/></>,
+  settings: <><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5" fill="currentColor" stroke="none"/><circle cx="15" cy="17" r="2.5" fill="currentColor" stroke="none"/></>,
+  history: <><path d="M4 12a8 8 0 1 0 2.4-5.7L3 10m0-5v5h5m4-2v5l3 2"/></>, search: <><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></>,
+  expand: <path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>,
+  keyboard: <><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h1m3 0h1m3 0h1M7 14h10"/></>, arrow: <path d="M3 12h17m-6-6 6 6-6 6"/>,
+  link: <path d="m10 14 4-4m-6 6-1 1a3 3 0 0 1-4-4l4-4a3 3 0 0 1 4 0m2 6a3 3 0 0 0 4 0l4-4a3 3 0 0 0-4-4l-1 1"/>,
+  logout: <path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4m4-3 5-5-5-5m5 5H9"/>,
+  check: <path d="m5 12 4 4L19 6"/>, trash: <path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13m-8 4v5m4-5v5"/>,
+  download: <path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4"/>, copy: <><rect x="8" y="8" width="11" height="12" rx="2"/><path d="M15 7V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h1"/></>,
+  edit: <path d="m5 19 4-1L20 7l-3-3L6 15l-1 4Zm10-13 3 3"/>, people: <><circle cx="9" cy="8" r="3"/><path d="M3 19v-2a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v2m1-14a3 3 0 0 1 0 6m2 3a3 3 0 0 1 3 3v2"/></>,
+  spark: <path d="M12 2c0 5.5 4.5 10 10 10-5.5 0-10 4.5-10 10 0-5.5-4.5-10-10-10 5.5 0 10-4.5 10-10Z"/>,
+  panel: <><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M15 5v14"/></>,
+  star: <path d="m12 3 2.8 5.7 6.3.9-4.5 4.5 1.1 6.3-5.7-3-5.7 3 1.1-6.3L2.9 9.6l6.3-.9L12 3Z"/>,
+  map: <><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="7" y="8.5" width="8" height="6" rx=".8"/><path d="M17.5 15.5h.5"/></>,
+  bell: <path d="M9 19a3 3 0 0 0 6 0M5 16h14l-1.4-2.4v-3.4a5.6 5.6 0 0 0-11.2 0v3.4L5 16Z"/>,
+  upload: <path d="M12 16V4m-4 4 4-4 4 4M4 16v4h16v-4"/>, play: <path d="m8 5 11 7-11 7V5Z"/>,
+};
+
+function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{iconPaths[name]}</svg>;
+}
+
+function Mark({ large = false }: { large?: boolean }) {
+  return <span className={`brand-mark${large ? ' brand-mark-large' : ''}`} aria-hidden="true">
+    <svg viewBox="0 0 36 36" fill="none"><path d="M8 13.5 17.8 8 28 13.5 17.8 19 8 13.5Z" fill="currentColor"/><path d="m8 18 9.8 5.5L28 18m-20 4.5 9.8 5.5L28 22.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"/></svg>
+  </span>;
+}
+
+function IconButton({ icon, label, onClick, active, disabled, className = '' }: { icon: IconName; label: string; onClick?: (event: MouseEvent<HTMLButtonElement>) => void; active?: boolean; disabled?: boolean; className?: string }) {
+  return <button type="button" className={`icon-button ${active ? 'is-active' : ''} ${className}`} title={label} aria-label={label} aria-pressed={active} disabled={disabled} onClick={onClick}><Icon name={icon}/></button>;
+}
+
+function Avatar({ name, color, small = false }: { name: string; color?: string; small?: boolean }) {
+  const initials = name.trim().split(/\s+/).slice(0, 2).map(word => word[0]?.toLocaleUpperCase()).join('') || '?';
+  return <span className={`avatar${small ? ' avatar-small' : ''}`} style={color ? { '--avatar-color': color } as CSSProperties : undefined} title={name} aria-label={name}>{initials}</span>;
+}
+
+function Dialog({ title, icon, onClose, dismissible = true, restoreFocus, wide = false, children }: { title: string; icon?: IconName; onClose: () => void; dismissible?: boolean; restoreFocus?: HTMLElement | null; wide?: boolean; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    dialog?.showModal();
+    return () => {
+      if (dialog?.open) dialog.close();
+      if (restoreFocus?.isConnected) restoreFocus.focus({ preventScroll: true });
+    };
+  }, [restoreFocus]);
+  return <dialog className={`dialog${wide ? ' dialog-wide' : ''}`} ref={ref} aria-labelledby="active-dialog-title" onCancel={event => { event.preventDefault(); if (dismissible) onClose(); }} onClick={event => { if (dismissible && event.target === event.currentTarget) onClose(); }}>
+    <div className="dialog-content">
+      <div className="dialog-heading"><div>{icon && <span className="dialog-icon"><Icon name={icon}/></span>}<h2 id="active-dialog-title">{title}</h2></div><IconButton icon="close" label="Fermer" disabled={!dismissible} onClick={onClose}/></div>
+      {children}
+    </div>
+  </dialog>;
+}
+
+class ApiRequestError extends Error {
+  constructor(readonly status: number, message: string, readonly details?: unknown) { super(message); }
+}
+
+async function request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal,
+  headers?: Record<string, string>, inspectHeaders?: (headers: Headers) => void): Promise<T> {
+  const response = await fetch(`/api${path}`, { method, signal, credentials: 'same-origin', headers,
+    ...(body === undefined ? {} : { headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    const messages: Record<number, string> = { 400: 'Vérifiez les informations saisies.', 401: 'Adresse e-mail ou mot de passe incorrect.', 403: 'Vous n’avez pas accès à cette action.', 404: 'Cet élément est introuvable.', 409: 'Cet élément existe déjà.', 429: 'Trop de tentatives. Réessayez dans un instant.' };
+    const serverMessage = typeof data?.message === 'string' ? data.message : '';
+    throw new ApiRequestError(response.status, (response.status < 500 ? serverMessage : '') || messages[response.status] || 'Le serveur n’a pas pu traiter la demande.', response.status < 500 ? data : undefined);
+  }
+  inspectHeaders?.(response.headers);
+  return response.status === 204 ? undefined as T : await response.json() as T;
+}
+
+function errorText(error: unknown) {
+  return error instanceof Error ? error.message : 'Une erreur est survenue.';
+}
+
+function AuthPreview() {
+  return <div className="auth-preview" aria-hidden="true">
+    <div className="auth-preview-top"><div><span className="preview-app-icon"><Icon name="boards" size={14}/></span> Atelier produit</div><span className="preview-online"><i/> En direct</span></div>
+    <div className="preview-surface">
+      <div className="preview-stage preview-stage-one"><span>01</span> À explorer</div>
+      <div className="preview-stage preview-stage-two"><span>02</span> À décider</div>
+      <div className="preview-stage preview-stage-three"><span>03</span> À lancer</div>
+      <div className="preview-sticky preview-sticky-one">Cartographier les premiers pas d’un nouveau membre</div>
+      <div className="preview-sticky preview-sticky-two">Tester la prise en main à deux</div>
+      <div className="preview-sticky preview-sticky-three">Retenir un seul parcours prioritaire</div>
+      <div className="preview-sticky preview-sticky-four">Préparer l’atelier de vendredi</div>
+      <span className="preview-pointer"><Icon name="select" size={19}/> Camille</span>
+      <div className="preview-dock"><Icon name="select" size={14}/><Icon name="hand" size={14}/><Icon name="note" size={14}/><Icon name="text" size={14}/><Icon name="rectangle" size={14}/><Icon name="comment" size={14}/></div>
+    </div>
+  </div>;
+}
+
+const roles: Record<Role, string> = { owner: 'Propriétaire', editor: 'Éditeur', commenter: 'Commentateur', viewer: 'Lecteur' };
+const dateFormat = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
+
+function formatDate(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.valueOf()) ? '' : dateFormat.format(date);
+}
+
+type IdentityOutcome = 'linked' | 'error' | null;
+type IdentityConfig = { enabled: boolean; linked: boolean };
+type InvitationRecovery = { accountId: string; invitation: IdentityInvitation; reason: 'proof' | 'interrupted'; identityFailed?: boolean };
+const identityError = 'La connexion avec votre organisation n’a pas pu être confirmée.';
+
+function identityFromUrl(): IdentityOutcome {
+  const state = new URLSearchParams(window.location.search).get('oidc');
+  return state === 'linked' || state === 'error' ? state : null;
+}
+
+function AuthScreen({ onUser, onDemo, invitationPending, participationId, replayDestination, identityEnabled, identityFailed }: {
+  onUser: (user: User) => void;
+  onDemo: (user: User, boardId: string) => void;
+  invitationPending: boolean;
+  participationId?: string;
+  replayDestination?: { boardId: string; replayId: string };
+  identityEnabled: boolean;
+  identityFailed: boolean;
+}) {
+  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [working, setWorking] = useState<'form' | 'demo' | null>(null);
+  const [workingIdentity, setWorkingIdentity] = useState(false);
+  const [error, setError] = useState('');
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (working || workingIdentity) return;
+    const fields = new FormData(event.currentTarget);
+    setWorking('form');
+    setError('');
+    try {
+      const data = await request<{ user: User }>(`/auth/${mode}`, 'POST', {
+        email: String(fields.get('email') ?? '').trim(), password: String(fields.get('password') ?? ''),
+        ...(mode === 'register' && { name: String(fields.get('name') ?? '').trim() }),
+      });
+      onUser(data.user);
+    } catch (error) { setError(errorText(error)); }
+    finally { setWorking(null); }
+  }
+
+  async function enterDemo() {
+    if (working || workingIdentity) return;
+    setWorking('demo');
+    setError('');
+    let demoUser: User | null = null;
+    try {
+      const token = crypto.randomUUID();
+      const credentials = { name: 'Démo MonApp', email: `demo-${token}@example.test`, password: `Demo-${token}!` };
+      const { user } = await request<{ user: User }>('/auth/register', 'POST', credentials);
+      demoUser = user;
+      const { board } = await request<{ board: BoardSummary }>('/boards', 'POST', { name: 'Atelier produit' });
+      onDemo(user, board.id);
+    } catch (error) {
+      if (demoUser) onUser(demoUser);
+      else setError(errorText(error));
+    }
+    finally { setWorking(null); }
+  }
+
+  return <main className="auth-shell">
+    <section className="auth-main" aria-labelledby="auth-title">
+      <div className="auth-brand"><Mark large/><strong>MonApp</strong></div>
+      <div className="auth-form-wrap">
+        <h1 id="auth-title">{mode === 'login' ? 'Ouvrez votre espace' : 'Créez votre compte'}</h1>
+        <p>{participationId ? 'Identifiez-vous pour participer à l’atelier.' : replayDestination ? 'Identifiez-vous pour lire le parcours partagé.' : invitationPending ? 'Identifiez-vous pour accepter l’invitation.' : mode === 'login' ? 'Retrouvez vos tableaux et votre équipe.' : 'Créez un tableau et invitez votre équipe.'}</p>
+        <form className="stack-form" onSubmit={submit} key={mode}>
+          {mode === 'register' && <label>Nom<input name="name" placeholder="Camille Martin" autoComplete="name" required maxLength={100}/></label>}
+          <label>Adresse e-mail<input name="email" type="email" placeholder="vous@exemple.fr" autoComplete="email" required maxLength={254}/></label>
+          <label>Mot de passe<input name="password" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={mode === 'register' ? 8 : undefined} maxLength={256} required/>{mode === 'register' && <span className="field-hint">Au moins 8 caractères.</span>}</label>
+          {error && <p className="form-error" role="alert">{error}</p>}
+          <button className="button button-primary auth-submit" disabled={!!working || workingIdentity}>{working === 'form' ? 'Connexion en cours…' : mode === 'login' ? 'Se connecter' : 'Créer mon compte'}<Icon name="arrow" size={17}/></button>
+        </form>
+        {mode === 'login' && identityFailed && <p className="form-error" role="alert">{identityError}</p>}
+        {mode === 'login' && identityEnabled && <IdentitySignIn disabled={!!working} onBusyChange={setWorkingIdentity}
+          beforeRedirect={participationId ? () => {
+            forgetReplayIntent();
+            return rememberParticipationIntent(participationId);
+          } : replayDestination ? () => {
+            forgetParticipationIntent();
+            return rememberReplayIntent(replayDestination.boardId, replayDestination.replayId);
+          } : undefined}/>}
+        <div className="auth-switch">
+          {mode === 'login' ? 'Vous découvrez MonApp ? ' : 'Déjà un compte ? '}
+          <button type="button" className="text-button" onClick={() => { setError(''); setMode(mode === 'login' ? 'register' : 'login'); }} disabled={!!working || workingIdentity}>{mode === 'login' ? 'Créer un compte' : 'Se connecter'}</button>
+        </div>
+        {!invitationPending && !participationId && !replayDestination && <button id="demo-entry" type="button" className="button button-demo" onClick={() => void enterDemo()} disabled={!!working || workingIdentity}><Icon name="spark" size={16}/>{working === 'demo' ? 'Création du tableau…' : 'Essayer avec un tableau exemple'}</button>}
+      </div>
+    </section>
+    <section className="auth-showcase" aria-label="Aperçu du tableau d’exemple"><AuthPreview/><span className="showcase-caption">Aperçu du tableau d’exemple</span></section>
+  </main>;
+}
+
+function boardFromUrl() { return new URLSearchParams(window.location.search).get('board'); }
+function invitationFromUrl(): IdentityInvitation | null {
+  const fragment = new URLSearchParams(window.location.hash.slice(1));
+  const board = fragment.get('invite');
+  if (board !== null) return { kind: 'board' as const, token: board };
+  const organization = fragment.get('organization-invite');
+  return organization !== null ? { kind: 'organization' as const, token: organization } : null;
+}
+function objectFromUrl() {
+  const id = new URLSearchParams(window.location.hash.slice(1)).get('object');
+  return id ? { id } : null;
+}
+function prototypeFromUrl() {
+  const id = new URLSearchParams(window.location.hash.slice(1)).get('prototype');
+  return id && /^[a-z0-9][a-z0-9_.:-]{0,127}$/iu.test(id) ? id : null;
+}
+function commentFromUrl() {
+  const id = new URLSearchParams(window.location.hash.slice(1)).get('comment');
+  return id ? { id } : null;
+}
+
+type CommentLink = ReturnType<typeof commentFromUrl>;
+type ObjectLink = ReturnType<typeof objectFromUrl>;
+
+interface InboxControls {
+  accountId: string;
+  unread: number;
+  revision: number;
+  refresh: () => void;
+  setUnread: (count: number) => void;
+  open: (item: InboxNotification) => boolean;
+}
+
+function boardLink(boardId: string) {
+  const url = new URL(window.location.href);
+  url.search = '';
+  url.hash = '';
+  url.searchParams.set('board', boardId);
+  return url;
+}
+
+function consumeInvitationUrl(boardId?: string) {
+  const url = new URL(window.location.href);
+  const fragment = new URLSearchParams(url.hash.slice(1));
+  fragment.delete('invite');
+  fragment.delete('organization-invite');
+  fragment.delete('object');
+  fragment.delete('comment');
+  fragment.delete('prototype');
+  url.hash = fragment.toString();
+  if (boardId) url.searchParams.set('board', boardId);
+  else url.searchParams.delete('board');
+  window.history.replaceState(null, '', url);
+}
+
+function writeBoardUrl(id: string | null, commentId?: string, objectId?: string) {
+  const url = new URL(window.location.href);
+  url.searchParams.delete('atelier');
+  url.searchParams.delete('oidc');
+  if (id) url.searchParams.set('board', id);
+  else url.searchParams.delete('board');
+  const anchor = new URLSearchParams();
+  if (id && commentId) anchor.set('comment', commentId);
+  else if (id && objectId) anchor.set('object', objectId);
+  url.hash = anchor.toString();
+  if (url.href !== window.location.href) window.history.pushState(null, '', url);
+}
+
+export default function App() {
+  const [user, setUser] = useState<User | null>(null);
+  const [checking, setChecking] = useState(true);
+  const [identityConfig, setIdentityConfig] = useState<{ userId: string | undefined; config: IdentityConfig } | null>(null);
+  const [identityOutcome, setIdentityOutcome] = useState(identityFromUrl);
+  const [identityVerification, setIdentityVerification] = useState<{ accountId: string; verified: boolean; boardId?: string }>();
+  const [boardVerification, setBoardVerification] = useState<{ accountId: string; boardId: string }>();
+  const [participation, setParticipation] = useState(() => participationBoard());
+  const inParticipation = participation !== undefined;
+  const [boardId, setBoardId] = useState(() => inParticipation ? null : boardFromUrl());
+  const [invitationToken, setInvitationToken] = useState(() => inParticipation ? null : invitationFromUrl());
+  const [pendingInvitation, setPendingInvitation] = useState<InvitationRecovery>();
+  const [linkedObject, setLinkedObject] = useState(objectFromUrl);
+  const [linkedPrototypeId, setLinkedPrototypeId] = useState(prototypeFromUrl);
+  const [linkedReplayId, setLinkedReplayId] = useState(() => replayFromUrl());
+  const [linkedComment, setLinkedComment] = useState(commentFromUrl);
+  const [invitationError, setInvitationError] = useState('');
+  const [invitedOrganization, setInvitedOrganization] = useState<string | null>(null);
+  const [demoBoardId, setDemoBoardId] = useState<string | null>(null);
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [canvasModule, setCanvasModule] = useState<CanvasModule>();
+  const [boardError, setBoardError] = useState<Error | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const logoutPending = useRef(false);
+  const [unread, setUnread] = useState(0);
+  const [inboxRevision, setInboxRevision] = useState(0);
+  const [participationModule, participationLoadError] = useBoardModule(typeof participation === 'string' && !!user, loadActivityParticipation);
+  const refreshInbox = useCallback(() => setInboxRevision(value => value + 1), []);
+  const initialUrl = useRef(window.location.href);
+  const activeUrl = useRef(window.location.href);
+  const verificationReturnConsumed = useRef(false);
+  const boardLeaveGuard = useRef<(() => boolean) | undefined>(undefined);
+  const currentBoardIdentity = useRef({ accountId: user?.id, boardId, loggingOut });
+  currentBoardIdentity.current = { accountId: user?.id, boardId, loggingOut };
+  const verificationBlocked = Boolean(boardVerification && boardVerification.accountId === user?.id && boardVerification.boardId === boardId);
+  const invitationRecovery = pendingInvitation?.accountId === user?.id && sameInvitation(pendingInvitation?.invitation, invitationToken)
+    ? pendingInvitation : undefined;
+
+  const requireBoardVerification = useCallback((boardId: string, accountId: string) => {
+    const current = currentBoardIdentity.current;
+    if (current.accountId !== accountId || current.boardId !== boardId || boardFromUrl() !== boardId || current.loggingOut) return;
+    setSnapshot(null);
+    setBoardError(null);
+    setBoardVerification({ accountId, boardId });
+  }, []);
+
+  const registerLeaveGuard = useCallback((guard: () => boolean) => {
+    boardLeaveGuard.current = guard;
+    return () => { if (boardLeaveGuard.current === guard) boardLeaveGuard.current = undefined; };
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const landing = new URL(initialUrl.current);
+    const failedSignIn = landing.searchParams.size === 1 && landing.searchParams.get('oidc') === 'error';
+    const verificationReturn = landing.pathname === '/' && !landing.hash &&
+      landing.searchParams.size === 1 && landing.searchParams.get('oidc') === 'verify';
+    const mayResume = landing.pathname === '/' && !landing.hash && (!landing.search || failedSignIn);
+    const linkedReturn = landing.pathname === '/' && !landing.hash && landing.searchParams.size === 1 && landing.searchParams.get('oidc') === 'linked';
+    landing.searchParams.delete('oidc');
+
+    function restoreInvitation(invitation: IdentityInvitation, accountId: string, redeem: boolean, identityFailed = false) {
+      const destination = invitationDestination(invitation, window.location.origin);
+      window.history.replaceState(window.history.state, '', destination);
+      activeUrl.current = destination.href;
+      setInvitationToken(invitation);
+      setBoardId(null);
+      setPendingInvitation(redeem ? undefined : { accountId, invitation, reason: 'proof', identityFailed });
+    }
+
+    async function accept(account: User | null) {
+      if (controller.signal.aborted) return;
+      const outcome = verificationReturn ? 'verify' : linkedReturn ? 'linked' : failedSignIn && mayResume ? 'error' : undefined;
+      const invitationIntent = outcome && window.location.href === landing.href ? takeIdentityInvitation() : undefined;
+      const returningInvitation = outcome ? identityInvitationForReturn(invitationIntent, account?.id, outcome) : undefined;
+      if (verificationReturn && !verificationReturnConsumed.current && window.location.href === landing.href) {
+        verificationReturnConsumed.current = true;
+        const intent = takeIdentityVerification();
+        const canComplete = invitationIntent !== undefined ? !!returningInvitation : intent === undefined || intent?.accountId === account?.id;
+        if (account && canComplete) {
+          const accountId = account.id;
+          const verified = await request<{ user: User }>('/auth/oidc/complete-verification', 'POST', {},
+            AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]), { 'X-MonApp-Account': accountId })
+            .then(result => result?.user?.id === accountId, () => false);
+          if (controller.signal.aborted) return;
+          // Read the browser's resulting session after the server has rotated the cookie.
+          account = await request<{ user: User | null }>('/auth/me', 'GET', undefined,
+            AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]))
+            .then(result => result.user, () => null);
+          if (controller.signal.aborted) return;
+          if (account?.id === accountId && window.location.href === landing.href) {
+            if (returningInvitation) restoreInvitation(returningInvitation, accountId, verified, !verified);
+            else {
+              const destination = verifiedBoardDestination(intent, account.id, verified, window.location.origin);
+              const resumedBoardId = destination?.searchParams.get('board') ?? undefined;
+              if (destination && resumedBoardId) {
+                window.history.replaceState(window.history.state, '', destination);
+                activeUrl.current = destination.href;
+                setBoardId(resumedBoardId);
+              }
+              setIdentityVerification({ accountId, verified, boardId: resumedBoardId });
+            }
+          }
+        }
+      } else if (account && returningInvitation && window.location.href === landing.href) {
+        restoreInvitation(returningInvitation, account.id, false, outcome === 'error');
+      } else if (failedSignIn && mayResume && window.location.href === landing.href) {
+        forgetIdentityVerification();
+      }
+      if (invitationIntent && !returningInvitation) setInvitationError('Rouvrez l’invitation avec le compte utilisé pour la vérification.');
+      const intent = takeParticipationIntent();
+      const replay = takeReplayIntent();
+      if (mayResume && (account || failedSignIn) && window.location.href === landing.href) {
+        if (intent) {
+          const destination = participationLink(intent);
+          window.history.replaceState(window.history.state, '', destination);
+          activeUrl.current = destination.href;
+          setParticipation(intent);
+        } else if (replay) {
+          const destination = replayLink(replay.boardId, replay.replayId);
+          window.history.replaceState(window.history.state, '', destination);
+          activeUrl.current = destination.href;
+          setBoardId(replay.boardId);
+          setLinkedReplayId(replay.replayId);
+        }
+      }
+      setUser(account);
+      setChecking(false);
+    }
+
+    void request<{ user: User | null }>('/auth/me', 'GET', undefined, controller.signal)
+      .then(({ user }) => accept(user), () => accept(null));
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('oidc') && participationBoard(url) !== null) {
+      url.searchParams.delete('oidc');
+      window.history.replaceState(window.history.state, '', url);
+      activeUrl.current = url.href;
+    }
+  }, []);
+
+  const identityUserId = user?.id;
+  const identity = identityConfig?.userId === identityUserId ? identityConfig?.config : undefined;
+  useEffect(() => {
+    if (checking || participation === null || (inParticipation && identityUserId)) return;
+    const controller = new AbortController();
+    void request<IdentityConfig>('/auth/oidc/config', 'GET', undefined, controller.signal).then(config => {
+      if (!controller.signal.aborted) setIdentityConfig({ userId: identityUserId, config });
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [checking, identityUserId, inParticipation, participation, verificationBlocked, invitationRecovery?.reason]);
+
+  useEffect(() => {
+    const navigate = () => {
+      const nextParticipation = participationBoard();
+      const target = nextParticipation === undefined ? boardFromUrl() : null;
+      const token = nextParticipation === undefined ? invitationFromUrl() : null;
+      const current = new URL(activeUrl.current);
+      if ((target !== current.searchParams.get('board') || token !== null) && boardLeaveGuard.current?.() === false) {
+        window.history.pushState(null, '', current);
+        return;
+      }
+      activeUrl.current = window.location.href;
+      if (target !== current.searchParams.get('board') || nextParticipation !== undefined) setBoardVerification(undefined);
+      if (nextParticipation !== undefined || participationBoard(current) !== undefined) {
+        setSnapshot(null);
+        setBoardError(null);
+      }
+      setParticipation(nextParticipation);
+      setBoardId(target);
+      setInvitationToken(current => sameInvitation(current, token) ? current : token);
+      setPendingInvitation(current => sameInvitation(current?.invitation, token) ? current : undefined);
+      setLinkedObject(objectFromUrl());
+      setLinkedPrototypeId(prototypeFromUrl());
+      setLinkedReplayId(replayFromUrl());
+      const linked = commentFromUrl();
+      setLinkedComment(current => current?.id === linked?.id ? current : linked);
+    };
+    window.addEventListener('popstate', navigate);
+    window.addEventListener('hashchange', navigate);
+    return () => { window.removeEventListener('popstate', navigate); window.removeEventListener('hashchange', navigate); };
+  }, []);
+
+  const finishInvitation = useCallback((destination?: string, organizationId: string | null = null, failure = '') => {
+    forgetIdentityInvitation();
+    consumeInvitationUrl(destination);
+    activeUrl.current = window.location.href;
+    setInvitationToken(null);
+    setPendingInvitation(undefined);
+    setLinkedObject(null);
+    setLinkedComment(null);
+    setInvitedOrganization(organizationId);
+    setInvitationError(failure);
+    setBoardError(null);
+    setBoardVerification(undefined);
+    setSnapshot(null);
+    setBoardId(destination ?? null);
+    setLinkedPrototypeId(null);
+    setLinkedReplayId(null);
+    setLoadAttempt(value => value + 1);
+  }, []);
+
+  const canResumeInvitation = useCallback((accountId: string, invitation: IdentityInvitation) => {
+    const current = currentBoardIdentity.current;
+    return !current.loggingOut && current.accountId === accountId && sameInvitation(invitationFromUrl(), invitation);
+  }, []);
+
+  useEffect(() => {
+    if (!user || invitationToken === null || invitationRecovery || loggingOut || checking) return;
+    const { id: accountId } = user;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]);
+    const startedAt = window.location.href;
+    const current = () => !controller.signal.aborted && window.location.href === startedAt && canResumeInvitation(accountId, invitationToken);
+    const headers = { 'X-MonApp-Account': accountId };
+    async function redeem(invitation: IdentityInvitation) {
+      let destination: string | undefined;
+      let organizationId: string | null = null;
+      try {
+        if (!isIdentityInvitation(invitation)) {
+          if (current()) finishInvitation(undefined, null, 'Ce lien d’invitation est invalide.');
+          return;
+        }
+        const { kind, token } = invitation;
+        if (kind === 'organization') {
+          const { organization } = await request<{ organization: { id: string } }>('/organization-invites/redeem', 'POST', { token }, signal, headers);
+          organizationId = organization.id;
+        } else {
+          const { board } = await request<{ board: BoardSummary }>('/invites/redeem', 'POST', { token }, signal, headers);
+          destination = board.id;
+        }
+        if (current()) finishInvitation(destination, organizationId);
+      } catch (error) {
+        if (!current()) return;
+        if (error instanceof ApiRequestError && isOrganizationSsoDenial(error.status, error.details)) {
+          setPendingInvitation({ accountId, invitation, reason: 'proof' });
+        } else if (!(error instanceof ApiRequestError) || error.status >= 500 || error.status === 401 || error.status === 429) {
+          setPendingInvitation({ accountId, invitation, reason: 'interrupted' });
+        } else finishInvitation(undefined, null, errorText(error));
+      }
+    }
+    void redeem(invitationToken);
+    return () => controller.abort();
+  }, [user, invitationToken, invitationRecovery, loggingOut, checking, canResumeInvitation, finishInvitation]);
+
+  useEffect(() => {
+    if (inParticipation || !boardId || !user || invitationToken !== null || verificationBlocked) return;
+    const controller = new AbortController();
+    const accountId = user.id;
+    setBoardError(null);
+    const metadata = request<Snapshot>(`/boards/${encodeURIComponent(boardId)}?metadata=1`, 'GET', undefined,
+      controller.signal, { 'X-MonApp-Account': accountId }).catch(error => {
+      if (!controller.signal.aborted && error instanceof ApiRequestError && isOrganizationSsoDenial(error.status, error.details)) {
+        requireBoardVerification(boardId, accountId);
+      }
+      throw error;
+    });
+    const renderer = import('./Canvas').catch(() => { throw new Error('Le moteur de dessin n’a pas pu être chargé.'); });
+    void Promise.all([metadata, renderer]).then(([data, module]) => {
+      if (controller.signal.aborted) return;
+      setSnapshot(data);
+      setCanvasModule(module);
+    }).catch(error => {
+      if (!controller.signal.aborted && !(error instanceof ApiRequestError && isOrganizationSsoDenial(error.status, error.details))) {
+        setBoardError(error instanceof Error ? error : new Error(errorText(error)));
+      }
+    });
+    return () => controller.abort();
+  }, [boardId, user, loadAttempt, invitationToken, inParticipation, verificationBlocked, requireBoardVerification]);
+
+  const inboxUserId = inParticipation ? undefined : user?.id;
+  const activeInboxUser = useRef(inboxUserId);
+  activeInboxUser.current = inboxUserId;
+  const setInboxUnread = useCallback((count: number) => {
+    if (activeInboxUser.current === inboxUserId) setUnread(count);
+  }, [inboxUserId]);
+  useEffect(() => {
+    if (!inboxUserId) { setUnread(0); return; }
+    const accountId = inboxUserId;
+    const controller = new AbortController();
+    let version = 0;
+    async function readUnread() {
+      if (document.hidden) return;
+      const reading = ++version;
+      try {
+        const result = await request<InboxPage>('/notifications?limit=1', 'GET', undefined, controller.signal,
+          { 'X-MonApp-Account': accountId });
+        if (!controller.signal.aborted && reading === version) setUnread(result.unreadCount);
+      } catch (failure) {
+        if (!controller.signal.aborted && reading === version && notificationAccountUnavailable(failure)) setUnread(0);
+      }
+    }
+    void readUnread();
+    const timer = window.setInterval(readUnread, 30_000);
+    document.addEventListener('visibilitychange', readUnread);
+    window.addEventListener('focus', readUnread);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', readUnread);
+      window.removeEventListener('focus', readUnread);
+    };
+  }, [inboxRevision, inboxUserId]);
+
+  function openBoard(id: string | null, commentId?: string, objectId?: string) {
+    if (id !== boardId && boardLeaveGuard.current?.() === false) return false;
+    setBoardError(null);
+    setInvitationError('');
+    setIdentityOutcome(null);
+    if (id === boardId && !commentId && !objectId && !inParticipation) return true;
+    if (inParticipation) {
+      forgetParticipationIntent();
+      setParticipation(undefined);
+    }
+    if (id !== boardId) {
+      setSnapshot(null);
+      setBoardVerification(undefined);
+      setBoardId(id);
+    }
+    setLinkedObject(id && objectId ? { id: objectId } : null);
+    setLinkedPrototypeId(null);
+    setLinkedReplayId(null);
+    setLinkedComment(id && commentId ? { id: commentId } : null);
+    writeBoardUrl(id, commentId, objectId);
+    activeUrl.current = window.location.href;
+    return true;
+  }
+
+  function closeReplayLink() {
+    const url = new URL(window.location.href);
+    if (replayFromUrl(url)) {
+      url.hash = '';
+      window.history.replaceState(window.history.state, '', url);
+      activeUrl.current = url.href;
+    }
+    setLinkedReplayId(null);
+  }
+
+  const inbox: InboxControls = { accountId: user?.id ?? '', unread, revision: inboxRevision, refresh: refreshInbox, setUnread: setInboxUnread,
+    open: item => item.kind === 'card-assignment' ? openBoard(item.boardId, undefined, item.objectId) : openBoard(item.boardId, item.commentId) };
+
+  const endCurrentSession = useCallback(() => {
+    if (identityUserId) forgetDraftKey(identityUserId);
+    forgetIdentityVerification();
+    forgetIdentityInvitation();
+    forgetParticipationIntent();
+    forgetReplayIntent();
+    setUser(null);
+    setSnapshot(null);
+    setDemoBoardId(null);
+    setInvitedOrganization(null);
+    setIdentityOutcome(null);
+    setIdentityVerification(undefined);
+    setBoardVerification(undefined);
+    setPendingInvitation(undefined);
+  }, [identityUserId]);
+
+  async function logout(onStarted?: () => void) {
+    if (logoutPending.current || boardLeaveGuard.current?.() === false) return;
+    logoutPending.current = true;
+    setLoggingOut(true);
+    try {
+      onStarted?.();
+      await request('/auth/logout', 'POST');
+      endCurrentSession();
+      openBoard(null);
+    } finally {
+      logoutPending.current = false;
+      setLoggingOut(false);
+    }
+  }
+
+  if (checking) return <main className="loading-page"><Mark large/><p role="status">Ouverture de MonApp…</p></main>;
+  if (participation === null) return <main className="loading-page"><Mark large/><p role="alert">Ce lien de participation est invalide.</p>
+    <button type="button" className="button button-secondary" onClick={() => openBoard(null)}>Mes tableaux</button></main>;
+  if (!user) return <AuthScreen invitationPending={invitationToken !== null} participationId={participation}
+    replayDestination={boardId && linkedReplayId ? { boardId, replayId: linkedReplayId } : undefined}
+    identityEnabled={identity?.enabled === true} identityFailed={identityOutcome === 'error'} onUser={account => { setIdentityOutcome(null); setUser(account); }} onDemo={(demoUser, id) => { setDemoBoardId(id); openBoard(id); setUser(demoUser); }}/>;
+  if (participation) {
+    const Participation = participationModule?.default;
+    if (Participation) return <Participation key={`${participation}:${user.id}`} boardId={participation} accountId={user.id} leave={() => openBoard(null)}/>;
+    return <main className="loading-page"><Mark large/>
+      {participationLoadError ? <p role="alert">L’atelier n’a pas pu être chargé.</p> : <p role="status">Ouverture de l’atelier…</p>}
+      <button type="button" className="button button-secondary" onClick={() => openBoard(null)}>Mes tableaux</button>
+    </main>;
+  }
+  if (invitationToken !== null) {
+    if (!invitationRecovery) return <main className="loading-page"><Mark large/><p role="status">Ouverture de l’invitation…</p></main>;
+    const cancel = () => finishInvitation();
+    if (invitationRecovery.reason === 'interrupted') return <main className="loading-page"><Mark large/>
+      <h1>Invitation en attente</h1>
+      <p role="alert">L’ouverture de l’invitation n’a pas pu être confirmée.</p>
+      <div className="button-row">
+        <button type="button" className="button button-secondary" onClick={cancel}>Annuler</button>
+        <button type="button" className="button button-primary" onClick={() => setPendingInvitation(undefined)}>Réessayer l’invitation</button>
+      </div>
+    </main>;
+    const accountId = user.id;
+    const invitation = invitationToken;
+    const canRedirect = () => canResumeInvitation(accountId, invitation);
+    const prepare = (action: IdentityInvitationIntent['action']) => {
+      if (!canRedirect()) throw new Error('Navigation annulée.');
+      return rememberIdentityInvitation({ accountId, invitation, action });
+    };
+    return <main className="loading-page"><Mark large/>
+      <h1>Vérifier l’identité pour cette invitation</h1>
+      <p>Cette invitation nécessite une vérification d’identité.</p>
+      {invitationRecovery.identityFailed && <p role="alert">La vérification n’a pas pu être confirmée. Réessayez depuis cette invitation.</p>}
+      {identity?.enabled ? identity.linked
+        ? <IdentityVerificationForm accountId={user.id} canRedirect={canRedirect} onCancel={cancel} beforeRedirect={() => prepare('verify')}/>
+        : <IdentityLinkForm accountId={user.id} onCancel={cancel} beforeRedirect={() => prepare('link')}/>
+        : <button type="button" className="button button-secondary" onClick={cancel}>Annuler</button>}
+    </main>;
+  }
+  if (!boardId) return <BoardLibrary key={user.id} user={user} openBoard={openBoard} openSearchResult={result => openBoard(result.boardId, result.kind === 'comment' ? result.sourceId : undefined, result.kind === 'object' ? result.sourceId : undefined)} logout={logout} invitationError={invitationError} inbox={inbox} initialOrganizationId={invitedOrganization} identity={identity} identityOutcome={identityOutcome}
+    identityVerified={identityVerification?.accountId === user.id ? identityVerification.verified : undefined}
+    canRedirectForIdentity={() => !loggingOut && boardLeaveGuard.current?.() !== false}/>;
+  if (verificationBlocked) return <main className="loading-page"><Mark large/>
+    <h1>Vérifier l’identité d’organisation</h1>
+    <p role="alert">Vérifiez votre identité d’organisation pour accéder à ce tableau.</p>
+    {identity?.enabled && identity.linked && isVerificationBoardId(boardId)
+      ? <IdentityVerificationForm key={`${user.id}:${boardId}`} accountId={user.id} boardId={boardId} canRedirect={() => {
+        const current = currentBoardIdentity.current;
+        return !current.loggingOut && current.accountId === user.id && current.boardId === boardId && boardFromUrl() === boardId;
+      }} onCancel={() => openBoard(null)}/>
+      : <button type="button" className="button button-secondary" onClick={() => openBoard(null)}>Mes tableaux</button>}
+  </main>;
+  if (boardError) return <main className="loading-page"><Mark large/><p role="alert">{boardError.message}</p>
+    {boardError instanceof ApiRequestError && [403, 404].includes(boardError.status) && <RequestBoardAccess key={boardId} boardId={boardId} accountId={user.id}/>}
+    <div className="button-row"><button className="button button-secondary" onClick={() => openBoard(null)}>Mes tableaux</button><button className="button button-primary" onClick={() => { setBoardError(null); setLoadAttempt(value => value + 1); }}>Réessayer</button></div></main>;
+  if (!snapshot || snapshot.board.id !== boardId || !canvasModule) return <main className="loading-page"><Mark large/><p role="status">Ouverture du tableau…</p></main>;
+  return <BoardEditor key={`${user.id}:${boardId}`} initialSnapshot={snapshot} canvasModule={canvasModule} user={user} openLibrary={() => openBoard(null)} openBoard={openBoard} linkedObject={linkedObject} linkedComment={linkedComment} linkedPrototypeId={linkedPrototypeId} linkedReplayId={linkedReplayId} onReplayClosed={closeReplayLink} inbox={inbox} seedDemo={demoBoardId === boardId} finishDemo={() => setDemoBoardId(null)} logout={logout} onSessionEnded={endCurrentSession} loggingOut={loggingOut} logoutPending={logoutPending} registerLeaveGuard={registerLeaveGuard}
+    onOrganizationVerificationRequired={requireBoardVerification}/>;
+}
+
+function boardCoverUrl(board: Pick<BoardSummary, 'id' | 'coverTag'>) {
+  return board.coverTag ? `/api/boards/${encodeURIComponent(board.id)}/cover?v=${encodeURIComponent(board.coverTag)}` : undefined;
+}
+
+function ClassificationBadge({ label, inHeader = false }: { label: ClassificationLabel; inHeader?: boolean }) {
+  return <span className={`board-classification${inHeader ? ' board-classification-identity' : ''}`} data-color={label.color}
+    aria-label={`Niveau de classification ${label.name}`} title={label.description || undefined}>{label.name}</span>;
+}
+
+function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationError, inbox, initialOrganizationId, identity, identityOutcome,
+  identityVerified, canRedirectForIdentity }: { user: User; openBoard: (id: string) => void; openSearchResult: (result: SearchResult) => void;
+  logout: () => Promise<void>; invitationError: string; inbox: InboxControls; initialOrganizationId: string | null; identity: IdentityConfig | undefined;
+  identityOutcome: IdentityOutcome; identityVerified?: boolean; canRedirectForIdentity: () => boolean }) {
+  const [boards, setBoards] = useState<BoardSummary[] | null>(null);
+  const [workspaceModule, workspaceLoadError] = useBoardModule(true, loadWorkspaceLibrary);
+  const WorkspaceLibrary = workspaceModule?.default;
+  const [createOpen, setCreateOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [mermaidTrigger, setMermaidTrigger] = useState<HTMLButtonElement | null>(null);
+  const [mermaidModule, mermaidLoadError] = useBoardModule(!!mermaidTrigger, loadMermaidImport);
+  const [officeImport, setOfficeImport] = useState<{ format: 'powerpoint' | 'visio' | 'drawio'; trigger: HTMLButtonElement } | null>(null);
+  const [officeImportModule, officeImportLoadError] = useBoardModule(!!officeImport, loadOfficeBoardImport);
+  const [pdfImportTrigger, setPdfImportTrigger] = useState<HTMLButtonElement | null>(null);
+  const [pdfImportModule, pdfImportLoadError] = useBoardModule(!!pdfImportTrigger, loadPdfBoardImport);
+  const [diagramBatch, setDiagramBatch] = useState<{ trigger: HTMLButtonElement; accountId: string; destination: { label: string; spaceId?: string } } | null>(null);
+  const [diagramBatchModule, diagramBatchLoadError] = useBoardModule(!!diagramBatch, loadDiagramBatchImport);
+  const cancelDiagramBatch = useRef<(() => void) | null>(null);
+  const [nativeImporting, setNativeImporting] = useState(false);
+  const MermaidImport = mermaidModule?.default;
+  const OfficeBoardImport = officeImportModule?.default;
+  const PdfBoardImport = pdfImportModule?.default;
+  const DiagramBatchImport = diagramBatchModule?.default;
+  const [inboxOpen, setInboxOpen] = useState(false);
+  const [identityTrigger, setIdentityTrigger] = useState<HTMLButtonElement | null>(null);
+  const [identityVerificationTrigger, setIdentityVerificationTrigger] = useState<HTMLButtonElement | null>(null);
+  const [sessionsTrigger, setSessionsTrigger] = useState<HTMLButtonElement | null>(null);
+  const [searchTrigger, setSearchTrigger] = useState<HTMLButtonElement | null>(null);
+  const [archiveTrigger, setArchiveTrigger] = useState<HTMLButtonElement | null>(null);
+  const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
+  const [selectedSpace, setSelectedSpace] = useState<SpaceSelection | null>(null);
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<BoardStatus | 'all' | 'unset'>('all');
+  const [ownership, setOwnership] = useState<BoardLibraryOwnership>('all');
+  const [sort, setSort] = useState<BoardLibrarySort>('modified');
+  const [favoriteRequests, setFavoriteRequests] = useState<Set<string>>(() => new Set());
+  const [busy, setBusy] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const selectSpace = useCallback((space: SpaceSelection | null) => {
+    setSelectedSpace(space);
+    setLoadAttempt(value => value + 1);
+  }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
+    request<{ boards: BoardSummary[] }>('/boards', 'GET', undefined, signal, { 'X-MonApp-Account': user.id })
+      .then(({ boards }) => { if (!controller.signal.aborted) setBoards(boards); })
+      .catch(error => {
+        if (controller.signal.aborted) return;
+        if (error instanceof ApiRequestError && (error.status === 401 || error.status === 403)) {
+          setBoards(null);
+          setSearchTrigger(null);
+        }
+        setError(errorText(error));
+      });
+    return () => controller.abort();
+  }, [loadAttempt, user.id]);
+  useEffect(() => {
+    const refresh = () => { if (!document.hidden) setLoadAttempt(value => value + 1); };
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, []);
+
+  async function create(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (selectedSpace && !selectedSpace.canCreate) return;
+    const fields = new FormData(event.currentTarget);
+    setBusy(true);
+    setError('');
+    try {
+      const { board } = await request<{ board: BoardSummary }>('/boards', 'POST', {
+        name: String(fields.get('name') ?? '').trim(), ...(selectedSpace && { spaceId: selectedSpace.id }),
+      });
+      openBoard(board.id);
+    } catch (error) { setError(errorText(error)); }
+    finally { setBusy(false); }
+  }
+
+  async function toggleFavorite(board: BoardSummary) {
+    setFavoriteRequests(previous => new Set(previous).add(board.id));
+    setError('');
+    try {
+      const { favorite } = await request<{ favorite: boolean }>(`/boards/${encodeURIComponent(board.id)}/favorite`, board.favorite ? 'DELETE' : 'PUT');
+      setBoards(previous => previous?.map(item => item.id === board.id ? { ...item, favorite } : item) ?? null);
+    } catch (error) { setError(errorText(error)); }
+    finally {
+      setFavoriteRequests(previous => {
+        const next = new Set(previous);
+        next.delete(board.id);
+        return next;
+      });
+    }
+  }
+
+  async function importNativeBoard(name: string, objects: BoardObject[], importId: string) {
+    const { board } = await request<{ board: BoardSummary }>('/boards/import', 'POST', { name, objects, importId },
+      AbortSignal.timeout(15_000), { 'X-MonApp-Account': user.id });
+    openBoard(board.id);
+  }
+
+  function requireDiagramBatchAccount(spaceId: string | undefined) {
+    if (!diagramBatch || diagramBatch.accountId !== user.id) throw new ApiRequestError(403, 'Le compte de cet import a changé. Rouvrez le dialogue.');
+    if (spaceId !== diagramBatch.destination.spaceId) throw new ApiRequestError(409, 'La destination de cet import a changé. Rouvrez le dialogue.');
+    return diagramBatch.accountId;
+  }
+
+  async function abandonDiagramBatch(input: DiagramBatchSubmission, signal: AbortSignal) {
+    const accountId = requireDiagramBatchAccount(input.spaceId);
+    const receipt = await request<{ abandoned: boolean }>('/boards/import-batch', 'DELETE', { importId: input.importId },
+      AbortSignal.any([signal, AbortSignal.timeout(15_000)]), { 'X-MonApp-Account': accountId });
+    signal.throwIfAborted();
+    if (typeof receipt?.abandoned !== 'boolean') throw new Error('La confirmation de l’abandon est incomplète.');
+    if (!receipt.abandoned) setLoadAttempt(value => value + 1);
+  }
+
+  async function importDiagramBatch(input: DiagramBatchSubmission, signal: AbortSignal) {
+    const accountId = requireDiagramBatchAccount(input.spaceId);
+    const { boards } = await request<{ boards: BoardSummary[] }>('/boards/import-batch', 'POST', input,
+      AbortSignal.any([signal, AbortSignal.timeout(15_000)]), { 'X-MonApp-Account': accountId });
+    signal.throwIfAborted();
+    if (!Array.isArray(boards) || boards.length !== input.boards.length || boards.some(board =>
+      typeof board?.id !== 'string' || !board.id || typeof board.name !== 'string')) throw new Error('La confirmation de l’import est incomplète.');
+    const imported = new Set(boards.map(board => board.id));
+    if (imported.size !== boards.length) throw new Error('La confirmation de l’import contient des doublons.');
+    setBoards(previous => [...boards, ...(previous ?? []).filter(board => !imported.has(board.id))]);
+    setLoadAttempt(value => value + 1);
+    return boards;
+  }
+
+  const query = foldSearch(search.trim());
+  const inSpace = boards?.filter(board => !selectedSpace || board.spaceId === selectedSpace.id) ?? [];
+  const matchingBoards = inSpace.filter(board => (!onlyFavorites || board.favorite)
+    && (statusFilter === 'all' || (board.status ?? 'unset') === statusFilter)
+    && (!query || foldSearch(`${board.name} ${board.description ?? ''}`).includes(query)));
+  const results = organizeLibraryBoards(matchingBoards, { accountId: user.id, ownership, sort });
+  return <div className="library-page">
+    <header className="library-header"><div className="auth-brand"><Mark/><strong>MonApp</strong></div><div className="header-actions">
+      <InboxButton unread={inbox.unread} open={() => setInboxOpen(true)}/><Avatar name={user.name}/><span className="library-user">{user.name}</span>
+      {identity?.enabled && identity.linked && <IconButton className="identity-linked" icon="link" label="Vérifier mon identité d’organisation"
+        disabled={nativeImporting || busy} onClick={event => setIdentityVerificationTrigger(event.currentTarget)}/>}
+      {identity?.enabled && !identity.linked && <IconButton icon="link" label="Associer une identité d’organisation" onClick={event => setIdentityTrigger(event.currentTarget)}/>}
+      <IconButton icon="settings" label="Gérer mes sessions" onClick={event => setSessionsTrigger(event.currentTarget)}/>
+      <IconButton icon="logout" label="Se déconnecter" onClick={() => { void logout().catch(error => setError(errorText(error))); }}/>
+    </div></header>
+    <main className="library-main">
+      <div className="library-intro">
+        <div><h1>{selectedSpace?.name ?? 'Mes tableaux'}</h1><p>{selectedSpace ? 'Tableaux accessibles dans cet espace.' : 'Vos espaces de travail et les tableaux partagés avec vous.'}</p></div>
+        <div className="library-actions">
+          <button type="button" className="button button-secondary" onClick={event => setSearchTrigger(event.currentTarget)}><Icon name="search" size={16}/> Rechercher dans les contenus</button>
+          <button type="button" className="button button-secondary" onClick={event => setArchiveTrigger(event.currentTarget)}><Icon name="trash" size={16}/> Tableaux archivés</button>
+          <button type="button" className="button button-secondary" id="import-board" onClick={() => setImportOpen(true)}><Icon name="upload" size={16}/> {selectedSpace ? 'Importer en privé' : 'Importer un tableau'}</button>
+          <button type="button" className="button button-secondary" onClick={event => setMermaidTrigger(event.currentTarget)}><Icon name="connector" size={16}/> Importer un diagramme</button>
+          <button type="button" className="button button-secondary" onClick={event => setOfficeImport({ format: 'powerpoint', trigger: event.currentTarget })}><Icon name="play" size={16}/> Importer une présentation</button>
+          <button type="button" className="button button-secondary" onClick={event => setOfficeImport({ format: 'visio', trigger: event.currentTarget })}><Icon name="upload" size={16}/> Importer un dessin</button>
+          <button type="button" className="button button-secondary" onClick={event => setOfficeImport({ format: 'drawio', trigger: event.currentTarget })}><Icon name="upload" size={16}/> Importer un dessin Draw.io</button>
+          <button type="button" className="button button-secondary" onClick={event => setPdfImportTrigger(event.currentTarget)}><Icon name="upload" size={16}/> Importer un PDF</button>
+          <button type="button" className="button button-secondary" disabled={selectedSpace?.canCreate === false} onClick={event => {
+            setDiagramBatch({ trigger: event.currentTarget, accountId: user.id,
+              destination: selectedSpace ? { spaceId: selectedSpace.id, label: selectedSpace.name } : { label: 'Mes tableaux personnels' } });
+          }}><Icon name="upload" size={16}/> Importer des diagrammes en lot</button>
+          <button type="button" className="button button-primary" id="create-board" disabled={selectedSpace?.canCreate === false} onClick={() => { setError(''); setCreateOpen(true); }}><Icon name="plus" size={17}/> Nouveau tableau</button>
+        </div>
+      </div>
+      {identityOutcome === 'linked' && identity?.linked && <p className="identity-feedback" role="status">Votre identité d’organisation est associée à ce compte.</p>}
+      {identityOutcome === 'error' && <p className="error-banner" role="alert">{identityError}</p>}
+      {identityVerified === true && <p className="identity-feedback" role="status">Votre identité d’organisation a été vérifiée pour cette session.</p>}
+      {identityVerified === false && <p className="error-banner" role="alert">La vérification de votre identité d’organisation n’a pas pu être confirmée.</p>}
+      {WorkspaceLibrary ? <WorkspaceLibrary accountId={user.id} initialOrganizationId={initialOrganizationId} selectedSpaceId={selectedSpace?.id}
+        onSelectSpace={selectSpace} onClassificationPublished={() => setLoadAttempt(value => value + 1)}
+        onVerifyIdentity={identity?.enabled && identity.linked && !nativeImporting && !busy ? setIdentityVerificationTrigger : undefined}/>
+        : workspaceLoadError ? <p className="error-banner" role="alert">Les espaces de travail n’ont pas pu être chargés. Rechargez cette page pour réessayer.</p>
+          : <p className="muted" role="status">Chargement des espaces de travail…</p>}
+      {inSpace.length > 0 && <div className="library-filters">
+        <div className="library-filter-buttons" role="group" aria-label="Filtrer les tableaux">
+          <button type="button" className="button button-secondary" aria-pressed={!onlyFavorites} onClick={() => setOnlyFavorites(false)}>Tous les tableaux</button>
+          <button type="button" className="button button-secondary" aria-pressed={onlyFavorites} onClick={() => setOnlyFavorites(true)}><Icon name="star" size={15}/> Favoris</button>
+        </div>
+        <label className="library-select">Filtrer par statut<select value={statusFilter} onChange={event => setStatusFilter(event.currentTarget.value as typeof statusFilter)}>
+          <option value="all">Tous les statuts</option><option value="unset">Sans statut</option>
+          {boardStatuses.map(value => <option key={value} value={value}>{boardStatusLabels[value]}</option>)}
+        </select></label>
+        <label className="library-select">Propriétaire<select value={ownership} onChange={event => setOwnership(event.currentTarget.value as BoardLibraryOwnership)}>
+          <option value="all">Tous les propriétaires</option><option value="owned">Mes tableaux</option><option value="others">Tableaux d’autres personnes</option>
+        </select></label>
+        <label className="library-select">Trier par<select value={sort} onChange={event => setSort(event.currentTarget.value as BoardLibrarySort)}>
+          <option value="modified">Dernière modification</option><option value="created">Création la plus récente</option><option value="name">Nom (A à Z)</option>
+        </select></label>
+        <label className="library-search"><Icon name="search" size={18}/><input type="search" placeholder="Rechercher un tableau" aria-label="Rechercher un tableau" value={search} onChange={event => setSearch(event.target.value)}/></label>
+      </div>}
+      {invitationError && <p className="error-banner" role="alert">{invitationError}</p>}
+      {!createOpen && error && <div className="error-banner" role="alert">{error} <button type="button" className="text-button" onClick={() => { setError(''); setLoadAttempt(value => value + 1); }}>Réessayer</button></div>}
+      {!boards && !error && <p className="muted" role="status">Chargement des tableaux…</p>}
+      {boards && inSpace.length === 0 && <div className="library-empty"><span className="empty-icon"><Icon name="boards" size={27}/></span><h2>{selectedSpace ? 'Aucun tableau accessible' : 'Votre espace est prêt'}</h2>{!selectedSpace && <p>Créez votre premier tableau pour commencer.</p>}</div>}
+      {inSpace.length > 0 && results.length === 0 && <p className="muted" role="status">{onlyFavorites && !query && statusFilter === 'all' && ownership === 'all' ? 'Vous n’avez aucun tableau favori.' : 'Aucun tableau ne correspond aux filtres.'}</p>}
+      {results.length > 0 && <ul className="board-grid">{results.map((board, index) => <li key={board.id}><button type="button" className="board-card" onClick={() => openBoard(board.id)}>
+        <span className={`board-thumbnail board-thumbnail-${index % 3}`} aria-hidden="true"><span/><span/><span/>
+          {board.coverTag && <img key={board.coverTag} src={boardCoverUrl(board)} alt="" width={480} height={270} loading="lazy" decoding="async"
+            onError={event => { event.currentTarget.hidden = true; }}/>}
+        </span>
+        <span className="board-card-caption"><strong>{board.name}</strong><span>{roles[board.role]}{formatDate(board.updatedAt) && ` · ${formatDate(board.updatedAt)}`}</span>
+          {board.status && <span className="board-status" data-status={board.status}>{boardStatusLabels[board.status]}</span>}
+          {board.classification && <ClassificationBadge label={board.classification}/>}
+        </span>
+      </button><IconButton icon="star" label={`Favori « ${board.name} »`} active={Boolean(board.favorite)} disabled={favoriteRequests.has(board.id)} className="board-favorite" onClick={() => void toggleFavorite(board)}/></li>)}</ul>}
+    </main>
+    {createOpen && <Dialog title="Nouveau tableau" icon="boards" onClose={() => setCreateOpen(false)}><form className="stack-form" onSubmit={create}><label>Nom du tableau<input name="name" autoFocus required maxLength={120} placeholder="Atelier produit"/></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="button button-secondary" onClick={() => setCreateOpen(false)}>Annuler</button><button className="button button-primary" disabled={busy}>{busy ? 'Création…' : 'Créer le tableau'}</button></div></form></Dialog>}
+    {importOpen && <BoardImportDialog accountId={user.id} close={() => setImportOpen(false)} openBoard={openBoard}/>}
+    {mermaidTrigger && <Dialog title="Importer un diagramme Mermaid" icon="connector" wide restoreFocus={mermaidTrigger} dismissible={!nativeImporting} onClose={() => setMermaidTrigger(null)}>
+      {MermaidImport ? <MermaidImport close={() => setMermaidTrigger(null)} setImporting={setNativeImporting} create={importNativeBoard}/>
+        : mermaidLoadError ? <p className="form-error" role="alert">Le module d’import n’a pas pu être chargé. Rechargez la page pour réessayer.</p>
+          : <p className="field-hint" role="status">Chargement de l’import…</p>}
+    </Dialog>}
+    {officeImport && <Dialog title={officeImport.format === 'powerpoint' ? 'Importer une présentation PowerPoint'
+      : officeImport.format === 'drawio' ? 'Importer un dessin Draw.io' : 'Importer un dessin Visio'}
+      icon={officeImport.format === 'powerpoint' ? 'play' : 'connector'} wide restoreFocus={officeImport.trigger} dismissible={!nativeImporting} onClose={() => setOfficeImport(null)}>
+      {OfficeBoardImport ? <OfficeBoardImport key={officeImport.format} format={officeImport.format} close={() => setOfficeImport(null)} setImporting={setNativeImporting} create={importNativeBoard}/>
+        : officeImportLoadError ? <p className="form-error" role="alert">Le module d’import n’a pas pu être chargé.</p>
+          : <p className="field-hint" role="status">Chargement de l’import…</p>}
+    </Dialog>}
+    {pdfImportTrigger && <Dialog title="Importer un PDF" icon="upload" wide restoreFocus={pdfImportTrigger}
+      dismissible={!nativeImporting} onClose={() => setPdfImportTrigger(null)}>
+      {PdfBoardImport ? <PdfBoardImport close={() => setPdfImportTrigger(null)} setImporting={setNativeImporting} create={importNativeBoard}/>
+        : pdfImportLoadError ? <p className="form-error" role="alert">Le module d’import PDF n’a pas pu être chargé.</p>
+          : <p className="field-hint" role="status">Chargement de l’import PDF…</p>}
+    </Dialog>}
+    {diagramBatch && <Dialog title="Importer des diagrammes en lot" icon="upload" wide restoreFocus={diagramBatch.trigger}
+      dismissible={!nativeImporting} onClose={() => {
+        if (cancelDiagramBatch.current) cancelDiagramBatch.current();
+        else setDiagramBatch(null);
+      }}>
+      {DiagramBatchImport ? <DiagramBatchImport destination={diagramBatch.destination} close={() => setDiagramBatch(null)}
+        cancelRef={cancelDiagramBatch} setImporting={setNativeImporting} create={importDiagramBatch} abandon={abandonDiagramBatch}/>
+        : diagramBatchLoadError ? <p className="form-error" role="alert">Le module d’import en lot n’a pas pu être chargé. Rechargez la page pour réessayer.</p>
+          : <p className="field-hint" role="status">Chargement de l’import…</p>}
+    </Dialog>}
+    {inboxOpen && <InboxDialog inbox={inbox} close={() => setInboxOpen(false)}/>}
+    {identity?.enabled && !identity.linked && identityTrigger && <Dialog title="Associer une identité d’organisation" icon="link" restoreFocus={identityTrigger} onClose={() => setIdentityTrigger(null)}>
+      <IdentityLinkForm onCancel={() => setIdentityTrigger(null)}/>
+    </Dialog>}
+    {identity?.enabled && identity.linked && identityVerificationTrigger && <Dialog title="Vérifier l’identité d’organisation" icon="link"
+      restoreFocus={identityVerificationTrigger} onClose={() => setIdentityVerificationTrigger(null)}>
+      <IdentityVerificationForm accountId={user.id} canRedirect={() => !nativeImporting && !busy && canRedirectForIdentity()}
+        onCancel={() => setIdentityVerificationTrigger(null)}/>
+    </Dialog>}
+    {sessionsTrigger && <Dialog title="Sessions du compte" icon="settings" restoreFocus={sessionsTrigger} onClose={() => setSessionsTrigger(null)}>
+      <AccountSessions request={request}/>
+    </Dialog>}
+    {searchTrigger && <Dialog title="Rechercher dans les contenus" icon="search" restoreFocus={searchTrigger} onClose={() => setSearchTrigger(null)}>
+      <LibrarySearch accountId={user.id} request={request} open={openSearchResult}/>
+    </Dialog>}
+    {archiveTrigger && <Dialog title="Tableaux archivés" icon="trash" restoreFocus={archiveTrigger} onClose={() => setArchiveTrigger(null)}>
+      <ArchiveLibrary request={request} openBoard={openBoard}/>
+    </Dialog>}
+  </div>;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function readBoardImport(input: unknown) {
+  if (!isRecord(input) || typeof input.name !== 'string' || !Array.isArray(input.objects)) {
+    throw new Error('Sélectionnez un export JSON de MonApp contenant le nom et les objets du tableau.');
+  }
+  const name = input.name.trim();
+  if (!name || name.length > 120) throw new Error('Le nom du tableau doit contenir entre 1 et 120 caractères.');
+  if (input.objects.length > 10_000) throw new Error('Le fichier contient plus de 10 000 objets.');
+  const description = input.description;
+  if (description != null && (typeof description !== 'string' || description.trim().length > 2000)) throw new Error('La description du tableau doit contenir au plus 2 000 caractères.');
+  const boardStatus = input.status;
+  if (boardStatus != null && !isBoardStatus(boardStatus)) throw new Error('Le statut du tableau est invalide.');
+  const background = input.background;
+  if (background !== undefined && !isBoardBackground(background)) throw new Error('Le fond du tableau est invalide.');
+  const presentationSequence = input.presentationSequence;
+  if (presentationSequence !== undefined && (!Array.isArray(presentationSequence) || presentationSequence.length > 10_000)) {
+    throw new Error('L’ordre de présentation est invalide.');
+  }
+  const timelineMilestones = input.timelineMilestones;
+  if (timelineMilestones !== undefined && (!Array.isArray(timelineMilestones) || timelineMilestones.length > timelineMilestoneLimit
+    || timelineMilestones.some(entry => !isRecord(entry) || !['id', 'date', 'title', 'color'].every(key => typeof entry[key] === 'string')))) {
+    throw new Error('La liste des jalons est invalide.');
+  }
+
+  const identifiers = new Set<string>();
+  for (const [index, object] of (input.objects as unknown[]).entries()) {
+    if (!isRecord(object) || typeof object.id !== 'string' || !object.id ||
+        typeof object.type !== 'string' || !Object.hasOwn(objectLabels, object.type) ||
+        !['x', 'y', 'w', 'h'].every(key => typeof object[key] === 'number' && Number.isFinite(object[key]))) {
+      throw new Error(`L’objet ${index + 1} du tableau est invalide.`);
+    }
+    if (identifiers.has(object.id)) throw new Error(`L’objet ${index + 1} réutilise un identifiant du tableau.`);
+    identifiers.add(object.id);
+  }
+  const objects = input.objects as BoardObject[];
+  const tableFields = normalizeTableFieldArchive(input.tableFields, objects, input.tableFormulas, input.tableRowLayouts);
+  return { name, objects, ...(tableFields && portableTableFields(tableFields)), ...(description !== undefined ? { description } : {}), ...(background !== undefined ? { background } : {}),
+    ...(boardStatus !== undefined ? { status: boardStatus } : {}), ...(presentationSequence !== undefined ? { presentationSequence } : {}),
+    ...(timelineMilestones !== undefined ? { timelineMilestones } : {}) };
+}
+
+function BoardImportDialog({ accountId, close, openBoard }: { accountId: string; close: () => void; openBoard: (id: string) => void }) {
+  const [phase, setPhase] = useState<'reading' | 'importing' | null>(null);
+  const [error, setError] = useState('');
+  const importAttempt = useRef<string | undefined>(undefined);
+  const busy = phase !== null;
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const file = new FormData(event.currentTarget).get('file');
+    setError('');
+    if (!(file instanceof File) || !file.size) { setError('Sélectionnez un fichier JSON à importer.'); return; }
+    if (file.size > 15 * 1024 * 1024) { setError('Le fichier dépasse la limite de 15 Mo.'); return; }
+
+    setPhase('reading');
+    try {
+      const contents = await file.text();
+      let input: unknown;
+      try { input = JSON.parse(contents.replace(/^\uFEFF/, '')); }
+      catch { throw new Error('Le fichier n’est pas un document JSON valide.'); }
+      const boardData = readBoardImport(input);
+      setPhase('importing');
+      importAttempt.current ??= crypto.randomUUID();
+      const { board } = await request<{ board: BoardSummary }>('/boards/import', 'POST', { ...boardData, importId: importAttempt.current },
+        AbortSignal.timeout(15_000), { 'X-MonApp-Account': accountId });
+      openBoard(board.id);
+    } catch (error) { setError(errorText(error)); }
+    finally { setPhase(null); }
+  }
+
+  return <Dialog title="Importer un tableau" icon="upload" onClose={close} dismissible={!busy}>
+    <p className="dialog-subtitle">Choisissez un export JSON de MonApp de 15 Mo maximum. Le nouveau tableau sera privé.</p>
+    <form className="stack-form" onSubmit={submit}>
+      <label>Fichier JSON<input name="file" type="file" accept=".json,application/json" data-testid="board-import-file" required autoFocus disabled={busy} onChange={() => {
+        importAttempt.current = undefined;
+        setError('');
+      }} /></label>
+      {phase && <p className="field-hint" role="status">{phase === 'reading' ? 'Lecture du fichier…' : 'Création du tableau…'}</p>}
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <div className="dialog-actions">
+        <button type="button" className="button button-secondary" disabled={busy} onClick={close}>Annuler</button>
+        <button className="button button-primary" disabled={busy}>Importer</button>
+      </div>
+    </form>
+  </Dialog>;
+}
+
+type LocaleStatus = 'connecting' | 'live' | 'offline';
+type Panel = 'outline' | 'properties' | 'comments' | 'discussion' | 'history' | 'workshop';
+type DialogMode = 'share' | 'rename' | 'details' | 'appearance' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'board-mermaid' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'object-link' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'shapes' | 'wireframe' | 'brushes' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-handoff' | 'frame-stage' | 'people' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
+type OperationBody = BoardOperation extends infer Operation ? Operation extends BoardOperation ? Omit<Operation, 'id'> : never : never;
+
+type NoteClusterReceipt = { requestId: string; frameId: string; firstRevision: number; lastRevision: number };
+type NoteClusterDirection = 'undo' | 'redo';
+type NoteClusterTransport = {
+  'note-clusters': { input: NoteClusterInput; preview: NoteClusterPreview };
+  'note-color-clusters': { input: NoteColorClusterInput; preview: NoteColorClusterPreview };
+  'note-tag-clusters': { input: NoteTagClusterInput; preview: NoteTagClusterPreview };
+  'note-author-clusters': { input: NoteAuthorClusterInput; preview: NoteAuthorClusterPreview };
+  'note-keyword-clusters': { input: NoteKeywordClusterInput; preview: NoteKeywordClusterPreview };
+};
+type NoteClusterEndpoint = keyof NoteClusterTransport;
+const noteClusterNotice: Record<NoteClusterEndpoint, string> = {
+  'note-clusters': 'Notes regroupées dans un cadre.',
+  'note-color-clusters': 'Notes regroupées par couleur.',
+  'note-tag-clusters': 'Notes regroupées par étiquette.',
+  'note-author-clusters': 'Notes regroupées par auteur.',
+  'note-keyword-clusters': 'Notes regroupées par mots-clés.',
+};
+interface HistoryEntry {
+  redo: OperationBody[];
+  undo: OperationBody[];
+  atomic: boolean;
+  order: number;
+  afterRevision?: number;
+  copiedStyle?: true;
+  connectedShape?: ConnectedShapeGuard;
+  noteCluster?: { requestId: string; draftScope: string; endpoint: NoteClusterEndpoint };
+}
+interface PendingCompletion {
+  accept?: (revision: number) => void;
+  reject?: (message?: string, code?: string) => void;
+  notifyScopeLoss?: boolean;
+}
+interface RecoveryAttempt { scope: string; order: number; committed: boolean }
+const connectedShapeDirections = [
+  ['right', 'À droite'], ['down', 'En dessous'], ['left', 'À gauche'], ['up', 'Au-dessus'],
+] as const satisfies readonly (readonly [ConnectedShapeDirection, string])[];
+type BoardParticipant = Pick<Presence, 'userId' | 'name'>;
+type TimedReaction = BoardReaction & { expiresAt: number };
+interface PendingBatch extends PendingCompletion {
+  operations: BoardOperation[];
+  connectedShape?: ConnectedShapeGuard;
+  remaining: number;
+  retryAt?: number;
+}
+
+function atomicBatchMessage(id: string, operations: BoardOperation[], draftScope?: string, connectedShape?: ConnectedShapeGuard) {
+  if (connectedShape) return JSON.stringify({ type: connectedShapeBatchType, id, operations, draftScope, connectedShape });
+  const kind = operations[0].kind;
+  const type = kind === 'update' ? 'op-batch' : `op-batch-${kind}`;
+  return JSON.stringify({ type, id, operations, draftScope });
+}
+interface SyncState {
+  objects: Map<string, BoardObject>;
+  objectsDirty: boolean;
+  framesDirty: boolean;
+  positionEdits: Set<string> | null;
+  publishedObjects: BoardObject[];
+  publishedIndices: Map<string, number>;
+  revision: number;
+  pending: Map<string, BoardOperation>;
+  editorUnlockNeedsCommit: boolean;
+  facilitatorLockShapes: boolean;
+  connectedShapeActions: boolean;
+  diagramMoves: boolean;
+  diagramMovesSent: Set<string>;
+  documentMerges: boolean;
+  awaitingCommit: Set<string>;
+  pendingByObject: Map<string, Map<string, BoardOperation>>;
+  pendingBatches: Map<string, PendingBatch>;
+  batchByOperation: Map<string, string>;
+  pendingCompletions: Map<string, PendingCompletion>;
+  historyOrder: number;
+  sent: Set<string>;
+  retryAt: Map<string, number>;
+  draftStatus: Map<string, 'writing' | 'saved'>;
+  recovered: Set<string>;
+  formulaDrafts: Set<string>;
+  relationDrafts: Set<string>;
+  outbox: BoardOutbox | null;
+  draftScope?: string;
+  writeAllowed: boolean;
+  tableFieldEdits: boolean;
+  tableRowFormulas: boolean;
+  tableRowRelations: boolean;
+  nativeTableFieldArchive: boolean;
+  peers: Presence[];
+  ready: boolean;
+  readyPublished: boolean;
+  terminal: boolean;
+}
+
+type BoardScene = { objects: BoardObject[]; positionChanges?: ScenePositionChanges };
+type NoteSummaryBinding = { ids: string[]; notes?: BoardObject[]; scope: string; epoch: number };
+
+function confirmedSummaryNotes(sync: SyncState, ids: string[]) {
+  if (!ids.length || ids.length > maximumSummaryNotes) return undefined;
+  const notes: BoardObject[] = [];
+  for (const id of ids) {
+    const note = sync.objects.get(id);
+    if (note?.type !== 'sticky' || sync.pendingByObject.has(id)) return undefined;
+    notes.push(note);
+  }
+  return notes;
+}
+
+const tools: Array<{ id: Tool; icon: IconName; label: string; shortcut: string }> = [
+  { id: 'select', icon: 'select', label: 'Sélection', shortcut: 'V' }, { id: 'hand', icon: 'hand', label: 'Déplacer la vue', shortcut: 'H' },
+  { id: 'sticky', icon: 'note', label: 'Note', shortcut: 'N' }, { id: 'text', icon: 'text', label: 'Texte', shortcut: 'T' },
+  { id: 'rect', icon: 'rectangle', label: 'Rectangle', shortcut: 'R' }, { id: 'ellipse', icon: 'ellipse', label: 'Ellipse', shortcut: 'O' },
+  { id: 'connector', icon: 'connector', label: 'Connecteur', shortcut: 'L' }, { id: 'pen', icon: 'pen', label: 'Crayon', shortcut: 'P' },
+  { id: 'frame', icon: 'frame', label: 'Cadre', shortcut: 'F' },
+];
+
+const moreTools: Array<{ id: Tool; icon: IconName; label: string; shortcut?: string }> = [
+  { id: 'line', icon: 'connector', label: 'Ligne' }, { id: 'arrow', icon: 'arrow', label: 'Flèche' },
+  { id: 'card', icon: 'note', label: 'Carte' }, { id: 'table', icon: 'boards', label: 'Grille' },
+  { id: 'code', icon: 'code', label: 'Bloc de code' },
+  { id: 'document', icon: 'document', label: 'Document' },
+  { id: 'chart', icon: 'chart', label: 'Graphique' },
+  { id: 'highlight', icon: 'marker', label: 'Surligneur' }, { id: 'eraser', icon: 'eraser', label: 'Gomme', shortcut: 'E' },
+  { id: 'laser', icon: 'laser', label: 'Pointeur laser' },
+];
+const commandTools = [...tools, ...moreTools];
+
+const objectLabels: Record<BoardObject['type'], string> = {
+  sticky: 'Note', rect: 'Rectangle', ellipse: 'Ellipse', text: 'Texte', pen: 'Tracé', line: 'Ligne', arrow: 'Flèche', frame: 'Cadre', image: 'Image', connector: 'Connecteur', card: 'Carte', table: 'Grille', code: 'Bloc de code', document: 'Document', chart: 'Graphique', video: 'Vidéo',
+};
+const objectIcons: Record<BoardObject['type'], IconName> = {
+  sticky: 'note', rect: 'rectangle', ellipse: 'ellipse', text: 'text', pen: 'pen', line: 'connector', arrow: 'arrow', frame: 'frame', image: 'rectangle', connector: 'connector', card: 'note', table: 'boards', code: 'code', document: 'document', chart: 'chart', video: 'video',
+};
+
+const shapeOptions: Record<ShapeKind, string> = {
+  rectangle: 'Rectangle', 'rounded-rectangle': 'Rectangle arrondi', ellipse: 'Ellipse', triangle: 'Triangle',
+  diamond: 'Losange', hexagon: 'Hexagone', star: 'Étoile',
+  parallelogram: 'Parallélogramme', trapezoid: 'Trapèze', pentagon: 'Pentagone', chevron: 'Chevron', octagon: 'Octogone', 'block-arrow': 'Flèche pleine',
+  ...bpmnShapeLabels,
+};
+const shapeGroups: { label: string; values: ShapeKind[] }[] = [
+  { label: 'Formes de base', values: ['rectangle', 'rounded-rectangle', 'ellipse', 'triangle', 'diamond', 'hexagon', 'star'] },
+  { label: 'Diagrammes', values: ['parallelogram', 'trapezoid', 'pentagon', 'chevron', 'octagon', 'block-arrow'] },
+  { label: 'Processus BPMN', values: [...bpmnShapeKinds] },
+];
+
+function isShape(object: BoardObject) {
+  return object.type === 'rect' || object.type === 'ellipse';
+}
+
+function shapeOf(object: BoardObject): ShapeKind {
+  return object.shape ?? (object.type === 'ellipse' ? 'ellipse' : 'rounded-rectangle');
+}
+
+function objectLabel(object: BoardObject) {
+  if (isMindMapNode(object)) return 'Nœud de carte mentale';
+  if (isCardDependency(object)) return 'Dépendance de carte';
+  if (isCardMirror(object)) return 'Carte synchronisée';
+  return isShape(object) ? shapeOptions[shapeOf(object)] : objectLabels[object.type];
+}
+
+function defaultFontSize(object: BoardObject) {
+  if (object.type === 'text') return 23;
+  if (object.type === 'frame') return 14;
+  return isConnectionLine(object) ? connectionLabelFontSize : 17;
+}
+
+function defaultTextColor(object: BoardObject) {
+  return object.type === 'text' ? object.color ?? '#29263d' : object.type === 'frame' ? '#676581' : '#29263d';
+}
+
+const swatches = [
+  { value: '#bde9e1', label: 'Menthe' }, { value: '#f9e1a9', label: 'Sable' }, { value: '#d8d2fc', label: 'Lilas' }, { value: '#f5c8d3', label: 'Rose' },
+  { value: '#cbdcfa', label: 'Bleu' }, { value: '#e1ecb3', label: 'Citron' }, { value: '#ffffff', label: 'Blanc' }, { value: '#c9d3e1', label: 'Gris' },
+];
+
+function foldSearch(value: string) {
+  return value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr');
+}
+
+function mergeComment(comments: Comment[], comment: Comment) {
+  const existing = comments.find(entry => entry.id === comment.id);
+  if (!existing) return [...comments, comment];
+  if ((existing.version ?? 0) > (comment.version ?? 0)) return comments;
+  return comments.map(entry => entry.id === comment.id ? comment : entry);
+}
+
+function ignorePresence() {}
+
+function objectIndex(objects: BoardObject[]) {
+  return new Map(objects.map(object => [object.id, object]));
+}
+
+function operationObjectId(operation: BoardOperation) {
+  return operation.kind === 'create' ? operation.object.id : operation.objectId;
+}
+
+function applyObjectOperation(existing: BoardObject | undefined, operation: BoardOperation) {
+  if (operation.kind === 'create') return existing ?? operation.object;
+  if (operation.kind === 'delete') return undefined;
+  if (!existing) return undefined;
+  const patch = operation.expectedTableFields ? { text: operation.patch.text } : operation.patch;
+  const changedKeys = Object.keys(patch) as Array<keyof BoardObject & keyof typeof patch>;
+  return changedKeys.some(key => !Object.is(existing[key], patch[key]))
+    ? { ...existing, ...patch }
+    : existing;
+}
+
+function applyIndexedOperation(objects: Map<string, BoardObject>, operation: BoardOperation) {
+  const id = operationObjectId(operation);
+  const existing = objects.get(id);
+  const next = applyObjectOperation(existing, operation);
+  if (next !== existing) {
+    if (next) objects.set(id, next);
+    else objects.delete(id);
+  }
+  return { existing, next };
+}
+
+function positionOnly(operation: BoardOperation) {
+  return operation.kind === 'update' && Object.keys(operation.patch).every(field => field === 'x' || field === 'y');
+}
+
+function markProjectionChanged(state: SyncState, existing?: BoardObject, next?: BoardObject, position = false) {
+  if (next === existing) return;
+  state.objectsDirty = true;
+  if (next?.type === 'frame' || existing?.type === 'frame') state.framesDirty = true;
+  if (position && existing && next && existing.id === next.id) state.positionEdits?.add(next.id);
+  else state.positionEdits = null;
+}
+
+function invalidateProjection(state: SyncState) {
+  state.objectsDirty = true;
+  state.framesDirty = true;
+  state.positionEdits = null;
+}
+
+function applyCardAssignees(state: SyncState, assignments: Map<string, string>) {
+  for (const [id, object] of state.objects) {
+    const assigneeId = assignments.get(id);
+    if (!isCard(object) || (object.cardAssigneeId ?? undefined) === assigneeId) continue;
+    const next = assigneeId ? { ...object, cardAssigneeId: assigneeId } : stripCardAssignee(object);
+    state.objects.set(id, next);
+    markProjectionChanged(state, object, next);
+  }
+}
+
+function isRootFacilitatorLockTarget(object: BoardObject | undefined, supportsShapes: boolean): object is BoardObject {
+  return isFacilitatorLockTarget(object, supportsShapes ? facilitatorLockV2 : facilitatorLockV1);
+}
+
+function waitsForEditorUnlock(state: SyncState, operation: BoardOperation) {
+  return state.editorUnlockNeedsCommit && operation.kind === 'update' && operation.patch.locked === false
+    && Object.keys(operation.patch).length === 1 && isRootFacilitatorLockTarget(state.objects.get(operation.objectId), state.facilitatorLockShapes);
+}
+
+function getProjectedObject(state: SyncState, id: string) {
+  let object = state.objects.get(id);
+  const pending = state.pendingByObject.get(id);
+  if (pending) for (const operation of pending.values()) {
+    if (!state.awaitingCommit.has(operation.id)) object = applyObjectOperation(object, operation);
+  }
+  return object;
+}
+
+function projectObjects(state: SyncState) {
+  if (!state.pending.size) return Array.from(state.objects.values());
+  const projection = new Map(state.objects);
+  for (const operation of state.pending.values()) {
+    if (!state.awaitingCommit.has(operation.id)) applyIndexedOperation(projection, operation);
+  }
+  return Array.from(projection.values());
+}
+
+function publishProjection(state: SyncState): BoardScene {
+  const before = state.publishedObjects;
+  const edits = state.positionEdits;
+  state.positionEdits = new Set();
+  if (edits?.size) {
+    const updates: { index: number; object: BoardObject }[] = [];
+    for (const id of edits) {
+      const index = state.publishedIndices.get(id);
+      const previous = index === undefined ? undefined : before[index];
+      const object = getProjectedObject(state, id);
+      if (index === undefined || !previous || !object || previous.id !== id || object.id !== id) break;
+      const fields = Object.keys(object) as (keyof BoardObject)[];
+      if (fields.length !== Object.keys(previous).length || fields.some(field => field !== 'x' && field !== 'y'
+        && (!Object.hasOwn(previous, field) || !Object.is(previous[field], object[field])))) break;
+      updates.push({ index, object: previous.x === object.x && previous.y === object.y ? previous : object });
+    }
+    if (updates.length === edits.size) {
+      const moved = updates.filter(({ index, object }) => before[index] !== object);
+      if (!moved.length) return { objects: before };
+      const objects = before.slice();
+      for (const { index, object } of moved) objects[index] = object;
+      state.publishedObjects = objects;
+      return { objects, positionChanges: { before, after: objects, indices: moved.map(({ index }) => index).sort((a, b) => a - b) } };
+    }
+  }
+  const objects = projectObjects(state);
+  state.publishedObjects = objects;
+  state.publishedIndices = new Map(objects.map((object, index) => [object.id, index]));
+  return { objects };
+}
+
+function hasSelectedFrameContents(selection: readonly BoardObject[], state: SyncState) {
+  const frameIds = new Set(selection.filter(object => object.type === 'frame').map(object => object.id));
+  return frameIds.size > 0 && projectObjects(state).some(object => object.frameParentId != null && frameIds.has(object.frameParentId));
+}
+
+function addPending(state: SyncState, operation: BoardOperation, existing?: BoardObject, waitForCommit = false) {
+  const id = operationObjectId(operation);
+  let pending = state.pendingByObject.get(id);
+  if (!pending) {
+    pending = new Map();
+    state.pendingByObject.set(id, pending);
+  }
+  pending.set(operation.id, operation);
+  state.pending.set(operation.id, operation);
+  if (waitForCommit || waitsForEditorUnlock(state, operation)) state.awaitingCommit.add(operation.id);
+  else markProjectionChanged(state, existing, applyObjectOperation(existing, operation), positionOnly(operation));
+}
+
+function isDiagramMove(operation: BoardOperation | undefined) {
+  return operation?.kind === 'update' && operation.expectedDiagramMove !== undefined;
+}
+
+function isDocumentMerge(operation: BoardOperation | undefined) {
+  return operation?.kind === 'update' && operation.expectedDocumentRevision !== undefined;
+}
+
+function finishPending(state: SyncState, opId: string, revision?: number, message?: string, code?: string) {
+  state.sent.delete(opId);
+  state.diagramMovesSent.delete(opId);
+  state.retryAt.delete(opId);
+  const operation = state.pending.get(opId);
+  if (!operation) return;
+
+  const id = operationObjectId(operation);
+  const existing = getProjectedObject(state, id);
+  const pending = state.pendingByObject.get(id);
+  pending?.delete(opId);
+  if (!pending?.size) state.pendingByObject.delete(id);
+  state.pending.delete(opId);
+  state.awaitingCommit.delete(opId);
+  state.draftStatus.delete(opId);
+  state.recovered.delete(opId);
+  state.formulaDrafts.delete(opId);
+  state.relationDrafts.delete(opId);
+  if (operation.kind === 'update') markProjectionChanged(state, existing, getProjectedObject(state, id), positionOnly(operation));
+  else invalidateProjection(state);
+
+  const batchId = state.batchByOperation.get(opId);
+  if (!batchId) {
+    if (!isDiagramMove(operation) && !isDocumentMerge(operation)) removeDraft(state, opId);
+    const completion = state.pendingCompletions.get(opId);
+    state.pendingCompletions.delete(opId);
+    if (revision === undefined) completion?.reject?.(message, code);
+    else completion?.accept?.(revision);
+    return;
+  }
+  state.batchByOperation.delete(opId);
+  const batch = state.pendingBatches.get(batchId);
+  if (batch && --batch.remaining === 0) {
+    state.pendingBatches.delete(batchId);
+    removeDraft(state, batchId);
+    if (revision !== undefined) batch.accept?.(revision);
+  }
+}
+
+function rejectBatch(state: SyncState, id: string, message?: string, code?: string) {
+  const batch = state.pendingBatches.get(id);
+  if (!batch) return;
+  state.pendingBatches.delete(id);
+  for (const operation of batch.operations) finishPending(state, operation.id);
+  removeDraft(state, id);
+  batch.reject?.(message, code);
+}
+
+function removeDraft(state: SyncState, id: string) {
+  if (state.outbox) void state.outbox.remove(id).catch(() => {});
+}
+
+function clearPending(state: SyncState) {
+  const interrupted = [...state.pendingCompletions.values()].filter(completion => completion.notifyScopeLoss);
+  state.pending.clear();
+  state.pendingByObject.clear();
+  state.awaitingCommit.clear();
+  state.pendingBatches.clear();
+  state.batchByOperation.clear();
+  state.pendingCompletions.clear();
+  state.sent.clear();
+  state.diagramMovesSent.clear();
+  state.retryAt.clear();
+  state.draftStatus.clear();
+  state.recovered.clear();
+  state.formulaDrafts.clear();
+  state.relationDrafts.clear();
+  for (const completion of interrupted) completion.reject?.('Les droits d’édition du document ont changé. Votre brouillon est conservé.');
+}
+
+function restoreDrafts(state: SyncState, entries: DraftEntry[]) {
+  for (const entry of entries) {
+    if (entry.operations.some(isDiagramMove)) {
+      removeDraft(state, entry.id);
+      continue;
+    }
+    if (entry.operations.some(operation => state.pending.has(operation.id))) {
+      for (const { id } of entry.operations) {
+        if (!state.pending.has(id)) continue;
+        if (entry.requiresRowFormulas) state.formulaDrafts.add(id);
+        if (entry.requiresRowRelations) state.relationDrafts.add(id);
+      }
+      continue;
+    }
+    if (entry.atomic) {
+      state.pendingBatches.set(entry.id, { operations: entry.operations, remaining: entry.operations.length });
+    }
+    for (const operation of entry.operations) {
+      addPending(state, operation, getProjectedObject(state, operationObjectId(operation)));
+      state.draftStatus.set(operation.id, 'saved');
+      state.recovered.add(operation.id);
+      if (entry.requiresRowFormulas) state.formulaDrafts.add(operation.id);
+      if (entry.requiresRowRelations) state.relationDrafts.add(operation.id);
+      if (entry.atomic) state.batchByOperation.set(operation.id, entry.id);
+    }
+  }
+}
+
+function interruptedDrafts(state: SyncState, recovered: DraftEntry[]) {
+  const available = new Set(recovered.map(entry => entry.id));
+  const drafts: DraftEntry[] = [];
+  for (const operation of state.pending.values()) {
+    if (state.draftStatus.get(operation.id) !== 'writing') continue;
+    const batchId = state.batchByOperation.get(operation.id);
+    const id = batchId ?? operation.id;
+    if (available.has(id)) continue;
+    const batch = batchId ? state.pendingBatches.get(batchId) : undefined;
+    drafts.push({ id, atomic: Boolean(batch), operations: batch?.operations ?? [operation] });
+    available.add(id);
+  }
+  return drafts;
+}
+
+function confirmLocalDrafts(state: SyncState, drafts: DraftEntry[]) {
+  for (const { operations } of drafts) {
+    for (const operation of operations) {
+      if (state.pending.has(operation.id)) state.draftStatus.set(operation.id, 'saved');
+    }
+  }
+}
+
+function commitOperation(state: SyncState, operation: BoardOperation, revision: number) {
+  if (revision > state.revision) {
+    const { existing, next } = applyIndexedOperation(state.objects, operation);
+    markProjectionChanged(state, existing, next, positionOnly(operation));
+    state.revision = revision;
+  }
+}
+
+const outlinePageSize = 48;
+
+const OutlineRow = memo(function OutlineRow({ object, selected, select, play }: { object: BoardObject; selected: boolean; select: (id: string) => void; play: (object: BoardObject, trigger: HTMLElement) => void }) {
+  const type = objectLabel(object);
+  const label = object.type === 'image' && object.imageAlt != null ? object.imageAlt || 'Image décorative'
+    : object.type === 'document' ? boardDocumentPreview(object).title
+    : object.type === 'chart' ? readBoardChart(object)?.title.trim() || type
+    : object.type === 'table' ? type : object.text?.trim() || type;
+  const canPlay = object.type === 'video' && !!object.attachmentId;
+  return <li className={canPlay ? 'outline-video' : undefined}><button type="button" className={selected ? 'is-selected' : ''} onClick={() => select(object.id)}>
+    <span className="outline-icon" style={object.fill && object.type === 'sticky' ? { backgroundColor: object.fill } : undefined}><Icon name={objectIcons[object.type]} size={16}/></span>
+    <span className="outline-label"><strong>{label}</strong><span>{type}</span></span>
+    <Icon name="chevron" size={13}/>
+  </button>{canPlay && <button type="button" className="outline-play" aria-label={`Lire la vidéo ${label}`} title={`Lire ${label}`} onClick={event => play(object, event.currentTarget)}><Icon name="play" size={16}/></button>}</li>;
+});
+
+function bodyOf(operation: BoardOperation): OperationBody {
+  switch (operation.kind) {
+    case 'create': return { kind: operation.kind, object: operation.object };
+    case 'update': return { kind: operation.kind, objectId: operation.objectId, patch: operation.patch,
+      ...(operation.expectedText !== undefined ? { expectedText: operation.expectedText } : {}),
+      ...(operation.expectedDocumentRevision !== undefined ? { expectedDocumentRevision: operation.expectedDocumentRevision } : {}),
+      ...(operation.expectedImageAlt !== undefined ? { expectedImageAlt: operation.expectedImageAlt } : {}),
+      ...(operation.expectedTags !== undefined ? { expectedTags: operation.expectedTags } : {}),
+      ...(operation.expectedCardDates !== undefined ? { expectedCardDates: operation.expectedCardDates } : {}),
+      ...(operation.expectedCardDetails !== undefined ? { expectedCardDetails: operation.expectedCardDetails } : {}),
+      ...(operation.expectedFrameLayout !== undefined ? { expectedFrameLayout: operation.expectedFrameLayout } : {}),
+      ...(operation.expectedDiagramMove !== undefined ? { expectedDiagramMove: operation.expectedDiagramMove } : {}),
+      ...(operation.expectedPrototypeTargetId !== undefined ? { expectedPrototypeTargetId: operation.expectedPrototypeTargetId } : {}),
+      ...(operation.expectedTableFields !== undefined ? { expectedTableFields: operation.expectedTableFields } : {}) };
+    case 'delete': return { kind: operation.kind, objectId: operation.objectId };
+  }
+}
+
+function invertOperation(operation: BoardOperation, previous: BoardObject | undefined, styleBackground?: BoardBackground): OperationBody | null {
+  if (operation.kind === 'create') return { kind: 'delete', objectId: operation.object.id };
+  if (!previous) return null;
+  if (operation.kind === 'delete') return { kind: 'create', object: previous };
+  if (operation.expectedDocumentRevision !== undefined) {
+    if (typeof operation.expectedText !== 'string' || typeof operation.patch.text !== 'string') return null;
+    return { kind: 'update', objectId: operation.objectId, patch: { text: operation.expectedText },
+      expectedText: operation.patch.text, expectedDocumentRevision: operation.expectedDocumentRevision };
+  }
+  if (operation.expectedDiagramMove) {
+    const { frameId, observedRevision, x, y } = operation.expectedDiagramMove;
+    if (operation.patch.x === undefined || operation.patch.y === undefined) return null;
+    return { kind: 'update', objectId: operation.objectId, patch: { x, y },
+      expectedDiagramMove: { frameId, observedRevision, x: operation.patch.x, y: operation.patch.y } };
+  }
+  if (operation.expectedTableFields) {
+    const { generation, fields, rowLayout } = operation.expectedTableFields;
+    return { kind: 'update', objectId: operation.objectId, patch: { text: operation.expectedText ?? '', tableFields: fields,
+      ...(Object.hasOwn(operation.patch, 'tableRowLayout') && { tableRowLayout: rowLayout ?? null }) },
+      expectedText: operation.patch.text, expectedTableFields: { generation, fields: operation.patch.tableFields ?? null,
+        ...(operation.patch.tableRowLayout && { rowLayout: operation.patch.tableRowLayout }) } };
+  }
+  const defaults: Partial<BoardObject> = {
+    text: '', color: '#bde9e1', fill: isShape(previous) ? '#ffffff' : '#bde9e1', stroke: previous.color ?? '#8065e9',
+    fontSize: defaultFontSize(previous), rotation: 0, layer: 0, groupId: null, locked: false, shape: shapeOf(previous), opacity: 1,
+    strokeWidth: isShape(previous) ? 1.8 : 2.5, textColor: defaultTextColor(previous),
+    fontWeight: 'normal', fontStyle: 'normal', textAlign: 'left',
+    linkUrl: null, cardAssigneeId: null, tags: [], frameParentId: null, prototypeTargetId: null,
+    ...defaultCardFields,
+    ...(isConnectionLine(previous) && connectionStyle(previous)),
+    ...(styleBackground === undefined ? null : copyBoardObjectStyle(previous, styleBackground)),
+  };
+  const patch = {} as Extract<BoardOperation, { kind: 'update' }>['patch'];
+  for (const key of Object.keys(operation.patch) as Array<keyof BoardObject & keyof typeof patch>) {
+    let value = previous[key] ?? defaults[key];
+    if (key === 'text' && operation.expectedText !== undefined) value = operation.expectedText ?? '';
+    if (key === 'imageAlt' && operation.expectedImageAlt !== undefined) value = operation.expectedImageAlt;
+    if (key === 'tags' && operation.expectedTags !== undefined) value = operation.expectedTags;
+    if ((key === 'cardStartDate' || key === 'cardDueDate') && operation.expectedCardDates) value = operation.expectedCardDates[key];
+    if ((key === 'cardDescription' || key === 'cardEstimate') && operation.expectedCardDetails) value = operation.expectedCardDetails[key];
+    if (value !== undefined) Object.assign(patch, { [key]: value });
+  }
+  return { kind: 'update', objectId: operation.objectId, patch,
+    ...(operation.expectedText !== undefined ? { expectedText: operation.patch.text } : {}),
+    ...(operation.expectedImageAlt !== undefined ? { expectedImageAlt: operation.patch.imageAlt ?? null } : {}),
+    ...(operation.expectedTags !== undefined ? { expectedTags: operation.patch.tags } : {}),
+    ...(operation.expectedCardDates ? { expectedCardDates: cardDates({ ...operation.expectedCardDates, ...operation.patch }) } : {}),
+    ...(operation.expectedCardDetails ? { expectedCardDetails: {
+      ...(operation.patch.cardDescription !== undefined ? { cardDescription: operation.patch.cardDescription } : {}),
+      ...(operation.patch.cardEstimate !== undefined ? { cardEstimate: operation.patch.cardEstimate } : {}),
+    } } : {}),
+    ...(operation.expectedFrameLayout ? { expectedFrameLayout: {
+      x: operation.patch.x ?? previous.x, y: operation.patch.y ?? previous.y,
+      parentId: operation.patch.frameParentId !== undefined ? operation.patch.frameParentId : previous.frameParentId ?? null,
+    } } : {}),
+    ...(operation.expectedPrototypeTargetId !== undefined ? { expectedPrototypeTargetId: operation.patch.prototypeTargetId ?? null } : {}) };
+}
+
+function historyForCreationBatch(entry: HistoryEntry, operations: BoardOperation[], lastRevision: number): HistoryEntry {
+  const undo: OperationBody[] = [];
+  for (const [index, operation] of operations.entries()) {
+    if (operation.kind !== 'create') return entry;
+    undo.push({ kind: 'delete', objectId: operation.object.id, expectedCreatedRevision: lastRevision - operations.length + index + 1 });
+  }
+  return { ...entry, redo: operations.map(bodyOf), undo: undo.reverse(), afterRevision: lastRevision };
+}
+
+function newOperation(body: OperationBody): BoardOperation {
+  return { id: crypto.randomUUID(), ...body };
+}
+
+function confirmsSingleOperation(operation: BoardOperation, previous?: BoardObject) {
+  if (operation.kind === 'create') return isCardDependency(operation.object) || isCardMirror(operation.object);
+  if (operation.kind === 'delete') return isCardDependency(previous) || isCard(previous) || previous?.type === 'frame';
+  return operation.patch.cardAssigneeId !== undefined || operation.expectedTags !== undefined
+    || operation.expectedText !== undefined || operation.expectedImageAlt !== undefined || operation.expectedCardDates !== undefined || operation.expectedCardDetails !== undefined
+    || isDiagramMove(operation)
+    || (previous?.type === 'frame' && Object.keys(operation.patch).some(key => ['x', 'y', 'w', 'h', 'rotation', 'groupId'].includes(key)));
+}
+
+function replayOperation(body: OperationBody, members: Member[]): BoardOperation {
+  if (body.kind === 'create' && body.object.cardAssigneeId && !members.some(member => member.userId === body.object.cardAssigneeId)) {
+    return newOperation({ ...body, object: stripCardAssignee(body.object) });
+  }
+  if (body.kind === 'update' && body.patch.cardAssigneeId && !members.some(member => member.userId === body.patch.cardAssigneeId)) {
+    return newOperation({ ...body, patch: { ...body.patch, cardAssigneeId: null } });
+  }
+  return newOperation(body);
+}
+
+function demoObjects(): BoardObject[] {
+  const frames = [
+    { x: 92, text: '01  À explorer', fill: '#eff9f6' },
+    { x: 365, text: '02  À décider', fill: '#faf5e9' },
+    { x: 638, text: '03  À lancer', fill: '#f2effb' },
+  ].map(frame => ({ id: crypto.randomUUID(), type: 'frame' as const, y: 201, w: 250, h: 340, ...frame }));
+  const notes = [
+    { x: 114, y: 246, text: 'Cartographier les premiers pas d’un nouveau membre', fill: '#bde9e1' },
+    { x: 148, y: 386, text: 'Tester la prise en main à deux', fill: '#cbdcfa' },
+    { x: 388, y: 250, text: 'Retenir un seul parcours prioritaire', fill: '#f9e1a9' },
+    { x: 431, y: 389, text: 'Définir comment mesurer le succès', fill: '#f5c8d3' },
+    { x: 664, y: 249, text: 'Préparer l’atelier de vendredi', fill: '#d8d2fc' },
+  ].map(note => ({ id: crypto.randomUUID(), type: 'sticky' as const, w: 165, h: 112, color: note.fill, fontSize: 16, ...note }));
+  return [
+    { id: crypto.randomUUID(), type: 'text', x: 94, y: 105, w: 600, h: 48, text: 'Lancement du parcours d’accueil', fontSize: 33, color: '#1d2c36' },
+    { id: crypto.randomUUID(), type: 'text', x: 97, y: 156, w: 590, h: 33, text: 'Atelier produit · Parcours des nouveaux membres', fontSize: 15, color: '#586776' },
+    ...frames,
+    ...notes,
+  ];
+}
+
+function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoard, linkedObject, linkedComment, linkedPrototypeId, linkedReplayId, onReplayClosed, inbox, seedDemo, finishDemo, logout, onSessionEnded, loggingOut, logoutPending, registerLeaveGuard, onOrganizationVerificationRequired }: { initialSnapshot: Snapshot; canvasModule: CanvasModule; user: User; openLibrary: () => void; openBoard: (id: string, commentId?: string, objectId?: string) => boolean; linkedObject: ObjectLink; linkedComment: CommentLink; linkedPrototypeId: string | null; linkedReplayId: string | null; onReplayClosed: () => void; inbox: InboxControls; seedDemo: boolean; finishDemo: () => void; logout: (onStarted?: () => void) => Promise<void>; onSessionEnded: () => void; loggingOut: boolean; logoutPending: { readonly current: boolean }; registerLeaveGuard: (guard: () => boolean) => () => void;
+  onOrganizationVerificationRequired: (boardId: string, accountId: string) => void }) {
+  const { default: Canvas, renderBoardImage } = canvasModule;
+  const { board: initialBoard } = initialSnapshot;
+  const [board, setBoard] = useState(initialBoard);
+  const [members, setMembers] = useState(initialSnapshot.members);
+  const [comments, setComments] = useState(initialSnapshot.comments);
+  const [presentationCommentResult, setPresentationCommentResult] = useState<PresentationCommentResult>();
+  const presentationCommentAttempt = useRef<PresentationCommentAttempt | undefined>(undefined);
+  const livePresentationCommentScope = useRef<string | undefined>(undefined);
+  const livePresentationCanComment = useRef(false);
+  const [presentationCommentViewEpoch, setPresentationCommentViewEpoch] = useState(0);
+  const discardPresentationCommentAttempt = useCallback((resetView = false) => {
+    if (resetView || presentationCommentAttempt.current) setPresentationCommentViewEpoch(value => value + 1);
+    presentationCommentAttempt.current = undefined;
+  }, []);
+  const discardPresentationCommentContext = useCallback(() => {
+    livePresentationCommentScope.current = undefined;
+    discardPresentationCommentAttempt();
+  }, [discardPresentationCommentAttempt]);
+
+  const [scene, setScene] = useState<BoardScene>(() => ({ objects: initialSnapshot.objects }));
+  const { objects } = scene;
+  const [collapsedMindMapBranches, setCollapsedMindMapBranches] = useState<ReadonlySet<string>>(() => new Set());
+  const mindMapView = useMemo(() => projectMindMapView(objects, collapsedMindMapBranches), [objects, collapsedMindMapBranches]);
+  const [presentationFrames, setPresentationFrames] = useState(() => initialSnapshot.objects.filter(object => object.type === 'frame'));
+  const [presentationSequence, setPresentationSequence] = useState<PresentationSequence>();
+  const [sequenceRefresh, setSequenceRefresh] = useState(0);
+  const [sequenceError, setSequenceError] = useState('');
+  const sequenceRead = useRef(0);
+  const [peers, setPeers] = useState<Presence[]>([]);
+  const [following, setFollowing] = useState<BoardParticipant | null>(null);
+  const [focusOffer, setFocusOffer] = useState<BoardParticipant | null>(null);
+  const [reactions, setReactions] = useState<TimedReaction[]>([]);
+  const [reactionError, setReactionError] = useState('');
+  const [privateRoundActive, setPrivateRoundActive] = useState(Boolean(initialSnapshot.privateRoundActive));
+  const [workshopTimer, setWorkshopTimer] = useState<WorkshopLiveDeadline | null>(null);
+  const [breakoutSession, setBreakoutSession] = useState<BreakoutSession | null>(null);
+  const liveBreakoutSession = useRef<BreakoutSession | null>(null);
+  const [breakoutError, setBreakoutError] = useState('');
+  const breakoutOrigin = useRef<HTMLButtonElement | null>(null);
+  const focusedBreakout = useRef<string | null>(null);
+  const breakoutNavigation = useRef(false);
+  const [privateWorkshopRevision, setPrivateWorkshopRevision] = useState(0);
+  const [accessRequestRevision, setAccessRequestRevision] = useState(0);
+  const [revision, setRevision] = useState(initialSnapshot.revision);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [processingFiles, setProcessingFiles] = useState(0);
+  const [status, setStatus] = useState<LocaleStatus>('connecting');
+  const [renewingSession, setRenewingSession] = useState(false);
+  const [contentReady, setContentReady] = useState(false);
+  const [editingReady, setEditingReady] = useState(false);
+  const [recoveringDrafts, setRecoveringDrafts] = useState(false);
+  const [accessLost, setAccessLost] = useState(false);
+  const organizationProofDeadline = useRef<{ monotonic: number; wall: number } | undefined>(undefined);
+  const checkOrganizationProof = useRef<() => boolean>(() => true);
+  const [tool, setTool] = useState<Tool>('select');
+  const [shape, setShape] = useState<ShapeKind>('rounded-rectangle');
+  const [color, setColor] = useState(swatches[0].value);
+  const [brushPresets, setBrushPresets] = useState(() => readBrushPresets(user.id));
+  const [assistedDrawing, setAssistedDrawing] = useState(false);
+  const [nodeToEdit, setNodeToEdit] = useState<string | null>(null);
+  const laserOverlay = useRef<LaserOverlay>({ trails: [] });
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [styleClipboard, setStyleClipboard] = useState<{ style: BoardObjectStyle; scope: string; epoch: number } | null>(null);
+  const [panel, setPanel] = useState<Panel | null>(() => window.matchMedia('(min-width: 840px)').matches ? 'outline' : null);
+  const [dialog, setDialog] = useState<DialogMode | null>(linkedReplayId ? 'shared-replay' : linkedPrototypeId ? 'prototype' : null);
+  const expandedGridId = useRef<string | null>(null);
+  const tableFieldWatch = useRef<{ objectId: string; applied: boolean } | null>(null);
+  const [tableFieldReload, reloadTableFields] = useState(0);
+  const [selectedFields, setSelectedFields] = useState<{ objectId: string; state: TableFieldState } | null>(null);
+  const [syncedPrefill, setSyncedPrefill] = useState<string>();
+  const [syncedMarker, setSyncedMarker] = useState<{ text: string; role: Role; objectId: string }>();
+  const [syncedNavigation, setSyncedNavigation] = useState<{ objectId: string; role: Role }>();
+  const syncedActionOrigin = useRef<HTMLButtonElement | null>(null);
+  const syncedActionAnchor = useRef<{ objectId: string } | null>(null);
+  const closeSyncedAction = useCallback((objectId?: string) => {
+    if (!syncedActionAnchor.current || (objectId !== undefined && syncedActionAnchor.current.objectId !== objectId)) return;
+    syncedActionAnchor.current = null;
+    setSyncedMarker(undefined);
+    setSyncedNavigation(undefined);
+    setDialog(current => current === 'synced-marker' || current === 'synced-navigation' ? null : current);
+  }, []);
+  const [prototypeStart, setPrototypeStart] = useState(linkedPrototypeId ?? undefined);
+  const viewedPrototypeLink = useRef(linkedPrototypeId);
+  useEffect(() => {
+    const previous = viewedPrototypeLink.current;
+    viewedPrototypeLink.current = linkedPrototypeId;
+    if (linkedPrototypeId) {
+      setPrototypeStart(linkedPrototypeId);
+      setDialog('prototype');
+    } else if (previous) setDialog(current => current === 'prototype' ? null : current);
+  }, [linkedPrototypeId]);
+  useEffect(() => {
+    if (linkedReplayId) setDialog('shared-replay');
+    else setDialog(current => current === 'shared-replay' ? null : current);
+  }, [linkedReplayId]);
+  const [excelImportModule, excelImportLoadError] = useBoardModule(dialog === 'excel-grid' && !accessLost && !loggingOut, loadExcelGridImport);
+  const ExcelGridImport = excelImportModule?.default;
+  const [wordImportModule, wordImportLoadError] = useBoardModule(dialog === 'word-document' && !accessLost && !loggingOut, loadWordDocumentImport);
+  const WordDocumentImport = wordImportModule?.default;
+  const wordImportOrigin = useRef<HTMLButtonElement | null>(null);
+  const [wordImportSaving, setWordImportSaving] = useState(false);
+  const [versionModule, versionLoadError] = useBoardModule(!accessLost && !loggingOut
+    && (dialog === 'preview-version' && board.role === 'owner' || dialog === 'shared-replay' && !!linkedReplayId), loadVersionPreview);
+  const VersionPreview = versionModule?.default;
+  const [prototypeModule, prototypeLoadError] = useBoardModule(dialog === 'prototype', loadPrototypePlayer);
+  const PrototypePlayer = prototypeModule?.default;
+  const [sequenceEditorModule, sequenceEditorLoadError] = useBoardModule(dialog === 'presentation-sequence', loadPresentationSequenceEditor);
+  const PresentationSequenceEditor = sequenceEditorModule?.default;
+  const [boardCallOpen, setBoardCallOpen] = useState(false);
+  const [boardCallStatus, setBoardCallStatus] = useState<BoardCallStatus>();
+  const [boardCallModule, boardCallLoadError] = useBoardModule(boardCallOpen, loadBoardCall);
+  const BoardCallPanel = boardCallModule?.default;
+  const [recordingOpen, setRecordingOpen] = useState(false);
+  const [recordingModule, recordingLoadError] = useBoardModule(recordingOpen, loadBoardRecording);
+  const BoardRecordingPanel = recordingModule?.default;
+  const [attachmentsModule, attachmentsLoadError] = useBoardModule(dialog === 'attachments', loadBoardAttachments);
+  const BoardAttachments = attachmentsModule?.default;
+  const [attachmentsRevision, setAttachmentsRevision] = useState(0);
+  const [publishingPdfPages, setPublishingPdfPages] = useState(false);
+  const pdfPageAttempts = useRef<AttachmentPageAttempts>(new Map());
+  const [placedPdfFrame, setPlacedPdfFrame] = useState<{ id: string; revision: number }>();
+  const [attachmentTarget, setAttachmentTarget] = useState<string>();
+  const attachmentOrigin = useRef<HTMLElement | null>(null);
+  const [timelineModule, timelineLoadError] = useBoardModule(dialog === 'timeline', loadTimeline);
+  const [accessibilityModule, accessibilityLoadError] = useBoardModule(dialog === 'accessibility' && !accessLost && !loggingOut, loadBoardAccessibility);
+  const BoardAccessibility = accessibilityModule?.default;
+  const accessibilityOrigin = useRef<HTMLElement | null>(null);
+  const [stickyBatchModule, stickyBatchLoadError] = useBoardModule(dialog === 'sticky-batch' && !accessLost && !loggingOut, loadStickyBatch);
+  const StickyBatch = stickyBatchModule?.default;
+  const stickyBatchTrigger = useRef<HTMLButtonElement | null>(null);
+  const [boardMermaidModule, boardMermaidLoadError] = useBoardModule(dialog === 'board-mermaid', loadMermaidImport);
+  const [orgChartModule, orgChartLoadError] = useBoardModule(dialog === 'org-chart', loadOrgChartImport);
+  const boardDiagramDialog = dialog === 'board-mermaid' || dialog === 'org-chart';
+  const boardDiagramModule = dialog === 'org-chart' ? orgChartModule : boardMermaidModule;
+  const BoardDiagramImport = boardDiagramModule?.default;
+  const boardDiagramLoadError = dialog === 'org-chart' ? orgChartLoadError : boardMermaidLoadError;
+  const [boardDiagramBusy, setBoardDiagramBusy] = useState(false);
+  const boardDiagramOrigin = useRef<HTMLElement | null>(null);
+  const wireframeTrigger = useRef<HTMLButtonElement | null>(null);
+  const [wireframeError, setWireframeError] = useState('');
+  const [noteClusterModule, noteClusterLoadError] = useBoardModule(dialog === 'note-cluster', loadNoteCluster);
+  const NoteClusterDialog = noteClusterModule?.default;
+  const [noteClusterIds, setNoteClusterIds] = useState<string[]>([]);
+  const [noteSummary, setNoteSummary] = useState<NoteSummaryBinding>();
+  const noteSummaryOrigin = useRef<HTMLElement | null>(null);
+  const [noteSummaryModule, noteSummaryLoadError] = useBoardModule(dialog === 'note-summary', loadNoteSummary);
+  const NoteSummaryDialog = noteSummaryModule?.default;
+  const [placedNoteCluster, setPlacedNoteCluster] = useState<NoteClusterReceipt>();
+  const noteClusterOrigin = useRef<HTMLElement | null>(null);
+  const noteClusterPreviewBinding = useRef<{ requestId: string; draftScope: string; endpoint: NoteClusterEndpoint }>(undefined);
+  const noteClusterWriting = useRef(false);
+  const [noteClusterBusy, setNoteClusterBusy] = useState(false);
+  const noteClusterRetry = useRef<{ previousRequestId: string; direction: NoteClusterDirection; requestId: string; endpoint: NoteClusterEndpoint }>(undefined);
+  const [noteClusterConflict, setNoteClusterConflict] = useState<{ entry: HistoryEntry; direction: NoteClusterDirection; message: string }>();
+  const [milestoneRevision, setMilestoneRevision] = useState(0);
+  const milestoneReadEpoch = useRef(0);
+  const knownMilestones = useRef<TimelineMilestoneState | undefined>(undefined);
+  const [allowVisitorLinks, setAllowVisitorLinks] = useState(Boolean(initialSnapshot.visitorLinks));
+  const [allowLiveBoardEmbeds, setAllowLiveBoardEmbeds] = useState(Boolean(initialSnapshot.liveBoardEmbeds));
+  const [allowBoardNoteGrants, setAllowBoardNoteGrants] = useState(Boolean(initialSnapshot.boardNoteGrants));
+  const [allowActivityAudience, setAllowActivityAudience] = useState(Boolean(initialSnapshot.activityAudience));
+  const [cardTableModule, cardTableLoadError] = useBoardModule(dialog === 'card-table', loadCardTable);
+  const [tableCardId, setTableCardId] = useState<string>();
+  const [stageModule, stageLoadError] = useBoardModule(dialog === 'frame-stage' && board.role === 'owner', loadFrameStage);
+  const [stageFrameId, setStageFrameId] = useState<string>();
+  const stageOrigin = useRef<HTMLElement | null>(null);
+  const stageDrafts = useRef<FrameStageDrafts>(new Map());
+  const [appearanceModule, appearanceLoadError] = useBoardModule(dialog === 'appearance', loadBoardAppearance);
+  const [coverModule, coverLoadError] = useBoardModule(dialog === 'cover' && board.role === 'owner', loadBoardCover);
+  const [liveEmbedModule, liveEmbedLoadError] = useBoardModule(dialog === 'live-embed' && board.role === 'owner', loadLiveBoardEmbed);
+  const LiveBoardEmbedControls = liveEmbedModule?.LiveBoardEmbedControls;
+  const [coverPublishing, setCoverPublishing] = useState(false);
+  const [coverDraft, setCoverDraft] = useState<CoverDraft>();
+  const [coverRegion, setCoverRegion] = useState<BoardCoverRegion>();
+  const [coverAreaMode, setCoverAreaMode] = useState<'pick' | 'preview' | null>(null);
+  const coverPicking = coverAreaMode === 'pick';
+  const coverPickingRef = useRef(coverPicking);
+  coverPickingRef.current = coverPicking;
+  const coverChanges = useRef(0);
+  const classificationChanges = useRef(0);
+  const [classificationRevision, setClassificationRevision] = useState(0);
+  const [spaceMoveModule, spaceMoveLoadError] = useBoardModule(dialog === 'space-move' && board.role === 'owner', loadBoardSpaceMove);
+  const [movingBoardSpace, setMovingBoardSpace] = useState(false);
+  const BoardSpaceMove = spaceMoveModule?.default;
+  const spaceMovePath = `/boards/${encodeURIComponent(initialBoard.id)}/space-move`;
+  const loadSpaceMove = useCallback((signal: AbortSignal) => request<BoardSpaceMoveOptions>(spaceMovePath, 'GET', undefined, signal,
+    { 'X-MonApp-Account': user.id }), [spaceMovePath, user.id]);
+  const previewSpaceMove = useCallback((input: { destinationSpaceId: string; draftScope: string }, signal: AbortSignal) =>
+    request<{ preview: BoardSpaceMovePreview }>(`${spaceMovePath}/preview`, 'POST', input, signal, { 'X-MonApp-Account': user.id }),
+  [spaceMovePath, user.id]);
+  const moveBoardSpace = useCallback((input: { destinationSpaceId: string; draftScope: string; previewToken: string }, signal: AbortSignal) =>
+    request<BoardSpaceMoveResult>(spaceMovePath, 'POST', input, signal, { 'X-MonApp-Account': user.id }), [spaceMovePath, user.id]);
+  const [classificationModule, classificationLoadError] = useBoardModule(dialog === 'classification' && Boolean(board.organizationId), loadBoardClassificationDialog);
+  const [classificationSaving, setClassificationSaving] = useState(false);
+  const classificationPath = `/boards/${encodeURIComponent(initialBoard.id)}/classification`;
+  const loadBoardClassification = useCallback(async (signal: AbortSignal) => {
+    return request<BoardClassificationView>(classificationPath, 'GET', undefined, signal, { 'X-MonApp-Account': user.id });
+  }, [classificationPath, user.id]);
+  const [roomChatModule, roomChatLoadError] = useBoardModule(panel === 'discussion' && !accessLost && !loggingOut, loadRoomChat);
+  const [workshopModule, workshopLoadError] = useBoardModule(panel === 'workshop' && !accessLost && !loggingOut, loadBoardWorkshop);
+  const [breakoutModule, breakoutLoadError] = useBoardModule(dialog === 'breakouts' && !accessLost && !loggingOut, loadBreakoutFrames);
+  const [codeModule, codeLoadError] = useBoardModule(dialog === 'code-block', loadCodeBlockEditor);
+  const [documentModule, documentLoadError] = useBoardModule(dialog === 'document', loadBoardDocument);
+  const [chartModule, chartLoadError] = useBoardModule(dialog === 'chart' || dialog === 'chart-from-grid', loadBoardChart);
+  const [commentPreferencesModule, commentPreferencesLoadError] = useBoardModule(dialog === 'comment-preferences', loadCommentPreferences);
+  const [formatId, setFormatId] = useState<string>();
+  const formatOrigin = useRef<HTMLElement | null>(null);
+  const documentEditIdentity = useRef<{ id: string; incarnation: object } | undefined>(undefined);
+  const documentSuggestionsRead = useRef<{ id: string; notify: () => void } | null>(null);
+  const [documentSuggestionBusy, setDocumentSuggestionBusy] = useState(false);
+  const TimelineView = timelineModule?.default;
+  const CardTableView = cardTableModule?.default;
+  const StageView = stageModule?.default;
+  const AppearanceView = appearanceModule?.default;
+  const CoverDialog = coverModule?.default;
+  const BoardClassificationDialog = classificationModule?.default;
+  const CoverPicker = coverModule?.BoardCoverPicker;
+  const RoomChatPanel = roomChatModule?.default;
+  const BoardWorkshop = workshopModule?.default;
+  const BreakoutFrames = breakoutModule?.default;
+  const [activityResultAttempts] = useState<ActivityResultAttemptCache>(() => new Map());
+  const CodeEditor = codeModule?.default;
+  const DocumentEditor = documentModule?.default;
+  const ChartEditor = chartModule?.default;
+  const ChartFromGrid = chartModule?.ChartFromGrid;
+  const CommentPreferences = commentPreferencesModule?.default;
+  const [menu, setMenu] = useState(false);
+  const [grid, setGrid] = useState(() => readGridPreferences(user.id));
+  const lastVisibleGrid = useRef<Exclude<GridPreferences['style'], 'none'>>(grid.style === 'lines' ? 'lines' : 'dots');
+  const backgroundChanges = useRef(0);
+  const [showCursors, setShowCursors] = useState(true);
+  const [showMinimap, setShowMinimap] = useState(false);
+  const [showShapeDimensions, setShowShapeDimensions] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const [exportingPptx, setExportingPptx] = useState(false);
+  const [exportingDocumentPdf, setExportingDocumentPdf] = useState(false);
+  const [documentPdfFailure, setDocumentPdfFailure] = useState('');
+  const documentPdfExport = useRef<AbortController | null>(null);
+  const pptxExport = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    pptxExport.current?.abort();
+    pptxExport.current = null;
+  }, []);
+  const [zoomPercent, setZoomPercent] = useState(100);
+  const displayZoom = useCallback((zoom: number) => setZoomPercent(Math.round(zoom * 100)), []);
+  const [startView, setStartView] = useState<BoardView | null>(initialSnapshot.startView ?? null);
+  const [cameraCommand, setCameraCommand] = useState<CameraCommand | undefined>(() =>
+    initialSnapshot.startView && !linkedObject && !linkedComment ? { action: 'start', view: initialSnapshot.startView, token: 0 } : undefined);
+  const [presentationOpen, setPresenting] = useState(false);
+  const diagramPresentation = useRef({ local: false, shared: false, offerId: null as string | null });
+  const [sharedPresentation, setSharedPresentation] = useState<SharedPresentation | null>(null);
+  const [sharedMode, setSharedMode] = useState<string | null>(null);
+  const sharedCanvas = Boolean(sharedMode && sharedPresentation?.id === sharedMode && sharedPresentation.canvas);
+  const presenting = presentationOpen && !sharedCanvas;
+  const canvasMode = useRef(false);
+  const [dismissedPresentation, setDismissedPresentation] = useState<string | null>(null);
+  const [presentationOffer, setPresentationOffer] = useState<SharedPresentationOffer | null>(null);
+  const [handoffTarget, setHandoffTarget] = useState('');
+  const [handoffPendingSession, setHandoffPendingSession] = useState<string | null>(null);
+  const handoffCommand = useRef<{ sessionId: string; expecting: boolean } | null>(null);
+  const sharingIntent = useRef(false);
+  const handoffIntent = useRef(false);
+  const handoffOrigin = useRef<HTMLButtonElement | null>(null);
+  const [notice, setNotice] = useState('');
+  const [undoHistory, setUndoHistory] = useState<HistoryEntry[]>([]);
+  const recoveryAttempts = useRef(new Map<string, RecoveryAttempt>());
+  const [redoHistory, setRedoHistory] = useState<HistoryEntry[]>([]);
+  const [outlineSearch, setOutlineSearch] = useState('');
+  const [outlinePage, setOutlinePage] = useState(1);
+  const [outlineFilters, showOutlineFilters] = useState(false);
+  const [outlineType, setOutlineType] = useState<TextSearchType>('all');
+  const [outlineCase, setOutlineCase] = useState(false);
+  const [outlineWholeWord, setOutlineWholeWord] = useState(false);
+  const [outlineTag, setOutlineTag] = useState('');
+  const [replaceVisible, showReplace] = useState(false);
+  const [replacement, setReplacement] = useState('');
+  const [searchRequest, setSearchRequest] = useState(0);
+  const [objectLinkId, setObjectLinkId] = useState<string | null>(null);
+  const [noteFrameId, setNoteFrameId] = useState<string | null>(null);
+  const presenterNotesTrigger = useRef<HTMLButtonElement | null>(null);
+  const presenterDrafts = useRef<PresenterNoteDrafts>(new Map());
+  const [selectedVersion, setSelectedVersion] = useState<BoardVersion>();
+  const versionPreviewButton = useRef<HTMLButtonElement | null>(null);
+  const boardOptionsButton = useRef<HTMLButtonElement | null>(null);
+  const closeRecording = useCallback(() => {
+    setRecordingOpen(false);
+    boardOptionsButton.current?.focus();
+  }, []);
+  const [versionListRevision, setVersionListRevision] = useState(0);
+  const [commentsOnlySelection, setCommentsOnlySelection] = useState(false);
+  const [commentFollowsRevision, setCommentFollowsRevision] = useState(0);
+  const [roomChatRevision, setRoomChatRevision] = useState(0);
+  const [roomChatUnread, setRoomChatUnread] = useState(false);
+  const roomChatActive = useRef(false);
+  const roomChatTrigger = useRef<HTMLButtonElement>(null);
+  const roomChatHeading = useRef<HTMLHeadingElement>(null);
+  const roomChatDraft = useRef<RoomChatDraft>({ text: '', id: null });
+  const readRoomChat = useCallback(() => setRoomChatUnread(false), []);
+  useLayoutEffect(() => {
+    roomChatActive.current = panel === 'discussion' && !accessLost && !loggingOut;
+    if (roomChatActive.current) roomChatHeading.current?.focus({ preventScroll: true });
+    if (accessLost || loggingOut) roomChatDraft.current = { text: '', id: null };
+  }, [accessLost, loggingOut, panel]);
+  const socket = useRef<WebSocket | null>(null);
+  const boardCallTrigger = useRef<HTMLButtonElement>(null);
+  const boardCallObserver = useRef<(message: BoardCallEvent) => void>(undefined);
+  const boardCallId = useRef<string | null>(null);
+  const boardCallIntent = useRef(false);
+
+  const observeBoardCall = useCallback((observe: (message: BoardCallEvent) => void) => {
+    boardCallObserver.current = observe;
+    return () => { if (boardCallObserver.current === observe) boardCallObserver.current = undefined; };
+  }, []);
+
+  const sendBoardCall = useCallback((action: BoardCallAction) => {
+    if (action.type === 'call-leave') {
+      boardCallIntent.current = false;
+      boardCallId.current = null;
+    }
+    const connection = socket.current;
+    if (!connection || connection.readyState !== WebSocket.OPEN) return false;
+    if (action.type === 'call-start' || action.type === 'call-join') boardCallIntent.current = true;
+    connection.send(JSON.stringify(action));
+    return true;
+  }, []);
+
+  const dismissBoardCall = useCallback(() => {
+    boardCallIntent.current = false;
+    if (boardCallId.current) sendBoardCall({ type: 'call-leave', callId: boardCallId.current });
+    setBoardCallOpen(false);
+  }, [sendBoardCall]);
+
+  const cancelBoardCallJoin = useCallback(() => {
+    if (!boardCallId.current) boardCallIntent.current = false;
+  }, []);
+
+  useLayoutEffect(() => {
+    if (loggingOut || accessLost) dismissBoardCall();
+  }, [accessLost, dismissBoardCall, loggingOut]);
+
+  const imageInput = useRef<HTMLInputElement>(null);
+  const csvInput = useRef<HTMLInputElement>(null);
+  const replaceImage = useRef<BoardObject | null>(null);
+  const presentationButton = useRef<HTMLButtonElement>(null);
+  const outlineSearchInput = useRef<HTMLInputElement>(null);
+  const openedComment = useRef<CommentLink>(null);
+  const propertyHeading = useRef<HTMLHeadingElement>(null);
+  const previousPanel = useRef<Panel | null>(null);
+  const frameCamera = useRef(0);
+  const lastPresence = useRef(0);
+  const viewCenter = useRef<BoardView>({ x: 320, y: 220, zoom: 1 });
+  const canvasArea = useRef<HTMLDivElement>(null);
+  const [diagramSession, setDiagramSession] = useState<DiagramSession | null>(null);
+  const activeDiagram = useRef<DiagramSession | null>(null);
+  const lastDiagramProjection = useRef<DiagramFrameProjection | null>(null);
+  const diagramEntry = useRef<HTMLButtonElement>(null);
+  const restoreDiagramFocus = useRef<'entry' | 'surface' | null>(null);
+  const lostAccessReturn = useRef<HTMLButtonElement>(null);
+
+  const closeDiagram = useCallback((fromControl = false) => {
+    const current = activeDiagram.current;
+    if (!current) return;
+    activeDiagram.current = null;
+    lastDiagramProjection.current = null;
+    restoreDiagramFocus.current = fromControl ? 'entry' : 'surface';
+    setDiagramSession(null);
+    if (!fromControl) setSelectedIds([]);
+    setCameraCommand(previous => ({ action: 'start', view: current.view, token: (previous?.token ?? 0) + 1 }));
+  }, []);
+  const cursorChatLayer = useRef<CursorChatLayerHandle>(null);
+  const cursorChatPrivate = useRef(Boolean(initialSnapshot.privateRoundActive));
+  const { allowed: cursorChatAllowed, draft: cursorChatDraft, messages: cursorChatMessages, open: openCursorChat,
+    close: closeCursorChat, update: updateCursorChat, submit: submitCursorChat, applyPolicy: applyCursorChatPolicy, clearMessages: clearCursorChatMessages,
+    reset: resetCursorChat, movePointer: moveCursorChatPointer, receive: receiveCursorChat } = useCursorChat(socket, viewCenter);
+  const lastViewSent = useRef<{ view: BoardView; time: number; connection: WebSocket } | null>(null);
+  const viewTimer = useRef(0);
+  const followingRef = useRef<BoardParticipant | null>(null);
+  const localNavigationAt = useRef(-Infinity);
+  const focusRequestedAt = useRef(-Infinity);
+  const reactedAt = useRef(-Infinity);
+  const reactionOrigin = useRef<HTMLElement | null>(null);
+  const fileJobs = useRef(0);
+  const sendWindow = useRef({ since: 0, count: 0 });
+  const sendTimer = useRef(0);
+  const paint = useRef(0);
+  const connectedShapeSelection = useRef<{ sourceId: string; targetId: string; scope: string | undefined }>(undefined);
+  const seeded = useRef(false);
+  const draftWarningShown = useRef(false);
+  const [sync] = useState<SyncState>(() => ({
+    objects: objectIndex(initialSnapshot.objects), objectsDirty: false, framesDirty: false,
+    positionEdits: new Set(), publishedObjects: initialSnapshot.objects,
+    publishedIndices: new Map(initialSnapshot.objects.map((object, index) => [object.id, index])),
+    revision: initialSnapshot.revision, pending: new Map(), pendingByObject: new Map(),
+    editorUnlockNeedsCommit: initialBoard.role === 'editor', awaitingCommit: new Set(), facilitatorLockShapes: false, connectedShapeActions: false,
+    diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false,
+    pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), historyOrder: 0,
+    sent: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
+    tableFieldEdits: false, tableRowFormulas: false, tableRowRelations: false, nativeTableFieldArchive: false,
+    peers: [], ready: false, readyPublished: false, terminal: false,
+  }));
+
+  const confirmRecovery = useCallback((operation: BoardOperation, afterRevision: number) => {
+    if (operation.kind !== 'create') return;
+    const attempt = recoveryAttempts.current.get(operation.id);
+    if (!attempt || attempt.committed || sync.draftScope !== attempt.scope || !sync.writeAllowed) return;
+    attempt.committed = true;
+    recoveryAttempts.current.delete(operation.id);
+    const restored: HistoryEntry = {
+      undo: [{ kind: 'delete', objectId: operation.object.id, expectedCreatedRevision: afterRevision }],
+      redo: [{ kind: 'create', object: operation.object }], atomic: false, order: attempt.order, afterRevision,
+    };
+    setUndoHistory(history => [...history, restored].sort((first, second) => first.order - second.order).slice(-50));
+    setRedoHistory([]);
+    setNotice('Objet récupéré sur le tableau.');
+  }, [sync]);
+
+  const editorRole = board.role === 'owner' || board.role === 'editor';
+  const organizationBoard = Boolean(initialBoard.organizationId);
+  const canReadBoardFiles = board.role === 'owner' || !board.classification?.restrictReplication;
+  const canReplicateContent = !accessLost && !loggingOut && !renewingSession && canReadBoardFiles && (!organizationBoard || status === 'live');
+  const background = board.background ?? defaultBoardBackground;
+  const currentEditScope = sync.draftScope;
+  useLayoutEffect(() => {
+    const attempts = pdfPageAttempts.current;
+    if (accessLost || loggingOut || !editorRole || !canReadBoardFiles) attempts.clear();
+    else if (currentEditScope) for (const [key, attempt] of attempts) {
+      if (attempt.scope !== currentEditScope) attempts.delete(key);
+    }
+  }, [accessLost, canReadBoardFiles, currentEditScope, editorRole, loggingOut]);
+  const replication = useRef({ role: board.role, restricted: Boolean(board.classification?.restrictReplication),
+    connected: false, revoked: false, renewingSession: false, allowed: canReplicateContent, epoch: 0 });
+  const tableViewAccess = useRef<AbortController | null>(null);
+  const setReplicationAllowed = useCallback((allowed: boolean) => {
+    if (replication.current.allowed === allowed) return;
+    replication.current.allowed = allowed;
+    if (!allowed) {
+      replication.current.epoch++;
+      pptxExport.current?.abort();
+      documentPdfExport.current?.abort();
+      tableViewAccess.current?.abort();
+      tableViewAccess.current = null;
+    }
+  }, []);
+  const protectTableViewAccess = useCallback((signal: AbortSignal) => {
+    if (!replication.current.allowed) return AbortSignal.abort();
+    tableViewAccess.current ??= new AbortController();
+    return AbortSignal.any([signal, tableViewAccess.current.signal]);
+  }, []);
+  const hasReplicationAccess = useCallback(() => {
+    const { role, restricted, connected, revoked, renewingSession } = replication.current;
+    return !revoked && !renewingSession && (!organizationBoard || (connected && (!restricted || role === 'owner')));
+  }, [organizationBoard]);
+  const updateReplicationAccess = useCallback((change: Partial<Pick<typeof replication.current, 'role' | 'restricted' | 'connected' | 'revoked' | 'renewingSession'>>) => {
+    Object.assign(replication.current, change);
+    if (!hasReplicationAccess()) setReplicationAllowed(false);
+  }, [hasReplicationAccess, setReplicationAllowed]);
+  // A server event can revoke access before React commits the corresponding controls.
+  useLayoutEffect(() => {
+    setReplicationAllowed(canReplicateContent && hasReplicationAccess());
+    if (styleClipboard && (!editorRole || status !== 'live' || !replication.current.allowed || !sync.writeAllowed
+      || styleClipboard.scope !== sync.draftScope || styleClipboard.epoch !== replication.current.epoch)) setStyleClipboard(null);
+  });
+  useLayoutEffect(() => () => setReplicationAllowed(false), [setReplicationAllowed]);
+  const navigationFrame = !accessLost && !loggingOut && editorRole && breakoutSession?.lockNavigation && breakoutSession.frameId
+    ? presentationFrames.find(frame => frame.id === breakoutSession.frameId && frame.w > 0 && frame.h > 0) : undefined;
+  breakoutNavigation.current = Boolean(navigationFrame);
+  const canUseSharedTableView = canReplicateContent && contentReady && status === 'live'
+    && !presenting && !navigationFrame && !privateRoundActive;
+  const sharedTableViewAccess: SharedTableViewAccess | undefined = canUseSharedTableView ? {
+    canPublish: board.role === 'owner' && sync.writeAllowed && !!sync.draftScope,
+    protectAccess: protectTableViewAccess,
+    assertCurrent(writing) {
+      const { allowed, connected, revoked, renewingSession, role } = replication.current;
+      const proof = organizationProofDeadline.current;
+      if (!allowed || !connected || revoked || renewingSession || !sync.ready || sync.terminal
+        || socket.current?.readyState !== WebSocket.OPEN || cursorChatPrivate.current || breakoutNavigation.current
+        || (proof && (proof.monotonic <= performance.now() || proof.wall <= Date.now()))
+        || (writing && (role !== 'owner' || !sync.writeAllowed || !sync.draftScope))) {
+        throw new Error('Rouvrez la grille en direct pour utiliser sa vue partagée.');
+      }
+    },
+    request(objectId, generation, change, signal) {
+      const endpoint = `/boards/${encodeURIComponent(board.id)}/table-shared-view/${encodeURIComponent(objectId)}?generation=${generation}`;
+      return request<SharedTableViewState>(endpoint, change ? 'PUT' : 'GET',
+        change && { ...change, draftScope: sync.draftScope }, AbortSignal.any([signal, AbortSignal.timeout(8000)]), { 'X-MonApp-Account': user.id });
+    },
+  } : undefined;
+  const canCompareVersion = board.role === 'owner' && canReplicateContent && contentReady && status === 'live'
+    && !presenting && !navigationFrame && !privateRoundActive;
+  function hasVersionComparisonAccess() {
+    const access = replication.current;
+    const proof = organizationProofDeadline.current;
+    return canCompareVersion && access.role === 'owner' && access.connected && !access.revoked && !access.renewingSession
+      && sync.ready && !sync.terminal && socket.current?.readyState === WebSocket.OPEN
+      && !cursorChatPrivate.current && !breakoutNavigation.current
+      && (!proof || (proof.monotonic > performance.now() && proof.wall > Date.now()));
+  }
+  function canReadVersionComparison() {
+    return replication.current.allowed && hasVersionComparisonAccess();
+  }
+  function readConfirmedVersionScene() {
+    if (!canReadVersionComparison()) return;
+    return { revision: sync.revision, objects: sync.objects };
+  }
+  async function restoreVersionNote(versionId: string, input: { operationId: string; objectId: string; expectedText: string | null }, signal: AbortSignal) {
+    const draftScope = sync.draftScope;
+    if (!canReadVersionComparison() || !sync.writeAllowed || !draftScope) {
+      throw new Error('Rouvrez le tableau en direct pour rétablir le texte.');
+    }
+    if (sync.pendingByObject.has(input.objectId)) {
+      throw new Error('La note a changé depuis cette comparaison. Recalculez la comparaison.');
+    }
+    await request<{ revision: number }>(`/boards/${encodeURIComponent(board.id)}/versions/${encodeURIComponent(versionId)}`, 'PATCH',
+      { ...input, draftScope }, AbortSignal.any([signal, AbortSignal.timeout(8000)]), { 'X-MonApp-Account': user.id });
+  }
+
+  const canEdit = !accessLost && !loggingOut && !renewingSession && contentReady && editingReady && editorRole;
+  const canInsertDiagram = canEdit && status === 'live' && !presenting && !privateRoundActive;
+  const canInsertWordDocument = canInsertDiagram;
+  const canInsertSyncedCopy = canEdit && status === 'live' && !presenting && Boolean(sync.draftScope);
+  const allowSyncedCopy = useCallback((id: string) => {
+    if (!sync.objects.has(id)) return false;
+    const pending = sync.pendingByObject.get(id);
+    if (pending) for (const operation of pending.values()) if (operation.kind !== 'update') return false;
+    return true;
+  }, [sync]);
+  const { syncedCopies, linkedCopyIds, sources: syncedCopySources, projectionDeadline: linkedProjectionDeadline,
+    projectionWallDeadline: linkedProjectionWallDeadline, getSource: getSyncedCopySource,
+    refresh: refreshSyncedCopies, clear: clearSyncedCopies, retire: retireSyncedCopy } = useSyncedBoardCopies(board.id, user.id, board.role,
+    !!board.hasSyncedCopies && status === 'live' && !accessLost && !loggingOut, allowSyncedCopy);
+  const retireSyncedObject = useCallback((id: string) => {
+    retireSyncedCopy(id);
+    closeSyncedAction(id);
+  }, [closeSyncedAction, retireSyncedCopy]);
+  useEffect(() => {
+    if (!canInsertSyncedCopy) {
+      setSyncedPrefill(undefined);
+      setDialog(current => current === 'synced-copy' ? null : current);
+    }
+  }, [canInsertSyncedCopy]);
+  useEffect(() => {
+    if (board.role === 'owner' && !accessLost && !loggingOut) return;
+    setCoverDraft(undefined);
+    setCoverRegion(undefined);
+    setCoverAreaMode(null);
+    setDialog(current => current === 'cover' ? null : current);
+  }, [accessLost, board.role, loggingOut]);
+  const canRecord = Boolean(initialSnapshot.recordingAvailable) && canEdit && canReplicateContent && status === 'live';
+  useEffect(() => { if (!canRecord) setRecordingOpen(false); }, [canRecord]);
+  const canComment = !accessLost && !loggingOut && contentReady && board.role !== 'viewer';
+  const canLaser = !accessLost && !loggingOut && contentReady && editorRole && status === 'live'
+    && (!sharedMode || sharedCanvas || (sharedPresentation?.id === sharedMode && Boolean(sharedPresentation.canControl)));
+  const canChat = cursorChatAllowed && canEdit && status === 'live' && !privateRoundActive && !presenting;
+  const sequencePath = `/boards/${encodeURIComponent(initialBoard.id)}/presentation-sequence`;
+  const milestonePath = `/boards/${encodeURIComponent(initialBoard.id)}/timeline-milestones`;
+  const readMilestones = useCallback(async (signal: AbortSignal) => {
+    const epoch = milestoneReadEpoch.current;
+    const result = await request<TimelineMilestoneState>(milestonePath, 'GET', undefined,
+      AbortSignal.any([signal, AbortSignal.timeout(8000)]), { 'X-MonApp-Account': user.id });
+    signal.throwIfAborted();
+    if (epoch === milestoneReadEpoch.current && (!knownMilestones.current || result.version >= knownMilestones.current.version)) {
+      knownMilestones.current = result;
+    }
+    return result;
+  }, [milestonePath, user.id]);
+  const editMilestones = canEdit && status === 'live' && Boolean(currentEditScope);
+  const saveMilestones = useCallback((expectedVersion: number, milestones: TimelineMilestone[], signal: AbortSignal) => {
+    if (!editMilestones || !sync.draftScope || !sync.writeAllowed) return Promise.reject(new Error('Reconnectez le tableau avant de modifier ses jalons.'));
+    return request<TimelineMilestoneState>(milestonePath, 'PUT', { expectedVersion, milestones, draftScope: sync.draftScope },
+      AbortSignal.any([signal, AbortSignal.timeout(12_000)]), { 'X-MonApp-Account': user.id });
+  }, [editMilestones, milestonePath, sync, user.id]);
+  const milestoneAccess = useMemo<TimelineMilestoneAccess>(() => ({ revision: milestoneRevision, canEdit: editMilestones,
+    read: readMilestones, save: saveMilestones }), [editMilestones, milestoneRevision, readMilestones, saveMilestones]);
+  const refreshSequence = useCallback(async (signal?: AbortSignal) => {
+    const reading = ++sequenceRead.current;
+    const { sequence } = await request<{ sequence: PresentationSequence }>(sequencePath, 'GET', undefined, signal);
+    if (!signal?.aborted && reading === sequenceRead.current) {
+      setPresentationSequence(sequence);
+      setSequenceError('');
+    }
+    return sequence;
+  }, [sequencePath]);
+  const hasFrames = presentationFrames.length > 0;
+  useEffect(() => {
+    if (!contentReady || !hasFrames) return;
+    const controller = new AbortController();
+    refreshSequence(controller.signal).catch(error => { if (!controller.signal.aborted) setSequenceError(errorText(error)); });
+    return () => controller.abort();
+  }, [contentReady, hasFrames, refreshSequence, sequenceRefresh]);
+  const slideFrames = useMemo(() => orderedPresentationFrames(presentationFrames, presentationSequence), [presentationFrames, presentationSequence]);
+  const breakoutEditors = useMemo(() => {
+    if (dialog !== 'breakouts' || board.role !== 'owner') return [];
+    const editIds = new Set(members.filter(member => member.role === 'editor' || member.role === 'owner').map(member => member.userId));
+    return peers.filter(peer => editIds.has(peer.userId));
+  }, [board.role, dialog, members, peers]);
+  useEffect(() => {
+    if (!canChat && cursorChatDraft !== null) closeCursorChat();
+  }, [canChat, closeCursorChat, cursorChatDraft]);
+  const hasPresenterDraft = useCallback(() => {
+    for (const frameId of presenterDrafts.current.keys()) if (sync.objects.get(frameId)?.type === 'frame') return true;
+    return false;
+  }, [sync]);
+  const hasLocalWork = useCallback(() => !sync.terminal && (sync.pending.size > 0 || fileJobs.current > 0 ||
+    noteClusterWriting.current || hasPresenterDraft()), [hasPresenterDraft, sync]);
+  const canLeave = useCallback(() => {
+    if (!hasLocalWork()) return true;
+    setNotice(hasPresenterDraft() ? 'Enregistrez ou abandonnez vos notes de présentation avant de quitter le tableau.'
+      : 'Attendez la synchronisation des modifications avant de quitter le tableau.');
+    return false;
+  }, [hasLocalWork, hasPresenterDraft]);
+
+  const warnDraftStorage = useCallback(() => {
+    if (draftWarningShown.current) return;
+    draftWarningShown.current = true;
+    setNotice('La sauvegarde locale est indisponible. Gardez cet onglet ouvert jusqu’à la synchronisation.');
+  }, []);
+
+  useEffect(() => {
+    const unregister = registerLeaveGuard(canLeave);
+    function beforeUnload(event: BeforeUnloadEvent) {
+      if (sync.terminal || (!hasPresenterDraft() && !fileJobs.current && [...sync.pending.keys()].every(id => sync.draftStatus.get(id) === 'saved'))) return;
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    window.addEventListener('beforeunload', beforeUnload);
+    return () => { unregister(); window.removeEventListener('beforeunload', beforeUnload); };
+  }, [canLeave, hasPresenterDraft, registerLeaveGuard, sync]);
+
+  const readLocalFile = useCallback(async (load: () => Promise<BoardObject>) => {
+    fileJobs.current++;
+    setProcessingFiles(fileJobs.current);
+    try { return await load(); }
+    finally {
+      fileJobs.current--;
+      setProcessingFiles(fileJobs.current);
+    }
+  }, []);
+
+  const readImage = useCallback((file: File, point: Point) => readLocalFile(async () => {
+    const object = await imageFromFile(file, point);
+    return { ...object, x: point.x - object.w / 2, y: point.y - object.h / 2 };
+  }), [readLocalFile]);
+  const refresh = useCallback(() => {
+    if (paint.current) return;
+    paint.current = window.requestAnimationFrame(() => {
+      paint.current = 0;
+      if (sync.objectsDirty) {
+        const previous = sync.publishedObjects;
+        const projection = publishProjection(sync);
+        sync.objectsDirty = false;
+        if (projection.objects !== previous) {
+          setScene(projection);
+          if (sync.framesDirty) setPresentationFrames(projection.objects.filter(object => object.type === 'frame'));
+        }
+        sync.framesDirty = false;
+      }
+      const selection = connectedShapeSelection.current;
+      if (selection) {
+        connectedShapeSelection.current = undefined;
+        if (sync.ready && sync.writeAllowed && !sync.terminal && sync.draftScope === selection.scope
+          && sync.publishedIndices.has(selection.targetId)) {
+          // Keep the focused properties control mounted while publishing the new shape.
+          setSelectedIds(ids => ids.length === 1 && ids[0] === selection.sourceId ? [selection.targetId] : ids);
+        }
+      }
+      setRevision(sync.revision);
+      setPendingCount(sync.pending.size);
+      setPeers(sync.peers);
+      if (sync.ready && !sync.readyPublished) {
+        sync.readyPublished = true;
+        setContentReady(true);
+        setStatus('live');
+      }
+    });
+  }, [sync]);
+
+  const dispatchPending = useCallback(() => {
+    const state = sync;
+    const connection = socket.current;
+    if (!state.ready || !state.writeAllowed || !state.draftScope || connection?.readyState !== WebSocket.OPEN || !checkOrganizationProof.current()) return;
+    const now = performance.now();
+    const batch = sendWindow.current;
+    if (now - batch.since >= 400) { batch.since = now; batch.count = 0; }
+    for (const op of state.pending.values()) {
+      if (state.sent.has(op.id)) continue;
+      if (state.draftStatus.get(op.id) === 'writing') break;
+      const diagramMove = isDiagramMove(op);
+      if (diagramMove) {
+        const { local, shared, offerId } = diagramPresentation.current;
+        // The first send needs a current editing context. A prior send may only need its guarded receipt replayed.
+        if (!state.diagramMoves || (!state.diagramMovesSent.has(op.id)
+          && (cursorChatPrivate.current || breakoutNavigation.current || local || shared || offerId))) {
+          const message = 'Le déplacement du diagramme ne peut pas reprendre dans le contexte actuel.';
+          finishPending(state, op.id, undefined, message, 'diagram_move_unavailable');
+          setNotice(message);
+          refresh();
+          continue;
+        }
+      }
+      const documentMerge = isDocumentMerge(op);
+      if (documentMerge && !state.documentMerges) {
+        finishPending(state, op.id, undefined, 'Cette version du serveur ne permet pas la fusion de documents.', 'document_merge_unavailable');
+        refresh();
+        continue;
+      }
+      const batchId = state.batchByOperation.get(op.id);
+      const atomic = batchId ? state.pendingBatches.get(batchId) : undefined;
+      if (!state.tableFieldEdits || !state.tableRowFormulas || !state.tableRowRelations) {
+        const requiresNewerGrid = (item: BoardOperation) => !state.tableFieldEdits && item.kind === 'update' && item.expectedTableFields !== undefined
+          || !state.tableRowFormulas && (usesRowFormula(item) || state.formulaDrafts.has(item.id))
+          || !state.tableRowRelations && (usesRowRelations(item) || state.relationDrafts.has(item.id));
+        if (atomic ? atomic.operations.some(requiresNewerGrid) : requiresNewerGrid(op)) {
+          setNotice('Les modifications de grille en attente reprendront avec une version du serveur compatible.');
+          break;
+        }
+      }
+      const cost = atomic ? Math.min(28, atomic.operations.length) : 1;
+      const retryDelay = (atomic?.retryAt ?? state.retryAt.get(op.id) ?? 0) - now;
+      if (batch.count + cost > 28 || connection.bufferedAmount >= 1024 * 1024 || retryDelay > 0) {
+        if (!sendTimer.current) sendTimer.current = window.setTimeout(() => { sendTimer.current = 0; dispatchPending(); }, Math.max(50, 400 - (now - batch.since), retryDelay));
+        break;
+      }
+      if (batchId && atomic) {
+        connection.send(atomicBatchMessage(batchId, atomic.operations, state.draftScope, atomic.connectedShape));
+        for (const operation of atomic.operations) if (state.pending.has(operation.id)) state.sent.add(operation.id);
+      } else {
+        const type = diagramMove ? 'op-diagram-move' : documentMerge ? 'op-document-merge' : 'op';
+        connection.send(JSON.stringify({ type, op, draftScope: state.draftScope }));
+        state.sent.add(op.id);
+        if (diagramMove) state.diagramMovesSent.add(op.id);
+      }
+      batch.count += cost;
+    }
+  }, [refresh, sync]);
+
+  const publishView = useCallback(function sendView(immediate = false) {
+    if (activeDiagram.current) return;
+    const connection = socket.current;
+    if (!sync.ready || connection?.readyState !== WebSocket.OPEN) return;
+    const view = viewCenter.current;
+    const previous = lastViewSent.current;
+    if (previous?.connection === connection && previous.view === view) return;
+    const now = performance.now();
+    const delay = previous?.connection === connection ? 125 - (now - previous.time) : 0;
+    if (!immediate && (delay > 0 || connection.bufferedAmount > 32_768)) {
+      if (!viewTimer.current) viewTimer.current = window.setTimeout(() => {
+        viewTimer.current = 0;
+        sendView();
+      }, Math.max(25, delay));
+      return;
+    }
+    connection.send(JSON.stringify({ type: 'view', view }));
+    lastViewSent.current = { view, connection, time: now };
+  }, [sync]);
+
+  const changeFollowing = useCallback((participant: BoardParticipant | null) => {
+    if (participant && (breakoutNavigation.current || activeDiagram.current)) return;
+    if (followingRef.current?.userId === participant?.userId) return;
+    const connection = socket.current;
+    if (participant && (!sync.ready || connection?.readyState !== WebSocket.OPEN)) return;
+    followingRef.current = participant;
+    setFollowing(participant);
+    setFocusOffer(null);
+    if (connection?.readyState === WebSocket.OPEN && sync.ready) {
+      connection.send(JSON.stringify({ type: 'follow', userId: participant?.userId ?? null }));
+    }
+  }, [sync]);
+
+  const resumeNavigation = useCallback(() => {
+    localNavigationAt.current = performance.now();
+    if (followingRef.current) changeFollowing(null);
+  }, [changeFollowing]);
+
+  useEffect(() => {
+    let alive = true;
+    let retryTimer: number | undefined;
+    let recoveryTimer: number | undefined;
+    let organizationProofTimer: number | undefined;
+    let renewalRequest: AbortController | undefined;
+    let outboxRequest: AbortController | undefined;
+    let outboxKey: ProtectedBoardLocalDataKey | undefined;
+    let refreshOutboxKey: (() => void) | undefined;
+    let renewalSnapshotTimer: number | undefined;
+    let renewalAttempt = 0;
+    const renewalDelays = [0, 125, 350, 750, 0];
+    let delay = 500;
+    const state = sync;
+
+    function releaseOutboxKey() {
+      const request = outboxRequest;
+      outboxRequest = undefined;
+      outboxKey = undefined;
+      request?.abort();
+    }
+
+    function suspendProtectedOutbox() {
+      if (!outboxRequest) return;
+      state.outbox = null;
+      state.writeAllowed = false;
+      releaseOutboxKey();
+      setEditingReady(false);
+    }
+
+    function discardDrafts() {
+      const previous = state.outbox;
+      const scope = state.draftScope;
+      state.outbox = null;
+      state.draftScope = undefined;
+      activityResultAttempts.clear();
+      recoveryAttempts.current.clear();
+      if (scope) void (previous ? previous.clear() : clearBoardDrafts(user.id, initialBoard.id, scope)).catch(() => {});
+      if (!state.pending.size) return;
+      clearPending(state);
+      invalidateProjection(state);
+    }
+
+    function loseAccess(revoked: boolean) {
+      closeDiagram();
+      livePresentationCanComment.current = false;
+      discardPresentationCommentContext();
+      setWorkshopTimer(null);
+      clearSyncedCopies();
+      closeSyncedAction();
+      updateReplicationAccess({ revoked: true });
+      window.clearTimeout(recoveryTimer);
+      state.terminal = true;
+      state.ready = false;
+      state.writeAllowed = false;
+      state.objects.clear();
+      presenterDrafts.current.clear();
+      clearPending(state);
+      if (revoked) discardDrafts();
+      releaseOutboxKey();
+      state.outbox = null;
+      state.publishedObjects = [];
+      state.publishedIndices.clear();
+      state.positionEdits = null;
+      setScene({ objects: state.publishedObjects });
+      setPresentationFrames([]);
+      setMembers([]);
+      setComments([]);
+      setEditingReady(false);
+      setUndoHistory([]);
+      setRedoHistory([]);
+      setAccessLost(true);
+    }
+
+    function requireOrganizationVerification() {
+      if (state.terminal) return;
+      loseAccess(false);
+      window.clearTimeout(organizationProofTimer);
+      window.clearTimeout(retryTimer);
+      window.clearTimeout(renewalSnapshotTimer);
+      renewalRequest?.abort();
+      socket.current?.close();
+      socket.current = null;
+      onOrganizationVerificationRequired(initialBoard.id, user.id);
+    }
+
+    function remainingOrganizationProof() {
+      const deadline = organizationProofDeadline.current;
+      return deadline ? Math.min(deadline.monotonic - performance.now(), deadline.wall - Date.now()) : Infinity;
+    }
+
+    function proofCurrent() {
+      if (state.terminal) return false;
+      if (remainingOrganizationProof() > 0) return true;
+      requireOrganizationVerification();
+      return false;
+    }
+
+    function scheduleProofCheck() {
+      window.clearTimeout(organizationProofTimer);
+      if (proofCurrent() && organizationProofDeadline.current) {
+        // Poll the wall clock while protected so a clock jump is caught even without a socket event.
+        organizationProofTimer = window.setTimeout(scheduleProofCheck, Math.min(1_000, Math.ceil(remainingOrganizationProof())));
+      }
+    }
+
+    function connect(renewed = false) {
+      if (!alive || !proofCurrent()) return;
+      setWorkshopTimer(null);
+      state.ready = false;
+      state.readyPublished = false;
+      updateReplicationAccess({ connected: false });
+      setStatus('connecting');
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const liveQuery = new URLSearchParams({
+        account: user.id, presentationVeil: '1', presentationComments: '1', presentationCommentPosting: '1',
+      });
+      const handshakeStarted = { monotonic: performance.now(), wall: Date.now() };
+      const connection = new WebSocket(`${protocol}//${window.location.host}/api/boards/${encodeURIComponent(initialBoard.id)}/live?${liveQuery}`);
+      livePresentationCanComment.current = false;
+      livePresentationCommentScope.current = undefined;
+      socket.current = connection;
+      let seenScope: string | null | undefined;
+      let seenProtectedOutbox: boolean | undefined;
+      let seenRole: Role | undefined;
+      let liveOrganizationId = initialBoard.organizationId;
+      let roleRevision = 0;
+      let receivedSnapshot = false;
+      refreshOutboxKey = () => {
+        if (!receivedSnapshot || !seenRole || socket.current !== connection || connection.readyState !== WebSocket.OPEN || !proofCurrent()) return;
+        const scope = seenScope ?? undefined;
+        seenScope = undefined;
+        applyRole(seenRole, scope);
+      };
+      if (renewed) renewalSnapshotTimer = window.setTimeout(() => {
+        if (alive && socket.current === connection && !receivedSnapshot) connection.close();
+      }, 5000);
+
+      function activate() {
+        if (!proofCurrent()) return;
+        state.ready = true;
+        publishView();
+        dispatchPending();
+        refresh();
+      }
+
+      function applyPresentationCommentRole(role: Role | undefined) {
+        const allowed = role !== undefined && role !== 'viewer';
+        if (!allowed) {
+          // A role change invalidates the server's view lease, even if React batches a rapid regrant.
+          discardPresentationCommentAttempt(livePresentationCanComment.current);
+        }
+        livePresentationCanComment.current = allowed;
+      }
+
+      function applyRole(role: Role, scope?: string) {
+        const wasEditor = state.editorUnlockNeedsCommit;
+        state.editorUnlockNeedsCommit = role === 'editor';
+        if (state.editorUnlockNeedsCommit && !wasEditor) {
+          const deferred = state.awaitingCommit;
+          const previousSize = deferred.size;
+          for (const operation of state.pending.values()) {
+            if (waitsForEditorUnlock(state, operation)) deferred.add(operation.id);
+          }
+          if (deferred.size !== previousSize) invalidateProjection(state);
+        }
+        const mayWrite = role === 'owner' || role === 'editor';
+        const nextScope = mayWrite ? scope ?? null : null;
+        if (seenRole !== undefined && (seenRole !== role || seenScope !== nextScope)) {
+          clearSyncedCopies();
+          closeSyncedAction();
+          if (seenRole === role) refreshSyncedCopies();
+        }
+        seenRole = role;
+        const protectedOutbox = Boolean(nextScope && organizationProofDeadline.current);
+        if (seenScope === nextScope && seenProtectedOutbox === protectedOutbox) return;
+        seenScope = nextScope;
+        seenProtectedOutbox = protectedOutbox;
+        const revision = ++roleRevision;
+        window.clearTimeout(recoveryTimer);
+        if (state.draftScope && state.draftScope !== nextScope) {
+          discardDrafts();
+          setUndoHistory([]);
+          setRedoHistory([]);
+        }
+        if (!nextScope) {
+          releaseOutboxKey();
+          state.writeAllowed = false;
+          setEditingReady(false);
+          setRecoveringDrafts(false);
+          activate();
+          return;
+        }
+        if (state.draftScope === nextScope && state.writeAllowed
+          && (protectedOutbox ? outboxKey && !outboxKey.signal.aborted : !outboxKey)) {
+          setEditingReady(true);
+          activate();
+          return;
+        }
+        releaseOutboxKey();
+        state.outbox = null;
+        state.draftScope = nextScope;
+        state.writeAllowed = false;
+        setEditingReady(false);
+        const stillCurrent = () => alive && socket.current === connection && connection.readyState === WebSocket.OPEN && revision === roleRevision && proofCurrent();
+        if (!globalThis.indexedDB || !globalThis.crypto?.subtle) {
+          warnDraftStorage();
+          state.writeAllowed = !protectedOutbox;
+          setEditingReady(!protectedOutbox);
+          activate();
+          return;
+        }
+        let recoveryDelay = 500;
+        async function recover() {
+          if (!stillCurrent()) return;
+          let key: ProtectedBoardLocalDataKey | undefined;
+          try {
+            if (liveOrganizationId || protectedOutbox) {
+              outboxRequest?.abort();
+              const controller = new AbortController();
+              outboxRequest = controller;
+              const response = await requestBoardLocalDataKey({ userId: user.id, boardId: initialBoard.id,
+                purpose: 'outbox', draftScope: nextScope! }, controller.signal);
+              if (!stillCurrent()) { controller.abort(); return; }
+              if (protectedOutbox !== (response.mode === 'sso')) {
+                requireOrganizationVerification();
+                return;
+              }
+              if (response.mode === 'sso') key = response;
+              else releaseOutboxKey();
+            }
+            const outbox = await BoardOutbox.open(user.id, initialBoard.id, nextScope!, key);
+            if (!stillCurrent()) return;
+            const recovered = await outbox.read();
+            if (!stillCurrent()) return;
+            if (key) {
+              const interrupted = interruptedDrafts(state, recovered.entries);
+              if (interrupted.length) await outbox.append(interrupted);
+              if (!stillCurrent()) return;
+              key.assertCurrent();
+              confirmLocalDrafts(state, recovered.entries);
+              confirmLocalDrafts(state, interrupted);
+              outboxKey = key;
+              const activeKey = key;
+              activeKey.signal.addEventListener('abort', () => {
+                if (outboxKey !== activeKey || state.terminal) return;
+                suspendProtectedOutbox();
+                refreshOutboxKey?.();
+              }, { once: true });
+            }
+            state.outbox = outbox;
+            restoreDrafts(state, recovered.entries);
+            if (recovered.unreadable) setNotice('Certains brouillons illisibles ont été conservés à part.');
+            state.writeAllowed = true;
+            setEditingReady(true);
+            setRecoveringDrafts(false);
+            activate();
+          } catch (error) {
+            if (!stillCurrent()) return;
+            if (error instanceof BoardLocalDataKeyError && error.verificationRequired) {
+              requireOrganizationVerification();
+              return;
+            }
+            setRecoveringDrafts(true);
+            activate();
+            recoveryTimer = window.setTimeout(recover, recoveryDelay);
+            recoveryDelay = Math.min(recoveryDelay * 2, 8000);
+          }
+        }
+        void recover();
+      }
+
+      function resumeRenewedSession() {
+        const attempt = renewalAttempt++;
+        const finalCheck = attempt === renewalDelays.length - 1;
+        retryTimer = window.setTimeout(async () => {
+          if (!alive || socket.current !== connection) return;
+          const controller = new AbortController();
+          renewalRequest = controller;
+          let accountId: string | undefined;
+          try {
+            const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(1200)]);
+            const response = await fetch('/api/auth/me', { credentials: 'same-origin', cache: 'no-store', signal });
+            if (response.ok) {
+              const { user: current } = await response.json() as { user: User | null };
+              accountId = typeof current?.id === 'string' ? current.id : undefined;
+            }
+          } catch { /* The renewed cookie or the connection may still be in transit. */ }
+          finally { if (renewalRequest === controller) renewalRequest = undefined; }
+          if (!alive || socket.current !== connection || controller.signal.aborted) return;
+          if (accountId === user.id && !finalCheck) {
+            connect(true);
+          } else if (accountId || finalCheck) {
+            loseAccess(false);
+            if (accountId !== user.id) onSessionEnded();
+          } else resumeRenewedSession();
+        }, renewalDelays[attempt]);
+      }
+
+      async function leave(event: CloseEvent) {
+        if (!alive || socket.current !== connection) return;
+        window.clearTimeout(renewalSnapshotTimer);
+        const sessionRenewed = event.code === 1008 && event.reason === 'Session renewed';
+        if (sessionRenewed) {
+          renewalAttempt = 0;
+          suspendProtectedOutbox();
+          updateReplicationAccess({ renewingSession: true });
+          setRenewingSession(true);
+        }
+        setWorkshopTimer(null);
+        clearSyncedCopies();
+        closeSyncedAction();
+        updateReplicationAccess({ connected: false });
+        dismissBoardCall();
+        setBoardCallStatus(undefined);
+        sharingIntent.current = false;
+        handoffIntent.current = false;
+        handoffCommand.current = null;
+        livePresentationCanComment.current = false;
+        livePresentationCommentScope.current = undefined;
+        diagramPresentation.current.shared = false;
+        diagramPresentation.current.offerId = null;
+        setSharedPresentation(null);
+        liveBreakoutSession.current = null;
+        setBreakoutSession(null);
+        setPresentationOffer(null);
+        setHandoffPendingSession(null);
+        window.clearTimeout(recoveryTimer);
+        state.ready = false;
+        state.sent.clear();
+        state.peers = [];
+        changeFollowing(null);
+        setFocusOffer(null);
+        setReactions([]);
+        resetCursorChat();
+        laserOverlay.current.trails = [];
+        laserOverlay.current.repaint?.();
+        setStatus('offline');
+        if (isOrganizationSsoClosure(event.code, event.reason)) {
+          requireOrganizationVerification();
+          return;
+        }
+        refresh();
+        if (event.code === 1008 && ['Access revoked', 'Session ended', 'Session expired'].includes(event.reason)) {
+          loseAccess(event.reason === 'Access revoked');
+          if (event.reason !== 'Access revoked') onSessionEnded();
+          return;
+        }
+        if (!proofCurrent()) return;
+        if (sessionRenewed) {
+          resumeRenewedSession();
+          return;
+        }
+        const renewingBeforeSnapshot = renewed && !receivedSnapshot;
+        if (event.code === 1006 && navigator.onLine) {
+          const url = `/api/boards/${encodeURIComponent(initialBoard.id)}?metadata=1`;
+          const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(3000),
+            headers: { 'X-MonApp-Account': user.id } }).catch(() => null);
+          if (response?.status !== 403 && response?.body) void response.body.cancel().catch(() => {});
+          if (!alive || socket.current !== connection) return;
+          if (response?.status === 403) {
+            if (!renewingBeforeSnapshot) setAccessLost(true);
+            const details: unknown = await response.json().catch(() => undefined);
+            if (!alive || socket.current !== connection) return;
+            if (isOrganizationSsoDenial(response.status, details)) {
+              requireOrganizationVerification();
+              return;
+            }
+            if (typeof details === 'object' && details !== null && 'code' in details && details.code === 'board_account_changed') {
+              loseAccess(false);
+              onSessionEnded();
+              return;
+            }
+            if (!renewingBeforeSnapshot) {
+              // A truncated denial body cannot distinguish policy expiry from a durable revocation.
+              loseAccess(details !== undefined);
+              return;
+            }
+          }
+          if (!renewingBeforeSnapshot && response && [401, 404].includes(response.status)) {
+            loseAccess(response.status === 404);
+            if (response.status === 401) onSessionEnded();
+            return;
+          }
+        }
+        if (renewingBeforeSnapshot) {
+          resumeRenewedSession();
+          return;
+        }
+        retryTimer = window.setTimeout(connect, delay);
+        delay = Math.min(delay * 2, 8000);
+      }
+
+      function commit(operation: BoardOperation, revision: number, fields?: TableFieldState) {
+        if (revision > state.revision) {
+          const watch = tableFieldWatch.current;
+          if (watch?.objectId === operationObjectId(operation)) {
+            if (fields) {
+              watch.applied = true;
+              setSelectedFields({ objectId: watch.objectId, state: fields });
+            } else if (operation.kind !== 'update') {
+              watch.applied = true;
+              setSelectedFields(null);
+              reloadTableFields(value => value + 1);
+            }
+          }
+          if (operation.kind !== 'update') {
+            const objectId = operationObjectId(operation);
+            if (activeDiagram.current?.frameId === objectId) closeDiagram();
+            if (documentEditIdentity.current?.id === objectId) documentEditIdentity.current = { id: objectId, incarnation: {} };
+            retireSyncedObject(objectId);
+          }
+          if (operation.kind === 'create' && operation.object.type === 'frame') setSequenceRefresh(value => value + 1);
+          if (operation.kind === 'delete' && state.objects.get(operation.objectId)?.type === 'frame') {
+            presenterDrafts.current.delete(operation.objectId);
+            setPresentationSequence(current => current && ({ ...current, frames: current.frames.filter(frame => frame.id !== operation.objectId) }));
+            setSequenceRefresh(value => value + 1);
+          }
+        }
+        commitOperation(state, operation, revision);
+      }
+
+      connection.addEventListener('message', event => {
+        if (!alive || socket.current !== connection || !proofCurrent()) return;
+        let data: ServerMessage;
+        try { data = JSON.parse(String(event.data)) as ServerMessage; }
+        catch { return; }
+        switch (data.type) {
+          case 'call-status':
+            setBoardCallStatus(data);
+            if (!data.available || (!data.active && boardCallId.current)) {
+              const callId = boardCallId.current;
+              boardCallId.current = null;
+              boardCallIntent.current = false;
+              if (callId) boardCallObserver.current?.({ type: 'call-ended', callId });
+            }
+            return;
+          case 'call-roster':
+            if (!boardCallIntent.current || !boardCallObserver.current) {
+              sendBoardCall({ type: 'call-leave', callId: data.callId });
+              return;
+            }
+            boardCallId.current = data.callId;
+            boardCallObserver.current(data);
+            return;
+          case 'call-ended':
+            if (boardCallId.current === data.callId) {
+              boardCallId.current = null;
+              boardCallIntent.current = false;
+              boardCallObserver.current?.(data);
+            }
+            return;
+          case 'call-signal':
+          case 'call-lease':
+            if (boardCallId.current === data.callId) boardCallObserver.current?.(data);
+            return;
+          case 'call-error':
+            if (!boardCallId.current) boardCallIntent.current = false;
+            boardCallObserver.current?.(data);
+            return;
+          case 'snapshot': {
+            if (data.board.id !== initialBoard.id) return;
+            closeDiagram();
+            liveOrganizationId = data.board.organizationId;
+            const budget = data.organizationProofRemainingMs;
+            if (budget !== undefined) {
+              if (!Number.isSafeInteger(budget) || budget <= 0) {
+                requireOrganizationVerification();
+                return;
+              }
+              const previous = renewed && !receivedSnapshot ? undefined : organizationProofDeadline.current;
+              // Count handshake time against the first budget. Later snapshots can only shorten it.
+              const start = receivedSnapshot && previous ? { monotonic: performance.now(), wall: Date.now() } : handshakeStarted;
+              organizationProofDeadline.current = {
+                monotonic: Math.min(start.monotonic + budget, previous?.monotonic ?? Infinity),
+                wall: Math.min(start.wall + budget, previous?.wall ?? Infinity),
+              };
+              scheduleProofCheck();
+              if (state.terminal) return;
+            }
+            window.clearTimeout(renewalSnapshotTimer);
+            setWorkshopTimer(workshopLiveDeadline(data.workshopTimer));
+            state.tableFieldEdits = data.tableFieldEdits === true;
+            state.tableRowFormulas = data.tableRowFormulas === true;
+            state.tableRowRelations = data.tableRowRelations === true;
+            state.nativeTableFieldArchive = data.nativeTableFieldArchive === true;
+            state.facilitatorLockShapes = data.facilitatorLockShapes === true;
+            state.connectedShapeActions = data.connectedShapeActions === true;
+            state.diagramMoves = data.diagramMoves === true;
+            state.documentMerges = data.documentMerges === true;
+            if (!state.connectedShapeActions) for (const [id, batch] of state.pendingBatches) {
+              if (batch.connectedShape) {
+                rejectBatch(state, id);
+                setNotice('Cette version du serveur ne permet pas de prolonger une forme.');
+              }
+            }
+            delay = 500;
+            setSequenceRefresh(value => value + 1);
+            milestoneReadEpoch.current++;
+            knownMilestones.current = undefined;
+            setMilestoneRevision(value => value + 1);
+            receivedSnapshot = true;
+            state.sent.clear();
+            if (data.revision !== state.revision || data.objects.length !== state.objects.size) {
+              state.objects = objectIndex(data.objects);
+              invalidateProjection(state);
+              state.revision = data.revision;
+              for (const frameId of presenterDrafts.current.keys()) if (!state.objects.has(frameId)) presenterDrafts.current.delete(frameId);
+            } else {
+              const assignments = new Map<string, string>();
+              for (const object of data.objects) if (object.cardAssigneeId) assignments.set(object.id, object.cardAssigneeId);
+              applyCardAssignees(state, assignments);
+            }
+            backgroundChanges.current++;
+            if (data.board.organizationId) {
+              classificationChanges.current++;
+              setClassificationRevision(value => value + 1);
+            }
+            updateReplicationAccess({ role: data.board.role, restricted: Boolean(data.board.classification?.restrictReplication),
+              connected: true, revoked: false, renewingSession: false });
+            setRenewingSession(false);
+            setBoard(data.board);
+            applyPresentationCommentRole(data.board.role);
+            diagramPresentation.current.shared = data.presentationIdle === false;
+            if (data.privateRoundActive || data.presentationIdle === true) {
+              discardPresentationCommentContext();
+              setSharedPresentation(null);
+            } else if (data.presentationIdle !== false) {
+              // An older server did not confirm whether the presentation survived the interruption.
+              discardPresentationCommentAttempt();
+            }
+            setAllowVisitorLinks(Boolean(data.visitorLinks));
+            setAllowLiveBoardEmbeds(Boolean(data.liveBoardEmbeds));
+            setAllowBoardNoteGrants(Boolean(data.boardNoteGrants));
+            setAllowActivityAudience(Boolean(data.activityAudience));
+            setMembers(data.members);
+            setComments(data.comments);
+            setCommentFollowsRevision(value => value + 1);
+            inbox.refresh();
+            cursorChatPrivate.current = Boolean(data.privateRoundActive);
+            setPrivateRoundActive(cursorChatPrivate.current);
+            if (cursorChatPrivate.current) clearCursorChatMessages();
+            setPrivateWorkshopRevision(value => value + 1);
+            setAccessRequestRevision(value => value + 1);
+            applyRole(data.board.role, data.draftScope);
+            break;
+          }
+          case 'op':
+            commit(data.op, data.revision, data.tableFields && { ...data.tableFields,
+              ...(data.tableRowLayout && { rowLayout: data.tableRowLayout }) });
+            if (data.userId === user.id) {
+              confirmRecovery(data.op, data.revision);
+              finishPending(state, data.op.id, data.revision);
+            }
+            break;
+          case 'ops':
+            for (const entry of data.operations) {
+              commit(entry.op, entry.revision, entry.tableFields && { ...entry.tableFields,
+                ...(entry.tableRowLayout && { rowLayout: entry.tableRowLayout }) });
+              if (entry.userId === user.id) {
+                confirmRecovery(entry.op, entry.revision);
+                finishPending(state, entry.op.id, entry.revision);
+              }
+            }
+            break;
+          case 'ack': {
+            const operation = state.pending.get(data.opId);
+            if (operation) {
+              const fields = operation.kind === 'update' && operation.expectedTableFields
+                ? { generation: operation.expectedTableFields.generation, fields: operation.patch.tableFields ?? null,
+                  ...(operation.patch.tableRowLayout && { rowLayout: operation.patch.tableRowLayout }) } : undefined;
+              commit(operation, data.revision, fields);
+            }
+            finishPending(state, data.opId, data.revision);
+            break;
+          }
+          case 'presence': state.peers = data.peers.filter(peer => peer.userId !== user.id); break;
+          case 'follow-view':
+            if (followingRef.current?.userId === data.userId) {
+              setCameraCommand(current => ({ action: 'follow', view: data.view, token: (current?.token ?? 0) + 1 }));
+            }
+            break;
+          case 'follow-ended':
+            if (followingRef.current?.userId === data.userId) {
+              changeFollowing(null);
+              setNotice('Cette vue n’est plus disponible.');
+            }
+            break;
+          case 'focus-request': {
+            if (activeDiagram.current || breakoutNavigation.current || coverPickingRef.current) return;
+            const participant = { userId: data.userId, name: data.name };
+            const editing = document.activeElement?.matches('input, textarea, select, [contenteditable="true"]');
+            if (editing || document.querySelector('dialog[open], .board-app.is-presenting') || performance.now() - localNavigationAt.current < 800) {
+              setFocusOffer(participant);
+            } else changeFollowing(participant);
+            break;
+          }
+          case 'reactions': {
+            const now = performance.now();
+            setReactions(previous => [...previous.filter(reaction => reaction.expiresAt > now),
+              ...data.reactions.map(reaction => ({ ...reaction, expiresAt: now + 3200 })),
+            ].slice(-1600));
+            break;
+          }
+          case 'private-workshop-changed':
+            if (data.active) discardPresentationCommentContext();
+            cursorChatPrivate.current = data.active;
+            clearCursorChatMessages();
+            setPrivateRoundActive(data.active);
+            setPrivateWorkshopRevision(value => value + 1);
+            break;
+          case 'workshop-timer':
+            if (receivedSnapshot && !state.terminal) setWorkshopTimer(workshopLiveDeadline(data.timer));
+            return;
+          case 'cursor-chat-policy': applyCursorChatPolicy(data.epoch); return;
+          case 'cursor-chat':
+            if (!cursorChatPrivate.current) receiveCursorChat(data.updates, data.removed);
+            return;
+          case 'notifications-changed': inbox.refresh(); break;
+          case 'comment-follows-changed': setCommentFollowsRevision(value => value + 1); break;
+          case 'attachments-changed': setAttachmentsRevision(value => value + 1); return;
+          case 'timeline-milestones-changed':
+            milestoneReadEpoch.current++;
+            knownMilestones.current = undefined;
+            setMilestoneRevision(value => value + 1);
+            return;
+          case 'board-space-changed': setBoard(current => ({ ...current, spaceId: data.spaceId })); return;
+          case 'room-chat-changed':
+            if (roomChatActive.current) setRoomChatRevision(value => value + 1);
+            else setRoomChatUnread(true);
+            return;
+          case 'versions-changed': setVersionListRevision(value => value + 1); return;
+          case 'laser': {
+            const remote = data.trails.filter(trail => trail.userId !== user.id);
+            if (!remote.length) return;
+            const overlay = laserOverlay.current;
+            overlay.trails = updateLaserTrails(overlay.trails, remote, performance.now());
+            overlay.repaint?.();
+            return;
+          }
+          case 'laser-clear': {
+            const overlay = laserOverlay.current;
+            overlay.trails = clearLaserTrails(overlay.trails, data.ids);
+            overlay.repaint?.();
+            return;
+          }
+          case 'access-requests-changed': setAccessRequestRevision(value => value + 1); break;
+          case 'comment': setComments(current => mergeComment(current, data.comment)); break;
+          case 'shared-presentation-comment-result':
+            if (data.requestId === presentationCommentAttempt.current?.requestId) {
+              if (data.accepted || data.code !== 'internal_error') presentationCommentAttempt.current = undefined;
+              setPresentationCommentResult(data);
+            }
+            return;
+          case 'members': {
+            const currentMember = data.members.find(member => member.userId === user.id);
+            applyPresentationCommentRole(currentMember?.role);
+            if (!currentMember) discardPresentationCommentContext();
+            setMembers(data.members);
+            if (currentMember) {
+              updateReplicationAccess({ role: currentMember.role });
+              setBoard(current => ({ ...current, role: currentMember.role }));
+              if (receivedSnapshot) applyRole(currentMember.role, data.draftScope);
+            } else {
+              clearSyncedCopies();
+              updateReplicationAccess({ revoked: true });
+            }
+            break;
+          }
+          case 'synced-copies-invalidated':
+            clearSyncedCopies();
+            closeSyncedAction();
+            refreshSyncedCopies();
+            break;
+          case 'synced-copies-added':
+            setBoard(current => current.hasSyncedCopies ? current : { ...current, hasSyncedCopies: true });
+            refreshSyncedCopies();
+            return;
+          case 'board-details': {
+            const { name, description, status, updatedAt } = data;
+            setBoard(current => ({ ...current, name, description, status, updatedAt }));
+            break;
+          }
+          case 'board-background':
+            if (isBoardBackground(data.background)) {
+              backgroundChanges.current++;
+              setBoard(current => ({ ...current, background: data.background }));
+            }
+            return;
+          case 'board-cover-changed':
+            coverChanges.current++;
+            setBoard(current => ({ ...current, coverTag: data.tag ?? undefined }));
+            return;
+          case 'board-classification-changed':
+          case 'board-classification-invalidated':
+            classificationChanges.current++;
+            setClassificationRevision(value => value + 1);
+            updateReplicationAccess({ restricted: Boolean(data.label?.restrictReplication) });
+            setBoard(current => ({ ...current, classification: data.label ?? undefined }));
+            return;
+          case 'presentation-sequence-changed': setSequenceRefresh(value => value + 1); return;
+          case 'document-suggestions-changed': {
+            const subscription = documentSuggestionsRead.current;
+            if (subscription?.id === data.objectId) subscription.notify();
+            return;
+          }
+          case 'shared-presentation': {
+            diagramPresentation.current.shared = Boolean(data.presentation);
+            const scope = presentationCommentScope(user.id, initialBoard.id, data.presentation);
+            livePresentationCommentScope.current = scope;
+            if (presentationCommentAttempt.current?.scope !== scope) presentationCommentAttempt.current = undefined;
+            setSharedPresentation(previous => {
+              const next = data.presentation;
+              if (!next?.canControl || next.frameIds || next.id !== previous?.id || !previous.frameIds) return next;
+              return { ...next, frameIds: previous.frameIds };
+            });
+            return;
+          }
+          case 'breakout-state':
+            liveBreakoutSession.current = data.session;
+            setBreakoutSession(data.session);
+            return;
+          case 'shared-presentation-offer':
+            diagramPresentation.current.offerId = data.offer?.id ?? null;
+            setPresentationOffer(data.offer);
+            return;
+          case 'shared-presentation-offer-status': {
+            setHandoffPendingSession(current => data.pending ? data.sessionId : current === data.sessionId ? null : current);
+            const awaiting = handoffCommand.current;
+            if (awaiting?.sessionId === data.sessionId && awaiting.expecting === data.pending) {
+              handoffCommand.current = null;
+              setNotice(data.pending ? 'Proposition de pilotage envoyée.' : 'Proposition de pilotage retirée.');
+            }
+            return;
+          }
+          case 'card-assignees': {
+            applyCardAssignees(state, new Map(data.assignments.map(({ objectId, assigneeId }) => [objectId, assigneeId])));
+            break;
+          }
+          case 'error':
+            if (data.code.startsWith('breakout_')) {
+              setBreakoutError(data.message);
+              setNotice(data.message);
+              return;
+            }
+            if (data.code.startsWith('shared_presentation_')) {
+              sharingIntent.current = false;
+              handoffIntent.current = false;
+              handoffCommand.current = null;
+            }
+            if (data.code === 'write_scope_changed') {
+              state.writeAllowed = false;
+              setEditingReady(false);
+              connection.close();
+              break;
+            }
+            if (data.opId && ['rate_limited', 'internal_error'].includes(data.code)) {
+              if (state.pending.has(data.opId)) {
+                state.retryAt.set(data.opId, performance.now() + 1000);
+                state.sent.delete(data.opId);
+                dispatchPending();
+              }
+              break;
+            }
+            if (data.opId && isDiagramMove(state.pending.get(data.opId))) {
+              const message = data.code === 'frame_layout_changed' || data.code === 'object_replaced'
+                ? 'Le cadre ou la forme a changé. Vérifiez sa position et réessayez.'
+                : data.code === 'object_locked' ? 'Le cadre ou la forme est verrouillé.'
+                : 'Le déplacement du diagramme a été refusé.';
+              finishPending(state, data.opId, undefined, message, data.code);
+              if (!activeDiagram.current) setNotice(message);
+              break;
+            }
+            if (data.opId) finishPending(state, data.opId, undefined, data.message);
+            setNotice(data.opId && !data.code.startsWith('card_dependency_') && !data.code.startsWith('frame_stage_') && !data.code.startsWith('synced_copy_')
+              && !['card_assignee_unavailable', 'object_replaced', 'text_changed', 'tags_changed', 'card_dates_changed', 'card_details_changed', 'card_has_dependencies'].includes(data.code) ? 'Une modification n’a pas pu être enregistrée.' : data.message);
+            break;
+          case 'batch-error':
+            if (data.code === 'write_scope_changed') {
+              state.writeAllowed = false;
+              setEditingReady(false);
+              connection.close();
+              break;
+            }
+            if (['rate_limited', 'internal_error'].includes(data.code)) {
+              const batch = state.pendingBatches.get(data.id);
+              if (batch) {
+                batch.retryAt = performance.now() + 1000;
+                for (const operation of batch.operations) state.sent.delete(operation.id);
+                dispatchPending();
+              }
+              break;
+            }
+            rejectBatch(state, data.id, data.message, data.code);
+            setNotice(data.message || 'La modification groupée n’a pas pu être enregistrée.');
+            break;
+        }
+        refresh();
+      });
+      connection.addEventListener('close', leave, { once: true });
+    }
+
+    checkOrganizationProof.current = proofCurrent;
+    window.addEventListener('focus', scheduleProofCheck);
+    window.addEventListener('pageshow', scheduleProofCheck);
+    window.addEventListener('online', scheduleProofCheck);
+    document.addEventListener('visibilitychange', scheduleProofCheck);
+    scheduleProofCheck();
+    connect();
+    return () => {
+      alive = false;
+      window.removeEventListener('focus', scheduleProofCheck);
+      window.removeEventListener('pageshow', scheduleProofCheck);
+      window.removeEventListener('online', scheduleProofCheck);
+      document.removeEventListener('visibilitychange', scheduleProofCheck);
+      window.clearTimeout(organizationProofTimer);
+      window.clearTimeout(retryTimer);
+      window.clearTimeout(recoveryTimer);
+      renewalRequest?.abort();
+      window.clearTimeout(renewalSnapshotTimer);
+      window.clearTimeout(viewTimer.current);
+      viewTimer.current = 0;
+      window.clearTimeout(sendTimer.current);
+      sendTimer.current = 0;
+      window.cancelAnimationFrame(paint.current);
+      paint.current = 0;
+      boardCallIntent.current = false;
+      boardCallId.current = null;
+      if (outboxRequest) {
+        releaseOutboxKey();
+        state.outbox = null;
+        state.writeAllowed = false;
+      }
+      socket.current?.close();
+      socket.current = null;
+    };
+  }, [initialBoard.id, user.id, refresh, dispatchPending, publishView, changeFollowing, sync, warnDraftStorage, inbox.refresh, onSessionEnded, confirmRecovery,
+    discardPresentationCommentAttempt, discardPresentationCommentContext, closeDiagram,
+    applyCursorChatPolicy, clearCursorChatMessages, receiveCursorChat, resetCursorChat, dismissBoardCall, sendBoardCall, updateReplicationAccess,
+    clearSyncedCopies, closeSyncedAction, refreshSyncedCopies, retireSyncedObject, onOrganizationVerificationRequired]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(''), 4600);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  useEffect(() => {
+    if (!reactions.length) return;
+    const timer = window.setTimeout(() => {
+      const now = performance.now();
+      setReactions(previous => previous.filter(reaction => reaction.expiresAt > now));
+    }, Math.max(1, Math.ceil(reactions[0].expiresAt - performance.now())));
+    return () => window.clearTimeout(timer);
+  }, [reactions]);
+
+  const enqueueOperations = useCallback((operations: BoardOperation[], track = true, atomic?: PendingCompletion & { styleBackground?: BoardBackground; connectedShape?: ConnectedShapeGuard; waitForCommit?: boolean }, single?: PendingCompletion) => {
+    if (!canEdit || replication.current.renewingSession || !sync.writeAllowed || !operations.length
+      || !checkOrganizationProof.current()) return false;
+    const guarded = operations.some(isDiagramMove);
+    const diagramOperation = guarded && operations.length === 1 && !atomic ? operations[0] : undefined;
+    if ((activeDiagram.current || guarded) && !diagramOperation) return false;
+    if (diagramOperation?.kind === 'update' && diagramOperation.expectedDiagramMove) {
+      const guard = diagramOperation.expectedDiagramMove;
+      if (!sync.diagramMoves || !sync.ready || !sync.draftScope || socket.current?.readyState !== WebSocket.OPEN
+        || cursorChatPrivate.current || breakoutNavigation.current || presentationOpen || sharedPresentation || presentationOffer
+        || (activeDiagram.current && activeDiagram.current.frameId !== guard.frameId)
+        || sync.pendingByObject.has(diagramOperation.objectId) || sync.pendingByObject.has(guard.frameId)) return false;
+    }
+    const connectedShape = atomic?.connectedShape;
+    if (connectedShape && (!sync.connectedShapeActions || !sync.ready || socket.current?.readyState !== WebSocket.OPEN
+      || Array.from(sync.pendingBatches.values()).some(batch => batch.connectedShape))) return false;
+    const guardedDocument = operations.some(isDocumentMerge);
+    if (guardedDocument && (operations.length !== 1 || atomic || !sync.documentMerges || !sync.ready || !sync.draftScope
+      || socket.current?.readyState !== WebSocket.OPEN || sync.pendingByObject.has(operationObjectId(operations[0])))) return false;
+    const kind = operations[0].kind;
+    const batchId = atomic ? crypto.randomUUID() : null;
+    if (batchId) {
+      if (operations.length > 200 || operations.some(operation => operation.kind !== kind
+        || operation.kind === 'delete' && operation.expectedCreatedRevision === undefined)) {
+        setNotice('Une action groupée accepte jusqu’à 200 opérations compatibles.');
+        return false;
+      }
+      const limit = kind === 'update' ? atomicUpdateMessageLimit : atomicLifecycleMessageLimit;
+      if (new TextEncoder().encode(atomicBatchMessage(batchId, operations, sync.draftScope, connectedShape)).byteLength > limit) {
+        setNotice('Le lot dépasse la taille autorisée. Réduisez le nombre d’objets.');
+        return false;
+      }
+    }
+    const overlapsPending = operations.some(operation => {
+      const pending = sync.pendingByObject.get(operationObjectId(operation));
+      return pending && (atomic || Array.from(pending.keys()).some(id => sync.batchByOperation.has(id) || sync.recovered.has(id)));
+    });
+    if (overlapsPending) {
+      setNotice('Attendez la fin de la synchronisation pour modifier à nouveau ces objets.');
+      return false;
+    }
+    const undo: OperationBody[] = [];
+    const redo: OperationBody[] = [];
+    // An older bundle could restore a saved batch without its source guard.
+    const outbox = connectedShape || diagramOperation || guardedDocument ? null : sync.outbox;
+    let confirmed = Boolean(single);
+    for (const operation of operations) {
+      const id = operationObjectId(operation);
+      const previous = getProjectedObject(sync, id);
+      if (operation.kind !== 'update') retireSyncedObject(id);
+      if (operations.length === 1) confirmed ||= confirmsSingleOperation(operation, previous);
+      if (track) {
+        const inverse = invertOperation(operation, previous, atomic?.styleBackground);
+        if (inverse) {
+          undo.push(inverse);
+          const forward = bodyOf(operation);
+          if (forward.kind === 'update' && forward.expectedText === null && inverse.kind === 'update' && inverse.patch.text === '') {
+            forward.expectedText = '';
+          }
+          redo.push(forward);
+        }
+      }
+      addPending(sync, operation, previous, Boolean(diagramOperation || connectedShape || guardedDocument || atomic?.waitForCommit));
+      if (outbox) sync.draftStatus.set(operation.id, 'writing');
+    }
+    const entry: HistoryEntry | null = undo.length ? { undo: undo.reverse(), redo, atomic: !!atomic, order: ++sync.historyOrder,
+      ...(atomic?.styleBackground !== undefined && { copiedStyle: true }), ...(connectedShape && { connectedShape }) } : null;
+    const record = (revision?: number) => {
+      if (!entry) return;
+      const accepted = atomic && kind === 'create' && revision !== undefined ? historyForCreationBatch(entry, operations, revision) : entry;
+      setUndoHistory(history => [...history, accepted].sort((a, b) => a.order - b.order).slice(-50));
+      setRedoHistory([]);
+    };
+    if (batchId && atomic) {
+      sync.pendingBatches.set(batchId, {
+        operations, remaining: operations.length, connectedShape,
+        accept: revision => { record(revision); atomic.accept?.(revision); }, reject: atomic.reject,
+      });
+      for (const operation of operations) sync.batchByOperation.set(operation.id, batchId);
+    } else {
+      const operation = operations[0];
+      if (operations.length === 1 && confirmed) {
+        sync.pendingCompletions.set(operation.id, { ...single, accept: revision => { record(); single?.accept?.(revision); } });
+      } else record();
+    }
+    if (outbox) {
+      const entries = batchId
+        ? [{ id: batchId, atomic: true, operations }]
+        : operations.map(operation => ({ id: operation.id, atomic: false, operations: [operation] }));
+      const finishWriting = (saved: boolean) => {
+        if (sync.outbox !== outbox || !sync.writeAllowed || sync.terminal) return;
+        for (const operation of operations) {
+          if (sync.draftStatus.get(operation.id) !== 'writing') continue;
+          if (saved) sync.draftStatus.set(operation.id, 'saved');
+          else sync.draftStatus.delete(operation.id);
+        }
+        if (!saved) warnDraftStorage();
+        dispatchPending();
+      };
+      void outbox.append(entries).then(() => finishWriting(true), () => finishWriting(false));
+    } else dispatchPending();
+    refresh();
+    return true;
+  }, [canEdit, dispatchPending, presentationOffer, presentationOpen, refresh, retireSyncedObject, sharedPresentation, sync, warnDraftStorage]);
+
+  const enqueue = useCallback((operation: BoardOperation, track = true) => enqueueOperations([operation], track), [enqueueOperations]);
+  const enqueueAtomic = useCallback((operations: BoardOperation[]) => enqueueOperations(operations, true, {}), [enqueueOperations]);
+
+  useEffect(() => {
+    if (!seedDemo || !contentReady || seeded.current || status !== 'live') return;
+    seeded.current = true;
+    if (sync.objects.size === 0) {
+      for (const object of demoObjects()) enqueue(newOperation({ kind: 'create', object }), false);
+      setCameraCommand({ action: 'fit', token: 1 });
+    }
+    finishDemo();
+  }, [seedDemo, contentReady, status, enqueue, finishDemo, sync]);
+
+  const handlePresence = useCallback((point: Point | null) => {
+    if (activeDiagram.current) return;
+    if (point) moveCursorChatPointer(point);
+    const connection = socket.current;
+    if (!sync.ready || connection?.readyState !== WebSocket.OPEN || connection.bufferedAmount > 32_768) return;
+    const now = performance.now();
+    if (point && now - lastPresence.current < 42) return;
+    lastPresence.current = now;
+    connection.send(JSON.stringify({ type: 'presence', x: point?.x ?? 0, y: point?.y ?? 0, active: !!point }));
+  }, [moveCursorChatPointer, sync]);
+
+  const shareLaser = useCallback((points: Point[] | null) => {
+    const connection = socket.current;
+    if (!sync.ready || connection?.readyState !== WebSocket.OPEN || connection.bufferedAmount > 32_768) return;
+    if (points && !canLaser) return;
+    connection.send(JSON.stringify(points ? { type: 'laser', points } : { type: 'laser-clear' }));
+  }, [canLaser, sync]);
+
+  const rememberViewCenter = useCallback((point: Point, zoom: number) => {
+    if (activeDiagram.current) return;
+    viewCenter.current = { ...point, zoom };
+    cursorChatLayer.current?.position(viewCenter.current);
+    publishView();
+  }, [publishView]);
+  const getViewCenter = useCallback(() => ({ x: viewCenter.current.x, y: viewCenter.current.y }), []);
+
+  const openVideo = useCallback((object: BoardObject, trigger: HTMLElement | null) => {
+    if (!object.attachmentId) { setNotice('Cette tuile ne contient plus de fichier vidéo.'); return; }
+    if (status !== 'live') { setNotice('Reconnectez le tableau pour lire cette vidéo.'); return; }
+    attachmentOrigin.current = trigger;
+    setAttachmentTarget(object.attachmentId);
+    setDialog('attachments');
+  }, [status]);
+
+  const onSelection = useCallback((ids: string[]) => {
+    setSelectedIds(ids);
+    setPanel(current => {
+      if (ids.length && current === 'outline') return 'properties';
+      if (!current && ids.length === 1 && getProjectedObject(sync, ids[0])?.type === 'table') return 'properties';
+      if (!ids.length && current === 'properties') return 'outline';
+      return current;
+    });
+  }, [sync]);
+
+  useEffect(() => {
+    if (!placedPdfFrame || revision < placedPdfFrame.revision) return;
+    setPlacedPdfFrame(undefined);
+    if (getProjectedObject(sync, placedPdfFrame.id)) onSelection([placedPdfFrame.id]);
+  }, [onSelection, placedPdfFrame, revision, sync]);
+
+  const revealMindMapObject = useCallback((object: BoardObject) => {
+    const ancestors = mindMapAncestors(object, id => getProjectedObject(sync, id));
+    if (!ancestors.size) return;
+    setCollapsedMindMapBranches(current => {
+      if (![...ancestors].some(id => current.has(id))) return current;
+      const next = new Set(current);
+      for (const id of ancestors) next.delete(id);
+      return next;
+    });
+  }, [sync]);
+
+  const addMindMapNode = useCallback((node: MindMapNode) => {
+    if (!enqueue(newOperation({ kind: 'create', object: node }))) return false;
+    revealMindMapObject(node);
+    onSelection([node.id]);
+    setTool('select');
+    setNodeToEdit(node.id);
+    return true;
+  }, [enqueue, onSelection, revealMindMapObject]);
+
+  const addMindMapBranch = useCallback((nodeId: string, relation: MindMapRelation) => {
+    const selected = getProjectedObject(sync, nodeId);
+    if (!canEdit || !isMindMapNode(selected) || selected.locked) return false;
+    const node = createMindMapBranch(crypto.randomUUID(), projectObjects(sync), nodeId, relation);
+    if (node) return addMindMapNode(node);
+    setNotice('Ce nœud ne peut pas être ajouté à cet emplacement.');
+    return false;
+  }, [addMindMapNode, canEdit, sync]);
+
+  useEffect(() => {
+    if (accessLost || loggingOut || renewingSession) {
+      setCollapsedMindMapBranches(current => current.size ? new Set() : current);
+    } else if (mindMapView.collapsed !== collapsedMindMapBranches) {
+      setCollapsedMindMapBranches(current => current === collapsedMindMapBranches ? mindMapView.collapsed : current);
+    }
+  }, [accessLost, collapsedMindMapBranches, loggingOut, mindMapView.collapsed, renewingSession]);
+
+  useEffect(() => {
+    if (!selectedIds.length) return;
+    const existing = selectedIds.filter(id => !mindMapView.hidden.has(id) && getProjectedObject(sync, id));
+    if (existing.length !== selectedIds.length) onSelection(existing);
+  }, [objects, mindMapView.hidden, selectedIds, onSelection, sync]);
+
+  const selectAndCenter = useCallback((id: string, destination: Panel = 'properties') => {
+    const object = getProjectedObject(sync, id);
+    if (!object) return false;
+    let bounds = { x: object.x, y: object.y, w: object.w, h: object.h };
+    if (isConnectionLine(object)) {
+      const linked = connectionLanePair(object)
+        ? new Map(projectObjects(sync).map(item => [item.id, item])) : new Map<string, BoardObject>();
+      for (const endpointId of [object.fromId, object.toId]) {
+        if (!endpointId || linked.has(endpointId)) continue;
+        const endpoint = getProjectedObject(sync, endpointId);
+        if (endpoint) linked.set(endpoint.id, endpoint);
+      }
+      bounds = connectionLineBounds(object, linked);
+    }
+    revealMindMapObject(object);
+    resumeNavigation();
+    onSelection([id]);
+    setPanel(destination);
+    setCameraCommand(current => ({ action: 'center', bounds, token: (current?.token ?? 0) + 1 }));
+    return true;
+  }, [onSelection, resumeNavigation, revealMindMapObject, sync]);
+
+  useEffect(() => {
+    if (!placedNoteCluster || revision < placedNoteCluster.lastRevision) return;
+    setPlacedNoteCluster(undefined);
+    selectAndCenter(placedNoteCluster.frameId);
+  }, [placedNoteCluster, revision, selectAndCenter]);
+
+  const jumpToCursor = useCallback((point: Point) => {
+    resumeNavigation();
+    setCameraCommand(current => ({ action: 'center', bounds: { x: point.x, y: point.y, w: 0, h: 0 }, token: (current?.token ?? 0) + 1 }));
+  }, [resumeNavigation]);
+
+  const focusBoardSurface = useCallback(() => {
+    canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true });
+  }, []);
+
+  function closeCursorChatAndFocus() {
+    closeCursorChat();
+    focusBoardSurface();
+  }
+
+  useEffect(() => {
+    if (contentReady && linkedObject && !selectAndCenter(linkedObject.id)) setNotice('Cet objet n’est plus disponible sur le tableau.');
+  }, [contentReady, linkedObject, selectAndCenter]);
+
+  useEffect(() => {
+    if (!contentReady || !linkedComment || openedComment.current === linkedComment || (sharedMode && presenting)) return;
+    openedComment.current = linkedComment;
+    const comment = comments.find(item => item.id === linkedComment.id);
+    setCommentsOnlySelection(false);
+    setPanel('comments');
+    if (comment?.objectId) selectAndCenter(comment.objectId, 'comments');
+    if (!comment) setNotice('Ce commentaire n’est plus disponible sur le tableau.');
+  }, [comments, contentReady, linkedComment, presenting, selectAndCenter, sharedMode]);
+
+  useEffect(() => {
+    if (cameraCommand?.action === 'center') propertyHeading.current?.focus({ preventScroll: true });
+  }, [cameraCommand]);
+
+  const openObjectSearch = useCallback(() => {
+    setPanel('outline');
+    setSearchRequest(value => value + 1);
+  }, []);
+
+  useEffect(() => {
+    if (searchRequest > 0) outlineSearchInput.current?.focus();
+  }, [searchRequest]);
+
+  const command = useCallback((action: Exclude<CameraCommand['action'], 'focus' | 'center' | 'follow' | 'start'>) => {
+    resumeNavigation();
+    setCameraCommand(current => ({ action, token: (current?.token ?? 0) + 1 }));
+  }, [resumeNavigation]);
+  const togglePanel = (value: Panel) => setPanel(current => current === value ? null : value);
+
+  function requestFocus(participant?: BoardParticipant) {
+    const connection = socket.current;
+    if (!canEdit || !sync.ready || connection?.readyState !== WebSocket.OPEN) return;
+    setDialog(null);
+    const now = performance.now();
+    if (now - focusRequestedAt.current < 5000) {
+      setNotice('Patientez quelques secondes avant un nouveau rassemblement.');
+      return;
+    }
+    focusRequestedAt.current = now;
+    publishView(true);
+    connection.send(JSON.stringify({ type: 'focus-request', userId: participant?.userId }));
+    setNotice(participant ? `Vue partagée avec ${participant.name}.` : 'Vue partagée avec les participants présents.');
+  }
+
+  function sendReaction(kind: ReactionKind) {
+    const connection = socket.current;
+    if (!canComment || !sync.ready || connection?.readyState !== WebSocket.OPEN) {
+      setReactionError('La connexion au tableau est nécessaire pour réagir.');
+      return false;
+    }
+    const now = performance.now();
+    if (now - reactedAt.current < 800) {
+      setReactionError('Patientez avant de réagir de nouveau.');
+      return false;
+    }
+    reactedAt.current = now;
+    connection.send(JSON.stringify({ type: 'reaction', kind }));
+    return true;
+  }
+
+  function openReactions(origin?: HTMLElement) {
+    reactionOrigin.current = origin ?? null;
+    setReactionError('');
+    setDialog('reactions');
+  }
+
+  const enterPresentation = useCallback((sessionId: string | null, inCanvas = false) => {
+    if (breakoutNavigation.current || coverPickingRef.current) return;
+    resumeNavigation();
+    previousPanel.current = panel;
+    setMenu(false);
+    if (!inCanvas) {
+      setPanel(null);
+      setSelectedIds([]);
+      handlePresence(null);
+    }
+    canvasMode.current = inCanvas;
+    setSharedMode(sessionId);
+    diagramPresentation.current.local = true;
+    setPresenting(true);
+  }, [handlePresence, panel, resumeNavigation]);
+
+  async function startPresentation() {
+    if (navigationFrame) {
+      setNotice('Quittez votre groupe pour présenter d’autres cadres.');
+      return;
+    }
+    if (!hasFrames) return;
+    try {
+      const current = status === 'live' ? await refreshSequence(AbortSignal.timeout(5000)) : presentationSequence;
+      if (!orderedPresentationFrames(presentationFrames, current).length) {
+        setNotice('Incluez au moins un cadre dans la présentation.');
+        return;
+      }
+    } catch (error) { setNotice(errorText(error)); return; }
+    enterPresentation(null);
+  }
+
+  function sendSharedPresentation(action: { type: 'shared-presentation-start' }
+    | { type: 'shared-presentation-frame'; id: string; step: number; frameId: string }
+    | { type: 'shared-presentation-stop' | 'shared-presentation-cancel'; id: string }
+    | { type: 'shared-presentation-mode'; id: string; step: number; mode: 'frames' | 'canvas' }
+    | { type: 'shared-presentation-veil'; id: string; step: number; veiled: boolean }
+    | { type: 'shared-presentation-comments'; id: string; step: number; enabled: boolean }
+    | { type: 'shared-presentation-handoff'; id: string; step: number; targetUserId: string }
+    | { type: 'shared-presentation-accept' | 'shared-presentation-decline'; id: string; offerId: string }) {
+    const connection = socket.current;
+    if (connection?.readyState !== WebSocket.OPEN || !sync.ready || !sync.writeAllowed || !sync.draftScope) return false;
+    connection.send(JSON.stringify({ ...action, draftScope: sync.draftScope }));
+    return true;
+  }
+
+  function startSharedPresentation() {
+    setMenu(false);
+    sharingIntent.current = sendSharedPresentation({ type: 'shared-presentation-start' });
+    if (!sharingIntent.current) setNotice('Reconnectez le tableau pour lancer la présentation.');
+  }
+
+  function openBreakoutFrames(trigger: HTMLButtonElement) {
+    breakoutOrigin.current = trigger;
+    setBreakoutError('');
+    setDialog('breakouts');
+  }
+
+  function sendBreakout(action: BreakoutAction) {
+    setBreakoutError('');
+    const connection = socket.current;
+    if (!canEdit || connection?.readyState !== WebSocket.OPEN || !sync.ready || !sync.writeAllowed || !sync.draftScope) {
+      setBreakoutError('Reconnectez le tableau pour accéder aux groupes.');
+      return false;
+    }
+    connection.send(JSON.stringify({ ...action, draftScope: sync.draftScope }));
+    return true;
+  }
+
+  async function savePresentationSequence(expectedVersion: string, frames: PresentationSequence['frames']) {
+    const draftScope = sync.draftScope;
+    if (!canEdit || status !== 'live' || !draftScope) throw new Error('La connexion est nécessaire pour enregistrer l’ordre de présentation.');
+    const writing = ++sequenceRead.current;
+    try {
+      const { sequence } = await request<{ sequence: PresentationSequence }>(sequencePath, 'PATCH', { expectedVersion, draftScope, frames });
+      if (writing === sequenceRead.current) {
+        setPresentationSequence(sequence);
+        setSequenceError('');
+      }
+      return sequence;
+    } catch (failure) {
+      if (failure instanceof ApiRequestError && failure.status === 409) setSequenceRefresh(value => value + 1);
+      throw failure;
+    }
+  }
+
+  const focusPresentationFrame = useCallback((frame: BoardObject) => {
+    window.cancelAnimationFrame(frameCamera.current);
+    frameCamera.current = window.requestAnimationFrame(() => {
+      setCameraCommand(current => ({ action: 'focus', bounds: { x: frame.x, y: frame.y, w: frame.w, h: frame.h }, token: (current?.token ?? 0) + 1 }));
+    });
+  }, []);
+
+  const leavePresentation = useCallback(() => {
+    window.cancelAnimationFrame(frameCamera.current);
+    const fromCanvas = canvasMode.current;
+    canvasMode.current = false;
+    diagramPresentation.current.local = false;
+    setPresenting(false);
+    setSharedMode(null);
+    if (!fromCanvas) {
+      setTool(current => current === 'laser' ? 'select' : current);
+      setPanel(previousPanel.current);
+    }
+    frameCamera.current = window.requestAnimationFrame(() => {
+      if (fromCanvas) canvasArea.current?.querySelector<HTMLCanvasElement>('[data-testid="board-canvas"]')?.focus({ preventScroll: true });
+      else { command('fit'); presentationButton.current?.focus(); }
+    });
+  }, [command]);
+
+  const breakoutId = breakoutSession?.id;
+  const breakoutFrame = breakoutSession?.frameId;
+  const breakoutHost = breakoutSession?.canControl;
+  useEffect(() => {
+    if (!editorRole || !breakoutId || !breakoutFrame) {
+      focusedBreakout.current = null;
+      return;
+    }
+    const next = `${breakoutId}:${breakoutFrame}`;
+    if (focusedBreakout.current === next) return;
+    const frame = presentationFrames.find(item => item.id === breakoutFrame);
+    if (!frame) return;
+    focusedBreakout.current = next;
+    if (presenting) leavePresentation();
+    changeFollowing(null);
+    setFocusOffer(null);
+    if (navigationFrame) command('fit');
+    else focusPresentationFrame(frame);
+    if (!breakoutHost) setDialog(current => current === 'breakouts' ? null : current);
+  }, [breakoutFrame, breakoutHost, breakoutId, changeFollowing, command, editorRole, focusPresentationFrame, leavePresentation, navigationFrame, presentationFrames, presenting]);
+
+  function refocusBreakout(frameId: string) {
+    const frame = presentationFrames.find(item => item.id === frameId);
+    if (!frame) return;
+    changeFollowing(null);
+    setFocusOffer(null);
+    setDialog(null);
+    if (navigationFrame?.id === frameId) command('fit');
+    else focusPresentationFrame(frame);
+  }
+
+  const activeShared = sharedMode === sharedPresentation?.id ? sharedPresentation : null;
+  const canDriveShared = Boolean(activeShared?.canControl);
+  const projectionVeiled = presenting && activeShared?.veiled === true;
+  const commentProof = organizationProofDeadline.current;
+  const presentationCommentSocket = socket.current;
+  const commentScope = presentationCommentScope(user.id, initialBoard.id, activeShared);
+  const presentationCommentFrame = activeShared && presenting && !projectionVeiled && contentReady
+    && !accessLost && !loggingOut && !renewingSession && !privateRoundActive && !navigationFrame
+    && status === 'live' && sync.ready && !sync.terminal && socket.current?.readyState === WebSocket.OPEN
+    && (!commentProof || (commentProof.monotonic > performance.now() && commentProof.wall > Date.now()))
+    ? sync.objects.get(activeShared.frameId) : undefined;
+  const presentationComments = activeShared && presentationCommentFrame?.type === 'frame'
+    && presentationCommentFrame.frameParentId == null && (activeShared.commentsAvailable || activeShared.commentsSupported)
+    ? {
+      key: activeShared.id + ':' + activeShared.step,
+      available: activeShared.commentsAvailable === true,
+      onAvailabilityChange: canDriveShared && activeShared.commentsSupported === true
+        ? (enabled: boolean) => {
+          if (!checkOrganizationProof.current()) return;
+          if (!sendSharedPresentation({ type: 'shared-presentation-comments', id: activeShared.id, step: activeShared.step, enabled })) {
+            setNotice('Reconnectez le tableau pour modifier les commentaires de présentation.');
+          }
+        } : undefined,
+      render: () => <PresentationFrameComments frameId={presentationCommentFrame.id} objects={sync.objects} comments={comments}
+        writer={commentScope && canComment && presentationCommentSocket ? {
+          connection: presentationCommentSocket, id: activeShared.id, step: activeShared.step, frameId: presentationCommentFrame.id,
+          viewEpoch: presentationCommentViewEpoch,
+          priorAttempt: presentationCommentAttempt.current?.scope === commentScope ? presentationCommentAttempt.current : undefined,
+          result: presentationCommentResult,
+          submit: (draft, requestId) => {
+            if (logoutPending.current || !livePresentationCanComment.current || livePresentationCommentScope.current !== commentScope
+              || socket.current !== presentationCommentSocket
+              || presentationCommentSocket.readyState !== WebSocket.OPEN || !sync.ready || sync.terminal
+              || !checkOrganizationProof.current()) return;
+            const previous = presentationCommentAttempt.current;
+            // A retry never allocates a new ID if a receipt already consumed the original.
+            if (requestId !== previous?.requestId || (previous && previous.scope !== commentScope)) return;
+            const attempt = previous ?? { scope: commentScope, requestId: crypto.randomUUID(), text: draft };
+            presentationCommentSocket.send(JSON.stringify({
+              type: 'shared-presentation-comment-post', id: activeShared.id, step: activeShared.step,
+              frameId: presentationCommentFrame.id, requestId: attempt.requestId, text: attempt.text,
+            }));
+            presentationCommentAttempt.current = attempt;
+            return attempt;
+          },
+        } : undefined}/>,
+    } : undefined;
+  const showBoardPanel = Boolean(panel && !(sharedMode && presenting && panel === 'comments'));
+  const canvasObjects = activeShared && presenting ? objects : mindMapView.objects;
+  const visibleSlides = useMemo(() => {
+    if (!activeShared) return slideFrames;
+    const visible = new Map(presentationFrames.map(frame => [frame.id, frame]));
+    return (activeShared.frameIds ?? [activeShared.frameId]).flatMap(id => {
+      const frame = visible.get(id);
+      return frame ? [frame] : [];
+    });
+  }, [activeShared, presentationFrames, slideFrames]);
+
+  useEffect(() => {
+    if (sharedMode && !activeShared) { leavePresentation(); return; }
+    if (sharedPresentation?.canControl && (sharingIntent.current || handoffIntent.current)) {
+      sharingIntent.current = false;
+      handoffIntent.current = false;
+      if (presentationOpen) setSharedMode(sharedPresentation.id);
+      else enterPresentation(sharedPresentation.id, sharedPresentation.canvas);
+    }
+  }, [activeShared, enterPresentation, leavePresentation, presentationOpen, sharedMode, sharedPresentation]);
+
+  useLayoutEffect(() => {
+    if (!activeShared || sharedCanvas === canvasMode.current) return;
+    canvasMode.current = sharedCanvas;
+    if (sharedCanvas) setPanel(previousPanel.current);
+    else {
+      previousPanel.current = panel;
+      setPanel(null);
+      setSelectedIds([]);
+      handlePresence(null);
+    }
+  }, [activeShared, handlePresence, panel, sharedCanvas]);
+
+  useEffect(() => {
+    if (!presentationOffer) return;
+    const timeout = window.setTimeout(() => {
+      if (diagramPresentation.current.offerId === presentationOffer.id) diagramPresentation.current.offerId = null;
+      setPresentationOffer(current => current?.id === presentationOffer.id ? null : current);
+    }, Math.max(0, Math.min(30_000, presentationOffer.expiresInMs)));
+    return () => window.clearTimeout(timeout);
+  }, [presentationOffer]);
+
+  useEffect(() => {
+    if (!canDriveShared) {
+      handoffCommand.current = null;
+      setHandoffPendingSession(null);
+      setDialog(current => current === 'presentation-handoff' ? null : current);
+    }
+  }, [canDriveShared]);
+
+  function answerPresentationOffer(accept: boolean) {
+    if (!presentationOffer) return;
+    const sent = sendSharedPresentation({ type: accept ? 'shared-presentation-accept' : 'shared-presentation-decline',
+      id: presentationOffer.sessionId, offerId: presentationOffer.id });
+    handoffIntent.current = sent && accept;
+    if (sent) {
+      diagramPresentation.current.offerId = null;
+      setPresentationOffer(null);
+    } else setNotice('Reconnectez le tableau pour répondre à la proposition.');
+  }
+
+  function closePresentation() {
+    if (activeShared && canDriveShared) sendSharedPresentation({ type: 'shared-presentation-stop', id: activeShared.id });
+    leavePresentation();
+  }
+
+  function switchPresentationMode(mode: 'frames' | 'canvas') {
+    if (mode === 'canvas' && projectionVeiled) return;
+    if (activeShared && canDriveShared) sendSharedPresentation({ type: 'shared-presentation-mode', id: activeShared.id, step: activeShared.step, mode });
+  }
+
+  function setSharedProjectionVeil(veiled: boolean) {
+    if (!presenting || !activeShared?.canControl || activeShared.veilSupported !== true) return;
+    if (!sendSharedPresentation({ type: 'shared-presentation-veil', id: activeShared.id, step: activeShared.step, veiled })) {
+      setNotice('Reconnectez le tableau pour modifier le voile de projection.');
+    }
+  }
+
+  function openPresentationHandOff(origin: HTMLButtonElement) {
+    handoffOrigin.current = origin;
+    setHandoffTarget('');
+    setDialog('presentation-handoff');
+  }
+
+  useEffect(() => () => window.cancelAnimationFrame(frameCamera.current), []);
+
+  const noteClusterPath = `/boards/${encodeURIComponent(board.id)}`;
+  const writeNoteCluster = useCallback(async (endpoint: NoteClusterEndpoint, path: '' | '/history', payload: Record<string, unknown>, scope: string) => {
+    if (noteClusterWriting.current) throw new Error('Attendez la confirmation du regroupement en cours.');
+    noteClusterWriting.current = true;
+    setNoteClusterBusy(true);
+    try {
+      for (let retry = true; ; retry = false) {
+        try {
+          const { receipt } = await request<{ receipt: NoteClusterReceipt }>(`${noteClusterPath}/${endpoint}${path}`, 'POST',
+            { ...payload, draftScope: scope }, AbortSignal.timeout(7500), { 'X-MonApp-Account': user.id });
+          return receipt;
+        } catch (error) {
+          if (!retry || sync.draftScope !== scope || (error instanceof ApiRequestError && error.status < 500)) throw error;
+        }
+      }
+    } finally {
+      noteClusterWriting.current = false;
+      setNoteClusterBusy(false);
+    }
+  }, [noteClusterPath, sync, user.id]);
+
+  const changeNoteClusterHistory = useCallback(async (entry: HistoryEntry, direction: NoteClusterDirection) => {
+    const group = entry.noteCluster;
+    if (!group || group.draftScope !== sync.draftScope || !sync.writeAllowed || status !== 'live' || presenting || navigationFrame) {
+      setNotice('Reconnectez-vous au tableau en édition pour modifier ce regroupement.');
+      return;
+    }
+    if (noteClusterWriting.current) return;
+    setNoteClusterConflict(undefined);
+    const order = direction === 'redo' ? ++sync.historyOrder : sync.historyOrder;
+    const previousRequestId = group.requestId;
+    const previousAttempt = noteClusterRetry.current;
+    const requestId = previousAttempt?.previousRequestId === previousRequestId && previousAttempt.direction === direction && previousAttempt.endpoint === group.endpoint
+      ? previousAttempt.requestId : crypto.randomUUID();
+    noteClusterRetry.current = { previousRequestId, direction, requestId, endpoint: group.endpoint };
+    try {
+      const receipt = await writeNoteCluster(group.endpoint, '/history', { previousRequestId, requestId, direction }, group.draftScope);
+      noteClusterRetry.current = undefined;
+      if (sync.draftScope !== group.draftScope || sync.terminal) return;
+      const confirmed = { ...entry, order, afterRevision: receipt.lastRevision,
+        noteCluster: { ...group, requestId: receipt.requestId } };
+      if (direction === 'undo') {
+        setUndoHistory(history => history.filter(candidate => candidate !== entry));
+        if (sync.historyOrder === order) setRedoHistory(history => [...history, confirmed]);
+      } else {
+        setRedoHistory(history => history.filter(candidate => candidate !== entry));
+        setUndoHistory(history => [...history, confirmed].sort((a, b) => a.order - b.order).slice(-50));
+        setPlacedNoteCluster(receipt);
+      }
+    } catch (error) {
+      if (error instanceof ApiRequestError && error.status < 500) noteClusterRetry.current = undefined;
+      if (error instanceof ApiRequestError && error.status === 409) {
+        setNoteClusterConflict({ entry, direction, message: error.message });
+      } else setNotice(errorText(error));
+    }
+  }, [navigationFrame, presenting, status, sync, writeNoteCluster]);
+
+  useEffect(() => {
+    if (noteClusterConflict && !(noteClusterConflict.direction === 'undo' ? undoHistory : redoHistory).includes(noteClusterConflict.entry)) {
+      setNoteClusterConflict(undefined);
+    }
+  }, [noteClusterConflict, redoHistory, undoHistory]);
+
+  function skipNoteClusterHistory() {
+    if (!noteClusterConflict) return;
+    const { entry, direction } = noteClusterConflict;
+    const setHistory = direction === 'undo' ? setUndoHistory : setRedoHistory;
+    setHistory(history => history.filter(candidate => candidate !== entry));
+    setNoteClusterConflict(undefined);
+  }
+
+  const performUndo = useCallback(() => {
+    const entry = undoHistory.at(-1);
+    if (!canEdit || !entry || sync.pendingBatches.size || sync.pendingCompletions.size || noteClusterWriting.current) return;
+    if (entry.copiedStyle && (!replication.current.allowed || !sync.ready || breakoutNavigation.current)) {
+      setNotice('L’annulation du style exige un accès courant à la copie du tableau.');
+      return;
+    }
+    if ((entry.afterRevision ?? 0) > sync.revision) { setNotice('Attendez la synchronisation de l’objet avant d’annuler.'); return; }
+    if (entry.noteCluster) { void changeNoteClusterHistory(entry, 'undo'); return; }
+    const order = sync.historyOrder;
+    const accept = () => {
+      setUndoHistory(history => history.filter(candidate => candidate !== entry));
+      if (sync.historyOrder === order) setRedoHistory(history => [...history, entry]);
+    };
+    const operations = entry.undo.map(body => replayOperation(body, members));
+    const guarded = operations.length === 1 && (entry.afterRevision !== undefined
+      || confirmsSingleOperation(operations[0], getProjectedObject(sync, operationObjectId(operations[0]))));
+    const retireOnConflict = guarded || operations.some(op => op.kind === 'update' && op.expectedText !== undefined);
+    const reject = retireOnConflict || entry.connectedShape ? (_message?: string, code?: string) => {
+      if (!entry.connectedShape || code === 'object_replaced') {
+        setUndoHistory(history => history.filter(candidate => candidate !== entry));
+      }
+    } : undefined;
+    const completion = { accept, reject, waitForCommit: Boolean(entry.connectedShape) };
+    const queued = enqueueOperations(operations, false, entry.atomic ? completion : undefined, guarded ? completion : undefined);
+    if (queued && !entry.atomic && !guarded) accept();
+    if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour annuler ce déplacement.');
+  }, [canEdit, changeNoteClusterHistory, enqueueOperations, members, sync, undoHistory]);
+
+  const performRedo = useCallback(() => {
+    const entry = redoHistory.at(-1);
+    if (!canEdit || !entry || sync.pendingBatches.size || sync.pendingCompletions.size || noteClusterWriting.current) return;
+    if (entry.copiedStyle && (!replication.current.allowed || !sync.ready || breakoutNavigation.current)) {
+      setNotice('Le rétablissement du style exige un accès courant à la copie du tableau.');
+      return;
+    }
+    if (entry.noteCluster) { void changeNoteClusterHistory(entry, 'redo'); return; }
+    let redone = { ...entry, order: ++sync.historyOrder };
+    const replayed = entry.redo.map(body => replayOperation(body, members));
+    let operations = replayed;
+    const creationBatch = entry.atomic && replayed.every(operation => operation.kind === 'create');
+    const connectedShape = entry.connectedShape;
+    if (connectedShape) {
+      const source = sync.objects.get(connectedShape.sourceId);
+      if (!sync.connectedShapeActions || !sync.ready || socket.current?.readyState !== WebSocket.OPEN
+        || presenting || privateRoundActive || navigationFrame) {
+        setNotice('Revenez à l’édition du tableau connecté pour rétablir cette forme.');
+        return;
+      }
+      if (!isConnectedShapeSource(source) || linkedCopyIds.has(source.id) || sync.pendingByObject.has(source.id)) {
+        setNotice('La forme d’origine ne peut pas être prolongée.');
+        return;
+      }
+      try {
+        operations = connectedShapePair(source, connectedShape.direction, crypto.randomUUID(), crypto.randomUUID())
+          .map(object => newOperation({ kind: 'create', object }));
+      } catch (error) { setNotice(errorText(error)); return; }
+    } else if (creationBatch) {
+      const objects = replayed.map(operation => operation.object);
+      const x = (Math.min(...objects.map(object => object.x)) + Math.max(...objects.map(object => object.x + object.w))) / 2;
+      const y = (Math.min(...objects.map(object => object.y)) + Math.max(...objects.map(object => object.y + object.h))) / 2;
+      try {
+        operations = copyObjects(objects, { x, y }, { restoreExternalFrameParents: true })
+          .map(object => newOperation({ kind: 'create', object }));
+      } catch (error) { setNotice(errorText(error)); return; }
+    }
+    const guarded = operations.length === 1 && (entry.afterRevision !== undefined
+      || confirmsSingleOperation(operations[0], getProjectedObject(sync, operationObjectId(operations[0]))));
+    const accept = (revision?: number) => {
+      if (creationBatch && revision !== undefined) {
+        redone = historyForCreationBatch(redone, operations, revision);
+      } else if (entry.afterRevision !== undefined && revision !== undefined) {
+        redone.afterRevision = revision;
+        redone.undo = redone.undo.map(body => body.kind === 'delete' ? { ...body, expectedCreatedRevision: revision } : body);
+      }
+      setRedoHistory(history => history.filter(candidate => candidate !== entry));
+      setUndoHistory(history => [...history, redone].sort((a, b) => a.order - b.order).slice(-50));
+    };
+    const retireOnConflict = guarded || Boolean(connectedShape) || operations.some(op => op.kind === 'update' && op.expectedText !== undefined);
+    const reject = retireOnConflict ? () => setRedoHistory(history => history.filter(candidate => candidate !== entry)) : undefined;
+    const completion = { accept, reject, connectedShape };
+    const queued = enqueueOperations(operations, false, entry.atomic ? completion : undefined, guarded ? completion : undefined);
+    if (queued && !entry.atomic && !guarded) accept();
+    if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour rétablir ce déplacement.');
+  }, [canEdit, changeNoteClusterHistory, enqueueOperations, linkedCopyIds, members, navigationFrame, presenting, privateRoundActive, redoHistory, sync]);
+
+  async function recoverHistoryObject(entry: HistoryRevision, operationId: string) {
+    const draftScope = sync.draftScope;
+    if (!canEdit || !sync.ready || !sync.writeAllowed || !draftScope || sync.pendingByObject.has(entry.objectId)) {
+      throw new Error('Attendez la synchronisation de l’objet avant de le récupérer.');
+    }
+    const attempts = recoveryAttempts.current;
+    const attempt = attempts.get(operationId) ?? { scope: draftScope, order: ++sync.historyOrder, committed: false };
+    attempts.set(operationId, attempt);
+    const oldest = attempts.keys().next().value;
+    if (attempts.size > 100 && oldest) attempts.delete(oldest);
+    const path = `/boards/${encodeURIComponent(board.id)}/history/${entry.revision}`;
+    for (let tryAgain = true; ; tryAgain = false) {
+      try {
+        const { op, revision } = await request<{ op: BoardOperation; revision: number }>(path, 'POST', { operationId, draftScope }, AbortSignal.timeout(7500));
+        confirmRecovery(op, revision);
+        return;
+      } catch (error) {
+        if (attempt.committed) return;
+        if (error instanceof ApiRequestError && error.status < 500) { attempts.delete(operationId); throw error; }
+        if (!tryAgain || sync.draftScope !== draftScope) throw error;
+      }
+    }
+  }
+
+  const getSelection = useCallback(() => selectedIds.flatMap(id => {
+    const object = getProjectedObject(sync, id);
+    return object ? [object] : [];
+  }), [selectedIds, sync]);
+
+  const canExportDiagramSelection = canReplicateContent && contentReady && !presenting && !navigationFrame
+    && !privateRoundActive && selectedIds.length > 0;
+  const diagramExportAvailable = useRef(canExportDiagramSelection);
+  useLayoutEffect(() => { diagramExportAvailable.current = canExportDiagramSelection; }, [canExportDiagramSelection]);
+  const canReplicateSelection = canEdit && canReplicateContent && status === 'live' && !presenting && !navigationFrame;
+  const styleObject = useCallback((object: BoardObject | undefined): object is BoardObject =>
+    !!object && (object.type === 'text' || isShape(object)) && !linkedCopyIds.has(object.id), [linkedCopyIds]);
+
+  const selectionReplicationAccess = useCallback(() => {
+    const { draftScope: scope, ready, writeAllowed, terminal } = sync;
+    const access = replication.current;
+    const proof = organizationProofDeadline.current;
+    if (proof && (proof.monotonic <= performance.now() || proof.wall <= Date.now())) return null;
+    if (!canReplicateSelection || !scope || !ready || !writeAllowed || terminal || !access.allowed || breakoutNavigation.current
+      || (access.role !== 'owner' && access.role !== 'editor') || socket.current?.readyState !== WebSocket.OPEN) return null;
+    return { scope, epoch: access.epoch };
+  }, [canReplicateSelection, sync]);
+
+  const copySelectionStyle = useCallback(() => {
+    const access = selectionReplicationAccess();
+    if (!access || selectedIds.length !== 1) return;
+    const source = getProjectedObject(sync, selectedIds[0]);
+    if (!styleObject(source)) return;
+    const style = copyBoardObjectStyle(source, background);
+    if (!style) return;
+    setStyleClipboard({ style, ...access });
+    setNotice('Style copié.');
+  }, [background, selectedIds, selectionReplicationAccess, styleObject, sync]);
+
+  const applySelectionStyle = useCallback(() => {
+    const access = selectionReplicationAccess();
+    if (!access || !styleClipboard || styleClipboard.scope !== access.scope || styleClipboard.epoch !== access.epoch) return;
+    const operations: BoardOperation[] = [];
+    for (const id of selectedIds) {
+      const target = getProjectedObject(sync, id);
+      if (!styleObject(target) || target.locked) continue;
+      const patch = boardStylePatch(styleClipboard.style, target, background);
+      if (!patch) continue;
+      if (operations.length === 200) { setNotice('Appliquez le style à 200 objets au maximum à la fois.'); return; }
+      operations.push(newOperation({ kind: 'update', objectId: target.id, patch }));
+    }
+    if (!operations.length) return;
+    enqueueOperations(operations, true, { styleBackground: background, accept: () => setNotice('Style appliqué.') });
+  }, [background, enqueueOperations, selectedIds, selectionReplicationAccess, styleClipboard, styleObject, sync]);
+
+  const closeNoteSummary = useCallback(() => {
+    setNoteSummary(undefined);
+    setDialog(null);
+  }, []);
+
+  function openNoteSummary(origin?: HTMLButtonElement) {
+    const access = selectionReplicationAccess();
+    const notes = access && confirmedSummaryNotes(sync, selectedIds);
+    if (!access || !notes?.some(note => note.text?.trim())) return;
+    noteSummaryOrigin.current = origin ?? boardOptionsButton.current;
+    setNoteSummary({ ...access, ids: [...selectedIds], notes });
+    setDialog('note-summary');
+  }
+
+  function readNoteSummaryAccess() {
+    const access = selectionReplicationAccess();
+    return access && noteSummary?.scope === access.scope && noteSummary.epoch === access.epoch ? access : null;
+  }
+
+  function resolveNoteSummarySources() {
+    const original = noteSummary?.ids;
+    if (!original || original.length !== selectedIds.length || !original.every((id, index) => id === selectedIds[index])) return undefined;
+    return confirmedSummaryNotes(sync, selectedIds);
+  }
+
+  function refreshNoteSummary() {
+    const access = readNoteSummaryAccess();
+    if (!access) { closeNoteSummary(); return; }
+    const notes = resolveNoteSummarySources();
+    if (notes) setNoteSummary({ ...access, ids: [...selectedIds], notes });
+  }
+
+  function openNoteSummarySource(id: string) {
+    if (!readNoteSummaryAccess()) { closeNoteSummary(); return; }
+    const notes = resolveNoteSummarySources();
+    if (!notes || !notes.every((note, index) => note === noteSummary?.notes?.[index])) return;
+    if (notes.some(note => note.id === id) && selectAndCenter(id)) closeNoteSummary();
+  }
+
+  function openNoteCluster(origin?: HTMLButtonElement) {
+    noteClusterOrigin.current = origin ?? boardOptionsButton.current;
+    noteClusterPreviewBinding.current = undefined;
+    setNoteClusterIds([...selectedIds]);
+    setDialog('note-cluster');
+  }
+
+  function noteClusterScope() {
+    const scope = sync.draftScope;
+    if (!canEdit || !scope || !sync.writeAllowed || status !== 'live' || presenting || navigationFrame ||
+      noteClusterIds.some(id => sync.pendingByObject.has(id))) {
+      throw new Error('Attendez la synchronisation des notes sélectionnées.');
+    }
+    return scope;
+  }
+
+  async function previewNoteCluster<E extends NoteClusterEndpoint>(endpoint: E, input: NoteClusterTransport[E]['input'], signal: AbortSignal) {
+    const draftScope = noteClusterScope();
+    const { preview } = await request<{ preview: NoteClusterTransport[E]['preview'] }>(`${noteClusterPath}/${endpoint}/preview`, 'POST',
+      { ...input, draftScope, noteIds: noteClusterIds }, signal, { 'X-MonApp-Account': user.id });
+    signal.throwIfAborted();
+    noteClusterPreviewBinding.current = { requestId: input.requestId, draftScope, endpoint };
+    return preview;
+  }
+
+  async function applyNoteCluster<E extends NoteClusterEndpoint>(endpoint: E, input: NoteClusterTransport[E]['input'] & { previewToken: string }) {
+    const draftScope = noteClusterScope();
+    const binding = noteClusterPreviewBinding.current;
+    if (binding?.draftScope !== draftScope || binding.endpoint !== endpoint || binding.requestId !== input.requestId) {
+      throw new ApiRequestError(409, 'Le regroupement doit être prévisualisé avec les droits actuels.');
+    }
+    const order = ++sync.historyOrder;
+    const receipt = await writeNoteCluster(endpoint, '', { ...input, noteIds: noteClusterIds }, draftScope);
+    if (sync.draftScope !== draftScope || sync.terminal) return;
+    const entry: HistoryEntry = { undo: [], redo: [], atomic: false, order, afterRevision: receipt.lastRevision,
+      noteCluster: { requestId: receipt.requestId, draftScope, endpoint } };
+    setUndoHistory(history => [...history, entry].sort((a, b) => a.order - b.order).slice(-50));
+    setRedoHistory([]);
+    setPlacedNoteCluster(receipt);
+    setNotice(noteClusterNotice[endpoint]);
+  }
+
+  const executeArrangement = useCallback((action: Arrangement) => {
+    if (!canEdit || !selectedIds.length) return;
+    const boardObjects = projectObjects(sync);
+    const selection = selectionWithGroups(boardObjects, selectedIds);
+    if (selection.length > 200) { setNotice('Sélectionnez au maximum 200 objets pour les organiser.'); return; }
+    if (selection.some(object => object.locked)) { setNotice('Déverrouillez tous les objets de la sélection pour les organiser.'); return; }
+    try { enqueueAtomic(arrange(boardObjects, selection, action).map(change => newOperation({ kind: 'update', ...change }))); }
+    catch (failure) { setNotice(errorText(failure)); }
+  }, [canEdit, enqueueAtomic, selectedIds, sync]);
+
+  const createObjects = useCallback((newObjects: BoardObject[]) => {
+    if (!canEdit || sync.terminal || !newObjects.length) return false;
+    if (!enqueueOperations(newObjects.map(object => newOperation({ kind: 'create', object })))) return false;
+    onSelection(newObjects.map(object => object.id));
+    setTool('select');
+    return true;
+  }, [canEdit, enqueueOperations, onSelection, sync]);
+
+  function createTableFromNotes() {
+    const access = selectionReplicationAccess();
+    const notes = access && confirmedSummaryNotes(sync, selectedIds);
+    if (!access || !notes || cursorChatPrivate.current) return;
+    try {
+      const right = Math.max(...notes.map(note => note.x + note.w));
+      const top = Math.min(...notes.map(note => note.y));
+      const grid = tableFromNotes(notes, { x: 0, y: 0 });
+      grid.x = right + 56;
+      grid.y = top;
+      const current = selectionReplicationAccess();
+      if (current?.scope !== access.scope || current?.epoch !== access.epoch || cursorChatPrivate.current) return;
+      if (!createObjects([grid])) throw new Error('La grille n’a pas pu être ajoutée. Attendez la synchronisation et réessayez.');
+      resumeNavigation();
+      setCameraCommand(command => ({ action: 'center', bounds: grid, token: (command?.token ?? 0) + 1 }));
+    } catch (error) { setNotice(errorText(error)); }
+  }
+
+  function createWireframe(kind: WireframeKind) {
+    if (!canEdit || presenting || sync.terminal) return;
+    setWireframeError('');
+    if (navigationFrame?.locked) {
+      setWireframeError('Ce cadre d’atelier est verrouillé.');
+      return;
+    }
+    const screen = kind === 'desktop' || kind === 'tablet' || kind === 'phone';
+    const selected = selectedIds.length === 1 ? getProjectedObject(sync, selectedIds[0]) : undefined;
+    const selectedFrame = selected?.type === 'frame' ? selected
+      : selected?.frameParentId ? getProjectedObject(sync, selected.frameParentId) : undefined;
+    const target = navigationFrame ?? (screen ? undefined : selectedFrame);
+    const parent = target?.type === 'frame' && !target.locked ? target : undefined;
+    const offset = (objects.length % 9) * 12;
+    const center = parent ? { x: parent.x + parent.w / 2, y: parent.y + parent.h / 2 } : getViewCenter();
+    if (!parent) { center.x += offset; center.y += offset; }
+    const { objects: inserted, bounds } = wireframeObjects(kind, center, { parentFrameId: parent?.id });
+    if (navigationFrame && (bounds.x < navigationFrame.x || bounds.y < navigationFrame.y
+      || bounds.x + bounds.w > navigationFrame.x + navigationFrame.w || bounds.y + bounds.h > navigationFrame.y + navigationFrame.h)) {
+      setWireframeError('Choisissez un composant qui tient dans le cadre d’atelier.');
+      return;
+    }
+    const operations = inserted.map(object => newOperation({ kind: 'create', object }));
+    if (!enqueueAtomic(operations)) {
+      setWireframeError('La maquette n’a pas pu être ajoutée. Réessayez après la synchronisation.');
+      return;
+    }
+    resumeNavigation();
+    onSelection(inserted.map(object => object.id));
+    setTool('select');
+    setCameraCommand(current => ({ action: screen ? 'focus' : 'center', bounds, token: (current?.token ?? 0) + 1 }));
+    setDialog(null);
+  }
+
+  async function createStickyBatch(submission: StickyBatchSubmission) {
+    const count = submission.mode === 'lines' ? submission.notes.length : submission.layout.cells.length;
+    if (!stickyBatchModule || !canEdit || presenting || !count) {
+      throw new Error('Le tableau doit être ouvert en édition pour ajouter des notes.');
+    }
+    const center = getViewCenter();
+    const { bounds, objects: newNotes } = submission.mode === 'lines'
+      ? stickyBatchModule.stickyBatchPlacement(submission.notes, center, color, navigationFrame)
+      : stickyBatchModule.stickyCellBatchPlacement(submission.layout, center, color, navigationFrame);
+    const operations = newNotes.map(object => newOperation({ kind: 'create', object }));
+    await new Promise<void>((resolve, reject) => {
+      if (!enqueueOperations(operations, true, {
+        accept: () => resolve(),
+        reject: message => reject(new Error(message || 'Les notes n’ont pas pu être ajoutées.')),
+      })) reject(new Error('Le tableau n’est pas prêt à recevoir les notes. Réessayez après la synchronisation.'));
+      else {
+        resumeNavigation();
+        onSelection(newNotes.map(note => note.id));
+        setTool('select');
+        setCameraCommand(current => ({ action: 'center', bounds, token: (current?.token ?? 0) + 1 }));
+      }
+    });
+    setNotice(count === 1 ? 'Note créée.' : `${count} notes créées.`);
+  }
+
+  async function insertBoardDiagram(scene: BoardObject[]) {
+    if (!boardDiagramModule || !canInsertDiagram || !scene.length || scene.length > boardDiagramModule.boardDiagramLimit) {
+      throw new Error('Choisissez un diagramme compatible sur un tableau ouvert en édition.');
+    }
+    const index = new Map(scene.map(object => [object.id, object]));
+    const boxes = scene.map(object => isConnectionLine(object) ? connectionLineBounds(object, index) : object);
+    const x = Math.min(...boxes.map(box => box.x));
+    const y = Math.min(...boxes.map(box => box.y));
+    const w = Math.max(...boxes.map(box => box.x + box.w)) - x;
+    const h = Math.max(...boxes.map(box => box.y + box.h)) - y;
+    const parent = navigationFrame;
+    if (parent && (parent.locked || w > parent.w || h > parent.h)) {
+      throw new Error('Le diagramme doit tenir dans le cadre d’atelier déverrouillé.');
+    }
+    const center = parent ? { x: parent.x + parent.w / 2, y: parent.y + parent.h / 2 } : getViewCenter();
+    const bounds = { x: center.x - w / 2, y: center.y - h / 2, w, h };
+    const placed = scene.map(object => ({ ...object, x: bounds.x + (object.x - x), y: bounds.y + (object.y - y),
+      ...(parent && { frameParentId: parent.id }) }));
+    const scope = sync.draftScope;
+    const operations = placed.map(object => newOperation({ kind: 'create', object }));
+    await new Promise<void>((resolve, reject) => {
+      if (!enqueueOperations(operations, true, {
+        accept: () => resolve(),
+        reject: message => reject(new Error(message || 'Le diagramme n’a pas pu être inséré.')),
+      })) reject(new Error('Le tableau n’est pas prêt à recevoir le diagramme. Réessayez après la synchronisation.'));
+    });
+    if (sync.terminal || !sync.writeAllowed || sync.draftScope !== scope) return;
+    resumeNavigation();
+    onSelection(placed.map(object => object.id));
+    setTool('select');
+    setCameraCommand(current => ({ action: 'focus', bounds, token: (current?.token ?? 0) + 1 }));
+    setNotice(dialog === 'org-chart' ? 'Organigramme ajouté.' : 'Diagramme ajouté.');
+    setDialog(null);
+  }
+
+  async function insertWordDocument(text: string) {
+    if (!canInsertWordDocument || !sync.ready || socket.current?.readyState !== WebSocket.OPEN || cursorChatPrivate.current) {
+      throw new Error('Choisissez un tableau ouvert en édition pour importer ce document.');
+    }
+    const w = 405;
+    const h = 300;
+    const parent = navigationFrame && getProjectedObject(sync, navigationFrame.id);
+    if (navigationFrame && (!parent || parent.type !== 'frame' || parent.locked || parent.w < w || parent.h < h)) {
+      throw new Error('Le document doit tenir dans le cadre d’atelier déverrouillé.');
+    }
+    const center = parent ? { x: parent.x + parent.w / 2, y: parent.y + parent.h / 2 } : getViewCenter();
+    const bounds = { x: center.x - w / 2, y: center.y - h / 2, w, h };
+    const object: BoardObject = { id: crypto.randomUUID(), type: 'document', text, ...bounds,
+      ...(parent && { frameParentId: parent.id }) };
+    const scope = sync.draftScope;
+    const operation = newOperation({ kind: 'create', object });
+    await new Promise<void>((resolve, reject) => {
+      if (!enqueueOperations([operation], true, undefined, {
+        accept: () => resolve(),
+        reject: message => reject(new Error(message || 'Le document n’a pas pu être ajouté.')),
+      })) reject(new Error('Le tableau n’est pas prêt à recevoir le document. Réessayez après la synchronisation.'));
+    });
+    if (sync.terminal || !sync.writeAllowed || sync.draftScope !== scope) return;
+    resumeNavigation();
+    onSelection([object.id]);
+    setTool('select');
+    setCameraCommand(current => ({ action: 'center', bounds, token: (current?.token ?? 0) + 1 }));
+    setNotice('Document importé.');
+  }
+
+  function createPlanningCard(status: CardStatus, name = 'Carte') {
+    const view = getViewCenter();
+    const offset = (objects.length % 12) * 13;
+    const id = crypto.randomUUID();
+    return createObjects([{ id, type: 'card', x: view.x - 114 + offset, y: view.y - 62 + offset,
+      w: 228, h: 125, text: name, cardStatus: status }]) ? id : null;
+  }
+
+  const cardLookup = useMemo(() => ({ get: (id: string) => getProjectedObject(sync, id) }), [sync]);
+
+  function placeCardMirror(object: BoardObject) {
+    const current = cardLookup.get(object.id);
+    const source = isCardMirror(current) ? cardMirrorSource(current, cardLookup) : current;
+    if (!canEdit || !current || !isPlanningCard(source)) return;
+    const id = crypto.randomUUID();
+    if (createObjects([{ id, type: 'card', cardMirrorOf: source.id, x: current.x + current.w + 40, y: current.y + 16,
+      w: current.w, h: current.h }])) selectAndCenter(id);
+  }
+
+  const enqueueCanvasOperation = useCallback((operation: BoardOperation) => {
+    if (operation.kind === 'update' && operation.patch.text !== undefined) {
+      if (linkedCopyIds.has(operation.objectId)) return false;
+      const mirror = cardLookup.get(operation.objectId);
+      if (isCardMirror(mirror)) {
+        const source = cardMirrorSource(mirror, cardLookup);
+        if (!source || source.locked || mirror.locked || Object.keys(operation.patch).length !== 1) return false;
+        return enqueue({ ...operation, objectId: source.id });
+      }
+    }
+    return enqueue(operation);
+  }, [cardLookup, enqueue, linkedCopyIds]);
+
+  function updateKanbanCard(id: string, patch: CardUpdate) {
+    const card = getProjectedObject(sync, id);
+    return canEdit && isPlanningCard(card) && !card.locked && enqueue(newOperation({ kind: 'update', objectId: id, patch,
+      ...(hasCardDates(patch) ? { expectedCardDates: cardDates(card) } : {}) }));
+  }
+
+  function updateTimelineDates(id: string, dates: CardDates, expectedCardDates: CardDates, completion: PendingCompletion) {
+    const card = getProjectedObject(sync, id);
+    return canEdit && isPlanningCard(card) && !card.locked && enqueueOperations([
+      newOperation({ kind: 'update', objectId: id, patch: dates, expectedCardDates }),
+    ], true, undefined, completion);
+  }
+
+  function updateTableCard(id: string, edit: CardTableEdit, completion: PendingCompletion) {
+    const card = getProjectedObject(sync, id);
+    if (!canEdit || !isPlanningCard(card) || card.locked) return false;
+    const fields = edit.field === 'title' ? { patch: { text: edit.next }, expectedText: edit.before }
+      : edit.field === 'description' ? { patch: { cardDescription: edit.next }, expectedCardDetails: { cardDescription: edit.before } }
+        : { patch: { cardEstimate: edit.next }, expectedCardDetails: { cardEstimate: edit.before } };
+    return enqueueOperations([newOperation({ kind: 'update', objectId: id, ...fields })], true, undefined, completion);
+  }
+
+  function assignTableCard(id: string, userId: string | null, completion: PendingCompletion) {
+    const card = getProjectedObject(sync, id);
+    if (!canEdit || !isPlanningCard(card) || card.locked) return false;
+    return enqueueOperations([newOperation({ kind: 'update', objectId: id, patch: { cardAssigneeId: userId } })],
+      true, undefined, completion);
+  }
+
+  function openCardTable(cardId?: string) {
+    const card = cardId ? cardLookup.get(cardId) : undefined;
+    setTableCardId(isCardMirror(card) ? card.cardMirrorOf : cardId);
+    setDialog('card-table');
+  }
+
+  function openTextFormat(object: BoardObject, trigger: HTMLElement | null) {
+    if (object.type !== 'document' && object.type !== 'code' && object.type !== 'chart') return;
+    formatOrigin.current = trigger;
+    documentEditIdentity.current = object.type === 'document' ? { id: object.id, incarnation: {} } : undefined;
+    setFormatId(object.id);
+    setDialog(object.type === 'code' ? 'code-block' : object.type);
+  }
+
+  function getDocumentMergeAnchor(id: string): DocumentMergeAnchor | undefined {
+    const identity = documentEditIdentity.current;
+    const connection = socket.current;
+    const object = sync.objects.get(id);
+    const proof = organizationProofDeadline.current;
+    if (identity?.id !== id || !connection || connection.readyState !== WebSocket.OPEN || !sync.documentMerges || !sync.ready || sync.terminal
+      || !sync.writeAllowed || !sync.draftScope || sync.pendingByObject.has(id) || object?.type !== 'document'
+      || object.locked || object.text === undefined || logoutPending.current
+      || (proof && (proof.wall <= Date.now() || proof.monotonic <= performance.now()))) return;
+    return { text: object.text, revision: sync.revision, incarnation: identity.incarnation, connection, draftScope: sync.draftScope };
+  }
+
+  function updateTextFormat(id: string, text: string, expectedText: string | null, completion: PendingCompletion, expectedDocumentRevision?: number) {
+    const object = getProjectedObject(sync, id);
+    if (!canEdit || !object || !['code', 'document', 'chart', 'table'].includes(object.type) || object.locked) return false;
+    return enqueueOperations([newOperation({ kind: 'update', objectId: id, patch: { text }, expectedText,
+      ...(expectedDocumentRevision !== undefined && { expectedDocumentRevision }) })], true, undefined, completion);
+  }
+
+  function updateTableFormat(id: string, text: string, expectedText: string | null, completion: PendingCompletion, fieldChange?: TableFieldChange) {
+    if (!fieldChange) return updateTextFormat(id, text, expectedText, completion);
+    const object = getProjectedObject(sync, id);
+    if (!canEdit || object?.type !== 'table' || object.locked || status !== 'live' || !sync.tableFieldEdits) return false;
+    if (fieldChange.rowLayout !== undefined && !sync.tableRowRelations) return false;
+    return enqueueOperations([newOperation({ kind: 'update', objectId: id, patch: { text, tableFields: fieldChange.fields,
+      ...(fieldChange.rowLayout !== undefined && { tableRowLayout: fieldChange.rowLayout }) },
+      expectedText, expectedTableFields: fieldChange.expected })], true, undefined, completion);
+  }
+
+  function openChartGrid(object: BoardObject, trigger: HTMLElement) {
+    if (!canEdit || object.type !== 'table') return;
+    formatOrigin.current = trigger;
+    setFormatId(object.id);
+    setDialog('chart-from-grid');
+  }
+
+  function changeCardDependency(change: DependencyChange, completion: PendingCompletion) {
+    if (!canEdit) return false;
+    const existing = 'id' in change ? getProjectedObject(sync, change.id) : undefined;
+    const endpoints = 'id' in change ? isCardDependency(existing) ? existing : null : change;
+    if (!endpoints || existing?.locked) return false;
+    const from = getProjectedObject(sync, endpoints.fromId);
+    const to = getProjectedObject(sync, endpoints.toId);
+    if (!isPlanningCard(from) || !isPlanningCard(to) || from.locked || to.locked || from.id === to.id) return false;
+    const operation = existing
+      ? newOperation({ kind: 'delete', objectId: existing.id })
+      : newOperation({ kind: 'create', object: createCardDependency(crypto.randomUUID(), from, to) });
+    return enqueueOperations([operation], true, undefined, completion);
+  }
+
+  const duplicateSelection = useCallback(() => {
+    const selection = getSelection();
+    if (!canEdit || !selection.length) return;
+    const content = selection.some(object => object.type === 'frame')
+      ? frameContentSelection(projectObjects(sync), selection.map(object => object.id)) : selection;
+    try { createObjects(copyObjects(detachExternalLinks(content, id => getProjectedObject(sync, id)))); }
+    catch (error) { setNotice(errorText(error)); }
+  }, [canEdit, createObjects, getSelection, sync]);
+
+  async function createBreakoutCopies(sourceId: string, count: number) {
+    if (board.role !== 'owner' || !canEdit || status !== 'live') throw new Error('Ouvrez le tableau en tant que propriétaire pour préparer les copies.');
+    const { objects: copies, frameIds } = buildBreakoutFrameCopies(projectObjects(sync), sourceId, count);
+    const names = new Map(copies.map(object => [object.id, object.text ?? 'Cadre sans titre']));
+    const groups = frameIds.map(frameId => ({ frameId, name: names.get(frameId) ?? 'Cadre sans titre' }));
+    const operations = copies.map(object => newOperation({ kind: 'create', object }));
+    const packet = atomicBatchMessage('00000000-0000-0000-0000-000000000000', operations, sync.draftScope);
+    if (new TextEncoder().encode(packet).byteLength > atomicLifecycleMessageLimit) {
+      throw new Error('Les copies dépassent 512 Kio. Réduisez le nombre de copies ou allégez le cadre à copier.');
+    }
+    await new Promise<void>((resolve, reject) => {
+      if (!enqueueOperations(operations, true, {
+        accept: () => resolve(),
+        reject: message => reject(new Error(message || 'Les cadres n’ont pas pu être créés.')),
+      })) reject(new Error('Attendez la synchronisation du tableau avant de créer les copies.'));
+    });
+    return groups;
+  }
+
+  async function captureCover(source: string, signal: AbortSignal) {
+    if (!canEdit || !sync.ready || sync.pending.size) throw new Error('Attendez la synchronisation du tableau avant de capturer l’aperçu.');
+    signal.throwIfAborted();
+    const scene = projectObjects(sync);
+    const area = canvasArea.current;
+    const { x, y, zoom } = viewCenter.current;
+    if (source === 'view' && (!area?.clientWidth || !area.clientHeight || zoom <= 0)) throw new Error('La vue du tableau est indisponible.');
+    const selectedArea = source === 'area' ? coverRegion : undefined;
+    const frame = source === 'view' || source === 'area' ? undefined : scene.find(object => object.id === source && object.type === 'frame' && object.w > 0 && object.h > 0);
+    if (source !== 'view' && !frame && !selectedArea) throw new Error('Choisissez une nouvelle zone du tableau.');
+    const w = (area?.clientWidth ?? 0) / zoom;
+    const h = (area?.clientHeight ?? 0) / zoom;
+    const bounds = selectedArea ?? frame ?? { x: x - w / 2, y: y - h / 2, w, h };
+    const { image } = await canvasModule.renderBoardPage(frame ? frameContentSelection(scene, [frame.id]) : scene, bounds);
+    signal.throwIfAborted();
+    return image;
+  }
+
+  function closeCover() {
+    setDialog(null);
+    setCoverAreaMode(null);
+    setCoverDraft(undefined);
+    setCoverRegion(undefined);
+  }
+
+  function beginCoverArea() {
+    if (!canEdit || presenting || coverPublishing) return;
+    resumeNavigation();
+    setFocusOffer(null);
+    setCoverAreaMode('pick');
+    setDialog(null);
+  }
+
+  function reviewCoverArea(area?: BoardCoverRegion) {
+    if (area) setCoverRegion(area);
+    setCoverAreaMode(area ? 'preview' : null);
+    setDialog('cover');
+  }
+
+  async function publishCover(image: string | null, expectedTag: string | null, signal: AbortSignal) {
+    const started = coverChanges.current;
+    setCoverPublishing(true);
+    try {
+      const { cover } = await request<{ cover: { tag: string } | null }>(`/boards/${encodeURIComponent(board.id)}/cover`, 'PUT',
+        { image, expectedTag, draftScope: sync.draftScope }, AbortSignal.any([signal, AbortSignal.timeout(12_000)]), { 'X-MonApp-Account': user.id });
+      if (signal.aborted) return;
+      if (started === coverChanges.current) setBoard(current => ({ ...current, coverTag: cover?.tag }));
+      setNotice(cover ? 'Couverture enregistrée.' : 'Couverture retirée.');
+    } finally { setCoverPublishing(false); }
+  }
+
+  async function changeBoardClassification(input: ClassificationChange, signal: AbortSignal) {
+    if (!canEdit || !sync.draftScope) throw new Error('Reconnectez-vous au tableau pour modifier son niveau.');
+    const started = classificationChanges.current;
+    setClassificationSaving(true);
+    try {
+      const { classification } = await request<{ classification: BoardClassification }>(classificationPath, 'PUT',
+        { ...input, draftScope: sync.draftScope }, signal, { 'X-MonApp-Account': user.id });
+      if (signal.aborted) return;
+      if (started === classificationChanges.current) {
+        const label = classification.labels.find(item => item.id === classification.labelId);
+        updateReplicationAccess({ restricted: Boolean(label?.restrictReplication) });
+        setBoard(current => ({ ...current, classification: label }));
+      }
+      setNotice('Classification enregistrée.');
+    } finally { setClassificationSaving(false); }
+  }
+
+  async function scanBoardDiscovery(signal: AbortSignal) {
+    if (!canEdit || status !== 'live' || !sync.draftScope) throw new Error('Reconnectez-vous au tableau pour analyser ses textes.');
+    const { result } = await request<{ result: BoardDiscoveryResult }>(
+      `/boards/${encodeURIComponent(board.id)}/data-discovery`, 'POST', { draftScope: sync.draftScope }, signal,
+      { 'X-MonApp-Account': user.id },
+    );
+    return result;
+  }
+
+  async function loadScheduledBoardDiscovery(signal: AbortSignal) {
+    const scope = sync.draftScope;
+    if (!canEdit || status !== 'live' || !scope) throw new Error('Reconnectez-vous au tableau pour consulter son dernier résultat.');
+    const { scheduled } = await request<{ scheduled: ScheduledBoardDiscovery | null }>(
+      `/boards/${encodeURIComponent(board.id)}/data-discovery`, 'GET', undefined, signal,
+      { 'X-MonApp-Account': user.id, 'X-MonApp-Draft-Scope': scope },
+    );
+    return scheduled;
+  }
+
+  async function insertSyncedCopy(attempt: SyncedCopyAttempt, signal: AbortSignal) {
+    const { draftScope } = sync;
+    const connection = socket.current;
+    if (!canInsertSyncedCopy || !sync.ready || !sync.writeAllowed || !draftScope || !navigator.onLine || connection?.readyState !== WebSocket.OPEN) {
+      throw new Error('Reconnectez-vous au tableau pour insérer une copie liée.');
+    }
+    const receipt = await request<{ copyId: string; revision: number }>(`/boards/${encodeURIComponent(board.id)}/synced-copies`, 'POST',
+      { ...attempt, draftScope }, signal, { 'X-MonApp-Account': user.id });
+    signal.throwIfAborted();
+    if (socket.current !== connection || connection.readyState !== WebSocket.OPEN || sync.draftScope !== draftScope || !sync.writeAllowed) {
+      throw new Error('La confirmation est indisponible. Réessayez avec le même lien.');
+    }
+    return receipt;
+  }
+
+  const removeSelected = useCallback(() => {
+    if (!canEdit) return;
+    const removed = getSelection().filter(object => !object.locked);
+    if (hasSelectedFrameContents(removed, sync)) {
+      setNotice('Détachez ou réaffectez le contenu du cadre avant de le supprimer.');
+      return;
+    }
+    const cards = new Set(removed.filter(isPlanningCard).map(object => object.id));
+    if (cards.size) {
+      const scene = projectObjects(sync);
+      if (scene.some(object => isCardDependency(object) && (cards.has(object.fromId) || cards.has(object.toId)))) {
+        setNotice('Retirez les dépendances des cartes avant de les supprimer.');
+        return;
+      }
+      const selected = new Set(removed.map(object => object.id));
+      if (scene.some(object => isCardMirror(object) && cards.has(object.cardMirrorOf) && !selected.has(object.id))) {
+        setNotice('Sélectionnez aussi toutes les cartes synchronisées liées à la carte source.');
+        return;
+      }
+    }
+    if (removed.some(object => isCardDependency(object)
+      && (getProjectedObject(sync, object.fromId)?.locked || getProjectedObject(sync, object.toId)?.locked))) {
+      setNotice('Déverrouillez les cartes reliées avant de retirer leur dépendance.');
+      return;
+    }
+    removed.sort((left, right) => Number(isCardMirror(right)) - Number(isCardMirror(left)));
+    if (enqueueOperations(removed.map(object => newOperation({ kind: 'delete', objectId: object.id })))) onSelection([]);
+  }, [canEdit, enqueueOperations, getSelection, onSelection, sync]);
+
+  const eraseStrokes = useCallback((ids: string[]) => {
+    if (!canEdit || ids.length > 200) return false;
+    const strokes = ids.map(id => getProjectedObject(sync, id))
+      .filter((object): object is BoardObject => !!object && object.type === 'pen' && !object.locked);
+    const groups = new Set(strokes.flatMap(object => object.groupId ? [object.groupId] : []));
+    const lockedGroups = new Set(groups.size ? projectObjects(sync).flatMap(object =>
+      object.locked && object.groupId && groups.has(object.groupId) ? [object.groupId] : []) : []);
+    return enqueueOperations(strokes.filter(stroke => !stroke.groupId || !lockedGroups.has(stroke.groupId))
+      .map(stroke => newOperation({ kind: 'delete', objectId: stroke.id })));
+  }, [canEdit, enqueueOperations, sync]);
+
+  useEffect(() => {
+    function editingField(event: ClipboardEvent) {
+      const element = event.target;
+      return activeDiagram.current || dialog || presenting || coverPicking || event.defaultPrevented ||
+        (element instanceof Element && !!element.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])'));
+    }
+
+    function copy(event: ClipboardEvent) {
+      if (editingField(event) || !event.clipboardData || event.isTrusted && document.getSelection()?.isCollapsed === false) return;
+      const selection = getSelection();
+      if (!selection.length) return;
+      if (!replication.current.allowed) {
+        event.preventDefault();
+        setNotice(organizationBoard && status !== 'live' ? 'Reconnectez-vous pour vérifier vos droits de copie.'
+          : 'La classification réserve la copie du contenu au propriétaire du tableau.');
+        return;
+      }
+      const cut = event.type === 'cut';
+      if (cut && (!canEdit || selection.some(object => object.locked))) {
+        if (canEdit) setNotice('Déverrouillez les objets pour couper la sélection.');
+        return;
+      }
+      if (cut && hasSelectedFrameContents(selection, sync)) {
+        event.preventDefault();
+        setNotice('Détachez ou réaffectez le contenu du cadre avant de le couper.');
+        return;
+      }
+      event.preventDefault();
+      try {
+        const content = selection.some(object => object.type === 'frame')
+          ? frameContentSelection(projectObjects(sync), selection.map(object => object.id)) : selection;
+        writeSelection(event.clipboardData, detachExternalLinks(content, id => getProjectedObject(sync, id)));
+        if (cut) removeSelected();
+      } catch (error) { setNotice(errorText(error)); }
+    }
+
+    function paste(event: ClipboardEvent) {
+      const data = event.clipboardData;
+      if (!canEdit || editingField(event) || !data) return;
+      const text = data.getData('text/plain');
+      const point = viewCenter.current;
+      try {
+        const selection = readSelection(data, text);
+        if (selection) {
+          event.preventDefault();
+          createObjects(copyObjects(selection, point));
+          return;
+        }
+        const image = Array.from(data.files).find(file => file.type.startsWith('image/'));
+        if (image) {
+          event.preventDefault();
+          void readImage(image, point).then(object => createObjects([object])).catch(error => setNotice(errorText(error)));
+          return;
+        }
+        const linked = syncedCopyLinkFromClipboard(text);
+        if (linked) {
+          event.preventDefault();
+          if (!canInsertSyncedCopy) throw new Error('Reconnectez-vous au tableau pour insérer une copie liée.');
+          setSyncedPrefill(linked);
+          setDialog('synced-copy');
+          return;
+        }
+        if (!text.trim()) return;
+        event.preventDefault();
+        if (text.length > 8192) throw new Error('Le texte dépasse les 8 192 caractères disponibles par objet.');
+        const width = 320;
+        const height = Math.max(64, text.split(/\r?\n/).reduce((lines, line) => lines + Math.max(1, Math.ceil(line.length / 24)), 0) * 32 + 20);
+        createObjects([{ id: crypto.randomUUID(), type: 'text', text, x: point.x - width / 2, y: point.y - height / 2, w: width, h: height }]);
+      } catch (error) {
+        event.preventDefault();
+        setNotice(errorText(error));
+      }
+    }
+
+    window.addEventListener('copy', copy);
+    window.addEventListener('cut', copy);
+    window.addEventListener('paste', paste);
+    return () => {
+      window.removeEventListener('copy', copy);
+      window.removeEventListener('cut', copy);
+      window.removeEventListener('paste', paste);
+    };
+  }, [canEdit, canInsertSyncedCopy, coverPicking, createObjects, dialog, getSelection, organizationBoard, presenting, readImage, removeSelected, status, sync]);
+
+  useEffect(() => {
+    const shortcuts = (event: KeyboardEvent) => {
+      if (activeDiagram.current) {
+        if (event.key === 'Escape' && !event.isComposing) {
+          event.preventDefault();
+          closeDiagram(true);
+        }
+        return;
+      }
+      if (event.target instanceof Element && event.target.closest('.board-call-panel, .board-call-loading, .board-call-trigger')) return;
+      if (dialog || presenting || coverPicking || event.defaultPrevented || (event.target instanceof HTMLElement && (event.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)))) return;
+      if (canReplicateSelection && (event.ctrlKey || event.metaKey) && event.altKey && !event.shiftKey && !event.isComposing
+        && !event.getModifierState('AltGraph') && event.target instanceof HTMLCanvasElement && event.target.classList.contains('monapp-canvas__surface')) {
+        const key = event.code === 'KeyC' ? 'c' : event.code === 'KeyV' ? 'v' : event.key.toLowerCase();
+        if (key === 'c' || key === 'v') {
+          event.preventDefault();
+          if (!event.repeat) (key === 'c' ? copySelectionStyle : applySelectionStyle)();
+          return;
+        }
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setDialog('commands');
+        return;
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+        event.preventDefault();
+        openObjectSearch();
+        return;
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+        event.preventDefault();
+        if (event.shiftKey) performRedo(); else performUndo();
+        return;
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') { event.preventDefault(); performRedo(); return; }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd' && canEdit && selectedIds.length) {
+        event.preventDefault();
+        duplicateSelection();
+        return;
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'g' && canEdit && selectedIds.length) {
+        event.preventDefault();
+        executeArrangement(event.shiftKey ? 'ungroup' : 'group');
+        return;
+      }
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.key === ',' && canChat && !selectedIds.length && event.target instanceof HTMLCanvasElement && openCursorChat()) {
+        event.preventDefault();
+        return;
+      }
+      if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); removeSelected(); return; }
+      if (event.key === 'Escape') { resumeNavigation(); onSelection([]); setTool('select'); setMenu(false); return; }
+      if (event.key === '?') { event.preventDefault(); setDialog('shortcuts'); return; }
+      if (event.key === '/') { event.preventDefault(); setDialog('commands'); return; }
+      if (event.key === '0') { event.preventDefault(); command('fit'); return; }
+      if (event.key === '=' || event.key === '+') { event.preventDefault(); command('in'); return; }
+      if (event.key === '-') { event.preventDefault(); command('out'); return; }
+      const next = commandTools.find(item => item.shortcut?.toLowerCase() === event.key.toLowerCase());
+      if (next && (canEdit || next.id === 'select' || next.id === 'hand')) {
+        if (next.id === 'rect') setShape('rounded-rectangle');
+        setTool(next.id);
+      }
+    };
+    window.addEventListener('keydown', shortcuts);
+    return () => window.removeEventListener('keydown', shortcuts);
+  }, [applySelectionStyle, canChat, canEdit, canReplicateSelection, closeDiagram, command, copySelectionStyle, coverPicking, dialog, duplicateSelection, executeArrangement, presenting, onSelection, openCursorChat, openObjectSearch, performRedo, performUndo, removeSelected, resumeNavigation, selectedIds.length]);
+
+  useEffect(() => {
+    if (tool === 'laser' ? !canLaser : !canEdit && tool !== 'select' && tool !== 'hand') setTool('select');
+    if (!canEdit && (dialog === 'shapes' || dialog === 'brushes')) setDialog(null);
+  }, [canEdit, canLaser, dialog, tool]);
+
+  useEffect(() => {
+    if ((dialog === 'sticky-batch' || dialog === 'note-cluster') && (!editorRole || accessLost || loggingOut || presenting)) setDialog(null);
+    if (dialog === 'wireframe' && (!canEdit || presenting)) setDialog(null);
+    if (boardDiagramDialog && (!canEdit || presenting || privateRoundActive)) setDialog(null);
+    if (dialog === 'word-document' && !canInsertWordDocument) {
+      setDialog(null);
+      setWordImportSaving(false);
+    }
+  }, [accessLost, boardDiagramDialog, canEdit, canInsertWordDocument, dialog, editorRole, loggingOut, presenting, privateRoundActive]);
+
+  useEffect(() => {
+    if (board.role !== 'owner' || accessLost || loggingOut) {
+      stageDrafts.current.clear();
+      if (dialog === 'preview-version' || dialog === 'start-view' || dialog === 'frame-stage') {
+        setSelectedVersion(undefined);
+        setDialog(null);
+      }
+    }
+  }, [accessLost, board.role, dialog, loggingOut]);
+
+  const stageFrame = dialog === 'frame-stage' && stageFrameId ? objects.find(object => object.type === 'frame' && object.id === stageFrameId) : undefined;
+  const formatDialog = dialog === 'code-block' || dialog === 'document' || dialog === 'chart' || dialog === 'chart-from-grid';
+  const editingObject = formatDialog && formatId ? getProjectedObject(sync, formatId) : undefined;
+  const codeBlock = dialog === 'code-block' && editingObject?.type === 'code' ? editingObject : undefined;
+  const boardDocument = dialog === 'document' && editingObject?.type === 'document' ? editingObject : undefined;
+  const confirmedDocument = boardDocument && sync.objects.get(boardDocument.id);
+  const openDocumentId = boardDocument?.id;
+  const canExportPublishedDocument = confirmedDocument?.type === 'document' && canReplicateContent && contentReady
+    && status === 'live' && !presentationOpen && !sharedMode && !privateRoundActive
+    && !(breakoutSession?.lockNavigation && breakoutSession.frameId);
+  useLayoutEffect(() => {
+    setDocumentPdfFailure('');
+  }, [openDocumentId]);
+  useLayoutEffect(() => () => {
+    documentPdfExport.current?.abort();
+  }, [board.id, user.id, openDocumentId, canExportPublishedDocument]);
+  const suggestionsId = confirmedDocument?.type === 'document' && canEdit && !boardDocument?.locked
+    ? confirmedDocument.id : undefined;
+  const suggestionsScope = sync.draftScope;
+  const documentSuggestionTransport = useMemo<DocumentSuggestionTransport | undefined>(() => {
+    if (!suggestionsId || !suggestionsScope) return;
+    const path = `/boards/${encodeURIComponent(board.id)}/document-suggestions/${encodeURIComponent(suggestionsId)}`;
+    const headers = { 'X-MonApp-Account': user.id };
+    return {
+      accountId: user.id,
+      subscribe(notify) {
+        const entry = { id: suggestionsId, notify };
+        documentSuggestionsRead.current = entry;
+        return () => { if (documentSuggestionsRead.current === entry) documentSuggestionsRead.current = null; };
+      },
+      read: signal => request(path, 'GET', undefined, signal, { ...headers, 'X-MonApp-Draft-Scope': suggestionsScope }),
+      change: (change, signal) => request(path, 'POST', { ...change, draftScope: suggestionsScope }, signal, headers),
+    };
+  }, [board.id, suggestionsId, suggestionsScope, user.id]);
+  const boardChart = dialog === 'chart' && editingObject?.type === 'chart' ? editingObject : undefined;
+  const chartGrid = dialog === 'chart-from-grid' && editingObject?.type === 'table' ? editingObject : undefined;
+  useEffect(() => {
+    if (formatDialog && ((!codeBlock && !boardDocument && !boardChart && !chartGrid) || accessLost || loggingOut)) setDialog(null);
+  }, [accessLost, boardChart, boardDocument, chartGrid, codeBlock, formatDialog, loggingOut]);
+  useEffect(() => {
+    if (dialog === 'frame-stage' && !stageFrame) {
+      if (stageFrameId) stageDrafts.current.delete(stageFrameId);
+      setDialog(null);
+    }
+  }, [dialog, stageFrame, stageFrameId]);
+
+  const noteFrame = dialog === 'presenter-notes' && noteFrameId ? objects.find(object => object.type === 'frame' && object.id === noteFrameId) : undefined;
+  useEffect(() => {
+    if (dialog === 'presenter-notes' && !noteFrame) setDialog(null);
+  }, [dialog, noteFrame]);
+
+  function renderPresenterNotes(frame: BoardObject) {
+    return <PresenterNotes key={frame.id} boardId={board.id} frameId={frame.id} frameName={frame.text?.trim()} userId={user.id}
+      drafts={presenterDrafts.current} request={request}/>;
+  }
+
+  function requireExportAccess(epoch?: number) {
+    const access = replication.current;
+    if (!access.allowed) {
+      throw new Error(organizationBoard && !access.connected ? 'Reconnectez-vous pour vérifier vos droits d’export.'
+        : 'La classification réserve les exports au propriétaire du tableau.');
+    }
+    if (epoch !== undefined && access.epoch !== epoch) throw new Error('Les droits ont changé pendant cet export. Relancez-le pour utiliser les droits actuels.');
+    return access.epoch;
+  }
+
+  function downloadBoardContent(epoch: number, blob: Blob, name: string) {
+    requireExportAccess(epoch);
+    downloadFile(blob, name);
+  }
+
+  async function exportPublishedDocumentPdf() {
+    const identity = documentEditIdentity.current;
+    const connection = socket.current;
+    const draftScope = sync.draftScope;
+    const proof = organizationProofDeadline.current;
+    if (!canExportPublishedDocument || !identity || identity.id !== openDocumentId || documentPdfExport.current) return;
+    const controller = new AbortController();
+    documentPdfExport.current = controller;
+    setExportingDocumentPdf(true);
+    setDocumentPdfFailure('');
+    try {
+      const epoch = requireExportAccess();
+      const assertCurrent = () => {
+        controller.signal.throwIfAborted();
+        requireExportAccess(epoch);
+        if (documentEditIdentity.current !== identity || connection !== socket.current
+          || connection?.readyState !== WebSocket.OPEN || sync.draftScope !== draftScope
+          || !sync.ready || sync.terminal || logoutPending.current || organizationProofDeadline.current !== proof
+          || !checkOrganizationProof.current()) {
+          throw new Error('Rouvrez le document connecté pour vérifier vos droits d’export.');
+        }
+        if (diagramPresentation.current.local || diagramPresentation.current.shared
+          || breakoutNavigation.current || cursorChatPrivate.current) {
+          throw new Error('Quittez la présentation ou l’atelier avant d’exporter le document.');
+        }
+      };
+      assertCurrent();
+      const path = `/boards/${encodeURIComponent(board.id)}/document-export/${encodeURIComponent(identity.id)}`;
+      const headers = { 'X-MonApp-Account': user.id };
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]);
+      let validator: string | null = null;
+      const snapshot = await request<{ text: string }>(path, 'GET', undefined, signal, headers, responseHeaders => {
+        validator = responseHeaders.get('ETag');
+      });
+      assertCurrent();
+      if (!validator || typeof snapshot?.text !== 'string') throw new Error('La version publiée du document ne peut pas être vérifiée.');
+      const { renderPublishedDocumentPdf } = await import('./board-document-pdf');
+      assertCurrent();
+      const { blob, name } = await renderPublishedDocumentPdf(snapshot.text, signal);
+      assertCurrent();
+      let verifiedRevision = Number.NaN;
+      const confirmation = await request<undefined>(path, 'GET', undefined, signal, { ...headers, 'If-Match': validator }, responseHeaders => {
+        const revision = responseHeaders.get('X-MonApp-Board-Revision');
+        const number = Number(revision);
+        if (Number.isSafeInteger(number) && number >= 0 && String(number) === revision) verifiedRevision = number;
+      });
+      if (confirmation !== undefined || !Number.isSafeInteger(verifiedRevision)) {
+        throw new Error('La vérification finale du document a échoué.');
+      }
+      assertCurrent();
+      // Only a scene that has reached the server's verification point can contradict it.
+      if (sync.revision >= verifiedRevision && sync.objects.get(identity.id)?.text !== snapshot.text) {
+        throw new Error('Le document publié a changé. Relancez son export.');
+      }
+      downloadBoardContent(epoch, blob, name);
+    } catch (error) {
+      if (!controller.signal.aborted) setDocumentPdfFailure(errorText(error));
+    } finally {
+      if (documentPdfExport.current === controller) {
+        documentPdfExport.current = null;
+        setExportingDocumentPdf(false);
+      }
+    }
+  }
+
+  async function exportBoard() {
+    setMenu(false);
+    try {
+      const epoch = requireExportAccess();
+      const signal = AbortSignal.timeout(5000);
+      const [current, calendar, scene] = await Promise.all([
+        hasFrames && status === 'live' ? refreshSequence(signal) : presentationSequence,
+        status === 'live' ? readMilestones(signal) : knownMilestones.current,
+        status === 'live' && sync.nativeTableFieldArchive
+          ? request<{ revision: number; objects: BoardObject[] } & PortableTableFieldArchive>(
+            `/boards/${board.id}/native-archive`, 'GET', undefined, signal, { 'X-MonApp-Account': user.id })
+          : undefined,
+      ]);
+      const frames = scene?.objects.filter(object => object.type === 'frame') ?? presentationFrames;
+      const order = projectPresentationFrames(frames, current).map(({ frame, omitted }) => ({ id: frame.id, omitted }));
+      const customized = order.some((entry, index) => entry.omitted || entry.id !== frames[index].id);
+      const data = new Blob([JSON.stringify({ name: board.name, ...(board.description && { description: board.description }), ...(board.status && { status: board.status }),
+        ...(board.background && board.background !== defaultBoardBackground && { background: board.background }),
+        revision: scene?.revision ?? revision, objects: scene?.objects ?? objects.map(object => detachVideoAttachment(stripCardAssignee(object))),
+        ...(scene?.tableFields?.length && { tableFields: scene.tableFields }), ...(scene?.tableFormulas?.length && { tableFormulas: scene.tableFormulas }),
+        ...(scene?.tableRowLayouts?.length && { tableRowLayouts: scene.tableRowLayouts }), ...(customized && { presentationSequence: order }),
+        ...(calendar?.milestones.length && { timelineMilestones: calendar.milestones }) }, null, 2)], { type: 'application/json' });
+      downloadBoardContent(epoch, data, `${board.name}.monapp.json`);
+    } catch (error) { setNotice(errorText(error)); }
+  }
+
+  async function exportImage() {
+    setMenu(false);
+    try {
+      const epoch = requireExportAccess();
+      downloadBoardContent(epoch, await renderBoardImage(objects), `${board.name}.png`);
+    }
+    catch (error) { setNotice(errorText(error)); }
+  }
+
+  async function exportFrameImage(frame: BoardObject, format: 'jpg' | 'svg' = 'jpg') {
+    try {
+      const epoch = requireExportAccess();
+      const scene = frameContentSelection(objects, [frame.id]);
+      const image = format === 'svg'
+        ? (await import('./board-svg')).renderBoardSvg(scene, { area: frame, referenceScene: objects })
+        : (await canvasModule.renderBoardPage(scene, frame, objects)).image;
+      const title = Array.from(frame.text?.trim() || 'Cadre').slice(0, 100).join('');
+      downloadBoardContent(epoch, image, `${title}.${format}`);
+    } catch (error) { setNotice(errorText(error)); }
+  }
+
+  async function exportSvg() {
+    setMenu(false);
+    try {
+      const epoch = requireExportAccess();
+      const { renderBoardSvg } = await import('./board-svg');
+      downloadBoardContent(epoch, renderBoardSvg(objects), `${board.name}.svg`);
+    } catch (error) { setNotice(errorText(error)); }
+  }
+
+  async function exportTextCsv(selectionOnly = false) {
+    setMenu(false);
+    const chosen = selectionOnly ? getSelection() : [];
+    if (selectionOnly && !chosen.length) return;
+    const boardObjects = projectObjects(sync);
+    const content = selectionOnly ? frameContentSelection(boardObjects, chosen.map(object => object.id))
+      .map(object => resolveCardMirror(object, cardLookup)) : boardObjects;
+    try {
+      const epoch = requireExportAccess();
+      const { boardTextCsv } = await import('./board-text-csv');
+      const csv = new Blob([boardTextCsv(content)], { type: 'text/csv;charset=utf-8' });
+      downloadBoardContent(epoch, csv, `${board.name}${selectionOnly ? '-selection' : ''}.csv`);
+    } catch (error) { setNotice(errorText(error)); }
+  }
+
+  function nativeDiagramSelection() {
+    const chosen = getSelection();
+    if (chosen.length !== selectedIds.length || chosen.some(object => linkedCopyIds.has(object.id))) {
+      throw new Error('Sélectionnez des formes et connecteurs natifs disponibles sur ce tableau.');
+    }
+    return chosen;
+  }
+
+  function verifyDiagramExportContext() {
+    if (sync.terminal || !checkOrganizationProof.current()) {
+      throw new Error('Reconnectez-vous pour vérifier vos droits d’export.');
+    }
+    if (!diagramExportAvailable.current || breakoutNavigation.current || cursorChatPrivate.current) {
+      throw new Error('L’export de la sélection est indisponible dans ce mode.');
+    }
+  }
+
+  async function exportOrgChartSelection() {
+    setMenu(false);
+    if (!canExportDiagramSelection || breakoutNavigation.current || cursorChatPrivate.current) return;
+    try {
+      const epoch = requireExportAccess();
+      verifyDiagramExportContext();
+      const chosen = nativeDiagramSelection();
+      const { boardSelectionOrgChartCsv } = await import('./org-chart-csv');
+      requireExportAccess(epoch);
+      verifyDiagramExportContext();
+      const csv = boardSelectionOrgChartCsv(chosen);
+      verifyDiagramExportContext();
+      downloadBoardContent(epoch, new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'organigramme.csv');
+      setNotice('');
+    } catch (error) { setNotice(errorText(error)); }
+  }
+
+  function exportMermaidSelection() {
+    setMenu(false);
+    if (!canExportDiagramSelection || breakoutNavigation.current || cursorChatPrivate.current) return;
+    try {
+      const epoch = requireExportAccess();
+      if (sync.terminal || !checkOrganizationProof.current()) {
+        throw new Error('Reconnectez-vous pour vérifier vos droits d’export.');
+      }
+      const chosen = nativeDiagramSelection();
+      const text = boardSelectionMermaid(chosen);
+      if (!checkOrganizationProof.current()) throw new Error('Reconnectez-vous pour vérifier vos droits d’export.');
+      downloadBoardContent(epoch, new Blob([text], { type: 'text/plain;charset=utf-8' }), 'selection.mmd');
+      setNotice('');
+    } catch (error) { setNotice(errorText(error)); }
+  }
+
+  async function exportVisioSelection() {
+    setMenu(false);
+    if (!canExportDiagramSelection || breakoutNavigation.current || cursorChatPrivate.current) return;
+    try {
+      const epoch = requireExportAccess();
+      verifyDiagramExportContext();
+      const chosen = nativeDiagramSelection();
+      const { boardSelectionVisio, visioExportMime } = await import('./board-visio-export');
+      requireExportAccess(epoch);
+      verifyDiagramExportContext();
+      const drawing = boardSelectionVisio(chosen);
+      verifyDiagramExportContext();
+      downloadBoardContent(epoch, new Blob([drawing], { type: visioExportMime }), 'selection.vsdx');
+      setNotice('');
+    } catch (error) { setNotice(errorText(error)); }
+  }
+
+  async function exportPdf() {
+    if (exportingPdf || pptxExport.current) return;
+    setMenu(false);
+    setExportingPdf(true);
+    try {
+      const epoch = requireExportAccess();
+      const [module, sequence] = await Promise.all([
+        import('./board-pdf'), hasFrames && status === 'live' ? refreshSequence(AbortSignal.timeout(5000)) : presentationSequence,
+      ]);
+      downloadBoardContent(epoch, await module.renderBoardPdf(objects, undefined, sequence ? orderedPresentationFrames(presentationFrames, sequence) : undefined), `${board.name}.pdf`);
+    } catch (error) { setNotice(errorText(error)); }
+    finally { setExportingPdf(false); }
+  }
+
+  async function exportSelectedFrames(frames: BoardObject[]) {
+    if (exportingPdf || pptxExport.current) return;
+    setExportingPdf(true);
+    try {
+      const epoch = requireExportAccess();
+      const { renderSelectedFramesPdf } = await import('./board-pdf');
+      const pdf = await renderSelectedFramesPdf(objects, frames, (page, area, referenceScene) => {
+        requireExportAccess(epoch);
+        return canvasModule.renderBoardPage(page, area, referenceScene);
+      });
+      downloadBoardContent(epoch, pdf, `${board.name}-cadres.pdf`);
+    } catch (error) { setNotice(errorText(error)); }
+    finally { setExportingPdf(false); }
+  }
+
+  const canExportEditablePowerPoint = canReplicateContent && contentReady && status === 'live' && hasFrames
+    && !presentationOpen && !sharedPresentation && !presentationOffer && !privateRoundActive
+    && !(breakoutSession?.lockNavigation && breakoutSession.frameId);
+
+  async function exportPptx(editable = false) {
+    if (exportingPdf || pptxExport.current || !contentReady || (editable && !canExportEditablePowerPoint)) return;
+    const controller = new AbortController();
+    pptxExport.current = controller;
+    setMenu(false);
+    setNotice('');
+    setExportingPptx(true);
+    const scene = objects;
+    try {
+      const epoch = requireExportAccess();
+      if (editable) {
+        const connection = socket.current;
+        const assertEditableAccess = () => {
+          controller.signal.throwIfAborted();
+          requireExportAccess(epoch);
+          if (pptxExport.current !== controller || logoutPending.current || !replication.current.connected
+            || connection !== socket.current || connection?.readyState !== WebSocket.OPEN
+            || !sync.ready || sync.terminal || !checkOrganizationProof.current()) {
+            throw new Error('Reconnectez-vous au tableau pour vérifier les droits d’export PowerPoint.');
+          }
+          const presentation = diagramPresentation.current;
+          const breakout = liveBreakoutSession.current;
+          if (presentation.local || presentation.shared || presentation.offerId || cursorChatPrivate.current
+            || (breakout?.lockNavigation && breakout.frameId)) {
+            throw new Error('Quittez la présentation ou l’atelier avant d’exporter des objets modifiables.');
+          }
+        };
+        assertEditableAccess();
+        const signal = AbortSignal.any([AbortSignal.timeout(5000), controller.signal]);
+        const [module, selector, snapshot] = await Promise.all([
+          import('./board-pptx'),
+          import('./board-pptx-editable-scene'),
+          request<{ sequence: PresentationSequence; objects: BoardObject[]; linkedCopyIds: string[] }>(
+            sequencePath + '/editable-export', 'GET', undefined, signal, { 'X-MonApp-Account': user.id }),
+        ]);
+        assertEditableAccess();
+        const slides = selector.buildEditablePowerPointScene(snapshot.objects, snapshot.sequence, new Set(snapshot.linkedCopyIds));
+        const file = await module.renderEditableBoardPresentationPptx(slides, controller.signal);
+        assertEditableAccess();
+        downloadBoardContent(epoch, file, board.name + '-modifiable.pptx');
+        return;
+      }
+      const [module, sequence] = await Promise.all([
+        import('./board-pptx'),
+        hasFrames && status === 'live' ? refreshSequence(AbortSignal.any([AbortSignal.timeout(5000), controller.signal])) : presentationSequence,
+      ]);
+      const { slides: maxSlides, imageBytes: maxImageBytes } = module.boardPresentationPptxLimits;
+      const frames = orderedPresentationFrames(scene, sequence);
+      if (!frames.length && orderedPresentationFrames(scene).length) throw new Error('Aucun cadre n’est inclus dans cette présentation.');
+      if (frames.length > maxSlides) throw new Error(`Réduisez la présentation à ${maxSlides} cadres pour l’export PowerPoint.`);
+      const areas = frames.length ? frames : [undefined];
+      const slides = [];
+      let bytes = 0;
+      for (const [index, frame] of areas.entries()) {
+        controller.signal.throwIfAborted();
+        const rendered = await canvasModule.renderBoardPage(scene, frame);
+        bytes += rendered.image.size;
+        if (bytes > maxImageBytes) throw new Error('Les images dépassent la taille disponible pour cet export PowerPoint.');
+        slides.push({ title: frame?.text?.trim() || (frame ? `Cadre ${index + 1}` : board.name), ...rendered });
+      }
+      const file = await module.renderBoardPresentationPptx(slides, controller.signal);
+      controller.signal.throwIfAborted();
+      downloadBoardContent(epoch, file, `${board.name}.pptx`);
+    } catch (error) { if (!controller.signal.aborted) setNotice(errorText(error)); }
+    finally {
+      if (pptxExport.current === controller) {
+        pptxExport.current = null;
+        setExportingPptx(false);
+      }
+    }
+  }
+
+  function chooseLocalImage(replace: BoardObject | null = null) {
+    replaceImage.current = replace;
+    imageInput.current?.click();
+  }
+
+  async function addLocalImage(file: File, replace: BoardObject | null) {
+    try {
+      const point = viewCenter.current;
+      const object = await readImage(file, point);
+      if (replace) {
+        enqueue(newOperation({ kind: 'update', objectId: replace.id, patch: { url: object.url } }));
+      } else {
+        createObjects([object]);
+      }
+    } catch (error) { setNotice(errorText(error)); }
+  }
+
+  async function addCsv(file: File) {
+    const point = viewCenter.current;
+    try { createObjects([await readLocalFile(() => tableFromCsv(file, point))]); }
+    catch (failure) { setNotice(errorText(failure)); }
+  }
+
+  async function duplicateBoard() {
+    setMenu(false);
+    if (replication.current.renewingSession || !canLeave()) return;
+    try {
+      const data = await request<{ board: BoardSummary }>(`/boards/${encodeURIComponent(board.id)}/duplicate`, 'POST', {});
+      openBoard(data.board.id);
+    } catch (error) { setNotice(errorText(error)); }
+  }
+
+  const selected = selectedIds.length === 1 ? mindMapView.objects.find(object => object.id === selectedIds[0]) : undefined;
+  const mindMapBranchId = isMindMapNode(selected) ? selected.id : undefined;
+  const mindMapBranchSize = useMemo(() => mindMapBranchId ? mindMapDescendantCount(objects, mindMapBranchId) : 0, [objects, mindMapBranchId]);
+  const mindMapBranchCollapsed = mindMapBranchId !== undefined && collapsedMindMapBranches.has(mindMapBranchId);
+  function toggleMindMapBranch(id: string) {
+    if (sync.terminal || !isMindMapNode(getProjectedObject(sync, id))) return;
+    setCollapsedMindMapBranches(current => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }
+  const mindMapFold = mindMapBranchId && mindMapBranchSize > 0 && !presenting && contentReady
+    && !accessLost && !loggingOut && !renewingSession
+    ? <button type="button" className="button button-secondary" aria-expanded={!mindMapBranchCollapsed}
+        onClick={() => toggleMindMapBranch(mindMapBranchId)}>
+        {mindMapBranchCollapsed ? 'Déplier la branche (' + mindMapBranchSize + ' '
+          + (mindMapBranchSize === 1 ? 'nœud masqué' : 'nœuds masqués') + ')' : 'Replier la branche'}
+      </button>
+    : null;
+  const canExtendShape = panel === 'properties' && canEdit && status === 'live' && sync.connectedShapeActions
+    && sync.ready && sync.writeAllowed && !sync.terminal && !presenting && !privateRoundActive && !navigationFrame
+    && isConnectedShapeSource(selected) && !linkedCopyIds.has(selected.id) && !sync.pendingByObject.has(selected.id);
+  const extendingShape = canExtendShape && Array.from(sync.pendingBatches.values()).some(batch => batch.connectedShape);
+  function extendShape(sourceId: string, direction: ConnectedShapeDirection) {
+    if (!canExtendShape || extendingShape) return;
+    const source = sync.objects.get(sourceId);
+    if (!isConnectedShapeSource(source) || linkedCopyIds.has(sourceId) || sync.pendingByObject.has(sourceId)) return;
+    try {
+      const pair = connectedShapePair(source, direction, crypto.randomUUID(), crypto.randomUUID());
+      const connectedShape = { sourceId, sourceRevision: sync.revision, direction };
+      const scope = sync.draftScope;
+      enqueueOperations(pair.map(object => newOperation({ kind: 'create', object })), true, {
+        connectedShape,
+        accept: () => { connectedShapeSelection.current = { sourceId, targetId: pair[0].id, scope }; },
+      });
+    } catch (error) { setNotice(errorText(error)); }
+  }
+  const facilitatorTargetId = panel === 'properties' && canEdit && board.role === 'owner' && status === 'live'
+    && !presenting && !privateRoundActive && !navigationFrame && isRootFacilitatorLockTarget(selected, sync.facilitatorLockShapes)
+    && !sync.pendingByObject.has(selected.id) ? selected.id : undefined;
+  const facilitatorScope = sync.draftScope;
+  const facilitatorReady = sync.ready && sync.writeAllowed && !sync.terminal;
+  const facilitatorSync = useRef(sync);
+  facilitatorSync.current = sync;
+  const facilitatorSocket = socket.current;
+  const facilitatorProof = organizationProofDeadline.current;
+  const activeFacilitatorTransport = useRef<FacilitatorLockTransport | undefined>(undefined);
+  const facilitatorTransport = useMemo<FacilitatorLockTransport | undefined>(() => {
+    if (!facilitatorTargetId || !facilitatorScope || !facilitatorSocket || !facilitatorReady) return undefined;
+    const targetId = facilitatorTargetId;
+    const objectPath = '/boards/' + encodeURIComponent(board.id) + '/object-lock/' + encodeURIComponent(targetId);
+    const headers = { 'X-MonApp-Account': user.id };
+    function requireCurrentTarget(signal: AbortSignal) {
+      signal.throwIfAborted();
+      const state = facilitatorSync.current;
+      const target = state.objects.get(targetId);
+      if (activeFacilitatorTransport.current !== transport || socket.current !== facilitatorSocket
+        || facilitatorSocket?.readyState !== WebSocket.OPEN || state.terminal || !state.ready || !state.writeAllowed
+        || state.draftScope !== facilitatorScope || replication.current.role !== 'owner' || replication.current.renewingSession
+        || organizationProofDeadline.current !== facilitatorProof || !checkOrganizationProof.current()
+        || cursorChatPrivate.current || breakoutNavigation.current || state.pendingByObject.has(targetId)
+        || !isRootFacilitatorLockTarget(target, state.facilitatorLockShapes)) {
+        throw new Error('L’objet ou vos droits ont changé. Rouvrez ses propriétés.');
+      }
+      return target;
+    }
+    const transport: FacilitatorLockTransport = {
+      async read(signal) {
+        const target = requireCurrentTarget(signal);
+        let result: unknown;
+        try {
+          const input = await request<unknown>(objectPath, 'GET', undefined, AbortSignal.any([signal, AbortSignal.timeout(6500)]), headers);
+          result = input ?? null;
+        } catch (failure) {
+          if (!(failure instanceof ApiRequestError && failure.status === 404 && failure.details
+            && typeof failure.details === 'object' && 'code' in failure.details && failure.details.code === 'not_found')) throw failure;
+        }
+        if (requireCurrentTarget(signal) !== target) throw new Error('L’objet a changé. Relisez le verrou.');
+        return result;
+      },
+      async write(change, signal) {
+        requireCurrentTarget(signal);
+        try {
+          const receipt = await request<{ revision: number }>(objectPath, 'PUT', { ...change, draftScope: facilitatorScope },
+            AbortSignal.any([signal, AbortSignal.timeout(7500)]), headers);
+          if (!Number.isSafeInteger(receipt?.revision)) throw new Error('Reçu du verrou illisible.');
+        } catch (failure) {
+          if (failure instanceof ApiRequestError) throw failure;
+          throw new Error('La demande n’a pas été confirmée. L’état du verrou va être relu.');
+        }
+        requireCurrentTarget(signal);
+      },
+    };
+    return transport;
+  }, [board.id, facilitatorTargetId, facilitatorProof, facilitatorReady, facilitatorScope, facilitatorSocket, user.id]);
+  activeFacilitatorTransport.current = facilitatorTransport;
+  const editorLockObject = board.role === 'editor' && isRootFacilitatorLockTarget(selected, sync.facilitatorLockShapes) && selected.locked ? selected : undefined;
+  const confirmedEditorLock = editorLockObject && panel === 'properties' && canEdit && status === 'live'
+    && !presenting && !privateRoundActive && !navigationFrame ? sync.objects.get(editorLockObject.id) : undefined;
+  const activeEditorUnlockTransport = useRef<EditorUnlockTransport | undefined>(undefined);
+  const editorUnlockTransport = useMemo<EditorUnlockTransport | undefined>(() => {
+    if (!isRootFacilitatorLockTarget(confirmedEditorLock, sync.facilitatorLockShapes) || !confirmedEditorLock.locked || !facilitatorReady
+      || !facilitatorScope || !facilitatorSocket) return undefined;
+    const target = confirmedEditorLock;
+    const lockPath = '/boards/' + encodeURIComponent(board.id) + '/object-lock/' + encodeURIComponent(target.id);
+    const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Draft-Scope': facilitatorScope };
+    const transport: EditorUnlockTransport = {
+      current() {
+        const state = facilitatorSync.current;
+        return activeEditorUnlockTransport.current === transport && socket.current === facilitatorSocket
+          && facilitatorSocket?.readyState === WebSocket.OPEN && !state.terminal && state.ready && state.writeAllowed
+          && state.draftScope === facilitatorScope && replication.current.role === 'editor' && !replication.current.renewingSession
+          && organizationProofDeadline.current === facilitatorProof && checkOrganizationProof.current()
+          && !cursorChatPrivate.current && !breakoutNavigation.current && state.objects.get(target.id) === target;
+      },
+      async read(signal) {
+        signal.throwIfAborted();
+        if (!transport.current()) throw new Error('L’objet ou vos droits ont changé. Rouvrez ses propriétés.');
+        let result: unknown;
+        try {
+          result = await request<unknown>(lockPath, 'GET', undefined, AbortSignal.any([signal, AbortSignal.timeout(6500)]), headers);
+        } catch (failure) {
+          if (!(failure instanceof ApiRequestError && failure.status === 404 && failure.details
+            && typeof failure.details === 'object' && 'code' in failure.details && failure.details.code === 'not_found')) throw failure;
+          result = { ordinaryUnlockAllowed: true };
+        }
+        signal.throwIfAborted();
+        if (!transport.current()) throw new Error('L’objet ou vos droits ont changé. Rouvrez ses propriétés.');
+        if (result === null || typeof result !== 'object' || Object.keys(result).length !== 1
+          || !('ordinaryUnlockAllowed' in result) || typeof result.ordinaryUnlockAllowed !== 'boolean') {
+          throw new Error('L’état du verrou est illisible.');
+        }
+        return result.ordinaryUnlockAllowed;
+      },
+    };
+    return transport;
+  }, [board.id, confirmedEditorLock, facilitatorProof, facilitatorReady, facilitatorScope, facilitatorSocket, sync.facilitatorLockShapes, user.id]);
+  activeEditorUnlockTransport.current = editorUnlockTransport;
+  const selectedTableId = selected?.type === 'table' && panel === 'properties' && !accessLost && !loggingOut ? selected.id : undefined;
+  useLayoutEffect(() => {
+    setSelectedFields(null);
+    if (!selectedTableId || status !== 'live') return;
+    const watch = { objectId: selectedTableId, applied: false };
+    tableFieldWatch.current = watch;
+    const controller = new AbortController();
+    void request<unknown>(`/boards/${encodeURIComponent(initialBoard.id)}/table-fields/${encodeURIComponent(selectedTableId)}`,
+      'GET', undefined, controller.signal, { 'X-MonApp-Account': user.id, 'X-MonApp-Table-Relations': '1' }).then(value => {
+      if (tableFieldWatch.current !== watch || watch.applied) return;
+      setSelectedFields({ objectId: selectedTableId, state: normalizeTableFieldState(value) });
+    }).catch(() => {});
+    return () => {
+      tableFieldWatch.current = null;
+      controller.abort();
+    };
+  }, [initialBoard.id, selectedTableId, status, tableFieldReload, user.id]);
+  const gridExpanded = dialog === 'expanded-grid' && selected?.type === 'table' && selected.id === expandedGridId.current
+    && panel === 'properties' && !accessLost && !loggingOut;
+  useLayoutEffect(() => {
+    if (dialog !== 'expanded-grid') expandedGridId.current = null;
+    else if (!gridExpanded) setDialog(null);
+  }, [dialog, gridExpanded]);
+  const gridExpansion: TableEditorExpansion | undefined = selected?.type === 'table' && !accessLost && !loggingOut ? {
+    expanded: gridExpanded,
+    open: () => {
+      if (dialog !== null) return;
+      expandedGridId.current = selected.id;
+      setDialog('expanded-grid');
+    },
+    render: content => <Dialog title="Grille du tableau" icon="expand" wide onClose={() => setDialog(null)}>{content}</Dialog>,
+  } : undefined;
+  const exportableFrame = canReplicateContent && selected?.type === 'frame' && selected.w > 0 && selected.h > 0 ? selected : undefined;
+  const selectionForExport = canReplicateContent && selectedIds.length > 0 && (panel === 'properties' || dialog === 'commands') ? getSelection() : [];
+  const exportableFrames = selectionForExport.length === selectedIds.length
+    && selectionForExport.every(object => object.type === 'frame' && object.w > 0 && object.h > 0) ? selectionForExport : [];
+  const showStyleActions = canReplicateSelection && (panel === 'properties' || dialog === 'commands');
+  const canCopySelectionStyle = showStyleActions && styleObject(selected);
+  const canApplySelectionStyle = showStyleActions && !!styleClipboard && styleClipboard.scope === currentEditScope
+    && styleClipboard.epoch === replication.current.epoch && selectedIds.some(id => {
+      const target = getProjectedObject(sync, id);
+      return styleObject(target) && !target.locked;
+    });
+  const selectedSource = isCardMirror(selected) ? cardMirrorSource(selected, cardLookup) : undefined;
+  const selectedSyncedCopy = selected !== undefined && linkedCopyIds.has(selected.id);
+  const canListSyncedCopies = Boolean(selected && supportsSyncedCopy(selected.type) && sync.objects.has(selected.id))
+    && status === 'live' && !accessLost && !loggingOut && !presenting;
+  const canCopyForSync = canListSyncedCopies && canInsertSyncedCopy && canReplicateContent && !selectedSyncedCopy;
+  const navigationActive = canListSyncedCopies && syncedNavigation?.objectId === selected?.id && syncedNavigation?.role === board.role;
+  const markerActive = canCopyForSync && syncedMarker?.objectId === selected?.id && syncedMarker?.role === board.role;
+  useEffect(() => {
+    if ((dialog === 'synced-navigation' && !navigationActive) || (dialog === 'synced-marker' && !markerActive)) closeSyncedAction();
+  }, [closeSyncedAction, dialog, markerActive, navigationActive]);
+
+  async function copyForSync(trigger: HTMLButtonElement) {
+    const connection = socket.current;
+    if (!selected || !canCopyForSync || !replication.current.allowed || !sync.writeAllowed || connection?.readyState !== WebSocket.OPEN) return;
+    const url = boardLink(board.id);
+    url.hash = new URLSearchParams({ object: selected.id }).toString();
+    const text = syncedCopyClipboardText(url);
+    const role = board.role;
+    const currentScope = sync.draftScope;
+    const anchor = { objectId: selected.id };
+    syncedActionAnchor.current = anchor;
+    const stillCurrent = () => syncedActionAnchor.current === anchor && socket.current === connection && connection.readyState === WebSocket.OPEN
+      && sync.draftScope === currentScope && sync.writeAllowed && replication.current.role === role && replication.current.allowed;
+    try {
+      await navigator.clipboard.writeText(text);
+      if (stillCurrent()) setNotice('Référence de copie liée copiée.');
+      if (syncedActionAnchor.current === anchor) syncedActionAnchor.current = null;
+    } catch {
+      if (!stillCurrent()) {
+        if (syncedActionAnchor.current === anchor) syncedActionAnchor.current = null;
+        return;
+      }
+      syncedActionOrigin.current = trigger;
+      setSyncedMarker({ text, role, objectId: selected.id });
+      setDialog('synced-marker');
+    }
+  }
+  const extraTool = moreTools.find(item => item.id === tool);
+  const brushTool: BrushTool = tool === 'highlight' ? 'highlight' : 'pen';
+  function updateBrush(preset: BrushPreset) {
+    const next = { ...brushPresets, [brushTool]: preset };
+    setBrushPresets(next);
+    saveBrushPresets(user.id, next);
+  }
+  const replacing = replaceVisible && canEdit;
+  const exactSearch = panel === 'outline' && (replacing || outlineCase || outlineWholeWord);
+  const outlineQuery = panel === 'outline' && !exactSearch ? foldSearch(outlineSearch.trim()) : '';
+  const searchPattern = useMemo(() => exactSearch ? textSearchPattern(outlineSearch.trim(), outlineCase, outlineWholeWord) : null,
+    [exactSearch, outlineSearch, outlineCase, outlineWholeWord]);
+  const activeOutlineType = panel === 'outline' ? outlineType : 'all';
+  const activeOutlineTag = panel === 'outline' ? stickyTagKey(outlineTag.trim()) : '';
+  const outlineObjects = useMemo(() => {
+    if (!searchPattern && !outlineQuery && activeOutlineType === 'all' && !activeOutlineTag) return mindMapView.objects;
+    return mindMapView.objects.filter(object => {
+      if (activeOutlineType !== 'all' && object.type !== activeOutlineType) return false;
+      if (activeOutlineTag && !object.tags?.some(tag => stickyTagKey(tag) === activeOutlineTag)) return false;
+      if (searchPattern) return matchesObjectText(object, searchPattern, activeOutlineType);
+      const text = object.type === 'document' ? boardDocumentPreview(object).text
+        : object.type === 'chart' ? chartSearchText(object) : object.text ?? '';
+      return !outlineQuery || foldSearch(`${text} ${object.imageAlt ?? ''} ${object.cardDescription ?? ''} ${objectLabel(object)} ${object.tags?.join(' ') ?? ''}`).includes(outlineQuery);
+    });
+  }, [mindMapView.objects, searchPattern, activeOutlineType, activeOutlineTag, outlineQuery]);
+  const replaceable = useMemo(() => replacing && searchPattern ? outlineObjects.filter(object => !object.locked && object.type !== 'document' && object.type !== 'chart') : [],
+    [replacing, searchPattern, outlineObjects]);
+  const outlinePageCount = Math.max(1, Math.ceil(outlineObjects.length / outlinePageSize));
+  const currentOutlinePage = Math.min(outlinePage, outlinePageCount);
+  const outlineSelection = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const arrangementSelection = panel === 'properties' && canEdit ? selectionWithGroups(objects, selectedIds) : [];
+  const arrangementPending = arrangementSelection.some(object => sync.pendingByObject.has(object.id));
+  const canClusterNotes = canEdit && status === 'live' && !presenting && !navigationFrame && !noteClusterBusy &&
+    selectedIds.length >= 2 && selectedIds.length <= maximumClusterNotes && selectedIds.every(id => {
+      const object = getProjectedObject(sync, id);
+      return object?.type === 'sticky' && !object.locked && object.frameParentId == null && object.groupId == null && !sync.pendingByObject.has(id);
+    });
+  const noteSelection = canReplicateSelection && (panel === 'properties' || dialog === 'commands')
+    ? confirmedSummaryNotes(sync, selectedIds) : undefined;
+  const canSummarizeNotes = noteSelection?.some(note => note.text?.trim());
+  const canCreateTableFromNotes = !privateRoundActive && noteSelection?.some(note => note.text?.trim() || note.tags?.length);
+  const noteSummaryAccess = dialog === 'note-summary' && !!readNoteSummaryAccess();
+  const currentSummarySources = noteSummaryAccess ? resolveNoteSummarySources() : undefined;
+  const summarySourcesFresh = currentSummarySources?.every((note, index) => note === noteSummary?.notes?.[index]);
+  useLayoutEffect(() => {
+    if (dialog === 'note-summary' && !noteSummaryAccess) closeNoteSummary();
+    else if (dialog !== 'note-summary' && noteSummary) setNoteSummary(undefined);
+    else if (noteSummary?.notes && !summarySourcesFresh) setNoteSummary({ ...noteSummary, notes: undefined });
+  }, [closeNoteSummary, dialog, noteSummary, noteSummaryAccess, summarySourcesFresh]);
+  const syncingBatch = sync.pendingBatches.size > 0;
+  const historyBusy = syncingBatch || sync.pendingCompletions.size > 0 || noteClusterBusy;
+  const statusLabel = status === 'live' ? recoveringDrafts ? 'Récupération des brouillons…' : pendingCount || processingFiles ? 'Synchronisation' : 'En direct' : status === 'offline' ? 'Hors ligne' : 'Connexion…';
+  const zoomLabel = `${zoomPercent}%`;
+  const panelTitles: Record<Panel, string> = { outline: 'Plan du tableau', properties: 'Propriétés', comments: 'Commentaires', discussion: 'Discussion du tableau', history: 'Historique', workshop: 'Atelier' };
+  const panelIcons: Record<Panel, IconName> = { outline: 'layers', properties: 'settings', comments: 'comment', discussion: 'discussion', history: 'history', workshop: 'people' };
+  function changeGrid(preferences: GridPreferences) {
+    if (preferences.style !== 'none') lastVisibleGrid.current = preferences.style;
+    setGrid(preferences);
+    saveGridPreferences(user.id, preferences);
+  }
+
+  async function changeBackground(next: BoardBackground) {
+    const draftScope = sync.draftScope;
+    if (!canEdit || !draftScope || status !== 'live') throw new Error('Connectez-vous au tableau pour modifier le fond.');
+    const observed = backgroundChanges.current;
+    const result = await request<{ background: BoardBackground }>(`/boards/${encodeURIComponent(board.id)}/appearance`, 'PATCH', { background: next, draftScope }, AbortSignal.timeout(6500));
+    if (observed === backgroundChanges.current && isBoardBackground(result.background)) {
+      setBoard(current => ({ ...current, background: result.background }));
+    }
+  }
+
+  function updateObject(patch: Extract<BoardOperation, { kind: 'update' }>['patch']) {
+    if (!selected) return false;
+    if (isCardMirror(selected) && mirroredCardFields.some(key => Object.hasOwn(patch, key))) {
+      if (!selectedSource || selectedSource.locked || selected.locked || Object.keys(patch).some(key => !mirroredCardFields.some(field => field === key))) return false;
+      return enqueue(newOperation({ kind: 'update', objectId: selectedSource.id, patch,
+        ...(patch.text !== undefined ? { expectedText: selectedSource.text ?? null } : {}),
+        ...(hasCardDates(patch) ? { expectedCardDates: cardDates(selectedSource) } : {}) }));
+    }
+    if (selected.type === 'frame' && (patch.x !== undefined || patch.y !== undefined) && hasSelectedFrameContents([selected], sync)) {
+      const current = getProjectedObject(sync, selected.id);
+      const layout = frameMoveSelection(projectObjects(sync), [selected.id]);
+      if (!layout.ok) { setNotice(layout.error.message); return false; }
+      if (!current) return false;
+      const movement = frameTranslation(layout.objects, { x: (patch.x ?? current.x) - current.x, y: (patch.y ?? current.y) - current.y });
+      if (!movement.ok) { setNotice(movement.error.message); return false; }
+      return enqueueAtomic(movement.operations.map(newOperation));
+    }
+    const expectedText = (isConnectionLine(selected) || isCard(selected) || selected.type === 'code' || selected.type === 'document' || selected.type === 'chart')
+      && patch.text !== undefined ? selected.text ?? null : undefined;
+    return enqueue(newOperation({ kind: 'update', objectId: selected.id, patch, ...(expectedText !== undefined && { expectedText }),
+      ...(patch.frameParentId !== undefined ? { expectedFrameLayout: frameLayoutGuard(selected) } : {}),
+      ...(patch.prototypeTargetId !== undefined ? { expectedPrototypeTargetId: selected.prototypeTargetId ?? null } : {}),
+      ...(isCard(selected) && hasCardDates(patch) ? { expectedCardDates: cardDates(selected) } : {}) }));
+  }
+
+  function boardTags() {
+    const choices = new Map<string, string>();
+    for (const object of projectObjects(sync)) {
+      for (const tag of object.tags ?? []) if (!choices.has(stickyTagKey(tag))) choices.set(stickyTagKey(tag), tag);
+      if (choices.size >= 150) break;
+    }
+    return [...choices.values()].slice(0, 150).sort(new Intl.Collator('fr').compare);
+  }
+
+  function replaceMatchingText(all: boolean) {
+    if (!canEdit || !searchPattern || !replaceable.length || syncingBatch) return;
+    const targets = all ? replaceable : [replaceable.find(object => selectedIds.includes(object.id)) ?? replaceable[0]];
+    if (targets.length > 200) { setNotice('Affinez la recherche pour modifier au plus 200 objets à la fois.'); return; }
+    const operations: BoardOperation[] = [];
+    for (const object of targets) {
+      const previous = object.text ?? '';
+      const text = replaceObjectText(previous, searchPattern, replacement, all);
+      if (text === previous) continue;
+      if (text.length > 8192) { setNotice('Le remplacement dépasse la longueur autorisée pour un objet.'); return; }
+      operations.push(newOperation({ kind: 'update', objectId: object.id, patch: { text }, expectedText: previous }));
+    }
+    if (!operations.length) { setNotice('Le texte est identique après remplacement.'); return; }
+    enqueueOperations(operations, true, { accept: () => setNotice(operations.length === 1 ? 'Texte remplacé.' : `Texte remplacé dans ${operations.length} objets.`) });
+  }
+
+  function diagramConnection() {
+    const connection = socket.current;
+    const access = replication.current;
+    const proof = organizationProofDeadline.current;
+    if (status !== 'live' || !contentReady || !sync.ready || sync.terminal || connection?.readyState !== WebSocket.OPEN
+      || accessLost || loggingOut || logoutPending.current || renewingSession || !access.connected || access.revoked
+      || access.renewingSession || access.role !== board.role
+      || (proof && (proof.monotonic <= performance.now() || proof.wall <= Date.now()))
+      || presentationOpen || diagramPresentation.current.shared || sharedPresentation || presentationOffer || breakoutSession?.lockNavigation || cursorChatPrivate.current
+      || coverPicking || boardCallOpen || recordingOpen || dialog) return null;
+    return connection;
+  }
+
+  function openDiagram(frameId: string) {
+    const connection = diagramConnection();
+    if (!connection || sync.objects.get(frameId)?.type !== 'frame') return;
+    resumeNavigation();
+    window.clearTimeout(viewTimer.current);
+    viewTimer.current = 0;
+    const current = { frameId, connection, role: board.role, draftScope: sync.draftScope, view: viewCenter.current };
+    activeDiagram.current = current;
+    setDiagramSession(current);
+  }
+
+  const diagramSessionCurrent = Boolean(diagramSession && activeDiagram.current === diagramSession
+    && diagramConnection() === diagramSession.connection && board.role === diagramSession.role
+    && sync.draftScope === diagramSession.draftScope);
+  const diagramProjection = useMemo(() => {
+    if (!diagramSessionCurrent || !diagramSession) return null;
+    // The optimistic scene can keep the same array when the server confirms a move.
+    return projectDiagramFrame(Array.from(sync.objects.values()), diagramSession.frameId, lastDiagramProjection.current);
+  }, [diagramSession, diagramSessionCurrent, revision, sync]);
+
+  useLayoutEffect(() => {
+    lastDiagramProjection.current = diagramProjection;
+    if (diagramSession && !diagramProjection) closeDiagram();
+    if (accessLost) {
+      restoreDiagramFocus.current = null;
+      lostAccessReturn.current?.focus({ preventScroll: true });
+      return;
+    }
+    const destination = restoreDiagramFocus.current;
+    if (diagramSession || !destination) return;
+    restoreDiagramFocus.current = null;
+    if (dialog) return;
+    if (destination === 'entry' && diagramEntry.current) diagramEntry.current.focus({ preventScroll: true });
+    else focusBoardSurface();
+  }, [accessLost, closeDiagram, diagramProjection, diagramSession, dialog, focusBoardSurface]);
+
+  if (accessLost) return <main className="loading-page"><Mark large/><p role="alert">{renewingSession ? 'La connexion à ce tableau n’a pas pu reprendre.' : 'Vous n’avez plus accès à ce tableau.'}</p><button type="button" ref={lostAccessReturn} className="button button-primary" onClick={openLibrary}>Mes tableaux</button></main>;
+
+  if (diagramProjection) {
+    const moves: DiagramMoveControls | undefined = canEdit && sync.diagramMoves && sync.writeAllowed && !!sync.draftScope
+      && diagramSession ? {
+        allows(object) { return isMovableDiagramShape(diagramProjection.frame, object, linkedCopyIds); },
+        send(object, direction, complete) {
+          const unavailable = 'Le déplacement est indisponible pendant la synchronisation.';
+          const frame = sync.objects.get(diagramSession.frameId);
+          if (activeDiagram.current !== diagramSession || diagramConnection() !== diagramSession.connection
+            || sync.draftScope !== diagramSession.draftScope || !sync.diagramMoves) return unavailable;
+          if (sync.revision !== revision || sync.objects.get(object.id) !== object || frame !== diagramProjection.frame
+            || !isMovableDiagramShape(frame, object, linkedCopyIds)) {
+            return 'Le cadre ou la forme a changé. Vérifiez sa position et réessayez.';
+          }
+          const [dx, dy] = diagramMoveOffsets[direction];
+          const x = object.x + dx;
+          const y = object.y + dy;
+          if (Math.max(Math.abs(x), Math.abs(y)) > 1e8) return 'La forme a atteint la limite du canevas.';
+          const operation = newOperation({ kind: 'update', objectId: object.id, patch: { x, y },
+            expectedDiagramMove: { frameId: frame.id, observedRevision: revision, x: object.x, y: object.y } });
+          return enqueueOperations([operation], true, undefined, {
+            accept: () => complete(), reject: message => complete(message || 'Le déplacement du diagramme a été refusé.'),
+          }) ? undefined : unavailable;
+        },
+      } : undefined;
+    return <DiagramFrameViewer BoardCanvas={Canvas} projection={diagramProjection} background={board.background}
+      describe={objectLabel} moves={moves} exit={() => closeDiagram(true)}/>;
+  }
+
+  return <div className={`board-app${showBoardPanel ? ' has-panel' : ''}${presenting ? ' is-presenting' : ''}`} id="board-app">
+    <header className="board-header">
+      <div className="board-identity">
+        <button type="button" className="home-mark" title="Mes tableaux" aria-label="Mes tableaux" onClick={openLibrary}><Mark/></button>
+        <span className="header-divider divider-identity"/>
+        <button type="button" className="breadcrumb-home" onClick={openLibrary}>Mes tableaux</button><Icon name="chevron" size={13}/>
+        <h1 className="board-title">{board.name}</h1>
+        {board.role === 'owner' && <IconButton icon="edit" label="Renommer le tableau" className="rename-quick" onClick={() => setDialog('rename')}/>}
+        {board.status && <span className="board-status board-status-identity" data-status={board.status}>{boardStatusLabels[board.status]}</span>}
+        {!presenting && board.classification && <ClassificationBadge label={board.classification} inHeader/>}
+      </div>
+      <div className="header-actions">
+        <div id="connection-status" className={`connection-status connection-${status}`} aria-live="polite"><span/>{statusLabel}</div>
+        <span className="header-divider divider-actions"/>
+        <button type="button" className="presence-stack" aria-label={`Participants en ligne (${peers.length + 1})`} aria-haspopup="dialog" onClick={() => setDialog('people')}><Avatar name={user.name}/>{peers.slice(0, 3).map(peer => <Avatar key={peer.userId} name={peer.name} color={peer.color}/>)}{peers.length > 3 && <span className="avatar avatar-extra" title={`${peers.length - 3} autres personnes`}>+{peers.length - 3}</span>}<Icon name="chevron" size={12}/></button>
+        {boardCallStatus && <button type="button" ref={boardCallTrigger} className="icon-button board-call-trigger" aria-label="Appel du tableau" aria-expanded={boardCallOpen} title="Appel du tableau" data-active={boardCallStatus.active} onClick={() => {
+          if (boardCallOpen) dismissBoardCall();
+          else setBoardCallOpen(true);
+        }}><Icon name="video"/>{boardCallStatus.active && <span className="sr-only">Appel en cours</span>}</button>}
+        <button type="button" id="share-board" className="button button-primary share-button" onClick={() => setDialog('share')}><Icon name="share" size={16}/><span>Partager</span></button>
+        <button type="button" className="icon-button room-chat-trigger" ref={roomChatTrigger} aria-label="Discussion du tableau" aria-expanded={panel === 'discussion'} aria-describedby={roomChatUnread ? 'room-chat-unread' : undefined} title="Discussion du tableau" onClick={() => togglePanel('discussion')}>
+          <Icon name="discussion"/>{roomChatUnread && <><i aria-hidden="true"/><span className="sr-only" id="room-chat-unread">Nouveaux messages</span></>}
+        </button>
+        <InboxButton unread={inbox.unread} open={() => setDialog('inbox')}/>
+        <div className="menu-anchor">
+          <IconButton icon="more" label="Options du tableau" active={menu} onClick={event => { boardOptionsButton.current = event.currentTarget; setMenu(!menu); }}/>
+          {menu && <><button type="button" className="menu-scrim" tabIndex={-1} aria-label="Fermer les options" onClick={() => setMenu(false)}/><div className="board-menu">
+            <button type="button" onClick={() => { setMenu(false); setDialog('details'); }}><Icon name="boards" size={16}/> Informations du tableau</button>
+            {board.organizationId && <button type="button" onClick={() => { setMenu(false); setDialog('classification'); }}><Icon name="settings" size={16}/> Classification du tableau</button>}
+            {board.role === 'owner' && board.organizationId && board.spaceId && <button type="button" onClick={() => { setMenu(false); setDialog('space-move'); }}>
+              <Icon name="boards" size={16}/> Déplacer vers un autre espace</button>}
+            {board.role === 'owner' && <button type="button" onClick={() => { setMenu(false); closeCover(); setDialog('cover'); }}><Icon name="rectangle" size={16}/> Couverture du tableau</button>}
+            {allowLiveBoardEmbeds && board.role === 'owner' && !board.organizationId && status === 'live' &&
+              <button type="button" onClick={() => { setMenu(false); setDialog('live-embed'); }}><Icon name="link" size={16}/> Intégrer le tableau en direct</button>}
+            {board.role === 'owner' && status === 'live' && <button type="button" onClick={() => { setMenu(false); setDialog('read-grants'); }}><Icon name="link" size={16}/> Jetons de lecture API</button>}
+            {allowBoardNoteGrants && board.role === 'owner' && status === 'live' && <button type="button" onClick={() => { setMenu(false); setDialog('note-grants'); }}><Icon name="link" size={16}/> Jetons de création de notes</button>}
+            {canInsertDiagram && <>
+              <button type="button" aria-haspopup="dialog" onClick={() => {
+                boardDiagramOrigin.current = boardOptionsButton.current;
+                setMenu(false);
+                setDialog('board-mermaid');
+              }}><Icon name="connector" size={16}/> Insérer un diagramme Mermaid</button>
+              <button type="button" aria-haspopup="dialog" onClick={() => {
+                boardDiagramOrigin.current = boardOptionsButton.current;
+                setMenu(false);
+                setDialog('org-chart');
+              }}><Icon name="connector" size={16}/> Importer un organigramme CSV</button>
+            </>}
+            <button type="button" onClick={() => { setMenu(false); setDialog('appearance'); }}><Icon name="settings" size={16}/> Apparence du tableau</button>
+            <button type="button" onClick={() => { setMenu(false); setDialog('comment-preferences'); }}><Icon name="bell" size={16}/> Notifications du tableau</button>
+            <button type="button" onClick={() => {
+              setMenu(false);
+              attachmentOrigin.current = boardOptionsButton.current;
+              setAttachmentTarget(undefined);
+              setDialog('attachments');
+            }}><Icon name="document" size={16}/> Fichiers du tableau</button>
+            {canRecord && <button type="button" aria-expanded={recordingOpen} onClick={() => { setMenu(false); setRecordingOpen(true); }}><Icon name="video" size={16}/> Enregistrer l’écran</button>}
+            {board.role === 'owner' && <><button type="button" onClick={() => { setMenu(false); setDialog('rename'); }}><Icon name="edit" size={16}/> Renommer</button><button type="button" onClick={() => void duplicateBoard()}><Icon name="copy" size={16}/> Dupliquer</button><button type="button" onClick={() => { setMenu(false); setDialog('archive'); }}><Icon name="trash" size={16}/> Archiver</button></>}
+            {canEdit && <button type="button" onClick={() => { setMenu(false); chooseLocalImage(); }}><Icon name="rectangle" size={16}/> Importer une image</button>}
+            {canEdit && <button type="button" onClick={() => { setMenu(false); csvInput.current?.click(); }}><Icon name="upload" size={16}/> Importer un CSV</button>}
+            {canEdit && <button type="button" onClick={() => { setMenu(false); setDialog('excel-grid'); }}><Icon name="upload" size={16}/> Importer un classeur Excel</button>}
+            {canInsertWordDocument && <button type="button" onClick={() => {
+              wordImportOrigin.current = boardOptionsButton.current;
+              setMenu(false);
+              setDialog('word-document');
+            }}><Icon name="document" size={16}/> Importer un document Word</button>}
+            {canInsertSyncedCopy && <button type="button" onClick={() => { setMenu(false); setSyncedPrefill(undefined); setDialog('synced-copy'); }}><Icon name="link" size={16}/> Insérer une copie liée</button>}
+            <button type="button" onClick={() => { setMenu(false); setDialog('kanban'); }}><Icon name="boards" size={16}/> Vue Kanban</button>
+            <button type="button" onClick={() => { setMenu(false); setDialog('timeline'); }}><Icon name="history" size={16}/> Chronologie du tableau</button>
+            <button type="button" disabled={!contentReady} onClick={() => {
+              setMenu(false);
+              accessibilityOrigin.current = boardOptionsButton.current;
+              setDialog('accessibility');
+            }}><Icon name="settings" size={16}/> Vérifier l’accessibilité</button>
+            <button type="button" onClick={() => { setMenu(false); openCardTable(); }}><Icon name="boards" size={16}/> Table des cartes</button>
+            {board.role === 'owner' && <button type="button" disabled={!contentReady} onClick={() => { setMenu(false); setDialog('start-view'); }}><Icon name="map" size={16}/> Vue de départ</button>}
+            {hasFrames && <button type="button" onClick={() => { setMenu(false); setSequenceRefresh(value => value + 1); setDialog('presentation-sequence'); }}><Icon name="layers" size={16}/> Ordre de présentation</button>}
+            {hasFrames && <button type="button" onClick={() => {
+              setMenu(false);
+              setPrototypeStart(selected?.type === 'frame' ? selected.id : selected?.frameParentId ?? undefined);
+              setDialog('prototype');
+            }}><Icon name="play" size={16}/> Prévisualiser le prototype</button>}
+            {presentationFrames.length > 0 && <button type="button" onClick={startPresentation}><Icon name="play" size={16}/> Présenter les cadres</button>}
+            {hasFrames && canEdit && status === 'live' && !privateRoundActive && !sharedPresentation && !breakoutSession && <button type="button" onClick={startSharedPresentation}><Icon name="people" size={16}/> Lancer une présentation commune</button>}
+            <button type="button" onClick={() => { setMenu(false); setDialog('people'); }}><Icon name="people" size={16}/> Participants en ligne</button>
+            <button type="button" onClick={() => { setPanel('history'); setMenu(false); }}><Icon name="history" size={16}/> Historique</button>
+            {canReplicateContent ? <>
+              <button type="button" onClick={exportBoard}><Icon name="download" size={16}/> Exporter le tableau (JSON)</button>
+              <button type="button" onClick={() => void exportImage()}><Icon name="download" size={16}/> Exporter en PNG</button>
+              <button type="button" disabled={exportingPdf || exportingPptx} onClick={() => void exportPdf()}><Icon name="download" size={16}/> {exportingPdf ? 'Export PDF en cours…' : 'Exporter en PDF'}</button>
+              <button type="button" disabled={exportingPdf || exportingPptx || !contentReady} onClick={() => void exportPptx()}><Icon name="download" size={16}/> {exportingPptx ? 'Export PowerPoint en cours…' : 'Exporter en PowerPoint'}</button>
+              {canExportEditablePowerPoint && <button type="button" disabled={exportingPdf || exportingPptx} onClick={() => void exportPptx(true)}><Icon name="download" size={16}/> Exporter en PowerPoint modifiable</button>}
+              <button type="button" onClick={() => void exportSvg()}><Icon name="download" size={16}/> Exporter en SVG</button>
+              <button type="button" onClick={() => void exportTextCsv()}><Icon name="download" size={16}/> Exporter en CSV</button>
+              {selectedIds.length > 0 && <button type="button" onClick={() => void exportTextCsv(true)}><Icon name="download" size={16}/> Exporter la sélection en CSV</button>}
+              {canExportDiagramSelection && <button type="button" onClick={() => void exportOrgChartSelection()}
+                title="Exporte les rectangles et les liens sélectionnés pour réimporter l’organigramme."><Icon name="download" size={16}/> Exporter l’organigramme en CSV</button>}
+              {canExportDiagramSelection && <button type="button" onClick={exportMermaidSelection}
+                title="Exporte les formes, liens et libellés. La disposition et les couleurs sont recalculées à l’import."><Icon name="download" size={16}/> Exporter la sélection en Mermaid</button>}
+              {canExportDiagramSelection && <button type="button" onClick={() => void exportVisioSelection()}
+                title="Exporte les formes simples et liens droits de la sélection en fichier modifiable."><Icon name="download" size={16}/> Exporter la sélection en Visio</button>}
+            </> : organizationBoard && <p className="muted">{status === 'live' ? 'Exports réservés au propriétaire du tableau.'
+              : 'Reconnectez-vous pour vérifier vos droits d’export.'}</p>}
+            <button type="button" onClick={() => { setMenu(false); setDialog('commands'); }}><Icon name="search" size={16}/> Palette de commandes</button>
+            <button type="button" onClick={() => { changeGrid({ ...grid, style: grid.style === 'none' ? lastVisibleGrid.current : 'none' }); setMenu(false); }}><Icon name="boards" size={16}/> {grid.style !== 'none' ? 'Masquer la grille' : 'Afficher la grille'}</button><button type="button" onClick={() => { setShowCursors(value => !value); setMenu(false); }}><Icon name="select" size={16}/> {showCursors ? 'Masquer les curseurs' : 'Afficher les curseurs'}</button>
+            <hr/><button type="button" onClick={() => {
+              setReplicationAllowed(false);
+              setMenu(false);
+              void logout(() => discardPresentationCommentAttempt(true)).catch(error => setNotice(errorText(error)));
+            }}><Icon name="logout" size={16}/> Se déconnecter</button>
+          </div></>}
+        </div>
+      </div>
+    </header>
+    <main className="work-area" aria-label={presenting ? `Présentation de ${board.name}` : `Tableau ${board.name}`}>
+      <div className="canvas-area" ref={canvasArea} data-dark={'ink' in boardBackgrounds[background]} data-projection-veiled={projectionVeiled || undefined}>
+        <Canvas objects={canvasObjects} layoutObjects={canvasObjects === objects ? undefined : objects}
+          positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={syncedCopies} linkedCopyIds={linkedCopyIds} selectedIds={presenting ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} peers={peers} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} color={color} brushPresets={brushPresets} assistedDrawing={assistedDrawing} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={addMindMapBranch} onSelection={onSelection} onToolChange={setTool} onOperation={enqueueCanvasOperation} onOperations={enqueueAtomic} onEraseStrokes={eraseStrokes} onDeleteSelection={removeSelected} onImageRequest={chooseLocalImage}
+          onCodeRequest={presenting ? undefined : openTextFormat} onDocumentRequest={presenting ? undefined : openTextFormat}
+          onChartRequest={presenting ? undefined : openTextFormat} onVideoRequest={presenting ? undefined : openVideo} onInteractionError={setNotice}
+          onPresence={presenting ? ignorePresence : handlePresence} onViewCenter={rememberViewCenter} onManualNavigate={resumeNavigation} onZoomChange={displayZoom} cameraCommand={cameraCommand} navigationFrame={navigationFrame}
+          background={board.background} gridStyle={presenting ? 'none' : grid.style} snapToGrid={!presenting && grid.snap} alignObjects={!presenting && grid.align} showCursors={!presenting && showCursors} showMinimap={!presenting && showMinimap}
+          showShapeDimensions={canEdit && !presenting && showShapeDimensions}/>
+        {projectionVeiled && <div className="presentation__veil" aria-hidden="true">Projection en pause.</div>}
+        {!loggingOut && workshopTimer && <WorkshopLiveTimer key={'endsAt' in workshopTimer ? workshopTimer.endsAt : 'paused'} timer={workshopTimer}/>}
+        {coverPicking && CoverPicker && board.role === 'owner' && !accessLost && !loggingOut
+          && <CoverPicker currentView={() => viewCenter.current} onSelect={reviewCoverArea} onCancel={() => reviewCoverArea()}/>}
+        {!presenting && navigationFrame && breakoutSession && <div className="board-attention">
+          <Icon name="boards" size={16}/><span role="status">Navigation limitée au cadre du groupe.</span>
+          <button type="button" className="button button-secondary" disabled={!canEdit || status !== 'live'}
+            onClick={() => sendBreakout({ type: 'breakout-leave', id: breakoutSession.id })}>Quitter mon groupe</button>
+        </div>}
+        {!presenting && !navigationFrame && (focusOffer || following) && <div className="board-attention">
+          <Icon name="people" size={17}/>
+          {focusOffer ? <><span role="status">{focusOffer.name} vous invite à suivre sa vue.</span><button type="button" className="button button-primary" onClick={() => changeFollowing(focusOffer)}>Suivre</button><IconButton icon="close" label="Ignorer l’invitation" onClick={() => setFocusOffer(null)}/></>
+            : <><span role="status">Suivi de {following?.name}</span><button type="button" className="button button-secondary" onClick={resumeNavigation}>Arrêter le suivi</button></>}
+        </div>}
+        {!presenting && !sharedMode && sharedPresentation && !presentationOffer && dismissedPresentation !== sharedPresentation.id && <div className={`board-attention${focusOffer || following ? ' board-attention--second' : ''}`}>
+          <Icon name="play" size={16}/><span role="status">{sharedPresentation.host.name} présente les cadres.</span>
+          <button type="button" className="button button-primary" onClick={() => enterPresentation(sharedPresentation.id, sharedPresentation.canvas)}>Rejoindre la présentation</button>
+          <IconButton icon="close" label="Masquer l’invitation à présenter" onClick={() => setDismissedPresentation(sharedPresentation.id)}/>
+        </div>}
+        {presentationOffer && <div className={`board-attention presentation-handoff-offer${!presenting && (focusOffer || following) ? ' board-attention--second' : ''}`}>
+          <Icon name="people" size={16}/><span role="status">{presentationOffer.host.name} vous propose de piloter la présentation.</span>
+          <button type="button" className="button button-primary" onClick={() => answerPresentationOffer(true)}>Accepter le pilotage</button>
+          <button type="button" className="button button-secondary" onClick={() => answerPresentationOffer(false)}>Refuser</button>
+        </div>}
+        {sharedCanvas && activeShared && !presentationOffer && <div className={`board-attention presentation-canvas-status${focusOffer || following ? ' board-attention--second' : ''}`}>
+          <Icon name="boards" size={16}/><span role="status">{activeShared.host.name} a ouvert le canevas.</span>
+          {canDriveShared && <>
+            <button type="button" className="button button-primary" onClick={() => switchPresentationMode('frames')}>Revenir aux cadres</button>
+            <button type="button" className="button button-secondary" onClick={event => openPresentationHandOff(event.currentTarget)}>Passer la main</button>
+          </>}
+          <button type="button" className="button button-secondary" onClick={closePresentation}>{canDriveShared ? 'Arrêter la présentation commune' : 'Quitter la présentation'}</button>
+        </div>}
+        <BoardReactions reactions={reactions}/>
+        {!privateRoundActive && !presenting && showCursors && !!cursorChatMessages.length && <CursorChatLayer messages={cursorChatMessages} view={viewCenter} jump={jumpToCursor} ref={cursorChatLayer}/>}
+        {canChat && cursorChatDraft !== null && <CursorChatComposer value={cursorChatDraft} update={updateCursorChat} submit={submitCursorChat} close={closeCursorChatAndFocus} restoreFocus={focusBoardSurface}/>}
+        {((contentReady && !canEdit) || extraTool || tool === 'rect') && <div className="board-lens"><Icon name={extraTool?.icon ?? (tool === 'rect' ? 'rectangle' : 'boards')} size={13}/><span>{tool === 'rect' ? shapeOptions[shape] : extraTool?.label ?? roles[board.role]}</span></div>}
+        {!presenting && panel !== 'properties' && selected?.linkUrl && <ObjectDestinationLink url={selected.linkUrl} className="board-object-destination"/>}
+        <div className="canvas-action-row">
+          <IconButton icon="undo" label="Annuler (Ctrl+Z)" onClick={performUndo} disabled={!canEdit || historyBusy || !undoHistory.length}/>
+          <IconButton icon="redo" label="Rétablir (Ctrl+Maj+Z)" onClick={performRedo} disabled={!canEdit || historyBusy || !redoHistory.length}/>
+          <span className="action-divider"/>
+          <button type="button" className={`atelier-button ${panel === 'workshop' ? 'is-active' : ''}`} onClick={() => togglePanel('workshop')} aria-pressed={panel === 'workshop'}><Icon name="people" size={15}/> Atelier{privateRoundActive && <><span className="workshop-activity" aria-hidden="true"/><span className="sr-only"> · Réflexion privée en cours</span></>}</button>
+          {editorRole && (board.role === 'owner' || breakoutSession) && <button type="button" className="atelier-button"
+            aria-haspopup="dialog" aria-label="Groupes d’atelier" onClick={event => openBreakoutFrames(event.currentTarget)}>
+            <Icon name="boards" size={15}/> Groupes{breakoutSession && <span className="workshop-activity" aria-hidden="true"/>}
+          </button>}
+          {canComment && <IconButton icon="spark" label="Réagir" onClick={event => openReactions(event.currentTarget)} disabled={status !== 'live'}/>}
+          {canChat && <IconButton icon="comment" label="Chat du curseur" active={cursorChatDraft !== null} onClick={cursorChatDraft === null ? openCursorChat : closeCursorChatAndFocus}/>}
+          {presentationFrames.length > 0 && !sharedMode && !navigationFrame && <button type="button" id="present-board" ref={presentationButton} className="atelier-button" title="Présenter les cadres du tableau" onClick={startPresentation}><Icon name="play" size={15}/> Présenter</button>}
+          {!sharedMode && sharedPresentation && dismissedPresentation === sharedPresentation.id && <button type="button" className="atelier-button" onClick={() => enterPresentation(sharedPresentation.id, sharedPresentation.canvas)}><Icon name="play" size={15}/> Rejoindre la présentation</button>}
+        </div>
+        {!contentReady && <div className="canvas-empty"><p role="status">Chargement des objets du tableau…</p></div>}
+        {contentReady && objects.length === 0 && <div className="canvas-empty"><span className="canvas-empty-icon"><Icon name="note" size={28}/></span><h2>{canEdit ? 'Un tableau à remplir' : 'Le tableau est vide'}</h2>{canEdit && <><p>Choisissez un outil, puis cliquez sur le canevas.</p><button type="button" className="button button-secondary" onClick={() => setTool('sticky')}><Icon name="plus" size={16}/> Ajouter une note</button></>}</div>}
+        <div className="canvas-bottom">
+          <div className="shortcut-control"><IconButton icon="keyboard" label="Raccourcis clavier" onClick={() => setDialog('shortcuts')}/></div>
+          <div className="tool-dock" role="toolbar" aria-label="Outils de tableau" onKeyDown={event => {
+            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+            const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'));
+            const index = buttons.findIndex(button => button === event.target);
+            if (index < 0 || !buttons.length) return;
+            event.preventDefault();
+            buttons[(index + (event.key === 'ArrowLeft' ? -1 : 1) + buttons.length) % buttons.length].focus();
+          }}>
+            {tools.map((item, index) => <span className={index === 2 ? 'dock-separator' : 'dock-item'} key={item.id}><IconButton icon={item.icon} label={`${item.label} (${item.shortcut})`} onClick={() => {
+              if (item.id === 'rect') setShape('rounded-rectangle');
+              setTool(item.id);
+            }} active={tool === item.id} disabled={!canEdit && item.id !== 'select' && item.id !== 'hand'}/>
+              {item.id === 'rect' && canEdit && <IconButton icon="chevron" label="Choisir une forme" className="shape-picker-button" onClick={() => setDialog('shapes')}/>}
+              {item.id === 'pen' && canEdit && <IconButton icon="chevron" label="Choisir un outil de dessin" className="shape-picker-button" onClick={() => setDialog('brushes')}/>}
+              {item.id === 'sticky' && canEdit && !presenting && <button ref={stickyBatchTrigger} type="button" className="icon-button shape-picker-button"
+                aria-label="Ajouter des notes en série" title="Ajouter des notes en série" aria-haspopup="dialog" onClick={() => setDialog('sticky-batch')}>
+                <Icon name="chevron"/>
+              </button>}
+            </span>)}
+            {canEdit && !presenting && <span className="dock-item"><IconButton icon="frame" label="Composants de maquette"
+              onClick={event => { wireframeTrigger.current = event.currentTarget; setWireframeError(''); setDialog('wireframe'); }}/></span>}
+            <span className="dock-separator"><IconButton icon="comment" label="Ouvrir les commentaires" active={panel === 'comments'} onClick={() => togglePanel('comments')}/></span>
+            <span className="dock-item"><IconButton icon="search" label="Palette de commandes (Ctrl+K)" onClick={() => setDialog('commands')}/></span>
+          </div>
+          <div className="zoom-control">
+            <IconButton icon="map" label="Vue d’ensemble" active={showMinimap} onClick={() => setShowMinimap(value => !value)}/>
+            {canEdit && !presenting && <IconButton icon="ruler" label="Afficher les dimensions des formes" active={showShapeDimensions}
+              onClick={() => setShowShapeDimensions(value => !value)}/>}
+            <span className="zoom-divider"/>
+            <IconButton icon="minus" label="Réduire le zoom" onClick={() => command('out')}/>
+            <button type="button" className="zoom-percent" aria-label={`${zoomLabel} — Réinitialiser le zoom`} title="Réinitialiser le zoom" onClick={() => command('reset')}>{zoomLabel}</button>
+            <IconButton icon="plus" label="Augmenter le zoom" onClick={() => command('in')}/>
+            <span className="zoom-divider"/>
+            <IconButton icon="expand" label="Ajuster au contenu (0)" onClick={() => command('fit')}/>
+          </div>
+        </div>
+        {presenting && (!sharedMode || activeShared) && <Presentation frames={visibleSlides} onFocus={focusPresentationFrame} onExit={closePresentation}
+          shared={activeShared ? { frameId: activeShared.frameId, index: activeShared.index, count: activeShared.count, hostName: activeShared.host.name, veiled: projectionVeiled,
+            select: canDriveShared ? frameId => {
+              if (activeShared.frameId !== frameId) sendSharedPresentation({ type: 'shared-presentation-frame', id: activeShared.id, step: activeShared.step, frameId });
+            } : undefined } : undefined}
+          onReact={canComment && status === 'live' ? openReactions : undefined} renderNotes={!activeShared || canDriveShared ? renderPresenterNotes : undefined}
+          onHandOff={canDriveShared ? openPresentationHandOff : undefined} onCanvas={canDriveShared ? () => switchPresentationMode('canvas') : undefined}
+          onVeil={canDriveShared && activeShared?.veilSupported === true ? setSharedProjectionVeil : undefined}
+          comments={presentationComments}
+          laserActive={tool === 'laser'} onLaser={canLaser ? () => setTool(current => current === 'laser' ? 'select' : 'laser') : undefined}/>}
+      </div>
+      {showBoardPanel && panel && <aside className="side-panel" aria-label={panelTitles[panel]}>
+        <div className="panel-header"><div><Icon name={panelIcons[panel]} size={16}/><h2 ref={panel === 'properties' ? propertyHeading : panel === 'discussion' ? roomChatHeading : undefined} tabIndex={panel === 'properties' || panel === 'discussion' ? -1 : undefined}>{panelTitles[panel]}</h2></div><IconButton icon="close" label="Fermer le volet" onClick={() => {
+          setPanel(null);
+          if (panel === 'discussion') roomChatTrigger.current?.focus({ preventScroll: true });
+          else focusBoardSurface();
+        }}/></div>
+        <div className="panel-tabs" role="group" aria-label="Vues du tableau"><IconButton icon="layers" label="Plan du tableau" active={panel === 'outline'} onClick={() => setPanel('outline')}/><IconButton icon="settings" label="Propriétés" active={panel === 'properties'} onClick={() => setPanel('properties')}/><IconButton icon="comment" label="Commentaires" active={panel === 'comments'} onClick={() => setPanel('comments')}/><IconButton icon="discussion" label="Discussion" active={panel === 'discussion'} onClick={() => setPanel('discussion')}/><IconButton icon="history" label="Historique" active={panel === 'history'} onClick={() => setPanel('history')}/><IconButton icon="people" label="Animation d’atelier" active={panel === 'workshop'} onClick={() => setPanel('workshop')}/></div>
+        {panel === 'outline' && <div className="panel-body outline-panel">
+          <label className="panel-search"><Icon name="search" size={15}/><input ref={outlineSearchInput} type="search" aria-label="Rechercher un objet" placeholder="Rechercher un objet" maxLength={160} value={outlineSearch} onChange={event => { setOutlineSearch(event.target.value); setOutlinePage(1); }} onKeyDown={event => {
+            if (event.key === 'Enter' && outlineObjects.length === 1) selectAndCenter(outlineObjects[0].id, replacing ? 'outline' : 'properties');
+          }}/></label>
+          <div className="outline-search-actions">
+            <button type="button" className="text-button" aria-pressed={outlineFilters} onClick={() => showOutlineFilters(current => !current)}>Filtres</button>
+            {canEdit && <button type="button" className="text-button" aria-pressed={replacing} onClick={() => {
+              showReplace(current => !current);
+              setOutlinePage(1);
+            }}>Remplacer du texte</button>}
+          </div>
+          {contentReady && <button type="button" className="text-button" onClick={event => {
+            accessibilityOrigin.current = event.currentTarget;
+            setDialog('accessibility');
+          }}>Vérifier l’accessibilité</button>}
+          {outlineFilters && <fieldset className="outline-search-options">
+            <legend className="sr-only">Filtres de recherche</legend>
+            <label>Type d’objet<select value={outlineType} onChange={event => { setOutlineType(event.currentTarget.value as TextSearchType); setOutlinePage(1); }}>
+              <option value="all">Tous les objets</option>
+              {searchableObjectTypes.map(type => <option key={type} value={type}>{objectLabels[type]}</option>)}
+            </select></label>
+            <label className="checkbox-field"><input type="checkbox" checked={outlineCase} onChange={event => { setOutlineCase(event.currentTarget.checked); setOutlinePage(1); }}/>Respecter la casse</label>
+            <label className="checkbox-field"><input type="checkbox" checked={outlineWholeWord} onChange={event => { setOutlineWholeWord(event.currentTarget.checked); setOutlinePage(1); }}/>Mot entier</label>
+            <label className="outline-tag-filter">Étiquette exacte<input value={outlineTag} maxLength={stickyTagLength} onChange={event => { setOutlineTag(event.currentTarget.value); setOutlinePage(1); }}/></label>
+          </fieldset>}
+          {replacing && <div className="outline-search-options outline-replace">
+            <label>Remplacer par<input value={replacement} maxLength={8192} onChange={event => setReplacement(event.currentTarget.value)}/></label>
+            <div className="outline-search-actions">
+              <button type="button" className="button button-secondary" disabled={!replaceable.length || syncingBatch} onClick={() => replaceMatchingText(false)}>Remplacer une fois</button>
+              <button type="button" className="button button-primary" disabled={!replaceable.length || syncingBatch} onClick={() => replaceMatchingText(true)}>Tout remplacer</button>
+            </div>
+            {searchPattern && replaceable.length < outlineObjects.length && <small>{outlineObjects.length - replaceable.length} objet(s) verrouillé(s).</small>}
+          </div>}
+          {contentReady && <div className="outline-count">{outlineObjects.length} {outlineObjects.length === 1 ? 'élément' : 'éléments'}</div>}
+          {contentReady && outlineObjects.length === 0 && <p className="panel-empty">{objects.length ? 'Aucun objet correspondant.' : 'Les objets apparaîtront ici.'}</p>}
+          {outlinePageCount > 1 && <nav className="outline-pages" aria-label="Pages des objets">
+            <IconButton icon="chevron" label="Page précédente" className="outline-prev" disabled={currentOutlinePage === 1} onClick={() => setOutlinePage(currentOutlinePage - 1)}/>
+            <span aria-live="polite">Page {currentOutlinePage} / {outlinePageCount}</span>
+            <IconButton icon="chevron" label="Page suivante" disabled={currentOutlinePage === outlinePageCount} onClick={() => setOutlinePage(currentOutlinePage + 1)}/>
+          </nav>}
+          <ul className="outline-list">{outlineObjects.slice((currentOutlinePage - 1) * outlinePageSize, currentOutlinePage * outlinePageSize).map(object =>
+            <OutlineRow key={object.id} object={resolveCardMirror(object, cardLookup)} selected={outlineSelection.has(object.id)} select={replacing ? id => selectAndCenter(id, 'outline') : selectAndCenter} play={openVideo}/>)}</ul>
+        </div>}
+        {panel === 'properties' && <ObjectProperties object={selected && resolveCardMirror(selected, cardLookup)} members={members} selectionCount={selectedIds.length} canEdit={canEdit} color={color} update={updateObject} setColor={setColor} remove={removeSelected} duplicate={duplicateSelection}
+          canReplicateContent={canReplicateContent} mindMapFold={mindMapFold}
+          connectedShapeActions={canExtendShape && selected ? <fieldset className="arrangement-controls">
+            <legend>Ajouter une forme connectée</legend>
+            <div className="arrangement-buttons">
+              {connectedShapeDirections.map(([direction, label]) => <button key={direction} type="button" className="button button-secondary"
+                aria-disabled={extendingShape} onClick={() => extendShape(selected.id, direction)}>{label}</button>)}
+            </div>
+          </fieldset> : null}
+          lockControl={facilitatorTransport && selected ? <FacilitatorLock key={selected.id + ':' + facilitatorScope}
+            locked={Boolean(selected.locked)} transport={facilitatorTransport} onOrdinaryLock={locked => updateObject({ locked })}/>
+            : editorLockObject ? <EditorOrdinaryUnlock key={editorLockObject.id} transport={editorUnlockTransport}
+              pending={sync.pendingByObject.has(editorLockObject.id)} unlock={completion => {
+                const objectId = editorLockObject.id;
+                if (!editorUnlockTransport?.current() || sync.pendingByObject.has(objectId)) return false;
+                return enqueueOperations([newOperation({ kind: 'update', objectId, patch: { locked: false } })], true, undefined, completion);
+              }}/> : undefined}
+          confirmedTable={selected?.type === 'table' ? sync.objects.get(selected.id) : undefined}
+          columnFields={selectedFields?.objectId === selectedTableId ? selectedFields?.state : undefined}
+          gridExpansion={gridExpansion}
+          rowFormulas={status === 'live' && sync.tableRowFormulas}
+          rowRelations={status === 'live' && sync.tableRowRelations}
+          tableScope={sync.draftScope ?? null}
+          tableViewContext={{ accountId: user.id, boardId: board.id, protectAccess: protectTableViewAccess,
+            localKeyMode: board.organizationId ? 'board' : 'account',
+            shared: sharedTableViewAccess }}
+          saveTable={updateTableFormat}
+          frameDiagramAction={selected?.type === 'frame' && diagramConnection() && sync.objects.get(selected.id)?.type === 'frame'
+            && <button type="button" ref={diagramEntry} className="button button-secondary" onClick={() => openDiagram(selected.id)}>
+              <Icon name="frame" size={15}/> Ouvrir le diagramme
+            </button>}
+          frameExportActions={(exportableFrame || exportableFrames.length > 0) && <div className="property-actions">
+            {exportableFrame && <>
+              <button type="button" className="button button-secondary" onClick={() => void exportFrameImage(exportableFrame)}><Icon name="download" size={15}/> Exporter le cadre en JPEG</button>
+              <button type="button" className="button button-secondary" onClick={() => void exportFrameImage(exportableFrame, 'svg')}><Icon name="download" size={15}/> Exporter le cadre en SVG</button>
+            </>}
+            {exportableFrames.length > 0 && <button type="button" className="button button-secondary" disabled={exportingPdf || exportingPptx}
+              onClick={() => void exportSelectedFrames(exportableFrames)}><Icon name="download" size={15}/> Exporter les cadres sélectionnés en PDF</button>}
+          </div>}
+          styleActions={(canCopySelectionStyle || canApplySelectionStyle) && <div className="property-actions">
+            {canCopySelectionStyle && <button type="button" className="button button-secondary" onClick={copySelectionStyle}><Icon name="copy" size={15}/> Copier le style</button>}
+            {canApplySelectionStyle && <button type="button" className="button button-secondary" onClick={applySelectionStyle}><Icon name="edit" size={15}/> Appliquer le style</button>}
+          </div>}
+          imageAlternative={selected?.type === 'image' ? <ImageAltEditor key={selected.id} value={selected.imageAlt ?? null} canEdit={canEdit && !selected.locked}
+            save={(imageAlt, expectedImageAlt, completion) => enqueueOperations([
+              newOperation({ kind: 'update', objectId: selected.id, patch: { imageAlt }, expectedImageAlt }),
+            ], true, undefined, completion)}/> : null}
+          syncedCopy={selectedSyncedCopy} openSyncedSource={selected && syncedCopySources?.has(selected.id) ? () => {
+            const source = getSyncedCopySource(selected.id);
+            if (source) openBoard(source.boardId, undefined, source.objectId);
+          } : undefined}
+          syncedTableView={selected && selectedSyncedCopy && linkedProjectionDeadline !== undefined && linkedProjectionWallDeadline !== undefined
+            && syncedCopies.get(selected.id)?.type === 'table'
+            ? <SyncedTableReader key={selected.id} boardId={board.id} accountId={user.id} objectId={selected.id}
+              projectionDeadline={linkedProjectionDeadline} projectionWallDeadline={linkedProjectionWallDeadline}
+              canAdjustHere={canEdit && canReplicateContent} request={request} refreshProjection={refreshSyncedCopies}
+              draftScope={canEdit && canReplicateContent && status === 'live' && !presenting && sync.writeAllowed && !selected.locked
+                ? sync.draftScope : undefined}/>
+            : undefined}
+          linkedCopyActions={canListSyncedCopies && selected ? <>
+            {canCopyForSync && <button type="button" className="button button-secondary" onClick={event => void copyForSync(event.currentTarget)}>
+              <Icon name="copy" size={15}/> Copier pour synchroniser</button>}
+            <button type="button" className="button button-secondary" onClick={event => {
+              syncedActionOrigin.current = event.currentTarget;
+              syncedActionAnchor.current = { objectId: selected.id };
+              setSyncedNavigation({ objectId: selected.id, role: board.role });
+              setDialog('synced-navigation');
+            }}><Icon name="link" size={15}/> Voir les copies liées</button>
+          </> : undefined}
+          cardActions={isCard(selected) ? { canEditContent: !isCardMirror(selected) || !!selectedSource && !selectedSource.locked,
+            addMirror: () => placeCardMirror(selected), openSource: selectedSource ? () => selectAndCenter(selectedSource.id) : undefined } : undefined}
+          frameParent={selected && presentationFrames.length > 0 ? <FrameParentControl key={selected.id} object={selected} objects={objects} frames={presentationFrames}
+            editable={canEdit && !selected.locked} update={frameParentId => updateObject({ frameParentId })}/> : null}
+          prototypeTarget={selected && !selectedSyncedCopy && canBePrototypeHotspot(selected) && (presentationFrames.length > 0 || selected.prototypeTargetId) ? <PrototypeTargetControl
+            object={selected} frames={presentationFrames} editable={canEdit && !selected.locked} update={prototypeTargetId => updateObject({ prototypeTargetId })}/> : null}
+          arrangement={arrangementSelection.length ? <>
+            <ArrangementControls selection={arrangementSelection} pending={arrangementPending} run={executeArrangement}/>
+            {canClusterNotes && <button type="button" className="button button-secondary" aria-haspopup="dialog"
+              onClick={event => openNoteCluster(event.currentTarget)}><Icon name="frame" size={15}/> Regrouper dans un cadre</button>}
+            {canSummarizeNotes && <button type="button" className="button button-secondary" aria-haspopup="dialog"
+              onClick={event => openNoteSummary(event.currentTarget)}><Icon name="note" size={15}/> Synthétiser la sélection</button>}
+            {canCreateTableFromNotes && <button type="button" className="button button-secondary" onClick={createTableFromNotes}>
+              <Icon name="boards" size={15}/> Créer une grille à partir des notes</button>}
+          </> : null} stickyTags={selected?.type === 'sticky' ? <StickyTags key={`tags:${selected.id}`} tags={selected.tags ?? []} canEdit={canEdit && !selected.locked} available={boardTags} update={(tags, expectedTags, accept) => enqueueOperations([
+          newOperation({ kind: 'update', objectId: selected.id, patch: { tags }, expectedTags }),
+        ], true, undefined, { accept })}/> : null} onPresenterNote={(frame, trigger) => {
+          presenterNotesTrigger.current = trigger;
+          setNoteFrameId(frame.id);
+          setDialog('presenter-notes');
+        }} onStageFrame={board.role === 'owner' ? (frame, trigger) => {
+          stageOrigin.current = trigger;
+          setStageFrameId(frame.id);
+          setDialog('frame-stage');
+        } : undefined} onEditCard={object => openCardTable(object.id)} onOpenFormat={openTextFormat} onOpenVideo={openVideo} onChartGrid={openChartGrid} onMindMapBranch={addMindMapBranch} onReplaceImage={chooseLocalImage} onLink={object => {
+          setObjectLinkId(object.id);
+          setDialog('object-link');
+        }}/>}
+        {panel === 'comments' && <CommentsPanel boardId={board.id} userId={user.id} comments={comments} hiddenObjectIds={mindMapView.hidden} members={members} followRevision={commentFollowsRevision} linkedComment={linkedComment} selectedId={selected?.id} showSelection={!!selected && commentsOnlySelection} setShowSelection={setCommentsOnlySelection} canComment={canComment} canResolveAny={editorRole} onComment={comment => setComments(existing => mergeComment(existing, comment))}/>}
+        {panel === 'discussion' && !loggingOut && (RoomChatPanel ? <RoomChatPanel boardId={board.id} userId={user.id} canPost={canComment} connected={status === 'live'}
+          draft={roomChatDraft} refresh={roomChatRevision} privateWorkshop={privateRoundActive} request={request} onRead={readRoomChat}/>
+          : roomChatLoadError ? <p className="panel-empty" role="alert">La discussion n’a pas pu être chargée. Rechargez le tableau pour réessayer.</p>
+            : <p className="panel-empty" role="status">Chargement de la discussion…</p>)}
+        {panel === 'history' && <HistoryPanel boardId={board.id} revision={revision} objects={objects} canRecover={canEdit && status === 'live'}
+          openObject={id => selectAndCenter(id, 'history')} recoverObject={recoverHistoryObject}
+          canManageVersions={board.role === 'owner'} versionListRevision={versionListRevision} onSaveVersion={() => setDialog('save-version')}
+          onPreviewVersion={(version, trigger) => { setSelectedVersion(version); versionPreviewButton.current = trigger; setDialog('preview-version'); }}
+          onRestoreVersion={version => { setSelectedVersion(version); setDialog('restore-version'); }}/>}
+        {panel === 'workshop' && !loggingOut && (BoardWorkshop ? <BoardWorkshop key={`${board.id}/${user.id}`} boardId={board.id}
+          role={board.role} accountId={user.id} privateRevision={privateWorkshopRevision}
+          allowActivityAudience={allowActivityAudience && board.role === 'owner' && !board.organizationId}
+          draftScope={canEdit && status === 'live' ? sync.draftScope : undefined} attemptCache={activityResultAttempts}
+          getCenter={getViewCenter} onInserted={onSelection}/>
+          : workshopLoadError ? <p className="panel-empty" role="alert">L’atelier n’a pas pu être chargé.</p>
+            : <p className="panel-empty" role="status">Chargement de l’atelier…</p>)}
+      </aside>}
+      {!panel && <div className="show-panel"><IconButton icon="panel" label="Afficher le plan du tableau" onClick={() => setPanel('outline')}/></div>}
+    </main>
+    {boardCallOpen && boardCallStatus && (BoardCallPanel ? <BoardCallPanel status={boardCallStatus} canStart={editorRole} connected={status === 'live'}
+      observe={observeBoardCall} send={sendBoardCall} cancelJoin={cancelBoardCallJoin}
+      close={() => { dismissBoardCall(); boardCallTrigger.current?.focus(); }}/>
+      : <section className="board-call-loading" aria-label="Appel du tableau">
+        <p role={boardCallLoadError ? 'alert' : 'status'}>{boardCallLoadError ? 'L’appel n’a pas pu être chargé.' : 'Chargement de l’appel…'}</p>
+        <button type="button" className="button button-secondary" onClick={dismissBoardCall}>Fermer</button>
+      </section>)}
+    {canRecord && recordingOpen && (BoardRecordingPanel ? <BoardRecordingPanel key={sync.draftScope} close={closeRecording}
+      scope={sync.draftScope ? { boardId: board.id, accountId: user.id, draftScope: sync.draftScope } : undefined}/>
+      : <section className="board-call-loading" aria-label="Enregistrer l’écran">
+        <p role={recordingLoadError ? 'alert' : 'status'}>{recordingLoadError ? 'La capture n’a pas pu être chargée.' : 'Chargement de la capture…'}</p>
+        <button type="button" className="button button-secondary" onClick={closeRecording}>Fermer</button>
+      </section>)}
+    <input type="file" ref={imageInput} accept="image/png,image/jpeg,image/webp,image/gif,image/avif" hidden onChange={event => {
+      const file = event.currentTarget.files?.[0];
+      const replacement = replaceImage.current;
+      event.currentTarget.value = '';
+      replaceImage.current = null;
+      if (file && canEdit) void addLocalImage(file, replacement);
+    }}/>
+    <input type="file" ref={csvInput} data-testid="board-csv-file" accept=".csv,text/csv" hidden onChange={event => {
+      const file = event.currentTarget.files?.[0];
+      event.currentTarget.value = '';
+      if (file && canEdit) void addCsv(file);
+    }}/>
+    {dialog === 'excel-grid' && canEdit && <Dialog title="Importer un classeur Excel" icon="upload" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
+      {ExcelGridImport ? <ExcelGridImport center={() => viewCenter.current} close={() => setDialog(null)} insert={object => createObjects([object])}/>
+        : excelImportLoadError ? <p className="form-error" role="alert">L’import Excel n’a pas pu être chargé.</p>
+          : <p className="field-hint" role="status">Chargement de l’import Excel…</p>}
+    </Dialog>}
+    {dialog === 'word-document' && canInsertWordDocument && <Dialog title="Importer un document Word" icon="document" wide
+      restoreFocus={wordImportOrigin.current} dismissible={!wordImportSaving} onClose={() => setDialog(null)}>
+      {WordDocumentImport ? <WordDocumentImport close={() => setDialog(null)} insert={insertWordDocument} setSaving={setWordImportSaving}/>
+        : <p className="field-hint" role={wordImportLoadError ? 'alert' : 'status'}>{wordImportLoadError
+          ? 'L’import Word n’a pas pu être chargé. Rechargez le tableau pour réessayer.' : 'Chargement de l’import Word…'}</p>}
+    </Dialog>}
+    {noteClusterConflict ? <div className="toast">
+      <span role="status">{noteClusterConflict.message}</span>
+      <div className="dialog-actions">
+        <button type="button" className="button button-secondary" onClick={() => setNoteClusterConflict(undefined)}>Fermer</button>
+        <button type="button" className="button button-secondary" onClick={skipNoteClusterHistory}>Ignorer cette action</button>
+      </div>
+    </div> : (notice || exportingPptx) && <div className="toast" role="status">{notice || 'Préparation de la présentation PowerPoint…'}</div>}
+    {dialog === 'share' && <ShareDialog board={board} accountId={user.id} members={members} canShare={board.role === 'owner'} allowVisitorLinks={allowVisitorLinks && !board.organizationId} directGrants={initialSnapshot.directGrants ?? true} accessRequestRevision={accessRequestRevision} close={() => setDialog(null)} onMembers={setMembers} onBoard={next => {
+      updateReplicationAccess({ role: next.role, restricted: Boolean(next.classification?.restrictReplication) });
+      setBoard(next);
+    }} notify={setNotice}/>}
+    {dialog === 'attachments' && !loggingOut && <Dialog title="Fichiers du tableau" icon="document" wide restoreFocus={attachmentOrigin.current}
+      dismissible={!publishingPdfPages} onClose={() => setDialog(null)}>
+      {BoardAttachments ? <BoardAttachments boardId={board.id} accountId={user.id} revision={attachmentsRevision}
+        initialVideoId={attachmentTarget} canEdit={canEdit && status === 'live'} canRetrieveFiles={!renewingSession && canReadBoardFiles}
+        connected={status === 'live'} draftScope={canEdit && status === 'live' ? sync.draftScope : undefined}
+        getViewCenter={getViewCenter} pdfPageAttempts={pdfPageAttempts.current} onPublishingPdfPages={setPublishingPdfPages} onPlacedPdfPages={receipt => {
+          setPublishingPdfPages(false);
+          setDialog(null);
+          setPlacedPdfFrame({ id: receipt.objectIds[0], revision: receipt.lastRevision });
+          const count = receipt.objectIds.length / 2;
+          setNotice(count === 1 ? 'Page placée sur le tableau.' : `${count} pages placées sur le tableau.`);
+        }}
+        onPlaceVideo={(attachmentId, name) => {
+          const center = getViewCenter();
+          const object: BoardObject = { id: crypto.randomUUID(), type: 'video', attachmentId, text: name, x: center.x - 144, y: center.y - 86, w: 288, h: 172 };
+          if (enqueue(newOperation({ kind: 'create', object }))) {
+            onSelection([object.id]);
+            setDialog(null);
+          }
+        }}/>
+        : <p className="muted" role={attachmentsLoadError ? 'alert' : 'status'}>{attachmentsLoadError ? 'Les fichiers n’ont pas pu être chargés.' : 'Chargement des fichiers…'}</p>}
+    </Dialog>}
+    {dialog === 'prototype' && !loggingOut && <Dialog title="Prototype du tableau" icon="play" wide restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
+      {contentReady && PrototypePlayer ? <PrototypePlayer key={prototypeStart ?? ''} objects={objects} initialFrameId={prototypeStart}
+        renderPage={canvasModule.renderBoardPage} close={() => setDialog(null)} onShare={async frameId => {
+          const url = boardLink(board.id);
+          url.hash = new URLSearchParams({ prototype: frameId }).toString();
+          await navigator.clipboard.writeText(url.href);
+        }}/>
+        : <p className="muted" role={prototypeLoadError ? 'alert' : 'status'}>{prototypeLoadError ? 'Le prototype n’a pas pu être chargé.' : 'Chargement du prototype…'}</p>}
+    </Dialog>}
+    {dialog === 'people' && <ParticipantsDialog peers={peers} following={following?.userId} canGather={canEdit && status === 'live'} close={() => setDialog(null)} gather={requestFocus} follow={participant => { setDialog(null); changeFollowing(participant); }}/>}
+    {dialog === 'breakouts' && editorRole && !accessLost && !loggingOut && <Dialog title="Groupes d’atelier" icon="boards" wide restoreFocus={breakoutOrigin.current} onClose={() => setDialog(null)}>
+      {BreakoutFrames ? <BreakoutFrames session={breakoutSession} canManage={board.role === 'owner'} ready={canEdit && status === 'live'}
+        blocked={privateRoundActive ? 'Terminez la réflexion privée pour ouvrir les groupes.'
+          : sharedPresentation ? 'Terminez la présentation commune pour ouvrir les groupes.' : ''}
+        error={breakoutError} frames={slideFrames} editors={breakoutEditors} copyFrames={createBreakoutCopies} send={sendBreakout} refocus={refocusBreakout}/>
+        : breakoutLoadError ? <p className="form-error" role="alert">Les groupes d’atelier n’ont pas pu être chargés.</p>
+          : <p className="field-hint" role="status">Ouverture des groupes d’atelier…</p>}
+    </Dialog>}
+    {dialog === 'reactions' && <Dialog title="Réagir" icon="spark" restoreFocus={reactionOrigin.current} onClose={() => setDialog(null)}><ReactionsPicker onSend={sendReaction} close={() => setDialog(null)}/>{reactionError && <p className="form-error" role="alert">{reactionError}</p>}</Dialog>}
+    {dialog === 'inbox' && <InboxDialog inbox={inbox} close={() => setDialog(null)}/>}
+    {dialog === 'rename' && <RenameDialog board={board} close={() => setDialog(null)} onBoard={setBoard}/>}
+    {noteFrame && <Dialog title="Notes du présentateur" icon="note" restoreFocus={presenterNotesTrigger.current} onClose={() => setDialog(null)}>{renderPresenterNotes(noteFrame)}</Dialog>}
+    {dialog === 'presentation-sequence' && <Dialog title="Ordre de présentation" icon="layers" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
+      {sequenceError && <p className="form-error" role="alert">{sequenceError} <button type="button" className="text-button" onClick={() => setSequenceRefresh(value => value + 1)}>Réessayer</button></p>}
+      {presentationSequence && PresentationSequenceEditor ? <PresentationSequenceEditor frames={presentationFrames} sequence={presentationSequence} canEdit={canEdit && status === 'live'} save={savePresentationSequence}/>
+        : sequenceEditorLoadError ? <p className="form-error" role="alert">L’éditeur de présentation n’a pas pu être chargé.</p>
+          : !sequenceError && <p className="muted" role="status">Chargement de l’ordre de présentation…</p>}
+    </Dialog>}
+    {dialog === 'presentation-handoff' && activeShared && canDriveShared && <Dialog title="Passer la main" icon="people" restoreFocus={handoffOrigin.current} onClose={() => setDialog(null)}>
+      <form className="presentation-handoff-form" onSubmit={event => {
+        event.preventDefault();
+        if (handoffTarget && sendSharedPresentation({ type: 'shared-presentation-handoff', id: activeShared.id, step: activeShared.step, targetUserId: handoffTarget })) {
+          handoffCommand.current = { sessionId: activeShared.id, expecting: true };
+          setNotice('Envoi de la proposition…');
+          setDialog(null);
+        }
+      }}>
+        <label>Éditeur en ligne <select required value={handoffTarget} onChange={event => setHandoffTarget(event.currentTarget.value)}>
+          <option value="">Choisir un éditeur</option>
+          {members.filter(member => member.userId !== user.id && (member.role === 'owner' || member.role === 'editor') && peers.some(peer => peer.userId === member.userId))
+            .map(member => <option value={member.userId} key={member.userId}>{member.name} · {member.email}</option>)}
+        </select></label>
+        <div className="dialog-actions">
+          {handoffPendingSession === activeShared.id && <button type="button" className="button button-secondary" onClick={() => {
+            if (sendSharedPresentation({ type: 'shared-presentation-cancel', id: activeShared.id })) {
+              handoffCommand.current = { sessionId: activeShared.id, expecting: false };
+              setDialog(null);
+            }
+          }}>Retirer la proposition</button>}
+          <button type="submit" className="button button-primary" disabled={!handoffTarget}>Proposer le pilotage</button>
+        </div>
+      </form>
+    </Dialog>}
+    {dialog === 'details' && <BoardDetailsDialog board={board} ownerName={members.find(member => member.userId === board.ownerId)?.name}
+      canEdit={editorRole} trigger={boardOptionsButton.current} close={() => setDialog(null)} onSaved={next => {
+        setBoard(current => current.updatedAt > next.updatedAt ? current : { ...current, name: next.name, description: next.description, status: next.status, updatedAt: next.updatedAt });
+        setNotice('Informations du tableau enregistrées.');
+      }}/>}
+    {dialog === 'classification' && board.organizationId && !accessLost && !loggingOut && <Dialog title="Classification du tableau" icon="settings"
+      restoreFocus={boardOptionsButton.current} dismissible={!classificationSaving} onClose={() => setDialog(null)}>
+      {BoardClassificationDialog ? <BoardClassificationDialog load={loadBoardClassification} save={changeBoardClassification}
+        scan={scanBoardDiscovery} loadScheduled={loadScheduledBoardDiscovery} scanScope={sync.draftScope} boardRevision={revision}
+        revision={classificationRevision} editorRole={editorRole} canWrite={canEdit && status === 'live'}
+        canLiftReplicationRestriction={board.role === 'owner'} onClose={() => setDialog(null)}/>
+        : classificationLoadError ? <p className="form-error" role="alert">La classification n’a pas pu être chargée.</p>
+          : <p className="field-hint" role="status">Chargement de la classification…</p>}
+    </Dialog>}
+    {dialog === 'space-move' && board.role === 'owner' && board.organizationId && !accessLost && !loggingOut &&
+      <Dialog title="Déplacer vers un autre espace" icon="boards" restoreFocus={boardOptionsButton.current}
+        dismissible={!movingBoardSpace} onClose={() => setDialog(null)}>
+        {BoardSpaceMove ? <BoardSpaceMove boardId={board.id} accountId={user.id} draftScope={currentEditScope ?? null}
+          connected={canEdit && status === 'live'} load={loadSpaceMove} preview={previewSpaceMove} move={moveBoardSpace} onMoving={setMovingBoardSpace}
+          onClose={() => setDialog(null)} onMoved={({ board: moved }) => {
+            if (moved.id !== board.id || !moved.spaceId) throw new Error('Le nouvel espace du tableau n’a pas pu être confirmé.');
+            setBoard(current => ({ ...current, spaceId: moved.spaceId }));
+            setDialog(null);
+            setNotice('Tableau déplacé.');
+          }}/>
+          : spaceMoveLoadError ? <p className="form-error" role="alert">Le déplacement du tableau est indisponible.</p>
+            : <p className="field-hint" role="status">Chargement des espaces…</p>}
+      </Dialog>}
+    {dialog === 'cover' && board.role === 'owner' && !accessLost && !loggingOut && <Dialog title="Couverture du tableau" icon="rectangle" wide
+      restoreFocus={boardOptionsButton.current} dismissible={!coverPublishing} onClose={closeCover}>
+      {CoverDialog ? <CoverDialog sourceUrl={boardCoverUrl(board)} coverTag={board.coverTag ?? null} draft={coverDraft} setDraft={setCoverDraft}
+        frames={presentationFrames.filter(frame => frame.w > 0 && frame.h > 0).map(frame => ({ id: frame.id, title: frame.text?.trim() || 'Cadre sans titre' }))}
+        hasArea={!!coverRegion} autoCaptureArea={coverAreaMode === 'preview'} selectArea={beginCoverArea}
+        canWrite={canEdit && status === 'live' && Boolean(sync.draftScope)} capture={captureCover} publish={publishCover} close={closeCover}/>
+        : coverLoadError ? <p className="form-error" role="alert">Le gestionnaire de couverture n’a pas pu être chargé.</p>
+          : <p className="field-hint" role="status">Chargement de la couverture…</p>}
+    </Dialog>}
+    {dialog === 'archive' && <ArchiveDialog board={board} close={() => setDialog(null)} onArchive={openLibrary} canArchive={() => !hasLocalWork()}/>}
+    {dialog === 'preview-version' && selectedVersion && board.role === 'owner' && !loggingOut && <Dialog title={selectedVersion.name} icon="history" wide restoreFocus={versionPreviewButton.current} onClose={() => setDialog(null)}>
+      {VersionPreview ? <VersionPreview Canvas={Canvas} boardId={board.id} accountId={user.id} versionId={selectedVersion.id} describe={objectLabel} request={request}
+        comparison={{ available: hasVersionComparisonAccess(), liveRevision: revision,
+          canRead: canReadVersionComparison, read: readConfirmedVersionScene,
+          restoreNote: (input, signal) => restoreVersionNote(selectedVersion.id, input, signal) }}
+        versionEmbeds={Boolean(initialSnapshot.versionEmbeds)} onRestore={() => setDialog('restore-version')}/>
+        : versionLoadError ? <p className="form-error" role="alert">L’aperçu de la version n’a pas pu être chargé.</p>
+          : <p className="field-hint" role="status">Chargement de l’aperçu…</p>}
+    </Dialog>}
+    {dialog === 'shared-replay' && linkedReplayId && !accessLost && !loggingOut && <Dialog title="Parcours partagé" icon="play" wide restoreFocus={boardOptionsButton.current}
+      onClose={() => { setDialog(null); onReplayClosed(); }}>
+      {VersionPreview ? <VersionPreview Canvas={Canvas} boardId={board.id} accountId={user.id} replayId={linkedReplayId} describe={objectLabel} request={request}/>
+        : versionLoadError ? <p className="form-error" role="alert">Le parcours partagé n’a pas pu être chargé.</p>
+          : <p className="field-hint" role="status">Chargement du parcours…</p>}
+    </Dialog>}
+    {(dialog === 'save-version' || dialog === 'restore-version') && <VersionDialog
+      boardId={board.id}
+      version={dialog === 'restore-version' ? selectedVersion : undefined}
+      ready={board.role === 'owner' && status === 'live' && pendingCount === 0 && processingFiles === 0}
+      canSubmit={() => board.role === 'owner' && sync.ready && !hasLocalWork()}
+      close={() => setDialog(null)}
+      onSaved={() => { setVersionListRevision(value => value + 1); setDialog(null); setNotice('Version enregistrée.'); }}
+      openBoard={openBoard}
+    />}
+    {dialog === 'shortcuts' && <ShortcutsDialog canReplicateContent={canReplicateContent} canUseStyleClipboard={canReplicateSelection} close={() => setDialog(null)}/>}
+    {dialog === 'shapes' && canEdit && <ShapePicker close={() => setDialog(null)} select={value => {
+      setShape(value);
+      setTool('rect');
+      setDialog(null);
+    }}/>}
+    {dialog === 'wireframe' && canEdit && !presenting && <Dialog title="Composants de maquette" icon="frame"
+      restoreFocus={wireframeTrigger.current} onClose={() => setDialog(null)}>
+      {wireframeError && <p className="form-error" role="alert">{wireframeError}</p>}
+      <WireframePicker insert={createWireframe}/>
+    </Dialog>}
+    {dialog === 'brushes' && canEdit && <Dialog title="Dessin à main levée" icon="pen" onClose={() => setDialog(null)}>
+      <div className="button-row drawing-tools" role="group" aria-label="Outil de dessin">
+        <button type="button" className="button button-secondary" aria-pressed={brushTool === 'pen'} onClick={() => setTool('pen')}><Icon name="pen"/> Crayon</button>
+        <button type="button" className="button button-secondary" aria-pressed={brushTool === 'highlight'} onClick={() => setTool('highlight')}><Icon name="marker"/> Surligneur</button>
+        <button type="button" className="button button-secondary" onClick={() => { setTool('eraser'); setDialog(null); }}><Icon name="eraser"/> Gomme</button>
+      </div>
+      <BrushSettings tool={brushTool} preset={brushPresets[brushTool]} paletteColor={color} swatches={swatches} onChange={updateBrush}/>
+      {brushTool === 'pen' && <label className="checkbox-field">
+        <input type="checkbox" checked={assistedDrawing} onChange={event => setAssistedDrawing(event.target.checked)}/>
+        Convertir les tracés réguliers en formes
+      </label>}
+      <div className="dialog-actions"><button type="button" className="button button-primary" onClick={() => { setTool(brushTool); setDialog(null); }}>{brushTool === 'highlight' ? 'Utiliser le surligneur' : 'Utiliser le crayon'}</button></div>
+    </Dialog>}
+    {dialog === 'sticky-batch' && editorRole && !accessLost && !loggingOut && !presenting &&
+      <Dialog title="Ajouter des notes en série" icon="note" restoreFocus={stickyBatchTrigger.current} onClose={() => setDialog(null)}>
+        {StickyBatch ? <StickyBatch canCreate={canEdit} onSubmit={createStickyBatch} onClose={() => setDialog(null)}/>
+          : <p className="field-hint" role={stickyBatchLoadError ? 'alert' : 'status'}>{stickyBatchLoadError
+            ? 'La saisie en série n’a pas pu être ouverte. Fermez puis réessayez.' : 'Ouverture de la saisie en série…'}</p>}
+      </Dialog>}
+    {boardDiagramDialog && canEdit && !presenting && !privateRoundActive &&
+      <Dialog title={dialog === 'org-chart' ? 'Importer un organigramme CSV' : 'Insérer un diagramme Mermaid'}
+        icon="connector" wide restoreFocus={boardDiagramOrigin.current} dismissible={!boardDiagramBusy} onClose={() => setDialog(null)}>
+        {BoardDiagramImport ? <BoardDiagramImport close={() => setDialog(null)} setImporting={setBoardDiagramBusy} insert={insertBoardDiagram}/>
+          : <p className="field-hint" role={boardDiagramLoadError ? 'alert' : 'status'}>{boardDiagramLoadError
+            ? dialog === 'org-chart' ? 'L’import d’organigramme n’a pas pu être chargé. Rechargez le tableau pour réessayer.'
+              : 'L’import Mermaid n’a pas pu être chargé. Rechargez le tableau pour réessayer.'
+            : dialog === 'org-chart' ? 'Chargement de l’import d’organigramme…' : 'Chargement de l’import Mermaid…'}</p>}
+      </Dialog>}
+    {dialog === 'note-cluster' && editorRole && !accessLost && !loggingOut && !presenting &&
+      <Dialog title="Regrouper des notes" icon="frame" restoreFocus={noteClusterOrigin.current} dismissible={!noteClusterBusy} onClose={() => setDialog(null)}>
+        {NoteClusterDialog ? <NoteClusterDialog noteCount={noteClusterIds.length} canEdit={canEdit && status === 'live' && !navigationFrame}
+          onPreview={(input, signal) => previewNoteCluster('note-clusters', input, signal)}
+          onApply={input => applyNoteCluster('note-clusters', input)}
+          onColorPreview={(input, signal) => previewNoteCluster('note-color-clusters', input, signal)}
+          onColorApply={input => applyNoteCluster('note-color-clusters', input)}
+          onTagPreview={(input, signal) => previewNoteCluster('note-tag-clusters', input, signal)}
+          onTagApply={input => applyNoteCluster('note-tag-clusters', input)}
+          onAuthorPreview={(input, signal) => previewNoteCluster('note-author-clusters', input, signal)}
+          onAuthorApply={input => applyNoteCluster('note-author-clusters', input)}
+          onKeywordPreview={(input, signal) => previewNoteCluster('note-keyword-clusters', input, signal)}
+          onKeywordApply={input => applyNoteCluster('note-keyword-clusters', input)} onClose={() => setDialog(null)}/>
+          : <p className="field-hint" role={noteClusterLoadError ? 'alert' : 'status'}>{noteClusterLoadError
+            ? 'Le regroupement n’a pas pu être ouvert. Fermez puis réessayez.' : 'Ouverture du regroupement…'}</p>}
+      </Dialog>}
+    {noteSummaryAccess && <Dialog title="Synthèse de la sélection" icon="note" wide restoreFocus={noteSummaryOrigin.current} onClose={closeNoteSummary}>
+      {NoteSummaryDialog ? <NoteSummaryDialog notes={summarySourcesFresh ? noteSummary?.notes : undefined}
+        canRefresh={!!currentSummarySources} onRefresh={refreshNoteSummary} onSource={openNoteSummarySource}/>
+        : <p className="field-hint" role={noteSummaryLoadError ? 'alert' : 'status'}>{noteSummaryLoadError
+          ? 'L’aperçu n’a pas pu être ouvert. Fermez puis réessayez.' : 'Préparation de l’aperçu…'}</p>}
+    </Dialog>}
+    {dialog === 'object-link' && objectLinkId && <ObjectLinkDialog objectId={objectLinkId} boardId={board.id} close={() => setDialog(null)}/>}
+    {dialog === 'synced-copy' && canInsertSyncedCopy && <Dialog title="Insérer une copie liée" icon="link" restoreFocus={syncedPrefill ? undefined : boardOptionsButton.current}
+      onClose={() => { setSyncedPrefill(undefined); setDialog(null); }}>
+      <SyncedCopyForm key={`${board.role}:${sync.draftScope}`} initialLink={syncedPrefill} getCenter={getViewCenter} insert={insertSyncedCopy}
+        close={() => { setSyncedPrefill(undefined); setDialog(null); }} done={() => {
+        setSyncedPrefill(undefined);
+        setDialog(null);
+        setNotice('Copie liée ajoutée.');
+      }}/>
+    </Dialog>}
+    {dialog === 'synced-marker' && markerActive && syncedMarker && <Dialog title="Copier pour synchroniser" icon="copy" restoreFocus={syncedActionOrigin.current}
+      onClose={() => closeSyncedAction()}>
+      <div className="stack-form"><label>Référence de copie liée<textarea autoFocus readOnly rows={3} value={syncedMarker.text}
+        onFocus={event => event.currentTarget.select()}/></label></div>
+    </Dialog>}
+    {dialog === 'synced-navigation' && navigationActive && syncedNavigation && <Dialog title="Copies liées" icon="link" restoreFocus={syncedActionOrigin.current}
+      onClose={() => closeSyncedAction()}>
+      <LinkedCopyNavigation boardId={board.id} objectId={syncedNavigation.objectId} accountId={user.id} openLocation={location => {
+        if (syncedActionAnchor.current?.objectId !== syncedNavigation.objectId) return;
+        if (location.boardId === board.id) selectAndCenter(location.objectId);
+        else if (!openBoard(location.boardId, undefined, location.objectId)) return;
+        closeSyncedAction();
+      }}/>
+    </Dialog>}
+    {dialog === 'start-view' && board.role === 'owner' && <StartViewDialog boardId={board.id} saved={startView} currentView={() => viewCenter.current} close={() => setDialog(null)} onSave={view => {
+      setStartView(view);
+      setDialog(null);
+      setNotice(view ? 'Vue de départ enregistrée.' : 'Vue de départ réinitialisée.');
+    }}/>}
+    {dialog === 'kanban' && <Dialog title="Kanban du tableau" icon="boards" wide onClose={() => setDialog(null)}>
+      <Kanban objects={objects} members={members} canEdit={canEdit} addCard={createPlanningCard} update={updateKanbanCard} openCard={id => {
+        if (selectAndCenter(id)) setDialog(null);
+      }}/>
+    </Dialog>}
+    {dialog === 'timeline' && <Dialog title="Chronologie du tableau" icon="history" wide restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
+      {TimelineView ? <TimelineView objects={objects} canEdit={canEdit} milestoneAccess={!accessLost && !loggingOut ? milestoneAccess : undefined}
+        addCard={name => createPlanningCard('todo', name)} update={updateTimelineDates} changeDependency={changeCardDependency} openCard={id => {
+        if (selectAndCenter(id)) setDialog(null);
+      }}/> : timelineLoadError ? <p className="form-error" role="alert">La chronologie n’a pas pu être chargée. Rechargez le tableau pour réessayer.</p>
+        : <p role="status">Chargement de la chronologie…</p>}
+    </Dialog>}
+    {dialog === 'accessibility' && !accessLost && !loggingOut && <Dialog title="Accessibilité du tableau" icon="settings" wide
+      restoreFocus={accessibilityOrigin.current} onClose={() => setDialog(null)}>
+      {BoardAccessibility ? <BoardAccessibility objects={objects} background={background} grid={grid.style} onSelect={id => {
+        if (!selectAndCenter(id)) return false;
+        setDialog(null);
+        return true;
+      }}/>
+        : accessibilityLoadError ? <p role="alert" className="form-error">La vérification d’accessibilité n’a pas pu être chargée.</p>
+          : <p role="status" className="field-hint">Chargement de la vérification…</p>}
+    </Dialog>}
+    {dialog === 'appearance' && <Dialog title="Apparence du tableau" icon="settings" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
+      {AppearanceView ? <AppearanceView background={background} canSetBackground={canEdit && status === 'live'} grid={grid} onGrid={changeGrid} onBackground={changeBackground}/>
+        : appearanceLoadError ? <p className="form-error" role="alert">Les réglages n’ont pas pu être chargés. Rechargez le tableau pour réessayer.</p>
+          : <p role="status">Chargement des réglages…</p>}
+    </Dialog>}
+    {dialog === 'comment-preferences' && !loggingOut && <Dialog title="Notifications du tableau" icon="bell" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
+      {CommentPreferences ? <CommentPreferences key={`${board.id}/${user.id}`} boardId={board.id} accountId={user.id} revision={commentFollowsRevision} request={request}/>
+        : commentPreferencesLoadError ? <p className="form-error" role="alert">Les préférences n’ont pas pu être chargées.</p>
+          : <p className="muted" role="status">Chargement des préférences…</p>}
+    </Dialog>}
+    {dialog === 'live-embed' && allowLiveBoardEmbeds && board.role === 'owner' && !board.organizationId && status === 'live' && !loggingOut &&
+      <Dialog title="Intégrer le tableau en direct" icon="link" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
+        {LiveBoardEmbedControls ? <LiveBoardEmbedControls key={board.id + ':' + user.id} boardId={board.id} accountId={user.id} request={request}/>
+          : liveEmbedLoadError ? <p className="form-error" role="alert">La publication n’a pas pu être chargée.</p>
+            : <p role="status">Chargement de la publication…</p>}
+      </Dialog>}
+    {dialog === 'read-grants' && board.role === 'owner' && status === 'live' && !loggingOut &&
+      <Dialog title="Jetons de lecture API" icon="link" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
+        <BoardReadGrants boardId={board.id} accountId={user.id} request={request}/>
+      </Dialog>}
+    {dialog === 'note-grants' && allowBoardNoteGrants && board.role === 'owner' && status === 'live' && !loggingOut &&
+      <Dialog title="Jetons de création de notes" icon="link" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
+        <BoardReadGrants boardId={board.id} accountId={user.id} request={request} scope="notes"/>
+      </Dialog>}
+    {dialog === 'card-table' && <Dialog title="Table des cartes" icon="boards" wide restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
+      {CardTableView ? <CardTableView boardName={board.name} initialCardId={tableCardId} objects={objects} members={members} canEdit={canEdit}
+        canReplicateContent={canReplicateContent}
+        addCard={name => createPlanningCard('todo', name)} update={updateTableCard} assign={assignTableCard} openCard={id => {
+          if (selectAndCenter(id)) setDialog(null);
+        }}/> : cardTableLoadError ? <p className="form-error" role="alert">La table des cartes n’a pas pu être chargée. Rechargez le tableau pour réessayer.</p>
+          : <p role="status">Chargement des cartes…</p>}
+    </Dialog>}
+    {codeBlock && !accessLost && !loggingOut && <Dialog title="Bloc de code" icon="code" wide restoreFocus={formatOrigin.current} onClose={() => setDialog(null)}>
+      {CodeEditor ? <CodeEditor key={codeBlock.id} text={codeBlock.text ?? null} readOnly={!canEdit || Boolean(codeBlock.locked)}
+        canReplicateContent={canReplicateContent}
+        close={() => setDialog(null)} save={(text, expectedText, completion) => updateTextFormat(codeBlock.id, text, expectedText, completion)}/>
+        : codeLoadError ? <p className="form-error" role="alert">L’éditeur de code n’a pas pu être chargé.</p>
+          : <p role="status">Chargement du bloc de code…</p>}
+    </Dialog>}
+    {boardDocument && !accessLost && !loggingOut && <Dialog title="Document" icon="document" wide restoreFocus={formatOrigin.current} dismissible={!documentSuggestionBusy} onClose={() => setDialog(null)}>
+      {DocumentEditor ? <DocumentEditor key={boardDocument.id} text={boardDocument.text ?? ''} readOnly={!canEdit || Boolean(boardDocument.locked)}
+        canReplicateContent={canReplicateContent} pdfExport={{ available: canExportPublishedDocument, busy: exportingDocumentPdf,
+          failure: documentPdfFailure, start: exportPublishedDocumentPdf }}
+        mergeAnchor={getDocumentMergeAnchor(boardDocument.id)} getMergeAnchor={() => getDocumentMergeAnchor(boardDocument.id)}
+        suggestions={documentSuggestionTransport && confirmedDocument?.text !== undefined ? { transport: documentSuggestionTransport,
+          text: confirmedDocument.text, busy: documentSuggestionBusy, setBusy: setDocumentSuggestionBusy } : undefined}
+        close={() => setDialog(null)} save={(text, expectedText, completion, expectedDocumentRevision) =>
+          updateTextFormat(boardDocument.id, text, expectedText, { ...completion, notifyScopeLoss: true }, expectedDocumentRevision)}/>
+        : documentLoadError ? <p className="form-error" role="alert">L’éditeur de document n’a pas pu être chargé.</p>
+          : <p role="status">Chargement du document…</p>}
+    </Dialog>}
+    {boardChart && !accessLost && !loggingOut && <Dialog title="Graphique" icon="chart" wide restoreFocus={formatOrigin.current} onClose={() => setDialog(null)}>
+      {ChartEditor ? <ChartEditor key={boardChart.id} text={boardChart.text ?? ''} readOnly={!canEdit || Boolean(boardChart.locked)}
+        canReplicateContent={canReplicateContent}
+        close={() => setDialog(null)} save={(text, expectedText, completion) => updateTextFormat(boardChart.id, text, expectedText, completion)}/>
+        : chartLoadError ? <p className="form-error" role="alert">L’éditeur de graphique n’a pas pu être chargé.</p>
+          : <p role="status">Chargement du graphique…</p>}
+    </Dialog>}
+    {chartGrid && !accessLost && !loggingOut && <Dialog title="Graphique depuis la grille" icon="chart" restoreFocus={formatOrigin.current} onClose={() => setDialog(null)}>
+      {ChartFromGrid ? <ChartFromGrid key={chartGrid.id} text={chartGrid.text} onCreate={text => {
+        const right = chartGrid.x + chartGrid.w + 28;
+        const x = right <= 1e8 ? right : chartGrid.x - 518;
+        const chart: BoardObject = { id: crypto.randomUUID(), type: 'chart', text, x, y: chartGrid.y, w: 490, h: 300 };
+        if (!createObjects([chart])) return false;
+        selectAndCenter(chart.id);
+        formatOrigin.current = document.getElementById('board-app')?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]') ?? null;
+        setFormatId(chart.id);
+        setDialog('chart');
+        return true;
+      }}/> : chartLoadError ? <p className="form-error" role="alert">La conversion de la grille n’a pas pu être chargée.</p>
+        : <p role="status">Chargement de la conversion…</p>}
+    </Dialog>}
+    {dialog === 'frame-stage' && stageFrame && board.role === 'owner' && <Dialog title="Préparer une révélation" icon="frame" restoreFocus={stageOrigin.current} onClose={() => setDialog(null)}>
+      {StageView ? <StageView key={stageFrame.id} boardId={board.id} frameId={stageFrame.id} frameTitle={stageFrame.text} userId={user.id}
+        draftScope={canEdit && status === 'live' ? sync.draftScope : undefined} drafts={stageDrafts.current} request={request} onReveal={count => {
+          setDialog(null);
+          setNotice(count === 1 ? 'Une note révélée.' : `${count} notes révélées.`);
+        }}/> : stageLoadError ? <p className="form-error" role="alert">La préparation n’a pas pu être chargée. Rechargez le tableau pour réessayer.</p>
+          : <p role="status">Chargement de la préparation…</p>}
+    </Dialog>}
+    {dialog === 'commands' && <CommandDialog close={() => setDialog(null)} items={[
+      ...commandTools.filter(item => item.id === 'laser' ? canLaser : canEdit || item.id === 'select' || item.id === 'hand').map(item => ({ icon: item.icon, label: item.label, action: () => {
+        if (item.id === 'rect') setShape('rounded-rectangle');
+        setTool(item.id);
+      } })),
+      ...(canEdit ? [{ icon: 'rectangle' as const, label: 'Choisir une forme', action: () => setDialog('shapes') }] : []),
+      ...(canEdit && !presenting ? [
+        { icon: 'note' as const, label: 'Ajouter des notes en série', action: () => setDialog('sticky-batch') },
+        { icon: 'frame' as const, label: 'Composants de maquette', action: () => { wireframeTrigger.current = null; setWireframeError(''); setDialog('wireframe'); } },
+      ] : []),
+      ...(canInsertDiagram ? [
+        { icon: 'connector' as const, label: 'Insérer un diagramme Mermaid', action: () => {
+          boardDiagramOrigin.current = null;
+          setDialog('board-mermaid');
+        } },
+        { icon: 'connector' as const, label: 'Importer un organigramme CSV', action: () => {
+          boardDiagramOrigin.current = null;
+          setDialog('org-chart');
+        } },
+      ] : []),
+      ...(canInsertWordDocument ? [{ icon: 'document' as const, label: 'Importer un document Word', action: () => {
+        wordImportOrigin.current = null;
+        setDialog('word-document');
+      } }] : []),
+      ...(canClusterNotes ? [{ icon: 'frame' as const, label: 'Regrouper dans un cadre', action: () => openNoteCluster() }] : []),
+      ...(canSummarizeNotes ? [{ icon: 'note' as const, label: 'Synthétiser la sélection', action: () => openNoteSummary() }] : []),
+      ...(canCreateTableFromNotes ? [{ icon: 'boards' as const, label: 'Créer une grille à partir des notes', action: createTableFromNotes }] : []),
+      ...(canEdit ? [{ icon: 'connector' as const, label: 'Créer une carte mentale', action: () => addMindMapNode(createMindMapRoot(crypto.randomUUID(), getViewCenter())) }] : []),
+      { icon: 'boards', label: 'Vue Kanban', action: () => setDialog('kanban') },
+      { icon: 'history', label: 'Chronologie du tableau', action: () => setDialog('timeline') },
+      { icon: 'boards', label: 'Table des cartes', action: () => openCardTable() },
+      { icon: 'settings', label: 'Apparence du tableau', action: () => setDialog('appearance') },
+      ...(board.role === 'owner' && status === 'live' ? [{ icon: 'link' as const, label: 'Jetons de lecture API', action: () => setDialog('read-grants') }] : []),
+      ...(allowBoardNoteGrants && board.role === 'owner' && status === 'live' ? [{ icon: 'link' as const, label: 'Jetons de création de notes', action: () => setDialog('note-grants') }] : []),
+      { icon: 'bell', label: 'Notifications du tableau', action: () => setDialog('comment-preferences') },
+      ...(canCopySelectionStyle ? [{ icon: 'copy' as const, label: 'Copier le style', action: copySelectionStyle }] : []),
+      ...(canApplySelectionStyle ? [{ icon: 'edit' as const, label: 'Appliquer le style', action: applySelectionStyle }] : []),
+      ...(canEdit && selectedIds.length ? [{ icon: 'copy' as const, label: 'Dupliquer la sélection', action: duplicateSelection }] : []),
+      ...(canEdit ? [{ icon: 'rectangle' as const, label: 'Importer une image', action: () => chooseLocalImage() }] : []),
+      ...(canEdit ? [
+        { icon: 'upload' as const, label: 'Importer un CSV', action: () => csvInput.current?.click() },
+        { icon: 'upload' as const, label: 'Importer un classeur Excel', action: () => setDialog('excel-grid') },
+      ] : []),
+      { icon: 'expand', label: 'Ajuster au contenu', action: () => command('fit') },
+      { icon: 'map', label: showMinimap ? 'Masquer la vue d’ensemble' : 'Afficher la vue d’ensemble', action: () => setShowMinimap(value => !value) },
+      { icon: 'layers', label: 'Plan du tableau', action: () => setPanel('outline') },
+      { icon: 'search', label: 'Rechercher un objet', action: openObjectSearch },
+      { icon: 'comment', label: 'Commentaires', action: () => setPanel('comments') },
+      { icon: 'discussion', label: 'Discussion du tableau', action: () => setPanel('discussion') },
+      { icon: 'people', label: 'Atelier', action: () => setPanel('workshop') },
+      { icon: 'people', label: 'Participants en ligne', action: () => setDialog('people') },
+      ...(canChat ? [{ icon: 'comment' as const, label: 'Chat du curseur', action: openCursorChat }] : []),
+      { icon: 'bell', label: 'Activité', action: () => setDialog('inbox') },
+      ...(canComment && status === 'live' ? [{ icon: 'spark' as const, label: 'Réagir', action: openReactions }] : []),
+      ...(hasFrames ? [{ icon: 'layers' as const, label: 'Ordre de présentation', action: () => { setSequenceRefresh(value => value + 1); setDialog('presentation-sequence'); } }] : []),
+      ...(presentationFrames.length ? [{ icon: 'play' as const, label: 'Présenter les cadres', action: startPresentation }] : []),
+      ...(canReplicateContent ? [
+        { icon: 'download' as const, label: 'Exporter en PNG', action: () => void exportImage() },
+        ...(exportableFrame ? [
+          { icon: 'download' as const, label: 'Exporter le cadre en JPEG', action: () => void exportFrameImage(exportableFrame) },
+          { icon: 'download' as const, label: 'Exporter le cadre en SVG', action: () => void exportFrameImage(exportableFrame, 'svg') },
+        ] : []),
+        { icon: 'download' as const, label: 'Exporter en SVG', action: () => void exportSvg() },
+        { icon: 'download' as const, label: 'Exporter en CSV', action: () => void exportTextCsv() },
+        ...(selectedIds.length ? [{ icon: 'download' as const, label: 'Exporter la sélection en CSV', action: () => void exportTextCsv(true) }] : []),
+        ...(canExportDiagramSelection ? [{ icon: 'download' as const, label: 'Exporter l’organigramme en CSV', action: () => void exportOrgChartSelection() }] : []),
+        ...(canExportDiagramSelection ? [{ icon: 'download' as const, label: 'Exporter la sélection en Mermaid', action: exportMermaidSelection }] : []),
+        ...(canExportDiagramSelection ? [{ icon: 'download' as const, label: 'Exporter la sélection en Visio', action: () => void exportVisioSelection() }] : []),
+        ...(!exportingPdf && !exportingPptx ? [
+          ...(exportableFrames.length ? [{ icon: 'download' as const, label: 'Exporter les cadres sélectionnés en PDF', action: () => void exportSelectedFrames(exportableFrames) }] : []),
+          { icon: 'download' as const, label: 'Exporter en PDF', action: () => void exportPdf() },
+          ...(contentReady ? [{ icon: 'download' as const, label: 'Exporter en PowerPoint', action: () => void exportPptx() }] : []),
+          ...(canExportEditablePowerPoint ? [{ icon: 'download' as const, label: 'Exporter en PowerPoint modifiable', action: () => void exportPptx(true) }] : []),
+        ] : []),
+        { icon: 'download' as const, label: 'Exporter le tableau (JSON)', action: exportBoard },
+      ] : []),
+    ]}/>}
+  </div>;
+}
+
+function ParticipantsDialog({ peers, following, canGather, close, gather, follow }: {
+  peers: Presence[]; following?: string; canGather: boolean; close: () => void;
+  gather: (person?: BoardParticipant) => void; follow: (person: BoardParticipant | null) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const filter = foldSearch(query.trim());
+  const matches = peers.filter(peer => foldSearch(peer.name).includes(filter)).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  return <Dialog title="Participants en ligne" icon="people" onClose={close}>
+    {peers.length ? <>
+      <div className="participants-tools">
+        <label className="panel-search"><Icon name="search" size={15}/><input type="search" autoFocus value={query} onChange={event => setQuery(event.target.value)} aria-label="Rechercher un participant" placeholder="Rechercher un participant"/></label>
+        {canGather && <button type="button" className="button button-primary" onClick={() => gather()}>Rassembler tout le monde</button>}
+      </div>
+      {!matches.length && <p className="dialog-subtitle" role="status">Aucun participant ne correspond à cette recherche.</p>}
+      <ul className="participants-list">{matches.map(peer => <li key={peer.userId}>
+        <Avatar name={peer.name} color={peer.color} small/><span className="participant-name">{peer.name}</span>
+        <button type="button" className="button button-secondary" aria-label={following === peer.userId ? `Arrêter de suivre ${peer.name}` : `Suivre ${peer.name}`} onClick={() => follow(following === peer.userId ? null : peer)}>{following === peer.userId ? 'Arrêter' : 'Suivre'}</button>
+        {canGather && <IconButton icon="arrow" label={`Rassembler ${peer.name} sur ma vue`} onClick={() => gather(peer)}/>}
+      </li>)}</ul>
+    </> : <p className="dialog-subtitle">Vous êtes seul sur ce tableau.</p>}
+  </Dialog>;
+}
+
+function InboxButton({ unread, open }: { unread: number; open: () => void }) {
+  const label = unread ? `Activité (${unread} ${unread === 1 ? 'notification non lue' : 'notifications non lues'})` : 'Activité';
+  return <button type="button" className="icon-button inbox-trigger" aria-label={label} title={label} aria-haspopup="dialog" onClick={open}>
+    <Icon name="bell"/>{unread > 0 && <span className="inbox-count" aria-hidden="true">{unread > 99 ? '99+' : unread}</span>}
+  </button>;
+}
+
+const inboxDescriptions: Record<InboxNotification['kind'], string> = {
+  mention: 'vous a mentionné', 'board-mention': 'a mentionné le tableau', 'thread-reply': 'a répondu à un fil que vous suivez',
+  'board-comment': 'a ouvert un fil sur un tableau que vous suivez', 'card-assignment': 'vous a attribué une carte',
+};
+
+function notificationAccountUnavailable(failure: unknown) {
+  return failure instanceof ApiRequestError && (failure.status === 401 || failure.status === 403);
+}
+
+function InboxDialog({ inbox, close }: { inbox: InboxControls; close: () => void }) {
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [page, setPage] = useState<InboxPage | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [saving, setSaving] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const { accountId, revision, setUnread, refresh } = inbox;
+  const reading = useRef<AbortController>(null);
+  const writePending = useRef(false);
+
+  const fetchPage = useCallback((signal: AbortSignal, cursor?: string) => {
+    const query = new URLSearchParams({ limit: '30' });
+    if (unreadOnly) query.set('unread', '1');
+    if (cursor) query.set('cursor', cursor);
+    return request<InboxPage>(`/notifications?${query}`, 'GET', undefined, signal, { 'X-MonApp-Account': accountId });
+  }, [accountId, unreadOnly]);
+
+  useEffect(() => {
+    function update() {
+      if (document.hidden || writePending.current) return;
+      reading.current?.abort();
+      const controller = new AbortController();
+      reading.current = controller;
+      setError('');
+      fetchPage(controller.signal).then(result => {
+        if (controller.signal.aborted) return;
+        setPage(result);
+        setUnread(result.unreadCount);
+      }).catch(failure => {
+        if (controller.signal.aborted) return;
+        setPage(null);
+        if (notificationAccountUnavailable(failure)) setUnread(0);
+        setError(errorText(failure));
+      });
+    }
+    update();
+    const timer = window.setInterval(update, 30_000);
+    document.addEventListener('visibilitychange', update);
+    window.addEventListener('focus', update);
+    return () => {
+      reading.current?.abort();
+      reading.current = null;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', update);
+      window.removeEventListener('focus', update);
+    };
+  }, [fetchPage, revision, setUnread]);
+
+  function filter(unread: boolean) {
+    if (unreadOnly === unread || writePending.current) return;
+    setPage(null);
+    setUnreadOnly(unread);
+  }
+
+  function invalidatePage() {
+    reading.current?.abort();
+    setPage(null);
+    setUnread(0);
+  }
+
+  async function loadMore() {
+    const cursor = page?.nextCursor;
+    const signal = reading.current?.signal;
+    if (!cursor || !signal || loadingMore || writePending.current) return;
+    setLoadingMore(true);
+    setError('');
+    try {
+      const result = await fetchPage(signal, cursor);
+      if (signal.aborted) return;
+      setPage(previous => previous && {
+        ...result,
+        notifications: [...previous.notifications, ...result.notifications.filter(item => !previous.notifications.some(row => row.id === item.id))],
+      });
+      setUnread(result.unreadCount);
+    } catch (failure) {
+      if (signal.aborted) return;
+      const cursorChanged = failure instanceof ApiRequestError && failure.status === 409;
+      if (cursorChanged || notificationAccountUnavailable(failure)) invalidatePage();
+      setError(errorText(failure));
+      if (cursorChanged) refresh();
+    } finally { setLoadingMore(false); }
+  }
+
+  async function setRead(item: InboxNotification, read: boolean) {
+    if (writePending.current) return;
+    writePending.current = true;
+    reading.current?.abort();
+    setSaving(item.id);
+    setError('');
+    let reload = false;
+    try {
+      const result = await request<{ notification: InboxNotification; unreadCount: number }>(`/notifications/${encodeURIComponent(item.id)}`,
+        'PATCH', { read }, undefined, { 'X-MonApp-Account': accountId });
+      setUnread(result.unreadCount);
+      setPage(previous => previous && {
+        ...previous,
+        unreadCount: result.unreadCount,
+        notifications: previous.notifications.flatMap(row => row.id !== item.id ? [row] : unreadOnly && read ? [] : [result.notification]),
+      });
+      reload = true;
+    } catch (failure) {
+      reload = failure instanceof ApiRequestError && failure.status === 404;
+      if (reload || notificationAccountUnavailable(failure)) invalidatePage();
+      setError(errorText(failure));
+    } finally {
+      writePending.current = false;
+      setSaving(null);
+      if (reload) refresh();
+      else if (reading.current?.signal.aborted) reading.current = new AbortController();
+    }
+  }
+
+  function open(item: InboxNotification) {
+    if (!inbox.open(item)) {
+      setError('Attendez la fin de la synchronisation du tableau ouvert.');
+      return;
+    }
+    if (!item.read) void setRead(item, true);
+    close();
+  }
+
+  return <Dialog title="Activité" icon="bell" onClose={close}>
+    <div className="inbox-filters" role="group" aria-label="Filtrer l’activité">
+      <button type="button" className="button button-secondary" aria-pressed={!unreadOnly} disabled={saving !== null} onClick={() => filter(false)}>Toutes</button>
+      <button type="button" className="button button-secondary" aria-pressed={unreadOnly} disabled={saving !== null} onClick={() => filter(true)}>Non lues</button>
+    </div>
+    <InboxAssignmentPreferences accountId={inbox.accountId} request={request}/>
+    {!page && !error && <p className="muted" role="status">Chargement de l’activité…</p>}
+    {error && <div className="error-banner" role="alert">{error} <button type="button" className="text-button" onClick={refresh}>Réessayer</button></div>}
+    {page?.notifications.length === 0 && <p className="muted" role="status">{unreadOnly ? 'Vous avez lu toutes vos notifications.' : 'Vous n’avez aucune notification.'}</p>}
+    {!!page?.notifications.length && <ul className="inbox-list">{page.notifications.map(item => <li key={item.id} className={item.read ? '' : 'inbox-unread'}>
+      <button type="button" className="inbox-entry" disabled={saving !== null} onClick={() => open(item)}>
+        <strong>{item.boardName}</strong>
+        <span>{item.authorName} {inboxDescriptions[item.kind]}</span>
+        <span className="inbox-snippet">{item.snippet}</span>
+        <time dateTime={item.createdAt}>{formatDate(item.createdAt)}</time>
+      </button>
+      <IconButton icon={item.read ? 'bell' : 'check'} label={item.read ? `Marquer comme non lue la notification de ${item.authorName}` : `Marquer comme lue la notification de ${item.authorName}`} disabled={saving !== null} onClick={() => void setRead(item, !item.read)}/>
+    </li>)}</ul>}
+    {page?.nextCursor && <button type="button" className="button button-secondary" disabled={loadingMore || saving !== null} onClick={() => void loadMore()}>{loadingMore ? 'Chargement…' : 'Afficher la suite'}</button>}
+  </Dialog>;
+}
+
+function frameChoiceLabel(frame: BoardObject, index = -1) {
+  return frame.text?.trim().replace(/\s+/gu, ' ').slice(0, 120) || (index >= 0 ? `Cadre ${index + 1}` : 'Cadre');
+}
+
+function FrameParentControl({ object, objects, frames, editable, update }: {
+  object: BoardObject; objects: BoardObject[]; frames: BoardObject[]; editable: boolean; update: (frameId: string | null) => boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const parent = object.frameParentId ? frames.find(frame => frame.id === object.frameParentId) : undefined;
+  const parents = open && editable ? frameParentCandidates(objects, object.id) : [];
+  return <fieldset className="frame-parent-control">
+    <legend>Cadre parent</legend>
+    {open && editable ? <select aria-label="Cadre parent" autoFocus value={parent?.id ?? ''} onChange={event => {
+      if (update(event.currentTarget.value || null)) {
+        setOpen(false);
+        requestAnimationFrame(() => trigger.current?.focus());
+      }
+    }} onKeyDown={event => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setOpen(false);
+        requestAnimationFrame(() => trigger.current?.focus());
+      }
+    }}>
+      <option value="">Sans cadre parent</option>
+      {parents.map((frame, index) => <option key={frame.id} value={frame.id}>{frameChoiceLabel(frame, index)}</option>)}
+    </select> : <>
+      <span>{parent ? frameChoiceLabel(parent, frames.indexOf(parent)) : 'Sans cadre parent'}</span>
+      {editable && <button type="button" ref={trigger} className="button button-secondary" onClick={() => setOpen(true)}>Modifier le cadre parent</button>}
+    </>}
+  </fieldset>;
+}
+
+function PrototypeTargetControl({ object, frames, editable, update }: {
+  object: BoardObject; frames: BoardObject[]; editable: boolean; update: (frameId: string | null) => boolean;
+}) {
+  if (!editable && !object.prototypeTargetId) return null;
+  const value = object.prototypeTargetId ?? '';
+  const target = value ? frames.find(frame => frame.id === value) : undefined;
+  return <fieldset className="frame-parent-control">
+    <legend>Interaction du prototype</legend>
+    {editable ? <select aria-label="Écran cible du prototype" value={value} onChange={event => update(event.currentTarget.value || null)}>
+      <option value="">Aucun écran lié</option>
+      {value && !target && <option value={value} disabled>Écran retiré</option>}
+      {frames.map((frame, index) => <option key={frame.id} value={frame.id}>{frameChoiceLabel(frame, index)}</option>)}
+    </select> : <span>{target ? frameChoiceLabel(target, frames.indexOf(target)) : 'Écran retiré'}</span>}
+  </fieldset>;
+}
+
+function ObjectProperties({ object, members, selectionCount, canEdit, canReplicateContent, syncedCopy, openSyncedSource, syncedTableView, linkedCopyActions, color, update, setColor, remove, duplicate, arrangement, styleActions, mindMapFold, connectedShapeActions, lockControl, stickyTags, imageAlternative, frameParent, prototypeTarget, cardActions, onPresenterNote, onStageFrame, frameDiagramAction, frameExportActions, onEditCard, onOpenFormat, onOpenVideo, onChartGrid, onMindMapBranch, onReplaceImage, onLink, confirmedTable, columnFields, rowFormulas, rowRelations, tableScope, tableViewContext, gridExpansion, saveTable }: { object: BoardObject | undefined; members: Member[]; selectionCount: number; canEdit: boolean; canReplicateContent: boolean; syncedCopy?: boolean; openSyncedSource?: () => void; syncedTableView?: ReactNode; linkedCopyActions?: ReactNode; color: string; update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean; setColor: (color: string) => void; remove: () => void; duplicate: () => void; arrangement: ReactNode; styleActions?: ReactNode; mindMapFold?: ReactNode; connectedShapeActions?: ReactNode; lockControl?: ReactNode; stickyTags: ReactNode; imageAlternative?: ReactNode; frameParent: ReactNode; prototypeTarget: ReactNode; cardActions?: { canEditContent: boolean; addMirror: () => void; openSource?: () => void }; onPresenterNote: (frame: BoardObject, trigger: HTMLButtonElement) => void; onStageFrame?: (frame: BoardObject, trigger: HTMLButtonElement) => void; frameDiagramAction?: ReactNode; frameExportActions?: ReactNode; onEditCard: (card: BoardObject) => void; onOpenFormat: (object: BoardObject, trigger: HTMLButtonElement) => void; onOpenVideo: (object: BoardObject, trigger: HTMLButtonElement) => void; onChartGrid: (object: BoardObject, trigger: HTMLButtonElement) => void; onMindMapBranch: (nodeId: string, relation: MindMapRelation) => boolean; onReplaceImage: (object: BoardObject) => void; onLink: (object: BoardObject) => void; confirmedTable?: BoardObject; columnFields?: TableFieldState; rowFormulas: boolean; rowRelations: boolean; tableScope: string | null; tableViewContext: TableViewContext; gridExpansion?: TableEditorExpansion; saveTable: (id: string, text: string, expectedText: string | null, completion: PendingCompletion, fieldChange?: TableFieldChange) => boolean }) {
+  const activeColor = (object?.type === 'text' ? object.textColor : object?.fill) ?? object?.color ?? color;
+  const canChange = canEdit && !object?.locked;
+  const canChangeContent = canChange && cardActions?.canEditContent !== false;
+  const format = object?.type === 'code' || object?.type === 'document' || object?.type === 'chart' ? object.type : null;
+  const formatLabel = format === 'chart' ? 'graphique' : format;
+  const labelIsEditable = object && !syncedCopy && !format && !['pen', 'image', 'table'].includes(object.type);
+  const lineStyle = object && isConnectionLine(object) ? connectionStyle(object) : null;
+  function setSwatch(value: string) {
+    setColor(value);
+    if (!object) return;
+    if (object.type === 'text') update({ textColor: value });
+    else if (['pen', 'arrow', 'line', 'connector'].includes(object.type)) update({ color: value, stroke: value });
+    else update({ color: value, fill: value });
+  }
+  return <div className="panel-body properties-panel">
+    <div className="property-object"><span className="outline-icon"><Icon name={object ? objectIcons[object.type] : 'settings'} size={17}/></span><div><strong>{object ? objectLabel(object) : selectionCount ? `${selectionCount} objets` : 'Aucune sélection'}</strong><span>{object ? object.locked ? 'Objet verrouillé' : 'Objet du tableau' : selectionCount ? 'Sélection du tableau' : 'Propriétés des nouveaux objets'}</span></div></div>
+    {syncedCopy && (openSyncedSource ? <button type="button" className="button button-secondary" onClick={openSyncedSource}><Icon name="arrow" size={15}/> Ouvrir l’original</button>
+      : <p className="field-hint">Original indisponible.</p>)}
+    {syncedTableView}
+    {isMindMapNode(object) && (canChange || mindMapFold) && <fieldset className="arrangement-controls">
+      <legend>Carte mentale</legend>
+      <div className="arrangement-buttons">
+        {mindMapFold}
+        {canChange && <button className="button button-secondary" type="button" onClick={() => onMindMapBranch(object.id, 'child')}>Ajouter un enfant</button>}
+        {canChange && object.mindMapParentId !== null && <button className="button button-secondary" type="button" onClick={() => onMindMapBranch(object.id, 'sibling')}>Ajouter un nœud frère</button>}
+      </div>
+    </fieldset>}
+    {connectedShapeActions}
+    {arrangement}
+    {styleActions}
+    {stickyTags}
+    {object?.type === 'frame' && <button type="button" className="button button-secondary" onClick={event => onPresenterNote(object, event.currentTarget)}><Icon name="note" size={15}/> Notes du présentateur</button>}
+    {object?.type === 'frame' && onStageFrame && <button type="button" className="button button-secondary" onClick={event => onStageFrame(object, event.currentTarget)}><Icon name="frame" size={15}/> Préparer une révélation</button>}
+    {frameDiagramAction}
+    {frameExportActions}
+    {object?.type === 'table' && <TableEditor key={`table:${object.id}:${tableScope ?? 'lecture'}`} text={confirmedTable && !syncedCopy ? confirmedTable.text : object.text}
+      canEdit={canChange && !syncedCopy && confirmedTable?.type === 'table'}
+      canReplicateContent={canReplicateContent} expansion={gridExpansion} columnFields={columnFields} rowFormulas={rowFormulas} rowRelations={rowRelations}
+      viewContext={syncedCopy ? undefined : { ...tableViewContext, objectId: object.id }}
+      onSave={(text, expectedText, completion, fieldChange) => saveTable(object.id, text, expectedText, completion, fieldChange)}/>}
+    {object?.type === 'table' && canEdit && <button type="button" className="button button-secondary" onClick={event => onChartGrid(object, event.currentTarget)}><Icon name="chart" size={15}/> Créer un graphique depuis la grille</button>}
+    {object && format && <button type="button" className="button button-secondary" onClick={event => onOpenFormat(object, event.currentTarget)}><Icon name={format} size={15}/> {canChange ? `Modifier le ${formatLabel}` : `Lire le ${formatLabel}`}</button>}
+    {object?.type === 'video' && (object.attachmentId
+      ? <button type="button" className="button button-secondary" onClick={event => onOpenVideo(object, event.currentTarget)}><Icon name="play" size={15}/> Lire la vidéo</button>
+      : <p className="panel-empty">Cette tuile ne contient plus de fichier vidéo.</p>)}
+    {isCard(object) && <>
+      <CardFieldsEditor object={object} disabled={!canChangeContent} update={update}/>
+      <CardAssigneePicker object={object} members={members} disabled={!canChangeContent} update={update}/>
+      {(object.cardDescription || object.cardEstimate != null || canChangeContent) && <div className="card-property-details">
+        {object.cardDescription && <p>{object.cardDescription}</p>}
+        {object.cardEstimate != null && <p>Estimation · {object.cardEstimate} {object.cardEstimate === 1 ? 'point' : 'points'}</p>}
+        {canChangeContent && <button type="button" className="button button-secondary" onClick={() => onEditCard(object)}>Modifier la fiche</button>}
+      </div>}
+      {cardActions?.openSource && <button type="button" className="button button-secondary" onClick={cardActions.openSource}><Icon name="arrow" size={15}/> Aller à la carte source</button>}
+      {canChange && cardActions && <button type="button" className="button button-secondary" onClick={cardActions.addMirror}><Icon name="link" size={15}/> Poser une carte synchronisée</button>}
+    </>}
+    {object && <form key={`fields:${object.id}`} className="property-form" onSubmit={event => event.preventDefault()}>
+      {labelIsEditable && <label>Texte<textarea key={`${object.id}:${object.text ?? ''}`} defaultValue={object.text ?? ''} maxLength={5000} readOnly={!canChangeContent} onBlur={event => { if (canChangeContent && event.target.value !== (object.text ?? '')) update({ text: event.target.value }); }}/></label>}
+      {!syncedCopy && <fieldset disabled={!canChange}><legend>Apparence</legend><div className="style-fields">
+        {lineStyle && <>
+          <label>Trajet<select value={lineStyle.lineRoute} onChange={event => update({ lineRoute: event.currentTarget.value as LineRoute })}>
+            <option value="straight">Direct</option><option value="elbow">À angle droit</option><option value="curve">Courbe</option>
+          </select></label>
+          <label>Trait<select value={lineStyle.linePattern} onChange={event => update({ linePattern: event.currentTarget.value as LinePattern })}>
+            <option value="solid">Continu</option><option value="dashed">Tirets</option><option value="dotted">Pointillé</option>
+          </select></label>
+          <label>Flèche au départ<select value={lineStyle.lineStartArrow} onChange={event => update({ lineStartArrow: event.currentTarget.value as LineArrow })}>
+            <option value="none">Aucune</option><option value="arrow">Flèche</option>
+          </select></label>
+          <label>Flèche à l’arrivée<select value={lineStyle.lineEndArrow} onChange={event => update({ lineEndArrow: event.currentTarget.value as LineArrow })}>
+            <option value="none">Aucune</option><option value="arrow">Flèche</option>
+          </select></label>
+          <label>Couleur du trait<input type="color" value={colorInput(object.stroke ?? object.color, '#8065e9')} onChange={event => update({ stroke: event.currentTarget.value })}/></label>
+          <StyleNumber label="Épaisseur du trait" value={object.strokeWidth ?? 2.5} min={0} max={32} step={0.1} update={strokeWidth => update({ strokeWidth })}/>
+        </>}
+        {isShape(object) && <>
+          <label className="style-wide">Forme<select value={shapeOf(object)} onChange={event => update({ shape: event.target.value as ShapeKind })}>
+            {shapeGroups.map(group => <optgroup key={group.label} label={group.label}>{group.values.map(value => <option value={value} key={value}>{shapeOptions[value]}</option>)}</optgroup>)}
+          </select></label>
+          <label>Remplissage<input type="color" value={colorInput(object.fill, '#ffffff')} onChange={event => update({ fill: event.target.value })}/></label>
+          <label>Contour<input type="color" value={colorInput(object.stroke ?? object.color, '#8065e9')} onChange={event => update({ stroke: event.target.value })}/></label>
+          <StyleNumber label="Épaisseur du contour" value={object.strokeWidth ?? 1.8} min={0} max={32} step={0.1} update={strokeWidth => update({ strokeWidth })}/>
+        </>}
+        <StyleNumber label="Opacité (%)" value={Math.round((object.opacity ?? 1) * 100)} min={0} max={100} update={value => update({ opacity: value / 100 })}/>
+      </div></fieldset>}
+      {labelIsEditable && object.type !== 'video' && <fieldset disabled={!canChange}><legend>Format du texte</legend><div className="style-fields">
+        <StyleNumber label="Taille du texte" value={object.fontSize ?? defaultFontSize(object)} min={8} max={128} update={fontSize => update({ fontSize })}/>
+        <label>Couleur du texte<input type="color" value={colorInput(object.textColor, colorInput(defaultTextColor(object), '#29263d'))} onChange={event => update({ textColor: event.target.value })}/></label>
+        {!lineStyle && <label>Alignement<select value={object.textAlign ?? 'left'} onChange={event => update({ textAlign: event.target.value as BoardObject['textAlign'] })}><option value="left">À gauche</option><option value="center">Centré</option><option value="right">À droite</option></select></label>}
+        <div className="text-style-buttons"><button type="button" className="button button-secondary" aria-pressed={object.fontWeight === 'bold'} onClick={() => update({ fontWeight: object.fontWeight === 'bold' ? 'normal' : 'bold' })}>Gras</button><button type="button" className="button button-secondary" aria-pressed={object.fontStyle === 'italic'} onClick={() => update({ fontStyle: object.fontStyle === 'italic' ? 'normal' : 'italic' })}>Italique</button></div>
+      </div></fieldset>}
+      <fieldset disabled={!canChange}><legend>Position et taille</legend><div className="position-fields">{(['x', 'y', 'w', 'h'] as const).map((field, index) => <label key={field} title={['Position horizontale', 'Position verticale', 'Largeur', 'Hauteur'][index]}><span>{['X', 'Y', 'L', 'H'][index]}</span><input key={`${field}:${object[field]}`} aria-label={['Position horizontale', 'Position verticale', 'Largeur', 'Hauteur'][index]} type="number" defaultValue={Math.round(object[field] * 10) / 10} min={index >= 2 ? 1 : undefined} step="any" onBlur={event => { const value = event.target.valueAsNumber; if (canChange && Number.isFinite(value) && value !== Math.round(object[field] * 10) / 10 && (index < 2 || value > 0)) update({ [field]: value }); }}/></label>)}</div></fieldset>
+    </form>}
+    {frameParent}
+    {prototypeTarget}
+    {object?.type === 'image' && canChange && <button className="button button-secondary replace-image-button" type="button" onClick={() => onReplaceImage(object)}><Icon name="upload" size={15}/> Remplacer l’image</button>}
+    {object?.type === 'image' && imageAlternative}
+    {object && !syncedCopy && <ObjectDestination key={`destination:${object.id}`} url={object.linkUrl} editable={canChange} update={linkUrl => update({ linkUrl })}/>}
+    {!syncedCopy && !format && object?.type !== 'video' && <fieldset className="swatch-field" disabled={!canChange}><legend>Couleur</legend><div className="swatch-grid">{swatches.map(swatch => <button type="button" className={`swatch ${activeColor.toLowerCase() === swatch.value ? 'is-active' : ''}`} key={swatch.value} title={swatch.label} aria-label={swatch.label} aria-pressed={activeColor.toLowerCase() === swatch.value} style={{ '--swatch': swatch.value } as CSSProperties} onClick={() => setSwatch(swatch.value)}/>)}</div></fieldset>}
+    {object && <div className="property-actions">
+      <button type="button" className="button button-secondary" onClick={() => onLink(object)}><Icon name="link" size={15}/> Lien vers l’objet</button>
+      {linkedCopyActions}
+      {canEdit && <><button type="button" className="button button-secondary" onClick={duplicate}><Icon name="copy" size={15}/> Dupliquer</button>{lockControl ?? <label className="checkbox-field"><input type="checkbox" checked={!!object.locked} onChange={event => update({ locked: event.target.checked })}/> Verrouiller l’objet</label>}<button type="button" className="button button-danger" onClick={remove} disabled={object.locked}><Icon name="trash" size={15}/> Supprimer</button></>}
+    </div>}
+    {!object && selectionCount > 1 && canEdit && <div className="property-actions"><button type="button" className="button button-secondary" onClick={duplicate}><Icon name="copy" size={15}/> Dupliquer la sélection</button><button type="button" className="button button-danger" onClick={remove}><Icon name="trash" size={15}/> Supprimer la sélection</button></div>}
+  </div>;
+}
+
+function ArrangementControls({ selection, pending, run }: { selection: BoardObject[]; pending: boolean; run: (command: Arrangement) => void }) {
+  const units = arrangementUnitCount(selection);
+  const grouped = selection.some(object => !!object.groupId);
+  const locked = selection.some(object => object.locked);
+  const overLimit = selection.length > 200;
+  const alignments: Array<[Arrangement, string]> = [
+    ['left', 'À gauche'], ['center', 'Au centre'], ['right', 'À droite'],
+    ['top', 'En haut'], ['middle', 'Au milieu'], ['bottom', 'En bas'],
+  ];
+  return <fieldset className="arrangement-controls" disabled={locked || overLimit || pending}>
+    <legend>Disposition</legend>
+    {locked && <p className="field-hint">La sélection contient un objet verrouillé.</p>}
+    {overLimit && <p className="field-hint">La disposition accepte jusqu’à 200 objets.</p>}
+    {(units > 1 || grouped) && <div className="arrangement-buttons">
+      {units > 1 && <button type="button" className="button button-secondary" onClick={() => run('group')}>Grouper</button>}
+      {grouped && <button type="button" className="button button-secondary" onClick={() => run('ungroup')}>Dissocier</button>}
+    </div>}
+    {units > 1 && <div className="arrangement-align" role="group" aria-label="Aligner la sélection">{alignments.map(([command, label]) => <button key={command} type="button" className="button button-secondary" onClick={() => run(command)}>{label}</button>)}</div>}
+    {units > 2 && <div className="arrangement-buttons" role="group" aria-label="Répartir la sélection">
+      <button type="button" className="button button-secondary" onClick={() => run('spread-x')}>Espacer horizontalement</button>
+      <button type="button" className="button button-secondary" onClick={() => run('spread-y')}>Espacer verticalement</button>
+    </div>}
+    <div className="arrangement-buttons" role="group" aria-label="Ordre des calques">
+      <button type="button" className="button button-secondary" onClick={() => run('front')}>Premier plan</button>
+      <button type="button" className="button button-secondary" onClick={() => run('back')}>Arrière-plan</button>
+    </div>
+  </fieldset>;
+}
+
+function colorInput(value: string | undefined, fallback: string) {
+  return value && /^#[\da-f]{6}([\da-f]{2})?$/i.test(value) ? value.slice(0, 7) : fallback;
+}
+
+function StyleNumber({ label, value, min, max, step = 1, update }: { label: string; value: number; min: number; max: number; step?: number; update: (value: number) => void }) {
+  return <label>{label}<input key={value} type="number" min={min} max={max} step={step} defaultValue={value} onBlur={event => {
+    const next = event.currentTarget.valueAsNumber;
+    if (event.currentTarget.validity.valid && Number.isFinite(next) && next !== value) update(next);
+    else event.currentTarget.value = String(value);
+  }}/></label>;
+}
+
+function BpmnShapePreview({ shape }: { shape: BpmnShapeKind }) {
+  const { body, center, outline, radius, markers, strokeFactor } = bpmnGeometry(shape, { x: 3, y: 2, w: 26, h: 25 });
+  const strokeWidth = 1.4;
+  const diamond = shapeVertices.diamond.map(([x, y]) => `${body.x + x * body.w},${body.y + y * body.h}`).join(' ');
+  return <svg className="bpmn-shape-preview" viewBox="0 0 32 30" width="28" height="26" aria-hidden="true" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
+    {outline === 'ellipse' ? <ellipse cx={center.x} cy={center.y} rx={body.w / 2} ry={body.h / 2} strokeWidth={strokeWidth * strokeFactor}/>
+      : outline === 'diamond' ? <polygon points={diamond} strokeWidth={strokeWidth * strokeFactor}/>
+        : <rect x={body.x} y={body.y} width={body.w} height={body.h} rx={radius} strokeWidth={strokeWidth * strokeFactor}/>}
+    {markers.map((marker, index) => marker.kind === 'ellipse'
+      ? <ellipse key={index} cx={marker.cx} cy={marker.cy} rx={marker.rx} ry={marker.ry} strokeWidth={strokeWidth * marker.strokeFactor}/>
+      : <polyline key={index} points={marker.points.map(({ x, y }) => `${x},${y}`).join(' ')} strokeWidth={strokeWidth * marker.strokeFactor}/>)}
+  </svg>;
+}
+
+function ShapePicker({ close, select }: { close: () => void; select: (value: ShapeKind) => void }) {
+  return <Dialog title="Choisir une forme" icon="rectangle" onClose={close}>
+    {shapeGroups.map(group => <fieldset className="shape-group" key={group.label}><legend>{group.label}</legend>
+      <div className="shape-options">{group.values.map(value => {
+        const bpmn = isBpmnShape(value);
+        const points = bpmn ? undefined : shapeVertices[value];
+        const clipPath = points && `polygon(${points.map(([x, y]) => `${x * 100}% ${y * 100}%`).join(', ')})`;
+        return <button key={value} type="button" className="button button-secondary" onClick={() => select(value)}>
+          {bpmn ? <BpmnShapePreview shape={value}/> : <span className={`shape-preview shape-preview-${value}`} style={clipPath ? { clipPath } : undefined} aria-hidden="true"/>}{shapeOptions[value]}
+        </button>;
+      })}</div>
+    </fieldset>)}
+  </Dialog>;
+}
+
+function ObjectLinkDialog({ objectId, boardId, close }: { objectId: string; boardId: string; close: () => void }) {
+  const [copied, setCopied] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const url = boardLink(boardId);
+  url.hash = new URLSearchParams({ object: objectId }).toString();
+
+  async function copy() {
+    try { await navigator.clipboard.writeText(url.href); setCopied(true); }
+    catch { input.current?.focus(); input.current?.select(); }
+  }
+
+  return <Dialog title="Lien vers l’objet" icon="link" onClose={close}>
+    <p className="dialog-subtitle">Les personnes ayant accès au tableau ouvriront directement cet objet.</p>
+    <div className="stack-form"><label>Adresse de l’objet<input ref={input} value={url.href} readOnly onFocus={event => event.currentTarget.select()}/></label></div>
+    <div className="dialog-actions"><button type="button" className="button button-primary" onClick={() => void copy()}><Icon name={copied ? 'check' : 'copy'} size={15}/>{copied ? 'Lien copié' : 'Copier le lien'}</button></div>
+  </Dialog>;
+}
+
+type PresentationCommentResult = Extract<ServerMessage, { type: 'shared-presentation-comment-result' }>;
+type PresentationCommentAttempt = { scope: string; requestId: string; text: string };
+type PresentationCommentWriter = {
+  connection: WebSocket;
+  id: string;
+  step: number;
+  frameId: string;
+  viewEpoch: number;
+  priorAttempt?: PresentationCommentAttempt;
+  result?: PresentationCommentResult;
+  submit: (draft: string, requestId?: string) => PresentationCommentAttempt | undefined;
+};
+
+function presentationCommentScope(userId: string, boardId: string, presentation: SharedPresentation | null) {
+  if (!presentation?.commentsPosting || !presentation.commentsAvailable || presentation.veiled || presentation.canvas) return;
+  return JSON.stringify([userId, boardId, presentation.id, presentation.step, presentation.frameId]);
+}
+
+function PresentationCommentComposer({ connection, id, step, frameId, priorAttempt, result, submit }: PresentationCommentWriter) {
+  const [draft, setDraft] = useState('');
+  const [attempt, setAttempt] = useState(priorAttempt);
+  const [waiting, setWaiting] = useState(false);
+  const [confirmation, setConfirmation] = useState('');
+  const [error, setError] = useState('');
+  const value = attempt?.text ?? draft;
+
+  useLayoutEffect(() => {
+    function view(open: boolean) {
+      if (connection.readyState === WebSocket.OPEN) {
+        connection.send(JSON.stringify({ type: 'shared-presentation-comment-view', id, step, frameId, open }));
+      }
+    }
+    view(true);
+    return () => view(false);
+  }, [connection, frameId, id, step]);
+
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = window.setTimeout(() => {
+      setWaiting(false);
+      setError('La publication reste à confirmer. Vous pouvez réessayer cet envoi.');
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [waiting]);
+
+  useEffect(() => {
+    if (!attempt || result?.requestId !== attempt.requestId) return;
+    setWaiting(false);
+    if (!result.accepted && result.code === 'internal_error') {
+      setError('La publication reste à confirmer. Vous pouvez réessayer cet envoi.');
+      return;
+    }
+    setAttempt(undefined);
+    if (result.accepted || result.code === 'shared_presentation_comment_changed') {
+      setConfirmation(result.accepted ? 'Commentaire publié.' : 'Le fil a déjà été publié et a changé depuis.');
+      setError('');
+    } else {
+      setError('Impossible de confirmer la publication. Vérifiez le cadre et vos droits.');
+    }
+  }, [attempt, result]);
+
+  function post(event: FormEvent) {
+    event.preventDefault();
+    if (!value.trim() || waiting) return;
+    const sent = submit(value.trim(), attempt?.requestId);
+    if (!sent) return;
+    setAttempt(sent);
+    setDraft('');
+    setWaiting(true);
+    setConfirmation('');
+    setError('');
+  }
+
+  return <form className="comment-compose" onSubmit={post}>
+    <label>Nouveau commentaire ancré au cadre
+      <textarea value={value} maxLength={4000} readOnly={attempt !== undefined} onChange={event => setDraft(event.currentTarget.value)}/>
+    </label>
+    <div className="comment-compose-actions">
+      <button className="button button-primary" disabled={!value.trim() || waiting}>
+        {waiting ? 'Publication en cours…' : attempt ? 'Vérifier la publication' : 'Publier'}
+      </button>
+    </div>
+    {confirmation && <p role="status">{confirmation}</p>}
+    {error && <p className="form-error" role="alert">{error}</p>}
+  </form>;
+}
+
+function PresentationFrameComments({ frameId, objects, comments, writer }: {
+  frameId: string; objects: ReadonlyMap<string, BoardObject>; comments: Comment[]; writer?: PresentationCommentWriter;
+}) {
+  const anchors = new Set(frameContentSelection([...objects.values()], [frameId]).map(object => object.id));
+  const roots: Comment[] = [];
+  const children = new Map<string, Comment[]>();
+  for (const comment of comments) {
+    if (!comment.objectId || !anchors.has(comment.objectId)) continue;
+    if (!comment.parentId) roots.push(comment);
+    else {
+      const replies = children.get(comment.parentId);
+      if (replies) replies.push(comment);
+      else children.set(comment.parentId, [comment]);
+    }
+  }
+  const threads = roots.flatMap(root => {
+    const seen = new Set([root.id]);
+    const messages = [root];
+    for (const comment of messages) {
+      for (const reply of children.get(comment.id) ?? []) {
+        if (reply.objectId !== root.objectId || seen.has(reply.id)) continue;
+        seen.add(reply.id);
+        messages.push(reply);
+      }
+    }
+    const replies = messages.slice(1).filter(comment => !comment.deletedAt)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    return root.deletedAt && !replies.length ? [] : [{ root, replies }];
+  });
+
+  function message(comment: Comment) {
+    return <div className="comment-message"><div>
+      <strong>{comment.authorName}</strong> <time dateTime={comment.createdAt}>{formatDate(comment.createdAt)}</time>
+      <p>{comment.deletedAt ? 'Commentaire supprimé' : comment.text}</p>
+    </div></div>;
+  }
+
+  return <>
+    <h2>Commentaires du cadre</h2>
+    {writer ? <PresentationCommentComposer key={writer.id + ':' + writer.step + ':' + writer.viewEpoch} {...writer}/>
+      : <p>Lecture seule pendant la présentation.</p>}
+    {!threads.length && <p>Aucun commentaire dans ce cadre.</p>}
+    {threads.map(({ root, replies }) => <article key={root.id} className="comment-thread">
+      {message(root)}
+      {replies.map(reply => <div key={reply.id} className="comment-reply">{message(reply)}</div>)}
+    </article>)}
+  </>;
+}
+
+type CommentFollowSnapshot = CommentFollowPreferences & { commentIds: string[] };
+
+function CommentsPanel({ boardId, userId, comments, hiddenObjectIds, members, linkedComment, followRevision, selectedId, showSelection, setShowSelection, canComment, canResolveAny, onComment }: { boardId: string; userId: string; comments: Comment[]; hiddenObjectIds: ReadonlySet<string>; members: Member[]; linkedComment: CommentLink; followRevision: number; selectedId: string | undefined; showSelection: boolean; setShowSelection: (checked: boolean) => void; canComment: boolean; canResolveAny: boolean; onComment: (comment: Comment) => void }) {
+  const [draft, setDraft] = useState('');
+  const [mentions, setMentions] = useState<CommentMention[]>([]);
+  const [replyTo, setReplyTo] = useState<Comment | null>(null);
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState('');
+  const [follows, setFollows] = useState<CommentFollowSnapshot | null>(null);
+  const [updatingFollow, setUpdatingFollow] = useState<string | null>(null);
+  const [followError, setFollowError] = useState('');
+  const [followRetry, setFollowRetry] = useState(0);
+  const followMutation = useRef(0);
+  const commentTarget = useRef<HTMLDivElement>(null);
+  const focusedComment = useRef<CommentLink>(null);
+  const threadReplies = useMemo(() => {
+    const index = new Map(comments.map(item => [item.id, item]));
+    const replies = new Map<string, Comment[]>();
+    for (const comment of comments) {
+      if (!comment.parentId || (comment.deletedAt && comment.id !== linkedComment?.id)) continue;
+      let root = comment.parentId;
+      let parent = index.get(root)?.parentId;
+      while (parent) {
+        root = parent;
+        parent = index.get(root)?.parentId;
+      }
+      const thread = replies.get(root);
+      if (thread) thread.push(comment);
+      else replies.set(root, [comment]);
+    }
+    return replies;
+  }, [comments, linkedComment]);
+  const roots = comments.filter(comment => !comment.parentId && (!showSelection || comment.objectId === selectedId)
+    && (!comment.objectId || !hiddenObjectIds.has(comment.objectId))
+    && (!comment.deletedAt || comment.id === linkedComment?.id || threadReplies.has(comment.id)));
+  const followsPath = `/boards/${encodeURIComponent(boardId)}/comment-follows`;
+  const explicitFollows = useMemo(() => new Set(follows?.commentIds), [follows]);
+  const mutedThreads = useMemo(() => new Set(follows?.mutedCommentIds), [follows]);
+
+  function followsThread(id: string) {
+    return !!follows && !mutedThreads.has(id) && (follows.followAll || explicitFollows.has(id));
+  }
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const started = followMutation.current;
+    request<CommentFollowSnapshot>(followsPath, 'GET', undefined, controller.signal, { 'X-MonApp-Account': userId }).then(snapshot => {
+      if (controller.signal.aborted || started !== followMutation.current) return;
+      setFollows(snapshot);
+      setFollowError('');
+    }).catch(failure => {
+      if (controller.signal.aborted || started !== followMutation.current) return;
+      setFollows(null);
+      setFollowError(errorText(failure));
+    });
+    return () => controller.abort();
+  }, [followRevision, followRetry, followsPath, userId]);
+
+  async function toggleFollow(root: Comment) {
+    if (!follows || updatingFollow) return;
+    followMutation.current++;
+    setUpdatingFollow(root.id);
+    setFollowError('');
+    try {
+      const method = followsThread(root.id) ? 'DELETE' : 'PUT';
+      const result = await request<CommentFollowSnapshot>(`${followsPath}/${encodeURIComponent(root.id)}`, method, undefined, undefined, { 'X-MonApp-Account': userId });
+      setFollows(result);
+    } catch (failure) { setFollowError(errorText(failure)); }
+    finally { setUpdatingFollow(null); }
+  }
+
+  useLayoutEffect(() => {
+    const target = commentTarget.current;
+    if (!linkedComment || !target || focusedComment.current === linkedComment) return;
+    focusedComment.current = linkedComment;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'nearest' });
+  }, [comments, linkedComment, showSelection]);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!draft.trim()) return;
+    const available = new Set(members.map(member => member.userId));
+    const validMentions = mentions.filter(mark => mark.userId ? available.has(mark.userId) : canResolveAny);
+    if (validMentions.length !== mentions.length) {
+      setMentions(validMentions);
+      setError('Les destinataires d’une mention ont changé. Relisez le commentaire avant de le publier.');
+      return;
+    }
+    setWorking(true);
+    setError('');
+    try {
+      const recipients = [...new Set(mentions.flatMap(mark => mark.userId ? [mark.userId] : []))];
+      const { comment } = await request<{ comment: Comment }>(`/boards/${encodeURIComponent(boardId)}/comments`, 'POST', {
+        text: draft.trim(), objectId: replyTo ? replyTo.objectId : selectedId, parentId: replyTo?.id,
+        ...(recipients.length && { mentions: recipients }),
+        ...(mentions.some(mark => !mark.userId) && { mentionBoard: true }),
+      });
+      onComment(comment);
+      setDraft('');
+      setMentions([]);
+      setReplyTo(null);
+    } catch (error) { setError(errorText(error)); }
+    finally { setWorking(false); }
+  }
+
+  async function resolve(comment: Comment) {
+    setError('');
+    try {
+      const data = await request<{ comment: Comment }>(`/boards/${encodeURIComponent(boardId)}/comments/${encodeURIComponent(comment.id)}`, 'PATCH', { resolved: !comment.resolved });
+      onComment(data.comment);
+    } catch (error) { setError(errorText(error)); }
+  }
+
+  function message(comment: Comment) {
+    const linked = comment.id === linkedComment?.id;
+    return <div className={`comment-message${linked ? ' comment-linked' : ''}`} tabIndex={linked ? -1 : undefined} ref={linked ? commentTarget : undefined}>
+      <Avatar name={comment.authorName} small/><div>
+        <strong>{comment.authorName}</strong><time dateTime={comment.createdAt}>{formatDate(comment.createdAt)}</time>
+        {comment.editedAt && !comment.deletedAt && <time dateTime={comment.editedAt} title={formatDate(comment.editedAt)}>Modifié</time>}
+        <p className={comment.deletedAt ? 'comment-removed' : undefined}>{comment.deletedAt ? 'Commentaire supprimé' : comment.text}</p>
+        {canComment && !comment.deletedAt && comment.userId === userId && <CommentRevisionActions comment={comment} request={request} onComment={onComment}/>}
+      </div>
+    </div>;
+  }
+
+  return <div className="comments-panel">
+    <div className="panel-body comments-list">
+      {followError && <p className="form-error" role="alert">{followError} <button type="button" className="text-button" onClick={() => setFollowRetry(value => value + 1)}>Réessayer</button></p>}
+      {selectedId && <label className="checkbox-field selection-filter"><input type="checkbox" checked={showSelection} onChange={event => setShowSelection(event.target.checked)}/> Objet sélectionné uniquement</label>}
+      {!roots.length && <p className="panel-empty">{showSelection ? 'Aucun commentaire sur cet objet.' : 'Aucun commentaire pour le moment.'}</p>}
+      {roots.map(root => <article className="comment-thread" key={root.id}>
+        {message(root)}
+        {threadReplies.get(root.id)?.map(reply => <div className="comment-reply" key={reply.id}>{message(reply)}</div>)}
+        <div className="thread-actions">
+          {canComment && <><button type="button" className="text-button" onClick={() => setReplyTo(root)}>Répondre</button>{(canResolveAny || root.userId === userId) && <button type="button" className="text-button" onClick={() => void resolve(root)}>{root.resolved ? 'Rouvrir' : 'Résoudre'}</button>}</>}
+          <button type="button" className="text-button" aria-pressed={followsThread(root.id)} disabled={!follows || updatingFollow !== null} onClick={() => void toggleFollow(root)}>{followsThread(root.id) ? 'Ne plus suivre le fil' : 'Suivre le fil'}</button>
+        </div>
+        {root.resolved && <span className="resolved-label"><Icon name="check" size={13}/> Résolu</span>}
+      </article>)}
+    </div>
+    {canComment && <form className="comment-compose" onSubmit={submit}>
+      {replyTo && <div className="reply-target">Réponse à {replyTo.authorName}<IconButton icon="close" label="Annuler la réponse" onClick={() => setReplyTo(null)}/></div>}
+      <CommentMentionField value={draft} mentions={mentions} members={members} allowBoard={canResolveAny} reply={Boolean(replyTo)} disabled={working} onChange={(next, marks) => { setDraft(next); setMentions(marks); }}/>
+      <div className="comment-compose-actions">{selectedId && !replyTo && <span>Lié à l’objet</span>}<button className="button button-primary" disabled={!draft.trim() || working}>Publier</button></div>
+      {error && <p className="form-error" role="alert">{error}</p>}
+    </form>}
+  </div>;
+}
+
+function ShareDialog({ board, accountId, members, canShare, allowVisitorLinks, directGrants, accessRequestRevision, close, onMembers, onBoard, notify }: { board: BoardSummary; accountId: string; members: Member[]; canShare: boolean; allowVisitorLinks: boolean; directGrants: boolean; accessRequestRevision: number; close: () => void; onMembers: (members: Member[]) => void; onBoard: (board: BoardSummary) => void; notify: (message: string) => void }) {
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [role, setRole] = useState<Exclude<Role, 'owner'>>('editor');
+  const [copied, setCopied] = useState(false);
+  const [invitationCopied, setInvitationCopied] = useState(false);
+  const [invitation, setInvitation] = useState<{ url: string; role: Exclude<Role, 'owner'> } | null>(null);
+  const invitationInput = useRef<HTMLInputElement>(null);
+  const [revokeMember, setRevokeMember] = useState<Member | null>(null);
+  const openedAsOwner = useRef(canShare);
+  const [visitorModule, visitorLoadError] = useBoardModule(canShare && allowVisitorLinks, loadVisitorLinkControls);
+  const VisitorLinkControls = visitorModule?.default;
+  const canManageGroups = canShare && Boolean(board.organizationId);
+  const [groupModule, groupLoadError] = useBoardModule(canManageGroups, loadBoardGroupGrants);
+  const BoardGroupGrants = groupModule?.default;
+
+  useEffect(() => {
+    if (canShare) { openedAsOwner.current = true; return; }
+    if (!openedAsOwner.current) return;
+    openedAsOwner.current = false;
+    notify('Propriété transférée. Vous avez le rôle éditeur.');
+    close();
+  }, [canShare, close, notify]);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!directGrants) return;
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    setBusy(true);
+    setError('');
+    try {
+      const data = await request<{ members: Member[] }>(`/boards/${encodeURIComponent(board.id)}/share`, 'POST', { email: String(fields.get('email') ?? '').trim(), role: fields.get('role') }, undefined, { 'X-MonApp-Account': accountId });
+      onMembers(data.members);
+      form.reset();
+      setRole('editor');
+      notify('Accès mis à jour.');
+    } catch (error) { setError(errorText(error)); }
+    finally { setBusy(false); }
+  }
+
+  async function copyLink() {
+    try { await navigator.clipboard.writeText(boardLink(board.id).href); setCopied(true); }
+    catch { setError('Le lien est disponible dans la barre d’adresse.'); }
+  }
+
+  async function createInvitation() {
+    setError('');
+    setBusy(true);
+    setInvitationCopied(false);
+    try {
+      const { token } = await request<{ token: string; expiresAt: string }>(`/boards/${encodeURIComponent(board.id)}/invite`, 'POST', { role }, undefined, { 'X-MonApp-Account': accountId });
+      const url = new URL(window.location.href);
+      url.search = '';
+      url.hash = `invite=${token}`;
+      setInvitation({ url: url.href, role });
+    } catch (error) { setError(errorText(error)); }
+    finally { setBusy(false); }
+  }
+
+  async function copyInvitation() {
+    if (!invitation) return;
+    try { await navigator.clipboard.writeText(invitation.url); setInvitationCopied(true); }
+    catch { invitationInput.current?.select(); setError('Sélectionnez et copiez le lien affiché.'); }
+  }
+
+  async function revoke() {
+    if (!revokeMember) return;
+    setError('');
+    setBusy(true);
+    try {
+      const data = await request<{ members: Member[] }>(`/boards/${encodeURIComponent(board.id)}/share?email=${encodeURIComponent(revokeMember.email)}`, 'DELETE', undefined, undefined, { 'X-MonApp-Account': accountId });
+      onMembers(data.members);
+      setRevokeMember(null);
+      const remaining = data.members.find(member => member.userId === revokeMember.userId);
+      notify(remaining ? `Accès direct retiré. Rôle actif · ${roles[remaining.role]}.` : 'Accès retiré.');
+    } catch (error) { setError(errorText(error)); }
+    finally { setBusy(false); }
+  }
+
+  return <Dialog title="Partager le tableau" icon="share" onClose={close}>
+    <p className="dialog-subtitle">{board.name}</p>
+    {canShare && <>
+      <form className="share-form" onSubmit={submit}>
+        {directGrants && <label>Adresse e-mail<input name="email" type="email" required autoComplete="off" placeholder="collègue@exemple.fr"/></label>}
+        <label>Rôle<select name="role" value={role} onChange={event => setRole(event.target.value as Exclude<Role, 'owner'>)} disabled={busy}><option value="editor">Éditeur</option><option value="commenter">Commentateur</option><option value="viewer">Lecteur</option></select></label>
+        {directGrants && <><button className="button button-primary" disabled={busy}>Donner accès</button><p className="field-hint">La personne doit avoir un compte MonApp.</p></>}
+      </form>
+      <div className="invite-link">
+        <div className="invite-heading"><p className="field-hint">Lien d’invitation à usage unique, valable 24 h avec le rôle sélectionné.</p><button type="button" className="button button-secondary" disabled={busy} onClick={() => void createInvitation()}><Icon name="link" size={15}/> Créer un lien d’invitation</button></div>
+        {invitation && <div className="invitation-output"><label>Invitation · {roles[invitation.role]}<input ref={invitationInput} readOnly data-testid="invite-link-output" value={invitation.url} onFocus={event => event.target.select()}/></label><button type="button" className="button button-primary" onClick={() => void copyInvitation()}><Icon name={invitationCopied ? 'check' : 'copy'} size={15}/>{invitationCopied ? 'Invitation copiée' : 'Copier l’invitation'}</button></div>}
+      </div>
+      {allowVisitorLinks && (VisitorLinkControls ? <VisitorLinkControls boardId={board.id} request={request}/>
+        : visitorLoadError ? <p className="form-error" role="alert">Les réglages du lien visiteur n’ont pas pu être chargés.</p>
+          : <p className="field-hint" role="status">Chargement des réglages du lien visiteur…</p>)}
+      {canManageGroups && (BoardGroupGrants ? <BoardGroupGrants boardId={board.id} accountId={accountId}/>
+        : groupLoadError ? <p className="form-error" role="alert">Les accès par groupe n’ont pas pu être chargés.</p>
+          : <p className="field-hint" role="status">Chargement des accès par groupe…</p>)}
+    </>}
+    {error && <p className="form-error" role="alert">{error}</p>}
+    <div className="share-members"><h3>Personnes ayant accès <span>{members.length}</span></h3><ul>{members.map(member => {
+      const direct = canShare && member.role !== 'owner' && (!board.organizationId || member.directRole);
+      const scope = member.inheritedRole || member.groupRole ? 'direct ' : '';
+      return <li key={member.userId}><Avatar name={member.name} small/><span><strong>{member.name}</strong><small>{member.email}</small>
+        {member.inheritedRole && <small>Espace · {roles[member.inheritedRole]}</small>}
+        {member.groupRole && <small>Groupe · {roles[member.groupRole]}</small>}</span><span className="access-role">{roles[member.role]}</span>
+        {direct && <IconButton icon="close" label={`Retirer l’accès ${scope}de ${member.name}`} onClick={() => setRevokeMember(member)} disabled={busy}/>}</li>;
+    })}</ul></div>
+    {canShare && <OwnerAccessRequests boardId={board.id} accountId={accountId} revision={accessRequestRevision}/>}
+    {canShare && <BoardOwnership boardId={board.id} accountId={accountId} members={members} onTransferred={result => {
+      onBoard(result.board);
+      onMembers(result.members);
+      notify('Propriété transférée. Vous avez le rôle éditeur.');
+      close();
+    }}/>}
+    {(board.role === 'viewer' || board.role === 'commenter') && <RequestBoardAccess boardId={board.id} accountId={accountId} currentRole={board.role}/>}
+    {revokeMember && <div className="revoke-prompt"><p>Retirer l’accès {revokeMember.inheritedRole || revokeMember.groupRole ? 'direct ' : ''}de {revokeMember.name} à ce tableau ?</p><div className="button-row"><button type="button" className="button button-secondary" onClick={() => setRevokeMember(null)}>Annuler</button><button type="button" className="button button-danger" disabled={busy} onClick={() => void revoke()}>Retirer l’accès {(revokeMember.inheritedRole || revokeMember.groupRole) && 'direct'}</button></div></div>}
+    <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={() => void copyLink()}><Icon name={copied ? 'check' : 'link'} size={16}/>{copied ? 'Lien copié' : 'Copier le lien'}</button><button type="button" className="button button-primary" onClick={close}>Terminé</button></div>
+  </Dialog>;
+}
+
+function BoardDetailsDialog({ board, ownerName, canEdit, trigger, close, onSaved }: { board: BoardSummary; ownerName?: string; canEdit: boolean; trigger: HTMLElement | null; close: () => void; onSaved: (board: BoardSummary) => void }) {
+  const [draftDescription, setDraftDescription] = useState<string>();
+  const [draftStatus, setDraftStatus] = useState<BoardStatus | null>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const description = draftDescription?.trim() || null;
+  const descriptionChanged = draftDescription !== undefined && description !== board.description;
+  const statusChanged = draftStatus !== undefined && draftStatus !== board.status;
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canEdit || busy || (!descriptionChanged && !statusChanged)) return;
+    setBusy(true);
+    setError('');
+    try {
+      const { board: updated } = await request<{ board: BoardSummary }>(`/boards/${encodeURIComponent(board.id)}`, 'PATCH', {
+        ...(descriptionChanged && { description }), ...(statusChanged && { status: draftStatus }),
+      });
+      onSaved(updated);
+      close();
+    } catch (failure) { setError(errorText(failure)); }
+    finally { setBusy(false); }
+  }
+
+  return <Dialog title="Informations du tableau" icon="boards" restoreFocus={trigger} onClose={close}>
+    <p className="dialog-subtitle">{board.name}</p>
+    <dl className="board-details-facts">
+      {ownerName && <div><dt>Propriétaire</dt><dd>{ownerName}</dd></div>}
+      {formatDate(board.createdAt) && <div><dt>Création</dt><dd><time dateTime={board.createdAt}>{formatDate(board.createdAt)}</time></dd></div>}
+      {formatDate(board.updatedAt) && <div><dt>Dernière modification</dt><dd><time dateTime={board.updatedAt}>{formatDate(board.updatedAt)}</time></dd></div>}
+      {!canEdit && <>
+        <div><dt>Statut du tableau</dt><dd>{board.status ? boardStatusLabels[board.status] : 'Sans statut'}</dd></div>
+        {board.classification && <div><dt>Classification</dt><dd><ClassificationBadge label={board.classification}/></dd></div>}
+        {board.description && <div className="board-details-description"><dt>Description</dt><dd>{board.description}</dd></div>}
+      </>}
+    </dl>
+    {canEdit ? <form className="stack-form" onSubmit={submit}>
+      <label>Description<textarea rows={4} value={draftDescription ?? board.description ?? ''} maxLength={2000} onChange={event => setDraftDescription(event.currentTarget.value)}/></label>
+      <label>Statut du tableau<select value={(draftStatus !== undefined ? draftStatus : board.status) ?? ''} onChange={event => {
+        const value = event.currentTarget.value;
+        setDraftStatus(isBoardStatus(value) ? value : null);
+      }}><option value="">Sans statut</option>{boardStatuses.map(value => <option key={value} value={value}>{boardStatusLabels[value]}</option>)}</select></label>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={close}>Annuler</button>
+        <button className="button button-primary" disabled={busy || (!descriptionChanged && !statusChanged)}>Enregistrer</button></div>
+    </form> : <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={close}>Terminé</button></div>}
+  </Dialog>;
+}
+
+function RenameDialog({ board, close, onBoard }: { board: BoardSummary; close: () => void; onBoard: (board: BoardSummary) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setBusy(true);
+    setError('');
+    try {
+      const data = await request<{ board: BoardSummary }>(`/boards/${encodeURIComponent(board.id)}`, 'PATCH', { name: String(form.get('name') ?? '').trim() });
+      onBoard(data.board);
+      close();
+    } catch (error) { setError(errorText(error)); }
+    finally { setBusy(false); }
+  }
+  return <Dialog title="Renommer le tableau" icon="edit" onClose={close}><form className="stack-form" onSubmit={submit}><label>Nom du tableau<input name="name" defaultValue={board.name} maxLength={120} required autoFocus/></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="button button-secondary" onClick={close}>Annuler</button><button className="button button-primary" disabled={busy}>Enregistrer</button></div></form></Dialog>;
+}
+
+function ArchiveDialog({ board, close, onArchive, canArchive }: { board: BoardSummary; close: () => void; onArchive: () => void; canArchive: () => boolean }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function archive() {
+    if (!canArchive()) { setError('Attendez la synchronisation avant d’archiver le tableau.'); return; }
+    setBusy(true);
+    setError('');
+    try { await request(`/boards/${encodeURIComponent(board.id)}`, 'DELETE'); onArchive(); }
+    catch (error) { setError(errorText(error)); }
+    finally { setBusy(false); }
+  }
+  return <Dialog title="Archiver le tableau" icon="trash" onClose={close}><p className="dialog-subtitle">« {board.name} » sera retiré de la liste de toutes les personnes qui y ont accès.</p>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="button button-secondary" onClick={close} autoFocus>Annuler</button><button type="button" className="button button-danger" disabled={busy} onClick={() => void archive()}>Confirmer l’archivage</button></div></Dialog>;
+}
+
+function StartViewDialog({ boardId, saved, currentView, close, onSave }: { boardId: string; saved: BoardView | null; currentView: () => BoardView; close: () => void; onSave: (view: BoardView | null) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function save(view: BoardView | null) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await request<{ startView: BoardView | null }>(`/boards/${encodeURIComponent(boardId)}/start-view`, view ? 'PUT' : 'DELETE', view ?? undefined);
+      onSave(result.startView);
+    } catch (failure) { setError(errorText(failure)); }
+    finally { setBusy(false); }
+  }
+
+  return <Dialog title="Vue de départ" icon="map" onClose={close} dismissible={!busy}>
+    <p className="dialog-subtitle">La vue de départ fixe le centre et le zoom à l’ouverture du tableau. Les liens vers un objet ou un commentaire ouvrent leur emplacement.</p>
+    {error && <p className="form-error" role="alert">{error}</p>}
+    <div className="dialog-actions">
+      {saved && <button className="button button-secondary" type="button" disabled={busy} onClick={() => void save(null)}>Rétablir la vue d’ensemble</button>}
+      <button className="button button-primary" type="button" disabled={busy} onClick={() => void save(currentView())}>Enregistrer la vue actuelle</button>
+    </div>
+  </Dialog>;
+}
+
+interface HistoryRevision { revision: number; kind: BoardOperation['kind']; objectId: string; authorName: string; userId: string; createdAt: string; restorable?: boolean; restoredFromRevision?: number }
+const historyLabels: Record<HistoryRevision['kind'], string> = { create: 'Objet ajouté', update: 'Objet modifié', delete: 'Objet supprimé' };
+
+function HistoryPanel({ boardId, revision, objects, canRecover, openObject, recoverObject, canManageVersions, versionListRevision, onSaveVersion, onPreviewVersion, onRestoreVersion }: { boardId: string; revision: number; objects: BoardObject[]; canRecover: boolean; openObject: (id: string) => boolean; recoverObject: (entry: HistoryRevision, operationId: string) => Promise<void>; canManageVersions: boolean; versionListRevision: number; onSaveVersion: () => void; onPreviewVersion: (version: BoardVersion, trigger: HTMLButtonElement) => void; onRestoreVersion: (version: BoardVersion) => void }) {
+  const [entries, setEntries] = useState<HistoryRevision[] | null>(null);
+  const [error, setError] = useState('');
+  const [recoveryError, setRecoveryError] = useState('');
+  const [filter, setFilter] = useState<'recent' | 'deleted'>('recent');
+  const [updateList, setUpdateList] = useState(0);
+  const [recovering, setRecovering] = useState(false);
+  const pendingRecovery = useRef(false);
+  const retries = useRef(new Map<number, string>());
+  const lookup = useMemo(() => new Set(objects.map(object => object.id)), [objects]);
+  const deletedOnly = canRecover && filter === 'deleted';
+  useEffect(() => {
+    let active = true;
+    let timer: number;
+    async function refreshHistory() {
+      try {
+        const path = `/boards/${encodeURIComponent(boardId)}/history${deletedOnly ? '?kind=deleted' : ''}`;
+        const { history } = await request<{ history: HistoryRevision[] }>(path);
+        if (active) { setEntries(history); setError(''); }
+      } catch (failure) { if (active) setError(errorText(failure)); }
+      if (active) timer = window.setTimeout(refreshHistory, 2000);
+    }
+    void refreshHistory();
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [boardId, deletedOnly, updateList]);
+
+  async function recover(entry: HistoryRevision) {
+    if (!canRecover || pendingRecovery.current) return;
+    pendingRecovery.current = true;
+    setRecovering(true);
+    setRecoveryError('');
+    const id = retries.current.get(entry.revision) ?? crypto.randomUUID();
+    retries.current.set(entry.revision, id);
+    const earliest = retries.current.keys().next().value;
+    if (retries.current.size > 100 && earliest !== undefined) retries.current.delete(earliest);
+    try { await recoverObject(entry, id); setUpdateList(value => value + 1); }
+    catch (failure) { setRecoveryError(errorText(failure)); }
+    finally { pendingRecovery.current = false; setRecovering(false); }
+  }
+
+  return <div className="panel-body">
+    {canManageVersions && <VersionsList boardId={boardId} refresh={versionListRevision} onSave={onSaveVersion} onPreview={onPreviewVersion} onRestore={onRestoreVersion}/>}
+    <h3 className="revision-label">Activité · Révision {revision}</h3>
+    {canRecover && <label className="version-filter history-filter">Afficher l’activité<select value={filter} onChange={event => {
+      setFilter(event.currentTarget.value === 'deleted' ? 'deleted' : 'recent');
+      setEntries(null);
+      setRecoveryError('');
+    }}><option value="recent">Modifications récentes</option><option value="deleted">Suppressions récupérables</option></select></label>}
+    {error && <p className="form-error" role="alert">{error}</p>}
+    {recoveryError && <p className="form-error" role="alert">{recoveryError}</p>}
+    {!entries && !error && <p className="panel-empty" role="status">Chargement de l’historique…</p>}
+    {entries?.length === 0 && <p className="panel-empty">{deletedOnly ? 'Aucune suppression récupérable.' : 'Les modifications du tableau apparaîtront ici.'}</p>}
+    {entries && <ul className="history-list">{entries.map(entry => <li key={entry.revision}>
+      <Icon name="history" size={15}/><span><strong>{entry.restoredFromRevision === undefined ? historyLabels[entry.kind] : 'Objet récupéré'}</strong><small>{entry.authorName} · {formatDate(entry.createdAt)}</small></span>
+      <div className="history-actions"><span className="history-number">#{entry.revision}</span>
+        {entry.kind !== 'delete' && lookup.has(entry.objectId) && <button className="text-button" type="button" aria-label={`Voir l’objet de la révision ${entry.revision}`} onClick={() => openObject(entry.objectId)}>Voir</button>}
+        {entry.restorable && canRecover && <button className="text-button" type="button" disabled={recovering} aria-label={`Récupérer l’objet de la révision ${entry.revision}`} onClick={() => void recover(entry)}>Récupérer</button>}
+      </div>
+    </li>)}</ul>}
+  </div>;
+}
+
+function VersionsList({ boardId, refresh, onSave, onPreview, onRestore }: { boardId: string; refresh: number; onSave: () => void; onPreview: (version: BoardVersion, trigger: HTMLButtonElement) => void; onRestore: (version: BoardVersion) => void }) {
+  const [versions, setVersions] = useState<BoardVersion[] | null>(null);
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
+  const [filter, setFilter] = useState<'all' | 'manual' | 'automatic'>('all');
+  useEffect(() => {
+    let active = true;
+    request<{ versions: BoardVersion[] }>(`/boards/${encodeURIComponent(boardId)}/versions`).then(result => {
+      if (active) { setVersions(result.versions); setError(''); }
+    }).catch(failure => { if (active) setError(errorText(failure)); });
+    return () => { active = false; };
+  }, [boardId, refresh, retry]);
+
+  const manualCount = versions?.filter(version => version.kind !== 'automatic').length ?? 0;
+  const hasAutomatic = versions?.some(version => version.kind === 'automatic') ?? false;
+  const visible = versions?.filter(version => !hasAutomatic || filter === 'all' || (version.kind ?? 'manual') === filter) ?? [];
+
+  return <section className="versions-section" aria-labelledby="versions-heading">
+    <h3 className="revision-label" id="versions-heading">Versions enregistrées</h3>
+    <button type="button" className="button button-secondary" onClick={onSave} disabled={manualCount >= 20}><Icon name="plus" size={15}/> Enregistrer une version</button>
+    {error && <p className="form-error" role="alert">{error} <button type="button" className="text-button" onClick={() => setRetry(value => value + 1)}>Réessayer</button></p>}
+    {!versions && !error && <p className="panel-empty" role="status">Chargement des versions…</p>}
+    {versions?.length === 0 && <p className="panel-empty">Enregistrez une version pour retrouver cet état du tableau.</p>}
+    {manualCount === 20 && <p className="field-hint">Capacité de 20 versions nommées atteinte.</p>}
+    {hasAutomatic && <label className="version-filter">Afficher<select value={filter} onChange={event => setFilter(event.currentTarget.value as typeof filter)}>
+      <option value="all">Toutes les versions</option><option value="manual">Versions nommées</option><option value="automatic">Versions automatiques</option>
+    </select></label>}
+    {hasAutomatic && !visible.length && <p className="panel-empty">Aucune version dans cette catégorie.</p>}
+    {!!visible.length && <ul className="version-list">{visible.map(version => <li key={version.id}>
+      <button type="button" className="version-row" onClick={() => onRestore(version)} aria-label={`Ouvrir la version ${version.name}`}>
+        <span><strong>{version.name}</strong><small>{formatDate(version.createdAt)} · Rév. {version.revision} · {version.objectCount} {version.objectCount === 1 ? 'objet' : 'objets'}</small></span>
+        <Icon name="chevron" size={14}/>
+      </button>
+      <button type="button" className="text-button version-preview-entry" aria-label={`Aperçu de la version ${version.name}`} onClick={event => onPreview(version, event.currentTarget)}>Aperçu</button>
+    </li>)}</ul>}
+  </section>;
+}
+
+function VersionDialog({ boardId, version, ready, canSubmit, close, onSaved, openBoard }: { boardId: string; version: BoardVersion | undefined; ready: boolean; canSubmit: () => boolean; close: () => void; onSaved: () => void; openBoard: (id: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [name, setName] = useState(() => version ? `${version.name.slice(0, 112).trimEnd()} (copie)` : '');
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !canSubmit() || !name.trim()) return;
+    const path = `/boards/${encodeURIComponent(boardId)}/versions`;
+    setBusy(true);
+    setError('');
+    try {
+      if (version) {
+        const { board } = await request<{ board: BoardSummary }>(`${path}/${encodeURIComponent(version.id)}`, 'POST', { name: name.trim() });
+        openBoard(board.id);
+      } else {
+        await request(path, 'POST', { name: name.trim() });
+        onSaved();
+      }
+    } catch (failure) { setError(errorText(failure)); setBusy(false); }
+  }
+
+  return <Dialog title={version ? 'Restaurer en copie privée' : 'Enregistrer une version'} icon="history" onClose={close} dismissible={!busy}>
+    <p className="dialog-subtitle">{version ? `La version « ${version.name} » sera ouverte dans un nouveau tableau privé.` : 'Donnez un nom à l’état actuel du tableau pour pouvoir le retrouver dans l’historique.'}</p>
+    <form className="stack-form" onSubmit={submit}>
+      <label>{version ? 'Nom de la copie' : 'Nom de la version'}<input value={name} onChange={event => setName(event.target.value)} maxLength={120} required autoFocus disabled={busy}/></label>
+      {!ready && <p className="field-hint" role="status">Attente de la synchronisation du tableau.</p>}
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <div className="dialog-actions"><button type="button" className="button button-secondary" disabled={busy} onClick={close}>Annuler</button><button className="button button-primary" disabled={!ready || !name.trim() || busy}>{version ? 'Créer la copie privée' : 'Enregistrer la version'}</button></div>
+    </form>
+  </Dialog>;
+}
+
+function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, close }: { canReplicateContent: boolean; canUseStyleClipboard: boolean; close: () => void }) {
+  const clipboard = canReplicateContent ? { label: 'Copier, couper et coller', key: 'Ctrl / ⌘ + C, X, V' }
+    : { label: 'Coller', key: 'Ctrl / ⌘ + V' };
+  const style = canUseStyleClipboard ? [
+    { label: 'Copier le style', key: 'Ctrl / ⌘ + Alt + C' },
+    { label: 'Appliquer le style', key: 'Ctrl / ⌘ + Alt + V' },
+  ] : [];
+  const shortcuts = [...commandTools.flatMap(tool => tool.shortcut ? [{ label: tool.label, key: tool.shortcut }] : []), { label: 'Palette de commandes', key: 'Ctrl / ⌘ + K' }, { label: 'Rechercher un objet', key: 'Ctrl / ⌘ + F' }, { label: 'Ajuster au contenu', key: '0' }, clipboard, ...style, { label: 'Dupliquer la sélection', key: 'Ctrl / ⌘ + D' }, { label: 'Grouper', key: 'Ctrl / ⌘ + G' }, { label: 'Dissocier', key: 'Ctrl / ⌘ + Maj + G' }, { label: 'Annuler', key: 'Ctrl / ⌘ + Z' }, { label: 'Rétablir', key: 'Ctrl / ⌘ + Maj + Z' }, { label: 'Supprimer la sélection', key: 'Suppr' }];
+  return <Dialog title="Raccourcis clavier" icon="keyboard" onClose={close}><dl className="shortcut-list">{shortcuts.map(shortcut => <div key={shortcut.label}><dt>{shortcut.label}</dt><dd><kbd>{shortcut.key}</kbd></dd></div>)}</dl></Dialog>;
+}
+
+function CommandDialog({ close, items }: { close: () => void; items: Array<{ icon: IconName; label: string; action: () => void }> }) {
+  const [query, setQuery] = useState('');
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const queryKey = foldSearch(query.trim());
+  const results = items.filter(item => foldSearch(item.label).includes(queryKey));
+  function choose(index: number) {
+    const item = results[index];
+    if (item) { close(); item.action(); }
+  }
+  return <Dialog title="Palette de commandes" icon="search" onClose={close}>
+    <label className="panel-search"><Icon name="search" size={16}/><input type="search" aria-label="Rechercher une commande" autoFocus placeholder="Rechercher une commande" value={query} onChange={event => { setQuery(event.target.value); setSelectedIndex(0); }} onKeyDown={event => {
+      if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && results.length) {
+        event.preventDefault();
+        const next = (selectedIndex + (event.key === 'ArrowDown' ? 1 : -1) + results.length) % results.length;
+        setSelectedIndex(next);
+        document.getElementById(`command-${next}`)?.scrollIntoView({ block: 'nearest' });
+      } else if (event.key === 'Enter') { event.preventDefault(); choose(selectedIndex); }
+    }}/></label>
+    {results.length ? <ul className="command-list">{results.map((item, index) => <li key={item.label}><button type="button" id={`command-${index}`} className={index === selectedIndex ? 'is-active' : ''} onClick={() => choose(index)}><Icon name={item.icon} size={16}/>{item.label}</button></li>)}</ul> : <p className="panel-empty">Aucune commande correspondante.</p>}
+  </Dialog>;
+}

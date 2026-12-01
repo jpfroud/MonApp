@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { copyObjects, detachExternalLinks, readSelection } from '../../src/clipboard.ts';
+import { prototypeFrames, prototypeHotspots } from '../../src/prototype-layout.ts';
+
+const first = { id: 'accueil', type: 'frame', x: 0, y: 0, w: 200, h: 100, text: 'Accueil' };
+const nested = { id: 'detail', type: 'frame', x: 30, y: 10, w: 100, h: 50, frameParentId: first.id, text: 'Détail' };
+const last = { ...first, id: 'destination', x: 400, text: 'Destination' };
+const hotspot = { id: 'action', type: 'rect', x: 40, y: 20, w: 20, h: 10, prototypeTargetId: last.id, text: 'Continuer' };
+
+test('prototype lists renderable screens in board order, including nested screens', () => {
+  const empty = { ...first, id: 'empty', h: 0 };
+  const invalid = { ...first, id: 'overflow', x: Number.MAX_VALUE, w: Number.MAX_VALUE };
+  assert.deepEqual(prototypeFrames([last, empty, hotspot, nested, invalid, first]).map(frame => frame.id), [last.id, nested.id, first.id]);
+  assert.deepEqual(prototypeHotspots([empty, invalid, hotspot], empty.id), []);
+});
+
+test('declared frame owns cross-boundary interaction and clips it to screen percentages', () => {
+  const clipped = { ...hotspot, x: 20, y: 20, w: 30, h: 60, frameParentId: nested.id };
+  const outside = { ...clipped, id: 'outside', x: 135 };
+  const tangent = { ...clipped, id: 'tangent', x: 130 };
+  const invalidParent = { ...hotspot, id: 'wrong-parent', frameParentId: 'missing' };
+  const board = [first, nested, last, clipped, outside, tangent, invalidParent];
+  assert.deepEqual(prototypeHotspots(board, first.id), []);
+  assert.deepEqual(prototypeHotspots(board, nested.id), [
+    { id: clipped.id, targetId: last.id, label: 'Continuer', left: 0, top: 20, width: 20, height: 80 },
+  ]);
+});
+
+test('legacy interaction is assigned only to the smallest fully containing screen with stable ties', () => {
+  const tied = { ...nested, id: 'autre-detail' };
+  const partial = { ...hotspot, id: 'partial', x: 190, frameParentId: null };
+  const placed = { ...hotspot, id: 'explicit', frameParentId: first.id };
+  const board = [nested, first, last, hotspot, tied, partial, placed];
+  assert.deepEqual(prototypeHotspots(board, first.id).map(item => item.id), [placed.id]);
+  assert.deepEqual(prototypeHotspots(board, tied.id).map(item => item.id), [hotspot.id]);
+  assert.deepEqual(prototypeHotspots(board.slice().reverse(), tied.id).map(item => item.id), [hotspot.id]);
+  assert.deepEqual(prototypeHotspots(board, nested.id), []);
+});
+
+test('hotspots use bounded literal names and skip unavailable targets or blank footprints', () => {
+  const literal = { ...hotspot, id: 'literal', text: '  <b>Suite</b>\u202e\n étape  ', frameParentId: first.id };
+  const long = { ...literal, id: 'long-label', text: '😀'.repeat(150) };
+  const document = { ...literal, id: 'document', type: 'document', text: 'monapp-document/1\n{"title":"privé"}' };
+  const missing = { ...literal, id: 'unavailable', prototypeTargetId: 'missing-frame' };
+  const ordinaryLink = { ...literal, id: 'ordinary-link', prototypeTargetId: null, linkUrl: 'https://example.test/' };
+  const zero = { ...literal, id: 'zero', w: 0 };
+  const noGeometry = { ...literal, id: 'nan', x: NaN };
+  const invisible = { ...literal, id: 'hidden-source', opacity: 0 };
+  const emptyText = { ...literal, id: 'empty-text', type: 'text', text: '   ' };
+  const pen = { ...literal, id: 'pen', type: 'pen' };
+  const labels = prototypeHotspots([first, last, missing, literal, zero, document, noGeometry, pen, invisible, long, emptyText, ordinaryLink], first.id);
+  assert.deepEqual(labels.map(({ id, label }) => [id, label]), [
+    [literal.id, '<b>Suite</b> étape'], [document.id, 'Ouvrir Destination'], [long.id, '😀'.repeat(120)],
+  ]);
+});
+
+test('hotspot cap keeps the first one hundred valid links in board order', () => {
+  const links = Array.from({ length: 112 }, (_, index) => ({ ...hotspot, id: `link-${index}`, frameParentId: first.id }));
+  const invalid = { ...hotspot, id: 'invalid', prototypeTargetId: 'missing' };
+  const actual = prototypeHotspots([first, invalid, last, ...links], first.id);
+  assert.deepEqual(actual.map(({ id }) => id), links.slice(0, 100).map(({ id }) => id));
+});
+
+test('overlapping hotspots match the canvas layer order while ties keep board order', () => {
+  const top = { ...hotspot, id: 'top', frameParentId: first.id, layer: 5 };
+  const low = { ...top, id: 'low', layer: -5 };
+  const tied = { ...top, id: 'top-tied' };
+  assert.deepEqual(prototypeHotspots([first, top, last, low, tied], first.id).map(({ id }) => id), ['low', 'top', 'top-tied']);
+});
+
+test('clipboard creates destination before link and remaps independent two-way prototype interactions', () => {
+  const forward = { ...hotspot, frameParentId: first.id, linkUrl: 'https://example.test/reference' };
+  const backward = { ...hotspot, id: 'return', x: 430, prototypeTargetId: first.id, frameParentId: last.id, text: 'Retour' };
+  const copies = copyObjects([forward, backward, last, first]);
+  const find = object => copies.find(copy => copy.text === object.text);
+  assert.equal(find(forward).prototypeTargetId, find(last).id);
+  assert.equal(find(backward).prototypeTargetId, find(first).id);
+  assert.equal(find(forward).frameParentId, find(first).id);
+  assert.equal(find(backward).frameParentId, find(last).id);
+  assert.equal(find(forward).linkUrl, forward.linkUrl);
+  assert.ok(copies.indexOf(find(last)) < copies.indexOf(find(forward)));
+  assert.ok(copies.indexOf(find(first)) < copies.indexOf(find(backward)));
+  assert.ok(copies.indexOf(find(first)) < copies.indexOf(find(forward)));
+  assert.ok(copies.indexOf(find(last)) < copies.indexOf(find(backward)));
+});
+
+test('clipboard detaches external, missing, or non-frame targets while preserving legacy fields', () => {
+  const other = { ...hotspot, id: 'ordinary-shape', prototypeTargetId: undefined };
+  delete other.prototypeTargetId;
+  const stale = { ...hotspot, id: 'stale', prototypeTargetId: other.id };
+  const index = new Map([hotspot, last, other].map(object => [object.id, object]));
+  assert.equal(detachExternalLinks([hotspot], id => index.get(id))[0].prototypeTargetId, null);
+  const encoded = objects => `MonApp/1\n${JSON.stringify(objects)}`;
+  const emptyTransfer = { getData: () => '' };
+  const decoded = readSelection(emptyTransfer, encoded([hotspot, stale, other]));
+  assert.deepEqual(decoded.map(object => object.prototypeTargetId), [null, null, undefined]);
+  assert.equal(copyObjects([hotspot])[0].prototypeTargetId, null);
+  assert.ok(!Object.hasOwn(copyObjects([other])[0], 'prototypeTargetId'));
+  assert.throws(() => readSelection(emptyTransfer, encoded([{ ...first, prototypeTargetId: last.id }, last])), /prototype invalide/u);
+});

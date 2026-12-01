@@ -1,0 +1,107 @@
+.reaction-picker {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.reaction-choice {
+  display: grid;
+  min-inline-size: 0;
+  min-block-size: 76px;
+  align-content: center;
+  justify-items: center;
+  gap: 6px;
+  padding: 8px 4px;
+  border: 1px solid var(--border, #dce3eb);
+  border-radius: 11px;
+  background: #f6f9fb;
+  color: #314858;
+  font-size: .78rem;
+  font-weight: 650;
+  line-height: 1.2;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.reaction-choice:hover,
+.reaction-choice:focus-visible {
+  border-color: #a4d6d1;
+  background: var(--accent-surface, #dff8f5);
+  color: #195a57;
+}
+
+.reaction-choice-emoji,
+.board-reaction-emoji {
+  font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+  line-height: 1;
+}
+
+.reaction-choice-emoji { font-size: 1.55rem; }
+
+.board-reaction-stream {
+  position: absolute;
+  z-index: 3;
+  inset-inline: 12px;
+  inset-block-end: clamp(104px, 20%, 154px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.board-reaction-badge {
+  display: flex;
+  max-inline-size: min(11rem, 37%);
+  min-inline-size: 0;
+  min-block-size: 31px;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px 4px 5px;
+  border: 1px solid #d8e9e7;
+  border-radius: 18px;
+  background: #fff;
+  color: #2b4853;
+  box-shadow: 0 5px 14px #243a501a;
+  font-size: .75rem;
+  font-weight: 650;
+  line-height: 1.2;
+  animation: board-reaction-lift 170ms ease-out both;
+}
+
+.board-reaction-emoji {
+  display: grid;
+  flex: none;
+  inline-size: 23px;
+  block-size: 23px;
+  place-items: center;
+  border-radius: 50%;
+  background: #edf8f7;
+  font-size: .92rem;
+}
+
+.board-reaction-name {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-reaction-count {
+  justify-content: center;
+  min-inline-size: 31px;
+  padding-inline: 7px;
+  background: #f4f8f9;
+  color: #405e69;
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes board-reaction-lift {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reaction-choice { transition: none; }
+  .board-reaction-badge { animation: none; }
+}

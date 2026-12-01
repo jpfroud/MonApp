@@ -1,0 +1,21 @@
+services:
+  monapp:
+    build:
+      context: .
+      target: production
+    environment:
+      MONAPP_SECURE_COOKIES: "0"
+    ports:
+      - "127.0.0.1:4173:4173"
+    volumes:
+      - monapp-data:/var/lib/monapp
+    tmpfs:
+      - /tmp
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  monapp-data:

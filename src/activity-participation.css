@@ -1,0 +1,75 @@
+.activity-participant {
+  min-height: 100dvh;
+  padding: clamp(12px, 4vw, 36px) max(12px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  background: #f0f7f6;
+}
+
+.activity-participation-page {
+  display: grid;
+  max-width: 40rem;
+  min-width: 0;
+  gap: 14px;
+  margin-inline: auto;
+}
+
+.activity-participation-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.activity-participation-header a {
+  text-decoration: none;
+}
+
+.activity-participant h1 {
+  color: var(--ink);
+  font-size: clamp(1.24rem, 4.8vw, 1.75rem);
+  line-height: 1.25;
+  letter-spacing: -.025em;
+}
+
+.activity-participant .workshop-card {
+  padding: clamp(13px, 4vw, 24px);
+  gap: 16px;
+}
+
+.activity-participant .workshop-card-heading h2 {
+  font-size: 1rem;
+  line-height: 1.25;
+}
+
+.activity-participant .activity-question {
+  font-size: 1.125rem;
+}
+
+.activity-participant :is(.button, .workshop-text-button, .activity-scale label, .activity-quiz label, textarea, input:not([type='radio'])) {
+  min-height: 44px;
+}
+
+.activity-participant .activity-form :is(label, legend, select, textarea, input:not([type='radio'])) {
+  font-size: 1rem;
+}
+
+.activity-participant .activity-quiz label {
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.activity-participant .activity-quiz label:has(input:checked) {
+  border-color: var(--accent-strong);
+  background: var(--accent-surface);
+}
+
+.activity-participant .activity-rank li > button {
+  width: 44px;
+}
+
+.activity-participant .activity-matrix input {
+  width: 44px;
+  height: 44px;
+  margin: 0 auto;
+}

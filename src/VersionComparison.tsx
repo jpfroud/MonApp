@@ -1,0 +1,160 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { BoardObject } from './model';
+import { compareVersionObjects, versionChangesPageSize, type VersionChanges } from './version-comparison';
+
+type Category = keyof VersionChanges;
+const categories: { id: Category; label: string }[] = [
+  { id: 'added', label: 'Ajoutés' }, { id: 'modified', label: 'Modifiés' }, { id: 'removed', label: 'Retirés' },
+];
+
+type VersionNoteRestore = { operationId: string; objectId: string; expectedText: string | null };
+
+export type VersionComparisonAccess = {
+  available: boolean;
+  liveRevision: number;
+  canRead: () => boolean;
+  restoreNote: (input: VersionNoteRestore, signal: AbortSignal) => Promise<void>;
+  read: () => { revision: number; objects: ReadonlyMap<string, BoardObject> } | undefined;
+};
+
+export default function VersionComparison({ access, objects, describe }: {
+  access: VersionComparisonAccess;
+  objects: readonly BoardObject[];
+  describe: (object: BoardObject) => string;
+}) {
+  if (!access.available) return <p className="field-hint">La comparaison est disponible sur un tableau en direct, hors atelier privé.</p>;
+  return <AvailableComparison access={access} objects={objects} describe={describe}/>;
+}
+
+function AvailableComparison({ access, objects, describe }: {
+  access: VersionComparisonAccess;
+  objects: readonly BoardObject[];
+  describe: (object: BoardObject) => string;
+}) {
+  const [result, setResult] = useState<{ revision: number; changes: VersionChanges }>();
+  const [category, setCategory] = useState<Category>('added');
+  const [page, setPage] = useState(0);
+  const [unavailable, setUnavailable] = useState(false);
+  const [restoration, setRestoration] = useState<VersionNoteRestore & { error?: string }>();
+  const [restoring, setRestoring] = useState(false);
+  const [restored, setRestored] = useState(false);
+  const inFlight = useRef<AbortController | null>(null);
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const compareButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => () => inFlight.current?.abort(), []);
+  useLayoutEffect(() => {
+    if (restored && !restoring) compareButton.current?.focus();
+  }, [restored, restoring]);
+
+  const entries = result?.changes[category] ?? [];
+  const first = page * versionChangesPageSize;
+  const last = Math.min(first + versionChangesPageSize, entries.length);
+  const noChanges = result && categories.every(({ id }) => !result.changes[id].length);
+
+  function compare() {
+    setRestoration(undefined);
+    setRestored(false);
+    const scene = access.read();
+    setUnavailable(!scene);
+    if (!scene) {
+      setResult(undefined);
+      return;
+    }
+    const changes = compareVersionObjects(objects, scene.objects, describe);
+    setResult({ revision: scene.revision, changes });
+    setCategory(categories.find(({ id }) => changes[id].length)?.id ?? 'added');
+    setPage(0);
+  }
+
+  function showPage(nextCategory: Category, nextPage: number) {
+    if (inFlight.current) return;
+    setRestoration(undefined);
+    if (!access.canRead()) {
+      setResult(undefined);
+      setUnavailable(true);
+      return;
+    }
+    setCategory(nextCategory);
+    setPage(nextPage);
+  }
+
+  async function restoreNote() {
+    if (!restoration || inFlight.current) return;
+    if (!access.canRead()) {
+      setRestoration(undefined);
+      setResult(undefined);
+      setUnavailable(true);
+      return;
+    }
+    const controller = new AbortController();
+    inFlight.current = controller;
+    setRestoring(true);
+    try {
+      const { operationId, objectId, expectedText } = restoration;
+      await access.restoreNote({ operationId, objectId, expectedText }, controller.signal);
+      if (controller.signal.aborted) return;
+      setRestoration(undefined);
+      setResult(undefined);
+      setRestored(true);
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setRestoration({ ...restoration, error: error instanceof Error ? error.message : 'Le texte n’a pas pu être rétabli.' });
+      }
+    } finally {
+      if (inFlight.current === controller) inFlight.current = null;
+      if (!controller.signal.aborted) setRestoring(false);
+    }
+  }
+
+  return <section className="version-comparison" aria-label="Comparaison avec le tableau actuel">
+    <button className="button button-secondary" type="button" ref={compareButton} disabled={restoring} onClick={compare}>
+      {result ? 'Recalculer la comparaison' : 'Comparer au tableau actuel'}
+    </button>
+    {restored && <p className="field-hint" role="status">Texte de la note rétabli.</p>}
+    {unavailable && <p className="field-hint" role="status">La scène confirmée est momentanément indisponible.</p>}
+    {result && <>
+      <p className="field-hint" role="status">Révision comparée {result.revision}
+        {access.liveRevision > result.revision && ' · Le tableau a changé depuis cette comparaison.'}
+      </p>
+      {noChanges ? <p>Aucun changement d’objet.</p> : <>
+        <div className="version-comparison-filters" role="group" aria-label="Types de changement">
+          {categories.map(({ id, label }) => <button key={id} type="button" className="button button-secondary"
+            aria-pressed={category === id} disabled={restoring} onClick={() => showPage(id, 0)}>{label} ({result.changes[id].length})</button>)}
+        </div>
+        {entries.length ? <ul aria-label="Objets comparés">
+          {entries.slice(first, last).map(({ id, before, after, expectedNoteText }) => <li key={id}>
+            {before !== undefined && after !== undefined && before !== after ? <>
+              <div><small>Version enregistrée</small> <bdi>{before}</bdi></div>
+              <div><small>Tableau actuel</small> <bdi>{after}</bdi></div>
+            </> : <bdi>{after ?? before}</bdi>}
+            {expectedNoteText !== undefined && <>
+              <button className="button button-secondary" type="button" disabled={restoring}
+                onClick={event => {
+                  trigger.current = event.currentTarget;
+                  if (restoration?.objectId !== id && access.canRead()) setRestoration({ operationId: crypto.randomUUID(), objectId: id, expectedText: expectedNoteText });
+                }}>Rétablir le texte</button>
+                {restoration?.objectId === id && <div role="group" aria-label="Confirmer le rétablissement du texte">
+                  <p className="field-hint">Rétablir le texte de cette note depuis la version enregistrée ?</p>
+                  <button className="button button-secondary" type="button" disabled={restoring} autoFocus onClick={() => {
+                    setRestoration(undefined);
+                    trigger.current?.focus();
+                  }}>Annuler</button>
+                  <button className="button button-primary" type="button" disabled={restoring} onClick={() => void restoreNote()}>
+                    {restoring ? 'Rétablissement…' : 'Confirmer le rétablissement'}
+                  </button>
+                  {restoration.error && <p className="form-error" role="alert">{restoration.error}</p>}
+                </div>}
+            </>}
+          </li>)}
+        </ul> : <p>Aucun objet dans cette catégorie.</p>}
+        {entries.length > versionChangesPageSize && <nav className="version-comparison-filters" aria-label="Pages des objets comparés">
+          <button type="button" className="button button-secondary" aria-disabled={first === 0}
+            onClick={() => { if (first > 0) showPage(category, page - 1); }}>Précédent</button>
+          <span className="field-hint" role="status">{first + 1} à {last} sur {entries.length}</span>
+          <button type="button" className="button button-secondary" aria-disabled={last === entries.length}
+            onClick={() => { if (last < entries.length) showPage(category, page + 1); }}>Suivant</button>
+        </nav>}
+      </>}
+    </>}
+  </section>;
+}

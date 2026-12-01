@@ -1,0 +1,308 @@
+{
+  "apiVersion": "template.openshift.io/v1",
+  "kind": "Template",
+  "metadata": {
+    "name": "monapp",
+    "annotations": {
+      "description": "MonApp sur un volume persistant dans un projet OpenShift."
+    }
+  },
+  "parameters": [
+    {
+      "name": "IMAGE_REPOSITORY",
+      "description": "Dépôt de l’image Linux, avec registre et chemin, sans tag ni digest.",
+      "required": true
+    },
+    {
+      "name": "IMAGE_SHA256",
+      "description": "Les 64 caractères hexadécimaux minuscules du digest SHA-256 de l’image.",
+      "required": true
+    },
+    {
+      "name": "ROUTE_HOST",
+      "description": "Nom DNS canonique couvert par le certificat d’ingress, en minuscules, sans schéma ni port.",
+      "required": true
+    },
+    {
+      "name": "STORAGE_CLASS",
+      "description": "Classe de stockage bloc qui fournit un système de fichiers POSIX compatible avec SQLite WAL et le fsGroup du projet.",
+      "required": true
+    },
+    {
+      "name": "TRUSTED_PROXY_IPS",
+      "description": "Adresses IP exactes des routeurs vus par le Pod, séparées par une virgule. Laisser vide si elles ne sont pas établies.",
+      "value": ""
+    },
+    {
+      "name": "DATA_SIZE",
+      "description": "Capacité du volume de données.",
+      "value": "10Gi",
+      "required": true
+    }
+  ],
+  "objects": [
+    {
+      "apiVersion": "v1",
+      "kind": "PersistentVolumeClaim",
+      "metadata": {
+        "name": "monapp-data",
+        "labels": {
+          "app.kubernetes.io/name": "monapp"
+        }
+      },
+      "spec": {
+        "accessModes": [
+          "ReadWriteOnce"
+        ],
+        "volumeMode": "Filesystem",
+        "storageClassName": "${STORAGE_CLASS}",
+        "resources": {
+          "requests": {
+            "storage": "${DATA_SIZE}"
+          }
+        }
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Service",
+      "metadata": {
+        "name": "monapp",
+        "labels": {
+          "app.kubernetes.io/name": "monapp"
+        }
+      },
+      "spec": {
+        "type": "ClusterIP",
+        "selector": {
+          "app.kubernetes.io/name": "monapp"
+        },
+        "ports": [
+          {
+            "name": "http",
+            "port": 4173,
+            "targetPort": "http",
+            "protocol": "TCP"
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "metadata": {
+        "name": "monapp",
+        "labels": {
+          "app.kubernetes.io/name": "monapp"
+        }
+      },
+      "spec": {
+        "replicas": 1,
+        "strategy": {
+          "type": "Recreate"
+        },
+        "selector": {
+          "matchLabels": {
+            "app.kubernetes.io/name": "monapp"
+          }
+        },
+        "template": {
+          "metadata": {
+            "labels": {
+              "app.kubernetes.io/name": "monapp"
+            }
+          },
+          "spec": {
+            "automountServiceAccountToken": false,
+            "enableServiceLinks": false,
+            "terminationGracePeriodSeconds": 45,
+            "securityContext": {
+              "runAsNonRoot": true,
+              "seccompProfile": {
+                "type": "RuntimeDefault"
+              }
+            },
+            "containers": [
+              {
+                "name": "monapp",
+                "image": "${IMAGE_REPOSITORY}@sha256:${IMAGE_SHA256}",
+                "imagePullPolicy": "IfNotPresent",
+                "ports": [
+                  {
+                    "name": "http",
+                    "containerPort": 4173,
+                    "protocol": "TCP"
+                  }
+                ],
+                "env": [
+                  {
+                    "name": "NODE_ENV",
+                    "value": "production"
+                  },
+                  {
+                    "name": "HOST",
+                    "value": "0.0.0.0"
+                  },
+                  {
+                    "name": "PORT",
+                    "value": "4173"
+                  },
+                  {
+                    "name": "MONAPP_DB",
+                    "value": "/var/lib/monapp/monapp.sqlite"
+                  },
+                  {
+                    "name": "MONAPP_SECURE_COOKIES",
+                    "value": "1"
+                  },
+                  {
+                    "name": "MONAPP_PUBLIC_ORIGIN",
+                    "value": "https://${ROUTE_HOST}"
+                  },
+                  {
+                    "name": "MONAPP_TRUSTED_PROXY_IPS",
+                    "value": "${TRUSTED_PROXY_IPS}"
+                  }
+                ],
+                "securityContext": {
+                  "privileged": false,
+                  "allowPrivilegeEscalation": false,
+                  "readOnlyRootFilesystem": true,
+                  "capabilities": {
+                    "drop": [
+                      "ALL"
+                    ]
+                  }
+                },
+                "resources": {
+                  "requests": {
+                    "cpu": "500m",
+                    "memory": "512Mi"
+                  },
+                  "limits": {
+                    "cpu": "2",
+                    "memory": "2Gi"
+                  }
+                },
+                "startupProbe": {
+                  "httpGet": {
+                    "path": "/api/health",
+                    "port": "http",
+                    "scheme": "HTTP",
+                    "httpHeaders": [
+                      {
+                        "name": "Host",
+                        "value": "${ROUTE_HOST}"
+                      }
+                    ]
+                  },
+                  "periodSeconds": 5,
+                  "timeoutSeconds": 2,
+                  "failureThreshold": 24
+                },
+                "readinessProbe": {
+                  "httpGet": {
+                    "path": "/api/health",
+                    "port": "http",
+                    "scheme": "HTTP",
+                    "httpHeaders": [
+                      {
+                        "name": "Host",
+                        "value": "${ROUTE_HOST}"
+                      }
+                    ]
+                  },
+                  "periodSeconds": 5,
+                  "timeoutSeconds": 2,
+                  "failureThreshold": 3
+                },
+                "livenessProbe": {
+                  "httpGet": {
+                    "path": "/api/health",
+                    "port": "http",
+                    "scheme": "HTTP",
+                    "httpHeaders": [
+                      {
+                        "name": "Host",
+                        "value": "${ROUTE_HOST}"
+                      }
+                    ]
+                  },
+                  "periodSeconds": 10,
+                  "timeoutSeconds": 2,
+                  "failureThreshold": 3
+                },
+                "volumeMounts": [
+                  {
+                    "name": "data",
+                    "mountPath": "/var/lib/monapp"
+                  },
+                  {
+                    "name": "tmp",
+                    "mountPath": "/tmp"
+                  }
+                ]
+              }
+            ],
+            "volumes": [
+              {
+                "name": "data",
+                "persistentVolumeClaim": {
+                  "claimName": "monapp-data"
+                }
+              },
+              {
+                "name": "tmp",
+                "emptyDir": {
+                  "sizeLimit": "256Mi"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "apiVersion": "route.openshift.io/v1",
+      "kind": "Route",
+      "metadata": {
+        "name": "monapp",
+        "annotations": {
+          "haproxy.router.openshift.io/set-forwarded-headers": "replace"
+        },
+        "labels": {
+          "app.kubernetes.io/name": "monapp"
+        }
+      },
+      "spec": {
+        "host": "${ROUTE_HOST}",
+        "to": {
+          "kind": "Service",
+          "name": "monapp"
+        },
+        "port": {
+          "targetPort": "http"
+        },
+        "httpHeaders": {
+          "actions": {
+            "response": [],
+            "request": [
+              {
+                "name": "Forwarded",
+                "action": { "type": "Delete" }
+              },
+              {
+                "name": "X-Real-IP",
+                "action": { "type": "Delete" }
+              }
+            ]
+          }
+        },
+        "tls": {
+          "termination": "edge",
+          "insecureEdgeTerminationPolicy": "Redirect"
+        }
+      }
+    }
+  ]
+}
