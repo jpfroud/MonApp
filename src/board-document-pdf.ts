@@ -3,15 +3,33 @@ import { decodeBoardDocument } from '../server/board-document.mjs';
 
 const regularFont = 'NotoSans-Regular.ttf';
 const fontName = 'MonAppDocumentSans';
-const supportedCharacter = /^[\u000a\u0020-\u007e\u00a0-\u00ac\u00ae-\u00ff\u0152\u0153\u0178\u2013\u2014\u2018\u2019\u201c\u201d\u2022\u2026\u202f\u20ac]$/u;
+// NFC singletons with a distinct nonzero glyph in the pinned Noto Sans Regular face.
+// Keep this bounded repertoire independent from the font parser used by jsPDF.
+const supportedRanges = [
+  [0x0020, 0x007e], [0x00a0, 0x00ac], [0x00ae, 0x024f],
+  [0x0370, 0x0373], [0x0376, 0x0377], [0x037a, 0x037d], [0x037f, 0x037f],
+  [0x0386, 0x0386], [0x0388, 0x038a], [0x038c, 0x038c], [0x038e, 0x03a1],
+  [0x03a3, 0x03e1], [0x03f0, 0x03f5], [0x03f7, 0x0481], [0x048a, 0x052f],
+  [0x1e00, 0x1f15], [0x1f18, 0x1f1d], [0x1f20, 0x1f45], [0x1f48, 0x1f4d],
+  [0x1f50, 0x1f57], [0x1f59, 0x1f59], [0x1f5b, 0x1f5b], [0x1f5d, 0x1f5d],
+  [0x1f5f, 0x1f70], [0x1f72, 0x1f72], [0x1f74, 0x1f74], [0x1f76, 0x1f76],
+  [0x1f78, 0x1f78], [0x1f7a, 0x1f7a], [0x1f7c, 0x1f7c], [0x1f80, 0x1fb4],
+  [0x1fb6, 0x1fba], [0x1fbc, 0x1fbc], [0x1fc2, 0x1fc4], [0x1fc6, 0x1fc8],
+  [0x1fca, 0x1fca], [0x1fcc, 0x1fcc], [0x1fd0, 0x1fd2], [0x1fd6, 0x1fda],
+  [0x1fe0, 0x1fe2], [0x1fe4, 0x1fea], [0x1fec, 0x1fec], [0x1ff2, 0x1ff4],
+  [0x1ff6, 0x1ff8], [0x1ffa, 0x1ffa], [0x1ffc, 0x1ffc],
+  [0x2013, 0x2014], [0x2018, 0x2019], [0x201c, 0x201d], [0x2022, 0x2022],
+  [0x2026, 0x2026], [0x202f, 0x202f], [0x20ac, 0x20ac],
+] as const;
 const margin = 52;
 let bundledFont: string | undefined;
 
 function checkedText(value: string) {
   const text = value.normalize('NFC');
   for (const character of text) {
-    if (!supportedCharacter.test(character)) {
-      const codePoint = character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0');
+    const point = character.codePointAt(0)!;
+    if (character !== '\n' && !supportedRanges.some(([first, last]) => point >= first && point <= last)) {
+      const codePoint = point.toString(16).toUpperCase().padStart(4, '0');
       throw new Error(
         'Le PDF ne prend pas en charge le caractère U+' + codePoint
         + '. Utilisez l’export Markdown pour conserver tout le texte.',

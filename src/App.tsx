@@ -1,4 +1,5 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode } from 'react';
+import { connectorStepAnchor, connectorStepReason } from '../server/connector-step-layout.mjs';
 import { normalizeTableFieldArchive, normalizeTableFieldState, portableTableFields,
   type PortableTableFieldArchive, type TableFieldState } from '../server/table-field-data.mjs';
 import ImageAltEditor from './ImageAltEditor';
@@ -1249,6 +1250,14 @@ const noteClusterNotice: Record<NoteClusterEndpoint, string> = {
   'note-author-clusters': 'Notes regroupées par auteur.',
   'note-keyword-clusters': 'Notes regroupées par mots-clés.',
 };
+type ConnectorStepIntent = { action: 'insert'; connectorId: string; observedRevision: number; anchor: string }
+  | { action: 'undo' | 'redo'; previousRequestId: string };
+type ConnectorStepReceipt = { requestId: string; connectorId: string; stepId: string; lastRevision: number };
+type ConnectorStepAttempt = {
+  input: ConnectorStepIntent & { requestId: string; draftScope: string };
+  accept: (receipt: ConnectorStepReceipt) => void;
+  conflict?: (message: string) => void;
+};
 interface HistoryEntry {
   redo: OperationBody[];
   undo: OperationBody[];
@@ -1257,6 +1266,7 @@ interface HistoryEntry {
   afterRevision?: number;
   copiedStyle?: true;
   connectedShape?: ConnectedShapeGuard;
+  connectorStep?: { requestId: string; draftScope: string };
   noteCluster?: { requestId: string; draftScope: string; endpoint: NoteClusterEndpoint };
 }
 interface PendingCompletion {
@@ -1295,6 +1305,7 @@ interface SyncState {
   editorUnlockNeedsCommit: boolean;
   facilitatorLockShapes: boolean;
   connectedShapeActions: boolean;
+  connectorStepActions: boolean;
   diagramMoves: boolean;
   diagramMovesSent: Set<string>;
   documentMerges: boolean;
@@ -1988,6 +1999,23 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const noteClusterPreviewBinding = useRef<{ requestId: string; draftScope: string; endpoint: NoteClusterEndpoint }>(undefined);
   const noteClusterWriting = useRef(false);
   const [noteClusterBusy, setNoteClusterBusy] = useState(false);
+  const connectorStepWriting = useRef<AbortController | null>(null);
+  const [connectorStepBusy, setConnectorStepBusy] = useState(false);
+  const connectorStepRetry = useRef<ConnectorStepAttempt>(undefined);
+  const [placedConnectorStep, setPlacedConnectorStep] = useState<(ConnectorStepReceipt & { scope: string })>();
+  const discardConnectorStep = useCallback(() => {
+    const flight = connectorStepWriting.current;
+    connectorStepWriting.current = null;
+    connectorStepRetry.current = undefined;
+    flight?.abort();
+    setConnectorStepBusy(false);
+    setPlacedConnectorStep(undefined);
+  }, []);
+  useEffect(() => () => {
+    connectorStepRetry.current = undefined;
+    connectorStepWriting.current?.abort();
+    connectorStepWriting.current = null;
+  }, []);
   const noteClusterRetry = useRef<{ previousRequestId: string; direction: NoteClusterDirection; requestId: string; endpoint: NoteClusterEndpoint }>(undefined);
   const [noteClusterConflict, setNoteClusterConflict] = useState<{ entry: HistoryEntry; direction: NoteClusterDirection; message: string }>();
   const [milestoneRevision, setMilestoneRevision] = useState(0);
@@ -2229,7 +2257,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     positionEdits: new Set(), publishedObjects: initialSnapshot.objects,
     publishedIndices: new Map(initialSnapshot.objects.map((object, index) => [object.id, index])),
     revision: initialSnapshot.revision, pending: new Map(), pendingByObject: new Map(),
-    editorUnlockNeedsCommit: initialBoard.role === 'editor', awaitingCommit: new Set(), facilitatorLockShapes: false, connectedShapeActions: false,
+    editorUnlockNeedsCommit: initialBoard.role === 'editor', awaitingCommit: new Set(), facilitatorLockShapes: false, connectedShapeActions: false, connectorStepActions: false,
     diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false,
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), historyOrder: 0,
     sent: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
@@ -2291,7 +2319,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const updateReplicationAccess = useCallback((change: Partial<Pick<typeof replication.current, 'role' | 'restricted' | 'connected' | 'revoked' | 'renewingSession'>>) => {
     Object.assign(replication.current, change);
     if (!hasReplicationAccess()) setReplicationAllowed(false);
-  }, [hasReplicationAccess, setReplicationAllowed]);
+    const { role, restricted } = replication.current;
+    if (connectorStepRetry.current && role !== 'owner' && (role !== 'editor' || (organizationBoard && restricted))) {
+      discardConnectorStep();
+      setNotice('Vos droits actuels ne permettent plus de confirmer la commande de connecteur.');
+    }
+  }, [discardConnectorStep, hasReplicationAccess, organizationBoard, setReplicationAllowed]);
   // A server event can revoke access before React commits the corresponding controls.
   useLayoutEffect(() => {
     setReplicationAllowed(canReplicateContent && hasReplicationAccess());
@@ -2438,14 +2471,19 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     for (const frameId of presenterDrafts.current.keys()) if (sync.objects.get(frameId)?.type === 'frame') return true;
     return false;
   }, [sync]);
+  const hasConnectorStepWork = useCallback(() => {
+    const pending = connectorStepRetry.current;
+    return Boolean(pending && pending.input.draftScope === sync.draftScope && !sync.terminal);
+  }, [sync]);
   const hasLocalWork = useCallback(() => !sync.terminal && (sync.pending.size > 0 || fileJobs.current > 0 ||
-    noteClusterWriting.current || hasPresenterDraft()), [hasPresenterDraft, sync]);
+    noteClusterWriting.current || hasConnectorStepWork() || hasPresenterDraft()), [hasConnectorStepWork, hasPresenterDraft, sync]);
   const canLeave = useCallback(() => {
     if (!hasLocalWork()) return true;
-    setNotice(hasPresenterDraft() ? 'Enregistrez ou abandonnez vos notes de présentation avant de quitter le tableau.'
+    if (hasConnectorStepWork()) setNotice('Confirmez la commande de connecteur avant de quitter le tableau.');
+    else setNotice(hasPresenterDraft() ? 'Enregistrez ou abandonnez vos notes de présentation avant de quitter le tableau.'
       : 'Attendez la synchronisation des modifications avant de quitter le tableau.');
     return false;
-  }, [hasLocalWork, hasPresenterDraft]);
+  }, [hasConnectorStepWork, hasLocalWork, hasPresenterDraft]);
 
   const warnDraftStorage = useCallback(() => {
     if (draftWarningShown.current) return;
@@ -2456,13 +2494,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   useEffect(() => {
     const unregister = registerLeaveGuard(canLeave);
     function beforeUnload(event: BeforeUnloadEvent) {
-      if (sync.terminal || (!hasPresenterDraft() && !fileJobs.current && [...sync.pending.keys()].every(id => sync.draftStatus.get(id) === 'saved'))) return;
+      if (sync.terminal || (!hasConnectorStepWork() && !hasPresenterDraft() && !fileJobs.current
+        && [...sync.pending.keys()].every(id => sync.draftStatus.get(id) === 'saved'))) return;
       event.preventDefault();
       event.returnValue = true;
     }
     window.addEventListener('beforeunload', beforeUnload);
     return () => { unregister(); window.removeEventListener('beforeunload', beforeUnload); };
-  }, [canLeave, hasPresenterDraft, registerLeaveGuard, sync]);
+  }, [canLeave, hasConnectorStepWork, hasPresenterDraft, registerLeaveGuard, sync]);
 
   const readLocalFile = useCallback(async (load: () => Promise<BoardObject>) => {
     fileJobs.current++;
@@ -2644,6 +2683,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const scope = state.draftScope;
       state.outbox = null;
       state.draftScope = undefined;
+      discardConnectorStep();
       activityResultAttempts.clear();
       recoveryAttempts.current.clear();
       if (scope) void (previous ? previous.clear() : clearBoardDrafts(user.id, initialBoard.id, scope)).catch(() => {});
@@ -2668,6 +2708,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       presenterDrafts.current.clear();
       clearPending(state);
       if (revoked) discardDrafts();
+      else discardConnectorStep();
       releaseOutboxKey();
       state.outbox = null;
       state.publishedObjects = [];
@@ -3097,6 +3138,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.nativeTableFieldArchive = data.nativeTableFieldArchive === true;
             state.facilitatorLockShapes = data.facilitatorLockShapes === true;
             state.connectedShapeActions = data.connectedShapeActions === true;
+            state.connectorStepActions = data.connectorStepActions === true;
             state.diagramMoves = data.diagramMoves === true;
             state.documentMerges = data.documentMerges === true;
             if (!state.connectedShapeActions) for (const [id, batch] of state.pendingBatches) {
@@ -3445,7 +3487,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       socket.current?.close();
       socket.current = null;
     };
-  }, [initialBoard.id, user.id, refresh, dispatchPending, publishView, changeFollowing, sync, warnDraftStorage, inbox.refresh, onSessionEnded, confirmRecovery,
+  }, [initialBoard.id, user.id, refresh, dispatchPending, publishView, changeFollowing, sync, warnDraftStorage, inbox.refresh, onSessionEnded, confirmRecovery, discardConnectorStep,
     discardPresentationCommentAttempt, discardPresentationCommentContext, closeDiagram,
     applyCursorChatPolicy, clearCursorChatMessages, receiveCursorChat, resetCursorChat, dismissBoardCall, sendBoardCall, updateReplicationAccess,
     clearSyncedCopies, closeSyncedAction, refreshSyncedCopies, retireSyncedObject, onOrganizationVerificationRequired]);
@@ -4083,6 +4125,107 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }, [noteClusterPath, sync, user.id]);
 
+  const connectorStepContext = useCallback(() => {
+    return canEdit && status === 'live' && sync.connectorStepActions && sync.ready && sync.writeAllowed && !sync.terminal
+      && socket.current?.readyState === WebSocket.OPEN && !presenting && !sharedMode && !navigationFrame
+      && !cursorChatPrivate.current && !breakoutNavigation.current && replication.current.allowed
+      && !logoutPending.current && checkOrganizationProof.current();
+  }, [canEdit, status, sync, presenting, sharedMode, navigationFrame]);
+
+  const writeConnectorStep = useCallback(async (attempt: ConnectorStepAttempt) => {
+    const { input } = attempt;
+    if (!connectorStepContext() || connectorStepWriting.current || noteClusterWriting.current
+      || sync.pendingBatches.size || sync.pendingCompletions.size || sync.draftScope !== input.draftScope) {
+      setNotice('Attendez la synchronisation du tableau avant de modifier cette liaison.');
+      return;
+    }
+    const waiting = connectorStepRetry.current;
+    if (waiting && waiting !== attempt) {
+      setNotice('Confirmez d’abord la dernière commande de connecteur.');
+      return;
+    }
+    const epoch = replication.current.epoch;
+    const flight = new AbortController();
+    connectorStepRetry.current = attempt;
+    connectorStepWriting.current = flight;
+    setConnectorStepBusy(true);
+    const current = () => connectorStepRetry.current === attempt && sync.draftScope === input.draftScope && !sync.terminal;
+    try {
+      for (let retry = true; ; retry = false) {
+        try {
+          const signal = AbortSignal.any([flight.signal, AbortSignal.timeout(7500)]);
+          const { receipt } = await request<{ receipt: ConnectorStepReceipt }>(noteClusterPath + '/connector-steps', 'POST',
+            input, signal, { 'X-MonApp-Account': user.id });
+          if (!current()) return;
+          if (replication.current.epoch !== epoch) {
+            setNotice('Confirmez la commande de connecteur après la reconnexion.');
+            return;
+          }
+          connectorStepRetry.current = undefined;
+          attempt.accept(receipt);
+          return;
+        } catch (error) {
+          if (!current()) return;
+          if (replication.current.epoch !== epoch) {
+            setNotice('Confirmez la commande de connecteur après la reconnexion.');
+            return;
+          }
+          if (error instanceof ApiRequestError && error.status < 500) {
+            const code = error.details && typeof error.details === 'object' && 'code' in error.details
+              ? error.details.code : undefined;
+            if (code !== 'connector_step_private_workshop') connectorStepRetry.current = undefined;
+            if (error.status === 409 && attempt.conflict && code !== 'object_locked' && code !== 'connector_step_private_workshop') {
+              attempt.conflict(error.message);
+            } else setNotice(errorText(error));
+            return;
+          }
+          if (!retry) {
+            setNotice(errorText(error));
+            return;
+          }
+        }
+      }
+    } finally {
+      if (connectorStepWriting.current === flight) {
+        connectorStepWriting.current = null;
+        setConnectorStepBusy(false);
+      }
+    }
+  }, [connectorStepContext, noteClusterPath, sync, user.id]);
+
+  const changeConnectorStepHistory = useCallback((entry: HistoryEntry, direction: 'undo' | 'redo') => {
+    const history = entry.connectorStep;
+    if (!history || connectorStepWriting.current) return;
+    if ((entry.afterRevision ?? 0) > sync.revision) {
+      setNotice('Attendez la confirmation de cette liaison.');
+      return;
+    }
+    const pending = connectorStepRetry.current;
+    if (pending?.input.action === direction && pending.input.previousRequestId === history.requestId) {
+      void writeConnectorStep(pending);
+      return;
+    }
+    const order = direction === 'redo' ? ++sync.historyOrder : sync.historyOrder;
+    setNoteClusterConflict(undefined);
+    void writeConnectorStep({
+      input: { action: direction, previousRequestId: history.requestId, requestId: crypto.randomUUID(), draftScope: history.draftScope },
+      accept(receipt) {
+        const confirmed = { ...entry, order, afterRevision: receipt.lastRevision,
+          connectorStep: { ...history, requestId: receipt.requestId } };
+        if (direction === 'undo') {
+          setUndoHistory(entries => entries.filter(candidate => candidate !== entry));
+          if (sync.historyOrder === order) setRedoHistory(entries => [...entries, confirmed]);
+        } else {
+          setRedoHistory(entries => entries.filter(candidate => candidate !== entry));
+          setUndoHistory(entries => [...entries, confirmed].sort((a, b) => a.order - b.order).slice(-50));
+          setPlacedConnectorStep({ ...receipt, scope: history.draftScope });
+        }
+        setNotice(direction === 'undo' ? 'Liaison initiale restaurée.' : 'Étape rétablie.');
+      },
+      conflict: message => setNoteClusterConflict({ entry, direction, message }),
+    });
+  }, [sync, writeConnectorStep]);
+
   const changeNoteClusterHistory = useCallback(async (entry: HistoryEntry, direction: NoteClusterDirection) => {
     const group = entry.noteCluster;
     if (!group || group.draftScope !== sync.draftScope || !sync.writeAllowed || status !== 'live' || presenting || navigationFrame) {
@@ -4135,13 +4278,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   const performUndo = useCallback(() => {
     const entry = undoHistory.at(-1);
-    if (!canEdit || !entry || sync.pendingBatches.size || sync.pendingCompletions.size || noteClusterWriting.current) return;
+    if (!canEdit || !entry || sync.pendingBatches.size || sync.pendingCompletions.size || noteClusterWriting.current || connectorStepWriting.current) return;
     if (entry.copiedStyle && (!replication.current.allowed || !sync.ready || breakoutNavigation.current)) {
       setNotice('L’annulation du style exige un accès courant à la copie du tableau.');
       return;
     }
     if ((entry.afterRevision ?? 0) > sync.revision) { setNotice('Attendez la synchronisation de l’objet avant d’annuler.'); return; }
     if (entry.noteCluster) { void changeNoteClusterHistory(entry, 'undo'); return; }
+    if (entry.connectorStep) { void changeConnectorStepHistory(entry, 'undo'); return; }
     const order = sync.historyOrder;
     const accept = () => {
       setUndoHistory(history => history.filter(candidate => candidate !== entry));
@@ -4160,16 +4304,17 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const queued = enqueueOperations(operations, false, entry.atomic ? completion : undefined, guarded ? completion : undefined);
     if (queued && !entry.atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour annuler ce déplacement.');
-  }, [canEdit, changeNoteClusterHistory, enqueueOperations, members, sync, undoHistory]);
+  }, [canEdit, changeConnectorStepHistory, changeNoteClusterHistory, enqueueOperations, members, sync, undoHistory]);
 
   const performRedo = useCallback(() => {
     const entry = redoHistory.at(-1);
-    if (!canEdit || !entry || sync.pendingBatches.size || sync.pendingCompletions.size || noteClusterWriting.current) return;
+    if (!canEdit || !entry || sync.pendingBatches.size || sync.pendingCompletions.size || noteClusterWriting.current || connectorStepWriting.current) return;
     if (entry.copiedStyle && (!replication.current.allowed || !sync.ready || breakoutNavigation.current)) {
       setNotice('Le rétablissement du style exige un accès courant à la copie du tableau.');
       return;
     }
     if (entry.noteCluster) { void changeNoteClusterHistory(entry, 'redo'); return; }
+    if (entry.connectorStep) { void changeConnectorStepHistory(entry, 'redo'); return; }
     let redone = { ...entry, order: ++sync.historyOrder };
     const replayed = entry.redo.map(body => replayOperation(body, members));
     let operations = replayed;
@@ -4217,7 +4362,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const queued = enqueueOperations(operations, false, entry.atomic ? completion : undefined, guarded ? completion : undefined);
     if (queued && !entry.atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour rétablir ce déplacement.');
-  }, [canEdit, changeNoteClusterHistory, enqueueOperations, linkedCopyIds, members, navigationFrame, presenting, privateRoundActive, redoHistory, sync]);
+  }, [canEdit, changeConnectorStepHistory, changeNoteClusterHistory, enqueueOperations, linkedCopyIds, members, navigationFrame, presenting, privateRoundActive, redoHistory, sync]);
 
   async function recoverHistoryObject(entry: HistoryRevision, operationId: string) {
     const draftScope = sync.draftScope;
@@ -5437,6 +5582,57 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           + (mindMapBranchSize === 1 ? 'nœud masqué' : 'nœuds masqués') + ')' : 'Replier la branche'}
       </button>
     : null;
+  const stepConnector = selected?.type === 'connector' ? sync.objects.get(selected.id) : undefined;
+  const stepFrom = stepConnector?.fromId ? sync.objects.get(stepConnector.fromId) : undefined;
+  const stepTo = stepConnector?.toId ? sync.objects.get(stepConnector.toId) : undefined;
+  const canShowConnectorStep = panel === 'properties' && canEdit && sync.connectorStepActions && selected?.type === 'connector';
+  const pendingConnectorStep = hasConnectorStepWork() ? connectorStepRetry.current : undefined;
+  const retryConnectorStep = !connectorStepBusy && pendingConnectorStep?.input.action === 'insert'
+    && pendingConnectorStep.input.connectorId === selected?.id;
+  const connectorStepUnavailable = canShowConnectorStep && !retryConnectorStep ? (() => {
+    if (!canReplicateContent) return 'La classification réserve cette action au propriétaire.';
+    if (status !== 'live' || !sync.ready || !sync.writeAllowed) return 'Reconnectez le tableau en édition.';
+    if (presenting || sharedMode || privateRoundActive || navigationFrame) return 'Quittez la présentation ou l’atelier pour modifier cette liaison.';
+    if ([stepConnector, stepFrom, stepTo].some(object => object && sync.pendingByObject.has(object.id))) {
+      return 'Attendez la confirmation des modifications sur la liaison.';
+    }
+    if ([stepConnector, stepFrom, stepTo].some(object => object && linkedCopyIds.has(object.id))) {
+      return 'Les copies liées ne peuvent pas servir à cette insertion.';
+    }
+    return connectorStepReason(stepConnector, stepFrom, stepTo);
+  })() : undefined;
+  const connectorStepHint = useId();
+  useEffect(() => {
+    if (!placedConnectorStep || revision < placedConnectorStep.lastRevision) return;
+    setPlacedConnectorStep(undefined);
+    if (sync.draftScope !== placedConnectorStep.scope || panel !== 'properties' || selectedIds.length !== 1
+      || selectedIds[0] !== placedConnectorStep.connectorId || !sync.objects.has(placedConnectorStep.stepId)) return;
+    selectAndCenter(placedConnectorStep.stepId);
+  }, [panel, placedConnectorStep, revision, selectAndCenter, selectedIds, sync]);
+
+  function insertConnectorStep() {
+    const scope = sync.draftScope;
+    if (!scope || connectorStepWriting.current || connectorStepUnavailable) return;
+    if (retryConnectorStep && pendingConnectorStep) {
+      void writeConnectorStep(pendingConnectorStep);
+      return;
+    }
+    if (!stepConnector || !stepFrom || !stepTo) return;
+    const order = ++sync.historyOrder;
+    void writeConnectorStep({
+      input: { action: 'insert', connectorId: stepConnector.id, observedRevision: sync.revision,
+        anchor: connectorStepAnchor(stepConnector, stepFrom, stepTo), requestId: crypto.randomUUID(), draftScope: scope },
+      accept(receipt) {
+        const entry: HistoryEntry = { redo: [], undo: [], atomic: true, order, afterRevision: receipt.lastRevision,
+          connectorStep: { requestId: receipt.requestId, draftScope: scope } };
+        setUndoHistory(history => [...history, entry].sort((a, b) => a.order - b.order).slice(-50));
+        if (sync.historyOrder === order) setRedoHistory([]);
+        setPlacedConnectorStep({ ...receipt, scope });
+        setNotice('Étape insérée dans la liaison.');
+      },
+    });
+  }
+
   const canExtendShape = panel === 'properties' && canEdit && status === 'live' && sync.connectedShapeActions
     && sync.ready && sync.writeAllowed && !sync.terminal && !presenting && !privateRoundActive && !navigationFrame
     && isConnectedShapeSource(selected) && !linkedCopyIds.has(selected.id) && !sync.pendingByObject.has(selected.id);
@@ -6113,7 +6309,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         </div>}
         {panel === 'properties' && <ObjectProperties object={selected && resolveCardMirror(selected, cardLookup)} members={members} selectionCount={selectedIds.length} canEdit={canEdit} color={color} update={updateObject} setColor={setColor} remove={removeSelected} duplicate={duplicateSelection}
           canReplicateContent={canReplicateContent} mindMapFold={mindMapFold}
-          connectedShapeActions={canExtendShape && selected ? <fieldset className="arrangement-controls">
+          connectedShapeActions={canShowConnectorStep ? <fieldset className="arrangement-controls">
+            <legend>Modifier la liaison</legend>
+            <button type="button" className="button button-secondary" aria-disabled={connectorStepBusy || Boolean(connectorStepUnavailable)}
+              aria-describedby={connectorStepUnavailable ? connectorStepHint : undefined} onClick={() => void insertConnectorStep()}>
+              {retryConnectorStep ? 'Confirmer l’insertion' : 'Insérer une étape'}
+            </button>
+            {connectorStepUnavailable && <p id={connectorStepHint} className="field-hint">{connectorStepUnavailable}</p>}
+          </fieldset> : canExtendShape && selected ? <fieldset className="arrangement-controls">
             <legend>Ajouter une forme connectée</legend>
             <div className="arrangement-buttons">
               {connectedShapeDirections.map(([direction, label]) => <button key={direction} type="button" className="button button-secondary"
@@ -6270,6 +6473,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         <button type="button" className="button button-secondary" onClick={() => setNoteClusterConflict(undefined)}>Fermer</button>
         <button type="button" className="button button-secondary" onClick={skipNoteClusterHistory}>Ignorer cette action</button>
       </div>
+    </div> : pendingConnectorStep && !connectorStepBusy ? <div className="toast">
+      <span role="status">{notice || 'Une commande de connecteur attend sa confirmation.'}</span>
+      <button type="button" className="button button-secondary"
+        aria-disabled={status !== 'live' || privateRoundActive || !canReplicateContent}
+        onClick={() => void writeConnectorStep(pendingConnectorStep)}>Confirmer la commande</button>
     </div> : (notice || exportingPptx) && <div className="toast" role="status">{notice || 'Préparation de la présentation PowerPoint…'}</div>}
     {dialog === 'share' && <ShareDialog board={board} accountId={user.id} members={members} canShare={board.role === 'owner'} allowVisitorLinks={allowVisitorLinks && !board.organizationId} directGrants={initialSnapshot.directGrants ?? true} accessRequestRevision={accessRequestRevision} close={() => setDialog(null)} onMembers={setMembers} onBoard={next => {
       updateReplicationAccess({ role: next.role, restricted: Boolean(next.classification?.restrictReplication) });

@@ -122,7 +122,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const remaining = client.ssoLease ? Math.floor(client.ssoLease.validUntil - organizationSsoNow()) : undefined;
     if (remaining !== undefined && remaining <= 0) return closeExpiredSso(client);
     send(client, encodeSnapshot({ type: 'snapshot', ...snapshot, tableFieldEdits: true, tableRowFormulas: true, tableRowRelations: true,
-      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, diagramMoves: true, documentMerges: true,
+      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorStepActions: true, diagramMoves: true, documentMerges: true,
       boardNoteGrants: client.noteGrantsAvailable ? snapshot.boardNoteGrants : undefined,
       ...(client.presentationCommentPosting && client.presentationVeil && { presentationIdle: !client.room.sharedPresentation }),
       organizationProofRemainingMs: remaining }));

@@ -232,6 +232,7 @@ export interface Snapshot {
   nativeTableFieldArchive?: boolean;
   facilitatorLockShapes?: boolean;
   connectedShapeActions?: boolean;
+  connectorStepActions?: boolean;
   diagramMoves?: boolean;
   documentMerges?: boolean;
 }

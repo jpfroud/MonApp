@@ -37,6 +37,7 @@ import { frameStageBodyLimit, frameStageRevealInput, frameStageSaveInput } from 
 import { createLive, publicOperation } from './live.mjs';
 import { commentMentions, notificationQuery } from './notifications.mjs';
 import { noteClusterBodyLimit, noteClusterInput } from './note-clusters.mjs';
+import { connectorStepInput } from './connector-step-receipts.mjs';
 import { createNoteKeywordExecutor } from './note-keyword-executor.mjs';
 import { createOidc, oidcCallbackPath, oidcOptions } from './oidc.mjs';
 import { callTurnCredentials } from './call-turn.mjs';
@@ -1032,7 +1033,7 @@ export function createMonAppServer({
       return failNotFound();
     }
 
-    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|comments|comment-follows|history|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|private-workshop|access-requests|ownership|start-view|presenter-notes|presentation-sequence|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock)(?:\/([^/]+))?)?$/.exec(path);
+    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|comments|comment-follows|history|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|connector-steps|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|private-workshop|access-requests|ownership|start-view|presenter-notes|presentation-sequence|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock)(?:\/([^/]+))?)?$/.exec(path);
     if (!boardMatch) return failNotFound();
     const boardId = segment(boardMatch[1]);
     const [, , section, itemId] = boardMatch;
@@ -1417,6 +1418,18 @@ export function createMonAppServer({
           return json(response, 200, commit);
         }
         break;
+      case 'connector-steps': {
+        if (method !== 'POST' || itemId || url.search) break;
+        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+        if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
+          throw new RequestError(403, 'connector_step_account_changed', 'Le compte actif a changé. Rouvrez le tableau.');
+        }
+        const input = connectorStepInput(await readJson(request, false, noteClusterBodyLimit));
+        requirePrincipalSession(request, principal);
+        const { receipt, commits } = store.connectorStep(boardId, user.id, input, principal);
+        if (commits.length) live.publishOperations(boardId, commits);
+        return json(response, input.action === 'insert' && commits.length ? 201 : 200, { receipt });
+      }
       case 'note-clusters':
       case 'note-color-clusters':
       case 'note-tag-clusters':

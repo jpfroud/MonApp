@@ -17,6 +17,7 @@ import { organizationSsoProfileFingerprint, organizationSsoSubjectFingerprint } 
 import { organizationSsoPolicySchema } from '../../server/organization-sso-policy.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { encodeBoardDocument } from '../../server/board-document.mjs';
+import { connectorStepAnchor } from '../../server/connector-step-layout.mjs';
 import { scimSchemas } from '../../server/scim-protocol.mjs';
 import { boardCoverJpeg } from '../support/board-cover-fixture.mjs';
 import { createOidcTestProvider } from '../support/oidc-provider.mjs';
@@ -2210,6 +2211,39 @@ async function contributionSocket(h, actor, query) {
   return { socket, frames, snapshot, waitForFrame };
 }
 
+
+
+test('connector step creation and history require a fresh organization proof', { timeout: 20_000 }, async t => {
+  const h = await protectedSharingFixture(t);
+  const { f, owner, passwordOwner, boardPath } = h;
+  const live = await contributionSocket(h, owner);
+  const from = { id: randomUUID(), type: 'rect', x: 0, y: 0, w: 80, h: 60 };
+  const to = { ...from, id: randomUUID(), x: 210 };
+  const connector = { id: randomUUID(), type: 'connector', fromId: from.id, toId: to.id, x: 40, y: 30, w: 210, h: 0 };
+  for (const object of [from, to, connector]) {
+    const op = { id: randomUUID(), kind: 'create', object };
+    live.socket.send(JSON.stringify({ type: 'op', draftScope: live.snapshot.draftScope, op }));
+    await live.waitForFrame(frame => frame.op?.id === op.id || frame.operations?.some(entry => entry.op.id === op.id));
+  }
+  const before = (await h.call(owner, boardPath)).data;
+  const endpoint = boardPath + '/connector-steps';
+  const insert = { action: 'insert', requestId: randomUUID(), draftScope: live.snapshot.draftScope, connectorId: connector.id,
+    observedRevision: before.revision, anchor: connectorStepAnchor(connector, from, to) };
+  const send = (actor, body) => h.call(actor, endpoint, { method: 'POST', body });
+  expectPrivateDenial(await send(passwordOwner, insert), 403, 'organization_sso_required');
+  const saved = await send(owner, insert);
+  assert.equal(saved.status, 201, saved.data?.code);
+  const undo = { action: 'undo', requestId: randomUUID(), draftScope: insert.draftScope, previousRequestId: saved.data.receipt.requestId };
+  f.advance((h.maxAge + 1) * 1000);
+  expectPrivateDenial(await send(owner, undo), 403, 'organization_sso_required');
+  expectPrivateDenial(await send(owner, insert), 403, 'organization_sso_required');
+  const renewed = await h.verify(owner);
+  assert.equal((await h.call(renewed, boardPath)).data.revision, before.revision + 3);
+  assert.equal((await send(renewed, undo)).status, 200);
+  const after = (await h.call(renewed, boardPath)).data;
+  assert.equal(after.revision, before.revision + 6);
+  assert.deepEqual(after.objects, before.objects);
+});
 
 test('published document export rechecks organization proof before conditional confirmation', { timeout: 20_000 }, async t => {
   const h = await protectedSharingFixture(t);

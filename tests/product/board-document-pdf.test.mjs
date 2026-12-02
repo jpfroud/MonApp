@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { inflateSync } from 'node:zlib';
-import { encodeBoardDocument } from '../../server/board-document.mjs';
+import { boardDocumentLimits, encodeBoardDocument } from '../../server/board-document.mjs';
 import { encodePublishedDocumentPdf } from '../../src/board-document-pdf.ts';
 import { inspectDocumentPdf } from '../support/document-pdf.mjs';
 
@@ -14,6 +14,10 @@ function cmapFromPdf(bytes) {
   const raw = Buffer.from(bytes);
   const reference = /\/ToUnicode (\d+) 0 R/u.exec(raw.toString('latin1'))?.[1];
   assert.ok(reference);
+  return streamFromPdf(raw, reference);
+}
+
+function streamFromPdf(raw, reference) {
   const object = raw.indexOf('\n' + reference + ' 0 obj\n');
   assert.ok(object >= 0);
   const marker = '\nstream\n';
@@ -79,7 +83,10 @@ test('published PDF uses embedded selectable text, follows A4 geometry and prese
 });
 
 test('unsupported characters stop the whole export and empty documents have a safe title', async () => {
-  for (const [value, code] of [['🧪', '1F9EA'], ['日', '65E5'], ['א', '05D0'], ['\u200D', '200D'], ['\u00ad', '00AD'], ['\u0301', '0301'], ['\t', '0009']]) {
+  for (const [value, code] of [
+    ['🧪', '1F9EA'], ['日', '65E5'], ['א', '05D0'], ['ع', '0639'], ['\u202e', '202E'], ['\u200D', '200D'],
+    ['\u00ad', '00AD'], ['q\u0301', '0301'], ['A\ufe0f', 'FE0F'], ['Ϣ', '03E2'], ['\u0483', '0483'], ['\t', '0009'],
+  ]) {
     assert.throws(() => encode({ title: 'Avant', blocks: [{ id: 'text', kind: 'paragraph', text: value + ' ensuite' }] }),
       error => error.message.includes('U+' + code) && error.message.includes('Markdown'));
   }
@@ -89,19 +96,95 @@ test('unsupported characters stop the whole export and empty documents have a sa
   assert.equal(encode({ title: 'CON', blocks: [] }).name, 'Document.pdf');
 });
 
-test('each documented code point has a unique mapping in the released Noto face', async () => {
-  const ranges = [[0x20, 0x7e], [0xa0, 0xac], [0xae, 0xff]];
-  const points = ranges.flatMap(([first, last]) => Array.from({ length: last - first + 1 }, (_, index) => first + index));
-  points.push(0x0152, 0x0153, 0x0178, 0x2013, 0x2014, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2026, 0x202f, 0x20ac);
-  const fields = points.map(value => String.fromCodePoint(value)).join('');
-  const pdf = encode({ title: 'Jeu de caractères', blocks: [{ id: 'all', kind: 'paragraph', text: fields }] });
-  const cmap = cmapFromPdf(await pdf.blob.arrayBuffer());
-  const byUnicode = new Map([...cmap.matchAll(/^<([0-9a-f]{4})> *<([0-9a-f]{4})>$/gimu)]
-    .map(([, glyph, unicode]) => [Number.parseInt(unicode, 16), Number.parseInt(glyph, 16)]));
-  const glyphs = points.map(point => {
-    const glyph = byUnicode.get(point);
-    assert.ok(glyph, 'Missing U+' + point.toString(16).toUpperCase());
-    return glyph;
+function sequence(first, last) {
+  return Array.from({ length: last - first + 1 }, (_, index) => first + index);
+}
+
+function hexadecimal(point) {
+  return point.toString(16).padStart(4, '0');
+}
+
+function repertoire() {
+  const historical = [...sequence(0x20, 0x7e), ...sequence(0xa0, 0xac), ...sequence(0xae, 0xff),
+    0x0152, 0x0153, 0x0178, 0x2013, 0x2014, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2026, 0x202f, 0x20ac];
+  const alphabetBlocks = [[0x0100, 0x024f], [0x0370, 0x03ff], [0x0400, 0x052f], [0x1e00, 0x1fff]];
+  const letters = alphabetBlocks.flatMap(([first, last]) => sequence(first, last)).filter(point => {
+    const character = String.fromCodePoint(point);
+    return /\p{L}/u.test(character) && !/\p{Script=Coptic}/u.test(character) && character.normalize('NFC') === character;
   });
-  assert.equal(new Set(glyphs).size, points.length);
+  return [...new Set([...historical, ...letters])].sort((a, b) => a - b);
+}
+
+test('PDF text preserves the exact NFC repertoire, spaces and casing at the published document limit', async () => {
+  const points = repertoire();
+  assert.equal(points.length, 1403);
+  assert.equal(createHash('sha256').update(points.map(point => hexadecimal(point) + '\n').join('')).digest('hex'),
+    'e9f3fd448c99eb0351f222e0e9b02077bbc4b0746fa5ccb217f99a12433b3cde');
+
+  const census = [];
+  for (let start = 0; start < points.length; start += 35) {
+    census.push('[' + String.fromCodePoint(...points.slice(start, start + 35)) + ']');
+  }
+  const title = 'ČESKÝ — Ω Ёлка';
+  const heading = 'Άλφα µ μ Σ σ ς Ω ά';
+  const sample = '  Ёё е\u0308 Іі Її Ӏӏ\u00a0B C\u202fD E  F  ';
+  const longWord = 'Календарь'.repeat(30);
+  function maximalBlock(id, seed) {
+    return { id, kind: 'paragraph', text: seed.repeat(Math.ceil(boardDocumentLimits.block / seed.length)).slice(0, boardDocumentLimits.block) };
+  }
+  const last = { id: 'tail', kind: 'paragraph', text: '' };
+  const blocks = [
+    { id: 'all', kind: 'paragraph', text: census.join('\n') },
+    { id: 'heading', kind: 'heading', text: heading },
+    { id: 'checked', kind: 'checklist', text: sample + '\n' + longWord, checked: true },
+    maximalBlock('el', '  Καλημέρα κόσμε\u202f!  '),
+    maximalBlock('uk', '  Чіткий план роботи  '),
+    { id: 'mix', kind: 'paragraph', text: ' Latin ελληνικά кирилиця '.repeat(24) },
+    last,
+  ];
+  const limit = boardDocumentLimits.encoded;
+  const padding = limit - encodeBoardDocument({ title, blocks }).length;
+  assert.ok(padding > 0 && padding <= boardDocumentLimits.block);
+  last.text = 'ą'.repeat(padding);
+  assert.equal(encodeBoardDocument({ title, blocks }).length, limit);
+  const bytes = Buffer.from(await encode({ title, blocks }).blob.arrayBuffer());
+  const pdfObjectText = bytes.toString('latin1');
+  assert.match(pdfObjectText, /\/FontFile2\b/u);
+  assert.doesNotMatch(pdfObjectText, /\/Subtype \/Image\b/u);
+  assert.equal([...pdfObjectText.matchAll(/\/ToUnicode (\d+) 0 R/gu)].length, 1);
+
+  const mappings = [...cmapFromPdf(bytes).matchAll(/\bbeginbfchar\s*([\s\S]*?)\s*endbfchar\b/gu)];
+  const pairs = mappings.flatMap(([, mapping]) => [...mapping.matchAll(/^<([0-9a-f]{4})> *<([0-9a-f]{4})>$/gimu)]
+    .map(([, glyph, unicode]) => [Number.parseInt(glyph, 16), Number.parseInt(unicode, 16)]));
+  const byGlyph = new Map(pairs);
+  const byPoint = new Map(pairs.map(([glyph, unicode]) => [unicode, glyph]));
+  assert.equal(pairs.length, points.length);
+  assert.equal(byGlyph.size, pairs.length);
+  assert.equal(byPoint.size, pairs.length);
+  assert.ok(!byGlyph.has(0));
+  const canonicalPairs = points.map(point => {
+    assert.ok(byPoint.has(point), 'Missing PDF mapping for U+' + hexadecimal(point));
+    return hexadecimal(point) + ':' + hexadecimal(byPoint.get(point)) + '\n';
+  }).join('');
+  // Independent pin of code point → GID pairs from the embedded TTF cmap, without jsPDF.
+  assert.equal(createHash('sha256').update(canonicalPairs).digest('hex'),
+    '9dee914f7bbf02b6293a74fce1745c95b8192b86b702b631bebb1d28dc9a96d4');
+
+  const pageStreams = [...pdfObjectText.matchAll(/\/Contents (\d+) 0 R/gu)]
+    .map(([, reference]) => streamFromPdf(bytes, reference));
+  assert.ok(pageStreams.length > 1);
+  assert.ok(pageStreams.every(page => / Tj\b/u.test(page)));
+  const glyphs = pageStreams.flatMap(page => [...page.matchAll(/<([0-9a-f]+)> Tj/gimu)]
+    .flatMap(([, encoded]) => {
+      assert.equal(encoded.length % 4, 0);
+      return encoded.match(/.{4}/gu).map(glyph => {
+        const point = byGlyph.get(Number.parseInt(glyph, 16));
+        assert.ok(point, 'Fallback glyph or missing mapping');
+        return String.fromCodePoint(point);
+      });
+    }));
+  const expectedText = [title, ...blocks.map(block => (block.checked ? '[x]' : '') + block.text)]
+    .join('').normalize('NFC').replaceAll('\n', '');
+  assert.equal(glyphs.join(''), expectedText);
 });
+

@@ -77,8 +77,10 @@ test('the published PDF is selectable for two accounts and excludes the editor d
   try {
     const reader = await context.newPage();
     const [, email] = await Promise.all([registerByApi(owner, 'Sacha Édition'), registerByApi(reader, 'Camille Lecture')]);
-    const title = 'Œuvre publiée';
-    const source = 'Échéance à 23 € — compte rendu «\u00a0accepté\u202f».';
+    const title = 'Œuvre publiée — Česky και Київ';
+    const beginning = 'Échéance à 23 € — compte rendu «\u00a0accepté\u202f». Άλφα µ μ Σ σ ς. е\u0308 Ё.';
+    const lines = Array.from({ length: 49 }, (_, index) => (index + 1) + '. Καλημέρα — український текст.');
+    const source = [beginning, ...lines].join('\n');
     const board = await seed(owner, title, source);
     await grantByApi(owner, board.boardId, email, 'viewer');
     const requests = [];
@@ -102,8 +104,9 @@ test('the published PDF is selectable for two accounts and excludes the editor d
     const fromReader = await transferPdf(reader, reading);
     for (const result of [fromOwner, fromReader]) {
       expect(result.download.suggestedFilename()).toBe(title + '.pdf');
-      expect(result.text).toBe(title + ' [x] Échéance à 23 € — compte rendu « accepté ». Fin du document');
-      expect(result.pages).toHaveLength(1);
+      const expected = [title, '[x]', beginning.replace(/\s+/gu, ' '), ...lines, 'Fin du document'].join(' ').normalize('NFC');
+      expect(result.text).toBe(expected);
+      expect(result.pages.length).toBeGreaterThan(1);
     }
     expect(requests).toEqual([]);
     const after = await (await owner.request.get(board.path)).json();
@@ -200,15 +203,19 @@ test('a removed reader receives no download after a held initial publication', a
 
 test('a character outside the repertoire can still be downloaded as Markdown', async ({ page }) => {
   await registerByApi(page, 'Alex Unicode');
-  const board = await seed(page, 'Document Unicode', 'Un emoji 🧪 demeure dans le Markdown');
+  const source = 'q\u0301 et un emoji 🧪 demeurent dans le Markdown';
+  const board = await seed(page, 'Document Unicode', source);
   const dialog = await documentDialog(page, 'Modifier', board.url);
-  const pdfObjectUrls = [];
-  page.on('download', file => { if (file.suggestedFilename().endsWith('.pdf')) pdfObjectUrls.push(file); });
+  const pdfDownloads = [];
+  page.on('download', file => { if (file.suggestedFilename().endsWith('.pdf')) pdfDownloads.push(file); });
+  await installResponseHold(page, board.endpoint, true);
   await exportButton(dialog).press('Enter');
-  await expect(dialog.getByRole('alert')).toContainText('U+1F9EA');
+  await expect(dialog.getByRole('alert')).toContainText('U+0301');
   await expect(dialog.getByRole('alert')).toContainText('Markdown');
   const [markdown] = await Promise.all([page.waitForEvent('download'),
     dialog.getByRole('button', { name: 'Exporter en Markdown', exact: true }).click()]);
-  expect(await readFile(await markdown.path(), 'utf8')).toContain('emoji 🧪 demeure');
-  expect(pdfObjectUrls).toEqual([]);
+  expect(await readFile(await markdown.path(), 'utf8')).toContain(source);
+  expect(pdfDownloads).toEqual([]);
+  expect(await page.evaluate(() => window.documentExportReceipt.urls)).toBe(0);
+  expect(await page.evaluate(() => window.documentExportReceipt.status)).toBe(0);
 });

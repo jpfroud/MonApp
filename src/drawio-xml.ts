@@ -19,7 +19,7 @@ export function checkDrawioXml(source: string) {
     throw new Error('Les déclarations XML actives et les sections CDATA sont refusées.');
   }
   let elements = 0;
-  for (const [tag, name] of body.replace(/<!--[\s\S]*?-->/gu, '').matchAll(/<\/?([A-Za-z_][\w.:-]*)(?=[\s/>])/gu)) {
+  for (const [tag, name] of body.replace(/<[!]--[\s\S]*?-->/gu, '').matchAll(/<\/?([A-Za-z_][\w.:-]*)(?=[\s/>])/gu)) {
     if (!xmlElements.has(name)) throw new Error('Le fichier Draw.io contient un élément, une image ou un groupe non pris en charge.');
     if (tag[1] !== '/' && ++elements > xmlElementLimit) throw new Error('Le XML du fichier Draw.io contient trop d’éléments.');
   }

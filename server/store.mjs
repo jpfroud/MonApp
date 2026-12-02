@@ -7,6 +7,8 @@ import { atomicLifecycleMessageLimit, boardObjectInput, detachVideoAttachment, h
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLineStyleTarget } from './validation.mjs';
 import { createVisitorLinks } from './visitor-links.mjs';
 import { connectedShapePair, isConnectedShapeSource } from './connected-shape.mjs';
+import { connectorStepAnchor, connectorStepEndpointAnchor, connectorStepPlan, connectorStepReason } from './connector-step-layout.mjs';
+import { connectorStepConflict, connectorStepDigest, connectorStepReceiptSchema, createConnectorStepReceipts } from './connector-step-receipts.mjs';
 import { createFacilitatorLocks, initializeFacilitatorLocks, requireFacilitatorLockPrincipal } from './facilitator-locks.mjs';
 import { accessRequestSchema, createAccessRequests } from './access-requests.mjs';
 import { activitiesSchema, createActivities, migrateActivities } from './activities.mjs';
@@ -362,7 +364,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       db.exec(syncedTablePresentationSchema);
     });
     migrateActivities(db);
-    db.exec(activityAudienceSchema);
+    db.exec(activityAudienceSchema + connectorStepReceiptSchema);
     librarySearch = createLibrarySearch(db, transaction, { ssoScoped: Boolean(ssoRegistry) });
     librarySearch.initialize();
     importStaging = createBoardBatchImportStaging(db, batchImportStageOptions);
@@ -1489,6 +1491,94 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function clusterObjectsReferenced(boardId, ids) {
     const targets = JSON.stringify(ids);
     return Boolean(clusterObjectLinks.get(targets, boardId) || clusterComment.get(boardId, targets) || clusterLocalSyncedCopies.get(boardId, targets));
+  }
+
+  const connectorStepReceipts = createConnectorStepReceipts(db);
+  const externalStepLinks = db.prepare(`WITH targets AS (SELECT value FROM json_each(?))
+    SELECT 1 FROM board_objects WHERE board_id = ? AND deleted = 0 AND id NOT IN (?, ?) AND (
+      json_extract(payload, '$.fromId') IN (SELECT value FROM targets) OR
+      json_extract(payload, '$.toId') IN (SELECT value FROM targets) OR
+      json_extract(payload, '$.mindMapParentId') IN (SELECT value FROM targets) OR
+      json_extract(payload, '$.prototypeTargetId') IN (SELECT value FROM targets)
+    ) LIMIT 1`);
+  const linkedStep = db.prepare(`SELECT 1 FROM board_synced_copies c JOIN board_objects target
+    ON target.board_id = c.board_id AND target.id = c.id
+    AND target.created_revision = c.revision AND target.deleted = 0
+    WHERE c.source_board_id = ? AND c.source_object_id = ? AND c.source_generation = ? LIMIT 1`);
+
+  function connectorStepObject(boardId, id) {
+    const row = id && statement.objectById.get(boardId, id);
+    if (!row || row.deleted) throw connectorStepConflict();
+    const object = JSON.parse(row.payload);
+    if (object.locked) throw new RequestError(409, 'object_locked', 'Le connecteur ou une de ses formes est verrouillé.');
+    if (boardSyncedCopies.isLinked(boardId, id, row.created_revision)) throw syncedCopyReadOnly();
+    return { object, generation: row.created_revision };
+  }
+
+  function applyConnectorStepWithinTransaction(board, userId, input) {
+    const boardId = board.id;
+    const previous = input.action === 'insert' ? undefined : connectorStepReceipts.previous(boardId, userId, input);
+    const connector = connectorStepObject(boardId, previous?.connectorId ?? input.connectorId);
+    const from = connectorStepObject(boardId, previous?.fromId ?? connector.object.fromId);
+    const to = connectorStepObject(boardId, previous?.toId ?? connector.object.toId);
+    if (input.action !== 'undo') {
+      const reason = connectorStepReason(connector.object, from.object, to.object);
+      if (reason) throw new RequestError(409, 'connector_step_incompatible', reason);
+    }
+    const endpoints = connectorStepEndpointAnchor(from.object, to.object);
+    const before = connectorStepDigest(connector.object);
+    if (previous) {
+      if (previous.connectorGeneration !== connector.generation || previous.fromGeneration !== from.generation
+        || previous.toGeneration !== to.generation || previous.endpoints !== endpoints
+        || before !== (input.action === 'undo' ? previous.after : previous.before)) throw connectorStepConflict();
+    } else if (input.observedRevision > board.revision || [connector, from, to].some(row => row.generation > input.observedRevision)
+      || connectorStepAnchor(connector.object, from.object, to.object) !== input.anchor) throw connectorStepConflict();
+
+    let operations;
+    let state;
+    if (input.action === 'undo') {
+      const step = connectorStepObject(boardId, previous.stepId);
+      const upstream = connectorStepObject(boardId, previous.upstreamId);
+      if (step.generation !== previous.stepGeneration || upstream.generation !== previous.upstreamGeneration
+        || connectorStepDigest(step.object) !== previous.stepDigest || connectorStepDigest(upstream.object) !== previous.upstreamDigest) {
+        throw connectorStepConflict();
+      }
+      const removed = JSON.stringify([previous.stepId, previous.upstreamId]);
+      if (externalStepLinks.get(removed, boardId, previous.connectorId, previous.upstreamId) || clusterComment.get(boardId, removed)
+        || linkedStep.get(boardId, previous.stepId, step.generation) || linkedStep.get(boardId, previous.upstreamId, upstream.generation)) {
+        throw connectorStepConflict();
+      }
+      operations = [
+        { id: input.requestId, kind: 'update', objectId: previous.connectorId, patch: previous.restore },
+        { id: randomUUID(), kind: 'delete', objectId: previous.upstreamId, expectedCreatedRevision: upstream.generation },
+        { id: randomUUID(), kind: 'delete', objectId: previous.stepId, expectedCreatedRevision: step.generation },
+      ];
+      state = { ...previous, action: input.action };
+    } else {
+      const stepId = randomUUID();
+      const upstreamId = randomUUID();
+      const plan = connectorStepPlan(connector.object, from.object, to.object, stepId, upstreamId);
+      operations = [
+        { id: input.requestId, kind: 'create', object: plan.step },
+        { id: randomUUID(), kind: 'create', object: plan.upstream },
+        { id: randomUUID(), kind: 'update', objectId: connector.object.id, patch: plan.redirect },
+      ];
+      state = { action: input.action, scope: input.draftScope, connectorId: connector.object.id, connectorGeneration: connector.generation,
+        fromId: from.object.id, fromGeneration: from.generation, toId: to.object.id, toGeneration: to.generation, endpoints, before,
+        after: connectorStepDigest({ ...connector.object, ...plan.redirect }), restore: plan.restore,
+        stepId, stepGeneration: board.revision + 1, stepDigest: connectorStepDigest(plan.step),
+        upstreamId, upstreamGeneration: board.revision + 2, upstreamDigest: connectorStepDigest(plan.upstream) };
+    }
+    const normalized = operations.map(operationInput);
+    const result = writeOperationBatch(board, userId, normalized, input.requestId, input.draftScope);
+    if (result.rejection) throw result.rejection;
+    const saved = connectorStepObject(boardId, state.connectorId).object;
+    if (connectorStepDigest(saved) !== (input.action === 'undo' ? state.before : state.after)) throw connectorStepConflict();
+    const receipt = { requestId: input.requestId, connectorId: state.connectorId, stepId: state.stepId,
+      lastRevision: result.revisions.at(-1) };
+    connectorStepReceipts.record(boardId, userId, input, { ...state, receipt });
+    const commits = normalized.map(({ expectedCreatedRevision, ...op }, index) => ({ op, userId, revision: result.revisions[index] }));
+    return { receipt, commits };
   }
 
   function requireNoteClusterContext(boardId, userId, sessionHash, scope, time, principal) {
@@ -3160,6 +3250,20 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       });
       if (result.rejection) throw result.rejection;
       return result;
+    },
+    connectorStep(boardId, userId, input, principal) {
+      return transaction(() => {
+        requireCurrentSession(userId, principal.sessionHash, Date.now());
+        const board = requireWriteBoardWithSso(boardId, userId, input.draftScope, principal);
+        requireReplication(board);
+        if (privateWorkshop.isActive(boardId)) {
+          throw new RequestError(409, 'connector_step_private_workshop', 'Terminez le tour privé avant de modifier cette liaison.');
+        }
+        const receipt = connectorStepReceipts.replay(boardId, userId, input);
+        if (receipt) return { receipt, commits: [] };
+        if (statement.operationById.get(boardId, userId, input.requestId, input.draftScope, input.requestId)) throw connectorStepConflict();
+        return applyConnectorStepWithinTransaction(board, userId, input);
+      });
     },
     previewNoteCluster(boardId, userId, sessionHash, input, principal) {
       return transaction(() => {
