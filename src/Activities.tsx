@@ -31,7 +31,7 @@ interface Results {
 export type Activity = Settings & {
   id: string; prompt: string; active: boolean; myResponse: { version: number; value: Value } | null; results: Results | null;
 };
-type Command = ({ action: 'start'; id: string; prompt: string } & StartSettings)
+export type ActivityCommand = ({ action: 'start'; id: string; prompt: string } & StartSettings)
   | { action: 'answer'; id: string; expectedResponseVersion: number; value: Value }
   | { action: 'close'; id: string };
 interface Snapshot { activity: Activity | null; expiresInMs?: number }
@@ -50,7 +50,7 @@ interface ActivitiesProps extends ActivityIdentity {
 }
 type ActivityPanelProps = (ActivitiesProps & { mode: 'board' }) | (ActivityIdentity & { mode: 'participant' })
   | { mode: 'audience'; scope: string };
-interface Actions { busy: boolean; write: (command: Command) => Promise<boolean> }
+interface Actions { busy: boolean; write: (command: ActivityCommand) => Promise<boolean> }
 
 const kinds: Record<Kind, string> = { scale: 'Échelle', text: 'Texte libre', words: 'Nuage de mots', rank: 'Classement', matrix: 'Matrice', quiz: 'Quiz', poll: 'Sondage' };
 const defaultScale = { minLabel: 'Pas du tout', maxLabel: 'Tout à fait', steps: 5 };
@@ -65,7 +65,7 @@ class ActivityRequestError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 
-async function requestActivities(path: string, headers: Record<string, string>, signal: AbortSignal, command?: Command): Promise<Snapshot | null> {
+async function requestActivities(path: string, headers: Record<string, string>, signal: AbortSignal, command?: ActivityCommand): Promise<Snapshot | null> {
   const response = await fetch(path, {
     cache: 'no-store', credentials: 'same-origin', redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(8_000)]),
     ...(command ? { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(command) } : { headers }),
@@ -216,7 +216,7 @@ function useActivities(path: string, header: string, scope: string, audience: bo
     };
   }, [path, header, scope, audience]);
 
-  async function write(command: Command) {
+  async function write(command: ActivityCommand) {
     const current = session.current;
     if (!current || current.signal.aborted || current.checkExpiry() || current.writing) return false;
     current.writing = true;
@@ -269,8 +269,10 @@ function ActivityLabels({ legend, item, add, labels, limit, change, remove }: {
   </fieldset>;
 }
 
-function StartActivity({ busy, write, cancel, finish }: Actions & { cancel: () => void; finish: () => void }) {
-  const [kind, setKind] = useState<Kind>('scale');
+export function StartActivity({ busy, write, cancel, finish, quizOnly = false }: Actions & {
+  cancel: () => void; finish: () => void; quizOnly?: boolean;
+}) {
+  const [kind, setKind] = useState<Kind>(quizOnly ? 'quiz' : 'scale');
   const [prompt, setPrompt] = useState('');
   const [scale, setScale] = useState(defaultScale);
   const [options, setOptions] = useState(['', '']);
@@ -322,10 +324,10 @@ function StartActivity({ busy, write, cancel, finish }: Actions & { cancel: () =
 
   return <form className="activity-form" onSubmit={start}>
     <fieldset disabled={busy}>
-      <label>Type d’activité<select autoFocus value={kind} onChange={event => { setKind(event.currentTarget.value as Kind); setError(''); }}>
+      {!quizOnly && <label>Type d’activité<select autoFocus value={kind} onChange={event => { setKind(event.currentTarget.value as Kind); setError(''); }}>
         {Object.entries(kinds).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-      </select></label>
-      <label>Question de l’activité<textarea required rows={2} maxLength={180} value={prompt} onChange={event => setPrompt(event.currentTarget.value)}/></label>
+      </select></label>}
+      <label>Question de l’activité<textarea autoFocus={quizOnly} required rows={2} maxLength={180} value={prompt} onChange={event => setPrompt(event.currentTarget.value)}/></label>
       {kind === 'scale' && <>
         <label>Libellé minimum<input required maxLength={64} value={scale.minLabel} onChange={event => setScale({ ...scale, minLabel: event.currentTarget.value })}/></label>
         <label>Libellé maximum<input required maxLength={64} value={scale.maxLabel} onChange={event => setScale({ ...scale, maxLabel: event.currentTarget.value })}/></label>
@@ -478,7 +480,7 @@ function AnswerFields({ activity, value, change }: { activity: Activity; value: 
   </ol></fieldset>;
 }
 
-function OpenActivity({ activity, facilitator, busy, write }: Actions & { activity: Activity; facilitator: boolean }) {
+export function OpenActivity({ activity, facilitator, busy, write }: Actions & { activity: Activity; facilitator: boolean }) {
   const [draft, setDraft] = useState<{ value: Value; version: number } | null>(null);
   const version = activity.myResponse?.version ?? 0;
   const value = draft?.value ?? activity.myResponse?.value ?? (activity.kind === 'rank' ? activity.settings.options.map((_, index) => index) : null);
@@ -512,7 +514,7 @@ function OpenActivity({ activity, facilitator, busy, write }: Actions & { activi
   </>;
 }
 
-function ActivityResults({ activity, results }: { activity: Activity; results: Results }) {
+export function ActivityResults({ activity, results }: { activity: Activity; results: Results }) {
   const title = useId();
   const { kind } = activity;
   const max = kind === 'poll' ? Math.max(1, results.responseCount) : Math.max(1, ...results.entries.map(entry => entry.count));

@@ -73,6 +73,11 @@ export function createPresentationSequences(db, { requireBoard, requireWriteBoar
   const oneFrame = db.prepare(`SELECT created_revision AS generation, ${parentColumn} FROM board_objects
     WHERE board_id = ? AND id = ? AND deleted = 0 AND json_extract(payload, '$.type') = 'frame'`);
   const readManifest = db.prepare('SELECT frames FROM board_presentation_sequences WHERE board_id = ?');
+  const omittedRankedFrames = db.prepare(`SELECT json_extract(rank.value, '$.id') AS id,
+      json_extract(rank.value, '$.generation') AS generation
+    FROM board_presentation_sequences AS manifest JOIN json_each(manifest.frames) AS rank
+    WHERE manifest.board_id = ? AND json_extract(rank.value, '$.omitted') = 1
+      AND json_extract(rank.value, '$.id') IN (SELECT value FROM json_each(?))`);
   const writeManifest = db.prepare(`INSERT INTO board_presentation_sequences (board_id, frames) VALUES (?, ?)
     ON CONFLICT(board_id) DO UPDATE SET frames = excluded.frames`);
   const removeManifest = db.prepare('DELETE FROM board_presentation_sequences WHERE board_id = ?');
@@ -123,6 +128,13 @@ export function createPresentationSequences(db, { requireBoard, requireWriteBoar
           !omitted && (parentId == null || parentId === id || !frameIds.has(parentId)))
           .map(({ id, generation }) => ({ id, generation }));
       }, 'DEFERRED');
+    },
+    rankedFrames(boardId, frameIds) {
+      const omitted = new Map(omittedRankedFrames.all(boardId, JSON.stringify(frameIds)).map(rank => [rank.id, rank.generation]));
+      return frameIds.map(id => {
+        const frame = oneFrame.get(boardId, id);
+        return frame && frame.parentId === null && omitted.get(id) !== frame.generation ? { id, generation: frame.generation } : null;
+      });
     },
     isLiveRootFrame(boardId, id, generation) {
       const frame = oneFrame.get(boardId, id);

@@ -6255,6 +6255,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           onHandOff={canDriveShared ? openPresentationHandOff : undefined} onCanvas={canDriveShared ? () => switchPresentationMode('canvas') : undefined}
           onVeil={canDriveShared && activeShared?.veilSupported === true ? setSharedProjectionVeil : undefined}
           comments={presentationComments}
+          quiz={activeShared && presentationCommentFrame?.type === 'frame' && presentationCommentFrame.frameParentId == null
+            ? { boardId: initialBoard.id, accountId: user.id, presentationId: activeShared.id, frameId: presentationCommentFrame.id,
+              step: activeShared.step, moderator: canEdit } : undefined}
           laserActive={tool === 'laser'} onLaser={canLaser ? () => setTool(current => current === 'laser' ? 'select' : 'laser') : undefined}/>}
       </div>
       {showBoardPanel && panel && <aside className="side-panel" aria-label={panelTitles[panel]}>
@@ -6423,7 +6426,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           onRestoreVersion={version => { setSelectedVersion(version); setDialog('restore-version'); }}/>}
         {panel === 'workshop' && !loggingOut && (BoardWorkshop ? <BoardWorkshop key={`${board.id}/${user.id}`} boardId={board.id}
           role={board.role} accountId={user.id} privateRevision={privateWorkshopRevision}
-          allowActivityAudience={allowActivityAudience && board.role === 'owner' && !board.organizationId}
+          allowActivityAudience={allowActivityAudience && board.role === 'owner'} activityAudienceOrganization={Boolean(board.organizationId)}
           draftScope={canEdit && status === 'live' ? sync.draftScope : undefined} attemptCache={activityResultAttempts}
           getCenter={getViewCenter} onInserted={onSelection}/>
           : workshopLoadError ? <p className="panel-empty" role="alert">L’atelier n’a pas pu être chargé.</p>

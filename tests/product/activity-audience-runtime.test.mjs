@@ -4,6 +4,7 @@ import { request } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { createMonAppServer } from '../../server/index.mjs';
+import { organizationSsoPolicySchema } from '../../server/organization-sso-policy.mjs';
 import { startServer, temporaryDatabase } from './support.mjs';
 
 const origin = 'https://atelier-recette.example.test:8443';
@@ -391,4 +392,245 @@ test('only the owner can advance a live audience from a closed activity to the n
   assert.deepEqual(persisted.data.activity.myResponse, { version: 1, value: 4 });
   assert.equal(persisted.data.activity.results.average, 4);
   assert.equal((await expectStatus(send(board, reader), 200)).data.revision, revision);
+});
+
+async function organizationAudienceFixture(t) {
+  const database = await temporaryDatabase();
+  const start = () => withAudienceEnvironment({ MONAPP_PUBLIC_ORIGIN: origin, MONAPP_ACTIVITY_AUDIENCE: '1' },
+    () => startServer(database.path, { secureCookies: true, staticDir: null }));
+  let app = await start();
+  t.after(async () => { try { await app?.close(); } finally { await database.close(); } });
+  const send = (path, options) => call(app.url, path, options);
+  function post(path, body, options) { return send(path, { ...options, method: 'POST', body }); }
+  function put(path, body, options) { return send(path, { ...options, method: 'PUT', body }); }
+  async function register(name) {
+    const email = `${randomUUID()}@example.test`;
+    const password = `Qa-${randomUUID()}`;
+    const response = await expectStatus(post('/api/auth/register', { name, email, password }), 201);
+    return { account: response.data.user.id, cookie: response.cookies[0].split(';', 1)[0], email, password };
+  }
+  let owner = await register('Animatrice fictive');
+  const member = await register('Membre fictif');
+  const organization = (await expectStatus(post('/api/organizations', { name: 'Organisation fictive' }, owner), 201)).data.organization.id;
+  const organizationPath = `/api/organizations/${organization}`;
+  const policy = `${organizationPath}/activity-audience-policy`;
+  const order = (await expectStatus(post(`${organizationPath}/invites`, {}, owner), 201)).data;
+  await expectStatus(post('/api/organization-invites/redeem', { token: order.token }, member), 200);
+  const spaces = [];
+  for (const name of ['Espace initial', 'Espace temporaire']) {
+    spaces.push((await expectStatus(post(`${organizationPath}/spaces`, { name }, owner), 201)).data.space.id);
+  }
+  const board = (await expectStatus(post('/api/boards', { name: 'Tableau fictif', spaceId: spaces[0] }, owner), 201)).data.board.id;
+  const boardPath = `/api/boards/${board}`;
+  const audiencePath = `${boardPath}/activities/audience`;
+  const memberInvite = (await expectStatus(post(`${boardPath}/invite`, { role: 'editor' }, owner), 201)).data;
+  await expectStatus(post('/api/invites/redeem', { token: memberInvite.token }, member), 200);
+  async function openRound(prompt) {
+    const id = randomUUID();
+    await expectStatus(post(`${boardPath}/activities`, { action: 'start', id, kind: 'quiz', prompt,
+      settings: { options: ['Correct', 'Incorrect'], correctOption: 1 } }, owner), 200);
+    return id;
+  }
+  async function closeRound(id) { return expectStatus(post(`${boardPath}/activities`, { action: 'close', id }, owner), 200); }
+  const configure = (enabled, expectedVersion, who = owner) => put(policy, { enabled, expectedVersion }, who);
+  const issue = (activityId, who = owner) => post(audiencePath, { activityId, lifetimeMinutes: 15 }, who);
+  async function join(code) {
+    const joined = await expectStatus(post(joinPath, { code }), 200);
+    return { cookie: guestCookie(joined), scope: joined.data.scope, activity: joined.data.activity };
+  }
+  async function loginAgain() {
+    const login = await expectStatus(post('/api/auth/login', { email: owner.email, password: owner.password }), 200);
+    owner = { ...owner, cookie: login.cookies[0].split(';', 1)[0] };
+    return owner;
+  }
+  function modifyFixture(work) {
+    const db = new DatabaseSync(database.path);
+    try { db.exec('PRAGMA foreign_keys = ON;'); return work(db); }
+    finally { db.close(); }
+  }
+  async function restart() { await app.close(); app = await start(); }
+  return { database, organization, organizationPath, policy, member, board, boardPath, audiencePath, spaces, send, post, put, openRound, closeRound,
+    configure, issue, join, loginAgain, modifyFixture, restart, owner: () => owner };
+}
+
+test('organization activity audience requires explicit owner policy and keeps QR guests outside the board', { timeout: 20000 }, async t => {
+  const f = await organizationAudienceFixture(t);
+  const owner = f.owner();
+  const id = await f.openRound('Question réservée à cette invitation');
+  assert.deepEqual((await expectStatus(f.send(f.policy, owner), 200)).data.policy, { enabled: false, version: 0, available: true });
+  await expectStatus(f.send(f.policy, { cookie: owner.cookie }), 403, 'activity_audience_account_changed');
+  await expectStatus(f.configure(true, 0, f.member), 403);
+  for (const requestOrigin of [null, foreignOrigin, [origin, origin]]) {
+    await expectStatus(f.configure(true, 0, { ...owner, requestOrigin }), 403, 'invalid_origin');
+  }
+  await expectStatus(f.issue(id), 404, 'activity_audience_unavailable');
+  await expectStatus(f.send(f.audiencePath, owner), 404, 'activity_audience_unavailable');
+  await expectStatus(f.configure(true, 1), 409, 'activity_audience_policy_changed');
+  const enabled = await expectStatus(f.configure(true, 0), 200);
+  assert.deepEqual(enabled.data.policy, { enabled: true, version: 1, available: true });
+  assert.deepEqual((await expectStatus(f.configure(true, 1), 200)).data, enabled.data);
+  await expectStatus(f.issue(id, f.member), 403);
+  assert.deepEqual((await expectStatus(f.send(f.audiencePath, owner), 200)).data, { audience: null });
+  const invitation = (await expectStatus(f.issue(id), 201)).data;
+  const guest = await f.join(invitation.code);
+  assert.equal(guest.activity.id, id);
+  assert.equal(guest.activity.results, null);
+  assert.equal(Object.hasOwn(guest.activity.settings, 'correctOption'), false);
+  for (const path of [f.boardPath, `${f.boardPath}/activities`, f.policy]) {
+    await expectStatus(f.send(path, guest), 401);
+  }
+  const vote = { action: 'answer', id, expectedResponseVersion: 0, value: 1 };
+  await expectStatus(f.post(roundPath, vote, guest), 200);
+  const result = await f.closeRound(id);
+  assert.equal(result.data.activity.results.correctCount, 1);
+  const closed = await expectStatus(f.send(roundPath, guest), 200);
+  assert.equal(closed.data.activity.results.responseCount, 1);
+  assert.ok(closed.etag);
+  await expectStatus(f.send(roundPath, { ...guest, ifNoneMatch: closed.etag }), 304);
+
+  const disabled = await expectStatus(f.configure(false, 1), 200);
+  assert.deepEqual(disabled.data.policy, { enabled: false, version: 2, available: true });
+  await expectStatus(f.send(roundPath, { ...guest, ifNoneMatch: closed.etag }), 401, 'activity_audience_unavailable');
+  await expectStatus(f.post(roundPath, vote, guest), 401, 'activity_audience_unavailable');
+  await expectStatus(f.post(joinPath, { code: invitation.code }, guest), 404, 'activity_audience_unavailable');
+  const audit = (await expectStatus(f.send(`${f.organizationPath}/audit`, owner), 200)).data.events;
+  assert.equal(audit.filter(event => event.type === 'organization.activity_audience.enabled').length, 1);
+  assert.ok(audit.some(event => event.type === 'organization.activity_audience.disabled'));
+  assert.ok(audit.some(event => event.type === 'board.activity_audience.issued' && event.boardId === f.board));
+  assert.equal(JSON.stringify(audit).includes(invitation.code), false);
+  assert.equal(JSON.stringify(audit).includes(guest.scope), false);
+  await expectStatus(f.configure(true, 2), 200);
+  await expectStatus(f.send(roundPath, guest), 401, 'activity_audience_unavailable');
+  const later = await f.openRound('Deuxième activité de l’organisation');
+  const next = (await expectStatus(f.issue(later), 201)).data;
+  const nextGuest = await f.join(next.code);
+  await expectStatus(f.post('/api/auth/logout', {}, owner), 200);
+  f.modifyFixture(db => {
+    assert.equal(db.prepare('SELECT count(*) AS total FROM board_activity_audiences WHERE id = ?').get(next.audience.id).total, 0);
+    assert.equal(db.prepare('SELECT count(*) AS total FROM board_activity_audience_sessions WHERE audience_id = ?').get(next.audience.id).total, 0);
+  });
+  await expectStatus(f.send(roundPath, nextGuest), 401, 'activity_audience_unavailable');
+  await expectStatus(f.post(joinPath, { code: next.code }), 404, 'activity_audience_unavailable');
+  const renewed = await f.loginAgain();
+  assert.deepEqual((await expectStatus(f.send(f.audiencePath, renewed), 200)).data, { audience: null });
+  const replacement = (await expectStatus(f.issue(later), 201)).data;
+  const durable = await f.join(replacement.code);
+  await f.restart();
+  const resumed = await expectStatus(f.send(roundPath, durable), 200);
+  assert.equal(resumed.data.activity.id, later);
+  await expectStatus(f.send(roundPath, nextGuest), 401, 'activity_audience_unavailable');
+  f.modifyFixture(db => {
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+    assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
+  });
+});
+
+test('organization activity audience retires codes on classification, placement, owner and SSO changes', { timeout: 20000 }, async t => {
+  const f = await organizationAudienceFixture(t);
+  const owner = f.owner();
+  await expectStatus(f.configure(true, 0), 200);
+  const id = await f.openRound('Activité avec règles de partage');
+  const initial = (await expectStatus(f.issue(id), 201)).data;
+  const guest = await f.join(initial.code);
+  const catalogPath = `${f.organizationPath}/classification`;
+  const labels = [{ id: 'ouvert', name: 'Ouvert', description: 'Participation permise', color: 'teal', guidelineUrl: null, restrictReplication: false },
+    { id: 'prive', name: 'Privé', description: 'Participation restreinte', color: 'red', guidelineUrl: null, restrictReplication: true }];
+  const catalog = (await expectStatus(f.put(catalogPath, { expectedVersion: 0, catalog: { labels, defaultId: 'ouvert' } }, owner), 200)).data.state;
+  await expectStatus(f.post(`${catalogPath}/publish`, { expectedVersion: catalog.version }, owner), 200);
+  await expectStatus(f.send(roundPath, guest), 401, 'activity_audience_unavailable');
+  const beforeAssignment = (await expectStatus(f.issue(id), 201)).data;
+  const taggedGuest = await f.join(beforeAssignment.code);
+  const classify = `${f.boardPath}/classification`;
+  async function assign(labelId, reason) {
+    const { data: { classification } } = await expectStatus(f.send(classify, owner), 200);
+    const { data: { draftScope } } = await expectStatus(f.send(f.boardPath, owner), 200);
+    return expectStatus(f.put(classify, { expectedVersion: classification.version, catalogVersion: classification.catalogVersion,
+      labelId, draftScope, ...(reason && { reason }) }, owner), 200);
+  }
+  await assign('prive');
+  await expectStatus(f.send(roundPath, taggedGuest), 401, 'activity_audience_unavailable');
+  await expectStatus(f.issue(id), 404, 'activity_audience_unavailable');
+  await assign('ouvert', 'Retour à la classification de recette');
+  await expectStatus(f.post(joinPath, { code: beforeAssignment.code }), 404, 'activity_audience_unavailable');
+  const beforeMove = (await expectStatus(f.issue(id), 201)).data;
+  const movingGuest = await f.join(beforeMove.code);
+  async function move(destinationSpaceId) {
+    const { data: { draftScope } } = await expectStatus(f.send(f.boardPath, owner), 200);
+    const input = { destinationSpaceId, draftScope };
+    const { data: { preview } } = await expectStatus(f.post(`${f.boardPath}/space-move/preview`, input, owner), 200);
+    const { data: moved } = await expectStatus(f.post(`${f.boardPath}/space-move`, { ...input, previewToken: preview.token }, owner), 200);
+    assert.equal(moved.changed, true);
+    assert.equal(moved.board.spaceId, destinationSpaceId);
+  }
+  await move(f.spaces[1]);
+  await move(f.spaces[0]);
+  await expectStatus(f.send(roundPath, movingGuest), 401, 'activity_audience_unavailable');
+  const beforeSso = (await expectStatus(f.issue(id), 201)).data;
+  const ssoGuest = await f.join(beforeSso.code);
+  f.modifyFixture(db => {
+    db.exec(organizationSsoPolicySchema);
+    db.prepare(`INSERT INTO organization_sso_policies(organization_id,enforced,version,issuer,profile_fingerprint,minimum_auth_time,max_auth_age_seconds)
+      VALUES (?,1,1,'https://identity.example.test',?,?,3600)`).run(f.organization, 'a'.repeat(64), 100);
+  });
+  await expectStatus(f.send(roundPath, ssoGuest), 401, 'activity_audience_unavailable');
+  await expectStatus(f.issue(id), 404, 'activity_audience_unavailable');
+  f.modifyFixture(db => db.prepare('UPDATE organization_sso_policies SET enforced = 0, version = 2 WHERE organization_id = ?').run(f.organization));
+  await f.restart();
+  await expectStatus(f.send(roundPath, ssoGuest), 401, 'activity_audience_unavailable');
+  f.modifyFixture(db => {
+    assert.equal(db.prepare('SELECT count(*) AS total FROM board_activity_audiences WHERE id = ?').get(beforeSso.audience.id).total, 0);
+    assert.equal(db.prepare('SELECT count(*) AS total FROM board_activity_audience_sessions WHERE audience_id = ?').get(beforeSso.audience.id).total, 0);
+  });
+  const beforeTransfer = (await expectStatus(f.issue(id), 201)).data;
+  const transferGuest = await f.join(beforeTransfer.code);
+  await expectStatus(f.post(`${f.boardPath}/ownership`, { userId: f.member.account }, owner), 200);
+  await expectStatus(f.send(roundPath, transferGuest), 401, 'activity_audience_unavailable');
+  await expectStatus(f.post(joinPath, { code: beforeTransfer.code }), 404, 'activity_audience_unavailable');
+  await expectStatus(f.issue(id, f.member), 201);
+});
+
+test('publishing a catalog releases retired guest seats for another organization without raising the quota', { timeout: 20_000 }, async t => {
+  const f = await organizationAudienceFixture(t);
+  const owner = f.owner();
+  const anotherOwner = f.member;
+  const otherOrganization = (await expectStatus(f.post('/api/organizations', { name: 'Autre organisation' }, anotherOwner), 201)).data.organization.id;
+  const otherPath = `/api/organizations/${otherOrganization}`;
+  const otherSpace = (await expectStatus(f.post(`${otherPath}/spaces`, { name: 'Espace indépendant' }, anotherOwner), 201)).data.space.id;
+  await expectStatus(f.put(`${otherPath}/activity-audience-policy`, { enabled: true, expectedVersion: 0 }, anotherOwner), 200);
+  await expectStatus(f.configure(true, 0), 200);
+
+  async function invitationFor(spaceId, actor, number) {
+    const board = (await expectStatus(f.post('/api/boards', { name: `Atelier ${number}`, spaceId }, actor), 201)).data.board.id;
+    const activityId = randomUUID();
+    const activities = `/api/boards/${board}/activities`;
+    await expectStatus(f.post(activities, { action: 'start', id: activityId, kind: 'text', prompt: 'Question de recette', settings: {} }, actor), 200);
+    return (await expectStatus(f.post(`${activities}/audience`, { activityId, lifetimeMinutes: 15 }, actor), 201)).data;
+  }
+
+  const firstOrganizationIds = [];
+  for (let index = 0; index < 10; index++) {
+    firstOrganizationIds.push((await invitationFor(f.spaces[0], owner, index)).audience.id);
+  }
+  const otherInvitation = await invitationFor(otherSpace, anotherOwner, 'indépendant');
+  f.modifyFixture(db => {
+    // Populate exactly ten permitted audiences at 2,000 distinct seats each.
+    const filled = db.prepare(`WITH RECURSIVE seats(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seats WHERE n < 2000)
+      INSERT INTO board_activity_audience_sessions (token_hash, audience_id, scope, participant_id)
+      SELECT lower(hex(randomblob(32))), value, lower(hex(randomblob(16))), lower(hex(randomblob(16)))
+      FROM json_each(?) CROSS JOIN seats`).run(JSON.stringify(firstOrganizationIds));
+    assert.equal(filled.changes, 20_000);
+  });
+  await expectStatus(f.post(joinPath, { code: otherInvitation.code }), 429, 'activity_audience_limit');
+
+  const catalogPath = `${f.organizationPath}/classification`;
+  const labels = [{ id: 'ouvert', name: 'Ouvert', description: 'Participation permise', color: 'teal', guidelineUrl: null }];
+  const catalog = (await expectStatus(f.put(catalogPath, { expectedVersion: 0, catalog: { labels, defaultId: 'ouvert' } }, owner), 200)).data.state;
+  await expectStatus(f.post(`${catalogPath}/publish`, { expectedVersion: catalog.version }, owner), 200);
+  const independentGuest = await f.join(otherInvitation.code);
+  assert.equal(independentGuest.activity.id, otherInvitation.audience.activityId);
+  f.modifyFixture(db => {
+    assert.equal(db.prepare('SELECT count(*) AS total FROM board_activity_audiences').get().total, 1);
+    assert.equal(db.prepare('SELECT count(*) AS total FROM board_activity_audience_sessions').get().total, 1);
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+  });
 });

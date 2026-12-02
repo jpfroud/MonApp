@@ -6,6 +6,9 @@ import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { accessRequestDecision, accessRequestRole } from './access-requests.mjs';
 import { activityAction, activityExportInput, activityHistoryQuery } from './activities.mjs';
+import { presentationQuizAction, presentationQuizQuery, presentationQuizUnavailable } from './presentation-quiz.mjs';
+import { createPresentationQuizPublisher } from './presentation-quiz-publisher.mjs';
+import { organizationActivityAudienceInput } from './organization-activity-audience.mjs';
 import { audienceAdvanceInput, audienceCodeInput, audienceCookie, audienceIssueInput, audienceRequestHash, audienceScope, createAudienceRateLimits } from './activity-audience-http.mjs';
 import { createActivityWriteQueue } from './activity-write-queue.mjs';
 import { createAuth, publicSessionId, sessionQuery } from './auth.mjs';
@@ -43,7 +46,7 @@ import { createOidc, oidcCallbackPath, oidcOptions } from './oidc.mjs';
 import { callTurnCredentials } from './call-turn.mjs';
 import { organizationSsoProfileFingerprint } from './organization-sso-proof.mjs';
 import { organizationSsoRuntimeEnabled } from './organization-sso-runtime.mjs';
-import { auditQuery } from './organization-audit.mjs';
+import { auditChangesQuery, auditQuery } from './organization-audit.mjs';
 import { discoveryReportQuery } from './organization-discovery-report.mjs';
 import { runOrganizationDiscoverySchedule } from './organization-discovery-schedule-runner.mjs';
 import { presentationFramesInput, presentationSequenceBodyLimit, presentationSequenceInput } from './presentation-sequence.mjs';
@@ -264,6 +267,10 @@ export function createMonAppServer({
   const versionCapture = dbPath === ':memory:' ? null : (versionOptions?.captureExecutor ?? createBoardVersionCaptureExecutor(dbPath));
   const auth = createAuth(store, { secureCookies, authRateLimit, clientAddress: ingress.clientAddress });
   const activityWrites = createActivityWriteQueue(store.commitActivityRequests);
+  const quizPublisher = dbPath === ':memory:' ? null : createPresentationQuizPublisher({
+    databasePath: dbPath, store: store.presentationQuizzes, queue: activityWrites,
+    report: phase => console.error('MonApp quiz publication cleanup:', phase),
+  });
   const oidc = createOidc(oidcConfig, auth, store);
   const live = createLive(store, auth, { ...versionOptions, captureExecutor: versionCapture }, ingress.allowsOrigin, allowsCalls,
     sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching);
@@ -732,10 +739,22 @@ export function createMonAppServer({
       refreshOrganizationAccess(change, user.id);
       return json(response, 200, { organization: change.organization });
     }
-    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention)(?:\/([^/]+))?$/.exec(path);
+    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy)(?:\/([^/]+))?$/.exec(path);
     if (organizationMatch) {
       const [, encodedOrg, section, target] = organizationMatch;
       const organizationId = segment(encodedOrg);
+      if (section === 'activity-audience-policy') {
+        if (target || url.search || (method !== 'GET' && method !== 'PUT')) return failNotFound();
+        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+        if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
+          throw new RequestError(403, 'activity_audience_account_changed', 'Rouvrez cette politique avec le compte actif.');
+        }
+        if (method === 'GET') return json(response, 200, { policy: store.organizationActivityAudience.read(organizationId, principal) });
+        if (audienceOrigin) requireCanonicalOrigin(request, audienceOrigin);
+        const input = organizationActivityAudienceInput(await readJson(request, false, 512));
+        requirePrincipalSession(request, principal);
+        return json(response, 200, { policy: store.organizationActivityAudience.change(organizationId, principal, input) });
+      }
       if (section === 'retention') {
         if (target ? method !== 'PUT' || url.search : method !== 'GET') return failNotFound();
         const pins = request.headersDistinct['x-monapp-account'];
@@ -829,12 +848,15 @@ export function createMonAppServer({
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
         return json(response, 200, store.organizationAudit.list(organizationId, user.id, auditQuery(url.searchParams), principal));
       }
-      if (section === 'audit' && target === 'export' && method === 'GET') {
+      if (section === 'audit' && (target === 'export' || target === 'changes') && method === 'GET') {
         const pins = request.headersDistinct['x-monapp-account'];
         if (pins?.length !== 1 || pins[0] !== user.id) {
           throw new RequestError(403, 'audit_account_changed', 'Le compte actif a changé. Rouvrez le journal d’audit.');
         }
         const principal = organizationMemberPrincipal(request, user, hash);
+        if (target === 'changes') {
+          return json(response, 200, store.organizationAudit.changes(organizationId, user.id, auditChangesQuery(url.searchParams), principal));
+        }
         const csv = store.organizationAudit.exportCsv(organizationId, user.id, auditQuery(url.searchParams, { exportFile: true }), principal);
         return response.writeHead(200, {
           'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="journal-audit.csv"',
@@ -1033,7 +1055,7 @@ export function createMonAppServer({
       return failNotFound();
     }
 
-    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|comments|comment-follows|history|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|connector-steps|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|private-workshop|access-requests|ownership|start-view|presenter-notes|presentation-sequence|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock)(?:\/([^/]+))?)?$/.exec(path);
+    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|comments|comment-follows|history|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|connector-steps|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|private-workshop|access-requests|ownership|start-view|presenter-notes|presentation-sequence|presentation-quiz|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock)(?:\/([^/]+))?)?$/.exec(path);
     if (!boardMatch) return failNotFound();
     const boardId = segment(boardMatch[1]);
     const [, , section, itemId] = boardMatch;
@@ -1789,29 +1811,59 @@ export function createMonAppServer({
         }
         break;
       }
+      case 'presentation-quiz': {
+        if (itemId || (method !== 'GET' && method !== 'POST')) break;
+        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+        if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
+          throw new RequestError(403, 'presentation_quiz_account_changed', 'Rouvrez la présentation avec le compte actif.');
+        }
+        const query = presentationQuizQuery(url.searchParams, method === 'GET');
+        function context() {
+          const current = live.presentationQuizContext(boardId, query);
+          if (!current) throw presentationQuizUnavailable();
+          return current;
+        }
+        if (method === 'GET') {
+          requirePrincipalSession(request, principal);
+          return json(response, 200, store.presentationQuizzes.read(boardId, user.id, principal, context, query));
+        }
+        limitActivity('member', user.id);
+        const action = presentationQuizAction(await readJson(request, false, 12 * 1024));
+        if (action.action === 'publish' && quizPublisher) {
+          const result = await quizPublisher.publish({ boardId, id: action.id, userId: user.id, principal,
+            readContext: context, checkSession: () => requirePrincipalSession(request, principal) });
+          return json(response, 200, result);
+        }
+        const snapshot = await activityWrites.write(() => {
+          requirePrincipalSession(request, principal);
+          return store.presentationQuizzes.change(boardId, user.id, principal, context, action);
+        });
+        if (action.action === 'abandon') quizPublisher?.warm();
+        return json(response, 200, snapshot);
+      }
       case 'activities': {
         if (itemId !== 'audience' && method !== 'POST' && method !== 'GET') break;
         const pins = request.headersDistinct['x-monapp-account'];
         if (pins?.length !== 1 || pins[0] !== user.id) {
           throw new RequestError(403, 'activity_account_changed', 'Le compte actif a changé. Rouvrez le tableau pour participer à l’activité.');
         }
+        const principal = organizationMemberPrincipal(request, user, hash);
         if (itemId === 'audience') {
           if (!audienceOrigin || url.search) return failNotFound();
-          if (method === 'GET') return json(response, 200, store.activityAudience.current(boardId, user.id));
+          if (method === 'GET') return json(response, 200, store.activityAudience.current(boardId, user.id, principal));
           if (method !== 'POST' && method !== 'PUT' && method !== 'DELETE') break;
           requireCanonicalOrigin(request, audienceOrigin);
           limitActivity('issue', user.id);
           const body = await readJson(request, false, 512);
           const invitation = await activityWrites.write(() => {
-            auth.requireSession(request);
-            if (method === 'POST') return store.activityAudience.issue(boardId, user.id, audienceIssueInput(body));
-            if (method === 'PUT') return store.activityAudience.advance(boardId, user.id, audienceAdvanceInput(body));
+            requirePrincipalSession(request, principal);
+            if (method === 'POST') return store.activityAudience.issue(boardId, user.id, audienceIssueInput(body), principal);
+            if (method === 'PUT') return store.activityAudience.advance(boardId, user.id, audienceAdvanceInput(body), principal);
             if (Object.keys(body).length !== 1) throw invalid('Identifiant d’invitation invalide.');
-            return store.activityAudience.revoke(boardId, user.id, identifier(body.id));
+            return store.activityAudience.revoke(boardId, user.id, identifier(body.id), principal);
           });
           return json(response, method === 'POST' ? 201 : 200, invitation);
         }
-        const principal = organizationMemberPrincipal(request, user, hash);
         if (method === 'GET') {
           if (itemId === 'history') return json(response, 200, store.activities.history(boardId, user.id, activityHistoryQuery(url.searchParams), principal));
           if (!itemId) return json(response, 200, store.activities.read(boardId, user.id, principal));
@@ -1980,6 +2032,7 @@ export function createMonAppServer({
     });
   });
   if (versionCapture) server.once('listening', versionCapture.warm);
+  if (quizPublisher) server.once('listening', quizPublisher.warm);
   server.once('listening', () => batchImportExecutor.warm?.());
   server.on('upgrade', (request, socket, head) => {
     try { live.upgrade(request, socket, head, requestUrl(request)); } catch (error) {
@@ -2000,6 +2053,7 @@ export function createMonAppServer({
       clearInterval(batchImportCleanup);
       batchImportLifetime.abort(new RequestError(503, 'board_batch_import_unavailable', 'La préparation de l’import est indisponible. Réessayez.'));
       transcriber.stop();
+      const quizShutdown = quizPublisher?.close();
       activityWrites.flush();
       chatHints.close();
       live.close();
@@ -2010,7 +2064,7 @@ export function createMonAppServer({
       closing = new Promise((complete, reject) => {
         server.close(async (error) => {
           try {
-            await Promise.all([discoveryShutdown, versionCaptureShutdown, keywordShutdown, batchImportShutdown]);
+            await Promise.all([discoveryShutdown, versionCaptureShutdown, keywordShutdown, batchImportShutdown, quizShutdown]);
             activityWrites.close();
             store.close();
             if (error && error.code !== 'ERR_SERVER_NOT_RUNNING') reject(error);

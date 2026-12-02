@@ -29,6 +29,8 @@ export const organizationAuditSchema = `
 const eventTypes = new Set([
   'organization.created', 'organization.invite.created', 'organization.invite.redeemed', 'organization.member.removed',
   'organization.classification.published', 'organization.discovery.changed', 'board.classification.changed',
+  'organization.activity_audience.enabled', 'organization.activity_audience.disabled',
+  'board.activity_audience.issued', 'board.activity_audience.advanced', 'board.activity_audience.revoked',
   'organization.discovery.schedule_enabled', 'organization.discovery.schedule_disabled',
   'organization.classification.automation_enabled', 'organization.classification.automation_disabled', 'board.classification.automatic_changed',
   'space.created', 'space.member.role_changed', 'space.group.role_changed', 'space.classification.default_changed',
@@ -44,6 +46,7 @@ const auditRetention = 10_000;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/u;
 const queryKeys = new Set(['limit', 'cursor', 'from', 'to', 'actor', 'type', 'affected']);
+const changesQueryKeys = new Set(['start', 'after', 'through', 'limit']);
 const filterLimit = 10;
 const auditColumns = ['id', 'type', 'actor_id', 'subject_id', 'board_id', 'space_id', 'previous_role', 'role', 'created_at'];
 const classificationColumns = [
@@ -99,6 +102,25 @@ export function auditQuery(params, { exportFile = false } = {}) {
   return { ...filters, limit: limit === null ? 50 : Number(limit), cursor: cursor?.toLowerCase() ?? null };
 }
 
+export function auditChangesQuery(params) {
+  for (const key of params.keys()) {
+    if (!changesQueryKeys.has(key)) throw invalid('Un paramètre du journal est inconnu.');
+  }
+  const start = single(params, 'start');
+  const after = single(params, 'after');
+  const through = single(params, 'through');
+  const limit = single(params, 'limit');
+  if ([start, after, through].some(value => value !== null && !uuidPattern.test(value))
+    || (limit !== null && (!/^\d{1,3}$/.test(limit) || Number(limit) < 1 || Number(limit) > 100))
+    || (through === null ? start !== null || limit !== null : (start === null) === (after === null))) {
+    throw invalid('Fenêtre de lecture du journal d’audit invalide.');
+  }
+  return {
+    start: start?.toLowerCase() ?? null, after: after?.toLowerCase() ?? null,
+    through: through?.toLowerCase() ?? null, limit: limit === null ? 50 : Number(limit),
+  };
+}
+
 const summary = ({ id, type, actor_id, subject_id, board_id, space_id, previous_role, role, created_at, classification, previous_space_id }) => ({
   id, type, actorId: actor_id, subjectId: subject_id, boardId: board_id, spaceId: space_id,
   previousRole: previous_role, role, createdAt: created_at,
@@ -127,12 +149,14 @@ function auditCsv(rows, withClassification) {
   return [`\uFEFF${header.join(',')}`, ...lines, ''].join('\r\n');
 }
 
-const selectedEvents = `SELECT ${auditColumns.join(', ')},
+const retainedEvents = `SELECT ${auditColumns.join(', ')},
   (SELECT details FROM organization_classification_audit WHERE event_id = organization_audit.id) AS classification,
   (SELECT previous_space_id FROM organization_board_move_audit WHERE event_id = organization_audit.id) AS previous_space_id
   FROM organization_audit
   WHERE organization_id = @organizationId
-  AND ordinal >= @firstRetained
+  AND ordinal >= @firstRetained`;
+
+const selectedEvents = `${retainedEvents}
   AND (@from IS NULL OR created_at >= @from)
   AND (@to IS NULL OR created_at <= @to)
   AND (@actor IS NULL OR actor_id IN (SELECT value FROM json_each(@actor)))
@@ -157,16 +181,36 @@ export function createOrganizationAudit(db, { transaction, requireOrganizationSs
     )`,
     firstRetained: 'SELECT ordinal FROM organization_audit WHERE organization_id = ? ORDER BY ordinal DESC LIMIT 1 OFFSET ?',
     before: 'SELECT ordinal FROM organization_audit WHERE organization_id = ? AND id = ?',
+    oldest: `SELECT id FROM organization_audit WHERE organization_id = ? AND ordinal >= ? ORDER BY ordinal ASC LIMIT 1`,
+    newest: `SELECT id FROM organization_audit WHERE organization_id = ? AND ordinal >= ? ORDER BY ordinal DESC LIMIT 1`,
+    changesFrom: `${retainedEvents} AND ordinal >= @lower AND ordinal <= @upper ORDER BY ordinal ASC LIMIT @limit`,
+    changesAfter: `${retainedEvents} AND ordinal > @lower AND ordinal <= @upper ORDER BY ordinal ASC LIMIT @limit`,
     latest: `${selectedEvents} ORDER BY ordinal DESC LIMIT @limit`,
     page: `${selectedEvents} AND ordinal < @ordinal ORDER BY ordinal DESC LIMIT @limit`,
   }).map(([name, sql]) => [name, db.prepare(sql)]));
 
-  function read(organizationId, userId, { cursor = null, limit, from = null, to = null, actor = [], type = [], affected = [] }, principal) {
+  function requireAuditOwner(organizationId, userId, principal) {
     const membership = statement.member.get(organizationId, userId);
     if (!membership) throw new RequestError(404, 'organization_not_found', 'Organisation introuvable.');
     if (membership.role !== 'owner') throw new RequestError(403, 'forbidden', 'Ce journal est réservé au propriétaire de l’organisation.');
     requireOrganizationSso(organizationId, userId, principal);
-    const firstRetained = statement.firstRetained.get(organizationId, auditRetention - 1)?.ordinal ?? 0;
+  }
+
+  function firstRetainedOrdinal(organizationId) {
+    return statement.firstRetained.get(organizationId, auditRetention - 1)?.ordinal ?? 0;
+  }
+
+  function checkpoint(organizationId, id, firstRetained) {
+    const position = statement.before.get(organizationId, id);
+    if (!position || position.ordinal < firstRetained) {
+      throw new RequestError(409, 'audit_checkpoint_changed', 'Choisissez une nouvelle fenêtre de lecture du journal d’audit.');
+    }
+    return position.ordinal;
+  }
+
+  function read(organizationId, userId, { cursor = null, limit, from = null, to = null, actor = [], type = [], affected = [] }, principal) {
+    requireAuditOwner(organizationId, userId, principal);
+    const firstRetained = firstRetainedOrdinal(organizationId);
     const params = {
       organizationId, limit, firstRetained,
       from: from === null ? null : `${from}T00:00:00.000Z`, to: to === null ? null : `${to}T23:59:59.999Z`,
@@ -202,6 +246,25 @@ export function createOrganizationAudit(db, { transaction, requireOrganizationSs
         const rows = read(organizationId, userId, { ...query, limit: limit + 1 }, principal);
         const events = rows.slice(0, limit).map(summary);
         return { events, nextCursor: rows.length > limit ? events.at(-1).id : null };
+      }, 'DEFERRED');
+    },
+    changes(organizationId, userId, { start, after, through, limit }, principal) {
+      return transaction(() => {
+        requireAuditOwner(organizationId, userId, principal);
+        const firstRetained = firstRetainedOrdinal(organizationId);
+        if (through === null) {
+          if (after !== null) checkpoint(organizationId, after, firstRetained);
+          const latest = statement.newest.get(organizationId, firstRetained)?.id ?? null;
+          if (after !== null) return { after, through: latest };
+          return { start: statement.oldest.get(organizationId, firstRetained)?.id ?? null, through: latest };
+        }
+        const lower = checkpoint(organizationId, start ?? after, firstRetained);
+        const upper = checkpoint(organizationId, through, firstRetained);
+        if (lower > upper) throw invalid('Les repères de la fenêtre du journal d’audit sont inversés.');
+        const range = start === null ? statement.changesAfter : statement.changesFrom;
+        const rows = range.all({ organizationId, firstRetained, lower, upper, limit: limit + 1 });
+        const events = rows.slice(0, limit).map(summary);
+        return { events, through, nextAfter: rows.length > limit ? events.at(-1).id : null };
       }, 'DEFERRED');
     },
     exportCsv(organizationId, userId, filters, principal) {

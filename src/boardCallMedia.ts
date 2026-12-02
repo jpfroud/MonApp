@@ -36,11 +36,17 @@ type CallSignalPayload = { description: CallDescription; candidate?: never } | {
 export type CallSignal = { type: 'call-signal'; callId: string; from: string } & CallSignalPayload;
 export type OutgoingCallSignal = { type: 'call-signal'; callId: string; to: string } & CallSignalPayload;
 
+export type CallInput = 'microphone' | 'camera';
+export type CallDevice = { id: string; label: string };
+
 export interface BoardCallMediaState {
   microphone: boolean;
   camera: boolean;
   display: 'off' | 'pending' | 'sharing';
   localMedia: MediaStream | null;
+  devices: Record<CallInput | 'output', CallDevice[]>;
+  selected: Record<CallInput, string>;
+  outputInventoryKnown: boolean;
   peers: (CallPeer & {
     stream: MediaStream | null;
     status: RTCPeerConnectionState;
@@ -62,12 +68,14 @@ export interface BoardCallMedia {
   acceptSignal: (signal: CallSignal) => void;
   setMicrophone: (enabled: boolean) => Promise<boolean>;
   setCamera: (enabled: boolean) => Promise<boolean>;
+  selectDevice: (source: CallInput, id: string) => Promise<boolean>;
+  refreshDevices: () => Promise<void>;
   chooseDisplay: () => Promise<boolean>;
   stopDisplay: () => void;
   dispose: () => void;
 }
 
-type Source = 'microphone' | 'camera' | 'display';
+type Source = CallInput | 'display';
 type TrackKind = 'audio' | 'video';
 type PeerLink = {
   peer: CallPeer;
@@ -90,6 +98,9 @@ const iceLimit = 48;
 const pendingLimit = 96;
 const displayGrantTimeout = 10_000;
 const sourceName = { microphone: 'le microphone', camera: 'la caméra', display: 'le partage d’écran' };
+const inputSources = ['microphone', 'camera'] as const;
+const deviceKinds = { microphone: 'audioinput', camera: 'videoinput', output: 'audiooutput' } as const;
+const deviceNames = { microphone: 'Microphone', camera: 'Caméra', output: 'Sortie audio' };
 
 function captureError(source: Source, error: unknown) {
   if (error instanceof DOMException) {
@@ -111,8 +122,13 @@ function mediaSupported() {
 export function createBoardCallMedia(options: CallMediaOptions): BoardCallMedia {
   const links = new Map<string, PeerLink>();
   const tracks: Partial<Record<Source, MediaStreamTrack>> = {};
+  const replacing: Partial<Record<CallInput, MediaStreamTrack>> = {};
   const requests = { microphone: 0, camera: 0, display: 0 };
   const pendingDevices = new Set<Source>();
+  const selected: Record<CallInput, string> = { microphone: '', camera: '' };
+  let devices: BoardCallMediaState['devices'] = { microphone: [], camera: [], output: [] };
+  let outputInventoryKnown = false;
+  let deviceListRequest = 0;
   let roster: CallRoster | undefined;
   let turn: CallTurnCredentials | undefined;
   let display: BoardCallMediaState['display'] = 'off';
@@ -131,6 +147,7 @@ export function createBoardCallMedia(options: CallMediaOptions): BoardCallMedia 
     }
     options.onChange({
       microphone: Boolean(tracks.microphone), camera: Boolean(tracks.camera), display, localMedia,
+      devices, selected: { ...selected }, outputInventoryKnown,
       peers: [...links.values()].map(link => {
         const remoteTracks = link.stream.getTracks();
         const live = (kind: TrackKind) => remoteTracks.some(track => track.kind === kind && track.readyState === 'live' && !track.muted);
@@ -168,8 +185,11 @@ export function createBoardCallMedia(options: CallMediaOptions): BoardCallMedia 
   }
 
   function schedule(link: PeerLink, task: () => Promise<void>) {
-    if (link.closed || disposed) return;
-    if (link.pending >= pendingLimit) return failLink(link);
+    if (link.closed || disposed) return Promise.resolve();
+    if (link.pending >= pendingLimit) {
+      failLink(link);
+      return Promise.resolve();
+    }
     link.pending++;
     link.queue = link.queue.then(async () => {
       try {
@@ -177,6 +197,7 @@ export function createBoardCallMedia(options: CallMediaOptions): BoardCallMedia 
       } catch { failLink(link); }
       finally { link.pending--; }
     });
+    return link.queue;
   }
 
   function send(link: PeerLink, payload: CallSignalPayload) {
@@ -192,9 +213,17 @@ export function createBoardCallMedia(options: CallMediaOptions): BoardCallMedia 
     for (const candidate of link.localIce.splice(0)) send(link, { candidate });
   }
 
-  function releaseSource(source: Source) {
+  function invalidateCapture(source: Source) {
     requests[source]++;
     pendingDevices.delete(source);
+    if (source !== 'display') {
+      replacing[source]?.stop();
+      delete replacing[source];
+    }
+  }
+
+  function releaseSource(source: Source) {
+    invalidateCapture(source);
     const track = tracks[source];
     delete tracks[source];
     if (track) {
@@ -237,6 +266,38 @@ export function createBoardCallMedia(options: CallMediaOptions): BoardCallMedia 
 
   function refreshSenders(kind: TrackKind) {
     for (const link of links.values()) schedule(link, () => applyTrack(link, kind));
+  }
+
+  async function refreshDevices() {
+    const hardware = navigator.mediaDevices;
+    if (!roster || disposed || typeof hardware?.enumerateDevices !== 'function') return;
+    const request = ++deviceListRequest;
+    let available: MediaDeviceInfo[];
+    try { available = await hardware.enumerateDevices(); }
+    catch { return; }
+    if (disposed || request !== deviceListRequest) return;
+
+    function listed(source: keyof typeof deviceKinds) {
+      const byId = new Map<string, CallDevice>();
+      for (const device of available) {
+        if (device.kind !== deviceKinds[source] || !device.deviceId || device.deviceId === 'default' || byId.has(device.deviceId)) continue;
+        const label = device.label.trim() || `${deviceNames[source]} ${byId.size + 1}`;
+        byId.set(device.deviceId, { id: device.deviceId, label });
+      }
+      return [...byId.values()];
+    }
+
+    devices = { microphone: listed('microphone'), camera: listed('camera'), output: listed('output') };
+    outputInventoryKnown = !available.some(device => device.kind === 'audiooutput' && !device.deviceId);
+    for (const source of inputSources) {
+      const hidden = available.some(device => device.kind === deviceKinds[source] && !device.deviceId);
+      if (selected[source] && !hidden && !devices[source].some(device => device.id === selected[source])) {
+        selected[source] = '';
+        endSource(source);
+        options.onError(`Le périphérique choisi pour ${sourceName[source]} est indisponible.`);
+      }
+    }
+    publish();
   }
 
   function applyTurn(next: CallTurnCredentials) {
@@ -365,50 +426,144 @@ export function createBoardCallMedia(options: CallMediaOptions): BoardCallMedia 
     });
   }
 
-  function installTrack(source: Source, stream: MediaStream, kind: TrackKind, request: number) {
+  function takeTrack(source: Source, stream: MediaStream, kind: TrackKind, request: number) {
     const track = stream.getTracks().find(item => item.kind === kind && item.readyState === 'live');
     if (!track || disposed || requests[source] !== request) {
       for (const item of stream.getTracks()) item.stop();
-      return false;
+      return;
     }
     for (const item of stream.getTracks()) if (item !== track) item.stop();
-    tracks[source] = track;
-    track.onended = () => {
-      if (tracks[source] === track) endSource(source, true);
-    };
-    return true;
+    return track;
   }
 
-  async function setDevice(source: Exclude<Source, 'display'>, enabled: boolean) {
-    if (disposed || !roster) return false;
-    if (!enabled) {
-      endSource(source);
-      return true;
+  function installTrack(source: Source, track: MediaStreamTrack) {
+    const previous = tracks[source];
+    tracks[source] = track;
+    track.onended = () => {
+      if (tracks[source] !== track) return;
+      endSource(source, true);
+      if (source !== 'display') void refreshDevices();
+    };
+    if (previous && previous !== track) {
+      previous.onended = null;
+      previous.stop();
     }
-    if (tracks[source]) return true;
-    if (pendingDevices.has(source)) return false;
-    if (source === 'camera' && display !== 'off') return false;
+  }
+
+  function inputConstraints(source: CallInput, id: string): MediaStreamConstraints {
+    const device = id ? { deviceId: { exact: id } } : {};
+    return source === 'microphone'
+      ? { audio: { ...device, echoCancellation: true, noiseSuppression: true } }
+      : { video: { ...device, width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24, max: 30 } } };
+  }
+
+  async function switchSenders(source: CallInput, kind: TrackKind, track: MediaStreamTrack, id: string, isCurrent: () => boolean) {
+    let decide!: () => void;
+    const decision = new Promise<void>(resolve => { decide = resolve; });
+    const jobs = [...links.values()].map(link => {
+      let report!: (accepted: boolean) => void;
+      const prepared = new Promise<boolean>(resolve => { report = resolve; });
+      const done = schedule(link, async () => {
+        const sender = link[kind];
+        if (!sender || !isCurrent()) return report(true);
+        let accepted = false;
+        try {
+          await sender.replaceTrack(track);
+          accepted = true;
+        } catch { /* The other senders must roll back if this one kept the old track. */ }
+        report(accepted || link.closed);
+        if (!accepted) return;
+
+        // Keep this sender's queue behind the decision so ordinary updates cannot
+        // restore the previous track before every live sender has accepted.
+        await decision;
+        if (!link.closed && !disposed && tracks[source] !== track) {
+          await sender.replaceTrack(tracks[outputSource(kind)] ?? null);
+        }
+      });
+      void done.then(() => report(true));
+      return { prepared, done };
+    });
+
+    let committed = false;
+    try {
+      const results = await Promise.all(jobs.map(job => job.prepared));
+      if (isCurrent() && track.readyState === 'live' && results.every(Boolean)) {
+        selected[source] = id;
+        delete replacing[source];
+        track.enabled = true;
+        installTrack(source, track);
+        committed = true;
+        publish();
+      } else {
+        track.stop();
+        if (isCurrent()) options.onError(`Impossible de changer le périphérique pour ${sourceName[source]}.`);
+      }
+    } finally { decide(); }
+    await Promise.all(jobs.map(job => job.done));
+    if (committed && !disposed && tracks[source] === track) refreshSenders(kind);
+    return committed;
+  }
+
+  async function captureDevice(source: CallInput, id: string, previous?: MediaStreamTrack) {
+    if (pendingDevices.has(source) || (source === 'camera' && display !== 'off')) return false;
     if (!mediaSupported() || typeof navigator.mediaDevices?.getUserMedia !== 'function') {
       options.onError(`Le navigateur ne permet pas d’activer ${sourceName[source]} ici.`);
       return false;
     }
     const request = ++requests[source];
     pendingDevices.add(source);
-    const kind = source === 'camera' ? 'video' : 'audio';
-    const constraints = kind === 'audio' ? { audio: { echoCancellation: true, noiseSuppression: true } }
-      : { video: { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24, max: 30 } } };
+    const kind = source === 'microphone' ? 'audio' : 'video';
+    const isCurrent = () => !disposed && requests[source] === request && tracks[source] === previous
+      && (source !== 'camera' || display === 'off');
+    let candidate: MediaStreamTrack | undefined;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia(constraints);
-      if (!installTrack(source, stream, kind, request)) return false;
-      refreshSenders(kind);
-      publish();
+      const stream = await navigator.mediaDevices.getUserMedia(inputConstraints(source, id));
+      candidate = takeTrack(source, stream, kind, request);
+      if (!candidate || !isCurrent()) {
+        candidate?.stop();
+        return false;
+      }
+      if (previous) {
+        candidate.enabled = false;
+        replacing[source] = candidate;
+        if (!await switchSenders(source, kind, candidate, id, isCurrent)) return false;
+      } else {
+        installTrack(source, candidate);
+        refreshSenders(kind);
+        publish();
+      }
+      void refreshDevices();
       return true;
     } catch (error) {
-      if (!disposed && requests[source] === request) options.onError(captureError(source, error));
+      if (tracks[source] !== candidate) candidate?.stop();
+      if (isCurrent()) options.onError(captureError(source, error));
       return false;
     } finally {
+      if (replacing[source] === candidate) delete replacing[source];
       if (requests[source] === request) pendingDevices.delete(source);
     }
+  }
+
+  async function setDevice(source: CallInput, enabled: boolean) {
+    if (disposed || !roster) return false;
+    if (!enabled) {
+      endSource(source);
+      return true;
+    }
+    if (tracks[source]) return true;
+    return captureDevice(source, selected[source]);
+  }
+
+  async function selectDevice(source: CallInput, id: string) {
+    if (disposed || !roster || pendingDevices.has(source) || (source === 'camera' && display === 'pending')) return false;
+    if (id === selected[source]) return true;
+    if (id && !devices[source].some(device => device.id === id)) return false;
+    const previous = tracks[source];
+    if (previous) return captureDevice(source, id, previous);
+    selected[source] = id;
+    publish();
+    return true;
   }
 
   async function chooseDisplay() {
@@ -418,16 +573,19 @@ export function createBoardCallMedia(options: CallMediaOptions): BoardCallMedia 
       return false;
     }
     const request = ++requests.display;
+    invalidateCapture('camera');
     display = 'pending';
     publish();
     try {
       // The browser picker must begin within the caller's user activation.
       const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
-      if (!installTrack('display', stream, 'video', request)) {
+      const track = takeTrack('display', stream, 'video', request);
+      if (!track) {
         if (!disposed && requests.display === request) endSource('display');
         return false;
       }
-      await tracks.display?.applyConstraints({ width: { max: 1280 }, height: { max: 720 }, frameRate: { max: 15 } }).catch(() => {});
+      installTrack('display', track);
+      await track.applyConstraints({ width: { max: 1280 }, height: { max: 720 }, frameRate: { max: 15 } }).catch(() => {});
       if (disposed || requests.display !== request) return false;
       displayTimer = setTimeout(() => {
         if (display !== 'pending' || requests.display !== request) return;
@@ -445,7 +603,7 @@ export function createBoardCallMedia(options: CallMediaOptions): BoardCallMedia 
   }
 
   return {
-    applyRoster, applyTurn, acceptSignal, chooseDisplay,
+    applyRoster, applyTurn, acceptSignal, chooseDisplay, refreshDevices, selectDevice,
     setMicrophone: enabled => setDevice('microphone', enabled),
     setCamera: enabled => setDevice('camera', enabled),
     stopDisplay: () => endSource('display'),
@@ -455,6 +613,8 @@ export function createBoardCallMedia(options: CallMediaOptions): BoardCallMedia 
       releaseSource('display');
       releaseSource('camera');
       releaseSource('microphone');
+      selected.microphone = selected.camera = '';
+      devices = { microphone: [], camera: [], output: [] };
       localMedia = null;
       for (const link of links.values()) closeLink(link);
       links.clear();

@@ -273,3 +273,100 @@ test('a temporary HTTPS invitation lets a mobile guest vote across activities un
     await database.close();
   }
 });
+
+test('an organization owner enables activity invitations and retracts the mobile guest’s access', async ({ browser }) => {
+  test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+  const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
+  const database = await temporaryDatabase();
+  let app;
+  let ownerContext;
+  let guestContext;
+  const tls = createServer({ key, cert }, (request, response) => app.server.emit('request', request, response));
+  try {
+    const listening = once(tls, 'listening');
+    tls.listen(0, '127.0.0.1');
+    await listening;
+    const origin = `https://127.0.0.1:${tls.address().port}`;
+    app = application(origin, database.path);
+    tls.on('upgrade', (request, socket, head) => app.server.emit('upgrade', request, socket, head));
+    ownerContext = await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
+    guestContext = await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true, viewport: { width: 360, height: 760 }, hasTouch: true });
+    const [owner, guest] = await Promise.all([ownerContext.newPage(), guestContext.newPage()]);
+    await registerByApi(owner, 'Animatrice d’organisation');
+    const ownerId = (await (await owner.request.get('/api/auth/me')).json()).user.id;
+    const organizationResponse = await owner.request.post('/api/organizations', { data: { name: 'Équipe de recette' } });
+    expect(organizationResponse.status()).toBe(201);
+    const organization = (await organizationResponse.json()).organization.id;
+    const orgPath = `/api/organizations/${organization}`;
+    const spaceResponse = await owner.request.post(`${orgPath}/spaces`, { data: { name: 'Espace de recette' } });
+    expect(spaceResponse.status()).toBe(201);
+    const spaceId = (await spaceResponse.json()).space.id;
+    const boardResponse = await owner.request.post('/api/boards', { data: { name: 'Atelier d’organisation', spaceId } });
+    expect(boardResponse.status()).toBe(201);
+    const boardId = (await boardResponse.json()).board.id;
+    const boardPath = `/api/boards/${boardId}`;
+    const policyPath = `${orgPath}/activity-audience-policy`;
+    const headers = { 'X-MonApp-Account': ownerId, Origin: origin };
+    const round = await owner.request.post(`${boardPath}/activities`, { headers,
+      data: { action: 'start', id: crypto.randomUUID(), kind: 'text', prompt: 'Quelle préparation vous aide ?', settings: {} } });
+    expect(round.status()).toBe(200);
+
+    await owner.goto('/');
+    await owner.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption(organization);
+    await owner.getByText('Invitations aux activités', { exact: true }).click();
+    const policy = owner.getByRole('checkbox', { name: 'Autoriser les invitations à une activité', exact: true });
+    await expect(policy).not.toBeChecked();
+    await policy.check();
+    await button(owner, 'Enregistrer la politique').click();
+    await expect(owner.getByText('Les invitations à une activité sont autorisées.', { exact: true })).toBeVisible();
+
+    await owner.goto(`/?board=${boardId}`);
+    await expect(owner.locator('#connection-status')).toContainText('En direct');
+    await button(owner, 'Atelier').click();
+    const ownerActivity = panel(owner);
+    await ownerActivity.getByText('Participation sans compte', { exact: true }).click();
+    await button(ownerActivity, 'Créer une invitation').click();
+    const qr = ownerActivity.getByRole('img', { name: 'Code QR de participation', exact: true });
+    await expect(qr).toBeVisible();
+    const link = await ownerActivity.getByRole('textbox', { name: 'Lien de participation', exact: true }).inputValue();
+    expect(new URL(link).pathname).toBe('/participer');
+    expect(new URL(link).search).toBe('');
+
+    const unrelated = [];
+    guest.on('request', request => {
+      const path = new URL(request.url()).pathname;
+      if (path.startsWith('/api/') && !path.startsWith('/api/audience/')) unrelated.push(path);
+    });
+    await guest.goto(link);
+    await expect(guest.getByRole('heading', { name: 'Participer sans compte', exact: true })).toBeVisible();
+    await button(guest, 'Rejoindre l’activité').click();
+    await expect(panel(guest).getByText('Quelle préparation vous aide ?', { exact: true })).toBeVisible();
+    await expect(guest.locator('canvas')).toHaveCount(0);
+    const answer = panel(guest).getByRole('textbox').first();
+    await answer.fill('Une revue de groupe');
+    await button(panel(guest), 'Envoyer ma réponse').click();
+    await expect(panel(guest).getByText('Votre réponse a été enregistrée.', { exact: true })).toBeVisible();
+    expect(unrelated).toEqual([]);
+    const cookies = await guestContext.cookies(origin);
+    expect(cookies.some(cookie => cookie.name === '__Host-monapp_activity' && cookie.secure && cookie.httpOnly)).toBe(true);
+    expect(cookies.some(cookie => cookie.name === 'monapp_session')).toBe(false);
+
+    const revoked = await owner.request.put(policyPath, { headers, data: { enabled: false, expectedVersion: 1 } });
+    expect(revoked.status()).toBe(200);
+    await guest.bringToFront();
+    await guest.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(panel(guest).getByText('Cette participation a expiré ou a été fermée.', { exact: true })).toBeVisible();
+    await expect(panel(guest).getByText('Quelle préparation vous aide ?', { exact: true })).toHaveCount(0);
+    await owner.bringToFront();
+    await owner.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(qr).toHaveCount(0);
+    await expect(ownerActivity.getByText('La politique, la classification ou les réglages SSO ne permettent pas d’inviter ici.', { exact: true })).toBeVisible();
+  } finally {
+    await Promise.allSettled([ownerContext?.close(), guestContext?.close()]);
+    try { await app?.close(); }
+    finally {
+      try { await new Promise(resolve => tls.close(resolve)); }
+      finally { await database.close(); }
+    }
+  }
+});

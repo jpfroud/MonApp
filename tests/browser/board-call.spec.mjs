@@ -21,10 +21,11 @@ function startCallServer(dbPath, relay = {}) {
   }
 }
 
-function probeMedia({ relayOnly = false } = {}) {
+function probeMedia({ relayOnly = false, selectableDevices = false } = {}) {
   const connections = [];
   const captures = { audio: [], video: [], display: [] };
   const requests = { audio: 0, video: 0, display: 0 };
+  const selections = { audio: [], video: [] };
   const NativeConnection = window.RTCPeerConnection;
   if (typeof NativeConnection !== 'function' || typeof MediaStream !== 'function') return;
   window.RTCPeerConnection = new Proxy(NativeConnection, {
@@ -38,10 +39,25 @@ function probeMedia({ relayOnly = false } = {}) {
 
   const devices = navigator.mediaDevices;
   const nativeGetUserMedia = devices.getUserMedia.bind(devices);
+  if (selectableDevices) devices.enumerateDevices = async () => [
+    { kind: 'audioinput', deviceId: 'recipe-mic-a', label: 'Microphone A' },
+    { kind: 'audioinput', deviceId: 'recipe-mic-b', label: 'Microphone B' },
+    { kind: 'videoinput', deviceId: 'recipe-cam-a', label: 'Caméra A' },
+    { kind: 'videoinput', deviceId: 'recipe-cam-b', label: 'Caméra B' },
+  ];
   devices.getUserMedia = async constraints => {
     if (constraints.audio) requests.audio++;
     if (constraints.video) requests.video++;
-    const stream = await nativeGetUserMedia(constraints);
+    const nativeConstraints = { ...constraints };
+    if (selectableDevices) for (const kind of ['audio', 'video']) {
+      if (typeof nativeConstraints[kind] !== 'object') continue;
+      const { deviceId, ...other } = nativeConstraints[kind];
+      selections[kind].push(deviceId?.exact ?? null);
+      // The aliases model a multi-device inventory. All capture and media
+      // transport still use Chromium's own streams and peer connections.
+      nativeConstraints[kind] = other;
+    }
+    const stream = await nativeGetUserMedia(nativeConstraints);
     for (const track of stream.getTracks()) captures[track.kind].push(track);
     return stream;
   };
@@ -74,6 +90,7 @@ function probeMedia({ relayOnly = false } = {}) {
 
   window.callProbe = {
     requests: () => ({ ...requests }),
+    selections: kind => [...selections[kind]],
     states: kind => captures[kind].map(track => track.readyState),
     connections: () => connections.map(connection => connection.connectionState),
     iceServers: () => connections.map(connection => connection.getConfiguration().iceServers),
@@ -270,8 +287,88 @@ test.describe('real browser media with synthetic sources', () => {
       }
     }
   });
-});
 
+  test('chooses local call devices without transmitting ids or restarting the peer connection', async () => {
+    const database = await temporaryDatabase();
+    const contexts = [];
+    let browser;
+    let fixture;
+    try {
+      browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream',
+        '--auto-accept-camera-and-microphone-capture', '--mute-audio'] });
+      fixture = await startCallServer(database.path);
+      async function member(name) {
+        const context = await browser.newContext({ baseURL: fixture.url });
+        contexts.push(context);
+        const page = await context.newPage();
+        await page.addInitScript(probeMedia, { selectableDevices: true });
+        return { page, email: await registerByApi(page, name) };
+      }
+      const [owner, reader] = await Promise.all([member('Camille Entrées'), member('Lou Entrées')]);
+      const messages = [];
+      owner.page.on('websocket', socket => {
+        if (new URL(socket.url()).pathname.endsWith('/live')) {
+          socket.on('framesent', ({ payload }) => { messages.push(String(payload)); });
+        }
+      });
+      const board = await createBoardByApi(owner.page, 'Périphériques de recette');
+      await grantByApi(owner.page, board, reader.email, 'viewer');
+      await Promise.all([owner.page.goto('/?board=' + board), reader.page.goto('/?board=' + board)]);
+      const [hostPanel, readerPanel] = await Promise.all([openCallPanel(owner.page), openCallPanel(reader.page)]);
+      await hostPanel.getByRole('button', { name: 'Ouvrir un appel', exact: true }).click();
+      await readerPanel.getByRole('button', { name: 'Rejoindre l’appel', exact: true }).click();
+
+      const disclosure = hostPanel.locator('summary').filter({ hasText: 'Périphériques' });
+      await disclosure.press('Enter');
+      const micro = hostPanel.getByRole('combobox', { name: 'Microphone', exact: true });
+      const camera = hostPanel.getByRole('combobox', { name: 'Caméra', exact: true });
+      const toggleMicro = hostPanel.getByRole('button', { name: 'Micro', exact: true });
+      const toggleCamera = hostPanel.getByRole('button', { name: 'Caméra', exact: true });
+      await micro.selectOption('recipe-mic-b');
+      await camera.selectOption('recipe-cam-a');
+      await expect(micro).toHaveValue('recipe-mic-b');
+      await expect(toggleMicro).toHaveAttribute('aria-pressed', 'false');
+      expect(await owner.page.evaluate(() => window.callProbe.requests())).toEqual({ audio: 0, video: 0, display: 0 });
+
+      await toggleMicro.click();
+      await expect(toggleMicro).toHaveAttribute('aria-pressed', 'true');
+      await expect.poll(() => owner.page.evaluate(() => window.callProbe.selections('audio'))).toEqual(['recipe-mic-b']);
+      await expect.poll(() => reader.page.evaluate(async () => (await window.callProbe.received()).audioBytes),
+        { timeout: 15_000 }).toBeGreaterThan(0);
+      await micro.selectOption('recipe-mic-a');
+      await expect(micro).toHaveValue('recipe-mic-a');
+      await expect.poll(() => owner.page.evaluate(() => window.callProbe.states('audio'))).toEqual(['ended', 'live']);
+      expect(await owner.page.evaluate(() => window.callProbe.selections('audio'))).toEqual(['recipe-mic-b', 'recipe-mic-a']);
+      expect(await owner.page.evaluate(() => window.callProbe.connections())).toEqual(['connected']);
+
+      await toggleCamera.click();
+      await expect(toggleCamera).toHaveAttribute('aria-pressed', 'true');
+      await hostPanel.getByRole('button', { name: 'Partager l’écran', exact: true }).click();
+      const stop = hostPanel.getByRole('button', { name: 'Arrêter le partage', exact: true });
+      await expect(stop).toHaveAttribute('aria-pressed', 'true');
+      await camera.selectOption('recipe-cam-b');
+      await expect(camera).toHaveValue('recipe-cam-b');
+      expect(await owner.page.evaluate(() => window.callProbe.selections('video'))).toEqual(['recipe-cam-a']);
+      await stop.click();
+      await expect(toggleCamera).toHaveAttribute('aria-pressed', 'false');
+      await toggleCamera.click();
+      await expect(toggleCamera).toHaveAttribute('aria-pressed', 'true');
+      expect(await owner.page.evaluate(() => window.callProbe.selections('video'))).toEqual(['recipe-cam-a', 'recipe-cam-b']);
+
+      await hostPanel.getByRole('button', { name: 'Quitter l’appel', exact: true }).click();
+      await expect(hostPanel.getByRole('button', { name: 'Ouvrir un appel', exact: true })).toBeVisible();
+      expect(await owner.page.evaluate(() => window.callProbe.states('audio'))).toEqual(['ended', 'ended']);
+      expect(messages.some(message => message.includes('call-signal'))).toBe(true);
+      expect(messages.some(message => message.includes('recipe-mic-') || message.includes('recipe-cam-'))).toBe(false);
+    } finally {
+      try { await Promise.all(contexts.map(context => context.close())); }
+      finally {
+        try { await Promise.all([browser?.close(), fixture?.close()]); }
+        finally { await database.close(); }
+      }
+    }
+  });
+});
 
 test('a configured application passes participant-specific TURN settings to real browser peers', async ({ browser }) => {
   const database = await temporaryDatabase();

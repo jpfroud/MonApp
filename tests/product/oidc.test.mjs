@@ -1920,6 +1920,43 @@ test('explicit organization SSO runtime restarts without a test bypass and requi
   expectPrivateDenial(await h.call(renewed, boardPath, { accountId: h.outsider.id }), 403, 'board_account_changed');
 });
 
+test('a pinned audit window rechecks fresh organization proof before resolving either checkpoint', { timeout: 20_000 }, async t => {
+  const h = await protectedSharingFixture(t);
+  const { f, owner, passwordOwner, organizationPath, outsider } = h;
+  await f.restart({ MONAPP_ORGANIZATION_SSO_RUNTIME: '1' });
+  const path = organizationPath + '/audit/changes';
+  const opening = await h.call(owner, path);
+  assert.equal(opening.status, 200);
+  assert.equal(opening.cache, 'no-store');
+  const { start, through } = opening.data;
+  assert.ok(start && through && start !== through);
+  const page = path + '?' + new URLSearchParams({ start, through, limit: 1 });
+  const invalid = path + '?' + new URLSearchParams({ start: randomUUID(), through });
+  const first = await h.call(owner, page, { binary: true });
+  assert.equal(first.status, 200);
+  const nextAfter = JSON.parse(first.bytes).nextAfter;
+  assert.equal(nextAfter, start);
+  const next = path + '?' + new URLSearchParams({ after: nextAfter, through });
+  expectPrivateDenial(await h.call(passwordOwner, page), 403, 'organization_sso_required');
+  expectPrivateDenial(await h.call(passwordOwner, invalid), 403, 'organization_sso_required');
+  expectPrivateDenial(await h.call(owner, invalid, { accountId: outsider.id }), 403, 'audit_account_changed');
+  expectPrivateDenial(await h.call(owner, invalid, { accountId: [owner.id, owner.id] }), 403, 'audit_account_changed');
+  expectPrivateDenial(await h.call(owner, invalid, { accountId: undefined }), 403, 'audit_account_changed');
+
+  f.advance((h.maxAge + 1) * 1000);
+  expectPrivateDenial(await h.call(owner, next), 403, 'organization_sso_required');
+  expectPrivateDenial(await h.call(owner, invalid), 403, 'organization_sso_required');
+  const renewed = await h.verify(passwordOwner);
+  const replay = await h.call(renewed, page, { binary: true });
+  assert.equal(replay.status, 200);
+  assert.deepEqual(replay.bytes, first.bytes);
+  const remainder = await h.call(renewed, next);
+  assert.equal(remainder.status, 200);
+  assert.equal(remainder.data.through, through);
+  assert.equal(remainder.data.nextAfter, null);
+  expectPrivateDenial(await h.call(renewed, invalid), 409, 'audit_checkpoint_changed');
+});
+
 test('organization retention rechecks current SSO before changing an archive hold', { timeout: 20_000 }, async t => {
   const h = await protectedSharingFixture(t, {
     beforeEnforcement: async ({ call, owner, boardPath }) => {
@@ -4133,4 +4170,44 @@ test('SSO version note restore revalidates exact replay after the request header
   const later = writes(renewed, { kind: 'update', objectId: note.id, patch: { text: 'Édition suivante' } });
   await observed.waitForFrame(contains(later));
   assert.equal(observed.frames.filter(contains(operationId)).length, 1);
+});
+
+test('presentation quiz checks current organization proofs for participants and the independent host', { timeout: 20_000 }, async t => {
+  const h = await protectedSharingFixture(t);
+  const { f, owner, passwordOwner, outsider, boardPath } = h;
+  let viewer = await activityParticipant(h, 'viewer');
+  const passwordViewer = await h.passwordSession(viewer);
+  const sender = await contributionSocket(h, owner);
+  const frames = await workshopFrames(sender, ['Quiz de préparation', 'Quiz de décision', 'Résultats']);
+  sender.socket.send(JSON.stringify({ type: 'shared-presentation-start', draftScope: sender.snapshot.draftScope }));
+  const state = (await sender.waitForFrame(event => event.type === 'shared-presentation' && event.presentation?.step === 0)).presentation;
+  const path = `${boardPath}/presentation-quiz?${new URLSearchParams({ presentation: state.id, frame: state.frameId, step: String(state.step) })}`;
+  const id = randomUUID();
+  const prepare = { action: 'create', id, frames: frames.slice(0, 2).map(frame => frame.frameId), finalFrame: frames[2].frameId };
+  expectPrivateDenial(await h.call(passwordOwner, path, { method: 'POST', body: prepare }), 403, 'organization_sso_required');
+  expectPrivateDenial(await h.call(outsider, path), 404, 'board_not_found');
+  expectPrivateDenial(await h.call(owner, path, { accountId: viewer.id }), 403, 'presentation_quiz_account_changed');
+  expectPrivateDenial(await h.call(owner, path, { accountId: undefined }), 403, 'presentation_quiz_account_changed');
+  assert.equal((await h.post(owner, path, prepare, 200)).run.id, id);
+  const activity = { action: 'start', id: randomUUID(), kind: 'quiz', prompt: 'Question protégée',
+    settings: { options: ['A', 'B'], correctOption: 1 } };
+  await h.post(owner, path, { action: 'open', id, activity }, 200);
+  const join = { action: 'join', id };
+  expectPrivateDenial(await h.call(passwordViewer, path), 403, 'organization_sso_required');
+  expectPrivateDenial(await h.call(passwordViewer, path, { method: 'POST', body: join }), 403, 'organization_sso_required');
+  assert.equal((await h.call(viewer, path)).data.frame.consent, 'available');
+  const rejected = await h.call(viewer, path, { method: 'POST', body: join, beforeBody() {
+    f.executeFixtureSql('DELETE FROM session_oidc_proofs WHERE token_hash = ?', f.fixtureSessionHash(viewer.cookie));
+  } });
+  expectPrivateDenial(rejected, 403, 'organization_sso_required');
+  assert.equal((await h.call(viewer, '/api/auth/me')).status, 200);
+  viewer = await h.verify(viewer);
+  assert.equal((await h.call(viewer, path)).data.frame.consent, 'available');
+  assert.equal((await h.post(viewer, path, join, 200)).frame.consent, 'joined');
+
+  f.executeFixtureSql('DELETE FROM session_oidc_proofs WHERE token_hash = ?', f.fixtureSessionHash(owner.cookie));
+  const hidden = await h.call(viewer, path);
+  assert.equal(hidden.status, 409);
+  assert.equal(hidden.data.code, 'presentation_quiz_changed');
+  assert.equal(Object.hasOwn(hidden.data, 'frame'), false);
 });

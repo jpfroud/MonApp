@@ -447,11 +447,12 @@ export function createActivities(db, requireBoard, transaction) {
     } };
   }
 
-  function open(boardId, userId, current, input) {
+  function open(boardId, userId, current, input, allowExisting = true) {
     const { correctOption = null, ...publicSettings } = input.settings;
     const settings = JSON.stringify(publicSettings);
     const previous = byId.get(boardId, input.id);
     if (previous) {
+      if (!allowExisting) throw usedActivityId();
       if (previous.quiz_started_by !== null && previous.quiz_started_by !== userId) throw usedActivityId();
       if (previous.kind !== input.kind || previous.prompt !== input.prompt || previous.settings !== settings || previous.correct_option !== correctOption) {
         throw usedActivityId();
@@ -460,6 +461,7 @@ export function createActivities(db, requireBoard, transaction) {
     }
     const retired = discarded.get(boardId, input.id);
     if (retired) {
+      if (!allowExisting) throw usedActivityId();
       if (retired.quiz_started_by !== null && retired.quiz_started_by !== userId) throw usedActivityId();
       if (retired.opening_hash !== openingHash(input.kind, input.prompt, settings, correctOption)) throw usedActivityId();
       return;
@@ -485,6 +487,14 @@ export function createActivities(db, requireBoard, transaction) {
   }
 
   return {
+    startPresentationQuiz(boardId, userId, input, replay) {
+      if (!db.isTransaction) throw new Error('Presentation quiz requires an activity transaction.');
+      open(boardId, userId, latest.get(boardId), input, replay);
+    },
+    readPresentationRound(boardId, activityId, userId) {
+      const round = byRound.get(boardId, activityId);
+      return state(boardId, userId, round?.kind === 'quiz' ? round : undefined, members);
+    },
     closedResult(boardId, activityId) {
       const row = forExport.get(boardId, activityId);
       if (!row) throw changedActivity();

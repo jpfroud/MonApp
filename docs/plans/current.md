@@ -223,3 +223,11 @@ Le build de discussion a passé 136 tests Node et 199 variantes navigateur dans 
 La table des cartes, le fond et la grille sont vérifiés sur les trois moteurs après reprise des sélecteurs. Sur ce même build, 120 éditeurs de protocole ont acquitté 289 440 éditions en vingt minutes. Le p95 d’acquittement est de 117,4 ms. Le test avec une page Chromium accélérée et 119 clients de protocole donne 16,8 ms au p95 entre dessins. La recette à plusieurs postes et le déploiement partagé restent à effectuer. [Charge mixte](../../.local/recette-charge-table-cartes-mixte-120-1200.json) · [Chromium accéléré](../../.local/recette-navigateur-table-cartes-gpu-120-60.json)
 
 La matrice installable a passé 239 cas distincts en combinant son premier passage et la reprise des six cas WebKit de simulation réseau. Dix variantes sont écartées comme prévu dans Firefox et WebKit pour les scénarios propres à Chromium. Le lot des activités a passé les trois moteurs et le banc de 120 comptes. Vérifier les blocs de code et documents sur les builds figés et préparer un paquet de secours qui comprend les nouveaux formats avant toute écriture partagée. [Recette](../quality/product-recipe.md) · [Charge des activités](../../.local/recette-charge-activites-120.json)
+
+## Classement des quiz en préparation
+
+Le paquet T275 ajoute un classement opt-in pour les membres d’une présentation commune et des résultats publiés par un éditeur. Les tests de droits, de persistance et de pagination sont écrits. La validation de la compilation, du navigateur, du retour de version et de la capacité reste à effectuer sur le paquet C. [Plan](../../specs/002-classement-quiz-presentation/plan.md)
+
+## Activités d’organisation par invitation en préparation
+
+Le paquet T277 réutilise la participation sans compte pour les activités des tableaux d’organisation après autorisation de leur propriétaire. La classification, le SSO et la session émettrice sont relus pour l’admission, la lecture et le bulletin. Les parcours sécurisés et le retour de version sont écrits et attendent leur créneau de recette. [Plan](../../specs/003-audience-activites-organisation/plan.md)

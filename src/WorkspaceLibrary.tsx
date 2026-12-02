@@ -4,6 +4,7 @@ import { SpaceGroupGrants } from './BoardGroupGrants';
 import DirectoryGroups from './DirectoryGroups';
 import { getApiError } from './model';
 import type { ClassificationAudit } from './board-classification';
+import OrganizationActivityAudience from './OrganizationActivityAudience';
 import OrganizationClassification from './OrganizationClassification';
 import OrganizationClassificationAutomation from './OrganizationClassificationAutomation';
 import OrganizationDiscovery from './OrganizationDiscovery';
@@ -57,6 +58,11 @@ const auditLabels: Record<string, string> = {
   'organization.invite.redeemed': 'Membre ajouté à l’organisation',
   'organization.member.removed': 'Membre retiré de l’organisation',
   'organization.classification.published': 'Catalogue de classification publié',
+  'organization.activity_audience.enabled': 'Invitations aux activités autorisées',
+  'organization.activity_audience.disabled': 'Invitations aux activités désactivées',
+  'board.activity_audience.issued': 'Invitation à une activité ouverte',
+  'board.activity_audience.advanced': 'Invitation passée à l’activité suivante',
+  'board.activity_audience.revoked': 'Invitation à une activité retirée',
   'organization.discovery.changed': 'Règles de détection modifiées',
   'organization.discovery.schedule_enabled': 'Analyses périodiques activées',
   'organization.discovery.schedule_disabled': 'Analyses périodiques désactivées',
@@ -577,6 +583,7 @@ function OrganizationPanel({ organization, accountId, selectedSpaceId, onSelectS
       <DirectoryGroups organizationId={organization.id} accountId={accountId}/>
       <OrganizationSsoPreflight key={`${accountId}:${organization.id}`}
         path={`${path}/sso/preflight`} request={organizationSettingsRequest} onVerifyIdentity={onVerifyIdentity}/>
+      <OrganizationActivityAudience key={`audience:${accountId}:${organization.id}`} path={`${path}/activity-audience-policy`} request={organizationSettingsRequest}/>
       <OrganizationClassification key={`classification:${accountId}`} path={`${path}/classification`} onPublished={() => {
         setCatalogRevision(value => value + 1);
         onClassificationPublished?.();

@@ -147,6 +147,12 @@ test('the browser requires fresh proof on an explicitly enabled SSO runtime', as
     await expect(canvas).toHaveCount(0);
     expect(boardSockets).toHaveLength(0);
 
+    const auditPath = '/api/organizations/' + organization.id + '/audit/changes';
+    const deniedAudit = await browserContext.request.get(auditPath, { headers: pin });
+    expect(deniedAudit.status()).toBe(403);
+    expect(deniedAudit.headers()['cache-control']).toBe('no-store');
+    expect(await deniedAudit.json()).toMatchObject({ code: 'organization_sso_required' });
+
     const session = (await browserContext.cookies(origin)).find(cookie => cookie.name === 'monapp_session');
     expect(Boolean(session)).toBe(true);
     const endpoint = new URL(livePath, origin);
@@ -174,6 +180,18 @@ test('the browser requires fresh proof on an explicitly enabled SSO runtime', as
     const verifiedSession = (await browserContext.cookies(origin)).find(cookie => cookie.name === 'monapp_session');
     expect(verifiedSession).toBeDefined();
     expect(verifiedSession.value === session.value).toBe(false);
+    const auditWindow = await browserContext.request.get(auditPath, { headers: pin });
+    expect(auditWindow.status()).toBe(200);
+    expect(auditWindow.headers()['cache-control']).toBe('no-store');
+    const { start, through } = await auditWindow.json();
+    const auditPage = auditPath + '?' + new URLSearchParams({ start, through });
+    const readAudit = await browserContext.request.get(auditPage, { headers: pin });
+    expect(readAudit.status()).toBe(200);
+    const audit = await readAudit.json();
+    expect(audit.events.map(event => event.type)).toEqual(['organization.created', 'space.created', 'board.created']);
+    expect(audit.events.at(-1)).toMatchObject({ id: through, boardId: board.id });
+    expect(audit.nextAfter).toBeNull();
+
     peer = connectBoard(origin, board.id, verifiedSession.name + '=' + verifiedSession.value, [['account', owner.id]]);
     await peer.open;
     const snapshot = await peer.next(message => message.type === 'snapshot');

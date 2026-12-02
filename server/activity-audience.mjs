@@ -69,16 +69,21 @@ const expiresAt = row => new Date(row.expires_at).toISOString();
 const summary = row => ({ id: row.id, activityId: row.activity_id, expiresAt: expiresAt(row) });
 const remainingSeconds = (row, time) => Math.floor((row.expires_at - time) / 1000);
 
-export function createActivityAudience(db, { transaction, requireBoard, activities, now = Date.now }) {
-  const personal = `NOT EXISTS (SELECT 1 FROM organization_boards o WHERE o.board_id = b.id)
-    AND NOT EXISTS (SELECT 1 FROM scim_directory_users d WHERE d.user_id = b.owner_id AND d.active = 0)`;
+export function createActivityAudience(db, { transaction, requireBoard, organization, activities, recordBoardEvent, now = Date.now }) {
+  const activeOwner = 'NOT EXISTS (SELECT 1 FROM scim_directory_users d WHERE d.user_id = b.owner_id AND d.active = 0)';
+  const scopeColumns = 'b.id AS board_id, b.owner_id, placement.organization_id, placement.space_id';
+  const grantColumns = `a.id, a.activity_id, a.expires_at, ${scopeColumns},
+    guard.organization_id AS guard_organization_id, guard.sponsor_session_hash, guard.basis AS guard_basis`;
   const activeBoard = `FROM board_activity_audiences a JOIN boards b
-    ON b.id = a.board_id AND b.owner_id = a.owner_id AND b.archived = 0 AND ${personal}`;
+    ON b.id = a.board_id AND b.owner_id = a.owner_id AND b.archived = 0 AND ${activeOwner}
+    LEFT JOIN organization_boards placement ON placement.board_id = b.id
+    LEFT JOIN board_activity_audience_organization guard ON guard.audience_id = a.id`;
   const statement = Object.fromEntries(Object.entries({
-    eligible: `SELECT 1 FROM boards b WHERE b.id = ? AND b.owner_id = ? AND b.archived = 0 AND ${personal}`,
-    current: 'SELECT id, activity_id, expires_at FROM board_activity_audiences WHERE board_id = ? AND expires_at > ?',
-    byCode: `SELECT a.id, a.board_id, a.activity_id, a.expires_at ${activeBoard} WHERE a.code_hash = ? AND a.expires_at > ?`,
-    session: `SELECT a.id, a.board_id, a.activity_id, a.expires_at, s.scope, s.participant_id ${activeBoard}
+    eligible: `SELECT ${scopeColumns} FROM boards b LEFT JOIN organization_boards placement ON placement.board_id = b.id
+      WHERE b.id = ? AND b.owner_id = ? AND b.archived = 0 AND ${activeOwner}`,
+    current: `SELECT ${grantColumns} ${activeBoard} WHERE a.board_id = ? AND a.expires_at > ?`,
+    byCode: `SELECT ${grantColumns} ${activeBoard} WHERE a.code_hash = ? AND a.expires_at > ?`,
+    session: `SELECT ${grantColumns}, s.scope, s.participant_id ${activeBoard}
       JOIN board_activity_audience_sessions s ON s.audience_id = a.id WHERE s.token_hash = ? AND a.expires_at > ?`,
     storedSession: 'SELECT 1 FROM board_activity_audience_sessions WHERE token_hash = ?',
     insert: `INSERT INTO board_activity_audiences (id, board_id, activity_id, owner_id, code_hash, created_at, expires_at)
@@ -97,18 +102,25 @@ export function createActivityAudience(db, { transaction, requireBoard, activiti
     countSeats: 'SELECT count(*) AS total FROM board_activity_audience_sessions WHERE audience_id = ?',
   }).map(([name, sql]) => [name, db.prepare(sql)]));
 
-  function authorizeOwner(boardId, ownerId) {
-    const board = requireBoard(boardId, ownerId, role => role === 'owner');
-    if (board.owner_id !== ownerId || !statement.eligible.get(boardId, ownerId)) throw notAvailable();
+  function ownerContext(boardId, ownerId, principal, time) {
+    requireBoard(boardId, ownerId, role => role === 'owner', principal);
+    const board = statement.eligible.get(boardId, ownerId);
+    if (!board) throw notAvailable();
+    const guard = board.organization_id ? organization.basis(board, principal?.sessionHash, time) : null;
+    return { organizationId: board.organization_id, guard, available: !board.organization_id || guard !== null };
+  }
+
+  function allowed(row, time) {
+    return row && organization.eligible(row, time) ? row : undefined;
   }
 
   function current(boardId, time) {
-    const row = statement.current.get(boardId, time);
+    const row = allowed(statement.current.get(boardId, time), time);
     return { audience: row ? summary(row) : null };
   }
 
   function session(sessionHash, time) {
-    return sessionHash ? statement.session.get(sessionHash, time) : undefined;
+    return sessionHash ? allowed(statement.session.get(sessionHash, time), time) : undefined;
   }
 
   function pinned(sessionHash, scope, time) {
@@ -121,13 +133,15 @@ export function createActivityAudience(db, { transaction, requireBoard, activiti
   }
 
   return {
-    current(boardId, ownerId) {
+    current(boardId, ownerId, principal) {
       return transaction(() => {
-        authorizeOwner(boardId, ownerId);
-        return current(boardId, now());
+        const time = now();
+        const context = ownerContext(boardId, ownerId, principal, time);
+        if (!context.available) throw notAvailable();
+        return current(boardId, time);
       }, 'DEFERRED');
     },
-    issue(boardId, ownerId, input) {
+    issue(boardId, ownerId, input, principal) {
       const { activityId, lifetimeMinutes } = requireRecord(input);
       if (typeof activityId !== 'string' || !uuidPattern.test(activityId) ||
         !Number.isSafeInteger(lifetimeMinutes) || lifetimeMinutes < 5 || lifetimeMinutes > 60) {
@@ -135,47 +149,59 @@ export function createActivityAudience(db, { transaction, requireBoard, activiti
       }
       const activityKey = activityId.toLowerCase();
       return transaction(() => {
-        authorizeOwner(boardId, ownerId);
         const time = now();
+        const context = ownerContext(boardId, ownerId, principal, time);
+        if (!context.available) throw notAvailable();
         if (!activities.audienceOpen(boardId, activityKey)) {
           throw new RequestError(409, 'activity_closed', 'Ouvrez l’activité avant d’inviter des participants.');
         }
-        if (statement.current.get(boardId, time)) {
+        const previous = statement.current.get(boardId, time);
+        if (allowed(previous, time)) {
           throw new RequestError(409, 'activity_audience_exists', 'Ce tableau a déjà un code de participation actif.');
         }
+        if (previous) statement.deleteGrant.run(boardId, previous.id);
         statement.deleteExpiredBoardGrant.run(boardId, time);
         if (statement.countGrants.get().total >= audienceLimit) {
           statement.prune.run(time);
           if (statement.countGrants.get().total >= audienceLimit) throw atCapacity();
         }
         const id = randomUUID();
-        const expires = time + lifetimeMinutes * minute;
+        const requestedExpiry = time + lifetimeMinutes * minute;
+        const expires = Math.min(requestedExpiry, context.guard?.sessionExpiresAt ?? requestedExpiry);
+        if (expires - time < 1000) throw notAvailable();
         for (let attempt = 0; attempt < 8; attempt++) {
           const code = freshCode();
           if (statement.insert.run(id, boardId, activityKey, ownerId, digest('code', code), time, expires).changes) {
+            if (context.guard) {
+              organization.bind(id, context.organizationId, principal.sessionHash, context.guard.tag);
+              recordBoardEvent(boardId, 'board.activity_audience.issued', ownerId);
+            }
             return { audience: summary({ id, activity_id: activityKey, expires_at: expires }), code };
           }
         }
         throw new RequestError(503, 'activity_audience_busy', 'La création du code est momentanément indisponible.');
       });
     },
-    revoke(boardId, ownerId, id) {
+    revoke(boardId, ownerId, id, principal) {
       if (typeof id !== 'string' || !uuidPattern.test(id)) throw invalid('Identifiant de participation invalide.');
       return transaction(() => {
-        authorizeOwner(boardId, ownerId);
-        statement.deleteGrant.run(boardId, id.toLowerCase());
-        return current(boardId, now());
+        const time = now();
+        const context = ownerContext(boardId, ownerId, principal, time);
+        const removed = statement.deleteGrant.run(boardId, id.toLowerCase()).changes > 0;
+        if (removed && context.organizationId) recordBoardEvent(boardId, 'board.activity_audience.revoked', ownerId);
+        return current(boardId, time);
       });
     },
-    advance(boardId, ownerId, input) {
+    advance(boardId, ownerId, input, principal) {
       const { id, expectedActivityId, activityId } = requireRecord(input);
       if ([id, expectedActivityId, activityId].some(value => typeof value !== 'string' || !uuidPattern.test(value))) {
         throw invalid('Invitation ou activité invalide.');
       }
       return transaction(() => {
-        authorizeOwner(boardId, ownerId);
         const time = now();
-        const previous = statement.current.get(boardId, time);
+        const context = ownerContext(boardId, ownerId, principal, time);
+        if (!context.available) throw notAvailable();
+        const previous = allowed(statement.current.get(boardId, time), time);
         if (previous?.id !== id) throw inviteChanged();
         if (previous.activity_id === activityId) return { audience: summary(previous) };
         if (previous.activity_id !== expectedActivityId) throw inviteChanged();
@@ -183,6 +209,7 @@ export function createActivityAudience(db, { transaction, requireBoard, activiti
           throw new RequestError(409, 'activity_changed', 'Clôturez l’activité précédente et ouvrez celle à partager.');
         }
         statement.advanceGrant.run(activityId, boardId, id);
+        if (context.organizationId) recordBoardEvent(boardId, 'board.activity_audience.advanced', ownerId);
         return current(boardId, time);
       });
     },
@@ -190,7 +217,7 @@ export function createActivityAudience(db, { transaction, requireBoard, activiti
       const hash = digest('code', codeInput(value));
       return transaction(() => {
         const time = now();
-        const audience = statement.byCode.get(hash, time);
+        const audience = allowed(statement.byCode.get(hash, time), time);
         if (!audience) throw notAvailable();
         const maxAgeSeconds = remainingSeconds(audience, time);
         const previous = session(previousSessionHash, time);

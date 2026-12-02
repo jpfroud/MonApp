@@ -80,6 +80,7 @@
 - [x] T078 Provisionner des groupes SCIM et leurs membres directs. Vérifier la découverte, les mises à jour, le cloisonnement d’annuaire et l’absence de modification partielle après une référence invalide.
 - [x] T079 Attribuer un accès de tableau d’organisation à un groupe d’annuaire. Vérifier les droits directs simultanés, la révocation en cours d’édition, les portées de brouillon et la remise en service d’un tableau archivé.
 - [x] T080 Filtrer le journal d’audit par dates UTC, acteur, action et objet concerné. Exporter le même périmètre en CSV et vérifier les droits, le cloisonnement, la pagination et les octets téléchargés.
+- [ ] Lecture incrémentale de l’audit d’organisation. Recetter la page bornée, les refus à chaque lecture, la purge réelle, l’ancienne sauvegarde et l’aller-retour avec T269. Le code et les scénarios sont préparés dans le candidat local.
 - [x] T081 Exporter le texte du tableau ou d’une sélection en CSV, y compris le contenu des cadres sélectionnés. Vérifier la lisibilité des formats riches et la protection des cellules tableur.
 - [x] T082 Exiger une phrase secrète sur un lien visiteur choisi par le propriétaire. Vérifier le défi, le stockage, la révocation, la reprise et le comportement d’un paquet antérieur.
 - [x] T083 Insérer les résultats agrégés d’une activité clôturée sous forme de grilles ou de notes. Vérifier les droits, l’absence d’insertion partielle, le rejeu et la reprise du lot.

@@ -126,3 +126,13 @@ Dans **Propriétés**, sélectionner un connecteur natif puis **Insérer une ét
 
 L’éditeur en direct doit disposer des droits d’écriture et de réplication. L’annulation et le rétablissement vérifient les générations, la géométrie, les droits et les références courantes. Une copie liée depuis un autre tableau protège l’étape à l’annulation sans révéler le tableau de destination. [Parcours de référence](https://help.miro.com/hc/fr/articles/4403634496402-Miro-pour-la-cartographie-et-les-diagrammes) · [Recette](../../tests/browser/connector-step.spec.mjs)
 
+
+### Classement des quiz d’une présentation commune
+
+Dans une présentation commune, **Quiz de la présentation** ouvre le panneau. Le pilotage donne la liste des cadres à un éditeur qui prépare de deux à vingt manches et choisit un cadre distinct pour les résultats. Un éditeur ouvre et clôt chaque quiz depuis son cadre. Les membres répondent avec leur compte actif et peuvent rejoindre le classement avant leur premier bulletin. Une réponse correcte finale rapporte 1 000 points. La publication regroupe les résultats sous pseudonymes, par pages de 25, et affiche séparément le résultat du membre courant. Le retour sur le cadre final d’une nouvelle présentation retrouve les résultats du tableau.
+
+La recette de ce candidat couvre les rangs ex æquo, le zéro, la dernière réponse enregistrée, le compte épinglé, le SSO et la révocation. Le chronomètre par manche, les bonus de vitesse et les classements multi-manches pour invités restent des écarts. [Spécification](../../specs/002-classement-quiz-presentation/spec.md) · [Recette](../../tests/browser/presentation-quiz.spec.mjs)
+
+### Inviter à une activité d’organisation
+
+Dans les paramètres d’une organisation, le propriétaire peut enregistrer l’autorisation des **Invitations aux activités**. Le propriétaire du tableau ouvre ensuite la participation sans compte pour une activité éligible. Le lien et le QR conduisent à la page mobile de réponse. Le code expire au plus tard avec la session qui l’a créé. Au retrait du réglage, au transfert ou au changement de placement, les invités perdent l’activité. Les changements de classification et de version SSO périment aussi le code. L’activité partage les résultats agrégés avec sa propre audience. L’accès au contenu du tableau demande toujours un compte membre autorisé. [Spécification](../../specs/003-audience-activites-organisation/spec.md) · [Recette HTTPS](../../tests/browser/activity-audience-tls.spec.mjs)

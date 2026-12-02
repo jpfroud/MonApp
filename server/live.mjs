@@ -1084,6 +1084,14 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
 
   return {
     upgrade,
+    presentationQuizContext(boardId, { presentation, frame, step }) {
+      const room = rooms.get(boardId);
+      const current = room?.sharedPresentation;
+      const active = current?.frames[current.index];
+      if (!active || current.id !== presentation || active.id !== frame || current.step !== step || current.veiled
+        || current.mode !== 'frames' || room.privateRoundActive || room.breakoutSession || !hasPresentationSession(current.host)) return null;
+      return { frame: active, deck: current.byId, host: current.host, scope: current.scope };
+    },
     broadcast(boardId, message) { broadcast(rooms.get(boardId), message); },
     broadcastContribution(boardId, message) { broadcastContribution(rooms.get(boardId), message); },
     publishOperation(boardId, commit) {

@@ -27,6 +27,22 @@ Une page contient `afterRevision`, `throughRevision`, `changes` et `nextCursor`.
 
 Les droits, la classification, l’expiration et le retrait du jeton sont revérifiés à chaque page. Après restauration d’une sauvegarde susceptible d’avoir ramené le tableau à une ancienne révision, relisez son état et établissez un nouveau point de départ.
 
+## Reprendre la lecture de l’audit d’une organisation
+
+Le candidat local propose `GET /api/organizations/{orgId}/audit/changes`. La recette d’exécution reste à réaliser.
+
+Utilisez une session de propriétaire active, son en-tête unique `X-MonApp-Account` égal à l’identifiant du compte connecté et, lorsque l’organisation l’exige, une preuve SSO fraîche. Le service vérifie ces droits à chaque ouverture et chaque page. Les réponses privées portent `Cache-Control: no-store`.
+
+| Requête | Résultat |
+| --- | --- |
+| Sans paramètre | `start` et `through`, les UUID des événements conservés le plus ancien et le plus récent. Si le journal est vide, les deux valeurs sont nulles. |
+| Avec seulement `after` | L’UUID `after` fourni et `through`, la borne haute actuelle. |
+| Avec `start` ou `after`, puis `through` | `events` dans l’ordre d’écriture, `through` et `nextAfter`. `start` et `through` sont inclusifs. `after` est exclusif. `limit` fixe la taille de 1 à 100 événements, avec 50 par défaut. |
+
+Renvoyez `nextAfter` dans `after` avec le même `through` jusqu’à ce que `nextAfter` soit nul. Gardez le dernier UUID avec les données que vous avez confirmées et dédupliquez par organisation et UUID. Une requête identique donne les mêmes événements tant que ses repères restent conservés. Lorsque la page finale est traitée, ouvrez une autre fenêtre avec le dernier UUID confirmé.
+
+Un repère indisponible produit `409 audit_checkpoint_changed`. Conservez le point d’arrêt et signalez une lacune possible avant d’ouvrir explicitement une fenêtre sur le journal actuel. Le journal conserve les 10 000 dernières actions par organisation. Les filtres de la liste d’audit s’utilisent sur la route historique et sur son export CSV. Le contrat porte sur une lecture nominative par le propriétaire. Une collecte de service et la destination SIEM relèvent d’un lot ultérieur.
+
 ## Lire un tableau depuis un client MCP local
 
 Configurez votre client MCP pour lancer `node` avec le chemin du script `scripts/monapp-mcp.mjs` en argument. Le script utilise le transport `stdio` du protocole MCP 2025‑11‑25. Transmettez les variables suivantes dans l’environnement du processus.

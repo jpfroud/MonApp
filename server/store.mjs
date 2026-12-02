@@ -12,8 +12,10 @@ import { connectorStepConflict, connectorStepDigest, connectorStepReceiptSchema,
 import { createFacilitatorLocks, initializeFacilitatorLocks, requireFacilitatorLockPrincipal } from './facilitator-locks.mjs';
 import { accessRequestSchema, createAccessRequests } from './access-requests.mjs';
 import { activitiesSchema, createActivities, migrateActivities } from './activities.mjs';
+import { createPresentationQuizzes, presentationQuizSchema } from './presentation-quiz.mjs';
 import { activityMaterializationsSchema, createActivityExportBudget, materializeActivity } from './activity-materialization.mjs';
 import { activityAudienceSchema, createActivityAudience } from './activity-audience.mjs';
+import { createOrganizationActivityAudience, organizationActivityAudienceSchema } from './organization-activity-audience.mjs';
 import { attachmentPageOperations, attachmentPageReceiptLimits, attachmentPageReceiptSchema, attachmentPagesTooLarge } from './attachment-pages.mjs';
 import { attachmentTranscriptSchema, createAttachmentTranscripts } from './attachment-transcripts.mjs';
 import { boardAppearanceSchema, createBoardAppearance, defaultBoardBackground } from './board-appearance.mjs';
@@ -364,7 +366,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       db.exec(syncedTablePresentationSchema);
     });
     migrateActivities(db);
-    db.exec(activityAudienceSchema + connectorStepReceiptSchema);
+    db.exec(activityAudienceSchema + connectorStepReceiptSchema + presentationQuizSchema + organizationActivityAudienceSchema);
     librarySearch = createLibrarySearch(db, transaction, { ssoScoped: Boolean(ssoRegistry) });
     librarySearch.initialize();
     importStaging = createBoardBatchImportStaging(db, batchImportStageOptions);
@@ -1853,7 +1855,18 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const roomChat = createRoomChat(db, { requireBoard: requireBoardWithSso, canComment, transaction });
   const activities = createActivities(db, requireBoardWithSso, activityTransaction);
-  const activityAudience = createActivityAudience(db, { transaction: activityTransaction, requireBoard, activities });
+  const presentationQuizzes = createPresentationQuizzes(db, {
+    requireBoard: requireBoardWithSso, requireCurrentSession, transaction: activityTransaction, presentationSequences, activities,
+    deferPublicationCleanup: dbPath !== ':memory:',
+  });
+  const organizationActivityAudience = createOrganizationActivityAudience(db, {
+    enabled: activityAudienceEnabled, transaction, requireOrganizationOwner: requireOrganizationOwnerWithSso,
+    requireCurrentSession, readSsoPolicy: readGrantSsoPolicies?.read, classification: boardClassification.delegation,
+    recordEvent: organizationAudit.record,
+  });
+  const activityAudience = createActivityAudience(db, {
+    transaction: activityTransaction, requireBoard: requireBoardWithSso, organization: organizationActivityAudience, activities, recordBoardEvent,
+  });
   const limitActivityExports = createActivityExportBudget();
   const visitorLinks = createVisitorLinks(db, {
     transaction, requireOwner: (boardId, userId) => requireBoard(boardId, userId, (role) => role === 'owner'),
@@ -2027,7 +2040,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       ...(board.role === 'owner' && versionEmbeds.eligible(boardId) ? { versionEmbeds: true } : {}),
       ...(board.role === 'owner' && liveBoardEmbeds.eligible(boardId) ? { liveBoardEmbeds: true } : {}),
       ...(boardNoteGrants && board.role === 'owner' && !board.organization_id ? { boardNoteGrants: true } : {}),
-      ...(activityAudienceEnabled && board.role === 'owner' && !board.organization_id ? { activityAudience: true } : {}),
+      ...(activityAudienceEnabled && board.role === 'owner' ? { activityAudience: true } : {}),
       privateRoundActive: privateWorkshop.isActive(boardId),
       ...(includeWorkshopTimer && { workshopTimer: workshop.liveTimer(boardId) }),
       startView: startViews.read(boardId),
@@ -2098,6 +2111,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     cardAssignees: cardAssignees.list,
     organizations,
     presentationSequences,
+    presentationQuizzes,
     editablePresentationScene(boardId, userId, principal) {
       return transaction(() => {
         const board = requireBoardWithSso(boardId, userId, undefined, principal);
@@ -2270,6 +2284,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     workshop,
     activities,
     activityAudience,
+    organizationActivityAudience,
     commitActivityRequests,
     attachments: {
       list: boardAttachments.list, put: boardAttachments.put, download: boardAttachments.download,

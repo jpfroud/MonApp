@@ -1,6 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import type { PresentationQuizProps } from './PresentationQuiz';
 import type { BoardObject } from './model';
 import './presentation.css';
+
+const PresentationQuiz = lazy(() => import('./PresentationQuiz'));
 
 interface Props {
   frames: BoardObject[];
@@ -14,6 +17,7 @@ interface Props {
   onCanvas?: () => void;
   onVeil?: (veiled: boolean) => void;
   comments?: { key: string; available: boolean; onAvailabilityChange?: (enabled: boolean) => void; render: () => ReactNode };
+  quiz?: Omit<PresentationQuizProps, 'frames'>;
   shared?: { frameId: string; index: number; count: number; hostName: string; veiled: boolean; select?: (id: string) => void };
 }
 
@@ -48,7 +52,7 @@ function frameForKey(frames: BoardObject[], current: string, key: string) {
   return frames[index + direction]?.id ?? current;
 }
 
-export default function Presentation({ frames, onFocus, onExit, onReact, laserActive, onLaser, renderNotes, shared, onHandOff, onCanvas, onVeil, comments }: Props) {
+export default function Presentation({ frames, onFocus, onExit, onReact, laserActive, onLaser, renderNotes, shared, onHandOff, onCanvas, onVeil, comments, quiz }: Props) {
   const controls = useRef<HTMLDivElement>(null);
   const selection = useRef<HTMLSelectElement>(null);
   const fullscreenTarget = useRef<Element | null>(null);
@@ -58,6 +62,7 @@ export default function Presentation({ frames, onFocus, onExit, onReact, laserAc
   const commentsButton = useRef<HTMLButtonElement>(null);
   const commentsPanel = useRef<HTMLElement>(null);
   const lastCommentsFocus = useRef<HTMLElement | null>(null);
+  const lastQuizFocus = useRef<HTMLElement | null>(null);
   const previousOrder = useRef(frames.map(frame => frame.id));
   const callbacks = useRef({ frames, onFocus, onExit, shared });
   const [frameId, setFrameId] = useState(() => frames[0]?.id ?? '');
@@ -75,6 +80,14 @@ export default function Presentation({ frames, onFocus, onExit, onReact, laserAc
   const veiled = shared?.veiled === true;
   const commentsKey = !veiled && comments?.available && active ? comments.key : undefined;
   const commentsOpen = commentsKey !== undefined && commentsKey === openCommentsKey;
+  const quizKey = quiz && !veiled && !notesOpen && !commentsOpen
+    ? JSON.stringify([quiz.accountId, quiz.boardId, quiz.presentationId, quiz.frameId, quiz.step, quiz.moderator]) : undefined;
+
+  useLayoutEffect(() => {
+    const former = lastQuizFocus.current;
+    if (former && !former.isConnected && document.activeElement === document.body) controls.current?.focus({ preventScroll: true });
+    if (former && !former.isConnected) lastQuizFocus.current = null;
+  }, [quizKey]);
 
   useLayoutEffect(() => {
     if (commentsOpen) {
@@ -151,7 +164,7 @@ export default function Presentation({ frames, onFocus, onExit, onReact, laserAc
   useEffect(() => {
     function navigate(event: KeyboardEvent) {
       if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
-      if (event.target instanceof Element && event.target.closest('dialog[open]')) return;
+      if (event.target instanceof Element && event.target.closest('dialog[open], .presentation-quiz-panel, .presentation-quiz-toggle[aria-expanded=true]')) return;
       if (event.target instanceof Element && event.target.closest('.presentation__comments')) {
         if (event.key === 'Escape') {
           event.preventDefault();
@@ -222,6 +235,11 @@ export default function Presentation({ frames, onFocus, onExit, onReact, laserAc
         onFocusCapture={event => { if (event.target instanceof HTMLElement) lastCommentsFocus.current = event.target; }}>
         {comments.render()}
       </section>}
+      {quiz && quizKey && <div className="presentation__quiz" onFocusCapture={event => {
+        if (event.target instanceof HTMLElement) lastQuizFocus.current = event.target;
+      }}>
+        <Suspense fallback={null}><PresentationQuiz key={quizKey} {...quiz} frames={frames}/></Suspense>
+      </div>}
       <div className="presentation__controls">
         <button className="presentation__button" type="button" title="Cadre précédent (←)" aria-label="Cadre précédent" disabled={!canNavigate || !active || activeIndex === 0} onClick={() => chooseFrame(frames[activeIndex - 1].id)}><Icon name="previous"/></button>
         {active ? (

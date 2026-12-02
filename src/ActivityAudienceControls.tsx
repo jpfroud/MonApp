@@ -3,7 +3,7 @@ import { AudienceHttpError, audienceLink, audienceRequest, isAudienceScope, norm
 import './audience-participation.css';
 
 interface AudienceSummary { id: string; activityId: string; expiresAt: string }
-interface ControlsProps { boardId: string; accountId: string; activeActivityId: string | null }
+interface ControlsProps { boardId: string; accountId: string; activeActivityId: string | null; organization: boolean }
 interface AdvanceInvitation { id: string; expectedActivityId: string; activityId: string }
 
 const audienceFailure = 'Les invitations sont momentanément indisponibles.';
@@ -82,9 +82,10 @@ function InvitationDetails({ code }: { code: string }) {
   </div>;
 }
 
-function AudienceControls({ boardId, accountId, activeActivityId }: ControlsProps) {
+function AudienceControls({ boardId, accountId, activeActivityId, organization }: ControlsProps) {
   const [open, setOpen] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [available, setAvailable] = useState(true);
   const [audience, setAudience] = useState<AudienceSummary | null>();
   const [issued, setIssued] = useState<{ id: string; code: string } | null>(null);
   const [lifetimeMinutes, setLifetimeMinutes] = useState(30);
@@ -94,6 +95,7 @@ function AudienceControls({ boardId, accountId, activeActivityId }: ControlsProp
   const [failure, setFailure] = useState('');
   const [notice, setNotice] = useState('');
   const pending = useRef<AbortController | null>(null);
+  const checking = useRef(false);
   const expiryChecked = useRef<string | null>(null);
   const active = useRef(false);
   const removeButton = useRef<HTMLButtonElement>(null);
@@ -114,15 +116,19 @@ function AudienceControls({ boardId, accountId, activeActivityId }: ControlsProp
     };
   }, []);
 
-  const submit = useCallback(async (method: 'GET' | 'POST' | 'PUT' | 'DELETE', body?: object) => {
-    if (!active.current || pending.current) return;
+  const submit = useCallback(async (method: 'GET' | 'POST' | 'PUT' | 'DELETE', body?: object, background = false) => {
+    if (!active.current || (pending.current && (background || !checking.current))) return;
+    pending.current?.abort();
     const controller = new AbortController();
     pending.current = controller;
-    setBusy(true);
-    setFailure('');
-    setNotice('');
-    setConfirmRemoval(false);
-    setConfirmAdvance(null);
+    checking.current = background;
+    if (!background) {
+      setBusy(true);
+      setFailure('');
+      setNotice('');
+      setConfirmRemoval(false);
+      setConfirmAdvance(null);
+    }
     if (method === 'POST' || method === 'DELETE') setIssued(null);
     try {
       const result = await audienceRequest<{ audience: unknown; code?: unknown }>(path, {
@@ -138,6 +144,8 @@ function AudienceControls({ boardId, accountId, activeActivityId }: ControlsProp
         setIssued(previous => previous?.id === invitation?.id ? previous : null);
       }
       setAudience(invitation);
+      setAvailable(true);
+      setFailure('');
       if (method === 'DELETE') {
         setNotice(invitation ? 'L’invitation du tableau a changé.' : 'Invitation retirée.');
         disclosure.current?.focus();
@@ -148,8 +156,10 @@ function AudienceControls({ boardId, accountId, activeActivityId }: ControlsProp
       }
     } catch (error) {
       if (controller.signal.aborted) return;
-      setFailure(error instanceof AudienceHttpError ? error.message : audienceFailure);
-      setAudience(undefined);
+      const blocked = organization && error instanceof AudienceHttpError && error.status === 404;
+      setFailure(blocked ? '' : error instanceof AudienceHttpError ? error.message : audienceFailure);
+      setAudience(blocked ? null : undefined);
+      setAvailable(!blocked);
       setIssued(null);
     } finally {
       if (pending.current === controller) pending.current = null;
@@ -158,7 +168,7 @@ function AudienceControls({ boardId, accountId, activeActivityId }: ControlsProp
         setBusy(false);
       }
     }
-  }, [path, accountId]);
+  }, [path, accountId, organization]);
 
   useEffect(() => {
     if (!open) return;
@@ -167,11 +177,13 @@ function AudienceControls({ boardId, accountId, activeActivityId }: ControlsProp
     }
     window.addEventListener('focus', refreshOnReturn);
     document.addEventListener('visibilitychange', refreshOnReturn);
+    const timer = organization ? window.setInterval(() => { if (!document.hidden) void submit('GET', undefined, true); }, 4500) : undefined;
     return () => {
       window.removeEventListener('focus', refreshOnReturn);
       document.removeEventListener('visibilitychange', refreshOnReturn);
+      if (timer !== undefined) window.clearInterval(timer);
     };
-  }, [open, submit]);
+  }, [open, organization, submit]);
 
   useEffect(() => {
     if (!audience || expiryChecked.current === audience.id) return;
@@ -195,7 +207,8 @@ function AudienceControls({ boardId, accountId, activeActivityId }: ControlsProp
       {notice && <p className="workshop-muted" role="status">{notice}</p>}
       {audience === undefined && (busy || !loaded ? <p className="workshop-muted" role="status">Chargement de l’invitation…</p> :
         <button type="button" className="workshop-text-button" onClick={() => void submit('GET')}>Actualiser l’invitation</button>)}
-      {audience === null && (activeActivityId ? <form className="audience-copy-row" onSubmit={event => {
+      {audience === null && !available && <p className="workshop-muted" role="status">La politique, la classification ou les réglages SSO ne permettent pas d’inviter ici.</p>}
+      {audience === null && available && (activeActivityId ? <form className="audience-copy-row" onSubmit={event => {
         event.preventDefault();
         void submit('POST', { activityId: activeActivityId, lifetimeMinutes });
       }}>
@@ -241,5 +254,5 @@ function AudienceControls({ boardId, accountId, activeActivityId }: ControlsProp
 }
 
 export default function ActivityAudienceControls(props: ControlsProps) {
-  return <AudienceControls key={props.boardId + ':' + props.accountId} {...props}/>;
+  return <AudienceControls key={props.boardId + ':' + props.accountId + ':' + props.organization} {...props}/>;
 }

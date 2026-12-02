@@ -61,6 +61,15 @@
 .board-call-leave { border: 1px solid #f0c6cb; color: #9c2430; background: #fff4f4; }
 .board-call-leave:hover { background: #ffe6e8; }
 
+.board-call-devices { margin: 0 14px 14px; border-top: 1px solid #e3ebf2; color: #233951; font-size: .79rem; }
+.board-call-devices summary { cursor: pointer; padding: 9px 0; font-weight: 650; }
+.board-call-devices > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(138px, 1fr)); gap: 8px; }
+.board-call-devices label { display: grid; min-width: 0; gap: 4px; }
+.board-call-devices select { min-width: 0; padding: 6px; border: 1px solid #aebdd0; border-radius: 6px; color: inherit; background: #fff; }
+.board-call-devices select[aria-disabled='true'] { opacity: .76; }
+.board-call-devices :is(select, summary):focus-visible { outline: 2px solid #405ac1; outline-offset: 2px; }
+.board-call-devices .button { min-height: 31px; align-self: end; font-size: .74rem; }
+
 @media (max-width: 500px) {
   .board-call-panel { inset-block-start: 59px; }
 }

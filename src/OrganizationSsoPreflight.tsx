@@ -113,7 +113,7 @@ export default function OrganizationSsoPreflight({ path, request, onVerifyIdenti
         <h4>Accès concernés</h4>
         <dl className="workspace-sso-facts">
           {countKeys.map(key => <div key={key}><dt>{countLabels[key]}</dt><dd>{report.scope[key]}</dd></div>)}
-          <div><dt>Liens invités</dt><dd>Réservés aux tableaux personnels</dd></div>
+          <div><dt>Liens invités des tableaux</dt><dd>Réservés aux tableaux personnels</dd></div>
           <div><dt>Service SCIM</dt><dd>{scimLabels[report.scope.scimService]}</dd></div>
         </dl>
         {report.blockers.length > 0 && <>

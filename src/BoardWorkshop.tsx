@@ -5,12 +5,13 @@ import PrivateWorkshop from './PrivateWorkshop';
 import Workshop from './Workshop';
 import type { Point, Role } from './model';
 
-export default function BoardWorkshop({ boardId, role, accountId, privateRevision, allowActivityAudience, draftScope, attemptCache, getCenter, onInserted }: {
+export default function BoardWorkshop({ boardId, role, accountId, privateRevision, allowActivityAudience, activityAudienceOrganization, draftScope, attemptCache, getCenter, onInserted }: {
   boardId: string;
   role: Role;
   accountId: string;
   privateRevision: number;
   allowActivityAudience: boolean;
+  activityAudienceOrganization: boolean;
   draftScope?: string;
   attemptCache: ActivityResultAttemptCache;
   getCenter: () => Point;
@@ -20,7 +21,7 @@ export default function BoardWorkshop({ boardId, role, accountId, privateRevisio
     <PrivateWorkshop boardId={boardId} accountId={accountId} revision={privateRevision} getCenter={getCenter}/>
     <Activities boardId={boardId} role={role} accountId={accountId} draftScope={draftScope} attemptCache={attemptCache}
       audienceControls={allowActivityAudience ? activeActivityId => <ActivityAudienceControls
-        boardId={boardId} accountId={accountId} activeActivityId={activeActivityId}/> : undefined}
+        boardId={boardId} accountId={accountId} activeActivityId={activeActivityId} organization={activityAudienceOrganization}/> : undefined}
       getCenter={getCenter} onInserted={onInserted}/>
   </Workshop>;
 }
