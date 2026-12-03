@@ -15,25 +15,30 @@ export function relayConfigForPod(text) {
   return '{"bind_addresses": [\n';
 }
 
-export async function initializeCallSocket(prepareRelayConfig) {
+export async function initializeCallSocket(prepareRelayConfig, { relayRecovery = false } = {}) {
   const { chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readSync, readdirSync,
-    renameSync, writeFileSync, rmSync } = await import('node:fs');
+    renameSync, statfsSync, writeFileSync, rmSync } = await import('node:fs');
   const { randomUUID } = await import('node:crypto');
-  const parent = '/socket-volume';
-  const endpoint = parent + '/endpoint';
   const uid = process.geteuid();
   const gid = process.getegid();
-  const volume = lstatSync(parent);
-  if (!uid || !gid || !volume.isDirectory() || volume.gid !== gid || (volume.mode & 0o030) !== 0o030) {
-    throw new Error('Montage du répertoire de contrôle refusé.');
+  function initializeEndpoint(parent, name, requireMemory = false) {
+    const component = requireMemory ? 'de projection des identifiants' : 'de contrôle';
+    const volume = lstatSync(parent);
+    if (!uid || !gid || !volume.isDirectory() || volume.gid !== gid || (volume.mode & 0o030) !== 0o030
+      || requireMemory && statfsSync(parent).type !== 0x01021994) {
+      throw new Error(`Montage du répertoire ${component} refusé.`);
+    }
+    const endpoint = parent + '/' + name;
+    try { mkdirSync(endpoint, { mode: 0o750 }); }
+    catch (error) { if (error.code !== 'EEXIST') throw error; }
+    const directory = lstatSync(endpoint);
+    if (!directory.isDirectory() || directory.uid !== uid || directory.gid !== gid || readdirSync(endpoint).length) {
+      throw new Error(`Répertoire ${component} existant refusé.`);
+    }
+    chmodSync(endpoint, 0o750);
   }
-  try { mkdirSync(endpoint, { mode: 0o750 }); }
-  catch (error) { if (error.code !== 'EEXIST') throw error; }
-  const directory = lstatSync(endpoint);
-  if (!directory.isDirectory() || directory.uid !== uid || directory.gid !== gid || readdirSync(endpoint).length) {
-    throw new Error('Répertoire de contrôle existant refusé.');
-  }
-  chmodSync(endpoint, 0o750);
+  initializeEndpoint('/socket-volume', 'endpoint');
+  if (relayRecovery) initializeEndpoint('/relay-credentials-volume', 'credentials', true);
 
   let text;
   try {
@@ -57,18 +62,21 @@ export async function initializeCallSocket(prepareRelayConfig) {
   } finally { rmSync(staging, { force: true }); }
 }
 
-export async function waitForCallRelay() {
+export async function waitForCallRelay({ relayRecovery = false } = {}) {
   const { writeSync } = await import('node:fs');
   const { setTimeout: delay } = await import('node:timers/promises');
-  const deadline = AbortSignal.timeout(3_000);
+  const budgetMs = 3_000;
+  const startedAt = performance.now();
+  const deadline = AbortSignal.timeout(budgetMs);
   async function ready() {
     try {
       const { randomUUID } = await import('node:crypto');
-      const { open, constants } = await import('node:fs/promises');
+      const { open, readlink, constants } = await import('node:fs/promises');
       const { createBoardCallSupervisorClient } = await import('./server/board-call-supervisor-client.mjs');
       const { createBoardCallRelayControl } = await import('./server/board-call-relay-control.mjs');
-      async function secretFile(name) {
-        const handle = await open('/run/secrets/monapp-call-group/' + name, constants.O_RDONLY | constants.O_NONBLOCK);
+      const credentialsPath = '/run/secrets/monapp-call-group';
+      async function secretFile(directory, name) {
+        const handle = await open(directory + '/' + name, constants.O_RDONLY | constants.O_NONBLOCK);
         try {
           const stat = await handle.stat();
           if (!stat.isFile() || stat.size > 130) throw new Error();
@@ -77,20 +85,38 @@ export async function waitForCallRelay() {
           return new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/\r?\n$/u, '');
         } finally { await handle.close(); }
       }
-      const issuer = await secretFile('api-key');
-      const secret = await secretFile('api-secret');
-      if (!/^[A-Za-z0-9_-]{1,128}$/u.test(issuer) || !/^[A-Za-z0-9_-]{32,128}$/u.test(secret)) return false;
+      async function readPair(directory) {
+        const issuer = await secretFile(directory, 'api-key');
+        const secret = await secretFile(directory, 'api-secret');
+        return /^[A-Za-z0-9_-]{1,128}$/u.test(issuer) && /^[A-Za-z0-9_-]{32,128}$/u.test(secret) ? { issuer, secret } : null;
+      }
+      async function projectedPair() {
+        try {
+          const snapshot = await readlink(credentialsPath + '/..data');
+          if (/^\.\.[0-9][A-Za-z0-9_.-]{1,120}$/u.test(snapshot)) return await readPair(credentialsPath + '/' + snapshot);
+        } catch { /* Publication may be pending or replace this snapshot during the read. */ }
+        return null;
+      }
+      const staticPair = relayRecovery ? null : await readPair(credentialsPath);
+      if (!relayRecovery && !staticPair) return false;
       const supervisor = createBoardCallSupervisorClient();
       while (!deadline.aborted) {
         const instance = await supervisor.instance();
         if (deadline.aborted) return false;
         if (instance?.state === 'running') {
-          const relayInstance = Object.freeze({ id: instance.id });
-          const control = createBoardCallRelayControl({
-            relayInstance, relayOrigin: 'http://media:7880', issuer, secret, instanceSignal: deadline,
-          });
-          if (await control.inspectRoom({ relayInstanceId: instance.id, roomName: randomUUID() }) === 'absent'
-            && !deadline.aborted) return true;
+          const pair = relayRecovery ? await projectedPair() : staticPair;
+          if (pair && !deadline.aborted) {
+            const relayInstance = Object.freeze({ id: instance.id });
+            const control = createBoardCallRelayControl({
+              relayInstance, relayOrigin: 'http://media:7880', ...pair, instanceSignal: deadline,
+            });
+            if (await control.inspectRoom({ relayInstanceId: instance.id, roomName: randomUUID() }) === 'absent'
+              && !deadline.aborted) {
+              if (!relayRecovery) return true;
+              const confirmed = await supervisor.instance();
+              if (!deadline.aborted && confirmed?.state === 'running' && confirmed.id === instance.id) return true;
+            }
+          }
         }
         await delay(50, undefined, { signal: deadline });
       }
@@ -99,6 +125,7 @@ export async function waitForCallRelay() {
   }
   const expired = new Promise(resolve => deadline.addEventListener('abort', () => resolve(false), { once: true }));
   const available = await Promise.race([ready(), expired]);
-  writeSync(1, available ? 'Relais média joignable.\n' : 'Relais média indisponible au démarrage.\n');
+  const timely = available && performance.now() - startedAt < budgetMs;
+  writeSync(1, timely ? 'Relais média joignable.\n' : 'Relais média indisponible au démarrage.\n');
   process.exit(0);
 }

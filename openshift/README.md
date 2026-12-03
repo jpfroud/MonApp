@@ -83,3 +83,20 @@ jq -e '.items[] | select(.kind == "Deployment" and .metadata.name == "monapp")
 Le Pod associe `media` à `127.0.0.1` pour garder `http://media:7880` privé. Pendant la recette, vérifier l’écoute sur la boucle locale et le refus sur l’adresse du Pod, l’accès au socket `0660`, le démarrage du tableau lorsque le relais est indisponible et le chemin WSS via la Route. Configurer séparément le Service L4 autorisé pour les ports ICE. L’API RoomService reste hors des Services et des Routes. [Recette des appels sur OpenShift](../specs/006-appels-groupe/quickstart.md#5-qualification-openshift-distincte) · [Ports média LiveKit](https://docs.livekit.io/transport/self-hosting/ports-firewall/)
 
 Si le superviseur perd son processus ou que le socket du Pod devient périmé, fermer les admissions et confirmer l’arrêt du relais avant de remplacer le Pod. Le nouveau Pod reçoit un `emptyDir` neuf et conserve le PVC SQLite. Pour revenir au direct, reprendre le modèle avec `MONAPP_BOARD_CALLS=1` et le groupe désactivé après confirmation de l’arrêt. [Retour au direct](../specs/006-appels-groupe/quickstart.md#3-démarrage-depuis-le-cmd-normal)
+
+## Reprise automatique du relais en recette
+
+Le générateur accepte `--relay-recovery` avec une image du superviseur qui prend en charge `MONAPP_RELAY_RECOVERY=1`. Le Secret du relais fournit `livekit.yaml` au format JSON avec `port` à 7880 et une seule adresse `127.0.0.1`. Les identifiants sont générés par le superviseur. Ce mode utilise le Secret du modèle de configuration et ne prend aucun paramètre `--app-secret`.
+
+```bash
+node openshift/render-group-calls.mjs \
+  --relay-recovery --relay-image "$RELAY_IMAGE_DIGEST_REF" \
+  --relay-secret "$RELAY_CONFIG_SECRET_NAME" \
+  --app-uid "$APP_UID" --app-gid "$APP_GID" \
+  --relay-uid "$RELAY_UID" --shared-gid "$PROJECT_FS_GROUP" \
+  < monapp-resources.json > monapp-group-recovery-resources.json
+```
+
+Le premier init prépare un sous-répertoire privé `credentials` dans un volume mémoire. Le relais y publie chaque paire d’identifiants atomiquement. MonApp et l’init d’attente montent ce sous-répertoire en lecture seule. Le relais utilise aussi un `/tmp` en mémoire pour ses configurations privées. L’init d’attente peut observer une publication retardée. Il vérifie l’identité exacte du relais et l’accès à RoomService avant de laisser le démarrage se poursuivre. Le tableau démarre à l’expiration de la fenêtre de trois secondes si le relais est absent.
+
+Lorsqu’un enfant LiveKit déjà loué s’arrête, le superviseur le remplace dans le même Pod. La perte du superviseur lui-même demande un remplacement coordonné du Pod avec conservation du PVC. Avant d’utiliser le mode sur OpenShift partagé, qualifier les UID/GID et SELinux du SCC cible, la Route TLS, le trafic média sur deux réseaux et la réadmission après la coupure. [Critère SC-005](../specs/006-appels-groupe/spec.md#critères-de-réussite)

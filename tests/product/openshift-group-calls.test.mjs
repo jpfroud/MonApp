@@ -14,11 +14,13 @@ const options = Object.freeze({
   appSecret: 'monapp-regie-app', relaySecret: 'monapp-regie-livekit',
   appUid: 12021, appGid: 12001, relayUid: 12020, sharedGid: 12000,
 });
-const flags = [
-  '--relay-image', options.relayImage, '--app-secret', options.appSecret, '--relay-secret', options.relaySecret,
+const commonFlags = [
+  '--relay-image', options.relayImage, '--relay-secret', options.relaySecret,
   '--app-uid', String(options.appUid), '--app-gid', String(options.appGid), '--relay-uid', String(options.relayUid),
   '--shared-gid', String(options.sharedGid),
 ];
+const flags = [...commonFlags, '--app-secret', options.appSecret];
+const recoveryOptions = { ...options, appSecret: undefined, relayRecovery: true };
 
 function base() {
   const [IMAGE_REPOSITORY, IMAGE_SHA256] = appImage.split('@sha256:');
@@ -76,6 +78,7 @@ test('the opt-in preserves app routing and storage and renders a private group-c
   assert.match(init.args[2], /chmodSync\(endpoint, 0o750\)/u);
   assert.match(init.args[2], /chmodSync\(staging, 0o440\)/u);
   assert.equal(relay.image, options.relayImage);
+  assert.equal(relay.env, undefined);
   assert.equal(relay.restartPolicy, 'Always');
   assert.equal(relay.command, undefined);
   assert.equal(relay.args, undefined);
@@ -91,8 +94,11 @@ test('the opt-in preserves app routing and storage and renders a private group-c
   assert.deepEqual(wait.volumeMounts, app.volumeMounts.slice(2));
   assert.match(wait.args[2], /supervisor\.instance\(\)/u);
   assert.match(wait.args[2], /control\.inspectRoom\(/u);
-  assert.match(wait.args[2], /AbortSignal\.timeout\(3_000\)/u);
+  assert.match(wait.args[2], /const budgetMs = 3_000;/u);
+  assert.match(wait.args[2], /AbortSignal\.timeout\(budgetMs\)/u);
   assert.doesNotMatch(wait.args[2], /supervisor\.(?:lease|stop)\(/u);
+  assert.ok(init.args[2].endsWith(`)(${relayConfigForPod.toString()})`));
+  assert.ok(wait.args[2].endsWith(')()'));
   for (const [container, uid, gid] of [
     [init, options.relayUid, options.sharedGid], [relay, options.relayUid, options.sharedGid],
     [app, options.appUid, options.appGid], [wait, options.appUid, options.appGid],
@@ -108,6 +114,47 @@ test('the opt-in preserves app routing and storage and renders a private group-c
     ['call-app-secrets', options.appSecret, 0o440, true, ['api-key', 'api-secret']],
     ['call-relay-secret', options.relaySecret, 0o440, true, ['livekit.yaml']],
   ]);
+  assert.deepEqual(spec.volumes.find(volume => volume.name === 'call-relay-tmp'),
+    { name: 'call-relay-tmp', emptyDir: { sizeLimit: '64Mi' } });
+  for (const container of [init, wait]) {
+    const check = spawnSync(process.execPath, ['--check', '--input-type=module'], { input: container.args[2], encoding: 'utf8' });
+    assert.equal(check.status, 0, check.stderr);
+  }
+});
+
+test('relay recovery shares only the private in-memory credential subdirectory and keeps the model boundaries', () => {
+  const original = base();
+  const rendered = renderGroupCalls(original, recoveryOptions);
+  assert.deepEqual(original, base());
+  for (const kind of ['PersistentVolumeClaim', 'Service', 'Route']) {
+    assert.deepEqual(resource(rendered, kind), resource(original, kind));
+  }
+  const normal = pod(renderGroupCalls(base(), options));
+  const spec = pod(rendered);
+  const [app] = spec.containers;
+  const [init, relay, wait] = spec.initContainers;
+  assert.deepEqual(spec.initContainers.map(container => container.name), ['call-socket-init', 'call-relay', 'call-wait']);
+  assert.deepEqual(init.volumeMounts, [...normal.initContainers[0].volumeMounts,
+    { name: 'call-relay-credentials', mountPath: '/relay-credentials-volume' }]);
+  const projection = { name: 'call-relay-credentials', mountPath: '/run/secrets/monapp-call-group', subPath: 'credentials' };
+  assert.deepEqual(relay.volumeMounts, [...normal.initContainers[1].volumeMounts, projection]);
+  assert.deepEqual(app.volumeMounts, [...normal.containers[0].volumeMounts.slice(0, -1), { ...projection, readOnly: true }]);
+  assert.deepEqual(wait.volumeMounts, app.volumeMounts.slice(2));
+  assert.deepEqual(app.env, normal.containers[0].env);
+  assert.equal(init.env, undefined);
+  assert.equal(wait.env, undefined);
+  assert.deepEqual(relay.env, [{ name: 'MONAPP_RELAY_RECOVERY', value: '1' }]);
+  assert.deepEqual(spec.volumes, normal.volumes.map(volume => {
+    if (volume.name === 'call-app-secrets') return { name: 'call-relay-credentials', emptyDir: { medium: 'Memory', sizeLimit: '1Mi' } };
+    if (volume.name === 'call-relay-tmp') return { name: 'call-relay-tmp', emptyDir: { medium: 'Memory', sizeLimit: '64Mi' } };
+    return volume;
+  }));
+  assert.ok(init.args[2].endsWith(`)(${relayConfigForPod.toString()}, { relayRecovery: true })`));
+  assert.ok(wait.args[2].endsWith(')({ relayRecovery: true })'));
+  for (const [container, expected] of [[app, normal.containers[0]], [init, normal.initContainers[0]],
+    [relay, normal.initContainers[1]], [wait, normal.initContainers[2]]]) {
+    assert.deepEqual(container.securityContext, expected.securityContext);
+  }
   for (const container of [init, wait]) {
     const check = spawnSync(process.execPath, ['--check', '--input-type=module'], { input: container.args[2], encoding: 'utf8' });
     assert.equal(check.status, 0, check.stderr);
@@ -164,6 +211,10 @@ test('the opt-in validates references, distinct identities and explicit user nam
   for (const [patch, error] of optionsByFailure) {
     assert.throws(() => renderGroupCalls(base(), { ...options, ...patch }), error);
   }
+  assert.deepEqual(renderGroupCalls(base(), { ...options, relayRecovery: false }), renderGroupCalls(base(), options));
+  assert.throws(() => renderGroupCalls(base(), { ...options, relayRecovery: 'true' }), /reprise/u);
+  assert.throws(() => renderGroupCalls(base(), { ...options, relayRecovery: true }), /app-secret/u);
+  assert.throws(() => renderGroupCalls(base(), { ...recoveryOptions, relaySecret: undefined }), /relay-secret/u);
   assert.equal(pod(renderGroupCalls(base(), { ...options, userNamespace: true })).hostUsers, false);
 });
 
@@ -172,8 +223,14 @@ test('the CLI accepts the processed JSON and refuses duplicate parameters withou
   const success = run(JSON.stringify(base()));
   assert.equal(success.status, 0, success.stderr);
   assert.deepEqual(JSON.parse(success.stdout), renderGroupCalls(base(), options));
+  const recoveryFlags = [...commonFlags, '--relay-recovery'];
+  const recovery = run(JSON.stringify(base()), recoveryFlags);
+  assert.equal(recovery.status, 0, recovery.stderr);
+  assert.deepEqual(JSON.parse(recovery.stdout), renderGroupCalls(base(), recoveryOptions));
   const failures = [
     run(JSON.stringify(base()), [...flags, '--relay-image', options.relayImage]),
+    run(JSON.stringify(base()), [...flags, '--relay-recovery']),
+    run(JSON.stringify(base()), [...recoveryFlags, '--relay-recovery']),
     run('commentaire-factice-confidentiel'),
   ];
   for (const failure of failures) {

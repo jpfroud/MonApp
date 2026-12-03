@@ -40,6 +40,8 @@ Un sidecar natif démarre le superviseur avant MonApp. Une sonde d’init borné
 
 La recette locale rend les ressources, compare celles qui préexistent, vérifie les permissions Linux et exerce le démarrage du Pod sous admission Restricted. SC-005 vérifie ensuite le comportement sous SCC et SELinux, les réseaux participants, les modes de repli, ainsi que l’arrêt et la reprise média pendant l’édition. Le succès local est indépendant de cette preuve de préproduction. [Montage vérifié](quickstart.md#montage-privé-du-superviseur)
 
+Le rendu `--relay-recovery` active le mode automatique dans le seul sidecar. Un volume mémoire contient le sous-répertoire `credentials` initialisé en `0750` par l’UID du relais et le groupe partagé. Le relais écrit dans ce répertoire et utilise un `/tmp` en mémoire. L’application et l’init d’attente le lisent. Dans la fenêtre existante, l’init d’attente peut retenter une projection absente et lire les deux identifiants dans un même instantané. Une réponse de RoomService est suivie d’une relecture de l’identité du superviseur avant la fin de l’attente. En cas d’expiration, le CMD MonApp démarre avec la décision d’admission de son runtime. Le remplacement du superviseur demande une recette distincte avec un nouveau volume de contrôle et le même PVC.
+
 ### Reprise d’une incarnation du relais
 
 L’application ferme les admissions et invalide le chemin de signalisation dès que le bail ou RoomService devient indéterminé. La preuve d’arrêt doit désigner le processus LiveKit exact. Une preuve absente ou expirée garde les tours privés fermés et laisse les écritures ordinaires disponibles. Un superviseur qui redémarre avec un fichier socket existant ne peut pas déduire de ce fichier que le processus précédent est arrêté.

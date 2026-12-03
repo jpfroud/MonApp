@@ -89,10 +89,18 @@ function validateBase(resources) {
   return { pod, app };
 }
 
-export function renderGroupCalls(resources, { relayImage, appSecret, relaySecret, appUid, appGid, relayUid, sharedGid, userNamespace = false } = {}) {
+export function renderGroupCalls(resources, {
+  relayImage, appSecret, relaySecret, appUid, appGid, relayUid, sharedGid, userNamespace = false, relayRecovery = false,
+} = {}) {
   requireShape(typeof relayImage === 'string' && imageRef.test(relayImage), 'La référence Linux amd64 du relais doit être épinglée à un digest.');
-  requireShape(typeof appSecret === 'string' && typeof relaySecret === 'string' && secretName.test(appSecret)
-    && secretName.test(relaySecret) && appSecret !== relaySecret, 'Deux noms de Secrets distincts sont requis.');
+  requireShape(typeof relayRecovery === 'boolean', 'Le mode de reprise du relais doit être un booléen.');
+  if (relayRecovery) {
+    requireShape(appSecret === undefined, 'Le mode de reprise du relais exclut --app-secret.');
+    requireShape(typeof relaySecret === 'string' && secretName.test(relaySecret), 'Un nom --relay-secret valide est requis.');
+  } else {
+    requireShape(typeof appSecret === 'string' && typeof relaySecret === 'string' && secretName.test(appSecret)
+      && secretName.test(relaySecret) && appSecret !== relaySecret, 'Deux noms de Secrets distincts sont requis.');
+  }
   const validId = value => Number.isSafeInteger(value) && value > 0 && value <= (userNamespace ? 65_535 : 2_147_483_647);
   requireShape(typeof userNamespace === 'boolean' && [appUid, appGid, relayUid, sharedGid].every(validId)
     && appUid !== relayUid && appGid !== sharedGid, 'Deux UID et deux GID distincts non privilégiés sont requis.');
@@ -113,34 +121,41 @@ export function renderGroupCalls(resources, { relayImage, appSecret, relaySecret
     ...app.securityContext, runAsNonRoot: true, runAsUser: uid, runAsGroup: gid,
     seccompProfile: { type: 'RuntimeDefault' },
   });
+  const credentialsVolume = 'call-relay-credentials';
+  const credentialsMount = { name: credentialsVolume, mountPath: appSecrets, subPath: 'credentials' };
   const appMounts = [
     { name: 'call-socket', mountPath: socket, subPath: 'endpoint', readOnly: true },
-    { name: 'call-app-secrets', mountPath: appSecrets, readOnly: true },
+    relayRecovery ? { ...credentialsMount, readOnly: true } : { name: 'call-app-secrets', mountPath: appSecrets, readOnly: true },
   ];
   const initCommand = code => ({ command: ['/usr/local/bin/node'], args: ['--input-type=module', '-e', code] });
+  const recoveryOptions = relayRecovery ? '{ relayRecovery: true }' : '';
+  const prepareArguments = relayConfigForPod.toString() + (relayRecovery ? ', ' + recoveryOptions : '');
   pod.initContainers = [
     {
       name: 'call-socket-init', image: app.image, imagePullPolicy: 'IfNotPresent',
       securityContext: security(relayUid, sharedGid),
-      ...initCommand('await (' + initializeCallSocket.toString() + ')(' + relayConfigForPod.toString() + ')'),
+      ...initCommand('await (' + initializeCallSocket.toString() + ')(' + prepareArguments + ')'),
       volumeMounts: [
         { name: 'call-socket', mountPath: '/socket-volume' },
         { name: 'call-relay-secret', mountPath: '/relay-config-source', readOnly: true },
         { name: 'call-relay-prepared', mountPath: '/relay-config-ready' },
+        ...(relayRecovery ? [{ name: credentialsVolume, mountPath: '/relay-credentials-volume' }] : []),
       ],
     },
     {
       name: 'call-relay', image: relayImage, imagePullPolicy: 'IfNotPresent', restartPolicy: 'Always',
       securityContext: security(relayUid, sharedGid),
+      ...(relayRecovery ? { env: [{ name: 'MONAPP_RELAY_RECOVERY', value: '1' }] } : {}),
       volumeMounts: [
         { name: 'call-socket', mountPath: socket, subPath: 'endpoint' },
         { name: 'call-relay-prepared', mountPath: '/run/livekit.yaml', subPath: 'livekit.yaml', readOnly: true },
         { name: 'call-relay-tmp', mountPath: '/tmp' },
+        ...(relayRecovery ? [credentialsMount] : []),
       ],
     },
     {
       name: 'call-wait', image: app.image, imagePullPolicy: 'IfNotPresent', workingDir: '/opt/monapp',
-      securityContext: security(appUid, appGid), ...initCommand('await (' + waitForCallRelay.toString() + ')()'),
+      securityContext: security(appUid, appGid), ...initCommand('await (' + waitForCallRelay.toString() + ')(' + recoveryOptions + ')'),
       volumeMounts: structuredClone(appMounts),
     },
   ];
@@ -152,10 +167,11 @@ export function renderGroupCalls(resources, { relayImage, appSecret, relaySecret
   });
   pod.volumes.push(
     { name: 'call-socket', emptyDir: {} },
-    secretVolume('call-app-secrets', appSecret, ['api-key', 'api-secret']),
+    relayRecovery ? { name: credentialsVolume, emptyDir: { medium: 'Memory', sizeLimit: '1Mi' } }
+      : secretVolume('call-app-secrets', appSecret, ['api-key', 'api-secret']),
     secretVolume('call-relay-secret', relaySecret, ['livekit.yaml']),
     { name: 'call-relay-prepared', emptyDir: { medium: 'Memory', sizeLimit: '1Mi' } },
-    { name: 'call-relay-tmp', emptyDir: { sizeLimit: '64Mi' } },
+    { name: 'call-relay-tmp', emptyDir: relayRecovery ? { medium: 'Memory', sizeLimit: '64Mi' } : { sizeLimit: '64Mi' } },
   );
   return rendered;
 }
@@ -164,7 +180,7 @@ async function main() {
   const flags = {
     'relay-image': { type: 'string' }, 'app-secret': { type: 'string' }, 'relay-secret': { type: 'string' },
     'app-uid': { type: 'string' }, 'app-gid': { type: 'string' }, 'relay-uid': { type: 'string' }, 'shared-gid': { type: 'string' },
-    'user-namespace': { type: 'boolean' },
+    'user-namespace': { type: 'boolean' }, 'relay-recovery': { type: 'boolean' },
   };
   const { values, tokens } = parseArgs({ options: flags, tokens: true });
   requireShape(new Set(tokens.map(token => token.name)).size === tokens.length, 'Les options du rendu doivent être uniques.');
@@ -180,7 +196,7 @@ async function main() {
   const rendered = renderGroupCalls(JSON.parse(text), {
     relayImage: values['relay-image'], appSecret: values['app-secret'], relaySecret: values['relay-secret'],
     appUid: numeric('app-uid'), appGid: numeric('app-gid'), relayUid: numeric('relay-uid'), sharedGid: numeric('shared-gid'),
-    userNamespace: values['user-namespace'] === true,
+    userNamespace: values['user-namespace'] === true, relayRecovery: values['relay-recovery'] === true,
   });
   process.stdout.write(JSON.stringify(rendered, null, 2) + '\n');
 }
