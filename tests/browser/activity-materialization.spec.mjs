@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { parseTableText } from '../../server/table-text.mjs';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, setCanvasWheelMode } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const results = panel => panel.getByRole('region', { name: 'Résultats de l’activité', exact: true });
@@ -174,6 +174,7 @@ test('a lost publication receipt stays recoverable after closing and reopening t
 
   await button(page, 'Fermer le volet').click();
   await expect(panel).toHaveCount(0);
+  await setCanvasWheelMode(page, 'trackpad');
   await page.getByTestId('board-canvas').dispatchEvent('wheel', { deltaX: 620, deltaY: 90, bubbles: true, cancelable: true });
   await button(page, 'Atelier').click();
   await expect(results(panel).getByText(prompt, { exact: true })).toBeVisible();

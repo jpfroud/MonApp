@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { flushSync } from 'react-dom';
 import { connectorStepAnchor, connectorStepReason } from '../server/connector-step-layout.mjs';
 import { normalizeTableFieldArchive, normalizeTableFieldState, portableTableFields,
   type PortableTableFieldArchive, type TableFieldState } from '../server/table-field-data.mjs';
@@ -79,6 +80,7 @@ import { arrange, arrangementUnitCount, selectionWithGroups, type Arrangement } 
 import { copyObjects, detachExternalLinks, readSelection, writeSelection } from './clipboard';
 import { connectionLabelFontSize, connectionLanePair, connectionLineBounds, connectionStyle, isConnectionLine } from './connection-line';
 import { readGridPreferences, saveGridPreferences, type GridPreferences } from './grid-settings';
+import { readCanvasWheelMode, saveCanvasWheelMode } from './canvas-navigation-settings';
 import { frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation } from './frame-layout';
 import { clearLaserTrails, updateLaserTrails, type LaserOverlay } from './laser-trail';
 import { connectedShapeBatchType, connectedShapePair, isConnectedShapeSource,
@@ -1236,7 +1238,7 @@ function BoardImportDialog({ accountId, close, openBoard }: { accountId: string;
 type LocaleStatus = 'connecting' | 'live' | 'offline';
 type Panel = 'outline' | 'properties' | 'comments' | 'discussion' | 'history' | 'workshop';
 type OutlineFocus = 'heading' | 'search';
-type DialogMode = 'share' | 'rename' | 'details' | 'appearance' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'object-link' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'shapes' | 'wireframe' | 'brushes' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-handoff' | 'frame-stage' | 'people' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
+type DialogMode = 'share' | 'rename' | 'details' | 'appearance' | 'canvas-navigation' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'object-link' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'shapes' | 'wireframe' | 'brushes' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-handoff' | 'frame-stage' | 'people' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
 type OperationBody = BoardOperation extends infer Operation ? Operation extends BoardOperation ? Omit<Operation, 'id'> : never : never;
 
 type NoteClusterReceipt = { requestId: string; frameId: string; firstRevision: number; lastRevision: number };
@@ -2100,6 +2102,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const CommentPreferences = commentPreferencesModule?.default;
   const [menu, setMenu] = useState(false);
   const [grid, setGrid] = useState(() => readGridPreferences(user.id));
+  const [canvasWheelMode, setCanvasWheelMode] = useState(() => readCanvasWheelMode(user.id));
   const lastVisibleGrid = useRef<Exclude<GridPreferences['style'], 'none'>>(grid.style === 'lines' ? 'lines' : 'dots');
   const backgroundChanges = useRef(0);
   const [showCursors, setShowCursors] = useState(true);
@@ -2528,20 +2531,26 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const object = await imageFromFile(file, point);
     return { ...object, x: point.x - object.w / 2, y: point.y - object.h / 2 };
   }), [readLocalFile]);
+  const publishScene = useCallback(() => {
+    if (!sync.objectsDirty) return;
+    const previous = sync.publishedObjects;
+    const projection = publishProjection(sync);
+    sync.objectsDirty = false;
+    if (projection.objects !== previous) {
+      setScene(projection);
+      if (sync.framesDirty) setPresentationFrames(projection.objects.filter(object => object.type === 'frame'));
+    }
+    sync.framesDirty = false;
+  }, [sync]);
+  const finishCanvasMove = useCallback(() => {
+    // Replace the drag preview with the optimistic scene before the canvas paints again.
+    if (sync.objectsDirty) flushSync(publishScene);
+  }, [publishScene, sync]);
   const refresh = useCallback(() => {
     if (paint.current) return;
     paint.current = window.requestAnimationFrame(() => {
       paint.current = 0;
-      if (sync.objectsDirty) {
-        const previous = sync.publishedObjects;
-        const projection = publishProjection(sync);
-        sync.objectsDirty = false;
-        if (projection.objects !== previous) {
-          setScene(projection);
-          if (sync.framesDirty) setPresentationFrames(projection.objects.filter(object => object.type === 'frame'));
-        }
-        sync.framesDirty = false;
-      }
+      publishScene();
       const selection = connectedShapeSelection.current;
       if (selection) {
         connectedShapeSelection.current = undefined;
@@ -2560,7 +2569,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         setStatus('live');
       }
     });
-  }, [sync]);
+  }, [publishScene, sync]);
 
   const dispatchPending = useCallback(() => {
     const state = sync;
@@ -6200,6 +6209,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               }}><Icon name="connector" size={16}/> Importer un organigramme CSV</button>
             </>}
             <button type="button" onClick={() => { setMenu(false); setDialog('appearance'); }}><Icon name="settings" size={16}/> Apparence du tableau</button>
+            {!presenting && !sharedCanvas && <button type="button" aria-haspopup="dialog" onClick={() => {
+              setMenu(false);
+              setDialog('canvas-navigation');
+            }}><Icon name="hand" size={16}/> Navigation du canevas</button>}
             <button type="button" onClick={() => { setMenu(false); setDialog('comment-preferences'); }}><Icon name="bell" size={16}/> Notifications du tableau</button>
             <button type="button" onClick={() => {
               setMenu(false);
@@ -6269,10 +6282,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       <div className="canvas-area" ref={canvasArea} data-dark={'ink' in boardBackgrounds[background]} data-projection-veiled={projectionVeiled || undefined}>
         <Canvas objects={canvasObjects} layoutObjects={canvasObjects === objects ? undefined : objects}
           positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={syncedCopies} linkedCopyIds={linkedCopyIds} selectedIds={presenting ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} peers={peers} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} color={color} brushPresets={brushPresets} assistedDrawing={assistedDrawing} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={addMindMapBranch} onSelection={onSelection} onToolChange={setTool} onOperation={enqueueCanvasOperation} onOperations={enqueueAtomic} onEraseStrokes={eraseStrokes} onDeleteSelection={removeSelected} onImageRequest={chooseLocalImage}
-          prototypeLink={prototypeLink ?? undefined} onPrototypeLinkFinish={finishPrototypeLink}
+          prototypeLink={prototypeLink ?? undefined} onPrototypeLinkFinish={finishPrototypeLink} onMoveFinished={finishCanvasMove}
           onCodeRequest={presenting ? undefined : openTextFormat} onDocumentRequest={presenting ? undefined : openTextFormat}
           onChartRequest={presenting ? undefined : openTextFormat} onVideoRequest={presenting ? undefined : openVideo} onInteractionError={setNotice}
           onPresence={presenting ? ignorePresence : handlePresence} onViewCenter={rememberViewCenter} onManualNavigate={resumeNavigation} onZoomChange={displayZoom} cameraCommand={cameraCommand} navigationFrame={navigationFrame}
+          wheelMode={presenting || sharedCanvas ? undefined : canvasWheelMode}
           background={board.background} gridStyle={presenting ? 'none' : grid.style} snapToGrid={!presenting && grid.snap} alignObjects={!presenting && grid.align} showCursors={!presenting && showCursors} showMinimap={!presenting && showMinimap}
           showShapeDimensions={canEdit && !presenting && showShapeDimensions}/>
         {projectionVeiled && <div className="presentation__veil" aria-hidden="true">Projection en pause.</div>}
@@ -6327,7 +6341,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           {!sharedMode && sharedPresentation && dismissedPresentation === sharedPresentation.id && <button type="button" className="atelier-button" onClick={() => enterPresentation(sharedPresentation.id, sharedPresentation.canvas)}><Icon name="play" size={15}/> Rejoindre la présentation</button>}
         </div>
         {!contentReady && <div className="canvas-empty"><p role="status">Chargement des objets du tableau…</p></div>}
-        {contentReady && objects.length === 0 && <div className="canvas-empty"><span className="canvas-empty-icon"><Icon name="note" size={28}/></span><h2>{canEdit ? 'Un tableau à remplir' : 'Le tableau est vide'}</h2>{canEdit && <><p>Choisissez un outil, puis cliquez sur le canevas.</p><button type="button" className="button button-secondary" onClick={() => setTool('sticky')}><Icon name="plus" size={16}/> Ajouter une note</button></>}</div>}
+        {contentReady && objects.length === 0 && <div className="canvas-empty"><span className="canvas-empty-icon"><Icon name="note" size={28}/></span><h2>{canEdit ? 'Un tableau à remplir' : 'Le tableau est vide'}</h2>{canEdit && <><p>Double-cliquez sur le canevas pour ajouter une note.</p><button type="button" className="button button-secondary" onClick={() => setTool('sticky')}><Icon name="plus" size={16}/> Ajouter une note</button></>}</div>}
         <div className="canvas-bottom">
           <div className="shortcut-control"><IconButton icon="keyboard" label="Raccourcis clavier" onClick={() => setDialog('shortcuts')}/></div>
           <div className="tool-dock" role="toolbar" aria-label="Outils de tableau" onKeyDown={event => {
@@ -6865,6 +6879,20 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       {AppearanceView ? <AppearanceView background={background} canSetBackground={canEdit && status === 'live'} grid={grid} onGrid={changeGrid} onBackground={changeBackground}/>
         : appearanceLoadError ? <p className="form-error" role="alert">Les réglages n’ont pas pu être chargés. Rechargez le tableau pour réessayer.</p>
           : <p role="status">Chargement des réglages…</p>}
+    </Dialog>}
+    {dialog === 'canvas-navigation' && <Dialog title="Navigation du canevas" icon="hand" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
+      <div className="stack-form">
+        <label>Périphérique de navigation<select value={canvasWheelMode} onChange={event => {
+          const mode = event.currentTarget.value === 'trackpad' ? 'trackpad' : 'mouse';
+          setCanvasWheelMode(mode);
+          saveCanvasWheelMode(user.id, mode);
+        }}>
+          <option value="mouse">Souris · Molette pour zoomer</option>
+          <option value="trackpad">Pavé tactile · Défilement pour déplacer la vue</option>
+        </select></label>
+        <p className="field-hint">Ctrl ou ⌘ et défilement pour zoomer dans les deux modes.</p>
+        <div className="dialog-actions"><button type="button" className="button button-primary" onClick={() => setDialog(null)}>Terminé</button></div>
+      </div>
     </Dialog>}
     {dialog === 'comment-preferences' && !loggingOut && <Dialog title="Notifications du tableau" icon="bell" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
       {CommentPreferences ? <CommentPreferences key={`${board.id}/${user.id}`} boardId={board.id} accountId={user.id} revision={commentFollowsRevision} request={request}/>

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, setCanvasWheelMode } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const lockStatus = page => page.getByText('Navigation limitée au cadre du groupe.', { exact: true });
@@ -160,6 +160,7 @@ test('locked breakout navigation clamps the editor viewport until leaving and do
       await view.goto(relative);
       await expect(view.locator('#connection-status')).toContainText('En direct');
     }));
+    await setCanvasWheelMode(editor, 'trackpad');
     const host = await startLockedGroups(page, 'Lina Édition', [first, second]);
     await expect(lockStatus(editor)).toBeVisible();
     await expect.poll(() => wire.session()?.frameId).toBe(first.id);
