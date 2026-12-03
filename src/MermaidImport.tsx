@@ -1,12 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { renderBoardSvg } from './board-svg';
-import { mermaidClassObjects, mermaidErObjects, mermaidFlowchartObjects, mermaidStateObjects } from './mermaid-layout';
-import { boardDiagramLimit, mermaidSourceLimit, parseMermaidFlowchart } from './mermaid-flowchart';
-import { isMermaidClass, parseMermaidClass } from './mermaid-class';
-import { isMermaidEr, parseMermaidEr } from './mermaid-er';
-import { isMermaidSequence, parseMermaidSequence } from './mermaid-sequence';
-import { mermaidSequenceObjects } from './mermaid-sequence-layout';
-import { isMermaidState, parseMermaidState } from './mermaid-state';
+import { boardDiagramLimit, mermaidSourceLimit } from './mermaid-flowchart';
+import { prepareMermaidScene } from './mermaid-scene';
 import type { BoardObject } from './model';
 
 type Props = {
@@ -26,45 +21,6 @@ interface Preview {
 export { boardDiagramLimit };
 
 const example = 'flowchart LR\n  A[Demande] --> B{Validée ?}\n  B -->|Oui| C(Livraison)\n  B -.->|Non| A';
-
-function counted(size: number, name: string) {
-  return `${size} ${name}${size === 1 ? '' : 's'}`;
-}
-
-function previewContents(source: string): Omit<Preview, 'url'> {
-  if (isMermaidClass(source)) {
-    const diagram = parseMermaidClass(source);
-    const summary = `${counted(diagram.classes.length, 'classe')}, ${counted(diagram.relations.length, 'relation')}`;
-    return { objects: mermaidClassObjects(diagram), summary };
-  }
-
-  if (isMermaidEr(source)) {
-    const diagram = parseMermaidEr(source);
-    const summary = `${counted(diagram.entities.length, 'entité')}, ${counted(diagram.relations.length, 'relation')}`;
-    return { objects: mermaidErObjects(diagram), summary };
-  }
-
-  if (isMermaidSequence(source)) {
-    const diagram = parseMermaidSequence(source);
-    const messages = diagram.events.filter(event => event.kind === 'message').length;
-    const summary = [
-      counted(diagram.participants.length, 'participant'),
-      counted(messages, 'message'),
-      counted(diagram.events.length - messages, 'note'),
-    ].join(', ');
-    return { objects: mermaidSequenceObjects(diagram), summary };
-  }
-
-  if (isMermaidState(source)) {
-    const diagram = parseMermaidState(source);
-    const summary = `${counted(diagram.nodes.length, 'forme')}, ${counted(diagram.edges.length, 'transition')}`;
-    return { objects: mermaidStateObjects(diagram), summary };
-  }
-
-  const diagram = parseMermaidFlowchart(source);
-  const summary = `${counted(diagram.nodes.length, 'forme')}, ${counted(diagram.edges.length, 'lien')}`;
-  return { objects: mermaidFlowchartObjects(diagram), summary };
-}
 
 export default function MermaidImport({ close, create, insert, setImporting }: Props) {
   const [name, setName] = useState('');
@@ -119,7 +75,7 @@ export default function MermaidImport({ close, create, insert, setImporting }: P
     if (preview) { setError(''); return; }
     clearPreview();
     try {
-      const contents = previewContents(source);
+      const contents = prepareMermaidScene(source);
       if (insert && contents.objects.length > boardDiagramLimit) {
         setError(`Ce tableau accepte au plus ${boardDiagramLimit} éléments dans une insertion. Réduisez le diagramme.`);
         return;
@@ -158,13 +114,13 @@ export default function MermaidImport({ close, create, insert, setImporting }: P
   }
 
   return <form className="stack-form mermaid-import" onSubmit={submit}>
-    <p className="dialog-subtitle">Collez un organigramme, une séquence ou un diagramme Mermaid d’états, entité-relation ou de classes, ou ouvrez un fichier .mmd. {insert
+    <p className="dialog-subtitle">Collez un diagramme Mermaid ou ouvrez un fichier .mmd. {insert
       ? 'Vous pouvez ajouter jusqu’à 200 éléments modifiables à ce tableau.' : 'Le diagramme sera modifiable dans un nouveau tableau privé.'}</p>
     {create && <label>Nom du tableau<input required autoFocus maxLength={120} value={name} placeholder="Circuit de validation" disabled={phase !== null} onChange={event => setName(event.currentTarget.value)}/></label>}
     <div className={`mermaid-import-body${preview ? ' mermaid-import-with-preview' : ''}`}>
       <div className="stack-form">
         <label>Source Mermaid<textarea rows={7} autoFocus={!!insert} value={source} placeholder={example} spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-describedby="mermaid-import-syntax" disabled={phase !== null} onChange={event => { setSource(event.currentTarget.value); clearPreview(); }}/></label>
-        <p className="field-hint" id="mermaid-import-syntax">Utilisez <code>flowchart</code> ou <code>graph</code> avec des formes et des liens simples (200 nœuds, 300 liens), <code>sequenceDiagram</code> avec des participants, messages et notes (16 participants, 60 événements), <code>stateDiagram-v2</code> avec des états simples (200 formes, 300 transitions, 8 par paire ou par boucle), <code>erDiagram</code> avec des attributs et deux cardinalités symboliques par relation (80 entités, 140 relations), ou <code>classDiagram</code> avec des membres et des relations UML simples (80 classes, 140 relations).</p>
+        <p className="field-hint" id="mermaid-import-syntax">Utilisez <code>flowchart</code> ou <code>graph</code> avec des formes et des liens simples (200 nœuds, 300 liens), <code>sequenceDiagram</code> avec des participants, messages et notes (16 participants, 60 événements), <code>stateDiagram-v2</code> avec des états simples (200 formes, 300 transitions, 8 par paire ou par boucle), <code>erDiagram</code> avec des attributs et deux cardinalités symboliques par relation (80 entités, 140 relations), <code>classDiagram</code> avec des membres et des relations UML simples (80 classes, 140 relations), ou <code>mindmap</code> avec une racine et des branches indentées par espaces (200 nœuds).</p>
         <label>Fichier Mermaid<input type="file" accept=".mmd,.mermaid,.txt,text/plain" disabled={phase !== null} onChange={event => void readFile(event)}/></label>
       </div>
       {preview && <figure className="mermaid-import-preview">

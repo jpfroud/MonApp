@@ -242,3 +242,9 @@
 
 - [x] Vérifier la saisie au clavier sur une ligne identifiée, la plage invalide et l’enregistrement des deux dates dans une seule révision de l’original. [Parcours](../../tests/browser/synced-table-edit.spec.mjs)
 - [x] Vérifier la période, les dépendances conservées, la lecture après retrait du droit et la reprise après modification concurrente ou remplacement de la copie. [Édition](../../tests/browser/synced-table-edit.spec.mjs) · [Lecture et accès](../../tests/browser/synced-table-projection.spec.mjs)
+
+## Import d’une carte mentale Mermaid
+
+- [x] Ajouter les oracles Node de syntaxe, limites, ordre topologique et géométrie ainsi que les parcours navigateur bibliothèque et tableau.
+- [x] Utiliser le même répartiteur pour les deux entrées Mermaid et produire des nœuds natifs. Vérifier sans nouveau stockage ni nouvelle route.
+- [x] Vérifier Chromium, Firefox et WebKit, la régression des autres dialectes, les droits et l’historique collaboratif. Les 18 cas par moteur et la revue indépendante sont consignés. [Recette](../../docs/quality/product-recipe.md#import-de-cartes-mentales-mermaid)

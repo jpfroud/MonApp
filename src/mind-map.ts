@@ -19,13 +19,13 @@ function coordinate(value: number) {
   return Math.min(coordinateLimit, Math.max(-coordinateLimit, value));
 }
 
-function createNode(id: string, x: number, y: number, parentId: string | null): MindMapNode {
+export function createMindMapNode(id: string, x: number, y: number, parentId: string | null): MindMapNode {
   return { id, type: 'rect', mindMapParentId: parentId, x, y, w: nodeWidth, h: nodeHeight,
     shape: 'rounded-rectangle', fill: parentId === null ? '#dff8f5' : '#fff', stroke: branchColor, strokeWidth: 1.5, text: '' };
 }
 
 export function createMindMapRoot(id: string, point: Point): MindMapNode {
-  return createNode(id, coordinate(point.x - nodeWidth / 2), coordinate(point.y - nodeHeight / 2), null);
+  return createMindMapNode(id, coordinate(point.x - nodeWidth / 2), coordinate(point.y - nodeHeight / 2), null);
 }
 
 export function createMindMapBranch(id: string, objects: readonly BoardObject[], selectedId: string, relation: MindMapRelation): MindMapNode | null {
@@ -42,7 +42,7 @@ export function createMindMapBranch(id: string, objects: readonly BoardObject[],
     if (y + nodeHeight + rowGap <= sibling.y) break;
     if (y < sibling.y + sibling.h + rowGap) y = sibling.y + sibling.h + rowGap;
   }
-  return y <= coordinateLimit ? createNode(id, x, y, parent.id) : null;
+  return y <= coordinateLimit ? createMindMapNode(id, x, y, parent.id) : null;
 }
 
 export function deriveMindMapBranches(objects: readonly BoardObject[]): BoardObject[] {

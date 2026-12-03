@@ -33,7 +33,7 @@ function textWidth(text: string) {
   return width;
 }
 
-function nodeDimensions(node: MermaidNode) {
+export function mermaidNodeDimensions(node: Pick<MermaidNode, 'label' | 'shape'>) {
   const paragraphs = node.label.split('\n').map(line => line.split(/\s+/u).map(textWidth));
   const space = textWidth(' ');
   const natural = paragraphs.map(words => words.reduce((sum, width) => sum + width, (words.length - 1) * space));
@@ -52,7 +52,7 @@ function nodeDimensions(node: MermaidNode) {
   }
   const area = shapeTextAreas[shapeStyle[node.shape].shape];
   return { w: Math.max(156, Math.ceil((textBoxWidth + 30) / (area?.[2] ?? 1))),
-    h: Math.max(72, Math.ceil((lineCount * nodeFontSize * 1.35 + 30) / (area?.[3] ?? 1))) };
+    h: Math.max(72, Math.ceil((lineCount * nodeFontSize * 1.35 + 30) / (area?.[3] ?? 1))), fontSize: nodeFontSize };
 }
 
 function stronglyConnected(adjacency: number[][]) {
@@ -186,7 +186,7 @@ export function mermaidFlowchartObjects(diagram: MermaidFlowchart, id: () => str
   components.forEach((members, component) => members.forEach(index => { componentByNode[index] = component; }));
   const ranks = componentRanks(components, componentByNode, links);
 
-  const sizes = diagram.nodes.map(nodeDimensions);
+  const sizes = diagram.nodes.map(mermaidNodeDimensions);
   const dimensions = sizes.map(({ w, h }) => horizontal ? { along: w, across: h } : { along: h, across: w });
   const bands: ComponentLayout[][] = Array.from({ length: Math.max(...ranks) + 1 }, () => []);
   components.forEach((members, index) => bands[ranks[index]].push(arrangeComponent(members, dimensions, componentGap + extraGap)));
@@ -212,7 +212,7 @@ export function mermaidFlowchartObjects(diagram: MermaidFlowchart, id: () => str
   const nodes: BoardObject[] = diagram.nodes.map((node, index) => {
     const { along, across } = placements[index];
     return { id: objectId(), ...shapeStyle[node.shape], ...sizes[index], x: Math.round(horizontal ? along : across), y: Math.round(horizontal ? across : along),
-      text: node.label, fontSize: nodeFontSize, textAlign: 'center', textColor: '#23343c' };
+      text: node.label, textAlign: 'center', textColor: '#23343c' };
   });
   return [...nodes, ...links.map(({ from, to, edge }) => {
     const repeated = transitionCounts.get(connectionPairKey(edge.from, edge.to)) ?? 0;
