@@ -88,6 +88,7 @@ export default function BoardCallPanel({ status, canStart, connected, observe, s
   const title = useRef<HTMLHeadingElement>(null);
   const controller = useRef<BoardCallMedia | null>(null);
   const current = useRef<CallRoster | null>(null);
+  const groupAttempt = useRef<symbol | null>(null);
   const lease = useRef({ timer: 0, deadline: 0, origin: null as number | null });
   const [audioOutput] = useState(createCallAudioOutput);
   const [selectedOutput, setSelectedOutput] = useState<CallDevice | null>(null);
@@ -97,11 +98,14 @@ export default function BoardCallPanel({ status, canStart, connected, observe, s
   const [roster, setRoster] = useState<CallRoster | null>(null);
   const [media, setMedia] = useState(emptyMedia);
   const [joining, setJoining] = useState(false);
+  const [groupReady, setGroupReady] = useState(false);
   const [capture, setCapture] = useState<Capture | null>(null);
   const [error, setError] = useState('');
   const [ended, setEnded] = useState('');
   const supported = window.isSecureContext && typeof RTCPeerConnection === 'function' && typeof MediaStream === 'function';
-  const inCall = roster !== null;
+  const groupCall = roster?.type === 'call-group-roster';
+  const mediaReady = !groupCall || groupReady;
+  const inCall = roster !== null && mediaReady;
 
   const stopCapture = useCallback((kind?: Capture) => {
     if (kind && kind !== pendingCapture.current) return;
@@ -115,6 +119,7 @@ export default function BoardCallPanel({ status, canStart, connected, observe, s
     lease.current.deadline = 0;
     lease.current.origin = null;
     current.current = null;
+    groupAttempt.current = null;
     const mediaController = controller.current;
     controller.current = null;
     mediaController?.dispose();
@@ -129,6 +134,7 @@ export default function BoardCallPanel({ status, canStart, connected, observe, s
     setRoster(null);
     setMedia(emptyMedia);
     setJoining(false);
+    setGroupReady(false);
     setCapture(null);
     setSelectedOutput(null);
     setError('');
@@ -164,14 +170,18 @@ export default function BoardCallPanel({ status, canStart, connected, observe, s
 
   useLayoutEffect(() => observe(message => {
     switch (message.type) {
-      case 'call-roster': {
-        if (current.current?.callId !== message.callId) {
+      case 'call-roster':
+      case 'call-group-roster': {
+        if (current.current?.callId !== message.callId
+          || (message.type === 'call-group-roster' && current.current.selfPeerId !== message.selfPeerId)) {
           dispose();
           setCapture(null);
           setSelectedOutput(null);
+          setMedia(emptyMedia);
+          setGroupReady(false);
           setError('');
           setEnded('');
-          controller.current = createBoardCallMedia({
+          if (message.type === 'call-roster') controller.current = createBoardCallMedia({
             onSignal: send,
             onChange: setMedia,
             onError: setError,
@@ -183,43 +193,84 @@ export default function BoardCallPanel({ status, canStart, connected, observe, s
         current.current = message;
         controller.current?.applyRoster(message);
         setRoster(message);
-        setJoining(false);
+        if (message.type === 'call-roster') setJoining(false);
         renewLease(message.leaseStamp);
         break;
       }
+      case 'call-group-media': {
+        const active = current.current;
+        if (active?.type !== 'call-group-roster' || active.callId !== message.callId || groupAttempt.current) break;
+        const address = new URL('/signal', window.location.href);
+        address.protocol = 'wss:';
+        const attempt = Symbol();
+        groupAttempt.current = attempt;
+        const stillCurrent = () => groupAttempt.current === attempt && current.current?.type === 'call-group-roster'
+          && current.current.callId === active.callId && current.current.selfPeerId === active.selfPeerId;
+        const fail = () => {
+          if (!stillCurrent()) return;
+          send({ type: 'call-leave', callId: active.callId });
+          reset('La connexion à l’appel a été interrompue.');
+        };
+        void (async () => {
+          if (window.location.protocol !== 'https:' || message.url !== address.href || message.expiresAt <= Date.now()) return fail();
+          const { createBoardGroupCallMedia } = await import('./boardGroupCallMedia');
+          if (!stillCurrent()) return;
+          if (message.expiresAt <= Date.now()) return fail();
+          const mediaController = createBoardGroupCallMedia({ onChange: setMedia, onError: setError, onDisconnect: fail,
+            onDisplayRequest: request => stillCurrent() && send({ type: 'call-group-screen', ...request }) });
+          controller.current = mediaController;
+          mediaController.applyRoster(current.current!);
+          const opened = await mediaController.connect(message.url, message.token);
+          if (!stillCurrent()) return;
+          if (!opened) return fail();
+          setGroupReady(true);
+          setJoining(false);
+        })().catch(fail);
+        break;
+      }
+      case 'call-group-screen-state': controller.current?.acceptGroupScreenState?.(message); break;
       case 'call-signal': controller.current?.acceptSignal(message); break;
       case 'call-lease':
         if (message.turn) controller.current?.applyTurn(message.turn);
         renewLease(message.leaseStamp);
         break;
       case 'call-ended': reset('L’appel est terminé.'); break;
-      case 'call-error':
-        setJoining(false);
-        if (message.code.startsWith('call_screen_') && controller.current) {
-          controller.current.stopDisplay();
-          stopCapture('display');
+      case 'call-error': {
+        const active = current.current;
+        if (message.code.startsWith('call_screen_')) {
+          if (active?.type === 'call-group-roster') {
+            if (message.requestId && !controller.current?.acceptGroupScreenState?.({
+              callId: active.callId, requestId: message.requestId, active: false,
+            })) break;
+          } else {
+            controller.current?.stopDisplay();
+            stopCapture('display');
+          }
         }
+        setJoining(false);
         if (message.code !== 'call_signal_peer_unavailable') setError(message.message);
         break;
+      }
     }
   }), [dispose, observe, renewLease, reset, send, stopCapture]);
 
   useLayoutEffect(() => {
-    if (connected && status.available) return;
+    if (connected && (status.available || status.pending)) return;
     if (current.current) reset('L’appel est terminé.');
     else setJoining(false);
-  }, [connected, reset, status.available]);
+  }, [connected, reset, status.available, status.pending]);
 
   useEffect(() => {
     if (!joining) return;
     const timer = window.setTimeout(() => {
-      if (current.current) return;
-      cancelJoin();
-      setJoining(false);
-      setError('La connexion à l’appel a expiré. Réessayez.');
+      const active = current.current;
+      if (active?.type === 'call-roster') return;
+      if (active) send({ type: 'call-leave', callId: active.callId });
+      else cancelJoin();
+      reset('La connexion à l’appel a expiré. Réessayez.');
     }, joinDuration);
     return () => window.clearTimeout(timer);
-  }, [cancelJoin, joining]);
+  }, [cancelJoin, joining, reset, send]);
 
   useEffect(() => {
     document.addEventListener('visibilitychange', checkLease);
@@ -311,8 +362,17 @@ export default function BoardCallPanel({ status, canStart, connected, observe, s
   function shareScreen() {
     const active = controller.current;
     const call = current.current;
-    if (!active || !call || pendingCapture.current) return;
+    if (!active || !call || (call.type === 'call-roster' && pendingCapture.current)) return;
     setError('');
+    if (call.type === 'call-group-roster') {
+      if (media.display !== 'off') {
+        stopCapture('display');
+        active.stopDisplay();
+      } else if (call.screenSharingAvailable && media.groupDisplayCanStart) {
+        runCapture('display', async () => { await active.chooseDisplay(); });
+      }
+      return;
+    }
     if (media.display !== 'off') {
       active.stopDisplay();
       send({ type: 'call-screen', callId: call.callId, active: false });
@@ -328,6 +388,10 @@ export default function BoardCallPanel({ status, canStart, connected, observe, s
   const outputRouting = canRouteCallAudio();
   const pickAudio = outputRouting ? callAudioPicker() : undefined;
   const screenBusy = Boolean(roster?.screenPeerId && roster.screenPeerId !== roster.selfPeerId);
+  const showShareControl = !groupCall || !!(mediaReady && media.groupDisplayReady && roster.screenSharingAvailable);
+  const shareControlDisabled = groupCall ? media.display === 'off'
+    && (Boolean(capture) || !media.groupDisplayCanStart || !navigator.mediaDevices?.getDisplayMedia)
+    : Boolean(capture) || screenBusy || !navigator.mediaDevices?.getDisplayMedia;
   const host = roster?.selfPeerId === roster?.hostPeerId;
   return <section className="board-call-panel" aria-labelledby="board-call-title">
     <header>
@@ -340,34 +404,40 @@ export default function BoardCallPanel({ status, canStart, connected, observe, s
     {ended && <p className="board-call-notice" role="status">{ended}</p>}
     {!roster ? <div className="board-call-lobby">
       {!supported ? <p>L’appel nécessite un navigateur compatible et une connexion sécurisée.</p>
-        : !status.available ? <p>L’appel est indisponible pendant un atelier privé.</p>
+        : status.pending ? <p role="status">Préparation de l’appel…</p>
+          : !status.available ? <p>L’appel est indisponible pendant un atelier privé.</p>
           : !status.active && !canStart ? <p>Un propriétaire ou un éditeur peut ouvrir un appel.</p>
-            : <><p>Jusqu’à quatre membres du tableau peuvent se parler. Le micro et la caméra restent coupés jusqu’à leur activation.</p>
+            : <><p>Le micro et la caméra restent coupés jusqu’à leur activation.</p>
               <button type="button" className="button button-primary" disabled={!connected || joining} onClick={join}>
                 {joining ? 'Connexion à l’appel…' : status.active ? 'Rejoindre l’appel' : 'Ouvrir un appel'}
               </button></>}
     </div> : <>
+      {!mediaReady && <p className="board-call-notice" role="status">Connexion à l’appel…</p>}
+      {groupCall && media.display === 'pending' && <p className="board-call-notice" role="status">Préparation du partage d’écran…</p>}
       <div className="board-call-tiles">
         <CallTile name="Vous" stream={media.localMedia} local hasVideo={media.camera || media.display === 'sharing'}
           screen={media.display === 'sharing'} label={media.display === 'sharing' ? 'Écran partagé' : host ? 'Hôte' : undefined}/>
-        {media.peers.map(peer => <CallTile key={peer.peerId} name={peer.name} stream={peer.stream} hasAudio={peer.hasAudio} hasVideo={peer.hasVideo} output={audioOutput}
-          screen={roster.screenPeerId === peer.peerId} label={roster.screenPeerId === peer.peerId ? 'Écran partagé' :
-            peer.status === 'connected' ? peer.peerId === roster.hostPeerId ? 'Hôte' : undefined :
-              peer.status === 'failed' || peer.status === 'disconnected' ? 'Connexion interrompue' : 'Connexion en cours'}/>)}
+        {media.peers.map(peer => {
+          const screen = groupCall ? peer.hasScreen : roster.screenPeerId === peer.peerId;
+          return <CallTile key={peer.peerId} name={peer.name} stream={peer.stream} hasAudio={peer.hasAudio} hasVideo={peer.hasVideo} output={audioOutput}
+            screen={screen} label={screen ? 'Écran partagé' : peer.status === 'connected' ? peer.peerId === roster.hostPeerId ? 'Hôte' : undefined :
+              peer.status === 'failed' || peer.status === 'disconnected' ? 'Connexion interrompue' : 'Connexion en cours'}/>;
+        })}
       </div>
       <div className="board-call-controls">
-        <button type="button" className="button button-secondary" aria-pressed={media.microphone} disabled={!media.microphone && (Boolean(capture) || !navigator.mediaDevices?.getUserMedia)} onClick={() => setSource('microphone')}>Micro</button>
-        <button type="button" className="button button-secondary" aria-pressed={media.camera} disabled={!media.camera && (Boolean(capture) || media.display !== 'off' || !navigator.mediaDevices?.getUserMedia)} onClick={() => setSource('camera')}>Caméra</button>
-        <button type="button" className="button button-secondary" aria-pressed={media.display === 'sharing'} disabled={Boolean(capture) || screenBusy || !navigator.mediaDevices?.getDisplayMedia} onClick={shareScreen}>
-          {media.display === 'off' ? 'Partager l’écran' : 'Arrêter le partage'}
-        </button>
+        <button type="button" className="button button-secondary" aria-pressed={media.microphone} disabled={!mediaReady || !media.microphone && (Boolean(capture) || !navigator.mediaDevices?.getUserMedia)} onClick={() => setSource('microphone')}>Micro</button>
+        <button type="button" className="button button-secondary" aria-pressed={media.camera} disabled={!mediaReady || !media.camera && (Boolean(capture) || media.display !== 'off' || !navigator.mediaDevices?.getUserMedia)} onClick={() => setSource('camera')}>Caméra</button>
+        {showShareControl && <button type="button" className="button button-secondary"
+          aria-pressed={groupCall && media.display === 'pending' ? undefined : media.display === 'sharing'} disabled={shareControlDisabled} onClick={shareScreen}>
+          {media.display === 'off' ? 'Partager l’écran' : groupCall && media.display === 'pending' ? 'Annuler le partage' : 'Arrêter le partage'}
+        </button>}
         <button type="button" className="button board-call-leave" onClick={() => {
           send({ type: 'call-leave', callId: roster.callId });
           reset();
           title.current?.focus();
         }}>Quitter l’appel</button>
       </div>
-      {typeof navigator.mediaDevices?.enumerateDevices === 'function' && <details className="board-call-devices" onToggle={event => {
+      {mediaReady && typeof navigator.mediaDevices?.enumerateDevices === 'function' && <details className="board-call-devices" onToggle={event => {
         if (event.currentTarget.open) void controller.current?.refreshDevices();
       }}>
         <summary>Périphériques</summary>

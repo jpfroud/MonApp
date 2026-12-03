@@ -10,12 +10,14 @@ export interface CallTurnCredentials {
 }
 
 export interface CallRoster {
-  type: 'call-roster';
+  type: 'call-roster' | 'call-group-roster';
   callId: string;
   selfPeerId: string;
   hostPeerId: string;
   peers: CallPeer[];
   screenPeerId: string | null;
+  screenSharingAvailable?: boolean;
+  screenReserved?: boolean;
   leaseStamp: number;
   turn?: CallTurnCredentials;
 }
@@ -35,6 +37,7 @@ interface CallCandidate {
 type CallSignalPayload = { description: CallDescription; candidate?: never } | { candidate: CallCandidate; description?: never };
 export type CallSignal = { type: 'call-signal'; callId: string; from: string } & CallSignalPayload;
 export type OutgoingCallSignal = { type: 'call-signal'; callId: string; to: string } & CallSignalPayload;
+export type GroupScreenRequest = { callId: string; requestId: string; active: boolean };
 
 export type CallInput = 'microphone' | 'camera';
 export type CallDevice = { id: string; label: string };
@@ -43,6 +46,8 @@ export interface BoardCallMediaState {
   microphone: boolean;
   camera: boolean;
   display: 'off' | 'pending' | 'sharing';
+  groupDisplayReady?: boolean;
+  groupDisplayCanStart?: boolean;
   localMedia: MediaStream | null;
   devices: Record<CallInput | 'output', CallDevice[]>;
   selected: Record<CallInput, string>;
@@ -52,6 +57,7 @@ export interface BoardCallMediaState {
     status: RTCPeerConnectionState;
     hasAudio: boolean;
     hasVideo: boolean;
+    hasScreen?: boolean;
   })[];
 }
 
@@ -66,6 +72,7 @@ export interface BoardCallMedia {
   applyRoster: (roster: CallRoster) => void;
   applyTurn: (turn: CallTurnCredentials) => void;
   acceptSignal: (signal: CallSignal) => void;
+  acceptGroupScreenState?: (state: GroupScreenRequest) => boolean;
   setMicrophone: (enabled: boolean) => Promise<boolean>;
   setCamera: (enabled: boolean) => Promise<boolean>;
   selectDevice: (source: CallInput, id: string) => Promise<boolean>;

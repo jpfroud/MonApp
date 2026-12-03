@@ -3080,7 +3080,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         switch (data.type) {
           case 'call-status':
             setBoardCallStatus(data);
-            if (!data.available || (!data.active && boardCallId.current)) {
+            if ((!data.available && !data.pending) || (!data.active && boardCallId.current)) {
               const callId = boardCallId.current;
               boardCallId.current = null;
               boardCallIntent.current = false;
@@ -3088,6 +3088,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             }
             return;
           case 'call-roster':
+          case 'call-group-roster':
             if (!boardCallIntent.current || !boardCallObserver.current) {
               sendBoardCall({ type: 'call-leave', callId: data.callId });
               return;
@@ -3102,6 +3103,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               boardCallObserver.current?.(data);
             }
             return;
+          case 'call-group-media':
+          case 'call-group-screen-state':
           case 'call-signal':
           case 'call-lease':
             if (boardCallId.current === data.callId) boardCallObserver.current?.(data);

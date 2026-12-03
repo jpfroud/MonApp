@@ -44,6 +44,9 @@ import { connectorStepInput } from './connector-step-receipts.mjs';
 import { createNoteKeywordExecutor } from './note-keyword-executor.mjs';
 import { createOidc, oidcCallbackPath, oidcOptions } from './oidc.mjs';
 import { callTurnCredentials } from './call-turn.mjs';
+import { createBoardCallAdmissions } from './board-call-admissions.mjs';
+import { boardCallSignalRoute } from './board-call-signal.mjs';
+import { createBoardCallSignalGateway } from './board-call-signal-gateway.mjs';
 import { organizationSsoProfileFingerprint } from './organization-sso-proof.mjs';
 import { organizationSsoRuntimeEnabled } from './organization-sso-runtime.mjs';
 import { auditChangesQuery, auditQuery } from './organization-audit.mjs';
@@ -202,7 +205,7 @@ export function createMonAppServer({
   dbPath = process.env.MONAPP_DB ?? resolve('.local', 'monapp.sqlite'), staticDir = defaultStaticDir,
   secureCookies = process.env.MONAPP_SECURE_COOKIES === '1', authRateLimit = true, oidcTest, transcriptionTest, versionOptions, archiveOptions, deletedObjectOptions,
   sharedPresentationOptions, discoveryScheduleOptions, batchImportExecutor = createBoardBatchImportExecutor(), batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow,
-  groupCanvasWrites,
+  groupCanvasWrites, groupCallTest,
 } = {}) {
   const env = oidcTest?.env ?? process.env;
   const canvasWriteBatching = groupCanvasWrites ?? (env.MONAPP_CANVAS_WRITE_BATCHING !== '0');
@@ -220,6 +223,41 @@ export function createMonAppServer({
   if (allowsCalls && hasPublicOrigin && !secureCookies) {
     throw new Error('MONAPP_BOARD_CALLS requires secure cookies at a public HTTPS origin');
   }
+  if (groupCallTest && (!allowsCalls || !hasPublicOrigin || !secureCookies || !groupCallTest.groupRelay)) {
+    throw new Error('Group call tests need an injected relay and a canonical HTTPS origin with secure cookies');
+  }
+  const groupSignalOptions = groupCallTest?.signal;
+  if (groupSignalOptions && (typeof groupSignalOptions.tokens?.issueParticipant !== 'function'
+    || typeof groupSignalOptions.tokens?.verifyParticipant !== 'function')) {
+    throw new Error('Group signal tests need an injected participant token issuer and verifier');
+  }
+  const setScreenSources = groupCallTest?.setScreenSources;
+  if (setScreenSources !== undefined && (!groupSignalOptions || typeof setScreenSources !== 'function')) {
+    throw new Error('Group screen tests need live signal checks and a private media source control');
+  }
+  const groupSignals = groupSignalOptions && createBoardCallSignalGateway({
+    publicOrigin: env.MONAPP_PUBLIC_ORIGIN, relayOrigin: groupSignalOptions.relayOrigin,
+    verifyMediaToken: token => groupSignalOptions.tokens.verifyParticipant(token),
+    resolveAdmission(request, scope) {
+      const session = auth.readSession(request);
+      if (!session) return null;
+      const admission = live.resolveGroupAdmission({ ...scope, accountId: session.user.id, sessionId: session.hash });
+      return admission ? { admission, roomName: scope.roomName } : null;
+    },
+    isCurrentAdmission(admission, scope) {
+      return live.resolveGroupAdmission({ ...scope, accountId: admission.accountId, sessionId: admission.sessionId }) === admission;
+    },
+    ...(setScreenSources && {
+      allowNewTransport: admission => live.allowNewGroupScreenTransport(admission),
+      onEstablishedTransportLost: (admission, transport) => live.groupScreenTransportLost(admission, transport),
+    }),
+  });
+  const groupCalls = groupCallTest && { createGroupAdmissions: createBoardCallAdmissions, groupRelay: groupCallTest.groupRelay,
+    confirmGroupCutoff: groupCallTest.confirmGroupCutoff, onGroupAdmissionClosed: admission => groupSignals?.fence(admission),
+    ...(groupSignalOptions && { signalUrl: new URL('/signal', env.MONAPP_PUBLIC_ORIGIN).href.replace(/^https:/u, 'wss:'),
+      issueParticipant: parameters => groupSignalOptions.tokens.issueParticipant(parameters) }),
+    ...(setScreenSources && { groupScreens: { setSources: setScreenSources,
+      establishedTransportFor: admission => groupSignals.establishedTransportFor(admission) } }) };
   const issueTurnCredentials = allowsCalls ? callTurnCredentials(env) : undefined;
   const allowsRecording = env.MONAPP_BOARD_RECORDING === '1' ? hasPublicOrigin ? ingress.allowsHost : ingress.allowsLoopback : undefined;
   if (allowsRecording && hasPublicOrigin && !secureCookies) {
@@ -273,7 +311,7 @@ export function createMonAppServer({
   });
   const oidc = createOidc(oidcConfig, auth, store);
   const live = createLive(store, auth, { ...versionOptions, captureExecutor: versionCapture }, ingress.allowsOrigin, allowsCalls,
-    sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching);
+    sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls);
   const scheduledDiscovery = runOrganizationDiscoverySchedule(store.discoverySchedule, {
     pollMilliseconds: discoveryScheduleOptions?.pollMilliseconds,
     onClassification: ({ boardId, label }) => live.broadcast(boardId, { type: 'board-classification-changed', label }),
@@ -431,6 +469,11 @@ export function createMonAppServer({
   }
 
   async function route(request, response) {
+    const groupSignalRoute = boardCallSignalRoute(request.url);
+    if (groupSignalRoute) {
+      if (!groupSignals || groupSignalRoute !== 'validate') return failNotFound();
+      return groupSignals.validate(request, response);
+    }
     const url = requestUrl(request);
     const { method } = request;
     const path = url.pathname;
@@ -2007,10 +2050,39 @@ export function createMonAppServer({
         if (method === 'GET' && !itemId) return json(response, 200, store.privateWorkshop.read(boardId, user.id, principal));
         if (method === 'POST' && !itemId) {
           const action = privateWorkshopAction(await readJson(request, false, 8 * 1024));
+          const change = () => {
+            requirePrincipalSession(request, principal);
+            const { state, commits, notify } = store.privateWorkshop.change(boardId, user.id, action, principal);
+            live.publishPrivateWorkshop(boardId, commits, Boolean(state.round), notify === 'author' ? user.id : undefined);
+            return state;
+          };
+          if (!groupCalls || action.action !== 'start') return json(response, 200, change());
+
           requirePrincipalSession(request, principal);
-          const { state, commits, notify } = store.privateWorkshop.change(boardId, user.id, action, principal);
-          live.publishPrivateWorkshop(boardId, commits, Boolean(state.round), notify === 'author' ? user.id : undefined);
-          return json(response, 200, state);
+          store.privateWorkshop.checkStart(boardId, user.id, principal);
+          if (response.destroyed || response.socket?.destroyed) return;
+          const cutoffDeadline = performance.now() + 5000;
+          const transition = live.beginPrivateCallTransition(boardId);
+          const conflict = () => new RequestError(409, 'private_round_transition', 'Un démarrage de tour privé est déjà en cours.');
+          if (!transition) throw conflict();
+          const waiting = Promise.withResolvers();
+          const ended = () => waiting.resolve(false);
+          response.once('close', ended);
+          const timeout = setTimeout(ended, Math.max(1, cutoffDeadline - performance.now())).unref();
+          try {
+            const confirmed = await Promise.race([transition.ready, waiting.promise]);
+            if (response.destroyed || response.socket?.destroyed) return;
+            if (!confirmed || performance.now() >= cutoffDeadline) {
+              throw new RequestError(503, 'call_cutoff_unconfirmed', 'La coupure de l’appel reste à confirmer.');
+            }
+            let result;
+            if (!live.commitPrivateCallTransition(transition, () => { result = change(); return true; })) throw conflict();
+            return json(response, 200, result);
+          } finally {
+            clearTimeout(timeout);
+            response.off('close', ended);
+            live.abortPrivateCallTransition(transition);
+          }
         }
         break;
       }
@@ -2035,6 +2107,10 @@ export function createMonAppServer({
   if (quizPublisher) server.once('listening', quizPublisher.warm);
   server.once('listening', () => batchImportExecutor.warm?.());
   server.on('upgrade', (request, socket, head) => {
+    if (groupSignals && boardCallSignalRoute(request.url) === 'upgrade') {
+      void groupSignals.upgrade(request, socket, head).catch(() => socket.destroy());
+      return;
+    }
     try { live.upgrade(request, socket, head, requestUrl(request)); } catch (error) {
       console.error('MonApp WebSocket:', error.code ?? error.name);
       socket.destroy();
@@ -2056,6 +2132,7 @@ export function createMonAppServer({
       const quizShutdown = quizPublisher?.close();
       activityWrites.flush();
       chatHints.close();
+      groupSignals?.close();
       live.close();
       const discoveryShutdown = scheduledDiscovery.close();
       const versionCaptureShutdown = versionCapture?.close();

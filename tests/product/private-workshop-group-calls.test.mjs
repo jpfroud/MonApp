@@ -1,0 +1,268 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { EventEmitter, once } from 'node:events';
+import { request as httpRequest } from 'node:http';
+import { test } from 'node:test';
+import { WebSocket } from 'ws';
+import { createMonAppServer } from '../../server/index.mjs';
+import { temporaryDatabase } from './support.mjs';
+
+const origin = 'https://monapp.test';
+const authority = { Host: new URL(origin).host, Origin: origin };
+const startRound = { action: 'start', anonymous: true, allowOthersToClose: false };
+
+function createTestApp(dbPath, groupCallTest) {
+  const settings = { NODE_ENV: 'test', MONAPP_BOARD_CALLS: '1', MONAPP_PUBLIC_ORIGIN: origin };
+  const previous = Object.entries(settings).map(([key]) => [key, process.env[key]]);
+  Object.assign(process.env, settings);
+  try {
+    return createMonAppServer({ dbPath, secureCookies: true, authRateLimit: false, groupCallTest });
+  } finally {
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+}
+
+async function fixture(t) {
+  const database = await temporaryDatabase();
+  const events = new EventEmitter();
+  const active = new Set();
+  const opens = [];
+  const cutoffs = [];
+  const sockets = new Set();
+  let app;
+  t.after(async () => {
+    for (const { resolve } of cutoffs) resolve(false);
+    for (const socket of sockets) socket.terminate();
+    try { await app?.close(); } finally { await database.close(); }
+  });
+  app = createTestApp(database.path, {
+    groupRelay: {
+      open(target) {
+        const handle = Object.freeze({ ...target, roomName: randomUUID(), ready: Promise.resolve({ status: 'open' }) });
+        active.add(handle);
+        opens.push(handle);
+        return handle;
+      },
+      isOpen: handle => active.has(handle),
+      cutoff(handle) {
+        assert.ok(opens.includes(handle));
+        active.delete(handle);
+        const { promise, resolve } = Promise.withResolvers();
+        const pending = { handle, resolve };
+        cutoffs.push(pending);
+        events.emit('cutoff', pending);
+        return promise;
+      },
+    },
+  });
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  const url = `http://127.0.0.1:${app.server.address().port}`;
+
+  function call(path, { actor, body, method = body === undefined ? 'GET' : 'POST', signal, disconnectId } = {}) {
+    const data = body === undefined ? undefined : JSON.stringify(body);
+    const headers = { ...authority };
+    if (actor) Object.assign(headers, { Cookie: actor.cookie, 'X-MonApp-Account': actor.id });
+    if (data !== undefined) Object.assign(headers, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) });
+    if (disconnectId) headers['X-Test-Close-Id'] = disconnectId;
+    return new Promise((resolve, reject) => {
+      const request = httpRequest(`${url}${path}`, { method, headers, signal, agent: false }, response => {
+        const chunks = [];
+        response.on('data', chunk => chunks.push(chunk));
+        response.on('error', reject);
+        response.on('end', () => {
+          try {
+            resolve({ status: response.statusCode, data: JSON.parse(Buffer.concat(chunks).toString('utf8')),
+              cookie: response.headers['set-cookie']?.[0]?.split(';')[0] });
+          } catch (error) { reject(error); }
+        });
+      });
+      request.on('error', reject);
+      request.end(data);
+    });
+  }
+
+  async function account(name) {
+    const email = `${randomUUID()}@example.test`;
+    const registered = await call('/api/auth/register', { body: { name, email, password: `Qa-${randomUUID()}` } });
+    assert.equal(registered.status, 201);
+    assert.ok(registered.cookie);
+    return { ...registered.data.user, cookie: registered.cookie };
+  }
+
+  const owner = await account('Propriétaire fixture');
+  const board = await call('/api/boards', { actor: owner, body: { name: 'Atelier et appel de groupe' } });
+  assert.equal(board.status, 201);
+  const boardId = board.data.board.id;
+  const path = `/api/boards/${boardId}`;
+
+  async function grant(actor, role) {
+    const issued = await call(`${path}/invite`, { actor: owner, body: { role } });
+    assert.equal(issued.status, 201);
+    const redeemed = await call('/api/invites/redeem', { actor, body: { token: issued.data.token } });
+    assert.equal(redeemed.status, 200);
+    assert.equal(redeemed.data.board.role, role);
+  }
+
+  async function live(actor) {
+    const endpoint = new URL(`${url.replace(/^http/u, 'ws')}${path}/live`);
+    endpoint.searchParams.set('account', actor.id);
+    const socket = new WebSocket(endpoint, { headers: { ...authority, Cookie: actor.cookie }, handshakeTimeout: 4_000 });
+    const frames = [];
+    const messages = new EventEmitter();
+    sockets.add(socket);
+    socket.on('error', () => {});
+    socket.on('message', raw => {
+      frames.push(JSON.parse(raw.toString()));
+      messages.emit('frame');
+    });
+    await once(socket, 'open');
+
+    const send = frame => socket.send(JSON.stringify(frame));
+    async function next(type, predicate = () => true, after = 0) {
+      const signal = AbortSignal.timeout(4_000);
+      while (true) {
+        const match = frames.slice(after).find(frame => frame.type === type && predicate(frame));
+        if (match) return match;
+        await once(messages, 'frame', { signal });
+      }
+    }
+    async function barrier() {
+      const after = frames.length;
+      send({ type: 'private-workshop-test-barrier' });
+      await next('error', ({ code }) => code === 'invalid_request', after);
+    }
+    return { socket, frames, send, next, barrier };
+  }
+
+  function observedDisconnect(id) {
+    return new Promise(resolve => {
+      function observe(request, response) {
+        if (request.headers['x-test-close-id'] !== id) return;
+        app.server.off('request', observe);
+        response.once('close', resolve);
+      }
+      app.server.on('request', observe);
+    });
+  }
+
+  const workshop = (actor, body, options) => call(`${path}/private-workshop`, { actor, body, ...options });
+  const nextCutoff = async () => cutoffs[0] ?? (await once(events, 'cutoff', { signal: AbortSignal.timeout(4_000) }))[0];
+  return { owner, boardId, account, grant, live, workshop, opens, cutoffs, nextCutoff, observedDisconnect,
+    revoke: actor => call(`${path}/share?email=${encodeURIComponent(actor.email)}`, { actor: owner, method: 'DELETE' }) };
+}
+
+async function startCall(f) {
+  const host = await f.live(f.owner);
+  host.send({ type: 'call-start' });
+  const roster = await host.next('call-group-roster');
+  assert.equal(roster.callId, f.opens[0].generation);
+  return host;
+}
+
+test('only an authorized private round starts and waits for exact group cutoff confirmation', { timeout: 12_000 }, async t => {
+  const f = await fixture(t);
+  const reader = await f.account('Lecteur fixture');
+  await f.grant(reader, 'viewer');
+  const host = await startCall(f);
+
+  assert.equal((await f.workshop(reader, startRound)).status, 403);
+  assert.equal(f.cutoffs.length, 0);
+  const opening = f.workshop(f.owner, startRound);
+  const cutoff = await f.nextCutoff();
+  assert.equal(cutoff.handle, f.opens[0]);
+  assert.equal(cutoff.handle.boardId, f.boardId);
+  assert.equal((await f.workshop(reader)).data.round, null);
+  const concurrent = await f.workshop(f.owner, startRound);
+  assert.equal(concurrent.status, 409);
+  assert.equal(concurrent.data.code, 'private_round_transition');
+  assert.equal((await f.workshop(reader, startRound)).status, 403);
+  await host.barrier();
+  assert.equal(host.frames.some(frame => frame.type === 'private-workshop-changed'), false);
+  assert.equal(f.cutoffs.length, 1);
+
+  cutoff.resolve(true);
+  const opened = await opening;
+  assert.equal(opened.status, 200);
+  assert.equal(opened.data.round.initiatorId, f.owner.id);
+  assert.equal((await f.workshop(reader)).data.round.id, opened.data.round.id);
+  assert.deepEqual(await host.next('private-workshop-changed'), { type: 'private-workshop-changed', active: true });
+});
+
+test('an indeterminate group cutoff returns 503 and keeps both the round and another call closed', { timeout: 12_000 }, async t => {
+  const f = await fixture(t);
+  const host = await startCall(f);
+  const opening = f.workshop(f.owner, startRound);
+  (await f.nextCutoff()).resolve({ status: 404 });
+  const rejected = await opening;
+  assert.equal(rejected.status, 503);
+  assert.equal(rejected.data.code, 'call_cutoff_unconfirmed');
+  assert.equal((await f.workshop(f.owner)).data.round, null);
+  const after = host.frames.length;
+  host.send({ type: 'call-start' });
+  assert.equal((await host.next('call-error', () => true, after)).code, 'call_unavailable');
+  assert.equal(f.opens.length, 1);
+  assert.equal(host.frames.some(frame => frame.type === 'private-workshop-changed'), false);
+});
+
+test('an editor revoked during cutoff cannot write the round after confirmation', { timeout: 12_000 }, async t => {
+  const f = await fixture(t);
+  const editor = await f.account('Éditeur fixture');
+  await f.grant(editor, 'editor');
+  const host = await startCall(f);
+  const opening = f.workshop(editor, startRound);
+  const cutoff = await f.nextCutoff();
+  assert.equal((await f.revoke(editor)).status, 200);
+  cutoff.resolve(true);
+  assert.equal((await opening).status, 404);
+  assert.equal((await f.workshop(f.owner)).data.round, null);
+  await host.barrier();
+  assert.equal(host.frames.some(frame => frame.type === 'private-workshop-changed'), false);
+  const started = await f.workshop(f.owner, startRound);
+  assert.equal(started.status, 200);
+  assert.equal(started.data.round.initiatorId, f.owner.id);
+});
+
+test('a disconnected workshop requester cannot write after cutoff completes', { timeout: 12_000 }, async t => {
+  const f = await fixture(t);
+  const host = await startCall(f);
+  const request = new AbortController();
+  const disconnectId = randomUUID();
+  const closed = f.observedDisconnect(disconnectId);
+  const opening = f.workshop(f.owner, startRound, { signal: request.signal, disconnectId });
+  const canceled = assert.rejects(opening, { code: 'ABORT_ERR' });
+  const cutoff = await f.nextCutoff();
+  request.abort();
+  await Promise.all([closed, canceled]);
+  cutoff.resolve(true);
+  assert.equal((await f.workshop(f.owner)).data.round, null);
+  await host.barrier();
+  assert.equal(host.frames.some(frame => frame.type === 'private-workshop-changed'), false);
+  assert.equal((await f.workshop(f.owner, startRound)).status, 200);
+});
+
+test('a late cutoff confirmation after the HTTP deadline cannot write the round', { timeout: 12_000 }, async t => {
+  const f = await fixture(t);
+  const host = await startCall(f);
+  const opening = f.workshop(f.owner, startRound);
+  const cutoff = await f.nextCutoff();
+  const expired = await opening;
+  assert.equal(expired.status, 503);
+  assert.equal(expired.data.code, 'call_cutoff_unconfirmed');
+  assert.equal((await f.workshop(f.owner)).data.round, null);
+
+  const after = host.frames.length;
+  cutoff.resolve(true);
+  await host.next('call-status', ({ active, available }) => !active && available, after);
+  assert.equal((await f.workshop(f.owner)).data.round, null);
+  assert.equal(host.frames.some(frame => frame.type === 'private-workshop-changed'), false);
+
+  const fresh = await f.workshop(f.owner, startRound);
+  assert.equal(fresh.status, 200);
+  assert.equal(fresh.data.round.initiatorId, f.owner.id);
+  assert.deepEqual(await host.next('private-workshop-changed'), { type: 'private-workshop-changed', active: true });
+  assert.equal(f.cutoffs.length, 1);
+});

@@ -6,7 +6,7 @@ import type { LaserOverlay, LaserTrail } from './laser-trail';
 import type { MindMapRelation } from './mind-map';
 import type { BoardBackground } from './board-background';
 import type { ClassificationLabel } from './board-classification';
-import type { CallRoster, CallSignal, CallTurnCredentials, OutgoingCallSignal } from './boardCallMedia';
+import type { CallRoster, CallSignal, CallTurnCredentials, GroupScreenRequest, OutgoingCallSignal } from './boardCallMedia';
 import type { GridStyle } from './grid-settings';
 import type { BpmnShapeKind } from './bpmn-shape';
 import type { BreakoutSession } from './BreakoutFrames';
@@ -248,17 +248,20 @@ export interface CursorChatUpdate {
   ttlMs: number;
 }
 
-export interface BoardCallStatus { type: 'call-status'; active: boolean; available: boolean }
+export interface BoardCallStatus { type: 'call-status'; active: boolean; available: boolean; pending?: true }
 
 export type BoardCallEvent = CallRoster | CallSignal
+  | { type: 'call-group-media'; callId: string; url: string; token: string; expiresAt: number }
+  | ({ type: 'call-group-screen-state' } & GroupScreenRequest)
   | { type: 'call-ended'; callId: string }
   | { type: 'call-lease'; callId: string; leaseStamp: number; turn?: CallTurnCredentials }
-  | { type: 'call-error'; code: string; message: string };
+  | { type: 'call-error'; code: string; message: string; requestId?: string };
 
 export type BoardCallAction = OutgoingCallSignal
   | { type: 'call-start' | 'call-join' }
   | { type: 'call-leave'; callId: string }
-  | { type: 'call-screen'; callId: string; active: boolean };
+  | { type: 'call-screen'; callId: string; active: boolean }
+  | ({ type: 'call-group-screen' } & GroupScreenRequest);
 
 type CommittedOperation = { op: BoardOperation; revision: number; userId: string; tableFields?: TableFieldState; tableRowLayout?: TableRowLayout };
 

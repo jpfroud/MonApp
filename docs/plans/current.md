@@ -1,5 +1,11 @@
 # Plan actif et passage de relais
 
+## Candidat de vérification des appels de groupe
+
+R5 reprend le tableau et l’image minimale de R4 (`03ab15d`) et applique la tranche d’appel de groupe préservée dans `7e3063a`. Le changement de cadence des écritures du canevas et le Kanban de R4 sont toujours présents. Les 51 cas ciblant l’édition groupée, les appels, les droits et la transition vers un atelier privé passent localement sur cette combinaison. Les appels de groupe passent par l’injection d’essai. Le service utilisateur garde le mode d’appel direct. [Essais serveur](../../.local/integration-r5/rejeu-serveur-cible.tap) · [Plan des appels](../../specs/006-appels-groupe/plan.md)
+
+Le build avec le SDK navigateur épinglé attend la règle de maturité des dépendances. Les essais navigateur et l’arrêt RTP sur le banc de supervision restent ouverts. Le témoin sans média a confirmé l’arrêt du conteneur LiveKit exact en 450,1 ms du point de vue du contrôleur. [Banc navigateur](../../.local/essai-monapp-ecran/README.md) · [Témoin d’arrêt](../../../MonApp-Partage-Ecran/.local/supervision-relais/controle-seul/session-cc5dc702366d/run-cc5dc702366d/PREUVE-CONTROLE-SEUL.json)
+
 ## Candidat avec le renommage dans le Kanban
 
 Le candidat R4 reprend le commit local `eac65ce` qui préserve les fichiers de R3. Il intègre la disposition du formulaire, la modification du titre et la conservation de la saisie ou du focus lors des changements concurrents de la grille. Les 78 scénarios Kanban et grilles passent sur les 321 ressources extraites de l’image, à raison de 26 pour chacun des trois moteurs. [Tests du champ et du focus](../../../MonApp-Kanban-Creation/.local/kanban-renommer/stabilite/RECU-KANBAN-STABILITE.json) · [Recette intégrée](../../.local/qualification-r4/navigateurs-cibles/RECU-NAVIGATEURS-CIBLES.json)

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHmac, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { createBoardCallAdmissions } from '../../server/board-call-admissions.mjs';
+import { createBoardCallRelayLifecycle } from '../../server/board-call-relay-lifecycle.mjs';
 import { createBoardCalls } from '../../server/board-calls.mjs';
 import { callTurnCredentials } from '../../server/call-turn.mjs';
 
@@ -9,7 +11,8 @@ const count = (client, type) => client.received.filter(message => message.type =
 const offer = { type: 'offer', sdp: 'v=0\r\ns=Fixture sans média\r\n' };
 const candidate = { candidate: 'candidate:1 1 udp 1 fixture.invalid 9 typ host', sdpMid: '0', sdpMLineIndex: 0, usernameFragment: 'fixture' };
 
-function fixture(issueTurnCredentials) {
+function fixture(issueTurnCredentials, { createGroupAdmissions, confirmGroupCutoff, groupRelay, groupScreens,
+  onGroupAdmissionClosed, onGroupAdmissionActive } = {}) {
   let time = 1_000;
   const statuses = [];
   let duringBroadcast = null;
@@ -19,17 +22,24 @@ function fixture(issueTurnCredentials) {
     return true;
   };
   const api = createBoardCalls({
-    send, eligible: client => client.access, issueTurnCredentials, now: () => time, stamp: () => time - 1_000,
+    send, eligible: client => client.access, issueTurnCredentials, createGroupAdmissions, confirmGroupCutoff, groupRelay,
+    groupScreens, onGroupAdmissionClosed, onGroupAdmissionActive,
+    now: () => time, stamp: () => time - 1_000,
     broadcast(room, message) {
       statuses.push({ room, message });
       duringBroadcast?.(room, message);
       for (const client of room.clients) send(client, message);
     },
   });
-  const room = () => ({ clients: new Set(), privateRoundActive: false });
+  const room = (boardId = randomUUID()) => ({ boardId, clients: new Set(), privateRoundActive: false });
 
   function client(room, account, access = 'viewer') {
     const peer = { room, access, role: access, closed: false, congested: false, received: [], session: { user: { id: account, name: `Compte ${account}` } } };
+    if (createGroupAdmissions) {
+      peer.boardId = room.boardId;
+      peer.session.hash = randomUUID();
+      peer.session.expiresAt = 60_000;
+    }
     room.clients.add(peer);
     api.attach(peer);
     return peer;
@@ -40,6 +50,852 @@ function fixture(issueTurnCredentials) {
   return { api, room, client, sendInput, statuses, advance: milliseconds => { time += milliseconds; },
     onBroadcast: callback => { duringBroadcast = callback; } };
 }
+
+test('the privately injected group admits 25 distinct accounts with 25 arrivals at the same tick', async () => {
+  const f = fixture(() => { throw new Error('The group mode must not issue direct TURN credentials.'); },
+    { createGroupAdmissions: createBoardCallAdmissions });
+  const room = f.room();
+  const host = f.client(room, 'host', 'editor');
+  const participants = Array.from({ length: 25 }, (_, index) => f.client(room, `reader-${index}`));
+  const outsider = f.client(room, 'outsider', null);
+  f.sendInput(participants[0], { type: 'call-start' });
+  assert.equal(last(participants[0], 'call-error').code, 'call_host_required');
+  f.sendInput(host, { type: 'call-start' });
+  f.sendInput(outsider, { type: 'call-join' });
+  assert.equal(last(outsider, 'call-error').code, 'call_forbidden');
+
+  await Promise.all(participants.map(peer => Promise.resolve().then(() => f.sendInput(peer, { type: 'call-join' }))));
+  const members = [host, ...participants.slice(0, 24)];
+  const full = participants[24];
+  const roster = last(host, 'call-group-roster');
+  assert.equal(roster.leaseStamp, 0);
+  assert.equal(roster.peers.length, 25);
+  assert.equal(new Set(roster.peers.map(peer => peer.peerId)).size, 25);
+  assert.equal(last(full, 'call-error').code, 'call_full');
+  for (const peer of members) {
+    const snapshot = last(peer, 'call-group-roster');
+    assert.ok(snapshot.peers.some(member => member.peerId === snapshot.selfPeerId));
+    assert.deepEqual(snapshot.peers, roster.peers);
+    assert.deepEqual(Object.keys(snapshot).sort(),
+      ['callId', 'hostPeerId', 'leaseStamp', 'peers', 'screenPeerId', 'selfPeerId', 'type'].sort());
+    assert.equal(count(peer, 'call-roster'), 0);
+  }
+  assert.equal(count(full, 'call-group-roster'), 0);
+  assert.equal(count(outsider, 'call-group-roster'), 0);
+
+  const reader = participants[0];
+  const secondTab = f.client(room, reader.session.user.id);
+  secondTab.session.hash = reader.session.hash;
+  f.sendInput(secondTab, { type: 'call-join' });
+  assert.equal(last(secondTab, 'call-error').code, 'call_account_joined');
+  assert.equal(count(secondTab, 'call-group-roster'), 0);
+  const previous = last(reader, 'call-group-roster');
+  f.sendInput(reader, { type: 'call-join' });
+  assert.deepEqual(last(reader, 'call-group-roster'), previous);
+  f.sendInput(reader, { type: 'call-signal', callId: roster.callId, to: roster.hostPeerId, description: offer });
+  assert.equal(last(reader, 'call-error').code, 'call_signal_unavailable');
+  assert.equal(count(host, 'call-signal'), 0);
+
+  reader.access = null;
+  f.api.revalidate(reader);
+  assert.equal(last(reader, 'call-ended').callId, roster.callId);
+  assert.equal(last(host, 'call-group-roster').peers.length, 24);
+  f.sendInput(full, { type: 'call-join' });
+  assert.equal(last(full, 'call-group-roster').peers.length, 25);
+});
+
+test('the injected group command bucket is bounded and a rate-limited join can retry after refill', () => {
+  const f = fixture(undefined, { createGroupAdmissions: createBoardCallAdmissions });
+  const room = f.room();
+  const host = f.client(room, 'host', 'owner');
+  const reader = f.client(room, 'reader');
+  f.sendInput(host, { type: 'call-start' });
+  for (let index = 0; index < 31; index++) f.sendInput(host, { type: 'call-join' });
+  f.sendInput(reader, { type: 'call-join' });
+  assert.equal(last(reader, 'call-error').code, 'call_rate_limited');
+  assert.equal(count(reader, 'call-group-roster'), 0);
+  f.advance(125);
+  f.sendInput(reader, { type: 'call-join' });
+  assert.equal(last(reader, 'call-group-roster').peers.length, 2);
+
+  reader.session.hash = randomUUID();
+  f.api.revalidate(reader);
+  assert.equal(last(host, 'call-group-roster').peers.length, 1);
+  room.privateRoundActive = true;
+  f.api.pause(room);
+  assert.equal(count(host, 'call-ended'), 1);
+  f.sendInput(host, { type: 'call-start' });
+  assert.equal(last(host, 'call-error').code, 'call_unavailable');
+});
+
+function simulatedCutoff() {
+  const pending = [];
+  const f = fixture(undefined, { createGroupAdmissions: createBoardCallAdmissions, confirmGroupCutoff(target) {
+    const { promise, resolve, reject } = Promise.withResolvers();
+    pending.push({ target, resolve, reject });
+    return promise;
+  } });
+  return { ...f, pending };
+}
+
+const afterRelayCallbacks = () => new Promise(resolve => setImmediate(resolve));
+
+function withRelay(operations, mapOpen = open => open, options = {}) {
+  const instance = Object.freeze({ id: 'relay-fixture' });
+  const lifecycle = createBoardCallRelayLifecycle({ deleteRoom: () => 'deleted', inspectRoom: () => 'absent', ...operations });
+  const requests = [];
+  const admissions = new Map();
+  const groupRelay = {
+    open: mapOpen(target => {
+      const handle = lifecycle.open({ ...target, relayInstance: instance });
+      requests.push({ target, handle });
+      return handle;
+    }),
+    isOpen: lifecycle.isOpen,
+    cutoff: lifecycle.cutoff,
+    reconcile: lifecycle.reconcile,
+    ...(operations.verifyRelayStopped && { verifyStop: lifecycle.verifyStop }),
+  };
+  function createGroupAdmissions(generation) {
+    const registry = createBoardCallAdmissions(generation);
+    return { ...registry, reserve(input) {
+      const result = registry.reserve(input);
+      if (result.admission) admissions.set(input.socket, result.admission);
+      return result;
+    } };
+  }
+  return { ...fixture(undefined, { createGroupAdmissions, groupRelay, ...options }), requests, admissions };
+}
+
+function scopeFor(fixture, client, requestIndex = 0) {
+  const { mediaIdentity, accountId, sessionId } = fixture.admissions.get(client);
+  return { roomName: fixture.requests[requestIndex].handle.roomName, mediaIdentity, accountId, sessionId };
+}
+
+async function groupScreenFixture(options = {}) {
+  const transports = new Map();
+  const updates = [];
+  const f = withRelay({ createRoom: () => true, ...options.relay }, undefined, {
+    confirmGroupCutoff: options.confirmGroupCutoff,
+    groupScreens: { establishedTransportFor: admission => transports.get(admission) ?? null,
+      async setSources(target, sharing) {
+        const result = Promise.withResolvers();
+        updates.push({ target, sharing, finish: result.resolve });
+        return result.promise;
+      } },
+  });
+  const room = f.room();
+  const host = f.client(room, 'host', 'editor');
+  const guest = f.client(room, 'guest');
+  f.sendInput(host, { type: 'call-start' });
+  await afterRelayCallbacks();
+  f.sendInput(guest, { type: 'call-join' });
+  const attachMedia = peer => {
+    const admission = f.admissions.get(peer);
+    transports.set(admission, Object.freeze({}));
+    return admission;
+  };
+  const hostAdmission = attachMedia(host);
+  const guestAdmission = attachMedia(guest);
+  const { callId } = last(host, 'call-group-roster');
+  const command = (peer, requestId, active) => f.sendInput(peer, { type: 'call-group-screen', callId, requestId, active });
+  return { ...f, room, host, guest, callId, hostAdmission, guestAdmission, attachMedia, command, transports, updates };
+}
+
+test('a group screen reservation survives cancellation until the exact grant has been restored', async t => {
+  const f = await groupScreenFixture();
+  t.after(() => f.api.close());
+  const requestId = randomUUID();
+  const competing = randomUUID();
+  f.command(f.guest, requestId, true);
+  await afterRelayCallbacks();
+  assert.equal(f.api.allowNewScreenTransport(f.guestAdmission), false);
+  assert.equal(f.api.allowNewScreenTransport(f.hostAdmission), true);
+  assert.equal(f.updates.length, 1);
+  assert.deepEqual(f.updates[0].target, { relayHandle: f.requests[0].handle, admission: f.guestAdmission });
+  assert.equal(f.updates[0].sharing, true);
+  assert.equal(last(f.host, 'call-group-roster').screenPeerId, null);
+  f.command(f.host, competing, true);
+  assert.equal(last(f.host, 'call-error').code, 'call_screen_busy');
+  assert.equal(last(f.host, 'call-error').requestId, competing);
+  f.command(f.guest, randomUUID(), false);
+  f.command(f.guest, requestId, false);
+  assert.equal(f.updates.length, 1);
+
+  f.updates[0].finish(true);
+  await afterRelayCallbacks();
+  assert.deepEqual(f.updates.map(update => update.sharing), [true, false]);
+  assert.equal(last(f.guest, 'call-group-screen-state')?.active, undefined);
+  assert.equal(f.api.allowNewScreenTransport(f.guestAdmission), false);
+  f.command(f.host, competing, true);
+  assert.equal(last(f.host, 'call-error').code, 'call_screen_busy');
+
+  f.updates[1].finish(true);
+  await afterRelayCallbacks();
+  assert.equal(f.api.allowNewScreenTransport(f.guestAdmission), true);
+  f.command(f.host, competing, true);
+  await afterRelayCallbacks();
+  assert.equal(f.updates.length, 3);
+  f.updates[2].finish(true);
+  await afterRelayCallbacks();
+  assert.deepEqual(last(f.host, 'call-group-screen-state'), { type: 'call-group-screen-state', callId: f.callId, requestId: competing, active: true });
+  assert.equal(last(f.guest, 'call-group-screen-state')?.active, false);
+  assert.equal(last(f.guest, 'call-group-roster').screenPeerId, f.hostAdmission.mediaIdentity);
+});
+
+test('only loss of the holder’s exact transport withdraws its screen and waits for cutoff', async t => {
+  const cutoff = Promise.withResolvers();
+  const withdrawals = [];
+  const f = await groupScreenFixture({ confirmGroupCutoff(target) { withdrawals.push(target); return cutoff.promise; } });
+  t.after(() => f.api.close());
+  const share = randomUUID();
+  const competing = randomUUID();
+  f.command(f.guest, share, true);
+  await afterRelayCallbacks();
+  f.updates[0].finish(true);
+  await afterRelayCallbacks();
+  const exact = f.transports.get(f.guestAdmission);
+  f.api.screenTransportLost(f.guestAdmission, Object.freeze({}));
+  assert.equal(count(f.guest, 'call-ended'), 0);
+  f.transports.delete(f.guestAdmission);
+  f.api.screenTransportLost(f.guestAdmission, exact);
+  await afterRelayCallbacks();
+  assert.equal(last(f.guest, 'call-ended').callId, f.callId);
+  assert.equal(last(f.host, 'call-group-roster').screenPeerId, null);
+  assert.deepEqual(withdrawals, [{ boardId: f.room.boardId, generation: f.callId, mediaIdentity: f.guestAdmission.mediaIdentity }]);
+  f.command(f.host, competing, true);
+  assert.equal(last(f.host, 'call-error').code, 'call_screen_busy');
+
+  cutoff.resolve(true);
+  await afterRelayCallbacks();
+  f.command(f.host, competing, true);
+  await afterRelayCallbacks();
+  assert.equal(f.updates.length, 2);
+  assert.equal(f.updates[1].target.admission, f.hostAdmission);
+  f.updates[1].finish(true);
+});
+
+test('an uncertain screen grant ends the call and a late grant cannot cross an atelier transition', async t => {
+  const f = await groupScreenFixture();
+  t.after(() => f.api.close());
+  f.command(f.guest, randomUUID(), true);
+  await afterRelayCallbacks();
+  f.updates[0].finish(false);
+  await afterRelayCallbacks();
+  assert.equal(last(f.host, 'call-ended').callId, f.callId);
+  assert.equal(count(f.guest, 'call-group-screen-state'), 0);
+
+  const confirmation = Promise.withResolvers();
+  const next = await groupScreenFixture({ relay: { deleteRoom: () => confirmation.promise } });
+  t.after(() => next.api.close());
+  next.command(next.host, randomUUID(), true);
+  await afterRelayCallbacks();
+  const transition = next.api.beginPrivateTransition(next.room.boardId);
+  next.updates[0].finish(true);
+  await afterRelayCallbacks();
+  assert.equal(count(next.host, 'call-group-screen-state'), 0);
+  assert.equal(last(next.host, 'call-ended').callId, next.callId);
+  assert.equal(next.api.commitPrivateTransition(transition, () => true), false);
+  confirmation.resolve('deleted');
+  assert.equal(await transition.ready, true);
+  assert.equal(next.api.commitPrivateTransition(transition, () => { next.room.privateRoundActive = true; return true; }), true);
+});
+
+test('screen permission remains unpublished if checking the current rights throws after the relay reply', async t => {
+  const f = await groupScreenFixture();
+  t.after(() => f.api.close());
+  f.command(f.guest, randomUUID(), true);
+  await afterRelayCallbacks();
+  Object.defineProperty(f.guest, 'access', { get() { throw new Error('Synthetic rights read failure'); } });
+  f.updates[0].finish(true);
+  await afterRelayCallbacks();
+  assert.equal(last(f.host, 'call-ended').callId, f.callId);
+  assert.equal(count(f.guest, 'call-group-screen-state'), 0);
+});
+
+test('a failed room control during screen sharing waits for exact independent relay shutdown before a private round', async t => {
+  const stop = Promise.withResolvers();
+  const stops = [];
+  const f = await groupScreenFixture({ relay: {
+    deleteRoom: () => undefined,
+    verifyRelayStopped(target, deadline) { stops.push({ target, deadline }); return stop.promise; },
+  } });
+  t.after(() => f.api.close());
+  f.command(f.guest, randomUUID(), true);
+  await afterRelayCallbacks();
+  f.updates[0].finish(true);
+  await afterRelayCallbacks();
+  const startedAt = performance.now();
+  const isolated = f.api.beginPrivateTransition(f.room.boardId);
+  await afterRelayCallbacks();
+  assert.equal(last(f.host, 'call-ended').callId, f.callId);
+  assert.equal(stops.length, 1);
+  const { relayInstanceId, roomName } = f.requests[0].handle;
+  assert.deepEqual(stops[0].target, { relayInstanceId, roomName });
+  assert(stops[0].deadline > startedAt && stops[0].deadline <= performance.now() + 5_000);
+  assert.equal(f.api.commitPrivateTransition(isolated, () => true), false);
+  f.sendInput(f.host, { type: 'call-start' });
+  assert.equal(last(f.host, 'call-error').code, 'call_unavailable');
+
+  stop.resolve(true);
+  assert.equal(await isolated.ready, true);
+  assert.equal(f.api.commitPrivateTransition(isolated, () => { f.room.privateRoundActive = true; return true; }), true);
+  assert.equal(stops.length, 1);
+});
+
+test('a late room response cannot release the generation after independent shutdown was requested', { timeout: 7_000 }, async t => {
+  const started = Promise.withResolvers();
+  const normal = Promise.withResolvers();
+  const stopped = Promise.withResolvers();
+  const f = await groupScreenFixture({ relay: {
+    deleteRoom: () => normal.promise,
+    verifyRelayStopped(target, deadline) { started.resolve({ target, deadline }); return stopped.promise; },
+  } });
+  t.after(() => f.api.close());
+  const claim = f.api.beginPrivateTransition(f.room.boardId);
+  const shutdown = await started.promise;
+  assert.equal(shutdown.target.roomName, f.requests[0].handle.roomName);
+  assert(performance.now() < shutdown.deadline);
+  normal.resolve('deleted');
+  await afterRelayCallbacks();
+  assert.equal(f.api.commitPrivateTransition(claim, () => true), false);
+  stopped.resolve(true);
+  assert.equal(await claim.ready, true);
+  assert.equal(f.api.abortPrivateTransition(claim), true);
+});
+
+test('a relay reserves the board until a current host can open the generation and joiners retry', async () => {
+  const created = Promise.withResolvers();
+  const f = withRelay({ createRoom: () => created.promise });
+  const room = f.room();
+  const host = f.client(room, 'host', 'editor');
+  const otherHost = f.client(room, 'other-editor', 'editor');
+  const reader = f.client(room, 'reader');
+
+  f.sendInput(reader, { type: 'call-start' });
+  assert.equal(last(reader, 'call-error').code, 'call_host_required');
+  assert.equal(f.requests.length, 0);
+  f.sendInput(host, { type: 'call-start' });
+  f.sendInput(host, { type: 'call-start' });
+  f.sendInput(otherHost, { type: 'call-start' });
+  f.sendInput(reader, { type: 'call-join' });
+  assert.equal(last(otherHost, 'call-error').code, 'call_unavailable');
+  assert.equal(last(reader, 'call-error').code, 'call_not_active');
+  assert.deepEqual(last(host, 'call-status'), { type: 'call-status', active: false, available: false, pending: true });
+  f.advance(10_000);
+  f.api.tick();
+  assert.equal(count(host, 'call-lease'), 0);
+  assert.equal(count(host, 'call-group-roster'), 0);
+  await afterRelayCallbacks();
+  assert.equal(f.requests.length, 1);
+
+  created.resolve(true);
+  await afterRelayCallbacks();
+  const { target, handle } = f.requests[0];
+  assert.deepEqual(last(host, 'call-status'), { type: 'call-status', active: true, available: true });
+  assert.equal(last(host, 'call-group-roster').callId, target.generation);
+  assert.equal(count(reader, 'call-group-roster'), 0);
+  f.sendInput(reader, { type: 'call-join' });
+  assert.equal(last(reader, 'call-group-roster').peers.length, 2);
+  const sent = JSON.stringify([host.received, reader.received]);
+  assert.ok(!sent.includes(handle.roomName));
+  assert.ok(!sent.includes('mediaIdentity'));
+});
+
+test('media resolution returns only the exact active admission, live rights and current deadlines', async () => {
+  const created = Promise.withResolvers();
+  const activated = [];
+  const f = withRelay({ createRoom: () => created.promise }, undefined, {
+    onGroupAdmissionActive(admission, roomName) {
+      const { mediaIdentity, accountId, sessionId } = admission;
+      activated.push({ admission, roomName,
+        alreadyActive: f.api.resolveGroupAdmission({ roomName, mediaIdentity, accountId, sessionId }) === admission });
+    },
+  });
+  const room = f.room();
+  const host = f.client(room, 'host', 'editor');
+  const member = f.client(room, 'member');
+  const otherTab = f.client(room, 'member');
+  f.sendInput(host, { type: 'call-start' });
+  await afterRelayCallbacks();
+  const hostScope = scopeFor(f, host);
+  assert.equal(f.api.resolveGroupAdmission(hostScope), null);
+  assert.equal(activated.length, 0);
+  created.resolve(true);
+  await afterRelayCallbacks();
+  assert.equal(f.api.resolveGroupAdmission(hostScope), f.admissions.get(host));
+  f.sendInput(host, { type: 'call-start' });
+
+  f.sendInput(member, { type: 'call-join' });
+  const memberScope = scopeFor(f, member);
+  assert.equal(f.api.resolveGroupAdmission(memberScope), f.admissions.get(member));
+  f.sendInput(member, { type: 'call-join' });
+  assert.equal(activated.length, 2);
+  assert.equal(activated[0].admission, f.admissions.get(host));
+  assert.equal(activated[1].admission, f.admissions.get(member));
+  assert.ok(activated.every(notice => notice.alreadyActive && notice.roomName === memberScope.roomName));
+  const publicFrames = JSON.stringify([host.received, member.received]);
+  assert.ok(!publicFrames.includes(memberScope.roomName));
+  assert.equal(last(member, 'call-group-roster').selfPeerId, memberScope.mediaIdentity);
+  assert.ok(last(host, 'call-group-roster').peers.some(peer => peer.peerId === memberScope.mediaIdentity));
+  assert.ok(!JSON.stringify(otherTab.received).includes(memberScope.mediaIdentity));
+  assert.ok(!JSON.stringify([host.received, member.received].flat().filter(message => message.type !== 'call-group-roster')).includes(memberScope.mediaIdentity));
+  for (const change of [{ roomName: randomUUID() }, { mediaIdentity: hostScope.mediaIdentity }, { accountId: 'host' },
+    { sessionId: otherTab.session.hash }]) {
+    assert.equal(f.api.resolveGroupAdmission({ ...memberScope, ...change }), null);
+  }
+  member.access = null;
+  assert.equal(f.api.resolveGroupAdmission(memberScope), null);
+  member.access = 'viewer';
+  host.access = 'viewer';
+  assert.equal(f.api.resolveGroupAdmission(memberScope), null);
+  host.access = 'editor';
+  member.session.expiresAt = 3_000;
+  member.ssoLease = { validUntil: 2_000 };
+  f.advance(999);
+  assert.equal(f.api.resolveGroupAdmission(memberScope), f.admissions.get(member));
+  f.advance(1);
+  assert.equal(f.api.resolveGroupAdmission(memberScope), null);
+  member.ssoLease = undefined;
+  assert.equal(f.api.resolveGroupAdmission(memberScope), f.admissions.get(member));
+  f.advance(1_000);
+  assert.equal(f.api.resolveGroupAdmission(memberScope), null);
+  assert.equal(typeof fixture().api.resolveGroupAdmission, 'undefined');
+});
+
+test('a media withdrawal invalidates before relay control and a rejoin or rotation cannot reuse the old scope', async () => {
+  const checks = [];
+  const closures = [];
+  const removal = Promise.withResolvers();
+  const f = withRelay({ createRoom: () => true }, undefined, {
+    confirmGroupCutoff(target) { checks.push(target); return removal.promise; },
+    onGroupAdmissionClosed(admission) {
+      const { mediaIdentity, accountId, sessionId } = admission;
+      const roomName = f.requests[0].handle.roomName;
+      closures.push({ admission, current: f.api.resolveGroupAdmission({ roomName, mediaIdentity, accountId, sessionId }), checks: checks.length });
+    },
+  });
+  const room = f.room();
+  const host = f.client(room, 'host', 'editor');
+  const member = f.client(room, 'member');
+  f.sendInput(host, { type: 'call-start' });
+  await afterRelayCallbacks();
+  f.sendInput(member, { type: 'call-join' });
+  const first = scopeFor(f, member);
+  const firstAdmission = f.api.resolveGroupAdmission(first);
+  f.sendInput(member, { type: 'call-leave', callId: firstAdmission.generation });
+  assert.deepEqual(closures, [{ admission: firstAdmission, current: null, checks: 0 }]);
+  assert.equal(f.api.resolveGroupAdmission(first), null);
+  f.sendInput(member, { type: 'call-join' });
+  assert.equal(last(member, 'call-error').code, 'call_unavailable');
+  removal.resolve(true);
+  await afterRelayCallbacks();
+  assert.equal(checks[0].mediaIdentity, first.mediaIdentity);
+
+  f.sendInput(member, { type: 'call-join' });
+  const second = scopeFor(f, member);
+  const secondAdmission = f.api.resolveGroupAdmission(second);
+  assert.notEqual(first.mediaIdentity, second.mediaIdentity);
+  assert.equal(secondAdmission, f.admissions.get(member));
+  assert.equal(f.api.resolveGroupAdmission(first), null);
+  member.session.hash = randomUUID();
+  assert.equal(f.api.resolveGroupAdmission(second), null);
+  assert.equal(f.api.resolveGroupAdmission({ ...second, sessionId: member.session.hash }), null);
+  f.api.revalidate(member);
+  assert.equal(closures[1].admission, secondAdmission);
+  assert.equal(closures[1].current, null);
+});
+
+test('starting the private workshop invalidates all active media scopes before the relay responds', async () => {
+  const deleted = Promise.withResolvers();
+  const recorded = [];
+  const notices = [];
+  const f = withRelay({ createRoom: () => true, deleteRoom(target) { recorded.push(target); return deleted.promise; } }, undefined, {
+    onGroupAdmissionClosed(admission) {
+      notices.push(admission);
+      if (admission.accountId === 'host') throw new Error('Synthetic close notification failure');
+    },
+  });
+  const room = f.room();
+  const host = f.client(room, 'host', 'editor');
+  const member = f.client(room, 'member');
+  f.sendInput(host, { type: 'call-start' });
+  await afterRelayCallbacks();
+  f.sendInput(member, { type: 'call-join' });
+  const transition = f.api.beginPrivateTransition(room.boardId);
+  assert.deepEqual(notices, [f.admissions.get(host), f.admissions.get(member)]);
+  assert.equal(f.api.resolveGroupAdmission(scopeFor(f, host)), null);
+  assert.equal(f.api.resolveGroupAdmission(scopeFor(f, member)), null);
+  assert.deepEqual(recorded, []);
+  await afterRelayCallbacks();
+  assert.equal(recorded.length, 1);
+  deleted.resolve('deleted');
+  assert.equal(await transition.ready, true);
+  assert.equal(f.api.abortPrivateTransition(transition), true);
+  f.api.close();
+  assert.equal(notices.length, 2);
+});
+
+test('a lost host cannot activate a late creation or reopen a board before exact cutoff proof', async () => {
+  for (const loseHost of [
+    (f, host) => { host.closed = true; f.api.detach(host); },
+    (_, host) => { host.access = 'viewer'; },
+    (_, host) => { host.session.hash = randomUUID(); },
+  ]) {
+    const created = Promise.withResolvers();
+    const deleting = Promise.withResolvers();
+    const observed = Promise.withResolvers();
+    let creates = 0;
+    const f = withRelay({
+      createRoom() { return ++creates === 1 ? created.promise : true; },
+      deleteRoom(target) { observed.resolve(target); return deleting.promise; },
+    });
+    const room = f.room();
+    const host = f.client(room, 'old-host', 'owner');
+    const replacement = f.client(room, 'new-host', 'owner');
+    f.sendInput(host, { type: 'call-start' });
+    await afterRelayCallbacks();
+    loseHost(f, host);
+    created.resolve(true);
+    const deletedTarget = await observed.promise;
+    const first = f.requests[0];
+    assert.deepEqual(deletedTarget, { relayInstanceId: first.handle.relayInstanceId, roomName: first.handle.roomName });
+    assert.equal(count(host, 'call-group-roster'), 0);
+    assert.equal(count(host, 'call-ended'), 0);
+    f.sendInput(replacement, { type: 'call-start' });
+    assert.equal(last(replacement, 'call-error').code, 'call_unavailable');
+    assert.equal(creates, 1);
+
+    deleting.resolve('deleted');
+    await afterRelayCallbacks();
+    f.sendInput(replacement, { type: 'call-start' });
+    await afterRelayCallbacks();
+    assert.equal(creates, 2);
+    assert.equal(last(replacement, 'call-group-roster').callId, f.requests[1].target.generation);
+    assert.notEqual(f.requests[1].target.generation, first.target.generation);
+  }
+});
+
+test('a private transition taken inside relay reservation waits through creation and verified removal', async () => {
+  const created = Promise.withResolvers();
+  const inspection = Promise.withResolvers();
+  const inspectionStarted = Promise.withResolvers();
+  let transition;
+  const f = withRelay({
+    createRoom: () => created.promise,
+    inspectRoom(target) { inspectionStarted.resolve(target); return inspection.promise; },
+  }, open => target => {
+    const handle = open(target);
+    transition = f.api.beginPrivateTransition(target.boardId);
+    return handle;
+  });
+  const room = f.room();
+  const host = f.client(room, 'host', 'editor');
+  f.sendInput(host, { type: 'call-start' });
+  await afterRelayCallbacks();
+  assert.ok(transition);
+  assert.equal(f.api.commitPrivateTransition(transition, () => assert.fail('Coupure non confirmée')), false);
+  const outcomes = [];
+  transition.ready.then(ready => outcomes.push(ready));
+  created.resolve(true);
+  assert.equal((await inspectionStarted.promise).roomName, f.requests[0].handle.roomName);
+  assert.deepEqual(outcomes, []);
+  f.sendInput(host, { type: 'call-start' });
+  assert.equal(last(host, 'call-error').code, 'call_unavailable');
+  assert.equal(count(host, 'call-group-roster'), 0);
+  inspection.resolve('absent');
+  assert.equal(await transition.ready, true);
+  assert.equal(f.api.commitPrivateTransition(transition, () => (room.privateRoundActive = true)), true);
+  f.sendInput(host, { type: 'call-start' });
+  assert.equal(last(host, 'call-error').code, 'call_unavailable');
+  assert.equal(f.requests.length, 1);
+});
+
+test('only an explicit null reservation permits retry without cutoff proof', async () => {
+  for (const [fail, recover] of [
+    [() => null, true],
+    [() => { throw new Error('Résultat de réservation inconnu'); }, false],
+    [() => Promise.reject(new Error('Réservation asynchrone hors contrat')), false],
+    [() => ({ boardId: 'wrong-board', ready: Promise.reject(new Error('Handle invalide')) }), false],
+  ]) {
+    let attempts = 0;
+    const f = withRelay({ createRoom: () => true }, open => target => ++attempts === 1 ? fail() : open(target));
+    const room = f.room();
+    const host = f.client(room, 'host', 'editor');
+    f.sendInput(host, { type: 'call-start' });
+    await afterRelayCallbacks();
+    assert.equal(count(host, 'call-group-roster'), 0);
+    const transition = f.api.beginPrivateTransition(room.boardId);
+    assert.equal(await transition.ready, recover);
+    assert.equal(f.api.abortPrivateTransition(transition), true);
+    f.sendInput(host, { type: 'call-start' });
+    await afterRelayCallbacks();
+    assert.equal(attempts, recover ? 2 : 1);
+    assert.equal(count(host, 'call-group-roster'), recover ? 1 : 0);
+  }
+});
+
+test('ambiguous relay creation keeps the generation closed after the private transition is abandoned', async () => {
+  const created = Promise.withResolvers();
+  const control = [];
+  const f = withRelay({
+    createRoom: () => created.promise,
+    deleteRoom(target) { control.push(target); return 'not_found'; },
+  });
+  const room = f.room();
+  const host = f.client(room, 'host', 'editor');
+  f.sendInput(host, { type: 'call-start' });
+  await afterRelayCallbacks();
+  const transition = f.api.beginPrivateTransition(room.boardId);
+  created.reject(new Error('Synthetic CreateRoom timeout'));
+  assert.equal(await transition.ready, false);
+  assert.equal(f.api.commitPrivateTransition(transition, () => assert.fail('Coupure indéterminée')), false);
+  assert.equal(f.api.abortPrivateTransition(transition), true);
+  f.sendInput(host, { type: 'call-start' });
+  assert.equal(last(host, 'call-error').code, 'call_unavailable');
+  assert.equal(f.requests.length, 1);
+  assert.deepEqual(control, []);
+});
+
+test('a reservation readiness rejection is handled when withdrawal starts inside the adapter', async () => {
+  const ready = Promise.withResolvers();
+  let transition;
+  const withdrawals = [];
+  const groupRelay = {
+    open(target) {
+      transition = f.api.beginPrivateTransition(target.boardId);
+      return Object.freeze({ ...target, ready: ready.promise });
+    },
+    isOpen: () => false,
+    cutoff(handle) { withdrawals.push(handle); return false; },
+  };
+  const f = fixture(undefined, { createGroupAdmissions: createBoardCallAdmissions, groupRelay });
+  const room = f.room();
+  const host = f.client(room, 'host', 'editor');
+  f.sendInput(host, { type: 'call-start' });
+  await afterRelayCallbacks();
+  ready.reject(new Error('Synthetic rejected reservation readiness'));
+  await afterRelayCallbacks();
+  assert.equal(await transition.ready, false);
+  assert.equal(withdrawals.length, 1);
+  assert.equal(withdrawals[0].ready, ready.promise);
+  assert.equal(count(host, 'call-group-roster'), 0);
+});
+
+test('a private transition fences the entire board through confirmation and the commit recheck', async () => {
+  const f = simulatedCutoff();
+  const room = f.room();
+  const host = f.client(room, 'host', 'owner');
+  const reader = f.client(room, 'reader');
+  f.sendInput(host, { type: 'call-start' });
+  f.sendInput(reader, { type: 'call-join' });
+  const generation = last(host, 'call-group-roster').callId;
+  const transition = f.api.beginPrivateTransition(room.boardId);
+  assert.ok(transition);
+  assert.equal(last(reader, 'call-ended').callId, generation);
+  assert.equal(f.api.beginPrivateTransition(room.boardId), null);
+  assert.equal(f.api.abortPrivateTransition({ ...transition }), false);
+  assert.equal(f.api.commitPrivateTransition(transition, () => assert.fail('Coupure non confirmée')), false);
+
+  const reopenedRoom = f.room(room.boardId);
+  const otherHost = f.client(reopenedRoom, 'other-owner', 'owner');
+  assert.equal(last(otherHost, 'call-status').available, false);
+  f.sendInput(otherHost, { type: 'call-start' });
+  f.sendInput(reader, { type: 'call-join' });
+  assert.equal(last(otherHost, 'call-error').code, 'call_unavailable');
+  assert.equal(last(reader, 'call-error').code, 'call_unavailable');
+  const independentHost = f.client(f.room(), 'independent-owner', 'owner');
+  f.sendInput(independentHost, { type: 'call-start' });
+  assert.ok(last(independentHost, 'call-group-roster'));
+
+  await Promise.resolve();
+  const [cutoff] = f.pending;
+  assert.deepEqual(cutoff.target, { boardId: room.boardId, generation });
+  cutoff.resolve(true);
+  assert.equal(await transition.ready, true);
+  host.access = 'viewer';
+  assert.equal(f.api.commitPrivateTransition(transition, () => host.access === 'owner'), false);
+  f.sendInput(otherHost, { type: 'call-start' });
+  assert.equal(last(otherHost, 'call-error').code, 'call_unavailable');
+
+  host.access = 'owner';
+  assert.equal(f.api.commitPrivateTransition(transition, () => {
+    assert.equal(f.api.abortPrivateTransition(transition), false);
+    f.sendInput(otherHost, { type: 'call-start' });
+    assert.equal(last(otherHost, 'call-error').code, 'call_unavailable');
+    room.privateRoundActive = reopenedRoom.privateRoundActive = true;
+    return true;
+  }), true);
+  f.sendInput(otherHost, { type: 'call-start' });
+  assert.equal(last(otherHost, 'call-error').code, 'call_unavailable');
+});
+
+test('a late generation confirmation cannot release a newer private transition', async () => {
+  const f = simulatedCutoff();
+  const room = f.room();
+  const host = f.client(room, 'host', 'owner');
+  f.sendInput(host, { type: 'call-start' });
+  const generation = last(host, 'call-group-roster').callId;
+  const first = f.api.beginPrivateTransition(room.boardId);
+  assert.equal(f.api.abortPrivateTransition(first), true);
+  f.sendInput(host, { type: 'call-start' });
+  assert.equal(last(host, 'call-error').code, 'call_unavailable');
+  const second = f.api.beginPrivateTransition(room.boardId);
+  await Promise.resolve();
+  assert.equal(f.pending.length, 1);
+  f.pending[0].resolve(true);
+  assert.equal(await first.ready, false);
+  assert.equal(await second.ready, true);
+  assert.equal(f.api.abortPrivateTransition(first), false);
+  assert.equal(f.api.commitPrivateTransition(first, () => assert.fail('Transition remplacée')), false);
+  f.sendInput(host, { type: 'call-start' });
+  assert.equal(last(host, 'call-error').code, 'call_unavailable');
+  assert.equal(f.api.abortPrivateTransition(second), true);
+  f.sendInput(host, { type: 'call-start' });
+  assert.notEqual(last(host, 'call-group-roster').callId, generation);
+});
+
+test('abandoning repeated private transitions settles each waiter while one cutoff remains pending', async () => {
+  const f = simulatedCutoff();
+  const room = f.room();
+  const host = f.client(room, 'host', 'editor');
+  f.sendInput(host, { type: 'call-start' });
+  const abandoned = Array.from({ length: 128 }, () => {
+    const transition = f.api.beginPrivateTransition(room.boardId);
+    assert.equal(f.api.abortPrivateTransition(transition), true);
+    return transition;
+  });
+  const observed = [];
+  Promise.all(abandoned.map(transition => transition.ready)).then(results => observed.push(results));
+  await afterRelayCallbacks();
+  assert.deepEqual(observed, [Array(abandoned.length).fill(false)]);
+  assert.equal(f.pending.length, 1);
+  const current = f.api.beginPrivateTransition(room.boardId);
+  f.pending[0].resolve(true);
+  assert.equal(await current.ready, true);
+  assert.equal(f.api.abortPrivateTransition(abandoned.at(-1)), false);
+  assert.equal(f.api.commitPrivateTransition(abandoned[0], () => assert.fail('Demande abandonnée')), false);
+  assert.equal(f.api.commitPrivateTransition(current, () => (room.privateRoundActive = true)), true);
+});
+
+test('only explicit reconciliation can release an unconfirmed relay cutoff and only its current waiter', async () => {
+  const deletion = Promise.withResolvers();
+  const targets = [];
+  const f = withRelay({
+    createRoom: () => true,
+    deleteRoom(target) {
+      targets.push(target);
+      if (targets.length === 1) return 'not_found';
+      if (targets.length === 2) throw new Error('Synthetic retry failure');
+      return deletion.promise;
+    },
+    inspectRoom: () => targets.length === 1 ? 'present' : 'absent',
+  });
+  const room = f.room();
+  const host = f.client(room, 'host', 'editor');
+  f.sendInput(host, { type: 'call-start' });
+  await afterRelayCallbacks();
+  const { target, handle } = f.requests[0];
+  const failed = f.api.beginPrivateTransition(room.boardId);
+  assert.equal(await f.api.reconcileGroupCutoff(target), false);
+  assert.equal(await failed.ready, false);
+  f.sendInput(host, { type: 'call-start' });
+  assert.equal(last(host, 'call-error').code, 'call_unavailable');
+  assert.equal(await f.api.reconcileGroupCutoff({ ...target, generation: randomUUID() }), false);
+  assert.equal(targets.length, 1);
+
+  assert.equal(await f.api.reconcileGroupCutoff(target), false);
+  assert.equal(targets.length, 2);
+  const retry = f.api.reconcileGroupCutoff(target);
+  assert.equal(f.api.reconcileGroupCutoff(target), retry);
+  assert.equal(f.api.commitPrivateTransition(failed, () => assert.fail('Demande initiale refusée')), false);
+  assert.equal(f.api.abortPrivateTransition(failed), true);
+  const abandoned = f.api.beginPrivateTransition(room.boardId);
+  assert.equal(f.api.abortPrivateTransition(abandoned), true);
+  assert.equal(await abandoned.ready, false);
+  const current = f.api.beginPrivateTransition(room.boardId);
+  await afterRelayCallbacks();
+  assert.equal(targets.length, 3);
+  const expected = { roomName: handle.roomName, relayInstanceId: handle.relayInstanceId };
+  assert.deepEqual(targets, Array(3).fill(expected));
+  deletion.resolve('deleted');
+  assert.equal(await retry, true);
+  assert.equal(await current.ready, true);
+  assert.equal(await failed.ready, false);
+  assert.equal(f.api.commitPrivateTransition(failed, () => assert.fail('Demande initiale refusée')), false);
+  assert.equal(f.api.commitPrivateTransition(abandoned, () => assert.fail('Demande abandonnée')), false);
+  assert.equal(f.api.abortPrivateTransition(current), true);
+  f.sendInput(host, { type: 'call-start' });
+  await afterRelayCallbacks();
+  assert.notEqual(last(host, 'call-group-roster').callId, target.generation);
+  assert.equal(await f.api.reconcileGroupCutoff(target), false);
+  assert.equal(targets.length, 3);
+});
+
+test('an unconfirmed generation cutoff blocks the board after abandoning a private transition', async () => {
+  for (const failCutoff of [
+    ({ reject }) => reject(new Error('Contrôle indisponible dans la fixture')),
+    ({ resolve }) => resolve({ status: 404 }),
+  ]) {
+    const f = simulatedCutoff();
+    const room = f.room();
+    const host = f.client(room, 'host', 'owner');
+    f.sendInput(host, { type: 'call-start' });
+    const transition = f.api.beginPrivateTransition(room.boardId);
+    await Promise.resolve();
+    failCutoff(f.pending[0]);
+    assert.equal(await transition.ready, false);
+    assert.equal(f.api.commitPrivateTransition(transition, () => assert.fail('Coupure indéterminée')), false);
+    assert.equal(f.api.abortPrivateTransition(transition), true);
+    f.sendInput(host, { type: 'call-start' });
+    assert.equal(last(host, 'call-error').code, 'call_unavailable');
+  }
+});
+
+test('a private transition on a board without a room blocks the first call until abandonment', async () => {
+  const f = simulatedCutoff();
+  const boardId = randomUUID();
+  const transition = f.api.beginPrivateTransition(boardId);
+  assert.equal(await transition.ready, true);
+  const host = f.client(f.room(boardId), 'host', 'owner');
+  f.sendInput(host, { type: 'call-start' });
+  assert.equal(last(host, 'call-error').code, 'call_unavailable');
+  assert.equal(f.pending.length, 0);
+  assert.equal(f.api.abortPrivateTransition(transition), true);
+  assert.equal(last(host, 'call-status').available, true);
+  f.sendInput(host, { type: 'call-start' });
+  assert.ok(last(host, 'call-group-roster'));
+});
+
+test('a withdrawing group participant keeps the place until the exact cutoff is confirmed', async () => {
+  const f = simulatedCutoff();
+  const room = f.room();
+  const host = f.client(room, 'host', 'owner');
+  const readers = Array.from({ length: 25 }, (_, index) => f.client(room, `reader-${index}`));
+  f.sendInput(host, { type: 'call-start' });
+  for (const reader of readers.slice(0, 24)) f.sendInput(reader, { type: 'call-join' });
+  const generation = last(host, 'call-group-roster').callId;
+  const withdrawing = readers[0];
+  const waiting = readers[24];
+
+  f.sendInput(withdrawing, { type: 'call-leave', callId: generation });
+  assert.equal(last(withdrawing, 'call-ended').callId, generation);
+  assert.equal(last(host, 'call-group-roster').peers.length, 24);
+  f.sendInput(withdrawing, { type: 'call-join' });
+  assert.equal(last(withdrawing, 'call-error').code, 'call_unavailable');
+  f.sendInput(waiting, { type: 'call-join' });
+  assert.equal(last(waiting, 'call-error').code, 'call_full');
+
+  await Promise.resolve();
+  const [cutoff] = f.pending;
+  assert.equal(cutoff.target.boardId, room.boardId);
+  assert.equal(cutoff.target.generation, generation);
+  assert.equal(typeof cutoff.target.mediaIdentity, 'string');
+  cutoff.resolve(true);
+  await new Promise(resolve => setImmediate(resolve));
+  f.sendInput(waiting, { type: 'call-join' });
+  assert.equal(last(waiting, 'call-group-roster').peers.length, 25);
+});
 
 function start(f, host) {
   f.sendInput(host, { type: 'call-start' });

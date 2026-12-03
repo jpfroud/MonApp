@@ -114,7 +114,7 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
   const mutations = new Map();
   let refreshAt = 0;
 
-  function rateLimit(userId) {
+  function rateLimit(userId, consume = true) {
     const now = Date.now();
     if (now >= refreshAt) {
       mutations.clear();
@@ -124,7 +124,7 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
     if (count >= mutationLimit || (!count && mutations.size >= maxTrackedUsers)) {
       throw new RequestError(429, 'rate_limited', 'Trop d’actions dans l’atelier privé. Réessaie dans un instant.');
     }
-    mutations.set(userId, count + 1);
+    if (consume) mutations.set(userId, count + 1);
   }
 
   function permissions(board, round, userId) {
@@ -200,7 +200,7 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
     const allowed = permissions(board, round, userId);
     const time = new Date().toISOString();
     if (input.action === 'start') {
-      if (round) throw new RequestError(409, 'private_round_active', 'Un tour privé est déjà en cours.');
+      requireNoRound(round);
       statement.start.run(randomUUID(), board.id, userId, Number(input.anonymous), Number(input.allowOthersToClose),
         Number(input.allowSelfReveal), time);
       return { notify: 'all', commits: [] };
@@ -232,10 +232,21 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
     }
   }
 
+  function requireNoRound(round) {
+    if (round) throw new RequestError(409, 'private_round_active', 'Un tour privé est déjà en cours.');
+  }
+
   return {
     isActive: (boardId) => Boolean(statement.hasRound.get(boardId)),
     read(boardId, userId, principal) {
       return transaction(() => state(requireBoard(boardId, userId, undefined, principal), userId), 'DEFERRED');
+    },
+    checkStart(boardId, userId, principal) {
+      return transaction(() => {
+        requireBoard(boardId, userId, canEdit, principal);
+        rateLimit(userId, false);
+        requireNoRound(statement.hasRound.get(boardId));
+      }, 'DEFERRED');
     },
     change(boardId, userId, input, principal) {
       return transaction(() => {

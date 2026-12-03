@@ -35,7 +35,7 @@ const ephemeralBufferLimit = 256 * 1024;
 const ephemeralBackpressure = Symbol('ephemeralBackpressure');
 const durableBufferLimit = 8 * 1024 * 1024;
 const presenceColors = ['#7b4dd8', '#0f8278', '#bb496a', '#4169cc', '#bf711d', '#407536'];
-const callTypes = new Set(['call-start', 'call-join', 'call-leave', 'call-signal', 'call-screen']);
+const callTypes = new Set(['call-start', 'call-join', 'call-leave', 'call-signal', 'call-screen', 'call-group-screen']);
 
 function presenceColor(id) {
   return presenceColors[Number.parseInt(id.slice(0, 4), 16) % presenceColors.length] ?? presenceColors[0];
@@ -76,7 +76,7 @@ function publicCommit(commit) {
 }
 
 export function createLive(store, auth, versionOptions, allowsOrigin, allowsCalls, sharedPresentationOptions,
-  organizationSsoNow = Date.now, issueTurnCredentials, allowsBoardNoteGrants, groupCanvasWrites = false) {
+  organizationSsoNow = Date.now, issueTurnCredentials, allowsBoardNoteGrants, groupCanvasWrites = false, groupCalls) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024, perMessageDeflate: false });
   const rooms = new Map();
   const sessions = new Map();
@@ -195,26 +195,81 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       return rights && canEdit(rights.role) ? rights.draft_scope : null;
     },
   });
+  function callDeadline(client) {
+    if (!canDeliver(client)) return null;
+    const session = store.sessionInfo(client.session.hash);
+    if (session?.user.id !== client.session.user.id) return null;
+    if (!organizationSsoActive) return session.expiresAt;
+    try {
+      const current = store.liveAccess(client.boardId, client.ssoPrincipal);
+      if (!current) return null;
+      setSsoLease(client, current.ssoLease);
+      return Math.min(session.expiresAt, current.ssoLease?.validUntil ?? Infinity);
+    } catch (error) {
+      if (error instanceof RequestError && error.code === 'organization_sso_required') closeExpiredSso(client);
+      else console.error('MonApp call session scope:', error.code ?? error.name);
+      return null;
+    }
+  }
+
+  const groupAdmissionTimers = new WeakMap();
+
+  function watchGroupAdmission(admission, roomName) {
+    const { socket: client, mediaIdentity, accountId, sessionId } = admission;
+    const scope = { roomName, mediaIdentity, accountId, sessionId };
+    const watch = { timer: null };
+    groupAdmissionTimers.set(admission, watch);
+    function check() {
+      if (groupAdmissionTimers.get(admission) !== watch) return;
+      const deadline = callDeadline(client);
+      const now = Date.now();
+      if (!Number.isSafeInteger(deadline) || deadline <= now || calls.resolveGroupAdmission(scope) !== admission) {
+        calls.detach(client);
+        return;
+      }
+      watch.timer = setTimeout(check, Math.min(0x7fffffff, deadline - now)).unref();
+    }
+    check();
+  }
+
+  async function sendGroupMediaTicket(admission, roomName) {
+    if (!groupCalls?.issueParticipant) return;
+    const { socket: client, mediaIdentity, accountId, sessionId } = admission;
+    const scope = { roomName, mediaIdentity, accountId, sessionId };
+    const now = Date.now();
+    const lease = callDeadline(client);
+    if (!Number.isSafeInteger(lease) || lease <= now) return;
+    const leaseExpiresAt = Math.min(lease, now + 60_000);
+    const ticket = await groupCalls.issueParticipant({ roomName, mediaIdentity, leaseExpiresAt });
+    if (!ticket || typeof ticket.token !== 'string' || !ticket.token || !Number.isSafeInteger(ticket.expiresAt)
+      || ticket.expiresAt > leaseExpiresAt || calls.resolveGroupAdmission(scope) !== admission || ticket.expiresAt > callDeadline(client)
+      || ticket.expiresAt <= Date.now()) return;
+    send(client, JSON.stringify({ type: 'call-group-media', callId: admission.generation, url: groupCalls.signalUrl,
+      token: ticket.token, expiresAt: ticket.expiresAt }));
+  }
+
   const calls = allowsCalls ? createBoardCalls({
     issueTurnCredentials,
-    turnDeadline(client) {
-      if (!canDeliver(client)) return null;
-      const session = store.sessionInfo(client.session.hash);
-      if (session?.user.id !== client.session.user.id) return null;
-      if (!organizationSsoActive) return session.expiresAt;
-      try {
-        const current = store.liveAccess(client.boardId, client.ssoPrincipal);
-        if (!current) return null;
-        setSsoLease(client, current.ssoLease);
-        return Math.min(session.expiresAt, current.ssoLease?.validUntil ?? Infinity);
-      } catch (error) {
-        if (error instanceof RequestError && error.code === 'organization_sso_required') closeExpiredSso(client);
-        else console.error('MonApp call TURN scope:', error.code ?? error.name);
-        return null;
-      }
+    ...groupCalls,
+    turnDeadline: callDeadline,
+    onGroupAdmissionActive(admission, roomName) {
+      watchGroupAdmission(admission, roomName);
+      void sendGroupMediaTicket(admission, roomName).catch(() => {
+        console.error('MonApp group media ticket issuance failed');
+      });
+    },
+    onGroupAdmissionClosed(admission) {
+      clearTimeout(groupAdmissionTimers.get(admission)?.timer);
+      groupAdmissionTimers.delete(admission);
+      groupCalls?.onGroupAdmissionClosed?.(admission);
     },
     eligible(client) {
       if (!client.callsEnabled || !canDeliver(client) || client.session.expiresAt <= Date.now()) return null;
+      if (groupCalls) {
+        const session = store.sessionInfo(client.session.hash);
+        if (session?.user.id !== client.session.user.id || session.expiresAt <= Date.now()) return null;
+        return workshopRights(client)?.role ?? null;
+      }
       return store.access(client.boardId, client.session.user.id)?.role ?? null;
     },
     send(client, message) {
@@ -1085,6 +1140,16 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   heartbeat.unref();
 
   return {
+    ...(groupCalls && {
+      beginPrivateCallTransition: calls.beginPrivateTransition,
+      commitPrivateCallTransition: calls.commitPrivateTransition,
+      abortPrivateCallTransition: calls.abortPrivateTransition,
+      resolveGroupAdmission: calls.resolveGroupAdmission,
+    }),
+    ...(groupCalls?.groupScreens && {
+      allowNewGroupScreenTransport: calls.allowNewScreenTransport,
+      groupScreenTransportLost: calls.screenTransportLost,
+    }),
     upgrade,
     presentationQuizContext(boardId, { presentation, frame, step }) {
       const room = rooms.get(boardId);
