@@ -31,6 +31,7 @@ Le prototype de T003 exerce le même point d’entrée pour 25 demandes au même
 
    Redémarrer MonApp avec l’option groupe et l’ancien relais. Tant que ce processus ne peut pas acquérir le contrôle du relais, une demande autorisée de tour privé reçoit `503 call_cutoff_unconfirmed` et le tableau reste éditable.
 5. Fermer les admissions et confirmer l’arrêt du seul relais dédié avant le retour. Redémarrer MonApp sur le même volume avec le CMD normal, `MONAPP_BOARD_CALLS=1` et le groupe désactivé. Relire le tableau et les révisions conservées, effectuer une nouvelle édition et rejoindre un appel direct avec les limites d’origine. Vérifier le refus des anciens moyens d’accès groupe et retirer les ressources du bac.
+6. Dans la variante qui arrête brutalement le superviseur, constater l’arrêt de l’ancien relais. Redémarrer le nouveau superviseur avec un volume de contrôle vide et redémarrer MonApp avec ce montage. Conserver le même volume SQLite. Vérifier la nouvelle identité du relais, le refus d’une ancienne admission et la reprise de l’édition.
 
 ## 4. Charge de 25 comptes
 
