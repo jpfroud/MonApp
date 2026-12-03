@@ -46,7 +46,9 @@ Entrées [spécification](spec.md), [plan](plan.md), [contrat](contracts/transpo
 - [ ] T009 [US3] Brancher l’adaptateur client borné dans `src/BoardCallPanel.tsx` et `src/boardCallMedia.ts`. Préserver l’acquisition volontaire, les réglages, l’accessibilité et le partage unique. Recetter deux pages avec édition et pistes sur les trois moteurs. FR-005 et SC-003.
 - [ ] T010 [US3] Recetter 25 comptes sur le même tableau, dont deux pages au minimum, le 26ᵉ refusé et le profil de pistes avec 12 émetteurs et 13 récepteurs selon [quickstart.md](quickstart.md). Produire les [métriques de recette](data-model.md) agrégées. SC-001 à SC-003.
 - [ ] T011 [P] [US3] Préparer la comparaison à 120 éditeurs dont 25 participent à l’appel, avec un passage de référence, dans les bancs de `scripts/`. Conserver les preuves séparées de cadence, convergence et latence. SC-004.
+  - [x] Vérifier le témoin WebSocket en processus séparé. Il conserve Host, Origin, SNI et CA quand la destination TCP change, et relit une édition confirmée par le serveur. Raccorder le `send` propre au destinataire Linux et étalonner les horloges avant la comparaison. [Interface et recette du témoin](../../../../MonApp-Candidat-R11/.local/qualification-r11/sc004-placement/TEMOIN-PROTOCOLE.md)
 - [ ] T012 [P] [US3] Qualifier les chemins et restrictions média sur la préproduction cible autorisée au regard de `openshift/README.md`. Relever les chemins ICE, le repli, les SCC et la reprise avec des rapports distincts du bac. FR-008 et SC-005.
+  - [x] Vérifier sous Kubernetes local le sous-répertoire privé en `emptyDir`, le partage entre deux UID distincts, le montage applicatif en lecture seule et le bail sur l’instance exacte. L’admission OpenShift et les réseaux participants gardent leur recette distincte. [Montage privé](quickstart.md#montage-privé-du-superviseur)
 
 ## Phase 5 — Revue
 

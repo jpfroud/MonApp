@@ -41,6 +41,14 @@ Le prototype de T003 exerce le même point d’entrée pour 25 demandes au même
 
 ## 5. Qualification OpenShift distincte
 
+### Montage privé du superviseur
+
+Le bac Kubernetes local vérifie le montage avec les exécutables exacts de MonApp et du superviseur. L’admission Restricted v1.33 refuse le Pod témoin qui autorise l’élévation de privilèges. Un conteneur d’initialisation monte l’`emptyDir` au parent, utilise le même UID que le superviseur et crée le sous-répertoire avec le groupe partagé et le mode `0750`. Le superviseur monte uniquement ce sous-répertoire en écriture au chemin du socket. MonApp utilise un autre UID, reçoit ce groupe en groupe supplémentaire et monte le sous-répertoire en lecture seule. Le socket porte le mode `0660`. Le groupe et les UID du déploiement doivent être admis par le projet cible. [Recette de montage Kubernetes](../../.local/recette-montage-appels/run-df2b746f1cb4/RECU-MONTAGE-APPELS.json)
+
+Le test appelle le client MonApp réel depuis son conteneur. Le bail est attribué au détenteur exact, une seconde identité est refusée et la coupure de l’instance autorisée réussit. La tentative d’écrire via le montage applicatif et celle d’ouvrir le superviseur dans un sous-répertoire `2750` sont refusées. Le banc n’écoute que sur la boucle locale pour le contrôle HTTP de LiveKit. Sur OpenShift, vérifier le montage sous SCC et SELinux, les événements de redémarrage du Pod et l’arrêt confirmé d’une ancienne incarnation avant toute reprise du socket.
+
+### Chemins média et exploitation
+
 Dans une phase ultérieure, vérifier l’admission réelle par le SCC et les UID de la plateforme, la Route HTTPS et WSS de MonApp, les pare-feu et chemins L4, les certificats et les paires ICE depuis au moins deux réseaux. Tester UDP, le repli TCP et le repli TURN/TLS prévu. Mesurer à part l’échéance des identifiants et des allocations TURN, celle de la preuve MonApp, et l’arrêt RTP. Confirmer l’arrêt et la reprise uniquement du service média pendant l’édition du tableau. Conserver un rapport identifié pour ce déploiement. [Chemins et restrictions](research.md#réseaux-et-exploitation)
 
 La décision d’exploitation traite également la responsabilité des alertes, l’identité et les droits du superviseur sur la plateforme, la rotation des secrets et la procédure opérateur de retour. Le résultat du bac local et celui des essais de capacité gardent leurs propres reçus.
