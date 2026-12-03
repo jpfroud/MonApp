@@ -3,14 +3,16 @@ import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
 import { grantByApi, registerByApi } from './support.mjs';
 
-async function seed(owner) {
+async function seed(owner, { conditional = false } = {}) {
   const first = { id: randomUUID(), type: 'frame', x: 0, y: 0, w: 400, h: 270, text: 'Choisir une option' };
   const unchecked = { ...first, id: randomUUID(), x: 540, text: 'Sans notification' };
   const checked = { ...first, id: randomUUID(), x: 1080, text: 'Avec notification' };
   const checkbox = { id: randomUUID(), type: 'rect', x: 40, y: 50, w: 170, h: 60,
     text: 'Recevoir un rappel', prototypeControl: 'checkbox', frameParentId: first.id };
   const source = { id: randomUUID(), type: 'rect', x: 40, y: 135, w: 170, h: 60,
-    text: 'Continuer', frameParentId: first.id, prototypeTargetId: unchecked.id };
+    text: 'Continuer', frameParentId: first.id,
+    ...(conditional ? { prototypeBranch: { checkboxId: checkbox.id, checkedTargetId: checked.id, uncheckedTargetId: unchecked.id } }
+      : { prototypeTargetId: unchecked.id }) };
   const imported = await owner.request.post('/api/boards/import', {
     data: { name: 'Parcours de création', objects: [first, unchecked, checked, checkbox, source] },
   });
@@ -135,5 +137,82 @@ test('an inspector draft cannot overwrite a direct link changed remotely', async
   } finally {
     await peer?.close();
     await editorContext.close();
+  }
+});
+
+test('a replaced button with the same rule cannot use an inspector draft from its earlier incarnation', async ({ page, browser, baseURL }) => {
+  const editorContext = await browser.newContext({ baseURL });
+  let peer;
+  try {
+    const editor = await editorContext.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Autrice de la condition'), registerByApi(editor, 'Éditeur du remplacement')]);
+    const setup = await seed(page, { conditional: true });
+    await grantByApi(page, setup.boardId, email, 'editor');
+    const replacement = { ...setup.source, text: 'Continuer avec le nouveau bouton' };
+    const deletion = { id: randomUUID(), kind: 'delete', objectId: setup.source.id };
+    const creation = { id: randomUUID(), kind: 'create', object: replacement };
+    const ids = new Set([deletion.id, creation.id]);
+    const delivered = [];
+    const path = `/api/boards/${setup.boardId}/live`;
+    await page.routeWebSocket(url => url.pathname === path, downstream => {
+      const upstream = downstream.connectToServer();
+      upstream.onMessage(wire => {
+        const message = JSON.parse(String(wire));
+        if (message.type === 'op' && ids.has(message.op.id)) {
+          delivered.push(message);
+          if (delivered.length === 2) downstream.send(JSON.stringify({ type: 'ops', operations: delivered }));
+        } else downstream.send(wire);
+      });
+    });
+
+    await openSource(page, setup);
+    const before = await routing(page, setup);
+    expect(before.branch).toEqual(setup.source.prototypeBranch);
+    const group = inspector(page);
+    const apply = group.getByRole('button', { name: 'Appliquer', exact: true });
+    await group.getByRole('button', { name: 'Modifier la condition', exact: true }).click();
+    await group.getByRole('combobox', { name: 'Écran si cochée', exact: true }).selectOption(setup.first.id);
+    await expect(apply).toBeEnabled();
+
+    const cookie = (await editorContext.cookies(baseURL)).map(({ name, value }) => `${name}=${value}`).join('; ');
+    peer = connectBoard(baseURL, setup.boardId, cookie);
+    const { board, draftScope } = await peer.next(message => message.type === 'snapshot');
+    expect(board.role).toBe('editor');
+    for (const [index, op] of [deletion, creation].entries()) {
+      peer.send({ type: 'op', op, draftScope });
+      expect(await peer.next(message => message.op?.id === op.id || message.opId === op.id)).toMatchObject({
+        type: 'op', op, revision: before.revision + index + 1,
+      });
+    }
+    await expect.poll(() => delivered.map(message => message.op.id)).toEqual([deletion.id, creation.id]);
+    await expect(page.getByRole('complementary', { name: 'Propriétés', exact: true })
+      .getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(replacement.text);
+    await expect.poll(async () => await apply.count() > 0 && await apply.isEnabled(),
+      { message: 'The old draft must close or become inapplicable on the new incarnation' }).toBe(false);
+    expect(await routing(page, setup)).toEqual({ ...before, revision: before.revision + 2 });
+  } finally {
+    await peer?.close();
+    await editorContext.close();
+  }
+});
+
+test('Escape and Cancel from returning to a direct link restore its initiating button', async ({ page }) => {
+  await registerByApi(page, 'Autrice du lien direct');
+  const setup = await seed(page, { conditional: true });
+  await openSource(page, setup);
+  const before = await routing(page, setup);
+  const group = inspector(page);
+  const trigger = group.getByRole('button', { name: 'Revenir au lien direct', exact: true });
+  const target = group.getByRole('combobox', { name: 'Écran du lien direct', exact: true });
+  for (const cancel of ['Escape', 'Annuler']) {
+    await trigger.press('Enter');
+    await expect(target).toBeFocused();
+    await expect(target).toHaveValue(setup.unchecked.id);
+    await target.selectOption(setup.checked.id);
+    if (cancel === 'Escape') await target.press('Escape');
+    else await group.getByRole('button', { name: 'Annuler', exact: true }).click();
+    await expect(target).toHaveCount(0);
+    await expect.soft(trigger, `Focus after ${cancel}`).toBeFocused({ timeout: 1_500 });
+    expect(await routing(page, setup)).toEqual(before);
   }
 });
