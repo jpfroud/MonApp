@@ -1,8 +1,11 @@
 import { canBePrototypeHotspot } from '../server/prototype-targets.mjs';
 import { normalizePrototypeLabel, prototypeCheckboxLabel } from '../server/validation.mjs';
-import type { BoardObject } from './model';
+import type { BoardObject, PrototypeBranch } from './model';
 
-type PrototypeAction = { kind: 'link'; targetId: string } | { kind: 'checkbox' };
+type PrototypeReference = { id: string; incarnation: number };
+type BranchAction = { kind: 'branch'; checkbox: PrototypeReference;
+  checkedTarget: PrototypeReference | null; uncheckedTarget: PrototypeReference | null };
+type PrototypeAction = { kind: 'link'; targetId: string; targetIncarnation?: number } | BranchAction | { kind: 'checkbox' };
 
 export type PrototypeInteraction = PrototypeAction & {
   id: string;
@@ -13,6 +16,7 @@ export type PrototypeInteraction = PrototypeAction & {
   height: number;
 };
 export type PrototypeSceneInteraction = PrototypeInteraction & { incarnation?: number };
+export type PrototypeNavigation = Exclude<PrototypeSceneInteraction, { kind: 'checkbox' }>;
 
 type Box = { left: number; top: number; right: number; bottom: number };
 type Screen = { frame: BoardObject; box: Box; area: number };
@@ -52,20 +56,47 @@ function compactLabel(value: string) {
   return Array.from(normalizePrototypeLabel(value)).slice(0, labelLimit).join('');
 }
 
-function hotspotLabel(object: BoardObject, target: BoardObject) {
+function hotspotLabel(object: BoardObject, target?: BoardObject) {
   const content = structuredText.has(object.type) ? '' : compactLabel(object.text ?? '');
-  return content || compactLabel(`Ouvrir ${compactLabel(target.text ?? '') || 'le cadre'}`);
+  return content || (target ? compactLabel(`Ouvrir ${compactLabel(target.text ?? '') || 'le cadre'}`) : 'Continuer');
 }
 
 export function prototypeFrames(objects: readonly BoardObject[]): BoardObject[] {
   return objects.filter(object => screenBounds(object));
 }
 
-export function prototypeInteractions(objects: readonly BoardObject[], frameId: string): PrototypeInteraction[] {
+function visibleBounds(object: BoardObject) {
+  if (object.opacity !== undefined && (!Number.isFinite(object.opacity) || object.opacity <= 0)) return undefined;
+  return bounds(object);
+}
+
+function isPrototypeBranch(value: unknown): value is PrototypeBranch {
+  if (!value || typeof value !== 'object' || Object.keys(value).length !== 3) return false;
+  const { checkboxId, checkedTargetId, uncheckedTargetId } = value as Partial<PrototypeBranch>;
+  return [checkboxId, checkedTargetId, uncheckedTargetId].every(id => typeof id === 'string' && /^[a-z0-9][a-z0-9_.:-]{0,127}$/iu.test(id))
+    && checkedTargetId !== uncheckedTargetId;
+}
+
+function visibleCheckbox(checkbox: BoardObject | undefined, screens: ReadonlyMap<string, Screen>) {
+  if (!checkbox || checkbox.prototypeBranch != null || !prototypeCheckboxLabel(checkbox)) return false;
+  const box = visibleBounds(checkbox);
+  if (!box) return false;
+  if (checkbox.frameParentId != null) {
+    const owner = screens.get(checkbox.frameParentId);
+    return !!owner && overlaps(owner.box, box);
+  }
+  for (const screen of screens.values()) if (contains(screen.box, box)) return true;
+  return false;
+}
+
+export function prototypeInteractions(objects: readonly BoardObject[], frameId: string,
+  incarnations?: ReadonlyMap<string, number>): PrototypeInteraction[] {
   const screens = new Map<string, Screen>();
+  const checkboxes = new Map<string, BoardObject>();
   for (const object of objects) {
     const screen = screenBounds(object);
     if (screen) screens.set(object.id, screen);
+    if (object.prototypeControl === 'checkbox') checkboxes.set(object.id, object);
   }
   const screen = screens.get(frameId);
   if (!screen) return [];
@@ -74,27 +105,44 @@ export function prototypeInteractions(objects: readonly BoardObject[], frameId: 
     && (other.area < area || (other.area === area && other.frame.id < frameId)));
   const interactions: PrototypeInteraction[] = [];
   const layers = new Map<string, number>();
+  const reference = (id: string): PrototypeReference => ({ id, incarnation: incarnations?.get(id) ?? 0 });
+  const checkboxVisibility = new Map<string, boolean>();
   for (const object of objects) {
-    if (layers.has(object.id) || (object.opacity !== undefined && (!Number.isFinite(object.opacity) || object.opacity <= 0))) continue;
-    let action: PrototypeAction;
-    let label: string;
-    if (Object.hasOwn(object, 'prototypeControl')) {
-      const checkboxLabel = prototypeCheckboxLabel(object);
-      if (!checkboxLabel) continue;
-      action = { kind: 'checkbox' };
-      label = checkboxLabel;
-    } else {
-      if (object.prototypeTargetId == null || !canBePrototypeHotspot(object) || (object.type === 'text' && !object.text?.trim())) continue;
-      const target = screens.get(object.prototypeTargetId)?.frame;
-      if (!target) continue;
-      action = { kind: 'link', targetId: target.id };
-      label = hotspotLabel(object, target);
-    }
-    const box = bounds(object);
+    const hasCheckbox = Object.hasOwn(object, 'prototypeControl');
+    const branch = object.prototypeBranch;
+    if (layers.has(object.id) || (!hasCheckbox && branch == null && object.prototypeTargetId == null)) continue;
+    const box = visibleBounds(object);
     if (!box) continue;
     if (object.frameParentId != null) {
       if (object.frameParentId !== frameId || !overlaps(view, box)) continue;
     } else if (!contains(view, box) || smaller.some(other => contains(other.box, box))) continue;
+
+    let action: PrototypeAction;
+    let label: string;
+    if (hasCheckbox) {
+      const checkboxLabel = prototypeCheckboxLabel(object);
+      if (!checkboxLabel || object.prototypeBranch != null) continue;
+      action = { kind: 'checkbox' };
+      label = checkboxLabel;
+    } else {
+      if (!canBePrototypeHotspot(object) || (object.type === 'text' && !object.text?.trim())) continue;
+      if (branch != null) {
+        if (object.prototypeTargetId != null || !isPrototypeBranch(branch)) continue;
+        const { checkboxId, checkedTargetId, uncheckedTargetId } = branch;
+        if (!checkboxVisibility.has(checkboxId)) checkboxVisibility.set(checkboxId, visibleCheckbox(checkboxes.get(checkboxId), screens));
+        if (!checkboxVisibility.get(checkboxId)) continue;
+        const checkedTarget = screens.has(checkedTargetId) ? reference(checkedTargetId) : null;
+        const uncheckedTarget = screens.has(uncheckedTargetId) ? reference(uncheckedTargetId) : null;
+        if (!checkedTarget && !uncheckedTarget) continue;
+        action = { kind: 'branch', checkbox: reference(checkboxId), checkedTarget, uncheckedTarget };
+        label = hotspotLabel(object);
+      } else {
+        const target = object.prototypeTargetId == null ? undefined : screens.get(object.prototypeTargetId)?.frame;
+        if (!target) continue;
+        action = { kind: 'link', targetId: target.id, ...(incarnations && { targetIncarnation: reference(target.id).incarnation }) };
+        label = hotspotLabel(object, target);
+      }
+    }
 
     const left = percent(Math.max(box.left, view.left), frame.x, frame.w);
     const top = percent(Math.max(box.top, view.top), frame.y, frame.h);
@@ -108,10 +156,21 @@ export function prototypeInteractions(objects: readonly BoardObject[], frameId: 
   return interactions.sort((first, second) => (layers.get(first.id) ?? 0) - (layers.get(second.id) ?? 0)).slice(-hotspotLimit);
 }
 
-function sameInteraction(first: PrototypeSceneInteraction, second: PrototypeSceneInteraction) {
+function samePlacement(first: PrototypeSceneInteraction, second: PrototypeSceneInteraction) {
   return first.id === second.id && first.kind === second.kind && first.incarnation === second.incarnation && first.label === second.label
-    && first.left === second.left && first.top === second.top && first.width === second.width && first.height === second.height
-    && (first.kind === 'checkbox' || (second.kind === 'link' && first.targetId === second.targetId));
+    && first.left === second.left && first.top === second.top && first.width === second.width && first.height === second.height;
+}
+
+function sameReference(first: PrototypeReference | null, second: PrototypeReference | null) {
+  return first?.id === second?.id && first?.incarnation === second?.incarnation;
+}
+
+function sameInteraction(first: PrototypeSceneInteraction, second: PrototypeSceneInteraction) {
+  if (!samePlacement(first, second)) return false;
+  if (first.kind === 'link') return second.kind === 'link' && first.targetId === second.targetId && first.targetIncarnation === second.targetIncarnation;
+  if (first.kind === 'branch') return second.kind === 'branch' && sameReference(first.checkbox, second.checkbox)
+    && sameReference(first.checkedTarget, second.checkedTarget) && sameReference(first.uncheckedTarget, second.uncheckedTarget);
+  return true;
 }
 
 export function samePrototypeInteractions(first: readonly PrototypeSceneInteraction[], second: readonly PrototypeSceneInteraction[]) {
@@ -126,11 +185,34 @@ function overlappingInteraction(first: PrototypeInteraction, second: PrototypeIn
 export function currentPrototypeInteractions(rendered: readonly PrototypeSceneInteraction[], current: readonly PrototypeSceneInteraction[]) {
   if (samePrototypeInteractions(rendered, current)) return current;
   const oldById = new Map(rendered.map(item => [item.id, item]));
-  return current.filter(item => {
+  return current.flatMap(item => {
     const old = oldById.get(item.id);
-    if (!old || !sameInteraction(old, item)) return false;
+    if (!old) return [];
+    const available = currentInteraction(old, item);
+    if (!available) return [];
     // Include the control itself in the ordered comparison, so changing which one is above also invalidates it.
-    return samePrototypeInteractions(rendered.filter(other => overlappingInteraction(old, other)),
-      current.filter(other => overlappingInteraction(item, other)));
+    const oldOverlap = rendered.filter(other => overlappingInteraction(old, other));
+    const overlap = current.filter(other => overlappingInteraction(item, other));
+    return oldOverlap.length === overlap.length && oldOverlap.every((other, index) => currentInteraction(other, overlap[index])) ? [available] : [];
   });
+}
+
+function currentInteraction(rendered: PrototypeSceneInteraction, current: PrototypeSceneInteraction): PrototypeSceneInteraction | null {
+  if (sameInteraction(rendered, current)) return current;
+  if (rendered.kind !== 'branch' || current.kind !== 'branch' || !samePlacement(rendered, current)
+    || !sameReference(rendered.checkbox, current.checkbox)) return null;
+  const checkedTarget = sameReference(rendered.checkedTarget, current.checkedTarget) ? current.checkedTarget : null;
+  const uncheckedTarget = sameReference(rendered.uncheckedTarget, current.uncheckedTarget) ? current.uncheckedTarget : null;
+  return checkedTarget || uncheckedTarget ? { ...current, checkedTarget, uncheckedTarget } : null;
+}
+
+export function prototypeNavigationTarget(action: PrototypeNavigation, checked: ReadonlyMap<string, number>,
+  incarnations: ReadonlyMap<string, number>) {
+  const current = (id: string, incarnation: number) => (incarnations.get(id) ?? 0) === incarnation;
+  if (action.kind === 'link') return action.targetIncarnation === undefined || current(action.targetId, action.targetIncarnation)
+    ? action.targetId : null;
+  const { checkbox, checkedTarget, uncheckedTarget } = action;
+  if (!current(checkbox.id, checkbox.incarnation)) return null;
+  const target = checked.get(checkbox.id) === checkbox.incarnation ? checkedTarget : uncheckedTarget;
+  return target && current(target.id, target.incarnation) ? target.id : null;
 }

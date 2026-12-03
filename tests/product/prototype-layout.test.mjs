@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { boardObjectInput, operationInput } from '../../server/validation.mjs';
 import { copyObjects, detachExternalLinks, readSelection } from '../../src/clipboard.ts';
-import { currentPrototypeInteractions, prototypeFrames, prototypeInteractions } from '../../src/prototype-layout.ts';
+import { currentPrototypeInteractions, prototypeFrames, prototypeInteractions, prototypeNavigationTarget } from '../../src/prototype-layout.ts';
 
 const first = { id: 'accueil', type: 'frame', x: 0, y: 0, w: 200, h: 100, text: 'Accueil' };
 const nested = { id: 'detail', type: 'frame', x: 30, y: 10, w: 100, h: 50, frameParentId: first.id, text: 'Détail' };
@@ -122,6 +122,72 @@ test('a pending raster exposes only current matching incarnations and overlap or
     [lower, { ...upper, targetId: 'other' }, separate],
     [lower, separate],
   ]) assert.deepEqual(currentPrototypeInteractions(rendered, current), [separate]);
+});
+
+const condition = { id: 'condition', type: 'rect', prototypeControl: 'checkbox', text: 'Ajouter une option',
+  x: 420, y: 30, w: 70, h: 26, frameParentId: last.id };
+const alternate = { ...last, id: 'autre-destination', x: 700, text: 'Avec option' };
+const conditional = { ...hotspot, frameParentId: first.id, prototypeTargetId: null,
+  prototypeBranch: { checkboxId: condition.id, checkedTargetId: alternate.id, uncheckedTargetId: last.id } };
+
+test('a conditional hotspot uses a visible checkbox on another screen and keeps either available route', () => {
+  const scene = [first, last, alternate, condition, conditional];
+  const incarnations = new Map([[conditional.id, 3], [condition.id, 5], [last.id, 7], [alternate.id, 11]]);
+  const [action] = prototypeInteractions(scene, first.id, incarnations);
+  assert.equal(action.kind, 'branch');
+  assert.deepEqual(action.checkbox, { id: condition.id, incarnation: 5 });
+  assert.deepEqual(action.checkedTarget, { id: alternate.id, incarnation: 11 });
+  assert.deepEqual(action.uncheckedTarget, { id: last.id, incarnation: 7 });
+  assert.equal(prototypeInteractions(scene, last.id)[0].kind, 'checkbox');
+  assert.equal(prototypeNavigationTarget(action, new Map(), incarnations), last.id);
+  assert.equal(prototypeNavigationTarget(action, new Map([[condition.id, 5]]), incarnations), alternate.id);
+  assert.equal(prototypeNavigationTarget(action, new Map([[condition.id, 4]]), incarnations), last.id);
+  for (const [missing, disabled, retained] of [
+    [alternate, 'checkedTarget', 'uncheckedTarget'],
+    [last, 'uncheckedTarget', 'checkedTarget'],
+  ]) {
+    // Keep an eligible screen for the condition itself when the unchecked destination is withdrawn.
+    const retainedCase = { ...condition, x: 60, frameParentId: first.id };
+    const updated = prototypeInteractions(scene.filter(item => item !== missing && item !== condition).concat(retainedCase), first.id, incarnations);
+    const branch = updated.find(item => item.id === conditional.id);
+    assert.equal(branch[disabled], null);
+    assert.deepEqual(branch[retained], action[retained]);
+    const duringDecode = currentPrototypeInteractions([action], [branch]);
+    assert.deepEqual(duringDecode[0], branch);
+    const inaccessibleChoice = disabled === 'checkedTarget' ? new Map([[condition.id, 5]]) : new Map();
+    assert.equal(prototypeNavigationTarget(branch, inaccessibleChoice, incarnations), null);
+  }
+});
+
+test('conditional projection rejects unavailable controllers and never follows a contradictory direct link', () => {
+  const scene = [first, last, alternate];
+  for (const checkbox of [
+    { ...condition, prototypeControl: undefined }, { ...condition, opacity: 0 },
+    { ...condition, prototypeBranch: conditional.prototypeBranch }, { ...condition, x: 900 },
+  ]) assert.deepEqual(prototypeInteractions([...scene, conditional, checkbox], first.id), []);
+  for (const broken of [
+    { ...conditional, prototypeTargetId: last.id },
+    { ...conditional, prototypeBranch: { ...conditional.prototypeBranch, checkedTargetId: last.id } },
+    { ...conditional, prototypeBranch: { ...conditional.prototypeBranch, extra: true } },
+    { ...conditional, prototypeBranch: false, prototypeTargetId: last.id },
+  ]) assert.deepEqual(prototypeInteractions([...scene, broken, condition], first.id), []);
+});
+
+test('a late bitmap never restores a replaced case or a destination with a different incarnation', () => {
+  const scene = [first, last, alternate, condition, conditional];
+  const before = new Map([[condition.id, 5], [last.id, 7], [alternate.id, 11]]);
+  const [rendered] = prototypeInteractions(scene, first.id, before);
+  const replacedTarget = new Map(before).set(alternate.id, 16);
+  const [liveTarget] = prototypeInteractions(scene, first.id, replacedTarget);
+  const [remaining] = currentPrototypeInteractions([rendered], [liveTarget]);
+  assert.equal(remaining.checkedTarget, null);
+  assert.deepEqual(remaining.uncheckedTarget, rendered.uncheckedTarget);
+  assert.equal(prototypeNavigationTarget(rendered, new Map([[condition.id, 5]]), replacedTarget), null);
+  const replacedCase = new Map(before).set(condition.id, 20);
+  const [liveCase] = prototypeInteractions(scene, first.id, replacedCase);
+  assert.deepEqual(currentPrototypeInteractions([rendered], [liveCase]), []);
+  assert.equal(prototypeNavigationTarget(rendered, new Map([[condition.id, 5]]), replacedCase), null);
+  assert.equal(prototypeNavigationTarget(liveCase, new Map([[condition.id, 5]]), replacedCase), last.id);
 });
 
 test('clipboard creates destination before link and remaps independent two-way prototype interactions', () => {
