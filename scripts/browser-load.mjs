@@ -463,6 +463,7 @@ function observeBrowser({ uiEdits, includeStartup, initialPosition }) {
   }
 
   function start(configuration) {
+    startupObserver?.disconnect();
     plan = configuration;
     const canvas = document.querySelector('[data-testid="board-canvas"]');
     if (!canvas) throw new Error('Canvas non disponible.');
