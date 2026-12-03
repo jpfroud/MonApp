@@ -3,7 +3,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setImmediate as yieldImportTurn } from 'node:timers/promises';
-import { atomicLifecycleMessageLimit, boardObjectInput, detachVideoAttachment, hasCardDates, hasCardFields, invalid, isFormattingUpdate, operationInput, RequestError, signature, stripCardAssignee, validatePrototypeControl,
+import { atomicLifecycleMessageLimit, boardObjectInput, detachVideoAttachment, hasCardDates, hasCardFields, invalid, isFormattingUpdate, operationInput, RequestError, signature, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLineStyleTarget } from './validation.mjs';
 import { createVisitorLinks } from './visitor-links.mjs';
 import { connectedShapePair, isConnectedShapeSource } from './connected-shape.mjs';
@@ -79,7 +79,8 @@ import { createPresentationSequences, presentationSequenceSchema } from './prese
 import { editablePresentationLimits } from './presentation-limits.mjs';
 import { createTimelineMilestones, timelineMilestoneSchema } from './timeline-milestones.mjs';
 import { createPresenterNotes, presenterNoteSchema } from './presenter-notes.mjs';
-import { canBePrototypeHotspot, prototypeTargetUnavailable, validatePrototypeArchive, validatePrototypeTarget } from './prototype-targets.mjs';
+import { canBePrototypeHotspot, detachUnavailablePrototypeBranch, prototypeBranchAvailable, prototypeBranchUnavailable,
+  prototypeTargetUnavailable, validatePrototypeArchive, validatePrototypeTarget } from './prototype-targets.mjs';
 import { anonymousWorkshopIdentity, createPrivateWorkshop, privateWorkshopSchema } from './private-workshop.mjs';
 import { createRoomChat, roomChatSchema } from './room-chat.mjs';
 import { createScimDirectory, scimDirectorySchema } from './scim-directory.mjs';
@@ -101,7 +102,7 @@ const classificationIdentity = level => level && { id: level.id, name: level.nam
 const forbidden = () => new RequestError(403, 'forbidden', 'Cette action requiert une autorisation supplémentaire.');
 const missingBoard = () => new RequestError(404, 'board_not_found', 'Tableau introuvable.');
 const missingObject = () => new RequestError(409, 'object_not_found', 'Cet objet a été supprimé ou n’existe plus.');
-const terminalOperationErrors = new Set(['object_not_found', 'object_exists', 'object_locked', 'object_replaced', 'operation_id_conflict', 'invalid_request', 'card_assignee_unavailable', 'text_changed', 'table_fields_changed', 'image_alt_changed', 'tags_changed', 'card_dates_changed', 'card_details_changed', 'frame_stage_protected', 'frame_layout_changed', 'prototype_target_changed', 'prototype_target_unavailable', 'video_attachment_unavailable', 'synced_copy_read_only', 'board_replication_restricted', 'connected_shape_private_workshop', 'diagram_move_private_workshop']);
+const terminalOperationErrors = new Set(['object_not_found', 'object_exists', 'object_locked', 'object_replaced', 'operation_id_conflict', 'invalid_request', 'card_assignee_unavailable', 'text_changed', 'table_fields_changed', 'image_alt_changed', 'tags_changed', 'card_dates_changed', 'card_details_changed', 'frame_stage_protected', 'frame_layout_changed', 'prototype_target_changed', 'prototype_target_unavailable', 'prototype_branch_changed', 'prototype_branch_unavailable', 'video_attachment_unavailable', 'synced_copy_read_only', 'board_replication_restricted', 'connected_shape_private_workshop', 'diagram_move_private_workshop']);
 
 const textChanged = () => new RequestError(409, 'text_changed', 'Le texte d’un objet a changé. Actualisez la recherche avant de réessayer.');
 const tableFieldsChanged = () => new RequestError(409, 'table_fields_changed', 'Les champs de la grille ont changé. Actualisez la grille avant de réessayer.');
@@ -115,6 +116,7 @@ const objectReplaced = () => new RequestError(409, 'object_replaced', 'L’objet
 const frameStageProtected = () => new RequestError(409, 'frame_stage_protected', 'Révélez ou effacez la préparation avant de modifier la géométrie ou de supprimer ce cadre.');
 const frameLayoutChanged = () => new RequestError(409, 'frame_layout_changed', 'Un objet ou son rattachement a changé. Vérifiez la disposition avant de réessayer.');
 const prototypeTargetChanged = () => new RequestError(409, 'prototype_target_changed', 'L’écran de cette interaction a changé. Relisez le lien avant de réessayer.');
+const prototypeBranchChanged = () => new RequestError(409, 'prototype_branch_changed', 'La condition de cette interaction a changé. Relisez sa navigation avant de réessayer.');
 const videoAttachmentUnavailable = () => new RequestError(409, 'video_attachment_unavailable', 'Cette pièce jointe vidéo est indisponible sur ce tableau.');
 const frameGeometryFields = ['x', 'y', 'w', 'h', 'rotation', 'groupId', 'frameParentId'];
 const syncedCopyLayoutFields = new Set([...frameGeometryFields, 'layer', 'locked']);
@@ -127,10 +129,11 @@ const unavailableSyncSource = (status = 409) => new RequestError(status, 'synced
 function operationSignature(operation) {
   if (operation.expectedText === undefined && operation.expectedImageAlt === undefined && operation.expectedTags === undefined
     && operation.expectedCardDates === undefined && operation.expectedCardDetails === undefined
-    && operation.expectedFrameLayout === undefined && operation.expectedPrototypeTargetId === undefined && operation.expectedTableFields === undefined
+    && operation.expectedFrameLayout === undefined && operation.expectedPrototypeTargetId === undefined
+    && operation.expectedPrototypeBranch === undefined && operation.expectedTableFields === undefined
     && operation.expectedDiagramMove === undefined && operation.expectedDocumentRevision === undefined) return signature(operation);
   const { expectedText, expectedImageAlt, expectedTags, expectedCardDates, expectedCardDetails, expectedFrameLayout, expectedPrototypeTargetId,
-    expectedTableFields, expectedDiagramMove, expectedDocumentRevision, ...applied } = operation;
+    expectedPrototypeBranch, expectedTableFields, expectedDiagramMove, expectedDocumentRevision, ...applied } = operation;
   const guardHash = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
   return signature({ ...applied,
     ...(expectedText !== undefined ? { expectedTextHash: guardHash(expectedText) } : {}),
@@ -140,6 +143,7 @@ function operationSignature(operation) {
     ...(expectedCardDetails !== undefined ? { expectedCardDetailsHash: guardHash(expectedCardDetails) } : {}),
     ...(expectedFrameLayout !== undefined ? { expectedFrameLayoutHash: guardHash(expectedFrameLayout) } : {}),
     ...(expectedPrototypeTargetId !== undefined ? { expectedPrototypeTargetIdHash: guardHash(expectedPrototypeTargetId) } : {}),
+    ...(expectedPrototypeBranch !== undefined ? { expectedPrototypeBranchHash: guardHash(expectedPrototypeBranch) } : {}),
     ...(expectedTableFields !== undefined ? { expectedTableFieldsHash: guardHash(expectedTableFields) } : {}),
     ...(expectedDiagramMove !== undefined ? { expectedDiagramMoveHash: guardHash(expectedDiagramMove) } : {}),
     ...(expectedDocumentRevision !== undefined ? { expectedDocumentRevisionHash: guardHash(expectedDocumentRevision) } : {}),
@@ -707,6 +711,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (code === 'frame_layout_changed') return frameLayoutChanged();
     if (code === 'prototype_target_changed') return prototypeTargetChanged();
     if (code === 'prototype_target_unavailable') return prototypeTargetUnavailable();
+    if (code === 'prototype_branch_changed') return prototypeBranchChanged();
+    if (code === 'prototype_branch_unavailable') return prototypeBranchUnavailable();
     if (code === 'video_attachment_unavailable') return videoAttachmentUnavailable();
     if (code === 'synced_copy_read_only') return syncedCopyReadOnly();
     if (code === 'board_replication_restricted') return formattingRestricted();
@@ -811,6 +817,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }
       if (object.prototypeTargetId !== undefined && !canBePrototypeHotspot(object)) throw invalid('Cet objet ne peut pas servir d’interaction de prototype.');
       if (object.prototypeTargetId) validatePrototypeTarget(object, prototypeTarget(boardId, object.prototypeTargetId));
+      if (object.prototypeBranch && !prototypeBranchAvailable(object.prototypeBranch, id => prototypeTarget(boardId, id))) {
+        throw prototypeBranchUnavailable();
+      }
       if (object.cardDependency === true) cardDependencies.create(boardId, object, previous);
       if (object.cardMirrorOf !== undefined) cardMirrors.create(boardId, object, previous);
       const assignment = object.cardAssigneeId;
@@ -893,6 +902,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const tableTextPatch = object.type === 'table' && textPatch;
         const assignsFrame = Object.hasOwn(operation.patch, 'frameParentId');
         const linksPrototype = Object.hasOwn(operation.patch, 'prototypeTargetId');
+        const changesPrototypeBranch = Object.hasOwn(operation.patch, 'prototypeBranch');
         if (object.type === 'code' && textPatch && !comparesText) {
           throw invalid('Indiquez le texte actuel pour modifier un bloc de code.');
         }
@@ -908,6 +918,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (!canBePrototypeHotspot(object)) throw invalid('Cet objet ne peut pas servir d’interaction de prototype.');
           if (operation.expectedPrototypeTargetId === undefined) throw invalid('Indiquez l’écran courant avant de modifier cette interaction.');
           if ((object.prototypeTargetId ?? null) !== operation.expectedPrototypeTargetId) throw prototypeTargetChanged();
+          if (changesPrototypeBranch) {
+            if (signature(object.prototypeBranch ?? null) !== signature(operation.expectedPrototypeBranch)) throw prototypeBranchChanged();
+            validatePrototypeBranchMode({ ...object, ...operation.patch });
+            if (operation.patch.prototypeBranch && !prototypeBranchAvailable(operation.patch.prototypeBranch, id => prototypeTarget(boardId, id))) {
+              throw prototypeBranchUnavailable();
+            }
+          } else if (object.prototypeBranch != null) throw prototypeBranchChanged();
           if (operation.patch.prototypeTargetId) validatePrototypeTarget(object, prototypeTarget(boardId, operation.patch.prototypeTargetId));
         }
         if (assignsFrame && (object.frameParentId ?? null) !== operation.patch.frameParentId) {
@@ -962,6 +979,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const next = { ...object, ...storedPatch };
           if (hasCardDates(storedPatch)) validateCardDateRange(next);
           if (editsPrototypeControl || linksPrototype) validatePrototypeControl(next);
+          if (changesPrototypeBranch && next.prototypeBranch === null) delete next.prototypeBranch;
           statement.updateObject.run(JSON.stringify(next), boardId, operation.objectId);
           if (object.text !== next.text || object.tags !== next.tags || (object.cardDescription ?? null) !== (next.cardDescription ?? null)
             || (object.imageAlt ?? null) !== (next.imageAlt ?? null)) {
@@ -1209,19 +1227,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return initializeBoardRows(id, userId, name, options);
   }
 
-  function validateArchiveObjects(objects) {
+  function validateArchiveObjects(objects, { allowMissingBranches } = {}) {
     validateCardDependencyArchive(objects);
     validateCardMirrorArchive(objects);
     validateFrameHierarchyArchive(objects);
-    validatePrototypeArchive(objects);
+    validatePrototypeArchive(objects, { allowMissingBranches });
   }
 
   const searchableImportedObject = object => object.text || object.tags?.length || object.cardDescription || object.imageAlt;
 
   function boardWithObjects(userId, name, payloads, { thumbnailColor, organizationId, placement = organizationId && { organizationId }, auditType, details, presentationSequence, background,
-    copyAttachmentsFrom, classificationSourceId, bulkSearchIndex = false, columnLayouts } = {}) {
+    copyAttachmentsFrom, classificationSourceId, bulkSearchIndex = false, columnLayouts, allowMissingBranches = true } = {}) {
     const objects = payloads.map(payload => JSON.parse(payload));
-    validateArchiveObjects(objects);
+    validateArchiveObjects(objects, { allowMissingBranches });
     const sourceClassification = organizationId && classificationSourceId
       ? boardClassification.read(classificationSourceId, organizationId) : undefined;
     const board = createBoardRows(userId, name, { thumbnailColor, placement, details, background,
@@ -1289,7 +1307,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }
       const boards = inputs.map(({ name, objects }) => {
         const payloads = normalizeMindMapArchive(objects).map(object => JSON.stringify(object));
-        return boardWithObjects(userId, name, payloads, { placement, auditType: 'board.created', bulkSearchIndex: true });
+        return boardWithObjects(userId, name, payloads, { placement, auditType: 'board.created', bulkSearchIndex: true, allowMissingBranches: false });
       });
       if (placement) requireOrganizationSso(placement.organizationId, userId, principal);
       statement.recordBoardBatchImport.run(userId, requestId, digest, JSON.stringify(boards.map(board => board.id)));
@@ -1301,7 +1319,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     // Keep the legacy post-normalization representation, including the JSON round trip before validation.
     const encoded = normalizeMindMapArchive(objects).map(object => JSON.stringify(object));
     const parsed = encoded.map(payload => JSON.parse(payload));
-    validateArchiveObjects(parsed);
+    validateArchiveObjects(parsed, { allowMissingBranches: false });
     const searchObjects = [];
     const rows = parsed.map((source, index) => {
       const object = detachVideoAttachment(stripCardAssignee(source));
@@ -1491,7 +1509,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     SELECT 1 FROM board_objects WHERE board_id = ? AND deleted = 0 AND (
       json_extract(payload, '$.fromId') IN (SELECT value FROM targets) OR
       json_extract(payload, '$.toId') IN (SELECT value FROM targets) OR
-      json_extract(payload, '$.prototypeTargetId') IN (SELECT value FROM targets)
+      json_extract(payload, '$.prototypeTargetId') IN (SELECT value FROM targets) OR
+      json_extract(payload, '$.prototypeBranch.checkboxId') IN (SELECT value FROM targets) OR
+      json_extract(payload, '$.prototypeBranch.checkedTargetId') IN (SELECT value FROM targets) OR
+      json_extract(payload, '$.prototypeBranch.uncheckedTargetId') IN (SELECT value FROM targets)
     ) LIMIT 1`);
   const clusterLocalSyncedCopies = db.prepare(`SELECT 1 FROM board_synced_copies copy
     JOIN board_objects source ON source.board_id = copy.source_board_id AND source.id = copy.source_object_id
@@ -1512,7 +1533,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       json_extract(payload, '$.fromId') IN (SELECT value FROM targets) OR
       json_extract(payload, '$.toId') IN (SELECT value FROM targets) OR
       json_extract(payload, '$.mindMapParentId') IN (SELECT value FROM targets) OR
-      json_extract(payload, '$.prototypeTargetId') IN (SELECT value FROM targets)
+      json_extract(payload, '$.prototypeTargetId') IN (SELECT value FROM targets) OR
+      json_extract(payload, '$.prototypeBranch.checkboxId') IN (SELECT value FROM targets) OR
+      json_extract(payload, '$.prototypeBranch.checkedTargetId') IN (SELECT value FROM targets) OR
+      json_extract(payload, '$.prototypeBranch.uncheckedTargetId') IN (SELECT value FROM targets)
     ) LIMIT 1`);
   const linkedStep = db.prepare(`SELECT 1 FROM board_synced_copies c JOIN board_objects target
     ON target.board_id = c.board_id AND target.id = c.id
@@ -2537,7 +2561,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         }
         const payloads = normalizeMindMapArchive(objects).map(object => JSON.stringify(object));
         const columnLayouts = options?.tableFields && new Map(options.tableFields.map(({ objectId, ...layout }) => [objectId, layout]));
-        const board = boardWithObjects(userId, name, payloads, { ...options, columnLayouts });
+        const board = boardWithObjects(userId, name, payloads, { ...options, columnLayouts, allowMissingBranches: false });
         if (options?.timelineMilestones !== undefined) {
           timelineMilestones.restoreSnapshot(board.id, JSON.stringify(options.timelineMilestones));
         }
@@ -2678,7 +2702,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const board = requireBoard(boardId, userId);
         requireOrganizationSso(board.organization_id, userId, principal);
         requireReplication(board);
-        const objects = snapshotObjects(board).map(object => detachVideoAttachment(stripCardAssignee(object)));
+        const scene = snapshotObjects(board);
+        const byId = scene.some(object => object.prototypeBranch != null) ? new Map(scene.map(object => [object.id, object])) : undefined;
+        const objects = scene.map(object => detachVideoAttachment(stripCardAssignee(byId
+          ? detachUnavailablePrototypeBranch(object, id => byId.get(id)) : object)));
         const layouts = tableFields.active(boardId);
         return { revision: board.revision, objects,
           ...portableTableFields(Array.from(layouts, ([objectId, layout]) => ({ objectId, ...layout }))) };
@@ -3495,7 +3522,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         }
         const saved = deletedObjects.find(boardId, deletionRevision);
         if (!saved) throw new RequestError(404, 'object_restore_unavailable', 'Cette suppression ne peut plus être récupérée.');
-        const object = stripCardAssignee(boardObjectInput(JSON.parse(saved.payload)));
+        const recovered = detachUnavailablePrototypeBranch(JSON.parse(saved.payload), id => prototypeTarget(boardId, id));
+        const object = stripCardAssignee(boardObjectInput(recovered));
         if (object.id !== saved.object_id) throw new Error('Deleted object preimage has an inconsistent id');
         if (object.frameParentId) {
           const parent = statement.objectById.get(boardId, object.frameParentId);
