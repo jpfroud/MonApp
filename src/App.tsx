@@ -96,7 +96,7 @@ import { maximumSummaryNotes } from './note-summary';
 import { tableFromCsv, tableFromNotes } from './table';
 import { atomicLifecycleMessageLimit, atomicUpdateMessageLimit, detachVideoAttachment } from '../server/validation.mjs';
 import { facilitatorLockV1, facilitatorLockV2, isFacilitatorLockTarget } from '../server/facilitator-lock-contract.mjs';
-import { canBePrototypeHotspot } from '../server/prototype-targets.mjs';
+import { canBePrototypeHotspot, detachUnavailablePrototypeBranch } from '../server/prototype-targets.mjs';
 import { maximumClusterNotes } from '../server/note-cluster-layout.mjs';
 import type { BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, BoardOperation, BoardReaction, BoardStatus, BoardSummary, BoardVersion, BoardView, CameraCommand, CanvasContextRequest, Comment, InboxNotification, InboxPage, LineArrow, LinePattern, LineRoute, Member, Point, Presence, PrototypeCanvasLink, ReactionKind, Role, ScenePositionChanges, ServerMessage, ShapeKind, SharedPresentation, SharedPresentationOffer, Snapshot, Tool, User } from './model';
 
@@ -5631,9 +5631,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const frames = scene?.objects.filter(object => object.type === 'frame') ?? presentationFrames;
       const order = projectPresentationFrames(frames, current).map(({ frame, omitted }) => ({ id: frame.id, omitted }));
       const customized = order.some((entry, index) => entry.omitted || entry.id !== frames[index].id);
+      const localObjectsById = !scene && objects.some(object => object.prototypeBranch != null)
+        ? new Map(objects.map(object => [object.id, object])) : undefined;
+      const archiveObjects = scene?.objects ?? objects.map(object => detachVideoAttachment(stripCardAssignee(localObjectsById
+        ? detachUnavailablePrototypeBranch(object, id => localObjectsById.get(id)) : object)));
       const data = new Blob([JSON.stringify({ name: board.name, ...(board.description && { description: board.description }), ...(board.status && { status: board.status }),
         ...(board.background && board.background !== defaultBoardBackground && { background: board.background }),
-        revision: scene?.revision ?? revision, objects: scene?.objects ?? objects.map(object => detachVideoAttachment(stripCardAssignee(object))),
+        revision: scene?.revision ?? revision, objects: archiveObjects,
         ...(scene?.tableFields?.length && { tableFields: scene.tableFields }), ...(scene?.tableFormulas?.length && { tableFormulas: scene.tableFormulas }),
         ...(scene?.tableRowLayouts?.length && { tableRowLayouts: scene.tableRowLayouts }), ...(customized && { presentationSequence: order }),
         ...(calendar?.milestones.length && { timelineMilestones: calendar.milestones }) }, null, 2)], { type: 'application/json' });

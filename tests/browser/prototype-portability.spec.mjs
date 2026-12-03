@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
+import { connectBoard } from '../product/support.mjs';
 import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -115,4 +116,60 @@ test('pasting a prototype checkbox keeps its definition and native exports omit 
     const unchangedSource = await boardState(page, source.id);
     expect(JSON.parse(sourceAfter)).toMatchObject(unchangedSource);
   } finally { await readerContext.close(); }
+});
+
+test('an offline native export removes dangling prototype rules and reimports complete rules', async ({ page, baseURL }) => {
+  await registerByApi(page, 'Propriétaire hors connexion');
+  const first = { id: randomUUID(), type: 'frame', text: 'Départ', x: 0, y: 0, w: 400, h: 270 };
+  const unchecked = { ...first, id: randomUUID(), text: 'Sans notification', x: 500 };
+  const checked = { ...first, id: randomUUID(), text: 'Avec notification', x: 1000 };
+  const shape = (text, x, y) => ({ id: randomUUID(), type: 'rect', text, x, y, w: 120, h: 40, frameParentId: first.id });
+  const kept = { ...shape('Case conservée', 40, 50), prototypeControl: 'checkbox' };
+  const removed = { ...shape('Case à retirer', 200, 50), prototypeControl: 'checkbox' };
+  const rule = checkboxId => ({ checkboxId, checkedTargetId: checked.id, uncheckedTargetId: unchecked.id });
+  const complete = { ...shape('Règle complète', 40, 150), prototypeBranch: rule(kept.id) };
+  const dangling = { ...shape('Règle retirée', 200, 150), prototypeBranch: rule(removed.id) };
+  const imported = await page.request.post('/api/boards/import', {
+    data: { name: 'Règles portables', objects: [first, unchecked, checked, kept, removed, complete, dangling] },
+  });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  let connection;
+  let offline = false;
+  await page.routeWebSocket(url => url.pathname === `/api/boards/${board.id}/live`, route => {
+    if (offline) route.close({ code: 1001 });
+    else {
+      connection = route;
+      route.connectToServer();
+    }
+  });
+  await page.goto(`${boardUrl(board.id)}#object=${dangling.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const inspector = page.getByRole('group', { name: 'Interaction du prototype', exact: true });
+  await expect(inspector.getByText('Case · Départ · Case à retirer', { exact: true })).toBeVisible();
+
+  const cookies = (await page.context().cookies(baseURL)).map(({ name, value }) => `${name}=${value}`).join('; ');
+  const peer = connectBoard(baseURL, board.id, cookies);
+  try {
+    const { draftScope, revision } = await peer.next(event => event.type === 'snapshot');
+    const op = { id: randomUUID(), kind: 'delete', objectId: removed.id };
+    peer.send({ type: 'op', draftScope, op });
+    expect(await peer.next(event => event.op?.id === op.id)).toMatchObject({ type: 'op', revision: revision + 1 });
+    await expect(inspector.getByText('Case · Case indisponible', { exact: true })).toBeVisible();
+  } finally { await peer.close(); }
+
+  const onlineArchive = JSON.parse(await downloadNativeBoard(page));
+  expect(onlineArchive.objects.find(object => object.id === dangling.id)).not.toHaveProperty('prototypeBranch');
+  offline = true;
+  await connection.close({ code: 1001 });
+  await expect(page.locator('#connection-status')).not.toContainText('En direct');
+  const offlineArchive = JSON.parse(await downloadNativeBoard(page));
+  expect(offlineArchive.objects.find(object => object.id === dangling.id)).not.toHaveProperty('prototypeBranch');
+  expect(offlineArchive.objects.find(object => object.id === complete.id)).toEqual(complete);
+  expect(offlineArchive).toEqual(onlineArchive);
+
+  const reimported = await page.request.post('/api/boards/import', { data: offlineArchive });
+  expect(reimported.status()).toBe(201);
+  const { board: copy } = await reimported.json();
+  expect((await boardState(page, copy.id)).objects).toEqual(offlineArchive.objects);
 });
