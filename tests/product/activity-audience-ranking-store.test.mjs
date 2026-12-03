@@ -562,6 +562,35 @@ test('guest proof bundles move a pending legacy proof, import an old correction 
   assert.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(), []);
 });
 
+test('bundle scoring refuses missing or stale proof even when every final answer is incorrect', t => {
+  const f = fixture(t);
+  f.selectProofStorage(true);
+  const bonus = f.open('first', { speedBonus: true, durationSeconds: 30 });
+  f.invite(bonus);
+  f.bind();
+  const [ranked, missing, stale] = Array.from({ length: 3 }, () => f.session());
+  for (const guest of [ranked, missing, stale]) f.enroll(guest);
+  f.answer(ranked, bonus, 2);
+  f.answerWithoutRanking(missing, bonus, 2);
+  f.answer(stale, bonus, 1);
+  f.answerWithoutRanking(stale, bonus, 2, 1);
+  f.close(bonus);
+  const fixed = f.open('second');
+  f.advance(fixed);
+  for (const guest of [ranked, missing, stale]) f.answer(guest, fixed, 2);
+  f.close(fixed);
+
+  assert.throws(f.publish, { code: 'activity_audience_ranking_bonus_proof_missing' });
+  f.leave(missing);
+  assert.throws(f.publish, { code: 'activity_audience_ranking_bonus_proof_missing' });
+  assert.equal(f.read(ranked).state, 'joined');
+  assert.equal(f.db.prepare('SELECT count(*) AS total FROM board_presentation_quiz_guest_scores').get().total, 0);
+  f.leave(stale);
+  assert.equal(f.publish().state, 'published');
+  assert.deepEqual(f.read(ranked).entries.map(({ rank, points }) => [rank, points]), [[1, 0]]);
+  assert.deepEqual(bundledProofs(f), []);
+});
+
 test('bundle safeguards reject oversized pairs, noninteger points and orphan entries and remove just the deleted ballot', t => {
   const f = fixture(t);
   f.selectProofStorage(true);

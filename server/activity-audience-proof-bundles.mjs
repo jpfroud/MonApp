@@ -12,9 +12,10 @@ const path = activity => `'$."' || ${activity} || '"'`;
 const proofValue = (payload, activity) => `jsonb_extract(${payload}, ${path(activity)})`;
 const version = proof => `json_extract(${proof}, '$[0]')`;
 const points = proof => `json_extract(${proof}, '$[1]')`;
+const versionIsInteger = proof => `json_type(${proof}, '$[0]') = 'integer'`;
 const pointsValid = proof => `(json_type(${proof}, '$[1]') = 'integer'
   AND (${points(proof)} = 0 OR ${points(proof)} BETWEEN 500 AND 1000))`;
-const validProof = (proof, ballotVersion) => `(json_type(${proof}, '$[0]') = 'integer'
+const validProof = (proof, ballotVersion) => `(${versionIsInteger(proof)}
   AND ${version(proof)} = ${ballotVersion} AND ${pointsValid(proof)})`;
 
 // The legacy ballot FK cannot address entries inside a document. These checks and the
@@ -101,15 +102,24 @@ export function prepareGuestQuizProofBundles(db, ballotInputs) {
       AND bundle.participant_id = ballot.participant_id
     WHERE round.board_id = ? AND round.run_id = ?`;
   const proof = proofValue('bundle.payload', 'round.activity_id');
-  const totals = `WITH votes AS MATERIALIZED (
-    SELECT en.pseudonym, ballot.version, json_extract(ballot.value, '$') AS choice, question.correct_option,
-      round.speed_bonus, ${proof} AS proof
-    ${joined}
+  // Expand each participant's bundle once. Keep the ballot as the authoritative
+  // source so a missing version blocks publication even for an incorrect answer.
+  const totals = `WITH scope AS (SELECT ? AS board_id, ? AS run_id),
+  expanded AS MATERIALIZED (
+    SELECT bundle.participant_id, entry.key AS activity_id, ${version('entry.value')} AS version,
+      ${points('entry.value')} AS points
+    FROM ${bundles} AS bundle CROSS JOIN jsonb_each(bundle.payload) AS entry
+    WHERE bundle.board_id = (SELECT board_id FROM scope) AND bundle.run_id = (SELECT run_id FROM scope)
+      AND ${versionIsInteger('entry.value')} AND ${pointsValid('entry.value')}
   ), checked AS MATERIALIZED (
-    SELECT pseudonym, SUM(CASE WHEN choice = correct_option THEN
-        CASE WHEN speed_bonus = 1 THEN ${points('proof')} ELSE 1000 END ELSE 0 END) AS points,
-      SUM(CASE WHEN speed_bonus = 0 OR ${validProof('proof', 'version')} THEN 0 ELSE 1 END) AS missing
-    FROM votes GROUP BY pseudonym
+    SELECT en.pseudonym, SUM(CASE WHEN json_extract(ballot.value, '$') = question.correct_option THEN
+      CASE WHEN round.speed_bonus = 1 THEN expanded.points ELSE 1000 END ELSE 0 END) AS points,
+      SUM(CASE WHEN round.speed_bonus = 0 OR expanded.version IS NOT NULL THEN 0 ELSE 1 END) AS missing
+    ${ballotInputs}
+    LEFT JOIN expanded ON round.speed_bonus = 1 AND expanded.activity_id = round.activity_id
+      AND expanded.participant_id = ballot.participant_id AND expanded.version = ballot.version
+    WHERE round.board_id = (SELECT board_id FROM scope) AND round.run_id = (SELECT run_id FROM scope)
+    GROUP BY en.pseudonym
   ) SELECT pseudonym AS participantKey, pseudonym, points FROM checked
     WHERE NOT EXISTS (SELECT 1 FROM checked WHERE missing <> 0)`;
   const freeze = db.prepare(`${quizRankingFromTotals(totals)}
