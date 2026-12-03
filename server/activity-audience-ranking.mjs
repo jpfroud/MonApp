@@ -115,17 +115,18 @@ const invalidCursor = () => invalid('Position du classement invité invalide.');
 const missingBonusProof = () => new RequestError(409, 'activity_audience_ranking_bonus_proof_missing',
   'La preuve de points du dernier bulletin manque pour au moins une manche à bonus. Le classement invité reste privé.');
 
-const guestBallotInputs = `
+const guestBallots = `
   FROM board_presentation_quiz_rounds AS round
   CROSS JOIN board_activities AS question ON question.board_id = round.board_id AND question.id = round.activity_id
-  CROSS JOIN board_activity_guest_responses AS ballot ON ballot.board_id = round.board_id AND ballot.activity_id = round.activity_id
+  CROSS JOIN board_activity_guest_responses AS ballot ON ballot.board_id = round.board_id AND ballot.activity_id = round.activity_id`;
+const enrolledGuestBallots = `${guestBallots}
   CROSS JOIN board_presentation_quiz_guest_enrollments AS en ON en.board_id = round.board_id AND en.run_id = round.run_id
     AND en.participant_id = ballot.participant_id`;
 
 const fixedRanking = quizRankingFromTotals(`
   SELECT en.pseudonym AS participantKey, en.pseudonym,
     SUM(CASE WHEN json_extract(ballot.value, '$') = question.correct_option THEN 1000 ELSE 0 END) AS points
-  ${guestBallotInputs} WHERE round.board_id = ? AND round.run_id = ?
+  ${enrolledGuestBallots} WHERE round.board_id = ? AND round.run_id = ?
   GROUP BY ballot.participant_id, en.pseudonym
 `);
 
@@ -183,7 +184,7 @@ const ownerResult = (state, { invitationId, canBind = false, canPublish = false,
 // The store calls these methods inside its activity transaction, after checking the live
 // owner or pinned guest authorization. Score writes and publication share that transaction.
 export function createActivityAudienceRanking(db, { now = Date.now, quizTiming }) {
-  const bundled = prepareGuestQuizProofBundles(db, guestBallotInputs);
+  const bundled = prepareGuestQuizProofBundles(db, guestBallots, enrolledGuestBallots);
   const sql = {
     cohort: `SELECT grant_id, publication_key FROM board_presentation_quiz_guest_cohorts WHERE board_id = ? AND run_id = ?`,
     boundActivity: `SELECT round.speed_bonus AS speedBonus FROM board_presentation_quiz_guest_cohorts AS cohort

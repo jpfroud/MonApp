@@ -96,14 +96,14 @@ export function initializeGuestQuizProofBundles(db) {
     DELETE FROM ${legacy};`);
 }
 
-export function prepareGuestQuizProofBundles(db, ballotInputs) {
-  const joined = `${ballotInputs}
+export function prepareGuestQuizProofBundles(db, guestBallots, enrolledGuestBallots) {
+  const joined = `${enrolledGuestBallots}
     LEFT JOIN ${bundles} AS bundle ON round.speed_bonus = 1 AND bundle.board_id = round.board_id AND bundle.run_id = round.run_id
       AND bundle.participant_id = ballot.participant_id
     WHERE round.board_id = ? AND round.run_id = ?`;
   const proof = proofValue('bundle.payload', 'round.activity_id');
-  // Expand each participant's bundle once. Keep the ballot as the authoritative
-  // source so a missing version blocks publication even for an incorrect answer.
+  // Use the authoritative ballot version even when the answer earns no points.
+  // Join the current enrollments after grouping, before checking for missing proof.
   const totals = `WITH scope AS (SELECT ? AS board_id, ? AS run_id),
   expanded AS MATERIALIZED (
     SELECT bundle.participant_id, entry.key AS activity_id, ${version('entry.value')} AS version,
@@ -112,16 +112,20 @@ export function prepareGuestQuizProofBundles(db, ballotInputs) {
     WHERE bundle.board_id = (SELECT board_id FROM scope) AND bundle.run_id = (SELECT run_id FROM scope)
       AND ${versionIsInteger('entry.value')} AND ${pointsValid('entry.value')}
   ), checked AS MATERIALIZED (
-    SELECT en.pseudonym, SUM(CASE WHEN json_extract(ballot.value, '$') = question.correct_option THEN
+    SELECT ballot.participant_id, SUM(CASE WHEN json_extract(ballot.value, '$') = question.correct_option THEN
       CASE WHEN round.speed_bonus = 1 THEN expanded.points ELSE 1000 END ELSE 0 END) AS points,
       SUM(CASE WHEN round.speed_bonus = 0 OR expanded.version IS NOT NULL THEN 0 ELSE 1 END) AS missing
-    ${ballotInputs}
+    ${guestBallots}
     LEFT JOIN expanded ON round.speed_bonus = 1 AND expanded.activity_id = round.activity_id
       AND expanded.participant_id = ballot.participant_id AND expanded.version = ballot.version
     WHERE round.board_id = (SELECT board_id FROM scope) AND round.run_id = (SELECT run_id FROM scope)
-    GROUP BY en.pseudonym
-  ) SELECT pseudonym AS participantKey, pseudonym, points FROM checked
-    WHERE NOT EXISTS (SELECT 1 FROM checked WHERE missing <> 0)`;
+    GROUP BY ballot.participant_id
+  ), authorized AS MATERIALIZED (
+    SELECT en.pseudonym, checked.points, checked.missing FROM checked
+    JOIN ${enrollments} AS en ON en.participant_id = checked.participant_id
+    WHERE en.board_id = (SELECT board_id FROM scope) AND en.run_id = (SELECT run_id FROM scope)
+  ) SELECT pseudonym AS participantKey, pseudonym, points FROM authorized
+    WHERE NOT EXISTS (SELECT 1 FROM authorized WHERE missing <> 0)`;
   const freeze = db.prepare(`${quizRankingFromTotals(totals)}
     INSERT INTO board_presentation_quiz_guest_scores (board_id, run_id, pseudonym, position, rank, points)
     SELECT ?, ?, participantKey, position, rank, points FROM ranked`);

@@ -565,21 +565,23 @@ test('guest proof bundles move a pending legacy proof, import an old correction 
   assert.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(), []);
 });
 
-test('bundle scoring refuses missing or stale proof even when every final answer is incorrect', t => {
+test('bundle scoring requires current proof for every enrolled answer and excludes ordinary guests', t => {
   const f = fixture(t);
   const bonus = f.open('first', { speedBonus: true, durationSeconds: 30 });
   f.invite(bonus);
   f.bind();
-  const [ranked, missing, stale] = Array.from({ length: 3 }, () => f.session());
+  const [ranked, missing, stale, ordinary] = Array.from({ length: 4 }, () => f.session());
   for (const guest of [ranked, missing, stale]) f.enroll(guest);
   f.answer(ranked, bonus, 2);
   f.answerWithoutRanking(missing, bonus, 2);
   f.answer(stale, bonus, 1);
   f.answerWithoutRanking(stale, bonus, 2, 1);
+  f.answer(ordinary, bonus, 1);
   f.close(bonus);
   const fixed = f.open('second');
   f.advance(fixed);
   for (const guest of [ranked, missing, stale]) f.answer(guest, fixed, 2);
+  f.answer(ordinary, fixed, 1);
   f.close(fixed);
 
   assert.throws(f.publish, { code: 'activity_audience_ranking_bonus_proof_missing' });
@@ -590,6 +592,7 @@ test('bundle scoring refuses missing or stale proof even when every final answer
   f.leave(stale);
   assert.equal(f.publish().state, 'published');
   assert.deepEqual(f.read(ranked).entries.map(({ rank, points }) => [rank, points]), [[1, 0]]);
+  assert.equal(f.read(ordinary).state, 'consent-locked');
   assert.deepEqual(bundledProofs(f), []);
 });
 
