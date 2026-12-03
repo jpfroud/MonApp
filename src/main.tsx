@@ -5,7 +5,7 @@ import './app.css';
 const container = document.getElementById('root');
 
 if (!container) {
-  throw new Error('Le conteneur de MonApp est indisponible.');
+  throw new Error('Le conteneur de Canevif est indisponible.');
 }
 
 const root = createRoot(container);
@@ -39,13 +39,13 @@ if (/^\/participer\/?$/u.test(window.location.pathname)) {
   void import('./VisitorBoard').then(({ default: VisitorBoard }) => root.render(<VisitorBoard initialToken={token} invalidLink={receivedLink && token === null}/>))
     .catch(() => root.render(<main className="loading-page"><p role="alert">La visite n’a pas pu être chargée.</p><a href="/visiteur">Réessayer</a></main>));
 } else {
-  root.render(<main className="loading-page"><p role="status">Ouverture de MonApp…</p></main>);
+  root.render(<main className="loading-page"><p role="status">Ouverture de Canevif…</p></main>);
   void import('./App').then(({ default: App }) => root.render(<App/>))
-    .catch(() => root.render(<main className="loading-page"><p role="alert">MonApp n’a pas pu être chargé.</p><a href="/">Réessayer</a></main>));
+    .catch(() => root.render(<main className="loading-page"><p role="alert">Canevif n’a pas pu être chargé.</p><a href="/">Réessayer</a></main>));
 }
 
 if (import.meta.env.PROD && window.isSecureContext && 'serviceWorker' in navigator) {
   void navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => {
-    // The browser can keep using MonApp when installation is unavailable.
+    // The browser can keep using Canevif when installation is unavailable.
   });
 }

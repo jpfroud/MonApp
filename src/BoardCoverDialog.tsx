@@ -97,7 +97,7 @@ export default function BoardCoverDialog({ sourceUrl, coverTag, draft, setDraft,
         if (file) void preview(async () => file);
       }}/></label>
     <details className="board-cover-illustrations" onToggle={event => setGalleryOpen(event.currentTarget.open)}>
-      <summary>Illustrations MonApp</summary>
+      <summary>Illustrations Canevif</summary>
       {galleryOpen && <BoardCoverGallery selected={draft?.presetId} disabled={!canWrite || phase === 'publish'}
         onChoose={(id, picture) => { void preview(picture, id); }}/>}
     </details>

@@ -210,7 +210,7 @@ export function IdentityLinkForm({ onCancel, beforeRedirect, accountId }: { onCa
   }
 
   return <form className="stack-form identity-link-form" aria-busy={flow.busy} onSubmit={submit}>
-    <p className="dialog-subtitle">Confirmez votre mot de passe MonApp pour continuer vers votre organisation.</p>
+    <p className="dialog-subtitle">Confirmez votre mot de passe Canevif pour continuer vers votre organisation.</p>
     <label>Mot de passe actuel<input ref={password} autoComplete="current-password" type="password" required maxLength={256} disabled={flow.busy}/></label>
     {flow.error && <p className="form-error" role="alert">{flow.error}</p>}
     <div className="dialog-actions">
@@ -238,7 +238,7 @@ export function IdentityVerificationForm({ accountId, boardId, canRedirect, onCa
   }
 
   return <form className="stack-form identity-link-form" aria-busy={flow.busy} onSubmit={submit}>
-    <p className="dialog-subtitle">Confirmez auprès de votre organisation l’identité associée à ce compte MonApp.</p>
+    <p className="dialog-subtitle">Confirmez auprès de votre organisation l’identité associée à ce compte Canevif.</p>
     {flow.error && <p className="form-error" role="alert">{flow.error}</p>}
     <div className="dialog-actions">
       <button type="button" className="button button-secondary" disabled={flow.navigating}

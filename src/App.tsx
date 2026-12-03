@@ -325,7 +325,7 @@ function AuthScreen({ onUser, onDemo, invitationPending, participationId, replay
     let demoUser: User | null = null;
     try {
       const token = crypto.randomUUID();
-      const credentials = { name: 'Démo MonApp', email: `demo-${token}@example.test`, password: `Demo-${token}!` };
+      const credentials = { name: 'Démo Canevif', email: `demo-${token}@example.test`, password: `Demo-${token}!` };
       const { user } = await request<{ user: User }>('/auth/register', 'POST', credentials);
       demoUser = user;
       const { board } = await request<{ board: BoardSummary }>('/boards', 'POST', { name: 'Atelier produit' });
@@ -339,7 +339,7 @@ function AuthScreen({ onUser, onDemo, invitationPending, participationId, replay
 
   return <main className="auth-shell">
     <section className="auth-main" aria-labelledby="auth-title">
-      <div className="auth-brand"><Mark large/><strong>MonApp</strong></div>
+      <div className="auth-brand"><Mark large/><strong>Canevif</strong></div>
       <div className="auth-form-wrap">
         <h1 id="auth-title">{mode === 'login' ? 'Ouvrez votre espace' : 'Créez votre compte'}</h1>
         <p>{participationId ? 'Identifiez-vous pour participer à l’atelier.' : replayDestination ? 'Identifiez-vous pour lire le parcours partagé.' : invitationPending ? 'Identifiez-vous pour accepter l’invitation.' : mode === 'login' ? 'Retrouvez vos tableaux et votre équipe.' : 'Créez un tableau et invitez votre équipe.'}</p>
@@ -360,7 +360,7 @@ function AuthScreen({ onUser, onDemo, invitationPending, participationId, replay
             return rememberReplayIntent(replayDestination.boardId, replayDestination.replayId);
           } : undefined}/>}
         <div className="auth-switch">
-          {mode === 'login' ? 'Vous découvrez MonApp ? ' : 'Déjà un compte ? '}
+          {mode === 'login' ? 'Vous découvrez Canevif ? ' : 'Déjà un compte ? '}
           <button type="button" className="text-button" onClick={() => { setError(''); setMode(mode === 'login' ? 'register' : 'login'); }} disabled={!!working || workingIdentity}>{mode === 'login' ? 'Créer un compte' : 'Se connecter'}</button>
         </div>
         {!invitationPending && !participationId && !replayDestination && <button id="demo-entry" type="button" className="button button-demo" onClick={() => void enterDemo()} disabled={!!working || workingIdentity}><Icon name="spark" size={16}/>{working === 'demo' ? 'Création du tableau…' : 'Essayer avec un tableau exemple'}</button>}
@@ -814,7 +814,7 @@ export default function App() {
     }
   }
 
-  if (checking) return <main className="loading-page"><Mark large/><p role="status">Ouverture de MonApp…</p></main>;
+  if (checking) return <main className="loading-page"><Mark large/><p role="status">Ouverture de Canevif…</p></main>;
   if (participation === null) return <main className="loading-page"><Mark large/><p role="alert">Ce lien de participation est invalide.</p>
     <button type="button" className="button button-secondary" onClick={() => openBoard(null)}>Mes tableaux</button></main>;
   if (!user) return <AuthScreen invitationPending={invitationToken !== null} participationId={participation}
@@ -1024,7 +1024,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     && (!query || foldSearch(`${board.name} ${board.description ?? ''}`).includes(query)));
   const results = organizeLibraryBoards(matchingBoards, { accountId: user.id, ownership, sort });
   return <div className="library-page">
-    <header className="library-header"><div className="auth-brand"><Mark/><strong>MonApp</strong></div><div className="header-actions">
+    <header className="library-header"><div className="auth-brand"><Mark/><strong>Canevif</strong></div><div className="header-actions">
       <InboxButton unread={inbox.unread} open={() => setInboxOpen(true)}/><Avatar name={user.name}/><span className="library-user">{user.name}</span>
       {identity?.enabled && identity.linked && <IconButton className="identity-linked" icon="link" label="Vérifier mon identité d’organisation"
         disabled={nativeImporting || busy} onClick={event => setIdentityVerificationTrigger(event.currentTarget)}/>}
@@ -1150,7 +1150,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function readBoardImport(input: unknown) {
   if (!isRecord(input) || typeof input.name !== 'string' || !Array.isArray(input.objects)) {
-    throw new Error('Sélectionnez un export JSON de MonApp contenant le nom et les objets du tableau.');
+    throw new Error('Sélectionnez un export JSON de Canevif contenant le nom et les objets du tableau.');
   }
   const name = input.name.trim();
   if (!name || name.length > 120) throw new Error('Le nom du tableau doit contenir entre 1 et 120 caractères.');
@@ -1219,7 +1219,7 @@ function BoardImportDialog({ accountId, close, openBoard }: { accountId: string;
   }
 
   return <Dialog title="Importer un tableau" icon="upload" onClose={close} dismissible={!busy}>
-    <p className="dialog-subtitle">Choisissez un export JSON de MonApp de 15 Mo maximum. Le nouveau tableau sera privé.</p>
+    <p className="dialog-subtitle">Choisissez un export JSON de Canevif de 15 Mo maximum. Le nouveau tableau sera privé.</p>
     <form className="stack-form" onSubmit={submit}>
       <label>Fichier JSON<input name="file" type="file" accept=".json,application/json" data-testid="board-import-file" required autoFocus disabled={busy} onChange={() => {
         importAttempt.current = undefined;
@@ -7863,7 +7863,7 @@ function ShareDialog({ board, accountId, members, canShare, allowVisitorLinks, d
       <form className="share-form" onSubmit={submit}>
         {directGrants && <label>Adresse e-mail<input name="email" type="email" required autoComplete="off" placeholder="collègue@exemple.fr"/></label>}
         <label>Rôle<select name="role" value={role} onChange={event => setRole(event.target.value as Exclude<Role, 'owner'>)} disabled={busy}><option value="editor">Éditeur</option><option value="commenter">Commentateur</option><option value="viewer">Lecteur</option></select></label>
-        {directGrants && <><button className="button button-primary" disabled={busy}>Donner accès</button><p className="field-hint">La personne doit avoir un compte MonApp.</p></>}
+        {directGrants && <><button className="button button-primary" disabled={busy}>Donner accès</button><p className="field-hint">La personne doit avoir un compte Canevif.</p></>}
       </form>
       <div className="invite-link">
         <div className="invite-heading"><p className="field-hint">Lien d’invitation à usage unique, valable 24 h avec le rôle sélectionné.</p><button type="button" className="button button-secondary" disabled={busy} onClick={() => void createInvitation()}><Icon name="link" size={15}/> Créer un lien d’invitation</button></div>

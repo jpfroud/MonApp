@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "MonApp",
-  "short_name": "MonApp",
-  "description": "Votre espace de travail visuel et collaboratif.",
+  "name": "Canevif",
+  "short_name": "Canevif",
+  "description": "Un tableau blanc collaboratif pour vos ateliers et vos projets.",
   "lang": "fr",
   "start_url": "/",
   "scope": "/",

@@ -334,7 +334,7 @@ function ClassificationContents({ path, request, onPublished }: Props) {
                   onChange={event => editLabel({ restrictReplication: event.currentTarget.checked ? true : undefined })}/>
                 Restreindre la réplication
               </label>
-              <small id={replicationHint} className="workspace-help">Sur les tableaux de ce niveau, le propriétaire conserve la copie du contenu, les exports, la capture d’écran dans MonApp et l’accès aux pièces jointes.</small>
+              <small id={replicationHint} className="workspace-help">Sur les tableaux de ce niveau, le propriétaire conserve la copie du contenu, les exports, la capture d’écran dans Canevif et l’accès aux pièces jointes.</small>
             </div>
             <button type="button" className="text-button workspace-remove" disabled={editingDisabled || catalog.labels.length <= 1} onClick={removeLevel}>Supprimer ce niveau</button>
           </div>

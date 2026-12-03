@@ -1,10 +1,10 @@
-# MonApp — Brief produit
+# Canevif — Brief produit
 
 Le cadrage du 2026-11-29 et la directive de réalisation en autonomie sont consignés dans le registre du produit.
 
 ## Résultat attendu
 
-MonApp est un espace de travail visuel où une équipe peut réfléchir, dessiner, animer un atelier, présenter ses décisions et poursuivre le travail sur le même tableau. Une personne doit pouvoir passer de la prise de notes à la modélisation ou à la planification sans recréer son contenu dans un autre outil.
+Canevif est un espace de travail visuel où une équipe peut réfléchir, dessiner, animer un atelier, présenter ses décisions et poursuivre le travail sur le même tableau. Une personne doit pouvoir passer de la prise de notes à la modélisation ou à la planification sans recréer son contenu dans un autre outil.
 
 La cible est la parité des usages documentés de Miro, avec les facilités d’animation de Mural comme repère complémentaire. Les modèles de tableaux et leur catalogue sont différés. Les objets et formats nécessaires pour reconstruire les mêmes parcours restent dans le périmètre. L’inventaire suit les fonctionnalités natives, les surfaces spécialisées et les dépendances partenaires. [Périmètre fonctionnel](feature-parity.md)
 
@@ -23,7 +23,7 @@ Ces rôles viennent des usages de référence. Le premier parcours les réduit �
 
 Le canevas occupe l’essentiel de l’écran. Le bandeau affiche l’emplacement du tableau, l’état de connexion, les participants et le partage. Une barre horizontale en bas du canevas regroupe la sélection, la navigation et la création. Le volet latéral affiche les propriétés ou le plan du tableau quand ils sont utiles. Les raccourcis et la palette de commandes donnent accès aux actions plus rares.
 
-MonApp adopte une identité originale avec un canevas clair, des panneaux graphite et un accent cyan réservé aux états interactifs. Les animations rendent lisibles la sélection, le mouvement local, les changements de caméra et les mises à jour distantes. L’interface respecte la préférence de mouvement réduit. La navigation au clavier, l’édition du texte et l’accès aux objets via un plan lisible font partie des critères d’usage.
+Canevif adopte une identité originale avec un canevas clair, des panneaux graphite et un accent cyan réservé aux états interactifs. Les animations rendent lisibles la sélection, le mouvement local, les changements de caméra et les mises à jour distantes. L’interface respecte la préférence de mouvement réduit. La navigation au clavier, l’édition du texte et l’accès aux objets via un plan lisible font partie des critères d’usage.
 
 ## Premier incrément
 

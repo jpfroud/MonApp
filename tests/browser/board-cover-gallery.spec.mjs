@@ -110,7 +110,7 @@ test('six local cover illustrations decode as distinct PNGs and the keyboard sel
   await button(page, 'Options du tableau').click();
   await button(page, coverName).click();
   const dialog = page.getByRole('dialog', { name: coverName, exact: true });
-  await dialog.getByText('Illustrations MonApp', { exact: true }).click();
+  await dialog.getByText('Illustrations Canevif', { exact: true }).click();
   const gallery = dialog.getByRole('group', { name: 'Choisir une illustration', exact: true });
   await expect(gallery.getByRole('button')).toHaveText(names);
   await expect(gallery.getByRole('button', { pressed: false })).toHaveCount(6);

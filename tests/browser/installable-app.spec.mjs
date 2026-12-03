@@ -15,7 +15,7 @@ test('the production shell links a standalone manifest and serves real install i
   expect(response.status()).toBe(200);
   expect(response.headers()['content-type']).toMatch(/^application\/manifest\+json\b/iu);
   const manifest = await response.json();
-  expect(manifest).toMatchObject({ id: '/', name: 'MonApp', display: 'standalone' });
+  expect(manifest).toMatchObject({ id: '/', name: 'Canevif', display: 'standalone' });
   expect(new URL(manifest.start_url, origin).href).toBe(`${origin}/`);
   expect(new URL(manifest.scope, origin).href).toBe(`${origin}/`);
 
@@ -105,7 +105,7 @@ test('the production worker keeps private data out of its cache and recovers the
     await context.setOffline(true);
     try {
       await page.goto('/');
-      await expect(page.getByRole('heading', { name: 'MonApp est hors ligne', exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Canevif est hors ligne', exact: true })).toBeVisible();
       await expect(retry).toBeVisible();
       await expect(page.getByText(name, { exact: true })).toHaveCount(0);
       const memberAvailable = await page.evaluate(id => fetch(`/api/boards/${id}`).then(response => response.ok, () => false), board.id);

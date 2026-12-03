@@ -344,7 +344,7 @@ export default function VisitorBoard({ initialToken, invalidLink }: { initialTok
   }
 
   return <main className="visitor-landing"><div className="visitor-card">
-    <div className="visitor-wordmark">MonApp</div>
+    <div className="visitor-wordmark">Canevif</div>
     {token ? <><h1>Ouvrir un tableau partagé</h1><p>Accès en lecture seule par lien visiteur.</p>
       <form className="visitor-redeem" autoComplete="off" onSubmit={event => { event.preventDefault(); void redeem(); }}>
         {needsPassphrase && <label>Phrase secrète du lien

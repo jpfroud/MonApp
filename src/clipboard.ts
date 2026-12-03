@@ -108,8 +108,8 @@ export function readSelection(data: DataTransfer, text: string): BoardObject[] |
   if (encoded.length > lengthLimit) throw new Error('Le contenu du presse-papiers est trop volumineux.');
   let input: unknown;
   try { input = JSON.parse(encoded.slice(prefix.length)); }
-  catch { throw new Error('Sélection MonApp illisible.'); }
-  if (!Array.isArray(input) || !input.length) throw new Error('Sélection MonApp vide ou invalide.');
+  catch { throw new Error('Sélection Canevif illisible.'); }
+  if (!Array.isArray(input) || !input.length) throw new Error('Sélection Canevif vide ou invalide.');
   withinObjectLimit(input.length);
   return normalizeSelectionLinks(input.map(object => detachVideoAttachment(boardObjectInput(stripCardAssignee(object)))));
 }

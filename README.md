@@ -1,6 +1,6 @@
-# MonApp
+# Canevif
 
-MonApp est un tableau blanc collaboratif à interface originale. Le canevas infini réunit notes, diagrammes, grilles, commentaires, partage par rôle, ateliers et édition simultanée. Le projet utilise AI Production Starter 0.2.1 avec le profil Entreprise choisi pour MonApp. Les modèles de tableaux et d’espaces sont différés. [Profil actif](docs/engineering/active-profile.md) · [Périmètre fonctionnel](docs/project/feature-parity.md)
+Canevif est un tableau blanc collaboratif à interface originale. Le canevas infini réunit notes, diagrammes, grilles, commentaires, partage par rôle, ateliers et édition simultanée. Le projet utilise AI Production Starter 0.2.1 avec le profil Entreprise choisi pour Canevif. Les modèles de tableaux et d’espaces sont différés. [Profil actif](docs/engineering/active-profile.md) · [Périmètre fonctionnel](docs/project/feature-parity.md)
 
 ## Déployer sous Linux
 
@@ -92,7 +92,7 @@ Ouvrir l’application puis créer un compte ou choisir **Essayer avec un tablea
 - Dans **Notifications du tableau**, activer **Suivre tous les fils du tableau**. Les commentaires permettent d’exclure un fil tout en gardant ses mentions directes.
 - Dans les propriétés d’un cadre, le propriétaire peut choisir **Préparer une révélation**. Les notes préparées deviennent visibles sur le tableau quand il sélectionne **Révéler sur le tableau**.
 - Activer les **Guides d’alignement** dans l’apparence du tableau pour aligner les bords et les centres pendant un déplacement d’objet ou de groupe. Ce réglage est personnel.
-- Installer MonApp depuis le menu d’un navigateur compatible pour l’ouvrir dans une fenêtre dédiée. En cas de coupure au lancement, la page de dépannage propose de réessayer. Un tableau déjà ouvert conserve son parcours de synchronisation.
+- Installer Canevif depuis le menu d’un navigateur compatible pour l’ouvrir dans une fenêtre dédiée. En cas de coupure au lancement, la page de dépannage propose de réessayer. Un tableau déjà ouvert conserve son parcours de synchronisation.
 
 ## Vérifier le projet
 

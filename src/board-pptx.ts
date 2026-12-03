@@ -84,10 +84,10 @@ function theme() {
   const fill = '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>';
   // The theme style lists each require at least three entries.
   const lines = [9525, 25400, 38100].map(width => `<a:ln w="${width}">${fill}<a:prstDash val="solid"/></a:ln>`).join('');
-  return `${xml}<a:theme xmlns:a="${drawing}" name="MonApp"><a:themeElements>
-  <a:clrScheme name="MonApp">${hues}</a:clrScheme>
-  <a:fontScheme name="MonApp"><a:majorFont>${font}</a:majorFont><a:minorFont>${font}</a:minorFont></a:fontScheme>
-  <a:fmtScheme name="MonApp"><a:fillStyleLst>${fill.repeat(3)}</a:fillStyleLst>
+  return `${xml}<a:theme xmlns:a="${drawing}" name="Canevif"><a:themeElements>
+  <a:clrScheme name="Canevif">${hues}</a:clrScheme>
+  <a:fontScheme name="Canevif"><a:majorFont>${font}</a:majorFont><a:minorFont>${font}</a:minorFont></a:fontScheme>
+  <a:fmtScheme name="Canevif"><a:fillStyleLst>${fill.repeat(3)}</a:fillStyleLst>
   <a:lnStyleLst>${lines}</a:lnStyleLst><a:effectStyleLst>${'<a:effectStyle><a:effectLst/></a:effectStyle>'.repeat(3)}</a:effectStyleLst>
   <a:bgFillStyleLst>${fill.repeat(3)}</a:bgFillStyleLst></a:fmtScheme>
 </a:themeElements></a:theme>`;
@@ -95,7 +95,7 @@ function theme() {
 
 function slideMaster() {
   return `${xml}<p:sldMaster ${namespaces}>
-  <p:cSld name="MonApp"><p:spTree>${group}</p:spTree></p:cSld>
+  <p:cSld name="Canevif"><p:spTree>${group}</p:spTree></p:cSld>
   <p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3"
     accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>
   <p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst>

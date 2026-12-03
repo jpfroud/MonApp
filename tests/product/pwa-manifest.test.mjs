@@ -14,7 +14,7 @@ test('the app links a root-scoped installation manifest and supplies matching or
   assert.equal(manifest.start_url, '/');
   assert.equal(manifest.scope, '/');
   assert.equal(manifest.display, 'standalone');
-  assert.equal(manifest.name, 'MonApp');
+  assert.equal(manifest.name, 'Canevif');
   assert.ok(!manifest.prefer_related_applications);
   assert.match(document, /rel="manifest" href="\/manifest\.webmanifest"/u);
   assert.ok(document.includes(`<meta name="theme-color" content="${manifest.theme_color}"`));

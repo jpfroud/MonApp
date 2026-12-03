@@ -439,7 +439,7 @@ export function syncedCopyLinkFromClipboard(text: string): string | undefined {
   const lines = text.split(/\r?\n/u);
   const [version, link] = lines;
   if (lines.length !== 2 || version !== clipboardVersion || !/^https?:\/\//u.test(link) || !parseObjectLink(link)) {
-    throw new Error('Cette référence de copie liée n’est pas valide pour ce site MonApp.');
+    throw new Error('Cette référence de copie liée n’est pas valide pour ce site Canevif.');
   }
   return link;
 }
@@ -458,7 +458,7 @@ export function SyncedCopyForm({ initialLink, getCenter, insert, close, done }: 
     event.preventDefault();
     if (active.current) return;
     const source = parseObjectLink(link);
-    if (!source) { setError('Collez le lien d’un objet depuis ce site MonApp.'); return; }
+    if (!source) { setError('Collez le lien d’un objet depuis ce site Canevif.'); return; }
     const center = getCenter();
     const previous = attempt.current;
     const input = previous?.sourceBoardId === source.boardId && previous.sourceObjectId === source.objectId ? previous : {
