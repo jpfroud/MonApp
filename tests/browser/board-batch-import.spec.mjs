@@ -207,14 +207,14 @@ test('an authenticated PDF and Visio batch lands in one selected space and recov
   }
 });
 
-test('a truncated JPEG blocks the batch while a valid Visio JPEG remains ready', async ({ page }) => {
+async function jpegBatchRoundTrip(page, progressive) {
   await registerByApi(page, 'Lou Import JPEG');
   await page.goto('/');
   await choice(page, title).click();
   const dialog = page.getByRole('dialog', { name: title, exact: true });
   const input = dialog.getByLabel('Fichiers PDF, Visio et Mermaid', { exact: true });
   const valid = 'photo-embarquee.vsdx';
-  const invalid = 'photo-tronquee.vsdx';
+  const invalid = progressive ? 'photo-scan-incoherent.vsdx' : 'photo-tronquee.vsdx';
   const submit = choice(dialog, 'Importer les tableaux');
   const posts = [];
   page.on('request', request => {
@@ -223,7 +223,11 @@ test('a truncated JPEG blocks the batch while a valid Visio JPEG remains ready',
   const source = (name, embeddedJpeg) => ({
     name, mimeType: 'application/vnd.ms-visio.drawing', buffer: Buffer.from(visioFixture({ embeddedJpeg })),
   });
-  await input.setInputFiles([source(valid, true), source(invalid, { bytes: visioJpegFixture({ truncated: true }) })]);
+  const malformed = progressive ? { progressive: true, invalidProgressiveScan: true } : { truncated: true };
+  await input.setInputFiles([
+    source(valid, { bytes: visioJpegFixture({ progressive }) }),
+    source(invalid, { bytes: visioJpegFixture(malformed) }),
+  ]);
   const list = dialog.getByRole('list', { name: 'Fichiers à importer', exact: true });
   const good = list.getByRole('img', { name: `Aperçu de ${valid}`, exact: true });
   const bad = list.getByRole('listitem').filter({ hasText: invalid });
@@ -246,6 +250,14 @@ test('a truncated JPEG blocks the batch while a valid Visio JPEG remains ready',
   const [bitmap] = await pixels(page, [images[0].url]);
   expect([bitmap.width, bitmap.height]).toEqual([24, 18]);
   expect(posts).toHaveLength(1);
+}
+
+test('a truncated JPEG blocks the batch while a valid Visio JPEG remains ready', async ({ page }) => {
+  await jpegBatchRoundTrip(page, false);
+});
+
+test('a malformed late scan blocks a mixed progressive JPEG batch before any creation', async ({ page }) => {
+  await jpegBatchRoundTrip(page, true);
 });
 
 test('abandoning an uncertain batch holds the original import ID until the server confirms', async ({ page }) => {

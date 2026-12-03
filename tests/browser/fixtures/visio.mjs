@@ -105,8 +105,48 @@ const progressiveJpeg = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgMCAgMDAgMDAwMDBAc
   'cYH/2gAIAQMBAT8QgRiyjVunSBJoPAjGD//EAB8RAAIBAgcAAAAAAAAAAAAAAAERABAxICFBYcHR8f/aAAgBAgEBPxCc1UG3mloO' +
   'SGmU7Mq5npu8Ff/EAB0QAAEDBQEAAAAAAAAAAAAAABEAASEQIGHB8JH/2gAIAQEAAT8QqPWbWFZWeYkCG8ZdRqz/AP/Z';
 
-export function visioJpegFixture({ progressive = false, orientation, width, height, truncated = false, invalidQuantizer = false } = {}) {
+const progressiveGrayJpeg = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRE' +
+  'NDg8QEBEQCgwSExIQEw8QEBD/wgALCAASABgBAREA/8QAFQABAQAAAAAAAAAAAAAAAAAABgf/2gAIAQEAAAABgidQ9UqQKl' +
+  'V//8QAFxABAQEBAAAAAAAAAAAAAAAABQAQFf/aAAgBAQABBQKFzlmQZRlyi8Dz/8QAIBAAAAUEAwEAAAAAAAAAAAAAAAIDB' +
+  'BA1gpPBJUJDYf/aAAgBAQAGPwILW7inNcJQtxzXr4l+imtcJYWt3H//xAAZEAACAwEAAAAAAAAAAAAAAAAA8BAgwYH/2gAI' +
+  'AQEAAT8hmHjBOHAgZRP/2gAIAQEAAAAQ33//xAAWEAEBAQAAAAAAAAAAAAAAAAABICH/2gAIAQEAAT8QjKKdPMZJf//Z';
+
+export function visioProgressiveGrayFixture() {
+  return Buffer.from(progressiveGrayJpeg, 'base64');
+}
+
+export function visioProgressiveColorScansFixture({ firstComponentQuantizers = [1], width = 24, height = 18 } = {}) {
+  const segment = (marker, payload) => Buffer.from([0xff, marker, 0, payload.length + 2, ...payload]);
+  const quantizer = value => segment(0xdb, [0, ...Array(64).fill(value)]);
+  const frame = segment(0xc2, [8, height >> 8, height & 255, width >> 8, width & 255, 3, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0]);
+  const zeroCode = [1, ...Array(15).fill(0), 0];
+  const huffman = segment(0xc4, [0, ...zeroCode, 0x10, ...zeroCode]);
+  const dc = component => segment(0xda, [1, component, 0, 0, 0, 0]);
+  const ac = component => segment(0xda, [1, component, 0, 1, 63, 0]);
+  // Each scan codes one zero bit per block and then pads the last byte with ones.
+  const blocks = Math.ceil(width / 8) * Math.ceil(height / 8);
+  const entropy = Buffer.alloc(Math.ceil(blocks / 8));
+  if (blocks % 8) entropy[entropy.length - 1] = (1 << (8 - blocks % 8)) - 1;
+  return Buffer.concat([
+    Buffer.from([0xff, 0xd8]), quantizer(1), frame, huffman,
+    dc(1), entropy, ...firstComponentQuantizers.map(quantizer), ac(1), entropy,
+    // All scans of a component finish before the next component reuses the destination.
+    quantizer(2), dc(2), entropy, ac(2), entropy,
+    quantizer(3), dc(3), entropy, ac(3), entropy,
+    Buffer.from([0xff, 0xd9]),
+  ]);
+}
+
+export function visioJpegFixture({
+  progressive = false, orientation, width, height, truncated = false, invalidQuantizer = false, invalidProgressiveScan = false,
+} = {}) {
   const bytes = Buffer.from(progressive ? progressiveJpeg : baselineJpeg, 'base64');
+  if (invalidProgressiveScan) {
+    if (!progressive) throw new Error('Choisissez la fixture progressive.');
+    const scan = bytes.lastIndexOf(Buffer.from([0xff, 0xda]));
+    const headerEnd = scan + 2 + bytes.readUInt16BE(scan + 2);
+    bytes[headerEnd - 2] = 64; // Invalid spectral end in the last scan. Keep the end-of-image marker.
+  }
   if (invalidQuantizer) {
     const table = bytes.indexOf(Buffer.from([0xff, 0xdb]));
     bytes[table + 5] = 0;

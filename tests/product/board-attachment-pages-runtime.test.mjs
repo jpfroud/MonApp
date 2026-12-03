@@ -5,6 +5,7 @@ import { request as streamRequest } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { createMonAppServer } from '../../server/index.mjs';
+import { visioProgressiveColorScansFixture } from '../browser/fixtures/visio.mjs';
 import { account, connectBoard, request, temporaryDatabase } from './support.mjs';
 
 function pdfFixture() {
@@ -234,6 +235,25 @@ test('attached PDF pages commit one linked frame-and-image batch and replay unde
   await resumed.barrier();
   assert.deepEqual(resumed.batches, []);
   assert.deepEqual((await f.snapshot(reader)).objects.map(object => object.id), [...receipt.objectIds, ...second.objectIds]);
+});
+
+test('PDF page receipts replay the previously accepted progressive JPEG after restart', async t => {
+  const f = await fixture(t, []);
+  const { owner } = f.users;
+  const file = await f.upload();
+  const scope = await f.scope();
+  const bytes = visioProgressiveColorScansFixture({ firstComponentQuantizers: [2, 1] });
+  const url = `data:image/jpeg;base64,${bytes.toString('base64')}`;
+  const input = { ...placement(), pages: [{ number: 1, w: 720, h: 540, url }] };
+  const submit = () => f.insert(owner, file.id, scope, file.version, input);
+  const receipt = result(await submit(), 201);
+  const snapshot = await f.snapshot();
+  assert.equal(snapshot.revision, receipt.lastRevision);
+  assert.deepEqual(snapshot.objects.filter(object => object.type === 'image').map(object => object.url), [url]);
+
+  await f.restart();
+  assert.deepEqual(result(await submit(), 200), receipt);
+  assert.deepEqual(await f.snapshot(), snapshot);
 });
 
 async function pausedInsert(f, actor, file, draftScope, changeAccess) {

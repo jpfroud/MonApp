@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { visioFixture, visioFixtureText, visioFixtureTitles, visioInterlacedPngFixture, visioJpegFixture, visioMetricPage, visioPngFixture } from './fixtures/visio.mjs';
+import { visioFixture, visioFixtureText, visioFixtureTitles, visioInterlacedPngFixture, visioJpegFixture, visioProgressiveColorScansFixture, visioProgressiveGrayFixture, visioMetricPage, visioPngFixture } from './fixtures/visio.mjs';
 import { grantByApi, registerByApi } from './support.mjs';
 
 const importPath = '/api/boards/import';
@@ -251,19 +251,32 @@ async function jpegCorners(page, url, width, height, expected) {
     return { width, height, corners };
   }, url);
   expect([result.width, result.height]).toEqual([width, height]);
-  const colors = { red: [240, 26, 17], green: [25, 217, 46], blue: [27, 38, 229], yellow: [239, 213, 20] };
+  const colors = {
+    red: [240, 26, 17], green: [25, 217, 46], blue: [27, 38, 229], yellow: [239, 213, 20],
+    charcoal: [36, 36, 36], gray: [95, 95, 95], silver: [156, 156, 156], light: [218, 218, 218],
+  };
   for (const [index, color] of expected.entries()) {
     expect(result.corners[index].map((component, k) => Math.abs(component - colors[color][k])).every(delta => delta <= 35)).toBe(true);
   }
 }
 
-test('Visio applies JPEG orientation once in the preview and the persisted native image', async ({ page }) => {
+async function jpegOrientationRoundTrip(page, progressive) {
   await registerByApi(page, 'Noémie JPEG');
   await page.goto('/');
   await observePreviewBlobs(page);
   const dialog = await openImporter(page);
+  if (progressive) {
+    await chooseFile(dialog, 'image-monochrome.vsdx', { embeddedJpeg: { bytes: visioProgressiveGrayFixture() } });
+    await expectPreview(dialog);
+    const monochrome = await bitmapSources(dialog);
+    expect(monochrome).toHaveLength(1);
+    await jpegCorners(page, monochrome[0], 24, 18, ['charcoal', 'gray', 'silver', 'light']);
+    await chooseFile(dialog, 'image-couleur-par-composante.vsdx', { embeddedJpeg: { bytes: visioProgressiveColorScansFixture() } });
+    await expectPreview(dialog);
+    expect(await bitmapSources(dialog)).toHaveLength(1);
+  }
   await chooseFile(dialog, 'image-miroir.vsdx', {
-    embeddedJpeg: { partName: 'miroir.JPEG', bytes: visioJpegFixture({ orientation: 2 }) },
+    embeddedJpeg: { partName: 'miroir.JPEG', bytes: visioJpegFixture({ progressive, orientation: 2 }) },
   });
   await expectPreview(dialog);
   const mirrored = await bitmapSources(dialog);
@@ -271,7 +284,7 @@ test('Visio applies JPEG orientation once in the preview and the persisted nativ
   await jpegCorners(page, mirrored[0], 24, 18, ['green', 'red', 'yellow', 'blue']);
 
   await chooseFile(dialog, 'image-orientee.vsdx', {
-    embeddedJpeg: { partName: 'image-sans-extension', height: 2, bytes: visioJpegFixture({ orientation: 6 }) },
+    embeddedJpeg: { partName: 'image-sans-extension', height: 2, bytes: visioJpegFixture({ progressive, orientation: 6 }) },
   });
   await expectPreview(dialog);
   const previewImages = await bitmapSources(dialog);
@@ -297,6 +310,14 @@ test('Visio applies JPEG orientation once in the preview and the persisted nativ
   expect(Math.abs(image.w - 1.5 * scale)).toBeLessThan(2);
   expect(Math.abs(image.h - 2 * scale)).toBeLessThan(2);
   await jpegCorners(page, image.url, 18, 24, ['blue', 'red', 'yellow', 'green']);
+}
+
+test('Visio applies JPEG orientation once in the preview and the persisted native image', async ({ page }) => {
+  await jpegOrientationRoundTrip(page, false);
+});
+
+test('Visio imports progressive monochrome and applies color JPEG orientation once after reload', async ({ page }) => {
+  await jpegOrientationRoundTrip(page, true);
 });
 
 test('Visio omits a hidden, stretched or animated image while keeping the drawing ready', async ({ page }) => {
@@ -316,7 +337,7 @@ test('Visio omits a hidden, stretched or animated image while keeping the drawin
     ['image-etiree.vsdx', { embeddedPng: { height: 1.5 } }],
     ['image-animee.vsdx', { embeddedPng: { bytes: visioPngFixture({ animated: true }) } }],
     ['jpeg-masque.vsdx', { embeddedJpeg: { hidden: true, bytes: Uint8Array.of(0) } }],
-    ['jpeg-progressif.vsdx', { embeddedJpeg: { bytes: visioJpegFixture({ progressive: true }) } }],
+    ['jpeg-progressif-etire.vsdx', { embeddedJpeg: { bytes: visioJpegFixture({ progressive: true, orientation: 6 }) } }],
     ['jpeg-rapport-incompatible.vsdx', { embeddedJpeg: { bytes: visioJpegFixture({ orientation: 6 }) } }],
   ]) {
     await chooseFile(dialog, name, options);

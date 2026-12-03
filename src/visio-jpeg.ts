@@ -29,11 +29,11 @@ function exifOrientation(bytes: Uint8Array): number {
   return orientation ?? 1;
 }
 
-function supportsFirstScan(bytes: Uint8Array) {
+function supportsVisioJpegProfile(bytes: Uint8Array) {
   if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8
     || bytes[bytes.length - 2] !== 0xff || bytes[bytes.length - 1] !== 0xd9) throw invalidVisioJpeg();
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let frame: { baseline: boolean; components: number } | undefined;
+  let frame: { profile?: 'baseline' | 'progressive'; components: number } | undefined;
   // Select the supported profile from the header. The shared validator checks tables and scans for admitted images.
   for (let offset = 2; offset < bytes.length - 2;) {
     if (bytes[offset++] !== 0xff) throw invalidVisioJpeg();
@@ -54,12 +54,17 @@ function supportsFirstScan(bytes: Uint8Array) {
       const width = view.getUint16(data + 3);
       const count = view.getUint8(data + 5);
       if (!width || !height || !count || length !== 8 + count * 3 || (code === 0xc0 && precision !== 8)) throw invalidVisioJpeg();
-      frame = { components: count, baseline: code === 0xc0 && (count === 1 || count === 3) };
+      let profile: 'baseline' | 'progressive' | undefined;
+      if (count === 1 || count === 3) {
+        if (code === 0xc0) profile = 'baseline';
+        else if (code === 0xc2 && precision === 8) profile = 'progressive';
+      }
+      frame = { components: count, profile };
     } else if (code === 0xda) {
       if (!frame || length < 8 || end >= bytes.length - 2) throw invalidVisioJpeg();
       const count = bytes[data];
       if (!count || count > frame.components || length !== 6 + count * 2) throw invalidVisioJpeg();
-      return frame.baseline && count === frame.components;
+      return frame.profile === 'progressive' || (frame.profile === 'baseline' && count === frame.components);
     }
   }
   throw invalidVisioJpeg();
@@ -67,10 +72,10 @@ function supportsFirstScan(bytes: Uint8Array) {
 
 export function inspectVisioJpeg(bytes: Uint8Array, maxBytes: number, validateDimensions: (width: number, height: number) => void) {
   if (bytes.length > maxBytes) throw invalidVisioJpeg();
-  if (!supportsFirstScan(bytes)) return undefined;
+  if (!supportsVisioJpegProfile(bytes)) return undefined;
   let orientation: number | undefined;
   const size = inspectJpegStructure(bytes, {
-    maxBytes, invalidJpeg: invalidVisioJpeg, validateDimensions,
+    maxBytes, invalidJpeg: invalidVisioJpeg, validateDimensions, requireStableProgressiveQuantizers: true,
     validateMetadata(marker, payload, _first, beforeScan) {
       if (marker !== 0xe1 || payload.length < 4) return true;
       const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);

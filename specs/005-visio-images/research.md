@@ -18,3 +18,7 @@ Vérifier la signature, le bloc IHDR et le cadrage borné des blocs PNG avant le
 - **Travail de décodage.** 60 millions de pixels par dessin, soit trois images au plafond individuel. Compter chaque partie distincte qui sera décodée et réserver ses pixels avant le décodage. Le choix du cumul peut être revu à partir de mesures de recette sans changer le format de stockage.
 - **Taille écrite.** 14 Mio d’objets en UTF-8 en individuel, ce qui conserve une marge sur les 16 Mio du corps HTTP. En lot, appliquer 6 Mio par dessin avant son rendu et conserver 12 Mio pour la requête complète. Compter les objets et le contenu de chaque URL répétée à chaque occurrence car le JSON ne déduplique pas les valeurs.
 - **Proportions.** L’écart relatif de 1 % entre les deux rapports tolère les faibles écarts de représentation. Il peut être ajusté indépendamment du modèle d’image natif après observation d’exports admissibles.
+
+## Profil progressif retenu
+
+ITU-T T.81 distingue le SOF2 progressif Huffman, ses précisions et le profil progressif arithmétique. Le format retenu est l’intersection du JPEG SOF2 8 bits et des composantes prises en charge par le validateur partagé. La lecture structurelle impose l’ordre des bandes et raffinements sans décoder les coefficients. Le décodeur navigateur reste chargé de la validité des pixels. Les sorties de moteurs différents sont comparées par dimensions et zones dominantes. [ITU-T T.81, tableau B.1 et annexe G](https://www.w3.org/Graphics/JPEG/itu-t81.pdf#page=123)

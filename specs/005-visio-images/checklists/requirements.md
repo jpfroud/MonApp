@@ -14,3 +14,9 @@
 - [ ] Les budgets bornent le décodage par bitmap et par cible distincte, puis les octets par occurrence avant l’aperçu individuel ou du lot.
 - [ ] Une ligne invalide bloque le lot en laissant ses aperçus valides disponibles. Après retrait, la création, la reprise et la lecture préservent l’image attendue.
 - [ ] Les résultats sont conservés pour Chromium, Firefox et WebKit avec la régression PowerPoint et la revue indépendante.
+
+## Extension progressive
+
+- [x] Le filtre distingue SOF2 Huffman 8 bits, les variantes omises et le baseline originel.
+- [x] La recette distingue structure progressive valide, erreur tardive, troncature, limites et rendu natif.
+- [x] Les critères conservent l’orientation, les compteurs avant décodage et la politique d’écriture, avec mesure du coût natif avant intégration.

@@ -38,8 +38,10 @@ function readQuantizers(bytes, start, end, tables, invalidJpeg) {
   if (start === end || (end - start) % 65) throw invalidJpeg();
   for (let offset = start; offset < end; offset += 65) {
     const id = bytes[offset];
-    if (id > 3 || bytes.subarray(offset + 1, offset + 65).includes(0)) throw invalidJpeg();
-    tables.add(id);
+    const values = bytes.subarray(offset + 1, offset + 65);
+    if (id > 3 || values.includes(0)) throw invalidJpeg();
+    const previous = tables.get(id);
+    if (!previous || !values.every((value, index) => value === previous[index])) tables.set(id, values);
   }
 }
 
@@ -67,7 +69,7 @@ function readHuffmanTables(bytes, start, end, tables, invalidJpeg) {
   }
 }
 
-function validateScan(bytes, start, end, frame, quantizers, huffman, invalidJpeg) {
+function validateScan(bytes, start, end, frame, quantizers, huffman, invalidJpeg, requireStableProgressiveQuantizers) {
   const count = bytes[start];
   if (!count || count > frame.components.size || end - start !== 4 + 2 * count) throw invalidJpeg();
   const first = bytes[end - 3];
@@ -86,10 +88,16 @@ function validateScan(bytes, start, end, frame, quantizers, huffman, invalidJpeg
     const dc = bytes[offset + 1] >> 4;
     const ac = bytes[offset + 1] & 15;
     const component = frame.components.get(id);
+    const quantizerTable = quantizers.get(component?.quantizer);
     const needsDc = first === 0 && high === 0;
     const needsAc = !frame.progressive || first > 0;
-    if (!component || seen.has(id) || dc > 3 || ac > 3 || !quantizers.has(component.quantizer)
+    if (!component || seen.has(id) || dc > 3 || ac > 3 || !quantizerTable
       || (needsDc && !huffman.has(dc)) || (needsAc && !huffman.has(0x10 | ac))) throw invalidJpeg();
+    if (frame.progressive && requireStableProgressiveQuantizers) {
+      // T.81 B.2.2 keeps the active table unchanged across this component's progressive scans.
+      component.quantizerTable ??= quantizerTable;
+      if (component.quantizerTable !== quantizerTable) throw invalidJpeg();
+    }
     seen.add(id);
     const values = component.coefficients;
     if (first > 0 && values[0] < 0) throw invalidJpeg();
@@ -123,6 +131,7 @@ function nextScanMarker(bytes, start, restartInterval, invalidJpeg) {
 
 export function inspectJpegStructure(bytes, {
   maxBytes, invalidJpeg, tooLarge = invalidJpeg, validateDimensions, validateMetadata, maxMetadataBytes = maxBytes,
+  requireStableProgressiveQuantizers = false,
 }) {
   if (!(bytes instanceof Uint8Array) || bytes.length < 4 || word(bytes, 0) !== 0xffd8 || word(bytes, bytes.length - 2) !== 0xffd9) {
     throw invalidJpeg();
@@ -135,7 +144,7 @@ export function inspectJpegStructure(bytes, {
   let scans = 0;
   let restartInterval = 0;
   let metadataBytes = 0;
-  const quantizers = new Set();
+  const quantizers = new Map();
   const huffman = new Set();
   // T.81 Annex B marker structure. Scan data is bounded and checked for framing, with no coefficient decoding.
   while (offset < bytes.length && ++markers <= maxMarkers) {
@@ -173,7 +182,7 @@ export function inspectJpegStructure(bytes, {
         break;
       case 0xda:
         if (!frame || ++scans > maxScans) throw invalidJpeg();
-        validateScan(bytes, start, end, frame, quantizers, huffman, invalidJpeg);
+        validateScan(bytes, start, end, frame, quantizers, huffman, invalidJpeg, requireStableProgressiveQuantizers);
         offset = nextScanMarker(bytes, end, restartInterval, invalidJpeg);
         break;
       default:

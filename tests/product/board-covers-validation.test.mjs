@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { boardCoverBodyLimit, boardCoverByteLimit, boardCoversSchema, createBoardCovers,
   decodeBoardCoverBase64, validateBoardCoverJpeg } from '../../server/board-covers.mjs';
+import { visioProgressiveColorScansFixture } from '../browser/fixtures/visio.mjs';
 
 function segment(marker, bytes = []) {
   const size = bytes.length + 2;
@@ -36,6 +37,11 @@ test('validates 480 × 270 baseline and multipass progressive JPEG structures', 
     assert.ok(encoded.length + 256 <= boardCoverBodyLimit);
     assert.deepEqual(decodeBoardCoverBase64(encoded), bytes);
   }
+});
+
+test('board covers preserve acceptance of existing JPEG progressive quantization streams', () => {
+  const bytes = visioProgressiveColorScansFixture({ width: 480, height: 270, firstComponentQuantizers: [2, 1] });
+  assert.equal(validateBoardCoverJpeg(bytes), bytes);
 });
 
 test('refuses wrong dimensions, malformed segments, unexpected data and oversized JPEG', () => {
