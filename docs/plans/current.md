@@ -1,5 +1,11 @@
 # Plan actif et passage de relais
 
+## Préversion Canevif pour OpenShift Local
+
+La préversion privée `recette-canevif-603e7a5` et la branche dédiée figent le checkout `9fa29f9` avec l’image Linux amd64 construite depuis `603e7a5`. Les quatre pièces ont été retéléchargées de GitHub et leurs empreintes sont identiques. Skopeo lit l’archive sous son tag interne et confirme le digest de configuration. Le guide déploie le modèle standard dans un projet CRC dédié dont le nom contient `603e7a51`. La Route, le SCC et le PVC sur le poste destinataire restent à qualifier. [Préversion privée](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-603e7a5) · [Guide du tag](https://github.com/jpfroud/MonApp/blob/recette-canevif-603e7a5/openshift/apercu-local.md) · [Reçu GitHub](../../../MonApp-Recette-603e7a5/.local/publication/RECU-GITHUB.json)
+
+La recette sur les ressources de l’image, servies par Node 24 sur la boucle locale, réussit 113 scénarios dans Chromium, Firefox et WebKit. Les quatre cas ignorés concernent le presse-papiers natif et le service worker testé sous Chromium. Les 44 tests produit ciblés passent sous Windows et cinq cas propres à Linux sont écartés. Gitleaks ne relève aucun secret sur les 104 commits publiés et les pièces de texte. Trivy ne relève aucun secret dans l’archive. La procédure standard désactive les appels. [Journal navigateur](../../../MonApp-Recette-603e7a5/.local/publication/navigateurs.log) · [Journal produit](../../../MonApp-Recette-603e7a5/.local/publication/produit-cible.log)
+
 ## Recette distribuée à 120 sessions navigateur
 
 Le conducteur `8c4234f` accepte 120 affectations à Chromium via les sondes de boucle locale. Le prévol `--plan-only` confirme les deux répartitions, cinq sondes de 24 pages et 120 sondes d’une page, avec zéro client protocolaire, sans ouvrir de connexion ni publier les adresses. L’armement doit s’achever avant le premier départ compatible avec les incertitudes d’horloge. La convergence ne compte que si la lecture revient dans les cinq secondes suivant la fin planifiée, avec contrôle distant sur l’horloge monotone non arrondie. Les sept tests ciblés passent. [Procédure](../quality/browser-probes.md#lancer-la-charge-et-lire-la-preuve) · [Prévol et tests](../../.local/preuve-charge-distribuee/RECU-FINAL.json)
