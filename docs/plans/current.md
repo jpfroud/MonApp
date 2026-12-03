@@ -1,5 +1,9 @@
 # Plan actif et passage de relais
 
+## Mesures d’ouverture du tableau
+
+Le conducteur `22ba756` mesure le début et la durée de la requête de session ainsi que le début des transferts du canevas et des métadonnées. Le témoin à quatre pages Chromium a produit les quatre mesures par phase, avec 48 éditions confirmées, aucune erreur et convergence à la révision 298. Le p95 du début des métadonnées est de 147,6 ms et celui du début du transfert du canevas de 147,8 ms. Le banc local à quatre pages valide le conducteur. Le palier à 60 éditeurs rendus doit préciser où se concentre le délai d’ouverture observé sur le poste unique. [Témoin](../../.local/recette-ouverture-session/temoin-4.json) · [Tests du conducteur](../../.local/recette-ouverture-session/tests.log) · [Lecture des mesures](../quality/browser-probes.md#lancer-la-charge-et-lire-la-preuve)
+
 ## Navigation conditionnelle de prototype
 
 L’intégration `2601b5b` reprend le code du gel Linux `15c9cb4`. Les huit tâches de la tranche 012 ont passé leur recette locale. L’écriture contrôle les deux modes, la création du bouton, les droits et le tour privé. Une coupure laisse le serveur décider du résultat et le lecteur retrouve la scène confirmée à la reconnexion. L’export hors connexion rejoint la projection portable et le fichier se réimporte. Le build, 1 190 tests produit et 69 essais sur Chromium, Firefox et WebKit passent. Sept tests ont été ignorés dans cette exécution produit sous Windows. Un essai Firefox intermittent envoyait la frappe avant l’apparition de la sélection. Une attente de cette sélection corrige le test et la vérification passe sur les trois moteurs. [Tâches](../../specs/012-navigation-conditionnelle/tasks.md) · [Recette](../quality/product-recipe.md#navigation-conditionnelle-du-prototype) · [Témoin Firefox](../../.local/recette-012-integree/RECU-FIREFOX.json) · [Vérification trois moteurs](../../.local/recette-012-integree/case-publiee.log)
