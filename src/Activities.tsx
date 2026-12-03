@@ -30,8 +30,11 @@ interface Results {
 }
 export type Activity = Settings & {
   id: string; prompt: string; active: boolean; myResponse: { version: number; value: Value } | null; results: Results | null;
+  timing?: { endsAt: number; serverNow: number };
+  responseDeadline?: number;
 };
-export type ActivityCommand = ({ action: 'start'; id: string; prompt: string } & StartSettings)
+export type StartActivityCommand = { action: 'start'; id: string; prompt: string } & StartSettings;
+export type ActivityCommand = StartActivityCommand
   | { action: 'answer'; id: string; expectedResponseVersion: number; value: Value }
   | { action: 'close'; id: string };
 interface Snapshot { activity: Activity | null; expiresInMs?: number }
@@ -80,10 +83,52 @@ function accessLost(error: unknown) {
   return error instanceof ActivityRequestError && [401, 403, 404].includes(error.status);
 }
 
+export function observeActivityDeadline(activity: Activity, receivedAt: number, previous?: Activity | null): Activity {
+  if (!activity.active || activity.kind !== 'quiz' || activity.timing === undefined) return activity;
+  const { endsAt, serverNow } = activity.timing ?? {};
+  const remaining = Number.isSafeInteger(endsAt) && Number.isSafeInteger(serverNow)
+    ? Math.max(0, Math.min(120_000, endsAt - serverNow)) : 0;
+  const previousDeadline = previous?.id === activity.id && previous.timing?.endsAt === endsAt ? previous.responseDeadline : undefined;
+  return { ...activity, responseDeadline: Math.min(previousDeadline ?? Infinity, receivedAt + remaining) };
+}
+
+export function activityResponseExpired(activity: Activity) {
+  return activity.responseDeadline !== undefined && performance.now() >= activity.responseDeadline;
+}
+
+function secondsUntil(deadline: number) {
+  return Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
+}
+
+function useResponseSeconds(deadline?: number) {
+  const [seconds, setSeconds] = useState<number>();
+  useEffect(() => {
+    if (deadline === undefined) return;
+    const end = deadline;
+    let timer = 0;
+    function tick() {
+      window.clearTimeout(timer);
+      const remaining = end - performance.now();
+      const count = Math.max(0, Math.ceil(remaining / 1000));
+      setSeconds(count);
+      if (count) timer = window.setTimeout(tick, Math.max(1, Math.ceil(remaining - (count - 1) * 1000)));
+    }
+    tick();
+    document.addEventListener('visibilitychange', tick);
+    window.addEventListener('pageshow', tick);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', tick);
+      window.removeEventListener('pageshow', tick);
+    };
+  }, [deadline]);
+  return deadline === undefined ? undefined : Math.min(seconds ?? Infinity, secondsUntil(deadline));
+}
+
 function useActivities(path: string, header: string, scope: string, audience: boolean) {
   const session = useRef<{
     signal: AbortSignal; writing: boolean; refresh: () => void; cancelRead: () => void;
-    checkExpiry: () => boolean; accessRevoked: () => void; accept: (result: Snapshot, startedAt: ActivityClock | null) => boolean;
+    checkExpiry: () => boolean; accessRevoked: () => void; accept: (result: Snapshot, startedAt: ActivityClock) => boolean;
   } | null>(null);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [syncError, setSyncError] = useState(false);
@@ -149,8 +194,9 @@ function useActivities(path: string, header: string, scope: string, audience: bo
       setAccessDenied(false);
     }
 
-    function accept(result: Snapshot, startedAt: ActivityClock | null) {
-      if (startedAt) {
+    function accept(result: Snapshot, startedAt: ActivityClock) {
+      const receivedAt = performance.now();
+      if (audience) {
         if (checkExpiry()) return false;
         const duration = result.expiresInMs;
         if (typeof duration !== 'number' || !Number.isSafeInteger(duration) || duration < 0) {
@@ -167,7 +213,9 @@ function useActivities(path: string, header: string, scope: string, audience: bo
         closedTag = activity && !activity.active && isAudienceScope(activity.id) ? `"${scope}.${activity.id}"` : null;
       }
       active = Boolean(result.activity?.active);
-      setSnapshot(result);
+      setSnapshot(previous => result.activity ? {
+        ...result, activity: observeActivityDeadline(result.activity, receivedAt, previous?.activity),
+      } : result);
       synced();
       return true;
     }
@@ -181,7 +229,7 @@ function useActivities(path: string, header: string, scope: string, audience: bo
       reading = reader;
       const headers: Record<string, string> = { [header]: scope };
       if (closedTag) headers['If-None-Match'] = closedTag;
-      const startedAt = audience ? activityClock() : null;
+      const startedAt = activityClock();
       void requestActivities(path, headers, reader.signal).then(result => {
         if (reading !== reader || checkExpiry()) return;
         if (result) accept(result, startedAt);
@@ -224,7 +272,7 @@ function useActivities(path: string, header: string, scope: string, audience: bo
     setBusy(true);
     setActionError('');
     try {
-      const startedAt = audience ? activityClock() : null;
+      const startedAt = activityClock();
       const result = await requestActivities(path, { [header]: scope }, current.signal, command);
       if (!result || current.signal.aborted || current.checkExpiry()) return false;
       return current.accept(result, startedAt);
@@ -269,7 +317,9 @@ function ActivityLabels({ legend, item, add, labels, limit, change, remove }: {
   </fieldset>;
 }
 
-export function StartActivity({ busy, write, cancel, finish, quizOnly = false }: Actions & {
+export function StartActivity({ busy, write, cancel, finish, quizOnly = false }: {
+  busy: boolean;
+  write: (command: StartActivityCommand, durationSeconds?: number) => Promise<boolean>;
   cancel: () => void; finish: () => void; quizOnly?: boolean;
 }) {
   const [kind, setKind] = useState<Kind>(quizOnly ? 'quiz' : 'scale');
@@ -281,6 +331,8 @@ export function StartActivity({ busy, write, cancel, finish, quizOnly = false }:
   const [rows, setRows] = useState(['', '']);
   const [columns, setColumns] = useState(['', '']);
   const [correctOption, setCorrectOption] = useState(0);
+  const [timed, setTimed] = useState(false);
+  const [duration, setDuration] = useState('30');
   const [error, setError] = useState('');
   const attempt = useRef<{ signature: string; id: string } | null>(null);
 
@@ -304,6 +356,10 @@ export function StartActivity({ busy, write, cancel, finish, quizOnly = false }:
     if (kind === 'quiz' && (!correctOption || correctOption > choices.length)) {
       setError('Choisissez la réponse correcte.'); return;
     }
+    const durationSeconds = quizOnly && timed ? Number(duration) : undefined;
+    if (durationSeconds !== undefined && (!Number.isInteger(durationSeconds) || durationSeconds < 15 || durationSeconds > 120)) {
+      setError('Saisissez une durée entière de 15 à 120 secondes.'); return;
+    }
     if (kind === 'matrix' && (!distinct(matrix.rows) || !distinct(matrix.columns))) {
       setError('Renseignez des libellés distincts sur chaque axe.'); return;
     }
@@ -316,10 +372,10 @@ export function StartActivity({ busy, write, cancel, finish, quizOnly = false }:
       case 'matrix': details = { kind, settings: matrix }; break;
       default: details = { kind, settings: {} };
     }
-    const signature = JSON.stringify([question, details]);
+    const signature = JSON.stringify([question, details, durationSeconds]);
     const id = attempt.current?.signature === signature ? attempt.current.id : crypto.randomUUID();
     attempt.current = { signature, id };
-    if (await write({ action: 'start', id, prompt: question, ...details })) finish();
+    if (await write({ action: 'start', id, prompt: question, ...details }, durationSeconds)) finish();
   }
 
   return <form className="activity-form" onSubmit={start}>
@@ -343,6 +399,18 @@ export function StartActivity({ busy, write, cancel, finish, quizOnly = false }:
         <option value="">Choisir une option</option>
         {options.map((option, index) => <option key={index} value={index + 1}>{tidy(option) || `Option ${index + 1}`}</option>)}
       </select></label>}
+      {quizOnly && <>
+        <label>Temps de réponse<select value={timed ? 'timed' : 'unlimited'} onChange={event => {
+          setTimed(event.currentTarget.value === 'timed');
+          setDuration('30');
+          setError('');
+        }}>
+          <option value="unlimited">Sans limite</option>
+          <option value="timed">Chronométrée</option>
+        </select></label>
+        {timed && <label>Durée en secondes<input type="number" required min={15} max={120} step={1} value={duration}
+          onChange={event => setDuration(event.currentTarget.value)}/></label>}
+      </>}
       {kind === 'poll' && <>
         <ActivityLabels legend="Options du sondage" item="Choix" add="Ajouter un choix" labels={pollOptions} limit={20}
           change={next => { setPollOptions(next); setMaxSelections(current => Math.min(current, next.length)); }}/>
@@ -480,8 +548,12 @@ function AnswerFields({ activity, value, change }: { activity: Activity; value: 
   </ol></fieldset>;
 }
 
-export function OpenActivity({ activity, facilitator, busy, write }: Actions & { activity: Activity; facilitator: boolean }) {
+export function OpenActivity({ activity, facilitator, busy, write, renderBeforeAnswer }: Actions & {
+  activity: Activity; facilitator: boolean; renderBeforeAnswer?: (expired: boolean) => ReactNode;
+}) {
   const [draft, setDraft] = useState<{ value: Value; version: number } | null>(null);
+  const seconds = useResponseSeconds(activity.responseDeadline);
+  const expired = seconds === 0;
   const version = activity.myResponse?.version ?? 0;
   const value = draft?.value ?? activity.myResponse?.value ?? (activity.kind === 'rank' ? activity.settings.options.map((_, index) => index) : null);
   const response = answerValue(activity, value);
@@ -490,16 +562,28 @@ export function OpenActivity({ activity, facilitator, busy, write }: Actions & {
 
   async function answer(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (response === null || conflict || saved) return;
+    if (response === null || conflict || saved || busy || activityResponseExpired(activity)) return;
     if (await write({ action: 'answer', id: activity.id, expectedResponseVersion: draft?.version ?? version, value: response })) setDraft(null);
   }
 
   return <>
+    {renderBeforeAnswer?.(expired)}
     <h4 className="activity-question">{activity.prompt}</h4>
+    {seconds !== undefined && <div className="activity-response-timer" data-expired={expired}>
+      <span>Temps restant</span>
+      <time dateTime={`PT${seconds}S`} role="timer" aria-live="off" aria-label="Temps restant pour répondre">
+        {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
+      </time>
+      <span role="status">{expired ? 'Temps écoulé. Les réponses sont arrêtées.' : ''}</span>
+    </div>}
     {(activity.kind === 'text' || activity.kind === 'words') && <p className="workshop-muted">Les résultats sont publiés sans nom. Évitez les informations qui vous identifient.</p>}
     <form className="activity-form" onSubmit={answer}>
-      <fieldset disabled={busy}>
-        <AnswerFields activity={activity} value={value} change={next => setDraft({ value: next, version: draft && !saved ? draft.version : version })}/>
+      <fieldset disabled={busy} aria-disabled={expired || undefined} onClickCapture={event => {
+        if (activityResponseExpired(activity)) { event.preventDefault(); event.stopPropagation(); }
+      }}>
+        <AnswerFields activity={activity} value={value} change={next => {
+          if (!activityResponseExpired(activity)) setDraft({ value: next, version: draft && !saved ? draft.version : version });
+        }}/>
         {conflict && <div className="activity-conflict" role="alert">
           <p>Votre réponse enregistrée a changé.</p>
           <button className="workshop-text-button" type="button" onClick={() => setDraft(null)}>Reprendre la réponse enregistrée</button>

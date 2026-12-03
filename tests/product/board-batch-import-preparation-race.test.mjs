@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { realpathSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { parse } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { account, connectBoard, temporaryDatabase } from './support.mjs';
@@ -63,7 +60,6 @@ function heldExecutor(real) {
 const note = (id, text, x = 10) => ({ id, type: 'sticky', x, y: 20, w: 150, h: 100, text });
 
 test('cooperative batch preparation rechecks destination and session before the atomic publish', { timeout: 20_000 }, async t => {
-  assert.equal(parse(realpathSync(tmpdir())).root.toUpperCase(), 'C:\\');
   const { createMonAppServer } = await import(new URL('index.mjs', candidate));
   const { createBoardBatchImportExecutor } = await import(new URL('board-batch-import-executor.mjs', candidate));
   const database = await temporaryDatabase();

@@ -11,7 +11,7 @@ interface OfficeArchiveOptions {
   ignoreExternalRelationships?: boolean;
 }
 
-interface Relation { kind: string; target: string }
+interface Relation { kind: string; type: string; target: string }
 
 const opc = 'http://schemas.openxmlformats.org/package/2006';
 const activeTypes = /(?:macroEnabled|vbaProject|activeX|oleObject|webExtension)/iu;
@@ -168,7 +168,7 @@ export function readOfficeArchive(pkg: OfficePackageReader, options: OfficeArchi
       }
       const canonical = options.relationNamespaces.some(namespace => type === `${namespace}/${suffix}`);
       const resolved = targetPath(source, target);
-      relations.set(id, { kind: canonical ? suffix : '', target: names.get(partKey(resolved)) ?? resolved });
+      relations.set(id, { kind: canonical ? suffix : '', type, target: names.get(partKey(resolved)) ?? resolved });
     }
     allRelations.set(partKey(path), relations);
   }

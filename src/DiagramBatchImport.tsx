@@ -52,7 +52,7 @@ async function readFile(file: File, signal: AbortSignal): Promise<ImportedFile> 
   if (!file.size || file.size > officePackageLimits.archiveBytes) throw new Error('Choisissez un fichier .vsdx non vide de 32 Mio maximum.');
   const bytes = new Uint8Array(await file.arrayBuffer());
   signal.throwIfAborted();
-  const { objects, titles, omitted, approximated } = await readVisioImport(bytes, signal);
+  const { objects, titles, omitted, approximated } = await readVisioImport(bytes, signal, sceneLimit);
   signal.throwIfAborted();
   const first = objects.find(object => object.type === 'frame');
   const preview = first && renderBoardSvg(objects.filter(object => object.id === first.id || object.frameParentId === first.id));

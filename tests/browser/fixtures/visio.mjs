@@ -1,4 +1,6 @@
-import { strToU8, zipSync } from 'fflate';
+import { crc32, deflateSync } from 'node:zlib';
+import { strToU8, unzipSync, zipSync } from 'fflate';
+import { powerPointFixture } from './powerpoint.mjs';
 
 // Synthetic ShapeSheet values use Visio's internal inches even for cells displayed in millimeters.
 const declaration = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
@@ -29,7 +31,63 @@ export const visioFixtureTitles = ['Analyse & décisions', 'Suivi d’équipe'];
 export const visioMetricPage = pageMetrics;
 export const visioFixtureText = 'Compte rendu & décisions\nÀ vérifier';
 
-export function visioFixture({ external = false, activePart = false, dtd = false, count = 2 } = {}) {
+function pngChunk(kind, data) {
+  const chunk = Buffer.alloc(data.length + 12);
+  chunk.writeUInt32BE(data.length, 0);
+  chunk.write(kind, 4, 'ascii');
+  chunk.set(data, 8);
+  chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), chunk.length - 4);
+  return chunk;
+}
+
+export function visioPngFixture({ width = 24, height = 18, animated = false, corruptPixels = false } = {}) {
+  const original = Buffer.from(unzipSync(powerPointFixture())['ppt/media/picture.png']);
+  const header = Buffer.from(original.subarray(16, 29));
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  const generated = width !== 24 || height !== 18;
+  if (generated) {
+    header.writeUInt8(1, 8);
+    header.writeUInt8(0, 9);
+  }
+  const chunks = [original.subarray(0, 8), pngChunk('IHDR', header)];
+  if (animated) {
+    const control = Buffer.alloc(8);
+    control.writeUInt32BE(1, 0);
+    const frame = Buffer.alloc(26);
+    frame.writeUInt32BE(width, 4);
+    frame.writeUInt32BE(height, 8);
+    frame.writeUInt16BE(1, 20);
+    frame.writeUInt16BE(10, 22);
+    chunks.push(pngChunk('acTL', control), pngChunk('fcTL', frame));
+  }
+  if (corruptPixels || generated) {
+    const scanlines = Buffer.alloc(corruptPixels ? 1 : (1 + Math.ceil(width / 8)) * height);
+    chunks.push(pngChunk('IDAT', deflateSync(scanlines)), pngChunk('IEND', Buffer.alloc(0)));
+  } else chunks.push(original.subarray(33));
+  return Buffer.concat(chunks);
+}
+
+export function visioInterlacedPngFixture() {
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(24, 0);
+  header.writeUInt32BE(18, 4);
+  header[8] = 1;
+  header[12] = 1;
+  // The seven pass sizes include one filter byte per scanline.
+  const scanlines = Buffer.alloc(6 + 6 + 4 + 10 + 12 + 27 + 36);
+  const compressed = deflateSync(scanlines);
+  return Buffer.concat([
+    visioPngFixture().subarray(0, 8), pngChunk('IHDR', header),
+    pngChunk('IDAT', compressed.subarray(0, 4)), pngChunk('IDAT', compressed.subarray(4)),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+export function visioFixture({ external = false, activePart = false, dtd = false, count = 2, embeddedPng = false,
+  pageRelationship = 'page' } = {}) {
+  const picture = embeddedPng && (embeddedPng === true ? {} : embeddedPng);
+  const pictureName = picture?.partName ?? 'image-recette.png';
   const foreground = [2, 1, ...Array.from({ length: count - 2 }, (_, index) => index + 4)];
   const order = [foreground[0], 3, ...foreground.slice(1)];
   const parts = {};
@@ -40,7 +98,10 @@ export function visioFixture({ external = false, activePart = false, dtd = false
     ...order.map(index => [`visio/pages/page${index}.xml`, `${mime}.page+xml`]),
     ...(activePart ? [['visio/vbaProject.bin', 'application/vnd.ms-office.vbaProject']] : []),
   ];
-  add('[Content_Types].xml', `<Types xmlns="${opc}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>${contentTypes.map(([path, type]) => `<Override PartName="/${path}" ContentType="${type}"/>`).join('')}</Types>`);
+  const pngContentType = picture ? (picture.partName
+    ? `<Override PartName="/visio/media/${pictureName}" ContentType="${picture.contentType ?? 'image/png'}"/>`
+    : `<Default Extension="png" ContentType="${picture.contentType ?? 'image/png'}"/>`) : '';
+  add('[Content_Types].xml', `<Types xmlns="${opc}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>${pngContentType}${contentTypes.map(([path, type]) => `<Override PartName="/${path}" ContentType="${type}"/>`).join('')}</Types>`);
   add('_rels/.rels', relationships([[1, 'document', 'visio/document.xml']]));
   add('visio/document.xml', `<VisioDocument ${ns}/>`);
   add('visio/_rels/document.xml.rels', relationships([[1, 'pages', 'pages/pages.xml'], [2, 'masters', 'masters/masters.xml'],
@@ -57,7 +118,8 @@ export function visioFixture({ external = false, activePart = false, dtd = false
       `<PageSheet>${cells({ PageWidth: page.w, PageHeight: page.h }, 'MM')}${layer}</PageSheet>${rel(20 + index)}</Page>`;
   };
   add('visio/pages/pages.xml', `<Pages ${ns}>${order.map(pageShape).join('')}</Pages>`);
-  add('visio/pages/_rels/pages.xml.rels', relationships(order.slice().sort((a, b) => a - b).map(index => [20 + index, 'page', `page${index}.xml`])));
+  add('visio/pages/_rels/pages.xml.rels', relationships(order.slice().sort((a, b) => a - b)
+    .map(index => [20 + index, index === 2 ? pageRelationship : 'page', `page${index}.xml`])));
 
   const records = [
     shape(1, 'Rect', transform(1.8, 7, 2, 1.2) + rectangle(2, 1.2) + cell('LayerMember', '0;1') + label('Dossier reçu')),
@@ -69,6 +131,14 @@ export function visioFixture({ external = false, activePart = false, dtd = false
     shape(6, 'CalqueMasque', transform(5.5, 3, 2, 1.2) + rectangle(2, 1.2) + cell('LayerMember', 0) + label('CoucheConfidentielle')),
     shape(7, 'Liaison', cells({ BeginX: 2.8, BeginY: 7, EndX: 4.5, EndY: 6.8 }, 'MM') + cells({ BeginArrow: 0, EndArrow: 4 }) + label('Décision à suivre')),
   ];
+  if (picture) {
+    const height = picture.height ?? 1.125;
+    records.push('<Shape ID="99" Name="Image embarquée" Type="Foreign">' +
+      transform(3, 2.5, 1.5, height) + cells({ ImgOffsetX: 0, ImgOffsetY: 0, ImgWidth: 1.5, ImgHeight: height }) +
+      (picture.hidden ? cell('LayerMember', 0) : '') +
+      `<ForeignData ForeignType="Bitmap" CompressionType="PNG">${rel(99)}</ForeignData></Shape>`);
+    if (!picture.missing) parts[`visio/media/${pictureName}`] = picture.bytes ?? visioPngFixture();
+  }
   const connect = (at, shapeId, part) => `<Connect FromSheet="7" FromCell="${at}X" FromPart="${part}" ToSheet="${shapeId}" ToCell="PinX" ToPart="3"/>`;
   const connections = `<Connects>${connect('Begin', 1, 9)}${connect('End', 2, 12)}</Connects>`;
   for (const index of order) {
@@ -77,7 +147,10 @@ export function visioFixture({ external = false, activePart = false, dtd = false
     const doctype = dtd && index === 2 ? '<!DOCTYPE PageContents>' : '';
     add(`visio/pages/page${index}.xml`, `${doctype}<PageContents ${ns}><Shapes>${content}</Shapes>${index === 2 ? connections : ''}</PageContents>`);
   }
-  if (external) add('visio/pages/_rels/page2.xml.rels', relationships([[1, `${office}/hyperlink`, 'https://example.test/visio-external', true]]));
+  if (picture || external) add('visio/pages/_rels/page2.xml.rels', relationships([
+    ...(picture ? [[99, picture.relationship ?? `${office}/image`, `../media/${pictureName}`]] : []),
+    ...(external ? [[1, `${office}/hyperlink`, 'https://example.test/visio-external', true]] : []),
+  ]));
   if (activePart) parts['visio/vbaProject.bin'] = new Uint8Array([0]);
 
   return zipSync(parts, { level: 5, mtime: new Date('2020-01-01T00:00:00Z') });

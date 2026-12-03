@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { visioFixture, visioFixtureText, visioFixtureTitles, visioMetricPage } from './fixtures/visio.mjs';
+import { visioFixture, visioFixtureText, visioFixtureTitles, visioInterlacedPngFixture, visioMetricPage, visioPngFixture } from './fixtures/visio.mjs';
 import { grantByApi, registerByApi } from './support.mjs';
 
 const importPath = '/api/boards/import';
@@ -32,6 +32,28 @@ async function expectPreview(dialog) {
   await expect.poll(() => preview(dialog).evaluate(image => image.complete && image.naturalWidth > 0)).toBe(true);
   await expect(dialog.getByRole('heading', { name: 'Ordre des pages', exact: true })).toBeVisible();
   await expect(titles(dialog)).toHaveText(visioFixtureTitles);
+}
+
+async function observePreviewBlobs(page) {
+  await page.evaluate(() => {
+    // The CSP authorizes blob: for images. Read the actual SVG without fetching its URL.
+    const create = URL.createObjectURL.bind(URL);
+    window.visioPreviewBlobs = new Map();
+    URL.createObjectURL = blob => {
+      const url = create(blob);
+      if (blob.type === 'image/svg+xml') window.visioPreviewBlobs.set(url, blob);
+      return url;
+    };
+  });
+}
+
+function bitmapSources(dialog) {
+  return preview(dialog).evaluate(async image => {
+    const source = await window.visioPreviewBlobs.get(image.src).text();
+    const svg = new DOMParser().parseFromString(source, 'image/svg+xml');
+    return [...svg.getElementsByTagNameNS('http://www.w3.org/2000/svg', 'image')]
+      .map(element => element.getAttributeNS('http://www.w3.org/1999/xlink', 'href'));
+  });
 }
 
 async function svgConnectionStart(view) {
@@ -156,6 +178,90 @@ test('Visio imports foreground pages in order with metric positions, editable sh
   }
 });
 
+test('Visio imports an embedded PNG as a persistent native board image', async ({ page, baseURL }) => {
+  const external = [];
+  await page.route(url => ['http:', 'https:'].includes(url.protocol) && url.origin !== new URL(baseURL).origin, route => {
+    external.push(new URL(route.request().url()).origin);
+    return route.abort();
+  });
+  await registerByApi(page, 'Noémie');
+  await page.goto('/');
+  await observePreviewBlobs(page);
+  const dialog = await openImporter(page);
+  await chooseFile(dialog, 'image-type-par-partie.vsdx', {
+    embeddedPng: { partName: 'image-recette.bin', bytes: visioInterlacedPngFixture() },
+  });
+  await expectPreview(dialog);
+  expect(await bitmapSources(dialog)).toHaveLength(1);
+  await chooseFile(dialog, 'image-embarquee.vsdx', { embeddedPng: true });
+  await expectPreview(dialog);
+  const previewImages = await bitmapSources(dialog);
+  const receipt = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === importPath);
+  await button(dialog, 'Créer le tableau').click();
+  const { board } = await json(await receipt, 201);
+  const { objects } = await json(await page.request.get(`/api/boards/${board.id}`));
+  const frames = objects.filter(object => object.type === 'frame');
+  expect(frames.map(frame => frame.text)).toEqual(visioFixtureTitles);
+  const [first] = frames;
+  expect(objects.find(object => object.text === 'Dossier reçu')).toMatchObject({ type: 'rect', frameParentId: first.id });
+  const line = objects.find(object => object.text === 'Décision à suivre');
+  expect(line).toMatchObject({ type: 'connector', frameParentId: first.id });
+  expect(external).toEqual([]);
+
+  const images = objects.filter(object => object.type === 'image');
+  expect(images, 'une image native pour le PNG embarqué').toHaveLength(1);
+  const [image] = images;
+  expect(image).toMatchObject({ frameParentId: first.id, url: expect.stringMatching(/^data:image\/(?:png|webp);base64,/u) });
+  expect(previewImages).toEqual([image.url]);
+  expect(image.layer).toBeGreaterThan(line.layer);
+  expect(objects).toHaveLength(10);
+  const scale = first.w / visioMetricPage.w;
+  const bounds = {
+    x: first.x + 2.25 * scale,
+    y: first.y + (visioMetricPage.h - 3.0625) * scale,
+    w: 1.5 * scale,
+    h: 1.125 * scale,
+  };
+  for (const [dimension, value] of Object.entries(bounds)) expect(Math.abs(image[dimension] - value)).toBeLessThan(2);
+  await expect(page).toHaveURL(new RegExp(`[?&]board=${board.id}(?:&|$)`, 'u'));
+  await page.reload();
+  const persisted = await json(await page.request.get(`/api/boards/${board.id}`));
+  expect(persisted.objects.find(object => object.id === image.id)).toEqual(image);
+  expect(await page.evaluate(async url => {
+    const bitmap = new Image();
+    bitmap.src = url;
+    await bitmap.decode();
+    return [bitmap.naturalWidth, bitmap.naturalHeight];
+  }, image.url)).toEqual([24, 18]);
+  expect(external).toEqual([]);
+});
+
+test('Visio omits a hidden, stretched or animated image while keeping the drawing ready', async ({ page }) => {
+  await registerByApi(page, 'Noémie');
+  await page.goto('/');
+  await observePreviewBlobs(page);
+  const dialog = await openImporter(page);
+  await chooseFile(dialog, 'reference.png.vsdx', { embeddedPng: true });
+  await expectPreview(dialog);
+  expect(await bitmapSources(dialog)).toHaveLength(1);
+  const omitted = dialog.getByText(/^\d+ éléments non pris en charge ont été écartés\.$/u);
+  const referenceCount = Number.parseInt(await omitted.textContent(), 10);
+  expect(Number.isInteger(referenceCount)).toBe(true);
+
+  for (const [name, embeddedPng] of [
+    ['image-masquee.vsdx', { hidden: true, missing: true }],
+    ['image-etiree.vsdx', { height: 1.5 }],
+    ['image-animee.vsdx', { bytes: visioPngFixture({ animated: true }) }],
+  ]) {
+    await chooseFile(dialog, name, { embeddedPng });
+    await expectPreview(dialog);
+    await expect(dialog.getByRole('alert')).toHaveCount(0);
+    await expect(button(dialog, 'Créer le tableau')).toBeEnabled();
+    expect(await bitmapSources(dialog), name).toEqual([]);
+    await expect(omitted).toHaveText(`${referenceCount + 1} éléments non pris en charge ont été écartés.`);
+  }
+});
+
 test('a blocked Visio package clears the previous preview and does not write or request external content', async ({ page }) => {
   await registerByApi(page, 'Léo');
   await page.goto('/');
@@ -176,7 +282,16 @@ test('a blocked Visio package clears the previous preview and does not write or 
     ['contenu-actif.vsdx', { activePart: true }, /macros|actif|actives/u],
     ['declaration.vsdx', { dtd: true }, /déclarations XML actives/u],
     ['trop-de-pages.vsdx', { count: 31 }, /30 pages/u],
+    ['lien-image-invalide.vsdx', { embeddedPng: { relationship: 'image' } }, /relation d’image/u],
+    ['lien-page-invalide.vsdx', { pageRelationship: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/page' }, /relation invalide/u],
+    ['image-absente.vsdx', { embeddedPng: { missing: true } }, /partie image.*manquante/u],
+    ['image-type-incoherent.vsdx', { embeddedPng: { contentType: 'image/jpeg' } }, /type.*incohérent/u],
+    ['image-signature-invalide.vsdx', { embeddedPng: { bytes: Uint8Array.from([0]) } }, /image PNG.*invalide/u],
+    ['image-idat-invalide.vsdx', { embeddedPng: { bytes: visioPngFixture({ corruptPixels: true }) } }, /image PNG.*invalide/u],
+    ['image-hauteur-excessive.vsdx', { embeddedPng: { bytes: visioPngFixture({ height: 8_001 }) } }, /limite de dimensions/u],
   ]) {
+    await chooseFile(dialog, 'image-valide.vsdx', { embeddedPng: true });
+    await expectPreview(dialog);
     await chooseFile(dialog, filename, options);
     await expect(dialog.getByRole('alert')).toContainText(error);
     await expect(preview(dialog)).toHaveCount(0);

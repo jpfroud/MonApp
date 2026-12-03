@@ -12,7 +12,8 @@ import { connectorStepConflict, connectorStepDigest, connectorStepReceiptSchema,
 import { createFacilitatorLocks, initializeFacilitatorLocks, requireFacilitatorLockPrincipal } from './facilitator-locks.mjs';
 import { accessRequestSchema, createAccessRequests } from './access-requests.mjs';
 import { activitiesSchema, createActivities, migrateActivities } from './activities.mjs';
-import { createPresentationQuizzes, presentationQuizSchema } from './presentation-quiz.mjs';
+import { createPresentationQuizzes, createPresentationQuizTiming, migratePresentationQuizTiming, presentationQuizSchema }
+  from './presentation-quiz.mjs';
 import { activityMaterializationsSchema, createActivityExportBudget, materializeActivity } from './activity-materialization.mjs';
 import { activityAudienceSchema, createActivityAudience } from './activity-audience.mjs';
 import { createOrganizationActivityAudience, organizationActivityAudienceSchema } from './organization-activity-audience.mjs';
@@ -367,6 +368,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     });
     migrateActivities(db);
     db.exec(activityAudienceSchema + connectorStepReceiptSchema + presentationQuizSchema + organizationActivityAudienceSchema);
+    transaction(() => migratePresentationQuizTiming(db));
     librarySearch = createLibrarySearch(db, transaction, { ssoScoped: Boolean(ssoRegistry) });
     librarySearch.initialize();
     importStaging = createBoardBatchImportStaging(db, batchImportStageOptions);
@@ -1854,10 +1856,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     requireOwner: (boardId, userId) => requireBoard(boardId, userId, role => role === 'owner'), readBackground: boardAppearance.read,
   });
   const roomChat = createRoomChat(db, { requireBoard: requireBoardWithSso, canComment, transaction });
-  const activities = createActivities(db, requireBoardWithSso, activityTransaction);
+  const quizTiming = createPresentationQuizTiming(db);
+  const activities = createActivities(db, requireBoardWithSso, activityTransaction, quizTiming);
   const presentationQuizzes = createPresentationQuizzes(db, {
     requireBoard: requireBoardWithSso, requireCurrentSession, transaction: activityTransaction, presentationSequences, activities,
-    deferPublicationCleanup: dbPath !== ':memory:',
+    deferPublicationCleanup: dbPath !== ':memory:', quizTiming,
   });
   const organizationActivityAudience = createOrganizationActivityAudience(db, {
     enabled: activityAudienceEnabled, transaction, requireOrganizationOwner: requireOrganizationOwnerWithSso,

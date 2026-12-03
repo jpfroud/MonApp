@@ -7,6 +7,9 @@ import { identifier, invalid, requireRecord, RequestError } from './validation.m
 const roundLimit = 20;
 const pageSize = 25;
 const participantLimit = quizScoreLimit;
+const minimumDuration = 15;
+const maximumDuration = 120;
+const durationColumn = `duration_seconds INTEGER CHECK (duration_seconds BETWEEN ${minimumDuration} AND ${maximumDuration})`;
 const canModerate = role => role === 'owner' || role === 'editor';
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu;
 
@@ -32,6 +35,7 @@ export const presentationQuizSchema = `
     generation INTEGER NOT NULL,
     position INTEGER NOT NULL CHECK (position BETWEEN 1 AND ${roundLimit}),
     activity_id TEXT,
+    ${durationColumn},
     PRIMARY KEY (board_id, run_id, frame_id),
     UNIQUE (board_id, run_id, position),
     FOREIGN KEY (board_id, run_id) REFERENCES board_presentation_quizzes(board_id, id) ON DELETE CASCADE
@@ -54,6 +58,70 @@ export const presentationQuizSchema = `
   CREATE UNIQUE INDEX IF NOT EXISTS board_presentation_quiz_members_score
     ON board_presentation_quiz_members (board_id, run_id, position) WHERE position IS NOT NULL;
 ` + presentationQuizPublicationSchema;
+
+const deadlineExpression = '(question.opened_at + round.duration_seconds * 1000)';
+const nativeNow = "CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER)";
+const lateWrite = 'Presentation quiz deadline reached';
+const deadlineConflict = () => new RequestError(409, 'activity_deadline_reached', 'Le temps de réponse de cette manche est écoulé.');
+const timedRounds = `FROM board_presentation_quiz_rounds AS round
+  JOIN board_activities AS question ON question.board_id = round.board_id AND question.id = round.activity_id`;
+
+function ballotDeadlineGuard(table, operation) {
+  return `
+    CREATE TRIGGER IF NOT EXISTS ${table}_quiz_deadline_${operation.toLowerCase()}
+    BEFORE ${operation} ON ${table}
+    WHEN EXISTS (
+      SELECT 1 ${timedRounds}
+      WHERE round.board_id = NEW.board_id AND round.activity_id = NEW.activity_id
+        AND round.duration_seconds IS NOT NULL AND ${nativeNow} >= ${deadlineExpression}
+    )
+    BEGIN SELECT RAISE(ABORT, '${lateWrite}'); END;
+  `;
+}
+
+export function migratePresentationQuizTiming(db) {
+  const durationExists = db.prepare("SELECT 1 FROM pragma_table_info('board_presentation_quiz_rounds') WHERE name = 'duration_seconds'");
+  if (!durationExists.get()) db.exec(`ALTER TABLE board_presentation_quiz_rounds ADD COLUMN ${durationColumn}`);
+
+  // These guards keep the cutoff when an older server reopens the same database.
+  for (const table of ['board_activity_responses', 'board_activity_guest_responses']) {
+    db.exec(ballotDeadlineGuard(table, 'INSERT') + ballotDeadlineGuard(table, 'UPDATE'));
+  }
+  db.exec(`
+    CREATE TRIGGER IF NOT EXISTS board_presentation_quiz_members_deadline
+    BEFORE INSERT ON board_presentation_quiz_members
+    WHEN EXISTS (
+      SELECT 1 ${timedRounds}
+      WHERE round.board_id = NEW.board_id AND round.run_id = NEW.run_id
+        AND round.duration_seconds IS NOT NULL AND question.closed_at IS NULL
+        AND ${nativeNow} >= ${deadlineExpression}
+    )
+    BEGIN SELECT RAISE(ABORT, '${lateWrite}'); END;
+  `);
+}
+
+export function createPresentationQuizTiming(db) {
+  const deadline = db.prepare(`SELECT ${deadlineExpression} AS endsAt ${timedRounds}
+    WHERE round.board_id = ? AND round.activity_id = ? AND round.duration_seconds IS NOT NULL`);
+  return {
+    read(boardId, activityId) {
+      const timing = deadline.get(boardId, activityId);
+      return timing ? { endsAt: timing.endsAt, serverNow: Date.now() } : null;
+    },
+    requireBeforeDeadline(boardId, activityId) {
+      const timing = deadline.get(boardId, activityId);
+      if (timing && Date.now() >= timing.endsAt) throw deadlineConflict();
+    },
+    write(operation) {
+      try {
+        return operation();
+      } catch (error) {
+        if (error.errcode === 1811 && error.message === lateWrite) throw deadlineConflict();
+        throw error;
+      }
+    },
+  };
+}
 
 const conflict = (message) => new RequestError(409, 'presentation_quiz_changed', message);
 export const presentationQuizUnavailable = () => conflict('Ce cadre de présentation n’est plus disponible.');
@@ -104,10 +172,16 @@ export function presentationQuizAction(value) {
     return { action, id, frames, finalFrame };
   }
   if (action === 'open') {
-    exact(input, 'action', 'id', 'activity');
+    const timed = Object.hasOwn(input, 'durationSeconds');
+    if (timed) exact(input, 'action', 'id', 'activity', 'durationSeconds');
+    else exact(input, 'action', 'id', 'activity');
+    const durationSeconds = timed ? input.durationSeconds : null;
+    if (timed && (!Number.isInteger(durationSeconds) || durationSeconds < minimumDuration || durationSeconds > maximumDuration)) {
+      throw invalid('Choisissez une durée entière comprise entre 15 et 120 secondes.');
+    }
     const activity = activityAction(input.activity);
     if (activity.action !== 'start' || activity.kind !== 'quiz') throw invalid('Cette manche doit être un quiz.');
-    return { action, id, activity };
+    return { action, id, activity, durationSeconds };
   }
   if (action === 'join' || action === 'publish' || action === 'abandon') {
     exact(input, 'action', 'id');
@@ -118,6 +192,7 @@ export function presentationQuizAction(value) {
 
 export function createPresentationQuizzes(db, {
   requireBoard, requireCurrentSession, transaction, presentationSequences, activities, deferPublicationCleanup = false,
+  quizTiming = createPresentationQuizTiming(db),
 }) {
   const publications = prepareQuizPublicationStore(db);
   const getLatest = db.prepare(`SELECT id, final_frame_id AS finalFrame, final_generation AS finalGeneration, status
@@ -130,10 +205,11 @@ export function createPresentationQuizzes(db, {
   const changeStatus = db.prepare('UPDATE board_presentation_quizzes SET status = ? WHERE board_id = ? AND id = ?');
   const addRound = db.prepare(`INSERT INTO board_presentation_quiz_rounds (board_id, run_id, frame_id, generation, position)
     VALUES (?, ?, ?, ?, ?)`);
-  const attachActivity = db.prepare(`UPDATE board_presentation_quiz_rounds SET activity_id = ?
+  const attachActivity = db.prepare(`UPDATE board_presentation_quiz_rounds SET activity_id = ?, duration_seconds = ?
     WHERE board_id = ? AND run_id = ? AND frame_id = ?`);
   const priorActivityLink = db.prepare('SELECT 1 FROM board_presentation_quiz_rounds WHERE board_id = ? AND activity_id = ?');
   const rounds = db.prepare(`SELECT round.frame_id AS frameId, round.generation, round.activity_id AS activityId,
+      round.duration_seconds AS durationSeconds,
       question.kind AS kind, question.closed_at AS closedAt, question.correct_option AS correctOption
     FROM board_presentation_quiz_rounds AS round
     LEFT JOIN board_activities AS question ON question.board_id = round.board_id AND question.id = round.activity_id
@@ -204,8 +280,9 @@ export function createPresentationQuizzes(db, {
     if (!current.activityId) return { run: summary, frame: { kind: 'round', status: 'pending', activity: null } };
     const { activity } = activities.readPresentationRound(boardId, current.activityId, userId);
     if (!activity) return { run: summary, frame: { kind: 'round', status: 'unavailable', activity: null } };
+    const expired = activity.timing && activity.timing.serverNow >= activity.timing.endsAt;
     const consent = participant.get(boardId, run.id, userId) ? 'joined'
-      : activity.active && !priorAnswer.get(boardId, run.id, userId) ? 'available' : 'locked';
+      : activity.active && !expired && !priorAnswer.get(boardId, run.id, userId) ? 'available' : 'locked';
     return { run: summary, frame: { kind: 'round', status: activity.active ? 'open' : 'closed', activity, consent } };
   }
 
@@ -232,10 +309,12 @@ export function createPresentationQuizzes(db, {
   function joinRun(boardId, userId, run, round) {
     if (!round || round.kind !== 'quiz' || round.closedAt !== null) throw conflict('Cette manche ne reçoit plus d’inscriptions.');
     if (participant.get(boardId, run.id, userId)) return;
+    quizTiming.requireBeforeDeadline(boardId, round.activityId);
     if (priorAnswer.get(boardId, run.id, userId)) throw conflict('Le classement doit être choisi avant votre première réponse.');
     if (run.enrolled >= participantLimit) throw conflict('La limite de participants au classement est atteinte.');
     for (let attempt = 0; attempt < 4; attempt++) {
-      if (enroll.run(boardId, run.id, userId, `Joueur ${randomBytes(8).toString('hex')}`).changes) {
+      const pseudonym = `Joueur ${randomBytes(8).toString('hex')}`;
+      if (quizTiming.write(() => enroll.run(boardId, run.id, userId, pseudonym)).changes) {
         recordEnrollment.run(boardId, run.id);
         return;
       }
@@ -297,8 +376,10 @@ export function createPresentationQuizzes(db, {
     if (command.action === 'open') {
       if (!round || (round.activityId && round.activityId !== command.activity.id)) throw conflict('Ce cadre a déjà une manche ou ne fait pas partie du classement.');
       if (!round.activityId && priorActivityLink.get(boardId, command.activity.id)) throw conflict('Ce quiz est déjà associé à une manche.');
+      const durationSeconds = command.durationSeconds ?? null;
       activities.startPresentationQuiz(boardId, userId, command.activity, round.activityId !== null);
-      if (!round.activityId) attachActivity.run(command.activity.id, boardId, run.id, round.frameId);
+      if (round.activityId && round.durationSeconds !== durationSeconds) throw conflict('La durée de cette manche a déjà été enregistrée.');
+      if (!round.activityId) attachActivity.run(command.activity.id, durationSeconds, boardId, run.id, round.frameId);
       return;
     }
     publicationBasis(boardId, context, run, assigned);

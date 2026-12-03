@@ -63,6 +63,7 @@ test('shape dimensions follow drawing and resizing without changing collaborativ
     await button(picker, 'Parallélogramme').click();
 
     await startDrag(await screen(-58, -45), { x: 161, y: 93 });
+    await expect(dimensions(page)).toHaveText('144 × 96');
     const drawn = await readSize();
     expect(drawn.w).toBeGreaterThan(30);
     expect(drawn.h).toBeGreaterThan(30);
@@ -79,6 +80,8 @@ test('shape dimensions follow drawing and resizing without changing collaborativ
     await expect(page.locator('.zoom-percent')).toHaveText('120%');
     const resizeHandle = await screen(created.x + created.w, created.y + created.h, 1.2);
     await startDrag(resizeHandle, { x: 52, y: 39 });
+    // The label follows the canvas render. Wait for the final snapped dimensions before releasing the pointer.
+    await expect(dimensions(page)).toHaveText('192 × 120');
     const resized = await readSize();
     expect(resized.w).toBeGreaterThan(drawn.w);
     expect(resized.h).toBeGreaterThan(drawn.h);

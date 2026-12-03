@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { visioFixture, visioFixtureText, visioFixtureTitles } from './fixtures/visio.mjs';
+import { visioFixture, visioFixtureText, visioFixtureTitles, visioPngFixture } from './fixtures/visio.mjs';
 import { registerByApi } from './support.mjs';
 
 const importPath = '/api/boards/import-batch';
@@ -94,20 +94,31 @@ test('an authenticated PDF and Visio batch lands in one selected space and recov
 
     const files = [
       { name: 'pages.pdf', mimeType: 'application/pdf', buffer: pdf() },
-      { name: 'dessin.vsdx', mimeType: 'application/vnd.ms-visio.drawing', buffer: Buffer.from(visioFixture()) },
+      { name: 'dessin.vsdx', mimeType: 'application/vnd.ms-visio.drawing', buffer: Buffer.from(visioFixture({ embeddedPng: true })) },
     ];
     const names = ['Pages de recette PDF', 'Dessin de recette Visio'];
-    await fileInput.setInputFiles(files);
-    await expect(list.getByRole('listitem')).toHaveCount(2);
+    const damaged = { name: 'png-abime.vsdx', mimeType: 'application/vnd.ms-visio.drawing',
+      buffer: Buffer.from(visioFixture({ embeddedPng: { bytes: visioPngFixture({ corruptPixels: true }) } })) };
+    await fileInput.setInputFiles([...files, damaged]);
+    await expect(list.getByRole('listitem')).toHaveCount(3);
     for (const [index, { name }] of files.entries()) {
       const row = list.getByRole('listitem').filter({ hasText: name });
       await expect(row.getByText('2 pages', { exact: true })).toBeVisible();
       await row.getByRole('textbox', { name: `Nom du tableau pour ${name}`, exact: true }).fill(names[index]);
     }
-    await expect(submit).toBeEnabled();
+    const imagePreview = list.getByRole('img', { name: 'Aperçu de dessin.vsdx', exact: true });
+    await expect(imagePreview).toBeVisible();
+    await expect.poll(() => imagePreview.evaluate(image => image.complete && image.naturalWidth > 0)).toBe(true);
+    const damagedRow = list.getByRole('listitem').filter({ hasText: damaged.name });
+    await expect(damagedRow.getByRole('alert')).toContainText(/image PNG.*invalide/u);
+    await expect(damagedRow.getByRole('img')).toHaveCount(0);
+    await expect(submit).toBeDisabled();
     expect(writes).toHaveLength(0);
     const listing = async actor => (await json(await actor.request.get('/api/boards'))).boards;
     expect(await listing(reader)).toEqual([]);
+    await choice(damagedRow, `Retirer ${damaged.name}`).click();
+    await expect(submit).toBeEnabled();
+    await expect(imagePreview).toBeVisible();
 
     // The original response is committed and readable on the server. Simulate the interrupted client response in all engines.
     await page.evaluate(path => {
@@ -185,6 +196,11 @@ test('an authenticated PDF and Visio batch lands in one selected space and recov
     expect(drawing.find(object => object.text === visioFixtureText)).toMatchObject({ type: 'text', frameParentId: visioFrames[0].id });
     expect(drawing.find(object => object.type === 'connector')).toMatchObject({ frameParentId: visioFrames[0].id,
       fromId: drawing.find(object => object.text === 'Dossier reçu').id, toId: drawing.find(object => object.text === 'Valider le dossier').id });
+    const drawingImages = drawing.filter(object => object.type === 'image');
+    expect(drawingImages).toHaveLength(1);
+    expect(drawingImages[0]).toMatchObject({ frameParentId: visioFrames[0].id, url: expect.stringMatching(/^data:image\/(?:png|webp);base64,/u) });
+    const [bitmap] = await pixels(page, [drawingImages[0].url]);
+    expect([bitmap.width, bitmap.height]).toEqual([24, 18]);
     expect((await listing(reader)).map(board => board.id).sort()).toEqual(importedIds.toSorted());
   } finally {
     await Promise.all([readerContext.close(), outsideContext.close()]);

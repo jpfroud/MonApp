@@ -588,7 +588,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   }
 
   function flushOperations(room) {
-    if (!room.operations.length) return;
+    if (!room?.operations.length) return;
     const operations = room.operations;
     room.operations = [];
     room.operationBytes = 0;
@@ -805,7 +805,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         sendOperationError(client, error, operation.id);
       } else publishSingleOperation(client, operation, outcome.value);
     }
-    flushOperations(room);
+    // SQLite is committed. The publication timer combines these revisions with the next writes.
   }
 
   function queueCanvasWrite(client, operation, scope, byteLength) {
@@ -988,6 +988,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       return rejectUpgrade(socket, 500, 'Internal Server Error');
     }
     wss.handleUpgrade(request, socket, head, (websocket) => {
+      // The snapshot already contains these revisions. Send them to existing peers before adding this one.
+      flushOperations(rooms.get(boardId));
       let room = rooms.get(boardId);
       if (!room) {
         room = {
@@ -1132,6 +1134,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const room = rooms.get(boardId);
       if (!room) return;
       if (room.privateRoundActive !== active) {
+        flushOperations(room);
         room.privateRoundActive = active;
         if (active) room.cursorChat?.clearAll();
         if (active && room.breakoutSession) breakouts.stop(room);
@@ -1188,6 +1191,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         retained.push({ client, userId, previousRole, wasEditing, isEditing });
       }
       for (const [client, reason] of revoked) disconnect(client, reason, 1008, false);
+      flushOperations(room);
       for (const { client, userId, previousRole, wasEditing, isEditing } of retained) {
         if (client.closed || (organizationSsoActive && !leaseCurrent(client))) continue;
         const roleChanged = client.role !== previousRole;
@@ -1234,6 +1238,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     },
     close() {
       flushCanvasWrites();
+      for (const room of rooms.values()) flushOperations(room);
       automaticVersions.close();
       clearInterval(timer);
       clearInterval(operationTimer);

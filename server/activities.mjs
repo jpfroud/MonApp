@@ -405,7 +405,7 @@ function tally(kind, settings, values, correctOption) {
   ...(omitted && { omittedEntryCount: omitted }) };
 }
 
-export function createActivities(db, requireBoard, transaction) {
+export function createActivities(db, requireBoard, transaction, quizTiming) {
   const columns = 'id, kind, prompt, settings, opened_at, closed_at, results, correct_option, quiz_started_by';
   const latest = db.prepare(`SELECT ${columns} FROM board_activities WHERE board_id = ? ORDER BY ordinal DESC LIMIT 1`);
   const byRound = db.prepare(`SELECT ${columns} FROM board_activities WHERE board_id = ? AND id = ?`);
@@ -439,11 +439,13 @@ export function createActivities(db, requireBoard, transaction) {
   function state(boardId, participantId, row, responses) {
     if (!row) return { activity: null };
     const response = responses.own.get(boardId, row.id, participantId);
+    const timing = row.kind === 'quiz' && row.closed_at === null ? quizTiming?.read(boardId, row.id) : null;
     return { activity: {
       id: row.id, kind: row.kind, prompt: row.prompt, settings: JSON.parse(row.settings),
       active: row.closed_at === null, openedAt: row.opened_at, closedAt: row.closed_at,
       myResponse: response ? { version: response.version, value: JSON.parse(response.value) } : null,
       results: row.results === null ? null : JSON.parse(row.results),
+      ...(timing && { timing }),
     } };
   }
 
@@ -478,12 +480,16 @@ export function createActivities(db, requireBoard, transaction) {
     const value = JSON.stringify(input.value);
     if (previous?.value === value && input.expectedResponseVersion === version - 1) return;
     if (current.closed_at !== null) throw conflict('activity_closed', 'Cette activité est fermée.');
+    const timing = current.kind === 'quiz' ? quizTiming : null;
+    timing?.requireBeforeDeadline(boardId, current.id);
     if (input.expectedResponseVersion !== version) throw conflict('activity_response_changed', 'Votre réponse a changé. Relisez-la avant de réessayer.');
     if (previous?.value === value) return;
     if (!previous && members.count.get(boardId, current.id).total + guests.count.get(boardId, current.id).total >= responderLimit) {
       throw conflict('activity_response_limit', 'Cette activité a atteint la limite de 2 000 répondants.');
     }
-    responses.answer.run(boardId, current.id, participantId, version + 1, value);
+    const write = () => responses.answer.run(boardId, current.id, participantId, version + 1, value);
+    if (timing) timing.write(write);
+    else write();
   }
 
   return {

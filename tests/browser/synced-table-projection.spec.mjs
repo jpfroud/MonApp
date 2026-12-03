@@ -93,18 +93,21 @@ test('a linked table opens its full current grid and follows role changes in the
     expect(rejected.status()).toBe(403);
     expect(rejected.request().postDataJSON().draftScope).toBe(staleDraftScope);
     expect((await rejected.json()).code).toBe('write_scope_changed');
+    const staleScopeNotice = page.getByRole('alert').filter({ hasText: 'Les droits d’édition ont changé. Rouvrez le tableau.' });
+    await expect(staleScopeNotice).toBeVisible();
     expect(refreshed.table.savedPresentation).toMatchObject({ writable: true, tag: null });
     await expect(ownerChronology).toBeVisible();
     await expect(saveOwner).toHaveCount(0);
     await expect(editOwner).toHaveCount(0);
 
-    const ownerSummary = await openOwner.elementHandle();
-    const previousReaderRemoved = page.waitForFunction(summary => !summary.isConnected, ownerSummary);
     injectStaleScope = false;
     liveBridge.send(JSON.stringify({ type: 'members', members: ownerMembers, draftScope }));
-    await previousReaderRemoved;
-    await ownerSummary.dispose();
-    await openOwner.click();
+    // The new scope can refresh an open reader without replacing its summary.
+    const closedReader = page.locator('details:not([open]) > summary').and(openOwner);
+    await expect(editOwner.or(closedReader).filter({ visible: true })).toBeVisible({ timeout: 16_000 });
+    if (await closedReader.isVisible()) await closedReader.click();
+    await expect(editOwner).toBeEnabled({ timeout: 16_000 });
+    await expect(staleScopeNotice).toHaveCount(0);
     await page.getByRole('button', { name: 'Chronologie', exact: true }).click();
     await ownerChronology.getByLabel('Aller à la date', { exact: true }).fill('2032-05-03');
     const [accepted] = await Promise.all([page.waitForResponse(responseFor('PUT', 'table-presentation')), saveOwner.click()]);

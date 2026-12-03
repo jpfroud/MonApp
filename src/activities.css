@@ -90,6 +90,27 @@
   white-space: pre-wrap;
 }
 
+.activity-response-timer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border, #dce3eb);
+  border-radius: 8px;
+  font-size: .8125rem;
+}
+
+.activity-response-timer time {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.activity-response-timer[data-expired='true'] [role='status'] { flex-basis: 100%; }
+.activity-form fieldset[aria-disabled='true'] :is(.activity-quiz label, button) { cursor: default; }
+.activity-form fieldset[aria-disabled='true'] button { opacity: .65; }
+
 .activity-actions,
 .activity-scale-labels {
   display: flex;

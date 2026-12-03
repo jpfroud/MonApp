@@ -1,6 +1,7 @@
 import type { BoardObject, Point } from './model';
 import { readOfficeArchive } from './office-package-xml';
 import { openOfficePackage } from './pptx-package';
+import { visioImageReader } from './visio-images';
 
 const visioNamespaces = new Set([
   'http://schemas.microsoft.com/office/visio/2011/1/core',
@@ -14,6 +15,8 @@ const frameChildLimit = 199;
 const objectLimit = 512;
 const textLimit = 8192;
 const extentLimit = 1_000_000;
+const sceneLimit = 14 * 1024 ** 2;
+const encoder = new TextEncoder();
 
 type Archive = ReturnType<typeof readOfficeArchive>;
 type Bounds = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;
@@ -27,6 +30,7 @@ type Shape = {
   stroke?: string;
 };
 type Box = Shape & Bounds & { type: 'rect' | 'text'; shape?: 'rectangle' | 'ellipse' | 'diamond' };
+type Image = Shape & Bounds & { type: 'image'; url: string };
 type Line = Shape & {
   type: 'line';
   start: Point;
@@ -36,7 +40,7 @@ type Line = Shape & {
   lineStartArrow: 'arrow' | 'none';
   lineEndArrow: 'arrow' | 'none';
 };
-type Page = { title: string; w: number; h: number; shapes: Array<Box | Line> };
+type Page = { title: string; w: number; h: number; shapes: Array<Box | Image | Line> };
 
 function invalid(message = 'La structure de ce dessin Visio est invalide.'): never {
   throw new Error(message);
@@ -261,6 +265,53 @@ function isInside({ x, y }: Point, page: Pick<Page, 'w' | 'h'>) {
   return x >= -tolerance && y >= -tolerance && x <= page.w + tolerance && y <= page.h + tolerance;
 }
 
+function foreignBounds(element: Element, page: Page, layers: ReadonlyMap<number, boolean>,
+  defaults: Cells): Bounds | undefined {
+  if (flag(element.getAttribute('Del')) || element.hasAttribute('Master') || element.hasAttribute('MasterShape')
+    || child(element, 'Shapes')) return undefined;
+  const local = sheetCells(element);
+  const layerCells = cellSource(local, defaults, 'LayerMember');
+  if (hiddenLayer(layerCells, layers, layerCells !== local)) return undefined;
+  const geometry = geometrySections(element);
+  if (geometry.length && geometry.every(section => {
+    const cells = sheetCells(section);
+    const rows = children(section, 'Row');
+    return flag(section.getAttribute('Del')) || missingCachedValue(cells, 'NoShow') || flag(raw(cells, 'NoShow'))
+      || rows.length > 0 && rows.every(row => flag(row.getAttribute('Del')));
+  })) return undefined;
+  const get = (name: string) => number(raw(local, name));
+  const givenOr = (name: string, fallback: number) => local.has(name) ? get(name) : fallback;
+  const w = get('Width');
+  const h = get('Height');
+  const pinX = get('PinX');
+  const pinY = get('PinY');
+  if (w === undefined || h === undefined || w <= 0 || h <= 0 || pinX === undefined || pinY === undefined) return undefined;
+  if (givenOr('Angle', 0) !== 0 || ['FlipX', 'FlipY'].some(name => flag(raw(local, name)) || missingCachedValue(local, name))
+    || givenOr('ImgOffsetX', 0) !== 0 || givenOr('ImgOffsetY', 0) !== 0
+    || givenOr('ImgWidth', w) !== w || givenOr('ImgHeight', h) !== h) return undefined;
+  const locX = givenOr('LocPinX', w / 2);
+  const locY = givenOr('LocPinY', h / 2);
+  if (locX === undefined || locY === undefined) return undefined;
+  const x = pinX - locX;
+  const y = page.h - pinY + locY - h;
+  if (!isInside({ x, y }, page) || !isInside({ x: x + w, y: y + h }, page)) return undefined;
+  return { x, y, w, h };
+}
+
+function foreignPng(archive: Archive, pagePath: string, element: Element) {
+  const data = child(element, 'ForeignData');
+  if (data?.getAttribute('ForeignType') !== 'Bitmap') return undefined;
+  const id = child(data, 'Rel')?.getAttributeNS(officeRelations, 'id');
+  const relation = id ? archive.relationsFor(pagePath).get(id) : undefined;
+  if (relation?.type !== `${officeRelations}/image`) invalid('Une relation d’image Visio est manquante ou invalide.');
+  const path = archive.names.get(archive.partKey(relation.target));
+  if (!path) invalid('Une partie image du dessin Visio est manquante.');
+  const pngExtension = /\.png$/iu.test(path);
+  const pngContent = archive.contentType(path) === 'image/png';
+  if (pngExtension && !pngContent) invalid('Le type d’une image PNG du dessin Visio est incohérent.');
+  return pngContent ? path : undefined;
+}
+
 function parseShape(element: Element, id: number, layer: number, page: Page, layers: ReadonlyMap<number, boolean>,
   masterShape: ReturnType<typeof masters>, styles: ReturnType<typeof documentStyles>): Box | Line | undefined {
   if (!isSimpleShape(element)) return undefined;
@@ -372,7 +423,7 @@ function connectShapes(page: Element, items: Page['shapes']) {
   }
 }
 
-export async function readVisioImport(bytes: Uint8Array, signal: AbortSignal): Promise<{
+export async function readVisioImport(bytes: Uint8Array, signal: AbortSignal, maximum = sceneLimit): Promise<{
   objects: BoardObject[]; titles: string[]; omitted: number; approximated: number;
 }> {
   signal.throwIfAborted();
@@ -382,6 +433,7 @@ export async function readVisioImport(bytes: Uint8Array, signal: AbortSignal): P
     label: 'dessin Visio', relationNamespaces: [visioRelations],
     activeElements: ['oleobject', 'oleobj', 'activex', 'control', 'controls', 'macro', 'vbaproject', 'webextension'],
   });
+  const readImage = visioImageReader(pkg, signal, maximum);
   const documentPart = singleRelation(archive, '', 'document')!;
   const document = readPart(archive, documentPart, drawingMime, 'VisioDocument');
   const namespace = document.namespaceURI!;
@@ -420,7 +472,17 @@ export async function readVisioImport(bytes: Uint8Array, signal: AbortSignal): P
       const shapeId = idOf(element);
       if (ids.has(shapeId)) invalid('Une page Visio contient des identifiants de forme en double.');
       ids.add(shapeId);
-      const item = parseShape(element, shapeId, layer + 1, page, layers, masterShape, styles);
+      let item: Page['shapes'][number] | undefined;
+      if (element.getAttribute('Type') === 'Foreign') {
+        const bounds = foreignBounds(element, page, layers, styles.defaults);
+        const target = bounds && foreignPng(archive, path, element);
+        if (bounds && target) {
+          const url = await readImage(target, bounds.w, bounds.h);
+          if (url) item = { ...bounds, type: 'image', id: shapeId, layer: layer + 1, url, approximate: false };
+        }
+      } else {
+        item = parseShape(element, shapeId, layer + 1, page, layers, masterShape, styles);
+      }
       if (!item) { omitted += element.getElementsByTagNameNS(namespace, 'Shape').length + 1; continue; }
       if (page.shapes.length === frameChildLimit) invalid(`Une page Visio accepte jusqu’à ${frameChildLimit} formes et lignes importables.`);
       page.shapes.push(item);
@@ -437,21 +499,28 @@ export async function readVisioImport(bytes: Uint8Array, signal: AbortSignal): P
   const scale = Math.min(1280 / maxWidth, 980 / maxHeight);
   if (!Number.isFinite(scale)) invalid('Les dimensions du dessin Visio sont trop petites.');
   const objects: BoardObject[] = [];
+  let sceneBytes = 2;
+  function add(object: BoardObject) {
+    sceneBytes += encoder.encode(JSON.stringify(object)).byteLength + Number(objects.length > 0);
+    if (sceneBytes > maximum) invalid('Les objets du dessin Visio dépassent la capacité du tableau.');
+    objects.push(object);
+  }
   let approximated = 0;
   for (const [index, page] of pages.entries()) {
     signal.throwIfAborted();
     const x = 120 + (index % 3) * (maxWidth * scale + 120);
     const y = 120 + Math.floor(index / 3) * (maxHeight * scale + 120);
     const frameParentId = crypto.randomUUID();
-    objects.push({ id: frameParentId, type: 'frame', x, y, w: page.w * scale, h: page.h * scale, text: page.title, fill: '#ffffff' });
+    add({ id: frameParentId, type: 'frame', x, y, w: page.w * scale, h: page.h * scale, text: page.title, fill: '#ffffff' });
     const ids = new Map(page.shapes.map(shape => [shape.id, crypto.randomUUID()]));
     for (const item of page.shapes) {
       const area = { id: ids.get(item.id)!, frameParentId, layer: item.layer, ...(item.text && { text: item.text }),
         ...(item.stroke && { stroke: item.stroke }), ...(item.fill && { fill: item.fill }) };
       if (item.approximate) approximated++;
       if (item.type !== 'line') {
-        objects.push({ ...area, type: item.type, ...(item.shape && { shape: item.shape }),
-          x: x + item.x * scale, y: y + item.y * scale, w: item.w * scale, h: item.h * scale });
+        const geometry = { x: x + item.x * scale, y: y + item.y * scale, w: item.w * scale, h: item.h * scale };
+        add({ ...area, ...geometry, type: item.type,
+          ...(item.type === 'image' ? { url: item.url } : item.shape && { shape: item.shape }) });
         continue;
       }
       const left = Math.min(item.start.x, item.end.x);
@@ -459,7 +528,7 @@ export async function readVisioImport(bytes: Uint8Array, signal: AbortSignal): P
       const points = [item.start, item.end].map(point => ({ x: (point.x - left) * scale, y: (point.y - top) * scale }));
       const fromId = item.from === undefined ? undefined : ids.get(item.from);
       const toId = item.to === undefined ? undefined : ids.get(item.to);
-      objects.push({ ...area, type: fromId || toId ? 'connector' : 'line', x: x + left * scale, y: y + top * scale,
+      add({ ...area, type: fromId || toId ? 'connector' : 'line', x: x + left * scale, y: y + top * scale,
         w: Math.abs(item.start.x - item.end.x) * scale, h: Math.abs(item.start.y - item.end.y) * scale,
         points, lineAnchors: 'outline', lineStartArrow: item.lineStartArrow, lineEndArrow: item.lineEndArrow,
         ...(fromId && { fromId }), ...(toId && { toId }) });

@@ -76,7 +76,7 @@ async function closeDuringJoin(page) {
   }
 }
 
-async function prepareFirstRound(host, readers) {
+async function prepareFirstRound(host, readers, openFirst = true) {
   const [, ...readerEmails] = await Promise.all([registerByApi(host, 'Alix Classement'),
     ...readers.map(({ page, name }) => registerByApi(page, name))]);
   const [first, second, final] = ['Quiz des parcours', 'Quiz de décision', 'Résultats de l’équipe'].map((text, index) => ({
@@ -103,9 +103,180 @@ async function prepareFirstRound(host, readers) {
   }
   await panel(host).getByRole('combobox', { name: 'Cadre des résultats', exact: true }).selectOption(final.id);
   await button(panel(host), 'Préparer le classement').press('Enter');
-  await openRound(host, 'Première manche');
+  if (openFirst) await openRound(host, 'Première manche');
   return { board, second, final };
 }
+
+test('opening the quiz directly styles its close action and keeps it keyboard accessible on mobile', async ({ page, browser, baseURL }) => {
+  const mobile = await browser.newContext({ baseURL, ...mobileReader, serviceWorkers: 'block' });
+  try {
+    const reader = await mobile.newPage();
+    await prepareFirstRound(page, [{ page: reader, name: 'Participant sur mobile' }]);
+    const toggle = button(reader, 'Quiz de la présentation');
+    const scope = panel(reader);
+    await expect(scope).toBeVisible();
+    await toggle.press('Enter');
+    await expect(scope).toHaveCount(0);
+    await toggle.press('Enter');
+    const close = button(scope, 'Fermer');
+    await expect(scope).toBeFocused();
+    await expect(close).toHaveCSS('min-height', '28px');
+    await expect(close).toHaveCSS('display', 'flex');
+    await expect(close).toHaveCSS('border-top-width', '0px');
+    expect(await scope.evaluate(element => {
+      const { left, right } = element.getBoundingClientRect();
+      return left >= 0 && right <= innerWidth && element.scrollWidth <= element.clientWidth;
+    })).toBe(true);
+    await reader.keyboard.press('Tab');
+    await expect(close).toBeFocused();
+    await expect(close).toHaveCSS('outline-width', '2px');
+    await reader.keyboard.press('Enter');
+    await expect(scope).toHaveCount(0);
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle).toBeFocused();
+    await expect(current(reader)).toBeVisible();
+  } finally { await mobile.close(); }
+});
+
+test('a timed round keeps its opening identity and stops keyboard answers without publishing results', async ({ page, browser, baseURL }) => {
+  test.setTimeout(75_000);
+  const mobile = await browser.newContext({ baseURL, viewport: { width: 360, height: 760 } });
+  const other = await browser.newContext({ baseURL });
+  try {
+    const [reader, waiting] = await Promise.all([mobile.newPage(), other.newPage()]);
+    const { board } = await prepareFirstRound(page, [
+      { page: reader, name: 'Participant chronométré' }, { page: waiting, name: 'Participant en attente' },
+    ], false);
+    const hostQuiz = panel(page);
+    const readerQuiz = panel(reader);
+    const endpoint = /\/api\/boards\/[^/?]+\/presentation-quiz\?/u;
+    await expect(button(hostQuiz, 'Ouvrir le quiz de ce cadre')).toBeVisible();
+    await page.evaluate(() => {
+      const request = window.fetch;
+      const attempts = window.quizOpenAttempts = [];
+      window.fetch = async (input, options) => {
+        if (typeof input === 'string' && input.includes('/presentation-quiz?') && options?.method === 'POST') {
+          const command = JSON.parse(options.body);
+          if (command.action === 'open') {
+            attempts.push(command);
+            if (attempts.length <= 2) return Response.json({ message: 'Confirmation indisponible.' }, { status: 503 });
+          }
+        }
+        return request(input, options);
+      };
+    });
+    const openingAttempts = () => page.evaluate(() => window.quizOpenAttempts);
+
+    await button(hostQuiz, 'Ouvrir le quiz de ce cadre').press('Enter');
+    await hostQuiz.getByRole('textbox', { name: 'Question de l’activité', exact: true }).fill('Manche chronométrée');
+    await hostQuiz.getByRole('textbox', { name: 'Option 1', exact: true }).fill('Premier choix');
+    await hostQuiz.getByRole('textbox', { name: 'Option 2', exact: true }).fill('Second choix');
+    await hostQuiz.getByRole('combobox', { name: 'Réponse correcte', exact: true }).selectOption('1');
+    const mode = hostQuiz.getByRole('combobox', { name: 'Temps de réponse' });
+    const duration = hostQuiz.getByRole('spinbutton', { name: 'Durée en secondes' });
+    const start = button(hostQuiz, 'Démarrer l’activité');
+    await expect(mode).toHaveValue('unlimited');
+    await expect(duration).toHaveCount(0);
+    await mode.selectOption({ label: 'Chronométrée' });
+    await expect(duration).toHaveValue('30');
+    for (const invalid of ['14', '121', '15.5']) {
+      await duration.fill(invalid);
+      await start.press('Enter');
+      expect(await duration.evaluate(field => field.validity.valid)).toBe(false);
+    }
+    expect(await openingAttempts()).toHaveLength(0);
+    await duration.fill('30');
+    for (let sent = 1; sent <= 2; sent++) {
+      await start.press('Enter');
+      await expect.poll(openingAttempts).toHaveLength(sent);
+      await expect(hostQuiz.getByRole('alert')).toHaveText('Confirmation indisponible.');
+      await expect(start).toBeEnabled();
+    }
+    const [initial, replay] = await openingAttempts();
+    expect(replay).toEqual(initial);
+    expect(initial.durationSeconds).toBe(30);
+    expect(initial.activity).not.toHaveProperty('durationSeconds');
+
+    await duration.fill('15');
+    const [opened] = await Promise.all([
+      page.waitForResponse(response => endpoint.test(response.url()) && response.request().postDataJSON()?.action === 'open'),
+      start.press('Enter'),
+    ]);
+    expect(opened.status()).toBe(200);
+    const changed = opened.request().postDataJSON();
+    expect(changed.activity.id).not.toBe(initial.activity.id);
+    expect(changed.durationSeconds).toBe(15);
+    const { frame } = await opened.json();
+    expect(frame.activity.timing.endsAt).toBeGreaterThan(frame.activity.timing.serverNow);
+    await expect(readerQuiz.getByRole('timer', { name: 'Temps restant pour répondre' })).toBeVisible();
+    await expect(button(readerQuiz, 'Participer au classement')).toBeEnabled();
+    const waitingEnrollment = button(panel(waiting), 'Participer au classement');
+    await waitingEnrollment.focus();
+    await expect(waitingEnrollment).toBeFocused();
+    const radio = readerQuiz.getByRole('radio', { name: 'Premier choix', exact: true });
+    await radio.focus();
+    await radio.press('Space');
+    await button(readerQuiz, 'Envoyer ma réponse').press('Enter');
+    await expect(readerQuiz.getByText('Votre réponse a été enregistrée.', { exact: true })).toBeVisible();
+    await radio.focus();
+
+    const lateRead = await mobile.newPage();
+    await lateRead.addInitScript(path => {
+      const request = window.fetch;
+      let firstRead = true;
+      window.fetch = async (input, options) => {
+        if (typeof input !== 'string' || input !== path || !firstRead) return request(input, options);
+        firstRead = false;
+        // Model slow outbound delivery before the server observes the remaining time.
+        await new Promise(resolve => setTimeout(resolve, 3_000));
+        const response = await request(input, options);
+        const { activity: { timing } } = await response.clone().json();
+        window.quizObservation = { remaining: timing.endsAt - timing.serverNow, receivedAt: performance.now() };
+        return response;
+      };
+    }, `/api/boards/${board.id}/activities`);
+    await lateRead.goto(`/?atelier=${board.id}`);
+    const lateTimer = lateRead.getByRole('timer', { name: 'Temps restant pour répondre' });
+    await expect(lateTimer).toBeVisible();
+    const observation = await lateTimer.evaluate(node => {
+      const [minutes, seconds] = node.textContent.split(':').map(Number);
+      const { remaining, receivedAt } = window.quizObservation;
+      return { displayed: 60 * minutes + seconds, expected: Math.ceil((remaining - (performance.now() - receivedAt)) / 1000) };
+    });
+    expect(observation.expected).toBeGreaterThan(3);
+    expect(observation.displayed).toBeGreaterThanOrEqual(observation.expected - 1);
+    await lateRead.close();
+
+    const expired = readerQuiz.getByRole('status').filter({ hasText: 'Temps écoulé. Les réponses sont arrêtées.' });
+    await expect(expired).toBeVisible({ timeout: 16_000 });
+    await expect(expired).toHaveCount(1);
+    await expect(radio).toBeFocused();
+    await expect(radio).toBeDisabled();
+    await expect(button(readerQuiz, 'Envoyer ma réponse')).toBeDisabled();
+    await expect(button(readerQuiz, 'Participer au classement')).toHaveCount(0);
+    await expect(waitingEnrollment).toBeDisabled();
+    await expect(waitingEnrollment).toBeFocused();
+    await expect(readerQuiz.getByText(/Bonne réponse ·/u)).toHaveCount(0);
+    const { user } = await (await reader.request.get('/api/auth/me')).json();
+    const stillOpen = await reader.request.get(`/api/boards/${board.id}/activities`, { headers: { 'X-MonApp-Account': user.id } });
+    expect((await stillOpen.json()).activity).toMatchObject({ active: true, results: null, myResponse: { value: 1 } });
+    const workshop = await mobile.newPage();
+    await workshop.goto(`/?atelier=${board.id}`);
+    await expect(workshop.getByRole('timer', { name: 'Temps restant pour répondre' })).toHaveText('0:00');
+    await expect(workshop.getByRole('radio', { name: 'Premier choix', exact: true })).toBeChecked();
+    await expect(button(workshop, 'Envoyer ma réponse')).toBeDisabled();
+    await workshop.close();
+    await waiting.reload();
+    const resumePresentation = button(waiting, 'Rejoindre la présentation');
+    const waitingTimer = panel(waiting).getByRole('timer', { name: 'Temps restant pour répondre' });
+    await expect(resumePresentation.or(waitingTimer).filter({ visible: true })).toBeVisible();
+    if (await resumePresentation.isVisible()) await resumePresentation.click();
+    await expect(waitingTimer).toHaveText('0:00');
+    await expect(waitingEnrollment).toHaveCount(0);
+    await button(hostQuiz, 'Clore l’activité').press('Enter');
+    await expect(readerQuiz.getByText(/Bonne réponse ·/u)).toBeVisible();
+  } finally { await Promise.all([mobile.close(), other.close()]); }
+});
 
 test('a presentation publishes a keyboard-accessible quiz leaderboard with an opt-in reader and private ordinary replies', async ({ page, browser, baseURL }) => {
   test.setTimeout(90_000);

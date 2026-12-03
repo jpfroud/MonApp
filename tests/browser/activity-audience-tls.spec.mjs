@@ -1,10 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { createMonAppServer } from '../../server/index.mjs';
-import { temporaryDatabase } from '../product/support.mjs';
+import { connectBoard, temporaryDatabase } from '../product/support.mjs';
 import { createBoardByApi, registerByApi } from './support.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
@@ -271,6 +272,173 @@ test('a temporary HTTPS invitation lets a mobile guest vote across activities un
     tls.closeAllConnections();
     await Promise.all([new Promise(resolve => tls.close(resolve)), app?.close()]);
     await database.close();
+  }
+});
+
+test('a guest invited over HTTPS can answer a timed presentation quiz only before its deadline', async ({ browser }) => {
+  test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+  const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
+  const database = await temporaryDatabase();
+  let app;
+  let moderatorContext;
+  let guestContext;
+  let socket;
+  let origin;
+  let guestScope;
+  const votes = [];
+  const pathsOutsideAudience = [];
+  const guestSockets = [];
+  const round = '/api/audience/round';
+  const tls = createServer({ key, cert }, (request, response) => {
+    if (request.method === 'POST' && request.url === round) {
+      const encrypted = Boolean(request.socket.encrypted && request.socket.getProtocol());
+      const pinned = hasHeader(request, 'x-monapp-activity-session', guestScope);
+      const canonicalOrigin = hasHeader(request, 'origin', origin);
+      response.once('finish', () => votes.push({ status: response.statusCode, encrypted, pinned, canonicalOrigin }));
+    }
+    app.server.emit('request', request, response);
+  });
+  try {
+    const listening = once(tls, 'listening');
+    tls.listen(0, '127.0.0.1');
+    await listening;
+    origin = `https://127.0.0.1:${tls.address().port}`;
+    app = application(origin, database.path);
+    tls.on('upgrade', (request, connection, head) => app.server.emit('upgrade', request, connection, head));
+    moderatorContext = await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
+    guestContext = await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true, viewport: { width: 360, height: 760 }, hasTouch: true });
+    const [moderator, guest] = await Promise.all([moderatorContext.newPage(), guestContext.newPage()]);
+    await registerByApi(moderator, 'Animation chronométrée');
+    const { user } = await (await moderator.request.get('/api/auth/me')).json();
+    const headers = { 'X-MonApp-Account': user.id, Origin: origin };
+    const objects = ['Quiz des parcours', 'Quiz de décision', 'Résultats'].map((text, index) => ({
+      id: randomUUID(), text, type: 'frame', x: index * 480, y: 0, w: 420, h: 270,
+    }));
+    const imported = await moderator.request.post('/api/boards/import', { data: {
+      name: 'Présentation sur invitation', objects, presentationSequence: objects.map(({ id }) => ({ id, omitted: false })),
+    } });
+    expect(imported.status()).toBe(201);
+    const { board } = await imported.json();
+    const path = `/api/boards/${board.id}`;
+    const session = (await moderatorContext.cookies(origin)).find(cookie => cookie.name === 'monapp_session');
+    expect(Boolean(session)).toBe(true);
+    socket = connectBoard(origin, board.id, `monapp_session=${session.value}`, [['presentationVeil', '1']]);
+    await socket.open;
+    const { draftScope } = await socket.next(message => message.type === 'snapshot');
+    socket.send({ type: 'shared-presentation-start', draftScope });
+    const { presentation } = await socket.next(message => message.type === 'shared-presentation' && message.presentation?.step === 0);
+    expect(presentation.frameId).toBe(objects[0].id);
+    const quizPath = `${path}/presentation-quiz?${new URLSearchParams({
+      presentation: presentation.id, frame: presentation.frameId, step: String(presentation.step),
+    })}`;
+    const run = randomUUID();
+    const configured = await moderator.request.post(quizPath, { headers, data: {
+      action: 'create', id: run, frames: [objects[0].id, objects[1].id], finalFrame: objects[2].id,
+    } });
+    expect(configured.status()).toBe(200);
+
+    guest.on('request', request => {
+      const pathname = new URL(request.url()).pathname;
+      if (pathname.startsWith('/api/') && !pathname.startsWith('/api/audience/')) pathsOutsideAudience.push(pathname);
+    });
+    guest.on('websocket', websocket => guestSockets.push(websocket.url()));
+    const activityId = randomUUID();
+    const opened = await moderator.request.post(quizPath, { headers, data: {
+      action: 'open', id: run, durationSeconds: 15,
+      activity: { action: 'start', id: activityId, kind: 'quiz', prompt: 'Quelle direction choisissons-nous ?',
+        settings: { options: ['Atlas', 'Rivage'], correctOption: 2 } },
+    } });
+    expect(opened.status()).toBe(200);
+    const { endsAt } = (await opened.json()).frame.activity.timing;
+    const invitation = await moderator.request.post(`${path}/activities/audience`, { headers, data: { activityId, lifetimeMinutes: 5 } });
+    expect(invitation.status()).toBe(201);
+    const { code } = await invitation.json();
+    const link = new URL('/participer', origin);
+    link.hash = new URLSearchParams({ code }).toString();
+    await guest.goto(link.href);
+    await expect(guest.getByRole('heading', { name: 'Participer sans compte', exact: true })).toBeVisible();
+    expect(new URL(guest.url()).protocol).toBe('https:');
+    expect(new URL(guest.url()).hash).toBe('');
+    const [joined] = await Promise.all([
+      guest.waitForResponse(response => new URL(response.url()).pathname === '/api/audience/join'),
+      button(guest, 'Rejoindre l’activité').click(),
+    ]);
+    expect(joined.status()).toBe(200);
+    guestScope = (await joined.json()).scope;
+    const guestCookies = await guestContext.cookies(origin);
+    expect(guestCookies.some(cookie => cookie.name === '__Host-monapp_activity' && cookie.secure && cookie.httpOnly)).toBe(true);
+    expect(guestCookies.some(cookie => cookie.name === 'monapp_session')).toBe(false);
+
+    const activity = panel(guest);
+    const timer = activity.getByRole('timer', { name: 'Temps restant pour répondre' });
+    const expired = activity.getByRole('status').filter({ hasText: 'Temps écoulé. Les réponses sont arrêtées.' });
+    const choice = activity.getByRole('radio', { name: 'Rivage', exact: true });
+    const otherChoice = activity.getByRole('radio', { name: 'Atlas', exact: true });
+    const submit = button(activity, 'Envoyer ma réponse');
+    const results = activity.getByRole('region', { name: 'Résultats de l’activité', exact: true });
+    await expect(timer).toBeVisible();
+    await expect(timer).not.toHaveText('0:00');
+    expect(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await expect(results).toHaveCount(0);
+    await choice.check();
+    const [accepted] = await Promise.all([
+      guest.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === round),
+      submit.click(),
+    ]);
+    expect(accepted.status()).toBe(200);
+    const { activity: confirmed } = await accepted.json();
+    expect(confirmed.timing.endsAt).toBe(endsAt);
+    expect(confirmed.timing.serverNow).toBeLessThan(endsAt);
+    expect(confirmed).toMatchObject({ active: true, myResponse: { value: 2, version: 1 }, results: null });
+    await expect(activity.getByText('Votre réponse a été enregistrée.', { exact: true })).toBeVisible();
+    await choice.focus();
+    await expect(expired).toBeVisible({ timeout: 18_000 });
+    await expect(expired).toHaveCount(1);
+    await expect(timer).toHaveText('0:00');
+    await expect(choice).toBeFocused();
+    await expect(otherChoice).toBeDisabled();
+    await expect(submit).toBeDisabled();
+    await expect(results).toHaveCount(0);
+
+    await guest.reload();
+    await expect(timer).toHaveText('0:00');
+    await expect(expired).toBeVisible();
+    await expect(choice).toBeChecked();
+    await expect(submit).toBeDisabled();
+    await expect(results).toHaveCount(0);
+    const pinned = { 'X-MonApp-Activity-Session': guestScope, Origin: origin };
+    const readGuestRound = () => guest.request.get(round, { headers: pinned });
+    await expect.poll(async () => {
+      const reopened = await readGuestRound();
+      return reopened.status() === 200 && (await reopened.json()).activity.timing.serverNow >= endsAt;
+    }).toBe(true);
+    const late = await guest.request.post(round, { headers: pinned, data: {
+      action: 'answer', id: confirmed.id, value: 1, expectedResponseVersion: confirmed.myResponse.version,
+    } });
+    expect(late.status()).toBe(409);
+    expect((await late.json()).code).toBe('activity_deadline_reached');
+    const preserved = await readGuestRound();
+    expect(preserved.status()).toBe(200);
+    expect((await preserved.json()).activity).toMatchObject({
+      active: true, myResponse: confirmed.myResponse, results: null, timing: { endsAt },
+    });
+    await expect(results).toHaveCount(0);
+    expect(votes).toEqual([200, 409].map(status => ({ status, encrypted: true, pinned: true, canonicalOrigin: true })));
+    expect(pathsOutsideAudience).toEqual([]);
+    expect(guestSockets).toEqual([]);
+
+    const closed = await moderator.request.post(`${path}/activities`, { headers, data: { action: 'close', id: activityId } });
+    expect(closed.status()).toBe(200);
+    await expect(timer).toHaveCount(0);
+    await expect(results.getByText(/Bonne réponse · Rivage \(1\/1\)/u)).toBeVisible();
+  } finally {
+    await Promise.allSettled([socket?.close(), moderatorContext?.close(), guestContext?.close()]);
+    try { await app?.close(); }
+    finally {
+      tls.closeAllConnections();
+      try { await new Promise(resolve => tls.close(resolve)); }
+      finally { await database.close(); }
+    }
   }
 });
 

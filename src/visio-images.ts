@@ -1,0 +1,148 @@
+import { imageFromFile } from './board-files';
+import type { OfficePackage } from './pptx-package';
+
+const mediaLimit = 12 * 1024 ** 2;
+const sideLimit = 8_000;
+const imagePixelLimit = 20_000_000;
+const drawingPixelLimit = 60_000_000;
+const aspectTolerance = 0.01;
+const signature = [137, 80, 78, 71, 13, 10, 26, 10];
+const ihdr = 0x49484452;
+const idat = 0x49444154;
+const iend = 0x49454e44;
+const animationControl = 0x6163544c;
+const depthsByColourType = [[1, 2, 4, 8, 16], [], [8, 16], [1, 2, 4, 8], [8, 16], [], [8, 16]];
+const channelsByColourType = [1, 0, 3, 1, 2, 0, 4];
+const adam7Passes = [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]];
+const inputChunkBytes = 4 * 1024;
+
+type Bitmap = {
+  width: number; height: number; animated: boolean;
+  dataStart: number; dataEnd: number; scanlineBytes: number; url?: string;
+};
+
+function invalidImage(): never {
+  throw new Error('Une image PNG du dessin Visio est invalide.');
+}
+
+function readPng(bytes: Uint8Array): Bitmap {
+  if (bytes.length < 45 || !signature.every((byte, index) => bytes[index] === byte)) invalidImage();
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint32(8) !== 13 || view.getUint32(12) !== ihdr) invalidImage();
+  const width = view.getUint32(16);
+  const height = view.getUint32(20);
+  if (!width || !height) invalidImage();
+  if (Math.max(width, height) > sideLimit || width * height > imagePixelLimit) {
+    throw new Error('Une image PNG du dessin Visio dépasse la limite de dimensions ou de pixels.');
+  }
+  const depth = view.getUint8(24);
+  const colourType = view.getUint8(25);
+  const interlace = view.getUint8(28);
+  if (!depthsByColourType[colourType]?.includes(depth) || view.getUint8(26) || view.getUint8(27) || interlace > 1) invalidImage();
+  const bitsPerPixel = channelsByColourType[colourType] * depth;
+  const rasterSize = (w: number, h: number) => w > 0 && h > 0 ? (1 + Math.ceil(w * bitsPerPixel / 8)) * h : 0;
+  const scanlineBytes = interlace
+    ? adam7Passes.reduce((size, [x, y, dx, dy]) => size + rasterSize(Math.ceil((width - x) / dx), Math.ceil((height - y) / dy)), 0)
+    : rasterSize(width, height);
+  let animated = false;
+  let dataStart = 0;
+  let dataEnd = 0;
+  for (let offset = 33; offset + 12 <= bytes.length;) {
+    const length = view.getUint32(offset);
+    const kind = view.getUint32(offset + 4);
+    const next = offset + length + 12;
+    if (next > bytes.length || kind === ihdr) invalidImage();
+    if (kind === iend) {
+      if (length || !dataStart || next !== bytes.length) invalidImage();
+      return { width, height, animated, dataStart, dataEnd, scanlineBytes };
+    }
+    if (kind === idat) {
+      if (dataEnd && dataEnd !== offset) invalidImage();
+      dataStart ||= offset;
+      dataEnd = next;
+    }
+    if (kind === animationControl) animated = true;
+    offset = next;
+  }
+  return invalidImage();
+}
+
+async function validatePixels(bytes: Uint8Array, bitmap: Bitmap, signal: AbortSignal) {
+  // Image.decode() may accept incomplete scanlines. Validate the zlib stream with bounded input first.
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let chunk = bitmap.dataStart;
+  let data = chunk + 8;
+  const input = new ReadableStream<Uint8Array<ArrayBuffer>>({
+    pull(controller) {
+      while (chunk < bitmap.dataEnd) {
+        const end = chunk + 8 + view.getUint32(chunk);
+        if (data < end) {
+          const next = Math.min(end, data + inputChunkBytes);
+          controller.enqueue(Uint8Array.from(bytes.subarray(data, next)));
+          data = next;
+          return;
+        }
+        chunk = end + 4;
+        data = chunk + 8;
+      }
+      controller.close();
+    },
+  });
+  const reader = input.pipeThrough(new DecompressionStream('deflate'), { signal }).getReader();
+  let size = 0;
+  try {
+    for (let result = await reader.read(); !result.done; result = await reader.read()) {
+      size += result.value.byteLength;
+      if (size > bitmap.scanlineBytes) invalidImage();
+    }
+    if (size !== bitmap.scanlineBytes) invalidImage();
+  } finally {
+    await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+}
+
+export function visioImageReader(pkg: OfficePackage, signal: AbortSignal, sceneLimit: number) {
+  const images = new Map<string, Bitmap>();
+  let pixels = 0;
+  let imageBytes = 0;
+
+  function read(path: string) {
+    const bytes = pkg.read(path, mediaLimit);
+    if (!bytes) invalidImage();
+    return bytes;
+  }
+
+  return async (path: string, w: number, h: number) => {
+    signal.throwIfAborted();
+    let bytes: Uint8Array | undefined;
+    let bitmap = images.get(path);
+    if (!bitmap) {
+      bytes = read(path);
+      bitmap = readPng(bytes);
+      images.set(path, bitmap);
+    }
+    if (bitmap.animated || Math.abs((w * bitmap.height) / (h * bitmap.width) - 1) > aspectTolerance) return undefined;
+    if (!bitmap.url) {
+      pixels += bitmap.width * bitmap.height;
+      if (pixels > drawingPixelLimit) throw new Error('Les images dépassent la limite de pixels du dessin Visio.');
+      bytes ??= read(path);
+      signal.throwIfAborted();
+      try {
+        await validatePixels(bytes, bitmap, signal);
+        signal.throwIfAborted();
+        const file = new File([Uint8Array.from(bytes)], 'visio.png', { type: 'image/png' });
+        bitmap.url = (await imageFromFile(file)).url;
+      } catch {
+        signal.throwIfAborted();
+        invalidImage();
+      }
+      signal.throwIfAborted();
+      if (!bitmap.url) invalidImage();
+    }
+    // The full scene is measured on assembly. Bound the retained data URLs while reading pages too.
+    imageBytes += bitmap.url.length;
+    if (imageBytes > sceneLimit) throw new Error('Les objets du dessin Visio dépassent la capacité du tableau.');
+    return bitmap.url;
+  };
+}

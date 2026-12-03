@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { activityAction } from '../../server/activities.mjs';
+import { createActivityWriteQueue } from '../../server/activity-write-queue.mjs';
+import { createStore } from '../../server/store.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const quiz = prompt => ({ action: 'start', id: randomUUID(), kind: 'quiz', prompt,
@@ -191,4 +194,218 @@ test('presentation quiz rejects omitted or nested frames and blocks publication 
   await checked(view(owner, { action: 'abandon', id }));
   assert.deepEqual(await checked(view(owner)), { run: null, frame: null });
   await checked(view(owner, create), 409);
+});
+
+test('a timed presentation quiz stops writes at the exact deadline without losing a confirmed retry', async t => {
+  const f = await fixture(t, ['Camille', 'Dominique', 'Editor']);
+  const { owner, first, second, final, view, activity } = f;
+  const [earlyReader, lateReader, otherEditor] = f.members;
+  await checked(f.call(owner, '/share', 'POST', { email: otherEditor.email, role: 'editor' }));
+  const run = randomUUID();
+  await checked(view(owner, { action: 'create', id: run, frames: [first.id, second.id], finalFrame: final.id }));
+
+  const openedAt = Date.now();
+  const endsAt = openedAt + 15_000;
+  let now = openedAt;
+  t.mock.method(Date, 'now', () => now);
+  const question = quiz('What is the correct choice before the deadline?');
+  const open = { action: 'open', id: run, activity: question, durationSeconds: 15 };
+  for (const durationSeconds of [14, 121, 15.5, '30', null]) {
+    await checked(view(owner, { ...open, durationSeconds }), 400);
+  }
+  const opened = await checked(view(owner, open));
+  assert.equal(opened.frame.activity.id, question.id);
+  assert.deepEqual(opened.frame.activity.timing, { endsAt, serverNow: openedAt });
+  const otherEditorReplay = await checked(view(otherEditor, open), 409);
+  assert.deepEqual(await checked(view(otherEditor, { ...open, durationSeconds: 30 }), 409), otherEditorReplay);
+
+  now += 1_000;
+  const reopened = await checked(view(owner, open));
+  assert.deepEqual(reopened.frame.activity.timing, { endsAt, serverNow: now });
+  await checked(view(owner, { ...open, durationSeconds: 120 }), 409);
+
+  const join = { action: 'join', id: run };
+  assert.equal((await checked(view(earlyReader, join))).frame.consent, 'joined');
+
+  now = endsAt - 1;
+  const answer = ballot(question, 1);
+  const confirmed = await checked(activity(earlyReader, answer));
+  assert.deepEqual(confirmed.activity.myResponse, { version: 1, value: 1 });
+
+  now = endsAt;
+  const replay = await checked(activity(earlyReader, answer));
+  assert.deepEqual(replay.activity.myResponse, confirmed.activity.myResponse);
+  assert.deepEqual((await checked(view(owner, open))).frame.activity.timing, { endsAt, serverNow: now });
+  assert.equal((await checked(view(earlyReader, join))).frame.consent, 'joined');
+  for (const refusal of [
+    activity(earlyReader, ballot(question, 2, 1)),
+    activity(lateReader, ballot(question, 1)),
+    view(lateReader, join),
+  ]) {
+    assert.equal((await checked(refusal, 409)).code, 'activity_deadline_reached');
+  }
+
+  const observed = await checked(view(lateReader));
+  assert.equal(observed.frame.consent, 'locked');
+  assert.equal(observed.frame.activity.myResponse, null);
+  assert.equal(observed.frame.activity.results, null);
+  assert.equal(Object.hasOwn(observed.frame.activity.settings, 'correctOption'), false);
+
+  const reader = new DatabaseSync(f.database.path, { readOnly: true });
+  try {
+    const boardId = f.path.split('/').at(-1);
+    const accepted = reader.prepare('SELECT user_id AS userId, version, value FROM board_activity_responses WHERE board_id = ? AND activity_id = ?')
+      .all(boardId, question.id);
+    assert.deepEqual(accepted.map(row => ({ ...row })), [{ userId: earlyReader.id, version: 1, value: '1' }]);
+    const round = reader.prepare('SELECT closed_at AS closedAt, results FROM board_activities WHERE board_id = ? AND id = ?')
+      .get(boardId, question.id);
+    assert.deepEqual({ ...round }, { closedAt: null, results: null });
+    const enrolled = reader.prepare('SELECT user_id AS userId FROM board_presentation_quiz_members WHERE board_id = ? AND run_id = ?')
+      .all(boardId, run);
+    assert.deepEqual(enrolled.map(row => ({ ...row })), [{ userId: earlyReader.id }]);
+  } finally { reader.close(); }
+
+  await f.veil(true);
+  await checked(view(owner, open), 409);
+  await f.veil(false);
+  const closed = await checked(activity(owner, { action: 'close', id: question.id }));
+  assert.equal(closed.activity.results.correctOption, 1);
+  assert.equal(closed.activity.results.correctCount, 1);
+  assert.equal(Object.hasOwn(closed.activity, 'timing'), false);
+  await f.select(second.id);
+  const longRound = quiz('What is the correct choice in the next round?');
+  const longest = await checked(view(owner, { ...open, activity: longRound, durationSeconds: 120 }));
+  assert.equal(longest.frame.activity.timing.endsAt, now + 120_000);
+  await checked(activity(earlyReader, ballot(longRound, 1)));
+  await checked(activity(owner, { action: 'close', id: longRound.id }));
+  await f.select(final.id);
+  const published = await checked(view(owner, { action: 'publish', id: run }));
+  assert.deepEqual(published.frame.results.entries.map(({ rank, points }) => ({ rank, points })), [{ rank: 1, points: 2_000 }]);
+});
+
+test('the native SQLite clock rejects late mutations even if the application clock is early', async t => {
+  const f = await fixture(t, ['Noor', 'Riley']);
+  const { owner, first, second, final, view, activity } = f;
+  const [earlyReader, lateReader] = f.members;
+  const run = randomUUID();
+  const question = quiz('Which SQLite deadline applies?');
+  await checked(view(owner, { action: 'create', id: run, frames: [first.id, second.id], finalFrame: final.id }));
+  await checked(view(owner, { action: 'open', id: run, activity: question, durationSeconds: 120 }));
+  const committed = await checked(activity(earlyReader, ballot(question, 1)));
+
+  const db = new DatabaseSync(f.database.path, { enableForeignKeyConstraints: true });
+  try {
+    const boardId = f.path.split('/').at(-1);
+    const guest = randomUUID();
+    const insertMember = db.prepare('INSERT INTO board_activity_responses (board_id, activity_id, user_id, version, value) VALUES (?, ?, ?, 1, ?)');
+    const insertGuest = db.prepare('INSERT INTO board_activity_guest_responses (board_id, activity_id, participant_id, version, value) VALUES (?, ?, ?, 1, ?)');
+    const updateMember = db.prepare('UPDATE board_activity_responses SET version = 2, value = ? WHERE board_id = ? AND activity_id = ? AND user_id = ?');
+    const updateGuest = db.prepare('UPDATE board_activity_guest_responses SET version = 2, value = ? WHERE board_id = ? AND activity_id = ? AND participant_id = ?');
+    const enroll = db.prepare('INSERT INTO board_presentation_quiz_members (board_id, run_id, user_id, pseudonym) VALUES (?, ?, ?, ?)');
+    insertGuest.run(boardId, question.id, guest, '1');
+
+    // The test fixture expires in SQLite's actual wall clock, independent of the Node mock.
+    const { ms } = db.prepare("SELECT CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER) AS ms").get();
+    const openedAt = ms - 120_001;
+    db.prepare('UPDATE board_activities SET opened_at = ? WHERE board_id = ? AND id = ?').run(openedAt, boardId, question.id);
+    t.mock.method(Date, 'now', () => ms - 1_000);
+    for (const mutation of [
+      () => insertMember.run(boardId, question.id, lateReader.id, '2'),
+      () => updateMember.run('2', boardId, question.id, earlyReader.id),
+      () => insertGuest.run(boardId, question.id, randomUUID(), '2'),
+      () => updateGuest.run('2', boardId, question.id, guest),
+      () => enroll.run(boardId, run, lateReader.id, 'Late reader'),
+    ]) {
+      assert.throws(mutation, { errcode: 1811, message: 'Presentation quiz deadline reached' });
+    }
+
+    const observed = await checked(view(earlyReader));
+    assert(observed.frame.activity.timing.serverNow < observed.frame.activity.timing.endsAt);
+    assert.equal((await checked(activity(earlyReader, ballot(question, 2, 1)), 409)).code, 'activity_deadline_reached');
+    assert.equal((await checked(view(lateReader, { action: 'join', id: run }), 409)).code, 'activity_deadline_reached');
+    assert.deepEqual((await checked(activity(earlyReader, ballot(question, 1)))).activity.myResponse, committed.activity.myResponse);
+    const guestRows = db.prepare('SELECT version, value FROM board_activity_guest_responses WHERE board_id = ? AND activity_id = ?')
+      .all(boardId, question.id);
+    assert.deepEqual(guestRows.map(row => ({ ...row })), [{ version: 1, value: '1' }]);
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+    assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
+  } finally { db.close(); }
+});
+
+test('queued quiz answers use the execution deadline and check access before an exact retry', async t => {
+  const f = await fixture(t, ['En attente', 'Accès retiré']);
+  const { owner, first, second, final, view, activity } = f;
+  const [waiting, revoked] = f.members;
+  const boardId = f.path.split('/').at(-1);
+  const run = randomUUID();
+  const question = quiz('Which answer entered the queue in time?');
+  await checked(view(owner, { action: 'create', id: run, frames: [first.id, second.id], finalFrame: final.id }));
+  const { frame } = await checked(view(owner, { action: 'open', id: run, activity: question, durationSeconds: 15 }));
+  const { endsAt } = frame.activity.timing;
+  let now = endsAt - 1;
+  t.mock.method(Date, 'now', () => now);
+  const confirmed = ballot(question, 1);
+  assert.deepEqual((await checked(activity(revoked, confirmed))).activity.myResponse, { version: 1, value: 1 });
+
+  const store = createStore(f.database.path);
+  const commits = [];
+  const queue = createActivityWriteQueue(requests => {
+    commits.push({ instant: Date.now(), size: requests.length });
+    return store.commitActivityRequests(requests);
+  });
+  const submit = (member, answer) => queue.write(() => store.activities.change(boardId, member.id, activityAction(answer)));
+  try {
+    assert.equal(store.activities.read(boardId, waiting.id).activity.timing.serverNow, endsAt - 1);
+    const lateAnswer = assert.rejects(submit(waiting, ballot(question, 2)), { status: 409, code: 'activity_deadline_reached' });
+    const deniedRetry = assert.rejects(submit(revoked, confirmed), { status: 404, code: 'board_not_found' });
+    assert.deepEqual(commits, []);
+    store.revoke(boardId, owner.id, revoked.email);
+    now = endsAt + 1;
+    queue.flush();
+    await Promise.all([lateAnswer, deniedRetry]);
+    assert.deepEqual(commits, [{ instant: endsAt + 1, size: 2 }]);
+    assert.equal((await checked(activity(waiting))).activity.myResponse, null);
+    await checked(activity(revoked, confirmed), 404);
+    const reader = new DatabaseSync(f.database.path, { readOnly: true });
+    try {
+      const rows = reader.prepare('SELECT user_id AS userId, version, value FROM board_activity_responses WHERE board_id = ? AND activity_id = ?')
+        .all(boardId, question.id).map(row => ({ ...row }));
+      assert.deepEqual(rows, [{ userId: revoked.id, version: 1, value: '1' }]);
+    } finally { reader.close(); }
+  } finally { queue.close(); store.close(); }
+});
+
+test('an archived timed round keeps its opening receipt without recreating the question or ballots', async t => {
+  const f = await fixture(t, ['Avant archivage']);
+  const { owner, first, second, final, view, activity } = f;
+  const [reader] = f.members;
+  const boardId = f.path.split('/').at(-1);
+  const id = randomUUID();
+  const question = quiz('Which answer stays private after archiving?');
+  await checked(view(owner, { action: 'create', id, frames: [first.id, second.id], finalFrame: final.id }));
+  const open = { action: 'open', id, activity: question, durationSeconds: 15 };
+  const { frame } = await checked(view(owner, open));
+  await checked(activity(reader, ballot(question, 1)));
+  t.mock.method(Date, 'now', () => frame.activity.timing.endsAt);
+  await checked(f.call(owner, '/archive', 'POST'));
+  await checked(activity(owner), 404);
+  await checked(f.call(owner, '/restore', 'POST'));
+  await f.restart();
+
+  const replay = await checked(view(owner, open));
+  assert.deepEqual(replay.frame, { kind: 'round', status: 'unavailable', activity: null });
+  await checked(view(owner, { ...open, durationSeconds: 30 }), 409);
+  await checked(view(owner, { ...open, activity: { ...question, prompt: 'Question modifiée' } }), 409);
+  assert.deepEqual(await checked(activity(owner)), { activity: null });
+  const db = new DatabaseSync(f.database.path, { readOnly: true });
+  try {
+    const receipt = db.prepare('SELECT opening_hash AS fingerprint, quiz_started_by AS opener FROM discarded_board_activities WHERE board_id = ? AND id = ?')
+      .get(boardId, question.id);
+    assert.match(receipt.fingerprint, /^[a-f0-9]{64}$/u);
+    assert.equal(receipt.opener, owner.id);
+    assert.equal(db.prepare('SELECT duration_seconds AS duration FROM board_presentation_quiz_rounds WHERE board_id = ? AND activity_id = ?')
+      .get(boardId, question.id).duration, 15);
+    assert.deepEqual(db.prepare('SELECT 1 FROM board_activity_responses WHERE board_id = ? AND activity_id = ?').all(boardId, question.id), []);
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+  } finally { db.close(); }
 });

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { createStore } from '../../server/store.mjs';
@@ -172,4 +173,103 @@ test('a busy WebSocket room flushes before a REST snapshot and publishes in FIFO
     assert.equal((await sender.next(op('atomic-update'))).revision, 5);
     assert.deepEqual(known, ['before-rest', 'first-queued', 'second-queued', 'atomic-update']);
   } finally { t.mock.timers.reset(); }
+});
+
+test('timer coalesces committed edits and a new peer only receives revisions after its snapshot', { timeout: 15_000 }, async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const database = await temporaryDatabase();
+  const app = await startServer(database.path, { groupCanvasWrites: true, secureCookies: false });
+  const connections = [];
+  t.after(async () => {
+    await Promise.all(connections.map(connection => connection.close()));
+    await app.close();
+    await database.close();
+  });
+
+  const owner = await account(app.url, 'Propriétaire');
+  const created = await request(app.url, '/api/boards', { method: 'POST', cookie: owner.cookie, body: { name: 'FIFO à l’arrivée' } });
+  assert.equal(created.status, 201);
+  const boardId = created.data.board.id;
+  const path = '/api/boards/' + boardId;
+  const reader = await account(app.url, 'Lecteur');
+  const shared = await request(app.url, path + '/share', { method: 'POST', cookie: owner.cookie,
+    body: { email: reader.email, role: 'viewer' } });
+  assert.equal(shared.status, 200);
+  const addConnection = (actor = owner) => {
+    const connection = connectBoard(app.url, boardId, actor.cookie);
+    connections.push(connection);
+    return connection;
+  };
+  const writer = addConnection();
+  const { draftScope } = await writer.next(message => message.type === 'snapshot');
+  const send = operation => writer.send({ type: 'op', op: operation, draftScope });
+  const op = revision => message => message.type === 'op' && message.revision === revision;
+  send(create);
+  await writer.next(op(1));
+  const otherConnections = Array.from({ length: 23 }, addConnection);
+  await Promise.all(otherConnections.map(connection => connection.next(message => message.type === 'snapshot')));
+
+  function recordFrames(connection) {
+    const revisions = [];
+    connection.socket.on('message', raw => {
+      const message = JSON.parse(raw.toString());
+      if (message.type === 'op') revisions.push([message.revision]);
+      if (message.type === 'ops') revisions.push(message.operations.map(operation => operation.revision));
+    });
+    return revisions;
+  }
+  async function waitForInput() {
+    const pong = once(writer.socket, 'pong');
+    writer.socket.ping();
+    await pong;
+  }
+  async function commitPending() {
+    await waitForInput();
+    const snapshot = await request(app.url, path, { cookie: owner.cookie });
+    assert.equal(snapshot.status, 200);
+    return snapshot.data;
+  }
+
+  const writerFrames = recordFrames(writer);
+  send(update('before-joining-one', { x: 10 }));
+  assert.equal((await commitPending()).revision, 2);
+  send(update('before-joining-two', { x: 20 }));
+  const before = await commitPending();
+  assert.equal(before.revision, 3);
+  assert.equal(before.objects[0].x, 20);
+  await waitForInput();
+  assert.deepEqual(writerFrames, [], 'SQLite commits should wait in the publication queue until the next boundary.');
+
+  const newcomer = addConnection(reader);
+  const newcomerFrames = recordFrames(newcomer);
+  const snapshot = await newcomer.next(message => message.type === 'snapshot');
+  assert.equal(snapshot.revision, 3);
+  assert.equal(snapshot.objects[0].x, 20);
+  await writer.next(op(3));
+  assert.deepEqual(writerFrames, [[2, 3]], 'The existing peer receives the waiting revisions in a single frame.');
+
+  send(update('after-joining', { x: 30 }));
+  assert.equal((await commitPending()).revision, 4);
+  t.mock.timers.tick(12);
+  const received = await newcomer.next(op(4));
+  assert.equal(received.op.patch.x, 30);
+  assert.deepEqual(newcomerFrames, [[4]], 'The newcomer never receives the revisions already present in its snapshot.');
+
+  send(update('before-revocation', { x: 40 }));
+  assert.equal((await commitPending()).revision, 5);
+  const disconnected = once(newcomer.socket, 'close');
+  const revoked = await request(app.url, path + '/share?email=' + encodeURIComponent(reader.email), {
+    method: 'DELETE', cookie: owner.cookie,
+  });
+  assert.equal(revoked.status, 200);
+  assert.equal((await disconnected)[0], 1008);
+  await writer.next(op(5));
+  assert.deepEqual(newcomerFrames, [[4]], 'A queued revision must not be sent after loss of access.');
+
+  send(update('before-shutdown', { x: 50 }));
+  await waitForInput();
+  await app.close();
+  const persisted = new DatabaseSync(database.path, { readOnly: true });
+  try { assert.equal(persisted.prepare('SELECT revision FROM boards WHERE id = ?').get(boardId).revision, 6); }
+  finally { persisted.close(); }
 });

@@ -10,6 +10,7 @@ import type { SyncedTablePresentation, TableViewPresentation } from './table-sav
 type TableView = { text: string | null; columnFields: TableFieldState; adjustable: boolean; savedPresentation?: SyncedTablePresentation };
 type ViewDeadline = { deadline: number; wallDeadline: number };
 type TableSnapshot = { table: TableView; expires?: ViewDeadline };
+type TableNotice = { message: string; rejectedScope?: string };
 type Props = {
   boardId: string;
   accountId: string;
@@ -76,7 +77,7 @@ function SyncedTableContents({ boardId, accountId, objectId, projectionDeadline,
   const [presentationStatus, setPresentationStatus] = useState('');
   const [refresh, setRefresh] = useState(0);
   const [blockedScope, setBlockedScope] = useState<string>();
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<TableNotice>();
   const read = useRef<AbortController | undefined>(undefined);
   const write = useRef<AbortController | undefined>(undefined);
   const lease = useRef({ deadline: projectionDeadline, wallDeadline: projectionWallDeadline });
@@ -110,6 +111,7 @@ function SyncedTableContents({ boardId, accountId, objectId, projectionDeadline,
     setEditingGeneration(undefined);
     setSavingPresentation(false);
     setPresentationStatus('');
+    if (draftScope) setNotice(current => current?.rejectedScope && current.rejectedScope !== draftScope ? undefined : current);
     return () => {
       write.current?.abort();
       write.current = undefined;
@@ -156,7 +158,7 @@ function SyncedTableContents({ boardId, accountId, objectId, projectionDeadline,
 
   function changeMode(mode: boolean) {
     moveFocus.current = true;
-    setNotice('');
+    setNotice(undefined);
     setEditingGeneration(mode ? table?.columnFields.generation : undefined);
   }
 
@@ -175,7 +177,7 @@ function SyncedTableContents({ boardId, accountId, objectId, projectionDeadline,
     const controller = new AbortController();
     write.current = controller;
     read.current?.abort();
-    setNotice('');
+    setNotice(undefined);
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]);
     const input = { id: crypto.randomUUID(), draftScope, expectedText, expectedTableFields, text };
     const responseLease = observeResponseLease();
@@ -206,12 +208,13 @@ function SyncedTableContents({ boardId, accountId, objectId, projectionDeadline,
         setEditingGeneration(undefined);
         if (status === 401 || status === 404 || code === 'synced_copy_account_changed' || code === 'organization_sso_required') setTable(undefined);
         if (writeScopeRejected(status, code)) setBlockedScope(draftScope);
-        setNotice(code === 'organization_sso_required' ? 'Vérifiez votre identité d’organisation.'
+        const message = code === 'organization_sso_required' ? 'Vérifiez votre identité d’organisation.'
           : code === 'write_scope_changed' ? 'Rouvrez le tableau pour rétablir les droits d’édition.'
           : status === 401 || code === 'synced_copy_account_changed' ? 'Reconnectez-vous pour modifier la grille.'
           : status === 404 ? 'La grille d’origine est indisponible.'
           : code === 'object_locked' ? 'La grille ou sa copie est verrouillée.'
-          : 'Les droits d’édition de la grille ont changé.');
+          : 'Les droits d’édition de la grille ont changé.';
+        setNotice({ message, rejectedScope: code === 'write_scope_changed' ? draftScope : undefined });
         completion.reject();
         refreshProjection();
       } else if (status === 409) {
@@ -236,7 +239,7 @@ function SyncedTableContents({ boardId, accountId, objectId, projectionDeadline,
     const controller = new AbortController();
     write.current = controller;
     read.current?.abort();
-    setNotice('');
+    setNotice(undefined);
     setPresentationStatus('');
     setSavingPresentation(true);
     const { copyGeneration, sourceGeneration, tag: expectedTag } = current;
@@ -266,7 +269,10 @@ function SyncedTableContents({ boardId, accountId, objectId, projectionDeadline,
         if (status !== 403 || code !== 'write_scope_changed') setTable(undefined);
         refreshProjection();
       }
-      setNotice(failure instanceof Error ? failure.message : 'Disposition non confirmée.');
+      setNotice({
+        message: failure instanceof Error ? failure.message : 'Disposition non confirmée.',
+        rejectedScope: code === 'write_scope_changed' ? draftScope : undefined,
+      });
     } finally {
       if (write.current === controller) {
         write.current = undefined;
@@ -277,7 +283,7 @@ function SyncedTableContents({ boardId, accountId, objectId, projectionDeadline,
   }
 
   return <>
-    {notice && <p className="form-error" role="alert">{notice}</p>}
+    {notice?.message && <p className="form-error" role="alert">{notice.message}</p>}
     {table && presentationStatus && <p className="field-hint" role="status">{presentationStatus}</p>}
     {table ? <div ref={gridRegion}>
       {canEdit && !editActive && <button ref={editButton} className="button button-secondary" type="button" disabled={refreshing || savingPresentation}

@@ -1,6 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ActivityResults, OpenActivity, StartActivity, type Activity, type ActivityCommand } from './Activities';
+import { ActivityResults, OpenActivity, StartActivity, activityResponseExpired, observeActivityDeadline,
+  type Activity, type ActivityCommand, type StartActivityCommand } from './Activities';
 import { getApiError, type BoardObject } from './model';
+import './workshop.css';
 
 interface Score { rank: number; pseudonym: string; points: number }
 interface ScorePage { entries: Score[]; nextAfter: number | null; mine: Score | null }
@@ -9,7 +11,7 @@ type Round = { kind: 'round'; status: 'pending' | 'unavailable'; activity: null 
   | { kind: 'round'; status: 'open' | 'closed'; activity: Activity; consent: 'joined' | 'available' | 'locked' };
 interface Snapshot { run: Run | null; frame: Round | { kind: 'results'; results: ScorePage | null } | null }
 type Command = { action: 'create'; id: string; frames: string[]; finalFrame: string }
-  | { action: 'open'; id: string; activity: ActivityCommand }
+  | { action: 'open'; id: string; activity: StartActivityCommand; durationSeconds?: number }
   | { action: 'join' | 'publish' | 'abandon'; id: string };
 export interface PresentationQuizProps {
   boardId: string;
@@ -38,6 +40,29 @@ async function request(path: string, accountId: string, signal: AbortSignal, bod
 
 const denied = (error: unknown) => error instanceof QuizRequestError && [401, 403, 404].includes(error.status);
 const numberFormat = new Intl.NumberFormat('fr-FR');
+
+function observeRound(next: Snapshot, receivedAt: number, previous?: Snapshot): Snapshot {
+  const { frame } = next;
+  if (frame?.kind !== 'round' || !frame.activity) return next;
+  const previousActivity = previous?.frame?.kind === 'round' ? previous.frame.activity : null;
+  return { ...next, frame: { ...frame, activity: observeActivityDeadline(frame.activity, receivedAt, previousActivity) } };
+}
+
+function QuizEnrollment({ available, expired, busy, join }: {
+  available: boolean; expired: boolean; busy: boolean; join: (control: HTMLButtonElement) => void;
+}) {
+  const [focused, setFocused] = useState(false);
+  useLayoutEffect(() => {
+    if (!available && !expired) setFocused(false);
+  }, [available, expired]);
+  if (!available && !(expired && focused)) return null;
+  return <div className="presentation-quiz-consent">
+    {!expired && <p>Pour figurer au classement sous un pseudonyme, inscrivez-vous avant votre première réponse. Vous pouvez aussi répondre sans vous inscrire.</p>}
+    <button type="button" className="button button-secondary" aria-disabled={busy || expired || !available}
+      onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+      onClick={event => { if (available && !busy && !expired) join(event.currentTarget); }}>Participer au classement</button>
+  </div>;
+}
 
 function Configure({ frames, busy, save, cancel }: { frames: BoardObject[]; busy: boolean;
   save: (command: Command) => Promise<boolean>; cancel: () => void;
@@ -134,7 +159,8 @@ export default function PresentationQuiz({ boardId, accountId, presentationId, f
       current.reading = reader;
       void request(path, accountId, AbortSignal.any([reader.signal, current.abort.signal])).then(value => {
         if (reader.signal.aborted || current.abort.signal.aborted) return;
-        setSnapshot(value as Snapshot);
+        const receivedAt = performance.now();
+        setSnapshot(previous => observeRound(value as Snapshot, receivedAt, previous));
       }).catch(failure => {
         if (reader.signal.aborted || current.abort.signal.aborted) return;
         if (denied(failure) || (failure instanceof QuizRequestError && failure.status === 409)) {
@@ -199,7 +225,10 @@ export default function PresentationQuiz({ boardId, accountId, presentationId, f
     try {
       const value = await request(activity ? `${api}/activities` : path, accountId, current.abort.signal, command);
       if (current.abort.signal.aborted) return false;
-      if (!activity) setSnapshot(value as Snapshot);
+      if (!activity) {
+        const receivedAt = performance.now();
+        setSnapshot(previous => observeRound(value as Snapshot, receivedAt, previous));
+      }
       return true;
     } catch (failure) {
       if (current.abort.signal.aborted) return false;
@@ -268,19 +297,17 @@ export default function PresentationQuiz({ boardId, accountId, presentationId, f
       {moderator && snapshot && !run && !canConfigure && <p className="workshop-muted">La présentation doit inclure au moins trois cadres racines.</p>}
       {run?.status === 'draft' && frame?.kind === 'round' && frame.status === 'pending'
         && (moderator ? opening ? <StartActivity quizOnly busy={busy} cancel={finishOpening} finish={finishOpening}
-          write={activity => mutate({ action: 'open', id: run.id, activity })}/>
+          write={(activity, durationSeconds) => mutate({ action: 'open', id: run.id, activity, durationSeconds })}/>
           : <button type="button" className="button button-primary" disabled={busy} onClick={() => setOpening(true)}>Ouvrir le quiz de ce cadre</button>
           : <p className="workshop-muted">En attente de l’ouverture du quiz.</p>)}
       {frame?.kind === 'round' && frame.status === 'unavailable' && <p className="workshop-muted">La manche de ce cadre est indisponible.</p>}
-      {frame?.kind === 'round' && frame.status === 'open' && run && <>
-        {frame.consent === 'available' && <div className="presentation-quiz-consent">
-          <p>Pour figurer au classement sous un pseudonyme, inscrivez-vous avant votre première réponse. Vous pouvez aussi répondre sans vous inscrire.</p>
-          <button type="button" className="button button-secondary" aria-disabled={busy}
-            onClick={event => { if (!busy) void join(run.id, event.currentTarget); }}>Participer au classement</button>
-        </div>}
-        {frame.consent === 'joined' && <p className="workshop-muted">Vous participez au classement sous un pseudonyme.</p>}
-        <OpenActivity key={frame.activity.id} activity={frame.activity} facilitator={moderator} busy={busy} write={command => mutate(command, true)}/>
-      </>}
+      {frame?.kind === 'round' && frame.status === 'open' && run &&
+        <OpenActivity key={frame.activity.id} activity={frame.activity} facilitator={moderator} busy={busy} write={command => mutate(command, true)}
+          renderBeforeAnswer={expired => frame.consent === 'joined'
+            ? <p className="workshop-muted">Vous participez au classement sous un pseudonyme.</p>
+            : <QuizEnrollment available={frame.consent === 'available'} expired={expired} busy={busy} join={control => {
+              if (!activityResponseExpired(frame.activity)) void join(run.id, control);
+            }}/>}/>}
       {frame?.kind === 'round' && frame.status === 'closed' && frame.activity.results && <ActivityResults activity={frame.activity} results={frame.activity.results}/>}
       {frame?.kind === 'results' && !frame.results && run && <>
         <p className="workshop-muted">Le classement sera visible après sa publication.</p>
