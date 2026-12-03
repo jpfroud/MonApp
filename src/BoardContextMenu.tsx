@@ -9,9 +9,10 @@ export type BoardContextAction = {
   danger?: boolean;
 };
 
-export default function BoardContextMenu({ x, y, label, actions, close }: {
-  x: number;
-  y: number;
+type BoardContextMenuPosition = { x: number; y: number; anchor?: undefined }
+  | { anchor: HTMLButtonElement; x?: undefined; y?: undefined };
+
+export default function BoardContextMenu({ x, y, anchor, label, actions, close }: BoardContextMenuPosition & {
   label: string;
   actions: BoardContextAction[];
   close: (restoreFocus: boolean) => void;
@@ -24,16 +25,19 @@ export default function BoardContextMenu({ x, y, label, actions, close }: {
     if (!element) return;
     const margin = 8;
     const bounds = element.getBoundingClientRect();
-    element.style.left = `${Math.max(margin, Math.min(x, window.innerWidth - bounds.width - margin))}px`;
-    element.style.top = `${Math.max(margin, Math.min(y, window.innerHeight - bounds.height - margin))}px`;
+    const trigger = anchor?.getBoundingClientRect();
+    const left = trigger ? trigger.left + (trigger.width - bounds.width) / 2 : x ?? margin;
+    const top = trigger ? trigger.top - bounds.height - margin : y ?? margin;
+    element.style.left = `${Math.max(margin, Math.min(left, window.innerWidth - bounds.width - margin))}px`;
+    element.style.top = `${Math.max(margin, Math.min(top, window.innerHeight - bounds.height - margin))}px`;
     if (!element.contains(document.activeElement)) {
       element.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
     }
-  }, [x, y, label, actionLabels]);
+  }, [x, y, anchor, label, actionLabels]);
 
   useEffect(() => {
     const dismissOutside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !menu.current?.contains(event.target)) close(false);
+      if (event.target instanceof Node && !menu.current?.contains(event.target) && !anchor?.contains(event.target)) close(false);
     };
     const dismissOnResize = () => close(true);
     document.addEventListener('pointerdown', dismissOutside, true);
@@ -42,7 +46,7 @@ export default function BoardContextMenu({ x, y, label, actions, close }: {
       document.removeEventListener('pointerdown', dismissOutside, true);
       window.removeEventListener('resize', dismissOnResize);
     };
-  }, [close]);
+  }, [anchor, close]);
 
   function navigate(event: KeyboardEvent<HTMLDivElement>) {
     event.stopPropagation();
@@ -70,7 +74,8 @@ export default function BoardContextMenu({ x, y, label, actions, close }: {
 
   return createPortal(<div className="board-context-menu" ref={menu} role="menu" aria-label={label}
     onKeyDown={navigate} onBlur={event => {
-      if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) close(false);
+      if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)
+        && !anchor?.contains(event.relatedTarget)) close(false);
     }} onContextMenu={event => event.preventDefault()}>
     {actions.map(action => <button key={action.label} type="button" role="menuitem" tabIndex={-1}
       className={action.danger ? 'board-context-menu__danger' : undefined}

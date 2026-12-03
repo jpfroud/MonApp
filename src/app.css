@@ -298,6 +298,11 @@ a { color: inherit; }
 .tool-dock .icon-button:hover:not(:disabled) { background: #384c5c; color: #e9f9fa; }
 .tool-dock .icon-button.is-active, .tool-dock .icon-button.is-active:hover:not(:disabled) { background: #abf1ec; color: #174b50; }
 .tool-dock .icon-button:focus-visible { outline-color: #a5f5ee; }
+.tool-dock .dock-add span { display: none; }
+@media (min-width: 1200px) {
+  .tool-dock .dock-add { display: inline-flex; align-items: center; gap: 5px; width: auto; padding-inline: 8px; }
+  .tool-dock .dock-add span { display: inline; }
+}
 .dock-item, .dock-separator { display: flex; align-items: center; }
 .dock-separator::before { content: ''; width: 1px; height: 18px; margin: 0 4px 0 1px; background: #56708075; }
 .tool-dock .shape-picker-button { width: 24px; margin-left: -3px; }

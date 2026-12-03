@@ -4,7 +4,8 @@ import { grantByApi, registerByApi } from './support.mjs';
 
 const paletteName = 'Composants de maquette';
 const button = (view, name) => view.getByRole('button', { name, exact: true });
-const paletteButton = view => button(view.getByRole('toolbar', { name: 'Outils de tableau', exact: true }), paletteName);
+const addButton = view => button(view.getByRole('toolbar', { name: 'Outils de tableau', exact: true }), 'Ajouter');
+const paletteItem = view => view.getByRole('menu', { name: 'Ajouter', exact: true }).getByRole('menuitem', { name: paletteName, exact: true });
 const palette = view => view.getByRole('dialog', { name: paletteName, exact: true });
 const properties = view => view.getByRole('complementary', { name: 'Propriétés', exact: true });
 const player = view => view.getByRole('dialog', { name: 'Prototype du tableau', exact: true })
@@ -39,7 +40,8 @@ function addedObjects(before, after) {
 }
 
 async function chooseComponent(view, name) {
-  await paletteButton(view).click();
+  await addButton(view).click();
+  await paletteItem(view).click();
   await button(palette(view), name).click();
   await expect(palette(view)).toHaveCount(0);
 }
@@ -81,10 +83,11 @@ test('wireframe components are native and a grouped insertion undoes together be
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await Promise.all([page.goto(url), reader.goto(url)]);
     for (const view of [page, reader]) await expect(view.locator('#connection-status')).toContainText('En direct');
-    await expect(paletteButton(reader)).toHaveCount(0);
+    await expect(addButton(reader)).toHaveCount(0);
 
     const before = await snapshot(reader, board.id);
-    await paletteButton(page).press('Enter');
+    await addButton(page).press('Enter');
+    await paletteItem(page).press('Enter');
     const screens = palette(page).getByRole('group', { name: 'Écrans', exact: true });
     await expect(button(screens, 'Écran de téléphone')).toBeVisible();
     const components = palette(page).getByRole('group', { name: 'Composants', exact: true });
@@ -93,6 +96,7 @@ test('wireframe components are native and a grouped insertion undoes together be
     expect(await snapshot(reader, board.id)).toEqual(before);
     await button(screens, 'Écran de téléphone').press('Enter');
     await expect(palette(page)).toHaveCount(0);
+    await expect(page.getByTestId('board-canvas')).toBeFocused();
     await expect.poll(async () => (await snapshot(reader, board.id)).revision).toBe(before.revision + 1);
     const withPhone = await snapshot(reader, board.id);
     const [phone] = addedObjects(before, withPhone);
@@ -206,7 +210,8 @@ test('a restricted workshop frame refuses an oversized wireframe and accepts the
     await expect(editor.getByText('Navigation limitée au cadre du groupe.', { exact: true })).toBeVisible();
 
     const before = await snapshot(page, board.id);
-    await paletteButton(editor).click();
+    await addButton(editor).click();
+    await paletteItem(editor).click();
     const chooser = palette(editor);
     await button(chooser, 'Écran d’ordinateur').press('Enter');
     await expect(editor.getByText('Choisissez un composant qui tient dans le cadre d’atelier.', { exact: true })).toBeVisible();

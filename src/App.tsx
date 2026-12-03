@@ -1377,6 +1377,7 @@ const moreTools: Array<{ id: Tool; icon: IconName; label: string; shortcut?: str
   { id: 'laser', icon: 'laser', label: 'Pointeur laser' },
 ];
 const commandTools = [...tools, ...moreTools];
+const dockAddTools = moreTools.filter(item => item.id === 'card' || item.id === 'table' || item.id === 'document');
 
 const objectLabels: Record<BoardObject['type'], string> = {
   sticky: 'Note', rect: 'Rectangle', ellipse: 'Ellipse', text: 'Texte', pen: 'Tracé', line: 'Ligne', arrow: 'Flèche', frame: 'Cadre', image: 'Image', connector: 'Connecteur', card: 'Carte', table: 'Grille', code: 'Bloc de code', document: 'Document', chart: 'Graphique', video: 'Vidéo',
@@ -1998,6 +1999,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [boardDiagramBusy, setBoardDiagramBusy] = useState(false);
   const boardDiagramOrigin = useRef<HTMLElement | null>(null);
   const wireframeTrigger = useRef<HTMLButtonElement | null>(null);
+  const [addMenuAnchor, setAddMenuAnchor] = useState<HTMLButtonElement | null>(null);
   const [wireframeError, setWireframeError] = useState('');
   const [noteClusterModule, noteClusterLoadError] = useBoardModule(dialog === 'note-cluster', loadNoteCluster);
   const NoteClusterDialog = noteClusterModule?.default;
@@ -4623,6 +4625,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setTool('select');
     setCameraCommand(current => ({ action: screen ? 'focus' : 'center', bounds, token: (current?.token ?? 0) + 1 }));
     setDialog(null);
+    if (wireframeTrigger.current) requestAnimationFrame(focusBoardSurface);
   }
 
   async function createStickyBatch(submission: StickyBatchSubmission) {
@@ -6137,6 +6140,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   const contextMenuEnabled = contentReady && !accessLost && !loggingOut && !dialog && !presenting && !sharedCanvas && !coverPicking && !prototypeLink;
   const contextWriteSession = useRef<symbol | undefined>(undefined);
+  const addMenuEnabled = canEdit && !dialog && !presenting && !coverPicking && !prototypeLink;
+  const closeAddMenu = useCallback((restoreFocus: boolean) => {
+    setAddMenuAnchor(null);
+    if (restoreFocus) addMenuAnchor?.focus({ preventScroll: true });
+  }, [addMenuAnchor]);
   const closeBoardContext = useCallback((restoreFocus: boolean) => {
     setBoardContext(null);
     if (restoreFocus) canvasArea.current?.querySelector<HTMLCanvasElement>('[data-testid="board-canvas"]')?.focus({ preventScroll: true });
@@ -6145,6 +6153,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   useEffect(() => {
     if (!contextMenuEnabled) closeBoardContext(false);
   }, [contextMenuEnabled, closeBoardContext]);
+  useEffect(() => {
+    if (!addMenuEnabled) setAddMenuAnchor(null);
+  }, [addMenuEnabled]);
 
   useLayoutEffect(() => {
     contextWriteSession.current = contextMenuEnabled && canEdit ? Symbol() : undefined;
@@ -6159,7 +6170,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       onSelection(group ? canvasObjects.filter(candidate => candidate.groupId === group).map(candidate => candidate.id) : [object.id]);
     }
     setMenu(false);
+    setAddMenuAnchor(null);
     setBoardContext(request);
+  }
+
+  function openWireframe(anchor: HTMLButtonElement | null = null) {
+    wireframeTrigger.current = anchor;
+    setWireframeError('');
+    setDialog('wireframe');
   }
 
   async function copyBoardContext() {
@@ -6516,8 +6534,24 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
                 <Icon name="chevron"/>
               </button>}
             </span>)}
-            {canEdit && !presenting && <span className="dock-item"><IconButton icon="frame" label="Composants de maquette"
-              onClick={event => { wireframeTrigger.current = event.currentTarget; setWireframeError(''); setDialog('wireframe'); }}/></span>}
+            {canEdit && !presenting && <span className="dock-item">
+              <button type="button" className={`icon-button dock-add${addMenuAnchor ? ' is-active' : ''}`}
+                title="Ajouter" aria-label="Ajouter" aria-haspopup="menu" aria-expanded={Boolean(addMenuEnabled && addMenuAnchor)}
+                disabled={!addMenuEnabled} onClick={event => {
+                  const anchor = event.currentTarget;
+                  setMenu(false);
+                  setBoardContext(null);
+                  setAddMenuAnchor(current => current ? null : anchor);
+                }}><Icon name="plus"/><span>Ajouter</span></button>
+              {addMenuAnchor && addMenuEnabled && <BoardContextMenu label="Ajouter" anchor={addMenuAnchor}
+                close={closeAddMenu} actions={[
+                  ...dockAddTools.map(item => ({ label: item.label, icon: <Icon name={item.icon} size={16}/>, run: () => {
+                    setTool(item.id);
+                    focusBoardSurface();
+                  } })),
+                  { label: 'Composants de maquette', icon: <Icon name="frame" size={16}/>, run: () => openWireframe(addMenuAnchor) },
+                ]}/>}
+            </span>}
             <span className="dock-separator"><IconButton icon="comment" label="Ouvrir les commentaires" active={panel === 'comments'} onClick={() => togglePanel('comments')}/></span>
             <span className="dock-item"><IconButton icon="search" label="Palette de commandes (Ctrl+K)" onClick={() => setDialog('commands')}/></span>
           </div>
@@ -7130,7 +7164,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       ...(canEdit ? [{ icon: 'rectangle' as const, label: 'Choisir une forme', action: () => setDialog('shapes') }] : []),
       ...(canEdit && !presenting ? [
         { icon: 'note' as const, label: 'Ajouter des notes en série', action: () => setDialog('sticky-batch') },
-        { icon: 'frame' as const, label: 'Composants de maquette', action: () => { wireframeTrigger.current = null; setWireframeError(''); setDialog('wireframe'); } },
+        { icon: 'frame' as const, label: 'Composants de maquette', action: () => openWireframe() },
       ] : []),
       ...(canInsertDiagram ? [
         { icon: 'connector' as const, label: 'Insérer un diagramme Mermaid', action: () => {
