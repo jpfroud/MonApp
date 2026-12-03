@@ -8,6 +8,8 @@ Sur `d94b3b0`, 48 parcours passent sur Chromium, Firefox et WebKit. Ils couvrent
 
 Le conteneur Linux amd64 de `d94b3b0` passe les contrôles de démarrage, HTTPS et WebSocket, UID non privilégiés, restauration et arrêt forcé. Le modèle OpenShift produit une Route, un Service, un Deployment et un PVC en rendu local. L’admission du cluster partagé conserve sa propre qualification. [Reçu du conteneur](../../.local/paquet-canevif/run-3cf8af1386fd/RECU-IMAGE-CANEVIF.json) · [Rendu OpenShift](../../.local/paquet-canevif/run-3cf8af1386fd/openshift-local.json)
 
+Le manifeste Linux `d94b3b0` passe aussi sous Kind v1.33.7 avec admission Restricted. Les deux pods successifs diffèrent par leur UID et gardent le même PVC. Les définitions, les sessions et les droits sont relus avant une deuxième écriture WebSocket. La preuve concerne Kubernetes local. [Reçu du cluster de recette](../../.local/recette-kind-d94b/RECU-KIND-D94B.json)
+
 Les 24 régressions navigateur de cadres, de versions et de récupération passent. Le retour Linux de `d94b3b0` vers `1c84572` vérifie la sauvegarde, le redémarrage, la conservation des droits, la copie de version et l’édition ordinaire. Le prédécesseur refuse l’entrée enrichie par import JSON ou collage natif. Il refuse aussi le rétablissement individuel d’une case effacée. Le candidat retrouve et rétablit la définition sur la même copie. Le collage natif a utilisé Chromium Linux avec un presse-papiers indépendant. [Régressions](../../.local/recette-prototype-controles/fusion/cadres-versions-d94b3b0.log) · [Retour sur volume](../../.local/recette-prototype-controles/retour-volume.json) · [Collage natif](../../.local/recette-prototype-controles/retour-format-navigateur.json)
 
 ## Classement invité de quiz à barème fixe
