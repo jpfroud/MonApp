@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { connectorStepAnchor, connectorStepReason } from '../server/connector-step-layout.mjs';
 import { normalizeTableFieldArchive, normalizeTableFieldState, portableTableFields,
   type PortableTableFieldArchive, type TableFieldState } from '../server/table-field-data.mjs';
@@ -208,16 +208,17 @@ function Avatar({ name, color, small = false }: { name: string; color?: string; 
   return <span className={`avatar${small ? ' avatar-small' : ''}`} style={color ? { '--avatar-color': color } as CSSProperties : undefined} title={name} aria-label={name}>{initials}</span>;
 }
 
-function Dialog({ title, icon, onClose, dismissible = true, restoreFocus, wide = false, children }: { title: string; icon?: IconName; onClose: () => void; dismissible?: boolean; restoreFocus?: HTMLElement | null; wide?: boolean; children: ReactNode }) {
+function Dialog({ title, icon, onClose, dismissible = true, restoreFocus, initialFocus, wide = false, children }: { title: string; icon?: IconName; onClose: () => void; dismissible?: boolean; restoreFocus?: HTMLElement | null; initialFocus?: RefObject<HTMLElement | null>; wide?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const dialog = ref.current;
     dialog?.showModal();
+    initialFocus?.current?.focus({ preventScroll: true });
     return () => {
       if (dialog?.open) dialog.close();
       if (restoreFocus?.isConnected) restoreFocus.focus({ preventScroll: true });
     };
-  }, [restoreFocus]);
+  }, [initialFocus, restoreFocus]);
   return <dialog className={`dialog${wide ? ' dialog-wide' : ''}`} ref={ref} aria-labelledby="active-dialog-title" onCancel={event => { event.preventDefault(); if (dismissible) onClose(); }} onClick={event => { if (dismissible && event.target === event.currentTarget) onClose(); }}>
     <div className="dialog-content">
       <div className="dialog-heading"><div>{icon && <span className="dialog-icon"><Icon name={icon}/></span>}<h2 id="active-dialog-title">{title}</h2></div><IconButton icon="close" label="Fermer" disabled={!dismissible} onClick={onClose}/></div>
@@ -8002,6 +8003,7 @@ function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, close }: {
 }
 
 function CommandDialog({ close, items }: { close: () => void; items: Array<{ icon: IconName; label: string; action: () => void }> }) {
+  const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const queryKey = foldSearch(query.trim());
@@ -8010,8 +8012,8 @@ function CommandDialog({ close, items }: { close: () => void; items: Array<{ ico
     const item = results[index];
     if (item) { close(); item.action(); }
   }
-  return <Dialog title="Palette de commandes" icon="search" onClose={close}>
-    <label className="panel-search"><Icon name="search" size={16}/><input type="search" aria-label="Rechercher une commande" autoFocus placeholder="Rechercher une commande" value={query} onChange={event => { setQuery(event.target.value); setSelectedIndex(0); }} onKeyDown={event => {
+  return <Dialog title="Palette de commandes" icon="search" onClose={close} initialFocus={search}>
+    <label className="panel-search"><Icon name="search" size={16}/><input ref={search} type="search" aria-label="Rechercher une commande" placeholder="Rechercher une commande" value={query} onChange={event => { setQuery(event.target.value); setSelectedIndex(0); }} onKeyDown={event => {
       if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && results.length) {
         event.preventDefault();
         const next = (selectedIndex + (event.key === 'ArrowDown' ? 1 : -1) + results.length) % results.length;
