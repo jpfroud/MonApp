@@ -2118,6 +2118,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setDialog(current => current === 'synced-marker' || current === 'synced-navigation' ? null : current);
   }, []);
   const [prototypeStart, setPrototypeStart] = useState(linkedPrototypeId ?? undefined);
+  const [prototypeOpening, setPrototypeOpening] = useState(0);
   const prototypeScene = scene.prototype ?? emptyPrototypeScene;
   const prototypeProjection = useRef(emptyPrototypeScene);
   const prototypePublicationPending = useRef(false);
@@ -2137,6 +2138,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     viewedPrototypeLink.current = linkedPrototypeId;
     if (linkedPrototypeId) {
       setPrototypeStart(linkedPrototypeId);
+      if (previous !== linkedPrototypeId) setPrototypeOpening(opening => opening + 1);
       setDialog('prototype');
     } else if (previous) setDialog(current => current === 'prototype' ? null : current);
   }, [linkedPrototypeId]);
@@ -7085,7 +7087,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         : <p className="muted" role={attachmentsLoadError ? 'alert' : 'status'}>{attachmentsLoadError ? 'Les fichiers n’ont pas pu être chargés.' : 'Chargement des fichiers…'}</p>}
     </Dialog>}
     {dialog === 'prototype' && !loggingOut && <Dialog title="Prototype du tableau" icon="play" wide restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
-      {contentReady && PrototypePlayer ? <PrototypePlayer key={`${prototypeStart ?? ''}:${prototypeScene.epoch}`}
+      {contentReady && PrototypePlayer ? <PrototypePlayer key={`${prototypeStart ?? ''}:${prototypeOpening}:${prototypeScene.epoch}`}
         objects={objects} initialFrameId={prototypeStart} incarnations={prototypeScene.incarnations}
         renderPage={canvasModule.renderBoardPage} sameRaster={canvasModule.sameBoardPageRaster}
         close={() => setDialog(null)} onShare={async frameId => {

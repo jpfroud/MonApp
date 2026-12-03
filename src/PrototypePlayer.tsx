@@ -9,7 +9,8 @@ type RenderPage = (objects: BoardObject[], area: FrameArea) => Promise<{ image: 
 type SameRaster = (before: readonly BoardObject[], after: readonly BoardObject[], area: FrameArea) => boolean;
 type Props = { objects: BoardObject[]; initialFrameId?: string; incarnations: ReadonlyMap<string, number>;
   renderPage: RenderPage; sameRaster: SameRaster; close: () => void; onShare?: (frameId: string) => Promise<void> };
-type Navigation = { id?: string; history: string[]; visit: number };
+type ScreenVisit = { id: string; incarnation: number };
+type Navigation = { id?: string; history: ScreenVisit[]; visit: number };
 type RenderJob = { viewport: string; objects: BoardObject[]; frame: BoardObject; renderPage: RenderPage; interactions: PrototypeSceneInteraction[] };
 type Preview = { viewport: string; url: string; width: number; height: number; interactions: PrototypeSceneInteraction[] };
 type RenderQueue = { viewport: string | null; timer: number | null; requested: RenderJob | null;
@@ -163,7 +164,8 @@ export default function PrototypePlayer({ objects, initialFrameId, incarnations,
   const { preview, candidate, prepare, discard, failed, clearError } = usePrototypePreview(job, sameRaster);
   const raster = preview ?? candidate;
   const interactions = useMemo(() => preview ? currentPrototypeInteractions(preview.interactions, projected) : [], [preview, projected]);
-  const previous = navigation.history.filter(id => screens.has(id));
+  const previous = useMemo(() => navigation.history.filter(({ id, incarnation }) =>
+    screens.has(id) && (incarnations.get(id) ?? 0) === incarnation), [navigation.history, screens, incarnations]);
   const next = selected && frames[selected.index + 1];
   const selectorId = useId();
   const screenName = useId();
@@ -179,9 +181,9 @@ export default function PrototypePlayer({ objects, initialFrameId, incarnations,
 
   useLayoutEffect(() => {
     if (navigation.id && !screens.has(navigation.id)) {
-      setNavigation(current => ({ ...current, id: start?.id, history: current.history.filter(id => screens.has(id)) }));
+      setNavigation(current => ({ ...current, id: start?.id, history: previous }));
     }
-  }, [navigation.id, screens, start?.id]);
+  }, [navigation.id, previous, screens, start?.id]);
 
   useLayoutEffect(() => {
     setChecked(current => {
@@ -198,20 +200,21 @@ export default function PrototypePlayer({ objects, initialFrameId, incarnations,
   function open(id: string, focus: boolean) {
     if (!frame || frame.id === id || !screens.has(id)) return;
     focusScreen.current = focus;
-    setNavigation(current => ({ id, visit: current.visit + 1, history: [...previous, frame.id].slice(-historyLimit) }));
+    const visit = { id: frame.id, incarnation: incarnations.get(frame.id) ?? 0 };
+    setNavigation(current => ({ id, visit: current.visit + 1, history: [...previous, visit].slice(-historyLimit) }));
   }
 
   function goBack() {
     const former = previous.at(-1);
     if (!former) return;
     focusScreen.current = true;
-    setNavigation(current => ({ id: former, visit: current.visit + 1, history: previous.slice(0, -1) }));
+    setNavigation(current => ({ id: former.id, visit: current.visit + 1, history: previous.slice(0, -1) }));
   }
 
   function restart() {
     if (!start) return;
     setChecked(current => current.size ? new Map() : current);
-    if (start.id === frame?.id && !previous.length) return;
+    if (start.id === frame?.id && !navigation.history.length) return;
     focusScreen.current = true;
     setNavigation(current => ({ id: start.id, history: [], visit: current.visit + 1 }));
   }

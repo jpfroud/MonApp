@@ -192,6 +192,227 @@ test('a reader can toggle an authored checkbox in place using keyboard, click an
   } finally { await context.close(); }
 });
 
+test('prototype readings isolate choices and a copied screen link starts a new reading', async ({ page, browser, baseURL }) => {
+  const [contextA, contextB] = await Promise.all([browser.newContext({ baseURL }), browser.newContext({ baseURL })]);
+  let writer;
+  try {
+    await contextA.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+        async writeText(value) { window.copiedPrototypeLink = value; },
+      } });
+    });
+    const [readerA, readerB] = await Promise.all([contextA.newPage(), contextB.newPage()]);
+    const [, emailA, emailB] = await Promise.all([
+      registerByApi(page, 'Propriétaire de la maquette'),
+      registerByApi(readerA, 'Premier lecteur'),
+      registerByApi(readerB, 'Deuxième lecteur'),
+    ]);
+    const first = { id: randomUUID(), type: 'frame', x: 0, y: 0, w: 400, h: 220, text: 'Préférences' };
+    const second = { ...first, id: randomUUID(), x: 500, text: 'Confirmation' };
+    const preference = { id: randomUUID(), type: 'rect', x: 50, y: 60, w: 175, h: 60,
+      text: 'Recevoir un rappel', prototypeControl: 'checkbox', frameParentId: first.id };
+    const confirmation = { ...preference, id: randomUUID(), x: 550, text: 'Valider le récapitulatif', frameParentId: second.id };
+    const imported = await page.request.post('/api/boards/import', {
+      data: { name: 'Lectures indépendantes', objects: [first, second, preference, confirmation] },
+    });
+    expect(imported.status()).toBe(201);
+    const { board } = await imported.json();
+    await grantByApi(page, board.id, emailA, 'viewer');
+    await grantByApi(page, board.id, emailB, 'viewer');
+    const path = `/api/boards/${board.id}`;
+    const location = `/?board=${board.id}`;
+    const snapshotRevisions = [];
+    let activeSocket;
+    let pausedSocket;
+    let pauseReconnect = false;
+    function connectReader(socket) {
+      activeSocket = socket;
+      const upstream = socket.connectToServer();
+      upstream.onMessage(message => {
+        const event = JSON.parse(String(message));
+        if (event.type === 'snapshot') snapshotRevisions.push(event.revision);
+        socket.send(message);
+      });
+    }
+    await readerB.routeWebSocket(url => url.pathname === `${path}/live`, socket => {
+      if (pauseReconnect) pausedSocket = socket;
+      else connectReader(socket);
+    });
+    const writes = [];
+    for (const reader of [readerA, readerB]) {
+      reader.on('websocket', socket => {
+        if (new URL(socket.url()).pathname !== `${path}/live`) return;
+        socket.on('framesent', ({ payload }) => {
+          const { type } = JSON.parse(String(payload));
+          if (type === 'op' || type?.startsWith('op-batch')) writes.push(type);
+        });
+      });
+      reader.on('request', request => {
+        if (new URL(request.url()).pathname.startsWith(path) && !['GET', 'HEAD'].includes(request.method())) {
+          writes.push(request.method());
+        }
+      });
+    }
+    async function ownerState() {
+      const history = await page.request.get(`${path}/history`);
+      expect(history.status()).toBe(200);
+      return { ...(await snapshot(page, board.id)), history: (await history.json()).history };
+    }
+    const checkbox = (view, name) => screen(view).getByRole('checkbox', { name, exact: true });
+    const viewA = player(readerA);
+    const viewB = player(readerB);
+    const baseline = await ownerState();
+    await Promise.all([readerA.goto(`${location}#object=${first.id}`), readerB.goto(`${location}#prototype=${first.id}`)]);
+    await button(readerA, 'Options du tableau').click();
+    await showBoardOptionsGroup(readerA, 'Vues et présentation');
+    await button(readerA, 'Prévisualiser le prototype').click();
+    await Promise.all([actualScreen(viewA, first), actualScreen(viewB, first)]);
+    await checkbox(viewA, preference.text).press('Space');
+    await expect(checkbox(viewA, preference.text)).toBeChecked();
+    await expect(checkbox(viewB, preference.text)).not.toBeChecked();
+    await Promise.all([viewA, viewB].map(async view => {
+      await button(view, 'Écran suivant').click();
+      await actualScreen(view, second);
+    }));
+    await checkbox(viewB, confirmation.text).click();
+    await expect(checkbox(viewA, confirmation.text)).not.toBeChecked();
+    await expect(checkbox(viewB, confirmation.text)).toBeChecked();
+    await button(viewA, 'Copier le lien de cet écran').click();
+    await expect(viewA.getByText('Lien copié.', { exact: true })).toBeVisible();
+    const sharedSecond = new URL(await readerA.evaluate(() => window.copiedPrototypeLink));
+    expect([...sharedSecond.searchParams]).toEqual([['board', board.id]]);
+    expect([...new URLSearchParams(sharedSecond.hash.slice(1))]).toEqual([['prototype', second.id]]);
+    await Promise.all([viewA, viewB].map(async view => {
+      await button(view, 'Écran précédent').click();
+      await actualScreen(view, first);
+    }));
+    await expect(checkbox(viewA, preference.text)).toBeChecked();
+    await expect(checkbox(viewB, preference.text)).not.toBeChecked();
+
+    await button(viewA, 'Copier le lien de cet écran').click();
+    await expect(viewA.getByText('Lien copié.', { exact: true })).toBeVisible();
+    const sharedFirst = new URL(await readerA.evaluate(() => window.copiedPrototypeLink));
+    expect(sharedFirst.hash).toBe(`#prototype=${first.id}`);
+    await readerA.evaluate(hash => { window.location.hash = hash; }, sharedFirst.hash);
+    await expect(readerA).toHaveURL(sharedFirst.href);
+    await actualScreen(viewA, first);
+    await expect(checkbox(viewA, preference.text)).not.toBeChecked();
+    await expect(button(viewA, 'Écran précédent')).toBeDisabled();
+
+    await readerB.goto(sharedSecond.href);
+    await actualScreen(viewB, second);
+    await expect(checkbox(viewB, confirmation.text)).not.toBeChecked();
+    await checkbox(viewB, confirmation.text).click();
+    await readerB.reload();
+    await actualScreen(viewB, second);
+    await expect(checkbox(viewB, confirmation.text)).not.toBeChecked();
+    await checkbox(viewB, confirmation.text).click();
+    await button(viewB, 'Recommencer le prototype').click();
+    await expect(checkbox(viewB, confirmation.text)).not.toBeChecked();
+    expect(await ownerState()).toEqual(baseline);
+
+    const renamed = 'Recevoir le nouveau rappel';
+    const cookie = (await page.context().cookies(baseURL)).map(({ name, value }) => `${name}=${value}`).join('; ');
+    writer = connectBoard(baseURL, board.id, cookie);
+    const { draftScope } = await writer.next(message => message.type === 'snapshot');
+    await checkbox(viewA, preference.text).click();
+    async function renameObject(object, text) {
+      const op = { id: randomUUID(), kind: 'update', objectId: object.id, patch: { text } };
+      writer.send({ type: 'op', op, draftScope });
+      expect(await writer.next(message => message.op?.id === op.id || message.opId === op.id)).toMatchObject({ type: 'op', op });
+    }
+    await renameObject(preference, renamed);
+    await expect(checkbox(viewA, renamed)).toBeChecked();
+    await button(viewA, 'Écran suivant').click();
+    await actualScreen(viewA, second);
+    await checkbox(viewA, confirmation.text).click();
+    await checkbox(viewB, confirmation.text).click();
+    const equalRevision = (await ownerState()).revision;
+    expect(equalRevision).toBe(baseline.revision + 1);
+    const previousSnapshots = snapshotRevisions.length;
+    await activeSocket.close({ code: 4001, reason: 'Reconnecter le lecteur de recette' });
+    await expect.poll(() => snapshotRevisions.slice(previousSnapshots)).toContain(equalRevision);
+    await expect(readerB.locator('#connection-status')).toContainText('En direct');
+    await expect(checkbox(viewB, confirmation.text)).toBeChecked();
+
+    pauseReconnect = true;
+    await activeSocket.close({ code: 4001, reason: 'Suspendre le lecteur de recette' });
+    await expect.poll(() => Boolean(pausedSocket)).toBe(true);
+    const finalLabel = 'Valider le nouveau récapitulatif';
+    await renameObject(confirmation, finalLabel);
+    await expect(checkbox(viewA, finalLabel)).toBeChecked();
+    const afterRename = await ownerState();
+    expect(afterRename.revision).toBe(equalRevision + 1);
+    const snapshotsBeforeResume = snapshotRevisions.length;
+    pauseReconnect = false;
+    connectReader(pausedSocket);
+    await expect.poll(() => snapshotRevisions.slice(snapshotsBeforeResume)).toContain(afterRename.revision);
+    await expect(readerB.locator('#connection-status')).toContainText('En direct');
+    await expect(checkbox(viewB, finalLabel)).not.toBeChecked();
+    const revoked = await page.request.delete(`${path}/share`, { params: { email: emailA } });
+    expect(revoked.status()).toBe(200);
+    await expect(viewA).toHaveCount(0);
+    expect((await readerA.request.get(path)).status()).toBe(404);
+    await expect(checkbox(viewB, finalLabel)).not.toBeChecked();
+    await checkbox(viewB, finalLabel).click();
+    await expect(checkbox(viewB, finalLabel)).toBeChecked();
+    expect(await ownerState()).toEqual(afterRename);
+    expect(writes).toEqual([]);
+  } finally {
+    await writer?.close();
+    await Promise.all([contextA.close(), contextB.close()]);
+  }
+});
+
+test('restarting clears a removed screen from the reading history even if it is restored', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  let writer;
+  try {
+    const reader = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Propriétaire des écrans'), registerByApi(reader, 'Lecteur des écrans')]);
+    const first = { id: randomUUID(), type: 'frame', x: 0, y: 0, w: 400, h: 220, text: 'Écran de départ' };
+    const second = { ...first, id: randomUUID(), x: 500, text: 'Écran de confirmation' };
+    const control = { id: randomUUID(), type: 'rect', x: 550, y: 60, w: 175, h: 60,
+      text: 'Accepter les notifications', prototypeControl: 'checkbox', frameParentId: second.id };
+    const imported = await page.request.post('/api/boards/import', {
+      data: { name: 'Historique de lecture', objects: [first, second, control] },
+    });
+    expect(imported.status()).toBe(201);
+    const { board } = await imported.json();
+    await grantByApi(page, board.id, email, 'viewer');
+    const cookie = (await page.context().cookies(baseURL)).map(({ name, value }) => `${name}=${value}`).join('; ');
+    writer = connectBoard(baseURL, board.id, cookie);
+    const { draftScope } = await writer.next(message => message.type === 'snapshot');
+    async function edit(change) {
+      const op = { id: randomUUID(), ...change };
+      writer.send({ type: 'op', op, draftScope });
+      expect(await writer.next(message => message.op?.id === op.id || message.opId === op.id)).toMatchObject({ type: 'op', op });
+    }
+
+    await reader.goto(`/?board=${board.id}#prototype=${first.id}`);
+    const view = player(reader);
+    await actualScreen(view, first);
+    await button(view, 'Écran suivant').click();
+    await actualScreen(view, second);
+    const previous = button(view, 'Écran précédent');
+    const restart = button(view, 'Recommencer le prototype');
+    const checkbox = screen(view).getByRole('checkbox', { name: control.text, exact: true });
+    await expect(previous).toBeEnabled();
+    await checkbox.click();
+    await edit({ kind: 'delete', objectId: first.id });
+    await expect(previous).toBeDisabled();
+    await restart.click();
+    await expect(checkbox).not.toBeChecked();
+    await edit({ kind: 'create', object: first });
+    await expect(screenSelect(view).locator('option', { hasText: first.text })).toHaveCount(1);
+    await expect(screenSelect(view)).toHaveValue(second.id);
+    await expect(previous).toBeDisabled();
+  } finally {
+    await writer?.close();
+    await context.close();
+  }
+});
+
 test('a delayed raster cannot reactivate a deleted checkbox recreated within one delivery', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
   let peer;
