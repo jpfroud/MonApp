@@ -210,7 +210,33 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/semgrep"
           "$RUNNER_TEMP/semgrep/bin/pip" install 'semgrep==1.187.0'
-          "$RUNNER_TEMP/semgrep/bin/semgrep" scan --metrics=off --config p/javascript --config p/typescript --error server src
+          report="$RUNNER_TEMP/semgrep-monapp.json"
+          status=0
+          "$RUNNER_TEMP/semgrep/bin/semgrep" scan --metrics=off --config p/javascript --config p/typescript \
+            --strict --error --timeout 30 --json --output "$report" server src || status=$?
+          python3 - "$report" "$status" <<'PY'
+          import json
+          from pathlib import Path, PurePosixPath
+          import sys
+
+          try:
+              report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          except (OSError, UnicodeError, json.JSONDecodeError):
+              sys.exit("Rapport Semgrep illisible ou absent.")
+          if not isinstance(report, dict) or report.get("version") != "1.187.0":
+              sys.exit("Format ou version du rapport Semgrep inattendu.")
+          findings, errors = report.get("results"), report.get("errors")
+          paths = report.get("paths")
+          scanned = paths.get("scanned") if isinstance(paths, dict) else None
+          if not all(isinstance(value, list) for value in (findings, errors, scanned)):
+              sys.exit("Rapport Semgrep incomplet.")
+          if not all(isinstance(path, str) for path in scanned):
+              sys.exit("Cibles Semgrep invalides.")
+          roots = {PurePosixPath(path).parts[0] for path in scanned if PurePosixPath(path).parts}
+          print(f"Semgrep : {len(scanned)} fichiers analysés, {len(findings)} alertes, {len(errors)} erreurs.")
+          if not {"server", "src"}.issubset(roots) or int(sys.argv[2]) or findings or errors:
+              sys.exit("Analyse Semgrep incomplète ou signalement bloquant.")
+          PY
       - name: Détection de secrets avec résultats masqués
         shell: bash
         run: |
