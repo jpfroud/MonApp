@@ -1,14 +1,8 @@
 import { boardDiagramLimit, isMermaidLabelCodePoint, mermaidLabelLimit, mermaidSourceLimit } from './mermaid-flowchart.ts';
 import { mermaidNodeDimensions } from './mermaid-layout.ts';
 import { createMindMapNode } from './mind-map.ts';
+import { mermaidMindmapDepthLimit as depthLimit, mermaidMindmapForms as forms } from './mermaid-mindmap-format.ts';
 
-const forms = [
-  { open: '((', close: '))', shape: 'ellipse' },
-  { open: '[', close: ']', shape: 'rect' },
-  { open: '(', close: ')', shape: 'rounded' },
-] as const;
-const boardShapes = { rect: 'rectangle', rounded: 'rounded-rectangle', ellipse: 'ellipse' } as const;
-const depthLimit = 12;
 const shapeStart = /^([\p{L}\p{N}_][\p{L}\p{N}\p{M}_.-]*)([\[(){].*)$/u;
 const unsupported = /^(?:---(?:\s|$)|%%\{|::|```|(?:click|style|classDef|class|linkStyle)\s)/u;
 
@@ -140,6 +134,6 @@ export function mermaidMindmapObjects({ nodes }: ReturnType<typeof parseMermaidM
     }
     const parent = node.parent === null ? null : ids[node.parent];
     const shape = createMindMapNode(ids[index], lefts[node.depth], tops[index] + (spans[index] - size.h) / 2, parent);
-    return { ...shape, ...size, shape: boardShapes[node.shape], text: node.label, textAlign: 'center' as const };
+    return { ...shape, ...size, shape: forms.find(form => form.shape === node.shape)!.boardShape, text: node.label, textAlign: 'center' as const };
   });
 }

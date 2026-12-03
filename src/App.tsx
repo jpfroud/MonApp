@@ -54,6 +54,7 @@ import WorkshopLiveTimer, { workshopLiveDeadline, type WorkshopLiveDeadline } fr
 import type { SpaceSelection } from './WorkspaceLibrary';
 import { downloadFile, imageFromFile } from './board-files';
 import { boardSelectionMermaid } from './board-mermaid-export';
+import { boardMindmapSelectionMermaid } from './board-mindmap-mermaid-export';
 import { forgetParticipationIntent, participationBoard, participationLink, rememberParticipationIntent, takeParticipationIntent } from './activity-participation';
 import { forgetReplayIntent, rememberReplayIntent, replayFromUrl, replayLink, takeReplayIntent } from './version-replay-link';
 import type { ActivityResultAttemptCache } from './ActivityResultActions';
@@ -5411,7 +5412,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         throw new Error('Reconnectez-vous pour vérifier vos droits d’export.');
       }
       const chosen = nativeDiagramSelection();
-      const text = boardSelectionMermaid(chosen);
+      let text: string;
+      if (chosen.some(isMindMapNode)) {
+        const scene = projectObjects(sync);
+        const { hidden } = projectMindMapView(scene, collapsedMindMapBranches);
+        text = boardMindmapSelectionMermaid(chosen, scene, hidden);
+      } else {
+        text = boardSelectionMermaid(chosen);
+      }
       if (!checkOrganizationProof.current()) throw new Error('Reconnectez-vous pour vérifier vos droits d’export.');
       downloadBoardContent(epoch, new Blob([text], { type: 'text/plain;charset=utf-8' }), 'selection.mmd');
       setNotice('');
@@ -6140,7 +6148,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               {canExportDiagramSelection && <button type="button" onClick={() => void exportOrgChartSelection()}
                 title="Exporte les rectangles et les liens sélectionnés pour réimporter l’organigramme."><Icon name="download" size={16}/> Exporter l’organigramme en CSV</button>}
               {canExportDiagramSelection && <button type="button" onClick={exportMermaidSelection}
-                title="Exporte les formes, liens et libellés. La disposition et les couleurs sont recalculées à l’import."><Icon name="download" size={16}/> Exporter la sélection en Mermaid</button>}
+                title="Exporte les formes et liens ou une branche de carte mentale complète. La disposition et les couleurs sont recalculées à l’import."><Icon name="download" size={16}/> Exporter la sélection en Mermaid</button>}
               {canExportDiagramSelection && <button type="button" onClick={() => void exportVisioSelection()}
                 title="Exporte les formes simples et liens droits de la sélection en fichier modifiable."><Icon name="download" size={16}/> Exporter la sélection en Visio</button>}
             </> : organizationBoard && <p className="muted">{status === 'live' ? 'Exports réservés au propriétaire du tableau.'
