@@ -16,8 +16,10 @@ Entrées [spécification](spec.md), [plan](plan.md), [contrat](contracts/transpo
 
 ### Raccordement au démarrage standard
 
-- [ ] T014 [US1] Lire l’option groupe au CMD normal. Assembler l’adaptateur privé et la passerelle avec les modules existants, les fichiers de secrets montés et l’identité courante du relais. Préserver la configuration directe, les validations applicatives de session, SSO, origine et admission exacte et le refus explicite en cas de configuration incorrecte ou de relais indisponible. FR-002, FR-003, FR-006, FR-007, SC-002.
+- [x] T014 [US1] Lire l’option groupe au CMD normal. Assembler l’adaptateur privé et la passerelle avec les modules existants, les fichiers de secrets montés et l’identité courante du relais. Préserver la configuration directe, les validations applicatives de session, SSO, origine et admission exacte et le refus explicite en cas de configuration incorrecte ou de relais indisponible. FR-002, FR-003, FR-006, FR-007, SC-002.
 - [ ] T015 [US1] Vérifier sur l’image au CMD normal l’option absente, l’option active, les entrées manquantes ou invalides et le relais absent. Couvrir HTTPS/WSS, droits et preuve SSO synthétique, refus API/métriques, absence de capture préalable, course à la dernière place, 26ᵉ refusé et réutilisation après retrait confirmé. La charge média à 25 comptes reste T010. SC-001 à SC-003.
+  - [x] Passer les variantes de démarrage et le cas de RoomService injoignable avec superviseur actif. Admettre 25 comptes sur 26 connexions WSS en TLS 1.3, valider les 25 tickets sur LiveKit et refuser le rejeu sous une autre session. Vérifier la course pour la dernière place, les droits d’hôte, les refus d’accès aux routes privées et l’édition persistée. [Démarrage](../../.local/recette-demarrage-appels/run-9dfe9dd36e52/RECU-DEMARRAGE-APPELS.json) · [Admissions](../../.local/recette-demarrage-appels/run-78d7f4262d21/RECU-DEMARRAGE-APPELS.json)
+  - [ ] Vérifier la reprise de la dernière place après retrait confirmé, l’absence de capture préalable dans le navigateur et la preuve SSO synthétique avec le CMD normal.
 
 ## Phase 3 — Révocation et tour privé (US2, P1)
 
@@ -28,9 +30,9 @@ Entrées [spécification](spec.md), [plan](plan.md), [contrat](contracts/transpo
   - [x] Borner la réconciliation explicite interne et vérifier que son expiration maintient la garde jusqu’à une nouvelle demande. La [suite ciblée](../../tests/product/board-calls.test.mjs) couvre délai, déduplication et preuve tardive.
   - [ ] Mesurer la coupure chez les récepteurs dans le bac intégré et qualifier séparément le raccord opérateur de la réconciliation.
 
-- [ ] T016 [US2] Raccorder le superviseur local au cycle de vie réel. Borner et authentifier le canal privé, surveiller RoomService pendant les appels actifs, associer admission et RPC à l’incarnation du SFU, annuler les requêtes anciennes et confirmer l’arrêt du processus exact avant de libérer la garde. Conserver l’indisponibilité en cas de preuve absente ou tardive. FR-003, FR-004, FR-006, FR-007, SC-002.
+- [x] T016 [US2] Raccorder le superviseur local au cycle de vie réel. Borner et authentifier le canal privé, surveiller RoomService pendant les appels actifs, associer admission et RPC à l’incarnation du SFU, annuler les requêtes anciennes et confirmer l’arrêt du processus exact avant de libérer la garde. Conserver l’indisponibilité en cas de preuve absente ou tardive. FR-003, FR-004, FR-006, FR-007, SC-002. [Sonde du superviseur](../../.local/qualification-superviseur-d07d6b3-de72b71cb577/RECU-SUPERVISEUR.json)
 - [ ] T017 [US2] Rejouer le retrait ordinaire, la panne exclusive RoomService avec RTP encore actif, l’arrêt vérifié dans les 5 s et le refus avec superviseur absent, tardif ou d’identité erronée. Vérifier que le tour privé reste fermé tant que la coupure reste indéterminée et que le tableau s’édite pendant la panne. SC-002.
-- [ ] T018 [US2] Prouver le retour sur le même volume après arrêt vérifié du SFU et désactivation de l’opt-in. Relire le tableau, poursuivre l’édition, vérifier l’appel direct à quatre et le refus des anciennes admissions de groupe. FR-007, SC-002.
+- [x] T018 [US2] Prouver le retour sur le même volume après arrêt vérifié du SFU et désactivation de l’opt-in. Relire le tableau, poursuivre l’édition, vérifier l’appel direct à quatre et le refus des anciennes admissions de groupe. FR-007, SC-002. [Arrêt et retour direct](../../.local/recette-demarrage-appels/run-78d7f4262d21/RECU-DEMARRAGE-APPELS.json)
 
 ## Phase 4 — Média et qualification (US3, P1)
 
