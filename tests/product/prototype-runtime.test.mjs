@@ -7,6 +7,9 @@ import { account, connectBoard, request, startServer, temporaryDatabase } from '
 const boardPath = id => `/api/boards/${id}`;
 const frame = text => ({ id: randomUUID(), type: 'frame', text, x: 100, y: 20, w: 360, h: 220 });
 const box = text => ({ id: randomUUID(), type: 'rect', text, x: 25, y: 40, w: 80, h: 40 });
+const checkbox = (text, parent, x = 120) => ({
+  ...box(text), x, y: 42, frameParentId: parent.id, shape: 'rounded-rectangle', prototypeControl: 'checkbox',
+});
 const operation = input => ({ id: randomUUID(), ...input });
 const link = (source, previous, target) => operation({
   kind: 'update', objectId: source.id, expectedPrototypeTargetId: previous, patch: { prototypeTargetId: target },
@@ -17,7 +20,8 @@ async function fixture(t, memberNames = []) {
   const app = await startServer(database.path);
   t.after(async () => { try { await app.close(); } finally { await database.close(); } });
   const [owner, ...members] = await Promise.all(['Nora', ...memberNames].map(name => account(app.url, name)));
-  const call = (user, path, method = 'GET', body) => request(app.url, path, { cookie: user.cookie, method, body });
+  const call = (user, path, method = 'GET', body, headers) =>
+    request(app.url, path, { cookie: user.cookie, method, body, headers });
   const importBoard = objects => call(owner, '/api/boards/import', 'POST', { name: 'Prototype de recette', objects });
   async function importObjects(objects) {
     const response = await importBoard(objects);
@@ -167,8 +171,7 @@ test('restored interactive checkboxes keep the full validation and lock on subse
   const [reader] = f.members;
   const source = frame('Accueil');
   const target = frame('Confirmation');
-  const control = { ...box('Activer les notifications'), x: 120, y: 42, frameParentId: source.id,
-    shape: 'rounded-rectangle', prototypeControl: 'checkbox' };
+  const control = checkbox('Activer les notifications', source);
   const board = await f.importObjects([source, target]);
   assert.equal((await f.share(board, reader, 'viewer')).status, 200);
   const [writer, viewer] = await Promise.all([f.open(board), f.open(board, reader)]);
@@ -221,4 +224,124 @@ test('restored interactive checkboxes keep the full validation and lock on subse
     assert.equal(rejectedCopy.status, 400);
     assert.equal(boards(), before);
   } finally { db.close(); }
+});
+
+test('native prototype JSON preserves definitions and rejects an invalid object without partially importing the archive', { timeout: 15_000 }, async t => {
+  const f = await fixture(t, ['Léa', 'Robin']);
+  const [reader, outsider] = f.members;
+  const source = frame('Accueil');
+  const target = { ...frame('Confirmation'), x: 500 };
+  const hotspot = { ...box('Continuer'), x: 120, y: 140, frameParentId: source.id, prototypeTargetId: target.id };
+  const first = checkbox('Notifications', source);
+  const second = checkbox('Rappels', source, 240);
+  const board = await f.importObjects([source, target, hotspot, first, second]);
+  assert.equal((await f.share(board, reader, 'viewer')).status, 200);
+  const writer = await f.open(board);
+  const renamed = { ...first, text: 'Activer les notifications' };
+  const { revision } = await commit(writer, operation({ kind: 'update', objectId: first.id, patch: { text: renamed.text } }));
+  const archivePath = `${boardPath(board.id)}/native-archive`;
+  const readArchive = (actor, id = actor.id) => f.call(actor, archivePath, 'GET', undefined, { 'X-MonApp-Account': id });
+  const archive = await readArchive(f.owner);
+  assert.equal(archive.status, 200);
+  assert.deepEqual(archive.data, { revision, objects: [source, target, hotspot, renamed, second] });
+  assert.deepEqual((await readArchive(reader)).data, archive.data);
+  assert.equal((await readArchive(reader, f.owner.id)).data.code, 'native_archive_account_changed');
+  assert.equal((await readArchive(outsider)).status, 404);
+
+  const listIds = async () => {
+    const list = await f.call(f.owner, '/api/boards');
+    assert.equal(list.status, 200);
+    return list.data.boards.map(({ id }) => id).sort();
+  };
+  const before = await listIds();
+  const json = JSON.parse(JSON.stringify({ name: board.name, ...archive.data }));
+  const durable = new DatabaseSync(f.database.path, { readOnly: true });
+  const counts = durable.prepare('SELECT (SELECT count(*) FROM boards) AS boards, (SELECT count(*) FROM board_objects) AS objects');
+  try {
+    const initialCounts = counts.get();
+    for (const patch of [{ prototypeControl: 'radio' }, { prototypeTargetId: target.id }, { checked: true }]) {
+      const objects = [...json.objects.slice(0, -1), { ...second, ...patch }];
+      const rejected = await f.call(f.owner, '/api/boards/import', 'POST', { ...json, objects });
+      assert.equal(rejected.status, 400);
+      assert.equal(rejected.data.code, 'invalid_request');
+      assert.deepEqual(await listIds(), before);
+      assert.deepEqual(counts.get(), initialCounts);
+    }
+  } finally { durable.close(); }
+  assert.deepEqual((await readArchive(f.owner)).data, archive.data);
+
+  const imported = await f.call(f.owner, '/api/boards/import', 'POST', json);
+  assert.equal(imported.status, 201);
+  const { board: copy } = imported.data;
+  assert.notEqual(copy.id, board.id);
+  assert.equal(copy.role, 'owner');
+  assert.deepEqual(await listIds(), [...before, copy.id].sort());
+  const reexported = await f.call(f.owner, `${boardPath(copy.id)}/native-archive`, 'GET', undefined, { 'X-MonApp-Account': f.owner.id });
+  assert.equal(reexported.status, 200);
+  assert.deepEqual(reexported.data, { ...archive.data, revision: 0 });
+  assert.equal((await f.call(reader, boardPath(copy.id))).status, 404);
+});
+
+test('prototype copies and object recovery preserve definitions under the existing board roles', { timeout: 15_000 }, async t => {
+  const f = await fixture(t, ['Mina', 'Alix', 'Robin']);
+  const [editor, reader, outsider] = f.members;
+  const parent = frame('Réglages');
+  const control = checkbox('Activer les rappels', parent);
+  const hotspot = { ...box('Ouvrir les réglages'), prototypeTargetId: parent.id };
+  const board = await f.importObjects([parent, hotspot, control]);
+  const path = boardPath(board.id);
+  assert.equal((await f.share(board, editor, 'editor')).status, 200);
+  assert.equal((await f.share(board, reader, 'viewer')).status, 200);
+  const saved = await f.call(f.owner, `${path}/versions`, 'POST', { name: 'Définition initiale' });
+  assert.equal(saved.status, 201);
+  const versionPath = `${path}/versions/${saved.data.version.id}`;
+
+  const editorSocket = await f.open(board, editor);
+  const readerSocket = await f.open(board, reader);
+  const renamed = { ...control, text: 'Choisir les rappels' };
+  const change = await commit(editorSocket, operation({ kind: 'update', objectId: control.id, patch: { text: renamed.text } }));
+  assert.equal(change.revision, saved.data.version.revision + 1);
+  for (const actor of [editor, reader, outsider]) {
+    const status = actor === outsider ? 404 : 403;
+    assert.equal((await f.call(actor, `${path}/duplicate`, 'POST')).status, status);
+    assert.equal((await f.call(actor, versionPath)).status, status);
+    assert.equal((await f.call(actor, versionPath, 'POST')).status, status);
+  }
+  const preview = await f.call(f.owner, versionPath);
+  assert.equal(preview.status, 200);
+  assert.deepEqual(preview.data.objects, [parent, hotspot, control]);
+  const duplicate = await f.call(f.owner, `${path}/duplicate`, 'POST');
+  const version = await f.call(f.owner, versionPath, 'POST');
+  for (const [result, scene] of [[duplicate, [parent, hotspot, renamed]], [version, [parent, hotspot, control]]]) {
+    assert.equal(result.status, 201);
+    const { board: copy } = result.data;
+    assert.notEqual(copy.id, board.id);
+    assert.equal(copy.role, 'owner');
+    const snapshot = await f.snapshot(copy);
+    assert.equal(snapshot.revision, 0);
+    assert.deepEqual(snapshot.objects, scene);
+    for (const actor of [editor, reader, outsider]) assert.equal((await f.call(actor, boardPath(copy.id))).status, 404);
+  }
+  assert.notEqual(duplicate.data.board.id, version.data.board.id);
+  assert.deepEqual((await f.snapshot(board)).objects, [parent, hotspot, renamed]);
+
+  const removed = await commit(editorSocket, operation({ kind: 'delete', objectId: control.id }));
+  const endpoint = `${path}/history/${removed.revision}`;
+  const recovery = { operationId: randomUUID(), draftScope: editorSocket.draftScope };
+  assert.equal((await f.call(reader, endpoint, 'POST', recovery)).status, 403);
+  assert.equal((await f.call(outsider, endpoint, 'POST', recovery)).status, 404);
+  const afterDenied = await f.snapshot(board, reader);
+  assert.equal(afterDenied.revision, removed.revision);
+  assert.deepEqual(afterDenied.objects, [parent, hotspot]);
+  const recovered = await f.call(editor, endpoint, 'POST', recovery);
+  assert.equal(recovered.status, 200);
+  assert.equal(recovered.data.revision, removed.revision + 1);
+  assert.deepEqual(recovered.data.op, { id: recovery.operationId, kind: 'create', object: renamed });
+  const received = await readerSocket.live.next(event => event.type === 'op' && event.op.id === recovery.operationId);
+  assert.equal(received.revision, recovered.data.revision);
+  assert.deepEqual(received.op, recovered.data.op);
+  assert.deepEqual(await f.call(editor, endpoint, 'POST', recovery), recovered);
+  const final = await f.snapshot(board, reader);
+  assert.equal(final.revision, recovered.data.revision);
+  assert.deepEqual(final.objects, [parent, hotspot, renamed]);
 });
