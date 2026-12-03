@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const dialog = (page, name) => page.getByRole('dialog', { name, exact: true });
@@ -73,6 +73,7 @@ test('rename from the desktop title button focuses the existing name', async ({ 
 test('rename from the compact board menu focuses the existing name', async ({ page }) => {
   await proveRename(page, 390, async view => {
     await button(view, 'Options du tableau').press('Enter');
+    await showBoardOptionsGroup(view, 'Gérer le tableau', 'keyboard');
     await button(view, 'Renommer').press('Enter');
   });
 });

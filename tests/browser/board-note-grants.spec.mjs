@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const title = 'Jetons de création de notes';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -21,11 +21,14 @@ test('a script publishes one live note after the owner delegates creation and st
     await Promise.all([page.goto('/?board=' + board.id), reader.goto('/?board=' + board.id)]);
     for (const actor of [page, reader]) await expect(actor.locator('#connection-status')).toContainText('En direct');
     await button(reader, 'Options du tableau').click();
+    await showBoardOptionsGroup(reader, 'Accès et collaboration');
     await expect(button(reader, title)).toHaveCount(0);
+    await reader.keyboard.press('Escape');
     await reader.keyboard.press('Escape');
     await button(reader, 'Plan du tableau').click();
 
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Accès et collaboration');
     await button(page, title).click();
     const dialog = page.getByRole('dialog', { name: title, exact: true });
     const label = 'Collecteur de recette';
@@ -52,6 +55,7 @@ test('a script publishes one live note after the owner delegates creation and st
 
     await button(dialog, 'Fermer').click();
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Accès et collaboration');
     await button(page, title).click();
     await expect(output).toHaveCount(0);
     await button(dialog, 'Révoquer ' + label).click();
@@ -81,6 +85,7 @@ test('explicit note management edits and removes the script note live while pres
     for (const actor of [page, reader]) await expect(actor.locator('#connection-status')).toContainText('En direct');
     await button(reader, 'Plan du tableau').click();
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Accès et collaboration');
     await button(page, title).click();
     const dialog = page.getByRole('dialog', { name: title, exact: true });
     const permission = dialog.getByRole('combobox', { name: 'Autorisation', exact: true });

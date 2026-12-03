@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const classificationTitle = 'Classification du tableau';
 const administrationTitle = 'Classification des tableaux';
@@ -21,6 +21,7 @@ async function openBoard(page, id) {
 
 async function openClassification(page) {
   await button(page, 'Options du tableau').click();
+  await showBoardOptionsGroup(page, 'Gérer le tableau');
   await button(page, classificationTitle).click();
   return page.getByRole('dialog', { name: classificationTitle, exact: true });
 }

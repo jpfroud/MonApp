@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const model = [
@@ -26,6 +26,7 @@ test('class diagrams preview, insert native classes and relation types, and undo
   };
   const initial = await snapshot();
   await button(page, 'Options du tableau').click();
+  await showBoardOptionsGroup(page, 'Insérer et importer');
   await button(page, 'Insérer un diagramme Mermaid').click();
   const dialog = page.getByRole('dialog', { name: 'Insérer un diagramme Mermaid', exact: true });
   const source = dialog.getByRole('textbox', { name: 'Source Mermaid', exact: true });

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { parseMermaidFlowchart } from '../../src/mermaid-flowchart.ts';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const exportLabel = 'Exporter la sélection en Mermaid';
@@ -50,12 +50,14 @@ test('reader exports only the selected native Mermaid graph, then the owner impo
     reader.on('download', file => downloads.push(file));
     await marquee(reader, -225, 15);
     await button(reader, 'Options du tableau').click();
+    await showBoardOptionsGroup(reader, 'Exporter');
     await button(reader, exportLabel).click();
     await expect(reader.getByText('Sélectionnez aussi les deux formes reliées par chaque connecteur.', { exact: true })).toBeVisible();
     expect(downloads).toHaveLength(0);
 
     await marquee(reader, -225, 235);
     await button(reader, 'Options du tableau').click();
+    await showBoardOptionsGroup(reader, 'Exporter');
     const [download] = await Promise.all([reader.waitForEvent('download'), button(reader, exportLabel).click()]);
     expect(download.suggestedFilename()).toBe('selection.mmd');
     const code = await readFile(await download.path(), 'utf8');
@@ -73,6 +75,7 @@ test('reader exports only the selected native Mermaid graph, then the owner impo
     await page.goto('/?board=' + other);
     await expect(page.locator('#connection-status')).toContainText('En direct');
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Insérer et importer');
     await button(page, importLabel).click();
     const dialog = page.getByRole('dialog', { name: importLabel, exact: true });
     await dialog.getByRole('textbox', { name: 'Source Mermaid', exact: true }).fill(code);
@@ -104,6 +107,8 @@ async function downloadMermaid(view, fromPalette = false) {
     const search = view.getByRole('searchbox', { name: 'Rechercher une commande', exact: true });
     await search.fill(exportLabel);
     activate = () => search.press('Enter');
+  } else {
+    await showBoardOptionsGroup(view, 'Exporter', 'keyboard');
   }
   const [download] = await Promise.all([view.waitForEvent('download'), activate()]);
   expect(download.suggestedFilename()).toBe('selection.mmd');
@@ -112,6 +117,7 @@ async function downloadMermaid(view, fromPalette = false) {
 
 async function refuseMindmap(view, message, downloads, count) {
   await button(view, 'Options du tableau').click();
+  await showBoardOptionsGroup(view, 'Exporter');
   await button(view, exportLabel).click();
   await expect(view.getByText(message, { exact: true })).toBeVisible();
   expect(downloads).toHaveLength(count);
@@ -214,6 +220,7 @@ test('mindmap selection exports complete branches, rejects hidden or mixed nodes
     await page.goto('/?board=' + other);
     await expect(page.locator('#connection-status')).toContainText('En direct');
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Insérer et importer');
     await button(page, importLabel).click();
     const dialog = page.getByRole('dialog', { name: importLabel, exact: true });
     await dialog.getByLabel('Fichier Mermaid', { exact: true }).setInputFiles({
@@ -312,8 +319,10 @@ test('a live replication restriction removes mindmap export from the reader but 
 
     await publish(true);
     await button(reader, 'Options du tableau').click();
+    await showBoardOptionsGroup(reader, 'Exporter');
     await expect(reader.getByText('Exports réservés au propriétaire du tableau.', { exact: true })).toBeVisible();
     await expect(button(reader, exportLabel)).toHaveCount(0);
+    await button(reader, 'Retour aux options du tableau').click();
     await button(reader, 'Palette de commandes').click();
     const search = reader.getByRole('searchbox', { name: 'Rechercher une commande', exact: true });
     await search.fill(exportLabel);

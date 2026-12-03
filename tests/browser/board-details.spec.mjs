@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 test('board details update live, appear in the library and respect editing rights', async ({ page, browser, baseURL }) => {
   const contexts = await Promise.all([browser.newContext({ baseURL }), browser.newContext({ baseURL })]);
@@ -20,6 +20,7 @@ test('board details update live, appear in the library and respect editing right
     await expect(reader.locator('#connection-status')).toContainText('En direct');
     const openDetails = async view => {
       await view.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+      await showBoardOptionsGroup(view, 'Gérer le tableau');
       await view.getByRole('button', { name: 'Informations du tableau', exact: true }).click();
       return view.getByRole('dialog', { name: 'Informations du tableau', exact: true });
     };

@@ -38,6 +38,22 @@ export async function setCanvasWheelMode(page, mode) {
   await page.getByRole('button', { name: 'Terminé', exact: true }).click();
 }
 
+export async function showBoardOptionsGroup(view, name, input = 'click') {
+  const panel = view.locator('#board-options-panel');
+  await expect(panel).toBeVisible();
+  const current = await panel.getAttribute('aria-label');
+  if (current === name) return panel;
+  if (current !== 'Options du tableau') {
+    await panel.getByRole('button', { name: 'Retour aux options du tableau', exact: true }).click();
+  }
+  const group = panel.getByRole('button', { name, exact: true });
+  if (input === 'keyboard') await group.press('Enter');
+  else if (input === 'touch') await group.tap();
+  else await group.click();
+  await expect(panel).toHaveAttribute('aria-label', name);
+  return panel;
+}
+
 export async function makeBoard(page, name) {
   await page.locator('#create-board').click();
   await page.getByLabel('Nom du tableau').fill(name);

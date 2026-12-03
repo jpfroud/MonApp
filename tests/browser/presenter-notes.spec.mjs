@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const frame = (text, x) => ({ id: randomUUID(), type: 'frame', x, y: 30, w: 420, h: 260, text });
 
@@ -61,6 +61,7 @@ test('presenter notes follow the current frame and stay private in presentation 
     await expect(presentation.getByRole('button', { name: 'Notes du présentateur', exact: true })).toBeFocused();
     await page.getByRole('button', { name: 'Quitter la présentation', exact: true }).click();
     await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+    await showBoardOptionsGroup(page, 'Exporter');
     const [exported] = await Promise.all([
       page.waitForEvent('download'), page.getByRole('button', { name: 'Exporter le tableau (JSON)', exact: true }).click(),
     ]);

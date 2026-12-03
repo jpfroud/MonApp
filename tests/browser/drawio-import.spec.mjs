@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { deflateRawSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
 import { drawioPage as xmlPage, groupedDrawioFixture as groupedFixture, cyclicDrawioFixture } from './fixtures/drawio.mjs';
-import { registerByApi } from './support.mjs';
+import { registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const fixture = '<mxfile host="preuve-drawio-original">'
@@ -96,6 +96,7 @@ test('Draw.io previews ordered pages, creates one private board, and keeps text 
     const changed = await json(await page.request.get(path));
     expect(changed.objects.find(object => object.id === connector.id)).toMatchObject({ fromId: rectangle.id, toId: circle.id });
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Exporter');
     const [download] = await Promise.all([page.waitForEvent('download'), button(page, 'Exporter en SVG').click()]);
     const svg = await readFile(await download.path(), 'utf8');
     expect(svg).toContain('&lt;mon-texte&gt;');

@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const diagram = 'mindmap\n  root((Atelier))\n    Hypothèses & besoins\n      Risques\n    décision[Décision]';
@@ -75,6 +75,7 @@ test('a Mermaid mindmap file previews locally and creates a private native tree 
     expect((await outside.request.get(`/api/boards/${board.id}`)).status()).toBe(404);
     expect(writes).toBe(1);
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Exporter');
     const [download] = await Promise.all([page.waitForEvent('download'), button(page, 'Exporter en SVG').click()]);
     const svg = await readFile(await download.path(), 'utf8');
     expect(svg.match(/<path d="[^"]+" fill="none" stroke="#438b87" stroke-width="2\.5"/gu)).toHaveLength(3);
@@ -92,9 +93,11 @@ test('mindmap insertion is one undoable change and the remapped nodes keep nativ
     await Promise.all([open(page, id), open(reader, id)]);
     const initial = await snapshot(reader, id);
     await button(reader, 'Options du tableau').click();
+    await showBoardOptionsGroup(reader, 'Insérer et importer');
     await expect(button(reader, insertionTitle)).toHaveCount(0);
     await button(reader, 'Fermer les options').click();
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Insérer et importer');
     await button(page, insertionTitle).click();
     const dialog = page.getByRole('dialog', { name: insertionTitle, exact: true });
     await dialog.getByRole('textbox', { name: 'Source Mermaid', exact: true }).fill(diagram);

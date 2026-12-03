@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const comments = view => view.getByRole('complementary', { name: 'Commentaires', exact: true });
@@ -19,6 +19,7 @@ async function openComments(view) {
 
 async function openPreferences(view) {
   await button(view, 'Options du tableau').click();
+  await showBoardOptionsGroup(view, 'Accès et collaboration');
   await button(view, 'Notifications du tableau').click();
   const dialog = view.getByRole('dialog', { name: 'Notifications du tableau', exact: true });
   await expect(followAll(dialog)).toBeEnabled();

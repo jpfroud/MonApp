@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { makeBoard, register } from './support.mjs';
+import { makeBoard, register, showBoardOptionsGroup } from './support.mjs';
 
 test('the library defers canvas assets until a board opens and reuses them within the session', async ({ page }) => {
   const canvasScripts = [];
@@ -32,6 +32,7 @@ test('spreadsheet import and historical preview only fetch their modules when op
 
   async function openWorkbook() {
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Insérer et importer');
     await button(page, 'Importer un classeur Excel').click();
     const dialog = page.getByRole('dialog', { name: 'Importer un classeur Excel', exact: true });
     await expect(dialog.getByLabel('Classeur Excel', { exact: true })).toBeVisible();

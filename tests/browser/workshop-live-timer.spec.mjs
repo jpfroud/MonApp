@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const timer = page => page.getByRole('timer', { name: 'Temps restant de l’atelier', exact: true });
@@ -72,6 +72,7 @@ test('a reading member follows the board timer in a common presentation without 
     await button(workshop(page), 'Fermer le volet').click();
 
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Vues et présentation');
     await button(page, 'Lancer une présentation commune').click();
     await expect(currentFrame(page)).toHaveValue(frames[0].id);
     await button(reader, 'Rejoindre la présentation').click();

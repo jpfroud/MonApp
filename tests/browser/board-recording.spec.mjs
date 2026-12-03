@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { chromium, expect, test } from '@playwright/test';
 import { startServer, temporaryDatabase } from '../product/support.mjs';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const recording = { name: 'Enregistrer l’écran', exact: true };
 const refusal = 'La capture n’a pas pu démarrer. Vérifiez les autorisations et réessayez.';
@@ -183,6 +183,7 @@ test('recording is unavailable on an ordinary board when capture is disabled', a
   const policy = await response.headerValue('permissions-policy');
   expect(policy).toContain('display-capture=()');
   await button(page, 'Options du tableau').click();
+  await showBoardOptionsGroup(page, 'Vues et présentation');
   await expect(page.getByRole('button', recording)).toHaveCount(0);
 });
 
@@ -212,6 +213,7 @@ test.describe('native Chromium recording with synthetic local sources', () => {
       traffic.start();
 
       await button(page, 'Options du tableau').click();
+      await showBoardOptionsGroup(page, 'Vues et présentation');
       await page.getByRole('button', recording).click();
       const panel = page.getByRole('region', recording);
       const voice = panel.getByRole('checkbox', { name: 'Enregistrer ma voix', exact: true });
@@ -322,6 +324,7 @@ test.describe('native Chromium recording with synthetic local sources', () => {
       const options = button(editor, 'Options du tableau');
       const record = editor.getByRole('button', recording);
       await options.click();
+      await showBoardOptionsGroup(editor, 'Vues et présentation');
       await record.click();
       const panel = editor.getByRole('region', recording);
       await button(panel, 'Choisir un écran').click();
@@ -336,7 +339,9 @@ test.describe('native Chromium recording with synthetic local sources', () => {
       await expect(editor.locator('#connection-status')).toContainText('En direct');
       await expect(editor.getByTestId('board-canvas')).toBeVisible();
       await options.click();
+      await showBoardOptionsGroup(editor, 'Exporter');
       await expect(button(editor, 'Exporter en PNG')).toBeVisible();
+      await showBoardOptionsGroup(editor, 'Vues et présentation');
       await expect(record).toHaveCount(0);
       const snapshot = await editor.request.get(`/api/boards/${board.id}`);
       expect(snapshot.status()).toBe(200);
@@ -377,6 +382,7 @@ test.describe('native Chromium recording with synthetic local sources', () => {
       const readList = () => reader.request.get(filesPath, { headers: readerHeaders });
       async function openFiles(page) {
         await button(page, 'Options du tableau').click();
+        await showBoardOptionsGroup(page, 'Insérer et importer');
         await button(page, 'Fichiers du tableau').click();
         return page.getByRole('dialog', { name: 'Fichiers du tableau', exact: true });
       }
@@ -385,6 +391,7 @@ test.describe('native Chromium recording with synthetic local sources', () => {
       for (const page of [owner, reader]) await expect(page.locator('#connection-status')).toContainText('En direct');
       await owner.bringToFront();
       await button(owner, 'Options du tableau').click();
+      await showBoardOptionsGroup(owner, 'Vues et présentation');
       await owner.getByRole('button', recording).click();
       const panel = owner.getByRole('region', recording);
       await button(panel, 'Choisir un écran').click();
@@ -487,6 +494,7 @@ test.describe('native Chromium recording with synthetic local sources', () => {
       const files = page => page.getByRole('dialog', { name: 'Fichiers du tableau', exact: true });
       async function openOwnerFiles() {
         await button(owner, 'Options du tableau').click();
+        await showBoardOptionsGroup(owner, 'Insérer et importer');
         await button(owner, 'Fichiers du tableau').click();
         return files(owner);
       }
@@ -495,6 +503,7 @@ test.describe('native Chromium recording with synthetic local sources', () => {
       for (const page of [owner, reader]) await expect(page.locator('#connection-status')).toContainText('En direct');
       await owner.bringToFront();
       await button(owner, 'Options du tableau').click();
+      await showBoardOptionsGroup(owner, 'Vues et présentation');
       await owner.getByRole('button', recording).click();
       const panel = owner.getByRole('region', recording);
       await button(panel, 'Choisir un écran').click();
@@ -532,6 +541,7 @@ test.describe('native Chromium recording with synthetic local sources', () => {
       const [tile] = placed.objects;
 
       await button(owner, 'Options du tableau').click();
+      await showBoardOptionsGroup(owner, 'Exporter');
       const [exported] = await Promise.all([
         owner.waitForEvent('download', { timeout: 10_000 }), button(owner, 'Exporter le tableau (JSON)').click(),
       ]);

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const preparation = 'Préparer une révélation';
 const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -83,6 +83,7 @@ test('preparation is private until an owner reveals notes inside the frame', asy
 
     await button(dialog, 'Fermer').click();
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Exporter');
     const [download] = await Promise.all([
       page.waitForEvent('download'), button(page, 'Exporter le tableau (JSON)').click(),
     ]);

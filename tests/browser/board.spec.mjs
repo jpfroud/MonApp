@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { makeBoard, register, share } from './support.mjs';
+import { makeBoard, register, share, showBoardOptionsGroup } from './support.mjs';
 
 async function boardObjects(page, id) {
   const response = await page.request.get(`/api/boards/${id}`);
@@ -123,6 +123,7 @@ test('present example frames, export a PNG and import a private JSON copy', asyn
 
   async function exportFile(label) {
     await page.getByRole('button', { name: 'Options du tableau' }).click();
+    await showBoardOptionsGroup(page, 'Exporter');
     const [download] = await Promise.all([
       page.waitForEvent('download'), page.getByRole('button', { name: label, exact: true }).click(),
     ]);
@@ -959,6 +960,7 @@ test('imports a CSV as an editable grid and rejects a malformed second file', as
   const board = await makeBoard(page, 'Grille importée');
   const options = page.getByRole('button', { name: 'Options du tableau', exact: true });
   await options.click();
+  await showBoardOptionsGroup(page, 'Insérer et importer');
   const [picker] = await Promise.all([
     page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Importer un CSV', exact: true }).click(),
   ]);

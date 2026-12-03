@@ -1,15 +1,15 @@
-.board-options-menu {
+.board-menu.board-options-menu {
   width: min(292px, calc(100vw - 24px));
   overscroll-behavior: contain;
 }
 
-.board-options-menu button {
+.board-menu.board-options-menu button {
   min-height: 34px;
   padding-block: 7px;
 }
 
-.board-options-menu button:focus-visible {
-  outline: 2px solid var(--primary, #087b78);
+.board-menu.board-options-menu button:focus-visible {
+  outline: 2px solid var(--accent-strong);
   outline-offset: -2px;
 }
 
@@ -24,7 +24,7 @@
   font-size: 13px;
 }
 
-.board-options-menu__heading button {
+.board-menu.board-options-menu .board-options-menu__heading button {
   width: auto;
   flex: none;
 }

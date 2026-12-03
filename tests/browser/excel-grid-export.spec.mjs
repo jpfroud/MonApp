@@ -5,7 +5,7 @@ import { strFromU8, unzipSync } from 'fflate';
 import { parseTableText, serializeTableText } from '../../server/table-text.mjs';
 import { portableTableFields } from '../../server/table-field-data.mjs';
 import { applyTableFormulas, parseTableFormula } from '../../server/table-formula.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const properties = tab => tab.getByRole('region', { name: 'Données du tableau', exact: true });
@@ -71,6 +71,7 @@ test('Excel exports the visible account’s full grid and round-trips draft valu
     expect(xmlOf(draft)).not.toMatch(/<f(?:\s|>)/u);
 
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Insérer et importer');
     await button(page, title).click();
     const dialog = page.getByRole('dialog', { name: title, exact: true });
     await dialog.getByLabel('Classeur Excel', { exact: true }).setInputFiles({

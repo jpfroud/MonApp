@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 test.use({ serviceWorkers: 'block', acceptDownloads: true });
 
@@ -24,6 +24,7 @@ async function openBoard(page, boardId) {
 
 async function openBoardDialog(page, name) {
   await button(page, 'Options du tableau').click();
+  await showBoardOptionsGroup(page, 'Insérer et importer');
   await button(page, name).click();
   const dialog = page.getByRole('dialog', { name, exact: true });
   await expect(dialog).toBeVisible();

@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { visioFixture, visioFixtureText, visioFixtureTitles, visioInterlacedPngFixture, visioJpegFixture, visioProgressiveColorScansFixture, visioProgressiveGrayFixture, visioMetricPage, visioPngFixture } from './fixtures/visio.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const importPath = '/api/boards/import';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -58,6 +58,7 @@ function bitmapSources(dialog) {
 
 async function svgConnectionStart(view) {
   await button(view, 'Options du tableau').click();
+  await showBoardOptionsGroup(view, 'Exporter');
   const [download] = await Promise.all([view.waitForEvent('download'), button(view, 'Exporter en SVG').click()]);
   const xml = await readFile(await download.path(), 'utf8');
   return view.evaluate(source => {

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 test('a card assignee follows membership and remains private across portable exports', async ({ page, browser, baseURL }) => {
   const readers = await Promise.all([browser.newContext({ baseURL }), browser.newContext({ baseURL })]);
@@ -31,6 +31,7 @@ test('a card assignee follows membership and remains private across portable exp
     await expect(reviewer.locator('#connection-status')).toContainText('En direct');
     async function openKanban(view) {
       await view.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+      await showBoardOptionsGroup(view, 'Vues et présentation');
       await view.getByRole('button', { name: 'Vue Kanban', exact: true }).click();
       return view.getByRole('dialog', { name: 'Kanban du tableau' });
     }
@@ -57,6 +58,7 @@ test('a card assignee follows membership and remains private across portable exp
     await expect(propertyPicker).toHaveValue(assigneeId);
 
     await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+    await showBoardOptionsGroup(page, 'Exporter');
     const [exported] = await Promise.all([
       page.waitForEvent('download'), page.getByRole('button', { name: 'Exporter le tableau (JSON)', exact: true }).click(),
     ]);

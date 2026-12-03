@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { devices, expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const select = 'Sélection (V)';
@@ -285,6 +285,7 @@ test('phone controls fit and remain touchable at 360, 390 and 412 pixels', async
       });
       expect(unreachable, String(width)).toEqual([]);
       await button(page, 'Options du tableau').tap({ timeout: 7_500 });
+      await showBoardOptionsGroup(page, 'Affichage', 'touch');
       await expect(button(page, 'Vérifier l’accessibilité')).toBeVisible();
       await button(page, 'Fermer les options').tap({ position: { x: 12, y: 120 }, timeout: 7_500 });
       await expect(button(page, 'Vérifier l’accessibilité')).toHaveCount(0);

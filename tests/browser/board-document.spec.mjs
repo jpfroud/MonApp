@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { decodeBoardDocument, encodeBoardDocument } from '../../server/board-document.mjs';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const dialogFor = view => view.getByRole('dialog', { name: 'Document', exact: true });
@@ -132,6 +132,7 @@ test('a keyboard-edited board document reaches a reader and keeps its exact port
     expect(markdown.content).toContain(`- [x] ${task}\n- ${bullet}`);
 
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Exporter');
     const archive = JSON.parse((await download(page, button(page, 'Exporter le tableau (JSON)'))).content);
     expect(archive).toMatchObject({ revision: committed.revision, objects: [{ id: object.id, type: 'document', text: object.text }] });
     expect(decodeBoardDocument(archive.objects[0].text)).toEqual(document);

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { register, share } from './support.mjs';
+import { register, share, showBoardOptionsGroup } from './support.mjs';
 
 test('Kanban edits a shared card with keyboard and drag, preserves undo and opens its canvas object', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
@@ -22,6 +22,7 @@ test('Kanban edits a shared card with keyboard and drag, preserves undo and open
 
     async function kanban(view) {
       await view.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+      await showBoardOptionsGroup(view, 'Vues et présentation');
       await view.getByRole('button', { name: 'Vue Kanban', exact: true }).click();
       return view.getByRole('dialog', { name: 'Kanban du tableau' });
     }

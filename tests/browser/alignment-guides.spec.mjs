@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const guides = view => view.getByRole('checkbox', { name: 'Aligner sur les autres objets', exact: true });
 
 async function appearance(page) {
   await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+  await showBoardOptionsGroup(page, 'Affichage');
   await page.getByRole('button', { name: 'Apparence du tableau', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Apparence du tableau', exact: true });
   await expect(guides(dialog)).toBeVisible();

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { registerByApi } from './support.mjs';
+import { registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -106,6 +106,7 @@ test('a scheduled report is loaded on demand and marks itself stale after a live
     await page.goto(`/?board=${board.id}`);
     await expect(page.locator('#connection-status')).toContainText('En direct');
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Gérer le tableau');
     await button(page, classificationTitle).click();
     const dialog = page.getByRole('dialog', { name: classificationTitle, exact: true });
     const currentLevel = dialog.getByRole('combobox', { name: 'Niveau', exact: true });

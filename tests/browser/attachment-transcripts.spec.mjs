@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 test.use({ serviceWorkers: 'block', acceptDownloads: true });
 
@@ -21,6 +21,7 @@ async function openPlayer(page, boardId) {
   await page.goto(`/?board=${boardId}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await button(page, 'Options du tableau').click();
+  await showBoardOptionsGroup(page, 'Insérer et importer');
   await button(page, 'Fichiers du tableau').click();
   const dialog = page.getByRole('dialog', { name: 'Fichiers du tableau', exact: true });
   await button(dialog, `Lire ${clipName}`).click();

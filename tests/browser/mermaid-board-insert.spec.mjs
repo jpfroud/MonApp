@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const label = 'Insérer un diagramme Mermaid';
 const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -22,6 +22,7 @@ async function snapshot(view, boardId) {
 
 async function showDialog(view) {
   await button(view, 'Options du tableau').click();
+  await showBoardOptionsGroup(view, 'Insérer et importer');
   await button(view, label).click();
   await expect(sourceOf(view)).toBeVisible();
 }
@@ -52,6 +53,7 @@ test('board insertion keeps the board and publishes native editable shapes in on
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await Promise.all([open(page, board.id), open(viewer, board.id)]);
     await button(viewer, 'Options du tableau').click();
+    await showBoardOptionsGroup(viewer, 'Insérer et importer');
     await expect(button(viewer, label)).toHaveCount(0);
     await button(viewer, 'Fermer les options').click();
 
@@ -123,6 +125,7 @@ test('a live downgrade closes a pending diagram preview before any disk write', 
     await grantByApi(page, id, editorEmail, 'viewer');
     await expect(dialog(editor)).toHaveCount(0);
     await button(editor, 'Options du tableau').click();
+    await showBoardOptionsGroup(editor, 'Insérer et importer');
     await expect(button(editor, label)).toHaveCount(0);
     const state = await snapshot(page, id);
     expect(state).toMatchObject({ revision: 0, objects: [] });

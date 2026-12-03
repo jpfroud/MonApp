@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const headingName = 'Discussion du tableau';
 const composer = view => view.getByRole('textbox', { name: 'Message', exact: true });
@@ -97,6 +97,7 @@ test('board discussion is live, paginated and durable for readers without enteri
     expect(await (await page.request.get(`${board}/history`)).json()).toEqual(historyBefore);
 
     await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+    await showBoardOptionsGroup(page, 'Exporter');
     const [download] = await Promise.all([
       page.waitForEvent('download'), page.getByRole('button', { name: 'Exporter le tableau (JSON)', exact: true }).click(),
     ]);
@@ -106,6 +107,7 @@ test('board discussion is live, paginated and durable for readers without enteri
     expect(archive).not.toContain(seeds[0]);
 
     await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+    await showBoardOptionsGroup(page, 'Gérer le tableau');
     const [duplicateResponse] = await Promise.all([
       page.waitForResponse(response => isPost(response, `${board}/duplicate`)),
       page.getByRole('button', { name: 'Dupliquer', exact: true }).click(),

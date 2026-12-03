@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { parseTableCsv } from '../../src/table.ts';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const headers = ['Identifiant', 'Type', 'Texte', 'Description', 'Lien', 'Étiquettes'];
 const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -45,6 +45,7 @@ test('board and selection CSV exports preserve text and neutralize spreadsheet f
     const formulaRow = [formula.id, 'Note', `'${formula.text}`, '', '', 'Bilan, À vérifier'];
     const decisionRow = [decision.id, 'Note', decision.text, '', decision.linkUrl, ''];
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Exporter');
     await expect(button(page, 'Exporter la sélection en CSV')).toHaveCount(0);
     const all = await readExport(page, 'Exporter en CSV', `${name}.csv`);
     expect(all).toHaveLength(2);
@@ -54,6 +55,7 @@ test('board and selection CSV exports preserve text and neutralize spreadsheet f
     const outline = reader.getByRole('complementary', { name: 'Plan du tableau', exact: true });
     await outline.getByRole('button').filter({ hasText: formula.text }).click();
     await button(reader, 'Options du tableau').click();
+    await showBoardOptionsGroup(reader, 'Exporter');
     const selection = await readExport(reader, 'Exporter la sélection en CSV', `${name}-selection.csv`);
     expect(selection).toEqual([formulaRow]);
   } finally {

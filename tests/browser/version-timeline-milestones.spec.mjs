@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 
@@ -54,6 +54,7 @@ test('a named version previews its frozen milestones and restores them to a priv
   const restoredId = new URL(page.url()).searchParams.get('board');
   expect(restoredId).toBeTruthy();
   await button(page, 'Options du tableau').click();
+  await showBoardOptionsGroup(page, 'Vues et présentation');
   await button(page, 'Chronologie du tableau').click();
   const timeline = page.getByRole('dialog', { name: 'Chronologie du tableau', exact: true });
   const milestones = timeline.getByRole('region', { name: 'Jalons', exact: true });

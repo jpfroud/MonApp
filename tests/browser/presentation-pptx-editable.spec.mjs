@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const command = 'Exporter en PowerPoint modifiable';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -50,6 +50,7 @@ async function openBoard(page, id) {
 
 async function exportAction(page) {
   await button(page, 'Options du tableau').click();
+  await showBoardOptionsGroup(page, 'Exporter');
   return button(page, command);
 }
 
@@ -130,6 +131,7 @@ test('editable PowerPoint refuses a frame with incompatible attached objects and
   expect(downloads).toEqual([]);
 
   await button(page, 'Options du tableau').click();
+  await showBoardOptionsGroup(page, 'Exporter');
   const [file] = await Promise.all([page.waitForEvent('download'), button(page, 'Exporter en PowerPoint').click()]);
   expect(file.suggestedFilename()).toBe(name + '.pptx');
   expect(Object.keys(unzipSync(await readFile(await file.path()))).filter(part => part.startsWith('ppt/media/'))).toHaveLength(2);

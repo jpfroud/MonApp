@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const insertionTitle = 'Insérer une copie liée';
 const placeholder = 'Copie liée';
@@ -141,6 +141,7 @@ test('a live linked copy shows the source only while the target member can read 
     await show(editor);
     await openBoard(editor, `/?board=${targetId}`);
     await button(editor, 'Options du tableau').click();
+    await showBoardOptionsGroup(editor, 'Insérer et importer');
     await button(editor, insertionTitle).click();
     const insertion = editor.getByRole('dialog', { name: insertionTitle, exact: true });
     await insertion.getByRole('textbox', { name: 'Lien vers l’objet', exact: true }).fill(objectLink);
@@ -253,6 +254,7 @@ test('a live linked copy shows the source only while the target member can read 
     for (const confidential of [initial, updated, original.id]) expect(raw).not.toContain(confidential);
 
     await button(editor, 'Options du tableau').click();
+    await showBoardOptionsGroup(editor, 'Exporter');
     const [download] = await Promise.all([
       editor.waitForEvent('download'),
       button(editor, 'Exporter en SVG').click(),

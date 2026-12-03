@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const dialogFor = view => view.getByRole('dialog', { name: 'Bloc de code', exact: true });
@@ -28,6 +28,7 @@ async function snapshot(view, boardId) {
 
 async function download(view, exportLabel) {
   await button(view, 'Options du tableau').click();
+  await showBoardOptionsGroup(view, 'Exporter');
   const [file] = await Promise.all([view.waitForEvent('download'), button(view, exportLabel).click()]);
   return readFile(await file.path(), 'utf8');
 }

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { register, share } from './support.mjs';
+import { register, share, showBoardOptionsGroup } from './support.mjs';
 
 test('a saved starting view opens for readers while a direct object link still targets its object', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
@@ -25,6 +25,7 @@ test('a saved starting view opens for readers while a direct object link still t
     const menu = page.getByRole('button', { name: 'Options du tableau', exact: true });
     const dialog = page.getByRole('dialog', { name: 'Vue de départ' });
     await menu.click();
+    await showBoardOptionsGroup(page, 'Affichage');
     await page.getByRole('button', { name: 'Vue de départ', exact: true }).click();
     await dialog.getByRole('button', { name: 'Enregistrer la vue actuelle' }).click();
     await expect(dialog).toHaveCount(0);
@@ -41,6 +42,7 @@ test('a saved starting view opens for readers while a direct object link still t
     await expect(reader.locator('.zoom-percent')).toHaveText('100%');
 
     await menu.click();
+    await showBoardOptionsGroup(page, 'Affichage');
     await page.getByRole('button', { name: 'Vue de départ', exact: true }).click();
     await dialog.getByRole('button', { name: 'Rétablir la vue d’ensemble' }).click();
     await expect(dialog).toHaveCount(0);

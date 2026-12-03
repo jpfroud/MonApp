@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { decodeBoardDocument } from '../../server/board-document.mjs';
 import { wordFixture, wordSample } from './fixtures/word.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const label = 'Importer un document Word';
 const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -23,6 +23,7 @@ async function snapshot(view, boardId) {
 
 async function showImport(view) {
   await button(view, 'Options du tableau').click();
+  await showBoardOptionsGroup(view, 'Insérer et importer');
   await button(view, label).click();
   await expect(dialog(view).getByLabel('Fichier Word', { exact: true })).toBeVisible();
 }
@@ -43,6 +44,7 @@ test('Word import previews literal editable text before an undoable insertion in
     await grantByApi(page, board.id, email, 'viewer');
     await open(editor, board.id);
     await button(editor, 'Options du tableau').click();
+    await showBoardOptionsGroup(editor, 'Insérer et importer');
     await expect(button(editor, label)).toHaveCount(0);
 
     await grantByApi(page, board.id, email, 'editor');

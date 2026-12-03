@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 import { connectBoard } from '../product/support.mjs';
 
 const dialogName = 'Prototype du tableau';
@@ -58,6 +58,7 @@ test('a board owner authors a prototype link and readers navigate without changi
     await expect.poll(() => snapshot(page, board.id)).toEqual(expected);
 
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Vues et présentation');
     await button(page, 'Prévisualiser le prototype').click();
     await actualScreen(player(page), first);
 
@@ -210,6 +211,7 @@ test('dragging a prototype link on the canvas saves only its destination and sup
   expect(liveView).toEqual(view);
 
   await button(page, 'Options du tableau').click();
+  await showBoardOptionsGroup(page, 'Vues et présentation');
   await button(page, 'Prévisualiser le prototype').click();
   await actualScreen(player(page), first);
   await button(player(page).locator('.prototype-player__screen'), control.text).click();

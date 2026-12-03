@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { register, share } from './support.mjs';
+import { register, share, showBoardOptionsGroup } from './support.mjs';
 
 async function exportedLabel(view, label) {
   await view.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+  await showBoardOptionsGroup(view, 'Exporter');
   const [svg] = await Promise.all([
     view.waitForEvent('download'), view.getByRole('button', { name: 'Exporter en SVG', exact: true }).click(),
   ]);

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const label = 'Importer un organigramme CSV';
 const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -32,11 +32,13 @@ test('a CSV organigram publishes native relations in a single undoable edit', as
     for (const view of [page, reader]) await expect(view.locator('#connection-status')).toContainText('En direct');
 
     await button(reader, 'Options du tableau').click();
+    await showBoardOptionsGroup(reader, 'Insérer et importer');
     await expect(button(reader, label)).toHaveCount(0);
     await button(reader, 'Fermer les options').click();
 
     const options = button(page, 'Options du tableau');
     await options.press('Enter');
+    await showBoardOptionsGroup(page, 'Insérer et importer', 'keyboard');
     await button(page, label).press('Enter');
     const dialog = page.getByRole('dialog', { name: label, exact: true });
     const source = dialog.getByRole('textbox', { name: 'Contenu CSV', exact: true });

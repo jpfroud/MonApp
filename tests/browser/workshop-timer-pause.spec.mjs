@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -25,6 +25,7 @@ test('viewers see the same paused timer during presentation, clock advance and r
     for (const view of [page, reader, control]) await expect(view.locator('#connection-status')).toContainText('En direct');
     await Promise.all([reader.clock.install(), control.clock.install()]);
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Vues et présentation');
     await button(page, 'Lancer une présentation commune').click();
     await button(reader, 'Rejoindre la présentation').click();
     const shownFrame = reader.getByRole('combobox', { name: 'Cadre présenté', exact: true });

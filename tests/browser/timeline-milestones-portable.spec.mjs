@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const boardPath = id => `/api/boards/${id}`;
@@ -39,6 +39,7 @@ test('the board JSON export carries current milestones and imports them into an 
     const current = await publish(1, [first, second]);
     expect(current.version).toBe(2);
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Exporter');
     const downloading = page.waitForEvent('download');
     await button(page, 'Exporter le tableau (JSON)').click();
     const download = await downloading;
@@ -82,6 +83,7 @@ test('the board JSON export carries current milestones and imports them into an 
     expect(await (await page.request.get(milestonesPath(original.id), { headers })).json()).toEqual({ version: 3, milestones: [updated] });
 
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Vues et présentation');
     await button(page, 'Chronologie du tableau').click();
     const timeline = page.getByRole('dialog', { name: 'Chronologie du tableau', exact: true });
     const region = timeline.getByRole('region', { name: 'Jalons', exact: true });

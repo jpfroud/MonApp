@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const dimensions = view => view.getByTestId('shape-dimensions');
@@ -54,6 +54,7 @@ test('shape dimensions follow drawing and resizing without changing collaborativ
     await expect(dimensions(page)).toBeHidden();
 
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Affichage');
     await button(page, 'Apparence du tableau').click();
     const appearance = page.getByRole('dialog', { name: 'Apparence du tableau', exact: true });
     await appearance.getByRole('checkbox', { name: 'Aligner les gestes sur la grille', exact: true }).check();
@@ -135,6 +136,7 @@ test('drawing dimensions and persisted rectangles use the same raw threshold wit
 
   await toggle(page).click();
   await button(page, 'Options du tableau').click();
+  await showBoardOptionsGroup(page, 'Affichage');
   await button(page, 'Apparence du tableau').click();
   const appearance = page.getByRole('dialog', { name: 'Apparence du tableau', exact: true });
   await appearance.getByRole('checkbox', { name: 'Aligner les gestes sur la grille', exact: true }).check();

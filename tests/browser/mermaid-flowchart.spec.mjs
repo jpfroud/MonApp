@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const plan = view => view.getByRole('complementary', { name: 'Plan du tableau', exact: true });
@@ -13,6 +13,7 @@ B-->|Reprendre|B`;
 
 async function connectorLabels(page) {
   await button(page, 'Options du tableau').click();
+  await showBoardOptionsGroup(page, 'Exporter');
   const [download] = await Promise.all([
     page.waitForEvent('download'), button(page, 'Exporter en SVG').click(),
   ]);

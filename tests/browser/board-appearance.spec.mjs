@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const options = view => view.getByRole('button', { name: 'Options du tableau', exact: true });
 const stage = view => view.locator('#board-app .monapp-canvas');
@@ -12,6 +12,7 @@ const nightColor = 'rgb(23, 27, 35)';
 
 async function appearance(view) {
   await options(view).click();
+  await showBoardOptionsGroup(view, 'Affichage');
   await view.getByRole('button', { name: 'Apparence du tableau', exact: true }).click();
   const dialog = view.getByRole('dialog', { name: 'Apparence du tableau', exact: true });
   await expect(grid(dialog)).toBeVisible();
@@ -79,6 +80,7 @@ test('the shared board surface updates live and round-trips while grid settings 
     expect(after.objects).toEqual(before.objects);
 
     await options(page).click();
+    await showBoardOptionsGroup(page, 'Exporter');
     const [download] = await Promise.all([
       page.waitForEvent('download'), page.getByRole('button', { name: 'Exporter le tableau (JSON)', exact: true }).click(),
     ]);

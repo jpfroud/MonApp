@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const horizontal = view => view.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
@@ -61,6 +61,7 @@ test('a nested frame and its contents move and undo together while presentation 
     await expect.poll(() => snapshot(reader, id)).toMatchObject({ revision: before.revision + 6, objects: before.objects });
 
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Vues et présentation');
     await button(page, 'Présenter les cadres').click();
     const controls = page.getByRole('region', { name: 'Commandes de présentation', exact: true });
     const deck = controls.getByRole('combobox', { name: 'Cadre présenté', exact: true });

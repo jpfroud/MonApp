@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const timelineName = 'Chronologie du tableau';
 const timelineRegion = view => view.getByRole('region', { name: 'Dépendances', exact: true });
@@ -14,6 +14,7 @@ const card = (text, x, cardStartDate, cardDueDate) => ({
 async function openTimeline(view) {
   await expect(view.locator('#connection-status')).toContainText('En direct');
   await view.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+  await showBoardOptionsGroup(view, 'Vues et présentation');
   await view.getByRole('button', { name: timelineName, exact: true }).click();
   const timeline = view.getByRole('dialog', { name: timelineName, exact: true });
   await timeline.getByLabel('Aller à une date', { exact: true }).fill('2028-02-24');
@@ -105,6 +106,7 @@ test('timeline dependencies reach readers, reject a cycle and remain complete in
 
     await ownerTimeline.getByRole('button', { name: 'Fermer', exact: true }).click();
     await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+    await showBoardOptionsGroup(page, 'Gérer le tableau');
     const [duplicate] = await Promise.all([
       page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === `${path}/duplicate`),
       page.getByRole('button', { name: 'Dupliquer', exact: true }).click(),

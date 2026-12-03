@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const moveName = 'Déplacer vers un autre espace';
 const boardName = 'Tableau du parcours client';
@@ -44,6 +44,7 @@ test('an owner reviews a move between private spaces and stale access is never a
     expect((await arriving.request.get(boardPath)).status()).toBe(404);
 
     await button(owner, 'Options du tableau').click();
+    await showBoardOptionsGroup(owner, 'Gérer le tableau');
     await button(owner, moveName).click();
     const dialog = owner.getByRole('dialog', { name: moveName, exact: true });
     await expect(dialog.getByText(source.name, { exact: true })).toBeVisible();

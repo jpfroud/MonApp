@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { registerByApi } from './support.mjs';
+import { registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const spaceName = 'Espace de classement';
 const policyTitle = 'Classification automatique';
@@ -133,9 +133,11 @@ test('a reviewed automation policy promotes the live board without removing the 
     expect(publications).toBe(1);
     await expect(badge).toHaveText(high.name);
     await options.click();
+    await showBoardOptionsGroup(editorPage, 'Exporter');
     await expect(editorPage.getByText('Exports réservés au propriétaire du tableau.', { exact: true })).toBeVisible();
     await expect(button(editorPage, 'Exporter en SVG')).toHaveCount(0);
     await expect(editorPage.getByRole('button', { name: /^Exporter\b/u })).toHaveCount(0);
+    await showBoardOptionsGroup(editorPage, 'Gérer le tableau');
     await button(editorPage, classificationTitle).click();
     const dialog = editorPage.getByRole('dialog', { name: classificationTitle, exact: true });
     await expect(dialog.getByText(/^Niveau appliqué automatiquement\./u)).toContainText(base.name);

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 function observeScene() {
   const prototype = CanvasRenderingContext2D.prototype;
@@ -241,6 +241,7 @@ test('an inter-tile live move clears only the affected overview pixels and match
     expect(fullDigest).toBe(partialDigest);
 
     await reader.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+    await showBoardOptionsGroup(reader, 'Affichage');
     await reader.getByRole('button', { name: 'Masquer la grille', exact: true }).click();
     await expect.poll(async () => (await sceneStats(canvas)).full).toBeGreaterThan(reference.full);
     await nextPaintOpportunity(reader);
@@ -325,6 +326,7 @@ test('a selected inter-tile move clears the old outline and handles beyond the t
     let full = after.full;
     for (const name of ['Masquer la grille', 'Afficher la grille']) {
       await options.click();
+      await showBoardOptionsGroup(editor, 'Affichage');
       await editor.getByRole('button', { name, exact: true }).click();
       await expect.poll(async () => (await sceneStats(canvas)).full).toBeGreaterThan(full);
       full = (await sceneStats(canvas)).full;

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const properties = page => page.getByRole('complementary', { name: 'Propriétés', exact: true });
@@ -101,6 +101,7 @@ test('editing a synchronized card writes to its source while its position and th
     await expect(goToSource(readerProps)).toHaveCount(0);
     await expect(place(readerProps)).toHaveCount(0);
     await button(reader, 'Options du tableau').click();
+    await showBoardOptionsGroup(reader, 'Vues et présentation');
     await button(reader, 'Table des cartes').click();
     const table = reader.getByRole('dialog', { name: 'Table des cartes', exact: true })
       .getByRole('table', { name: 'Cartes du tableau', exact: true });

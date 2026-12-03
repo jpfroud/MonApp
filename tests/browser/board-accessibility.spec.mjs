@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const reportButton = 'Vérifier l’accessibilité';
@@ -39,6 +39,7 @@ test('a reader can check supported findings, refresh a stale report and select a
     const before = await (await owner.request.get(boardPath)).json();
     await enterBoard(reader, boardId);
     await button(reader, 'Options du tableau').click();
+    await showBoardOptionsGroup(reader, 'Affichage');
     await button(reader.getByRole('banner'), reportButton).click();
 
     const dialog = dialogOf(reader);

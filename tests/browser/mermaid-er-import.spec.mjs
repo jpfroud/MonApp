@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const model = [
@@ -72,6 +72,7 @@ test('ER previews errors and creates or inserts native entity cards and attached
   });
 
   await button(page, 'Options du tableau').click();
+  await showBoardOptionsGroup(page, 'Insérer et importer');
   await button(page, 'Insérer un diagramme Mermaid').click();
   const boardDialog = page.getByRole('dialog', { name: 'Insérer un diagramme Mermaid', exact: true });
   await boardDialog.getByRole('textbox', { name: 'Source Mermaid', exact: true }).fill('erDiagram\nSECTEUR ||..o| ANTENNE : regroupe');

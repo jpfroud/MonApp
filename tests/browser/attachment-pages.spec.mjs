@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const fileName = 'Pages de recette.pdf';
 const filesTitle = 'Fichiers du tableau';
@@ -67,6 +67,7 @@ async function openFiles(page) {
   const dialog = page.getByRole('dialog', { name: filesTitle, exact: true });
   if (!await dialog.isVisible()) {
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Insérer et importer');
     await button(page, filesTitle).click();
   }
   await expect(dialog.getByRole('region', { name: 'Fichiers disponibles', exact: true })).toBeVisible();

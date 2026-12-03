@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const viewName = 'Table des cartes';
 const card = (text, fields) => ({ id: randomUUID(), type: 'card', x: 40, y: 60, w: 228, h: 125, text, ...fields });
@@ -29,6 +29,7 @@ async function openTable(page, boardId) {
     await expect(page.locator('#connection-status')).toContainText('En direct');
   }
   await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+  await showBoardOptionsGroup(page, 'Vues et présentation');
   await page.getByRole('button', { name: viewName, exact: true }).click();
   const view = page.getByRole('dialog', { name: viewName, exact: true });
   await expect(cards(view)).toBeVisible();

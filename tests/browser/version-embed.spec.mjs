@@ -7,7 +7,7 @@ import { expect, test } from '@playwright/test';
 import { encodeBoardDocument } from '../../server/board-document.mjs';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { registerByApi } from './support.mjs';
+import { registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const certificates = process.env.MONAPP_EMBED_BROWSER_CERTS ?? process.env.MONAPP_OIDC_BROWSER_CERTS;
 const address = '127.0.0.1';
@@ -353,6 +353,7 @@ test('a live board embed refreshes through its authorized HTTPS parent and remov
 
     async function manage() {
       await button(owner, 'Options du tableau').click();
+      await showBoardOptionsGroup(owner, 'Accès et collaboration');
       await button(owner, 'Intégrer le tableau en direct').click();
       return owner.getByRole('dialog', { name: 'Intégrer le tableau en direct', exact: true });
     }

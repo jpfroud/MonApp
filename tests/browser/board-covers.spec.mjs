@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const coverName = 'Couverture du tableau';
 const boardName = 'Tableau à couverture illustrée';
@@ -19,6 +19,7 @@ function seedObjects() {
 
 async function openCover(page) {
   await button(page, 'Options du tableau').click();
+  await showBoardOptionsGroup(page, 'Affichage');
   await button(page, coverName).click();
   return page.getByRole('dialog', { name: coverName, exact: true });
 }
@@ -134,6 +135,7 @@ test('the board owner publishes captured and imported covers while stale tabs an
       await expect(view.locator('#connection-status')).toContainText('En direct');
     }));
     await button(reader, 'Options du tableau').click();
+    await showBoardOptionsGroup(reader, 'Affichage');
     await expect(button(reader, coverName)).toHaveCount(0);
 
     const owner = await openCover(page);

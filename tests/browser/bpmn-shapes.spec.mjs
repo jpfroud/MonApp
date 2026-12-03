@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const properties = view => view.getByRole('complementary', { name: 'Propriétés', exact: true });
@@ -26,6 +26,7 @@ async function showOutline(view) {
 
 async function downloadSvg(view) {
   await button(view, 'Options du tableau').click();
+  await showBoardOptionsGroup(view, 'Exporter');
   const [download] = await Promise.all([view.waitForEvent('download'), button(view, 'Exporter en SVG').click()]);
   expect(download.suggestedFilename()).toMatch(/\.svg$/u);
   const xml = await readFile(await download.path(), 'utf8');

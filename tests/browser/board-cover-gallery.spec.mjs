@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const names = ['Atelier', 'Parcours', 'Dépendances', 'Idées', 'Équipe', 'Feuille de route'];
 const coverName = 'Couverture du tableau';
@@ -108,6 +108,7 @@ test('six local cover illustrations decode as distinct PNGs and the keyboard sel
   await page.goto(`/?board=${board.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await button(page, 'Options du tableau').click();
+  await showBoardOptionsGroup(page, 'Affichage');
   await button(page, coverName).click();
   const dialog = page.getByRole('dialog', { name: coverName, exact: true });
   await dialog.getByText('Illustrations Canevif', { exact: true }).click();

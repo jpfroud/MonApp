@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 async function deck(page, titles) {
   const frames = titles.map((text, index) => ({ id: randomUUID(), type: 'frame', text, x: index * 450, y: 0, w: 300 + index * 20, h: 240 }));
@@ -13,12 +13,14 @@ async function deck(page, titles) {
 
 async function openSequence(page) {
   await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+  await showBoardOptionsGroup(page, 'Vues et présentation');
   await page.getByRole('button', { name: 'Ordre de présentation', exact: true }).click();
   return page.getByRole('dialog', { name: 'Ordre de présentation', exact: true });
 }
 
 async function download(page, button) {
   await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+  await showBoardOptionsGroup(page, 'Exporter');
   const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: button, exact: true }).click()]);
   return readFile(await file.path());
 }

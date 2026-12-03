@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const title = 'Jetons de lecture API';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -15,6 +15,7 @@ async function openBoard(page, id) {
 
 async function openGrants(page) {
   await button(page, 'Options du tableau').click();
+  await showBoardOptionsGroup(page, 'Accès et collaboration');
   await button(page, title).click();
   const dialog = grantDialog(page);
   await expect(dialog).toBeVisible();
@@ -55,6 +56,7 @@ test('the owner can issue a one-hour bearer for a script and revoke it without e
 
     await Promise.all([openBoard(page, board.id), openBoard(reader, board.id)]);
     await button(reader, 'Options du tableau').click();
+    await showBoardOptionsGroup(reader, 'Accès et collaboration');
     await expect(button(reader, title)).toHaveCount(0);
     const forbidden = await reader.request.get(grantsPath, {
       headers: { 'X-MonApp-Account': (await (await reader.request.get('/api/auth/me')).json()).user.id },

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { parseTableText } from '../../server/table-text.mjs';
 import { syntheticXlsx } from './fixtures/xlsx.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const label = 'Importer un classeur Excel';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -45,13 +45,16 @@ test('le classeur reste local jusqu’à l’insertion de la feuille choisie et 
     const initial = await fetchScene();
     expect(initial.objects).toEqual([]);
     await button(reader, 'Options du tableau').click();
+    await showBoardOptionsGroup(reader, 'Insérer et importer');
     await expect(button(reader, label)).toHaveCount(0);
+    await reader.keyboard.press('Escape');
     await reader.keyboard.press('Escape');
 
     async function openImport() {
       const options = button(page, 'Options du tableau');
       await options.focus();
       await page.keyboard.press('Enter');
+      await showBoardOptionsGroup(page, 'Insérer et importer', 'keyboard');
       await button(page, label).focus();
       await page.keyboard.press('Enter');
       const dialog = page.getByRole('dialog', { name: label, exact: true });

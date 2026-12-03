@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { cyclicDrawioFixture, drawioPage, groupedDrawioFixture } from './fixtures/drawio.mjs';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const label = 'Insérer une page Draw.io';
 const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -21,6 +21,7 @@ async function open(view, id) {
 
 async function showDialog(view) {
   await button(view, 'Options du tableau').click();
+  await showBoardOptionsGroup(view, 'Insérer et importer');
   await button(view, label).click();
   await expect(fileInput(view)).toBeFocused();
 }
@@ -91,6 +92,7 @@ test('a duplicate page title still selects one native Draw.io scene with atomic 
     });
     await Promise.all([open(page, id), open(reader, id)]);
     await button(reader, 'Options du tableau').click();
+    await showBoardOptionsGroup(reader, 'Insérer et importer');
     await expect(button(reader, label)).toHaveCount(0);
 
     await page.getByTestId('board-canvas').press('Control+k');
@@ -166,6 +168,7 @@ test('invalid, oversized or downgraded Draw.io previews never send an insertion'
     await grantByApi(page, id, email, 'viewer');
     await expect(dialog(editor)).toHaveCount(0);
     await button(editor, 'Options du tableau').click();
+    await showBoardOptionsGroup(editor, 'Insérer et importer');
     await expect(button(editor, label)).toHaveCount(0);
     expect(writes).toHaveLength(0);
     expect(await snapshot(page, id)).toMatchObject({ revision: 0, objects: [] });

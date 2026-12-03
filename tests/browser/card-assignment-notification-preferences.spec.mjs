@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const preferencesPath = '/api/notifications/preferences';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -70,6 +70,7 @@ test('assignment preferences persist and only suppress the activity notification
     await button(dialog, 'Fermer').click();
 
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Vues et présentation');
     await button(page, 'Table des cartes').click();
     const table = page.getByRole('dialog', { name: 'Table des cartes', exact: true });
 

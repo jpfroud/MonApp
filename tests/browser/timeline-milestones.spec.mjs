@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const timelineName = 'Chronologie du tableau';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -12,6 +12,7 @@ async function openTimeline(page, boardId) {
   await page.goto(`/?board=${boardId}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await button(page, 'Options du tableau').click();
+  await showBoardOptionsGroup(page, 'Vues et présentation');
   await button(page, timelineName).click();
   const view = page.getByRole('dialog', { name: timelineName, exact: true });
   await expect(milestoneRegion(view)).toBeVisible();

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const activity = page => page.getByRole('button', { name: /^Activité(?:$| \()/u });
@@ -14,6 +14,7 @@ async function openBoard(page, id) {
 
 async function openCards(page) {
   await button(page, 'Options du tableau').click();
+  await showBoardOptionsGroup(page, 'Vues et présentation');
   await button(page, 'Table des cartes').click();
   const view = page.getByRole('dialog', { name: 'Table des cartes', exact: true });
   await expect(cards(view)).toBeVisible();
