@@ -192,6 +192,56 @@ test('conditional routing compares both modes, rejects stale writes and scopes a
   } finally { db.close(); }
 });
 
+test('a private workshop refuses new conditional routing while replaying confirmed receipts', { timeout: 15_000 }, async t => {
+  const f = await fixture(t, ['Éditeur atelier']);
+  const [editor] = f.members;
+  const first = frame('Entrée');
+  const last = frame('Sortie');
+  const control = checkbox('Choix', first);
+  const branch = { checkboxId: control.id, checkedTargetId: last.id, uncheckedTargetId: first.id };
+  const source = { ...box('Bouton natif'), prototypeTargetId: first.id };
+  const ordinary = box('Lien ordinaire');
+  const board = await f.importObjects([first, last, control, source, ordinary]);
+  assert.equal((await f.share(board, editor, 'editor')).status, 200);
+  const client = await f.open(board, editor);
+  const accepted = routing(source, first.id, null, null, branch);
+  const committed = await commit(client, accepted);
+  const initial = await f.snapshot(board);
+
+  const workshop = `${boardPath(board.id)}/private-workshop`;
+  const headers = { 'X-MonApp-Account': f.owner.id };
+  const started = await f.call(f.owner, workshop, 'POST', { action: 'start', anonymous: true, allowOthersToClose: false }, headers);
+  assert.equal(started.status, 200);
+  const roundId = started.data.round.id;
+
+  client.live.send({ type: 'op', op: accepted, draftScope: client.draftScope });
+  const replay = await client.live.next(event => event.type === 'ack' && event.opId === accepted.id);
+  assert.equal(replay.revision, committed.revision);
+  const refused = routing(source, null, branch, first.id, null);
+  const rejection = await submit(client, refused);
+  assert.equal(rejection.code, 'prototype_branch_private_workshop');
+
+  const batch = { type: 'op-batch-create', id: randomUUID(), draftScope: client.draftScope, operations: [
+    operation({ kind: 'create', object: box('Création ordinaire dans le lot') }),
+    operation({ kind: 'create', object: { ...box('Autre condition'), prototypeBranch: branch } }),
+  ] };
+  client.live.send(batch);
+  assert.equal((await client.live.next(event => event.type === 'batch-error' && event.id === batch.id)).code, 'prototype_branch_private_workshop');
+  const afterRefusals = await f.snapshot(board);
+  assert.equal(afterRefusals.revision, initial.revision);
+  assert.deepEqual(afterRefusals.objects, initial.objects);
+  const compatible = await commit(client, link(ordinary, null, last.id));
+  assert.equal(compatible.revision, initial.revision + 1);
+
+  const closed = await f.call(f.owner, workshop, 'POST', { action: 'close', roundId }, headers);
+  assert.equal(closed.status, 200);
+  const replayedRefusal = await submit(client, refused);
+  assert.equal(replayedRefusal.code, rejection.code);
+  assert.equal(replayedRefusal.message, rejection.message);
+  const fresh = await commit(client, routing(source, null, branch, first.id, null));
+  assert.equal(fresh.revision, compatible.revision + 1);
+});
+
 test('conditional batch creation is atomic and keeps archive and history scopes distinct', { timeout: 15_000 }, async t => {
   const f = await fixture(t);
   const first = frame('Entrée');
