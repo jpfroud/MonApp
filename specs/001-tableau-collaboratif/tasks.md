@@ -268,8 +268,10 @@ Le typage, le build et les sept tests Node de chronologie passent. Les 36 cas na
 ## Prise en main du tableau
 
 - [x] Reproduire sur les deux aperçus publiés les problèmes du parcours qui enchaîne zoom, création au double-clic et déplacement. Vérifier le cadrage au chargement, l’ancrage pendant l’animation et le dépôt au dessin suivant sur l’image Linux corrigée.
-- [ ] Qualifier le clic droit court, le déplacement de la vue au bouton droit et les actions disponibles sur le fond, en sélection et pour un lecteur. Vérifier les limites du canevas et le retour du focus.
-- [ ] Qualifier les options regroupées par usage et le retour au niveau précédent sur écran large et compact. Rejouer les imports, exports et actions de gestion selon le rôle.
-- [ ] Mieux exposer la création, la mise en forme de la sélection, la recherche et la navigation dans les vues compactes.
-- [ ] Clarifier le partage et le parcours de lecture. Qualifier les liens pour les personnes déjà autorisées, les invitations et les demandes de changement de rôle.
-- [ ] Rendre les actions fréquentes du tableau accessibles depuis la bibliothèque et rejouer le parcours complet sur écran large et compact.
+- [x] Qualifier le clic droit court, le déplacement au bouton droit, la protection des mutations et le retour du focus après un changement de droits. Rejouer le collage Windows de notes et d’images et la lecture différée du presse-papiers après changement de contexte.
+- [x] Grouper les options du tableau et les formats d’import de la bibliothèque. Vérifier le retour au niveau précédent, les contrôles selon le rôle et la position des panneaux sur écran large et compact.
+- [x] Exposer les cartes, grilles et documents dans **Ajouter**. Vérifier l’ancrage du menu, le point de placement de l’objet et les droits en lecture seule.
+- [x] Clarifier le partage avec les personnes déjà autorisées, l’octroi par e-mail, les invitations et les options avancées. Vérifier le rôle actif dans le dialogue de partage.
+- [x] Rejouer création du compte et du tableau, ajout de contenu, partage et lecture à 390 et 1280 pixels.
+- [ ] Rapprocher la mise en forme de la sélection et faciliter la recherche et le retour au canevas dans les vues compactes.
+- [ ] Rendre le rôle visible dès l’ouverture en lecture et les actions fréquentes du tableau accessibles depuis sa carte dans la bibliothèque.
