@@ -47,6 +47,14 @@ Le bac Kubernetes local vérifie le montage avec les exécutables exacts de MonA
 
 Le test appelle le client MonApp réel depuis son conteneur. Le bail est attribué au détenteur exact, une seconde identité est refusée et la coupure de l’instance autorisée réussit. La tentative d’écrire via le montage applicatif et celle d’ouvrir le superviseur dans un sous-répertoire `2750` sont refusées. Le banc n’écoute que sur la boucle locale pour le contrôle HTTP de LiveKit. Sur OpenShift, vérifier le montage sous SCC et SELinux, les événements de redémarrage du Pod et l’arrêt confirmé d’une ancienne incarnation avant toute reprise du socket.
 
+### Rendu du Pod et démarrage sur Kind
+
+Le rendu opt-in du 3 décembre 2026 a démarré sous Kubernetes 1.33.7 avec admission Restricted. Les deux images Linux amd64 démarrent avec leur commande standard et deux UID distincts. L’admission a refusé le Pod témoin qui demandait une élévation de privilèges. MonApp utilise le socket en lecture seule. Le superviseur monte sa configuration préparée en lecture seule et les deux conteneurs reçoivent uniquement leurs propres identifiants.
+
+Avec une configuration valide, RoomService répond sur la boucle locale et refuse la connexion à l’adresse du Pod. MonApp accepte l’admission média et la lecture HTTP retrouve l’écriture acquittée par WebSocket. Après remplacement du Pod et introduction d’une adresse d’écoute wildcard, LiveKit ferme au démarrage et le port TCP 7880 reste indisponible. MonApp refuse l’appel de groupe, retrouve la révision 1 sur le même volume et enregistre la révision 2. Le cluster éphémère a été nettoyé. [Reçu du banc](../../.local/recette-rendu-appels/run-535ef411e64f/RECU-T019.json)
+
+Le reçu porte l’empreinte `84162a228ee6dd93cc972e5ddb8163a5a46d04c6c85e99e8a487d90f5adc57c8`. Kind a utilisé un volume local et des images importées par digest. La qualification SCC et SELinux, le WSS via la Route, les chemins média depuis deux réseaux et la reprise autonome d’une incarnation répondent à des critères distincts.
+
 ### Chemins média et exploitation
 
 Dans une phase ultérieure, vérifier l’admission réelle par le SCC et les UID de la plateforme, la Route HTTPS et WSS de MonApp, les pare-feu et chemins L4, les certificats et les paires ICE depuis au moins deux réseaux. Tester UDP, le repli TCP et le repli TURN/TLS prévu. Mesurer à part l’échéance des identifiants et des allocations TURN, celle de la preuve MonApp, et l’arrêt RTP. Confirmer l’arrêt et la reprise uniquement du service média pendant l’édition du tableau. Conserver un rapport identifié pour ce déploiement. [Chemins et restrictions](research.md#réseaux-et-exploitation)

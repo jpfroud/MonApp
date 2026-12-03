@@ -1,0 +1,185 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { relayConfigForPod } from '../../openshift/group-call-init.mjs';
+import { renderGroupCalls } from '../../openshift/render-group-calls.mjs';
+
+const template = readFileSync(new URL('../../openshift/monapp-template.json', import.meta.url), 'utf8');
+const cli = fileURLToPath(new URL('../../openshift/render-group-calls.mjs', import.meta.url));
+const appImage = 'registry.invalid/recette/monapp@sha256:' + 'a'.repeat(64);
+const options = Object.freeze({
+  relayImage: 'registry.invalid/recette/relais@sha256:' + 'b'.repeat(64),
+  appSecret: 'monapp-regie-app', relaySecret: 'monapp-regie-livekit',
+  appUid: 12021, appGid: 12001, relayUid: 12020, sharedGid: 12000,
+});
+const flags = [
+  '--relay-image', options.relayImage, '--app-secret', options.appSecret, '--relay-secret', options.relaySecret,
+  '--app-uid', String(options.appUid), '--app-gid', String(options.appGid), '--relay-uid', String(options.relayUid),
+  '--shared-gid', String(options.sharedGid),
+];
+
+function base() {
+  const [IMAGE_REPOSITORY, IMAGE_SHA256] = appImage.split('@sha256:');
+  const parameters = { IMAGE_REPOSITORY, IMAGE_SHA256, ROUTE_HOST: 'monapp.example.test',
+    STORAGE_CLASS: 'qualification-local', TRUSTED_PROXY_IPS: '', DATA_SIZE: '10Gi' };
+  const { objects } = JSON.parse(template.replace(/\$\{([A-Z_0-9]+)\}/gu, (_, name) => {
+    assert(Object.hasOwn(parameters, name));
+    return parameters[name];
+  }));
+  return { apiVersion: 'v1', kind: 'List', items: objects };
+}
+
+const resource = (input, kind) => input.items.find(item => item.kind === kind);
+const pod = input => resource(input, 'Deployment').spec.template.spec;
+
+test('the opt-in preserves app routing and storage and renders a private group-call pod', () => {
+  const original = base();
+  const rendered = renderGroupCalls(original, options);
+  assert.deepEqual(original, base());
+  for (const kind of ['PersistentVolumeClaim', 'Service', 'Route']) {
+    assert.deepEqual(resource(rendered, kind), resource(original, kind));
+  }
+  const deployment = resource(rendered, 'Deployment').spec;
+  assert.equal(deployment.replicas, 1);
+  assert.deepEqual(deployment.strategy, { type: 'Recreate' });
+  const spec = pod(rendered);
+  assert.deepEqual(spec.hostAliases, [{ ip: '127.0.0.1', hostnames: ['media'] }]);
+  assert.deepEqual(spec.nodeSelector, { 'kubernetes.io/os': 'linux', 'kubernetes.io/arch': 'amd64' });
+  assert.equal(spec.securityContext.fsGroup, options.sharedGid);
+  assert.equal(spec.securityContext.runAsNonRoot, true);
+  assert.equal(spec.automountServiceAccountToken, false);
+  assert.equal(spec.hostNetwork, undefined);
+  const [app] = spec.containers;
+  assert.equal(app.command, undefined);
+  assert.equal(app.args, undefined);
+  assert.equal(app.image, appImage);
+  assert.deepEqual(app.ports, pod(original).containers[0].ports);
+  assert.deepEqual(app.readinessProbe, pod(original).containers[0].readinessProbe);
+  assert.deepEqual(app.env.slice(-2), [
+    { name: 'MONAPP_BOARD_CALLS', value: '1' }, { name: 'MONAPP_BOARD_GROUP_CALLS', value: '1' },
+  ]);
+  assert.deepEqual(app.volumeMounts.slice(0, 2), pod(original).containers[0].volumeMounts);
+  assert.deepEqual(app.volumeMounts.slice(2), [
+    { name: 'call-socket', mountPath: '/run/monapp-call-control', subPath: 'endpoint', readOnly: true },
+    { name: 'call-app-secrets', mountPath: '/run/secrets/monapp-call-group', readOnly: true },
+  ]);
+  const [init, relay, wait] = spec.initContainers;
+  assert.deepEqual(spec.initContainers.map(container => container.name), ['call-socket-init', 'call-relay', 'call-wait']);
+  assert.equal(init.image, appImage);
+  assert.deepEqual(init.volumeMounts, [
+    { name: 'call-socket', mountPath: '/socket-volume' },
+    { name: 'call-relay-secret', mountPath: '/relay-config-source', readOnly: true },
+    { name: 'call-relay-prepared', mountPath: '/relay-config-ready' },
+  ]);
+  assert.match(init.args[2], /chmodSync\(endpoint, 0o750\)/u);
+  assert.match(init.args[2], /chmodSync\(staging, 0o440\)/u);
+  assert.equal(relay.image, options.relayImage);
+  assert.equal(relay.restartPolicy, 'Always');
+  assert.equal(relay.command, undefined);
+  assert.equal(relay.args, undefined);
+  assert.equal(relay.readinessProbe, undefined);
+  assert.equal(relay.startupProbe, undefined);
+  assert.equal(relay.ports, undefined);
+  assert.deepEqual(relay.volumeMounts, [
+    { name: 'call-socket', mountPath: '/run/monapp-call-control', subPath: 'endpoint' },
+    { name: 'call-relay-prepared', mountPath: '/run/livekit.yaml', subPath: 'livekit.yaml', readOnly: true },
+    { name: 'call-relay-tmp', mountPath: '/tmp' },
+  ]);
+  assert.equal(wait.image, appImage);
+  assert.deepEqual(wait.volumeMounts, app.volumeMounts.slice(2));
+  assert.match(wait.args[2], /supervisor\.instance\(\)/u);
+  assert.match(wait.args[2], /control\.inspectRoom\(/u);
+  assert.match(wait.args[2], /AbortSignal\.timeout\(3_000\)/u);
+  assert.doesNotMatch(wait.args[2], /supervisor\.(?:lease|stop)\(/u);
+  for (const [container, uid, gid] of [
+    [init, options.relayUid, options.sharedGid], [relay, options.relayUid, options.sharedGid],
+    [app, options.appUid, options.appGid], [wait, options.appUid, options.appGid],
+  ]) {
+    assert.deepEqual(container.securityContext, {
+      privileged: false, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ['ALL'] },
+      runAsNonRoot: true, runAsUser: uid, runAsGroup: gid, seccompProfile: { type: 'RuntimeDefault' },
+    });
+  }
+  assert.deepEqual(spec.volumes.filter(volume => volume.secret).map(volume => [
+    volume.name, volume.secret.secretName, volume.secret.defaultMode, volume.secret.optional, volume.secret.items.map(item => item.path),
+  ]), [
+    ['call-app-secrets', options.appSecret, 0o440, true, ['api-key', 'api-secret']],
+    ['call-relay-secret', options.relaySecret, 0o440, true, ['livekit.yaml']],
+  ]);
+  for (const container of [init, wait]) {
+    const check = spawnSync(process.execPath, ['--check', '--input-type=module'], { input: container.args[2], encoding: 'utf8' });
+    assert.equal(check.status, 0, check.stderr);
+  }
+});
+
+test('only a loopback, single-instance JSON config can reach LiveKit', () => {
+  const config = { port: 7880, bind_addresses: ['127.0.0.1'], rtc: { tcp_port: 0 }, keys: { fixture: 'f'.repeat(32) } };
+  const prepared = relayConfigForPod(JSON.stringify(config));
+  assert.deepEqual(JSON.parse(prepared), { ...config, room: { auto_create: false } });
+  const invalid = [
+    undefined, 'port: 7880\nbind_addresses: [127.0.0.1]', JSON.stringify({ ...config, port: 7881 }),
+    ...[undefined, [], ['0.0.0.0'], ['127.0.0.1', '0.0.0.0']].map(bind => JSON.stringify({ ...config, bind_addresses: bind })),
+    JSON.stringify({ ...config, redis: { address: 'synthetic.test:6379' } }),
+    JSON.stringify({ ...config, room: { auto_create: true } }),
+  ];
+  for (const value of invalid) {
+    assert.equal(relayConfigForPod(value), '{"bind_addresses": [\n');
+  }
+});
+
+test('the opt-in rejects a modified base with conflicting resources or wider exposure', () => {
+  const invalid = [
+    input => { input.items[0] = input.items[1]; },
+    input => { input.items[0].metadata.namespace = 'autre-projet'; },
+    input => { resource(input, 'Deployment').spec.replicas = 2; },
+    input => { resource(input, 'Service').spec.type = 'LoadBalancer'; },
+    input => { resource(input, 'Service').spec.ports.push({ port: 7880 }); },
+    input => { resource(input, 'Route').spec.port.targetPort = 'room-service'; },
+    input => { pod(input).hostNetwork = true; },
+    input => { pod(input).initContainers = [{ name: 'autre-init' }]; },
+    input => { pod(input).hostAliases = [{ ip: '10.0.0.1', hostnames: ['media'] }]; },
+    input => { pod(input).securityContext.fsGroup = 12002; },
+    input => { pod(input).containers[0].securityContext.privileged = true; },
+    input => { pod(input).containers[0].env[0] = { name: 'MONAPP_SECURE_COOKIES', value: '0' }; },
+  ];
+  for (const mutate of invalid) {
+    const resources = base();
+    mutate(resources);
+    assert.throws(() => renderGroupCalls(resources, options), { name: 'Error' });
+  }
+});
+
+test('the opt-in validates references, distinct identities and explicit user namespaces', () => {
+  const optionsByFailure = [
+    [{ relayImage: 'registry.invalid/recette/relais:latest' }, /digest/u],
+    [{ relaySecret: options.appSecret }, /Secrets distincts/u],
+    [{ appSecret: '../api' }, /Secrets distincts/u],
+    [{ appUid: 0 }, /UID/u],
+    [{ relayUid: options.appUid }, /UID/u],
+    [{ appGid: options.sharedGid }, /GID/u],
+    [{ userNamespace: true, appUid: 1_000_000_000 }, /UID/u],
+  ];
+  for (const [patch, error] of optionsByFailure) {
+    assert.throws(() => renderGroupCalls(base(), { ...options, ...patch }), error);
+  }
+  assert.equal(pod(renderGroupCalls(base(), { ...options, userNamespace: true })).hostUsers, false);
+});
+
+test('the CLI accepts the processed JSON and refuses duplicate parameters without exporting a partial manifest', () => {
+  const run = (input, args = flags) => spawnSync(process.execPath, [cli, ...args], { input, encoding: 'utf8' });
+  const success = run(JSON.stringify(base()));
+  assert.equal(success.status, 0, success.stderr);
+  assert.deepEqual(JSON.parse(success.stdout), renderGroupCalls(base(), options));
+  const failures = [
+    run(JSON.stringify(base()), [...flags, '--relay-image', options.relayImage]),
+    run('commentaire-factice-confidentiel'),
+  ];
+  for (const failure of failures) {
+    assert.equal(failure.status, 1);
+    assert.equal(failure.stdout, '');
+    assert.match(failure.stderr, /Rendu OpenShift refusé/u);
+    assert.doesNotMatch(failure.stderr, /commentaire-factice-confidentiel/u);
+  }
+});

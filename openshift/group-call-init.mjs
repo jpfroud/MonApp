@@ -1,0 +1,104 @@
+export function relayConfigForPod(text) {
+  const allowed = ['port', 'bind_addresses', 'keys', 'rtc', 'room', 'turn', 'api', 'logging'];
+  const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  try {
+    const config = JSON.parse(text);
+    if (record(config) && config.port === 7880 && Array.isArray(config.bind_addresses)
+      && config.bind_addresses.length === 1 && config.bind_addresses[0] === '127.0.0.1'
+      && Object.keys(config).every(key => allowed.includes(key))
+      && ['keys', 'rtc', 'room', 'turn', 'api', 'logging'].every(key => !Object.hasOwn(config, key) || record(config[key]))
+      && (config.room?.auto_create === undefined || config.room.auto_create === false)) {
+      config.room = { ...config.room, auto_create: false };
+      return JSON.stringify(config) + '\n';
+    }
+  } catch { /* The unvalidated bytes never reach the relay. */ }
+  return '{"bind_addresses": [\n';
+}
+
+export async function initializeCallSocket(prepareRelayConfig) {
+  const { chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readSync, readdirSync,
+    renameSync, writeFileSync, rmSync } = await import('node:fs');
+  const { randomUUID } = await import('node:crypto');
+  const parent = '/socket-volume';
+  const endpoint = parent + '/endpoint';
+  const uid = process.geteuid();
+  const gid = process.getegid();
+  const volume = lstatSync(parent);
+  if (!uid || !gid || !volume.isDirectory() || volume.gid !== gid || (volume.mode & 0o030) !== 0o030) {
+    throw new Error('Montage du répertoire de contrôle refusé.');
+  }
+  try { mkdirSync(endpoint, { mode: 0o750 }); }
+  catch (error) { if (error.code !== 'EEXIST') throw error; }
+  const directory = lstatSync(endpoint);
+  if (!directory.isDirectory() || directory.uid !== uid || directory.gid !== gid || readdirSync(endpoint).length) {
+    throw new Error('Répertoire de contrôle existant refusé.');
+  }
+  chmodSync(endpoint, 0o750);
+
+  let text;
+  try {
+    const fd = openSync('/relay-config-source/livekit.yaml', constants.O_RDONLY | constants.O_NONBLOCK);
+    try {
+      const file = fstatSync(fd);
+      if (file.isFile() && file.size <= 64 * 1024) {
+        const bytes = Buffer.alloc(file.size);
+        if (readSync(fd, bytes, 0, bytes.length, 0) === file.size) {
+          text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        }
+      }
+    } finally { closeSync(fd); }
+  } catch { /* Optional, missing or unreadable configuration leaves LiveKit stopped. */ }
+  const configPath = '/relay-config-ready/livekit.yaml';
+  const staging = configPath + '.' + randomUUID();
+  try {
+    writeFileSync(staging, prepareRelayConfig(text), { mode: 0o440, flag: 'wx' });
+    chmodSync(staging, 0o440);
+    renameSync(staging, configPath);
+  } finally { rmSync(staging, { force: true }); }
+}
+
+export async function waitForCallRelay() {
+  const { writeSync } = await import('node:fs');
+  const { setTimeout: delay } = await import('node:timers/promises');
+  const deadline = AbortSignal.timeout(3_000);
+  async function ready() {
+    try {
+      const { randomUUID } = await import('node:crypto');
+      const { open, constants } = await import('node:fs/promises');
+      const { createBoardCallSupervisorClient } = await import('./server/board-call-supervisor-client.mjs');
+      const { createBoardCallRelayControl } = await import('./server/board-call-relay-control.mjs');
+      async function secretFile(name) {
+        const handle = await open('/run/secrets/monapp-call-group/' + name, constants.O_RDONLY | constants.O_NONBLOCK);
+        try {
+          const stat = await handle.stat();
+          if (!stat.isFile() || stat.size > 130) throw new Error();
+          const bytes = Buffer.alloc(stat.size);
+          if ((await handle.read(bytes, 0, bytes.length, 0)).bytesRead !== stat.size) throw new Error();
+          return new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/\r?\n$/u, '');
+        } finally { await handle.close(); }
+      }
+      const issuer = await secretFile('api-key');
+      const secret = await secretFile('api-secret');
+      if (!/^[A-Za-z0-9_-]{1,128}$/u.test(issuer) || !/^[A-Za-z0-9_-]{32,128}$/u.test(secret)) return false;
+      const supervisor = createBoardCallSupervisorClient();
+      while (!deadline.aborted) {
+        const instance = await supervisor.instance();
+        if (deadline.aborted) return false;
+        if (instance?.state === 'running') {
+          const relayInstance = Object.freeze({ id: instance.id });
+          const control = createBoardCallRelayControl({
+            relayInstance, relayOrigin: 'http://media:7880', issuer, secret, instanceSignal: deadline,
+          });
+          if (await control.inspectRoom({ relayInstanceId: instance.id, roomName: randomUUID() }) === 'absent'
+            && !deadline.aborted) return true;
+        }
+        await delay(50, undefined, { signal: deadline });
+      }
+    } catch { /* MonApp makes its own admission decision during startup. */ }
+    return false;
+  }
+  const expired = new Promise(resolve => deadline.addEventListener('abort', () => resolve(false), { once: true }));
+  const available = await Promise.race([ready(), expired]);
+  writeSync(1, available ? 'Relais média joignable.\n' : 'Relais média indisponible au démarrage.\n');
+  process.exit(0);
+}

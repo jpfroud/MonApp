@@ -30,6 +30,24 @@ Le lot relie les appels de groupe au CMD de l’image, avec la base persistante 
 
 La conception conserve les frontières d’admission et de données de la constitution. Les revues technique et de sécurité Entreprise et la CI restent des conditions de livraison. L’exploitation sur OpenShift demande sa propre validation avec le responsable, les objectifs de reprise, les alertes et la procédure opérateur sur la plateforme cible.
 
+## Montage OpenShift et premier démarrage
+
+Le montage vérifié sur Kubernetes Restricted sert de contrat pour un rendu volontaire de `Deployment/monapp`. Le rendu prend les ressources déjà produites par `oc process --local`, une image de superviseur par digest, les deux noms de Secrets et les UID/GID autorisés par le projet. Il conserve la réplique unique, la stratégie `Recreate`, le PVC, la Route et le Service de base. L’opérateur configure les ports média et l’adresse ICE séparément, après validation réseau.
+
+L’init non privilégié crée le sous-répertoire `endpoint` en `0750` dans l’`emptyDir`, sous l’identité du superviseur et le groupe partagé. Le superviseur le monte en lecture-écriture et MonApp le monte en lecture seule sous un autre UID. Le superviseur seul reçoit la configuration LiveKit. MonApp reçoit les identifiants de contrôle dans le format de fichiers déjà vérifié. Le nom `media` pointe vers la boucle locale du Pod. RoomService utilise cette écoute privée.
+
+Un sidecar natif démarre le superviseur avant MonApp. Une sonde d’init bornée laisse à l’app le temps de voir un relais joignable et libère son démarrage à l’échéance. Le runtime conserve alors ses décisions actuelles de refus et le tableau peut démarrer. Sur une reprise de Pod, le stockage des tableaux reste sur le PVC et le socket repart d’un `emptyDir` neuf. La reprise du seul relais demande sa propre tranche qui atteste la fin de l’ancienne incarnation avant de déléguer des demandes à la suivante. Aucun ancien bail, état d’admission ou droit de retrait ne doit être transféré.
+
+La recette locale rend les ressources, compare celles qui préexistent, vérifie les permissions Linux et exerce le démarrage du Pod sous admission Restricted. SC-005 vérifie ensuite le comportement sous SCC et SELinux, les réseaux participants, les modes de repli, ainsi que l’arrêt et la reprise média pendant l’édition. Le succès local est indépendant de cette preuve de préproduction. [Montage vérifié](quickstart.md#montage-privé-du-superviseur)
+
+### Reprise d’une incarnation du relais
+
+L’application ferme les admissions et invalide le chemin de signalisation dès que le bail ou RoomService devient indéterminé. La preuve d’arrêt doit désigner le processus LiveKit exact. Une preuve absente ou expirée garde les tours privés fermés et laisse les écritures ordinaires disponibles. Un superviseur qui redémarre avec un fichier socket existant ne peut pas déduire de ce fichier que le processus précédent est arrêté.
+
+La tranche de reprise doit conserver un superviseur joignable lorsqu’il arrête ou remplace son seul enfant LiveKit. Le remplacement suit une preuve d’arrêt puis une acquisition de bail pour une identité neuve. La signalisation et les opérations RoomService en vol restent bornées à l’ancienne incarnation. Les anciennes admissions sont closes et un compte qui veut revenir passe par une nouvelle autorisation. La perte du superviseur lui-même se vérifie séparément, y compris les conditions de remplacement du Pod et la remise en service sur le même PVC.
+
+La recette retient un éditeur WebSocket qui continue à modifier le tableau pendant l’arrêt du relais. Elle vérifie la coupure de la réception dans le budget existant, le rejet des anciens tickets, le refus d’une preuve d’arrêt d’une autre identité, une seule nouvelle incarnation lors d’une demande concurrente et la reprise avec de nouveaux tickets. Elle conserve séparément les résultats du contrôle média et de l’édition.
+
 ## Contexte technique
 
 | Sujet | Décision pour le bac |

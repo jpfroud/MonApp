@@ -48,3 +48,36 @@ curl --fail --silent --show-error "https://${ROUTE_HOST}/api/health"
 Les sondes interrogent directement le Pod avec le `Host` canonique attendu par MonApp. La recette en préproduction doit aussi confirmer l’admission SCC, l’écriture sur le PVC, une session WebSocket via la Route et la restauration après redémarrage du Pod. Vérifier la réécriture des en-têtes à la sortie du routeur avec la topologie réseau du cluster. [Sondes HTTP Kubernetes](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/)
 
 Conserver un seul processus MonApp utilisant cette base. `Recreate` arrête le Pod de l’ancienne révision avant une mise à jour du Deployment. Une suppression manuelle du Pod peut déclencher son remplacement pendant l’arrêt. Pour une maintenance avec accès au volume, mettre le Deployment à zéro et attendre la fin du Pod. Retenir le PVC pendant les mises à jour et conserver une sauvegarde compatible avant tout retour d’image. [Stratégie Recreate](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#recreate-deployment) · [Modes d’accès du volume](https://kubernetes.io/docs/concepts/storage/persistent-volumes/#access-modes)
+
+## Rendu opt-in des appels de groupe
+
+Préparer les deux images Linux amd64 dans le registre du projet et relever les digests qui y sont servis. Le rendu utilise le fichier JSON produit par `oc process --local` ci-dessus et ajoute le montage au Deployment MonApp. Il conserve le PVC, le Service et la Route existants.
+
+```bash
+node openshift/render-group-calls.mjs \
+  --relay-image "$RELAY_IMAGE_DIGEST_REF" \
+  --app-secret "$APP_CALL_SECRET_NAME" \
+  --relay-secret "$RELAY_CONFIG_SECRET_NAME" \
+  --app-uid "$APP_UID" --app-gid "$APP_GID" \
+  --relay-uid "$RELAY_UID" --shared-gid "$PROJECT_FS_GROUP" \
+  < monapp-resources.json > monapp-group-resources.json
+```
+
+- Renseigner deux UID et deux GID distincts, non privilégiés et admis par le projet. Le groupe partagé doit aussi convenir au PVC. Pour un SCC qui impose un espace utilisateur propre au Pod, ajouter `--user-namespace` et vérifier la plage d’identités et les montages remappés du pilote de stockage. [SCC OpenShift](https://docs.redhat.com/en/documentation/openshift_container_platform/4.21/html/authentication_and_authorization/managing-pod-security-policies) · [Espaces utilisateurs des Pods](https://docs.redhat.com/en/documentation/openshift_container_platform/4.21/html/nodes/working-with-pods)
+- Fournir deux Secrets distincts dans le projet. Le Secret applicatif contient les clés `api-key` et `api-secret`. Le Secret du relais fournit la clé `livekit.yaml`, dont la valeur est un **objet JSON** lisible par LiveKit. Il utilise les mêmes identifiants dans `keys`, `"port": 7880` et `"bind_addresses": ["127.0.0.1"]`. Les autres sections admises sont `rtc`, `room`, `turn`, `api` et `logging`. La création automatique des salles est désactivée.
+- Le premier init crée le sous-répertoire privé `endpoint` en `0750` dans un `emptyDir`. Il vérifie le document du relais et le copie dans un deuxième volume temporaire en mémoire. Le superviseur monte uniquement ce fichier préparé, en lecture seule. Une configuration absente, invalide ou qui demande une autre adresse fait échouer la lecture de la configuration par LiveKit avant toute écoute. MonApp et son init d’attente montent uniquement le Secret applicatif et le socket en lecture seule.
+- Le dernier init attend jusqu’à trois secondes un superviseur joignable et un appel de lecture RoomService valide. L’échec de cette attente laisse le CMD habituel démarrer et décider de l’admission. Kubernetes doit pouvoir démarrer le conteneur superviseur pour atteindre cette étape. Si son image est indisponible ou que son propre init échoue, traiter l’événement du Pod. Appliquer la rotation des Secrets par remplacement coordonné du Pod. [Sidecars Kubernetes](https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/)
+
+Tester l’admission d’un Pod issu du manifeste dans le **projet de recette**. Le dry-run du Deployment vérifie le Deployment. La validation du Pod vérifie directement les identités et le SCC, avec le compte de service que le Deployment utilise.
+
+```bash
+oc -n "$OPENSHIFT_PROJECT" apply --dry-run=server -f monapp-group-resources.json
+jq -e '.items[] | select(.kind == "Deployment" and .metadata.name == "monapp")
+  | {apiVersion:"v1", kind:"Pod", metadata:{name:"monapp-group-admission", labels:.spec.template.metadata.labels}, spec:.spec.template.spec}' \
+  monapp-group-resources.json \
+  | oc -n "$OPENSHIFT_PROJECT" create --dry-run=server -f - -o jsonpath='{.metadata.annotations.openshift\.io/scc}{"\n"}'
+```
+
+Le Pod associe `media` à `127.0.0.1` pour garder `http://media:7880` privé. Pendant la recette, vérifier l’écoute sur la boucle locale et le refus sur l’adresse du Pod, l’accès au socket `0660`, le démarrage du tableau lorsque le relais est indisponible et le chemin WSS via la Route. Configurer séparément le Service L4 autorisé pour les ports ICE. L’API RoomService reste hors des Services et des Routes. [Recette des appels sur OpenShift](../specs/006-appels-groupe/quickstart.md#5-qualification-openshift-distincte) · [Ports média LiveKit](https://docs.livekit.io/transport/self-hosting/ports-firewall/)
+
+Si le superviseur perd son processus ou que le socket du Pod devient périmé, fermer les admissions et confirmer l’arrêt du relais avant de remplacer le Pod. Le nouveau Pod reçoit un `emptyDir` neuf et conserve le PVC SQLite. Pour revenir au direct, reprendre le modèle avec `MONAPP_BOARD_CALLS=1` et le groupe désactivé après confirmation de l’arrêt. [Retour au direct](../specs/006-appels-groupe/quickstart.md#3-démarrage-depuis-le-cmd-normal)
