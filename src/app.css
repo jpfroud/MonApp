@@ -158,9 +158,12 @@ a { color: inherit; }
 .empty-icon { display: grid; width: 56px; height: 56px; margin-bottom: 5px; place-items: center; border-radius: 15px; background: #e5f4f2; color: #2c746e; }
 .board-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 232px), 1fr)); gap: 19px; }
 .board-grid > li { position: relative; min-width: 0; }
-.board-grid .board-favorite { position: absolute; top: 9px; right: 9px; border: 1px solid var(--border); background: #fff; }
+.board-card-controls { position: absolute; top: 9px; right: 9px; display: flex; gap: 5px; }
+.board-card-controls .icon-button { border: 1px solid var(--border); background: #fff; }
+.board-card-controls .board-card-menu-button[aria-expanded="true"] { border-color: #92ccc8; background: var(--accent-surface); color: var(--accent-strong); }
 .board-grid .board-favorite.is-active { border-color: #e8cd99; background: #fff4da; color: #8b5c14; }
 .board-grid .board-favorite.is-active svg { fill: #f2c16d; }
+.board-link-feedback { pointer-events: none; }
 .board-card { display: block; width: 100%; padding: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 13px; background: #fff; color: var(--ink); text-align: left; transition: border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease; }
 .board-card:hover { border-color: #92ccc8; box-shadow: var(--shadow); transform: translateY(-2px); }
 .board-thumbnail { position: relative; display: block; height: 128px; border-bottom: 1px solid #e5edf4; background: radial-gradient(#8fa9b36a 1px, transparent 1px) 4px 3px / 15px 15px, #eaf5f3; }

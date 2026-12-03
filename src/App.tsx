@@ -929,6 +929,14 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const [ownership, setOwnership] = useState<BoardLibraryOwnership>('all');
   const [sort, setSort] = useState<BoardLibrarySort>('modified');
   const [favoriteRequests, setFavoriteRequests] = useState<Set<string>>(() => new Set());
+  const [cardAction, setCardAction] = useState<({ boardId: string; trigger: HTMLButtonElement } & (
+    { kind: 'menu' | 'link' } | { kind: 'rename'; board: BoardSummary }
+  )) | null>(null);
+  const cardMenu = cardAction?.kind === 'menu' ? cardAction : null;
+  const renameTarget = cardAction?.kind === 'rename' ? cardAction : null;
+  const linkFallback = cardAction?.kind === 'link' ? cardAction : null;
+  const [linkCopied, setLinkCopied] = useState(false);
+  const linkField = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const selectSpace = useCallback((space: SpaceSelection | null) => {
@@ -939,12 +947,24 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
     request<{ boards: BoardSummary[] }>('/boards', 'GET', undefined, signal, { 'X-MonApp-Account': user.id })
-      .then(({ boards }) => { if (!controller.signal.aborted) setBoards(boards); })
+      .then(({ boards }) => {
+        if (controller.signal.aborted) return;
+        setBoards(boards);
+        setCardAction(current => {
+          if (!current) return null;
+          const listed = boards.find(board => board.id === current.boardId);
+          if (!listed) return null;
+          if (current.kind === 'rename' && (listed.role !== 'owner'
+            || listed.organizationId !== current.board.organizationId || listed.spaceId !== current.board.spaceId)) return null;
+          return current;
+        });
+      })
       .catch(error => {
         if (controller.signal.aborted) return;
         if (error instanceof ApiRequestError && (error.status === 401 || error.status === 403)) {
           setBoards(null);
           setSearchTrigger(null);
+          setCardAction(null);
         }
         setError(errorText(error));
       });
@@ -955,6 +975,34 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     window.addEventListener('focus', refresh);
     return () => window.removeEventListener('focus', refresh);
   }, []);
+
+  const closeCardMenu = useCallback((restoreFocus: boolean) => {
+    setCardAction(current => current?.kind === 'menu' ? null : current);
+    if (restoreFocus) cardMenu?.trigger.focus({ preventScroll: true });
+  }, [cardMenu]);
+
+  useEffect(() => {
+    if (!cardMenu) return;
+    const dismissOnScroll = () => closeCardMenu(false);
+    window.addEventListener('scroll', dismissOnScroll, true);
+    return () => window.removeEventListener('scroll', dismissOnScroll, true);
+  }, [cardMenu, closeCardMenu]);
+
+  useEffect(() => {
+    if (!linkCopied) return;
+    const timeout = window.setTimeout(() => setLinkCopied(false), 3500);
+    return () => window.clearTimeout(timeout);
+  }, [linkCopied]);
+
+  async function copyBoardAddress(board: BoardSummary, trigger: HTMLButtonElement) {
+    const href = boardLink(board.id).href;
+    try {
+      await navigator.clipboard.writeText(href);
+      if (trigger.isConnected) setLinkCopied(true);
+    } catch {
+      if (trigger.isConnected) setCardAction(current => current ?? { kind: 'link', boardId: board.id, trigger });
+    }
+  }
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1101,8 +1149,37 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
           {board.status && <span className="board-status" data-status={board.status}>{boardStatusLabels[board.status]}</span>}
           {board.classification && <ClassificationBadge label={board.classification}/>}
         </span>
-      </button><IconButton icon="star" label={`Favori « ${board.name} »`} active={Boolean(board.favorite)} disabled={favoriteRequests.has(board.id)} className="board-favorite" onClick={() => void toggleFavorite(board)}/></li>)}</ul>}
+      </button><div className="board-card-controls">
+        <IconButton icon="star" label={`Favori « ${board.name} »`} active={Boolean(board.favorite)} disabled={favoriteRequests.has(board.id)} className="board-favorite" onClick={() => void toggleFavorite(board)}/>
+        <button type="button" className="icon-button board-card-menu-button" title="Actions du tableau" aria-label={`Actions de « ${board.name} »`}
+          aria-haspopup="menu" aria-expanded={cardMenu?.boardId === board.id} onClick={event => {
+            const trigger = event.currentTarget;
+            setCardAction(current => current?.kind === 'menu' && current.boardId === board.id
+              ? null : { kind: 'menu', boardId: board.id, trigger });
+          }}><Icon name="more"/></button>
+      </div>
+      {cardMenu?.boardId === board.id && <BoardContextMenu anchor={cardMenu.trigger} label={`Actions de « ${board.name} »`} close={closeCardMenu} actions={[
+        { label: 'Copier le lien du tableau', icon: <Icon name="link" size={16}/>,
+          run: () => void copyBoardAddress(board, cardMenu.trigger) },
+        ...(board.role === 'owner' ? [{ label: 'Renommer', icon: <Icon name="edit" size={16}/>,
+          run: () => setCardAction({ kind: 'rename', boardId: board.id, board, trigger: cardMenu.trigger }) }] : []),
+      ]}/>}
+      </li>)}</ul>}
     </main>
+    <div role="status" className={linkCopied ? 'toast board-link-feedback' : 'sr-only'}>{linkCopied ? 'Lien copié. Réservé aux personnes qui ont déjà accès.' : ''}</div>
+    {linkFallback && <Dialog title="Lien du tableau" icon="link" restoreFocus={linkFallback.trigger}
+      initialFocus={linkField} onClose={() => setCardAction(null)}>
+      <p className="dialog-subtitle">Réservé aux personnes qui ont déjà accès.</p>
+      <div className="stack-form"><label>Adresse du tableau<input ref={linkField} value={boardLink(linkFallback.boardId).href} readOnly
+        onFocus={event => event.currentTarget.select()}/></label></div>
+      <div className="dialog-actions"><button type="button" className="button button-primary" onClick={() => setCardAction(null)}>Terminé</button></div>
+    </Dialog>}
+    {renameTarget && <RenameDialog board={renameTarget.board} accountId={user.id} restoreFocus={renameTarget.trigger}
+      close={() => setCardAction(null)} onBoard={renamed => {
+        setBoards(current => current?.map(board => board.id === renamed.id
+          ? { ...board, name: renamed.name, updatedAt: renamed.updatedAt } : board) ?? null);
+        setLoadAttempt(value => value + 1);
+      }}/>}
     {createOpen && <Dialog title="Nouveau tableau" icon="boards" initialFocus={createNameInput} onClose={() => setCreateOpen(false)}><form className="stack-form" onSubmit={create}><label>Nom du tableau<input name="name" ref={createNameInput} required maxLength={120} placeholder="Atelier produit"/></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="button button-secondary" onClick={() => setCreateOpen(false)}>Annuler</button><button className="button button-primary" disabled={busy}>{busy ? 'Création…' : 'Créer le tableau'}</button></div></form></Dialog>}
     {importChoicesOpen && <Dialog title="Choisir un format d’import" icon="upload" restoreFocus={importButton.current}
       initialFocus={firstImportChoice} onClose={() => setImportChoicesOpen(false)}>
@@ -8263,23 +8340,55 @@ function BoardDetailsDialog({ board, ownerName, canEdit, trigger, close, onSaved
   </Dialog>;
 }
 
-function RenameDialog({ board, close, onBoard }: { board: BoardSummary; close: () => void; onBoard: (board: BoardSummary) => void }) {
+function RenameDialog({ board, close, onBoard, accountId, restoreFocus }: {
+  board: BoardSummary; close: () => void; onBoard: (board: BoardSummary) => void; accountId?: string; restoreFocus?: HTMLButtonElement;
+}) {
   const nameInput = useRef<HTMLInputElement>(null);
+  const librarySave = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  useEffect(() => () => librarySave.current?.abort(), []);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
     const form = new FormData(event.currentTarget);
+    const lifetime = accountId ? new AbortController() : null;
+    librarySave.current = lifetime;
     setBusy(true);
     setError('');
     try {
-      const data = await request<{ board: BoardSummary }>(`/boards/${encodeURIComponent(board.id)}`, 'PATCH', { name: String(form.get('name') ?? '').trim() });
+      const path = `/boards/${encodeURIComponent(board.id)}`;
+      const headers = accountId ? { 'X-MonApp-Account': accountId } : undefined;
+      if (lifetime) {
+        const { board: current } = await request<{ board: BoardSummary }>(`${path}?metadata=1`, 'GET', undefined,
+          AbortSignal.any([lifetime.signal, AbortSignal.timeout(8000)]), headers);
+        lifetime.signal.throwIfAborted();
+        if (current.role !== 'owner' || current.organizationId !== board.organizationId || current.spaceId !== board.spaceId) {
+          throw new Error('Les droits ou l’espace de ce tableau ont changé. Rouvrez le tableau pour réessayer.');
+        }
+      }
+      const data = await request<{ board: BoardSummary }>(path, 'PATCH', { name: String(form.get('name') ?? '').trim() },
+        lifetime ? AbortSignal.any([lifetime.signal, AbortSignal.timeout(15_000)]) : undefined, headers);
+      lifetime?.signal.throwIfAborted();
       onBoard(data.board);
       close();
-    } catch (error) { setError(errorText(error)); }
-    finally { setBusy(false); }
+    } catch (error) {
+      if (!lifetime?.signal.aborted) setError(errorText(error));
+    } finally {
+      librarySave.current = null;
+      if (!lifetime?.signal.aborted) setBusy(false);
+    }
   }
-  return <Dialog title="Renommer le tableau" icon="edit" initialFocus={nameInput} onClose={close}><form className="stack-form" onSubmit={submit}><label>Nom du tableau<input name="name" defaultValue={board.name} ref={nameInput} maxLength={120} required/></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="button button-secondary" onClick={close}>Annuler</button><button className="button button-primary" disabled={busy}>Enregistrer</button></div></form></Dialog>;
+  return <Dialog title="Renommer le tableau" icon="edit" initialFocus={nameInput} restoreFocus={restoreFocus}
+    dismissible={!accountId || !busy} onClose={close}><form className="stack-form" onSubmit={submit}>
+      <label>Nom du tableau<input name="name" defaultValue={board.name} ref={nameInput} maxLength={120} required/></label>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <div className="dialog-actions">
+        <button type="button" className="button button-secondary" disabled={Boolean(accountId && busy)} onClick={close}>Annuler</button>
+        <button className="button button-primary" disabled={busy}>Enregistrer</button>
+      </div>
+    </form></Dialog>;
 }
 
 function ArchiveDialog({ board, close, onArchive, canArchive }: { board: BoardSummary; close: () => void; onArchive: () => void; canArchive: () => boolean }) {
