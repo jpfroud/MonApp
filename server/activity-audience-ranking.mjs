@@ -122,17 +122,10 @@ const guestBallotInputs = `
   CROSS JOIN board_presentation_quiz_guest_enrollments AS en ON en.board_id = round.board_id AND en.run_id = round.run_id
     AND en.participant_id = ballot.participant_id`;
 
-const legacyBallotInputs = `${guestBallotInputs}
-  LEFT JOIN board_presentation_quiz_guest_ballot_speed AS speed
-    ON round.speed_bonus = 1 AND speed.board_id = round.board_id AND speed.run_id = round.run_id
-    AND speed.activity_id = round.activity_id AND speed.participant_id = ballot.participant_id AND speed.version = ballot.version
-  WHERE round.board_id = ? AND round.run_id = ?`;
-
-const ranking = quizRankingFromTotals(`
+const fixedRanking = quizRankingFromTotals(`
   SELECT en.pseudonym AS participantKey, en.pseudonym,
-    SUM(CASE WHEN json_extract(ballot.value, '$') = question.correct_option
-      THEN CASE WHEN round.speed_bonus = 1 THEN speed.points ELSE 1000 END ELSE 0 END) AS points
-  ${legacyBallotInputs}
+    SUM(CASE WHEN json_extract(ballot.value, '$') = question.correct_option THEN 1000 ELSE 0 END) AS points
+  ${guestBallotInputs} WHERE round.board_id = ? AND round.run_id = ?
   GROUP BY ballot.participant_id, en.pseudonym
 `);
 
@@ -189,8 +182,8 @@ const ownerResult = (state, { invitationId, canBind = false, canPublish = false,
 
 // The store calls these methods inside its activity transaction, after checking the live
 // owner or pinned guest authorization. Score writes and publication share that transaction.
-export function createActivityAudienceRanking(db, { now = Date.now, quizTiming, proofBundles = false }) {
-  const bundled = proofBundles ? prepareGuestQuizProofBundles(db, guestBallotInputs) : null;
+export function createActivityAudienceRanking(db, { now = Date.now, quizTiming }) {
+  const bundled = prepareGuestQuizProofBundles(db, guestBallotInputs);
   const sql = {
     cohort: `SELECT grant_id, publication_key FROM board_presentation_quiz_guest_cohorts WHERE board_id = ? AND run_id = ?`,
     boundActivity: `SELECT round.speed_bonus AS speedBonus FROM board_presentation_quiz_guest_cohorts AS cohort
@@ -205,14 +198,9 @@ export function createActivityAudienceRanking(db, { now = Date.now, quizTiming, 
     bind: `INSERT INTO board_presentation_quiz_guest_cohorts (board_id, run_id, grant_id) VALUES (?, ?, ?)`,
     seal: `UPDATE board_presentation_quiz_guest_cohorts SET publication_key = ?
       WHERE board_id = ? AND run_id = ? AND publication_key IS NULL`,
-    freeze: `${ranking}
+    freezeFixed: `${fixedRanking}
       INSERT INTO board_presentation_quiz_guest_scores (board_id, run_id, pseudonym, position, rank, points)
       SELECT ?, ?, participantKey, position, rank, points FROM ranked`,
-    missingBonus: `SELECT 1 ${legacyBallotInputs} AND round.speed_bonus = 1 AND speed.points IS NULL LIMIT 1`,
-    recordBonus: `INSERT INTO board_presentation_quiz_guest_ballot_speed (board_id, run_id, activity_id, participant_id, version, points)
-      SELECT board_id, run_id, activity_id, ?, ?, ?
-      FROM board_presentation_quiz_rounds WHERE board_id = ? AND activity_id = ?
-      ON CONFLICT (board_id, activity_id, participant_id) DO UPDATE SET version = excluded.version, points = excluded.points`,
     guest: `SELECT cohort.run_id AS runId, cohort.publication_key AS publicationKey, run.status,
         en.pseudonym, question.closed_at AS closedAt,
          question.opened_at + round.duration_seconds * 1000 AS deadline
@@ -287,13 +275,11 @@ export function createActivityAudienceRanking(db, { now = Date.now, quizTiming, 
     if (state.state === 'published') return state;
     if (!state.canPublish) throw rankingConflict(state.reason ?? 'rounds_open');
     const { boardId, runId, grant, run } = request;
-    const mixed = run.rounds.some(round => round.speedBonus);
-    if (mixed && bundled) {
+    if (run.rounds.some(round => round.speedBonus)) {
       const { changes } = bundled.freeze.run(boardId, runId, boardId, runId);
       if (changes === 0 && bundled.missing.get(boardId, runId)) throw missingBonusProof();
     } else {
-      if (mixed && statements.missingBonus.get(boardId, runId)) throw missingBonusProof();
-      statements.freeze.run(boardId, runId, boardId, runId);
+      statements.freezeFixed.run(boardId, runId, boardId, runId);
     }
     const key = randomBytes(32);
     if (!grantIsCurrent(grant, boardId, now())) throw rankingConflict('invitation_unavailable');
@@ -362,8 +348,7 @@ export function createActivityAudienceRanking(db, { now = Date.now, quizTiming, 
         if (!db.isTransaction) throw new Error('Guest quiz proof requires an activity transaction.');
         const { version: acceptedVersion, points } = answerWithBonus.get(boardId, activityId, participantId, version, value, audienceId);
         if (points !== null) {
-          const args = [participantId, acceptedVersion, points, boardId, activityId];
-          const result = bundled ? bundled.write(...args) : statements.recordBonus.run(...args);
+          const result = bundled.write(participantId, acceptedVersion, points, boardId, activityId);
           if (result.changes !== 1) throw new Error('Guest quiz proof was not recorded.');
         }
       };

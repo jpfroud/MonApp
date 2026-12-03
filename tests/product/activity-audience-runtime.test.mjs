@@ -334,11 +334,10 @@ test('a guest quiz ranking is published separately and stays bound to its invita
   await expectStatus(send(rankingPath, winner), 401, 'activity_audience_unavailable');
 });
 
-for (const proofBundles of [false, true]) test(`a guest bonus correction with the ranking disabled preserves the ballot and blocks ${proofBundles ? 'bundled' : 'legacy'} publication on return`, { timeout: 25_000 }, async t => {
+test('a guest bonus correction with the ranking disabled preserves the ballot and blocks publication on return', { timeout: 25_000 }, async t => {
   const database = await temporaryDatabase();
   const start = enabled => withAudienceEnvironment({ MONAPP_ACTIVITY_AUDIENCE: '1', MONAPP_PUBLIC_ORIGIN: origin,
-    ...(enabled && { MONAPP_AUDIENCE_QUIZ_RANKING: '1',
-      ...(proofBundles && { MONAPP_EXPERIMENT_GUEST_QUIZ_PROOF_BUNDLES: '1' }) }) },
+    ...(enabled && { MONAPP_AUDIENCE_QUIZ_RANKING: '1' }) },
   () => startServer(database.path, { secureCookies: true, staticDir: null }));
   let app = await start(true);
   let socket;
@@ -404,6 +403,15 @@ for (const proofBundles of [false, true]) test(`a guest bonus correction with th
   assert.deepEqual(accepted.data.activity.myResponse, { version: 1, value: 1 });
   assert.equal(accepted.data.activity.speedBonus, true);
   for (const field of ['points', 'acceptedAt', 'participantId']) assert.equal(Object.hasOwn(accepted.data.activity, field), false);
+  const proofDb = new DatabaseSync(database.path, { readOnly: true });
+  try {
+    const proof = proofDb.prepare(`SELECT json_extract(entry.value, '$[0]') AS version, json_extract(entry.value, '$[1]') AS points
+      FROM board_presentation_quiz_guest_ballot_bundles CROSS JOIN jsonb_each(payload) AS entry
+      WHERE board_id = ? AND run_id = ? AND entry.key = ?`).get(boardId, run, bonusQuiz.id);
+    assert.equal(proof?.version, 1);
+    assert.ok(proof.points >= 500 && proof.points <= 1000);
+    assert.equal(proofDb.prepare('SELECT count(*) AS total FROM board_presentation_quiz_guest_ballot_speed').get().total, 0);
+  } finally { proofDb.close(); }
 
   await restart(false);
   await expectStatus(send(rankingPath, guest), 404);

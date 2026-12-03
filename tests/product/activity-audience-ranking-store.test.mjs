@@ -45,8 +45,10 @@ function fixture(t) {
     return { role, draft_scope: 'synthetic-scope' };
   }
   const quizTiming = createPresentationQuizTiming(db);
+  const migrateProofs = () => transaction(() => initializeGuestQuizProofBundles(db));
+  migrateProofs();
   let ranking = createActivityAudienceRanking(db, { quizTiming, now: () => time });
-  let activities = createActivities(db, requireBoard, transaction, quizTiming, ranking);
+  const activities = createActivities(db, requireBoard, transaction, quizTiming, ranking);
   const ordinaryActivities = createActivities(db, requireBoard, transaction, quizTiming);
   const quizzes = createPresentationQuizzes(db, {
     requireBoard, requireCurrentSession() {}, transaction, activities, quizTiming,
@@ -117,11 +119,7 @@ function fixture(t) {
     revoke: () => db.prepare('DELETE FROM board_activity_audiences WHERE id = ?').run(grantId),
     setTime(value, sqlite = value) { time = value; nativeTime = sqlite; },
     reloadRanking() { ranking = createActivityAudienceRanking(db, { quizTiming, now: () => time }); },
-    selectProofStorage(proofBundles) {
-      if (proofBundles) transaction(() => initializeGuestQuizProofBundles(db));
-      ranking = createActivityAudienceRanking(db, { quizTiming, now: () => time, proofBundles });
-      activities = createActivities(db, requireBoard, transaction, quizTiming, ranking);
-    },
+    migrateProofs,
   };
 }
 
@@ -203,12 +201,11 @@ test('native enrollment rejects T after a T−1 precheck and authorized consent 
   assert.equal(f.read(late).state, 'consent-locked');
 });
 
-for (const proofBundles of [false, true]) test(`expiry during ${proofBundles ? 'bundle' : 'legacy'} freezing rolls back every score and leaves no publication key`, t => {
+for (const withBonus of [false, true]) test(`expiry during ${withBonus ? 'bundled' : 'fixed'} freezing rolls back every score and leaves no publication key`, t => {
   const f = fixture(t);
-  f.selectProofStorage(proofBundles);
   const start = Date.now();
   const expiry = start + 60_000;
-  const first = f.open('first', proofBundles ? { speedBonus: true, durationSeconds: 30 } : {});
+  const first = f.open('first', withBonus ? { speedBonus: true, durationSeconds: 30 } : {});
   f.invite(first, expiry);
   const guest = f.session();
   f.bind();
@@ -227,27 +224,27 @@ for (const proofBundles of [false, true]) test(`expiry during ${proofBundles ? '
   assert.equal(f.db.prepare('SELECT count(*) AS total FROM board_presentation_quiz_guest_scores').get().total, 0);
   assert.equal(f.db.prepare('SELECT publication_key FROM board_presentation_quiz_guest_cohorts').get().publication_key, null);
   assert.throws(() => f.read(guest), { status: 401 });
-  if (proofBundles) assert.equal(bundledProofs(f).length, 1);
+  if (withBonus) assert.equal(bundledProofs(f).length, 1);
 });
 
-async function interruptPublication(path, ownerRequest, afterCommit, proofBundles) {
+async function interruptPublication(path, ownerRequest, afterCommit) {
   const rankingModule = new URL('../../server/activity-audience-ranking.mjs', import.meta.url).href;
   const timingModule = new URL('../../server/presentation-quiz.mjs', import.meta.url).href;
   const source = `
     import { DatabaseSync } from 'node:sqlite';
     import { createActivityAudienceRanking } from ${JSON.stringify(rankingModule)};
     import { createPresentationQuizTiming } from ${JSON.stringify(timingModule)};
-    const [path, ownerRequest, afterCommit, proofBundles] = process.argv.slice(1);
+    const [path, ownerRequest, afterCommit] = process.argv.slice(1);
     const db = new DatabaseSync(path);
     db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;');
-    const ranking = createActivityAudienceRanking(db, { quizTiming: createPresentationQuizTiming(db), proofBundles: proofBundles === 'true' });
+    const ranking = createActivityAudienceRanking(db, { quizTiming: createPresentationQuizTiming(db) });
     db.exec('BEGIN IMMEDIATE');
     if (ranking.publish(JSON.parse(ownerRequest)).state !== 'published') throw new Error('Publication not staged');
     if (afterCommit === 'true') db.exec('COMMIT');
     process.stdout.write('ready');
     process.stdin.resume();
   `;
-  const child = spawn(process.execPath, ['--input-type=module', '--eval', source, path, JSON.stringify(ownerRequest), String(afterCommit), String(proofBundles)],
+  const child = spawn(process.execPath, ['--input-type=module', '--eval', source, path, JSON.stringify(ownerRequest), String(afterCommit)],
     { windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'] });
   const closed = once(child, 'close');
   try {
@@ -264,9 +261,8 @@ async function interruptPublication(path, ownerRequest, afterCommit, proofBundle
   }
 }
 
-for (const [withBonus, proofBundles] of [[false, false], [true, false], [true, true]]) test(`a process interruption respects the commit boundary of a ${proofBundles ? 'bundled' : withBonus ? 'mixed' : 'fixed'} ranking`, async t => {
+for (const withBonus of [false, true]) test(`a process interruption respects the commit boundary of a ${withBonus ? 'bundled' : 'fixed'} ranking`, async t => {
   const f = fixture(t);
-  f.selectProofStorage(proofBundles);
   const first = f.open('first');
   f.invite(first);
   const guest = f.session();
@@ -286,7 +282,7 @@ for (const [withBonus, proofBundles] of [[false, false], [true, false], [true, t
   for (const committed of [false, true]) {
     const path = join(dirname(privateCopy.path), committed ? 'committed.sqlite' : 'uncommitted.sqlite');
     f.db.prepare('VACUUM INTO ?').run(path);
-    await interruptPublication(path, f.request(), committed, proofBundles);
+    await interruptPublication(path, f.request(), committed);
     const reopened = new DatabaseSync(path);
     try {
       reopened.exec('PRAGMA foreign_keys = ON;');
@@ -297,7 +293,7 @@ for (const [withBonus, proofBundles] of [[false, false], [true, false], [true, t
       assert.equal(state, committed ? 'published' : 'joined');
       assert.deepEqual(entries?.map(row => [row.rank, row.points]), committed ? [[1, withBonus ? 1750 : 2000]] : undefined);
       assert.equal(reopened.prepare('SELECT count(*) AS total FROM board_presentation_quiz_guest_scores').get().total, Number(committed));
-      if (proofBundles) assert.equal(bundledProofs({ db: reopened }).length, Number(!committed));
+      if (withBonus) assert.equal(bundledProofs({ db: reopened }).length, Number(!committed));
     } finally { reopened.close(); }
   }
 });
@@ -337,8 +333,9 @@ test('bonus proof follows the guest ballot version and the native exclusive dead
   const [fast, corrected, last, noConsent] = Array.from({ length: 4 }, () => f.session());
   assert.equal(f.bind().state, 'bound');
   for (const guest of [fast, corrected, last]) assert.equal(f.enroll(guest).state, 'joined');
-  const proof = guest => f.db.prepare(`SELECT version, points FROM board_presentation_quiz_guest_ballot_speed
-    WHERE board_id = ? AND activity_id = ? AND participant_id = ?`).get(f.boardId, first, guest().participant_id);
+  const proof = guest => f.db.prepare(`SELECT json_extract(entry.value, '$[0]') AS version, json_extract(entry.value, '$[1]') AS points
+    FROM board_presentation_quiz_guest_ballot_bundles CROSS JOIN jsonb_each(payload) AS entry
+    WHERE board_id = ? AND participant_id = ? AND entry.key = ?`).get(f.boardId, guest().participant_id, first);
   assert.equal(f.answer(fast, first, 1).activity.myResponse.version, 1);
   assert.equal(proof(fast).points, 1000);
   f.answer(corrected, first, 2);
@@ -357,6 +354,7 @@ test('bonus proof follows the guest ballot version and the native exclusive dead
   assert.equal(f.answer(corrected, first, 1, 1).activity.myResponse.version, 2);
   assert.equal(proof(corrected).points, 750);
   assert.equal(proof(last).version, 1);
+  assert.equal(legacyProofCount(f), 0);
 });
 
 test('mixed guest publication keeps proof through member publication and refuses missing or stale proof', t => {
@@ -367,8 +365,8 @@ test('mixed guest publication keeps proof through member publication and refuses
   f.bind();
   const [leader, wrong, missing, stale] = Array.from({ length: 4 }, () => f.session());
   for (const guest of [leader, wrong, missing, stale]) f.enroll(guest);
-  const count = () => f.db.prepare('SELECT count(*) AS total FROM board_presentation_quiz_guest_ballot_speed').get().total;
-  f.db.exec(`CREATE TRIGGER test_interrupt_guest_proof BEFORE INSERT ON board_presentation_quiz_guest_ballot_speed
+  const count = () => bundledProofs(f).length;
+  f.db.exec(`CREATE TRIGGER test_interrupt_guest_proof BEFORE INSERT ON board_presentation_quiz_guest_ballot_bundles
     BEGIN SELECT RAISE(ABORT, 'fixture interrupted proof'); END`);
   assert.throws(() => f.answer(leader, first, 1), /fixture interrupted proof/);
   assert.equal(f.db.prepare('SELECT count(*) AS total FROM board_activity_guest_responses').get().total, 0);
@@ -415,7 +413,7 @@ test('abandoning or revoking a guest bonus removes proof while preserving ordina
     const guest = f.session();
     f.enroll(guest);
     f.answer(guest, activityId, 1);
-    const count = () => f.db.prepare('SELECT count(*) AS total FROM board_presentation_quiz_guest_ballot_speed').get().total;
+    const count = () => bundledProofs(f).length;
     assert.equal(count(), 1);
     f[action]();
     assert.equal(count(), 0);
@@ -504,6 +502,12 @@ function legacyProofCount(f) {
   return f.db.prepare('SELECT count(*) AS total FROM board_presentation_quiz_guest_ballot_speed').get().total;
 }
 
+function seedLegacyProof(f, guest, activity, version, points) {
+  f.db.prepare(`INSERT INTO board_presentation_quiz_guest_ballot_speed
+    (board_id, run_id, activity_id, participant_id, version, points) VALUES (?, ?, ?, ?, ?, ?)`)
+    .run(f.boardId, f.runId, activity, guest().participant_id, version, points);
+}
+
 test('guest proof bundles move a pending legacy proof, import an old correction and never reconstruct missing evidence', t => {
   const f = fixture(t);
   const speed = f.open('first', { speedBonus: true, durationSeconds: 30 });
@@ -514,21 +518,22 @@ test('guest proof bundles move a pending legacy proof, import an old correction 
   const unproven = f.session();
   f.enroll(guest);
   f.enroll(unproven);
-  f.answer(guest, speed, 2);
+  f.answerWithoutRanking(guest, speed, 2);
+  seedLegacyProof(f, guest, speed, 1, 0);
   assert.equal(legacyProofCount(f), 1);
 
-  f.selectProofStorage(true);
+  f.migrateProofs();
   assert.equal(legacyProofCount(f), 0);
   assert.deepEqual(bundledProofs(f), [{ activity: speed, version: 1, points: 0 }]);
-  f.selectProofStorage(true);
+  f.migrateProofs();
   assert.deepEqual(bundledProofs(f), [{ activity: speed, version: 1, points: 0 }]);
 
-  f.selectProofStorage(false);
   f.setTime(opened + 15_000);
-  assert.equal(f.answer(guest, speed, 1, 1).activity.myResponse.version, 2);
+  assert.equal(f.answerWithoutRanking(guest, speed, 1, 1).activity.myResponse.version, 2);
+  seedLegacyProof(f, guest, speed, 2, 750);
   f.answerWithoutRanking(unproven, speed, 1);
   assert.equal(legacyProofCount(f), 1);
-  f.selectProofStorage(true);
+  f.migrateProofs();
   assert.equal(legacyProofCount(f), 0);
   assert.deepEqual(bundledProofs(f), [{ activity: speed, version: 2, points: 750 }]);
   f.setTime(opened + 25_000);
@@ -545,26 +550,22 @@ test('guest proof bundles move a pending legacy proof, import an old correction 
   assert.throws(f.publish, { code: 'activity_audience_ranking_bonus_proof_missing' });
   assert.equal(f.db.prepare('SELECT count(*) AS total FROM board_presentation_quiz_guest_scores').get().total, 0);
   f.leave(unproven);
-  f.selectProofStorage(false);
-  assert.throws(f.publish, { code: 'activity_audience_ranking_bonus_proof_missing' });
-  f.selectProofStorage(true);
   assert.equal(f.publish().state, 'published');
   assert.deepEqual(bundledProofs(f), []);
   assert.equal(legacyProofCount(f), 0);
   const published = f.read(guest);
   assert.deepEqual(published.entries.map(x => x.points), [1750]);
-  f.selectProofStorage(false);
+  f.reloadRanking();
   assert.equal(f.publish().state, 'published');
   assert.deepEqual(f.read(guest), published);
   assert.deepEqual(bundledProofs(f), []);
-  f.selectProofStorage(true);
+  f.migrateProofs();
   assert.deepEqual(f.read(guest), published);
   assert.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(), []);
 });
 
 test('bundle scoring refuses missing or stale proof even when every final answer is incorrect', t => {
   const f = fixture(t);
-  f.selectProofStorage(true);
   const bonus = f.open('first', { speedBonus: true, durationSeconds: 30 });
   f.invite(bonus);
   f.bind();
@@ -593,7 +594,6 @@ test('bundle scoring refuses missing or stale proof even when every final answer
 
 test('bundle safeguards reject oversized pairs, noninteger points and orphan entries and remove just the deleted ballot', t => {
   const f = fixture(t);
-  f.selectProofStorage(true);
   const timing = { speedBonus: true, durationSeconds: 30 };
   const first = f.open('first', timing);
   f.invite(first);
@@ -628,24 +628,20 @@ test('bundle safeguards reject oversized pairs, noninteger points and orphan ent
 
 test('bundle migration aborts and preserves both layouts if a legacy proof disagrees at the same version', t => {
   const f = fixture(t);
-  f.selectProofStorage(true);
   const activity = f.open('first', { speedBonus: true, durationSeconds: 30 });
   f.invite(activity);
   f.bind();
   const guest = f.session();
   f.enroll(guest);
   f.answer(guest, activity, 2);
-  f.db.prepare(`INSERT INTO board_presentation_quiz_guest_ballot_speed
-    (board_id, run_id, activity_id, participant_id, version, points) VALUES (?, ?, ?, ?, 1, 750)`)
-    .run(f.boardId, f.runId, activity, guest().participant_id);
-  assert.throws(() => f.selectProofStorage(true), /Conflicting proof for the same guest quiz ballot version/u);
+  seedLegacyProof(f, guest, activity, 1, 750);
+  assert.throws(f.migrateProofs, /Conflicting proof for the same guest quiz ballot version/u);
   assert.deepEqual(bundledProofs(f), [{ activity, version: 1, points: 0 }]);
   assert.equal(legacyProofCount(f), 1);
 });
 
 test('a bundled ballot or session withdrawal preserves the proof of another guest on both rounds', t => {
   const f = fixture(t);
-  f.selectProofStorage(true);
   const timing = { speedBonus: true, durationSeconds: 30 };
   const first = f.open('first', timing);
   f.invite(first);
@@ -681,7 +677,6 @@ test('a bundled ballot or session withdrawal preserves the proof of another gues
 
 for (const parent of ['invitation', 'cohort']) test(`retiring the ${parent} purges bundled proofs before cascading through enrollments`, t => {
   const f = fixture(t);
-  f.selectProofStorage(true);
   const activity = f.open('first', { speedBonus: true, durationSeconds: 30 });
   f.invite(activity);
   f.bind();

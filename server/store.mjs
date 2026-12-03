@@ -305,7 +305,7 @@ const commentSummary = ({ id, board_id, object_id, parent_id, user_id, author_na
 });
 
 export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Date.now } = {}, deletedObjectOptions, {
-  visitorLinksEnabled = false, activityAudienceEnabled = false, audienceQuizRankingEnabled = false, audienceQuizProofBundles = false, directoryScope = null,
+  visitorLinksEnabled = false, activityAudienceEnabled = false, audienceQuizRankingEnabled = false, directoryScope = null,
   versionEmbedsOrigin = null, liveBoardEmbedsOrigin = null, discoveryScheduleNow, keywordPlanner,
   batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow, boardNoteGrantsEnabled = false,
   organizationSsoProfile, organizationSsoNow, allowOrganizationSsoPolicySlice = false,
@@ -374,7 +374,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     transaction(() => migratePresentationQuizTiming(db));
     if (audienceQuizRankingEnabled) transaction(() => {
       db.exec(activityAudienceRankingSchema);
-      if (audienceQuizProofBundles) initializeGuestQuizProofBundles(db);
+      initializeGuestQuizProofBundles(db);
     });
     librarySearch = createLibrarySearch(db, transaction, { ssoScoped: Boolean(ssoRegistry) });
     librarySearch.initialize();
@@ -1864,8 +1864,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const roomChat = createRoomChat(db, { requireBoard: requireBoardWithSso, canComment, transaction });
   const quizTiming = createPresentationQuizTiming(db);
-  const audienceRanking = audienceQuizRankingEnabled
-    ? createActivityAudienceRanking(db, { quizTiming, proofBundles: audienceQuizProofBundles }) : undefined;
+  const audienceRanking = audienceQuizRankingEnabled ? createActivityAudienceRanking(db, { quizTiming }) : undefined;
   const activities = createActivities(db, requireBoardWithSso, activityTransaction, quizTiming, audienceRanking);
   const organizationActivityAudience = createOrganizationActivityAudience(db, {
     enabled: activityAudienceEnabled, transaction, requireOrganizationOwner: requireOrganizationOwnerWithSso,
