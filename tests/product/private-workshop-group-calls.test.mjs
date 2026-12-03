@@ -232,20 +232,25 @@ test('a process refused the relay lease cannot start a private round with empty 
   assert.equal((await f.workshop(f.owner)).data.round, null);
 });
 
-test('loss of the relay keeps editing and closes private rounds until the exact stop is confirmed', { timeout: 12_000 }, async t => {
+test('a healthy replacement cannot lift the fence before the lost relay stop is confirmed', { timeout: 12_000 }, async t => {
   const instance = randomUUID();
+  const replacement = randomUUID();
   const firstStopRequested = Promise.withResolvers();
   const firstStopProof = Promise.withResolvers();
   const stopEvents = new EventEmitter();
   const stopProof = Promise.withResolvers();
   const requestedInstances = [];
-  let relayReachable = true;
+  const replacementLeases = [];
+  let running = instance;
   const groupCallRuntime = await startBoardCallGroup({ MONAPP_BOARD_GROUP_CALLS: '1',
     MONAPP_BOARD_CALLS: '1', MONAPP_SECURE_COOKIES: '1', MONAPP_PUBLIC_ORIGIN: origin }, {
-    readSecret: path => path.endsWith('/api-key') ? 'local-test-key' : 'x'.repeat(48),
+    readSecret: path => path.endsWith('/api-key') ? `fixture-${running}` : (running === instance ? 'x' : 'y').repeat(48),
     supervisor: {
-      instance: async () => ({ id: instance, state: 'running' }),
-      lease: async id => id === instance && relayReachable,
+      instance: async () => running && { id: running, state: 'running' },
+      async lease(id) {
+        if (id === replacement) replacementLeases.push(id);
+        return id === running;
+      },
       stop(id) {
         requestedInstances.push(id);
         if (requestedInstances.length === 1) {
@@ -256,10 +261,10 @@ test('loss of the relay keeps editing and closes private rounds until the exact 
         return stopProof.promise;
       },
     },
-    createControl: ({ instanceSignal }) => ({
-      inspectRoom: async () => relayReachable && !instanceSignal.aborted ? 'absent' : undefined,
-      createRoom: async () => relayReachable && !instanceSignal.aborted,
-      deleteRoom: async () => relayReachable && !instanceSignal.aborted ? 'deleted' : undefined,
+    createControl: ({ relayInstance, instanceSignal }) => ({
+      inspectRoom: async () => relayInstance.id === running && !instanceSignal.aborted ? 'absent' : undefined,
+      createRoom: async () => relayInstance.id === running && !instanceSignal.aborted,
+      deleteRoom: async () => relayInstance.id === running && !instanceSignal.aborted ? 'deleted' : undefined,
     }),
   });
   try {
@@ -273,9 +278,10 @@ test('loss of the relay keeps editing and closes private rounds until the exact 
     assert.equal(groupCallRuntime.adapter.groupRelay.available(), true);
     host.send({ type: 'call-start' });
     const old = await host.next('call-group-media');
-    relayReachable = false;
+    running = null;
     assert.equal(await firstStopRequested.promise, instance);
     await host.next('call-ended', frame => frame.callId === old.callId);
+    running = replacement;
 
     const oldTicket = new URLSearchParams({ access_token: old.token, join_request: 'YWJjZA==' });
     assert.equal((await f.call(`/signal/rtc/v1/validate?${oldTicket}`, {
@@ -304,8 +310,14 @@ test('loss of the relay keeps editing and closes private rounds until the exact 
     firstStopProof.resolve(false);
     assert.deepEqual(await retry, [instance], 'The running application retries the stop of the same relay.');
     assert.deepEqual(requestedInstances, [instance, instance]);
+    assert.equal(host.socket.readyState, WebSocket.OPEN);
+    assert.equal(groupCallRuntime.adapter.groupRelay.available(), false);
     assert.equal(groupCallRuntime.blocksPrivateRound, true);
     assert.equal((await f.call(privateRound, { actor: f.owner, body: startRound })).status, 503);
+    await host.barrier();
+    assert.deepEqual(replacementLeases, []);
+    assert.equal(host.frames.slice(since).some(frame => frame.type === 'call-group-media'), false);
+    running = null;
     stopProof.resolve(true);
     assert.equal((await f.call(privateRound, { actor: f.owner, body: startRound })).status, 200);
     assert.equal((await f.workshop(f.owner)).data.round, null);
