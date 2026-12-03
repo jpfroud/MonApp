@@ -181,8 +181,10 @@ test('an invitation opens a private board for a newly authenticated viewer', asy
   await register(page, 'Alix');
   const id = await makeBoard(page, 'Espace de revue');
   await page.locator('#share-board').click();
-  await page.getByRole('dialog').getByLabel('Rôle').selectOption('viewer');
-  await page.getByRole('button', { name: 'Créer un lien d’invitation' }).click();
+  const shareDialog = page.getByRole('dialog', { name: 'Partager le tableau' });
+  await shareDialog.getByText('Options avancées', { exact: true }).click();
+  await shareDialog.getByLabel('Rôle de l’invitation').selectOption('viewer');
+  await shareDialog.getByRole('button', { name: 'Créer un lien d’invitation' }).click();
   const output = page.getByTestId('invite-link-output');
   await expect(output).toBeVisible();
   const url = new URL(await output.inputValue());
@@ -198,6 +200,10 @@ test('an invitation opens a private board for a newly authenticated viewer', asy
     expect(new URL(guest.url()).searchParams.get('board')).toBe(id);
     const response = await guest.request.get(`/api/boards/${id}`);
     expect((await response.json()).board.role).toBe('viewer');
+    await guest.locator('#share-board').click();
+    const guestSharing = guest.getByRole('dialog', { name: 'Partager le tableau' });
+    await expect(guestSharing.getByText('Votre rôle Lecteur', { exact: true })).toBeVisible();
+    await expect(guestSharing.getByText('Options avancées', { exact: true })).toHaveCount(0);
   } finally {
     await context.close();
   }

@@ -117,6 +117,7 @@ test('a loopback HTTPS visitor link gives a separate read-only session and revok
 
     await owner.locator('#share-board').click();
     const share = owner.getByRole('dialog', { name: 'Partager le tableau', exact: true });
+    await share.getByText('Options avancées', { exact: true }).click();
     const links = share.getByRole('region', { name: 'Lien visiteur', exact: true });
     await links.getByRole('button', { name: 'Créer un lien visiteur', exact: true }).click();
     const link = links.getByRole('textbox', { name: 'Lien de lecture seule', exact: true });
@@ -320,6 +321,7 @@ test.describe('protected visitor link', () => {
       await expect(owner.locator('#connection-status')).toContainText('En direct');
       await owner.locator('#share-board').click();
       const share = owner.getByRole('dialog', { name: 'Partager le tableau', exact: true });
+      await share.getByText('Options avancées', { exact: true }).click();
       const links = share.getByRole('region', { name: 'Lien visiteur', exact: true });
       await links.getByRole('checkbox', { name: 'Protéger par une phrase secrète', exact: true }).check();
       const ownerSecret = links.getByLabel('Phrase secrète', { exact: true });

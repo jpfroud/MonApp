@@ -24,7 +24,7 @@ test('an addressed comment reaches a reader on another board and opens the discu
     await page.locator('#share-board').click();
     const share = page.getByRole('dialog');
     await share.getByLabel('Adresse e-mail').fill(email);
-    await share.getByLabel('Rôle').selectOption('viewer');
+    await share.getByRole('combobox', { name: 'Rôle', exact: true }).selectOption('viewer');
     await share.getByRole('button', { name: 'Donner accès' }).click();
     await expect(share.getByText(email)).toBeVisible();
     await share.getByRole('button', { name: 'Terminé' }).click();

@@ -7936,13 +7936,19 @@ function CommentsPanel({ boardId, userId, comments, hiddenObjectIds, members, li
 }
 
 function ShareDialog({ board, accountId, members, canShare, allowVisitorLinks, directGrants, accessRequestRevision, close, onMembers, onBoard, notify }: { board: BoardSummary; accountId: string; members: Member[]; canShare: boolean; allowVisitorLinks: boolean; directGrants: boolean; accessRequestRevision: number; close: () => void; onMembers: (members: Member[]) => void; onBoard: (board: BoardSummary) => void; notify: (message: string) => void }) {
+  const linkHeading = useId();
+  const linkDescription = useId();
+  const grantHeading = useId();
   const [error, setError] = useState('');
+  const [linkError, setLinkError] = useState('');
   const [busy, setBusy] = useState(false);
   const [role, setRole] = useState<Exclude<Role, 'owner'>>('editor');
+  const [invitationRole, setInvitationRole] = useState<Exclude<Role, 'owner'>>('editor');
   const [copied, setCopied] = useState(false);
   const [invitationCopied, setInvitationCopied] = useState(false);
   const [invitation, setInvitation] = useState<{ url: string; role: Exclude<Role, 'owner'> } | null>(null);
   const invitationInput = useRef<HTMLInputElement>(null);
+  const invitationButton = useRef<HTMLButtonElement>(null);
   const [revokeMember, setRevokeMember] = useState<Member | null>(null);
   const openedAsOwner = useRef(canShare);
   const [visitorModule, visitorLoadError] = useBoardModule(canShare && allowVisitorLinks, loadVisitorLinkControls);
@@ -7950,6 +7956,10 @@ function ShareDialog({ board, accountId, members, canShare, allowVisitorLinks, d
   const canManageGroups = canShare && Boolean(board.organizationId);
   const [groupModule, groupLoadError] = useBoardModule(canManageGroups, loadBoardGroupGrants);
   const BoardGroupGrants = groupModule?.default;
+
+  useEffect(() => {
+    if (invitation && document.activeElement === invitationButton.current) invitationInput.current?.focus();
+  }, [invitation]);
 
   useEffect(() => {
     if (canShare) { openedAsOwner.current = true; return; }
@@ -7977,8 +7987,9 @@ function ShareDialog({ board, accountId, members, canShare, allowVisitorLinks, d
   }
 
   async function copyLink() {
+    setLinkError('');
     try { await navigator.clipboard.writeText(boardLink(board.id).href); setCopied(true); }
-    catch { setError('Le lien est disponible dans la barre d’adresse.'); }
+    catch { setCopied(false); setLinkError('Le lien est disponible dans la barre d’adresse.'); }
   }
 
   async function createInvitation() {
@@ -7986,11 +7997,11 @@ function ShareDialog({ board, accountId, members, canShare, allowVisitorLinks, d
     setBusy(true);
     setInvitationCopied(false);
     try {
-      const { token } = await request<{ token: string; expiresAt: string }>(`/boards/${encodeURIComponent(board.id)}/invite`, 'POST', { role }, undefined, { 'X-MonApp-Account': accountId });
+      const { token } = await request<{ token: string; expiresAt: string }>(`/boards/${encodeURIComponent(board.id)}/invite`, 'POST', { role: invitationRole }, undefined, { 'X-MonApp-Account': accountId });
       const url = new URL(window.location.href);
       url.search = '';
       url.hash = `invite=${token}`;
-      setInvitation({ url: url.href, role });
+      setInvitation({ url: url.href, role: invitationRole });
     } catch (error) { setError(errorText(error)); }
     finally { setBusy(false); }
   }
@@ -8017,24 +8028,25 @@ function ShareDialog({ board, accountId, members, canShare, allowVisitorLinks, d
 
   return <Dialog title="Partager le tableau" icon="share" onClose={close}>
     <p className="dialog-subtitle">{board.name}</p>
-    {canShare && <>
-      <form className="share-form" onSubmit={submit}>
-        {directGrants && <label>Adresse e-mail<input name="email" type="email" required autoComplete="off" placeholder="collègue@exemple.fr"/></label>}
-        <label>Rôle<select name="role" value={role} onChange={event => setRole(event.target.value as Exclude<Role, 'owner'>)} disabled={busy}><option value="editor">Éditeur</option><option value="commenter">Commentateur</option><option value="viewer">Lecteur</option></select></label>
-        {directGrants && <><button className="button button-primary" disabled={busy}>Donner accès</button><p className="field-hint">La personne doit avoir un compte Canevif.</p></>}
-      </form>
-      <div className="invite-link">
-        <div className="invite-heading"><p className="field-hint">Lien d’invitation à usage unique, valable 24 h avec le rôle sélectionné.</p><button type="button" className="button button-secondary" disabled={busy} onClick={() => void createInvitation()}><Icon name="link" size={15}/> Créer un lien d’invitation</button></div>
-        {invitation && <div className="invitation-output"><label>Invitation · {roles[invitation.role]}<input ref={invitationInput} readOnly data-testid="invite-link-output" value={invitation.url} onFocus={event => event.target.select()}/></label><button type="button" className="button button-primary" onClick={() => void copyInvitation()}><Icon name={invitationCopied ? 'check' : 'copy'} size={15}/>{invitationCopied ? 'Invitation copiée' : 'Copier l’invitation'}</button></div>}
+    <section className="share-link-section" aria-labelledby={linkHeading}>
+      <div>
+        <h3 id={linkHeading}>Lien du tableau</h3>
+        <p id={linkDescription} className="field-hint">Réservé aux personnes qui ont déjà accès.</p>
       </div>
-      {allowVisitorLinks && (VisitorLinkControls ? <VisitorLinkControls boardId={board.id} request={request}/>
-        : visitorLoadError ? <p className="form-error" role="alert">Les réglages du lien visiteur n’ont pas pu être chargés.</p>
-          : <p className="field-hint" role="status">Chargement des réglages du lien visiteur…</p>)}
-      {canManageGroups && (BoardGroupGrants ? <BoardGroupGrants boardId={board.id} accountId={accountId}/>
-        : groupLoadError ? <p className="form-error" role="alert">Les accès par groupe n’ont pas pu être chargés.</p>
-          : <p className="field-hint" role="status">Chargement des accès par groupe…</p>)}
-    </>}
-    {error && <p className="form-error" role="alert">{error}</p>}
+      <button type="button" className="button button-secondary" aria-describedby={linkDescription} onClick={() => void copyLink()}><Icon name={copied ? 'check' : 'link'} size={16}/><span aria-live="polite">{copied ? 'Lien copié' : 'Copier le lien'}</span></button>
+      {linkError && <p className="form-error" role="alert">{linkError}</p>}
+    </section>
+    {!canShare && <p className="share-active-role">Votre rôle <strong>{roles[board.role]}</strong></p>}
+    {(board.role === 'viewer' || board.role === 'commenter') && <RequestBoardAccess boardId={board.id} accountId={accountId} currentRole={board.role}/>}
+    {canShare && directGrants && <section className="share-grant-section" aria-labelledby={grantHeading}>
+      <h3 id={grantHeading}>Donner accès par e-mail</h3>
+      <form className="share-form" onSubmit={submit}>
+        <label>Adresse e-mail<input name="email" type="email" required autoComplete="off" placeholder="collègue@exemple.fr"/></label>
+        <label>Rôle<select name="role" value={role} onChange={event => setRole(event.target.value as Exclude<Role, 'owner'>)} disabled={busy}><option value="editor">Éditeur</option><option value="commenter">Commentateur</option><option value="viewer">Lecteur</option></select></label>
+        <button className="button button-primary" disabled={busy}>Donner accès</button>
+        <p className="field-hint">La personne doit avoir un compte Canevif.</p>
+      </form>
+    </section>}
     <div className="share-members"><h3>Personnes ayant accès <span>{members.length}</span></h3><ul>{members.map(member => {
       const direct = canShare && member.role !== 'owner' && (!board.organizationId || member.directRole);
       const scope = member.inheritedRole || member.groupRole ? 'direct ' : '';
@@ -8043,16 +8055,38 @@ function ShareDialog({ board, accountId, members, canShare, allowVisitorLinks, d
         {member.groupRole && <small>Groupe · {roles[member.groupRole]}</small>}</span><span className="access-role">{roles[member.role]}</span>
         {direct && <IconButton icon="close" label={`Retirer l’accès ${scope}de ${member.name}`} onClick={() => setRevokeMember(member)} disabled={busy}/>}</li>;
     })}</ul></div>
-    {canShare && <OwnerAccessRequests boardId={board.id} accountId={accountId} revision={accessRequestRevision}/>}
-    {canShare && <BoardOwnership boardId={board.id} accountId={accountId} members={members} onTransferred={result => {
-      onBoard(result.board);
-      onMembers(result.members);
-      notify('Propriété transférée. Vous avez le rôle éditeur.');
-      close();
-    }}/>}
-    {(board.role === 'viewer' || board.role === 'commenter') && <RequestBoardAccess boardId={board.id} accountId={accountId} currentRole={board.role}/>}
     {revokeMember && <div className="revoke-prompt"><p>Retirer l’accès {revokeMember.inheritedRole || revokeMember.groupRole ? 'direct ' : ''}de {revokeMember.name} à ce tableau ?</p><div className="button-row"><button type="button" className="button button-secondary" onClick={() => setRevokeMember(null)}>Annuler</button><button type="button" className="button button-danger" disabled={busy} onClick={() => void revoke()}>Retirer l’accès {(revokeMember.inheritedRole || revokeMember.groupRole) && 'direct'}</button></div></div>}
-    <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={() => void copyLink()}><Icon name={copied ? 'check' : 'link'} size={16}/>{copied ? 'Lien copié' : 'Copier le lien'}</button><button type="button" className="button button-primary" onClick={close}>Terminé</button></div>
+    {canShare && <>
+      <OwnerAccessRequests boardId={board.id} accountId={accountId} revision={accessRequestRevision}/>
+      <details className="share-advanced">
+        <summary>Options avancées</summary>
+        <div className="share-advanced-content">
+          <div className="invite-link">
+            <h3>Invitation à usage unique</h3>
+            <p className="field-hint">La personne obtient le rôle sélectionné en utilisant ce lien dans les 24 h.</p>
+            <div className="share-form invite-heading">
+              <label>Rôle de l’invitation<select value={invitationRole} onChange={event => setInvitationRole(event.target.value as Exclude<Role, 'owner'>)} disabled={busy}><option value="editor">Éditeur</option><option value="commenter">Commentateur</option><option value="viewer">Lecteur</option></select></label>
+              <button ref={invitationButton} type="button" className="button button-secondary" aria-disabled={busy} onClick={() => { if (!busy) void createInvitation(); }}><Icon name="link" size={15}/> Créer un lien d’invitation</button>
+            </div>
+            {invitation && <div className="invitation-output"><label>Invitation · {roles[invitation.role]}<input ref={invitationInput} readOnly data-testid="invite-link-output" value={invitation.url} onFocus={event => event.target.select()}/></label><button type="button" className="button button-primary" onClick={() => void copyInvitation()}><Icon name={invitationCopied ? 'check' : 'copy'} size={15}/>{invitationCopied ? 'Invitation copiée' : 'Copier l’invitation'}</button></div>}
+          </div>
+          {allowVisitorLinks && (VisitorLinkControls ? <VisitorLinkControls boardId={board.id} request={request}/>
+            : visitorLoadError ? <p className="form-error" role="alert">Les réglages du lien visiteur n’ont pas pu être chargés.</p>
+              : <p className="field-hint" role="status">Chargement des réglages du lien visiteur…</p>)}
+          {canManageGroups && (BoardGroupGrants ? <BoardGroupGrants boardId={board.id} accountId={accountId}/>
+            : groupLoadError ? <p className="form-error" role="alert">Les accès par groupe n’ont pas pu être chargés.</p>
+              : <p className="field-hint" role="status">Chargement des accès par groupe…</p>)}
+          <BoardOwnership boardId={board.id} accountId={accountId} members={members} onTransferred={result => {
+            onBoard(result.board);
+            onMembers(result.members);
+            notify('Propriété transférée. Vous avez le rôle éditeur.');
+            close();
+          }}/>
+        </div>
+      </details>
+    </>}
+    {error && <p className="form-error" role="alert">{error}</p>}
+    <div className="dialog-actions"><button type="button" className="button button-primary" onClick={close}>Terminé</button></div>
   </Dialog>;
 }
 

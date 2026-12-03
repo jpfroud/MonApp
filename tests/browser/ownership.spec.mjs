@@ -18,6 +18,7 @@ test('a deliberate transfer gives owner controls to the recipient and keeps the 
     await expect(recipient.getByRole('button', { name: note, exact: true })).toBeDisabled();
     await page.locator('#share-board').click();
     const dialog = page.getByRole('dialog', { name: 'Partager le tableau' });
+    await dialog.getByText('Options avancées', { exact: true }).click();
     await dialog.getByText('Transférer la propriété', { exact: true }).click();
     await dialog.getByLabel('Nouvelle personne propriétaire').selectOption({ label: `Elio Bertin · ${email}` });
     await dialog.getByRole('button', { name: 'Préparer le transfert' }).click();
