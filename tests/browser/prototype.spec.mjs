@@ -413,6 +413,54 @@ test('restarting clears a removed screen from the reading history even if it is 
   }
 });
 
+test('a replaced reading keeps keyboard focus and waits for the earlier clipboard write', async ({ page }) => {
+  await page.addInitScript(() => {
+    const pending = [];
+    window.prototypeClipboard = { pending, completed: [], release: () => pending.shift().resolve() };
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      writeText(value) {
+        return new Promise(resolve => pending.push({ resolve: () => {
+          window.prototypeClipboard.completed.push(value);
+          resolve();
+        } }));
+      },
+    } });
+  });
+  await registerByApi(page, 'Propriétaire du prototype');
+  const first = { id: randomUUID(), type: 'frame', x: 0, y: 0, w: 400, h: 220, text: 'Préférences' };
+  const second = { ...first, id: randomUUID(), x: 500, text: 'Confirmation' };
+  const preference = { id: randomUUID(), type: 'rect', x: 50, y: 60, w: 175, h: 60,
+    text: 'Recevoir un rappel', prototypeControl: 'checkbox', frameParentId: first.id };
+  const imported = await page.request.post('/api/boards/import', {
+    data: { name: 'Changement de lecture', objects: [first, second, preference] },
+  });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  await page.goto(`/?board=${board.id}#prototype=${first.id}`);
+  const view = player(page);
+  await actualScreen(view, first);
+  const copy = button(view, 'Copier le lien de cet écran');
+  await copy.click();
+  await expect.poll(() => page.evaluate(() => window.prototypeClipboard.pending.length)).toBe(1);
+  const preferenceControl = screen(view).getByRole('checkbox', { name: preference.text, exact: true });
+  await preferenceControl.press('Space');
+  await expect(preferenceControl).toBeFocused();
+  const hash = `#prototype=${second.id}`;
+  await page.evaluate(value => { window.location.hash = value; }, hash);
+  await actualScreen(view, second);
+  await expect.soft(view.getByRole('heading', { name: second.text, exact: true })).toBeFocused();
+  await expect.soft(copy).toBeDisabled();
+  await page.evaluate(() => window.prototypeClipboard.release());
+  await expect(copy).toBeEnabled();
+  await expect(view.getByText('Lien copié.', { exact: true })).toHaveCount(0);
+  await copy.click();
+  await expect.poll(() => page.evaluate(() => window.prototypeClipboard.pending.length)).toBe(1);
+  await page.evaluate(() => window.prototypeClipboard.release());
+  await expect(view.getByText('Lien copié.', { exact: true })).toBeVisible();
+  const completed = await page.evaluate(() => window.prototypeClipboard.completed);
+  expect(completed.map(value => new URL(value).hash)).toEqual([`#prototype=${first.id}`, hash]);
+});
+
 test('a delayed raster cannot reactivate a deleted checkbox recreated within one delivery', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
   let peer;

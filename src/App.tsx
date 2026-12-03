@@ -2119,6 +2119,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, []);
   const [prototypeStart, setPrototypeStart] = useState(linkedPrototypeId ?? undefined);
   const [prototypeOpening, setPrototypeOpening] = useState(0);
+  const [prototypeCopyPending, setPrototypeCopyPending] = useState(false);
+  const prototypeCopyInFlight = useRef(false);
   const prototypeScene = scene.prototype ?? emptyPrototypeScene;
   const prototypeProjection = useRef(emptyPrototypeScene);
   const prototypePublicationPending = useRef(false);
@@ -7090,10 +7092,19 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       {contentReady && PrototypePlayer ? <PrototypePlayer key={`${prototypeStart ?? ''}:${prototypeOpening}:${prototypeScene.epoch}`}
         objects={objects} initialFrameId={prototypeStart} incarnations={prototypeScene.incarnations}
         renderPage={canvasModule.renderBoardPage} sameRaster={canvasModule.sameBoardPageRaster}
-        close={() => setDialog(null)} onShare={async frameId => {
-          const url = boardLink(board.id);
-          url.hash = new URLSearchParams({ prototype: frameId }).toString();
-          await navigator.clipboard.writeText(url.href);
+        close={() => setDialog(null)} copyPending={prototypeCopyPending} onShare={async frameId => {
+          if (prototypeCopyInFlight.current) return false;
+          prototypeCopyInFlight.current = true;
+          setPrototypeCopyPending(true);
+          try {
+            const url = boardLink(board.id);
+            url.hash = new URLSearchParams({ prototype: frameId }).toString();
+            await navigator.clipboard.writeText(url.href);
+            return true;
+          } finally {
+            prototypeCopyInFlight.current = false;
+            setPrototypeCopyPending(false);
+          }
         }}/>
         : <p className="muted" role={prototypeLoadError ? 'alert' : 'status'}>{prototypeLoadError ? 'Le prototype n’a pas pu être chargé.' : 'Chargement du prototype…'}</p>}
     </Dialog>}

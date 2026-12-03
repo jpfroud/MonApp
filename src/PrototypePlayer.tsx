@@ -8,14 +8,15 @@ type FrameArea = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;
 type RenderPage = (objects: BoardObject[], area: FrameArea) => Promise<{ image: Blob; width: number; height: number }>;
 type SameRaster = (before: readonly BoardObject[], after: readonly BoardObject[], area: FrameArea) => boolean;
 type Props = { objects: BoardObject[]; initialFrameId?: string; incarnations: ReadonlyMap<string, number>;
-  renderPage: RenderPage; sameRaster: SameRaster; close: () => void; onShare?: (frameId: string) => Promise<void> };
+  renderPage: RenderPage; sameRaster: SameRaster; close: () => void; copyPending: boolean;
+  onShare?: (frameId: string) => Promise<boolean> };
 type ScreenVisit = { id: string; incarnation: number };
 type Navigation = { id?: string; history: ScreenVisit[]; visit: number };
 type RenderJob = { viewport: string; objects: BoardObject[]; frame: BoardObject; renderPage: RenderPage; interactions: PrototypeSceneInteraction[] };
 type Preview = { viewport: string; url: string; width: number; height: number; interactions: PrototypeSceneInteraction[] };
 type RenderQueue = { viewport: string | null; timer: number | null; requested: RenderJob | null;
   drawing: RenderJob | null; candidate: { image: Preview; source: RenderJob; decoding: boolean } | null; rendered: RenderJob | null; preview: Preview | null };
-type ShareState = { key: string; status: 'pending' | 'copied' | 'failed' };
+type ShareState = { key: string; status: 'copied' | 'failed' };
 
 const historyLimit = 128;
 const rasterLimit = 2048;
@@ -144,7 +145,8 @@ function frameLabel(frame: BoardObject, index: number) {
   return frame.text?.trim().replace(/\s+/gu, ' ').slice(0, 140) || `Cadre ${index + 1}`;
 }
 
-export default function PrototypePlayer({ objects, initialFrameId, incarnations, renderPage, sameRaster, close, onShare }: Props) {
+export default function PrototypePlayer({ objects, initialFrameId, incarnations, renderPage, sameRaster, close,
+  copyPending, onShare }: Props) {
   const frames = useMemo(() => prototypeFrames(objects), [objects]);
   const screens = useMemo(() => new Map(frames.map((frame, index) => [frame.id, { frame, index, name: frameLabel(frame, index) }])), [frames]);
   const start = (initialFrameId ? screens.get(initialFrameId)?.frame : undefined) ?? frames[0];
@@ -171,11 +173,14 @@ export default function PrototypePlayer({ objects, initialFrameId, incarnations,
   const screenName = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const focusScreen = useRef(false);
-  const shareInFlight = useRef<symbol | null>(null);
   const shareStatus = shareState?.key === renderKey ? shareState.status : null;
 
   useLayoutEffect(() => {
-    if (focusScreen.current && heading.current) heading.current.focus({ preventScroll: true });
+    const title = heading.current;
+    const dialog = title?.closest('dialog');
+    const active = document.activeElement;
+    const lostDialogFocus = dialog?.open && (active === dialog || !dialog.contains(active));
+    if (focusScreen.current || lostDialogFocus) title?.focus({ preventScroll: true });
     focusScreen.current = false;
   }, [renderKey]);
 
@@ -232,17 +237,12 @@ export default function PrototypePlayer({ objects, initialFrameId, incarnations,
   }
 
   async function share() {
-    if (!onShare || !frame || !renderKey || shareInFlight.current) return;
-    const request = Symbol();
-    shareInFlight.current = request;
-    setShareState({ key: renderKey, status: 'pending' });
+    if (!onShare || !frame || !renderKey || copyPending) return;
+    setShareState(null);
     try {
-      await onShare(frame.id);
-      if (shareInFlight.current === request) setShareState({ key: renderKey, status: 'copied' });
+      if (await onShare(frame.id)) setShareState({ key: renderKey, status: 'copied' });
     } catch {
-      if (shareInFlight.current === request) setShareState({ key: renderKey, status: 'failed' });
-    } finally {
-      if (shareInFlight.current === request) shareInFlight.current = null;
+      setShareState({ key: renderKey, status: 'failed' });
     }
   }
 
@@ -272,7 +272,7 @@ export default function PrototypePlayer({ objects, initialFrameId, incarnations,
         <button type="button" className="button button-secondary" onClick={restart}
           disabled={!previous.length && start?.id === selected.frame.id && !checked.size}>Recommencer le prototype</button>
         <button type="button" className="button button-primary" disabled={!next} onClick={() => next && open(next.id, true)}>Écran suivant</button>
-        {onShare && <button type="button" className="button button-secondary" disabled={shareState?.status === 'pending'} onClick={() => void share()}>Copier le lien de cet écran</button>}
+        {onShare && <button type="button" className="button button-secondary" disabled={copyPending} onClick={() => void share()}>Copier le lien de cet écran</button>}
       </div>
     </div>
     {shareStatus === 'copied' && <p className="prototype-player__status" role="status">Lien copié.</p>}
