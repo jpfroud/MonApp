@@ -216,3 +216,55 @@ test('Escape and Cancel from returning to a direct link restore its initiating b
     expect(await routing(page, setup)).toEqual(before);
   }
 });
+
+test('a guarded inspector save interrupted before delivery does not replay after reconnection', async ({ page }) => {
+  await registerByApi(page, 'Autrice de la liaison interrompue');
+  const setup = await seed(page);
+  const path = `/api/boards/${setup.boardId}/live`;
+  const snapshots = [];
+  const attempts = [];
+  let connection = 0;
+  let active;
+  await page.routeWebSocket(url => url.pathname === path, downstream => {
+    const number = ++connection;
+    active = downstream;
+    const upstream = downstream.connectToServer();
+    upstream.onMessage(wire => {
+      const message = JSON.parse(String(wire));
+      if (message.type === 'snapshot') snapshots.push({ number, revision: message.revision, scope: message.draftScope });
+      downstream.send(wire);
+    });
+    downstream.onMessage(wire => {
+      const message = JSON.parse(String(wire));
+      const op = message.type === 'op' ? message.op : undefined;
+      if (op?.kind === 'update' && op.objectId === setup.source.id && Object.hasOwn(op.patch, 'prototypeBranch')) {
+        attempts.push({ number, id: op.id });
+        if (number === 1) return;
+      }
+      upstream.send(wire);
+    });
+  });
+
+  await openSource(page, setup);
+  const before = await routing(page, setup);
+  const group = inspector(page);
+  await group.getByRole('button', { name: 'Ajouter une condition', exact: true }).click();
+  await completeBranchForm(group, setup);
+  await group.getByRole('button', { name: 'Appliquer', exact: true }).click();
+  const pending = group.getByRole('button', { name: 'Enregistrement…', exact: true });
+  await expect(pending).toBeDisabled();
+  await expect.poll(() => attempts.length).toBe(1);
+  const first = attempts[0];
+  expect(first.number).toBe(1);
+  expect(await routing(page, setup)).toEqual(before);
+
+  await active.close({ code: 4001, reason: 'Lien de recette interrompu avant livraison' });
+  await expect.poll(() => snapshots.length).toBeGreaterThan(1);
+  expect(snapshots[1].number).toBe(2);
+  expect(snapshots[1].revision).toBe(before.revision);
+  expect(Boolean(snapshots[0].scope && snapshots[0].scope === snapshots[1].scope)).toBe(true);
+  await expect(page.locator('#connection-status')).toHaveText('En direct');
+  await expect(pending).toHaveCount(0);
+  expect.soft(attempts).toEqual([first]);
+  expect(await routing(page, setup)).toEqual(before);
+});
