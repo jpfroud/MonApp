@@ -2,6 +2,7 @@
   position: fixed;
   z-index: 45;
   inset: 8px auto auto 8px;
+  transition-property: none;
   width: min(226px, calc(100vw - 16px));
   max-height: calc(100dvh - 16px);
   overflow: auto;

@@ -44,10 +44,12 @@ test('Add exposes native object tools above the dock and stays unavailable to a 
 
     await add(page).press('Enter');
     await expect(item(page, 'Carte')).toBeFocused();
+    await expect(menu(page)).toHaveCSS('transition-property', 'none');
     const trigger = await add(page).boundingBox();
     const popup = await menu(page).boundingBox();
     expect(trigger && popup).toBeTruthy();
-    expect(popup.y + popup.height).toBeLessThan(trigger.y);
+    expect(trigger.y - popup.y - popup.height).toBeCloseTo(8, 0);
+    expect(popup.x + popup.width / 2).toBeCloseTo(trigger.x + trigger.width / 2, 0);
     await page.keyboard.press('ArrowDown');
     await expect(item(page, 'Grille')).toBeFocused();
     await page.keyboard.press('Escape');
