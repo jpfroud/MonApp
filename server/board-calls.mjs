@@ -143,7 +143,8 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
     const key = callKey(room);
     const call = calls.get(key);
     return { type: 'call-status', active: Boolean(call && !call.pendingRelay),
-      available: !closed && !room.privateRoundActive && !groupBlocked(key) && !call?.pendingRelay,
+      available: !closed && !room.privateRoundActive && !groupBlocked(key) && !call?.pendingRelay
+        && groupRelay?.available?.() !== false,
       ...(call?.pendingRelay && { pending: true }) };
   }
 
@@ -781,7 +782,7 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
     if (!bindBoard(client)) return error(client, unavailable, requestId);
     const key = callKey(client.room);
     const call = calls.get(key);
-    if (closed || client.room.privateRoundActive) {
+    if (closed || client.room.privateRoundActive || groupRelay?.available?.() === false) {
       if (call) end(call);
       return error(client, unavailable, requestId);
     }
@@ -816,6 +817,10 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
       if (!peer) return;
       remove(call, peer);
       roster(call);
+    },
+    relayUnavailable() {
+      if (!groupRelay) return;
+      for (const call of calls.values()) end(call, true);
     },
     pause(room) {
       const call = calls.get(callKey(room));

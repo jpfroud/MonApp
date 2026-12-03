@@ -45,6 +45,7 @@ import { createNoteKeywordExecutor } from './note-keyword-executor.mjs';
 import { createOidc, oidcCallbackPath, oidcOptions } from './oidc.mjs';
 import { callTurnCredentials } from './call-turn.mjs';
 import { createBoardCallAdmissions } from './board-call-admissions.mjs';
+import { startBoardCallGroup } from './board-call-group-runtime.mjs';
 import { boardCallSignalRoute } from './board-call-signal.mjs';
 import { createBoardCallSignalGateway } from './board-call-signal-gateway.mjs';
 import { organizationSsoProfileFingerprint } from './organization-sso-proof.mjs';
@@ -205,7 +206,7 @@ export function createMonAppServer({
   dbPath = process.env.MONAPP_DB ?? resolve('.local', 'monapp.sqlite'), staticDir = defaultStaticDir,
   secureCookies = process.env.MONAPP_SECURE_COOKIES === '1', authRateLimit = true, oidcTest, transcriptionTest, versionOptions, archiveOptions, deletedObjectOptions,
   sharedPresentationOptions, discoveryScheduleOptions, batchImportExecutor = createBoardBatchImportExecutor(), batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow,
-  groupCanvasWrites, groupCallTest,
+  groupCanvasWrites, groupCallTest, groupCallRuntime,
 } = {}) {
   const env = oidcTest?.env ?? process.env;
   const canvasWriteBatching = groupCanvasWrites ?? (env.MONAPP_CANVAS_WRITE_BATCHING !== '0');
@@ -219,19 +220,21 @@ export function createMonAppServer({
     throw new Error('MONAPP_BOARD_NOTE_API requires secure cookies at a public HTTPS origin');
   }
   const noteApiOrigin = allowsBoardNoteGrants && hasPublicOrigin ? new URL(env.MONAPP_PUBLIC_ORIGIN).origin : null;
-  const allowsCalls = env.MONAPP_BOARD_CALLS === '1' ? hasPublicOrigin ? ingress.allowsHost : ingress.allowsLoopback : undefined;
-  if (allowsCalls && hasPublicOrigin && !secureCookies) {
+  const callsEnabled = env.MONAPP_BOARD_CALLS === '1';
+  const allowsCalls = callsEnabled || groupCallRuntime ? (hasPublicOrigin ? ingress.allowsHost : ingress.allowsLoopback) : undefined;
+  if (callsEnabled && hasPublicOrigin && !secureCookies) {
     throw new Error('MONAPP_BOARD_CALLS requires secure cookies at a public HTTPS origin');
   }
   if (groupCallTest && (!allowsCalls || !hasPublicOrigin || !secureCookies || !groupCallTest.groupRelay)) {
     throw new Error('Group call tests need an injected relay and a canonical HTTPS origin with secure cookies');
   }
-  const groupSignalOptions = groupCallTest?.signal;
+  const groupAdapter = groupCallRuntime?.adapter ?? groupCallTest;
+  const groupSignalOptions = groupAdapter?.signal;
   if (groupSignalOptions && (typeof groupSignalOptions.tokens?.issueParticipant !== 'function'
     || typeof groupSignalOptions.tokens?.verifyParticipant !== 'function')) {
     throw new Error('Group signal tests need an injected participant token issuer and verifier');
   }
-  const setScreenSources = groupCallTest?.setScreenSources;
+  const setScreenSources = groupAdapter?.setScreenSources;
   if (setScreenSources !== undefined && (!groupSignalOptions || typeof setScreenSources !== 'function')) {
     throw new Error('Group screen tests need live signal checks and a private media source control');
   }
@@ -252,13 +255,13 @@ export function createMonAppServer({
       onEstablishedTransportLost: (admission, transport) => live.groupScreenTransportLost(admission, transport),
     }),
   });
-  const groupCalls = groupCallTest && { createGroupAdmissions: createBoardCallAdmissions, groupRelay: groupCallTest.groupRelay,
-    confirmGroupCutoff: groupCallTest.confirmGroupCutoff, onGroupAdmissionClosed: admission => groupSignals?.fence(admission),
+  const groupCalls = groupAdapter && { createGroupAdmissions: createBoardCallAdmissions, groupRelay: groupAdapter.groupRelay,
+    confirmGroupCutoff: groupAdapter.confirmGroupCutoff, onGroupAdmissionClosed: admission => groupSignals?.fence(admission),
     ...(groupSignalOptions && { signalUrl: new URL('/signal', env.MONAPP_PUBLIC_ORIGIN).href.replace(/^https:/u, 'wss:'),
       issueParticipant: parameters => groupSignalOptions.tokens.issueParticipant(parameters) }),
     ...(setScreenSources && { groupScreens: { setSources: setScreenSources,
       establishedTransportFor: admission => groupSignals.establishedTransportFor(admission) } }) };
-  const issueTurnCredentials = allowsCalls ? callTurnCredentials(env) : undefined;
+  const issueTurnCredentials = allowsCalls && !groupCallRuntime ? callTurnCredentials(env) : undefined;
   const allowsRecording = env.MONAPP_BOARD_RECORDING === '1' ? hasPublicOrigin ? ingress.allowsHost : ingress.allowsLoopback : undefined;
   if (allowsRecording && hasPublicOrigin && !secureCookies) {
     throw new Error('MONAPP_BOARD_RECORDING requires secure cookies at a public HTTPS origin');
@@ -312,6 +315,7 @@ export function createMonAppServer({
   const oidc = createOidc(oidcConfig, auth, store);
   const live = createLive(store, auth, { ...versionOptions, captureExecutor: versionCapture }, ingress.allowsOrigin, allowsCalls,
     sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls);
+  groupCallRuntime?.onUnavailable(live.groupRelayUnavailable);
   const scheduledDiscovery = runOrganizationDiscoverySchedule(store.discoverySchedule, {
     pollMilliseconds: discoveryScheduleOptions?.pollMilliseconds,
     onClassification: ({ boardId, label }) => live.broadcast(boardId, { type: 'board-classification-changed', label }),
@@ -513,7 +517,7 @@ export function createMonAppServer({
     if (!path.startsWith('/api/')) {
       if (audiencePage && (!audienceOrigin || !ingress.allowsHost(request))) return failNotFound();
       const memberPage = !visitorPage && !audiencePage;
-      const callsAllowed = memberPage && Boolean(allowsCalls?.(request));
+      const callsAllowed = memberPage && Boolean(allowsCalls?.(request)) && groupAdapter?.groupRelay.available?.() !== false;
       const recordingAllowed = memberPage && Boolean(allowsRecording?.(request));
       const camera = callsAllowed ? '(self)' : '()';
       const capture = callsAllowed || recordingAllowed ? '(self)' : '()';
@@ -2132,6 +2136,7 @@ export function createMonAppServer({
       const quizShutdown = quizPublisher?.close();
       activityWrites.flush();
       chatHints.close();
+      const groupShutdown = groupCallRuntime?.close();
       groupSignals?.close();
       live.close();
       const discoveryShutdown = scheduledDiscovery.close();
@@ -2141,10 +2146,11 @@ export function createMonAppServer({
       closing = new Promise((complete, reject) => {
         server.close(async (error) => {
           try {
-            await Promise.all([discoveryShutdown, versionCaptureShutdown, keywordShutdown, batchImportShutdown, quizShutdown]);
+            await Promise.all([discoveryShutdown, versionCaptureShutdown, keywordShutdown, batchImportShutdown, quizShutdown, groupShutdown]);
             activityWrites.close();
             store.close();
-            if (error && error.code !== 'ERR_SERVER_NOT_RUNNING') reject(error);
+            if (await groupShutdown === false) reject(new Error('Group relay shutdown could not be confirmed'));
+            else if (error && error.code !== 'ERR_SERVER_NOT_RUNNING') reject(error);
             else complete();
           } catch (storageError) { reject(storageError); }
         });
@@ -2156,7 +2162,9 @@ export function createMonAppServer({
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { server, close } = createMonAppServer();
+  const groupCallRuntime = await startBoardCallGroup();
+  if (groupCallRuntime?.adapter.groupRelay.available() === false) console.error('MonApp group calls: unavailable');
+  const { server, close } = createMonAppServer({ groupCallRuntime });
   const port = Number(process.env.PORT ?? 4173);
   const host = process.env.HOST ?? '127.0.0.1';
   server.listen(port, host, () => console.log(`MonApp · http://${host}:${server.address().port}`));

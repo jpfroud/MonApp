@@ -1145,6 +1145,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       commitPrivateCallTransition: calls.commitPrivateTransition,
       abortPrivateCallTransition: calls.abortPrivateTransition,
       resolveGroupAdmission: calls.resolveGroupAdmission,
+      groupRelayUnavailable() {
+        calls.relayUnavailable();
+        for (const room of rooms.values()) calls.pause(room);
+      },
     }),
     ...(groupCalls?.groupScreens && {
       allowNewGroupScreenTransport: calls.allowNewScreenTransport,

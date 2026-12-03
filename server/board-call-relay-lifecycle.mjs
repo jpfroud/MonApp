@@ -120,17 +120,18 @@ export function createBoardCallRelayLifecycle({ createRoom, deleteRoom, inspectR
   function checkRelayStopped(entry, deadline) {
     const { relayInstance, target } = entry;
     const current = stopChecks.get(relayInstance);
-    if (current) return current;
-    const check = Promise.resolve()
+    if (current && !(deadline < current.deadline)) return current.promise;
+    const check = { deadline, promise: null };
+    check.promise = Promise.resolve()
       .then(() => verifyRelayStopped(target, deadline))
       .then(result => result === true, () => false)
       .then(stopped => {
-        stopChecks.delete(relayInstance);
+        if (stopChecks.get(relayInstance) === check) stopChecks.delete(relayInstance);
         if (stopped) markRelayStopped(relayInstance);
         return stopped;
       });
     stopChecks.set(relayInstance, check);
-    return check;
+    return check.promise;
   }
 
   function verifyStop(handle, deadline) {
@@ -142,11 +143,11 @@ export function createBoardCallRelayLifecycle({ createRoom, deleteRoom, inspectR
     }
     entry.fenced = true;
     if (!verifyRelayStopped) return Promise.resolve(false);
-    if (entry.stopCheck) return entry.stopCheck;
-    const check = checkRelayStopped(entry, deadline);
+    if (entry.stopCheck && !(deadline < entry.stopCheck.deadline)) return entry.stopCheck.promise;
+    const check = { deadline, promise: checkRelayStopped(entry, deadline) };
     entry.stopCheck = check;
-    void check.then(() => { entry.stopCheck = null; });
-    return check;
+    void check.promise.then(() => { if (entry.stopCheck === check) entry.stopCheck = null; });
+    return check.promise;
   }
 
   function reconcile(handle, deadline) {
