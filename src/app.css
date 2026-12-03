@@ -222,6 +222,9 @@ a { color: inherit; }
 }
 .frame-parent-control { display: grid; gap: 7px; align-items: start; justify-items: start; overflow-wrap: anywhere; }
 .frame-parent-control select { min-width: 0; max-width: 100%; color: var(--ink); }
+.prototype-link-fields { display: grid; width: 100%; min-width: 0; gap: 8px; }
+.prototype-link-fields label { display: grid; min-width: 0; gap: 4px; }
+.prototype-link-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .board-identity, .header-actions { display: flex; min-width: 0; align-items: center; gap: 10px; }
 .board-identity { flex: 1 1 auto; color: #8493a2; }
 .header-actions { flex: 0 0 auto; }

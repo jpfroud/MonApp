@@ -39,6 +39,7 @@ import LinkedCopyNavigation from './LinkedCopyNavigation';
 import type { NoteClusterInput, NoteClusterPreview, NoteColorClusterInput, NoteColorClusterPreview, NoteTagClusterInput,
   NoteTagClusterPreview, NoteAuthorClusterInput, NoteAuthorClusterPreview, NoteKeywordClusterInput, NoteKeywordClusterPreview } from './NoteClusterDialog';
 import ObjectDestination, { ObjectDestinationLink } from './ObjectDestination';
+import PrototypeLinkControl, { prototypeLinkDefinition, samePrototypeLink, type PrototypeLinkDefinition } from './PrototypeLinkControl';
 import Presentation from './Presentation';
 import PresenterNotes, { type PresenterNoteDrafts } from './PresenterNotes';
 import type { RoomChatDraft } from './RoomChatPanel';
@@ -1901,6 +1902,7 @@ function bodyOf(operation: BoardOperation): OperationBody {
       ...(operation.expectedFrameLayout !== undefined ? { expectedFrameLayout: operation.expectedFrameLayout } : {}),
       ...(operation.expectedDiagramMove !== undefined ? { expectedDiagramMove: operation.expectedDiagramMove } : {}),
       ...(operation.expectedPrototypeTargetId !== undefined ? { expectedPrototypeTargetId: operation.expectedPrototypeTargetId } : {}),
+      ...(operation.expectedPrototypeBranch !== undefined ? { expectedPrototypeBranch: operation.expectedPrototypeBranch } : {}),
       ...(operation.expectedTableFields !== undefined ? { expectedTableFields: operation.expectedTableFields } : {}) };
     case 'delete': return { kind: operation.kind, objectId: operation.objectId };
   }
@@ -1933,7 +1935,7 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
     fontSize: defaultFontSize(previous), rotation: 0, layer: 0, groupId: null, locked: false, shape: shapeOf(previous), opacity: 1,
     strokeWidth: isShape(previous) ? 1.8 : 2.5, textColor: defaultTextColor(previous),
     fontWeight: 'normal', fontStyle: 'normal', textAlign: 'left',
-    linkUrl: null, cardAssigneeId: null, tags: [], frameParentId: null, prototypeTargetId: null,
+    linkUrl: null, cardAssigneeId: null, tags: [], frameParentId: null, prototypeTargetId: null, prototypeBranch: null,
     ...defaultCardFields,
     ...(isConnectionLine(previous) && connectionStyle(previous)),
     ...(styleBackground === undefined ? null : copyBoardObjectStyle(previous, styleBackground)),
@@ -1961,7 +1963,8 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
       x: operation.patch.x ?? previous.x, y: operation.patch.y ?? previous.y,
       parentId: operation.patch.frameParentId !== undefined ? operation.patch.frameParentId : previous.frameParentId ?? null,
     } } : {}),
-    ...(operation.expectedPrototypeTargetId !== undefined ? { expectedPrototypeTargetId: operation.patch.prototypeTargetId ?? null } : {}) };
+    ...(operation.expectedPrototypeTargetId !== undefined ? { expectedPrototypeTargetId: operation.patch.prototypeTargetId ?? null } : {}),
+    ...(operation.expectedPrototypeBranch !== undefined ? { expectedPrototypeBranch: operation.patch.prototypeBranch ?? null } : {}) };
 }
 
 function historyForCreationBatch(entry: HistoryEntry, operations: BoardOperation[], lastRevision: number): HistoryEntry {
@@ -1980,7 +1983,7 @@ function newOperation(body: OperationBody): BoardOperation {
 function confirmsSingleOperation(operation: BoardOperation, previous?: BoardObject) {
   if (operation.kind === 'create') return isCardDependency(operation.object) || isCardMirror(operation.object);
   if (operation.kind === 'delete') return isCardDependency(previous) || isCard(previous) || previous?.type === 'frame';
-  return operation.patch.cardAssigneeId !== undefined || operation.expectedTags !== undefined
+  return operation.patch.cardAssigneeId !== undefined || operation.expectedTags !== undefined || operation.expectedPrototypeBranch !== undefined
     || operation.expectedText !== undefined || operation.expectedImageAlt !== undefined || operation.expectedCardDates !== undefined || operation.expectedCardDetails !== undefined
     || isDiagramMove(operation)
     || (previous?.type === 'frame' && Object.keys(operation.patch).some(key => ['x', 'y', 'w', 'h', 'rotation', 'groupId'].includes(key)));
@@ -3287,15 +3290,19 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           }
           if (prototypeReading.current) {
             const object = operation.kind === 'create' ? operation.object : state.objects.get(objectId);
-            const interactive = object?.type === 'frame' || object?.prototypeControl === 'checkbox' || object?.prototypeTargetId != null;
-            const linkPresenceChanged = operation.kind === 'update' && Object.hasOwn(operation.patch, 'prototypeTargetId')
-              && Boolean(object?.prototypeTargetId) !== Boolean(operation.patch.prototypeTargetId);
+            const hadLink = Boolean(object?.prototypeTargetId || object?.prototypeBranch);
+            const interactive = object?.type === 'frame' || object?.prototypeControl === 'checkbox' || hadLink;
+            const hasLink = operation.kind === 'update' ? Boolean(
+              (operation.patch.prototypeTargetId === undefined ? object?.prototypeTargetId : operation.patch.prototypeTargetId)
+              || (operation.patch.prototypeBranch === undefined ? object?.prototypeBranch : operation.patch.prototypeBranch))
+              : hadLink;
+            const linkPresenceChanged = operation.kind === 'update' && hadLink !== hasLink;
             if (interactive || linkPresenceChanged) {
               prototypePublicationPending.current = true;
               if (operation.kind !== 'update' || linkPresenceChanged) {
                 const current = prototypeProjection.current;
                 const incarnations = new Map(current.incarnations);
-                if (operation.kind === 'create' || (operation.kind === 'update' && operation.patch.prototypeTargetId != null)) {
+                if (operation.kind === 'create' || (operation.kind === 'update' && hasLink)) {
                   incarnations.set(objectId, revision);
                 }
                 else incarnations.delete(objectId);
@@ -3823,7 +3830,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           redo.push(forward);
         }
       }
-      addPending(sync, operation, previous, Boolean(diagramOperation || connectedShape || guardedDocument || atomic?.waitForCommit));
+      const guardedPrototype = operation.kind === 'update' && operation.expectedPrototypeBranch !== undefined;
+      addPending(sync, operation, previous, Boolean(diagramOperation || connectedShape || guardedDocument || guardedPrototype || atomic?.waitForCommit));
       if (outbox) sync.draftStatus.set(operation.id, 'writing');
     }
     const entry: HistoryEntry | null = undo.length ? { undo: undo.reverse(), redo, atomic: !!atomic, order: ++sync.historyOrder,
@@ -6282,9 +6290,26 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }
 
   const canLinkPrototypeOnCanvas = Boolean(prototypeEditingConnection()
-    && selected && !selectedSyncedCopy && !selected.prototypeControl && canBePrototypeHotspot(selected)
+    && selected && !selectedSyncedCopy && !selected.prototypeControl && !selected.prototypeBranch && canBePrototypeHotspot(selected)
     && !selected.locked && sync.objects.get(selected.id) === selected && !sync.pendingByObject.has(selected.id)
     && presentationFrames.some(frame => sync.objects.get(frame.id) === frame && !sync.pendingByObject.has(frame.id)));
+
+  function updatePrototypeBranch(before: PrototypeLinkDefinition, after: PrototypeLinkDefinition, completion: PendingCompletion) {
+    if (!selected || !prototypeEditingConnection() || selectedSyncedCopy || selected.locked
+      || selected.prototypeControl || !canBePrototypeHotspot(selected)) return false;
+    const confirmed = sync.objects.get(selected.id);
+    if (!confirmed || sync.pendingByObject.has(selected.id) || !samePrototypeLink(before, prototypeLinkDefinition(confirmed))) {
+      completion.reject?.('La liaison a changé. Annulez puis ouvrez de nouveau la commande.');
+      return false;
+    }
+    return enqueueOperations([newOperation({
+      kind: 'update',
+      objectId: selected.id,
+      patch: { prototypeTargetId: after.targetId, prototypeBranch: after.branch },
+      expectedPrototypeTargetId: before.targetId,
+      expectedPrototypeBranch: before.branch,
+    })], true, undefined, { ...completion, notifyScopeLoss: true });
+  }
 
   function startPrototypeLink() {
     const connection = prototypeEditingConnection();
@@ -6966,9 +6991,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             addMirror: () => placeCardMirror(selected), openSource: selectedSource ? () => selectAndCenter(selectedSource.id) : undefined } : undefined}
           frameParent={selected && presentationFrames.length > 0 ? <FrameParentControl key={selected.id} object={selected} objects={objects} frames={presentationFrames}
             editable={canEdit && !selected.locked} update={frameParentId => updateObject({ frameParentId })}/> : null}
-          prototypeTarget={selected && !selectedSyncedCopy && !selected.prototypeControl && canBePrototypeHotspot(selected) && (presentationFrames.length > 0 || selected.prototypeTargetId) ? <PrototypeTargetControl
-            object={selected} frames={presentationFrames} editable={canEdit && !selected.locked}
-            update={prototypeTargetId => updateObject({ prototypeTargetId })}
+          prototypeTarget={selected && !selectedSyncedCopy && !selected.prototypeControl && canBePrototypeHotspot(selected)
+            && (presentationFrames.length > 0 || selected.prototypeTargetId || selected.prototypeBranch) ? <PrototypeLinkControl
+            key={selected.id} object={selected} frames={presentationFrames} objects={canvasObjects} frameLabel={frameChoiceLabel}
+            editable={canEdit && !selected.locked} canSaveBranch={Boolean(prototypeEditingConnection())}
+            updateDirect={prototypeTargetId => updateObject({ prototypeTargetId })} updateBranch={updatePrototypeBranch}
             startCanvasLink={canLinkPrototypeOnCanvas ? startPrototypeLink : undefined}
             cancelCanvasLink={prototypeLink ? () => finishPrototypeLink(prototypeLink) : undefined}/> : null}
           arrangement={arrangementSelection.length ? <>
@@ -7719,30 +7746,6 @@ function FrameParentControl({ object, objects, frames, editable, update }: {
       <span>{parent ? frameChoiceLabel(parent, frames.indexOf(parent)) : 'Sans cadre parent'}</span>
       {editable && <button type="button" ref={trigger} className="button button-secondary" onClick={() => setOpen(true)}>Modifier le cadre parent</button>}
     </>}
-  </fieldset>;
-}
-
-function PrototypeTargetControl({ object, frames, editable, update, startCanvasLink, cancelCanvasLink }: {
-  object: BoardObject; frames: BoardObject[]; editable: boolean; update: (frameId: string | null) => boolean;
-  startCanvasLink?: () => void; cancelCanvasLink?: () => void;
-}) {
-  if (!editable && !object.prototypeTargetId) return null;
-  const value = object.prototypeTargetId ?? '';
-  const target = value ? frames.find(frame => frame.id === value) : undefined;
-  return <fieldset className="frame-parent-control">
-    <legend>Interaction du prototype</legend>
-    {editable ? <select aria-label="Écran cible du prototype" value={value} onChange={event => {
-      cancelCanvasLink?.();
-      update(event.currentTarget.value || null);
-    }}>
-      <option value="">Aucun écran lié</option>
-      {value && !target && <option value={value} disabled>Écran retiré</option>}
-      {frames.map((frame, index) => <option key={frame.id} value={frame.id}>{frameChoiceLabel(frame, index)}</option>)}
-    </select> : <span>{target ? frameChoiceLabel(target, frames.indexOf(target)) : 'Écran retiré'}</span>}
-    {cancelCanvasLink ? <>
-      <button type="button" className="button button-secondary" onClick={cancelCanvasLink}>Annuler la liaison</button>
-      <p className="field-hint" role="status">Glissez le contrôle sélectionné vers l’écran à relier.</p>
-    </> : startCanvasLink && <button type="button" className="button button-secondary" onClick={startCanvasLink}>Relier sur le canevas</button>}
   </fieldset>;
 }
 
