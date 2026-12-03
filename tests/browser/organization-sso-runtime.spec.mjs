@@ -2,11 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:https';
 import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '@playwright/test';
 import { WebSocket } from 'ws';
 import { prepareOrganizationSsoSnapshot } from '../../scripts/prepare-organization-sso.mjs';
 import { createMonAppServer } from '../../server/index.mjs';
-import { connectBoard, temporaryDatabase } from '../product/support.mjs';
+import { connectBoard, request, temporaryDatabase } from '../product/support.mjs';
 import { createOidcTestProvider } from '../support/oidc-provider.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
@@ -57,7 +58,7 @@ function deniedUpgrade(endpoint, origin, cookie) {
   });
 }
 
-test('the browser requires fresh proof on an explicitly enabled SSO runtime', async ({ browser }) => {
+async function exerciseOrganizationSso(browser, verifyTimedQuiz) {
   test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
   const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
   const database = await temporaryDatabase();
@@ -216,10 +217,105 @@ test('the browser requires fresh proof on an explicitly enabled SSO runtime', as
     expect(await persisted.json()).toMatchObject({
       revision, objects: expect.arrayContaining([expect.objectContaining({ id: noteId, type: 'sticky', text: noteText })]),
     });
+
+    if (!verifyTimedQuiz) return;
+    await test.step('retiring the verified session stops access before the quiz deadline', async () => {
+      const frames = ['Quiz des parcours', 'Quiz de décision', 'Résultats'].map((text, index) => ({
+        id: randomUUID(), text, type: 'frame', x: index * 480, y: 430, w: 420, h: 270,
+      }));
+      const { draftScope } = snapshot;
+      const operations = frames.map(object => ({ id: randomUUID(), kind: 'create', object }));
+      peer.send({ type: 'op-batch-create', id: randomUUID(), draftScope, operations });
+      await peer.next(message => message.type === 'op' && message.op?.id === operations.at(-1).id, 7500);
+
+      const headers = { ...pin, Origin: origin };
+      const sequencePath = `${boardPath}/presentation-sequence`;
+      const prior = await browserContext.request.get(sequencePath, { headers });
+      expect(prior.status()).toBe(200);
+      const { sequence } = await prior.json();
+      const ordered = await browserContext.request.patch(sequencePath, { headers, data: {
+        draftScope, expectedVersion: sequence.version, frames: frames.map(({ id }) => ({ id, omitted: false })),
+      } });
+      expect(ordered.status()).toBe(200);
+      peer.send({ type: 'shared-presentation-start', draftScope });
+      const { presentation } = await peer.next(message => message.type === 'shared-presentation' && message.presentation?.step === 0, 7500);
+      expect(presentation.frameId).toBe(frames[0].id);
+      const quizPath = `${boardPath}/presentation-quiz?${new URLSearchParams({
+        presentation: presentation.id, frame: presentation.frameId, step: String(presentation.step),
+      })}`;
+      const run = randomUUID();
+      const configured = await browserContext.request.post(quizPath, { headers, data: {
+        action: 'create', id: run, frames: frames.slice(0, 2).map(({ id }) => id), finalFrame: frames[2].id,
+      } });
+      expect(configured.status()).toBe(200);
+      const activityId = randomUUID();
+      const opened = await browserContext.request.post(quizPath, { headers, data: {
+        action: 'open', id: run, durationSeconds: 120,
+        activity: { action: 'start', id: activityId, kind: 'quiz', prompt: 'Quelle direction choisissons-nous ?',
+          settings: { options: ['Atlas', 'Rivage'], correctOption: 1 } },
+      } });
+      expect(opened.status()).toBe(200);
+      const { endsAt, serverNow } = (await opened.json()).frame.activity.timing;
+      expect(endsAt).toBeGreaterThan(serverNow);
+      const activityPath = `${boardPath}/activities`;
+      const ballot = { action: 'answer', id: activityId, expectedResponseVersion: 0, value: 1 };
+      const confirmed = await browserContext.request.post(activityPath, { headers, data: ballot });
+      expect(confirmed.status()).toBe(200);
+      const readConfirmed = await browserContext.request.get(activityPath, { headers });
+      expect(readConfirmed.status()).toBe(200);
+      expect(await readConfirmed.json()).toMatchObject({ activity: {
+        id: activityId, active: true, myResponse: { version: 1, value: 1 }, results: null, timing: { endsAt },
+      } });
+
+      const sessionList = await browserContext.request.get('/api/auth/sessions', { headers });
+      expect(sessionList.status()).toBe(200);
+      const { sessions } = await sessionList.json();
+      const proofSession = sessions.find(candidate => candidate.current);
+      expect(proofSession).toMatchObject({ current: true, authMethod: 'oidc', id: expect.any(String) });
+      const other = await newContext();
+      expect((await other.request.post('/api/auth/login', { data: credentials, headers: { Origin: origin } })).status()).toBe(200);
+      const renewed = (await other.cookies(origin)).find(cookie => cookie.name === 'monapp_session');
+      expect(renewed).toBeDefined();
+      expect(renewed.value === verifiedSession.value).toBe(false);
+
+      const revoked = await other.request.delete(`/api/auth/sessions/${proofSession.id}`, { headers });
+      expect(revoked.status()).toBe(200);
+      expect(await revoked.json()).toEqual({ endedCount: 1 });
+      await expect.poll(() => peer.socket.readyState).toBe(WebSocket.CLOSED);
+      expect(Date.now()).toBeLessThan(endsAt);
+
+      const retiredCookie = `${verifiedSession.name}=${verifiedSession.value}`;
+      const changed = { ...ballot, expectedResponseVersion: 1, value: 2 };
+      expect((await request(origin, activityPath, { cookie: retiredCookie, headers })).status).toBe(401);
+      expect((await request(origin, activityPath, { cookie: retiredCookie, headers, method: 'POST', body: changed })).status).toBe(401);
+      expect(await deniedUpgrade(endpoint, origin, retiredCookie)).toBe(401);
+      const withoutProof = await other.request.get(activityPath, { headers });
+      expect(withoutProof.status()).toBe(403);
+      expect(await withoutProof.json()).toMatchObject({ code: 'organization_sso_required' });
+      const deniedAnswer = await other.request.post(activityPath, { headers, data: changed });
+      expect(deniedAnswer.status()).toBe(403);
+      expect(await deniedAnswer.json()).toMatchObject({ code: 'organization_sso_required' });
+      expect(await deniedUpgrade(endpoint, origin, `${renewed.name}=${renewed.value}`)).toBe(403);
+
+      const sql = new DatabaseSync(protectedDatabase, { readOnly: true });
+      try {
+        const rows = sql.prepare('SELECT version, value FROM board_activity_responses WHERE board_id = ? AND activity_id = ?')
+          .all(board.id, activityId).map(({ version, value }) => ({ version, value }));
+        expect(rows).toEqual([{ version: 1, value: '1' }]);
+      } finally { sql.close(); }
+    });
   } finally {
     peer?.socket.terminate();
     await Promise.all(contexts.map(context => context.close()));
     await Promise.all([app?.close(), close(appTls), close(providerTls)]);
     await database.close();
   }
+}
+
+test('the browser requires fresh proof on an explicitly enabled SSO runtime', async ({ browser }) => {
+  await exerciseOrganizationSso(browser, false);
+});
+
+test('a timed organization quiz loses read, answer and live access when its verified session is retired', async ({ browser }) => {
+  await exerciseOrganizationSso(browser, true);
 });
