@@ -145,7 +145,10 @@ export function renderGroupCalls(resources, {
     {
       name: 'call-relay', image: relayImage, imagePullPolicy: 'IfNotPresent', restartPolicy: 'Always',
       securityContext: security(relayUid, sharedGid),
-      ...(relayRecovery ? { env: [{ name: 'MONAPP_RELAY_RECOVERY', value: '1' }] } : {}),
+      ...(relayRecovery ? { env: [
+        { name: 'MONAPP_RELAY_RECOVERY', value: '1' },
+        { name: 'MONAPP_RELAY_STANDBY_ON_STALE_VOLUME', value: '1' },
+      ] } : {}),
       volumeMounts: [
         { name: 'call-socket', mountPath: socket, subPath: 'endpoint' },
         { name: 'call-relay-prepared', mountPath: '/run/livekit.yaml', subPath: 'livekit.yaml', readOnly: true },

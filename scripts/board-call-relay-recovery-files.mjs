@@ -47,8 +47,11 @@ function readConfig(path) {
 
 export function createRelayRecoveryFiles({ configPath, projectionPath, tempRoot }) {
   const projection = existing(projectionPath);
-  if (!privateProjection(projection) || readdirSync(projectionPath).length !== 0 || !existing(tempRoot)?.isDirectory()) {
+  if (!privateProjection(projection) || !existing(tempRoot)?.isDirectory()) {
     throw new Error('Invalid relay recovery directories.');
+  }
+  if (readdirSync(projectionPath).length !== 0) {
+    throw Object.assign(new Error('Invalid relay recovery directories.'), { code: 'ERR_RELAY_PROJECTION_OCCUPIED' });
   }
 
   const canonical = join(projectionPath, '..data');

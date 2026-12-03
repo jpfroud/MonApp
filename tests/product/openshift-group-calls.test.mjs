@@ -143,7 +143,10 @@ test('relay recovery shares only the private in-memory credential subdirectory a
   assert.deepEqual(app.env, normal.containers[0].env);
   assert.equal(init.env, undefined);
   assert.equal(wait.env, undefined);
-  assert.deepEqual(relay.env, [{ name: 'MONAPP_RELAY_RECOVERY', value: '1' }]);
+  assert.deepEqual(relay.env, [
+    { name: 'MONAPP_RELAY_RECOVERY', value: '1' },
+    { name: 'MONAPP_RELAY_STANDBY_ON_STALE_VOLUME', value: '1' },
+  ]);
   assert.deepEqual(spec.volumes, normal.volumes.map(volume => {
     if (volume.name === 'call-app-secrets') return { name: 'call-relay-credentials', emptyDir: { medium: 'Memory', sizeLimit: '1Mi' } };
     if (volume.name === 'call-relay-tmp') return { name: 'call-relay-tmp', emptyDir: { medium: 'Memory', sizeLimit: '64Mi' } };

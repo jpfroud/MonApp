@@ -260,6 +260,22 @@ export function createRelaySupervisorServer(supervisor) {
   return server;
 }
 
+async function waitForPodReplacement() {
+  const { promise, resolve } = Promise.withResolvers();
+  process.once('SIGINT', resolve);
+  process.once('SIGTERM', resolve);
+  // Keep the sidecar running without opening a socket or starting a relay.
+  const keepAlive = setInterval(() => {}, 60_000);
+  try {
+    console.error('Relais média arrêté. Remplacer le Pod pour reprendre les appels.');
+    await promise;
+  } finally {
+    clearInterval(keepAlive);
+    process.off('SIGINT', resolve);
+    process.off('SIGTERM', resolve);
+  }
+}
+
 async function run() {
   if (process.platform !== 'linux' || process.geteuid() === 0 || process.argv.length !== 2) throw new Error('Unsupported runtime');
   const directory = lstatSync(dirname(socketPath));
@@ -268,13 +284,26 @@ async function run() {
   process.umask(0o027);
   const mode = process.env.MONAPP_RELAY_RECOVERY ?? '0';
   if (mode !== '0' && mode !== '1') throw new Error('Invalid relay recovery mode');
+  const standby = process.env.MONAPP_RELAY_STANDBY_ON_STALE_VOLUME ?? '0';
+  if (standby !== '0' && (standby !== '1' || mode !== '1')) throw new Error('Invalid relay standby mode');
   let recoveryFiles;
   if (mode === '1') {
     if (statfsSync(projectionPath).type !== tmpfsType || statfsSync(tempRoot).type !== tmpfsType) {
       throw new Error('Invalid relay recovery mounts');
     }
+    const socket = standby === '1' ? lstatSync(socketPath, { throwIfNoEntry: false }) : undefined;
+    // A kill before chmod can leave the mode assigned by listen and the process umask.
+    if (socket && (!socket.isSocket() || socket.uid !== directory.uid || socket.gid !== directory.gid
+      || ![0o660, 0o750].includes(socket.mode & 0o7777))) {
+      throw new Error('Invalid relay control socket');
+    }
     const { createRelayRecoveryFiles } = await import('./board-call-relay-recovery-files.mjs');
-    recoveryFiles = createRelayRecoveryFiles({ configPath, projectionPath, tempRoot });
+    try { recoveryFiles = createRelayRecoveryFiles({ configPath, projectionPath, tempRoot }); }
+    catch (error) {
+      if (standby === '1' && error.code === 'ERR_RELAY_PROJECTION_OCCUPIED') return waitForPodReplacement();
+      throw error;
+    }
+    if (socket) return waitForPodReplacement();
   }
   const spawnRelay = () => spawn('/livekit-server', ['--config', recoveryFiles ? recoveryFiles.prepare() : configPath], {
     shell: false, stdio: 'ignore', cwd: '/', env: { PATH: '/usr/bin:/bin' },

@@ -51,7 +51,7 @@ test('rejects a preexisting projection and retains the unrelated entry', t => {
   const paths = fixture(t);
   const existing = join(paths.projectionPath, 'other');
   writeFileSync(existing, 'preserve');
-  assert.throws(() => createRelayRecoveryFiles(paths), /Invalid relay recovery directories/);
+  assert.throws(() => createRelayRecoveryFiles(paths), { code: 'ERR_RELAY_PROJECTION_OCCUPIED' });
   assert.equal(readFileSync(existing, 'utf8'), 'preserve');
   assert.equal(readdirSync(paths.tempRoot).length, 0);
 });
@@ -59,7 +59,8 @@ test('rejects a preexisting projection and retains the unrelated entry', t => {
 test('rejects a Linux projection writable by its readers', { skip: unsupported }, t => {
   const paths = fixture(t);
   chmodSync(paths.projectionPath, 0o770);
-  assert.throws(() => createRelayRecoveryFiles(paths), /Invalid relay recovery directories/);
+  assert.throws(() => createRelayRecoveryFiles(paths), error => error.message === 'Invalid relay recovery directories.'
+    && error.code !== 'ERR_RELAY_PROJECTION_OCCUPIED');
   assert.equal(readdirSync(paths.projectionPath).length, 0);
 });
 
