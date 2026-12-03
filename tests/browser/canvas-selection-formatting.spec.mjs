@@ -1,0 +1,133 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { grantByApi, registerByApi } from './support.mjs';
+
+const initialNote = { type: 'sticky', text: 'Préparer l’atelier', x: -118, y: -56, w: 192, h: 140, fill: '#f9e1a9' };
+const formatting = page => page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+
+async function importedBoard(page, objects) {
+  const response = await page.request.post('/api/boards/import', {
+    data: { name: 'Mise en forme du tableau', objects },
+  });
+  expect(response.status()).toBe(201);
+  const { board } = await response.json();
+  const startView = await page.request.put(`/api/boards/${board.id}/start-view`, { data: { x: 0, y: 0, zoom: 1 } });
+  expect(startView.status()).toBe(200);
+  return board.id;
+}
+
+async function openBoard(page, boardId) {
+  await page.goto(`/?board=${boardId}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const closePanel = page.getByRole('button', { name: 'Fermer le volet', exact: true });
+  if (await closePanel.isVisible()) await closePanel.click();
+  return page.getByTestId('board-canvas');
+}
+
+async function persistedObject(page, boardId, objectId) {
+  const response = await page.request.get(`/api/boards/${boardId}`);
+  expect(response.ok()).toBe(true);
+  return (await response.json()).objects.find(object => object.id === objectId);
+}
+
+async function screenPoint(canvas, world, zoom = 1) {
+  const surface = await canvas.boundingBox();
+  expect(surface).toBeTruthy();
+  return { x: surface.x + surface.width / 2 + world.x * zoom, y: surface.y + surface.height / 2 + world.y * zoom };
+}
+
+for (const width of [390, 1280]) {
+  test(`a note can be formatted near the selected object and undone at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await registerByApi(page, 'Camille Mise en forme');
+    const note = { ...initialNote, id: randomUUID() };
+    const boardId = await importedBoard(page, [note]);
+    const canvas = await openBoard(page, boardId);
+    const origin = await screenPoint(canvas, { x: note.x + note.w / 2, y: note.y + note.h / 2 });
+    await page.mouse.click(origin.x, origin.y);
+
+    const toolbar = formatting(page);
+    await expect(toolbar).toBeVisible();
+    const box = await toolbar.boundingBox();
+    expect(box).toBeTruthy();
+    expect(box.x).toBeGreaterThanOrEqual(8);
+    expect(box.x + box.width).toBeLessThanOrEqual(width - 8);
+    expect(box.y + box.height).toBeLessThan(origin.y - note.h / 2);
+
+    await toolbar.getByRole('button', { name: 'Appliquer la couleur Menthe', exact: true }).click();
+    await expect(toolbar.getByRole('button', { name: 'Appliquer la couleur Menthe', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(() => persistedObject(page, boardId, note.id)).toMatchObject({ fill: '#bde9e1' });
+    await toolbar.getByRole('button', { name: 'Mettre la sélection en gras', exact: true }).press('Enter');
+    await expect.poll(() => persistedObject(page, boardId, note.id)).toMatchObject({ fill: '#bde9e1', fontWeight: 'bold' });
+    await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
+    await expect.poll(async () => (await persistedObject(page, boardId, note.id)).fontWeight).not.toBe('bold');
+    await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
+    await expect.poll(() => persistedObject(page, boardId, note.id)).toMatchObject({ fill: initialNote.fill });
+
+    await toolbar.getByRole('button', { name: 'Mettre la sélection en italique', exact: true }).focus();
+    await page.keyboard.press('Escape');
+    await expect(canvas).toBeFocused();
+    await expect(toolbar).toBeVisible();
+  });
+}
+
+test('formatting follows the painted selection and stays out of inline editing and read-only views', async ({ page, browser, baseURL }) => {
+  await registerByApi(page, 'Camille Déplacements');
+  const note = { ...initialNote, id: randomUUID() };
+  const locked = { ...initialNote, id: randomUUID(), x: 220, y: 92, locked: true };
+  const boardId = await importedBoard(page, [note, locked]);
+  const canvas = await openBoard(page, boardId);
+  const origin = await screenPoint(canvas, { x: note.x + note.w / 2, y: note.y + note.h / 2 });
+  await page.mouse.click(origin.x, origin.y);
+  const toolbar = formatting(page);
+  await expect(toolbar).toBeVisible();
+  const before = await toolbar.boundingBox();
+  expect(before).toBeTruthy();
+
+  const shift = { x: 174, y: 84 };
+  await page.mouse.move(origin.x, origin.y);
+  await page.mouse.down();
+  await page.mouse.move(origin.x + shift.x, origin.y + shift.y, { steps: 6 });
+  await expect(toolbar).toBeHidden();
+  await page.mouse.up();
+  await expect(toolbar).toBeVisible();
+  const after = await toolbar.boundingBox();
+  expect(after).toBeTruthy();
+  expect(after.x - before.x).toBeCloseTo(shift.x, 0);
+  expect(after.y - before.y).toBeCloseTo(shift.y, 0);
+
+  await page.mouse.dblclick(origin.x + shift.x, origin.y + shift.y);
+  await expect(page.getByTestId('canvas-text-editor')).toBeFocused();
+  await expect(toolbar).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(toolbar).toBeVisible();
+
+  await canvas.hover();
+  const zoom = page.getByRole('button', { name: /Réinitialiser le zoom/ });
+  await page.mouse.wheel(0, -100);
+  await expect(zoom).toHaveText('128%');
+  const expectedTop = after.y + (note.y + shift.y) * (Math.exp(.25) - 1);
+  await expect.poll(async () => Math.abs(((await toolbar.boundingBox())?.y ?? 0) - expectedTop)).toBeLessThan(1.5);
+  await page.mouse.wheel(0, 100);
+  await expect(zoom).toHaveText('100%');
+
+  await page.mouse.wheel(1500, 0);
+  await expect(toolbar).toBeHidden();
+  await page.mouse.wheel(-1500, 0);
+  await expect(toolbar).toBeVisible();
+
+  const lockedPoint = await screenPoint(canvas, { x: locked.x + 64, y: locked.y + 52 });
+  await page.mouse.click(lockedPoint.x, lockedPoint.y);
+  await expect(toolbar).toBeHidden();
+
+  const readerContext = await browser.newContext({ baseURL });
+  try {
+    const reader = await readerContext.newPage();
+    const address = await registerByApi(reader, 'Lou Lecture');
+    await grantByApi(page, boardId, address, 'viewer');
+    const readerCanvas = await openBoard(reader, boardId);
+    const viewerPoint = await screenPoint(readerCanvas, { x: note.x + shift.x + 64, y: note.y + shift.y + 52 });
+    await reader.mouse.click(viewerPoint.x, viewerPoint.y);
+    await expect(formatting(reader)).toHaveCount(0);
+  } finally { await readerContext.close(); }
+});

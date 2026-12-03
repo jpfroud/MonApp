@@ -1452,6 +1452,44 @@ const swatches = [
   { value: '#cbdcfa', label: 'Bleu' }, { value: '#e1ecb3', label: 'Citron' }, { value: '#ffffff', label: 'Blanc' }, { value: '#c9d3e1', label: 'Gris' },
 ];
 
+function swatchPatch(type: BoardObject['type'], value: string): Extract<BoardOperation, { kind: 'update' }>['patch'] {
+  if (type === 'text') return { textColor: value };
+  if (type === 'pen' || type === 'arrow' || type === 'line' || type === 'connector') return { color: value, stroke: value };
+  return { color: value, fill: value };
+}
+
+function SelectionFormatting({ object, color, update, rememberColor, focusCanvas }: {
+  object: BoardObject;
+  color: string;
+  update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean;
+  rememberColor: (color: string) => void;
+  focusCanvas: () => void;
+}) {
+  const activeColor = ((object.type === 'text' ? object.textColor : object.fill) ?? object.color ?? color).toLowerCase();
+  const bold = object.fontWeight === 'bold';
+  const italic = object.fontStyle === 'italic';
+  return <div className="selection-formatting" role="group" aria-label="Mise en forme de la sélection" onKeyDown={event => {
+    event.stopPropagation();
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      focusCanvas();
+    }
+  }}>
+    <div className="selection-formatting__colors">
+      {swatches.map(swatch => <button key={swatch.value} type="button" className="selection-formatting__color"
+        title={swatch.label} aria-label={`Appliquer la couleur ${swatch.label}`} aria-pressed={activeColor === swatch.value}
+        style={{ '--selection-swatch': swatch.value } as CSSProperties}
+        onClick={() => { if (update(swatchPatch(object.type, swatch.value))) rememberColor(swatch.value); }}/>)}
+    </div>
+    <div className="selection-formatting__text">
+      <button type="button" className="selection-formatting__bold" title="Gras" aria-label="Mettre la sélection en gras"
+        aria-pressed={bold} onClick={() => update({ fontWeight: bold ? 'normal' : 'bold' })}>G</button>
+      <button type="button" className="selection-formatting__italic" title="Italique" aria-label="Mettre la sélection en italique"
+        aria-pressed={italic} onClick={() => update({ fontStyle: italic ? 'normal' : 'italic' })}>I</button>
+    </div>
+  </div>;
+}
+
 function foldSearch(value: string) {
   return value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr');
 }
@@ -6292,6 +6330,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }
 
   const availableContextActions = boardContext && contextMenuEnabled ? contextActions(boardContext) : [];
+  const selectionToolbar = selected && canEdit && !selected.locked && !selectedSyncedCopy && tool === 'select'
+    && contextMenuEnabled && !boardContext && !menu && !addMenuAnchor
+    && (selected.type === 'sticky' || selected.type === 'text' || isShape(selected))
+    && <SelectionFormatting object={selected} color={color} update={updateObject}
+      rememberColor={setColor} focusCanvas={focusBoardSurface}/>;
 
   if (accessLost) return <main className="loading-page"><Mark large/><p role="alert">{renewingSession ? 'La connexion à ce tableau n’a pas pu reprendre.' : 'Vous n’avez plus accès à ce tableau.'}</p><button type="button" ref={lostAccessReturn} className="button button-primary" onClick={openLibrary}>Mes tableaux</button></main>;
 
@@ -6478,6 +6521,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           onChartRequest={presenting ? undefined : openTextFormat} onVideoRequest={presenting ? undefined : openVideo} onInteractionError={setNotice}
           onPresence={presenting ? ignorePresence : handlePresence} onViewCenter={rememberViewCenter} onManualNavigate={resumeNavigation} onZoomChange={displayZoom} cameraCommand={cameraCommand} navigationFrame={navigationFrame}
           onContextMenu={contextMenuEnabled ? openBoardContext : undefined}
+          selectionToolbar={selectionToolbar}
           wheelMode={presenting || sharedCanvas ? undefined : canvasWheelMode}
           background={board.background} gridStyle={presenting ? 'none' : grid.style} snapToGrid={!presenting && grid.snap} alignObjects={!presenting && grid.align} showCursors={!presenting && showCursors} showMinimap={!presenting && showMinimap}
           showShapeDimensions={canEdit && !presenting && showShapeDimensions}/>
@@ -7514,10 +7558,7 @@ function ObjectProperties({ object, members, selectionCount, canEdit, canReplica
   const lineStyle = object && isConnectionLine(object) ? connectionStyle(object) : null;
   function setSwatch(value: string) {
     setColor(value);
-    if (!object) return;
-    if (object.type === 'text') update({ textColor: value });
-    else if (['pen', 'arrow', 'line', 'connector'].includes(object.type)) update({ color: value, stroke: value });
-    else update({ color: value, fill: value });
+    if (object) update(swatchPatch(object.type, value));
   }
   return <div className="panel-body properties-panel">
     <div className="property-object"><span className="outline-icon"><Icon name={object ? objectIcons[object.type] : 'settings'} size={17}/></span><div><strong>{object ? objectLabel(object) : selectionCount ? `${selectionCount} objets` : 'Aucune sélection'}</strong><span>{object ? object.locked ? 'Objet verrouillé' : 'Objet du tableau' : selectionCount ? 'Sélection du tableau' : 'Propriétés des nouveaux objets'}</span></div></div>

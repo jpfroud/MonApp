@@ -21,6 +21,104 @@
   -webkit-user-select: none;
 }
 
+.monapp-canvas__selection-toolbar {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  width: max-content;
+  pointer-events: none;
+  transition-property: none;
+}
+
+.monapp-canvas__selection-toolbar[data-positioned] {
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.selection-formatting {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px;
+  border: 1px solid #d5e0e8;
+  border-radius: 10px;
+  background: #fff;
+  color: #233948;
+  box-shadow: 0 5px 16px #28435424, 0 1px 3px #28435417;
+}
+
+.selection-formatting__colors,
+.selection-formatting__text {
+  display: flex;
+  align-items: center;
+}
+
+.selection-formatting__text {
+  gap: 2px;
+  padding-inline-start: 4px;
+  border-inline-start: 1px solid #e3eaf0;
+}
+
+.selection-formatting button {
+  display: grid;
+  width: 30px;
+  height: 32px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.selection-formatting button:hover,
+.selection-formatting button[aria-pressed='true'] {
+  background: #e8f4f3;
+}
+
+.selection-formatting button:focus-visible {
+  outline: 2px solid #087771;
+  outline-offset: -2px;
+}
+
+.selection-formatting .selection-formatting__color {
+  width: 24px;
+}
+
+.selection-formatting__color::before {
+  width: 15px;
+  height: 15px;
+  border: 1px solid #859bab80;
+  border-radius: 50%;
+  background: var(--selection-swatch);
+  content: '';
+}
+
+.selection-formatting__color[aria-pressed='true']::before {
+  border-color: #2f766f;
+  box-shadow: 0 0 0 1px #2f766f;
+}
+
+.selection-formatting .selection-formatting__bold {
+  font-weight: 760;
+}
+
+.selection-formatting .selection-formatting__italic {
+  font-family: Georgia, serif;
+  font-style: italic;
+  font-weight: 650;
+}
+
+@media (max-width: 839px) {
+  .board-app.has-panel .monapp-canvas__selection-toolbar[data-positioned] {
+    visibility: hidden;
+    pointer-events: none;
+  }
+}
+
 .monapp-canvas__dimensions {
   position: absolute;
   z-index: 1;

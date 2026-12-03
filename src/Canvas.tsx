@@ -1264,6 +1264,9 @@ export default function Canvas(props: CanvasProps) {
   }, [props.layoutObjects]);
   const surface = useRef<HTMLCanvasElement>(null);
   const cursorSurface = useRef<HTMLCanvasElement>(null);
+  const selectionToolbar = useRef<HTMLDivElement>(null);
+  const selectionToolbarSize = useRef({ width: 0, height: 0 });
+  const hasSelectionToolbar = Boolean(props.selectionToolbar);
   const minimap = useRef<MinimapHandle>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
   const shapeDimensionsLabel = useRef<HTMLSpanElement>(null);
@@ -1534,14 +1537,20 @@ export default function Canvas(props: CanvasProps) {
       context.restore();
     }
     context.restore();
+    let toolbarAnchor: Box | undefined;
     for (const id of selected) {
       const object = objects.get(id);
       if (!object) continue;
       const box = objectBounds(object, objects, camera.zoom);
       if (intersects(box, view)) {
-        drawSelection(context, { ...toScreen(box, camera), width: box.width * camera.zoom, height: box.height * camera.zoom }, canEdit && selected.size === 1 && canResize(object));
+        const paintedBounds = { ...toScreen(box, camera), width: box.width * camera.zoom, height: box.height * camera.zoom };
+        drawSelection(context, paintedBounds, canEdit && selected.size === 1 && canResize(object));
+        if (selectionToolbar.current && selected.size === 1 && !action && !editing.current && !touchGesture.current.navigating) {
+          toolbarAnchor = paintedBounds;
+        }
       }
     }
+    positionSelectionToolbar(toolbarAnchor);
     if (action?.kind === 'prototype-link') {
       const start = toScreen(action.start, camera);
       const end = toScreen(action.end, camera);
@@ -1725,6 +1734,32 @@ export default function Canvas(props: CanvasProps) {
   function requestDraw(scene = true) {
     if (scene) sceneDirty.current = 'full';
     if (!pendingFrame.current) pendingFrame.current = requestAnimationFrame(render);
+  }
+
+  function positionSelectionToolbar(anchor: Box | undefined) {
+    const toolbar = selectionToolbar.current;
+    if (!toolbar) return;
+    const { width, height } = dimensions.current;
+    const size = selectionToolbarSize.current;
+    const edge = 8;
+    const gap = 12;
+
+    if (!anchor || !size.width || !size.height || width < size.width + edge * 2 || height < size.height + edge * 2
+      || !intersects(anchor, { x: 0, y: 0, width, height })) {
+      if (toolbar.hasAttribute('data-positioned')) {
+        if (toolbar.contains(document.activeElement)) surface.current?.focus({ preventScroll: true });
+        toolbar.removeAttribute('data-positioned');
+      }
+      return;
+    }
+
+    const x = clamp(anchor.x + (anchor.width - size.width) / 2, edge, width - size.width - edge);
+    const above = anchor.y - size.height - gap;
+    const below = anchor.y + anchor.height + gap;
+    const y = above >= edge ? above : below + size.height <= height - 60 ? below : edge;
+    const transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+    if (toolbar.style.transform !== transform) toolbar.style.transform = transform;
+    if (!toolbar.hasAttribute('data-positioned')) toolbar.setAttribute('data-positioned', '');
   }
 
   function requestOverviewDraw(damage: Box) {
@@ -2101,6 +2136,23 @@ export default function Canvas(props: CanvasProps) {
   useEffect(() => {
     requestDraw();
   }, [props.selectedIds, props.gridStyle, props.background, props.showMinimap, props.showShapeDimensions, props.canEdit, props.color, props.shape]);
+
+  useLayoutEffect(() => {
+    const toolbar = selectionToolbar.current;
+    if (!toolbar) return;
+    const measure = () => {
+      const { offsetWidth: width, offsetHeight: height } = toolbar;
+      selectionToolbarSize.current = { width, height };
+      requestDraw();
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(toolbar);
+    measure();
+    return () => {
+      observer.disconnect();
+      if (toolbar.contains(document.activeElement)) surface.current?.focus({ preventScroll: true });
+    };
+  }, [hasSelectionToolbar]);
 
   useEffect(() => {
     if (interaction.current?.kind === 'erase' && (props.tool !== 'eraser' || !props.canEdit)) {
@@ -3038,6 +3090,7 @@ export default function Canvas(props: CanvasProps) {
         onBlur={(event) => clearSpace(event.currentTarget)}
       />
       <canvas className="monapp-canvas__surface" aria-hidden="true" ref={cursorSurface} style={{ pointerEvents: 'none' }}/>
+      {props.selectionToolbar && <div className="monapp-canvas__selection-toolbar" ref={selectionToolbar}>{props.selectionToolbar}</div>}
       {props.showShapeDimensions && <span className="monapp-canvas__dimensions" ref={shapeDimensionsLabel}
         data-testid="shape-dimensions" aria-hidden="true" hidden/>}
       {props.tool === 'eraser' && props.canEdit && <span ref={eraserCursor} aria-hidden="true" hidden style={{
