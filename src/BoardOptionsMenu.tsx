@@ -35,9 +35,9 @@ export default function BoardOptionsMenu({ shortcuts, groups, account, dismiss }
     <button type="button" className="menu-scrim" tabIndex={-1} aria-label="Fermer les options" onClick={dismiss}/>
     <div ref={panel} id="board-options-panel" className="board-menu board-options-menu" role="region"
       aria-label={label ?? 'Options du tableau'} onKeyDown={event => {
+        event.stopPropagation();
         if (event.key !== 'Escape') return;
         event.preventDefault();
-        event.stopPropagation();
         if (active) setSelected(undefined);
         else dismiss();
       }}>

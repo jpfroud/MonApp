@@ -27,6 +27,8 @@ for (const width of [390, 1440]) {
       'Insérer et importer', 'Vues et présentation', 'Accès et collaboration', 'Exporter', 'Se déconnecter',
     ]);
     await expect(button(panel, 'Navigation du canevas')).toBeFocused();
+    await page.keyboard.press('n');
+    await expect(button(page, 'Note (N)')).toHaveAttribute('aria-pressed', 'false');
     const bounds = await panel.boundingBox();
     expect(bounds).toBeTruthy();
     expect(bounds.x).toBeGreaterThanOrEqual(0);
@@ -50,6 +52,8 @@ for (const width of [390, 1440]) {
     await expect(panel).toHaveCount(0);
     await expect(trigger).toHaveAttribute('aria-expanded', 'false');
     await expect(trigger).toBeFocused();
+    await page.keyboard.press('n');
+    await expect(button(page, 'Note (N)')).toHaveAttribute('aria-pressed', 'true');
   });
 }
 
