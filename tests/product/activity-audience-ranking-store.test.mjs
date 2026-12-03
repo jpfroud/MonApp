@@ -613,6 +613,43 @@ test('bundle migration aborts and preserves both layouts if a legacy proof disag
   assert.deepEqual(bundledProofs(f), [{ activity, version: 1, points: 0 }]);
   assert.equal(legacyProofCount(f), 1);
 });
+
+test('a bundled ballot or session withdrawal preserves the proof of another guest on both rounds', t => {
+  const f = fixture(t);
+  f.selectProofStorage(true);
+  const timing = { speedBonus: true, durationSeconds: 30 };
+  const first = f.open('first', timing);
+  f.invite(first);
+  f.bind();
+  const guests = [f.session(), f.session()];
+  for (const guest of guests) {
+    f.enroll(guest);
+    f.answer(guest, first, 1);
+  }
+  f.close(first);
+  const second = f.open('second', timing);
+  f.advance(second);
+  for (const guest of guests) f.answer(guest, second, 2);
+
+  const [leaving, remaining] = guests;
+  const proofs = f.db.prepare(`SELECT key AS activity FROM board_presentation_quiz_guest_ballot_bundles
+    CROSS JOIN jsonb_each(payload) WHERE participant_id = ? ORDER BY key`);
+  const activities = guest => proofs.all(guest().participant_id).map(row => row.activity);
+  const bothRounds = [first, second].sort();
+  assert.deepEqual(activities(leaving), bothRounds);
+  assert.deepEqual(activities(remaining), bothRounds);
+  f.db.prepare('DELETE FROM board_activity_guest_responses WHERE activity_id = ? AND participant_id = ?')
+    .run(first, leaving().participant_id);
+  assert.deepEqual(activities(leaving), [second]);
+  assert.deepEqual(activities(remaining), bothRounds);
+
+  f.leave(leaving);
+  assert.deepEqual(activities(leaving), []);
+  assert.deepEqual(activities(remaining), bothRounds);
+  assert.equal(f.db.prepare('SELECT count(*) AS total FROM board_activity_guest_responses').get().total, 3);
+  assert.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(), []);
+});
+
 for (const parent of ['invitation', 'cohort']) test(`retiring the ${parent} purges bundled proofs before cascading through enrollments`, t => {
   const f = fixture(t);
   f.selectProofStorage(true);
