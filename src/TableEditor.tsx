@@ -906,7 +906,7 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
     ? remapTablePresentation(presentationForView, new Map(confirmedLinkedFields.map((field, index) => [confirmedColumnIds[index], field.id])))
     : null;
 
-  const content = <section className={expanded ? 'table-editor table-editor-expanded' : 'table-editor'} aria-label="Données du tableau">
+  const body = <div className="table-editor-body">
     <div className="table-editor-heading">
       <h3>Cellules</h3>
       <div className="table-editor-heading-actions">
@@ -1182,6 +1182,9 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
       </div>
     </details>}
     </>}
+  </div>;
+
+  const footer = <div className="table-editor-footer">
     {canEdit && error && <p className="form-error" role="alert">{error}</p>}
     {canReplicateContent && workbookError && <p className="form-error" role="alert">{workbookError}</p>}
     {waitingForFields && <p className="field-hint" role="status">Les types de colonnes sont en cours de synchronisation.</p>}
@@ -1200,6 +1203,10 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
     {canEdit && <span className="table-editor-status" role="status">
       {pending ? 'Enregistrement des cellules…' : linkedView?.refreshing ? 'Actualisation des cellules…' : saved ? 'Cellules enregistrées.' : ''}
     </span>}
+  </div>;
+  const content = <section className={expanded ? 'table-editor table-editor-expanded' : 'table-editor'} aria-label="Données du tableau">
+    {body}
+    {footer}
   </section>;
 
   return expanded && expansion ? expansion.render(content) : content;

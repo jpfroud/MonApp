@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { serializeTableText } from '../../server/table-text.mjs';
+import { serializeTableText, tableRowLimit } from '../../server/table-text.mjs';
 import { grantByApi, registerByApi } from './support.mjs';
 
 const initial = [
@@ -154,4 +154,51 @@ test('expanded table shares the local draft, returns focus, and closes after liv
   } finally {
     await readerContext.close();
   }
+});
+
+test('expanded table keeps its actions in view while the data and settings scroll', async ({ page }) => {
+  await page.setViewportSize({ width: 980, height: 550 });
+  await registerByApi(page, 'Camille Grille');
+  const rows = [...initial, ...Array.from({ length: tableRowLimit - initial.length }, (_, index) => [`Projet ${index + 1}`, 'Actif', 'À examiner'])];
+  const object = { id: randomUUID(), type: 'table', x: 25, y: 50, w: 500, h: 280, text: serializeTableText(rows) };
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Tableau de suivi', objects: [object] } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  await openBoard(page, board.id, object.id);
+  await enlarge(page).click();
+  const dialog = expanded(page);
+  const firstCell = cell(dialog, 'A1');
+  await firstCell.focus();
+  await expect(firstCell).toBeFocused();
+  await expect(firstCell).toBeInViewport({ ratio: 1 });
+  await expect(save(dialog)).toBeInViewport({ ratio: 1 });
+  await expect(button(dialog, 'Exporter en CSV')).toBeInViewport({ ratio: 1 });
+  await expect(button(dialog, 'Fermer')).toBeInViewport({ ratio: 1 });
+
+  await page.setViewportSize({ width: 390, height: 600 });
+  const calculations = view(dialog).getByText('Calculs de colonnes', { exact: true });
+  await calculations.focus();
+  await expect(calculations).toBeFocused();
+  await expect(calculations).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => view(dialog).locator('.table-editor-body').evaluate(body => body.scrollTop)).toBeGreaterThan(0);
+  expect(await dialog.evaluate(element => element.scrollTop)).toBe(0);
+  await expect(save(dialog)).toBeInViewport({ ratio: 1 });
+  await expect(button(dialog, 'Exporter en CSV')).toBeInViewport({ ratio: 1 });
+  await expect(button(dialog, 'Fermer')).toBeInViewport({ ratio: 1 });
+
+  await page.setViewportSize({ width: 390, height: 350 });
+  await button(dialog, 'Fermer').focus();
+  await calculations.focus();
+  await expect(calculations).toBeFocused();
+  await expect(calculations).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => dialog.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+  await page.setViewportSize({ width: 390, height: 600 });
+
+  await firstCell.focus();
+  await firstCell.fill(confirmedValue);
+  await save(dialog).press('Enter');
+  await expect(view(dialog).getByRole('status').filter({ hasText: 'Cellules enregistrées.' })).toBeInViewport({ ratio: 1 });
+  await button(dialog, 'Fermer').press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect(enlarge(page)).toBeFocused();
 });

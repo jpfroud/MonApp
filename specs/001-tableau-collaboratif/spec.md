@@ -412,6 +412,8 @@ La cellule suit la validation de son type, les calculs, l’enregistrement et le
 
 Un membre ouvre la grille sélectionnée dans une vue élargie et retourne au canevas ou aux propriétés avec le clavier. Le même brouillon, les filtres et les réglages de colonnes accompagnent le changement de taille. Les lecteurs disposent de la vue agrandie et de leurs droits de consultation. L’enregistrement conserve les droits et la comparaison du contenu. Si la grille disparaît du tableau, la vue se ferme. [Vue agrandie des tables de référence](https://help.miro.com/hc/en-us/articles/22760922335506-Tables)
 
+Dans la vue agrandie, à partir de 360 pixels CSS de hauteur de fenêtre, un membre peut défiler dans les données et les réglages tout en gardant visibles les commandes d’enregistrement ou d’export auxquelles il a accès. Un champ atteint au clavier défile dans la partie centrale de la fenêtre. Le pied conserve la réponse à l’enregistrement et le bouton Fermer reste visible dans l’en-tête. Une fenêtre plus basse défile de haut en bas.
+
 ### Modifier les colonnes de données d’une grille
 
 Un éditeur déplace une colonne avec son en-tête ou la supprime de toutes les lignes dans son brouillon. La grille garde au moins une colonne. L’enregistrement confirme les changements ensemble. La grille, les lecteurs et le CSV retrouvent le même ordre canonique après l’enregistrement. Un filtre ou un tri sur une colonne conservée suit celle-ci lors du déplacement local. [Champs des tables de référence](https://help.miro.com/hc/en-us/articles/22760922335506-Tables)
