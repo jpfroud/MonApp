@@ -210,7 +210,7 @@ export type BoardOperation =
       & { tableFields?: TableFieldLayout; tableRowLayout?: TableRowLayout | null };
       expectedText?: string | null; expectedDocumentRevision?: number; expectedImageAlt?: string | null; expectedTags?: string[]; expectedCardDates?: CardDates; expectedCardDetails?: CardDetails;
       expectedFrameLayout?: { x: number; y: number; parentId: string | null }; expectedDiagramMove?: DiagramMoveGuard;
-      expectedPrototypeTargetId?: string | null; expectedPrototypeBranch?: PrototypeBranch | null; expectedTableFields?: TableFieldState }
+      expectedPrototypeTargetId?: string | null; expectedPrototypeBranch?: PrototypeBranch | null; expectedPrototypeRevision?: number; expectedTableFields?: TableFieldState }
   | { id: string; kind: 'delete'; objectId: string; expectedCreatedRevision?: number };
 
 export interface WorkshopTimerState {

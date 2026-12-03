@@ -61,7 +61,7 @@ export function coordinate(value, limit = 1e8) {
 
 export function operationInput(input) {
   const { id: operationId, kind, object, objectId, patch, expectedText, expectedImageAlt, expectedTags, expectedCardDates,
-    expectedCardDetails, expectedCreatedRevision, expectedFrameLayout, expectedPrototypeTargetId, expectedPrototypeBranch,
+    expectedCardDetails, expectedCreatedRevision, expectedFrameLayout, expectedPrototypeTargetId, expectedPrototypeBranch, expectedPrototypeRevision,
     expectedTableFields } = requireRecord(input);
   if (Object.hasOwn(input, 'expectedDiagramMove')) throw invalid('Utilisez la commande de déplacement du diagramme.');
   if (Object.hasOwn(input, 'expectedDocumentRevision')) throw invalid('Utilisez la commande de fusion du document.');
@@ -75,6 +75,7 @@ export function operationInput(input) {
   const comparesFrameLayout = Object.hasOwn(input, 'expectedFrameLayout');
   const comparesPrototype = Object.hasOwn(input, 'expectedPrototypeTargetId');
   const comparesPrototypeBranch = Object.hasOwn(input, 'expectedPrototypeBranch');
+  const comparesPrototypeRevision = Object.hasOwn(input, 'expectedPrototypeRevision');
   const comparesTableFields = Object.hasOwn(input, 'expectedTableFields');
   if (comparesText && kind !== 'update') throw invalid('Le texte attendu doit accompagner une modification de texte.');
   if (comparesImageAlt && kind !== 'update') throw invalid('La description attendue doit accompagner une modification du texte alternatif.');
@@ -84,6 +85,10 @@ export function operationInput(input) {
   if (comparesFrameLayout && kind !== 'update') throw invalid('La position attendue doit accompagner une modification de cadre.');
   if ((comparesPrototype || comparesPrototypeBranch) && kind !== 'update') {
     throw invalid('La navigation attendue doit accompagner une modification de prototype.');
+  }
+  if (comparesPrototypeRevision !== comparesPrototypeBranch
+    || (comparesPrototypeRevision && (!Number.isSafeInteger(expectedPrototypeRevision) || expectedPrototypeRevision < 0))) {
+    throw invalid('La révision observée doit accompagner la modification d’une condition de prototype.');
   }
   if (comparesTableFields && kind !== 'update') throw invalid('Indiquez les champs de grille actuels lors de leur modification.');
   if (comparesCreation && (kind !== 'delete' || !Number.isSafeInteger(expectedCreatedRevision) || expectedCreatedRevision < 0)) {
@@ -151,7 +156,7 @@ export function operationInput(input) {
         ...(comparesCardDetails ? { expectedCardDetails: cardDetailComparison(fields, expectedCardDetails) } : {}),
         ...(comparesFrameLayout ? { expectedFrameLayout: frameLayoutComparison(expectedFrameLayout) } : {}),
         ...(comparesPrototype ? { expectedPrototypeTargetId: expectedPrototypeTargetId === null ? null : identifier(expectedPrototypeTargetId) } : {}),
-        ...(comparesPrototypeBranch ? { expectedPrototypeBranch: prototypeBranchInput(expectedPrototypeBranch) } : {}),
+        ...(comparesPrototypeBranch ? { expectedPrototypeBranch: prototypeBranchInput(expectedPrototypeBranch), expectedPrototypeRevision } : {}),
         ...(tableFieldGuard ? { expectedTableFields: tableFieldGuard } : {}),
       };
     }

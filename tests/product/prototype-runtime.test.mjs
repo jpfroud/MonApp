@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
+import { on, once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
@@ -14,8 +15,8 @@ const operation = input => ({ id: randomUUID(), ...input });
 const link = (source, previous, target) => operation({
   kind: 'update', objectId: source.id, expectedPrototypeTargetId: previous, patch: { prototypeTargetId: target },
 });
-const routing = (source, expectedPrototypeTargetId, expectedPrototypeBranch, prototypeTargetId, prototypeBranch) => operation({
-  kind: 'update', objectId: source.id, expectedPrototypeTargetId, expectedPrototypeBranch,
+const routing = (source, expectedPrototypeTargetId, expectedPrototypeBranch, prototypeTargetId, prototypeBranch, expectedPrototypeRevision = 0) => operation({
+  kind: 'update', objectId: source.id, expectedPrototypeTargetId, expectedPrototypeBranch, expectedPrototypeRevision,
   patch: { prototypeTargetId, prototypeBranch },
 });
 
@@ -59,6 +60,13 @@ async function commit(client, op) {
   const event = await submit(client, op);
   assert.equal(event.type, 'op', event.message);
   return event;
+}
+
+async function nextLivePacket(client, predicate) {
+  for await (const [raw] of on(client.live.socket, 'message', { signal: AbortSignal.timeout(4_000) })) {
+    const packet = JSON.parse(raw.toString());
+    if (predicate(packet)) return packet;
+  }
 }
 
 test('prototype links require an editor, a current comparison and a live frame on the same board', { timeout: 15_000 }, async t => {
@@ -145,9 +153,16 @@ test('conditional routing compares both modes, rejects stale writes and scopes a
     assert.equal((await submit(host, routing(source, first.id, null, null, invalid))).code, 'invalid_request');
   }
   assert.equal((await submit(host, routing(source, first.id, null, first.id, branch))).code, 'invalid_request');
-  const unguarded = { ...switchToBranch };
+  const unguarded = { ...switchToBranch, id: randomUUID() };
   delete unguarded.expectedPrototypeBranch;
   assert.equal((await submit(host, unguarded)).code, 'invalid_request');
+  const withoutRevision = { ...switchToBranch, id: randomUUID() };
+  delete withoutRevision.expectedPrototypeRevision;
+  assert.equal((await submit(host, withoutRevision)).code, 'invalid_request');
+  for (const badRevision of [null, -1, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.equal((await submit(host, { ...switchToBranch, id: randomUUID(), expectedPrototypeRevision: badRevision })).code, 'invalid_request');
+  }
+  assert.equal((await submit(host, { ...link(source, first.id, last.id), expectedPrototypeRevision: 0 })).code, 'invalid_request');
   const half = { ...switchToBranch, id: randomUUID(), patch: { prototypeBranch: branch } };
   assert.equal((await submit(host, half)).code, 'invalid_request');
   for (const invalid of [{ ...branch, checkboxId: altered.id }, { ...branch, checkboxId: foreignCase.id },
@@ -174,6 +189,9 @@ test('conditional routing compares both modes, rejects stale writes and scopes a
   assert.equal(replay.revision, switched.revision);
   contributor.live.send({ type: 'op', draftScope: contributor.draftScope, op: { ...next, expectedPrototypeBranch: reversed } });
   assert.equal((await contributor.live.next(event => event.type === 'error' && event.opId === next.id)).code, 'operation_id_conflict');
+  const revisionConflict = nextLivePacket(contributor, event => event.type === 'error' && event.opId === next.id);
+  contributor.live.send({ type: 'op', draftScope: contributor.draftScope, op: { ...next, expectedPrototypeRevision: switched.revision } });
+  assert.equal((await revisionConflict).code, 'operation_id_conflict');
 
   await commit(host, operation({ kind: 'update', objectId: source.id, patch: { text: 'Continuer ici', locked: true } }));
   assert.equal((await submit(host, routing(source, null, reversed, last.id, null))).code, 'object_locked');
@@ -188,13 +206,46 @@ test('conditional routing compares both modes, rejects stale writes and scopes a
     const row = db.prepare('SELECT payload FROM board_operations WHERE board_id = ? AND operation_id = ?').get(board.id, next.id);
     assert.deepEqual(JSON.parse(row.payload), { id: next.id, kind: next.kind, objectId: source.id, patch: next.patch,
       expectedPrototypeTargetIdHash: createHash('sha256').update('null').digest('hex'),
-      expectedPrototypeBranchHash: createHash('sha256').update(JSON.stringify(branch)).digest('hex') });
+      expectedPrototypeBranchHash: createHash('sha256').update(JSON.stringify(branch)).digest('hex'),
+      expectedPrototypeRevisionHash: createHash('sha256').update('0').digest('hex') });
   } finally { db.close(); }
 });
 
-test('a private workshop refuses new conditional routing while replaying confirmed receipts', { timeout: 15_000 }, async t => {
-  const f = await fixture(t, ['Éditeur atelier']);
+test('a replaced hotspot refuses a previously observed route even when both modes are identical', { timeout: 15_000 }, async t => {
+  const f = await fixture(t, ['Éditeur détaché']);
   const [editor] = f.members;
+  const first = frame('Entrée');
+  const last = frame('Sortie');
+  const control = checkbox('Choix', first);
+  const source = { ...box('Bouton natif'), prototypeTargetId: first.id };
+  const branch = { checkboxId: control.id, checkedTargetId: last.id, uncheckedTargetId: first.id };
+  const board = await f.importObjects([first, last, control, source]);
+  assert.equal((await f.share(board, editor, 'editor')).status, 200);
+  const [owner, contributor] = await Promise.all([f.open(board), f.open(board, editor)]);
+  const accepted = routing(source, first.id, null, null, branch, 0);
+  const previous = await commit(contributor, accepted);
+  const delayed = routing(source, null, branch, first.id, null, previous.revision);
+  const removed = await commit(owner, operation({ kind: 'delete', objectId: source.id }));
+  const missing = await submit(contributor, routing(source, null, branch, first.id, null, removed.revision));
+  assert.equal(missing.code, 'object_replaced');
+  assert.equal((await f.restore(board, removed.revision, owner.draftScope)).status, 200);
+  const restored = await f.snapshot(board);
+  assert.equal(restored.revision, removed.revision + 1);
+  assert.deepEqual(restored.objects.find(object => object.id === source.id).prototypeBranch, branch);
+  assert.equal((await submit(contributor, delayed)).code, 'object_replaced');
+  assert.equal((await submit(contributor, routing(source, null, branch, first.id, null, restored.revision + 1))).code, 'object_replaced');
+
+  contributor.live.send({ type: 'op', op: accepted, draftScope: contributor.draftScope });
+  const receipt = await contributor.live.next(event => event.type === 'ack' && event.opId === accepted.id);
+  assert.equal(receipt.revision, previous.revision);
+  assert.equal((await f.snapshot(board)).revision, restored.revision);
+  const fresh = await commit(contributor, routing(source, null, branch, first.id, null, restored.revision));
+  assert.equal(fresh.revision, restored.revision + 1);
+});
+
+test('a private workshop refuses new conditional routing while replaying confirmed receipts', { timeout: 15_000 }, async t => {
+  const f = await fixture(t, ['Éditeur atelier', 'Lectrice atelier']);
+  const [editor, reader] = f.members;
   const first = frame('Entrée');
   const last = frame('Sortie');
   const control = checkbox('Choix', first);
@@ -203,9 +254,27 @@ test('a private workshop refuses new conditional routing while replaying confirm
   const ordinary = box('Lien ordinaire');
   const board = await f.importObjects([first, last, control, source, ordinary]);
   assert.equal((await f.share(board, editor, 'editor')).status, 200);
-  const client = await f.open(board, editor);
+  assert.equal((await f.share(board, reader, 'viewer')).status, 200);
+  const [client, observer] = await Promise.all([f.open(board, editor), f.open(board, reader)]);
   const accepted = routing(source, first.id, null, null, branch);
   const committed = await commit(client, accepted);
+  const seen = await observer.live.next(event => event.type === 'op' && event.op.id === accepted.id);
+  assert.deepEqual(seen.op, { id: accepted.id, kind: 'update', objectId: source.id, patch: accepted.patch });
+  const mixed = { type: 'op-batch-create', id: randomUUID(), draftScope: client.draftScope, operations: [
+    operation({ kind: 'create', object: box('Création ordinaire acceptée') }),
+    operation({ kind: 'create', object: { ...box('Condition acceptée'), prototypeBranch: branch } }),
+  ] };
+  const packets = [];
+  observer.live.socket.on('message', raw => {
+    const packet = JSON.parse(raw.toString());
+    if (packet.type === 'ops') packets.push(packet);
+  });
+  client.live.send(mixed);
+  await Promise.all(mixed.operations.map(op => observer.live.next(event => event.type === 'op' && event.op.id === op.id)));
+  const readerPacket = { type: 'ops', operations: mixed.operations.map((op, index) => ({
+    op, revision: committed.revision + index + 1, userId: editor.id,
+  })) };
+  assert.deepEqual(packets, [readerPacket]);
   const initial = await f.snapshot(board);
 
   const workshop = `${boardPath(board.id)}/private-workshop`;
@@ -217,6 +286,9 @@ test('a private workshop refuses new conditional routing while replaying confirm
   client.live.send({ type: 'op', op: accepted, draftScope: client.draftScope });
   const replay = await client.live.next(event => event.type === 'ack' && event.opId === accepted.id);
   assert.equal(replay.revision, committed.revision);
+  client.live.send(mixed);
+  const batchReceipts = await Promise.all(mixed.operations.map(op => client.live.next(event => event.type === 'ack' && event.opId === op.id)));
+  assert.deepEqual(batchReceipts.map(event => event.revision), readerPacket.operations.map(event => event.revision));
   const refused = routing(source, null, branch, first.id, null);
   const rejection = await submit(client, refused);
   assert.equal(rejection.code, 'prototype_branch_private_workshop');
@@ -230,12 +302,18 @@ test('a private workshop refuses new conditional routing while replaying confirm
   const afterRefusals = await f.snapshot(board);
   assert.equal(afterRefusals.revision, initial.revision);
   assert.deepEqual(afterRefusals.objects, initial.objects);
+  const pong = once(observer.live.socket, 'pong', { signal: AbortSignal.timeout(4_000) });
+  observer.live.socket.ping();
+  await pong;
+  assert.deepEqual(packets, [readerPacket]);
   const compatible = await commit(client, link(ordinary, null, last.id));
   assert.equal(compatible.revision, initial.revision + 1);
 
   const closed = await f.call(f.owner, workshop, 'POST', { action: 'close', roundId }, headers);
   assert.equal(closed.status, 200);
-  const replayedRefusal = await submit(client, refused);
+  const refusalReceipt = nextLivePacket(client, event => event.type === 'error' && event.opId === refused.id);
+  client.live.send({ type: 'op', op: refused, draftScope: client.draftScope });
+  const replayedRefusal = await refusalReceipt;
   assert.equal(replayedRefusal.code, rejection.code);
   assert.equal(replayedRefusal.message, rejection.message);
   const fresh = await commit(client, routing(source, null, branch, first.id, null));

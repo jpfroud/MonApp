@@ -131,10 +131,10 @@ function operationSignature(operation) {
   if (operation.expectedText === undefined && operation.expectedImageAlt === undefined && operation.expectedTags === undefined
     && operation.expectedCardDates === undefined && operation.expectedCardDetails === undefined
     && operation.expectedFrameLayout === undefined && operation.expectedPrototypeTargetId === undefined
-    && operation.expectedPrototypeBranch === undefined && operation.expectedTableFields === undefined
+    && operation.expectedPrototypeBranch === undefined && operation.expectedPrototypeRevision === undefined && operation.expectedTableFields === undefined
     && operation.expectedDiagramMove === undefined && operation.expectedDocumentRevision === undefined) return signature(operation);
   const { expectedText, expectedImageAlt, expectedTags, expectedCardDates, expectedCardDetails, expectedFrameLayout, expectedPrototypeTargetId,
-    expectedPrototypeBranch, expectedTableFields, expectedDiagramMove, expectedDocumentRevision, ...applied } = operation;
+    expectedPrototypeBranch, expectedPrototypeRevision, expectedTableFields, expectedDiagramMove, expectedDocumentRevision, ...applied } = operation;
   const guardHash = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
   return signature({ ...applied,
     ...(expectedText !== undefined ? { expectedTextHash: guardHash(expectedText) } : {}),
@@ -145,6 +145,7 @@ function operationSignature(operation) {
     ...(expectedFrameLayout !== undefined ? { expectedFrameLayoutHash: guardHash(expectedFrameLayout) } : {}),
     ...(expectedPrototypeTargetId !== undefined ? { expectedPrototypeTargetIdHash: guardHash(expectedPrototypeTargetId) } : {}),
     ...(expectedPrototypeBranch !== undefined ? { expectedPrototypeBranchHash: guardHash(expectedPrototypeBranch) } : {}),
+    ...(expectedPrototypeRevision !== undefined ? { expectedPrototypeRevisionHash: guardHash(expectedPrototypeRevision) } : {}),
     ...(expectedTableFields !== undefined ? { expectedTableFieldsHash: guardHash(expectedTableFields) } : {}),
     ...(expectedDiagramMove !== undefined ? { expectedDiagramMoveHash: guardHash(expectedDiagramMove) } : {}),
     ...(expectedDocumentRevision !== undefined ? { expectedDocumentRevisionHash: guardHash(expectedDocumentRevision) } : {}),
@@ -790,7 +791,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function writeOperation(boardId, userId, operation, payload, revision, time, {
-    requireUnlocked = false, validatedFrameBatch = false, verifiedRecovery = false,
+    requireUnlocked = false, validatedFrameBatch = false, verifiedRecovery = false, previousBoardRevision = revision - 1,
   } = {}) {
     const writesPrototypeBranch = operation.kind === 'create' ? operation.object.prototypeBranch != null
       : operation.kind === 'update' && Object.hasOwn(operation.patch, 'prototypeBranch');
@@ -860,6 +861,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const observedDocument = operation.expectedDocumentRevision;
       if (observedDocument !== undefined
         && (!current || current.deleted || current.created_revision > observedDocument || observedDocument >= revision)) throw objectReplaced();
+      const observedPrototype = operation.expectedPrototypeRevision;
+      if (observedPrototype !== undefined && (!current || current.deleted
+        || current.created_revision > observedPrototype || observedPrototype > previousBoardRevision)) throw objectReplaced();
       if (!current || current.deleted) throw missingObject();
       const object = JSON.parse(current.payload);
       if (observedDocument !== undefined && object.type !== 'document') throw invalid('La fusion doit viser un document.');
@@ -2036,7 +2040,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       let notificationRecipients;
       const revisions = operations.map((operation, index) => {
         const revision = board.revision + index + 1;
-        const changes = writeOperation(boardId, userId, operation, entries[index].payload, revision, time, { requireUnlocked: true, validatedFrameBatch });
+        const changes = writeOperation(boardId, userId, operation, entries[index].payload, revision, time, {
+          requireUnlocked: true, validatedFrameBatch, previousBoardRevision: board.revision,
+        });
         if (changes?.tableFields) (fieldChanges ??= [])[index] = changes.tableFields;
         if (changes?.notificationRecipients) {
           notificationRecipients ??= new Set();
