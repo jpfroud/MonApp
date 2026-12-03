@@ -1,10 +1,10 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type Dispatch, type FormEvent, type RefObject, type SetStateAction } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, useCallback, type Dispatch, type FormEvent, type PointerEvent, type RefObject, type SetStateAction } from 'react';
 import type { TableRowLayout } from '../server/table-row-layout.mjs';
-import { buildTimeline, calendarDate, formatTimelineDate, parseCalendarDay, timelineCardRange, timelineWindow, type TimelineRange, type TimelineScale } from './timeline';
+import { buildTimeline, calendarDate, formatTimelineDate, parseCalendarDay, resizeTimelineRange, timelineCardRange, timelineWindow, type TimelineRange, type TimelineRow, type TimelineScale } from './timeline';
 import { drawTimelineConnections } from './timeline-connections';
 import TableRowRelations, { type TableRelationChange } from './TableRowRelations';
 
-type Column = { id: number; label: string; kind: 'text' | 'decimal' | 'date' };
+type Column = { id: number; label: string; kind: 'text' | 'decimal' | 'date'; fieldId?: string };
 type Props = {
   rows: string[][]; visibleRows: number[]; columns: Column[]; rowLayout?: TableRowLayout; editDates?: EditDates;
   editRelations?: { generation: number; ready: boolean; change: TableRelationChange };
@@ -46,7 +46,31 @@ export type TableTimelineDateEdit = {
   start: string;
   end: string;
 };
-type EditDates = { ready: boolean; change: (edit: TableTimelineDateEdit) => boolean };
+export type TableTimelineResizeAnchor = { watch: object; revision: number; connection: WebSocket; scope: string };
+type ResizeEdge = 'start' | 'end';
+type EditDates = {
+  ready: boolean;
+  change: (edit: TableTimelineDateEdit) => boolean;
+  resize?: {
+    fields: readonly { id: string; kind: Column['kind'] }[];
+    rowIds?: readonly string[];
+    readAnchor: () => TableTimelineResizeAnchor | undefined;
+  };
+};
+type ResizeGesture = {
+  edge: ResizeEdge;
+  target: TableTimelineDateEdit;
+  dateFields: [string, string];
+  anchor: TableTimelineResizeAnchor;
+  range: TimelineRange;
+  window: TimelineRange;
+  pointerId: number;
+  x: number;
+  direction: number;
+  track: HTMLElement;
+  trackBounds: DOMRect;
+  handle: HTMLElement;
+};
 
 export function tableTimelineDatesAreValid(start: string, end: string) {
   return !start && !end || timelineCardRange({ cardStartDate: start || null, cardDueDate: end || null }) !== null;
@@ -205,6 +229,9 @@ export default function TableTimeline({ rows, visibleRows, columns, rowLayout, e
   const [page, setPage] = useState(1);
   const [unscheduledLimit, setUnscheduledLimit] = useState(pageSize);
   const list = useRef<HTMLUListElement>(null);
+  const resizeGesture = useRef<ResizeGesture | null>(null);
+  const [resizePreview, setResizePreview] = useState<{ rowId: Row['id']; range: TimelineRange } | null>(null);
+  const [resizeNotice, setResizeNotice] = useState('');
 
   const { dates, title, start, ends, end } = tableTimelineColumns(columns, settings);
 
@@ -227,11 +254,11 @@ export default function TableTimeline({ rows, visibleRows, columns, rowLayout, e
     setPage(1);
   }, [settings]);
 
-  if (!start || !title) return <p className="panel-empty">Choisissez le type Date pour une colonne de la grille.</p>;
   const date = anchor ?? initialDay;
-  const window = timelineWindow(date, scale);
-  if (!window) return null;
-  const { columns: ticks, rows: displayed, unscheduled, outsideCount } = buildTimeline(entries, window, scale);
+  const period = timelineWindow(date, scale);
+  const projection = period && buildTimeline(entries, period, scale);
+  const { columns: ticks, rows: displayed, unscheduled, outsideCount } =
+    projection ?? { columns: [], rows: [], unscheduled: [], outsideCount: 0 };
   displayed.sort((left, right) => left.card.order - right.card.order);
   const pageCount = Math.max(1, Math.ceil(displayed.length / pageSize));
   const activePage = Math.min(page, pageCount);
@@ -247,6 +274,130 @@ export default function TableTimeline({ rows, visibleRows, columns, rowLayout, e
   const next = timelineWindow(date, scale, 1);
   function showDay(value: number | null) {
     setSettings(current => ({ ...current, anchor: value }));
+  }
+
+  const resize = editDates?.resize;
+  const startField = start?.fieldId;
+  const endField = end?.fieldId;
+  const confirmedDates = resize && startField && endField && startField !== endField
+    && resize.fields.some(field => field.id === startField && field.kind === 'date')
+    && resize.fields.some(field => field.id === endField && field.kind === 'date');
+  const resizeAnchor = editDates?.ready && confirmedDates ? resize.readAnchor() : undefined;
+
+  function canResize(row: TimelineRow<Row>, edge: ResizeEdge) {
+    return !!(resizeAnchor && row.card.cardStartDate && row.card.cardDueDate
+      && (typeof row.card.id === 'string' ? resize?.rowIds?.includes(row.card.id) : !resize?.rowIds)
+      && !(edge === 'start' ? row.clippedStart : row.clippedEnd));
+  }
+
+  const clearResize = useCallback((message = '') => {
+    const active = resizeGesture.current;
+    if (!active) return;
+    resizeGesture.current = null;
+    if (active.handle.hasPointerCapture(active.pointerId)) active.handle.releasePointerCapture(active.pointerId);
+    setResizePreview(null);
+    setResizeNotice(message);
+  }, []);
+
+  function trackHasSameGeometry(active: ResizeGesture) {
+    const bounds = active.track.getBoundingClientRect();
+    return bounds.width === active.trackBounds.width && bounds.left === active.trackBounds.left && bounds.top === active.trackBounds.top;
+  }
+
+  function resizeIsCurrent(active: ResizeGesture) {
+    const current = resize?.readAnchor();
+    const row = pageRows.find(({ card }) => card.id === active.target.rowId && card.index === active.target.index);
+    return !!(row && canResize(row, active.edge) && current?.watch === active.anchor.watch
+      && current.connection === active.anchor.connection && current.revision === active.anchor.revision && current.scope === active.anchor.scope
+      && rows[active.target.index] === active.target.before && start?.id === active.target.startId
+      && end?.id === active.target.endId && startField === active.dateFields[0] && endField === active.dateFields[1]
+      && period?.startDay === active.window.startDay && period.endDay === active.window.endDay
+      && trackHasSameGeometry(active));
+  }
+
+  const staleNotice = 'La grille ou la période a changé. Reprenez le geste ou utilisez le formulaire de dates.';
+  useLayoutEffect(() => {
+    const active = resizeGesture.current;
+    if (active && !resizeIsCurrent(active)) clearResize(staleNotice);
+  });
+
+  const resizing = resizePreview !== null;
+  useEffect(() => {
+    if (!resizing) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || !resizeGesture.current) return;
+      event.preventDefault();
+      event.stopPropagation();
+      clearResize('Ajustement des dates annulé.');
+    };
+    const scroll = () => {
+      const active = resizeGesture.current;
+      if (active && !trackHasSameGeometry(active)) clearResize('Ajustement des dates annulé.');
+    };
+    const resizeWindow = () => clearResize('Ajustement des dates annulé.');
+    window.addEventListener('keydown', escape, true);
+    window.addEventListener('scroll', scroll, true);
+    window.addEventListener('resize', resizeWindow);
+    return () => {
+      window.removeEventListener('keydown', escape, true);
+      window.removeEventListener('scroll', scroll, true);
+      window.removeEventListener('resize', resizeWindow);
+    };
+  }, [clearResize, resizing]);
+
+  if (!start || !title) return <p className="panel-empty">Choisissez le type Date pour une colonne de la grille.</p>;
+  if (!period) return null;
+  const visibleDays = period.endDay - period.startDay + 1;
+
+  function beginResize(event: PointerEvent<HTMLElement>, row: TimelineRow<Row>, edge: ResizeEdge) {
+    if (resizeGesture.current || !event.isPrimary || event.button !== 0 || !canResize(row, edge)
+      || !period || !start || !end || !startField || !endField) return;
+    const current = resize?.readAnchor();
+    const handle = event.currentTarget;
+    const track = handle.closest<HTMLElement>('.table-timeline-track');
+    const trackBounds = track?.getBoundingClientRect();
+    if (!current || !track || !trackBounds?.width) return;
+    event.preventDefault();
+    handle.setPointerCapture(event.pointerId);
+    const before = rows[row.card.index];
+    resizeGesture.current = {
+      edge, dateFields: [startField, endField], anchor: current, range: row, window: period,
+      pointerId: event.pointerId, x: event.clientX, direction: getComputedStyle(track).direction === 'rtl' ? -1 : 1,
+      track, trackBounds, handle,
+      target: { index: row.card.index, rowId: row.card.id, before, startId: start.id, endId: end.id,
+        start: before[startColumn], end: before[endColumn] },
+    };
+    setResizePreview({ rowId: row.card.id, range: row });
+  }
+
+  function adjustResize(event: PointerEvent<HTMLElement>, release: boolean) {
+    const active = resizeGesture.current;
+    if (!active || active.pointerId !== event.pointerId) return;
+    if (!resizeIsCurrent(active)) { clearResize(staleNotice); return; }
+    const delta = Math.round(active.direction * (event.clientX - active.x) * visibleDays / active.trackBounds.width);
+    const resized = resizeTimelineRange(active.range, active.edge, delta);
+    const bound = active.edge === 'start' ? resized?.startDay : resized?.endDay;
+    const range = bound !== undefined && bound >= active.window.startDay && bound <= active.window.endDay ? resized : null;
+    if (!release) {
+      setResizePreview({ rowId: active.target.rowId, range: range ?? active.range });
+      return;
+    }
+    if (!range) { clearResize('La période est invalide. Les dates restent en place.'); return; }
+    clearResize();
+    if (!delta) return;
+    const date = calendarDate(active.edge === 'start' ? range.startDay : range.endDay);
+    if (!date || !editDates?.change({ ...active.target, [active.edge]: date })) setResizeNotice(staleNotice);
+  }
+
+  function interruptResize(event: PointerEvent<HTMLElement>) {
+    if (resizeGesture.current?.pointerId === event.pointerId) clearResize('Ajustement des dates annulé.');
+  }
+
+  function resizeGrip(row: TimelineRow<Row>, edge: ResizeEdge) {
+    return canResize(row, edge) && <span className="table-timeline-resize" data-edge={edge}
+      onPointerDown={event => beginResize(event, row, edge)}
+      onPointerMove={event => adjustResize(event, false)} onPointerUp={event => adjustResize(event, true)}
+      onPointerCancel={interruptResize} onLostPointerCapture={interruptResize}/>;
   }
 
   return <section className="table-timeline" aria-label="Chronologie des lignes">
@@ -275,7 +426,7 @@ export default function TableTimeline({ rows, visibleRows, columns, rowLayout, e
         <button type="button" className="button button-secondary" disabled={!next} onClick={() => showDay(next?.startDay ?? null)}>Suivante</button>
       </div>
     </div>
-    <p className="table-timeline-period" aria-live="polite">{rangeLabel(window)}</p>
+    <p className="table-timeline-period" aria-live="polite">{rangeLabel(period)}</p>
     {editDates && <TableTimelineDateForm rows={rows} entries={entries} start={{ id: start.id, column: startColumn }}
       end={end ? { id: end.id, column: endColumn } : null} editDates={editDates}/>}
     {editRelations && pageRows.length > 1 && <TableRowRelations key={editRelations.generation} rows={rows} layout={rowLayout} editable={editRelations.ready}
@@ -293,14 +444,24 @@ export default function TableTimeline({ rows, visibleRows, columns, rowLayout, e
         </div>
         <div className="table-timeline-body">
           <ul className="table-timeline-list" ref={list} aria-label="Lignes dans cette période">
-            {pageRows.map(row => <li className="table-timeline-row" key={row.card.id}>
-              <div className="table-timeline-name"><strong>{row.card.title}</strong><span className="table-timeline-dates">{rangeLabel(row)}</span></div>
-              <div className="table-timeline-track" aria-hidden="true">
-                {ticks.map(tick => <span key={tick.startDay} className="table-timeline-tick" style={{ insetInlineStart: tick.leftPercent + '%' }}/>)}
-                <span className="table-timeline-bar" data-clipped-start={row.clippedStart || undefined} data-clipped-end={row.clippedEnd || undefined}
-                  style={{ insetInlineStart: row.leftPercent + '%', width: row.widthPercent + '%' }}/>
-              </div>
-            </li>)}
+            {pageRows.map(row => {
+              const preview = resizePreview?.rowId === row.card.id ? resizePreview.range : null;
+              const clipStart = preview ? preview.startDay < period.startDay : row.clippedStart;
+              const clipEnd = preview ? preview.endDay > period.endDay : row.clippedEnd;
+              const left = preview ? (Math.max(preview.startDay, period.startDay) - period.startDay) * 100 / visibleDays : row.leftPercent;
+              const width = preview ? (Math.min(preview.endDay, period.endDay) - Math.max(preview.startDay, period.startDay) + 1)
+                * 100 / visibleDays : row.widthPercent;
+              return <li className="table-timeline-row" key={row.card.id}>
+                <div className="table-timeline-name"><strong>{row.card.title}</strong><span className="table-timeline-dates">{rangeLabel(preview ?? row)}</span></div>
+                <div className="table-timeline-track" aria-hidden="true">
+                  {ticks.map(tick => <span key={tick.startDay} className="table-timeline-tick" style={{ insetInlineStart: tick.leftPercent + '%' }}/>)}
+                  <span className="table-timeline-bar" data-clipped-start={clipStart || undefined} data-clipped-end={clipEnd || undefined}
+                    data-resizing={!!preview || undefined} style={{ insetInlineStart: left + '%', width: width + '%' }}>
+                    {resizeGrip(row, 'start')}{resizeGrip(row, 'end')}
+                  </span>
+                </div>
+              </li>;
+            })}
           </ul>
           {!!links.length && <TableTimelineConnections list={list} links={links}/>}
         </div>
@@ -326,5 +487,6 @@ export default function TableTimeline({ rows, visibleRows, columns, rowLayout, e
       {unscheduled.length > unscheduledLimit && <button className="button button-secondary" type="button"
         onClick={() => setUnscheduledLimit(current => current + pageSize)}>Afficher les lignes suivantes</button>}
     </details>}
+    {resizeNotice && <p className="field-hint" role="status" style={{ visibility: resizing ? 'hidden' : undefined }}>{resizeNotice}</p>}
   </section>;
 }

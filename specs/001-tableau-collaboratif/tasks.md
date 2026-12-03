@@ -255,3 +255,12 @@
 - [x] Relier les extensions Mermaid au lecteur et au répartiteur communs dans le lot. Garder les aperçus, l’ordre, les plafonds et le contrat serveur en vigueur.
 - [x] Vérifier les rapports Node et les parcours navigateur sur Chromium, Firefox et WebKit avec les régressions PDF et Visio dans le build du lot. La revue indépendante confirme les droits, les plafonds et le rejeu atomique. [Recette](../../docs/quality/product-recipe.md#import-en-lot-de-fichiers-mermaid)
 - [ ] Rejouer ces parcours et ceux des JPEG Visio sur les ressources de l’image R5 complète.
+
+## Bornes des barres de la chronologie de grille
+
+- [x] Fixer les critères et les contrôles de concurrence du geste sur les grilles d’origine.
+- [x] Vérifier le glissement d’une seule borne, le blocage des dates invalides et le retour au formulaire.
+- [x] Vérifier avec deux sessions le brouillon local, la publication après confirmation, le conflit et la conservation des dépendances.
+- [x] Vérifier les trois moteurs et relire le diff séparément.
+
+Le typage, le build et les sept tests Node de chronologie passent. Les 36 cas navigateur passent à raison de douze sur chaque moteur, suivis par les artefacts du second build. Le premier passage a interrompu un geste Chromium après une perte de capture précédente. La correction conserve la géométrie du rail pendant le geste et maintient l’annulation quand un défilement la modifie. Le cas a ensuite passé trois rejeux ciblés et la recette complète. Le témoin préserve aussi la valeur textuelle brute de la borne opposée. [Parcours](../../tests/browser/table-timeline-edit.spec.mjs) · [Rapport local](../../.local/recette-bornes-9448f56-r2/navigateurs.json)

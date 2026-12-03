@@ -495,6 +495,12 @@ Dans **Modifier les dates**, l’éditeur choisit une ligne filtrée, y compris 
 
 Dans une copie synchronisée, un membre disposant des droits d’édition sur les deux tableaux peut utiliser ce formulaire si la grille possède des identifiants stables de lignes et de colonnes et un champ Date. Les dates restent dans le brouillon de la copie jusqu’à **Enregistrer les cellules**. La confirmation enregistre les cellules ensemble sur le tableau d’origine. Un changement concurrent exige de reprendre les cellules actuelles avant une nouvelle modification. La copie actualise sa projection en conservant la période.
 
+### Ajuster les dates par les extrémités d’une barre
+
+Dans la chronologie d’une grille d’origine, un éditeur peut glisser l’extrémité visible d’une barre lorsque les deux dates et les deux champs Date sont confirmés. Le geste cible l’identifiant durable de la ligne lorsqu’il existe. Dans une grille plus ancienne, il exige la même révision confirmée de la grille et la même ligne du brouillon jusqu’au relâchement. Chaque geste change une seule borne par jours civils. Une poignée masquée par la période n’est pas manipulable. Le geste reste dans la période affichée. Le formulaire de dates reste accessible au clavier et couvre aussi les dates uniques et les copies liées.
+
+L’aperçu reste local pendant le geste. Au relâchement, les dates valides rejoignent le même brouillon que les cellules. La publication exige **Enregistrer les cellules** et applique le contrôle de concurrence existant. Une borne qui dépasse l’autre, une annulation, un défilement qui déplace la chronologie, la perte de la capture ou un changement de la ligne, des champs, de la fenêtre ou du droit d’édition fait abandonner le geste. Les autres cellules, les lignes liées et la période restent en place. [Ajustement des dates de référence](https://help.miro.com/hc/en-us/articles/20185235301650-Timeline)
+
 ### Modifier les dépendances dans la chronologie
 
 L’éditeur d’une grille d’origine sélectionne deux lignes datées de la période et du filtre affichés. Il peut les relier ou retirer leur lien dans le brouillon de la grille, puis enregistrer les cellules. Si une ligne a disparu ou a changé, l’éditeur la sélectionne à nouveau. Le contrôle des cycles porte sur toutes les dépendances de la grille, y compris celles qui passent par des lignes masquées. Les lecteurs voient les liens après l’enregistrement. La période et les dates restent celles de la vue courante.

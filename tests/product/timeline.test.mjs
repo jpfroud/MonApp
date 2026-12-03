@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildTimeline, calendarDate, formatTimelineDate, parseCalendarDay, shiftTimelineRange, timelineCardRange, timelineWindow } from '../../src/timeline.ts';
+import { buildTimeline, calendarDate, formatTimelineDate, parseCalendarDay, resizeTimelineRange, shiftTimelineRange, timelineCardRange, timelineWindow } from '../../src/timeline.ts';
 
 const day = value => {
   const result = parseCalendarDay(value);
@@ -111,4 +111,14 @@ test('timeline bars clip on inclusive boundaries and report their original card 
   ]);
   assert.deepEqual({ startDay: timeline.rows[1].startDay, endDay: timeline.rows[1].endDay }, range('2026-10-30', '2026-11-02'));
   assert.equal(buildTimeline([card('no-date')], window, 'week').extent, null);
+});
+
+test('resizing one calendar edge crosses leap day but rejects inverted or unrepresentable ranges', () => {
+  const leap = range('2032-02-28', '2032-03-02');
+  assert.deepEqual(resizeTimelineRange(leap, 'start', 1), range('2032-02-29', '2032-03-02'));
+  assert.deepEqual(resizeTimelineRange(leap, 'end', -2), range('2032-02-28', '2032-02-29'));
+  assert.equal(resizeTimelineRange(leap, 'end', -4), null);
+  assert.equal(resizeTimelineRange(leap, 'start', 1.5), null);
+  assert.equal(resizeTimelineRange(range('0001-01-01'), 'start', -1), null);
+  assert.equal(resizeTimelineRange(range('9999-12-31'), 'end', 1), null);
 });

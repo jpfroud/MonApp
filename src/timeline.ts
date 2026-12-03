@@ -86,6 +86,13 @@ export function timelineCardRange(card: TimelineDates): TimelineRange | null {
   return { startDay: start, endDay: end ?? start };
 }
 
+export function resizeTimelineRange(range: TimelineRange, edge: 'start' | 'end', days: number): TimelineRange | null {
+  if (!Number.isSafeInteger(days)) return null;
+  const startDay = edge === 'start' ? range.startDay + days : range.startDay;
+  const endDay = edge === 'end' ? range.endDay + days : range.endDay;
+  return validDay(startDay) && validDay(endDay) && startDay <= endDay ? { startDay, endDay } : null;
+}
+
 export function shiftTimelineRange({ startDay, endDay }: TimelineRange, days: number): TimelineRange | null {
   if (!Number.isSafeInteger(days) || !validDay(startDay) || !validDay(endDay) || startDay > endDay) return null;
   const start = startDay + days;

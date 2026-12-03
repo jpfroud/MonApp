@@ -7,7 +7,7 @@ import { downloadFile } from './board-files';
 import { gridToXlsx, gridWorkbookMime } from './excel-grid-export';
 import TableFilterSettings from './TableFilterSettings';
 import TableKanban from './TableKanban';
-import TableTimeline, { defaultTableTimelineSettings, tableTimelineColumns, tableTimelineDatesAreValid, type TableTimelineDateEdit } from './TableTimeline';
+import TableTimeline, { defaultTableTimelineSettings, tableTimelineColumns, tableTimelineDatesAreValid, type TableTimelineDateEdit, type TableTimelineResizeAnchor } from './TableTimeline';
 import TableRowRelations, { type TableRelationAnchor } from './TableRowRelations';
 import TableSavedViews from './TableSavedViews';
 import TableSharedView from './TableSharedView';
@@ -31,6 +31,8 @@ export type TableEditorExpansion = {
   render: (content: ReactNode) => ReactNode;
 };
 
+export type { TableTimelineResizeAnchor } from './TableTimeline';
+
 interface Props {
   text: string | undefined;
   canEdit: boolean;
@@ -39,6 +41,7 @@ interface Props {
   columnFields?: TableFieldState;
   rowFormulas?: boolean;
   rowRelations?: boolean;
+  readTimelineResizeAnchor?: (fields: TableFieldState) => TableTimelineResizeAnchor | undefined;
   viewContext?: TableViewContext & { objectId: string };
   linkedView?: {
     adjustable: boolean;
@@ -163,7 +166,7 @@ function selectedColumnId(ids: number[], value: string) {
   return value === '' ? null : ids[Number(value)] ?? null;
 }
 
-export default function TableEditor({ text, canEdit, canReplicateContent = true, expansion, columnFields, rowFormulas, rowRelations, viewContext, linkedView, onSave }: Props) {
+export default function TableEditor({ text, canEdit, canReplicateContent = true, expansion, columnFields, rowFormulas, rowRelations, readTimelineResizeAnchor, viewContext, linkedView, onSave }: Props) {
   const expanded = expansion?.expanded ?? false;
   const canAdjustView = linkedView?.adjustable !== false;
   const canChangeStructure = canEdit && !linkedView;
@@ -243,7 +246,7 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
   const activeGroupColumn = columnIndex(columnIds, groupColumnId);
   const structureColumn = columnIndex(columnIds, structureColumnId) ?? 0;
   const filterColumns = columnIds.map((id, index) => ({ id, label: rows[0][index]?.trim() || `Colonne ${columnLabel(index)}`,
-    kind: fields?.[index]?.kind ?? 'text' as const }));
+    kind: fields?.[index]?.kind ?? 'text' as const, fieldId: fields?.[index]?.id }));
   const textColumns = filterColumns.filter(column => column.kind === 'text');
   const kanbanGroup = textColumns.find(column => column.id === kanbanGroupId) ?? textColumns[1] ?? textColumns[0];
   const kanbanTitle = filterColumns.find(column => column.id === kanbanTitleId)
@@ -1050,7 +1053,10 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
       editRelations={rowRelations && canChangeStructure && availableFields
         ? { generation: availableFields.generation, ready: !pending && !conflict, change: changeRelation } : undefined}
       editDates={canEdit && (!linkedView || canEditLinkedTimeline)
-        ? { ready: canStageCellChange && !linkedView?.refreshing, change: changeTimelineDates } : undefined}/>}
+        ? { ready: canStageCellChange && !linkedView?.refreshing, change: changeTimelineDates,
+          resize: !linkedView && readTimelineResizeAnchor && availableFields?.fields
+            ? { fields: availableFields.fields, rowIds: availableFields.rowLayout?.ids,
+              readAnchor: () => readTimelineResizeAnchor(availableFields) } : undefined } : undefined}/>}
     {gridMode && <>
     <div ref={gridScroll} className="table-editor-scroll" role="region" aria-label="Grille défilante" tabIndex={0}>
       <table className="table-editor-grid" aria-label="Cellules du tableau">

@@ -44,7 +44,7 @@ import type { DocumentMergeAnchor } from './BoardDocumentEditor';
 import type { FrameStageDrafts } from './FrameStage';
 import StickyTags from './StickyTags';
 import type { StickyBatchSubmission } from './StickyBatch';
-import TableEditor, { type TableEditorExpansion, type TableFieldChange } from './TableEditor';
+import TableEditor, { type TableEditorExpansion, type TableFieldChange, type TableTimelineResizeAnchor } from './TableEditor';
 import type { TableViewContext } from './table-saved-view-storage';
 import type { SharedTableViewAccess, SharedTableViewState } from './TableSharedView';
 import SyncedTableReader from './SyncedTableReader';
@@ -1919,7 +1919,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [panel, setPanel] = useState<Panel | null>(() => window.matchMedia('(min-width: 840px)').matches ? 'outline' : null);
   const [dialog, setDialog] = useState<DialogMode | null>(linkedReplayId ? 'shared-replay' : linkedPrototypeId ? 'prototype' : null);
   const expandedGridId = useRef<string | null>(null);
-  const tableFieldWatch = useRef<{ objectId: string; applied: boolean } | null>(null);
+  const tableFieldWatch = useRef<{ objectId: string; applied: boolean; revision: number; fields?: TableFieldState } | null>(null);
   const [tableFieldReload, reloadTableFields] = useState(0);
   const [selectedFields, setSelectedFields] = useState<{ objectId: string; state: TableFieldState } | null>(null);
   const [syncedPrefill, setSyncedPrefill] = useState<string>();
@@ -3055,11 +3055,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         if (revision > state.revision) {
           const watch = tableFieldWatch.current;
           if (watch?.objectId === operationObjectId(operation)) {
+            watch.revision = revision;
             if (fields) {
               watch.applied = true;
+              watch.fields = fields;
               setSelectedFields({ objectId: watch.objectId, state: fields });
             } else if (operation.kind !== 'update') {
               watch.applied = true;
+              watch.fields = undefined;
               setSelectedFields(null);
               reloadTableFields(value => value + 1);
             }
@@ -4795,6 +4798,17 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       ...(expectedDocumentRevision !== undefined && { expectedDocumentRevision }) })], true, undefined, completion);
   }
 
+  function tableResizeAnchor(table: BoardObject, fields: TableFieldState): TableTimelineResizeAnchor | undefined {
+    const watch = tableFieldWatch.current;
+    const connection = socket.current;
+    const proof = organizationProofDeadline.current;
+    if (!canEdit || status !== 'live' || logoutPending.current || !sync.ready || sync.terminal || !sync.draftScope || !sync.writeAllowed
+      || !sync.tableFieldEdits || sync.pendingByObject.has(table.id) || table.locked || sync.objects.get(table.id) !== table
+      || !connection || connection.readyState !== WebSocket.OPEN || watch?.objectId !== table.id || watch.fields !== fields
+      || (proof && (proof.wall <= Date.now() || proof.monotonic <= performance.now()))) return;
+    return { watch, revision: watch.revision, connection, scope: sync.draftScope };
+  }
+
   function updateTableFormat(id: string, text: string, expectedText: string | null, completion: PendingCompletion, fieldChange?: TableFieldChange) {
     if (!fieldChange) return updateTextFormat(id, text, expectedText, completion);
     const object = getProjectedObject(sync, id);
@@ -5785,13 +5799,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   useLayoutEffect(() => {
     setSelectedFields(null);
     if (!selectedTableId || status !== 'live') return;
-    const watch = { objectId: selectedTableId, applied: false };
+    const watch: NonNullable<typeof tableFieldWatch.current> = { objectId: selectedTableId, applied: false, revision: sync.revision };
     tableFieldWatch.current = watch;
     const controller = new AbortController();
     void request<unknown>(`/boards/${encodeURIComponent(initialBoard.id)}/table-fields/${encodeURIComponent(selectedTableId)}`,
       'GET', undefined, controller.signal, { 'X-MonApp-Account': user.id, 'X-MonApp-Table-Relations': '1' }).then(value => {
       if (tableFieldWatch.current !== watch || watch.applied) return;
-      setSelectedFields({ objectId: selectedTableId, state: normalizeTableFieldState(value) });
+      watch.fields = normalizeTableFieldState(value);
+      setSelectedFields({ objectId: selectedTableId, state: watch.fields });
     }).catch(() => {});
     return () => {
       tableFieldWatch.current = null;
@@ -6375,6 +6390,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           rowFormulas={status === 'live' && sync.tableRowFormulas}
           rowRelations={status === 'live' && sync.tableRowRelations}
           tableScope={sync.draftScope ?? null}
+          tableResizeAnchor={tableResizeAnchor}
           tableViewContext={{ accountId: user.id, boardId: board.id, protectAccess: protectTableViewAccess,
             localKeyMode: board.organizationId ? 'board' : 'account',
             shared: sharedTableViewAccess }}
@@ -7168,7 +7184,7 @@ function PrototypeTargetControl({ object, frames, editable, update }: {
   </fieldset>;
 }
 
-function ObjectProperties({ object, members, selectionCount, canEdit, canReplicateContent, syncedCopy, openSyncedSource, syncedTableView, linkedCopyActions, color, update, setColor, remove, duplicate, arrangement, styleActions, mindMapFold, connectedShapeActions, lockControl, stickyTags, imageAlternative, frameParent, prototypeTarget, cardActions, onPresenterNote, onStageFrame, frameDiagramAction, frameExportActions, onEditCard, onOpenFormat, onOpenVideo, onChartGrid, onMindMapBranch, onReplaceImage, onLink, confirmedTable, columnFields, rowFormulas, rowRelations, tableScope, tableViewContext, gridExpansion, saveTable }: { object: BoardObject | undefined; members: Member[]; selectionCount: number; canEdit: boolean; canReplicateContent: boolean; syncedCopy?: boolean; openSyncedSource?: () => void; syncedTableView?: ReactNode; linkedCopyActions?: ReactNode; color: string; update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean; setColor: (color: string) => void; remove: () => void; duplicate: () => void; arrangement: ReactNode; styleActions?: ReactNode; mindMapFold?: ReactNode; connectedShapeActions?: ReactNode; lockControl?: ReactNode; stickyTags: ReactNode; imageAlternative?: ReactNode; frameParent: ReactNode; prototypeTarget: ReactNode; cardActions?: { canEditContent: boolean; addMirror: () => void; openSource?: () => void }; onPresenterNote: (frame: BoardObject, trigger: HTMLButtonElement) => void; onStageFrame?: (frame: BoardObject, trigger: HTMLButtonElement) => void; frameDiagramAction?: ReactNode; frameExportActions?: ReactNode; onEditCard: (card: BoardObject) => void; onOpenFormat: (object: BoardObject, trigger: HTMLButtonElement) => void; onOpenVideo: (object: BoardObject, trigger: HTMLButtonElement) => void; onChartGrid: (object: BoardObject, trigger: HTMLButtonElement) => void; onMindMapBranch: (nodeId: string, relation: MindMapRelation) => boolean; onReplaceImage: (object: BoardObject) => void; onLink: (object: BoardObject) => void; confirmedTable?: BoardObject; columnFields?: TableFieldState; rowFormulas: boolean; rowRelations: boolean; tableScope: string | null; tableViewContext: TableViewContext; gridExpansion?: TableEditorExpansion; saveTable: (id: string, text: string, expectedText: string | null, completion: PendingCompletion, fieldChange?: TableFieldChange) => boolean }) {
+function ObjectProperties({ object, members, selectionCount, canEdit, canReplicateContent, syncedCopy, openSyncedSource, syncedTableView, linkedCopyActions, color, update, setColor, remove, duplicate, arrangement, styleActions, mindMapFold, connectedShapeActions, lockControl, stickyTags, imageAlternative, frameParent, prototypeTarget, cardActions, onPresenterNote, onStageFrame, frameDiagramAction, frameExportActions, onEditCard, onOpenFormat, onOpenVideo, onChartGrid, onMindMapBranch, onReplaceImage, onLink, confirmedTable, columnFields, rowFormulas, rowRelations, tableScope, tableResizeAnchor, tableViewContext, gridExpansion, saveTable }: { object: BoardObject | undefined; members: Member[]; selectionCount: number; canEdit: boolean; canReplicateContent: boolean; syncedCopy?: boolean; openSyncedSource?: () => void; syncedTableView?: ReactNode; linkedCopyActions?: ReactNode; color: string; update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean; setColor: (color: string) => void; remove: () => void; duplicate: () => void; arrangement: ReactNode; styleActions?: ReactNode; mindMapFold?: ReactNode; connectedShapeActions?: ReactNode; lockControl?: ReactNode; stickyTags: ReactNode; imageAlternative?: ReactNode; frameParent: ReactNode; prototypeTarget: ReactNode; cardActions?: { canEditContent: boolean; addMirror: () => void; openSource?: () => void }; onPresenterNote: (frame: BoardObject, trigger: HTMLButtonElement) => void; onStageFrame?: (frame: BoardObject, trigger: HTMLButtonElement) => void; frameDiagramAction?: ReactNode; frameExportActions?: ReactNode; onEditCard: (card: BoardObject) => void; onOpenFormat: (object: BoardObject, trigger: HTMLButtonElement) => void; onOpenVideo: (object: BoardObject, trigger: HTMLButtonElement) => void; onChartGrid: (object: BoardObject, trigger: HTMLButtonElement) => void; onMindMapBranch: (nodeId: string, relation: MindMapRelation) => boolean; onReplaceImage: (object: BoardObject) => void; onLink: (object: BoardObject) => void; confirmedTable?: BoardObject; columnFields?: TableFieldState; rowFormulas: boolean; rowRelations: boolean; tableScope: string | null; tableResizeAnchor: (table: BoardObject, fields: TableFieldState) => TableTimelineResizeAnchor | undefined; tableViewContext: TableViewContext; gridExpansion?: TableEditorExpansion; saveTable: (id: string, text: string, expectedText: string | null, completion: PendingCompletion, fieldChange?: TableFieldChange) => boolean }) {
   const activeColor = (object?.type === 'text' ? object.textColor : object?.fill) ?? object?.color ?? color;
   const canChange = canEdit && !object?.locked;
   const canChangeContent = canChange && cardActions?.canEditContent !== false;
@@ -7208,6 +7224,7 @@ function ObjectProperties({ object, members, selectionCount, canEdit, canReplica
       canEdit={canChange && !syncedCopy && confirmedTable?.type === 'table'}
       canReplicateContent={canReplicateContent} expansion={gridExpansion} columnFields={columnFields} rowFormulas={rowFormulas} rowRelations={rowRelations}
       viewContext={syncedCopy ? undefined : { ...tableViewContext, objectId: object.id }}
+      readTimelineResizeAnchor={confirmedTable && !syncedCopy ? fields => tableResizeAnchor(confirmedTable, fields) : undefined}
       onSave={(text, expectedText, completion, fieldChange) => saveTable(object.id, text, expectedText, completion, fieldChange)}/>}
     {object?.type === 'table' && canEdit && <button type="button" className="button button-secondary" onClick={event => onChartGrid(object, event.currentTarget)}><Icon name="chart" size={15}/> Créer un graphique depuis la grille</button>}
     {object && format && <button type="button" className="button button-secondary" onClick={event => onOpenFormat(object, event.currentTarget)}><Icon name={format} size={15}/> {canChange ? `Modifier le ${formatLabel}` : `Lire le ${formatLabel}`}</button>}

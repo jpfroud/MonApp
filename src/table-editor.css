@@ -611,6 +611,36 @@
   border-end-end-radius: 0;
 }
 
+.table-timeline-bar[data-resizing] {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.table-timeline-resize {
+  position: absolute;
+  inset-block: -.35rem;
+  inline-size: min(.85rem, 50%);
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+
+.table-timeline-resize::before {
+  content: '';
+  position: absolute;
+  inset-block: .19rem;
+  inset-inline: 25%;
+  border-inline: 1px solid currentColor;
+  opacity: .8;
+}
+
+.table-timeline-resize[data-edge="start"] {
+  inset-inline-start: 0;
+}
+
+.table-timeline-resize[data-edge="end"] {
+  inset-inline-end: 0;
+}
+
 .table-timeline-unscheduled summary,
 .table-timeline-dependencies summary {
   cursor: pointer;
