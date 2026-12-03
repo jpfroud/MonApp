@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { activityAudienceSchema } from '../../server/activity-audience.mjs';
 import { activityAudienceRankingSchema, createActivityAudienceRanking } from '../../server/activity-audience-ranking.mjs';
+import { initializeGuestQuizProofBundles } from '../../server/activity-audience-proof-bundles.mjs';
 import { activitiesSchema, createActivities, migrateActivities } from '../../server/activities.mjs';
 import { organizationActivityAudienceSchema } from '../../server/organization-activity-audience.mjs';
 import { createPresentationQuizzes, createPresentationQuizTiming, migratePresentationQuizTiming, presentationQuizSchema } from '../../server/presentation-quiz.mjs';
@@ -45,7 +46,7 @@ function fixture(t) {
   }
   const quizTiming = createPresentationQuizTiming(db);
   let ranking = createActivityAudienceRanking(db, { quizTiming, now: () => time });
-  const activities = createActivities(db, requireBoard, transaction, quizTiming, ranking);
+  let activities = createActivities(db, requireBoard, transaction, quizTiming, ranking);
   const ordinaryActivities = createActivities(db, requireBoard, transaction, quizTiming);
   const quizzes = createPresentationQuizzes(db, {
     requireBoard, requireCurrentSession() {}, transaction, activities, quizTiming,
@@ -116,6 +117,11 @@ function fixture(t) {
     revoke: () => db.prepare('DELETE FROM board_activity_audiences WHERE id = ?').run(grantId),
     setTime(value, sqlite = value) { time = value; nativeTime = sqlite; },
     reloadRanking() { ranking = createActivityAudienceRanking(db, { quizTiming, now: () => time }); },
+    selectProofStorage(proofBundles) {
+      if (proofBundles) transaction(() => initializeGuestQuizProofBundles(db));
+      ranking = createActivityAudienceRanking(db, { quizTiming, now: () => time, proofBundles });
+      activities = createActivities(db, requireBoard, transaction, quizTiming, ranking);
+    },
   };
 }
 
@@ -197,11 +203,12 @@ test('native enrollment rejects T after a T−1 precheck and authorized consent 
   assert.equal(f.read(late).state, 'consent-locked');
 });
 
-test('expiry during freezing rolls back every score and leaves no publication key', t => {
+for (const proofBundles of [false, true]) test(`expiry during ${proofBundles ? 'bundle' : 'legacy'} freezing rolls back every score and leaves no publication key`, t => {
   const f = fixture(t);
+  f.selectProofStorage(proofBundles);
   const start = Date.now();
   const expiry = start + 60_000;
-  const first = f.open('first');
+  const first = f.open('first', proofBundles ? { speedBonus: true, durationSeconds: 30 } : {});
   f.invite(first, expiry);
   const guest = f.session();
   f.bind();
@@ -220,26 +227,27 @@ test('expiry during freezing rolls back every score and leaves no publication ke
   assert.equal(f.db.prepare('SELECT count(*) AS total FROM board_presentation_quiz_guest_scores').get().total, 0);
   assert.equal(f.db.prepare('SELECT publication_key FROM board_presentation_quiz_guest_cohorts').get().publication_key, null);
   assert.throws(() => f.read(guest), { status: 401 });
+  if (proofBundles) assert.equal(bundledProofs(f).length, 1);
 });
 
-async function interruptPublication(path, ownerRequest, afterCommit) {
+async function interruptPublication(path, ownerRequest, afterCommit, proofBundles) {
   const rankingModule = new URL('../../server/activity-audience-ranking.mjs', import.meta.url).href;
   const timingModule = new URL('../../server/presentation-quiz.mjs', import.meta.url).href;
   const source = `
     import { DatabaseSync } from 'node:sqlite';
     import { createActivityAudienceRanking } from ${JSON.stringify(rankingModule)};
     import { createPresentationQuizTiming } from ${JSON.stringify(timingModule)};
-    const [path, ownerRequest, afterCommit] = process.argv.slice(1);
+    const [path, ownerRequest, afterCommit, proofBundles] = process.argv.slice(1);
     const db = new DatabaseSync(path);
     db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;');
-    const ranking = createActivityAudienceRanking(db, { quizTiming: createPresentationQuizTiming(db) });
+    const ranking = createActivityAudienceRanking(db, { quizTiming: createPresentationQuizTiming(db), proofBundles: proofBundles === 'true' });
     db.exec('BEGIN IMMEDIATE');
     if (ranking.publish(JSON.parse(ownerRequest)).state !== 'published') throw new Error('Publication not staged');
     if (afterCommit === 'true') db.exec('COMMIT');
     process.stdout.write('ready');
     process.stdin.resume();
   `;
-  const child = spawn(process.execPath, ['--input-type=module', '--eval', source, path, JSON.stringify(ownerRequest), String(afterCommit)],
+  const child = spawn(process.execPath, ['--input-type=module', '--eval', source, path, JSON.stringify(ownerRequest), String(afterCommit), String(proofBundles)],
     { windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'] });
   const closed = once(child, 'close');
   try {
@@ -256,8 +264,9 @@ async function interruptPublication(path, ownerRequest, afterCommit) {
   }
 }
 
-for (const withBonus of [false, true]) test(`a process interruption respects the commit boundary of a ${withBonus ? 'mixed' : 'fixed'} ranking`, async t => {
+for (const [withBonus, proofBundles] of [[false, false], [true, false], [true, true]]) test(`a process interruption respects the commit boundary of a ${proofBundles ? 'bundled' : withBonus ? 'mixed' : 'fixed'} ranking`, async t => {
   const f = fixture(t);
+  f.selectProofStorage(proofBundles);
   const first = f.open('first');
   f.invite(first);
   const guest = f.session();
@@ -277,7 +286,7 @@ for (const withBonus of [false, true]) test(`a process interruption respects the
   for (const committed of [false, true]) {
     const path = join(dirname(privateCopy.path), committed ? 'committed.sqlite' : 'uncommitted.sqlite');
     f.db.prepare('VACUUM INTO ?').run(path);
-    await interruptPublication(path, f.request(), committed);
+    await interruptPublication(path, f.request(), committed, proofBundles);
     const reopened = new DatabaseSync(path);
     try {
       reopened.exec('PRAGMA foreign_keys = ON;');
@@ -288,6 +297,7 @@ for (const withBonus of [false, true]) test(`a process interruption respects the
       assert.equal(state, committed ? 'published' : 'joined');
       assert.deepEqual(entries?.map(row => [row.rank, row.points]), committed ? [[1, withBonus ? 1750 : 2000]] : undefined);
       assert.equal(reopened.prepare('SELECT count(*) AS total FROM board_presentation_quiz_guest_scores').get().total, Number(committed));
+      if (proofBundles) assert.equal(bundledProofs({ db: reopened }).length, Number(!committed));
     } finally { reopened.close(); }
   }
 });
@@ -482,4 +492,144 @@ test('revoking a cohort purges proofs before either branch of enrollment cascade
     assert.equal(count('board_activity_audience_sessions'), root === 'quiz run' ? 2 : 0);
     assert.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(), []);
   });
+});
+
+function bundledProofs(f) {
+  return f.db.prepare(`SELECT key AS activity, json_extract(value, '$[0]') AS version, json_extract(value, '$[1]') AS points
+    FROM board_presentation_quiz_guest_ballot_bundles CROSS JOIN jsonb_each(payload) ORDER BY key`).all()
+    .map(row => ({ ...row }));
+}
+
+function legacyProofCount(f) {
+  return f.db.prepare('SELECT count(*) AS total FROM board_presentation_quiz_guest_ballot_speed').get().total;
+}
+
+test('guest proof bundles move a pending legacy proof, import an old correction and never reconstruct missing evidence', t => {
+  const f = fixture(t);
+  const speed = f.open('first', { speedBonus: true, durationSeconds: 30 });
+  f.invite(speed);
+  const opened = f.request().grant.created_at;
+  f.bind();
+  const guest = f.session();
+  const unproven = f.session();
+  f.enroll(guest);
+  f.enroll(unproven);
+  f.answer(guest, speed, 2);
+  assert.equal(legacyProofCount(f), 1);
+
+  f.selectProofStorage(true);
+  assert.equal(legacyProofCount(f), 0);
+  assert.deepEqual(bundledProofs(f), [{ activity: speed, version: 1, points: 0 }]);
+  f.selectProofStorage(true);
+  assert.deepEqual(bundledProofs(f), [{ activity: speed, version: 1, points: 0 }]);
+
+  f.selectProofStorage(false);
+  f.setTime(opened + 15_000);
+  assert.equal(f.answer(guest, speed, 1, 1).activity.myResponse.version, 2);
+  f.answerWithoutRanking(unproven, speed, 1);
+  assert.equal(legacyProofCount(f), 1);
+  f.selectProofStorage(true);
+  assert.equal(legacyProofCount(f), 0);
+  assert.deepEqual(bundledProofs(f), [{ activity: speed, version: 2, points: 750 }]);
+  f.setTime(opened + 25_000);
+  assert.equal(f.answer(guest, speed, 1, 1).activity.myResponse.version, 2);
+  assert.equal(f.answer(unproven, speed, 1).activity.myResponse.version, 1);
+  assert.deepEqual(bundledProofs(f), [{ activity: speed, version: 2, points: 750 }]);
+
+  f.close(speed);
+  const fixed = f.open('second');
+  f.advance(fixed);
+  f.answer(guest, fixed, 1);
+  f.close(fixed);
+  f.memberPublish();
+  assert.throws(f.publish, { code: 'activity_audience_ranking_bonus_proof_missing' });
+  assert.equal(f.db.prepare('SELECT count(*) AS total FROM board_presentation_quiz_guest_scores').get().total, 0);
+  f.leave(unproven);
+  f.selectProofStorage(false);
+  assert.throws(f.publish, { code: 'activity_audience_ranking_bonus_proof_missing' });
+  f.selectProofStorage(true);
+  assert.equal(f.publish().state, 'published');
+  assert.deepEqual(bundledProofs(f), []);
+  assert.equal(legacyProofCount(f), 0);
+  const published = f.read(guest);
+  assert.deepEqual(published.entries.map(x => x.points), [1750]);
+  f.selectProofStorage(false);
+  assert.equal(f.publish().state, 'published');
+  assert.deepEqual(f.read(guest), published);
+  assert.deepEqual(bundledProofs(f), []);
+  f.selectProofStorage(true);
+  assert.deepEqual(f.read(guest), published);
+  assert.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(), []);
+});
+
+test('bundle safeguards reject oversized pairs, noninteger points and orphan entries and remove just the deleted ballot', t => {
+  const f = fixture(t);
+  f.selectProofStorage(true);
+  const timing = { speedBonus: true, durationSeconds: 30 };
+  const first = f.open('first', timing);
+  f.invite(first);
+  f.bind();
+  const guest = f.session();
+  f.enroll(guest);
+  f.answer(guest, first, 1);
+  f.close(first);
+  const second = f.open('second', timing);
+  f.advance(second);
+  f.answer(guest, second, 2);
+  assert.equal(bundledProofs(f).length, 2);
+
+  const bundle = 'board_presentation_quiz_guest_ballot_bundles';
+  const corrupt = f.db.prepare(`UPDATE ${bundle} SET payload = jsonb_set(payload, ?, jsonb(?))`);
+  assert.throws(() => corrupt.run(`$."${first}"`, '[1, 750.0]'), /Invalid guest quiz proof bundle/u);
+  assert.throws(() => corrupt.run('$."unrelated"', '[1, 750]'), /Invalid guest quiz proof bundle/u);
+  assert.throws(() => corrupt.run(`$."${first}"`, '[1, 750, 900]'), /Invalid guest quiz proof bundle/u);
+  assert.equal(bundledProofs(f).length, 2);
+
+  const p = guest().participant_id;
+  const ballot = 'board_activity_guest_responses';
+  assert.throws(() => f.db.prepare(`UPDATE ${ballot} SET activity_id = 'unrelated' WHERE activity_id = ? AND participant_id = ?`).run(first, p),
+    /Guest quiz proof bundle references this ballot/u);
+  f.db.prepare(`DELETE FROM ${ballot} WHERE activity_id = ? AND participant_id = ?`).run(first, p);
+  assert.deepEqual(bundledProofs(f), [{ activity: second, version: 1, points: 0 }]);
+  f.leave(guest);
+  assert.deepEqual(bundledProofs(f), []);
+  assert.equal(f.db.prepare(`SELECT count(*) AS total FROM ${ballot}`).get().total, 1);
+  assert.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(), []);
+});
+
+test('bundle migration aborts and preserves both layouts if a legacy proof disagrees at the same version', t => {
+  const f = fixture(t);
+  f.selectProofStorage(true);
+  const activity = f.open('first', { speedBonus: true, durationSeconds: 30 });
+  f.invite(activity);
+  f.bind();
+  const guest = f.session();
+  f.enroll(guest);
+  f.answer(guest, activity, 2);
+  f.db.prepare(`INSERT INTO board_presentation_quiz_guest_ballot_speed
+    (board_id, run_id, activity_id, participant_id, version, points) VALUES (?, ?, ?, ?, 1, 750)`)
+    .run(f.boardId, f.runId, activity, guest().participant_id);
+  assert.throws(() => f.selectProofStorage(true), /Conflicting proof for the same guest quiz ballot version/u);
+  assert.deepEqual(bundledProofs(f), [{ activity, version: 1, points: 0 }]);
+  assert.equal(legacyProofCount(f), 1);
+});
+for (const parent of ['invitation', 'cohort']) test(`retiring the ${parent} purges bundled proofs before cascading through enrollments`, t => {
+  const f = fixture(t);
+  f.selectProofStorage(true);
+  const activity = f.open('first', { speedBonus: true, durationSeconds: 30 });
+  f.invite(activity);
+  f.bind();
+  const guest = f.session();
+  f.enroll(guest);
+  f.answer(guest, activity, 1);
+  assert.equal(bundledProofs(f).length, 1);
+  f.db.exec(`CREATE TRIGGER assert_bundle_purge_first BEFORE DELETE ON board_presentation_quiz_guest_enrollments
+    WHEN EXISTS (SELECT 1 FROM board_presentation_quiz_guest_ballot_bundles
+      WHERE board_id = OLD.board_id AND run_id = OLD.run_id AND participant_id = OLD.participant_id)
+    BEGIN SELECT RAISE(ABORT, 'Expected proof purge before enrollment cascade'); END;`);
+  if (parent === 'invitation') f.revoke();
+  else f.db.prepare('DELETE FROM board_presentation_quiz_guest_cohorts WHERE board_id = ? AND run_id = ?').run(f.boardId, f.runId);
+  assert.deepEqual(bundledProofs(f), []);
+  assert.equal(f.db.prepare('SELECT count(*) AS total FROM board_activity_guest_responses').get().total, 1);
+  assert.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(), []);
 });

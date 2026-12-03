@@ -17,6 +17,7 @@ import { createPresentationQuizzes, createPresentationQuizTiming, migratePresent
 import { activityMaterializationsSchema, createActivityExportBudget, materializeActivity } from './activity-materialization.mjs';
 import { activityAudienceSchema, createActivityAudience } from './activity-audience.mjs';
 import { activityAudienceRankingSchema, createActivityAudienceRanking } from './activity-audience-ranking.mjs';
+import { initializeGuestQuizProofBundles } from './activity-audience-proof-bundles.mjs';
 import { createOrganizationActivityAudience, organizationActivityAudienceSchema } from './organization-activity-audience.mjs';
 import { attachmentPageOperations, attachmentPageReceiptLimits, attachmentPageReceiptSchema, attachmentPagesTooLarge } from './attachment-pages.mjs';
 import { attachmentTranscriptSchema, createAttachmentTranscripts } from './attachment-transcripts.mjs';
@@ -304,7 +305,7 @@ const commentSummary = ({ id, board_id, object_id, parent_id, user_id, author_na
 });
 
 export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Date.now } = {}, deletedObjectOptions, {
-  visitorLinksEnabled = false, activityAudienceEnabled = false, audienceQuizRankingEnabled = false, directoryScope = null,
+  visitorLinksEnabled = false, activityAudienceEnabled = false, audienceQuizRankingEnabled = false, audienceQuizProofBundles = false, directoryScope = null,
   versionEmbedsOrigin = null, liveBoardEmbedsOrigin = null, discoveryScheduleNow, keywordPlanner,
   batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow, boardNoteGrantsEnabled = false,
   organizationSsoProfile, organizationSsoNow, allowOrganizationSsoPolicySlice = false,
@@ -371,7 +372,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     migrateActivities(db);
     db.exec(activityAudienceSchema + connectorStepReceiptSchema + presentationQuizSchema + organizationActivityAudienceSchema);
     transaction(() => migratePresentationQuizTiming(db));
-    if (audienceQuizRankingEnabled) transaction(() => db.exec(activityAudienceRankingSchema));
+    if (audienceQuizRankingEnabled) transaction(() => {
+      db.exec(activityAudienceRankingSchema);
+      if (audienceQuizProofBundles) initializeGuestQuizProofBundles(db);
+    });
     librarySearch = createLibrarySearch(db, transaction, { ssoScoped: Boolean(ssoRegistry) });
     librarySearch.initialize();
     importStaging = createBoardBatchImportStaging(db, batchImportStageOptions);
@@ -1860,7 +1864,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const roomChat = createRoomChat(db, { requireBoard: requireBoardWithSso, canComment, transaction });
   const quizTiming = createPresentationQuizTiming(db);
-  const audienceRanking = audienceQuizRankingEnabled ? createActivityAudienceRanking(db, { quizTiming }) : undefined;
+  const audienceRanking = audienceQuizRankingEnabled
+    ? createActivityAudienceRanking(db, { quizTiming, proofBundles: audienceQuizProofBundles }) : undefined;
   const activities = createActivities(db, requireBoardWithSso, activityTransaction, quizTiming, audienceRanking);
   const organizationActivityAudience = createOrganizationActivityAudience(db, {
     enabled: activityAudienceEnabled, transaction, requireOrganizationOwner: requireOrganizationOwnerWithSso,

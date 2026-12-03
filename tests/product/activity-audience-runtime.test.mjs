@@ -334,10 +334,11 @@ test('a guest quiz ranking is published separately and stays bound to its invita
   await expectStatus(send(rankingPath, winner), 401, 'activity_audience_unavailable');
 });
 
-test('a guest bonus correction with the ranking disabled preserves the ballot and blocks publication on return', { timeout: 25_000 }, async t => {
+for (const proofBundles of [false, true]) test(`a guest bonus correction with the ranking disabled preserves the ballot and blocks ${proofBundles ? 'bundled' : 'legacy'} publication on return`, { timeout: 25_000 }, async t => {
   const database = await temporaryDatabase();
   const start = enabled => withAudienceEnvironment({ MONAPP_ACTIVITY_AUDIENCE: '1', MONAPP_PUBLIC_ORIGIN: origin,
-    ...(enabled && { MONAPP_AUDIENCE_QUIZ_RANKING: '1' }) },
+    ...(enabled && { MONAPP_AUDIENCE_QUIZ_RANKING: '1',
+      ...(proofBundles && { MONAPP_EXPERIMENT_GUEST_QUIZ_PROOF_BUNDLES: '1' }) }) },
   () => startServer(database.path, { secureCookies: true, staticDir: null }));
   let app = await start(true);
   let socket;

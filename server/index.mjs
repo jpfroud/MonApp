@@ -293,6 +293,10 @@ export function createMonAppServer({
   const liveBoardEmbedsOrigin = liveBoardEmbedOrigin(env, secureCookies);
   const audienceEnabled = env.MONAPP_ACTIVITY_AUDIENCE === '1';
   const audienceQuizRankingEnabled = env.MONAPP_AUDIENCE_QUIZ_RANKING === '1';
+  const audienceQuizProofBundles = env.MONAPP_EXPERIMENT_GUEST_QUIZ_PROOF_BUNDLES === '1';
+  if (audienceQuizProofBundles && !audienceQuizRankingEnabled) {
+    throw new Error('MONAPP_EXPERIMENT_GUEST_QUIZ_PROOF_BUNDLES requires MONAPP_AUDIENCE_QUIZ_RANKING');
+  }
   if (audienceQuizRankingEnabled && !audienceEnabled) {
     throw new Error('MONAPP_AUDIENCE_QUIZ_RANKING requires MONAPP_ACTIVITY_AUDIENCE');
   }
@@ -303,7 +307,7 @@ export function createMonAppServer({
   const directoryScope = scimConfig && { id: scimConfig.id, organizationId: scimConfig.organizationId, oidcIssuer: scimConfig.oidcIssuer };
   const keywordExecutor = createNoteKeywordExecutor();
   const store = createStore(dbPath, versionOptions, archiveOptions, deletedObjectOptions, {
-    visitorLinksEnabled: visitorOrigin !== null, activityAudienceEnabled: audienceEnabled, audienceQuizRankingEnabled,
+    visitorLinksEnabled: visitorOrigin !== null, activityAudienceEnabled: audienceEnabled, audienceQuizRankingEnabled, audienceQuizProofBundles,
     directoryScope, versionEmbedsOrigin, liveBoardEmbedsOrigin,
     discoveryScheduleNow: discoveryScheduleOptions?.now, discoveryScanExecutor: discoveryScheduleOptions?.executor, keywordPlanner: keywordExecutor,
     batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow, boardNoteGrantsEnabled: Boolean(allowsBoardNoteGrants),
