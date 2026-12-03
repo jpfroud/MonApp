@@ -3266,8 +3266,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
       function commit(operation: BoardOperation, revision: number, fields?: TableFieldState) {
         if (revision > state.revision) {
+          const objectId = operationObjectId(operation);
           const watch = tableFieldWatch.current;
-          if (watch?.objectId === operationObjectId(operation)) {
+          if (watch?.objectId === objectId) {
             watch.revision = revision;
             if (fields) {
               watch.applied = true;
@@ -3280,17 +3281,25 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               reloadTableFields(value => value + 1);
             }
           }
-          if (operation.kind !== 'update') {
-            const objectId = operationObjectId(operation);
+          if (prototypeReading.current) {
             const object = operation.kind === 'create' ? operation.object : state.objects.get(objectId);
-            if (prototypeReading.current && (object?.type === 'frame' || object?.prototypeControl === 'checkbox')) {
-              const current = prototypeProjection.current;
-              const incarnations = new Map(current.incarnations);
-              if (operation.kind === 'create') incarnations.set(objectId, revision);
-              else incarnations.delete(objectId);
-              prototypeProjection.current = { ...current, incarnations };
+            const interactive = object?.type === 'frame' || object?.prototypeControl === 'checkbox' || object?.prototypeTargetId != null;
+            const linkPresenceChanged = operation.kind === 'update' && Object.hasOwn(operation.patch, 'prototypeTargetId')
+              && Boolean(object?.prototypeTargetId) !== Boolean(operation.patch.prototypeTargetId);
+            if (interactive || linkPresenceChanged) {
               prototypePublicationPending.current = true;
+              if (operation.kind !== 'update' || linkPresenceChanged) {
+                const current = prototypeProjection.current;
+                const incarnations = new Map(current.incarnations);
+                if (operation.kind === 'create' || (operation.kind === 'update' && operation.patch.prototypeTargetId != null)) {
+                  incarnations.set(objectId, revision);
+                }
+                else incarnations.delete(objectId);
+                prototypeProjection.current = { ...current, incarnations };
+              }
             }
+          }
+          if (operation.kind !== 'update') {
             if (activeDiagram.current?.frameId === objectId) closeDiagram();
             if (documentEditIdentity.current?.id === objectId) documentEditIdentity.current = { id: objectId, incarnation: {} };
             retireSyncedObject(objectId);

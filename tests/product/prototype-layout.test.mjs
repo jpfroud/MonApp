@@ -76,11 +76,12 @@ test('hotspots use bounded literal names and skip unavailable targets or blank f
   ]);
 });
 
-test('hotspot cap keeps the first one hundred valid links in board order', () => {
+test('hotspot cap retains the topmost one hundred valid links in canvas order', () => {
   const links = Array.from({ length: 112 }, (_, index) => ({ ...hotspot, id: `link-${index}`, frameParentId: first.id }));
+  const top = { ...links[0], layer: 3 };
   const invalid = { ...hotspot, id: 'invalid', prototypeTargetId: 'missing' };
-  const actual = prototypeInteractions([first, invalid, last, ...links], first.id);
-  assert.deepEqual(actual.map(({ id }) => id), links.slice(0, 100).map(({ id }) => id));
+  const actual = prototypeInteractions([first, invalid, last, top, ...links.slice(1)], first.id);
+  assert.deepEqual(actual.map(({ id }) => id), [...links.slice(-99).map(({ id }) => id), top.id]);
 });
 
 test('overlapping hotspots match the canvas layer order while ties keep board order', () => {
@@ -104,18 +105,19 @@ test('checkboxes and navigation share screen clipping, visibility, layer order a
   assert.deepEqual(prototypeInteractions(clipped, first.id), []);
   const batch = Array.from({ length: 105 }, (_, index) => ({ ...(index % 2 ? link : check), id: `interaction-${index}`, layer: 0 }));
   assert.deepEqual(prototypeInteractions([first, nested, last, hidden, invalid, ...batch], nested.id)
-    .map(({ id }) => id), batch.slice(0, 100).map(({ id }) => id));
+    .map(({ id }) => id), batch.slice(-100).map(({ id }) => id));
 });
 
 test('a pending raster exposes only current matching incarnations and overlap order', () => {
   const lower = { kind: 'checkbox', id: 'lower', label: 'Case', incarnation: 4, left: 0, top: 0, width: 20, height: 20 };
-  const upper = { kind: 'link', id: 'upper', label: 'Continuer', targetId: 'target', left: 10, top: 10, width: 20, height: 20 };
+  const upper = { kind: 'link', id: 'upper', label: 'Continuer', targetId: 'target', incarnation: 6, left: 10, top: 10, width: 20, height: 20 };
   const separate = { ...lower, id: 'detached', left: 50, top: 50 };
   const rendered = [lower, upper, separate];
   assert.deepEqual(currentPrototypeInteractions(rendered, [...rendered]), rendered);
   for (const current of [
     [upper, lower, separate],
     [{ ...lower, incarnation: 7 }, upper, separate],
+    [lower, { ...upper, incarnation: 7 }, separate],
     [lower, { ...upper, left: 11 }, separate],
     [lower, { ...upper, targetId: 'other' }, separate],
     [lower, separate],

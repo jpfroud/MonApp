@@ -104,6 +104,8 @@
   pointer-events: none;
 }
 
+.prototype-player__image-pending { visibility: hidden; }
+
 .prototype-player__hotspot {
   position: absolute;
   min-inline-size: 0;

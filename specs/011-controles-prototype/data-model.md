@@ -22,11 +22,11 @@ Les tâches désignent la cible projetée par `PrototypeInteraction`, le rendu c
 
 | Entité | Contenu et limite |
 |---|---|
-| Interaction projetée | `kind` distingue le bouton de navigation de la case. Les deux portent `id`, `label`, `left`, `top`, `width` et `height`. La géométrie est exprimée en pourcentage du cadre courant. Le bouton porte `targetId`, correspondant à un cadre encore visible dans la scène autorisée. La case porte une `incarnation` observée. La valeur cochée provient uniquement de l’ouverture. |
-| Travail de rendu | `job` identifie la scène d’un bitmap. Le cadre, sa visite, son incarnation et ses bornes délimitent la durée d’emploi du bitmap. Seules ses zones dont le libellé, la géométrie, l’incarnation et l’ordre de recouvrement correspondent à la projection courante restent activables pendant une mise à jour. |
+| Interaction projetée | `kind` distingue le bouton de navigation de la case. Les deux portent `id`, `label`, `left`, `top`, `width`, `height` et l’`incarnation` observée. La géométrie est exprimée en pourcentage du cadre courant. Le bouton porte `targetId`, correspondant à un cadre encore visible dans la scène autorisée. La valeur cochée provient uniquement de l’ouverture. |
+| Travail de rendu | `job` identifie la scène d’un bitmap. Le cadre, sa visite, son incarnation et ses bornes délimitent la durée d’emploi du bitmap. Les zones d’une nouvelle image deviennent activables après le chargement et le décodage de l’élément qui l’affiche. Pendant une mise à jour, les zones du bitmap encore visible restent activables si leur libellé, leur géométrie, leur incarnation et leur ordre de recouvrement correspondent à la projection courante. |
 | Ouverture du lecteur | Identité locale délimitée par le tableau, le compte et l’ouverture du dialogue. `history` contient la pile d’écrans et `checked` les cases cochées par incarnation. L’ouverture ne contient pas de commandes d’édition du tableau. |
 
-Les deux types d’interaction se partagent la limite de 100 interactions de l’écran, avec le cadrage et l’ordre de couche actuels. Le focus signale la zone active sans relever sa couche au pointeur. Les contrôles du bitmap admissible sont comparés à la scène courante. Un marqueur invalide reçu dans un instantané ne déclenche aucun contrôle. [Géométrie](../../src/prototype-layout.ts#L62) · [File de rendu](../../src/PrototypePlayer.tsx#L30)
+Les deux types d’interaction se partagent la limite de 100 interactions de l’écran. La limite conserve les zones peintes au-dessus et suit l’ordre du tableau à couche égale. Le focus signale la zone active sans relever sa couche au pointeur. Un marqueur invalide reçu dans un instantané ne déclenche aucun contrôle. [Géométrie](../../src/prototype-layout.ts#L62) · [File de rendu](../../src/PrototypePlayer.tsx#L30)
 
 ### Transitions de lecture
 
@@ -35,9 +35,10 @@ Les deux types d’interaction se partagent la limite de 100 interactions de l�
 | Nouvelle ouverture, fermeture puis ouverture ou rechargement | Toutes les cases commencent décochées. Le lien, s’il existe, fixe uniquement l’écran de départ. |
 | Activation de la case présentée | Bascule locale de la case. Le focus reste sur le contrôle et le cadre courant ne change pas. |
 | Changement de cadre ou retour dans l’historique de lecture | Les cases de l’ouverture conservent leurs valeurs malgré la disparition temporaire de l’écran. |
-| Mise à jour confirmée du libellé, du placement ou du style | L’incarnation reste la même et l’état demeure attaché à l’objet. La géométrie active suit le prochain rendu valable. |
+| Mise à jour confirmée du libellé, du placement, du lien ou du style | L’incarnation reste la même et l’état demeure attaché à l’objet. Le lecteur invalide les zones périmées dès la publication de la révision confirmée, même si le rafraîchissement du canevas attend. |
 | Suppression confirmée, même suivie d’une recréation dans le lot | L’ancienne incarnation et son état local cessent d’exister. Une recréation, même avec le même identifiant, commence décochée. Les suppressions et créations ordonnées déjà reçues suffisent à indexer cette identité locale sans enrichir le transport. |
 | **Recommencer le prototype** | Vide les choix et la pile d’écrans. Revient au cadre de départ de l’ouverture. |
+| Copie du lien en cours puis changement de cadre | Le bouton reste indisponible jusqu’à la fin de la copie. Le résultat de cette copie appartient à la visite qui l’a demandée. |
 | Perte de droits constatée ou démontage du lecteur | Libère les états, interactions et URL de raster. Un travail qui se termine après démontage n’a plus de projection valide. |
 
 ## Contrats de transport et de compatibilité

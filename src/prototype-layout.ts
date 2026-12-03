@@ -103,9 +103,9 @@ export function prototypeInteractions(objects: readonly BoardObject[], frameId: 
     if (width <= 0 || height <= 0) continue;
     interactions.push({ ...action, id: object.id, label, left, top, width, height });
     layers.set(object.id, object.layer ?? 0);
-    if (interactions.length === hotspotLimit) break;
   }
-  return interactions.sort((first, second) => (layers.get(first.id) ?? 0) - (layers.get(second.id) ?? 0));
+  // Keep the controls painted on top, including ties drawn later in board order.
+  return interactions.sort((first, second) => (layers.get(first.id) ?? 0) - (layers.get(second.id) ?? 0)).slice(-hotspotLimit);
 }
 
 function sameInteraction(first: PrototypeSceneInteraction, second: PrototypeSceneInteraction) {

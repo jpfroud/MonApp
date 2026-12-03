@@ -13,7 +13,7 @@ type Navigation = { id?: string; history: string[]; visit: number };
 type RenderJob = { viewport: string; objects: BoardObject[]; frame: BoardObject; renderPage: RenderPage; interactions: PrototypeSceneInteraction[] };
 type Preview = { viewport: string; url: string; width: number; height: number; interactions: PrototypeSceneInteraction[] };
 type RenderQueue = { viewport: string | null; timer: number | null; requested: RenderJob | null;
-  drawing: RenderJob | null; rendered: RenderJob | null; preview: Preview | null };
+  drawing: RenderJob | null; candidate: { image: Preview; source: RenderJob; decoding: boolean } | null; rendered: RenderJob | null; preview: Preview | null };
 type ShareState = { key: string; status: 'pending' | 'copied' | 'failed' };
 
 const historyLimit = 128;
@@ -27,21 +27,33 @@ function releasePreview(queue: RenderQueue) {
   queue.preview = null;
 }
 
+function releaseCandidate(queue: RenderQueue) {
+  if (!queue.candidate) return;
+  URL.revokeObjectURL(queue.candidate.image.url);
+  queue.candidate = null;
+}
+
+function scheduleRender(queue: RenderQueue, start: () => void) {
+  if (queue.requested && !queue.drawing && !queue.candidate && queue.timer === null) {
+    queue.timer = window.setTimeout(start, renderDelay);
+  }
+}
+
 function validRaster(image: Blob, width: number, height: number) {
   return (image.type === 'image/jpeg' || image.type === 'image/png') && image.size > 0 && image.size <= bytesLimit
     && [width, height].every(size => Number.isInteger(size) && size > 0 && size <= rasterLimit);
 }
 
 function usePrototypePreview(job: RenderJob | null, sameRaster: SameRaster) {
-  const queue = useRef<RenderQueue>({ viewport: null, timer: null, requested: null, drawing: null, rendered: null, preview: null });
-  const [preview, setPreview] = useState<Preview | null>(null);
+  const queue = useRef<RenderQueue>({ viewport: null, timer: null, requested: null, drawing: null, candidate: null, rendered: null, preview: null });
+  const [rasters, setRasters] = useState<{ preview: Preview | null; candidate: Preview | null }>({ preview: null, candidate: null });
   const [failed, setFailed] = useState<string | null>(null);
 
   const renderLatest = useCallback(async function renderLatest(): Promise<void> {
     const state = queue.current;
     state.timer = null;
     const source = state.requested;
-    if (!source || state.drawing) return;
+    if (!source || state.drawing || state.candidate) return;
     state.requested = null;
     state.drawing = source;
     try {
@@ -50,18 +62,14 @@ function usePrototypePreview(job: RenderJob | null, sameRaster: SameRaster) {
       if (state.viewport !== source.viewport) return;
       if (!validRaster(image, width, height)) throw new Error('Invalid prototype raster');
       const url = URL.createObjectURL(image);
-      releasePreview(state);
-      state.preview = { viewport: source.viewport, url, width, height, interactions: source.interactions };
-      state.rendered = source;
-      setPreview(state.preview);
-      setFailed(null);
+      const candidate = { viewport: source.viewport, url, width, height, interactions: source.interactions };
+      state.candidate = { image: candidate, source, decoding: false };
+      setRasters({ preview: state.preview, candidate });
     } catch {
       if (state.viewport === source.viewport) setFailed(source.viewport);
     } finally {
       state.drawing = null;
-      if (state.requested && state.timer === null) {
-        state.timer = window.setTimeout(() => void renderLatest(), renderDelay);
-      }
+      scheduleRender(state, () => void renderLatest());
     }
   }, []);
 
@@ -70,17 +78,20 @@ function usePrototypePreview(job: RenderJob | null, sameRaster: SameRaster) {
     const viewport = job?.viewport ?? null;
     if (state.viewport !== viewport) {
       releasePreview(state);
+      releaseCandidate(state);
       state.rendered = null;
       state.requested = null;
       state.viewport = viewport;
+      setRasters({ preview: null, candidate: null });
+      setFailed(null);
     }
     if (!job) return;
-    const reference = state.requested ?? state.drawing ?? state.rendered;
+    const reference = state.requested ?? state.drawing ?? state.candidate?.source ?? state.rendered;
     if (reference?.viewport === viewport && samePrototypeInteractions(reference.interactions, job.interactions)
       && sameRaster(reference.objects, job.objects, job.frame)) return;
     state.requested = job;
     // Keep an already scheduled render: a continuous stream of edits must not reset its deadline.
-    if (!state.drawing && state.timer === null) state.timer = window.setTimeout(() => void renderLatest(), renderDelay);
+    scheduleRender(state, () => void renderLatest());
   }, [job, renderLatest, sameRaster]);
 
   useLayoutEffect(() => {
@@ -92,11 +103,40 @@ function usePrototypePreview(job: RenderJob | null, sameRaster: SameRaster) {
       state.requested = null;
       state.rendered = null;
       releasePreview(state);
+      releaseCandidate(state);
     };
   }, []);
 
-  return { preview: preview?.viewport === job?.viewport ? preview : null,
-    failed: !!job && failed === job.viewport, clearError: () => setFailed(null) };
+  function settleCandidate(candidate: Preview, decoded: boolean) {
+    const state = queue.current;
+    if (state.candidate?.image !== candidate || state.viewport !== candidate.viewport) return;
+    if (decoded) {
+      releasePreview(state);
+      state.preview = candidate;
+      state.rendered = state.candidate.source;
+      state.candidate = null;
+      setFailed(null);
+    } else {
+      releaseCandidate(state);
+      setFailed(candidate.viewport);
+    }
+    setRasters({ preview: state.preview, candidate: null });
+    scheduleRender(state, () => void renderLatest());
+  }
+
+  return {
+    preview: rasters.preview?.viewport === job?.viewport ? rasters.preview : null,
+    candidate: rasters.candidate?.viewport === job?.viewport ? rasters.candidate : null,
+    prepare(candidate: Preview, image: HTMLImageElement) {
+      const pending = queue.current.candidate;
+      if (pending?.image !== candidate || pending.decoding) return;
+      pending.decoding = true;
+      void image.decode().then(() => settleCandidate(candidate, true), () => settleCandidate(candidate, false));
+    },
+    discard: (candidate: Preview) => settleCandidate(candidate, false),
+    failed: !!job && failed === job.viewport,
+    clearError: () => setFailed(null),
+  };
 }
 
 function frameLabel(frame: BoardObject, index: number) {
@@ -116,11 +156,12 @@ export default function PrototypePlayer({ objects, initialFrameId, incarnations,
   const renderKey = frame ? `${navigation.visit}:${attempt}:${frame.id}` : null;
   const viewport = frame ? `${renderKey}:${incarnations.get(frame.id) ?? 0}:${frame.x}:${frame.y}:${frame.w}:${frame.h}` : null;
   const projected = useMemo(() => frame ? prototypeInteractions(objects, frame.id).map(item =>
-    item.kind === 'checkbox' ? { ...item, incarnation: incarnations.get(item.id) ?? 0 } : item) : [],
+    ({ ...item, incarnation: incarnations.get(item.id) ?? 0 })) : [],
   [objects, frame?.id, incarnations]);
   const job = useMemo(() => frame && viewport ? { viewport, objects, frame, renderPage, interactions: projected } : null,
     [objects, frame, viewport, renderPage, projected]);
-  const { preview, failed, clearError } = usePrototypePreview(job, sameRaster);
+  const { preview, candidate, prepare, discard, failed, clearError } = usePrototypePreview(job, sameRaster);
+  const raster = preview ?? candidate;
   const interactions = useMemo(() => preview ? currentPrototypeInteractions(preview.interactions, projected) : [], [preview, projected]);
   const previous = navigation.history.filter(id => screens.has(id));
   const next = selected && frames[selected.index + 1];
@@ -134,7 +175,6 @@ export default function PrototypePlayer({ objects, initialFrameId, incarnations,
   useLayoutEffect(() => {
     if (focusScreen.current && heading.current) heading.current.focus({ preventScroll: true });
     focusScreen.current = false;
-    return () => { shareInFlight.current = null; };
   }, [renderKey]);
 
   useLayoutEffect(() => {
@@ -229,7 +269,7 @@ export default function PrototypePlayer({ objects, initialFrameId, incarnations,
         <button type="button" className="button button-secondary" onClick={restart}
           disabled={!previous.length && start?.id === selected.frame.id && !checked.size}>Recommencer le prototype</button>
         <button type="button" className="button button-primary" disabled={!next} onClick={() => next && open(next.id, true)}>Écran suivant</button>
-        {onShare && <button type="button" className="button button-secondary" disabled={shareStatus === 'pending'} onClick={() => void share()}>Copier le lien de cet écran</button>}
+        {onShare && <button type="button" className="button button-secondary" disabled={shareState?.status === 'pending'} onClick={() => void share()}>Copier le lien de cet écran</button>}
       </div>
     </div>
     {shareStatus === 'copied' && <p className="prototype-player__status" role="status">Lien copié.</p>}
@@ -238,8 +278,13 @@ export default function PrototypePlayer({ objects, initialFrameId, incarnations,
     <section className="prototype-player__view" aria-labelledby={screenName}>
       <h3 id={screenName} ref={heading} tabIndex={-1}>{selected.name}</h3>
       <div className="prototype-player__tray">
-        {preview ? <div className="prototype-player__screen" style={{ '--prototype-ratio': preview.width / preview.height } as CSSProperties}>
-          <img src={preview.url} alt={`Aperçu de l’écran ${selected.name}`} width={preview.width} height={preview.height} draggable={false}/>
+        {raster && <div className="prototype-player__screen" style={{ '--prototype-ratio': raster.width / raster.height } as CSSProperties}>
+          {[preview, candidate].map(image => image && <img key={image.url} src={image.url}
+            className={image === candidate ? 'prototype-player__image-pending' : undefined}
+            aria-hidden={image === candidate || undefined} alt={image === candidate ? '' : `Aperçu de l’écran ${selected.name}`}
+            width={image.width} height={image.height} draggable={false}
+            onLoad={image === candidate ? event => prepare(image, event.currentTarget) : undefined}
+            onError={image === candidate ? () => discard(image) : undefined}/>)}
           {interactions.map(item => {
             const style = { left: `${item.left}%`, top: `${item.top}%`, width: `${item.width}%`, height: `${item.height}%` };
             return item.kind === 'link'
@@ -249,7 +294,8 @@ export default function PrototypePlayer({ objects, initialFrameId, incarnations,
                 {checkboxInput(item)}<span className="prototype-player__checkmark" aria-hidden="true"/>
               </label>;
           })}
-        </div> : !failed && <p className="prototype-player__loading" role="status">Chargement de l’écran…</p>}
+        </div>}
+        {!preview && !failed && <p className="prototype-player__loading" role="status">Chargement de l’écran…</p>}
         {failed && <div className="prototype-player__failure">
           <p role="alert">L’aperçu de cet écran est indisponible.</p>
           <button type="button" className="button button-secondary" onClick={() => { clearError(); setAttempt(value => value + 1); }}>Réessayer le rendu</button>
