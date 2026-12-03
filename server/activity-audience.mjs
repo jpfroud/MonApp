@@ -134,10 +134,10 @@ export function createActivityAudience(db, { transaction, requireBoard, organiza
     return active;
   }
 
-  const rankingCapability = ranking ? { quizRankingEnabled: true } : {};
+  const rankingCapability = active => ranking?.enabledFor(active) ? { quizRankingEnabled: true } : {};
   function guestResult(sessionRow, result, time) {
     return { scope: sessionRow.scope, expiresAt: expiresAt(sessionRow), expiresInMs: sessionRow.expires_at - time,
-      activity: result.activity, ...rankingCapability };
+      activity: result.activity, ...rankingCapability(sessionRow) };
   }
 
   return {
@@ -231,7 +231,7 @@ export function createActivityAudience(db, { transaction, requireBoard, organiza
         const previous = session(previousSessionHash, time);
         if (previous?.id === audience.id) {
           const { activity } = activities.readAudience(audience.board_id, audience.activity_id, previous.participant_id);
-          return { scope: previous.scope, maxAgeSeconds, activity, ...rankingCapability };
+          return { scope: previous.scope, maxAgeSeconds, activity, ...rankingCapability(audience) };
         }
         if (maxAgeSeconds < 1 || !activities.audienceOpen(audience.board_id, audience.activity_id)) throw notAvailable();
         if (statement.countSeats.get(audience.id).total >= audienceSessionLimit) throw atCapacity();
@@ -246,7 +246,7 @@ export function createActivityAudience(db, { transaction, requireBoard, organiza
         if (replacesSeat) statement.deleteSession.run(previousSessionHash);
         statement.insertSession.run(audienceSessionHash(token), audience.id, scope, participantId);
         const { activity } = activities.readAudience(audience.board_id, audience.activity_id, participantId);
-        return { scope, token, maxAgeSeconds, activity, ...rankingCapability };
+        return { scope, token, maxAgeSeconds, activity, ...rankingCapability(audience) };
       });
     },
     read(sessionHash, scope, ifNoneMatch) {

@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Form
 import { ActivityResults, OpenActivity, StartActivity, activityResponseExpired, observeActivityDeadline,
   type Activity, type ActivityCommand, type QuizRoundOptions, type StartActivityCommand } from './Activities';
 import { getApiError, type BoardObject } from './model';
+import ActivityAudienceControls from './ActivityAudienceControls';
 import './workshop.css';
 
 interface Score { rank: number; pseudonym: string; points: number }
@@ -30,6 +31,7 @@ export interface PresentationQuizProps {
   moderator: boolean;
   audienceRankingEnabled?: boolean;
   canPublishAudienceRanking?: boolean;
+  audienceOrganization?: boolean;
   frames: BoardObject[];
 }
 
@@ -269,7 +271,7 @@ function Configure({ frames, busy, save, cancel }: { frames: BoardObject[]; busy
 }
 
 export default function PresentationQuiz({ boardId, accountId, presentationId, frameId, step, frames, moderator,
-  audienceRankingEnabled, canPublishAudienceRanking }: PresentationQuizProps) {
+  audienceRankingEnabled, canPublishAudienceRanking, audienceOrganization = false }: PresentationQuizProps) {
   const query = new URLSearchParams({ presentation: presentationId, frame: frameId, step: String(step) });
   const api = `/api/boards/${encodeURIComponent(boardId)}`;
   const path = `${api}/presentation-quiz?${query}`;
@@ -463,9 +465,13 @@ export default function PresentationQuiz({ boardId, accountId, presentationId, f
         {moderator && <button type="button" className="button button-primary" disabled={busy || run.closed !== run.total}
           onClick={() => void mutate({ action: 'publish', id: run.id })}>Publier le classement</button>}
       </>}
-      {canShowAudienceRanking && <AudienceRankingControls key={JSON.stringify([accountId, audiencePath, run.id])}
-        path={audiencePath} accountId={accountId} runId={run.id}
-        accepting={frame.kind === 'round' && frame.status === 'open'} atFinal={frame.kind === 'results'} memberBusy={busy}/>}
+      {canShowAudienceRanking && <>
+        <ActivityAudienceControls boardId={boardId} accountId={accountId} organization={audienceOrganization}
+          activeActivityId={frame.kind === 'round' && frame.status === 'open' ? frame.activity.id : null}/>
+        <AudienceRankingControls key={JSON.stringify([accountId, audiencePath, run.id])}
+          path={audiencePath} accountId={accountId} runId={run.id}
+          accepting={frame.kind === 'round' && frame.status === 'open'} atFinal={frame.kind === 'results'} memberBusy={busy}/>
+      </>}
       {scores && <section aria-label="Résultats affichés">
         {scores.mine && <p className="presentation-quiz-own"><strong>Votre résultat</strong> {scores.mine.pseudonym}, rang {scores.mine.rank}, {numberFormat.format(scores.mine.points)} points.</p>}
         {scores.entries.length ? <table className="presentation-quiz-results">

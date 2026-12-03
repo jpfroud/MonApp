@@ -119,8 +119,9 @@ test('a guest quiz ranking is published separately and stays bound to its invita
     MONAPP_PUBLIC_ORIGIN: origin }, () => startServer(database.path, { secureCookies: true, staticDir: null }));
   let app = await start();
   let socket;
+  let editorSocket;
   t.after(async () => {
-    try { await socket?.close(); await app.close(); }
+    try { await editorSocket?.close(); await socket?.close(); await app.close(); }
     finally { await database.close(); }
   });
   const send = (path, options) => call(app.url, path, options);
@@ -144,6 +145,8 @@ test('a guest quiz ranking is published separately and stays bound to its invita
   assert.equal(metadata.data.audienceQuizRanking, true);
 
   socket = connectBoard(app.url, boardId, owner.cookie, [['presentationVeil', '1']], { Host: host, Origin: origin });
+  const liveMessages = [];
+  socket.socket.on('message', data => liveMessages.push(data.toString()));
   await socket.open;
   const { draftScope, audienceQuizRanking } = await socket.next(message => message.type === 'snapshot');
   assert.equal(audienceQuizRanking, true);
@@ -169,18 +172,22 @@ test('a guest quiz ranking is published separately and stays bound to its invita
   await memberQuiz({ action: 'create', frames: [first.id, second.id], finalFrame: final.id });
   await memberQuiz({ action: 'open', activity: firstQuiz });
   const { data: issued } = await expectStatus(post(`${path}/activities/audience`, { activityId: firstQuiz.id, lifetimeMinutes: 15 }, owner), 201);
+  const ordinary = await guest(false);
   const bind = { action: 'bind', invitationId: issued.audience.id };
   await expectStatus(pilot(bind, anotherSession), 403, 'presentation_quiz_audience_host_required');
   assert.equal((await expectStatus(pilot(), 200)).data.canBind, true);
   assert.equal((await expectStatus(pilot(bind), 200)).data.state, 'bound');
   assert.equal((await expectStatus(pilot(bind), 200)).data.state, 'bound');
+  assert.equal((await expectStatus(send(roundPath, ordinary), 200)).data.quizRankingEnabled, true);
 
-  async function guest() {
+  async function guest(linked = true) {
     const joined = await expectStatus(post(joinPath, { code: issued.code }), 200);
-    assert.equal(joined.data.quizRankingEnabled, true);
+    assert.equal(joined.data.quizRankingEnabled, linked ? true : undefined);
     return { cookie: guestCookie(joined), scope: joined.data.scope };
   }
-  const [winner, tieA, tieB, zero, ordinary, withoutBallot] = await Promise.all(Array.from({ length: 6 }, guest));
+  const [winner, tieA, tieB, zero, withoutBallot] = await Promise.all(Array.from({ length: 5 }, () => guest()));
+  await expectStatus(post(rankingPath, { consent: true }, { ...winner, requestOrigin: foreignOrigin }), 403, 'invalid_origin');
+  await expectStatus(post(rankingPath, { consent: false }, winner), 400);
   const vote = (guest, quiz, value, expectedResponseVersion = 0) => expectStatus(post(roundPath,
     { action: 'answer', id: quiz.id, value, expectedResponseVersion }, guest), 200);
   for (const actor of [winner, tieA, tieB, zero, withoutBallot]) {
@@ -214,18 +221,61 @@ test('a guest quiz ranking is published separately and stays bound to its invita
   const stillPrivate = await expectStatus(send(rankingPath, winner), 200);
   assert.equal(stillPrivate.data.state, 'joined');
   assert.equal(Object.hasOwn(stillPrivate.data, 'entries'), false);
+  const ordinaryBefore = await expectStatus(send(roundPath, ordinary), 200);
+  assert.ok(ordinaryBefore.etag);
 
-  assert.equal((await expectStatus(pilot({ action: 'publish' }), 200)).data.state, 'published');
-  const published = await expectStatus(send(rankingPath, winner), 200);
+  const confirmations = await Promise.all([pilot({ action: 'publish' }), pilot({ action: 'publish' })]);
+  for (const result of confirmations) {
+    assert.equal(result.status, 200);
+    assert.equal(result.data.state, 'published');
+  }
+  const published = await expectStatus(send(rankingPath, { ...winner, ifNoneMatch: '"ancienne-projection"' }), 200);
+  assert.equal(published.etag, undefined);
   assert.equal(published.data.state, 'published');
   assert.deepEqual(published.data.entries.map(({ rank, points }) => [rank, points]), [[1, 2000], [2, 1000], [2, 1000], [4, 0]]);
   assert.deepEqual(published.data.mine, published.data.entries[0]);
   assert.equal((await expectStatus(send(rankingPath, withoutBallot), 200)).data.mine, null);
   assert.equal(Object.hasOwn((await expectStatus(send(rankingPath, ordinary), 200)).data, 'entries'), false);
   await expectStatus(send(rankingPath, { ...winner, scope: tieA.scope }), 401);
+  await expectStatus(send(rankingPath), 401, 'activity_audience_unavailable');
+  await expectStatus(send(rankingPath, owner), 401, 'activity_audience_unavailable');
+  const cachedOrdinary = await expectStatus(send(roundPath, { ...ordinary, ifNoneMatch: ordinaryBefore.etag }), 304);
+  assert.equal(cachedOrdinary.bytes, 0);
+  assert.equal(cachedOrdinary.etag, ordinaryBefore.etag);
+  const closed = await expectStatus(send(`${path}/activities/${secondQuiz.id}`, owner), 200);
+  assert.equal(closed.data.activity.results.responseCount, 3);
+  await expectStatus(post(`${path}/activities/${secondQuiz.id}`, {
+    format: 'notes', requestId: randomUUID(), draftScope, x: 20, y: 30,
+  }, owner), 201);
+  const history = await expectStatus(send(`${path}/activities/history`, owner), 200);
+  const scene = await expectStatus(send(`${path}/native-archive`, owner), 200);
+  const projections = JSON.stringify([ordinaryBefore.data, closed.data, history.data, scene.data]);
+  for (const { pseudonym } of published.data.entries) assert.equal(projections.includes(pseudonym), false);
   assert.equal((await expectStatus(pilot({ action: 'publish' }), 200)).data.state, 'published');
   await select(second.id);
   assert.equal((await expectStatus(pilot(bind), 200)).data.state, 'published');
+  const nextRun = randomUUID();
+  await memberQuiz({ id: nextRun, action: 'create', frames: [first.id, second.id], finalFrame: final.id });
+  const otherRun = new URL(memberPath('/audience', true), app.url);
+  otherRun.searchParams.set('run', nextRun);
+  assert.equal((await expectStatus(pilot(), 200)).data.state, 'published');
+  assert.equal((await expectStatus(send(otherRun.pathname + otherRun.search, owner), 200)).data.reason, 'cohort_closed');
+  for (const { pseudonym } of published.data.entries) assert.equal(liveMessages.some(message => message.includes(pseudonym)), false);
+
+  const invite = await expectStatus(post(`${path}/invite`, { role: 'editor' }, owner), 201);
+  const editorAccount = await expectStatus(post('/api/auth/register', { name: 'Éditeur de recette',
+    email: `${randomUUID()}@example.test`, password: `Qa-${randomUUID()}` }), 201);
+  const editor = { cookie: editorAccount.cookies[0].split(';', 1)[0], account: editorAccount.data.user.id };
+  await expectStatus(post('/api/invites/redeem', { token: invite.data.token }, editor), 200);
+  socket.send({ type: 'shared-presentation-stop', id: presentation.id, draftScope });
+  await socket.next(message => message.type === 'shared-presentation' && message.presentation === null);
+  editorSocket = connectBoard(app.url, boardId, editor.cookie, [['presentationVeil', '1']], { Host: host, Origin: origin });
+  const editorDraft = await editorSocket.next(message => message.type === 'snapshot');
+  editorSocket.send({ type: 'shared-presentation-start', draftScope: editorDraft.draftScope });
+  ({ presentation } = await editorSocket.next(message => message.type === 'shared-presentation' && message.presentation?.host.id === editor.account));
+  await expectStatus(pilot({ action: 'publish' }, editor), 403, 'forbidden');
+  await editorSocket.close();
+  editorSocket = undefined;
 
   await socket.close();
   socket = undefined;

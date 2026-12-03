@@ -123,6 +123,11 @@ const ownerResult = (state, { invitationId, canBind = false, canPublish = false,
 export function createActivityAudienceRanking(db, { now = Date.now, quizTiming }) {
   const sql = {
     cohort: `SELECT grant_id, publication_key FROM board_presentation_quiz_guest_cohorts WHERE board_id = ? AND run_id = ?`,
+    boundActivity: `SELECT 1 FROM board_presentation_quiz_guest_cohorts AS cohort
+      JOIN board_presentation_quizzes AS run ON run.board_id = cohort.board_id AND run.id = cohort.run_id
+      JOIN board_presentation_quiz_rounds AS round ON round.board_id = cohort.board_id AND round.run_id = cohort.run_id
+      WHERE cohort.grant_id = ? AND cohort.board_id = ? AND round.activity_id = ?
+        AND (cohort.publication_key IS NOT NULL OR run.status <> 'abandoned')`,
     runUsed: `SELECT 1 FROM board_presentation_quiz_guest_run_uses WHERE board_id = ? AND run_id = ?`,
     grantUsed: `SELECT 1 FROM board_presentation_quiz_guest_grant_uses WHERE grant_id = ?`,
     useRun: `INSERT INTO board_presentation_quiz_guest_run_uses (board_id, run_id) VALUES (?, ?)`,
@@ -267,5 +272,10 @@ export function createActivityAudienceRanking(db, { now = Date.now, quizTiming }
     throw new RequestError(503, 'activity_audience_ranking_unavailable', 'L’inscription au classement est momentanément indisponible.');
   }
 
-  return { ownerRead, bind, publish, readGuest, enrollGuest };
+  return {
+    ownerRead, bind, publish, readGuest, enrollGuest,
+    enabledFor({ id, board_id, activity_id }) {
+      return Boolean(statements.boundActivity.get(id, board_id, activity_id));
+    },
+  };
 }

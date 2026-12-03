@@ -4,7 +4,7 @@
 
 Le classement invité utilise un réglage d’instance `MONAPP_AUDIENCE_QUIZ_RANKING=1`, désactivé par défaut. Il dépend de l’audience déjà configurée sur l’origine HTTPS de Canevif. L’accès à l’audience, son parrainage d’organisation, sa politique de confidentialité et ses plafonds existants continuent de s’appliquer. L’activation de recette utilise uniquement des données synthétiques. L’ouverture à des audiences réelles suit les validations de la spécification.
 
-Réglage désactivé, les nouvelles routes répondent comme une route indisponible. Lorsque le réglage est actif, la première lecture ordinaire de la manche par un invité peut signaler la disponibilité de la fonction par un booléen. La réponse ordinaire conserve ses agrégats, son cache conditionnel et son contrat de bulletin. Le changement de publication se détecte sur la route de classement, sans interpréter une réponse `304` de la manche comme un état du classement.
+Réglage désactivé, les nouvelles routes répondent comme une route indisponible. Lorsque le réglage est actif, une réponse ordinaire de la manche porte `quizRankingEnabled: true` si l’invitation et sa manche sont liées à une exécution accessible. Cette indication suffit à afficher la commande de consentement même si la liaison a eu lieu après l’arrivée de l’invité. Pendant la collecte, la lecture dédiée s’effectue à l’ouverture du volet, au retour au premier plan et lors d’une action volontaire. Le sondage de la publication reprend lorsque la collecte se ferme. La réponse ordinaire conserve ses agrégats, son cache conditionnel et son contrat de bulletin. Une réponse `304` de la manche ne donne aucun état du classement.
 
 ## Consultation et consentement de l’invité
 

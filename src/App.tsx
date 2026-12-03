@@ -6783,7 +6783,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           quiz={activeShared && presentationCommentFrame?.type === 'frame' && presentationCommentFrame.frameParentId == null
             ? { boardId: initialBoard.id, accountId: user.id, presentationId: activeShared.id, frameId: presentationCommentFrame.id,
               step: activeShared.step, moderator: canEdit, audienceRankingEnabled,
-              canPublishAudienceRanking: board.role === 'owner' && canDriveShared } : undefined}
+              canPublishAudienceRanking: board.role === 'owner' && canDriveShared,
+              audienceOrganization: Boolean(board.organizationId) } : undefined}
           laserActive={tool === 'laser'} onLaser={canLaser ? () => setTool(current => current === 'laser' ? 'select' : 'laser') : undefined}/>}
       </div>
       {showBoardPanel && panel && <aside className="side-panel" aria-label={panelTitles[panel]}>

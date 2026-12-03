@@ -720,7 +720,9 @@ export function createMonAppServer({
           limitActivity('answer', address);
           const scope = audienceScope(request);
           const input = await readJson(request, false, 512);
-          if (Object.keys(input).length !== 1 || input.consent !== true) throw invalid('Confirmez votre inscription au classement.');
+          if (Object.keys(input).length !== 1 || !Object.hasOwn(input, 'consent') || input.consent !== true) {
+            throw invalid('Confirmez votre inscription au classement.');
+          }
           const hash = audienceRequestHash(request);
           const ranking = await activityWrites.write(() => store.activityAudience.enrollQuizRanking(hash, scope));
           return json(response, 200, ranking);

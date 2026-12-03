@@ -10,9 +10,9 @@ Cette procédure s’applique au candidat qui implémente le [contrat](contracts
 
 ## Jouer les deux manches
 
-1. Dans une présentation commune, préparer deux manches au barème fixe et un cadre final. Ouvrir la première manche et lier l’invitation courante. Refaire le même appel et vérifier qu’une autre invitation ou un autre compte ne peut changer la liaison.
+1. Dans une présentation commune, ouvrir **Quiz de la présentation** et préparer deux manches au barème fixe et un cadre final. Démarrer la première manche. Ouvrir **Participation sans compte**, créer l’invitation, puis choisir **Lier l’invitation en cours**. Refaire la demande et vérifier qu’une autre invitation ou un autre compte ne peut changer la liaison.
 2. Réaliser les inscriptions et bulletins du jeu de référence. Laisser un compte répondre sans consentement et essayer d’inscrire un autre après son premier bulletin. Vérifier que les résultats agrégés ordinaires incluent leurs réponses conformément à leurs règles.
-3. Fermer la première manche, ouvrir la deuxième, puis y avancer l’invitation. Recharger un des navigateurs invités. Confirmer le maintien de la même participation et envoyer les derniers bulletins, y compris les corrections de la matrice.
+3. Fermer la première manche, ouvrir la deuxième, puis choisir **Participation sans compte → Partager l’activité suivante** et confirmer le passage. Recharger un des navigateurs invités. Confirmer le maintien de la même participation et envoyer les derniers bulletins, y compris les corrections de la matrice.
 4. Fermer la deuxième manche. Publier le classement membre depuis le cadre final et vérifier que cette action laisse le classement invité privé. Depuis la session du propriétaire qui anime, publier ensuite le classement invité. Les rangs attendus sont 1, 2, 2 et 4, pour les totaux 2 000, 1 000, 1 000 et 0.
 5. Vérifier le résultat personnel, la pagination à partir de la deuxième page sur le jeu étendu, la stabilité après rechargement et les refus des curseurs hors cohorte. Jouer le parcours au clavier sur une largeur de 360 px dans Chromium, Firefox et WebKit.
 

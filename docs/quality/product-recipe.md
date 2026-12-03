@@ -2,6 +2,12 @@
 
 Recette locale sous Windows, avec des identités et des contenus synthétiques. Le périmètre est la première version du tableau collaboratif et les parcours déjà implémentés. [Spécification](../../specs/001-tableau-collaboratif/spec.md) · [Critères](../plans/current.md) · [Inventaire de parité](../project/feature-parity.md)
 
+## Classement invité de quiz à barème fixe
+
+Le scénario HTTPS sur Chromium, Firefox et WebKit crée l’invitation pendant la présentation, la fait avancer sur deux manches et enregistre deux parcours de réponse distincts selon le consentement. Il vérifie la confidentialité après la seule publication membre, puis deux pages de résultats à 360 px, le focus au clavier, le rechargement et la révocation. Le certificat de boucle locale sert à la recette synthétique. [Scénario navigateur](../../tests/browser/activity-audience-ranking-tls.spec.mjs) · [Journal](../../.local/recette-classement-invite-fixe/navigateur-reel-all.log)
+
+Le test HTTP et WebSocket vérifie le refus d’une autre session du même propriétaire et d’un éditeur animateur. Après la publication invitée, le score reste absent de l’activité ordinaire, de son historique, du tableau exporté et du WebSocket. La réponse ordinaire conserve son ETag. Une nouvelle instance sur la même base restitue la publication et le retrait coupe sa lecture. La restauration entre images et la qualification en charge restent suivies par la matrice. [Test produit](../../tests/product/activity-audience-runtime.test.mjs) · [Matrice](../../specs/008-classement-quiz-invite/matrice-recette.md)
+
 ## Export PowerPoint modifiable
 
 Sur un tableau connecté, créez deux cadres principaux compatibles de tailles différentes et un troisième cadre omis de la présentation. Ajoutez des formes natives et un texte Unicode sur plusieurs lignes dans les deux cadres inclus. Placez aussi un objet libre au-dessus de l’un des cadres. Exportez la présentation avec la commande modifiable, puis réimportez le fichier. Vérifiez l’ordre des cadres, les types, les textes et la géométrie. Le paquet contient des formes PowerPoint et les transparences des formes. L’import de MonApp reprend la géométrie et les couleurs RGB.
