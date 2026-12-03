@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { DatabaseSync } from 'node:sqlite';
+import { backup, DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { activityAction } from '../../server/activities.mjs';
 import { createActivityWriteQueue } from '../../server/activity-write-queue.mjs';
@@ -64,6 +64,11 @@ async function fixture(t, names) {
   }
   const select = id => update('frame', { frameId: id }, presentation => presentation.frameId === id);
   const veil = veiled => update('veil', { veiled }, presentation => Boolean(presentation.veiled) === veiled);
+  async function commit(change) {
+    const op = { id: randomUUID(), ...change };
+    socket.send({ type: 'op', op, draftScope: socket.draftScope });
+    return socket.next(message => message.type === 'op' && message.op.id === op.id);
+  }
   async function restart() {
     await socket.close();
     await app.close();
@@ -71,7 +76,7 @@ async function fixture(t, names) {
     await start();
   }
   await start();
-  return { owner, outsider, members, first, second, final, omitted, nested, sequence, database, path, call, view, activity, select, veil, restart,
+  return { owner, outsider, members, first, second, final, omitted, nested, sequence, database, path, call, view, activity, select, veil, commit, restart,
     current: () => state };
 }
 
@@ -425,6 +430,31 @@ async function prepareRanking(f) {
   return id;
 }
 
+async function publishCloneSynchronously(f, id) {
+  const { owner, first, second, final } = f;
+  const boardId = f.path.split('/').at(-1);
+  const { draftScope } = await checked(f.call(owner, ''));
+  const clone = await temporaryDatabase();
+  try {
+    const source = new DatabaseSync(f.database.path, { readOnly: true });
+    let ownerHash;
+    try {
+      const sessions = source.prepare('SELECT token_hash AS hash FROM sessions WHERE user_id = ?').all(owner.id);
+      assert.equal(sessions.length, 1);
+      ownerHash = sessions[0].hash;
+      await backup(source, clone.path);
+    } finally { source.close(); }
+    const store = createStore(clone.path);
+    try {
+      const frames = store.presentationSequences.rankedFrames(boardId, [first.id, second.id, final.id]);
+      const deck = new Map(frames.map(frame => [frame.id, frame]));
+      assert.equal(f.current().frameId, final.id);
+      const context = () => ({ frame: deck.get(final.id), deck, scope: draftScope, host: { session: { user: owner, hash: ownerHash } } });
+      return store.presentationQuizzes.change(boardId, owner.id, undefined, context, { action: 'publish', id });
+    } finally { store.close(); }
+  } finally { await clone.close(); }
+}
+
 test('speed quiz requires a timed opt-in and keeps the accepted opening on an exact replay', async t => {
   const f = await fixture(t, ['Membre']);
   const { owner, members: [member], outsider, second, view, activity } = f;
@@ -459,6 +489,43 @@ test('speed quiz requires a timed opt-in and keeps the accepted opening on an ex
   assert.equal((await checked(view(owner, fixedOpen))).frame.activity.speedBonus, false);
   assert.equal((await checked(activity(member))).activity.speedBonus, false);
   assert.equal((await checked(view(owner, { ...fixedOpen, speedBonus: false }))).frame.activity.id, fixed.id);
+});
+
+test('a speed quiz opening cannot be replayed on a recreated frame with the same id', async t => {
+  const f = await fixture(t, ['Membre du classement']);
+  const { owner, members: [member], second, view, activity } = f;
+  const id = await prepareRanking(f);
+  const timed = quiz('Une ancienne manche');
+  const open = { action: 'open', id, activity: timed, durationSeconds: 30, speedBonus: true };
+  await f.select(second.id);
+  const accepted = await checked(view(owner, open));
+  assert.equal(accepted.frame.activity.id, timed.id);
+  await checked(view(member, { action: 'join', id }));
+  await checked(activity(member, ballot(timed, 1)));
+  const speedBefore = readSpeed(f, id);
+  assert.equal(speedBefore.length, 1);
+
+  await f.select(f.first.id);
+  await f.commit({ kind: 'delete', objectId: second.id });
+  const replacement = await f.commit({ kind: 'create', object: { ...second, text: 'Cadre recréé' } });
+  const boardId = f.path.split('/').at(-1);
+  const reader = new DatabaseSync(f.database.path, { readOnly: true });
+  try {
+    const { generation } = reader.prepare(`SELECT generation FROM board_presentation_quiz_rounds
+      WHERE board_id = ? AND run_id = ? AND frame_id = ?`).get(boardId, id, second.id);
+    const liveFrame = reader.prepare('SELECT created_revision AS generation FROM board_objects WHERE board_id = ? AND id = ? AND deleted = 0')
+      .get(boardId, second.id);
+    assert.equal(liveFrame.generation, replacement.revision);
+    assert.notEqual(generation, liveFrame.generation);
+  } finally { reader.close(); }
+
+  await f.restart();
+  await f.select(second.id);
+  assert.equal(f.current().frameId, second.id);
+  const refused = await checked(view(owner, open), 409);
+  assert.equal(refused.code, 'presentation_quiz_changed');
+  assert.equal((await checked(activity(member))).activity.timing.endsAt, accepted.frame.activity.timing.endsAt);
+  assert.deepEqual(readSpeed(f, id), speedBefore);
 });
 
 test('the speed worker publishes confirmed versions and fixed points together, then purges private scores', async t => {
@@ -501,7 +568,10 @@ test('the speed worker publishes confirmed versions and fixed points together, t
   await checked(activity(owner, { action: 'close', id: fixed.id }));
   await f.select(f.final.id);
   assert.equal((await checked(view(second))).frame.results, null);
+  const synchronous = await publishCloneSynchronously(f, id);
+  assert.deepEqual(readSpeed(f, id), saved);
   const published = await checked(view(owner, { action: 'publish', id }));
+  assert.deepEqual(published, synchronous);
   const awarded = member => saved.find(row => row.userId === member.id).points;
   const totals = [1_000 + (winner.value === 1 ? awarded(corrected) : 0), 1_000 + awarded(second)];
   assert.deepEqual(published.frame.results.entries.map(entry => entry.points), [...totals].sort((a, b) => b - a));
@@ -515,6 +585,27 @@ test('the speed worker publishes confirmed versions and fixed points together, t
   await f.restart();
   await f.select(f.final.id);
   assert.deepEqual(await checked(view(owner, undefined, { run: id })), published);
+});
+
+test('the speed worker publishes an empty ranking when only non-enrolled members answer', async t => {
+  const f = await fixture(t, ['Hors classement']);
+  const { owner, members: [member], view, activity } = f;
+  const id = await prepareRanking(f);
+  const timed = quiz('Manche bonus avec participation facultative');
+  await checked(view(owner, { action: 'open', id, activity: timed, durationSeconds: 30, speedBonus: true }));
+  await checked(activity(member, ballot(timed, 1)));
+  await checked(activity(owner, { action: 'close', id: timed.id }));
+  await f.select(f.second.id);
+  const fixed = quiz('Manche fixe sans réponse');
+  await checked(view(owner, { action: 'open', id, activity: fixed }));
+  await checked(activity(owner, { action: 'close', id: fixed.id }));
+  await f.select(f.final.id);
+  assert.deepEqual(readSpeed(f, id), []);
+  const synchronous = await publishCloneSynchronously(f, id);
+  const published = await checked(view(owner, { action: 'publish', id }));
+  assert.deepEqual(published, synchronous);
+  assert.deepEqual(published.frame.results, { entries: [], nextAfter: null, mine: null });
+  assert.deepEqual(await checked(view(member, undefined, { run: id })), published);
 });
 
 test('the speed worker keeps an incomplete draft hidden even when the sole eligible ballot is incorrect', async t => {

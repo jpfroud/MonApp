@@ -181,6 +181,31 @@ test('speed ranking uses the native decision instant with exact bounds, correcti
   assert.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(), []);
 });
 
+test('deleting either speed-score parent purges only its private points', t => {
+  const f = speedFixture(t);
+  const question = f.question();
+  f.open(question, true);
+  for (const user of ['early', 'mid', 'tie']) {
+    f.change(user, { action: 'join' });
+    f.answer(user, question, 1);
+  }
+  const scores = f.scores();
+  assert.deepEqual(scores.map(row => row.user), ['early', 'mid', 'tie']);
+
+  const enrollment = f.db.prepare('SELECT 1 AS enrolled FROM board_presentation_quiz_members WHERE board_id = ? AND run_id = ? AND user_id = ?');
+  const ballot = f.db.prepare('SELECT version FROM board_activity_responses WHERE board_id = ? AND activity_id = ? AND user_id = ?');
+  assert.equal(f.db.prepare('DELETE FROM board_presentation_quiz_members WHERE board_id = ? AND run_id = ? AND user_id = ?')
+    .run(f.boardId, f.id, 'early').changes, 1);
+  assert.equal(ballot.get(f.boardId, question.id, 'early').version, 1);
+  assert.deepEqual(f.scores(), scores.slice(1));
+
+  assert.equal(f.db.prepare('DELETE FROM board_activity_responses WHERE board_id = ? AND activity_id = ? AND user_id = ?')
+    .run(f.boardId, question.id, 'mid').changes, 1);
+  assert.equal(enrollment.get(f.boardId, f.id, 'mid').enrolled, 1);
+  assert.deepEqual(f.scores(), scores.slice(2));
+  assert.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(), []);
+});
+
 test('speed ranking distinguishes a legitimately empty result from a missing score for its only eligible ballot', async t => {
   for (const missing of [false, true]) await t.test(missing ? 'missing incorrect ballot score' : 'legitimately empty', t => {
     const f = speedFixture(t);
@@ -253,7 +278,7 @@ test('the legacy ballot and publication SQL still obey native speed rules on the
   assert.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(), []);
 });
 
-test('speed migration reopens old fixed quiz data idempotently without inventing private scores', () => {
+test('speed migration preserves fixed and abandoned legacy quizzes across repeated migration', () => {
   const db = new DatabaseSync(':memory:');
   try {
     db.exec(`PRAGMA foreign_keys = ON;
@@ -277,9 +302,13 @@ test('speed migration reopens old fixed quiz data idempotently without inventing
       INSERT INTO users VALUES ('legacy-member');
       INSERT INTO board_presentation_quizzes (board_id, id, final_frame_id, final_generation, status) VALUES
         ('legacy-board', 'old-published', 'results', 3, 'published'),
+        ('legacy-board', 'old-abandoned', 'results', 3, 'draft');
+      UPDATE board_presentation_quizzes SET status = 'abandoned' WHERE board_id = 'legacy-board' AND id = 'old-abandoned';
+      INSERT INTO board_presentation_quizzes (board_id, id, final_frame_id, final_generation, status) VALUES
         ('legacy-board', 'old-draft', 'results', 3, 'draft');
       INSERT INTO board_presentation_quiz_rounds (board_id, run_id, frame_id, generation, position, duration_seconds) VALUES
         ('legacy-board', 'old-published', 'question', 1, 1, NULL),
+        ('legacy-board', 'old-abandoned', 'question', 1, 1, 45),
         ('legacy-board', 'old-draft', 'question', 1, 1, 30);`);
     db.exec(activitiesSchema + presentationQuizSchema);
     migrateActivities(db);
@@ -299,10 +328,12 @@ test('speed migration reopens old fixed quiz data idempotently without inventing
     const runs = db.prepare('SELECT id, status, score_version AS scoreVersion FROM board_presentation_quizzes ORDER BY ordinal');
     assert.deepEqual(runs.all().map(row => ({ ...row })), [
       { id: 'old-published', status: 'published', scoreVersion: 0 },
+      { id: 'old-abandoned', status: 'abandoned', scoreVersion: 0 },
       { id: 'old-draft', status: 'draft', scoreVersion: 0 },
     ]);
     const rounds = db.prepare('SELECT run_id AS runId, duration_seconds AS duration, speed_bonus AS speedBonus FROM board_presentation_quiz_rounds ORDER BY run_id');
     assert.deepEqual(rounds.all().map(row => ({ ...row })), [
+      { runId: 'old-abandoned', duration: 45, speedBonus: 0 },
       { runId: 'old-draft', duration: 30, speedBonus: 0 },
       { runId: 'old-published', duration: null, speedBonus: 0 },
     ]);
@@ -310,9 +341,14 @@ test('speed migration reopens old fixed quiz data idempotently without inventing
     assert.equal(db.prepare('SELECT count(*) AS total FROM board_presentation_quiz_ballot_speed').get().total, 0);
     const speedColumns = db.prepare("SELECT name FROM pragma_table_info('board_presentation_quiz_ballot_speed')").all().map(row => row.name).sort();
     assert.deepEqual(speedColumns, ['activity_id', 'board_id', 'run_id', 'speed_points', 'user_id', 'version']);
-    assert.equal(db.prepare("UPDATE board_presentation_quizzes SET status = 'published' WHERE board_id = ? AND id = ? AND status = 'draft'")
-      .run('legacy-board', 'old-draft').changes, 1);
-    assert.deepEqual({ ...runs.all()[1] }, { id: 'old-draft', status: 'published', scoreVersion: 0 });
+    const legacyPublish = db.prepare("UPDATE board_presentation_quizzes SET status = 'published' WHERE board_id = ? AND id = ? AND status = 'draft'");
+    assert.equal(legacyPublish.run('legacy-board', 'old-abandoned').changes, 0);
+    assert.equal(legacyPublish.run('legacy-board', 'old-draft').changes, 1);
+    assert.deepEqual(runs.all().map(row => ({ ...row })), [
+      { id: 'old-published', status: 'published', scoreVersion: 0 },
+      { id: 'old-abandoned', status: 'abandoned', scoreVersion: 0 },
+      { id: 'old-draft', status: 'published', scoreVersion: 0 },
+    ]);
     assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
     assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
   } finally { db.close(); }
