@@ -31,7 +31,7 @@ async function newAttempt({ origin, days, frameId }: PublishOptions, live: boole
 function snippet(id: string, token: string, live: boolean) {
   const url = new URL(`/embed/${live ? 'live/' : ''}${encodeURIComponent(id)}`, location.origin);
   url.hash = new URLSearchParams({ publication: token }).toString();
-  return `<iframe src="${url.href}" title="Tableau MonApp" width="100%" height="480" loading="lazy" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin"></iframe>`;
+  return `<iframe src="${url.href}" title="Tableau Canevif" width="100%" height="480" loading="lazy" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin"></iframe>`;
 }
 
 function PublicationPanel({ boardId, accountId, versionId, versionObjects = noVersionObjects, request, active, live = false }:

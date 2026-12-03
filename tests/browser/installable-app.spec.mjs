@@ -3,7 +3,9 @@ import { expect, test } from '@playwright/test';
 import { registerByApi } from './support.mjs';
 
 const fingerprinted = /^\/assets\/[\w.-]+-[\w-]{8}\.(?:js|css)$/u;
-const staticCache = 'monapp-static-v1';
+const legacyStaticCache = 'monapp-static-v1';
+const staticCache = 'monapp-static-v2';
+const unrelatedCache = 'canevif-unrelated-cache-fixture';
 
 test('the production shell links a standalone manifest and serves real install icons', async ({ request, baseURL }) => {
   const origin = new URL(baseURL).origin;
@@ -15,7 +17,7 @@ test('the production shell links a standalone manifest and serves real install i
   expect(response.status()).toBe(200);
   expect(response.headers()['content-type']).toMatch(/^application\/manifest\+json\b/iu);
   const manifest = await response.json();
-  expect(manifest).toMatchObject({ id: '/', name: 'Canevif', display: 'standalone' });
+  expect(manifest).toMatchObject({ id: '/', name: 'Canevif', short_name: 'Canevif', display: 'standalone' });
   expect(new URL(manifest.start_url, origin).href).toBe(`${origin}/`);
   expect(new URL(manifest.scope, origin).href).toBe(`${origin}/`);
 
@@ -48,6 +50,13 @@ test('the production worker keeps private data out of its cache and recovers the
     expect(imported.status()).toBe(201);
     const { board } = await imported.json();
 
+    await page.goto('/offline.html');
+    await page.evaluate(async ({ legacyStaticCache, unrelatedCache }) => {
+      const previous = await caches.open(legacyStaticCache);
+      await previous.put('/offline.html', new Response('Ancienne page hors ligne'));
+      await caches.open(unrelatedCache);
+    }, { legacyStaticCache, unrelatedCache });
+
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Mes tableaux', exact: true })).toBeVisible();
     const registeredScript = () => page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active?.scriptURL ?? null);
@@ -78,6 +87,9 @@ test('the production worker keeps private data out of its cache and recovers the
       const paths = await cachedPaths();
       return { fallback: paths.includes('/offline.html'), asset: paths.some(path => fingerprinted.test(path)) };
     }).toEqual({ fallback: true, asset: true });
+    const cacheNames = await page.evaluate(() => caches.keys());
+    expect(cacheNames).not.toContain(legacyStaticCache);
+    expect(cacheNames).toContain(unrelatedCache);
     const inventory = await page.evaluate(async markers => {
       const entries = [];
       for (const name of await caches.keys()) {

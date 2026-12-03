@@ -18,7 +18,7 @@ const privateLive = 'Cadre courant · Silex';
 const privateNote = 'Note personnelle · AigretteViolette';
 const externalLink = 'https://example.test/adresse-privee-recette';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
-const frame = page => page.frameLocator('iframe[title="Tableau MonApp"]');
+const frame = page => page.frameLocator('iframe[title="Tableau Canevif"]');
 
 function startEmbedApp(dbPath, publicOrigin, live = false) {
   const previous = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith('MONAPP_')));
@@ -98,7 +98,7 @@ async function issue(preview, owner, origin, appOrigin, live = false) {
     if (nodes.length !== 1 || entry?.tagName !== 'IFRAME') return null;
     const attributes = entry.getAttributeNames().sort();
     if (attributes.join(',') !== 'height,loading,referrerpolicy,sandbox,src,title,width') return null;
-    if (entry.title !== 'Tableau MonApp' || entry.getAttribute('sandbox') !== 'allow-scripts allow-same-origin'
+    if (entry.title !== 'Tableau Canevif' || entry.getAttribute('sandbox') !== 'allow-scripts allow-same-origin'
       || entry.getAttribute('referrerpolicy') !== 'no-referrer' || entry.getAttribute('loading') !== 'lazy') return null;
     return entry.getAttribute('src');
   }, snippet);
@@ -111,7 +111,7 @@ async function issue(preview, owner, origin, appOrigin, live = false) {
   const tokens = new URLSearchParams(target.hash.slice(1));
   expect(tokens.size === 1 && /^[A-Za-z0-9_-]{43}$/u.test(tokens.get('publication') ?? '')).toBe(true);
   // The only HTML inserted in either local site has the exact attributes and the loopback URL above.
-  const safe = `<iframe src="${target.href}" title="Tableau MonApp" width="100%" height="480" loading="lazy" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin"></iframe>`;
+  const safe = `<iframe src="${target.href}" title="Tableau Canevif" width="100%" height="480" loading="lazy" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin"></iframe>`;
   return { id: target.pathname.split('/').at(-1), htmlPath: target.pathname, readPath: target.pathname.replace('/embed/', '/api/embeds/'),
     token: tokens.get('publication'), snippet: safe };
 }

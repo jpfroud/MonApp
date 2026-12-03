@@ -11,7 +11,7 @@ import { registerByApi } from './support.mjs';
 const certificates = process.env.MONAPP_EMBED_BROWSER_CERTS ?? process.env.MONAPP_OIDC_BROWSER_CERTS;
 const address = '127.0.0.1';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
-const view = page => page.frameLocator('iframe[title="Tableau MonApp"]');
+const view = page => page.frameLocator('iframe[title="Tableau Canevif"]');
 
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });
 
@@ -184,7 +184,7 @@ test('a scoped HTTPS iframe publishes the saved frame tree and withdraws access 
     expect((await owner.request.get(publication.apiPath)).status()).toBe(404);
     expect((await visitor.context().cookies(appOrigin)).length).toBe(0);
     // Only a validated loopback URL and fragment are inserted into the HTTPS fixture's iframe.
-    embed = `<iframe src="${publication.url.href}" title="Tableau MonApp" width="100%" height="480" sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer"></iframe>`;
+    embed = `<iframe src="${publication.url.href}" title="Tableau Canevif" width="100%" height="480" sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer"></iframe>`;
     await visitor.bringToFront();
     const [publicGet] = await Promise.all([
       visitor.waitForResponse(response => response.request().method() === 'GET' && new URL(response.url()).pathname === publication.apiPath),
@@ -201,6 +201,7 @@ test('a scoped HTTPS iframe publishes the saved frame tree and withdraws access 
     expect([...excluded.flatMap(object => [object.id, object.text]), liveText, versionName, board.ownerId]
       .some(value => body.includes(value))).toBe(false);
     await expect(view(visitor).getByRole('heading', { name: root.text, exact: true })).toBeVisible();
+    expect(await view(visitor).locator('head > title').textContent()).toBe('Publication Canevif');
     await expect(view(visitor).getByRole('main', { name: root.text, exact: true }).getByTestId('board-canvas')).toBeVisible();
     await expect(view(visitor).getByText('Lecture seule', { exact: true })).toBeVisible();
     await expect(button(view(visitor), 'Vue d’ensemble')).toHaveCount(0);

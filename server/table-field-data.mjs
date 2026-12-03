@@ -148,9 +148,9 @@ export function isCalendarDate(value) {
 
 export function validateTableFieldCells(text, fields) {
   if (fields === null) return;
-  if (typeof text !== 'string') throw new Error('Enregistrez les cellules au format de grille MonApp avant de choisir leurs types.');
+  if (typeof text !== 'string') throw new Error('Enregistrez les cellules au format de grille Canevif avant de choisir leurs types.');
   const rows = parseTableText(text);
-  if (serializeTableText(rows) !== text) throw new Error('Enregistrez les cellules au format de grille MonApp avant de choisir leurs types.');
+  if (serializeTableText(rows) !== text) throw new Error('Enregistrez les cellules au format de grille Canevif avant de choisir leurs types.');
   if (rows[0].length !== fields.length) throw new Error('Le nombre de types doit correspondre au nombre de colonnes de la grille.');
   if (fields.some(field => field.formula) && serializeTableText(applyTableFormulas(rows, fields)) !== text) {
     throw new Error('Les cellules calculées doivent correspondre à leur formule et aux valeurs saisies.');
