@@ -28,9 +28,9 @@ oc version
 # git clone https://github.com/jpfroud/MonApp.git Canevif-Recette
 # cd Canevif-Recette
 # Depuis le clone privé, récupérer le tag de préversion.
-RELEASE_TAG=recette-canevif-2026-12-03
-BUILD_COMMIT=d2d805df1fc4d24f3bb19194c6e5f3f0c25cde93
-BUILD_TREE=d1a2a5584b7f682e7353af0185d1acbbdc1555e4
+RELEASE_TAG=recette-canevif-603e7a5
+BUILD_COMMIT=603e7a51549929c7479fc87e6d60227a6de712d6
+BUILD_TREE=709ca9d71513f9b2030eb3a35e3c65a06aa3dbbd
 test -z "$(git status --porcelain)"
 git fetch origin "refs/tags/$RELEASE_TAG"
 git switch --detach 'FETCH_HEAD^{commit}'
@@ -54,9 +54,9 @@ ROUTE_HOST="$OPENSHIFT_PROJECT.$APPS_DOMAIN"
 printf 'checkout=%s\nbuild=%s\n' "$CHECKOUT_COMMIT" "$BUILD_COMMIT" > "$OUT/commits.txt"
 ~~~
 
-Le tag fige le checkout de recette. L’image a été construite depuis `d2d805df`. La comparaison vérifie le Dockerfile applicatif, son contexte, tous ses fichiers copiés et le modèle standard. Le Dockerfile du relais et ses scripts de reprise sont livrés par l’image séparée du relais. Le dépôt privé conserve l’historique nécessaire à la comparaison. [Branche de recette](https://github.com/jpfroud/MonApp/tree/codex/canevif-recette-2026-12-03)
+Le tag fige le checkout de recette. L’image a été construite depuis `603e7a5`. La comparaison vérifie le Dockerfile applicatif, son contexte, tous ses fichiers copiés et le modèle standard. Le Dockerfile du relais et ses scripts de reprise sont livrés par l’image séparée du relais. Le dépôt privé conserve l’historique nécessaire à la comparaison. [Branche de recette](https://github.com/jpfroud/MonApp/tree/codex/canevif-recette-603e7a5)
 
-Le nom du projet donne aussi le premier label DNS de la Route. Par défaut, ouvrir `https://canevif-recette-d2d805df.apps-crc.testing`. Si l’opérateur fournit un projet dédié, définir `OPENSHIFT_PROJECT` avant le bloc précédent et vérifier que le certificat du routeur couvre la Route correspondante. Si le projet existe, confirmer qu’il appartient à cette recette avant d’appliquer le modèle. La sortie de `oc whoami` peut identifier le compte local. Consigner uniquement les références nécessaires au passage de relais.
+Le nom du projet donne aussi le premier label DNS de la Route. Par défaut, ouvrir `https://canevif-recette-603e7a51.apps-crc.testing`. Cette route utilise un projet distinct de l’aperçu précédent pour permettre une recette en parallèle. Si l’opérateur fournit un projet dédié, définir `OPENSHIFT_PROJECT` avant le bloc précédent et vérifier que le certificat du routeur couvre la Route correspondante. Si le projet existe, confirmer qu’il appartient à cette recette avant d’appliquer le modèle. La sortie de `oc whoami` peut identifier le compte local. Consigner uniquement les références nécessaires au passage de relais.
 
 ~~~bash
 test "$(oc whoami --show-server)" = 'https://api.crc.testing:6443'
@@ -79,20 +79,20 @@ Utiliser l’archive Canevif vérifiée et son reçu. Si l’image exacte est d�
 
 ### Télécharger l’archive de la préversion GitHub
 
-Télécharger les pièces de la préversion privée avec GitHub CLI authentifié. Vérifier les sommes, le reçu et la configuration de l’image. Skopeo lit l’archive Docker avec son tag interne de qualification d’origine. Conserver les octets de l’archive telle que téléchargée. [Préversion `recette-canevif-2026-12-03`](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-2026-12-03) · [Télécharger les pièces d’une release](https://cli.github.com/manual/gh_release_download) · [Lire les métadonnées d’une image avec Skopeo](https://github.com/containers/skopeo/blob/main/docs/skopeo-inspect.1.md)
+Télécharger les pièces de la préversion privée avec GitHub CLI authentifié. Vérifier les sommes, le reçu et la configuration de l’image. Skopeo lit l’archive Docker avec son tag interne de qualification d’origine. Conserver les octets de l’archive telle que téléchargée. [Préversion `recette-canevif-603e7a5`](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-603e7a5) · [Télécharger les pièces d’une release](https://cli.github.com/manual/gh_release_download) · [Lire les métadonnées d’une image avec Skopeo](https://github.com/containers/skopeo/blob/main/docs/skopeo-inspect.1.md)
 
 ~~~bash
-RELEASE_FILE=canevif-recette-linux-amd64.tar
+RELEASE_FILE=canevif-linux-amd64.tar
 RECEIPT_FILE=RECU-IMAGE-CANEVIF.json
-ARCHIVE_IMAGE=monapp:canevif-d2d805df1f-ec9a08
-EXPECTED_ARCHIVE_SHA=40cbed16c2db61df13047731594627506f49562580bae3be39df60d8fc7655c1
-EXPECTED_CONFIG=sha256:6b57325dc9268715cb643c489a9d490c8f86c0de3b510c0dedf04337b463e43d
-EXPECTED_PLATFORM_MANIFEST=sha256:96db012b00802dddeb4679c11ae1786c241f6e4ecb7e18079e9e4b786476043b
+ARCHIVE_IMAGE=monapp:canevif-603e7a5154-a3d227
+EXPECTED_ARCHIVE_SHA=3f9b7b4c088147facb8b91b5cf1563b4f9a785744e1db4ea5efdb19a0c6bbcf5
+EXPECTED_CONFIG=sha256:51e7ce2431f4086812507874dbb14bc273f0f683cbbedf448b24b2bdb43b9077
+EXPECTED_PLATFORM_MANIFEST=sha256:019fb64f11cc96740e427be04af4c9f42566e8bbff1b3ff5f6bc9326d55d7d44
 gh release download "$RELEASE_TAG" --repo jpfroud/MonApp \
-  --pattern "$RELEASE_FILE" --pattern "$RECEIPT_FILE" --pattern SBOM-RECETTE.cdx.json \
+  --pattern "$RELEASE_FILE" --pattern "$RECEIPT_FILE" --pattern SBOM-CANEVIF.cdx.json \
   --pattern SHA256SUMS --dir "$OUT"
 ( cd "$OUT" && sha256sum --strict -c SHA256SUMS )
-jq -e '.bomFormat == "CycloneDX"' "$OUT/SBOM-RECETTE.cdx.json" > /dev/null
+jq -e '.bomFormat == "CycloneDX"' "$OUT/SBOM-CANEVIF.cdx.json" > /dev/null
 RELEASE_ARCHIVE="$OUT/$RELEASE_FILE"
 test "$(sha256sum "$RELEASE_ARCHIVE" | cut -d' ' -f1)" = "$EXPECTED_ARCHIVE_SHA"
 jq -e --arg commit "$BUILD_COMMIT" --arg tree "$BUILD_TREE" --arg tag "$ARCHIVE_IMAGE" \
@@ -257,6 +257,12 @@ curl --fail --silent --show-error --cacert "$ROUTE_CA" "https://$ROUTE_HOST/api/
 2. Glisser la note et relâcher. Vérifier qu’elle reste à la destination dès le relâchement et que l’autre compte reçoit le déplacement. Une fois la modification visible des deux côtés, recharger et retrouver la note à la destination.
 3. En mode **Souris**, faire tourner la molette au-dessus d’un repère. La vue doit zoomer autour du pointeur. Dans **Options du tableau → Navigation du canevas**, passer en **Pavé tactile**. Le défilement doit déplacer la vue et le pincement ou le défilement avec `Ctrl` ou `⌘` doit zoomer. Après rechargement, vérifier que le mode est conservé.
 4. Faire un clic droit sur le fond puis sur une note. Le fond propose **Ajouter une note** et **Ajuster au contenu**. La note propose notamment **Propriétés**, **Copier le lien** et **Dupliquer**. Appuyer sur Échap pour fermer le menu, puis ouvrir le menu du fond et ajouter une note au pointeur.
+5. Ouvrir **Ajouter** dans le dock puis **Options du tableau**. Vérifier que les outils de création et les réglages du tableau se trouvent dans leurs menus respectifs et que les menus restent utilisables au clavier.
+
+### Vérifier l’import Draw.io et le PDF publié
+
+1. Importer un diagramme Draw.io contenant un rectangle avec un lien HTTPS de test. Vérifier que l’aperçu ne charge pas la destination, puis que le lien est proposé sur la forme une fois importée. Recharger et contrôler que le lien est conservé.
+2. Publier un document de test contenant « Température 20 ℃ · 5 ‰ · −3 · ‹ exemple › ». Télécharger le PDF depuis le document publié et vérifier que les signes s’affichent et sont sélectionnables. Vérifier aussi depuis un compte lecteur ayant accès au document publié.
 
 ### Relier deux écrans sur le canevas
 
