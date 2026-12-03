@@ -142,7 +142,7 @@ function cursorScope(guest) {
 
 function makeCursor(key, guest, position) {
   const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const cipher = createCipheriv('aes-256-gcm', key, iv, { authTagLength: 16 });
   cipher.setAAD(cursorScope(guest));
   const payload = Buffer.alloc(2);
   payload.writeUInt16BE(position);
@@ -154,7 +154,7 @@ function cursorPosition(key, guest, cursor) {
   const bytes = Buffer.from(cursor, 'base64url');
   let position;
   try {
-    const decipher = createDecipheriv('aes-256-gcm', key, bytes.subarray(0, 12));
+    const decipher = createDecipheriv('aes-256-gcm', key, bytes.subarray(0, 12), { authTagLength: 16 });
     decipher.setAAD(cursorScope(guest));
     decipher.setAuthTag(bytes.subarray(14));
     position = Buffer.concat([decipher.update(bytes.subarray(12, 14)), decipher.final()]).readUInt16BE();
