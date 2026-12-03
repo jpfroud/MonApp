@@ -1738,8 +1738,8 @@ export default function Canvas(props: CanvasProps) {
       if (target.x === next.x && target.y === next.y && target.zoom === next.zoom) return;
     }
     if (kind === 'wheel') initialViewEstablished.current = true;
-    const previousZoom = cameraMotion.current?.to.zoom ?? viewport.current.zoom;
     const animate = kind && !(motionPreference.current ??= window.matchMedia('(prefers-reduced-motion: reduce)')).matches;
+    const previousZoom = animate ? cameraMotion.current?.to.zoom ?? viewport.current.zoom : viewport.current.zoom;
     if (animate) {
       cameraMotion.current = { start: performance.now(), from: viewport.current, to: next, kind };
     } else {

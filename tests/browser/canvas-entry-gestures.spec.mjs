@@ -132,3 +132,33 @@ test('wheel input before the initial content arrives keeps its view when objects
   })).toEqual([213, 44, 90, 255]);
   await expect(zoom).toHaveText('128%');
 });
+
+test('switching to reduced motion during a wheel animation keeps the zoom label accurate', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.clock.install();
+  await registerByApi(page, 'Lou Animations');
+  const boardId = await createBoardByApi(page, 'Animations réduites');
+  await page.goto(`/?board=${boardId}`);
+  await expect(page.locator('#connection-status')).toHaveText('En direct');
+
+  const canvas = page.getByTestId('board-canvas');
+  const zoom = page.getByRole('button', { name: /Réinitialiser le zoom/ });
+  await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 500));
+  const wheel = (target, { x, y }) => {
+    const bounds = target.getBoundingClientRect();
+    target.dispatchEvent(new WheelEvent('wheel', {
+      deltaX: x, deltaY: y, clientX: bounds.left + bounds.width / 2, clientY: bounds.top + bounds.height / 2,
+      bubbles: true, cancelable: true,
+    }));
+  };
+  await canvas.evaluate(wheel, { x: 0, y: -100 });
+  await page.clock.runFor(32);
+  const during = Number.parseInt(await zoom.innerText(), 10);
+  expect(during).toBeGreaterThan(100);
+  expect(during).toBeLessThan(128);
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect.poll(() => canvas.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches)).toBe(true);
+  await canvas.evaluate(wheel, { x: 60, y: 0 });
+  await expect(zoom).toHaveText('128%');
+});
