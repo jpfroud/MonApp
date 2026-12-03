@@ -85,8 +85,10 @@ export const presentationQuizSchema = `
     ON board_presentation_quiz_members (board_id, run_id, position) WHERE position IS NOT NULL;
 ` + presentationQuizPublicationSchema + ballotSpeedSchema;
 
-const deadlineExpression = '(question.opened_at + round.duration_seconds * 1000)';
-const nativeNow = "CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER)";
+const durationMs = '(round.duration_seconds * 1000)';
+const deadlineExpression = `(question.opened_at + ${durationMs})`;
+export const quizNativeNowSql = "CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER)";
+export const quizSpeedPointsSql = `500 + (500 * max(0, min(${durationMs}, ${deadlineExpression} - ${quizNativeNowSql}))) / ${durationMs}`;
 const lateWrite = 'Presentation quiz deadline reached';
 const deadlineConflict = () => new RequestError(409, 'activity_deadline_reached', 'Le temps de réponse de cette manche est écoulé.');
 const timedRounds = `FROM board_presentation_quiz_rounds AS round
@@ -99,7 +101,7 @@ function ballotDeadlineGuard(table, operation) {
     WHEN EXISTS (
       SELECT 1 ${timedRounds}
       WHERE round.board_id = NEW.board_id AND round.activity_id = NEW.activity_id
-        AND round.duration_seconds IS NOT NULL AND ${nativeNow} >= ${deadlineExpression}
+        AND round.duration_seconds IS NOT NULL AND ${quizNativeNowSql} >= ${deadlineExpression}
     )
     BEGIN SELECT RAISE(ABORT, '${lateWrite}'); END;
   `;
@@ -109,15 +111,13 @@ function ballotSpeedTrigger(event) {
   const update = event === 'UPDATE';
   const change = update ? 'UPDATE OF version' : 'INSERT';
   const changedVersion = update ? 'WHEN NEW.version IS NOT OLD.version' : '';
-  const durationMs = '(round.duration_seconds * 1000)';
   return `
     CREATE TRIGGER IF NOT EXISTS board_activity_responses_quiz_speed_${event.toLowerCase()}
     AFTER ${change} ON board_activity_responses
     ${changedVersion}
     BEGIN
       INSERT INTO board_presentation_quiz_ballot_speed (board_id, run_id, activity_id, user_id, version, speed_points)
-      SELECT NEW.board_id, round.run_id, NEW.activity_id, NEW.user_id, NEW.version,
-        500 + (500 * max(0, min(${durationMs}, ${deadlineExpression} - ${nativeNow}))) / ${durationMs}
+      SELECT NEW.board_id, round.run_id, NEW.activity_id, NEW.user_id, NEW.version, ${quizSpeedPointsSql}
       ${timedRounds}
       JOIN board_presentation_quizzes AS run ON run.board_id = round.board_id AND run.id = round.run_id
       JOIN board_presentation_quiz_members AS member
@@ -183,7 +183,7 @@ export function migratePresentationQuizTiming(db) {
       SELECT 1 ${timedRounds}
       WHERE round.board_id = NEW.board_id AND round.run_id = NEW.run_id
         AND round.duration_seconds IS NOT NULL AND question.closed_at IS NULL
-        AND ${nativeNow} >= ${deadlineExpression}
+        AND ${quizNativeNowSql} >= ${deadlineExpression}
     )
     BEGIN SELECT RAISE(ABORT, '${lateWrite}'); END;
   `);

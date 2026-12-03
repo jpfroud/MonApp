@@ -43,7 +43,9 @@ function fixture(t) {
     return { role, draft_scope: 'synthetic-scope' };
   }
   const quizTiming = createPresentationQuizTiming(db);
-  const activities = createActivities(db, requireBoard, transaction, quizTiming);
+  let ranking = createActivityAudienceRanking(db, { quizTiming, now: () => time });
+  const activities = createActivities(db, requireBoard, transaction, quizTiming, ranking);
+  const ordinaryActivities = createActivities(db, requireBoard, transaction, quizTiming);
   const quizzes = createPresentationQuizzes(db, {
     requireBoard, requireCurrentSession() {}, transaction, activities, quizTiming,
     presentationSequences: { rankedFrames: (id, ids) => ids.map(key => deck.get(key)) },
@@ -55,7 +57,6 @@ function fixture(t) {
   let grantId;
   let issued = 0;
   let sessions = 0;
-  let ranking = createActivityAudienceRanking(db, { quizTiming, now: () => time });
   const rounds = db.prepare(`SELECT round.activity_id AS activityId, round.frame_id AS frameId, round.generation,
       question.kind, question.closed_at AS closedAt, round.speed_bonus AS speedBonus
     FROM board_presentation_quiz_rounds AS round
@@ -97,9 +98,12 @@ function fixture(t) {
     enroll: guest => transaction(() => ranking.enrollGuest(guest())),
     read: (guest, cursor) => transaction(() => ranking.readGuest(guest(), cursor)),
     answer: (guest, activityId, value, expectedResponseVersion = 0) => transaction(() =>
-      activities.answerAudience(boardId, activityId, guest().participant_id, { action: 'answer', id: activityId, value, expectedResponseVersion })),
+      activities.answerAudience(boardId, activityId, guest().participant_id, { action: 'answer', id: activityId, value, expectedResponseVersion }, grantId)),
+    answerWithoutRanking: (guest, activityId, value, expectedResponseVersion = 0) => transaction(() =>
+      ordinaryActivities.answerAudience(boardId, activityId, guest().participant_id, { action: 'answer', id: activityId, value, expectedResponseVersion })),
     close: id => activities.change(boardId, ownerId, { action: 'close', id }),
     memberPublish() { currentFrame = deck.get('final'); return change({ action: 'publish' }); },
+    abandon: () => change({ action: 'abandon' }),
     ordinaryOpen() {
       const id = randomUUID();
       activities.change(boardId, ownerId, { action: 'start', id, kind: 'quiz', prompt: 'Quiz ordinaire',
@@ -313,25 +317,102 @@ test('markers prevent reuse in both directions after a grant or run is deleted',
   assert.deepEqual(other.db.prepare('PRAGMA foreign_key_check').all(), []);
 });
 
-test('bonus or an unrelated current round leaves native participation available', t => {
+test('bonus proof follows the guest ballot version and the native exclusive deadline', t => {
   const f = fixture(t);
-  const first = f.open('first');
+  const start = Date.now();
+  const first = f.open('first', { durationSeconds: 30, speedBonus: true });
   f.invite(first);
-  const guest = f.session();
+  const [fast, corrected, last, noConsent] = Array.from({ length: 4 }, () => f.session());
+  assert.equal(f.bind().state, 'bound');
+  for (const guest of [fast, corrected, last]) assert.equal(f.enroll(guest).state, 'joined');
+  const proof = guest => f.db.prepare(`SELECT version, points FROM board_presentation_quiz_guest_ballot_speed
+    WHERE board_id = ? AND activity_id = ? AND participant_id = ?`).get(f.boardId, first, guest().participant_id);
+  assert.equal(f.answer(fast, first, 1).activity.myResponse.version, 1);
+  assert.equal(proof(fast).points, 1000);
+  f.answer(corrected, first, 2);
+  assert.equal(proof(corrected).points, 0);
+  f.answer(noConsent, first, 1);
+  assert.equal(proof(noConsent), undefined);
+  f.setTime(start + 14_999, start + 15_000);
+  assert.equal(f.answer(corrected, first, 1, 1).activity.myResponse.version, 2);
+  assert.equal(proof(corrected).points, 750);
+  assert.throws(() => f.answer(corrected, first, 2, 1), { status: 409, code: 'activity_response_changed' });
+  f.setTime(start + 29_999);
+  f.answer(last, first, 1);
+  assert.equal(proof(last).points, 500);
+  f.setTime(start + 29_999, start + 30_000);
+  assert.throws(() => f.answer(last, first, 2, 1), { status: 409, code: 'activity_deadline_reached' });
+  assert.equal(f.answer(corrected, first, 1, 1).activity.myResponse.version, 2);
+  assert.equal(proof(corrected).points, 750);
+  assert.equal(proof(last).version, 1);
+});
+
+test('mixed guest publication keeps proof through member publication and refuses missing or stale proof', t => {
+  const f = fixture(t);
+  const start = Date.now();
+  const first = f.open('first', { durationSeconds: 30, speedBonus: true });
+  f.invite(first);
   f.bind();
-  f.enroll(guest);
-  f.answer(guest, first, 1);
+  const [leader, wrong, missing, stale] = Array.from({ length: 4 }, () => f.session());
+  for (const guest of [leader, wrong, missing, stale]) f.enroll(guest);
+  const count = () => f.db.prepare('SELECT count(*) AS total FROM board_presentation_quiz_guest_ballot_speed').get().total;
+  f.db.exec(`CREATE TRIGGER test_interrupt_guest_proof BEFORE INSERT ON board_presentation_quiz_guest_ballot_speed
+    BEGIN SELECT RAISE(ABORT, 'fixture interrupted proof'); END`);
+  assert.throws(() => f.answer(leader, first, 1), /fixture interrupted proof/);
+  assert.equal(f.db.prepare('SELECT count(*) AS total FROM board_activity_guest_responses').get().total, 0);
+  f.db.exec('DROP TRIGGER test_interrupt_guest_proof');
+  f.setTime(start + 15_000);
+  f.answer(leader, first, 1);
+  f.answer(wrong, first, 2);
+  f.answerWithoutRanking(missing, first, 2);
+  f.answer(stale, first, 1);
+  f.answerWithoutRanking(stale, first, 2, 1);
+  assert.equal(f.answer(stale, first, 2, 1).activity.myResponse.version, 2);
+  assert.equal(count(), 3);
   f.close(first);
-  const second = f.open('second', { durationSeconds: 30, speedBonus: true });
+  const second = f.open('second');
   f.advance(second);
-  assert.equal(f.read(guest).state, 'unavailable');
-  f.answer(guest, second, 1);
+  f.answer(leader, second, 1);
   f.close(second);
-  assert.equal(f.readOwner().reason, 'fixed_only');
-  assert.throws(() => f.publish(), { status: 409 });
   f.memberPublish();
+  assert.equal(count(), 3);
+  assert.throws(() => f.publish(), { status: 409, code: 'activity_audience_ranking_bonus_proof_missing' });
+  f.leave(missing);
+  assert.throws(() => f.publish(), { status: 409, code: 'activity_audience_ranking_bonus_proof_missing' });
+  f.leave(stale);
+  assert.equal(f.read(leader).state, 'joined');
+  assert.equal(f.publish().state, 'published');
+  assert.deepEqual(f.read(leader).entries.map(({ rank, points }) => [rank, points]), [[1, 1750], [2, 0]]);
+  assert.equal(count(), 0);
+  f.reloadRanking();
+  assert.equal(f.read(leader).mine.points, 1750);
   const ordinary = f.ordinaryOpen();
   f.advance(ordinary);
-  assert.equal(f.read(guest).state, 'unavailable');
-  f.answer(guest, ordinary, 1);
+  assert.equal(f.read(leader).state, 'unavailable');
+  f.answer(leader, ordinary, 1);
+  assert.equal(count(), 0);
+  assert.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(), []);
+});
+
+test('abandoning or revoking a guest bonus removes proof while preserving ordinary ballots', t => {
+  for (const action of ['abandon', 'revoke']) {
+    const f = fixture(t);
+    const activityId = f.open('first', { durationSeconds: 30, speedBonus: true });
+    f.invite(activityId);
+    f.bind();
+    const guest = f.session();
+    f.enroll(guest);
+    f.answer(guest, activityId, 1);
+    const count = () => f.db.prepare('SELECT count(*) AS total FROM board_presentation_quiz_guest_ballot_speed').get().total;
+    assert.equal(count(), 1);
+    f[action]();
+    assert.equal(count(), 0);
+    if (action === 'abandon') {
+      assert.equal(f.read(guest).state, 'unavailable');
+      assert.equal(f.answer(guest, activityId, 2, 1).activity.myResponse.version, 2);
+      assert.equal(count(), 0);
+    }
+    assert.equal(f.db.prepare('SELECT count(*) AS total FROM board_activity_guest_responses').get().total, 1);
+    assert.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(), []);
+  }
 });

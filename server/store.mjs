@@ -1860,8 +1860,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const roomChat = createRoomChat(db, { requireBoard: requireBoardWithSso, canComment, transaction });
   const quizTiming = createPresentationQuizTiming(db);
-  const activities = createActivities(db, requireBoardWithSso, activityTransaction, quizTiming);
   const audienceRanking = audienceQuizRankingEnabled ? createActivityAudienceRanking(db, { quizTiming }) : undefined;
+  const activities = createActivities(db, requireBoardWithSso, activityTransaction, quizTiming, audienceRanking);
   const organizationActivityAudience = createOrganizationActivityAudience(db, {
     enabled: activityAudienceEnabled, transaction, requireOrganizationOwner: requireOrganizationOwnerWithSso,
     requireCurrentSession, readSsoPolicy: readGrantSsoPolicies?.read, classification: boardClassification.delegation,

@@ -134,10 +134,15 @@ export function createActivityAudience(db, { transaction, requireBoard, organiza
     return active;
   }
 
-  const rankingCapability = active => ranking?.enabledFor(active) ? { quizRankingEnabled: true } : {};
+  function guestActivity(active, activity) {
+    const mode = ranking?.modeFor(active);
+    if (mode === undefined) return { activity };
+    return { activity: activity?.active ? { ...activity, speedBonus: mode } : activity, quizRankingEnabled: true };
+  }
+
   function guestResult(sessionRow, result, time) {
     return { scope: sessionRow.scope, expiresAt: expiresAt(sessionRow), expiresInMs: sessionRow.expires_at - time,
-      activity: result.activity, ...rankingCapability(sessionRow) };
+      ...guestActivity(sessionRow, result.activity) };
   }
 
   return {
@@ -231,7 +236,7 @@ export function createActivityAudience(db, { transaction, requireBoard, organiza
         const previous = session(previousSessionHash, time);
         if (previous?.id === audience.id) {
           const { activity } = activities.readAudience(audience.board_id, audience.activity_id, previous.participant_id);
-          return { scope: previous.scope, maxAgeSeconds, activity, ...rankingCapability(audience) };
+          return { scope: previous.scope, maxAgeSeconds, ...guestActivity(audience, activity) };
         }
         if (maxAgeSeconds < 1 || !activities.audienceOpen(audience.board_id, audience.activity_id)) throw notAvailable();
         if (statement.countSeats.get(audience.id).total >= audienceSessionLimit) throw atCapacity();
@@ -246,7 +251,7 @@ export function createActivityAudience(db, { transaction, requireBoard, organiza
         if (replacesSeat) statement.deleteSession.run(previousSessionHash);
         statement.insertSession.run(audienceSessionHash(token), audience.id, scope, participantId);
         const { activity } = activities.readAudience(audience.board_id, audience.activity_id, participantId);
-        return { scope, token, maxAgeSeconds, activity, ...rankingCapability(audience) };
+        return { scope, token, maxAgeSeconds, ...guestActivity(audience, activity) };
       });
     },
     read(sessionHash, scope, ifNoneMatch) {
@@ -265,7 +270,7 @@ export function createActivityAudience(db, { transaction, requireBoard, organiza
       return transaction(() => {
         const time = now();
         const active = requirePinned(sessionHash, scope, time);
-        return guestResult(active, activities.answerAudience(active.board_id, active.activity_id, active.participant_id, input), time);
+        return guestResult(active, activities.answerAudience(active.board_id, active.activity_id, active.participant_id, input, active.id), time);
       });
     },
     leave(sessionHash, scope) {

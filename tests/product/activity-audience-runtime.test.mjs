@@ -300,6 +300,101 @@ test('a guest quiz ranking is published separately and stays bound to its invita
   await expectStatus(send(rankingPath, winner), 401, 'activity_audience_unavailable');
 });
 
+test('a guest bonus correction with the ranking disabled preserves the ballot and blocks publication on return', { timeout: 25_000 }, async t => {
+  const database = await temporaryDatabase();
+  const start = enabled => withAudienceEnvironment({ MONAPP_ACTIVITY_AUDIENCE: '1', MONAPP_PUBLIC_ORIGIN: origin,
+    ...(enabled && { MONAPP_AUDIENCE_QUIZ_RANKING: '1' }) },
+  () => startServer(database.path, { secureCookies: true, staticDir: null }));
+  let app = await start(true);
+  let socket;
+  t.after(async () => {
+    try { await socket?.close(); await app.close(); }
+    finally { await database.close(); }
+  });
+  const send = (path, options) => call(app.url, path, options);
+  const post = (path, body, options) => send(path, { ...options, method: 'POST', body });
+  const registration = await expectStatus(post('/api/auth/register', { name: 'Pilote bonus invité',
+    email: `${randomUUID()}@example.test`, password: `Qa-${randomUUID()}` }), 201);
+  const owner = { cookie: registration.cookies[0].split(';', 1)[0], account: registration.data.user.id };
+  const [first, second, final] = ['Bonus', 'Fixe', 'Résultats'].map((text, index) => ({
+    id: randomUUID(), type: 'frame', text, x: index * 480, y: 0, w: 420, h: 270,
+  }));
+  const created = await expectStatus(post('/api/boards/import', { name: 'Reprise bonus invité', objects: [first, second, final] }, owner), 201);
+  const boardId = created.data.board.id;
+  const path = `/api/boards/${boardId}`;
+  const run = randomUUID();
+  const rankingPath = '/api/audience/quiz-ranking';
+  let presentation;
+  let draftScope;
+  async function startPresentation() {
+    socket = connectBoard(app.url, boardId, owner.cookie, [['presentationVeil', '1']], { Host: host, Origin: origin });
+    await socket.open;
+    ({ draftScope } = await socket.next(message => message.type === 'snapshot'));
+    socket.send({ type: 'shared-presentation-start', draftScope });
+    ({ presentation } = await socket.next(message => message.type === 'shared-presentation' && message.presentation?.step === 0));
+  }
+  async function select(frameId) {
+    const previous = presentation.step;
+    socket.send({ type: 'shared-presentation-frame', id: presentation.id, step: previous, draftScope, frameId });
+    ({ presentation } = await socket.next(message => message.type === 'shared-presentation'
+      && message.presentation?.frameId === frameId && message.presentation.step > previous));
+  }
+  async function restart(enabled) {
+    await socket?.close();
+    socket = undefined;
+    await app.close();
+    app = await start(enabled);
+  }
+  const quiz = (body, suffix = '') => post(`${path}/presentation-quiz${suffix}?${new URLSearchParams({
+    presentation: presentation.id, frame: presentation.frameId, step: String(presentation.step),
+  })}`, { id: run, ...body }, owner);
+  const activity = prompt => ({ action: 'start', id: randomUUID(), kind: 'quiz', prompt,
+    settings: { options: ['Correct', 'Incorrect'], correctOption: 1 } });
+  const bonusQuiz = activity('Question bonus');
+  const fixedQuiz = activity('Question fixe');
+  await startPresentation();
+  await expectStatus(quiz({ action: 'create', frames: [first.id, second.id], finalFrame: final.id }), 200);
+  await expectStatus(quiz({ action: 'open', activity: bonusQuiz, durationSeconds: 120, speedBonus: true }), 200);
+  const { data: issued } = await expectStatus(post(`${path}/activities/audience`, { activityId: bonusQuiz.id, lifetimeMinutes: 15 }, owner), 201);
+  const joined = await expectStatus(post(joinPath, { code: issued.code }), 200);
+  const guest = { cookie: guestCookie(joined), scope: joined.data.scope };
+  assert.equal(Object.hasOwn(joined.data.activity, 'speedBonus'), false);
+  await expectStatus(quiz({ action: 'bind', invitationId: issued.audience.id }, '/audience'), 200);
+  const linked = await expectStatus(send(roundPath, guest), 200);
+  assert.equal(linked.data.quizRankingEnabled, true);
+  assert.equal(linked.data.activity.speedBonus, true);
+  assert.equal((await expectStatus(post(rankingPath, { consent: true }, guest), 200)).data.state, 'joined');
+  const answer = (value, version) => post(roundPath, { action: 'answer', id: bonusQuiz.id, value, expectedResponseVersion: version }, guest);
+  const accepted = await expectStatus(answer(1, 0), 200);
+  assert.deepEqual(accepted.data.activity.myResponse, { version: 1, value: 1 });
+  assert.equal(accepted.data.activity.speedBonus, true);
+  for (const field of ['points', 'acceptedAt', 'participantId']) assert.equal(Object.hasOwn(accepted.data.activity, field), false);
+
+  await restart(false);
+  await expectStatus(send(rankingPath, guest), 404);
+  const correction = await expectStatus(answer(2, 1), 200);
+  assert.deepEqual(correction.data.activity.myResponse, { version: 2, value: 2 });
+  assert.equal(Object.hasOwn(correction.data, 'quizRankingEnabled'), false);
+  assert.equal(Object.hasOwn(correction.data.activity, 'speedBonus'), false);
+  await restart(true);
+  await startPresentation();
+  assert.deepEqual((await expectStatus(answer(2, 1), 200)).data.activity.myResponse, { version: 2, value: 2 });
+  await expectStatus(post(`${path}/activities`, { action: 'close', id: bonusQuiz.id }, owner), 200);
+  await select(second.id);
+  await expectStatus(quiz({ action: 'open', activity: fixedQuiz }), 200);
+  await expectStatus(send(`${path}/activities/audience`, { ...owner, method: 'PUT', body: {
+    id: issued.audience.id, expectedActivityId: bonusQuiz.id, activityId: fixedQuiz.id,
+  } }), 200);
+  assert.equal((await expectStatus(send(roundPath, guest), 200)).data.activity.speedBonus, false);
+  await expectStatus(post(`${path}/activities`, { action: 'close', id: fixedQuiz.id }, owner), 200);
+  await select(final.id);
+  await expectStatus(quiz({ action: 'publish' }), 200);
+  await expectStatus(quiz({ action: 'publish' }, '/audience'), 409, 'activity_audience_ranking_bonus_proof_missing');
+  const stillPrivate = await expectStatus(send(rankingPath, guest), 200);
+  assert.equal(stillPrivate.data.state, 'joined');
+  assert.equal(Object.hasOwn(stillPrivate.data, 'entries'), false);
+});
+
 test('guest activity HTTP sessions, ballots and closed aggregate remain isolated and durable', { timeout: 18_000 }, async t => {
   const database = await temporaryDatabase();
   const start = (enabled = true) => withAudienceEnvironment({

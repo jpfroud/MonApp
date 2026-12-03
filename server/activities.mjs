@@ -405,7 +405,7 @@ function tally(kind, settings, values, correctOption) {
   ...(omitted && { omittedEntryCount: omitted }) };
 }
 
-export function createActivities(db, requireBoard, transaction, quizTiming) {
+export function createActivities(db, requireBoard, transaction, quizTiming, guestRanking) {
   const columns = 'id, kind, prompt, settings, opened_at, closed_at, results, correct_option, quiz_started_by';
   const latest = db.prepare(`SELECT ${columns} FROM board_activities WHERE board_id = ? ORDER BY ordinal DESC LIMIT 1`);
   const byRound = db.prepare(`SELECT ${columns} FROM board_activities WHERE board_id = ? AND id = ?`);
@@ -422,17 +422,20 @@ export function createActivities(db, requireBoard, transaction, quizTiming) {
   const start = db.prepare(`INSERT INTO board_activities (board_id, id, kind, prompt, settings, opened_at, correct_option, quiz_started_by)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
   const close = db.prepare('UPDATE board_activities SET closed_at = ?, results = ? WHERE board_id = ? AND id = ? AND closed_at IS NULL');
-  function ballots(table, participant) {
+  function ballots(table, participant, ranking) {
+    const ballotSql = `INSERT INTO ${table} (board_id, activity_id, ${participant}, version, value) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(board_id, activity_id, ${participant}) DO UPDATE SET version = excluded.version, value = excluded.value`;
+    const answer = db.prepare(ballotSql);
     return {
       own: db.prepare(`SELECT version, value FROM ${table} WHERE board_id = ? AND activity_id = ? AND ${participant} = ?`),
-      answer: db.prepare(`INSERT INTO ${table} (board_id, activity_id, ${participant}, version, value) VALUES (?, ?, ?, ?, ?)
-        ON CONFLICT(board_id, activity_id, ${participant}) DO UPDATE SET version = excluded.version, value = excluded.value`),
+      answer,
+      answerWithRanking: ranking?.prepareGuestAnswer(ballotSql),
       values: db.prepare(`SELECT value FROM ${table} WHERE board_id = ? AND activity_id = ? ORDER BY ordinal`),
       count: db.prepare(`SELECT count(*) AS total FROM ${table} WHERE board_id = ? AND activity_id = ?`),
     };
   }
   const members = ballots('board_activity_responses', 'user_id');
-  const guests = ballots('board_activity_guest_responses', 'participant_id');
+  const guests = ballots('board_activity_guest_responses', 'participant_id', guestRanking);
   const rememberDiscarded = db.prepare('INSERT INTO discarded_board_activities (board_id, id, opening_hash, quiz_started_by) VALUES (?, ?, ?, ?)');
   const discard = db.prepare('DELETE FROM board_activities WHERE board_id = ? AND closed_at IS NULL');
 
@@ -472,7 +475,7 @@ export function createActivities(db, requireBoard, transaction, quizTiming) {
     start.run(boardId, input.id, input.kind, input.prompt, settings, Date.now(), correctOption, input.kind === 'quiz' ? userId : null);
   }
 
-  function respond(boardId, participantId, current, input, responses) {
+  function respond(boardId, participantId, current, input, responses, audienceId) {
     const settings = JSON.parse(current.settings);
     validateAnswer(current.kind, settings, input.value);
     const previous = responses.own.get(boardId, current.id, participantId);
@@ -487,7 +490,12 @@ export function createActivities(db, requireBoard, transaction, quizTiming) {
     if (!previous && members.count.get(boardId, current.id).total + guests.count.get(boardId, current.id).total >= responderLimit) {
       throw conflict('activity_response_limit', 'Cette activité a atteint la limite de 2 000 répondants.');
     }
-    const write = () => responses.answer.run(boardId, current.id, participantId, version + 1, value);
+    const write = () => {
+      if (timing && audienceId && responses.answerWithRanking) {
+        return responses.answerWithRanking(boardId, current.id, participantId, version + 1, value, audienceId);
+      }
+      return responses.answer.run(boardId, current.id, participantId, version + 1, value);
+    };
     if (timing) timing.write(write);
     else write();
   }
@@ -555,10 +563,10 @@ export function createActivities(db, requireBoard, transaction, quizTiming) {
     readAudience(boardId, activityId, participantId) {
       return state(boardId, participantId, byRound.get(boardId, activityId), guests);
     },
-    answerAudience(boardId, activityId, participantId, input) {
+    answerAudience(boardId, activityId, participantId, input, audienceId) {
       const current = byRound.get(boardId, activityId);
       if (!current || input.action !== 'answer' || current.id !== input.id) throw changedActivity();
-      respond(boardId, participantId, current, input, guests);
+      respond(boardId, participantId, current, input, guests, audienceId);
       return state(boardId, participantId, current, guests);
     },
     discardActive(boardId) {

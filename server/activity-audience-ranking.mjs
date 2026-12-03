@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { quizNativeNowSql, quizSpeedPointsSql } from './presentation-quiz.mjs';
 import { quizRankingFromTotals } from './quiz-ranking.mjs';
 import { invalid, RequestError } from './validation.mjs';
 
@@ -35,6 +36,32 @@ export const activityAudienceRankingSchema = `
   ) STRICT, WITHOUT ROWID;
   CREATE INDEX IF NOT EXISTS board_presentation_quiz_guest_enrollments_session
     ON board_presentation_quiz_guest_enrollments (participant_id);
+  CREATE TABLE IF NOT EXISTS board_presentation_quiz_guest_ballot_speed (
+    board_id TEXT NOT NULL,
+    run_id TEXT NOT NULL,
+    activity_id TEXT NOT NULL,
+    participant_id TEXT NOT NULL,
+    version INTEGER NOT NULL CHECK (version > 0),
+    points INTEGER NOT NULL CHECK (points = 0 OR points BETWEEN 500 AND 1000),
+    PRIMARY KEY (board_id, activity_id, participant_id),
+    FOREIGN KEY (board_id, activity_id, participant_id)
+      REFERENCES board_activity_guest_responses(board_id, activity_id, participant_id) ON DELETE CASCADE,
+    FOREIGN KEY (board_id, run_id, participant_id)
+      REFERENCES board_presentation_quiz_guest_enrollments(board_id, run_id, participant_id) ON DELETE CASCADE
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS board_presentation_quiz_guest_ballot_speed_run
+    ON board_presentation_quiz_guest_ballot_speed (board_id, run_id, participant_id);
+  CREATE TRIGGER IF NOT EXISTS board_presentation_quiz_guest_ballot_speed_sealed
+  AFTER UPDATE OF publication_key ON board_presentation_quiz_guest_cohorts
+  WHEN OLD.publication_key IS NULL AND NEW.publication_key IS NOT NULL
+  BEGIN
+    DELETE FROM board_presentation_quiz_guest_ballot_speed WHERE board_id = NEW.board_id AND run_id = NEW.run_id;
+  END;
+  CREATE TRIGGER IF NOT EXISTS board_presentation_quiz_guest_ballot_speed_abandoned
+  AFTER UPDATE OF status ON board_presentation_quizzes WHEN NEW.status = 'abandoned'
+  BEGIN
+    DELETE FROM board_presentation_quiz_guest_ballot_speed WHERE board_id = NEW.board_id AND run_id = NEW.id;
+  END;
   CREATE TABLE IF NOT EXISTS board_presentation_quiz_guest_scores (
     board_id TEXT NOT NULL,
     run_id TEXT NOT NULL,
@@ -56,7 +83,7 @@ export const activityAudienceRankingSchema = `
     JOIN board_activities AS question ON question.board_id = round.board_id AND question.id = round.activity_id
     WHERE cohort.board_id = NEW.board_id AND cohort.run_id = NEW.run_id
       AND round.duration_seconds IS NOT NULL AND question.closed_at IS NULL
-      AND CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER) >= question.opened_at + round.duration_seconds * 1000
+       AND ${quizNativeNowSql} >= question.opened_at + round.duration_seconds * 1000
   )
   BEGIN SELECT RAISE(ABORT, 'Presentation quiz deadline reached'); END;
 `;
@@ -66,23 +93,48 @@ const statusReasons = {
   cohort_closed: 'Ce classement ne peut plus être lié à une invitation.',
   round_unavailable: 'L’invitation doit viser une manche ouverte de ce quiz.',
   rounds_open: 'Fermez toutes les manches valides avant de publier le classement invité.',
-  fixed_only: 'Le classement invité de ce quiz exige des manches au barème fixe.',
 };
 const rankingConflict = reason => new RequestError(409, 'activity_audience_ranking_unavailable', statusReasons[reason]);
 const guestUnavailable = () => new RequestError(401, 'activity_audience_unavailable', 'Cette participation a expiré ou a été fermée.');
 const invalidCursor = () => invalid('Position du classement invité invalide.');
+const missingBonusProof = () => new RequestError(409, 'activity_audience_ranking_bonus_proof_missing',
+  'La preuve de points du dernier bulletin manque pour au moins une manche à bonus. Le classement invité reste privé.');
 
-const ranking = quizRankingFromTotals(`
-  SELECT en.pseudonym AS participantKey, en.pseudonym,
-    SUM(CASE WHEN json_extract(ballot.value, '$') = question.correct_option THEN 1000 ELSE 0 END) AS points
+const guestBallotInputs = `
   FROM board_presentation_quiz_rounds AS round
   CROSS JOIN board_activities AS question ON question.board_id = round.board_id AND question.id = round.activity_id
   CROSS JOIN board_activity_guest_responses AS ballot ON ballot.board_id = round.board_id AND ballot.activity_id = round.activity_id
   CROSS JOIN board_presentation_quiz_guest_enrollments AS en ON en.board_id = round.board_id AND en.run_id = round.run_id
     AND en.participant_id = ballot.participant_id
-  WHERE round.board_id = ? AND round.run_id = ?
+  LEFT JOIN board_presentation_quiz_guest_ballot_speed AS speed
+    ON round.speed_bonus = 1 AND speed.board_id = round.board_id AND speed.run_id = round.run_id
+    AND speed.activity_id = round.activity_id AND speed.participant_id = ballot.participant_id AND speed.version = ballot.version
+  WHERE round.board_id = ? AND round.run_id = ?`;
+
+const ranking = quizRankingFromTotals(`
+  SELECT en.pseudonym AS participantKey, en.pseudonym,
+    SUM(CASE WHEN json_extract(ballot.value, '$') = question.correct_option
+      THEN CASE WHEN round.speed_bonus = 1 THEN speed.points ELSE 1000 END ELSE 0 END) AS points
+  ${guestBallotInputs}
   GROUP BY ballot.participant_id, en.pseudonym
 `);
+
+// RETURNING shares SQLite's clock with the deadline guard inside the ballot instruction.
+const guestBonusReturning = `RETURNING version, (
+  SELECT CASE WHEN json_extract(board_activity_guest_responses.value, '$') = question.correct_option
+    THEN ${quizSpeedPointsSql} ELSE 0 END
+  FROM board_presentation_quiz_rounds AS round
+  JOIN board_activities AS question ON question.board_id = round.board_id AND question.id = round.activity_id
+  JOIN board_presentation_quizzes AS run ON run.board_id = round.board_id AND run.id = round.run_id AND run.status = 'draft'
+  JOIN board_presentation_quiz_guest_cohorts AS cohort ON cohort.board_id = round.board_id AND cohort.run_id = round.run_id
+  JOIN board_activity_audiences AS grant ON grant.id = cohort.grant_id AND grant.board_id = round.board_id AND grant.activity_id = round.activity_id
+  JOIN board_activity_audience_sessions AS session ON session.audience_id = grant.id
+  JOIN board_presentation_quiz_guest_enrollments AS en ON en.board_id = round.board_id AND en.run_id = round.run_id
+    AND en.participant_id = session.participant_id
+  WHERE grant.id = ? AND grant.expires_at > ${quizNativeNowSql} AND cohort.publication_key IS NULL
+    AND round.board_id = board_activity_guest_responses.board_id AND round.activity_id = board_activity_guest_responses.activity_id
+    AND session.participant_id = board_activity_guest_responses.participant_id AND round.speed_bonus = 1 AND question.kind = 'quiz'
+) AS points`;
 
 function cursorScope(guest) {
   return Buffer.from(JSON.stringify(['activity-audience-ranking', guest.board_id, guest.id, guest.scope]));
@@ -123,7 +175,7 @@ const ownerResult = (state, { invitationId, canBind = false, canPublish = false,
 export function createActivityAudienceRanking(db, { now = Date.now, quizTiming }) {
   const sql = {
     cohort: `SELECT grant_id, publication_key FROM board_presentation_quiz_guest_cohorts WHERE board_id = ? AND run_id = ?`,
-    boundActivity: `SELECT 1 FROM board_presentation_quiz_guest_cohorts AS cohort
+    boundActivity: `SELECT round.speed_bonus AS speedBonus FROM board_presentation_quiz_guest_cohorts AS cohort
       JOIN board_presentation_quizzes AS run ON run.board_id = cohort.board_id AND run.id = cohort.run_id
       JOIN board_presentation_quiz_rounds AS round ON round.board_id = cohort.board_id AND round.run_id = cohort.run_id
       WHERE cohort.grant_id = ? AND cohort.board_id = ? AND round.activity_id = ?
@@ -138,11 +190,14 @@ export function createActivityAudienceRanking(db, { now = Date.now, quizTiming }
     freeze: `${ranking}
       INSERT INTO board_presentation_quiz_guest_scores (board_id, run_id, pseudonym, position, rank, points)
       SELECT ?, ?, participantKey, position, rank, points FROM ranked`,
+    missingBonus: `SELECT 1 ${guestBallotInputs} AND round.speed_bonus = 1 AND speed.points IS NULL LIMIT 1`,
+    recordBonus: `INSERT INTO board_presentation_quiz_guest_ballot_speed (board_id, run_id, activity_id, participant_id, version, points)
+      SELECT board_id, run_id, activity_id, ?, ?, ?
+      FROM board_presentation_quiz_rounds WHERE board_id = ? AND activity_id = ?
+      ON CONFLICT (board_id, activity_id, participant_id) DO UPDATE SET version = excluded.version, points = excluded.points`,
     guest: `SELECT cohort.run_id AS runId, cohort.publication_key AS publicationKey, run.status,
         en.pseudonym, question.closed_at AS closedAt,
-        question.opened_at + round.duration_seconds * 1000 AS deadline,
-        EXISTS(SELECT 1 FROM board_presentation_quiz_rounds
-          WHERE board_id = cohort.board_id AND run_id = cohort.run_id AND speed_bonus = 1) AS hasBonus
+         question.opened_at + round.duration_seconds * 1000 AS deadline
       FROM board_presentation_quiz_guest_cohorts AS cohort
       JOIN board_activity_audiences AS grant ON grant.id = cohort.grant_id AND grant.board_id = cohort.board_id
       JOIN board_activity_audience_sessions AS session ON session.audience_id = grant.id
@@ -184,7 +239,6 @@ export function createActivityAudienceRanking(db, { now = Date.now, quizTiming }
         return reason('cohort_closed');
       }
       if (!round || round.closedAt !== null) return ownerResult('unbound', { reason: 'round_unavailable' });
-      if (run.rounds.some(row => row.speedBonus)) return ownerResult('unbound', { reason: 'fixed_only' });
       return ownerResult('unbound', { invitationId: grant.id, canBind: true });
     }
     if (cohort.grant_id !== grant.id) return reason('cohort_closed');
@@ -192,7 +246,6 @@ export function createActivityAudienceRanking(db, { now = Date.now, quizTiming }
     if (cohort.publication_key) return ownerResult('published', { invitationId });
     if (run.status === 'abandoned') return reason('cohort_closed');
     if (!round) return ownerResult('bound', { invitationId, reason: 'round_unavailable' });
-    if (run.rounds.some(row => row.speedBonus)) return ownerResult('bound', { invitationId, reason: 'fixed_only' });
     if (run.rounds.some(row => !row.activityId || row.kind !== 'quiz' || row.closedAt == null)) {
       return ownerResult('bound', { invitationId, reason: 'rounds_open' });
     }
@@ -215,7 +268,8 @@ export function createActivityAudienceRanking(db, { now = Date.now, quizTiming }
     const state = ownerRead(request);
     if (state.state === 'published') return state;
     if (!state.canPublish) throw rankingConflict(state.reason ?? 'rounds_open');
-    const { boardId, runId, grant } = request;
+    const { boardId, runId, grant, run } = request;
+    if (run.rounds.some(round => round.speedBonus) && statements.missingBonus.get(boardId, runId)) throw missingBonusProof();
     statements.freeze.run(boardId, runId, boardId, runId);
     const key = randomBytes(32);
     if (!grantIsCurrent(grant, boardId, now())) throw rankingConflict('invitation_unavailable');
@@ -228,7 +282,7 @@ export function createActivityAudienceRanking(db, { now = Date.now, quizTiming }
     if (!guest || !grantIsCurrent(guest, guest.board_id, time)) throw guestUnavailable();
     const expiresInMs = guest.expires_at - time;
     const row = statements.guest.get(guest.id, guest.board_id, guest.activity_id, guest.participant_id, guest.scope);
-    if (!row || (!row.publicationKey && (row.status !== 'draft' && row.status !== 'published' || row.hasBonus))) {
+    if (!row || (!row.publicationKey && row.status === 'abandoned')) {
       return { snapshot: { state: 'unavailable', expiresInMs } };
     }
     if (row.publicationKey && row.pseudonym) return { snapshot: { state: 'published', expiresInMs }, row };
@@ -274,8 +328,19 @@ export function createActivityAudienceRanking(db, { now = Date.now, quizTiming }
 
   return {
     ownerRead, bind, publish, readGuest, enrollGuest,
-    enabledFor({ id, board_id, activity_id }) {
-      return Boolean(statements.boundActivity.get(id, board_id, activity_id));
+    modeFor({ id, board_id, activity_id }) {
+      const round = statements.boundActivity.get(id, board_id, activity_id);
+      return round ? round.speedBonus === 1 : undefined;
+    },
+    prepareGuestAnswer(ballotSql) {
+      const answerWithBonus = db.prepare(`${ballotSql} ${guestBonusReturning}`);
+      return (boardId, activityId, participantId, version, value, audienceId) => {
+        if (!db.isTransaction) throw new Error('Guest quiz proof requires an activity transaction.');
+        const { version: acceptedVersion, points } = answerWithBonus.get(boardId, activityId, participantId, version, value, audienceId);
+        if (points !== null && statements.recordBonus.run(participantId, acceptedVersion, points, boardId, activityId).changes !== 1) {
+          throw new Error('Guest quiz proof was not recorded.');
+        }
+      };
     },
   };
 }
