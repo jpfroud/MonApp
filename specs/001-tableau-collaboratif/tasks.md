@@ -253,4 +253,5 @@
 
 - [x] Ajouter les oracles de lecture UTF-8, de limite et d’annulation. Préparer la recette d’un lot mixte avec des fichiers refusés et une réponse perdue.
 - [x] Relier les extensions Mermaid au lecteur et au répartiteur communs dans le lot. Garder les aperçus, l’ordre, les plafonds et le contrat serveur en vigueur.
-- [ ] Vérifier les rapports Node et les parcours navigateur sur Chromium, Firefox et WebKit avec les régressions PDF et Visio. Consigner la revue avant intégration.
+- [x] Vérifier les rapports Node et les parcours navigateur sur Chromium, Firefox et WebKit avec les régressions PDF et Visio dans le build du lot. La revue indépendante confirme les droits, les plafonds et le rejeu atomique. [Recette](../../docs/quality/product-recipe.md#import-en-lot-de-fichiers-mermaid)
+- [ ] Rejouer ces parcours et ceux des JPEG Visio sur les ressources de l’image R5 complète.

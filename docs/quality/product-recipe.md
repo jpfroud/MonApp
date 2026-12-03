@@ -884,6 +884,12 @@ Le diagnostic `9d7e168f` lie les valeurs dans des insertions groupées. Les octe
 
 Le gel combiné `6a74124a` conserve l’indexation par lot et les insertions existantes des objets. Les 576 tests Node et les neuf variantes sur les trois moteurs passent. Les tests HTTP et SQLite vérifient la lecture de la recherche dans l’espace, l’absence de résultat hors droits et l’annulation de l’index et de ses générations si la dernière scène est invalide. Le dist porte le SHA‑256 `CF3096547924BE2A900BAD472936CFB063C4FAFD9A3EF390EF533E52B3E47234` et le serveur `AA054A40A20B947B0F52844EFF0F8B572C7CFF7E71181593C22DB75FBACFD7A8`. Les délais autour du grand import restent à réduire. [Suite Node](../../.local/recette-integration-lignes-groupees-index-complete.log) · [Trois moteurs](../../.local/recette-lignes-groupees-index-3-moteurs.log)
 
+### Import en lot de fichiers Mermaid
+
+Le lot accepte les fichiers `.mmd` et `.mermaid` en UTF‑8 jusqu’à 64 Kio. Il applique les mêmes limites et le même interpréteur que l’import individuel. Le build séparé passe 44 tests Node et 21 parcours sur Chromium, Firefox et WebKit. Un lot mêlant carte mentale, organigramme et Visio confirme l’aperçu local, l’ordre des tableaux et la réutilisation des mêmes identifiants après perte de la réponse. Les fichiers illisibles sont signalés avant la confirmation. Un lecteur et un membre extérieur à l’espace ne peuvent pas y créer le lot.
+
+La revue indépendante confirme les bornes, la conservation du chemin PDF et Visio et le contrat de droits et de rejeu. Le raccord `131d57e` passe sept tests ciblés sur ses sources. L’image R5 complète et ses parcours conjoints avec les JPEG Visio restent à éprouver. [Node et build du lot](../../../MonApp-Mermaid-Lot/.local/recu-mermaid-lot-07e22b87.json) · [Recette navigateur du lot](../../../MonApp-Mermaid-Lot/.local/mermaid-lot-navigateurs-8b1e09658566/RECU.json)
+
 ### Préparation des imports pendant les éditions
 
 Le diagnostic `5b1f840c` déporte le décodage, la validation et la signature de la demande vers un fil. Il reprend un reçu du serveur précédent pour le même corps. Les tests exercent la file pleine, l’annulation active et en attente, et la fermeture. Un autre éditeur acquitte une écriture pendant la préparation suspendue. Si la session ou le droit de créer est révoqué pendant cette attente, la demande laisse les tableaux, l’index et les reçus intacts. [Tests de suspension](../../.local/recette-import-preparation-worker-courses.log) · [Compatibilité et file](../../.local/preuve-import-preparation-worker-5b1f840c.json)
