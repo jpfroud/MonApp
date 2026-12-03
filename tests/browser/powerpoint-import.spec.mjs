@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { powerPointFixture } from './fixtures/powerpoint.mjs';
-import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
 
 const mime = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 const importPath = '/api/boards/import';
@@ -14,7 +14,7 @@ const titleField = dialog => dialog.getByRole('textbox', { name: 'Nom du tableau
 const titleList = dialog => dialog.getByRole('listitem');
 
 async function openImport(page) {
-  await button(page, 'Importer une présentation').click();
+  await chooseLibraryImport(page, 'PowerPoint');
   return page.getByRole('dialog', { name: 'Importer une présentation PowerPoint', exact: true });
 }
 

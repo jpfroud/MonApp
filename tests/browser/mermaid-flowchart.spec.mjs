@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const plan = view => view.getByRole('complementary', { name: 'Plan du tableau', exact: true });
@@ -38,7 +38,7 @@ test('a Mermaid preview imports one private editable board and keeps its links a
     await page.goto('/');
     const creates = [];
     page.on('request', request => { if (boardWrite(request)) creates.push(new URL(request.url()).pathname); });
-    await button(page, 'Importer un diagramme').click();
+    await chooseLibraryImport(page, 'Mermaid');
     const dialog = page.getByRole('dialog', { name: 'Importer un diagramme Mermaid', exact: true });
     const source = dialog.getByRole('textbox', { name: 'Source Mermaid', exact: true });
     const name = 'Circuit des décisions';
@@ -121,7 +121,7 @@ test('a Mermaid preview imports one private editable board and keeps its links a
 test('retrying a Mermaid file import after a lost response opens the single committed board', async ({ page }) => {
   await registerByApi(page, 'Alix');
   await page.goto('/');
-  await button(page, 'Importer un diagramme').click();
+  await chooseLibraryImport(page, 'Mermaid');
   const dialog = page.getByRole('dialog', { name: 'Importer un diagramme Mermaid', exact: true });
   const title = dialog.getByLabel('Nom du tableau', { exact: true });
   const source = dialog.getByRole('textbox', { name: 'Source Mermaid', exact: true });

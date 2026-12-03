@@ -31,6 +31,12 @@ export async function createBoardByApi(page, name) {
   return (await response.json()).board.id;
 }
 
+export async function chooseLibraryImport(page, format) {
+  await page.getByRole('button', { name: 'Importer', exact: true }).click();
+  const chooser = page.getByRole('dialog', { name: 'Choisir un format d’import', exact: true });
+  await chooser.getByRole('button', { name: format, exact: true }).click();
+}
+
 export async function setCanvasWheelMode(page, mode) {
   await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
   await page.getByRole('button', { name: 'Navigation du canevas', exact: true }).click();

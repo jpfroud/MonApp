@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
-import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
 
 const command = 'Exporter en PowerPoint modifiable';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -96,7 +96,7 @@ test('editable PowerPoint contains native shapes in the confirmed frame order an
   expect((await json(await page.request.get(path))).revision).toBe(0);
 
   await page.goto('/');
-  await button(page, 'Importer une présentation').click();
+  await chooseLibraryImport(page, 'PowerPoint');
   const dialog = page.getByRole('dialog', { name: 'Importer une présentation PowerPoint', exact: true });
   await dialog.getByLabel('Fichier PowerPoint', { exact: true }).setInputFiles({
     name: file.suggestedFilename(), mimeType: deckMime, buffer: bytes,

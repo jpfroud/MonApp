@@ -139,6 +139,8 @@ a { color: inherit; }
 .library-main { max-width: 1320px; margin: 0 auto; padding: 52px clamp(18px, 5vw, 64px); }
 .library-intro { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 29px; }
 .library-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.library-import-choices { display: grid; gap: 6px; }
+.library-import-choices .button { justify-content: flex-start; }
 .library-intro h1 { font-size: clamp(31px, 4vw, 49px); line-height: 1.05; letter-spacing: -.06em; }
 .library-search, .panel-search { display: flex; align-items: center; gap: 9px; border: 1px solid var(--border); border-radius: 9px; color: #6c7d91; background: white; }
 .library-filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 24px; }

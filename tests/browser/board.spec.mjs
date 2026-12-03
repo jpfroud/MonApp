@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { makeBoard, register, share, showBoardOptionsGroup } from './support.mjs';
+import { makeBoard, register, share, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
 
 async function boardObjects(page, id) {
   const response = await page.request.get(`/api/boards/${id}`);
@@ -136,7 +136,7 @@ test('present example frames, export a PNG and import a private JSON copy', asyn
   const archive = await exportFile('Exporter le tableau (JSON)');
   const source = JSON.parse(await readFile(archive, 'utf8'));
   await page.locator('.home-mark').click();
-  await page.locator('#import-board').click();
+  await chooseLibraryImport(page, 'Tableau Canevif (JSON)');
   const chooser = page.getByTestId('board-import-file');
   await chooser.setInputFiles({ name: 'atelier.json', mimeType: 'application/json', buffer: await readFile(archive) });
   await page.getByRole('dialog').getByRole('button', { name: 'Importer', exact: true }).click();

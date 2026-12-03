@@ -897,6 +897,9 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const WorkspaceLibrary = workspaceModule?.default;
   const [createOpen, setCreateOpen] = useState(false);
   const createNameInput = useRef<HTMLInputElement>(null);
+  const [importChoicesOpen, setImportChoicesOpen] = useState(false);
+  const importButton = useRef<HTMLButtonElement>(null);
+  const firstImportChoice = useRef<HTMLButtonElement>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [mermaidTrigger, setMermaidTrigger] = useState<HTMLButtonElement | null>(null);
   const [mermaidModule, mermaidLoadError] = useBoardModule(!!mermaidTrigger, loadMermaidImport);
@@ -1019,6 +1022,19 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     return boards;
   }
 
+  const importChoices: { label: string; icon: IconName; disabled?: boolean; open: (trigger: HTMLButtonElement) => void }[] = [
+    { label: 'Tableau Canevif (JSON)', icon: 'upload', open: () => setImportOpen(true) },
+    { label: 'Mermaid', icon: 'connector', open: setMermaidTrigger },
+    { label: 'PowerPoint', icon: 'play', open: trigger => setOfficeImport({ format: 'powerpoint', trigger }) },
+    { label: 'Visio', icon: 'connector', open: trigger => setOfficeImport({ format: 'visio', trigger }) },
+    { label: 'Draw.io', icon: 'connector', open: trigger => setOfficeImport({ format: 'drawio', trigger }) },
+    { label: 'PDF', icon: 'document', open: setPdfImportTrigger },
+    { label: 'Diagrammes en lot', icon: 'layers', disabled: selectedSpace?.canCreate === false, open: trigger => {
+      setDiagramBatch({ trigger, accountId: user.id,
+        destination: selectedSpace ? { spaceId: selectedSpace.id, label: selectedSpace.name } : { label: 'Mes tableaux personnels' } });
+    } },
+  ];
+
   const query = foldSearch(search.trim());
   const inSpace = boards?.filter(board => !selectedSpace || board.spaceId === selectedSpace.id) ?? [];
   const matchingBoards = inSpace.filter(board => (!onlyFavorites || board.favorite)
@@ -1040,16 +1056,8 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
         <div className="library-actions">
           <button type="button" className="button button-secondary" onClick={event => setSearchTrigger(event.currentTarget)}><Icon name="search" size={16}/> Rechercher dans les contenus</button>
           <button type="button" className="button button-secondary" onClick={event => setArchiveTrigger(event.currentTarget)}><Icon name="trash" size={16}/> Tableaux archivés</button>
-          <button type="button" className="button button-secondary" id="import-board" onClick={() => setImportOpen(true)}><Icon name="upload" size={16}/> {selectedSpace ? 'Importer en privé' : 'Importer un tableau'}</button>
-          <button type="button" className="button button-secondary" onClick={event => setMermaidTrigger(event.currentTarget)}><Icon name="connector" size={16}/> Importer un diagramme</button>
-          <button type="button" className="button button-secondary" onClick={event => setOfficeImport({ format: 'powerpoint', trigger: event.currentTarget })}><Icon name="play" size={16}/> Importer une présentation</button>
-          <button type="button" className="button button-secondary" onClick={event => setOfficeImport({ format: 'visio', trigger: event.currentTarget })}><Icon name="upload" size={16}/> Importer un dessin</button>
-          <button type="button" className="button button-secondary" onClick={event => setOfficeImport({ format: 'drawio', trigger: event.currentTarget })}><Icon name="upload" size={16}/> Importer un dessin Draw.io</button>
-          <button type="button" className="button button-secondary" onClick={event => setPdfImportTrigger(event.currentTarget)}><Icon name="upload" size={16}/> Importer un PDF</button>
-          <button type="button" className="button button-secondary" disabled={selectedSpace?.canCreate === false} onClick={event => {
-            setDiagramBatch({ trigger: event.currentTarget, accountId: user.id,
-              destination: selectedSpace ? { spaceId: selectedSpace.id, label: selectedSpace.name } : { label: 'Mes tableaux personnels' } });
-          }}><Icon name="upload" size={16}/> Importer des diagrammes en lot</button>
+          <button type="button" className="button button-secondary" id="import-board" ref={importButton} aria-haspopup="dialog"
+            onClick={() => setImportChoicesOpen(true)}><Icon name="upload" size={16}/> Importer</button>
           <button type="button" className="button button-primary" id="create-board" disabled={selectedSpace?.canCreate === false} onClick={() => { setError(''); setCreateOpen(true); }}><Icon name="plus" size={17}/> Nouveau tableau</button>
         </div>
       </div>
@@ -1096,7 +1104,21 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       </button><IconButton icon="star" label={`Favori « ${board.name} »`} active={Boolean(board.favorite)} disabled={favoriteRequests.has(board.id)} className="board-favorite" onClick={() => void toggleFavorite(board)}/></li>)}</ul>}
     </main>
     {createOpen && <Dialog title="Nouveau tableau" icon="boards" initialFocus={createNameInput} onClose={() => setCreateOpen(false)}><form className="stack-form" onSubmit={create}><label>Nom du tableau<input name="name" ref={createNameInput} required maxLength={120} placeholder="Atelier produit"/></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="button button-secondary" onClick={() => setCreateOpen(false)}>Annuler</button><button className="button button-primary" disabled={busy}>{busy ? 'Création…' : 'Créer le tableau'}</button></div></form></Dialog>}
-    {importOpen && <BoardImportDialog accountId={user.id} close={() => setImportOpen(false)} openBoard={openBoard}/>}
+    {importChoicesOpen && <Dialog title="Choisir un format d’import" icon="upload" restoreFocus={importButton.current}
+      initialFocus={firstImportChoice} onClose={() => setImportChoicesOpen(false)}>
+      {selectedSpace && <p className="dialog-subtitle">Les imports individuels créent un tableau privé.</p>}
+      <div className="library-import-choices">
+        {importChoices.map(({ label, icon, disabled, open }, index) => <button key={label} type="button"
+          className="button button-secondary" disabled={disabled} ref={index === 0 ? firstImportChoice : undefined} onClick={() => {
+            const trigger = importButton.current;
+            if (!trigger) return;
+            setImportChoicesOpen(false);
+            open(trigger);
+          }}><Icon name={icon} size={16}/> {label}</button>)}
+      </div>
+      <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={() => setImportChoicesOpen(false)}>Annuler</button></div>
+    </Dialog>}
+    {importOpen && <BoardImportDialog accountId={user.id} close={() => setImportOpen(false)} openBoard={openBoard} restoreFocus={importButton.current}/>}
     {mermaidTrigger && <Dialog title="Importer un diagramme Mermaid" icon="connector" wide restoreFocus={mermaidTrigger} dismissible={!nativeImporting} onClose={() => setMermaidTrigger(null)}>
       {MermaidImport ? <MermaidImport close={() => setMermaidTrigger(null)} setImporting={setNativeImporting} create={importNativeBoard}/>
         : mermaidLoadError ? <p className="form-error" role="alert">Le module d’import n’a pas pu être chargé. Rechargez la page pour réessayer.</p>
@@ -1190,7 +1212,9 @@ function readBoardImport(input: unknown) {
     ...(timelineMilestones !== undefined ? { timelineMilestones } : {}) };
 }
 
-function BoardImportDialog({ accountId, close, openBoard }: { accountId: string; close: () => void; openBoard: (id: string) => void }) {
+function BoardImportDialog({ accountId, close, openBoard, restoreFocus }: {
+  accountId: string; close: () => void; openBoard: (id: string) => void; restoreFocus: HTMLButtonElement | null;
+}) {
   const [phase, setPhase] = useState<'reading' | 'importing' | null>(null);
   const [error, setError] = useState('');
   const importAttempt = useRef<string | undefined>(undefined);
@@ -1220,7 +1244,7 @@ function BoardImportDialog({ accountId, close, openBoard }: { accountId: string;
     finally { setPhase(null); }
   }
 
-  return <Dialog title="Importer un tableau" icon="upload" onClose={close} dismissible={!busy}>
+  return <Dialog title="Importer un tableau" icon="upload" onClose={close} dismissible={!busy} restoreFocus={restoreFocus}>
     <p className="dialog-subtitle">Choisissez un export JSON de Canevif de 15 Mo maximum. Le nouveau tableau sera privé.</p>
     <form className="stack-form" onSubmit={submit}>
       <label>Fichier JSON<input name="file" type="file" accept=".json,application/json" data-testid="board-import-file" required autoFocus disabled={busy} onChange={() => {

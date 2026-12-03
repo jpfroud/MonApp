@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { visioFixture, visioFixtureText, visioFixtureTitles, visioInterlacedPngFixture, visioJpegFixture, visioProgressiveColorScansFixture, visioProgressiveGrayFixture, visioMetricPage, visioPngFixture } from './fixtures/visio.mjs';
-import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
 
 const importPath = '/api/boards/import';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -17,7 +17,7 @@ async function json(response, status = 200) {
 }
 
 async function openImporter(page) {
-  await button(page, 'Importer un dessin').click();
+  await chooseLibraryImport(page, 'Visio');
   return page.getByRole('dialog', { name: 'Importer un dessin Visio', exact: true });
 }
 

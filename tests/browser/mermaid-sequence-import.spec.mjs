@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, chooseLibraryImport } from './support.mjs';
 
 const boardName = 'Préparation de la livraison';
 const importPath = '/api/boards/import';
@@ -54,7 +54,7 @@ test('a sequence preview opens one editable private board after retrying a lost 
       if (request.method() === 'POST' && path.startsWith('/api/boards')) boardWrites.push(path);
     });
 
-    await button(page, 'Importer un diagramme').click();
+    await chooseLibraryImport(page, 'Mermaid');
     const dialog = page.getByRole('dialog', { name: 'Importer un diagramme Mermaid', exact: true });
     const source = dialog.getByRole('textbox', { name: 'Source Mermaid', exact: true });
     const preview = dialog.getByRole('img', { name: 'Aperçu du diagramme', exact: true });

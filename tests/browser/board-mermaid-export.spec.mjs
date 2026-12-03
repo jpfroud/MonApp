@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { parseMermaidFlowchart } from '../../src/mermaid-flowchart.ts';
-import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const exportLabel = 'Exporter la sélection en Mermaid';
@@ -262,7 +262,7 @@ test('mindmap selection exports complete branches, rejects hidden or mixed nodes
     await testInfo.attach('branches de la carte réimportée', { body: await surface.screenshot(), contentType: 'image/png' });
 
     await page.goto('/');
-    await button(page, 'Importer un diagramme').click();
+    await chooseLibraryImport(page, 'Mermaid');
     const library = page.getByRole('dialog', { name: 'Importer un diagramme Mermaid', exact: true });
     await library.getByRole('textbox', { name: 'Source Mermaid', exact: true }).fill(complete);
     await button(library, 'Prévisualiser').click();

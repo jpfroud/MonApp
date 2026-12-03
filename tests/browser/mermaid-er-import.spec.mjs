@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { registerByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const model = [
@@ -29,7 +29,7 @@ test('ER previews errors and creates or inserts native entity cards and attached
   const writes = [];
   const boardWrite = request => request.method() === 'POST' && new URL(request.url()).pathname === '/api/boards/import';
   page.on('request', request => { if (boardWrite(request)) writes.push(request); });
-  await button(page, 'Importer un diagramme').click();
+  await chooseLibraryImport(page, 'Mermaid');
   const library = page.getByRole('dialog', { name: 'Importer un diagramme Mermaid', exact: true });
   const title = 'Schéma des commandes';
   await library.getByLabel('Nom du tableau', { exact: true }).fill(title);

@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
 import { visioExportSelection } from './fixtures/visio-export.mjs';
-import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const exportLabel = 'Exporter la sélection en Visio';
@@ -79,7 +79,7 @@ test('Visio selection stays private and reimports as editable shapes and attache
     expect((await json(await reader.request.get(path))).revision).toBe(0);
 
     await page.goto('/');
-    await button(page, 'Importer un dessin').click();
+    await chooseLibraryImport(page, 'Visio');
     const dialog = page.getByRole('dialog', { name: 'Importer un dessin Visio', exact: true });
     await dialog.getByLabel('Fichier Visio', { exact: true }).setInputFiles({
       name: download.suggestedFilename(), mimeType: 'application/vnd.ms-visio.drawing', buffer: bytes,

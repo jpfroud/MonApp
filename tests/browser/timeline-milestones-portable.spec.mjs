@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const boardPath = id => `/api/boards/${id}`;
@@ -56,7 +56,7 @@ test('the board JSON export carries current milestones and imports them into an 
     const updated = { ...first, title: 'Décision décalée' };
     await publish(2, [updated]);
     await page.goto('/');
-    await button(page, 'Importer un tableau').click();
+    await chooseLibraryImport(page, 'Tableau Canevif (JSON)');
     const form = page.getByRole('dialog', { name: 'Importer un tableau', exact: true });
     await form.getByLabel('Fichier JSON', { exact: true }).setInputFiles({
       name: 'calendrier.monapp.json', mimeType: 'application/json', buffer: bytes,

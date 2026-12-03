@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { deflateRawSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
 import { drawioPage as xmlPage, groupedDrawioFixture as groupedFixture, cyclicDrawioFixture } from './fixtures/drawio.mjs';
-import { registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { registerByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const fixture = '<mxfile host="preuve-drawio-original">'
@@ -37,7 +37,7 @@ test('Draw.io previews ordered pages, creates one private board, and keeps text 
       if (request.method() === 'POST' && url.pathname === '/api/boards/import') imports.push(request);
     });
     const importButton = 'Importer un dessin Draw.io';
-    await button(page, importButton).click();
+    await chooseLibraryImport(page, 'Draw.io');
     const dialog = page.getByRole('dialog', { name: importButton, exact: true });
     const pick = (name, value) => dialog.getByLabel('Fichier Draw.io', { exact: true }).setInputFiles({
       name, mimeType: 'application/vnd.jgraph.mxfile', buffer: Buffer.from(value, 'utf8'),
@@ -119,7 +119,7 @@ test('Draw.io imports groups with native movement, ungrouping and links across g
       if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/boards/import') imports.push(request);
     });
     const importButton = 'Importer un dessin Draw.io';
-    await button(page, importButton).click();
+    await chooseLibraryImport(page, 'Draw.io');
     const dialog = page.getByRole('dialog', { name: importButton, exact: true });
     const file = dialog.getByLabel('Fichier Draw.io', { exact: true });
     const create = button(dialog, 'Créer le tableau');

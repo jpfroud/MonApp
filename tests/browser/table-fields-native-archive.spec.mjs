@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { registerByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const combo = (scope, name) => scope.getByRole('combobox', { name, exact: true });
@@ -51,7 +51,7 @@ async function downloadArchive(page) {
 
 async function importFile(page, file, userId) {
   await page.goto('/');
-  await button(page, 'Importer un tableau').click();
+  await chooseLibraryImport(page, 'Tableau Canevif (JSON)');
   const dialog = page.getByRole('dialog', { name: 'Importer un tableau', exact: true });
   await dialog.getByLabel('Fichier JSON', { exact: true }).setInputFiles({
     name: file.filename, mimeType: 'application/json', buffer: file.bytes,

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { registerByApi, chooseLibraryImport } from './support.mjs';
 
 const importPath = '/api/boards/import';
 
@@ -44,7 +44,7 @@ const previewOf = (dialog, number = 1) => dialog.getByRole('img', {
 const rangeOf = dialog => dialog.getByLabel('Pages à importer', { exact: true });
 
 async function openImport(page) {
-  await button(page, 'Importer un PDF').click();
+  await chooseLibraryImport(page, 'PDF');
   return page.getByRole('dialog', { name: 'Importer un PDF', exact: true });
 }
 

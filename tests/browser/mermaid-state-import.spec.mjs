@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { registerByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
 import { connectionGeometry, connectionLineBounds, isConnectionLine } from '../../src/connection-line.ts';
 import { connectBoard } from '../product/support.mjs';
 
@@ -36,7 +36,7 @@ test('a Mermaid state file previews and creates editable states, markers and an 
   const writes = [];
   const boardWrite = request => request.method() === 'POST' && new URL(request.url()).pathname === '/api/boards/import';
   page.on('request', request => { if (boardWrite(request)) writes.push(request); });
-  await button(page, 'Importer un diagramme').click();
+  await chooseLibraryImport(page, 'Mermaid');
   const dialog = page.getByRole('dialog', { name: 'Importer un diagramme Mermaid', exact: true });
   const title = 'États de livraison';
   await dialog.getByLabel('Nom du tableau', { exact: true }).fill(title);
@@ -131,7 +131,7 @@ test('parallel transitions and loops are selectable and follow remote geometry a
     'Alpha --> Alpha: Pause',
     'Alpha --> Alpha: Relance',
   ].join('\n');
-  await button(page, 'Importer un diagramme').click();
+  await chooseLibraryImport(page, 'Mermaid');
   const importDialog = page.getByRole('dialog', { name: 'Importer un diagramme Mermaid', exact: true });
   await importDialog.getByLabel('Nom du tableau', { exact: true }).fill('Voies des transitions');
   await importDialog.getByRole('textbox', { name: 'Source Mermaid', exact: true }).fill(diagram);

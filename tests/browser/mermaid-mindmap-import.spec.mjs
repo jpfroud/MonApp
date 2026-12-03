@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const diagram = 'mindmap\n  root((Atelier))\n    Hypothèses & besoins\n      Risques\n    décision[Décision]';
@@ -42,7 +42,7 @@ test('a Mermaid mindmap file previews locally and creates a private native tree 
     const outside = await outsideContext.newPage();
     await Promise.all([registerByApi(page, 'Noa Carte'), registerByApi(outside, 'Malo Sans accès')]);
     await page.goto('/');
-    await button(page, 'Importer un diagramme').click();
+    await chooseLibraryImport(page, 'Mermaid');
     const dialog = page.getByRole('dialog', { name: 'Importer un diagramme Mermaid', exact: true });
     await dialog.getByLabel('Nom du tableau', { exact: true }).fill('Arbre de décision');
     let writes = 0;
