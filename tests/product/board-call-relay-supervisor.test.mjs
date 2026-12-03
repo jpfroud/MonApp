@@ -6,8 +6,10 @@ import { mkdtemp, rmdir } from 'node:fs/promises';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 import { test } from 'node:test';
 import { createRelaySupervisor, createRelaySupervisorServer } from '../../scripts/board-call-relay-supervisor.mjs';
+import * as relaySupervisorModule from '../../scripts/board-call-relay-supervisor.mjs';
 
 function fixture(leaseDurationMs, clock) {
   const child = new EventEmitter();
@@ -59,6 +61,7 @@ test('a failed spawn never becomes proof of shutdown', async () => {
   child.emit('error', new Error('test spawn error'));
   assert.equal(supervisor.describe().state, 'failed');
   assert.equal(await supervisor.stop(supervisor.describe().id, 100), 'unconfirmed');
+  assert.equal(supervisor.mayRemoveConfig(), true);
   assert.deepEqual(signals, []);
 });
 
@@ -74,8 +77,10 @@ test('a real child exit is observed before the stop reply', { timeout: 3_000 }, 
   supervisor.start();
   await once(child, 'spawn');
   assert.equal(supervisor.describe().state, 'running');
+  assert.equal(supervisor.mayRemoveConfig(), false);
   assert.equal(await supervisor.stop(supervisor.describe().id, 1_000), 'stopped');
   assert.ok(exited);
+  assert.equal(supervisor.mayRemoveConfig(), true);
 });
 
 test('the first running owner can renew and expiration stops the child without transferring ownership', async () => {
@@ -166,4 +171,138 @@ test('the private HTTP channel rejects invalid requests and acknowledges only co
   assert.deepEqual(signals, ['SIGTERM', 'SIGKILL']);
   child.emit('exit', null, 'SIGKILL');
   assert.deepEqual(await call('POST', '/instance/stop', { id, budgetMs: 100 }), [200, { id, state: 'stopped' }]);
+});
+
+function recoveringFixture(options = {}) {
+  const children = [];
+  const supervisor = relaySupervisorModule.createRecoveringRelaySupervisor({ ...options, spawnRelay() {
+    const child = new EventEmitter();
+    child.signals = [];
+    child.kill = signal => { child.signals.push(signal); return true; };
+    children.push(child);
+    return child;
+  } });
+  supervisor.start();
+  children[0].emit('spawn');
+  return { children, supervisor };
+}
+
+test('a stable supervisor rotates once after exact exit and preserves the previous stop acknowledgement', async () => {
+  const { children, supervisor } = recoveringFixture();
+  const first = supervisor.describe().id;
+  const holder = randomUUID();
+  assert.equal(supervisor.lease(first, holder), 'running');
+
+  const abandoned = new AbortController();
+  const firstRequest = supervisor.stop(first, 500, abandoned.signal);
+  const secondRequest = supervisor.stop(first, 500);
+  abandoned.abort();
+  assert.equal(await firstRequest, 'unconfirmed');
+  assert.deepEqual(children[0].signals, ['SIGTERM']);
+  assert.equal(await Promise.race([secondRequest, Promise.resolve('pending')]), 'pending');
+  assert.equal(children.length, 1);
+  children[0].emit('exit', null, 'SIGTERM');
+  assert.equal(await secondRequest, 'stopped');
+  await setImmediate();
+
+  assert.equal(children.length, 2);
+  const second = supervisor.describe().id;
+  assert.notEqual(first, second);
+  children[1].emit('spawn');
+  assert.equal(supervisor.lease(first, holder), 'instance-mismatch');
+  assert.equal(await supervisor.stop(first, 100), 'stopped');
+  assert.deepEqual(children[1].signals, []);
+  assert.equal(supervisor.lease(second, randomUUID()), 'holder-mismatch');
+  assert.equal(supervisor.lease(second, holder), 'running');
+  assert.equal(supervisor.lease(second, holder), 'running');
+  assert.deepEqual(supervisor.describe(), { id: second, state: 'running' });
+
+  const closing = supervisor.close();
+  assert.deepEqual(children[1].signals, ['SIGTERM']);
+  children[1].emit('exit', null, 'SIGTERM');
+  assert.equal(await closing, 'stopped');
+  await setImmediate();
+  assert.equal(children.length, 2);
+});
+
+test('a successor whose initial lease expires stops without spawning another child', async () => {
+  let time = 0;
+  const { children, supervisor } = recoveringFixture({ clock: () => time, firstLeaseMs: 200 });
+  const first = supervisor.describe().id;
+  const holder = randomUUID();
+  assert.equal(supervisor.lease(first, holder), 'running');
+  children[0].emit('exit', 1, null);
+  await setImmediate();
+  const second = supervisor.describe().id;
+  children[1].emit('spawn');
+  assert.notEqual(first, second);
+  time = 150;
+  assert.equal(supervisor.lease(second, randomUUID()), 'holder-mismatch');
+  assert.equal(supervisor.describe().state, 'running');
+  time = 200;
+  assert.equal(supervisor.lease(second, holder), 'unconfirmed');
+  assert.equal(supervisor.describe().state, 'stopping');
+  assert.ok(children[1].signals.includes('SIGTERM'));
+  children[1].emit('exit', null, 'SIGTERM');
+  await setImmediate();
+  assert.equal(children.length, 2);
+  assert.equal(await supervisor.stop(first, 100), 'stopped');
+  assert.equal(await supervisor.close(), 'stopped');
+});
+
+test('the first-lease timer stops an unclaimed successor without any control request', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let time = 0;
+  const { children, supervisor } = recoveringFixture({ clock: () => time, firstLeaseMs: 200 });
+  const first = supervisor.describe().id;
+  assert.equal(supervisor.lease(first, randomUUID()), 'running');
+  children[0].emit('exit', 1, null);
+  await setImmediate();
+  children[1].emit('spawn');
+  time = 200;
+  t.mock.timers.tick(200);
+  assert.deepEqual(children[1].signals, ['SIGTERM']);
+  children[1].emit('exit', null, 'SIGTERM');
+  await setImmediate();
+  assert.equal(children.length, 2);
+  assert.equal(await supervisor.stop(first, 100), 'stopped');
+});
+
+test('closing a stable supervisor after exit cancels its scheduled replacement', async () => {
+  const { children, supervisor } = recoveringFixture();
+  const first = supervisor.describe().id;
+  assert.equal(supervisor.lease(first, randomUUID()), 'running');
+  children[0].emit('exit', 1, null);
+  assert.equal(await supervisor.close(), 'stopped');
+  await setImmediate();
+  assert.equal(children.length, 1);
+  assert.equal(supervisor.lease(first, randomUUID()), 'unconfirmed');
+});
+
+test('closing a stable supervisor also stops its newly spawned unclaimed child', async () => {
+  const { children, supervisor } = recoveringFixture();
+  const first = supervisor.describe().id;
+  const holder = randomUUID();
+  assert.equal(supervisor.lease(first, holder), 'running');
+  children[0].emit('exit', 1, null);
+  await setImmediate();
+  const second = supervisor.describe().id;
+  const closing = supervisor.close();
+  children[1].emit('spawn');
+  assert.equal(supervisor.lease(second, holder), 'unconfirmed');
+  assert.ok(children[1].signals.includes('SIGTERM'));
+  assert.deepEqual(children[0].signals, []);
+  children[1].emit('exit', null, 'SIGTERM');
+  assert.equal(await closing, 'stopped');
+  await setImmediate();
+  assert.equal(children.length, 2);
+});
+
+test('an original child that exits without a lease does not start a successor', async () => {
+  const { children, supervisor } = recoveringFixture();
+  children[0].emit('exit', 1, null);
+  await setImmediate();
+  assert.equal(children.length, 1);
+  assert.equal(supervisor.describe().state, 'stopped');
+  assert.equal(await supervisor.close(), 'stopped');
 });

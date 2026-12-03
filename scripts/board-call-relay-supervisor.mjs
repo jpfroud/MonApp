@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { chmodSync, lstatSync } from 'node:fs';
+import { chmodSync, lstatSync, statfsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,12 +12,21 @@ const terminateGraceMs = 400;
 const forceLeadMs = 50;
 const maxBodyBytes = 256;
 const defaultLeaseDurationMs = 3_000;
+const configPath = '/run/livekit.yaml';
+const projectionPath = '/run/secrets/monapp-call-group';
+const tempRoot = '/tmp';
+const tmpfsType = 0x01021994;
 const instanceIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const validBudget = value => Number.isInteger(value) && value >= 1 && value <= maxBudgetMs;
+const validLease = value => Number.isInteger(value) && value >= 1 && value <= defaultLeaseDurationMs;
 
-export function createRelaySupervisor({ spawnRelay, leaseDurationMs = defaultLeaseDurationMs, clock = () => performance.now() }) {
-  if (!Number.isInteger(leaseDurationMs) || leaseDurationMs < 1 || leaseDurationMs > defaultLeaseDurationMs) {
+export function createRelaySupervisor({ spawnRelay, leaseDurationMs = defaultLeaseDurationMs, firstLeaseMs,
+  clock = () => performance.now(), onExit }) {
+  if (!validLease(leaseDurationMs)) {
     throw new TypeError('Invalid relay lease duration');
+  }
+  if (firstLeaseMs !== undefined && !validLease(firstLeaseMs)) {
+    throw new TypeError('Invalid initial relay lease deadline');
   }
   const id = randomUUID();
   const waiters = new Set();
@@ -44,6 +53,7 @@ export function createRelaySupervisor({ spawnRelay, leaseDurationMs = defaultLea
   function start() {
     if (started) return;
     started = true;
+    if (firstLeaseMs !== undefined) leaseDeadline = clock() + firstLeaseMs;
     try { child = spawnRelay(); } catch {
       state = 'failed';
       return;
@@ -51,17 +61,21 @@ export function createRelaySupervisor({ spawnRelay, leaseDurationMs = defaultLea
     child.once('spawn', () => {
       spawned = true;
       if (state === 'starting') state = 'running';
+      else if (state === 'stopping') signalChild(attempt.forced ? 'SIGKILL' : 'SIGTERM');
     });
     child.on('error', () => {
       if (spawned) return;
       state = 'failed';
+      clearTimeout(leaseTimer);
       settle('unconfirmed');
     });
     child.once('exit', () => {
       clearTimeout(leaseTimer);
       state = 'stopped';
       settle(attempt && clock() >= attempt.deadline ? 'unconfirmed' : 'stopped');
+      onExit?.();
     });
+    checkLease();
   }
 
   function armStop(deadline) {
@@ -107,7 +121,7 @@ export function createRelaySupervisor({ spawnRelay, leaseDurationMs = defaultLea
   }
 
   function checkLease(now = clock()) {
-    if (state !== 'running' || leaseDeadline === undefined) return;
+    if ((state !== 'running' && state !== 'starting') || leaseDeadline === undefined) return;
     clearTimeout(leaseTimer);
     const remaining = leaseDeadline - now;
     if (remaining <= 0) {
@@ -135,7 +149,60 @@ export function createRelaySupervisor({ spawnRelay, leaseDurationMs = defaultLea
     return { id, state };
   }
 
-  return { start, describe, stop, lease };
+  return {
+    start, describe, stop, lease, close: () => stop(id, maxBudgetMs),
+    mayRemoveConfig: () => state === 'stopped' || state === 'failed' && !spawned && child?.pid == null,
+  };
+}
+
+export function createRecoveringRelaySupervisor({ spawnRelay, leaseDurationMs, firstLeaseMs = defaultLeaseDurationMs, clock }) {
+  if (!validLease(firstLeaseMs)) throw new TypeError('Invalid initial relay lease deadline');
+  let holder;
+  let previous;
+  let closing = false;
+  let active = incarnation(false);
+
+  function incarnation(replacement) {
+    const relay = createRelaySupervisor({ spawnRelay, leaseDurationMs, clock,
+      firstLeaseMs: replacement ? firstLeaseMs : undefined,
+      onExit() {
+        if (!entry.leaseAccepted || closing) return;
+        setImmediate(() => {
+          if (closing || active !== entry) return;
+          previous = entry.relay;
+          active = incarnation(true);
+          active.relay.start();
+        });
+      },
+    });
+    const entry = { id: relay.describe().id, relay, leaseAccepted: false };
+    return entry;
+  }
+
+  return {
+    start() { if (!closing) active.relay.start(); },
+    describe: () => active.relay.describe(),
+    lease(id, candidate) {
+      if (id !== active.id) return 'instance-mismatch';
+      if (closing) return 'unconfirmed';
+      if (holder !== undefined && candidate !== holder) return 'holder-mismatch';
+      const outcome = active.relay.lease(id, candidate);
+      if (outcome === 'running') {
+        holder = candidate;
+        active.leaseAccepted = true;
+      }
+      return outcome;
+    },
+    stop(id, budgetMs, signal) {
+      const relay = id === active.id ? active.relay : previous;
+      return relay?.stop(id, budgetMs, signal) ?? Promise.resolve('instance-mismatch');
+    },
+    close() {
+      closing = true;
+      return active.relay.close();
+    },
+    mayRemoveConfig: () => active.relay.mayRemoveConfig(),
+  };
 }
 
 async function readTarget(request) {
@@ -199,9 +266,20 @@ async function run() {
   if (!directory.isDirectory() || directory.uid !== process.geteuid() || directory.gid !== process.getegid()
       || (directory.mode & 0o7777) !== 0o750) throw new Error('Invalid private socket directory');
   process.umask(0o027);
-  const supervisor = createRelaySupervisor({ spawnRelay: () => spawn('/livekit-server', ['--config', '/run/livekit.yaml'], {
+  const mode = process.env.MONAPP_RELAY_RECOVERY ?? '0';
+  if (mode !== '0' && mode !== '1') throw new Error('Invalid relay recovery mode');
+  let recoveryFiles;
+  if (mode === '1') {
+    if (statfsSync(projectionPath).type !== tmpfsType || statfsSync(tempRoot).type !== tmpfsType) {
+      throw new Error('Invalid relay recovery mounts');
+    }
+    const { createRelayRecoveryFiles } = await import('./board-call-relay-recovery-files.mjs');
+    recoveryFiles = createRelayRecoveryFiles({ configPath, projectionPath, tempRoot });
+  }
+  const spawnRelay = () => spawn('/livekit-server', ['--config', recoveryFiles ? recoveryFiles.prepare() : configPath], {
     shell: false, stdio: 'ignore', cwd: '/', env: { PATH: '/usr/bin:/bin' },
-  }) });
+  });
+  const supervisor = recoveryFiles ? createRecoveringRelaySupervisor({ spawnRelay }) : createRelaySupervisor({ spawnRelay });
   const server = createRelaySupervisorServer(supervisor);
   const listening = once(server, 'listening');
   server.listen(socketPath);
@@ -210,19 +288,23 @@ async function run() {
     server.close();
     throw error;
   }
-  supervisor.start();
-
   let shuttingDown = false;
   async function shutdown() {
     if (shuttingDown) return;
     shuttingDown = true;
-    const outcome = await supervisor.stop(supervisor.describe().id, maxBudgetMs);
-    server.close();
-    server.closeAllConnections();
-    if (outcome !== 'stopped') process.exitCode = 1;
+    try {
+      const outcome = await supervisor.close();
+      if (supervisor.mayRemoveConfig()) recoveryFiles?.close();
+      if (outcome !== 'stopped') process.exitCode = 1;
+    } catch { process.exitCode = 1; }
+    finally {
+      server.close();
+      server.closeAllConnections();
+    }
   }
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
+  supervisor.start();
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

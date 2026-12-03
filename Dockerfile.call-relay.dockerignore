@@ -1,3 +1,6 @@
 **
 !scripts/
 !scripts/board-call-relay-supervisor.mjs
+!scripts/board-call-relay-recovery-files.mjs
+!openshift/
+!openshift/group-call-init.mjs
