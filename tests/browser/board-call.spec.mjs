@@ -170,7 +170,7 @@ test('ordinary boards leave calls and all capture permissions disabled', async (
   await expect(page.getByRole('button', callSelector)).toHaveCount(0);
 });
 
-for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }, { width: 740, height: 320 }]) {
   test(`the call lobby leaves Plan selection and note editing usable at ${viewport.width}px`, async ({ browser }) => {
     const database = await temporaryDatabase();
     let fixture;
@@ -199,6 +199,10 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       const call = await openCallPanel(page);
       const closeCall = call.getByRole('button', { name: 'Fermer l’appel', exact: true });
       await expect(closeCall).toBeVisible();
+      if (viewport.width >= 840) {
+        await page.getByRole('button', { name: 'Atelier', exact: true }).click({ trial: true });
+        await page.getByRole('button', { name: /Réinitialiser le zoom/u }).click({ trial: true });
+      }
       const [planBounds, callBounds] = await Promise.all([plan.boundingBox(), call.boundingBox()]);
 
       await row.click();

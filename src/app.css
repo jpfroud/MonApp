@@ -207,7 +207,14 @@ a { color: inherit; }
 .board-call-trigger[data-active='true'] { position: relative; color: #14586a; background: #e8f6f6; }
 .board-call-trigger[data-active='true']::after { position: absolute; top: 6px; right: 6px; width: 6px; height: 6px; border-radius: 50%; background: #14827d; content: ''; }
 .board-call-loading { position: fixed; z-index: 7; top: 62px; right: 14px; padding: 12px 15px; border: 1px solid #dce5ed; border-radius: 12px; background: #fff; }
-.board-app.has-panel :is(.board-call-panel, .board-call-loading--call) { right: calc(var(--board-side-panel-width) + max(12px, env(safe-area-inset-right))); }
+.board-app :is(.board-call-panel, .board-call-loading--call) {
+  --board-call-toolbar-clearance: 120px;
+  top: var(--board-call-toolbar-clearance);
+  max-height: max(72px, calc(100dvh - var(--board-call-toolbar-clearance) - 124px));
+}
+@media (min-width: 840px) {
+  .board-app.has-panel :is(.board-call-panel, .board-call-loading--call) { right: calc(var(--board-side-panel-width) + max(12px, env(safe-area-inset-right))); }
+}
 .frame-parent-control { display: grid; gap: 7px; align-items: start; justify-items: start; overflow-wrap: anywhere; }
 .frame-parent-control select { min-width: 0; max-width: 100%; color: var(--ink); }
 .board-identity, .header-actions { display: flex; min-width: 0; align-items: center; gap: 10px; }
@@ -598,10 +605,11 @@ kbd { padding: 3px 5px; border: 1px solid #d9e3eb; border-radius: 4px; backgroun
 @media (max-width: 839px) {
   .board-app { --board-call-compact-height: min(38dvh, 260px); --board-call-bottom-inset: max(12px, env(safe-area-inset-bottom)); }
   .board-app.has-panel .work-area { grid-template-columns: minmax(0, 1fr); }
-  .board-app.has-panel:has(> :is(.board-call-panel, .board-call-loading--call)) .work-area {
+  .board-app:has(> :is(.board-call-panel, .board-call-loading--call)) { min-height: 0; }
+  .board-app:has(> :is(.board-call-panel, .board-call-loading--call)) .work-area {
     margin-bottom: calc(var(--board-call-compact-height) + var(--board-call-bottom-inset) + 8px);
   }
-  .board-app.has-panel :is(.board-call-panel, .board-call-loading--call) {
+  .board-app :is(.board-call-panel, .board-call-loading--call) {
     top: auto;
     right: max(12px, env(safe-area-inset-right));
     bottom: var(--board-call-bottom-inset);
