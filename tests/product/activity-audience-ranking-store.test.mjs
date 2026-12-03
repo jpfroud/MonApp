@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { activityAudienceSchema } from '../../server/activity-audience.mjs';
 import { activityAudienceRankingSchema, createActivityAudienceRanking } from '../../server/activity-audience-ranking.mjs';
 import { activitiesSchema, createActivities, migrateActivities } from '../../server/activities.mjs';
+import { organizationActivityAudienceSchema } from '../../server/organization-activity-audience.mjs';
 import { createPresentationQuizzes, createPresentationQuizTiming, migratePresentationQuizTiming, presentationQuizSchema } from '../../server/presentation-quiz.mjs';
 import { temporaryDatabase } from './support.mjs';
 
@@ -416,4 +417,69 @@ test('abandoning or revoking a guest bonus removes proof while preserving ordina
     assert.equal(f.db.prepare('SELECT count(*) AS total FROM board_activity_guest_responses').get().total, 1);
     assert.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(), []);
   }
+});
+
+test('revoking a cohort purges proofs before either branch of enrollment cascades', async t => {
+  for (const root of ['invitation', 'sponsor session', 'quiz run']) await t.test(root, subtest => {
+    const f = fixture(subtest);
+    const activityId = f.open('first', { durationSeconds: 30, speedBonus: true });
+    const grantId = f.invite(activityId);
+    f.bind();
+    const guests = Array.from({ length: 3 }, () => f.session());
+    for (const guest of guests) {
+      f.enroll(guest);
+      f.answer(guest, activityId, 1);
+    }
+
+    const count = table => f.db.prepare(`SELECT count(*) AS total FROM ${table}`).get().total;
+    const proofCount = () => count('board_presentation_quiz_guest_ballot_speed');
+    assert.equal(proofCount(), 3);
+    f.leave(guests[0]);
+    assert.equal(proofCount(), 2);
+    assert.equal(f.read(guests[1]).state, 'joined');
+
+    f.db.exec(`CREATE TEMP TRIGGER test_enrollment_cascade_order
+      BEFORE DELETE ON board_presentation_quiz_guest_enrollments
+      WHEN EXISTS (SELECT 1 FROM board_presentation_quiz_guest_ballot_speed
+        WHERE board_id = OLD.board_id AND run_id = OLD.run_id AND participant_id = OLD.participant_id)
+      BEGIN SELECT RAISE(ABORT, 'fixture enrollment cascade started with proof still present'); END;
+      CREATE TEMP TRIGGER test_session_cascade_order
+      BEFORE DELETE ON board_activity_audience_sessions
+      WHEN EXISTS (SELECT 1 FROM board_presentation_quiz_guest_ballot_speed WHERE participant_id = OLD.participant_id)
+      BEGIN SELECT RAISE(ABORT, 'fixture session cascade started with proof still present'); END;`);
+
+    let retire = f.revoke;
+    let rootTable = 'board_activity_audiences';
+    if (root === 'sponsor session') {
+      f.db.exec(`CREATE TABLE organizations (id TEXT PRIMARY KEY);
+        CREATE TABLE sessions (token_hash TEXT PRIMARY KEY);
+        CREATE TABLE organization_classifications (organization_id TEXT, published_version INTEGER);
+        CREATE TABLE board_classifications (board_id TEXT, organization_id TEXT, version INTEGER);
+        CREATE TABLE organization_boards (board_id TEXT, organization_id TEXT, space_id TEXT);
+        ${organizationActivityAudienceSchema}`);
+      f.db.exec("INSERT INTO organizations VALUES ('organization-fixture');");
+      const sponsor = 'e'.repeat(64);
+      f.db.prepare('INSERT INTO sessions VALUES (?)').run(sponsor);
+      f.db.prepare("INSERT INTO board_activity_audience_organization VALUES (?, 'organization-fixture', ?, '[]')").run(grantId, sponsor);
+      retire = () => f.db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sponsor);
+    } else if (root === 'quiz run') {
+      retire = () => f.db.prepare('DELETE FROM board_presentation_quizzes WHERE board_id = ? AND id = ?').run(f.boardId, f.runId);
+      rootTable = 'board_presentation_quizzes';
+    }
+    f.db.exec(`CREATE TEMP TRIGGER test_retire_failure AFTER DELETE ON ${rootTable}
+      BEGIN SELECT RAISE(ABORT, 'fixture retirement interrupted after cascades'); END;`);
+    assert.throws(retire, /fixture retirement interrupted after cascades/u);
+    assert.equal(proofCount(), 2);
+    assert.equal(count('board_activity_audience_sessions'), 2);
+    assert.equal(f.read(guests[1]).state, 'joined');
+    f.db.exec('DROP TRIGGER test_retire_failure;');
+    retire();
+    assert.equal(proofCount(), 0);
+    assert.equal(count('board_presentation_quiz_guest_enrollments'), 0);
+    assert.equal(count('board_activity_guest_responses'), 3);
+    assert.equal(count('board_presentation_quiz_guest_run_uses'), root === 'quiz run' ? 0 : 1);
+    assert.equal(count('board_presentation_quiz_guest_grant_uses'), root === 'quiz run' ? 1 : 0);
+    assert.equal(count('board_activity_audience_sessions'), root === 'quiz run' ? 2 : 0);
+    assert.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(), []);
+  });
 });

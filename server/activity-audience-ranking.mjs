@@ -62,6 +62,20 @@ export const activityAudienceRankingSchema = `
   BEGIN
     DELETE FROM board_presentation_quiz_guest_ballot_speed WHERE board_id = NEW.board_id AND run_id = NEW.id;
   END;
+  -- The invitation can retire both guest sessions and the cohort. Purge before
+  -- either foreign-key branch starts deleting enrollments one at a time.
+  CREATE TRIGGER IF NOT EXISTS board_presentation_quiz_guest_ballot_speed_grant_retired
+  BEFORE DELETE ON board_activity_audiences
+  BEGIN
+    DELETE FROM board_presentation_quiz_guest_ballot_speed WHERE board_id = OLD.board_id
+      AND run_id = (SELECT run_id FROM board_presentation_quiz_guest_cohorts
+                    WHERE grant_id = OLD.id AND board_id = OLD.board_id);
+  END;
+  CREATE TRIGGER IF NOT EXISTS board_presentation_quiz_guest_ballot_speed_cohort_retired
+  BEFORE DELETE ON board_presentation_quiz_guest_cohorts
+  BEGIN
+    DELETE FROM board_presentation_quiz_guest_ballot_speed WHERE board_id = OLD.board_id AND run_id = OLD.run_id;
+  END;
   CREATE TABLE IF NOT EXISTS board_presentation_quiz_guest_scores (
     board_id TEXT NOT NULL,
     run_id TEXT NOT NULL,
