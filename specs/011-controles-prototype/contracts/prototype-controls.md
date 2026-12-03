@@ -15,10 +15,10 @@ Les enveloppes de commandes, d’instantanés et d’historique gardent leur str
 
 ## Actions propres au lecteur
 
-- **Activer** bascule une fois un contrôle visible du travail courant. L’événement de saisie est local. Le libellé est du texte et la définition ne fournit ni destination d’action externe, ni script.
+- **Activer** bascule une fois un contrôle du rendu qui correspond encore à la scène courante. L’événement de saisie est local. Le libellé est du texte et la définition ne fournit ni destination d’action externe, ni script.
 - **Naviguer** change de cadre dans le lecteur. Les valeurs sont attachées aux incarnations au sein de l’ouverture.
 - **Recommencer** rétablit l’écran de départ, libère toutes les valeurs et vide l’historique de navigation.
 - **Partager** conserve la destination de cadre dans le lien existant. Une ouverture repart décochée avec les droits de lecture déjà appliqués au tableau.
-- **Retirer ou révoquer** invalide le contrôle ou ferme le lecteur dès application du changement autorisé. Une projection d’un travail de rendu remplacé est inutilisable.
+- **Retirer ou révoquer** invalide le contrôle ou ferme le lecteur dès application du changement autorisé. L’image courante peut rester affichée pendant le rendu du même cadre. Une zone retirée, recréée ou déplacée ne peut agir sur le bitmap précédent.
 
 La qualification d’une image antérieure et l’entrée d’un JSON enrichi suivent des preuves indépendantes. [Procédure de qualification](../plan.md#qualification-du-prédécesseur)

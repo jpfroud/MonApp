@@ -23,10 +23,10 @@ Les tâches désignent la cible projetée par `PrototypeInteraction`, le rendu c
 | Entité | Contenu et limite |
 |---|---|
 | Interaction projetée | `kind` distingue le bouton de navigation de la case. Les deux portent `id`, `label`, `left`, `top`, `width` et `height`. La géométrie est exprimée en pourcentage du cadre courant. Le bouton porte `targetId`, correspondant à un cadre encore visible dans la scène autorisée. La case porte une `incarnation` observée. La valeur cochée provient uniquement de l’ouverture. |
-| Travail de rendu | `job` identifie le travail incluant la scène et le cadre. Le bitmap et la projection deviennent utilisables ensemble si ce travail reste courant. Une clé de navigation identique ne vaut pas preuve que les objets sont identiques. |
+| Travail de rendu | `job` identifie la scène d’un bitmap. Le cadre, sa visite, son incarnation et ses bornes délimitent la durée d’emploi du bitmap. Seules ses zones dont le libellé, la géométrie, l’incarnation et l’ordre de recouvrement correspondent à la projection courante restent activables pendant une mise à jour. |
 | Ouverture du lecteur | Identité locale délimitée par le tableau, le compte et l’ouverture du dialogue. `history` contient la pile d’écrans et `checked` les cases cochées par incarnation. L’ouverture ne contient pas de commandes d’édition du tableau. |
 
-Les deux types d’interaction se partagent la limite de 100 interactions de l’écran, avec le cadrage et l’ordre de couche actuels. Les contrôles visibles du dernier rendu valable peuvent seuls agir. Un marqueur invalide reçu dans un instantané ne déclenche aucun contrôle. [Géométrie](../../src/prototype-layout.ts#L62) · [File de rendu](../../src/PrototypePlayer.tsx#L30)
+Les deux types d’interaction se partagent la limite de 100 interactions de l’écran, avec le cadrage et l’ordre de couche actuels. Le focus signale la zone active sans relever sa couche au pointeur. Les contrôles du bitmap admissible sont comparés à la scène courante. Un marqueur invalide reçu dans un instantané ne déclenche aucun contrôle. [Géométrie](../../src/prototype-layout.ts#L62) · [File de rendu](../../src/PrototypePlayer.tsx#L30)
 
 ### Transitions de lecture
 

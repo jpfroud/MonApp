@@ -1,21 +1,25 @@
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import type { BoardObject } from './model';
-import { prototypeFrames, prototypeInteractions, type PrototypeInteraction } from './prototype-layout';
+import { currentPrototypeInteractions, prototypeFrames, prototypeInteractions, samePrototypeInteractions,
+  type PrototypeSceneInteraction } from './prototype-layout';
 import './prototype-player.css';
 
 type FrameArea = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;
 type RenderPage = (objects: BoardObject[], area: FrameArea) => Promise<{ image: Blob; width: number; height: number }>;
+type SameRaster = (before: readonly BoardObject[], after: readonly BoardObject[], area: FrameArea) => boolean;
 type Props = { objects: BoardObject[]; initialFrameId?: string; incarnations: ReadonlyMap<string, number>;
-  renderPage: RenderPage; close: () => void; onShare?: (frameId: string) => Promise<void> };
+  renderPage: RenderPage; sameRaster: SameRaster; close: () => void; onShare?: (frameId: string) => Promise<void> };
 type Navigation = { id?: string; history: string[]; visit: number };
-type RenderJob = { id: symbol; objects: BoardObject[]; frame: BoardObject; renderPage: RenderPage };
-type Preview = { jobId: symbol; url: string; width: number; height: number; interactions: PrototypeInteraction[] };
-type RenderQueue = { active: symbol | null; requested: RenderJob | null; running: boolean; preview: Preview | null };
+type RenderJob = { viewport: string; objects: BoardObject[]; frame: BoardObject; renderPage: RenderPage; interactions: PrototypeSceneInteraction[] };
+type Preview = { viewport: string; url: string; width: number; height: number; interactions: PrototypeSceneInteraction[] };
+type RenderQueue = { viewport: string | null; timer: number | null; requested: RenderJob | null;
+  drawing: RenderJob | null; rendered: RenderJob | null; preview: Preview | null };
 type ShareState = { key: string; status: 'pending' | 'copied' | 'failed' };
 
 const historyLimit = 128;
 const rasterLimit = 2048;
 const bytesLimit = 20 * 1024 * 1024;
+const renderDelay = 24;
 
 function releasePreview(queue: RenderQueue) {
   if (!queue.preview) return;
@@ -28,63 +32,78 @@ function validRaster(image: Blob, width: number, height: number) {
     && [width, height].every(size => Number.isInteger(size) && size > 0 && size <= rasterLimit);
 }
 
-function usePrototypePreview(job: RenderJob | null) {
-  const queue = useRef<RenderQueue>({ active: null, requested: null, running: false, preview: null });
+function usePrototypePreview(job: RenderJob | null, sameRaster: SameRaster) {
+  const queue = useRef<RenderQueue>({ viewport: null, timer: null, requested: null, drawing: null, rendered: null, preview: null });
   const [preview, setPreview] = useState<Preview | null>(null);
-  const [failed, setFailed] = useState<symbol | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
 
-  const renderLatest = useCallback(async () => {
+  const renderLatest = useCallback(async function renderLatest(): Promise<void> {
     const state = queue.current;
-    if (state.running) return;
-    state.running = true;
+    state.timer = null;
+    const source = state.requested;
+    if (!source || state.drawing) return;
+    state.requested = null;
+    state.drawing = source;
     try {
-      while (state.requested) {
-        const source = state.requested;
-        state.requested = null;
-        try {
-          const { x, y, w, h } = source.frame;
-          const { image, width, height } = await source.renderPage(source.objects, { x, y, w, h });
-          if (state.active !== source.id) continue;
-          if (!validRaster(image, width, height)) throw new Error('Invalid prototype raster');
-          const interactions = prototypeInteractions(source.objects, source.frame.id);
-          const url = URL.createObjectURL(image);
-          releasePreview(state);
-          state.preview = { jobId: source.id, url, width, height, interactions };
-          setPreview(state.preview);
-          setFailed(null);
-        } catch {
-          if (state.active === source.id) setFailed(source.id);
-        }
+      const { x, y, w, h } = source.frame;
+      const { image, width, height } = await source.renderPage(source.objects, { x, y, w, h });
+      if (state.viewport !== source.viewport) return;
+      if (!validRaster(image, width, height)) throw new Error('Invalid prototype raster');
+      const url = URL.createObjectURL(image);
+      releasePreview(state);
+      state.preview = { viewport: source.viewport, url, width, height, interactions: source.interactions };
+      state.rendered = source;
+      setPreview(state.preview);
+      setFailed(null);
+    } catch {
+      if (state.viewport === source.viewport) setFailed(source.viewport);
+    } finally {
+      state.drawing = null;
+      if (state.requested && state.timer === null) {
+        state.timer = window.setTimeout(() => void renderLatest(), renderDelay);
       }
-    } finally { state.running = false; }
+    }
   }, []);
 
   useLayoutEffect(() => {
     const state = queue.current;
-    if (state.preview?.jobId !== job?.id) releasePreview(state);
-    state.active = job?.id ?? null;
-    state.requested = job;
-    const timer = job && window.setTimeout(() => void renderLatest(), 24);
-    return () => {
-      if (timer !== null) window.clearTimeout(timer);
-      state.active = null;
+    const viewport = job?.viewport ?? null;
+    if (state.viewport !== viewport) {
+      releasePreview(state);
+      state.rendered = null;
       state.requested = null;
-    };
-  }, [job, renderLatest]);
+      state.viewport = viewport;
+    }
+    if (!job) return;
+    const reference = state.requested ?? state.drawing ?? state.rendered;
+    if (reference?.viewport === viewport && samePrototypeInteractions(reference.interactions, job.interactions)
+      && sameRaster(reference.objects, job.objects, job.frame)) return;
+    state.requested = job;
+    // Keep an already scheduled render: a continuous stream of edits must not reset its deadline.
+    if (!state.drawing && state.timer === null) state.timer = window.setTimeout(() => void renderLatest(), renderDelay);
+  }, [job, renderLatest, sameRaster]);
 
   useLayoutEffect(() => {
     const state = queue.current;
-    return () => releasePreview(state);
+    return () => {
+      if (state.timer !== null) window.clearTimeout(state.timer);
+      state.timer = null;
+      state.viewport = null;
+      state.requested = null;
+      state.rendered = null;
+      releasePreview(state);
+    };
   }, []);
 
-  return { preview: preview?.jobId === job?.id ? preview : null, failed: !!job && failed === job.id, clearError: () => setFailed(null) };
+  return { preview: preview?.viewport === job?.viewport ? preview : null,
+    failed: !!job && failed === job.viewport, clearError: () => setFailed(null) };
 }
 
 function frameLabel(frame: BoardObject, index: number) {
   return frame.text?.trim().replace(/\s+/gu, ' ').slice(0, 140) || `Cadre ${index + 1}`;
 }
 
-export default function PrototypePlayer({ objects, initialFrameId, incarnations, renderPage, close, onShare }: Props) {
+export default function PrototypePlayer({ objects, initialFrameId, incarnations, renderPage, sameRaster, close, onShare }: Props) {
   const frames = useMemo(() => prototypeFrames(objects), [objects]);
   const screens = useMemo(() => new Map(frames.map((frame, index) => [frame.id, { frame, index, name: frameLabel(frame, index) }])), [frames]);
   const start = (initialFrameId ? screens.get(initialFrameId)?.frame : undefined) ?? frames[0];
@@ -95,10 +114,14 @@ export default function PrototypePlayer({ objects, initialFrameId, incarnations,
   const selected = (navigation.id ? screens.get(navigation.id) : undefined) ?? (start && screens.get(start.id));
   const frame = selected?.frame;
   const renderKey = frame ? `${navigation.visit}:${attempt}:${frame.id}` : null;
-  // The navigation key can stay the same while the scene changes.
-  const job = useMemo(() => frame && renderKey ? { id: Symbol(), objects, frame, renderPage } : null,
-    [objects, frame, renderKey, renderPage, incarnations]);
-  const { preview, failed, clearError } = usePrototypePreview(job);
+  const viewport = frame ? `${renderKey}:${incarnations.get(frame.id) ?? 0}:${frame.x}:${frame.y}:${frame.w}:${frame.h}` : null;
+  const projected = useMemo(() => frame ? prototypeInteractions(objects, frame.id).map(item =>
+    item.kind === 'checkbox' ? { ...item, incarnation: incarnations.get(item.id) ?? 0 } : item) : [],
+  [objects, frame?.id, incarnations]);
+  const job = useMemo(() => frame && viewport ? { viewport, objects, frame, renderPage, interactions: projected } : null,
+    [objects, frame, viewport, renderPage, projected]);
+  const { preview, failed, clearError } = usePrototypePreview(job, sameRaster);
+  const interactions = useMemo(() => preview ? currentPrototypeInteractions(preview.interactions, projected) : [], [preview, projected]);
   const previous = navigation.history.filter(id => screens.has(id));
   const next = selected && frames[selected.index + 1];
   const selectorId = useId();
@@ -153,8 +176,7 @@ export default function PrototypePlayer({ objects, initialFrameId, incarnations,
     setNavigation(current => ({ id: start.id, history: [], visit: current.visit + 1 }));
   }
 
-  function checkboxInput({ id, label }: Extract<PrototypeInteraction, { kind: 'checkbox' }>) {
-    const incarnation = incarnations.get(id) ?? 0;
+  function checkboxInput({ id, label, incarnation = 0 }: Extract<PrototypeSceneInteraction, { kind: 'checkbox' }>) {
     return <input type="checkbox" aria-label={label} checked={checked.get(id) === incarnation} onChange={event => {
       const value = event.currentTarget.checked;
       setChecked(current => {
@@ -193,7 +215,6 @@ export default function PrototypePlayer({ objects, initialFrameId, incarnations,
   }
 
   if (!selected) return <p className="dialog-subtitle">Créez un cadre pour définir le premier écran du prototype.</p>;
-  const interactions = preview?.interactions.filter(item => item.kind === 'checkbox' || screens.has(item.targetId)) ?? [];
 
   return <section className="prototype-player" aria-label="Lecteur du prototype" onKeyDown={keyboard}>
     <div className="prototype-player__bar">

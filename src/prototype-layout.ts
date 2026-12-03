@@ -12,6 +12,7 @@ export type PrototypeInteraction = PrototypeAction & {
   width: number;
   height: number;
 };
+export type PrototypeSceneInteraction = PrototypeInteraction & { incarnation?: number };
 
 type Box = { left: number; top: number; right: number; bottom: number };
 type Screen = { frame: BoardObject; box: Box; area: number };
@@ -105,4 +106,31 @@ export function prototypeInteractions(objects: readonly BoardObject[], frameId: 
     if (interactions.length === hotspotLimit) break;
   }
   return interactions.sort((first, second) => (layers.get(first.id) ?? 0) - (layers.get(second.id) ?? 0));
+}
+
+function sameInteraction(first: PrototypeSceneInteraction, second: PrototypeSceneInteraction) {
+  return first.id === second.id && first.kind === second.kind && first.incarnation === second.incarnation && first.label === second.label
+    && first.left === second.left && first.top === second.top && first.width === second.width && first.height === second.height
+    && (first.kind === 'checkbox' || (second.kind === 'link' && first.targetId === second.targetId));
+}
+
+export function samePrototypeInteractions(first: readonly PrototypeSceneInteraction[], second: readonly PrototypeSceneInteraction[]) {
+  return first.length === second.length && first.every((item, index) => sameInteraction(item, second[index]));
+}
+
+function overlappingInteraction(first: PrototypeInteraction, second: PrototypeInteraction) {
+  return first.left < second.left + second.width && second.left < first.left + first.width
+    && first.top < second.top + second.height && second.top < first.top + first.height;
+}
+
+export function currentPrototypeInteractions(rendered: readonly PrototypeSceneInteraction[], current: readonly PrototypeSceneInteraction[]) {
+  if (samePrototypeInteractions(rendered, current)) return current;
+  const oldById = new Map(rendered.map(item => [item.id, item]));
+  return current.filter(item => {
+    const old = oldById.get(item.id);
+    if (!old || !sameInteraction(old, item)) return false;
+    // Include the control itself in the ordered comparison, so changing which one is above also invalidates it.
+    return samePrototypeInteractions(rendered.filter(other => overlappingInteraction(old, other)),
+      current.filter(other => overlappingInteraction(item, other)));
+  });
 }

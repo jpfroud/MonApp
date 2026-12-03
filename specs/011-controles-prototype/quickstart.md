@@ -7,7 +7,7 @@ Travailler sur une base et des comptes synthétiques. Installer les dépendances
 ```text
 node --test tests/product/prototype-layout.test.mjs tests/product/prototype-runtime.test.mjs tests/product/wireframe-components.test.mjs
 pnpm build
-pnpm exec playwright test tests/browser/prototype.spec.mjs tests/browser/wireframe-components.spec.mjs
+pnpm exec playwright test tests/browser/prototype.spec.mjs tests/browser/prototype-stability.spec.mjs tests/browser/wireframe-components.spec.mjs
 ```
 
 Activer `MONAPP_ALL_BROWSERS=1` dans le processus Playwright. Vérifier la présence de Chromium, Firefox et WebKit dans la liste des projets. Conserver les résultats du [parcours A01–A08](matrice-recette.md) avec le commit du build.
@@ -21,6 +21,7 @@ Activer `MONAPP_ALL_BROWSERS=1` dans le processus Playwright. Vérifier la prés
 ## Vérifier concurrence, récupération et portabilité
 
 - Sur une case cochée, retenir la fin du prochain rendu JPEG dans la fixture navigateur, recevoir une suppression puis une recréation, libérer la réponse retenue et vérifier qu’aucune cible obsolète ne réapparaît. Couvrir un message de lot et deux opérations observées séparément. La restauration du même identifiant repart décochée.
+- Retenir le premier JPEG pendant les éditions hors champ puis le libérer pendant le flux. Vérifier la première apparition et la conservation du même raster, du focus et du choix sous trafic. Dans un autre essai, changer de cadre avant la réponse retenue. L’ancien bitmap ne doit pas s’afficher dans le cadre suivant. Après focus clavier d’une case basse, cliquer dans le recouvrement et vérifier l’action du lien placé au-dessus.
 - Faire jouer deux lecteurs. Vérifier des états différents après aller-retour, la remise à zéro sur place, le partage depuis le deuxième cadre et la révocation de lecture.
 - Créer puis effacer et récupérer une case. Sur la définition récupérée, tenter un patch de libellé vide ou une liaison contradictoire. Vérifier le refus, la révision et la définition intacts. Refaire une modification de libellé valide. Répéter sur une copie de version.
 - Vérifier le presse-papiers, la duplication et la réimportation JSON avec le candidat. Comparer les contrôles et les exports avant et après lecture et conserver les résultats observés.

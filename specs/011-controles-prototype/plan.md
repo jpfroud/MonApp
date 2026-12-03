@@ -55,8 +55,8 @@ Les exigences et les cas A01–A08 rendent la tranche vérifiable. Les droits, l
 
 ### 3 · Ordre des révisions et rendu
 
-1. Attacher le bitmap et les interactions à une même identité de travail, en vérifiant cette identité au retour du rendu et au moment de publier sa projection. Garder la clé de navigation pour son usage actuel de focus et de partage. Lorsqu’une scène remplace le travail actif, ses anciennes zones ne doivent plus être activables. Révoquer les URL de raster par le nettoyage existant.
-2. Conserver dans la session de lecture les états des cases dont l’incarnation reste valide. Purger immédiatement une incarnation supprimée dès l’application de l’opération confirmée. Utiliser les opérations révisionnées déjà traitées dans `BoardEditor` afin que la suppression suivie de la recréation dans un même lot invalide l’ancien état, même si React dessine uniquement la scène finale. Une capture de remplacement sans continuité démontrée repart d’un nouvel état conservateur. Un déplacement ou renommage confirmé sans retrait conserve le choix. [Application des opérations](../../src/App.tsx#L3249)
+1. Attacher le bitmap et ses zones à la même scène de rendu. Conserver l’image pendant une mise à jour du même cadre et des mêmes bornes, puis vérifier chaque zone par rapport à la projection courante, y compris son incarnation et l’ordre des zones qui la recouvrent. Une autre visite, une autre incarnation de cadre ou de nouvelles bornes invalident le travail précédent. Le rendu avance à échéance fixe et réutilise le cadrage d’export pour écarter les éditions hors cadre dont aucun objet dépend. Révoquer les URL remplacées par le nettoyage existant.
+2. Conserver dans la session de lecture les états des cases dont l’incarnation reste valide. Publier ensemble la scène et l’incarnation après la livraison confirmée qui crée ou retire un cadre ou une case. Une suppression suivie de la recréation dans le même lot invalide l’ancien état, même si une seule scène finale est dessinée ou que le prochain dessin est retardé. Une capture de remplacement sans continuité démontrée repart d’un nouvel état conservateur. Un déplacement ou renommage confirmé sans retrait conserve le choix. [Application des opérations](../../src/App.tsx#L3249)
 3. Donner à **Recommencer** le même effet sur le premier écran lorsqu’au moins une case reste cochée. La commande efface les choix et la pile de navigation. Un clic sur la case ne produit ni révision ni événement de navigation et conserve le focus du contrôle.
 
 ## Validation et exécution prévues
@@ -74,7 +74,7 @@ Après écriture des tests, exécuter les contrôles ci-dessous avec Node 24. Ac
 ```text
 node --test tests/product/prototype-layout.test.mjs tests/product/prototype-runtime.test.mjs tests/product/wireframe-components.test.mjs
 pnpm build
-pnpm exec playwright test tests/browser/prototype.spec.mjs tests/browser/wireframe-components.spec.mjs
+pnpm exec playwright test tests/browser/prototype.spec.mjs tests/browser/prototype-stability.spec.mjs tests/browser/wireframe-components.spec.mjs
 ```
 
 ### Qualification du prédécesseur

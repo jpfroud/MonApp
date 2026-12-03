@@ -1198,6 +1198,37 @@ function fullExportBounds(objects: BoardObject[], indexed: Map<string, BoardObje
   return { x: left - padding, y: top - padding, width: right - left + padding * 2, height: bottom - top + padding * 2 };
 }
 
+function boardRasterBleed(bounds: Box, scale: number) {
+  // Raster effects can reach into the page even when geometry is just outside it.
+  const margin = Math.max(48, 36 / scale);
+  return { x: bounds.x - margin, y: bounds.y - margin, width: bounds.width + margin * 2, height: bounds.height + margin * 2 };
+}
+
+function rasterObjectVisible(object: BoardObject, bleed: Box, indexed: Map<string, BoardObject>) {
+  if (object.type !== 'frame') return objectIsVisible(object, bleed, indexed);
+  const titleHeight = (object.fontSize ?? 14) + 8;
+  return intersects({ x: object.x, y: object.y - titleHeight, width: object.w, height: object.h + titleHeight }, bleed);
+}
+
+export function sameBoardPageRaster(before: readonly BoardObject[], after: readonly BoardObject[], area: FrameBounds) {
+  if (before === after) return true;
+  if (before.length !== after.length) return false;
+  const bleed = boardRasterBleed(bounds(area), Math.min(2, 2048 / area.w, 2048 / area.h));
+  const changed = new Set<string>();
+  const noAnchors = new Map<string, BoardObject>();
+  for (let index = 0; index < before.length; index++) {
+    const previous = before[index], next = after[index];
+    if (previous === next) continue;
+    if (previous.id !== next.id || [previous, next].some(object =>
+      lineObject(object) || object.mindMapParentId != null || rasterObjectVisible(object, bleed, noAnchors))) return false;
+    changed.add(next.id);
+  }
+  // A connector, mind-map branch or card mirror can depend on an off-screen object.
+  const referencesChanged = (object: BoardObject) => [object.fromId, object.toId, object.mindMapParentId, object.cardMirrorOf]
+    .some(id => id != null && changed.has(id));
+  return !changed.size || (!before.some(referencesChanged) && !after.some(referencesChanged));
+}
+
 async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'image/jpeg', maxSide: number, area?: FrameBounds,
   referenceScene: readonly BoardObject[] = objects) {
   if (area && (![area.x, area.y, area.w, area.h].every(Number.isFinite) || area.w <= 0 || area.h <= 0)) {
@@ -1206,15 +1237,9 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
   const indexed = new Map(referenceScene.map((object) => [object.id, object]));
   const bounds = area ? { x: area.x, y: area.y, width: area.w, height: area.h } : fullExportBounds(objects, indexed);
   const scale = Math.min(2, maxSide / bounds.width, maxSide / bounds.height);
-  // Raster effects can reach into the page even when the object's geometry is just outside it.
-  const margin = Math.max(48, 36 / scale);
-  const bleed = { x: bounds.x - margin, y: bounds.y - margin, width: bounds.width + margin * 2, height: bounds.height + margin * 2 };
+  const bleed = boardRasterBleed(bounds, scale);
   const scene = [...objects, ...deriveMindMapBranches(objects).map(branch => ({ ...branch, layer: Number.MIN_SAFE_INTEGER }))];
-  const visible = area ? scene.filter((object) => {
-    if (object.type !== 'frame') return objectIsVisible(object, bleed, indexed);
-    const titleHeight = (object.fontSize ?? 14) + 8;
-    return intersects({ x: object.x, y: object.y - titleHeight, width: object.w, height: object.h + titleHeight }, bleed);
-  }) : scene;
+  const visible = area ? scene.filter(object => rasterObjectVisible(object, bleed, indexed)) : scene;
   const urls = new Set(visible.flatMap((object) => object.type === 'image' && object.url && EMBEDDED_IMAGE.test(object.url) ? [object.url] : []));
   const images = new Map(await Promise.all([...urls].map(async (url) => [url, await decodeExportImage(url)] as const)));
   const width = Math.min(maxSide, Math.max(1, Math.ceil(bounds.width * scale)));

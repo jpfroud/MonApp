@@ -198,8 +198,15 @@ test('a delayed raster cannot reactivate a deleted checkbox recreated within one
   try {
     await context.addInitScript(() => {
       const callbacks = [];
+      const animationFrames = [];
       let held = 0;
+      let holdFrames = false;
       const encode = HTMLCanvasElement.prototype.toBlob;
+      const requestFrame = window.requestAnimationFrame;
+      window.requestAnimationFrame = callback => requestFrame.call(window, time => {
+        if (holdFrames) animationFrames.push(() => callback(time));
+        else callback(time);
+      });
       HTMLCanvasElement.prototype.toBlob = function (callback, type, quality) {
         if (type !== 'image/jpeg' || !held) return encode.call(this, callback, type, quality);
         held--;
@@ -209,6 +216,11 @@ test('a delayed raster cannot reactivate a deleted checkbox recreated within one
         hold: amount => { held = amount; },
         waiting: () => callbacks.length,
         release: () => callbacks.shift()?.(),
+        pauseFrames: () => { holdFrames = true; },
+        resumeFrames: () => {
+          holdFrames = false;
+          animationFrames.splice(0).forEach(callback => callback());
+        },
       };
     });
     const reader = await context.newPage();
@@ -259,6 +271,7 @@ test('a delayed raster cannot reactivate a deleted checkbox recreated within one
     const waiting = () => reader.evaluate(() => window.prototypeRasterFixture.waiting());
     const release = () => reader.evaluate(() => window.prototypeRasterFixture.release());
     await expect.poll(waiting).toBe(1);
+    await reader.evaluate(() => window.prototypeRasterFixture.pauseFrames());
     await write({ kind: 'delete', objectId: control.id });
     await write({ kind: 'create', object: control });
     await expect.poll(() => lifecycle.length).toBe(2);
@@ -271,6 +284,7 @@ test('a delayed raster cannot reactivate a deleted checkbox recreated within one
     await release();
     await expect(checkbox(control.text)).toBeVisible();
     await expect(checkbox(control.text)).not.toBeChecked();
+    await reader.evaluate(() => window.prototypeRasterFixture.resumeFrames());
   } finally {
     await peer?.close();
     await context.close();

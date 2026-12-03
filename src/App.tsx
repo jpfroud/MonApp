@@ -1449,7 +1449,9 @@ interface SyncState {
   terminal: boolean;
 }
 
-type BoardScene = { objects: BoardObject[]; positionChanges?: ScenePositionChanges };
+type PrototypeScene = { epoch: number; incarnations: ReadonlyMap<string, number> };
+const emptyPrototypeScene: PrototypeScene = { epoch: 0, incarnations: new Map() };
+type BoardScene = { objects: BoardObject[]; positionChanges?: ScenePositionChanges; prototype?: PrototypeScene };
 type NoteSummaryBinding = { ids: string[]; notes?: BoardObject[]; scope: string; epoch: number };
 
 function confirmedSummaryNotes(sync: SyncState, ids: string[]) {
@@ -2116,13 +2118,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setDialog(current => current === 'synced-marker' || current === 'synced-navigation' ? null : current);
   }, []);
   const [prototypeStart, setPrototypeStart] = useState(linkedPrototypeId ?? undefined);
-  const [prototypeScene, setPrototypeScene] = useState<{ epoch: number; incarnations: ReadonlyMap<string, number> }>(
-    () => ({ epoch: 0, incarnations: new Map() }));
+  const prototypeScene = scene.prototype ?? emptyPrototypeScene;
+  const prototypeProjection = useRef(emptyPrototypeScene);
+  const prototypePublicationPending = useRef(false);
   const prototypeReading = useRef(false);
   useLayoutEffect(() => {
     prototypeReading.current = dialog === 'prototype';
-    if (!prototypeReading.current) {
-      setPrototypeScene(current => current.incarnations.size ? { ...current, incarnations: new Map() } : current);
+    if (prototypeReading.current && prototypeProjection.current.incarnations.size) {
+      const prototype = { ...prototypeProjection.current, incarnations: new Map<string, number>() };
+      prototypeProjection.current = prototype;
+      setScene(current => ({ ...current, prototype }));
     }
     return () => { prototypeReading.current = false; };
   }, [dialog]);
@@ -2729,8 +2734,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const previous = sync.publishedObjects;
     const projection = publishProjection(sync);
     sync.objectsDirty = false;
+    prototypePublicationPending.current = false;
     if (projection.objects !== previous) {
-      setScene(projection);
+      setScene({ ...projection, prototype: prototypeProjection.current });
       if (sync.framesDirty) setPresentationFrames(projection.objects.filter(object => object.type === 'frame'));
     }
     sync.framesDirty = false;
@@ -2740,6 +2746,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (sync.objectsDirty) flushSync(publishScene);
   }, [publishScene, sync]);
   const refresh = useCallback(() => {
+    // Publish a finished live message's controls and their incarnations together, even when canvas RAF is delayed.
+    if (prototypePublicationPending.current) publishScene();
     if (paint.current) return;
     paint.current = window.requestAnimationFrame(() => {
       paint.current = 0;
@@ -3274,16 +3282,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           }
           if (operation.kind !== 'update') {
             const objectId = operationObjectId(operation);
-            const createsCheckbox = operation.kind === 'create' && operation.object.prototypeControl === 'checkbox';
-            const removesCheckbox = operation.kind === 'delete' && state.objects.get(objectId)?.prototypeControl === 'checkbox';
-            if (prototypeReading.current && (createsCheckbox || removesCheckbox)) {
-              setPrototypeScene(current => {
-                if (!createsCheckbox && !current.incarnations.has(objectId)) return current;
-                const incarnations = new Map(current.incarnations);
-                if (createsCheckbox) incarnations.set(objectId, revision);
-                else incarnations.delete(objectId);
-                return { ...current, incarnations };
-              });
+            const object = operation.kind === 'create' ? operation.object : state.objects.get(objectId);
+            if (prototypeReading.current && (object?.type === 'frame' || object?.prototypeControl === 'checkbox')) {
+              const current = prototypeProjection.current;
+              const incarnations = new Map(current.incarnations);
+              if (operation.kind === 'create') incarnations.set(objectId, revision);
+              else incarnations.delete(objectId);
+              prototypeProjection.current = { ...current, incarnations };
+              prototypePublicationPending.current = true;
             }
             if (activeDiagram.current?.frameId === objectId) closeDiagram();
             if (documentEditIdentity.current?.id === objectId) documentEditIdentity.current = { id: objectId, incarnation: {} };
@@ -3386,7 +3392,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.sent.clear();
             if (data.revision !== state.revision || data.objects.length !== state.objects.size) {
               if (prototypeReading.current) {
-                setPrototypeScene(current => ({ epoch: current.epoch + 1, incarnations: new Map() }));
+                prototypeProjection.current = { epoch: prototypeProjection.current.epoch + 1, incarnations: new Map() };
+                prototypePublicationPending.current = true;
               }
               state.objects = objectIndex(data.objects);
               invalidateProjection(state);
@@ -7071,7 +7078,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     {dialog === 'prototype' && !loggingOut && <Dialog title="Prototype du tableau" icon="play" wide restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
       {contentReady && PrototypePlayer ? <PrototypePlayer key={`${prototypeStart ?? ''}:${prototypeScene.epoch}`}
         objects={objects} initialFrameId={prototypeStart} incarnations={prototypeScene.incarnations}
-        renderPage={canvasModule.renderBoardPage} close={() => setDialog(null)} onShare={async frameId => {
+        renderPage={canvasModule.renderBoardPage} sameRaster={canvasModule.sameBoardPageRaster}
+        close={() => setDialog(null)} onShare={async frameId => {
           const url = boardLink(board.id);
           url.hash = new URLSearchParams({ prototype: frameId }).toString();
           await navigator.clipboard.writeText(url.href);

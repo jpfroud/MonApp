@@ -125,7 +125,6 @@
 
 .prototype-player__hotspot:focus-visible,
 .prototype-player__checkbox:has(> input:focus-visible) {
-  z-index: 1;
   outline: 2px solid #005b56;
   outline-offset: -2px;
   background: #26b1a327;

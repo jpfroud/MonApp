@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { boardObjectInput, operationInput } from '../../server/validation.mjs';
 import { copyObjects, detachExternalLinks, readSelection } from '../../src/clipboard.ts';
-import { prototypeFrames, prototypeInteractions } from '../../src/prototype-layout.ts';
+import { currentPrototypeInteractions, prototypeFrames, prototypeInteractions } from '../../src/prototype-layout.ts';
 
 const first = { id: 'accueil', type: 'frame', x: 0, y: 0, w: 200, h: 100, text: 'Accueil' };
 const nested = { id: 'detail', type: 'frame', x: 30, y: 10, w: 100, h: 50, frameParentId: first.id, text: 'Détail' };
@@ -105,6 +105,21 @@ test('checkboxes and navigation share screen clipping, visibility, layer order a
   const batch = Array.from({ length: 105 }, (_, index) => ({ ...(index % 2 ? link : check), id: `interaction-${index}`, layer: 0 }));
   assert.deepEqual(prototypeInteractions([first, nested, last, hidden, invalid, ...batch], nested.id)
     .map(({ id }) => id), batch.slice(0, 100).map(({ id }) => id));
+});
+
+test('a pending raster exposes only current matching incarnations and overlap order', () => {
+  const lower = { kind: 'checkbox', id: 'lower', label: 'Case', incarnation: 4, left: 0, top: 0, width: 20, height: 20 };
+  const upper = { kind: 'link', id: 'upper', label: 'Continuer', targetId: 'target', left: 10, top: 10, width: 20, height: 20 };
+  const separate = { ...lower, id: 'detached', left: 50, top: 50 };
+  const rendered = [lower, upper, separate];
+  assert.deepEqual(currentPrototypeInteractions(rendered, [...rendered]), rendered);
+  for (const current of [
+    [upper, lower, separate],
+    [{ ...lower, incarnation: 7 }, upper, separate],
+    [lower, { ...upper, left: 11 }, separate],
+    [lower, { ...upper, targetId: 'other' }, separate],
+    [lower, separate],
+  ]) assert.deepEqual(currentPrototypeInteractions(rendered, current), [separate]);
 });
 
 test('clipboard creates destination before link and remaps independent two-way prototype interactions', () => {
