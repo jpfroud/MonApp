@@ -221,6 +221,7 @@ export interface Snapshot {
   directGrants?: boolean;
   visitorLinks?: boolean;
   activityAudience?: boolean;
+  audienceQuizRanking?: boolean;
   versionEmbeds?: boolean;
   liveBoardEmbeds?: boolean;
   boardNoteGrants?: boolean;

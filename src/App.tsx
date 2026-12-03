@@ -2214,6 +2214,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [allowLiveBoardEmbeds, setAllowLiveBoardEmbeds] = useState(Boolean(initialSnapshot.liveBoardEmbeds));
   const [allowBoardNoteGrants, setAllowBoardNoteGrants] = useState(Boolean(initialSnapshot.boardNoteGrants));
   const [allowActivityAudience, setAllowActivityAudience] = useState(Boolean(initialSnapshot.activityAudience));
+  const [audienceRankingEnabled, setAudienceRankingEnabled] = useState(Boolean(initialSnapshot.audienceQuizRanking));
   const [cardTableModule, cardTableLoadError] = useBoardModule(dialog === 'card-table', loadCardTable);
   const [tableCardId, setTableCardId] = useState<string>();
   const [stageModule, stageLoadError] = useBoardModule(dialog === 'frame-stage' && board.role === 'owner', loadFrameStage);
@@ -3394,6 +3395,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             setAllowLiveBoardEmbeds(Boolean(data.liveBoardEmbeds));
             setAllowBoardNoteGrants(Boolean(data.boardNoteGrants));
             setAllowActivityAudience(Boolean(data.activityAudience));
+            setAudienceRankingEnabled(Boolean(data.audienceQuizRanking));
             setMembers(data.members);
             setComments(data.comments);
             setCommentFollowsRevision(value => value + 1);
@@ -6780,7 +6782,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           comments={presentationComments}
           quiz={activeShared && presentationCommentFrame?.type === 'frame' && presentationCommentFrame.frameParentId == null
             ? { boardId: initialBoard.id, accountId: user.id, presentationId: activeShared.id, frameId: presentationCommentFrame.id,
-              step: activeShared.step, moderator: canEdit } : undefined}
+              step: activeShared.step, moderator: canEdit, audienceRankingEnabled,
+              canPublishAudienceRanking: board.role === 'owner' && canDriveShared } : undefined}
           laserActive={tool === 'laser'} onLaser={canLaser ? () => setTool(current => current === 'laser' ? 'select' : 'laser') : undefined}/>}
       </div>
       {showBoardPanel && panel && <aside className="side-panel" aria-label={panelTitles[panel]}>

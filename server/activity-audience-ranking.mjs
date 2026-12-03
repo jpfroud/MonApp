@@ -75,13 +75,13 @@ const invalidCursor = () => invalid('Position du classement invité invalide.');
 const ranking = quizRankingFromTotals(`
   SELECT en.pseudonym AS participantKey, en.pseudonym,
     SUM(CASE WHEN json_extract(ballot.value, '$') = question.correct_option THEN 1000 ELSE 0 END) AS points
-  FROM board_presentation_quiz_guest_enrollments AS en
-  JOIN board_presentation_quiz_rounds AS round ON round.board_id = en.board_id AND round.run_id = en.run_id
-  JOIN board_activities AS question ON question.board_id = round.board_id AND question.id = round.activity_id
-  JOIN board_activity_guest_responses AS ballot ON ballot.board_id = round.board_id
-    AND ballot.activity_id = round.activity_id AND ballot.participant_id = en.participant_id
-  WHERE en.board_id = ? AND en.run_id = ?
-  GROUP BY en.pseudonym
+  FROM board_presentation_quiz_rounds AS round
+  CROSS JOIN board_activities AS question ON question.board_id = round.board_id AND question.id = round.activity_id
+  CROSS JOIN board_activity_guest_responses AS ballot ON ballot.board_id = round.board_id AND ballot.activity_id = round.activity_id
+  CROSS JOIN board_presentation_quiz_guest_enrollments AS en ON en.board_id = round.board_id AND en.run_id = round.run_id
+    AND en.participant_id = ballot.participant_id
+  WHERE round.board_id = ? AND round.run_id = ?
+  GROUP BY ballot.participant_id, en.pseudonym
 `);
 
 function cursorScope(guest) {

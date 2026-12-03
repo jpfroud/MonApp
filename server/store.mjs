@@ -16,6 +16,7 @@ import { createPresentationQuizzes, createPresentationQuizTiming, migratePresent
   from './presentation-quiz.mjs';
 import { activityMaterializationsSchema, createActivityExportBudget, materializeActivity } from './activity-materialization.mjs';
 import { activityAudienceSchema, createActivityAudience } from './activity-audience.mjs';
+import { activityAudienceRankingSchema, createActivityAudienceRanking } from './activity-audience-ranking.mjs';
 import { createOrganizationActivityAudience, organizationActivityAudienceSchema } from './organization-activity-audience.mjs';
 import { attachmentPageOperations, attachmentPageReceiptLimits, attachmentPageReceiptSchema, attachmentPagesTooLarge } from './attachment-pages.mjs';
 import { attachmentTranscriptSchema, createAttachmentTranscripts } from './attachment-transcripts.mjs';
@@ -303,7 +304,8 @@ const commentSummary = ({ id, board_id, object_id, parent_id, user_id, author_na
 });
 
 export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Date.now } = {}, deletedObjectOptions, {
-  visitorLinksEnabled = false, activityAudienceEnabled = false, directoryScope = null, versionEmbedsOrigin = null, liveBoardEmbedsOrigin = null, discoveryScheduleNow, keywordPlanner,
+  visitorLinksEnabled = false, activityAudienceEnabled = false, audienceQuizRankingEnabled = false, directoryScope = null,
+  versionEmbedsOrigin = null, liveBoardEmbedsOrigin = null, discoveryScheduleNow, keywordPlanner,
   batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow, boardNoteGrantsEnabled = false,
   organizationSsoProfile, organizationSsoNow, allowOrganizationSsoPolicySlice = false,
   discoveryScanExecutor, organizationSsoRuntime = false,
@@ -369,6 +371,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     migrateActivities(db);
     db.exec(activityAudienceSchema + connectorStepReceiptSchema + presentationQuizSchema + organizationActivityAudienceSchema);
     transaction(() => migratePresentationQuizTiming(db));
+    if (audienceQuizRankingEnabled) transaction(() => db.exec(activityAudienceRankingSchema));
     librarySearch = createLibrarySearch(db, transaction, { ssoScoped: Boolean(ssoRegistry) });
     librarySearch.initialize();
     importStaging = createBoardBatchImportStaging(db, batchImportStageOptions);
@@ -1858,10 +1861,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const roomChat = createRoomChat(db, { requireBoard: requireBoardWithSso, canComment, transaction });
   const quizTiming = createPresentationQuizTiming(db);
   const activities = createActivities(db, requireBoardWithSso, activityTransaction, quizTiming);
-  const presentationQuizzes = createPresentationQuizzes(db, {
-    requireBoard: requireBoardWithSso, requireCurrentSession, transaction: activityTransaction, presentationSequences, activities,
-    deferPublicationCleanup: dbPath !== ':memory:', quizTiming,
-  });
+  const audienceRanking = audienceQuizRankingEnabled ? createActivityAudienceRanking(db, { quizTiming }) : undefined;
   const organizationActivityAudience = createOrganizationActivityAudience(db, {
     enabled: activityAudienceEnabled, transaction, requireOrganizationOwner: requireOrganizationOwnerWithSso,
     requireCurrentSession, readSsoPolicy: readGrantSsoPolicies?.read, classification: boardClassification.delegation,
@@ -1869,6 +1869,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const activityAudience = createActivityAudience(db, {
     transaction: activityTransaction, requireBoard: requireBoardWithSso, organization: organizationActivityAudience, activities, recordBoardEvent,
+    ranking: audienceRanking,
+  });
+  const presentationQuizzes = createPresentationQuizzes(db, {
+    requireBoard: requireBoardWithSso, requireCurrentSession, transaction: activityTransaction, presentationSequences, activities,
+    deferPublicationCleanup: dbPath !== ':memory:', quizTiming, activityAudience, audienceRanking,
   });
   const limitActivityExports = createActivityExportBudget();
   const visitorLinks = createVisitorLinks(db, {
@@ -2044,6 +2049,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       ...(board.role === 'owner' && liveBoardEmbeds.eligible(boardId) ? { liveBoardEmbeds: true } : {}),
       ...(boardNoteGrants && board.role === 'owner' && !board.organization_id ? { boardNoteGrants: true } : {}),
       ...(activityAudienceEnabled && board.role === 'owner' ? { activityAudience: true } : {}),
+      ...(audienceRanking && { audienceQuizRanking: true }),
       privateRoundActive: privateWorkshop.isActive(boardId),
       ...(includeWorkshopTimer && { workshopTimer: workshop.liveTimer(boardId) }),
       startView: startViews.read(boardId),

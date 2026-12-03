@@ -296,9 +296,23 @@ export function presentationQuizAction(value) {
   throw invalid('Action de classement inconnue.');
 }
 
+export function presentationQuizAudienceAction(value) {
+  const input = requireRecord(value);
+  const id = runId(input.id);
+  if (input.action === 'bind') {
+    exact(input, 'action', 'id', 'invitationId');
+    return { action: input.action, id, invitationId: runId(input.invitationId) };
+  }
+  if (input.action === 'publish') {
+    exact(input, 'action', 'id');
+    return { action: input.action, id };
+  }
+  throw invalid('Action de classement invité inconnue.');
+}
+
 export function createPresentationQuizzes(db, {
   requireBoard, requireCurrentSession, transaction, presentationSequences, activities, deferPublicationCleanup = false,
-  quizTiming = createPresentationQuizTiming(db),
+  quizTiming = createPresentationQuizTiming(db), activityAudience, audienceRanking,
 }) {
   const publications = prepareQuizPublicationStore(db);
   const getLatest = db.prepare(`SELECT id, final_frame_id AS finalFrame, final_generation AS finalGeneration, status
@@ -465,6 +479,50 @@ export function createPresentationQuizzes(db, {
     return state;
   }
 
+  function audienceControl(boardId, userId, principal, readContext, id, command) {
+    if (!audienceRanking) throw presentationQuizUnavailable();
+    requireBoard(boardId, userId, role => role === 'owner', principal);
+    const context = readContext();
+    if (context.host.session.user.id !== userId || context.host.session.hash !== principal?.sessionHash) {
+      throw new RequestError(403, 'presentation_quiz_audience_host_required', 'Animez cette présentation avec votre session propriétaire.');
+    }
+    validCurrent(boardId, context);
+    const run = getRun.get(boardId, id);
+    if (!run) throw presentationQuizUnavailable();
+    const assigned = rounds.all(boardId, id);
+    const frames = validFrames(boardId, context, [...assigned.map(row => row.frameId), run.finalFrame]);
+    if (frames.at(-1).generation !== run.finalGeneration || assigned.some((row, i) => row.generation !== frames[i].generation)) {
+      throw presentationQuizUnavailable();
+    }
+    const currentRound = assigned.find(round => round.frameId === context.frame.id);
+    const atFinal = context.frame.id === run.finalFrame;
+    if (!currentRound && !atFinal) throw presentationQuizUnavailable();
+
+    const grant = activityAudience.rankingGrant(boardId, userId, principal);
+    const scope = { boardId, runId: id, grant, run: { ...run, rounds: assigned } };
+    let state = audienceRanking.ownerRead(scope);
+    const atInvitationRound = currentRound?.kind === 'quiz' && currentRound.activityId === grant?.activity_id;
+
+    if (command?.action === 'bind') {
+      const replay = (state.state === 'bound' || state.state === 'published') && state.invitationId === command.invitationId;
+      if (!atInvitationRound || grant.id !== command.invitationId || (!replay && (!state.canBind || currentRound.closedAt !== null))) {
+        throw conflict('Ouvrez une manche liée à cette invitation avant de la rattacher.');
+      }
+      state = audienceRanking.bind(scope);
+    } else if (command?.action === 'publish') {
+      publicationBasis(boardId, context, run, assigned);
+      state = audienceRanking.publish(scope);
+      // Check the presenter's proof and the invitation again before committing the now-frozen result.
+      validCurrent(boardId, readContext());
+      if (activityAudience.rankingGrant(boardId, userId, principal)?.id !== grant?.id) throw presentationQuizUnavailable();
+    }
+
+    return { ...state,
+      canBind: Boolean(state.canBind && atInvitationRound && currentRound.closedAt === null),
+      canPublish: Boolean(state.canPublish && atFinal),
+    };
+  }
+
   function changeRun(boardId, userId, context, command) {
     const run = getRun.get(boardId, command.id);
     if (!run) throw conflict('Ce classement a changé.');
@@ -502,6 +560,9 @@ export function createPresentationQuizzes(db, {
   }
 
   return {
+    audience(boardId, userId, principal, readContext, id, command) {
+      return transaction(() => audienceControl(boardId, userId, principal, readContext, id, command), command ? undefined : 'DEFERRED');
+    },
     publicationPending: publications.pending,
     publicationCleanup(scope) {
       return transaction(() => publications.cleanup(scope));

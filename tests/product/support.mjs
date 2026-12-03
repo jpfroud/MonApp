@@ -53,11 +53,11 @@ export async function account(url, name, { headers } = {}) {
   return { ...response.data.user, cookie: response.cookie };
 }
 
-export function connectBoard(url, boardId, cookie, query = []) {
+export function connectBoard(url, boardId, cookie, query = [], headers = {}) {
   const endpoint = new URL(`${url.replace(/^http/, 'ws')}/api/boards/${boardId}/live`);
   for (const [name, value] of query) endpoint.searchParams.append(name, value);
   const socket = new WebSocket(endpoint, {
-    headers: { Cookie: cookie, Origin: url },
+    headers: { Cookie: cookie, Origin: url, ...headers },
   });
   const inbox = [];
   const events = new EventEmitter();

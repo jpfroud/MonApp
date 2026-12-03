@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { createMonAppServer } from '../../server/index.mjs';
 import { organizationSsoPolicySchema } from '../../server/organization-sso-policy.mjs';
-import { startServer, temporaryDatabase } from './support.mjs';
+import { connectBoard, startServer, temporaryDatabase } from './support.mjs';
 
 const origin = 'https://atelier-recette.example.test:8443';
 const host = new URL(origin).host;
@@ -88,6 +88,152 @@ test('guest activities require a canonical HTTPS origin and secure cookies', () 
     assert.throws(() => withAudienceEnvironment(settings, () => createMonAppServer({ dbPath: ':memory:', secureCookies })),
       /requires secure cookies and a canonical HTTPS public origin/u);
   }
+});
+
+test('guest quiz ranking cannot be enabled without the HTTPS audience', () => {
+  assert.throws(() => withAudienceEnvironment({ MONAPP_AUDIENCE_QUIZ_RANKING: '1', MONAPP_PUBLIC_ORIGIN: origin },
+    () => createMonAppServer({ dbPath: ':memory:', secureCookies: true })), /requires MONAPP_ACTIVITY_AUDIENCE/u);
+});
+
+test('guest quiz ranking routes are unavailable by default even when the ordinary audience is enabled', async t => {
+  const app = await withAudienceEnvironment({ MONAPP_ACTIVITY_AUDIENCE: '1', MONAPP_PUBLIC_ORIGIN: origin },
+    () => startServer(':memory:', { secureCookies: true, staticDir: null }));
+  t.after(() => app.close());
+  await expectStatus(call(app.url, '/api/audience/quiz-ranking'), 404);
+  await expectStatus(call(app.url, '/api/audience/quiz-ranking', { method: 'POST', body: { consent: true } }), 404);
+  await expectStatus(call(app.url, '/api/audience/quiz-ranking?cursor=unknown'), 404);
+  const registration = await expectStatus(call(app.url, '/api/auth/register', { method: 'POST',
+    body: { name: 'Propriétaire de recette', email: `${randomUUID()}@example.test`, password: `Qa-${randomUUID()}` } }), 201);
+  const member = { cookie: registration.cookies[0].split(';', 1)[0], account: registration.data.user.id };
+  const board = await expectStatus(call(app.url, '/api/boards', { ...member, method: 'POST', body: { name: 'Bac désactivé' } }), 201);
+  const path = `/api/boards/${board.data.board.id}`;
+  const state = await expectStatus(call(app.url, `${path}?metadata=1`, member), 200);
+  assert.equal(state.data.activityAudience, true);
+  assert.equal(Object.hasOwn(state.data, 'audienceQuizRanking'), false);
+  await expectStatus(call(app.url, `${path}/presentation-quiz/audience`, member), 404);
+});
+
+test('a guest quiz ranking is published separately and stays bound to its invitation after restart', { timeout: 25_000 }, async t => {
+  const database = await temporaryDatabase();
+  const start = () => withAudienceEnvironment({ MONAPP_ACTIVITY_AUDIENCE: '1', MONAPP_AUDIENCE_QUIZ_RANKING: '1',
+    MONAPP_PUBLIC_ORIGIN: origin }, () => startServer(database.path, { secureCookies: true, staticDir: null }));
+  let app = await start();
+  let socket;
+  t.after(async () => {
+    try { await socket?.close(); await app.close(); }
+    finally { await database.close(); }
+  });
+  const send = (path, options) => call(app.url, path, options);
+  const post = (path, body, options) => send(path, { ...options, method: 'POST', body });
+  const email = `${randomUUID()}@example.test`;
+  const password = `Qa-${randomUUID()}`;
+  const registration = await expectStatus(post('/api/auth/register', { name: 'Pilote de recette', email, password }), 201);
+  const owner = { cookie: registration.cookies[0].split(';', 1)[0], account: registration.data.user.id };
+  const login = await expectStatus(post('/api/auth/login', { email, password }), 200);
+  const anotherSession = { ...owner, cookie: login.cookies[0].split(';', 1)[0] };
+
+  const [first, second, final] = ['Quiz 1', 'Quiz 2', 'Résultats'].map((text, index) => ({
+    id: randomUUID(), type: 'frame', text, x: index * 480, y: 0, w: 420, h: 270,
+  }));
+  const created = await expectStatus(post('/api/boards/import', { name: 'Classement invité', objects: [first, second, final] }, owner), 201);
+  const boardId = created.data.board.id;
+  const path = `/api/boards/${boardId}`;
+  const run = randomUUID();
+  const rankingPath = '/api/audience/quiz-ranking';
+  const metadata = await expectStatus(send(`${path}?metadata=1`, owner), 200);
+  assert.equal(metadata.data.audienceQuizRanking, true);
+
+  socket = connectBoard(app.url, boardId, owner.cookie, [['presentationVeil', '1']], { Host: host, Origin: origin });
+  await socket.open;
+  const { draftScope, audienceQuizRanking } = await socket.next(message => message.type === 'snapshot');
+  assert.equal(audienceQuizRanking, true);
+  socket.send({ type: 'shared-presentation-start', draftScope });
+  let { presentation } = await socket.next(message => message.type === 'shared-presentation' && message.presentation?.step === 0);
+  async function select(frameId) {
+    const previous = presentation.step;
+    socket.send({ type: 'shared-presentation-frame', id: presentation.id, step: previous, draftScope, frameId });
+    ({ presentation } = await socket.next(message => message.type === 'shared-presentation'
+      && message.presentation?.frameId === frameId && message.presentation.step > previous));
+  }
+  function memberPath(suffix = '', read = false) {
+    return `${path}/presentation-quiz${suffix}?${new URLSearchParams({ presentation: presentation.id,
+      frame: presentation.frameId, step: String(presentation.step), ...(read && { run }) })}`;
+  }
+  const memberQuiz = body => expectStatus(post(memberPath(), { id: run, ...body }, owner), 200);
+  const pilot = (body, actor = owner) => body ? post(memberPath('/audience'), { id: run, ...body }, actor)
+    : send(memberPath('/audience', true), actor);
+  const activity = prompt => ({ action: 'start', id: randomUUID(), kind: 'quiz', prompt,
+    settings: { options: ['Correct', 'Incorrect'], correctOption: 1 } });
+  const firstQuiz = activity('Question un');
+  const secondQuiz = activity('Question deux');
+  await memberQuiz({ action: 'create', frames: [first.id, second.id], finalFrame: final.id });
+  await memberQuiz({ action: 'open', activity: firstQuiz });
+  const { data: issued } = await expectStatus(post(`${path}/activities/audience`, { activityId: firstQuiz.id, lifetimeMinutes: 15 }, owner), 201);
+  const bind = { action: 'bind', invitationId: issued.audience.id };
+  await expectStatus(pilot(bind, anotherSession), 403, 'presentation_quiz_audience_host_required');
+  assert.equal((await expectStatus(pilot(), 200)).data.canBind, true);
+  assert.equal((await expectStatus(pilot(bind), 200)).data.state, 'bound');
+  assert.equal((await expectStatus(pilot(bind), 200)).data.state, 'bound');
+
+  async function guest() {
+    const joined = await expectStatus(post(joinPath, { code: issued.code }), 200);
+    assert.equal(joined.data.quizRankingEnabled, true);
+    return { cookie: guestCookie(joined), scope: joined.data.scope };
+  }
+  const [winner, tieA, tieB, zero, ordinary, withoutBallot] = await Promise.all(Array.from({ length: 6 }, guest));
+  const vote = (guest, quiz, value, expectedResponseVersion = 0) => expectStatus(post(roundPath,
+    { action: 'answer', id: quiz.id, value, expectedResponseVersion }, guest), 200);
+  for (const actor of [winner, tieA, tieB, zero, withoutBallot]) {
+    assert.equal((await expectStatus(post(rankingPath, { consent: true }, actor), 200)).data.state, 'joined');
+  }
+  await vote(winner, firstQuiz, 2);
+  await vote(winner, firstQuiz, 1, 1);
+  await vote(tieA, firstQuiz, 1);
+  await vote(tieB, firstQuiz, 2);
+  await vote(zero, firstQuiz, 2);
+  await vote(ordinary, firstQuiz, 1);
+  await expectStatus(post(rankingPath, { consent: true }, ordinary), 409);
+  await expectStatus(post(`${path}/activities`, { action: 'close', id: firstQuiz.id }, owner), 200);
+
+  await select(second.id);
+  await memberQuiz({ action: 'open', activity: secondQuiz });
+  await expectStatus(send(`${path}/activities/audience`, { ...owner, method: 'PUT', body: {
+    id: issued.audience.id, expectedActivityId: firstQuiz.id, activityId: secondQuiz.id,
+  } }), 200);
+  await vote(winner, secondQuiz, 1);
+  await vote(tieB, secondQuiz, 1);
+  await vote(ordinary, secondQuiz, 1);
+  await expectStatus(post(`${path}/activities`, { action: 'close', id: secondQuiz.id }, owner), 200);
+  await select(final.id);
+  await memberQuiz({ action: 'publish' });
+  const staleFinal = memberPath('/audience');
+  await select(second.id);
+  await expectStatus(post(staleFinal, { action: 'publish', id: run }, owner), 409);
+  await select(final.id);
+  await expectStatus(pilot({ action: 'publish' }, anotherSession), 403, 'presentation_quiz_audience_host_required');
+  const stillPrivate = await expectStatus(send(rankingPath, winner), 200);
+  assert.equal(stillPrivate.data.state, 'joined');
+  assert.equal(Object.hasOwn(stillPrivate.data, 'entries'), false);
+
+  assert.equal((await expectStatus(pilot({ action: 'publish' }), 200)).data.state, 'published');
+  const published = await expectStatus(send(rankingPath, winner), 200);
+  assert.equal(published.data.state, 'published');
+  assert.deepEqual(published.data.entries.map(({ rank, points }) => [rank, points]), [[1, 2000], [2, 1000], [2, 1000], [4, 0]]);
+  assert.deepEqual(published.data.mine, published.data.entries[0]);
+  assert.equal((await expectStatus(send(rankingPath, withoutBallot), 200)).data.mine, null);
+  assert.equal(Object.hasOwn((await expectStatus(send(rankingPath, ordinary), 200)).data, 'entries'), false);
+  await expectStatus(send(rankingPath, { ...winner, scope: tieA.scope }), 401);
+  assert.equal((await expectStatus(pilot({ action: 'publish' }), 200)).data.state, 'published');
+  await select(second.id);
+  assert.equal((await expectStatus(pilot(bind), 200)).data.state, 'published');
+
+  await socket.close();
+  socket = undefined;
+  await app.close();
+  app = await start();
+  assert.deepEqual((await expectStatus(send(rankingPath, winner), 200)).data.entries, published.data.entries);
+  await expectStatus(send(`${path}/activities/audience`, { ...owner, method: 'DELETE', body: { id: issued.audience.id } }), 200);
+  await expectStatus(send(rankingPath, winner), 401, 'activity_audience_unavailable');
 });
 
 test('guest activity HTTP sessions, ballots and closed aggregate remain isolated and durable', { timeout: 18_000 }, async t => {

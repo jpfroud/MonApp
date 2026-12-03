@@ -6,7 +6,7 @@ import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { accessRequestDecision, accessRequestRole } from './access-requests.mjs';
 import { activityAction, activityExportInput, activityHistoryQuery } from './activities.mjs';
-import { presentationQuizAction, presentationQuizQuery, presentationQuizUnavailable } from './presentation-quiz.mjs';
+import { presentationQuizAction, presentationQuizAudienceAction, presentationQuizQuery, presentationQuizUnavailable } from './presentation-quiz.mjs';
 import { createPresentationQuizPublisher } from './presentation-quiz-publisher.mjs';
 import { organizationActivityAudienceInput } from './organization-activity-audience.mjs';
 import { audienceAdvanceInput, audienceCodeInput, audienceCookie, audienceIssueInput, audienceRequestHash, audienceScope, createAudienceRateLimits } from './activity-audience-http.mjs';
@@ -292,6 +292,10 @@ export function createMonAppServer({
   const versionEmbedsOrigin = versionEmbedOrigin(env, secureCookies);
   const liveBoardEmbedsOrigin = liveBoardEmbedOrigin(env, secureCookies);
   const audienceEnabled = env.MONAPP_ACTIVITY_AUDIENCE === '1';
+  const audienceQuizRankingEnabled = env.MONAPP_AUDIENCE_QUIZ_RANKING === '1';
+  if (audienceQuizRankingEnabled && !audienceEnabled) {
+    throw new Error('MONAPP_AUDIENCE_QUIZ_RANKING requires MONAPP_ACTIVITY_AUDIENCE');
+  }
   if (audienceEnabled && (!secureCookies || !hasPublicOrigin)) {
     throw new Error('Activity audience requires secure cookies and a canonical HTTPS public origin');
   }
@@ -299,7 +303,8 @@ export function createMonAppServer({
   const directoryScope = scimConfig && { id: scimConfig.id, organizationId: scimConfig.organizationId, oidcIssuer: scimConfig.oidcIssuer };
   const keywordExecutor = createNoteKeywordExecutor();
   const store = createStore(dbPath, versionOptions, archiveOptions, deletedObjectOptions, {
-    visitorLinksEnabled: visitorOrigin !== null, activityAudienceEnabled: audienceEnabled, directoryScope, versionEmbedsOrigin, liveBoardEmbedsOrigin,
+    visitorLinksEnabled: visitorOrigin !== null, activityAudienceEnabled: audienceEnabled, audienceQuizRankingEnabled,
+    directoryScope, versionEmbedsOrigin, liveBoardEmbedsOrigin,
     discoveryScheduleNow: discoveryScheduleOptions?.now, discoveryScanExecutor: discoveryScheduleOptions?.executor, keywordPlanner: keywordExecutor,
     batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow, boardNoteGrantsEnabled: Boolean(allowsBoardNoteGrants),
     organizationSsoProfile, organizationSsoNow: oidcConfig?.now,
@@ -697,8 +702,32 @@ export function createMonAppServer({
     }
 
     if (path.startsWith('/api/audience/')) {
-      if (!audienceOrigin || url.search) return failNotFound();
+      if (!audienceOrigin) return failNotFound();
       const address = ingress.clientAddress(request);
+      if (path === '/api/audience/quiz-ranking') {
+        if (!audienceQuizRankingEnabled) return failNotFound();
+        if (method === 'GET') {
+          limitActivity('read', address);
+          const scope = audienceScope(request);
+          if (url.searchParams.size > 1 || (url.searchParams.size === 1 && !url.searchParams.has('cursor'))) {
+            throw invalid('Page de classement invité invalide.');
+          }
+          return json(response, 200, store.activityAudience.readQuizRanking(audienceRequestHash(request), scope,
+            url.searchParams.get('cursor')));
+        }
+        if (method === 'POST' && !url.search) {
+          requireCanonicalOrigin(request, audienceOrigin);
+          limitActivity('answer', address);
+          const scope = audienceScope(request);
+          const input = await readJson(request, false, 512);
+          if (Object.keys(input).length !== 1 || input.consent !== true) throw invalid('Confirmez votre inscription au classement.');
+          const hash = audienceRequestHash(request);
+          const ranking = await activityWrites.write(() => store.activityAudience.enrollQuizRanking(hash, scope));
+          return json(response, 200, ranking);
+        }
+        return failNotFound();
+      }
+      if (url.search) return failNotFound();
       if (method === 'POST' && path === '/api/audience/join') {
         requireCanonicalOrigin(request, audienceOrigin);
         limitActivity('join', address);
@@ -1862,7 +1891,8 @@ export function createMonAppServer({
         break;
       }
       case 'presentation-quiz': {
-        if (itemId || (method !== 'GET' && method !== 'POST')) break;
+        const audience = itemId === 'audience';
+        if ((itemId && (!audience || !audienceQuizRankingEnabled)) || (method !== 'GET' && method !== 'POST')) break;
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
         if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
           throw new RequestError(403, 'presentation_quiz_account_changed', 'Rouvrez la présentation avec le compte actif.');
@@ -1872,6 +1902,21 @@ export function createMonAppServer({
           const current = live.presentationQuizContext(boardId, query);
           if (!current) throw presentationQuizUnavailable();
           return current;
+        }
+        if (audience) {
+          if (method === 'GET') {
+            if (!query.run || url.searchParams.has('after')) throw invalid('Choisissez une exécution de quiz.');
+            requirePrincipalSession(request, principal);
+            return json(response, 200, store.presentationQuizzes.audience(boardId, user.id, principal, context, query.run));
+          }
+          requireCanonicalOrigin(request, audienceOrigin);
+          limitActivity('member', user.id);
+          const action = presentationQuizAudienceAction(await readJson(request, false, 512));
+          const ranking = await activityWrites.write(() => {
+            requirePrincipalSession(request, principal);
+            return store.presentationQuizzes.audience(boardId, user.id, principal, context, action.id, action);
+          });
+          return json(response, 200, ranking);
         }
         if (method === 'GET') {
           requirePrincipalSession(request, principal);
