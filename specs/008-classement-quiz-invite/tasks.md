@@ -31,8 +31,8 @@ La première livraison du parcours regroupe US1 à US3 au barème fixe. US4 ajou
 
 ## US4 · Appliquer le bonus de vitesse à une manche invitée
 
-- [ ] T016 [US4] Ajouter dans `server/activity-audience-ranking.mjs` la preuve de points du bulletin invité à la version et à l’instant exacts de son acceptation avec la borne serveur. Raccorder l’écriture à `server/activities.mjs`. Vérifier correction, rejeu, limite de clôture et absence d’ancienne preuve dans `tests/product/activity-audience-ranking.test.mjs`.
-- [ ] T017 [US4] Étendre le calcul au barème confirmé de chaque manche dans `server/activity-audience-ranking.mjs` et annoncer le barème dans l’interface invitée. Rejouer A10, y compris les valeurs 1 000, 750 et 500, la preuve manquante, le mélange fixe et bonus et le résultat membre indépendant dans `tests/browser/activity-audience-ranking-tls.spec.mjs` et `tests/product/presentation-quiz.test.mjs`.
+- [x] T016 [US4] Ajouter dans `server/activity-audience-ranking.mjs` la preuve de points du bulletin invité à la version et à l’instant exacts de son acceptation avec la borne serveur. Raccorder l’écriture à `server/activities.mjs`. Vérifier correction, rejeu, limite de clôture et absence d’ancienne preuve dans `tests/product/activity-audience-ranking-store.test.mjs`.
+- [x] T017 [US4] Étendre le calcul au barème confirmé de chaque manche dans `server/activity-audience-ranking.mjs` et annoncer le barème dans l’interface invitée. Rejouer A10, y compris les valeurs 1 000, 750 et 500, la preuve manquante, le mélange fixe et bonus et le résultat membre indépendant dans `tests/browser/activity-audience-ranking-tls.spec.mjs`, `tests/product/activity-audience-ranking-store.test.mjs` et `tests/product/presentation-quiz.test.mjs`.
 
 ## Qualification et activation
 

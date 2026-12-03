@@ -29,13 +29,18 @@ function application(origin, dbPath) {
   }
 }
 
-async function openRound(page, prompt) {
+async function openRound(page, prompt, withBonus = false) {
   const panel = quizPanel(page);
   await button(panel, 'Ouvrir le quiz de ce cadre').press('Enter');
   await panel.getByRole('textbox', { name: 'Question de l’activité', exact: true }).fill(prompt);
   await panel.getByRole('textbox', { name: 'Option 1', exact: true }).fill('Bonne réponse proposée');
   await panel.getByRole('textbox', { name: 'Option 2', exact: true }).fill('Autre réponse proposée');
   await panel.getByRole('combobox', { name: 'Réponse correcte', exact: true }).selectOption('1');
+  if (withBonus) {
+    await panel.getByRole('combobox', { name: 'Temps de réponse' }).selectOption('timed');
+    await panel.getByRole('spinbutton', { name: 'Durée en secondes' }).fill('120');
+    await panel.getByRole('radio', { name: 'Bonus de vitesse', exact: true }).check();
+  }
   await button(panel, 'Démarrer l’activité').press('Enter');
 }
 
@@ -62,7 +67,12 @@ async function seedRankedBallot(origin, code) {
   } finally { await guest.dispose(); }
 }
 
-test('a guest joins, answers two rounds and sees the separately published ranking until revocation', async ({ browser }) => {
+const paths = [
+  { title: 'a guest joins, answers two fixed rounds and pages the published ranking until revocation', withBonus: false },
+  { title: 'a fixed round and a speed round produce one separate guest ranking', withBonus: true },
+];
+
+for (const { title, withBonus } of paths) test(title, async ({ browser }) => {
   test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
   test.setTimeout(110_000);
   const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
@@ -135,16 +145,18 @@ test('a guest joins, answers two rounds and sees the separately published rankin
     await expect(resultsPanel(guest).getByText('Inscription confirmée.', { exact: false })).toBeVisible();
     await answer(guest);
     await answer(ordinary);
-    for (let seat = 0; seat < 25; seat++) await seedRankedBallot(origin, code);
+    const additionalBallots = withBonus ? 0 : 25;
+    for (let seat = 0; seat < additionalBallots; seat++) await seedRankedBallot(origin, code);
     await button(quiz, 'Clore l’activité').press('Enter');
     await expect(button(quiz, 'Clore l’activité')).toHaveCount(0);
 
     await present(host).selectOption(second.id);
-    await openRound(host, 'Deuxième manche');
+    await openRound(host, 'Deuxième manche', withBonus);
     await quiz.getByText('Participation sans compte', { exact: true }).click();
     await button(quiz, 'Partager l’activité suivante').click();
     await button(quiz, 'Confirmer le passage').click();
     await expect(guest.getByText('Deuxième manche', { exact: true })).toBeVisible();
+    if (withBonus) await expect(guest.getByText(/^Bonus de vitesse · .*500 à 1\s*000 points/u)).toBeVisible();
     await guest.reload();
     await expect(resultsPanel(guest).getByText('Inscription confirmée.', { exact: false })).toBeVisible();
     await answer(guest);
@@ -159,16 +171,21 @@ test('a guest joins, answers two rounds and sees the separately published rankin
     await button(quiz, 'Publier le classement des invités').press('Enter');
     const scores = resultsPanel(guest).getByRole('table', { name: 'Résultats publiés · page 1' });
     await expect(scores).toBeVisible();
-    await expect(scores.getByRole('row')).toHaveCount(26);
-    await expect(scores.getByRole('row').nth(1)).toContainText(/2\s*000/u);
+    await expect(scores.getByRole('row')).toHaveCount(withBonus ? 2 : 26);
+    const pointText = await scores.getByRole('row').nth(1).getByRole('cell').last().textContent();
+    const points = Number(pointText?.replace(/\s/gu, ''));
+    expect(points).toBeLessThanOrEqual(2000);
+    expect(points).toBeGreaterThanOrEqual(withBonus ? 1500 : 2000);
     expect(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await expect(resultsPanel(ordinary).getByRole('table')).toHaveCount(0);
-    await guest.bringToFront();
-    await button(resultsPanel(guest), 'Page suivante').press('Enter');
-    const nextPage = resultsPanel(guest).getByRole('table', { name: 'Résultats publiés · page 2' });
-    await expect(nextPage.getByRole('row')).toHaveCount(2);
-    await expect(nextPage.getByRole('row').nth(1)).toContainText(/1\s*000/u);
-    await expect(resultsPanel(guest).getByRole('heading', { name: 'Classement du quiz' })).toBeFocused();
+    if (!withBonus) {
+      await guest.bringToFront();
+      await button(resultsPanel(guest), 'Page suivante').press('Enter');
+      const nextPage = resultsPanel(guest).getByRole('table', { name: 'Résultats publiés · page 2' });
+      await expect(nextPage.getByRole('row')).toHaveCount(2);
+      await expect(nextPage.getByRole('row').nth(1)).toContainText(/1\s*000/u);
+      await expect(resultsPanel(guest).getByRole('heading', { name: 'Classement du quiz' })).toBeFocused();
+    }
 
     await button(host, 'Arrêter la présentation commune').click();
     await guest.reload();

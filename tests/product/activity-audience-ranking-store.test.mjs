@@ -255,7 +255,7 @@ async function interruptPublication(path, ownerRequest, afterCommit) {
   }
 }
 
-test('a process interrupted before commit keeps the ranking private and an interrupted confirmed publication survives', async t => {
+for (const withBonus of [false, true]) test(`a process interruption respects the commit boundary of a ${withBonus ? 'mixed' : 'fixed'} ranking`, async t => {
   const f = fixture(t);
   const first = f.open('first');
   f.invite(first);
@@ -264,8 +264,9 @@ test('a process interrupted before commit keeps the ranking private and an inter
   f.enroll(guest);
   f.answer(guest, first, 1);
   f.close(first);
-  const second = f.open('second');
+  const second = f.open('second', withBonus ? { durationSeconds: 30, speedBonus: true } : {});
   f.advance(second);
+  if (withBonus) f.setTime(Date.now() + 15_000);
   f.answer(guest, second, 1);
   f.close(second);
   assert.equal(f.readOwner().canPublish, true);
@@ -284,7 +285,7 @@ test('a process interrupted before commit keeps the ranking private and an inter
       assert.deepEqual(reopened.prepare('PRAGMA foreign_key_check').all(), []);
       const { state, entries } = ranking.readGuest(guest());
       assert.equal(state, committed ? 'published' : 'joined');
-      assert.deepEqual(entries?.map(row => [row.rank, row.points]), committed ? [[1, 2000]] : undefined);
+      assert.deepEqual(entries?.map(row => [row.rank, row.points]), committed ? [[1, withBonus ? 1750 : 2000]] : undefined);
       assert.equal(reopened.prepare('SELECT count(*) AS total FROM board_presentation_quiz_guest_scores').get().total, Number(committed));
     } finally { reopened.close(); }
   }
