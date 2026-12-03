@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { cyclicDrawioFixture, drawioPage, groupedDrawioFixture } from './fixtures/drawio.mjs';
+import { cyclicDrawioFixture, drawioDocumentationUrl, drawioPage, groupedDrawioFixture, linkedGroupedDrawioFixture } from './fixtures/drawio.mjs';
 import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const label = 'Insérer une page Draw.io';
@@ -12,7 +12,7 @@ const livePath = id => `/api/boards/${id}/live`;
 const sourceFile = contents => ({ name: 'dessin.DRAWIO', mimeType: 'application/vnd.jgraph.mxfile', buffer: Buffer.from(contents) });
 const cell = (id, label, width = 50) => `<mxCell id="${id}" vertex="1" parent="1" value="${label}"><mxGeometry x="20" y="30" width="${width}" height="35" as="geometry"/></mxCell>`;
 const firstPage = drawioPage(cell('first-shape', 'PremierTemoin', 200));
-const twoPages = `<mxfile><diagram name="Circuit">${firstPage}</diagram><diagram name="Circuit">${groupedDrawioFixture}</diagram></mxfile>`;
+const twoPages = `<mxfile><diagram name="Circuit">${firstPage}</diagram><diagram name="Circuit">${linkedGroupedDrawioFixture}</diagram></mxfile>`;
 
 async function open(view, id) {
   await view.goto(`/?board=${id}`);
@@ -81,6 +81,11 @@ test('a duplicate page title still selects one native Draw.io scene with atomic 
     await grantByApi(page, id, email, 'viewer');
     const published = observe(reader, id, 'ops');
     const writes = observe(page, id, 'op-batch-create', 'framesent');
+    const destinationRequests = [];
+    await page.route(drawioDocumentationUrl, route => {
+      destinationRequests.push(route.request().url());
+      return route.abort();
+    });
     await page.addInitScript(() => {
       const create = URL.createObjectURL.bind(URL);
       window.drawioPreviews = new Map();
@@ -109,6 +114,8 @@ test('a duplicate page title still selects one native Draw.io scene with atomic 
     await choice.selectOption('1');
     await expect.poll(svg).toContain('>Forme');
     expect(await svg()).not.toContain('PremierTemoin');
+    expect(await svg()).not.toContain(drawioDocumentationUrl);
+    expect(await svg()).not.toMatch(/<a[\s>]/u);
     expect(writes).toHaveLength(0);
     expect((await snapshot(reader, id)).revision).toBe(0);
 
@@ -122,6 +129,7 @@ test('a duplicate page title still selects one native Draw.io scene with atomic 
     expect(first.objects).toHaveLength(9);
     expect(first.objects.some(object => object.text === 'PremierTemoin')).toBe(false);
     const inserted = geometry(first.objects, 'Circuit');
+    expect(inserted.a.linkUrl).toBe(drawioDocumentationUrl);
     expect(first.objects.find(object => object.id === existing.id)).toMatchObject(existing);
 
     await button(page, 'Annuler (Ctrl+Z)').click();
@@ -135,10 +143,12 @@ test('a duplicate page title still selects one native Draw.io scene with atomic 
     await open(reader, id);
     const final = await snapshot(reader, id);
     const restored = geometry(final.objects, 'Circuit');
+    expect(restored.a.linkUrl).toBe(drawioDocumentationUrl);
     expect(final.revision).toBe(24);
     expect(restored.frame.id).not.toBe(inserted.frame.id);
     expect(restored.a.groupId).not.toBe(inserted.a.groupId);
     expect(restored.across.fromId).not.toBe(inserted.across.fromId);
+    expect(destinationRequests).toEqual([]);
     expect((await (await page.request.get('/api/boards')).json()).boards.map(board => board.id)).toEqual([id]);
   } finally { await readerContext.close(); }
 });

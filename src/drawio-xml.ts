@@ -1,3 +1,5 @@
+import { normalizeObjectLink } from '../server/object-link.mjs';
+
 export const drawioImportLimits = Object.freeze({
   fileBytes: 2 * 1024 * 1024,
   inflatedPageBytes: 512 * 1024,
@@ -11,7 +13,32 @@ export const drawioImportLimits = Object.freeze({
 
 const deflateChunkBytes = 256;
 const xmlElementLimit = 4_096;
-const xmlElements = new Set(['mxfile', 'diagram', 'mxGraphModel', 'root', 'mxCell', 'mxGeometry', 'Array', 'mxPoint']);
+const linkedWrappers = new Set(['UserObject', 'object']);
+const linkedAttributes = new Set(['id', 'label', 'link', 'linkTarget']);
+const xmlElements = new Set(['mxfile', 'diagram', 'mxGraphModel', 'root', 'mxCell', 'mxGeometry', 'Array', 'mxPoint', ...linkedWrappers]);
+
+function checkLinkedAttributes(wrapper: Element) {
+  if (Array.from(wrapper.attributes).some(({ name, namespaceURI }) => namespaceURI || !linkedAttributes.has(name))) {
+    throw new Error('Un attribut de l’enveloppe Draw.io avec un lien n’est pas pris en charge.');
+  }
+}
+
+export function readDrawioLinkedShape(wrapper: Element) {
+  const [element] = wrapper.children;
+  if (!linkedWrappers.has(wrapper.localName) || wrapper.namespaceURI || wrapper.children.length !== 1
+    || wrapper.textContent?.trim() || element.localName !== 'mxCell' || element.namespaceURI
+    || element.getAttribute('vertex') !== '1' || ![null, '0'].includes(element.getAttribute('edge'))
+    || ['id', 'value', 'source', 'target'].some(name => element.hasAttribute(name))) {
+    throw new Error('Une enveloppe Draw.io avec un lien doit contenir une seule forme feuille prise en charge.');
+  }
+  checkLinkedAttributes(wrapper);
+  const linkUrl = normalizeObjectLink(wrapper.getAttribute('link'));
+  const target = wrapper.getAttribute('linkTarget');
+  if (!linkUrl || target !== null && target !== '_blank') {
+    throw new Error('Un lien de forme Draw.io doit être une adresse HTTP ou HTTPS complète, sans identifiants.');
+  }
+  return { element, label: wrapper.getAttribute('label'), linkUrl };
+}
 
 export function checkDrawioXml(source: string) {
   const body = source.replace(/^\s*<\?xml\s[^?]*\?>/u, '');
@@ -33,8 +60,16 @@ export function readDrawioXml(source: string): Element {
   if (elements.length > xmlElementLimit) throw new Error('Le XML du fichier Draw.io contient trop d’éléments.');
   for (const element of elements) {
     if (element.namespaceURI || !xmlElements.has(element.localName)) throw new Error('Le fichier Draw.io contient un élément non pris en charge.');
+    if (linkedWrappers.has(element.localName)) {
+      const parent = element.parentElement;
+      if (parent?.localName !== 'root' || parent.parentElement?.localName !== 'mxGraphModel') {
+        throw new Error('Une enveloppe Draw.io avec un lien doit appartenir aux cellules d’une page.');
+      }
+      checkLinkedAttributes(element);
+      continue;
+    }
     for (const { name, namespaceURI } of element.attributes) {
-      if (namespaceURI || /^(?:on|src$|href$|link$|image$|backgroundImage$|animation$|placeholders$)/iu.test(name)) {
+      if (namespaceURI || /^(?:on|src$|href$|link$|linkTarget$|image$|backgroundImage$|animation$|placeholders$)/iu.test(name)) {
         throw new Error('Les liens, images et contenus actifs du fichier Draw.io sont refusés.');
       }
     }

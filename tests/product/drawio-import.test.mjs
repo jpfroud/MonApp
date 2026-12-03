@@ -8,7 +8,8 @@ import { checkDrawioXml, drawioImportLimits, inflateDrawioPage } from '../../src
 
 const signal = () => new AbortController().signal;
 const tag = (localName, fields = {}, children = [], textContent = '') => ({
-  localName, getAttribute: name => Object.hasOwn(fields, name) ? fields[name] : null,
+  localName, attributes: Object.keys(fields).map(name => ({ name, namespaceURI: null })),
+  getAttribute: name => Object.hasOwn(fields, name) ? fields[name] : null,
   hasAttribute: name => Object.hasOwn(fields, name), children, textContent,
 });
 const cell = (fields, children) => tag('mxCell', fields, children);
@@ -22,6 +23,49 @@ const group = (id, parent = 'layer', placement = {}, fields = {}) => vertex(id,
 const connector = (id, parent, source, target, value = id) => cell({ id, edge: '1', parent, source, target, value,
   style: 'edgeStyle=orthogonalEdgeStyle;endArrow=block;' }, [geometry({ relative: '1', as: 'geometry' })]);
 const compressed = value => deflateRawSync(Buffer.from(encodeURIComponent(value), 'utf8')).toString('base64');
+
+const linkedCell = (fields = {}, placement = {}) => cell({ parent: 'layer', vertex: '1', ...fields }, [
+  geometry({ x: '20', y: '40', width: '120', height: '60', ...placement }),
+]);
+
+test('Draw.io preserves validated links on both native wrappers and resolves group and connector IDs from the wrapper', async () => {
+  assert.doesNotThrow(() => checkDrawioXml('<mxGraphModel><root><UserObject id="a" link="https://example.test"><mxCell vertex="1"/></UserObject></root></mxGraphModel>'));
+  const scene = await readDrawioPages(model(
+    group('outer', 'layer', { x: '100', y: '80' }),
+    tag('UserObject', { id: 'linked', label: '<b>Documentation</b><br>Phase &amp; détail', link: 'https://EXAMPLE.test/guide', linkTarget: '_blank' },
+      [linkedCell({ parent: 'outer', style: 'rounded=1;html=1;' })]),
+    tag('object', { id: 'target', label: 'Suivant', link: 'http://example.test' }, [linkedCell({ parent: 'outer' }, { x: '180' })]),
+    connector('edge', 'outer', 'linked', 'target'),
+  ), 1_000, signal());
+  const [frame, linked, target, edge] = scene.objects.map(boardObjectInput);
+  assert.equal(linked.text, 'Documentation\nPhase & détail');
+  assert.equal(linked.linkUrl, 'https://example.test/guide');
+  assert.equal(target.linkUrl, 'http://example.test/');
+  assert.equal(linked.shape, 'rounded-rectangle');
+  assert.equal(target.x - linked.x, 160);
+  assert.ok(linked.groupId && target.groupId === linked.groupId && edge.groupId === linked.groupId);
+  assert.deepEqual([edge.fromId, edge.toId], [linked.id, target.id]);
+  assert.ok([linked, target, edge].every(object => object.frameParentId === frame.id));
+  assert.notEqual(linked.id, 'linked');
+});
+
+test('Draw.io rejects non-web destinations, ambiguous wrappers and non-leaf placement', () => {
+  const link = 'https://example.test/guide';
+  const wrapped = (fields, children = [linkedCell()]) => tag('UserObject', { id: 'linked', link, ...fields }, children);
+  for (const page of [
+    ...['', '/relative', '//example.test', 'mailto:local@example.test', 'data:page/id,autre', 'data:action/json,{}',
+      'https://user@example.test/', 'https://example.test/a%zz'].map(url => model(wrapped({ link: url }))),
+    model(wrapped({ linkTarget: '_self' })), model(wrapped({ tooltip: 'unexpected' })), model(wrapped({}, [])),
+    model(wrapped({}, [linkedCell(), linkedCell()])), model(wrapped({}, [connector('edge', 'layer', 'a', 'b')])),
+    model(wrapped({}, [linkedCell({ id: 'shadow' })])), model(wrapped({}, [linkedCell({ value: 'shadow' })])),
+    model(wrapped({}, [linkedCell({ style: 'group;' })])), model(wrapped({}, [linkedCell({ style: `link=${link}` })])),
+    model(wrapped({}, [linkedCell({ parent: '0' })])), model(wrapped({ id: '0' })),
+    model(wrapped({}), vertex('linked')), model(wrapped({}), vertex('nested', { parent: 'linked' })),
+    model(wrapped({ label: '<a href="https://example.test">active</a>' }, [linkedCell({ style: 'html=1;' })])),
+  ]) {
+    assert.throws(() => projectDrawioPage(page, 'Page'), { name: 'Error' });
+  }
+});
 
 test('Draw.io creates frames and native shapes, preserves literal labels, and remaps attached lines', async () => {
   const box = vertex('source-rectangle', { value: 'Réseau <literal> & "exact"\n2e ligne', style: 'rounded=1;fillColor=#fff4cc;whiteSpace=wrap;' },
@@ -183,7 +227,7 @@ test('Draw.io safety checks declarations and the strict XML vocabulary before DO
     '<?xml version="1.0"?><?xml-stylesheet href="http://127.0.0.1/unresolved"?><mxfile/>',
     '<mxfile><![CDATA[<script>contenu</script>]]></mxfile>',
     '<mxfile><diagram><script>exemple</script></diagram></mxfile>',
-    '<mxGraphModel><root><UserObject><mxCell/></UserObject></root></mxGraphModel>',
+    '<mxGraphModel><root><objectMetadata><mxCell/></objectMetadata></root></mxGraphModel>',
   ]) assert.throws(() => checkDrawioXml(source), /déclarations XML|non pris en charge/u);
   assert.throws(() => checkDrawioXml('<mxGraphModel><root>' + '<mxCell/>'.repeat(4_097) + '</root></mxGraphModel>'),
     /trop d’éléments/u);

@@ -1,12 +1,13 @@
 import type { BoardObject, Point } from './model';
 import { connectionLineBounds } from './connection-line.ts';
-import { drawioImportLimits, inflateDrawioPage, readDrawioXml } from './drawio-xml.ts';
+import { drawioImportLimits, inflateDrawioPage, readDrawioLinkedShape, readDrawioXml } from './drawio-xml.ts';
 
 type NativeBox = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;
 type DrawioPage = { title: string; objects: BoardObject[]; bounds: NativeBox; approximated: number };
 type DrawioShape = 'ellipse' | 'rectangle' | 'rounded-rectangle' | 'diamond' | 'text';
 type Style = ReadonlyMap<string, string>;
-type DrawioCell = { key: string; element: Element; vertex: boolean; named: string; style: Style; group?: Point };
+type DrawioSourceCell = { element: Element; label: string | null; linkUrl?: string };
+type DrawioCell = DrawioSourceCell & { key: string; vertex: boolean; named: string; style: Style; group?: Point };
 const coordinateLimit = 100_000;
 const groupDepthLimit = 8;
 const labelLimit = 1_024;
@@ -143,7 +144,7 @@ function translatedPoint(point: Point, offset: Point): Point {
   return { x, y };
 }
 
-function readVertex(id: string, element: Element, layer: number, named: string, style: Style): BoardObject {
+function readVertex(id: string, { element, label, linkUrl }: DrawioSourceCell, layer: number, named: string, style: Style): BoardObject {
   const shapeName = style.get('shape') || (named && named !== 'defaultVertex' ? named : 'rectangle');
   let shape = shapes.get(shapeName);
   if (!shape) fail('Une forme Draw.io n’est pas prise en charge. Utilisez des rectangles, ellipses, losanges ou textes simples.');
@@ -153,9 +154,11 @@ function readVertex(id: string, element: Element, layer: number, named: string, 
   const w = readNumber(position.getAttribute('width'), coordinateLimit);
   const h = readNumber(position.getAttribute('height'), coordinateLimit);
   if (w <= 0 || h <= 0) fail('Une forme Draw.io a des dimensions nulles ou négatives.');
-  const text = readLabel(element.getAttribute('value'), style);
+  const text = readLabel(label, style);
+  if (linkUrl && /<\s*\/?\s*a(?:[\s/>])/iu.test(text ?? '')) fail('Les liens HTML dans les libellés Draw.io sont refusés.');
   const canonical = { id, layer, x: readNumber(position.getAttribute('x'), coordinateLimit, 0), y: readNumber(position.getAttribute('y'), coordinateLimit, 0),
-    w, h, ...appearance(style), ...(text !== undefined && { text }), rotation: readNumber(style.get('rotation'), 360, 0) };
+    w, h, ...appearance(style), ...(text !== undefined && { text }), ...(linkUrl && { linkUrl }),
+    rotation: readNumber(style.get('rotation'), 360, 0) };
   return shape === 'text' ? { ...canonical, type: 'text' } : { ...canonical, type: shape === 'ellipse' ? 'ellipse' : 'rect', shape };
 }
 
@@ -213,22 +216,25 @@ export function projectDrawioPage(model: Element, title: string, id = () => cryp
   if (model.localName !== 'mxGraphModel') fail('Une page Draw.io ne contient pas de modèle de diagramme.');
   const roots = elementList(model, 'root');
   if (roots.length !== 1) fail('La racine d’une page Draw.io est manquante ou en double.');
-  const elements = elementList(roots[0], 'mxCell');
+  const elements = Array.from(roots[0].children);
   if (elements.length > drawioImportLimits.cells) fail('Le dessin Draw.io contient trop de cellules.');
-  const cells = new Map<string, Element>();
-  for (const element of elements) {
-    const key = readId(element.getAttribute('id'));
+  const cells = new Map<string, DrawioSourceCell>();
+  for (const entry of elements) {
+    const key = readId(entry.getAttribute('id'));
     if (cells.has(key)) fail('Une page Draw.io contient des cellules en double.');
+    const source = entry.localName === 'mxCell'
+      ? { element: entry, label: entry.getAttribute('value') } : readDrawioLinkedShape(entry);
+    const { element } = source;
     if (['0', 'false'].includes(element.getAttribute('visible') ?? '')
       || ['1', 'true'].includes(element.getAttribute('collapsed') ?? '')) {
       fail('Les couches masquées et groupes repliés Draw.io ne sont pas pris en charge.');
     }
-    cells.set(key, element);
+    cells.set(key, source);
   }
-  const rootIds = [...cells].filter(([, element]) => !element.hasAttribute('parent')).map(([key]) => key);
+  const rootIds = [...cells].filter(([, { element }]) => !element.hasAttribute('parent')).map(([key]) => key);
   if (rootIds.length !== 1) fail('Les couches d’une page Draw.io sont invalides.');
   const layerIds = new Set<string>();
-  for (const [key, element] of cells) {
+  for (const [key, { element }] of cells) {
     if (key !== rootIds[0] && element.getAttribute('parent') !== rootIds[0]) continue;
     if (element.children.length || element.getAttribute('vertex') === '1' || element.getAttribute('edge') === '1') {
       fail('Les couches d’une page Draw.io sont invalides.');
@@ -240,17 +246,19 @@ export function projectDrawioPage(model: Element, title: string, id = () => cryp
   if (entries.length > drawioImportLimits.pageObjects) fail('Une page Draw.io accepte au plus 199 objets.');
   const groups = new Set<string>();
   const byParent = new Map<string, DrawioCell[]>();
-  for (const [key, element] of entries) {
+  for (const [key, source] of entries) {
+    const { element, linkUrl } = source;
     const vertex = element.getAttribute('vertex') === '1';
     const edge = element.getAttribute('edge') === '1';
     if (vertex === edge) fail('Une cellule Draw.io ne correspond pas à une forme ou à un connecteur pris en charge.');
     const { named, style } = readStyle(element.getAttribute('style') ?? '');
+    if (linkUrl && named === 'group') fail('Un groupe Draw.io ne peut pas porter un lien de forme.');
     const group = named === 'group' ? readGroup(element, vertex, style) : undefined;
     if (group) groups.add(key);
     const parent = element.getAttribute('parent') ?? '';
     let siblings = byParent.get(parent);
     if (!siblings) byParent.set(parent, siblings = []);
-    siblings.push({ key, element, vertex, named, style, group });
+    siblings.push({ ...source, key, vertex, named, style, group });
   }
   for (const parent of byParent.keys()) {
     if (!layerIds.has(parent) && !groups.has(parent)) fail('Une cellule Draw.io doit avoir une couche ou un groupe pris en charge comme parent.');
@@ -261,7 +269,8 @@ export function projectDrawioPage(model: Element, title: string, id = () => cryp
   let visited = 0;
   let layer = 0;
   function visit(parent: string, offset: Point, depth: number, groupId?: string) {
-    for (const { key, element, vertex, named, style, group } of byParent.get(parent) ?? []) {
+    for (const cell of byParent.get(parent) ?? []) {
+      const { key, element, vertex, named, style, group } = cell;
       visited++;
       if (group) {
         if (depth === groupDepthLimit) fail(`Un dessin Draw.io accepte au plus ${groupDepthLimit} niveaux de groupes imbriqués.`);
@@ -270,7 +279,7 @@ export function projectDrawioPage(model: Element, title: string, id = () => cryp
       }
       layer++;
       if (vertex) {
-        const node = readVertex(id(), element, layer, named, style);
+        const node = readVertex(id(), cell, layer, named, style);
         nodes.set(key, groupId ? { ...node, ...translatedPoint(node, offset), groupId } : node);
       } else connectors.push({ id: id(), element, layer, named, style, groupId });
     }

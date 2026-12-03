@@ -92,6 +92,8 @@ Restreindre le filtre XML et le projecteur aux enveloppes prévues. Réutiliser 
 2. Insérer une page liée dans un tableau ouvert. Vérifier le lien après rechargement et le cycle d’annulation et de rétablissement. Rejouer les parcours sur Chromium, Firefox et WebKit.
 3. Vérifier le rejet du document entier si une page contient un lien actif, un wrapper invalide ou un doublon d’identifiant. Vérifier l’absence de POST, de lot WebSocket et de requête hors origine à la préparation.
 
-- [ ] T009 Valider et projeter les liens web des formes dans le lecteur commun.
-- [ ] T010 Vérifier les liens persistants, l’insertion et la préparation sans requête réseau.
-- [ ] T011 Faire relire le diff et exécuter les recettes des trois moteurs sur le build candidat.
+- [x] T009 Valider et projeter les liens web des formes dans le lecteur commun.
+- [x] T010 Vérifier les liens persistants, l’insertion et la préparation sans requête réseau.
+- [x] T011 Faire relire le diff et exécuter les recettes des trois moteurs sur le build candidat.
+
+Le build local passe le typage et les 12 tests Node ciblés. Les 21 cas navigateur passent, sept sur chacun des moteurs Chromium, Firefox et WebKit. Les essais relisent le lien dans le tableau créé ou inséré, vérifient l’intégration au lot mixte et constatent le maintien des règles d’accès et des refus du lecteur. La revue indépendante a vérifié la normalisation du lien, la structure des enveloppes et le maintien des contrôles XML avant projection. [Journal Node](../../.local/drawio-link-product.log) · [Journal navigateur](../../.local/drawio-link-final.log) · [Compilation](../../.local/drawio-link-build.log)

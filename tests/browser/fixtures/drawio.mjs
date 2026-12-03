@@ -36,8 +36,15 @@ export const cyclicDrawioFixture = drawioPage(`
       <mxCell id="left" style="group" vertex="1" parent="right"><mxGeometry width="60" height="24" as="geometry"/></mxCell>
       <mxCell id="right" style="group" vertex="1" parent="left"><mxGeometry width="60" height="24" as="geometry"/></mxCell>`);
 
+export const drawioDocumentationUrl = 'https://guide.example.test/drawio';
+export const linkedGroupedDrawioFixture = groupedDrawioFixture.replace(
+  /<mxCell id="a" value="Forme A" vertex="1" parent="inner">([\s\S]*?)<\/mxCell>/u,
+  (_, geometry) => `<UserObject id="a" label="Forme A" link="${drawioDocumentationUrl}" linkTarget="_blank">`
+    + `<mxCell vertex="1" parent="inner">${geometry}</mxCell></UserObject>`,
+);
+
 export const groupedBatchDrawioFixture = '<mxfile>'
-  + '<diagram name="Circuit groupé">' + groupedDrawioFixture + '</diagram>'
+  + '<diagram name="Circuit groupé">' + linkedGroupedDrawioFixture + '</diagram>'
   + '<diagram name="Annexe Draw.io">' + drawioPage(`
     <mxCell id="appendix" value="Objet de la seconde page" vertex="1" parent="1">
       <mxGeometry x="20" y="30" width="240" height="70" as="geometry"/>

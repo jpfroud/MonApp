@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { cyclicDrawioFixture, groupedBatchDrawioFixture } from './fixtures/drawio.mjs';
+import { cyclicDrawioFixture, drawioDocumentationUrl, groupedBatchDrawioFixture } from './fixtures/drawio.mjs';
 import { visioFixture, visioFixtureText, visioFixtureTitles, visioJpegFixture, visioPngFixture } from './fixtures/visio.mjs';
 import { registerByApi, chooseLibraryImport } from './support.mjs';
 
@@ -491,6 +491,8 @@ test('a mixed Visio, Mermaid and Draw.io batch preserves previews, native graphs
     expect(svg).toContain('Circuit groupé');
     expect(svg).not.toContain('Annexe Draw.io');
     expect(svg).not.toContain('Objet de la seconde page');
+    expect(svg).not.toContain(drawioDocumentationUrl);
+    expect(svg).not.toMatch(/<a[\s>]/u);
     await expect(row(syntax.name).getByRole('alert')).toHaveText(/Ligne 3 — .*racine/u);
     await expect(row(encoding.name).getByRole('alert')).toContainText('UTF-8');
     await expect(row(syntax.name).getByRole('img')).toHaveCount(0);
@@ -555,6 +557,7 @@ test('a mixed Visio, Mermaid and Draw.io batch preserves previews, native graphs
     const [frame, annexFrame] = frames;
     const find = text => drawing.find(object => object.text === text);
     const [a, b, c, d, e] = ['Forme A', 'Forme B', 'Forme C', 'Forme D', 'Forme E'].map(find);
+    expect(a.linkUrl).toBe(drawioDocumentationUrl);
     const inside = find('Lien interne');
     const across = find('Lien entre groupes');
     expect(frames.map(object => object.text)).toEqual(['Circuit groupé', 'Annexe Draw.io']);

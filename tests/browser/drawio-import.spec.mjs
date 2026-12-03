@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { deflateRawSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
-import { drawioPage as xmlPage, groupedDrawioFixture as groupedFixture, cyclicDrawioFixture } from './fixtures/drawio.mjs';
+import { drawioPage as xmlPage, drawioDocumentationUrl, linkedGroupedDrawioFixture, cyclicDrawioFixture } from './fixtures/drawio.mjs';
 import { registerByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -105,13 +105,27 @@ test('Draw.io previews ordered pages, creates one private board, and keeps text 
   } finally { await unrelated.close(); }
 });
 
-test('Draw.io imports groups with native movement, ungrouping and links across groups', async ({ page, browser, baseURL }) => {
+test('Draw.io imports linked shapes with native movement, ungrouping and links across groups', async ({ page, browser, baseURL }) => {
   const unrelated = await browser.newContext({ baseURL });
   try {
     const reader = await unrelated.newPage();
     await Promise.all([registerByApi(page, 'Camille Dessin'), registerByApi(reader, 'Compte sans accès')]);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.setViewportSize({ width: 1280, height: 844 });
+    const destinationRequests = [];
+    await page.context().route(drawioDocumentationUrl, route => {
+      destinationRequests.push(route.request().url());
+      return route.fulfill({ contentType: 'text/plain', body: 'Documentation de recette Draw.io' });
+    });
+    await page.addInitScript(() => {
+      const create = URL.createObjectURL.bind(URL);
+      window.drawioPreviews = new Map();
+      URL.createObjectURL = blob => {
+        const url = create(blob);
+        if (blob.type === 'image/svg+xml') window.drawioPreviews.set(url, blob);
+        return url;
+      };
+    });
     await page.goto('/');
 
     const imports = [];
@@ -123,15 +137,33 @@ test('Draw.io imports groups with native movement, ungrouping and links across g
     const dialog = page.getByRole('dialog', { name: importButton, exact: true });
     const file = dialog.getByLabel('Fichier Draw.io', { exact: true });
     const create = button(dialog, 'Créer le tableau');
-    await file.setInputFiles({ name: 'cycle.drawio', mimeType: 'application/vnd.jgraph.mxfile', buffer: Buffer.from(cyclicDrawioFixture) });
-    await expect(dialog.getByRole('alert')).toBeVisible();
-    await expect(create).toBeDisabled();
+    const pick = (name, source) => file.setInputFiles({ name, mimeType: 'application/vnd.jgraph.mxfile', buffer: Buffer.from(source) });
+    const cell = '<mxCell vertex="1" parent="1"><mxGeometry width="40" height="24" as="geometry"/></mxCell>';
+    const invalid = [
+      [cyclicDrawioFixture, /cycle/u],
+      [xmlPage(`<UserObject id="a" onfocus="refused" link="${drawioDocumentationUrl}">${cell}</UserObject>`), /attribut de l’enveloppe/u],
+      [xmlPage(`<UserObject id="a" link="${drawioDocumentationUrl}">${cell.replace('vertex=', `href="${drawioDocumentationUrl}" vertex=`)}</UserObject>`), /contenus actifs/u],
+      [xmlPage(`<UserObject xmlns="urn:test" id="a" link="${drawioDocumentationUrl}">${cell}</UserObject>`), /non pris en charge/u],
+      [`<mxGraphModel><root/><object id="a" link="${drawioDocumentationUrl}">${cell}</object></mxGraphModel>`, /appartenir aux cellules/u],
+      [`<mxfile><diagram>${linkedGroupedDrawioFixture}</diagram><diagram>${xmlPage(`<object id="a" link="data:page/id,previous">${cell}</object>`)}</diagram></mxfile>`, /adresse HTTP ou HTTPS/u],
+    ];
+    for (const [index, [source, error]] of invalid.entries()) {
+      await pick(`invalide-${index}.drawio`, source);
+      await expect(dialog.getByRole('alert')).toHaveText(error);
+      await expect(create).toBeDisabled();
+      await expect(dialog.getByRole('img', { name: 'Aperçu du dessin Draw.io', exact: true })).toHaveCount(0);
+    }
     expect(imports).toHaveLength(0);
+    expect(destinationRequests).toEqual([]);
 
-    await file.setInputFiles({ name: 'groupes.drawio', mimeType: 'application/vnd.jgraph.mxfile', buffer: Buffer.from(groupedFixture) });
+    await pick('groupes.drawio', linkedGroupedDrawioFixture);
     const preview = dialog.getByRole('img', { name: 'Aperçu du dessin Draw.io', exact: true });
     await expect(preview).toBeVisible();
     await expect.poll(() => preview.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
+    const svg = await preview.evaluate(node => window.drawioPreviews.get(node.getAttribute('src')).text());
+    expect(svg).toContain('Forme');
+    expect(svg).not.toContain(drawioDocumentationUrl);
+    expect(svg).not.toMatch(/<a[\s>]/u);
     expect(imports).toHaveLength(0);
     const [created] = await Promise.all([page.waitForResponse(item => item.request().method() === 'POST'
       && new URL(item.url()).pathname === '/api/boards/import'), create.click()]);
@@ -152,6 +184,7 @@ test('Draw.io imports groups with native movement, ungrouping and links across g
     const inside = find('Lien interne');
     const across = find('Lien entre groupes');
     expect(initial).toHaveLength(8);
+    expect(a.linkUrl).toBe(drawioDocumentationUrl);
     expect(a.groupId).toEqual(expect.any(String));
     expect([b.groupId, c.groupId, inside.groupId]).toEqual([a.groupId, a.groupId, a.groupId]);
     expect(d.groupId).toEqual(e.groupId);
@@ -196,8 +229,17 @@ test('Draw.io imports groups with native movement, ungrouping and links across g
     await expect(page.locator('#connection-status')).toContainText('En direct');
     expect(await positions()).toEqual(finalPositions);
     const final = await objects();
+    expect(final.find(object => object.id === a.id).linkUrl).toBe(drawioDocumentationUrl);
     expect(final.find(object => object.id === inside.id)).toMatchObject({ fromId: a.id, toId: b.id, groupId: null });
     expect(final.find(object => object.id === across.id)).toMatchObject({ fromId: a.id, toId: d.id });
     expect(final.find(object => object.id === d.id).groupId).toBe(d.groupId);
+    await selectA();
+    const destination = properties.getByRole('link', { name: /Ouvrir le lien associé/u });
+    await expect(destination).toHaveAttribute('href', drawioDocumentationUrl);
+    expect(destinationRequests).toEqual([]);
+    const [popup] = await Promise.all([page.waitForEvent('popup'), destination.click()]);
+    try { await expect(popup.getByText('Documentation de recette Draw.io')).toBeVisible(); }
+    finally { await popup.close(); }
+    expect(destinationRequests).toEqual([drawioDocumentationUrl]);
   } finally { await unrelated.close(); }
 });
