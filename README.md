@@ -10,7 +10,7 @@ Docker et OpenShift sont les cibles principales. L’image OCI Linux amd64 embar
 docker compose up --build
 ```
 
-Le modèle OpenShift attend une image identifiée par digest, un nom d’hôte TLS et une classe de stockage bloc. Le service utilise une réplique avec SQLite WAL et un volume persistant. [Dockerfile](Dockerfile) · [Guide OpenShift](openshift/README.md) · [Exploitation](docs/operations/runbook.md)
+Le modèle OpenShift attend une image identifiée par digest, un nom d’hôte TLS et une classe de stockage bloc. Le service utilise une réplique avec SQLite WAL et un volume persistant. [Dockerfile](Dockerfile) · [Guide OpenShift](openshift/README.md) · [Essayer sur OpenShift Local](openshift/apercu-local.md) · [Exploitation](docs/operations/runbook.md)
 
 ## Démarrer en local
 
