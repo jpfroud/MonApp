@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AudienceActivities } from './Activities';
+import AudienceQuizRanking from './AudienceQuizRanking';
 import { AudienceHttpError, audienceRequest, audienceSessionHeader, audienceSessionKey, isAudienceScope, normalizeAudienceCode } from './activity-audience';
 import './workshop.css';
 import './activity-participation.css';
@@ -146,7 +147,8 @@ export default function AudienceParticipation({ initialCode }: { initialCode: st
           setEntering(false);
         }}>Reprendre la participation</button>}
       </section> : <>
-        <AudienceActivities scope={scope}/>
+        <AudienceActivities scope={scope} ranking={busy ? undefined : ({ contextKey, deadline, collecting }) =>
+          <AudienceQuizRanking key={contextKey} scope={scope} deadline={deadline} collecting={collecting}/>}/>
         <div className="audience-participant-actions">
           <button type="button" className="button button-secondary" disabled={busy} onClick={reset}>Saisir un autre code</button>
           <button type="button" className="workshop-text-button" disabled={busy} onClick={() => void leave()}>

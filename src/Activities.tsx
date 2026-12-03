@@ -39,8 +39,10 @@ export type QuizRoundOptions = { durationSeconds: number; speedBonus?: boolean }
 export type ActivityCommand = StartActivityCommand
   | { action: 'answer'; id: string; expectedResponseVersion: number; value: Value }
   | { action: 'close'; id: string };
-interface Snapshot { activity: Activity | null; expiresInMs?: number }
+interface Snapshot { activity: Activity | null; expiresInMs?: number; quizRankingEnabled?: true }
 interface ActivityClock { monotonic: number; wall: number }
+type ObservedSnapshot = Snapshot & { audienceDeadline?: ActivityClock };
+type AudienceRankingSlot = (props: { contextKey: string; deadline: ActivityClock; collecting: boolean }) => ReactNode;
 interface ActivityIdentity {
   boardId: string;
   accountId: string;
@@ -54,7 +56,7 @@ interface ActivitiesProps extends ActivityIdentity {
   onInserted: (ids: string[]) => void;
 }
 type ActivityPanelProps = (ActivitiesProps & { mode: 'board' }) | (ActivityIdentity & { mode: 'participant' })
-  | { mode: 'audience'; scope: string };
+  | { mode: 'audience'; scope: string; ranking?: AudienceRankingSlot };
 interface Actions { busy: boolean; write: (command: ActivityCommand) => Promise<boolean> }
 
 const kinds: Record<Kind, string> = { scale: 'Échelle', text: 'Texte libre', words: 'Nuage de mots', rank: 'Classement', matrix: 'Matrice', quiz: 'Quiz', poll: 'Sondage' };
@@ -135,7 +137,7 @@ function useActivities(path: string, header: string, scope: string, audience: bo
     signal: AbortSignal; writing: boolean; refresh: () => void; cancelRead: () => void;
     checkExpiry: () => boolean; accessRevoked: () => void; accept: (result: Snapshot, startedAt: ActivityClock) => boolean;
   } | null>(null);
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [snapshot, setSnapshot] = useState<ObservedSnapshot | null>(null);
   const [syncError, setSyncError] = useState(false);
   const [accessDenied, setAccessDenied] = useState(false);
   const [expired, setExpired] = useState(false);
@@ -218,9 +220,10 @@ function useActivities(path: string, header: string, scope: string, audience: bo
         closedTag = activity && !activity.active && isAudienceScope(activity.id) ? `"${scope}.${activity.id}"` : null;
       }
       active = Boolean(result.activity?.active);
+      const observed = audience && deadline ? { ...result, audienceDeadline: deadline } : result;
       setSnapshot(previous => result.activity ? {
-        ...result, activity: observeActivityDeadline(result.activity, receivedAt, previous?.activity),
-      } : result);
+        ...observed, activity: observeActivityDeadline(result.activity, receivedAt, previous?.activity),
+      } : observed);
       synced();
       return true;
     }
@@ -688,7 +691,7 @@ function ActivityPanel(props: ActivityPanelProps) {
   const previousActivity = activity?.id ?? null;
   const creating = creatingFor === previousActivity;
   const actions = { busy, write };
-  return <section className="workshop-card activities" aria-labelledby={title}>
+  return <><section className="workshop-card activities" aria-labelledby={title}>
     <header className="workshop-card-heading">
       <span className="workshop-icon activities-icon" aria-hidden="true">▥</span>
       <Heading id={title}>Activités</Heading>
@@ -726,7 +729,14 @@ function ActivityPanel(props: ActivityPanelProps) {
       }}/> : <button ref={createButton} className="button button-secondary workshop-button" type="button" disabled={busy}
         onClick={() => setCreatingFor(previousActivity)}>Créer une activité</button>)}
     </>}
-  </section>;
+  </section>
+    {props.mode === 'audience' && !denied && snapshot?.quizRankingEnabled === true && snapshot.audienceDeadline &&
+      props.ranking?.({
+        contextKey: `${activity?.id ?? ''}:${Boolean(activity?.active)}:${Boolean(activity?.myResponse)}`,
+        deadline: snapshot.audienceDeadline,
+        collecting: activity?.active === true,
+      })}
+  </>;
 }
 
 export default function Activities(props: ActivitiesProps) {
@@ -737,6 +747,6 @@ export function ParticipantActivities(props: ActivityIdentity) {
   return <ActivityPanel key={`${props.boardId}:${props.accountId}`} mode="participant" {...props}/>;
 }
 
-export function AudienceActivities({ scope }: { scope: string }) {
-  return <ActivityPanel key={scope} mode="audience" scope={scope}/>;
+export function AudienceActivities({ scope, ranking }: { scope: string; ranking?: AudienceRankingSlot }) {
+  return <ActivityPanel key={scope} mode="audience" scope={scope} ranking={ranking}/>;
 }
