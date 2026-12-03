@@ -75,6 +75,7 @@ export interface BoardCallMedia {
   acceptGroupScreenState?: (state: GroupScreenRequest) => boolean;
   setMicrophone: (enabled: boolean) => Promise<boolean>;
   setCamera: (enabled: boolean) => Promise<boolean>;
+  setRemoteCameraVisible?: (peerId: string, visible: boolean) => void;
   selectDevice: (source: CallInput, id: string) => Promise<boolean>;
   refreshDevices: () => Promise<void>;
   chooseDisplay: () => Promise<boolean>;

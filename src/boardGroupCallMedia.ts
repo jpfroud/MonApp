@@ -1,4 +1,5 @@
 import { ConnectionState, ParticipantEvent, Room, RoomEvent, Track, type RemoteParticipant, type RemoteTrackPublication } from 'livekit-client';
+import { createCallCameraDelivery } from './callCameraDelivery';
 import type { BoardCallMedia, BoardCallMediaState, CallInput, CallRoster, GroupScreenRequest } from './boardCallMedia';
 
 type Options = {
@@ -50,6 +51,7 @@ export function createBoardGroupCallMedia(options: Options): BoardCallMedia & { 
   const requests = { microphone: 0, camera: 0 };
   const selected = { microphone: '', camera: '' };
   const remoteStreams = new Map<string, MediaStream>();
+  const cameraDelivery = createCallCameraDelivery();
   let roster: CallRoster | undefined;
   let localStream: MediaStream | undefined;
   let devices: BoardCallMediaState['devices'] = { microphone: [], camera: [], output: [] };
@@ -120,6 +122,7 @@ export function createBoardGroupCallMedia(options: Options): BoardCallMedia & { 
         const source = publication.source;
         const subscribe = allowed.has(identity) && (source === Track.Source.Microphone || source === Track.Source.Camera || publication === screen);
         if (publication.isDesired !== subscribe) publication.setSubscribed(subscribe);
+        if (subscribe) cameraDelivery.apply(identity, publication);
       }
     }
   }
@@ -332,7 +335,13 @@ export function createBoardGroupCallMedia(options: Options): BoardCallMedia & { 
     .on(RoomEvent.Reconnected, () => { signalReady = true; updateRoom(); })
     .on(RoomEvent.ParticipantConnected, updateRoom).on(RoomEvent.ParticipantDisconnected, publish)
     .on(RoomEvent.TrackPublished, updateRoom).on(RoomEvent.TrackUnpublished, updateRoom)
-    .on(RoomEvent.TrackSubscribed, publish).on(RoomEvent.TrackUnsubscribed, publish)
+    .on(RoomEvent.TrackSubscribed, (_track, publication, participant) => {
+      if (!disposed && room.state === ConnectionState.Connected && roster?.type === 'call-group-roster'
+        && roster.peers.some(peer => peer.peerId === participant.identity)) {
+        cameraDelivery.apply(participant.identity, publication);
+      }
+      publish();
+    }).on(RoomEvent.TrackUnsubscribed, publish)
     .on(RoomEvent.TrackMuted, publish).on(RoomEvent.TrackUnmuted, publish)
     .on(RoomEvent.Disconnected, disconnect);
 
@@ -356,6 +365,7 @@ export function createBoardGroupCallMedia(options: Options): BoardCallMedia & { 
       if (disposed || (roster && roster.callId !== next.callId)) return;
       const revoked = roster?.screenPeerId === next.selfPeerId && next.screenPeerId !== next.selfPeerId;
       roster = next;
+      cameraDelivery.retain(new Set(next.peers.map(peer => peer.peerId)));
       if (display && (revoked || !currentDisplay(display))) {
         const heldByOther = next.screenPeerId && next.screenPeerId !== next.selfPeerId;
         finishDisplay(display, true, heldByOther ? displayBusyMessage : undefined);
@@ -377,6 +387,14 @@ export function createBoardGroupCallMedia(options: Options): BoardCallMedia & { 
     refreshDevices,
     setMicrophone: enabled => setSource('microphone', enabled),
     setCamera: enabled => setSource('camera', enabled),
+    setRemoteCameraVisible(peerId, visible) {
+      if (disposed || roster?.type !== 'call-group-roster' || roster.selfPeerId === peerId
+        || !roster.peers.some(peer => peer.peerId === peerId) || !cameraDelivery.set(peerId, visible)) return;
+      if (room.state === ConnectionState.Connected) {
+        const camera = room.remoteParticipants.get(peerId)?.getTrackPublication(Track.Source.Camera);
+        if (camera) cameraDelivery.apply(peerId, camera);
+      }
+    },
     async selectDevice(source, id) {
       if (disposed || (id && !devices[source].some(device => device.id === id))) return false;
       if (tracks[source] || pendingTracks[source]) {

@@ -36,13 +36,20 @@ function DeviceSelect({ label, devices, selected, disabled, onSelect }: {
   </label>;
 }
 
-function CallTile({ name, stream, local, hasVideo, hasAudio, screen, label, output }: {
+type ObserveCameraTile = (peerId: string, tile: HTMLDivElement) => () => void;
+
+function CallTile({ name, stream, local, hasVideo, hasAudio, screen, label, output, cameraPeerId, observeCameraTile }: {
   name: string; stream: MediaStream | null; local?: boolean; hasVideo: boolean;
   hasAudio?: boolean; screen?: boolean; label?: string; output?: CallAudioOutput;
+  cameraPeerId?: string; observeCameraTile?: ObserveCameraTile;
 }) {
+  const cameraTile = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const audio = useRef<HTMLAudioElement>(null);
   const [needsPlayback, setNeedsPlayback] = useState(false);
+  useEffect(() => {
+    if (cameraPeerId && cameraTile.current) return observeCameraTile?.(cameraPeerId, cameraTile.current);
+  }, [cameraPeerId, observeCameraTile]);
   useEffect(() => {
     const player = video.current;
     if (!player) return;
@@ -66,7 +73,7 @@ function CallTile({ name, stream, local, hasVideo, hasAudio, screen, label, outp
   }, [hasAudio, output, stream]);
 
   return <figure className="board-call-tile" data-screen={screen || undefined}>
-    <div className="board-call-media">
+    <div ref={cameraTile} className="board-call-media">
       <video ref={video} autoPlay playsInline muted hidden={!hasVideo} aria-label={screen ? `Écran de ${name}` : `Vidéo de ${name}`}/>
       {!hasVideo && <span aria-hidden="true">{Array.from(name.trim())[0]?.toLocaleUpperCase('fr') ?? '•'}</span>}
     </div>
@@ -89,6 +96,8 @@ export default function BoardCallPanel({ status, canStart, connected, observe, s
   const controller = useRef<BoardCallMedia | null>(null);
   const current = useRef<CallRoster | null>(null);
   const groupAttempt = useRef<symbol | null>(null);
+  const cameraTiles = useRef(new Map<Element, string>());
+  const cameraObserver = useRef<IntersectionObserver | null>(null);
   const lease = useRef({ timer: 0, deadline: 0, origin: null as number | null });
   const [audioOutput] = useState(createCallAudioOutput);
   const [selectedOutput, setSelectedOutput] = useState<CallDevice | null>(null);
@@ -106,6 +115,34 @@ export default function BoardCallPanel({ status, canStart, connected, observe, s
   const groupCall = roster?.type === 'call-group-roster';
   const mediaReady = !groupCall || groupReady;
   const inCall = roster !== null && mediaReady;
+  const groupMedia = groupCall && mediaReady ? controller.current : null;
+
+  const observeCameraTile = useCallback<ObserveCameraTile>((peerId, tile) => {
+    cameraTiles.current.set(tile, peerId);
+    cameraObserver.current?.observe(tile);
+    return () => {
+      cameraTiles.current.delete(tile);
+      cameraObserver.current?.unobserve(tile);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!groupMedia?.setRemoteCameraVisible || typeof IntersectionObserver !== 'function') return;
+    // The implicit viewport root also clips the video through the scrollable call panel.
+    const observer = new IntersectionObserver(entries => {
+      if (controller.current !== groupMedia || cameraObserver.current !== observer) return;
+      for (const entry of entries) {
+        const peerId = cameraTiles.current.get(entry.target);
+        if (peerId) groupMedia.setRemoteCameraVisible?.(peerId, entry.isIntersecting);
+      }
+    });
+    cameraObserver.current = observer;
+    for (const tile of cameraTiles.current.keys()) observer.observe(tile);
+    return () => {
+      cameraObserver.current = null;
+      observer.disconnect();
+    };
+  }, [groupMedia]);
 
   const stopCapture = useCallback((kind?: Capture) => {
     if (kind && kind !== pendingCapture.current) return;
@@ -420,6 +457,7 @@ export default function BoardCallPanel({ status, canStart, connected, observe, s
         {media.peers.map(peer => {
           const screen = groupCall ? peer.hasScreen : roster.screenPeerId === peer.peerId;
           return <CallTile key={peer.peerId} name={peer.name} stream={peer.stream} hasAudio={peer.hasAudio} hasVideo={peer.hasVideo} output={audioOutput}
+            cameraPeerId={groupMedia ? peer.peerId : undefined} observeCameraTile={groupMedia ? observeCameraTile : undefined}
             screen={screen} label={screen ? 'Écran partagé' : peer.status === 'connected' ? peer.peerId === roster.hostPeerId ? 'Hôte' : undefined :
               peer.status === 'failed' || peer.status === 'disconnected' ? 'Connexion interrompue' : 'Connexion en cours'}/>;
         })}
