@@ -1,5 +1,11 @@
 # Plan actif et passage de relais
 
+## Préversion privée Canevif a58a7e9
+
+Le tag `recette-canevif-a58a7e9` et la branche de recette pointent sur `30f916a`. L’image Linux amd64 vient de `a58a7e9`. Les quatre pièces retéléchargées de GitHub correspondent aux empreintes locales. Le guide prévoit le projet `canevif-recette-a58a7e9b` et un volume dédié. L’admission, la Route et le montage du PVC sur l’instance destinataire restent à vérifier. [Préversion privée](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-a58a7e9) · [Guide du tag](https://github.com/jpfroud/MonApp/blob/recette-canevif-a58a7e9/openshift/apercu-local.md) · [Reçu GitHub](../../../Canevif-Apercu-a58a7e9/.local/RECU-GITHUB.json) · [Rendu local](../../../Canevif-Apercu-a58a7e9/.local/guide/RECU-GUIDE-LOCAL.json)
+
+Le build passe avec 1 190 tests produit et 76 scénarios navigateur réussis. Sept tests produit et deux variantes du presse-papiers natif sont ignorés. Les tests navigateur couvrent le lâcher, le zoom, le double-clic, le menu contextuel, les liens d’objet et les prototypes conditionnels sur Chromium, Firefox et WebKit. Le conteneur exact confirme HTTPS, WebSocket, sauvegarde et reprise après arrêt forcé. Semgrep et Gitleaks ne signalent rien. Trivy relève 23 avis moyens, 12 faibles, aucun élevé ni critique et aucun secret dans l’image. [Recette locale](../../../Canevif-Apercu-a58a7e9/.local/tests/RECU-RECETTE.json) · [Scan image](../../../Canevif-Apercu-a58a7e9/.local/paquet/RECU-ANALYSE.json)
+
 ## Premier affichage d’un lien vers un objet
 
 Le commit `a58a7e9` centre un lien d’objet avec la première scène confirmée, après contrôle de la connexion et de la preuve d’organisation. La récupération des brouillons suit son parcours normal. Si elle modifie la cible, la vue la reprend après restauration. Les ouvertures suivantes conservent leur animation et une cible absente déclenche l’avis d’indisponibilité. La recette reproduit une récupération IndexedDB retardée sur les trois moteurs. [Tests Chromium](../../.local/recette-premier-dessin/chromium.log) · [Firefox](../../.local/recette-premier-dessin/firefox.log) · [WebKit](../../.local/recette-premier-dessin/webkit.log)
