@@ -1,6 +1,6 @@
 # Matrice de recette du classement invité
 
-Les contrôles ci-dessous restent à exécuter. Ils utilisent des comptes, des réponses et des volumes synthétiques. Le [contrat des résultats](spec.md#exigences) fixe les droits et la visibilité.
+Les contrôles ci-dessous utilisent des comptes, des réponses et des volumes synthétiques. Le [contrat des résultats](spec.md#exigences) fixe les droits et la visibilité. Le [suivi des tâches](tasks.md) indique les contrôles exécutés et les preuves encore attendues.
 
 ## Jeu de référence à deux manches
 

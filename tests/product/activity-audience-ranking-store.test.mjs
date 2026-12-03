@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { activityAudienceSchema } from '../../server/activity-audience.mjs';
 import { activityAudienceRankingSchema, createActivityAudienceRanking } from '../../server/activity-audience-ranking.mjs';
 import { activitiesSchema, createActivities, migrateActivities } from '../../server/activities.mjs';
 import { createPresentationQuizzes, createPresentationQuizTiming, migratePresentationQuizTiming, presentationQuizSchema } from '../../server/presentation-quiz.mjs';
+import { temporaryDatabase } from './support.mjs';
 
 function fixture(t) {
   const db = new DatabaseSync(':memory:');
@@ -211,6 +215,75 @@ test('expiry during freezing rolls back every score and leaves no publication ke
   assert.equal(f.db.prepare('SELECT count(*) AS total FROM board_presentation_quiz_guest_scores').get().total, 0);
   assert.equal(f.db.prepare('SELECT publication_key FROM board_presentation_quiz_guest_cohorts').get().publication_key, null);
   assert.throws(() => f.read(guest), { status: 401 });
+});
+
+async function interruptPublication(path, ownerRequest, afterCommit) {
+  const rankingModule = new URL('../../server/activity-audience-ranking.mjs', import.meta.url).href;
+  const timingModule = new URL('../../server/presentation-quiz.mjs', import.meta.url).href;
+  const source = `
+    import { DatabaseSync } from 'node:sqlite';
+    import { createActivityAudienceRanking } from ${JSON.stringify(rankingModule)};
+    import { createPresentationQuizTiming } from ${JSON.stringify(timingModule)};
+    const [path, ownerRequest, afterCommit] = process.argv.slice(1);
+    const db = new DatabaseSync(path);
+    db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;');
+    const ranking = createActivityAudienceRanking(db, { quizTiming: createPresentationQuizTiming(db) });
+    db.exec('BEGIN IMMEDIATE');
+    if (ranking.publish(JSON.parse(ownerRequest)).state !== 'published') throw new Error('Publication not staged');
+    if (afterCommit === 'true') db.exec('COMMIT');
+    process.stdout.write('ready');
+    process.stdin.resume();
+  `;
+  const child = spawn(process.execPath, ['--input-type=module', '--eval', source, path, JSON.stringify(ownerRequest), String(afterCommit)],
+    { windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'] });
+  const closed = once(child, 'close');
+  try {
+    const result = await Promise.race([
+      once(child.stdout, 'data', { signal: AbortSignal.timeout(8_000) }).then(([data]) => data.toString()),
+      closed.then(() => { throw new Error('Worker exited before reaching the publication boundary'); }),
+    ]);
+    assert.equal(result, 'ready');
+    assert.equal(child.kill('SIGKILL'), true);
+    assert.deepEqual(await closed, [null, 'SIGKILL']);
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    await closed;
+  }
+}
+
+test('a process interrupted before commit keeps the ranking private and an interrupted confirmed publication survives', async t => {
+  const f = fixture(t);
+  const first = f.open('first');
+  f.invite(first);
+  const guest = f.session();
+  f.bind();
+  f.enroll(guest);
+  f.answer(guest, first, 1);
+  f.close(first);
+  const second = f.open('second');
+  f.advance(second);
+  f.answer(guest, second, 1);
+  f.close(second);
+  assert.equal(f.readOwner().canPublish, true);
+  const privateCopy = await temporaryDatabase();
+  t.after(() => privateCopy.close());
+
+  for (const committed of [false, true]) {
+    const path = join(dirname(privateCopy.path), committed ? 'committed.sqlite' : 'uncommitted.sqlite');
+    f.db.prepare('VACUUM INTO ?').run(path);
+    await interruptPublication(path, f.request(), committed);
+    const reopened = new DatabaseSync(path);
+    try {
+      reopened.exec('PRAGMA foreign_keys = ON;');
+      const ranking = createActivityAudienceRanking(reopened, { quizTiming: createPresentationQuizTiming(reopened) });
+      assert.equal(reopened.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
+      assert.deepEqual(reopened.prepare('PRAGMA foreign_key_check').all(), []);
+      const { state, entries } = ranking.readGuest(guest());
+      assert.equal(state, committed ? 'published' : 'joined');
+      assert.deepEqual(entries?.map(row => [row.rank, row.points]), committed ? [[1, 2000]] : undefined);
+      assert.equal(reopened.prepare('SELECT count(*) AS total FROM board_presentation_quiz_guest_scores').get().total, Number(committed));
+    } finally { reopened.close(); }
+  }
 });
 
 test('markers prevent reuse in both directions after a grant or run is deleted', t => {

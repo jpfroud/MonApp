@@ -25,9 +25,9 @@ La première livraison du parcours regroupe US1 à US3 au barème fixe. US4 ajou
 
 ## US3 · Reprendre le quiz sans dévoiler une publication incomplète
 
-- [ ] T013 [US3] Tester l’arrêt avant et après le figement, la concurrence entre deux publications et la révocation au dernier contrôle dans `tests/product/activity-audience-ranking.test.mjs`. Confirmer le caractère terminal du lien consommé et la stabilité du résultat figé.
-- [ ] T014 [US3] Exercer les allers-retours sur les images Linux exactes compatibles et une restauration séparée en suivant `specs/008-classement-quiz-invite/quickstart.md`. Rejouer un retrait postérieur à la sauvegarde avant de réexposer les résultats. Conserver les preuves A08 dans `docs/quality/product-recipe.md`, avec résultat visible uniquement dans la bonne portée et classements membre et invité séparés.
-- [ ] T015 [US3] Renouveler la mesure à 2 000 sièges, 20 manches et sous coédition en utilisant `tests/product/activity-audience-limits.test.mjs` et `docs/quality/browser-probes.md`. Mesurer attente, calcul et confirmation. Si la voie SQL directe dépasse le budget de la recette, revoir son ancrage et le plan avant de passer au calcul par worker.
+- [x] T013 [US3] Tester l’arrêt avant et après le commit, la concurrence entre deux publications et la révocation au dernier contrôle dans `tests/product/activity-audience-ranking-store.test.mjs` et `tests/product/activity-audience-runtime.test.mjs`. Confirmer le caractère terminal du lien consommé et la stabilité du résultat figé.
+- [x] T014 [US3] Exercer les allers-retours sur les images Linux exactes compatibles et une restauration séparée en suivant `specs/008-classement-quiz-invite/quickstart.md`. Rejouer un retrait postérieur à la sauvegarde avant de réexposer les résultats. Conserver les preuves A08 dans `docs/quality/product-recipe.md`, avec résultat visible uniquement dans la bonne portée et classements membre et invité séparés.
+- [x] T015 [US3] Renouveler la mesure à 2 000 sièges, 20 manches et sous coédition en utilisant `tests/product/activity-audience-limits.test.mjs` et le [banc de capacité local](../../.local/charge-classement-invite/README.md). Mesurer attente, calcul et confirmation. Le résultat conserve la voie SQL directe pour le barème fixe. [Reçu du candidat `d19628a`](../../.local/recette-classement-invite-fixe/recu-capacite-d19628a.json)
 
 ## US4 · Appliquer le bonus de vitesse à une manche invitée
 

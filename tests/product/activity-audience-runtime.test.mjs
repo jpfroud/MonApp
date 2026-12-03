@@ -224,6 +224,20 @@ test('a guest quiz ranking is published separately and stays bound to its invita
   const ordinaryBefore = await expectStatus(send(roundPath, ordinary), 200);
   assert.ok(ordinaryBefore.etag);
 
+  const fault = new DatabaseSync(database.path);
+  try {
+    fault.exec(`CREATE TRIGGER test_retire_grant_at_seal
+      AFTER UPDATE OF publication_key ON board_presentation_quiz_guest_cohorts
+      WHEN NEW.publication_key IS NOT NULL
+      BEGIN DELETE FROM board_activity_audiences WHERE id = NEW.grant_id; END;`);
+    await expectStatus(pilot({ action: 'publish' }), 409);
+    assert.equal((await expectStatus(send(rankingPath, winner), 200)).data.state, 'joined');
+    assert.equal(fault.prepare('SELECT count(*) AS total FROM board_presentation_quiz_guest_scores').get().total, 0);
+  } finally {
+    fault.exec('DROP TRIGGER IF EXISTS test_retire_grant_at_seal');
+    fault.close();
+  }
+
   const confirmations = await Promise.all([pilot({ action: 'publish' }), pilot({ action: 'publish' })]);
   for (const result of confirmations) {
     assert.equal(result.status, 200);
