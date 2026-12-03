@@ -10,7 +10,7 @@ Docker et OpenShift sont les cibles principales. L’image OCI Linux amd64 embar
 docker compose up --build
 ```
 
-Le modèle OpenShift attend une image identifiée par digest, un nom d’hôte TLS et une classe de stockage bloc. Le service utilise une réplique avec SQLite WAL et un volume persistant. [Dockerfile](Dockerfile) · [Guide OpenShift](openshift/README.md) · [Essayer sur OpenShift Local](openshift/apercu-local.md) · [Exploitation](docs/operations/runbook.md)
+Le modèle OpenShift attend une image identifiée par digest, un nom d’hôte TLS et une classe de stockage bloc. Le service utilise une réplique avec SQLite WAL et un volume persistant. [Dockerfile](Dockerfile) · [Guide OpenShift](openshift/README.md) · [Aperçu R11 sur OpenShift Local](openshift/apercu-local.md) · [Exploitation](docs/operations/runbook.md)
 
 ## Démarrer en local
 
@@ -27,7 +27,7 @@ Ouvrir l’application puis créer un compte ou choisir **Essayer avec un tablea
 
 ## Travailler sur un tableau
 
-- Créer un tableau, naviguer à la souris ou au trackpad et choisir un outil dans la barre du bas. Double-cliquer sur une note pour modifier son texte. `Ctrl+K` ou `⌘K` ouvre les commandes.
+- Double-cliquer sur le fond du tableau pour ajouter une note, ou sur une note pour modifier son texte. La molette zoome en mode **Souris**. Pour déplacer la vue à deux doigts, choisir **Pavé tactile** dans **Options du tableau → Navigation du canevas**. `Ctrl+K` ou `⌘K` ouvre les commandes.
 - Sur un écran tactile, déplacer la vue à deux doigts ou écarter les doigts pour zoomer autour de leur milieu.
 - Utiliser `Ctrl+F` ou `⌘F` pour retrouver un objet sur le canevas. Le plan filtre par type, casse et mot entier. Un éditeur peut remplacer du texte dans un objet ou un lot. Le serveur refuse le lot si un texte a changé entre-temps.
 - Dans **Mes tableaux**, combiner les filtres par propriétaire, statut et favoris. Trier par dernière modification, date de création ou nom. **Rechercher dans les contenus** retrouve des titres, descriptions, objets et commentaires dans les tableaux accessibles. Le volet **Informations du tableau** permet aux éditeurs de modifier la description et le statut.

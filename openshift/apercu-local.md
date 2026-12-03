@@ -1,8 +1,15 @@
-# Essayer MonApp sur Red Hat OpenShift Local
+# Essayer MonApp R11 sur Red Hat OpenShift Local
 
-Cet aperçu privé sert à recueillir des retours sur le tableau collaboratif. Utiliser une instance OpenShift Local dédiée, deux comptes de test et des données inventées. La recette vérifie le fonctionnement sur le poste qui exécute OpenShift Local. La qualification d’OpenShift partagé, la charge répartie, le SSO et les appels de groupe ont des recettes séparées. Le modèle active une seule réplique de MonApp avec SQLite et les réglages par défaut. [Modèle OpenShift](README.md) · [Périmètre fonctionnel](../docs/project/feature-parity.md)
+Cet aperçu privé sert à recueillir des retours sur le tableau collaboratif. Utiliser une instance OpenShift Local dédiée, deux comptes de test et des données inventées. Le modèle utilise une image Linux amd64, une réplique et un PVC SQLite. Les appels sont désactivés dans cette configuration. Le SSO, les appels de groupe, la charge répartie et l’exploitation sur OpenShift partagé demandent leur propre qualification. [Modèle OpenShift](README.md) · [Périmètre fonctionnel](../docs/project/feature-parity.md)
 
-## 1. Vérifier le poste et récupérer la branche
+## Démarrage rapide pour un agent
+
+1. Utiliser un clone propre du dépôt privé et un contexte OpenShift Local dédié. Vérifier l’API CRC, le checkout du tag et les prérequis du poste. [Préparer le poste](#1-vérifier-le-poste-et-récupérer-le-tag)
+2. Télécharger l’archive R11, ses sommes SHA-256 et son reçu. Contrôler leur identité, transférer l’image et relever le digest servi par le registre CRC. [Préparer l’image Linux amd64](#2-mettre-limage-linux-amd64-dans-le-registre-privé)
+3. Rendre le modèle par digest, vérifier l’admission, puis contrôler la Route HTTPS et le PVC. Jouer la recette à deux comptes, vérifier les gestes du tableau puis la persistance après redémarrage. [Déployer](#3-déployer-par-digest-avec-la-route-https-et-le-pvc) · [Recette](#4-faire-la-recette-à-deux-comptes)
+4. Consigner ce qui a été exécuté, les résultats observés et tout blocage. Garder les certificats publics locaux et les reçus utiles à la reprise. [Passage de relais](#passage-de-relais-à-un-autre-agent)
+
+## 1. Vérifier le poste et récupérer le tag
 
 Ouvrir un terminal Bash avec Git, `oc`, `curl`, `jq`, `sha256sum`, Skopeo et un accès authentifié au [dépôt GitHub privé](https://github.com/jpfroud/MonApp). Le téléchargement de l’archive demande `gh`. La reconstruction demande Docker Buildx. Si le transfert est fait depuis un autre environnement, comme WSL, vérifier que les noms `*.apps-crc.testing` y résolvent et y sont joignables. Garder les commandes dans le même terminal. [Installation et configuration CRC](https://crc.dev/docs/installing/) · [Réseau et DNS CRC](https://crc.dev/docs/networking/)
 
@@ -17,23 +24,33 @@ test "$(oc whoami --show-server)" = 'https://api.crc.testing:6443'
 oc whoami
 oc version
 
-# Dans un nouveau dossier, cloner une fois avec :
+# Dans un nouveau dossier, exécuter ces deux commandes une fois.
 # git clone https://github.com/jpfroud/MonApp.git
 # cd MonApp
-# Depuis le clone privé, récupérer le commit du tag de préversion.
-RELEASE_TAG=apercu-2026-12-03
+# Depuis le clone privé, récupérer le tag de préversion.
+RELEASE_TAG=apercu-r11-2026-12-03
+BUILD_COMMIT=a58f522d70081f3f116dcf052d7dfbcaf963a961
+BUILD_TREE=1659a90e6bc7d5866f2c72df02b0d485425570b1
+test -z "$(git status --porcelain)"
 git fetch origin "refs/tags/$RELEASE_TAG"
 git switch --detach 'FETCH_HEAD^{commit}'
-test -z "$(git status --porcelain)"
-SOURCE_COMMIT="$(git rev-parse HEAD)"
+CHECKOUT_COMMIT="$(git rev-parse HEAD)"
+test "$(git rev-parse "$BUILD_COMMIT^{tree}")" = "$BUILD_TREE"
+git diff --exit-code "$BUILD_COMMIT" "$CHECKOUT_COMMIT" -- . \
+  ':(exclude)README.md' ':(exclude)openshift/README.md' ':(exclude)openshift/apercu-local.md'
+
 OUT="$(mktemp -d)"
-OPENSHIFT_PROJECT="monapp-apercu-${SOURCE_COMMIT:0:8}"
+OPENSHIFT_PROJECT="${OPENSHIFT_PROJECT:-monapp-r11-${BUILD_COMMIT:0:8}}"
+[[ "$OPENSHIFT_PROJECT" =~ ^[a-z]([a-z0-9-]*[a-z0-9])?$ ]]
+(( ${#OPENSHIFT_PROJECT} <= 63 ))
 APPS_DOMAIN=apps-crc.testing
-ROUTE_HOST="monapp-$OPENSHIFT_PROJECT.$APPS_DOMAIN"
-printf '%s\n' "$SOURCE_COMMIT" > "$OUT/commit.txt"
+ROUTE_HOST="$OPENSHIFT_PROJECT.$APPS_DOMAIN"
+printf 'checkout=%s\nbuild=%s\n' "$CHECKOUT_COMMIT" "$BUILD_COMMIT" > "$OUT/commits.txt"
 ~~~
 
-Le tag fige les octets de l’aperçu. La [branche `codex/monapp-apercu`](https://github.com/jpfroud/MonApp/tree/codex/monapp-apercu) sert à consulter les travaux en cours. Le nom de projet est déterminé par le commit. Si l’opérateur a fourni un autre projet dédié, définir `OPENSHIFT_PROJECT` et recalculer `ROUTE_HOST` avant de continuer. Si le projet existe, confirmer qu’il appartient à cette recette avant d’appliquer le modèle. La sortie de `oc whoami` peut identifier le compte local. Consigner seulement les versions et références nécessaires au passage de relais.
+Le tag fige le checkout de l’aperçu, documentation comprise. L’image a été construite depuis le commit `a58f522d`. La comparaison Git contrôle l’égalité du contenu applicatif, avec les trois guides de publication comme seules exceptions. Utiliser un clone avec historique complet pour retrouver ce commit. La branche sert à consulter les travaux de publication. [Branche `codex/monapp-apercu-r11`](https://github.com/jpfroud/MonApp/tree/codex/monapp-apercu-r11)
+
+Le nom du projet donne aussi le premier label DNS de la Route. Par défaut, ouvrir `https://monapp-r11-a58f522d.apps-crc.testing`. Si l’opérateur fournit un projet dédié, définir `OPENSHIFT_PROJECT` avant le bloc précédent et vérifier que le certificat du routeur couvre la Route correspondante. Si le projet existe, confirmer qu’il appartient à cette recette avant d’appliquer le modèle. La sortie de `oc whoami` peut identifier le compte local. Consigner uniquement les références nécessaires au passage de relais.
 
 ~~~bash
 test "$(oc whoami --show-server)" = 'https://api.crc.testing:6443'
@@ -52,33 +69,38 @@ Si la liste des nœuds ou des classes de stockage est réservée à l’administ
 
 ## 2. Mettre l’image Linux amd64 dans le registre privé
 
-Privilégier l’image exacte fournie avec le commit et son reçu, au format archive OCI ou déjà présente dans un registre privé accessible par les Pods. Relever le digest du manifeste **Linux amd64**, qui peut différer du digest de l’index multiarchitecture. Si l’image est déjà en ligne et que le projet sait la lire, utiliser directement sa référence de dépôt et son digest dans l’étape 3. Conserver les preuves d’identité de l’image et de son accès. [Accès au registre OpenShift](https://docs.redhat.com/en/documentation/openshift_container_platform/4.20/html/registry/accessing-the-registry)
+Utiliser l’archive R11 vérifiée et son reçu. Si l’image exacte est déjà dans un registre privé accessible par le projet, vérifier son digest de configuration et la plateforme, puis utiliser le dépôt et le digest de manifeste servis par ce registre dans l’étape 3. Relever celui du manifeste **Linux amd64** lorsqu’un index multiarchitecture est publié. [Accès au registre OpenShift](https://docs.redhat.com/en/documentation/openshift_container_platform/4.20/html/registry/accessing-the-registry)
 
 ### Option A — Archive de la préversion GitHub
 
-Si les pièces sont disponibles, télécharger le paquet privé de la [préversion `apercu-2026-12-03`](https://github.com/jpfroud/MonApp/releases/tag/apercu-2026-12-03) avec GitHub CLI authentifié. Comparer le commit du tag au checkout et vérifier la somme de l’archive. Skopeo lit directement l’archive et relève la plateforme et le digest de configuration. [Télécharger les pièces d’une release](https://cli.github.com/manual/gh_release_download) · [Lire les métadonnées d’une image avec Skopeo](https://github.com/containers/skopeo/blob/main/docs/skopeo-inspect.1.md)
+Télécharger les pièces de la préversion privée avec GitHub CLI authentifié. Vérifier les sommes, le reçu et la configuration de l’image. Skopeo lit l’archive Docker avec son tag interne de qualification d’origine. Conserver l’archive telle que téléchargée. [Préversion `apercu-r11-2026-12-03`](https://github.com/jpfroud/MonApp/releases/tag/apercu-r11-2026-12-03) · [Télécharger les pièces d’une release](https://cli.github.com/manual/gh_release_download) · [Lire les métadonnées d’une image avec Skopeo](https://github.com/containers/skopeo/blob/main/docs/skopeo-inspect.1.md)
 
 ~~~bash
-RELEASE_TAG=apercu-2026-12-03
-RELEASE_FILE=monapp-apercu-linux-amd64.tar
-git fetch origin "refs/tags/$RELEASE_TAG"
-test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$SOURCE_COMMIT"
+RELEASE_FILE=monapp-apercu-r11-linux-amd64.tar
+RECEIPT_FILE=RECU-IMAGE-R11.json
+ARCHIVE_IMAGE=monapp:r11-a58f522d70-04e3dd
+EXPECTED_ARCHIVE_SHA=cf02197f479a680df30553957da08f80b0a8cd064cd628698fd8f84b8c4c62e4
+EXPECTED_CONFIG=sha256:dd74ff094e409047a3ada649ab43b27181cfd321a582a7263004afc634e86d3f
 gh release download "$RELEASE_TAG" --repo jpfroud/MonApp \
-  --pattern "$RELEASE_FILE" --pattern SHA256SUMS --dir "$OUT"
-ARCHIVE_SHA256="$(awk -v file="$RELEASE_FILE" '{
-  name=$2; sub(/^\*/, "", name); sub(/\r$/, "", name);
-  if (name == file) print tolower($1)
-}' "$OUT/SHA256SUMS")"
-[[ "$ARCHIVE_SHA256" =~ ^[0-9a-f]{64}$ ]]
-( cd "$OUT"; printf '%s  %s\n' "$ARCHIVE_SHA256" "$RELEASE_FILE" | sha256sum -c - )
+  --pattern "$RELEASE_FILE" --pattern "$RECEIPT_FILE" --pattern SBOM-R11.cdx.json \
+  --pattern SHA256SUMS --dir "$OUT"
+( cd "$OUT" && sha256sum -c SHA256SUMS )
 RELEASE_ARCHIVE="$OUT/$RELEASE_FILE"
-ARCHIVE_IMAGE="monapp:$RELEASE_TAG"
+test "$(sha256sum "$RELEASE_ARCHIVE" | cut -d' ' -f1)" = "$EXPECTED_ARCHIVE_SHA"
+jq -e --arg commit "$BUILD_COMMIT" --arg tree "$BUILD_TREE" --arg tag "$ARCHIVE_IMAGE" \
+  --arg archive "$EXPECTED_ARCHIVE_SHA" --arg config "$EXPECTED_CONFIG" '
+    .source.commit == $commit and .source.gitTree == $tree
+    and .source.platform == "linux/amd64" and .source.tag == $tag
+    and .imageArchiveSha256 == $archive and .configDigest == $config
+  ' "$OUT/$RECEIPT_FILE" > /dev/null
+
 IMAGE_SOURCE="docker-archive:$RELEASE_ARCHIVE:$ARCHIVE_IMAGE"
 PLATFORM=(--override-os linux --override-arch amd64)
 test "$(skopeo "${PLATFORM[@]}" inspect --no-tags \
   --format '{{.Os}}/{{.Architecture}}' "$IMAGE_SOURCE")" = 'linux/amd64'
 skopeo "${PLATFORM[@]}" inspect --raw "$IMAGE_SOURCE" | \
   jq -er '.config.digest | select(test("^sha256:[0-9a-f]{64}$"))' > "$OUT/config-archive.digest"
+test "$(cat "$OUT/config-archive.digest")" = "$EXPECTED_CONFIG"
 PRESERVE_DIGEST=0
 ~~~
 
@@ -104,7 +126,7 @@ Pour utiliser une archive OCI native fournie avec le commit, substituer son chem
 
 Obtenir auprès de l’opérateur le chemin `REGISTRY_CA` du PEM public de confiance du registre. Le certificat doit couvrir la route utilisée. Avec l’ingress par défaut d’OpenShift 4.20 et ultérieur, le bundle public peut être lu dans `openshift-config-managed/default-ingress-cert`, clé `ca-bundle.crt`, si l’accès est accordé. Conserver un PEM fourni par l’opérateur pour une autre chaîne. [Certificats OpenShift](https://docs.redhat.com/en/documentation/openshift_container_platform/4.20/html/security_and_compliance/certificate-types-and-descriptions)
 
-Le registre intégré reste privé et l’accès en écriture est limité au projet dédié. Si la route est indisponible, l’opérateur peut indiquer une route déjà autorisée ou un dépôt privé géré. [Route et authentification du registre](https://docs.redhat.com/en/documentation/openshift_container_platform/4.20/html/registry/securing-exposing-registry)
+Le registre intégré reste privé et l’accès en écriture est limité au projet dédié. Le bloc suivant utilise la Route standard CRC et lui réserve le jeton OpenShift. Pour un autre registre privé, utiliser ses propres accès et la procédure de l’opérateur. [Route et authentification du registre](https://docs.redhat.com/en/documentation/openshift_container_platform/4.20/html/registry/securing-exposing-registry)
 
 ~~~bash
 : "${IMAGE_SOURCE:?Source OCI ou Docker contrôlée}"
@@ -141,7 +163,7 @@ cp "$REGISTRY_CA" "$REGISTRY_CERT_DIR/registry-ca.crt"
   skopeo --override-os linux --override-arch amd64 copy "${COPY_FLAGS[@]}" \
     --digestfile "$OUT/digest.txt" --dest-authfile "$AUTH_FILE" \
     --dest-cert-dir "$REGISTRY_CERT_DIR" --dest-tls-verify=true \
-    "$IMAGE_SOURCE" "docker://$DEST:$SOURCE_COMMIT"
+    "$IMAGE_SOURCE" "docker://$DEST:$CHECKOUT_COMMIT"
   DIGEST="$(cat "$OUT/digest.txt")"
   [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
   if [[ -n "${EXPECTED_LINUX_DIGEST:-}" ]]; then
@@ -198,6 +220,8 @@ oc process --local -f openshift/monapp-template.json \
 oc -n "$OPENSHIFT_PROJECT" apply --dry-run=server -f "$OUT/monapp-resources.json"
 oc -n "$OPENSHIFT_PROJECT" apply -f "$OUT/monapp-resources.json"
 oc -n "$OPENSHIFT_PROJECT" rollout status deployment/monapp --timeout=5m
+test "$(oc -n "$OPENSHIFT_PROJECT" get deployment monapp \
+  -o jsonpath='{.spec.template.spec.containers[0].image}')" = "$IMAGE_REPOSITORY@sha256:$IMAGE_SHA256"
 oc -n "$OPENSHIFT_PROJECT" get pvc,route,pods -l app.kubernetes.io/name=monapp
 ~~~
 
@@ -233,6 +257,19 @@ oc -n "$OPENSHIFT_PROJECT" rollout status deployment/monapp --timeout=5m
 oc -n "$OPENSHIFT_PROJECT" get pvc monapp-data -o jsonpath='{.metadata.uid}{"\n"}'
 curl --fail --silent --show-error --cacert "$ROUTE_CA" "https://$ROUTE_HOST/api/health"
 ~~~
+
+### Vérifier les gestes du tableau
+
+1. En mode Sélection, double-cliquer sur le fond. Le curseur doit être actif dans la nouvelle note. Saisir un texte, le valider, puis double-cliquer sur la note. Le même texte doit s’ouvrir et une seule note doit figurer sur le tableau.
+2. Glisser la note et relâcher. Vérifier qu’elle reste à la destination dès le relâchement et que l’autre compte reçoit le déplacement. Une fois la modification visible des deux côtés, recharger et retrouver la note à la destination.
+3. En mode **Souris**, faire tourner la molette au-dessus d’un repère. La vue doit zoomer autour du pointeur. Dans **Options du tableau → Navigation du canevas**, passer en **Pavé tactile**. Le défilement doit déplacer la vue et le pincement ou le défilement avec `Ctrl` ou `⌘` doit zoomer. Après rechargement, vérifier que le mode est conservé.
+
+### Relier deux écrans sur le canevas
+
+1. Dans le tableau de test, ajouter deux cadres espacés nommés « Départ » et « Arrivée ». Créer une forme dans « Départ » et l’associer à ce cadre. Sélectionner la forme et ouvrir **Interaction du prototype** dans ses propriétés. Vérifier que **Écran cible du prototype** indique **Aucun écran lié**.
+2. Cliquer sur **Relier sur le canevas**, prendre la forme et la glisser vers « Arrivée ». Pendant le geste, appuyer sur Échap puis relâcher. Vérifier que l’écran cible reste vide et que la forme est restée en place.
+3. Refaire le geste, puis relâcher dans le cadre « Arrivée ». Le sélecteur doit afficher « Arrivée » et le second compte Éditeur doit retrouver cette cible sans recharger le tableau.
+4. Sélectionner le cadre « Départ », ouvrir **Options du tableau**, puis **Prévisualiser le prototype**. Cliquer sur le contrôle dans l’aperçu et vérifier l’arrivée sur le deuxième écran. Recharger le tableau et vérifier la persistance du lien.
 
 ## 5. Sauvegarder et préparer le retour
 
@@ -288,7 +325,7 @@ Reprendre la recette à deux comptes avec la note créée avant la bascule. Cons
 
 ## Passage de relais à un autre agent
 
-- Donner la branche de l’aperçu, le commit exact, le dépôt et le digest Linux utilisés. Joindre l’empreinte de l’archive ou le reçu de registre, ainsi que l’identifiant du build quand l’image a été reconstruite.
+- Donner le tag et le commit du checkout, le commit du build, le dépôt et le digest Linux effectivement déployés. Joindre le reçu d’image et l’empreinte de l’archive ou le reçu de registre. Consigner le nouveau digest si l’image a été reconstruite.
 - Donner la version CRC/OpenShift, le projet privé, la Route locale, la classe et l’identifiant du PVC, le SCC réellement observé et le mode de confiance TLS.
-- Consigner les résultats de l’admission, du `rollout`, du contrôle HTTPS, du WebSocket à deux comptes et de la reprise du tableau. Joindre les empreintes des sauvegardes et le résultat distinct de la restauration et du retour s’ils ont été exercés.
+- Consigner les résultats de l’admission, du `rollout`, du contrôle HTTPS, du WebSocket à deux comptes, des gestes du tableau et de la reprise après redémarrage. Joindre les empreintes des sauvegardes et les résultats de restauration ou de retour s’ils ont été exercés.
 - Faire remonter les problèmes observés avec l’étape, les versions et un scénario reproductible sur données synthétiques. Garder les secrets, les fichiers d’authentification, les données et les invitations en dehors des messages, du dépôt et des journaux de diagnostic.

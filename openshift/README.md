@@ -2,6 +2,8 @@
 
 Le [modèle JSON](monapp-template.json) crée un Deployment, un PVC, un Service interne et une Route. La commande `oc process --local` accepte ce format. [Syntaxe de `oc process`](https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/cli_tools/openshift-cli-oc#oc-process)
 
+Le guide de l’aperçu privé fournit l’archive Linux amd64 R11, les contrôles d’identité de l’image, le transfert vers le registre intégré et la recette à deux comptes sur OpenShift Local. [Essayer MonApp R11 sur OpenShift Local](apercu-local.md)
+
 ## Paramètres du projet
 
 - `IMAGE_REPOSITORY` est le registre et le chemin de l’image Linux. `IMAGE_SHA256` contient les 64 caractères hexadécimaux minuscules du digest, sans préfixe. Le Deployment assemble la référence `dépôt@sha256:digest`. Le compte de service utilise l’accès au registre déjà configuré dans le projet.
@@ -11,7 +13,7 @@ Le [modèle JSON](monapp-template.json) crée un Deployment, un PVC, un Service 
 
 La liste `spec.httpHeaders.actions.response` est explicitement vide. L’API MicroShift 4.20 a accepté le modèle avec cette liste après avoir rejeté la valeur `null` déduite du champ omis.
 
-Le conteneur est compatible avec le SCC `restricted-v2` et l’UID attribué par le projet. L’image doit autoriser l’accès du groupe `0` à ses fichiers exécutables et lisibles. Le PVC doit être accessible en écriture au groupe attribué au volume. La racine du conteneur est en lecture seule. Les montages applicatifs en écriture sont le PVC et `/tmp`. [Images OpenShift et UID arbitraires](https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html-single/images/index#images-create-guide-openshift_create-images)
+Le modèle cible le SCC `restricted-v2` et l’UID attribué par le projet. Vérifier l’admission sur le cluster cible. L’image doit autoriser l’accès du groupe `0` à ses fichiers exécutables et lisibles. Le PVC doit être accessible en écriture au groupe attribué au volume. La racine du conteneur est en lecture seule. Les montages applicatifs en écriture sont le PVC et `/tmp`. [Images OpenShift et UID arbitraires](https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html-single/images/index#images-create-guide-openshift_create-images)
 
 ## Génération et vérification
 
