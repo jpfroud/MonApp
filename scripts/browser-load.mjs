@@ -845,24 +845,28 @@ async function run() {
     const readDrainStates = () => Promise.all(rendered.map((peer) => peer.drainState()));
     let browserStates = await readDrainStates();
     const nodeViews = protocol.map(({ observed }) => observed);
-    function drained() {
+    function drainedRevision() {
       const peers = [...browserStates, ...nodeViews];
       const expected = objectCount + sum(peers, 'acknowledged');
-      return peers.every((peer) => peer.sent === peer.acknowledged && peer.revision === expected
+      const drained = peers.every((peer) => peer.sent === peer.acknowledged && peer.revision === expected
         && (!peer.uiEdits || (peer.uiEdits.pending === 0 && peer.uiEdits.stored === 0)));
+      return drained ? expected : null;
     }
-    while (!drained() && controllerNow() < drainUntil) {
+    let revisionBeforeDeadline = drainedRevision();
+    while (revisionBeforeDeadline === null && controllerNow() < drainUntil) {
       await wait(150);
       browserStates = await readDrainStates();
+      revisionBeforeDeadline = drainedRevision();
     }
     const drainElapsedMs = controllerNow() - drainStartedAt;
-    const convergedInTime = drainElapsedMs <= drainBudgetMs && drained();
+    if (drainElapsedMs > drainBudgetMs) revisionBeforeDeadline = null;
     const browserViews = await Promise.all(rendered.map((peer) => peer.result()));
     const clocksAfter = remote ? await Promise.all(rendered.map((peer) => peer.calibrateClock())) : [];
     const clocks = clocksBefore.map((before, index) => probeClockRun(before, clocksAfter[index]));
     const largestClockUncertainty = Math.max(0, ...clocks.map(({ uncertaintyMs }) => uncertaintyMs));
     const final = await request(service.url, path, { cookie: owner.cookie });
     assert.equal(final.status, 200);
+    const convergedInTime = revisionBeforeDeadline === final.data.revision;
     if (values['ui-edits']) correlateUiRenders(browserViews);
     const snapshots = [...browserViews, ...nodeViews];
     const observedRevisions = snapshots.map(({ revision }) => revision);
@@ -942,7 +946,7 @@ async function run() {
         ownAcks: stats(snapshots.flatMap((peer) => peer.ownAck)),
       },
       integrity: { finalRevision: final.data.revision, finalObjectCount: final.data.objects.length, converged, uiConverged,
-        drain: { elapsedMs: drainElapsedMs, budgetMs: drainBudgetMs, convergedInTime },
+        drain: { elapsedMs: drainElapsedMs, budgetMs: drainBudgetMs, revision: revisionBeforeDeadline, convergedInTime },
         expectedRevision: objectCount + acknowledged, revisionGaps: sum(snapshots, 'revisionGaps'),
         socketClosures: sum(snapshots, 'socketClosures'), errors: snapshots.flatMap((peer) => peer.errors),
         playwrightPageErrors: browserViews.flatMap((peer) => peer.pageErrors),
