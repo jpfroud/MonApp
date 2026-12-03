@@ -13,6 +13,14 @@ interface Snapshot { run: Run | null; frame: Round | { kind: 'results'; results:
 type Command = { action: 'create'; id: string; frames: string[]; finalFrame: string }
   | ({ action: 'open'; id: string; activity: StartActivityCommand } & Partial<QuizRoundOptions>)
   | { action: 'join' | 'publish' | 'abandon'; id: string };
+type AudienceRankingCommand = { action: 'bind'; id: string; invitationId: string } | { action: 'publish'; id: string };
+interface AudienceRanking {
+  state: 'unbound' | 'bound' | 'published' | 'unavailable';
+  invitationId?: string;
+  canBind: boolean;
+  canPublish: boolean;
+  reason?: string;
+}
 export interface PresentationQuizProps {
   boardId: string;
   accountId: string;
@@ -20,6 +28,8 @@ export interface PresentationQuizProps {
   frameId: string;
   step: number;
   moderator: boolean;
+  audienceRankingEnabled?: boolean;
+  canPublishAudienceRanking?: boolean;
   frames: BoardObject[];
 }
 
@@ -27,7 +37,7 @@ class QuizRequestError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 
-async function request(path: string, accountId: string, signal: AbortSignal, body?: Command | ActivityCommand) {
+async function request(path: string, accountId: string, signal: AbortSignal, body?: Command | ActivityCommand | AudienceRankingCommand) {
   const headers: Record<string, string> = { 'X-MonApp-Account': accountId };
   if (body) headers['Content-Type'] = 'application/json';
   const response = await fetch(path, { headers, signal: AbortSignal.any([signal, AbortSignal.timeout(8_000)]),
@@ -40,6 +50,141 @@ async function request(path: string, accountId: string, signal: AbortSignal, bod
 
 const denied = (error: unknown) => error instanceof QuizRequestError && [401, 403, 404].includes(error.status);
 const numberFormat = new Intl.NumberFormat('fr-FR');
+
+function audienceRankingSnapshot(value: unknown): AudienceRanking {
+  if (typeof value !== 'object' || value === null) throw new Error('Le classement des invités est indisponible.');
+  const { state, invitationId, canBind, canPublish, reason } = value as Partial<AudienceRanking>;
+  if ((state !== 'unbound' && state !== 'bound' && state !== 'published' && state !== 'unavailable')
+    || typeof canBind !== 'boolean' || typeof canPublish !== 'boolean') {
+    throw new Error('Le classement des invités est indisponible.');
+  }
+  return {
+    state, canBind, canPublish,
+    invitationId: typeof invitationId === 'string' ? invitationId : undefined,
+    reason: typeof reason === 'string' ? reason : undefined,
+  };
+}
+
+function audienceRankingMessage(ranking: AudienceRanking) {
+  if (ranking.state === 'published') return 'Le classement des invités est publié.';
+  switch (ranking.reason) {
+    case 'invitation_unavailable': return 'Aucune invitation valide pour ce classement.';
+    case 'cohort_closed': return 'L’invitation liée est fermée.';
+    case 'round_unavailable': return 'Le classement des invités est indisponible pour ce cadre.';
+    case 'rounds_open': return 'Fermez toutes les manches avant de publier le classement des invités.';
+    case 'fixed_only': return 'Le classement des invités est disponible pour les manches au barème fixe.';
+    default: return ranking.state === 'bound' ? 'L’invitation est liée à ce classement.'
+      : ranking.state === 'unavailable' ? 'Le classement des invités est indisponible.' : '';
+  }
+}
+
+function AudienceRankingControls({ path, accountId, runId, atFinal, accepting, memberBusy }: {
+  path: string; accountId: string; runId: string; atFinal: boolean; accepting: boolean; memberBusy: boolean;
+}) {
+  const titleId = useId();
+  const title = useRef<HTMLHeadingElement>(null);
+  const actionButton = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
+  const session = useRef<{ abort: AbortController; reading: AbortController | null; writing: boolean; refresh: () => void } | null>(null);
+  const [ranking, setRanking] = useState<AudienceRanking>();
+  const [readFailed, setReadFailed] = useState(false);
+  const [actionError, setActionError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  function applyRanking(next: AudienceRanking | undefined) {
+    if (actionButton.current && document.activeElement === actionButton.current) restoreFocus.current = true;
+    setRanking(next);
+  }
+
+  useLayoutEffect(() => {
+    if (!restoreFocus.current) return;
+    restoreFocus.current = false;
+    if (!actionButton.current && document.activeElement === document.body) title.current?.focus({ preventScroll: true });
+  }, [ranking]);
+
+  useEffect(() => {
+    const current = { abort: new AbortController(), reading: null as AbortController | null, writing: false, refresh };
+    const readPath = `${path}&run=${encodeURIComponent(runId)}`;
+    session.current = current;
+    function refresh() {
+      if (current.abort.signal.aborted || current.writing || current.reading || document.hidden) return;
+      const reader = new AbortController();
+      current.reading = reader;
+      const signal = AbortSignal.any([reader.signal, current.abort.signal]);
+      void request(readPath, accountId, signal).then(value => {
+        if (signal.aborted) return;
+        const next = audienceRankingSnapshot(value);
+        applyRanking(next);
+        setReadFailed(false);
+      }).catch(() => {
+        if (signal.aborted) return;
+        applyRanking(undefined);
+        setReadFailed(true);
+      }).finally(() => {
+        if (current.reading === reader) current.reading = null;
+      });
+    }
+    let timer = 0;
+    function poll() {
+      refresh();
+      timer = window.setTimeout(poll, 3500 + Math.random() * 1000);
+    }
+    poll();
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('online', refresh);
+    return () => {
+      current.abort.abort();
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('online', refresh);
+      if (session.current === current) session.current = null;
+    };
+  }, [path, accountId, runId]);
+
+  let command: AudienceRankingCommand | undefined;
+  if (accepting && ranking?.state === 'unbound' && ranking.canBind && ranking.invitationId) {
+    command = { action: 'bind', id: runId, invitationId: ranking.invitationId };
+  }
+  if (atFinal && ranking?.state === 'bound' && ranking.canPublish) command = { action: 'publish', id: runId };
+
+  async function submit(command: AudienceRankingCommand) {
+    const current = session.current;
+    if (!current || current.writing || memberBusy) return;
+    current.writing = true;
+    current.reading?.abort();
+    current.reading = null;
+    setBusy(true);
+    setActionError('');
+    try {
+      const value = await request(path, accountId, current.abort.signal, command);
+      if (current.abort.signal.aborted) return;
+      applyRanking(audienceRankingSnapshot(value));
+      setReadFailed(false);
+    } catch (failure) {
+      if (current.abort.signal.aborted) return;
+      if (denied(failure)) applyRanking(undefined);
+      setActionError(failure instanceof Error ? failure.message : 'Le classement des invités est indisponible.');
+    } finally {
+      current.writing = false;
+      if (!current.abort.signal.aborted) {
+        setBusy(false);
+        current.refresh();
+      }
+    }
+  }
+
+  const status = ranking ? audienceRankingMessage(ranking)
+    : readFailed ? 'Le classement des invités est indisponible.' : 'Chargement du classement des invités…';
+  return <section className="presentation-quiz-audience" aria-labelledby={titleId}>
+    <h3 id={titleId} ref={title} tabIndex={-1}>Classement des invités</h3>
+    {status && <p className="workshop-muted" role="status">{status}</p>}
+    {actionError && <p className="workshop-error" role="alert">{actionError}</p>}
+    {command && <button type="button" ref={actionButton} className="button button-secondary"
+      aria-disabled={busy || memberBusy} onClick={() => void submit(command)}>
+      {command.action === 'bind' ? 'Lier l’invitation en cours' : 'Publier le classement des invités'}
+    </button>}
+  </section>;
+}
 
 function observeRound(next: Snapshot, receivedAt: number, previous?: Snapshot): Snapshot {
   const { frame } = next;
@@ -123,10 +268,12 @@ function Configure({ frames, busy, save, cancel }: { frames: BoardObject[]; busy
   </form>;
 }
 
-export default function PresentationQuiz({ boardId, accountId, presentationId, frameId, step, frames, moderator }: PresentationQuizProps) {
+export default function PresentationQuiz({ boardId, accountId, presentationId, frameId, step, frames, moderator,
+  audienceRankingEnabled, canPublishAudienceRanking }: PresentationQuizProps) {
   const query = new URLSearchParams({ presentation: presentationId, frame: frameId, step: String(step) });
   const api = `/api/boards/${encodeURIComponent(boardId)}`;
   const path = `${api}/presentation-quiz?${query}`;
+  const audiencePath = `${api}/presentation-quiz/audience?${query}`;
   const panelId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLElement>(null);
@@ -143,6 +290,8 @@ export default function PresentationQuiz({ boardId, accountId, presentationId, f
   const [savedPage, setSavedPage] = useState<{ run: string; page: ScorePage; cursors: number[] }>();
   const frame = snapshot?.frame;
   const run = snapshot?.run;
+  const canShowAudienceRanking = audienceRankingEnabled && canPublishAudienceRanking && moderator && run
+    && (frame?.kind === 'results' || (frame?.kind === 'round' && (frame.status === 'open' || frame.status === 'closed')));
   const show = expanded ?? Boolean(frame);
   const consent = frame?.kind === 'round' && frame.status === 'open' ? frame.consent : null;
   const recentlyPublished = frame?.kind === 'results' && frame.results ? frame.results : null;
@@ -314,6 +463,9 @@ export default function PresentationQuiz({ boardId, accountId, presentationId, f
         {moderator && <button type="button" className="button button-primary" disabled={busy || run.closed !== run.total}
           onClick={() => void mutate({ action: 'publish', id: run.id })}>Publier le classement</button>}
       </>}
+      {canShowAudienceRanking && <AudienceRankingControls key={JSON.stringify([accountId, audiencePath, run.id])}
+        path={audiencePath} accountId={accountId} runId={run.id}
+        accepting={frame.kind === 'round' && frame.status === 'open'} atFinal={frame.kind === 'results'} memberBusy={busy}/>}
       {scores && <section aria-label="Résultats affichés">
         {scores.mine && <p className="presentation-quiz-own"><strong>Votre résultat</strong> {scores.mine.pseudonym}, rang {scores.mine.rank}, {numberFormat.format(scores.mine.points)} points.</p>}
         {scores.entries.length ? <table className="presentation-quiz-results">

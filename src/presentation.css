@@ -223,6 +223,9 @@
 .presentation-quiz-picked li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 3px 6px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 .presentation-quiz-consent { display: grid; gap: 5px; padding: 8px; border: 1px solid var(--border); border-radius: 7px; font-size: .78rem; }
 .presentation-quiz-consent .button[aria-disabled='true'] { opacity: .48; cursor: default; }
+.presentation-quiz-audience { display: grid; gap: 6px; min-width: 0; padding-block-start: 9px; border-block-start: 1px solid var(--border); }
+.presentation-quiz-audience h3 { margin: 0; font-size: .85rem; }
+.presentation-quiz-audience .button[aria-disabled='true'] { opacity: .48; cursor: default; }
 .presentation-quiz-panel .presentation-quiz-own { margin-block-end: 8px; font-size: .82rem; }
 .presentation-quiz-results { width: 100%; margin-block: 4px 8px; border-collapse: collapse; font-size: .8rem; text-align: start; }
 .presentation-quiz-results :is(th, td) { padding: 5px; border-bottom: 1px solid var(--border); text-align: start; overflow-wrap: anywhere; }
