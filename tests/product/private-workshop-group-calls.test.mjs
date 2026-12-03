@@ -4,6 +4,7 @@ import { EventEmitter, once } from 'node:events';
 import { request as httpRequest } from 'node:http';
 import { test } from 'node:test';
 import { WebSocket } from 'ws';
+import { startBoardCallGroup } from '../../server/board-call-group-runtime.mjs';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from './support.mjs';
 
@@ -11,12 +12,12 @@ const origin = 'https://monapp.test';
 const authority = { Host: new URL(origin).host, Origin: origin };
 const startRound = { action: 'start', anonymous: true, allowOthersToClose: false };
 
-function createTestApp(dbPath, groupCallTest) {
+function createTestApp(dbPath, groupCallTest, groupCallRuntime) {
   const settings = { NODE_ENV: 'test', MONAPP_BOARD_CALLS: '1', MONAPP_PUBLIC_ORIGIN: origin };
   const previous = Object.entries(settings).map(([key]) => [key, process.env[key]]);
   Object.assign(process.env, settings);
   try {
-    return createMonAppServer({ dbPath, secureCookies: true, authRateLimit: false, groupCallTest });
+    return createMonAppServer({ dbPath, secureCookies: true, authRateLimit: false, groupCallTest, groupCallRuntime });
   } finally {
     for (const [key, value] of previous) {
       if (value === undefined) delete process.env[key];
@@ -25,7 +26,7 @@ function createTestApp(dbPath, groupCallTest) {
   }
 }
 
-async function fixture(t) {
+async function fixture(t, { groupCallRuntime } = {}) {
   const database = await temporaryDatabase();
   const events = new EventEmitter();
   const active = new Set();
@@ -57,7 +58,7 @@ async function fixture(t) {
         return promise;
       },
     },
-  });
+  }, groupCallRuntime);
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   const url = `http://127.0.0.1:${app.server.address().port}`;
@@ -206,6 +207,25 @@ test('an indeterminate group cutoff returns 503 and keeps both the round and ano
   assert.equal((await host.next('call-error', () => true, after)).code, 'call_unavailable');
   assert.equal(f.opens.length, 1);
   assert.equal(host.frames.some(frame => frame.type === 'private-workshop-changed'), false);
+});
+
+test('a process refused the relay lease cannot start a private round with empty local call state', { timeout: 12_000 }, async t => {
+  const instance = randomUUID();
+  const groupCallRuntime = await startBoardCallGroup({ MONAPP_BOARD_GROUP_CALLS: '1',
+    MONAPP_BOARD_CALLS: '1', MONAPP_SECURE_COOKIES: '1', MONAPP_PUBLIC_ORIGIN: origin }, {
+    readSecret: path => path.endsWith('/api-key') ? 'local-test-key' : 'x'.repeat(48),
+    supervisor: { instance: async () => ({ id: instance, state: 'running' }), lease: async () => false },
+    createControl: () => ({ inspectRoom: async () => 'absent' }),
+  });
+  const f = await fixture(t, { groupCallRuntime });
+  const reader = await f.account('Lecteur fixture');
+  await f.grant(reader, 'viewer');
+
+  assert.equal((await f.workshop(reader, startRound)).status, 403);
+  const rejected = await f.workshop(f.owner, startRound);
+  assert.equal(rejected.status, 503);
+  assert.equal(rejected.data.code, 'call_cutoff_unconfirmed');
+  assert.equal((await f.workshop(f.owner)).data.round, null);
 });
 
 test('an editor revoked during cutoff cannot write the round after confirmation', { timeout: 12_000 }, async t => {

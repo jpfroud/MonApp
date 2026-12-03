@@ -33,6 +33,7 @@ function canonicalHttps(value) {
 function unavailableRuntime() {
   return {
     adapter: { groupRelay: { available: () => false, open: () => null, isOpen: () => false, cutoff: async () => false } },
+    blocksPrivateRound: true,
     onUnavailable() {},
     async close() { return true; },
   };

@@ -2065,6 +2065,8 @@ export function createMonAppServer({
           requirePrincipalSession(request, principal);
           store.privateWorkshop.checkStart(boardId, user.id, principal);
           if (response.destroyed || response.socket?.destroyed) return;
+          const unconfirmed = () => new RequestError(503, 'call_cutoff_unconfirmed', 'La coupure de l’appel reste à confirmer.');
+          if (groupCallRuntime?.blocksPrivateRound) throw unconfirmed();
           const cutoffDeadline = performance.now() + 5000;
           const transition = live.beginPrivateCallTransition(boardId);
           const conflict = () => new RequestError(409, 'private_round_transition', 'Un démarrage de tour privé est déjà en cours.');
@@ -2076,9 +2078,7 @@ export function createMonAppServer({
           try {
             const confirmed = await Promise.race([transition.ready, waiting.promise]);
             if (response.destroyed || response.socket?.destroyed) return;
-            if (!confirmed || performance.now() >= cutoffDeadline) {
-              throw new RequestError(503, 'call_cutoff_unconfirmed', 'La coupure de l’appel reste à confirmer.');
-            }
+            if (!confirmed || performance.now() >= cutoffDeadline) throw unconfirmed();
             let result;
             if (!live.commitPrivateCallTransition(transition, () => { result = change(); return true; })) throw conflict();
             return json(response, 200, result);
