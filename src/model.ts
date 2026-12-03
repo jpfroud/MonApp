@@ -324,6 +324,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent
 export interface CameraCommand {
   action: 'in' | 'out' | 'fit' | 'reset' | 'focus' | 'center' | 'follow' | 'start';
   token: number;
+  animate?: boolean;
   bounds?: { x: number; y: number; w: number; h: number };
   view?: BoardView;
 }

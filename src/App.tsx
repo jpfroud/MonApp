@@ -2337,6 +2337,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [startView, setStartView] = useState<BoardView | null>(initialSnapshot.startView ?? null);
   const [cameraCommand, setCameraCommand] = useState<BoardCameraCommand | undefined>(() =>
     initialSnapshot.startView && !linkedObject && !linkedComment ? { action: 'start', view: initialSnapshot.startView, token: 0 } : undefined);
+  const initialObjectOpening = useRef<{ link: NonNullable<ObjectLink>; open: () => boolean;
+    focused?: { object: BoardObject; revision: number } } | null>(null);
   const [presentationOpen, setPresenting] = useState(false);
   const diagramPresentation = useRef({ local: false, shared: false, offerId: null as string | null });
   const [sharedPresentation, setSharedPresentation] = useState<SharedPresentation | null>(null);
@@ -2754,6 +2756,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     sync.objectsDirty = false;
     prototypePublicationPending.current = false;
     if (projection.objects !== previous) {
+      const opening = initialObjectOpening.current;
+      // The first confirmed scene can be drawn while draft recovery is still pending.
+      if (opening && !opening.focused && replication.current.connected && !sync.terminal) {
+        const target = sync.objects.get(opening.link.id);
+        if (target) {
+          if (!checkOrganizationProof.current()) return;
+          if (opening.open()) opening.focused = { object: target, revision: sync.revision };
+        }
+      }
       setScene({ ...projection, prototype: prototypeProjection.current });
       if (sync.framesDirty) setPresentationFrames(projection.objects.filter(object => object.type === 'frame'));
     }
@@ -3999,7 +4010,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (existing.length !== selectedIds.length) onSelection(existing);
   }, [objects, mindMapView.hidden, selectedIds, onSelection, sync]);
 
-  const selectAndCenter = useCallback((id: string, destination: Panel | { frame?: BoardObject } = 'properties', propertyFocusFrom?: Element | null) => {
+  const selectAndCenter = useCallback((id: string, destination: Panel | { frame?: BoardObject } = 'properties',
+    propertyFocusFrom?: Element | null, animate = true) => {
     const object = getProjectedObject(sync, id);
     if (!object) return false;
     let bounds = { x: object.x, y: object.y, w: object.w, h: object.h };
@@ -4026,7 +4038,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     resumeNavigation();
     onSelection([id]);
     setPanel(typeof destination === 'string' ? destination : null);
-    setCameraCommand(current => ({ action: 'center', bounds, token: (current?.token ?? 0) + 1, propertyFocusFrom }));
+    setCameraCommand(current => ({ action: 'center', bounds, token: (current?.token ?? 0) + 1, propertyFocusFrom, animate }));
     return true;
   }, [onSelection, resumeNavigation, revealMindMapObject, sync]);
 
@@ -4054,9 +4066,25 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     focusBoardSurface();
   }
 
-  useEffect(() => {
-    if (contentReady && linkedObject && !selectAndCenter(linkedObject.id)) setNotice('Cet objet n’est plus disponible sur le tableau.');
+  useLayoutEffect(() => {
+    const opening = initialObjectOpening.current;
+    if (contentReady) {
+      if (!opening?.focused) initialObjectOpening.current = null;
+      return;
+    }
+    if (opening?.focused && opening.link === linkedObject) return;
+    initialObjectOpening.current = linkedObject
+      ? { link: linkedObject, open: () => selectAndCenter(linkedObject.id, 'properties', undefined, false) }
+      : null;
   }, [contentReady, linkedObject, selectAndCenter]);
+
+  useEffect(() => {
+    if (!contentReady || !linkedObject) return;
+    const opening = initialObjectOpening.current;
+    if (opening?.focused && opening.link === linkedObject && getProjectedObject(sync, linkedObject.id) === opening.focused.object
+      && (!isConnectionLine(opening.focused.object) || (sync.revision === opening.focused.revision && !sync.pending.size))) return;
+    if (!selectAndCenter(linkedObject.id)) setNotice('Cet objet n’est plus disponible sur le tableau.');
+  }, [contentReady, linkedObject, selectAndCenter, sync]);
 
   useEffect(() => {
     if (!contentReady || !linkedComment || openedComment.current === linkedComment || (sharedMode && presenting)) return;

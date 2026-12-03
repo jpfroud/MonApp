@@ -1881,7 +1881,7 @@ export default function Canvas(props: CanvasProps) {
     }, animate ? 'command' : undefined);
   }
 
-  function centerObject(target: FrameBounds) {
+  function centerObject(target: FrameBounds, animate = true) {
     const { width, height } = dimensions.current;
     if (!width || !height) return;
     const frame = dragBox(target, { x: target.x + target.w, y: target.y + target.h });
@@ -1893,7 +1893,7 @@ export default function Canvas(props: CanvasProps) {
       x: width / 2 - (frame.x + frame.width / 2) * zoom,
       y: height / 2 - (frame.y + frame.height / 2) * zoom,
       zoom,
-    }, 'command');
+    }, animate ? 'command' : undefined);
   }
 
   function followView(target: Viewport, animate: boolean) {
@@ -2111,7 +2111,7 @@ export default function Canvas(props: CanvasProps) {
       const cameraCommand = current.current.cameraCommand;
       if (cameraCommand?.action === 'center' && cameraCommand.bounds
         && (!previous.width || !previous.height || cameraMotion.current?.kind === 'command')) {
-        centerObject(cameraCommand.bounds);
+        centerObject(cameraCommand.bounds, cameraCommand.animate !== false);
         return;
       }
       if (previous.width && previous.height) {
@@ -2225,9 +2225,17 @@ export default function Canvas(props: CanvasProps) {
     if (usedLaser.current) clearLocalLaser();
   }, [props.tool, props.canLaser]);
 
+  useLayoutEffect(() => {
+    const command = props.cameraCommand;
+    if (command?.action === 'center' && command.animate === false && command.bounds) {
+      focusedFrame.current = null;
+      centerObject(command.bounds, false);
+    }
+  }, [props.cameraCommand]);
+
   useEffect(() => {
     const command = props.cameraCommand;
-    if (!command) return;
+    if (!command || (command.action === 'center' && command.animate === false)) return;
     if (command.action === 'focus') {
       if (command.bounds) {
         focusedFrame.current = props.navigationFrame ? null : command.bounds;
