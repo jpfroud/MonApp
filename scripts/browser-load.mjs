@@ -486,6 +486,10 @@ function observeBrowser(uiEdits) {
       return position?.valueAsNumber === x && !position.matches(':disabled');
     },
     start,
+    drainState: () => ({
+      sent: observed.sent, acknowledged: observed.acknowledged, revision: observed.revision,
+      uiEdits: ui && { pending: ui.inputs.length - observed.acknowledged, stored: ui.durable.size },
+    }),
     result: () => ({ ...observed, visibility: document.visibilityState, diagnostics,
       gestureSlots: { ...gestureSlots, emitted: observed.gestures, skipped: gestureSlots.planned - observed.gestures,
         skippedAtEnd: gestureSlots.planned - (gestureSlots.lastEmittedSlot ?? -1) - 1 },
@@ -661,6 +665,7 @@ async function browserActor(browser, url, boardId, actor, target) {
     page,
     calibrateClock: () => calibrateProbeClock(() => page.evaluate(() => performance.timeOrigin + performance.now())),
     start: (plan) => page.evaluate((configuration) => window.__monappBrowserLoad.start(configuration), plan),
+    drainState: () => page.evaluate(() => window.__monappBrowserLoad.drainState()),
     async result() {
       const observed = await page.evaluate(() => window.__monappBrowserLoad.result());
       return { ...observed, pageErrors, joinMs };
@@ -833,19 +838,26 @@ async function run() {
     clearInterval(clock);
     clock = null;
 
-    const drainUntil = controllerNow() + 5000;
-    let browserViews = await Promise.all(rendered.map((peer) => peer.result()));
+    const drainBudgetMs = 5000;
+    const drainStartedAt = controllerNow();
+    const drainUntil = drainStartedAt + drainBudgetMs;
+    // Collecting the full traces can exhaust the deadline while updates arrive in the pages.
+    const readDrainStates = () => Promise.all(rendered.map((peer) => peer.drainState()));
+    let browserStates = await readDrainStates();
     const nodeViews = protocol.map(({ observed }) => observed);
     function drained() {
-      const peers = [...browserViews, ...nodeViews];
+      const peers = [...browserStates, ...nodeViews];
       const expected = objectCount + sum(peers, 'acknowledged');
       return peers.every((peer) => peer.sent === peer.acknowledged && peer.revision === expected
         && (!peer.uiEdits || (peer.uiEdits.pending === 0 && peer.uiEdits.stored === 0)));
     }
     while (!drained() && controllerNow() < drainUntil) {
       await wait(150);
-      browserViews = await Promise.all(rendered.map((peer) => peer.result()));
+      browserStates = await readDrainStates();
     }
+    const drainElapsedMs = controllerNow() - drainStartedAt;
+    const convergedInTime = drainElapsedMs <= drainBudgetMs && drained();
+    const browserViews = await Promise.all(rendered.map((peer) => peer.result()));
     const clocksAfter = remote ? await Promise.all(rendered.map((peer) => peer.calibrateClock())) : [];
     const clocks = clocksBefore.map((before, index) => probeClockRun(before, clocksAfter[index]));
     const largestClockUncertainty = Math.max(0, ...clocks.map(({ uncertaintyMs }) => uncertaintyMs));
@@ -930,6 +942,7 @@ async function run() {
         ownAcks: stats(snapshots.flatMap((peer) => peer.ownAck)),
       },
       integrity: { finalRevision: final.data.revision, finalObjectCount: final.data.objects.length, converged, uiConverged,
+        drain: { elapsedMs: drainElapsedMs, budgetMs: drainBudgetMs, convergedInTime },
         expectedRevision: objectCount + acknowledged, revisionGaps: sum(snapshots, 'revisionGaps'),
         socketClosures: sum(snapshots, 'socketClosures'), errors: snapshots.flatMap((peer) => peer.errors),
         playwrightPageErrors: browserViews.flatMap((peer) => peer.pageErrors),
@@ -986,7 +999,7 @@ async function run() {
       ? 'Toutes les pages doivent avoir effectué une modification.' : 'Toutes les pages doivent éditer et manipuler le canevas.');
     assert.equal(final.data.objects.length, objectCount);
     assert.equal(final.data.revision, objectCount + acknowledged);
-    assert.ok(converged && uiConverged, 'Les clients et leur interface doivent converger avec l’état persisté.');
+    assert.ok(convergedInTime && converged && uiConverged, 'Les clients doivent converger dans le délai et leur interface doit correspondre à l’état persisté.');
     assert.equal(report.integrity.errors.length, 0);
     assert.equal(report.integrity.playwrightPageErrors.length, 0);
     assert.ok(buildUnchanged, 'Le build a changé pendant la mesure.');
