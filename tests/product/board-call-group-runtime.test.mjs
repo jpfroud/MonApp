@@ -171,6 +171,32 @@ test('a late renewal cannot reopen media once the local lease deadline has elaps
   } finally { assert.equal(await runtime.close(), true); }
 });
 
+test('closing the runtime cancels scheduled stop retries and ignores a pending probe result', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const f = fixture();
+  const probe = Promise.withResolvers();
+  const makeControl = f.options.createControl;
+  let probes = 0;
+  f.options.createControl = options => ({
+    ...makeControl(options),
+    async inspectRoom() { return ++probes === 1 ? 'absent' : probe.promise; },
+  });
+  const runtime = await startBoardCallGroup(enabled, f.options);
+  t.after(() => probe.resolve(undefined));
+  t.mock.timers.tick(500);
+  await setImmediate();
+  assert.equal(probes, 2);
+  f.refuseStop();
+  assert.equal(await runtime.close(), false);
+
+  probe.resolve('absent');
+  t.mock.timers.tick(3_000);
+  await setImmediate();
+  assert.equal(f.stops.length, 1);
+  assert.equal(f.leases.length, 1);
+  assert.equal(runtime.blocksPrivateRound, true);
+});
+
 test('a shorter concurrent stop budget reaches the same supervisor incarnation', async t => {
   const now = 100;
   t.mock.method(performance, 'now', () => now);

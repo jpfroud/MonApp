@@ -81,11 +81,11 @@ export async function startBoardCallGroup(env = process.env, {
     let notifying;
     let stop;
     let stopped = false;
+    let closing = false;
 
     function fence() {
       if (lifetime.signal.aborted) return;
       lifetime.abort();
-      clearInterval(timer);
       try { notifying?.(); }
       catch { console.error('MonApp group calls: availability notification failed'); }
     }
@@ -100,6 +100,7 @@ export async function startBoardCallGroup(env = process.env, {
           .then(confirmed => {
             if (confirmed === true && performance.now() < deadline) {
               stopped = true;
+              clearInterval(timer);
               handles.clear();
             }
             return stopped;
@@ -115,12 +116,14 @@ export async function startBoardCallGroup(env = process.env, {
     } });
 
     timer = setInterval(async () => {
-      if (probing || lifetime.signal.aborted) return;
+      if (probing || stopped || closing) return;
       probing = true;
       try {
-        if (!await probeAndRenew() && !lifetime.signal.aborted) await stopRelay(performance.now() + cutoffBudgetMs);
+        // A fenced relay cannot renew its lease, but its exact stop can still be confirmed.
+        const mustStop = lifetime.signal.aborted || !await probeAndRenew();
+        if (mustStop && !closing) await stopRelay(performance.now() + cutoffBudgetMs);
       } catch {
-        if (!lifetime.signal.aborted) await stopRelay(performance.now() + cutoffBudgetMs);
+        if (!closing && !lifetime.signal.aborted) await stopRelay(performance.now() + cutoffBudgetMs);
       } finally { probing = false; }
     }, probeIntervalMs);
     timer.unref?.();
@@ -163,7 +166,11 @@ export async function startBoardCallGroup(env = process.env, {
       },
       get blocksPrivateRound() { return !available() && !stopped; },
       onUnavailable(handler) { notifying = handler; },
-      close: () => stopRelay(performance.now() + cutoffBudgetMs),
+      close() {
+        closing = true;
+        clearInterval(timer);
+        return stopRelay(performance.now() + cutoffBudgetMs);
+      },
     };
   } catch {
     lifetime.abort();

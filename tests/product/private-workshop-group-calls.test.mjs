@@ -233,8 +233,11 @@ test('a process refused the relay lease cannot start a private round with empty 
 
 test('loss of the relay keeps editing and closes private rounds until the exact stop is confirmed', { timeout: 12_000 }, async t => {
   const instance = randomUUID();
-  const stopRequested = Promise.withResolvers();
+  const firstStopRequested = Promise.withResolvers();
+  const firstStopProof = Promise.withResolvers();
+  const stopEvents = new EventEmitter();
   const stopProof = Promise.withResolvers();
+  const requestedInstances = [];
   let relayReachable = true;
   const groupCallRuntime = await startBoardCallGroup({ MONAPP_BOARD_GROUP_CALLS: '1',
     MONAPP_BOARD_CALLS: '1', MONAPP_SECURE_COOKIES: '1', MONAPP_PUBLIC_ORIGIN: origin }, {
@@ -243,8 +246,13 @@ test('loss of the relay keeps editing and closes private rounds until the exact 
       instance: async () => ({ id: instance, state: 'running' }),
       lease: async id => id === instance && relayReachable,
       stop(id) {
-        stopRequested.resolve(id);
-        return id === instance ? stopProof.promise : false;
+        requestedInstances.push(id);
+        if (requestedInstances.length === 1) {
+          firstStopRequested.resolve(id);
+          return firstStopProof.promise;
+        }
+        stopEvents.emit('retry', id);
+        return stopProof.promise;
       },
     },
     createControl: ({ instanceSignal }) => ({
@@ -265,7 +273,7 @@ test('loss of the relay keeps editing and closes private rounds until the exact 
     host.send({ type: 'call-start' });
     const old = await host.next('call-group-media');
     relayReachable = false;
-    assert.equal(await stopRequested.promise, instance);
+    assert.equal(await firstStopRequested.promise, instance);
     await host.next('call-ended', frame => frame.callId === old.callId);
 
     const oldTicket = new URLSearchParams({ access_token: old.token, join_request: 'YWJjZA==' });
@@ -286,14 +294,28 @@ test('loss of the relay keeps editing and closes private rounds until the exact 
     assert.equal(rejected.status, 503);
     assert.equal(rejected.data.code, 'call_cutoff_unconfirmed');
     assert.equal((await f.call(privateRound, { actor: f.owner })).data.round, null);
+    assert.equal((await f.workshop(f.owner, startRound)).status, 503);
     const since = host.frames.length;
     host.send({ type: 'call-start' });
     assert.equal((await host.next('call-error', () => true, since)).code, 'call_unavailable');
 
+    const retry = once(stopEvents, 'retry', { signal: AbortSignal.timeout(3_000) });
+    firstStopProof.resolve(false);
+    assert.deepEqual(await retry, [instance], 'The running application retries the stop of the same relay.');
+    assert.deepEqual(requestedInstances, [instance, instance]);
+    assert.equal(groupCallRuntime.blocksPrivateRound, true);
+    assert.equal((await f.call(privateRound, { actor: f.owner, body: startRound })).status, 503);
     stopProof.resolve(true);
-    assert.equal(await groupCallRuntime.close(), true);
     assert.equal((await f.call(privateRound, { actor: f.owner, body: startRound })).status, 200);
-  } finally { stopProof.resolve(false); }
+    assert.equal((await f.workshop(f.owner)).data.round, null);
+    assert.equal((await f.workshop(f.owner, startRound)).status, 200);
+    assert.equal((await f.workshop(f.owner)).data.round.initiatorId, f.owner.id);
+    assert.deepEqual(requestedInstances, [instance, instance]);
+    assert.equal(groupCallRuntime.adapter.groupRelay.available(), false);
+  } finally {
+    firstStopProof.resolve(false);
+    stopProof.resolve(false);
+  }
 });
 
 test('a concurrent relay fence still blocks a private round after its room cutoff completes', { timeout: 12_000 }, async t => {

@@ -368,6 +368,7 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
     privateTransitions.set(boardId, transition);
     if (call) end(call);
     const cutoff = generationCutoffs.get(boardId);
+    if (cutoff?.stopStarted && !cutoff.attempt) void reconcileGroupCutoff(cutoff);
     if (cutoff?.attempt) transition.cutoff = cutoff;
     else if (cutoff) settlePrivateTransition(transition, false);
     else queueMicrotask(() => settlePrivateTransition(transition, !closed));
