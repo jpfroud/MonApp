@@ -1,15 +1,17 @@
 import { canBePrototypeHotspot } from '../server/prototype-targets.mjs';
+import { normalizePrototypeLabel, prototypeCheckboxLabel } from '../server/validation.mjs';
 import type { BoardObject } from './model';
 
-export interface PrototypeHotspot {
+type PrototypeAction = { kind: 'link'; targetId: string } | { kind: 'checkbox' };
+
+export type PrototypeInteraction = PrototypeAction & {
   id: string;
-  targetId: string;
   label: string;
   left: number;
   top: number;
   width: number;
   height: number;
-}
+};
 
 type Box = { left: number; top: number; right: number; bottom: number };
 type Screen = { frame: BoardObject; box: Box; area: number };
@@ -46,8 +48,7 @@ function percent(value: number, origin: number, size: number) {
 }
 
 function compactLabel(value: string) {
-  const cleaned = value.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, ' ').replace(/\s+/gu, ' ').trim();
-  return Array.from(cleaned).slice(0, labelLimit).join('');
+  return Array.from(normalizePrototypeLabel(value)).slice(0, labelLimit).join('');
 }
 
 function hotspotLabel(object: BoardObject, target: BoardObject) {
@@ -59,7 +60,7 @@ export function prototypeFrames(objects: readonly BoardObject[]): BoardObject[] 
   return objects.filter(object => screenBounds(object));
 }
 
-export function prototypeHotspots(objects: readonly BoardObject[], frameId: string): PrototypeHotspot[] {
+export function prototypeInteractions(objects: readonly BoardObject[], frameId: string): PrototypeInteraction[] {
   const screens = new Map<string, Screen>();
   for (const object of objects) {
     const screen = screenBounds(object);
@@ -70,15 +71,26 @@ export function prototypeHotspots(objects: readonly BoardObject[], frameId: stri
   const { frame, box: view, area } = screen;
   const smaller = [...screens.values()].filter(other => overlaps(other.box, view)
     && (other.area < area || (other.area === area && other.frame.id < frameId)));
-  const hotspots: PrototypeHotspot[] = [];
+  const interactions: PrototypeInteraction[] = [];
   const layers = new Map<string, number>();
   for (const object of objects) {
-    if (object.prototypeTargetId == null || layers.has(object.id) || !canBePrototypeHotspot(object)
-      || (object.opacity !== undefined && (!Number.isFinite(object.opacity) || object.opacity <= 0))
-      || (object.type === 'text' && !object.text?.trim())) continue;
-    const target = screens.get(object.prototypeTargetId)?.frame;
+    if (layers.has(object.id) || (object.opacity !== undefined && (!Number.isFinite(object.opacity) || object.opacity <= 0))) continue;
+    let action: PrototypeAction;
+    let label: string;
+    if (Object.hasOwn(object, 'prototypeControl')) {
+      const checkboxLabel = prototypeCheckboxLabel(object);
+      if (!checkboxLabel) continue;
+      action = { kind: 'checkbox' };
+      label = checkboxLabel;
+    } else {
+      if (object.prototypeTargetId == null || !canBePrototypeHotspot(object) || (object.type === 'text' && !object.text?.trim())) continue;
+      const target = screens.get(object.prototypeTargetId)?.frame;
+      if (!target) continue;
+      action = { kind: 'link', targetId: target.id };
+      label = hotspotLabel(object, target);
+    }
     const box = bounds(object);
-    if (!target || !box) continue;
+    if (!box) continue;
     if (object.frameParentId != null) {
       if (object.frameParentId !== frameId || !overlaps(view, box)) continue;
     } else if (!contains(view, box) || smaller.some(other => contains(other.box, box))) continue;
@@ -88,9 +100,9 @@ export function prototypeHotspots(objects: readonly BoardObject[], frameId: stri
     const width = percent(Math.min(box.right, view.right), frame.x, frame.w) - left;
     const height = percent(Math.min(box.bottom, view.bottom), frame.y, frame.h) - top;
     if (width <= 0 || height <= 0) continue;
-    hotspots.push({ id: object.id, targetId: target.id, label: hotspotLabel(object, target), left, top, width, height });
+    interactions.push({ ...action, id: object.id, label, left, top, width, height });
     layers.set(object.id, object.layer ?? 0);
-    if (hotspots.length === hotspotLimit) break;
+    if (interactions.length === hotspotLimit) break;
   }
-  return hotspots.sort((first, second) => (layers.get(first.id) ?? 0) - (layers.get(second.id) ?? 0));
+  return interactions.sort((first, second) => (layers.get(first.id) ?? 0) - (layers.get(second.id) ?? 0));
 }

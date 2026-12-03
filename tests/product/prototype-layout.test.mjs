@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { boardObjectInput, operationInput } from '../../server/validation.mjs';
 import { copyObjects, detachExternalLinks, readSelection } from '../../src/clipboard.ts';
-import { prototypeFrames, prototypeHotspots } from '../../src/prototype-layout.ts';
+import { prototypeFrames, prototypeInteractions } from '../../src/prototype-layout.ts';
 
 const first = { id: 'accueil', type: 'frame', x: 0, y: 0, w: 200, h: 100, text: 'Accueil' };
 const nested = { id: 'detail', type: 'frame', x: 30, y: 10, w: 100, h: 50, frameParentId: first.id, text: 'Détail' };
@@ -33,7 +33,7 @@ test('prototype lists renderable screens in board order, including nested screen
   const empty = { ...first, id: 'empty', h: 0 };
   const invalid = { ...first, id: 'overflow', x: Number.MAX_VALUE, w: Number.MAX_VALUE };
   assert.deepEqual(prototypeFrames([last, empty, hotspot, nested, invalid, first]).map(frame => frame.id), [last.id, nested.id, first.id]);
-  assert.deepEqual(prototypeHotspots([empty, invalid, hotspot], empty.id), []);
+  assert.deepEqual(prototypeInteractions([empty, invalid, hotspot], empty.id), []);
 });
 
 test('declared frame owns cross-boundary interaction and clips it to screen percentages', () => {
@@ -42,9 +42,9 @@ test('declared frame owns cross-boundary interaction and clips it to screen perc
   const tangent = { ...clipped, id: 'tangent', x: 130 };
   const invalidParent = { ...hotspot, id: 'wrong-parent', frameParentId: 'missing' };
   const board = [first, nested, last, clipped, outside, tangent, invalidParent];
-  assert.deepEqual(prototypeHotspots(board, first.id), []);
-  assert.deepEqual(prototypeHotspots(board, nested.id), [
-    { id: clipped.id, targetId: last.id, label: 'Continuer', left: 0, top: 20, width: 20, height: 80 },
+  assert.deepEqual(prototypeInteractions(board, first.id), []);
+  assert.deepEqual(prototypeInteractions(board, nested.id), [
+    { kind: 'link', id: clipped.id, targetId: last.id, label: 'Continuer', left: 0, top: 20, width: 20, height: 80 },
   ]);
 });
 
@@ -53,10 +53,10 @@ test('legacy interaction is assigned only to the smallest fully containing scree
   const partial = { ...hotspot, id: 'partial', x: 190, frameParentId: null };
   const placed = { ...hotspot, id: 'explicit', frameParentId: first.id };
   const board = [nested, first, last, hotspot, tied, partial, placed];
-  assert.deepEqual(prototypeHotspots(board, first.id).map(item => item.id), [placed.id]);
-  assert.deepEqual(prototypeHotspots(board, tied.id).map(item => item.id), [hotspot.id]);
-  assert.deepEqual(prototypeHotspots(board.slice().reverse(), tied.id).map(item => item.id), [hotspot.id]);
-  assert.deepEqual(prototypeHotspots(board, nested.id), []);
+  assert.deepEqual(prototypeInteractions(board, first.id).map(item => item.id), [placed.id]);
+  assert.deepEqual(prototypeInteractions(board, tied.id).map(item => item.id), [hotspot.id]);
+  assert.deepEqual(prototypeInteractions(board.slice().reverse(), tied.id).map(item => item.id), [hotspot.id]);
+  assert.deepEqual(prototypeInteractions(board, nested.id), []);
 });
 
 test('hotspots use bounded literal names and skip unavailable targets or blank footprints', () => {
@@ -70,7 +70,7 @@ test('hotspots use bounded literal names and skip unavailable targets or blank f
   const invisible = { ...literal, id: 'hidden-source', opacity: 0 };
   const emptyText = { ...literal, id: 'empty-text', type: 'text', text: '   ' };
   const pen = { ...literal, id: 'pen', type: 'pen' };
-  const labels = prototypeHotspots([first, last, missing, literal, zero, document, noGeometry, pen, invisible, long, emptyText, ordinaryLink], first.id);
+  const labels = prototypeInteractions([first, last, missing, literal, zero, document, noGeometry, pen, invisible, long, emptyText, ordinaryLink], first.id);
   assert.deepEqual(labels.map(({ id, label }) => [id, label]), [
     [literal.id, '<b>Suite</b> étape'], [document.id, 'Ouvrir Destination'], [long.id, '😀'.repeat(120)],
   ]);
@@ -79,7 +79,7 @@ test('hotspots use bounded literal names and skip unavailable targets or blank f
 test('hotspot cap keeps the first one hundred valid links in board order', () => {
   const links = Array.from({ length: 112 }, (_, index) => ({ ...hotspot, id: `link-${index}`, frameParentId: first.id }));
   const invalid = { ...hotspot, id: 'invalid', prototypeTargetId: 'missing' };
-  const actual = prototypeHotspots([first, invalid, last, ...links], first.id);
+  const actual = prototypeInteractions([first, invalid, last, ...links], first.id);
   assert.deepEqual(actual.map(({ id }) => id), links.slice(0, 100).map(({ id }) => id));
 });
 
@@ -87,7 +87,24 @@ test('overlapping hotspots match the canvas layer order while ties keep board or
   const top = { ...hotspot, id: 'top', frameParentId: first.id, layer: 5 };
   const low = { ...top, id: 'low', layer: -5 };
   const tied = { ...top, id: 'top-tied' };
-  assert.deepEqual(prototypeHotspots([first, top, last, low, tied], first.id).map(({ id }) => id), ['low', 'top', 'top-tied']);
+  assert.deepEqual(prototypeInteractions([first, top, last, low, tied], first.id).map(({ id }) => id), ['low', 'top', 'top-tied']);
+});
+
+test('checkboxes and navigation share screen clipping, visibility, layer order and the cap', () => {
+  const check = { id: 'check', type: 'rect', text: 'Confirmer <le choix>', prototypeControl: 'checkbox',
+    x: 20, y: 20, w: 30, h: 60, frameParentId: nested.id, layer: 5 };
+  const link = { ...hotspot, frameParentId: nested.id };
+  const hidden = { ...check, id: 'hidden', opacity: 0 };
+  const invalid = { ...check, id: 'invalid', shape: 'diamond', prototypeTargetId: last.id };
+  const clipped = [first, nested, last, check, link, hidden, invalid];
+  assert.deepEqual(prototypeInteractions(clipped, nested.id), [
+    { kind: 'link', id: link.id, targetId: last.id, label: 'Continuer', left: 10, top: 20, width: 20, height: 20 },
+    { kind: 'checkbox', id: check.id, label: check.text, left: 0, top: 20, width: 20, height: 80 },
+  ]);
+  assert.deepEqual(prototypeInteractions(clipped, first.id), []);
+  const batch = Array.from({ length: 105 }, (_, index) => ({ ...(index % 2 ? link : check), id: `interaction-${index}`, layer: 0 }));
+  assert.deepEqual(prototypeInteractions([first, nested, last, hidden, invalid, ...batch], nested.id)
+    .map(({ id }) => id), batch.slice(0, 100).map(({ id }) => id));
 });
 
 test('clipboard creates destination before link and remaps independent two-way prototype interactions', () => {

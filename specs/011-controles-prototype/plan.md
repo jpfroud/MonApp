@@ -72,7 +72,7 @@ Les exigences et les cas A01–A08 rendent la tranche vérifiable. Les droits, l
 Après écriture des tests, exécuter les contrôles ci-dessous avec Node 24. Activer `MONAPP_ALL_BROWSERS=1` dans le processus Playwright pour inclure Firefox et WebKit. Rejouer les tests des versions et des cadres concernés par la surface effectivement modifiée. Les recettes A02 et A06 doivent observer un changement que l’ancienne implémentation ne sait pas satisfaire. Construire ensuite l’image du candidat et figer les reçus de la matrice.
 
 ```text
-node --test tests/product/prototype-layout.test.mjs tests/product/prototype-runtime.test.mjs
+node --test tests/product/prototype-layout.test.mjs tests/product/prototype-runtime.test.mjs tests/product/wireframe-components.test.mjs
 pnpm build
 pnpm exec playwright test tests/browser/prototype.spec.mjs tests/browser/wireframe-components.spec.mjs
 ```

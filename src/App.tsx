@@ -2116,6 +2116,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setDialog(current => current === 'synced-marker' || current === 'synced-navigation' ? null : current);
   }, []);
   const [prototypeStart, setPrototypeStart] = useState(linkedPrototypeId ?? undefined);
+  const [prototypeScene, setPrototypeScene] = useState<{ epoch: number; incarnations: ReadonlyMap<string, number> }>(
+    () => ({ epoch: 0, incarnations: new Map() }));
+  const prototypeReading = useRef(false);
+  useLayoutEffect(() => {
+    prototypeReading.current = dialog === 'prototype';
+    if (!prototypeReading.current) {
+      setPrototypeScene(current => current.incarnations.size ? { ...current, incarnations: new Map() } : current);
+    }
+    return () => { prototypeReading.current = false; };
+  }, [dialog]);
   const viewedPrototypeLink = useRef(linkedPrototypeId);
   useEffect(() => {
     const previous = viewedPrototypeLink.current;
@@ -3264,6 +3274,17 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           }
           if (operation.kind !== 'update') {
             const objectId = operationObjectId(operation);
+            const createsCheckbox = operation.kind === 'create' && operation.object.prototypeControl === 'checkbox';
+            const removesCheckbox = operation.kind === 'delete' && state.objects.get(objectId)?.prototypeControl === 'checkbox';
+            if (prototypeReading.current && (createsCheckbox || removesCheckbox)) {
+              setPrototypeScene(current => {
+                if (!createsCheckbox && !current.incarnations.has(objectId)) return current;
+                const incarnations = new Map(current.incarnations);
+                if (createsCheckbox) incarnations.set(objectId, revision);
+                else incarnations.delete(objectId);
+                return { ...current, incarnations };
+              });
+            }
             if (activeDiagram.current?.frameId === objectId) closeDiagram();
             if (documentEditIdentity.current?.id === objectId) documentEditIdentity.current = { id: objectId, incarnation: {} };
             retireSyncedObject(objectId);
@@ -3364,6 +3385,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             receivedSnapshot = true;
             state.sent.clear();
             if (data.revision !== state.revision || data.objects.length !== state.objects.size) {
+              if (prototypeReading.current) {
+                setPrototypeScene(current => ({ epoch: current.epoch + 1, incarnations: new Map() }));
+              }
               state.objects = objectIndex(data.objects);
               invalidateProjection(state);
               state.revision = data.revision;
@@ -6238,7 +6262,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }
 
   const canLinkPrototypeOnCanvas = Boolean(prototypeEditingConnection()
-    && selected && !selectedSyncedCopy && canBePrototypeHotspot(selected)
+    && selected && !selectedSyncedCopy && !selected.prototypeControl && canBePrototypeHotspot(selected)
     && !selected.locked && sync.objects.get(selected.id) === selected && !sync.pendingByObject.has(selected.id)
     && presentationFrames.some(frame => sync.objects.get(frame.id) === frame && !sync.pendingByObject.has(frame.id)));
 
@@ -6922,7 +6946,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             addMirror: () => placeCardMirror(selected), openSource: selectedSource ? () => selectAndCenter(selectedSource.id) : undefined } : undefined}
           frameParent={selected && presentationFrames.length > 0 ? <FrameParentControl key={selected.id} object={selected} objects={objects} frames={presentationFrames}
             editable={canEdit && !selected.locked} update={frameParentId => updateObject({ frameParentId })}/> : null}
-          prototypeTarget={selected && !selectedSyncedCopy && canBePrototypeHotspot(selected) && (presentationFrames.length > 0 || selected.prototypeTargetId) ? <PrototypeTargetControl
+          prototypeTarget={selected && !selectedSyncedCopy && !selected.prototypeControl && canBePrototypeHotspot(selected) && (presentationFrames.length > 0 || selected.prototypeTargetId) ? <PrototypeTargetControl
             object={selected} frames={presentationFrames} editable={canEdit && !selected.locked}
             update={prototypeTargetId => updateObject({ prototypeTargetId })}
             startCanvasLink={canLinkPrototypeOnCanvas ? startPrototypeLink : undefined}
@@ -7045,7 +7069,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         : <p className="muted" role={attachmentsLoadError ? 'alert' : 'status'}>{attachmentsLoadError ? 'Les fichiers n’ont pas pu être chargés.' : 'Chargement des fichiers…'}</p>}
     </Dialog>}
     {dialog === 'prototype' && !loggingOut && <Dialog title="Prototype du tableau" icon="play" wide restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
-      {contentReady && PrototypePlayer ? <PrototypePlayer key={prototypeStart ?? ''} objects={objects} initialFrameId={prototypeStart}
+      {contentReady && PrototypePlayer ? <PrototypePlayer key={`${prototypeStart ?? ''}:${prototypeScene.epoch}`}
+        objects={objects} initialFrameId={prototypeStart} incarnations={prototypeScene.incarnations}
         renderPage={canvasModule.renderBoardPage} close={() => setDialog(null)} onShare={async frameId => {
           const url = boardLink(board.id);
           url.hash = new URLSearchParams({ prototype: frameId }).toString();

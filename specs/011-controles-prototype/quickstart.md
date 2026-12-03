@@ -5,7 +5,7 @@
 Travailler sur une base et des comptes synthétiques. Installer les dépendances épinglées du tableau et utiliser Node 24. Fixer un port local distinct avec `MONAPP_TEST_PORT` lorsque plusieurs recettes tournent sur le même poste. Les commandes ci-dessous sont celles à lancer avec le candidat implémenté.
 
 ```text
-node --test tests/product/prototype-layout.test.mjs tests/product/prototype-runtime.test.mjs
+node --test tests/product/prototype-layout.test.mjs tests/product/prototype-runtime.test.mjs tests/product/wireframe-components.test.mjs
 pnpm build
 pnpm exec playwright test tests/browser/prototype.spec.mjs tests/browser/wireframe-components.spec.mjs
 ```
