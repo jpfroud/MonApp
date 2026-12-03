@@ -26,6 +26,8 @@ Les options du tableau présentent l’historique, la navigation et la palette d
 
 L’utilisateur peut créer une note et la mettre en forme depuis la sélection, atteindre les autres familles d’objets depuis les outils de création, retrouver un objet puis revenir au cadrage de travail. Le partage explique le rôle accordé par chaque action, y compris le lien destiné aux personnes qui ont déjà accès. Le rôle du visiteur reste visible quand l’interface se resserre. Depuis la bibliothèque, l’utilisateur retrouve son tableau récent et ses actions de gestion selon ses droits.
 
+Le bouton **Ajouter** rassemble les outils Carte, Grille, Document et Composants de maquette. La bibliothèque propose **Importer** pour choisir le format d’entrée du fichier, avec retour du focus au bouton après annulation. Le partage donne un rôle propre à chaque octroi par e-mail ou lien d’invitation, avec les accès spécialisés dans **Options avancées**.
+
 La recette de prise en main part d’un compte neuf, aux largeurs 1280 et 390 pixels. Elle enchaîne création du tableau, navigation, création, déplacement, mise en forme, recherche et partage. Une seconde session vérifie l’accès et le rôle accordés. La recette relève les détours nécessaires pour trouver une action, l’ordre du focus et les effets visibles des gestes pendant les animations. [Navigation et barres d’outils Miro](https://help.miro.com/hc/en-us/articles/360017730553-Toolbars) · [Prise en main Mural](https://support.mural.co/s/article/how-to-use-mural-your-quickstart-guide)
 
 ### Retrouver et partager un objet
