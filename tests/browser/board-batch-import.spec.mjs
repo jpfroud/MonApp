@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { cyclicDrawioFixture, groupedBatchDrawioFixture } from './fixtures/drawio.mjs';
 import { visioFixture, visioFixtureText, visioFixtureTitles, visioJpegFixture, visioPngFixture } from './fixtures/visio.mjs';
 import { registerByApi } from './support.mjs';
 
@@ -109,7 +110,7 @@ test('Visio keeps one conversion active when switching from an individual import
     await choice(individual, 'Annuler').click();
     await expect(individual).toHaveCount(0);
     await choice(page, title).click();
-    await batch.getByLabel('Fichiers PDF, Visio et Mermaid', { exact: true }).setInputFiles(file('lot.vsdx', false));
+    await batch.getByLabel('Fichiers PDF, Visio, Mermaid et Draw.io', { exact: true }).setInputFiles(file('lot.vsdx', false));
     const row = batch.getByRole('listitem').filter({ hasText: 'lot.vsdx' });
     await expect(row.getByRole('status')).toHaveText('Préparation du fichier…');
     await page.waitForFunction(() => window.visioConversionProbe.filesRead.includes('lot.vsdx'));
@@ -143,7 +144,7 @@ test('an authenticated PDF and Visio batch lands in one selected space and recov
     await choice(page, space.name).click();
     await choice(page, title).click();
     const dialog = page.getByRole('dialog', { name: title, exact: true });
-    const fileInput = dialog.getByLabel('Fichiers PDF, Visio et Mermaid', { exact: true });
+    const fileInput = dialog.getByLabel('Fichiers PDF, Visio, Mermaid et Draw.io', { exact: true });
     const list = dialog.getByRole('list', { name: 'Fichiers à importer', exact: true });
     const submit = choice(dialog, 'Importer les tableaux');
     await expect(dialog.getByText(space.name, { exact: false })).toBeVisible();
@@ -281,7 +282,7 @@ async function jpegBatchRoundTrip(page, progressive) {
   await page.goto('/');
   await choice(page, title).click();
   const dialog = page.getByRole('dialog', { name: title, exact: true });
-  const input = dialog.getByLabel('Fichiers PDF, Visio et Mermaid', { exact: true });
+  const input = dialog.getByLabel('Fichiers PDF, Visio, Mermaid et Draw.io', { exact: true });
   const valid = 'photo-embarquee.vsdx';
   const invalid = progressive ? 'photo-scan-incoherent.vsdx' : 'photo-tronquee.vsdx';
   const submit = choice(dialog, 'Importer les tableaux');
@@ -337,7 +338,7 @@ test('abandoning an uncertain batch holds the original import ID until the serve
   await page.goto('/');
   const opener = choice(page, title);
   const dialog = page.getByRole('dialog', { name: title, exact: true });
-  const files = dialog.getByLabel('Fichiers PDF, Visio et Mermaid', { exact: true });
+  const files = dialog.getByLabel('Fichiers PDF, Visio, Mermaid et Draw.io', { exact: true });
 
   // A temporary POST failure leaves the outcome uncertain without creating a small, immediate import.
   // The second DELETE goes to the real API. The server test uses a reservation with staged rows.
@@ -420,19 +421,34 @@ test('abandoning an uncertain batch holds the original import ID until the serve
   await expect(page.locator('.board-card').getByText('dessin-en-attente', { exact: true })).toHaveCount(0);
 });
 
-test('a mixed Visio and Mermaid batch preserves previews, native graphs, access and receipt order', async ({ page, browser, baseURL }) => {
+test('a mixed Visio, Mermaid and Draw.io batch preserves previews, native graphs, access and receipt order', async ({ page, browser, baseURL }) => {
   const readerContext = await browser.newContext({ baseURL });
   const outsideContext = await browser.newContext({ baseURL });
   try {
     const [reader, outsider] = await Promise.all([readerContext.newPage(), outsideContext.newPage()]);
-    await Promise.all([registerByApi(page, 'Lou Lot Mermaid'), registerByApi(reader, 'Ari Lecture'), registerByApi(outsider, 'Mina Autre compte')]);
+    await Promise.all([registerByApi(page, 'Lou Lot Diagrammes'), registerByApi(reader, 'Ari Lecture'), registerByApi(outsider, 'Mina Autre compte')]);
     const { organization: tenant, space, owner } = await organization(page, reader);
+    await page.addInitScript(() => {
+      const read = File.prototype.arrayBuffer;
+      window.drawioBatchReads = [];
+      window.drawioBatchPreviews = new Map();
+      const objectUrl = URL.createObjectURL;
+      URL.createObjectURL = function (blob) {
+        const url = Reflect.apply(objectUrl, this, [blob]);
+        if (blob?.type.startsWith('image/svg+xml')) window.drawioBatchPreviews.set(url, blob);
+        return url;
+      };
+      File.prototype.arrayBuffer = function (...args) {
+        if (/\.drawio$/iu.test(this.name)) window.drawioBatchReads.push(this.name);
+        return Reflect.apply(read, this, args);
+      };
+    });
     await page.goto('/');
     await page.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption(tenant.id);
     await choice(page, space.name).click();
     await choice(page, title).click();
     const dialog = page.getByRole('dialog', { name: title, exact: true });
-    const files = dialog.getByLabel('Fichiers PDF, Visio et Mermaid', { exact: true });
+    const files = dialog.getByLabel('Fichiers PDF, Visio, Mermaid et Draw.io', { exact: true });
     const list = dialog.getByRole('list', { name: 'Fichiers à importer', exact: true });
     const submit = choice(dialog, 'Importer les tableaux');
     let writes = 0;
@@ -448,24 +464,41 @@ test('a mixed Visio and Mermaid batch preserves previews, native graphs, access 
     const flow = file('liaisons.mermaid', 'flowchart LR\nA[Départ] --> B[Arrivée]');
     const syntax = file('branches-incohérentes.mermaid', 'mindmap\nRacine\nAutre');
     const encoding = file('octets-illisibles.mmd', [0xc3, 0x28]);
-    await files.setInputFiles([visio, tree, flow, syntax, encoding]);
-    await expect(list.getByRole('listitem')).toHaveCount(5);
+    const grouped = file('groupes.DRAWIO', groupedBatchDrawioFixture);
+    const cyclic = file('cycle.drawio', cyclicDrawioFixture);
+    const oversized = file('volumineux.drawio', Buffer.alloc(2 * 1024 ** 2 + 1, 32));
+    await files.setInputFiles([visio, tree, flow, grouped, syntax, encoding, cyclic, oversized]);
+    await expect(list.getByRole('listitem')).toHaveCount(8);
     const row = name => list.getByRole('listitem').filter({ hasText: name });
-    for (const [source, summary] of [[visio, '2 pages'], [tree, '3 nœuds, 2 branches'], [flow, '2 formes, 1 lien']]) {
+    for (const [source, summary] of [[visio, '2 pages'], [tree, '3 nœuds, 2 branches'], [flow, '2 formes, 1 lien'], [grouped, '2 pages']]) {
       await expect(row(source.name).getByText(summary, { exact: true })).toBeVisible();
       const image = row(source.name).getByRole('img', { name: `Aperçu de ${source.name}`, exact: true });
       await expect.poll(() => image.evaluate(node => node.complete && node.naturalWidth > 0)).toBe(true);
     }
+    const groupedPreview = row(grouped.name).getByRole('img', { name: `Aperçu de ${grouped.name}`, exact: true });
+    const svg = await groupedPreview.evaluate(node => window.drawioBatchPreviews.get(node.src).text());
+    expect(svg).toContain('Circuit groupé');
+    expect(svg).not.toContain('Annexe Draw.io');
+    expect(svg).not.toContain('Objet de la seconde page');
     await expect(row(syntax.name).getByRole('alert')).toHaveText(/Ligne 3 — .*racine/u);
     await expect(row(encoding.name).getByRole('alert')).toContainText('UTF-8');
     await expect(row(syntax.name).getByRole('img')).toHaveCount(0);
     await expect(row(encoding.name).getByRole('img')).toHaveCount(0);
+    await expect(row(cyclic.name).getByRole('alert')).toContainText('contient un cycle');
+    await expect(row(oversized.name).getByRole('alert')).toContainText('2 Mio');
+    await expect(row(cyclic.name).getByRole('img')).toHaveCount(0);
+    await expect(row(oversized.name).getByRole('img')).toHaveCount(0);
+    expect(await page.evaluate(() => window.drawioBatchReads)).toEqual([grouped.name, cyclic.name]);
     await expect(submit).toBeDisabled();
     expect(writes).toBe(0);
     expect((await json(await reader.request.get('/api/boards'))).boards).toEqual([]);
     await choice(row(syntax.name), `Retirer ${syntax.name}`).click();
     await expect(submit).toBeDisabled();
     await choice(row(encoding.name), `Retirer ${encoding.name}`).click();
+    await expect(submit).toBeDisabled();
+    await choice(row(cyclic.name), `Retirer ${cyclic.name}`).click();
+    await expect(submit).toBeDisabled();
+    await choice(row(oversized.name), `Retirer ${oversized.name}`).click();
     await expect(submit).toBeEnabled();
 
     await page.evaluate(path => {
@@ -483,8 +516,8 @@ test('a mixed Visio and Mermaid batch preserves previews, native graphs, access 
     await submit.click();
     await expect(dialog.getByText('La confirmation n’a pas été reçue. Réessayez le même import.', { exact: true })).toBeVisible();
     await choice(dialog, 'Réessayer l’import').click();
-    await expect(dialog.getByRole('status')).toHaveText('3 tableaux importés.');
-    const names = ['dessin', 'Équipe', 'liaisons'];
+    await expect(dialog.getByRole('status')).toHaveText('4 tableaux importés.');
+    const names = ['dessin', 'Équipe', 'liaisons', 'groupes'];
     await expect(dialog.getByRole('list', { name: 'Tableaux importés', exact: true }).getByRole('listitem')).toHaveText(names);
     const [first, retry] = await page.evaluate(() => window.mermaidBatch);
     expect(first).toMatchObject({ account: owner.id, status: 201, body: { spaceId: space.id } });
@@ -506,6 +539,28 @@ test('a mixed Visio and Mermaid batch preserves previews, native graphs, access 
     ]);
     const [from, to, connector] = scenes[2].objects;
     expect(connector).toMatchObject({ type: 'connector', fromId: from.id, toId: to.id });
+    const drawing = scenes[3].objects;
+    const frames = drawing.filter(object => object.type === 'frame');
+    const [frame, annexFrame] = frames;
+    const find = text => drawing.find(object => object.text === text);
+    const [a, b, c, d, e] = ['Forme A', 'Forme B', 'Forme C', 'Forme D', 'Forme E'].map(find);
+    const inside = find('Lien interne');
+    const across = find('Lien entre groupes');
+    expect(frames.map(object => object.text)).toEqual(['Circuit groupé', 'Annexe Draw.io']);
+    const appendix = find('Objet de la seconde page');
+    expect(appendix).toMatchObject({ frameParentId: annexFrame.id });
+    const firstPageObjects = drawing.filter(object => object.type !== 'frame' && object.id !== appendix.id);
+    expect(firstPageObjects).toHaveLength(7);
+    expect(firstPageObjects.every(object => object.frameParentId === frame.id)).toBe(true);
+    expect(a.groupId).toEqual(expect.any(String));
+    expect([b.groupId, c.groupId, inside.groupId]).toEqual([a.groupId, a.groupId, a.groupId]);
+    expect(d.groupId).toEqual(expect.any(String));
+    expect(d.groupId).not.toEqual(a.groupId);
+    expect(e.groupId).toBe(d.groupId);
+    expect([b.x - a.x, b.y - a.y]).toEqual([60, 34]);
+    expect(inside).toMatchObject({ type: 'connector', fromId: a.id, toId: b.id });
+    expect(across).toMatchObject({ type: 'connector', fromId: a.id, toId: d.id });
+    expect(across.groupId).toBeUndefined();
     expect(external).toEqual([]);
   } finally { await Promise.all([readerContext.close(), outsideContext.close()]); }
 });

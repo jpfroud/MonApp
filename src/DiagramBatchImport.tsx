@@ -23,7 +23,7 @@ const sceneLimit = 6 * 1024 * 1024;
 const requestLimit = 12 * 1024 * 1024;
 const objectLimit = 10_000;
 const nameLimit = 120;
-const extensions = /\.(pdf|vsdx|mmd|mermaid)$/iu;
+const extensions = /\.(pdf|vsdx|mmd|mermaid|drawio)$/iu;
 const encoder = new TextEncoder();
 
 function fileMessage(error: unknown) {
@@ -32,6 +32,15 @@ function fileMessage(error: unknown) {
 
 function pageSummary(count: number) {
   return `${count} ${count === 1 ? 'page' : 'pages'}`;
+}
+
+function firstPagePreview(
+  { objects, titles, omitted, approximated }: Omit<ImportedFile, 'summary' | 'preview'> & { titles: string[] },
+  renderBoardSvg: (objects: BoardObject[]) => Blob,
+): ImportedFile {
+  const first = objects.find(object => object.type === 'frame');
+  const preview = first && renderBoardSvg(objects.filter(object => object.id === first.id || object.frameParentId === first.id));
+  return { objects, summary: pageSummary(titles.length), preview, omitted, approximated };
 }
 
 async function readFile(file: File, signal: AbortSignal): Promise<ImportedFile> {
@@ -58,7 +67,19 @@ async function readFile(file: File, signal: AbortSignal): Promise<ImportedFile> 
       return { objects, summary: pageSummary(pages.length), preview: objects.find(object => object.type === 'image')?.url, omitted: 0, approximated: 0 };
     } finally { await document.close(); }
   }
-  if (extension !== 'vsdx') throw new Error('Choisissez un fichier PDF, Visio (.vsdx) ou Mermaid (.mmd ou .mermaid).');
+  if (extension === 'drawio') {
+    const [{ drawioImportLimits }, { readDrawioImport }, { renderBoardSvg }] = await Promise.all([
+      import('./drawio-xml'), import('./drawio-scene'), import('./board-svg'),
+    ]);
+    signal.throwIfAborted();
+    if (!file.size || file.size > drawioImportLimits.fileBytes) throw new Error('Sélectionnez un fichier .drawio non vide de 2 Mio maximum.');
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    signal.throwIfAborted();
+    const scene = await readDrawioImport(bytes, signal);
+    signal.throwIfAborted();
+    return firstPagePreview(scene, renderBoardSvg);
+  }
+  if (extension !== 'vsdx') throw new Error('Choisissez un fichier PDF, Visio (.vsdx), Mermaid (.mmd ou .mermaid) ou Draw.io (.drawio).');
   const [{ officePackageLimits }, { readVisioImport }, { renderBoardSvg }] = await Promise.all([
     import('./pptx-package'), import('./visio-scene'), import('./board-svg'),
   ]);
@@ -66,11 +87,9 @@ async function readFile(file: File, signal: AbortSignal): Promise<ImportedFile> 
   if (!file.size || file.size > officePackageLimits.archiveBytes) throw new Error('Choisissez un fichier .vsdx non vide de 32 Mio maximum.');
   const bytes = new Uint8Array(await file.arrayBuffer());
   signal.throwIfAborted();
-  const { objects, titles, omitted, approximated } = await readVisioImport(bytes, signal, sceneLimit);
+  const scene = await readVisioImport(bytes, signal, sceneLimit);
   signal.throwIfAborted();
-  const first = objects.find(object => object.type === 'frame');
-  const preview = first && renderBoardSvg(objects.filter(object => object.id === first.id || object.frameParentId === first.id));
-  return { objects, summary: pageSummary(titles.length), preview, omitted, approximated };
+  return firstPagePreview(scene, renderBoardSvg);
 }
 
 function requestStatus(error: unknown) {
@@ -271,8 +290,8 @@ export default function DiagramBatchImport({ destination, close, cancelRef, setI
 
   return <form className="stack-form diagram-batch-import" onSubmit={submit}>
     {destinationInfo}
-    <label>Fichiers PDF, Visio et Mermaid
-      <input type="file" multiple autoFocus aria-describedby={filesHint} accept=".pdf,.vsdx,.mmd,.mermaid,application/pdf,application/vnd.ms-visio.drawing"
+    <label>Fichiers PDF, Visio, Mermaid et Draw.io
+      <input type="file" multiple autoFocus aria-describedby={filesHint} accept=".pdf,.vsdx,.mmd,.mermaid,.drawio,application/pdf,application/vnd.ms-visio.drawing,application/vnd.jgraph.mxfile"
         disabled={preparing || locked} onChange={event => void addFiles(event)}/>
     </label>
     <p id={filesHint} className="field-hint">Choisissez jusqu’à huit fichiers. Chaque fichier crée un tableau.</p>

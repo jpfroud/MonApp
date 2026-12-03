@@ -1,10 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import { deflateRawSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
+import { drawioPage as xmlPage, groupedDrawioFixture as groupedFixture, cyclicDrawioFixture } from './fixtures/drawio.mjs';
 import { registerByApi } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
-const xmlPage = cells => '<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>' + cells + '</root></mxGraphModel>';
 const fixture = '<mxfile host="preuve-drawio-original">'
   + '<diagram id="id-page-source" name="Circuit principal">' + xmlPage(
     '<mxCell id="id-rect-source" parent="1" vertex="1" value="Littéral &lt;mon-texte&gt; &amp; réseau &#10;Ligne deux" style="rounded=1;whiteSpace=wrap;">'
@@ -16,38 +16,6 @@ const fixture = '<mxfile host="preuve-drawio-original">'
   + '<diagram id="id-other-source" name="Notes">' + deflateRawSync(Buffer.from(encodeURIComponent(xmlPage(
     '<mxCell id="id-rect-source" parent="1" vertex="1" value="Note décompressée ☀" style="text;html=1;">'
       + '<mxGeometry x="12" y="340" width="200" height="100" as="geometry"/></mxCell>')))).toString('base64') + '</diagram></mxfile>';
-
-const groupedFixture = xmlPage(`
-  <mxCell id="outer" style="group" vertex="1" connectable="0" parent="1">
-    <mxGeometry x="120" y="80" width="270" height="110" as="geometry"/>
-  </mxCell>
-  <mxCell id="inner" style="group" vertex="1" connectable="0" parent="outer">
-    <mxGeometry x="-10" y="30" width="126" height="70" as="geometry"/>
-  </mxCell>
-  <mxCell id="a" value="Forme A" vertex="1" parent="inner">
-    <mxGeometry x="12" y="6" width="40" height="24" as="geometry"/>
-  </mxCell>
-  <mxCell id="b" value="Forme B" style="ellipse;" vertex="1" parent="inner">
-    <mxGeometry x="72" y="40" width="40" height="24" as="geometry"/>
-  </mxCell>
-  <mxCell id="inside" value="Lien interne" edge="1" parent="inner" source="a" target="b">
-    <mxGeometry relative="1" as="geometry"/>
-  </mxCell>
-  <mxCell id="c" value="Forme C" vertex="1" parent="outer">
-    <mxGeometry x="220" y="10" width="40" height="24" as="geometry"/>
-  </mxCell>
-  <mxCell id="simple" style="group" vertex="1" connectable="0" parent="1">
-    <mxGeometry x="400" y="100" width="130" height="55" as="geometry"/>
-  </mxCell>
-  <mxCell id="d" value="Forme D" vertex="1" parent="simple">
-    <mxGeometry x="10" y="10" width="40" height="24" as="geometry"/>
-  </mxCell>
-  <mxCell id="e" value="Forme E" vertex="1" parent="simple">
-    <mxGeometry x="65" y="20" width="40" height="24" as="geometry"/>
-  </mxCell>
-  <mxCell id="across" value="Lien entre groupes" edge="1" parent="1" source="a" target="d">
-    <mxGeometry relative="1" as="geometry"/>
-  </mxCell>`);
 
 async function json(response, status = 200) {
   expect(response.status()).toBe(status);
@@ -154,10 +122,7 @@ test('Draw.io imports groups with native movement, ungrouping and links across g
     const dialog = page.getByRole('dialog', { name: importButton, exact: true });
     const file = dialog.getByLabel('Fichier Draw.io', { exact: true });
     const create = button(dialog, 'Créer le tableau');
-    const cycle = xmlPage(`
-      <mxCell id="left" style="group" vertex="1" parent="right"><mxGeometry width="60" height="24" as="geometry"/></mxCell>
-      <mxCell id="right" style="group" vertex="1" parent="left"><mxGeometry width="60" height="24" as="geometry"/></mxCell>`);
-    await file.setInputFiles({ name: 'cycle.drawio', mimeType: 'application/vnd.jgraph.mxfile', buffer: Buffer.from(cycle) });
+    await file.setInputFiles({ name: 'cycle.drawio', mimeType: 'application/vnd.jgraph.mxfile', buffer: Buffer.from(cyclicDrawioFixture) });
     await expect(dialog.getByRole('alert')).toBeVisible();
     await expect(create).toBeDisabled();
     expect(imports).toHaveLength(0);

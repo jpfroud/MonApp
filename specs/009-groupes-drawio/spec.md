@@ -32,3 +32,26 @@ Huit niveaux est une borne d’import propre à ce lot et réversible. L’aper�
 Le témoin Node reproduit le refus du groupe ordinaire avant correction. Les neuf cas Node passent après correction. Les deux parcours du fichier Playwright passent sur chacun de Chromium, Firefox et WebKit. Ils vérifient les formes et liens, le déplacement collectif, la dissociation, l’édition individuelle et la lecture privée du tableau après rechargement.
 
 La recette locale utilise la dérivée Tableau `ecf89fc`, la correction du focus du nom issue de R6 `9f5e325` et les sources de cet incrément. TypeScript et Vite ont compilé cette dérivée sans SDK d’appels de groupe. Les entrées, les fichiers de l’interface et le serveur ont été vérifiés par empreinte. Les résultats restent attachés à ce build local.
+
+## Import Draw.io en lot
+
+- **FR-006.** Accepter `.drawio`, y compris un suffixe en majuscules, dans le sélecteur du lot de la bibliothèque. Le lecteur individuel prépare les mêmes groupes, formes et liaisons. Une ligne valide affiche le nombre de pages et un aperçu de la première page. La lecture source reste limitée à 2 Mio, 30 pages, 199 cellules graphiques par page et 512 objets, cadres inclus. Les limites du lot restent de huit fichiers, 6 Mio par scène, 12 Mio et 10 000 objets pour la demande.
+- **FR-007.** Une sélection Draw.io refusée conserve sa ligne en erreur, sans aperçu. Tant que la ligne figure dans le lot, les autres aperçus restent consultables et la création reste inactive. Retirer le fichier rétablit la préparation normale. Une fermeture ou un retrait annule le travail associé selon les règles actuelles.
+- **FR-008.** Confirmer le lot par le parcours existant. Chaque fichier crée un tableau dans la destination prévue, dans l’ordre affiché. La normalisation, les contrôles d’accès et le reçu du lot couvrent la même scène indépendante du format source. Après un reçu perdu, le rejeu exact retrouve les mêmes tableaux. Le lecteur autorisé retrouve le cadre, les groupes natifs et les extrémités des connecteurs après rechargement.
+
+### Plan et vérification
+
+Le répartiteur client de `DiagramBatchImport.tsx` choisit le lecteur Draw.io déjà utilisé par la bibliothèque. Il vérifie la taille avant d’allouer les octets du fichier et réutilise le SVG de première page. Le lecteur garde les refus du modèle Draw.io. La route de lot reçoit les couples nom et scène habituels. Son hachage canonique, sa validation et ses transactions restent communs à tous les fichiers.
+
+1. Préparer un lot de Visio, Mermaid et Draw.io, dont un `.DRAWIO` valide avec groupes imbriqués. Observer les aperçus et les résumés de chaque ligne. Un autre Draw.io contient un cycle et un troisième dépasse 2 Mio. Chacun bloque la confirmation jusqu’à son retrait. Vérifier zéro POST et zéro tableau créé pendant la préparation.
+2. Après retrait des deux Draw.io refusés et des autres fixtures invalides, perdre la première réponse du serveur puis réessayer. Vérifier identité du corps, même reçu, même destination et ordre, puis recharger. Les groupes et liens natifs du `.DRAWIO` sont présents. Un lecteur de l’espace peut lire le tableau et un compte extérieur reçoit 404.
+3. Rejouer les tests des deux entrées Draw.io et du lot sur Chromium, Firefox et WebKit. Vérifier qu’aucune requête externe ne part pendant l’aperçu ou la création.
+
+- [x] T004 Vérifier les critères ci-dessus, préparer les oracles et raccorder le lecteur au lot. Le typage ciblé et 11 tests Node passent. [Tests Node](../../.local/drawio-lot/tests-node.log)
+- [x] T005 Faire relire le diff et exécuter la recette sur les trois moteurs. Conserver les preuves du build.
+
+La compilation complète du candidat local part de R7 `e96d6ed` avec les dépendances épinglées. Les 24 parcours Draw.io et import en lot passent en série sur Chromium, Firefox et WebKit, huit par moteur. La revue indépendante confirme le contrôle du volume avant lecture et le réemploi du lecteur et du reçu existants.
+
+Le rejeu du témoin final utilise le même build. Les trois moteurs montrent deux pages dans le résumé. La première figure dans le Blob SVG de l’aperçu. Le titre et la forme de l’annexe se retrouvent dans le tableau après rechargement. Le contrôle final lit le Blob produit par le dialogue. Le premier essai de l’oracle reste conservé avec le refus CSP de son appel de lecture par `fetch`.
+
+[Recette initiale](../../.local/drawio-lot/navigateurs-b31833a08633/recu.json) · [Provenance du build](../../.local/drawio-lot/navigateurs-b31833a08633/provenance.json) · [Rejeu deux pages](../../.local/drawio-lot/deux-pages-bc4919a82b21/recu.json)
