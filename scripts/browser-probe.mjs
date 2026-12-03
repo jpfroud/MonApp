@@ -9,14 +9,16 @@ import { chromium } from '@playwright/test';
 const validPort = (value) => Number.isInteger(value) && value >= 1024 && value <= 65535;
 const localEndpoint = /^ws:\/\/127\.0\.0\.1:([1-9]\d{3,4})\/[\da-f]{32}$/;
 const probeAlias = /^[a-zA-Z\d-]{1,32}$/;
+export const maxRemoteBrowserPages = 120;
+const maxPagesPerProbe = 24;
 
 export async function loadRemoteProbes(path) {
   let data;
   try { data = JSON.parse(await readFile(path, 'utf8')); } catch {
     throw new Error('Le fichier de sondes doit contenir un JSON lisible.');
   }
-  if (!validPort(data?.fixturePort) || !Array.isArray(data.probes) || !data.probes.length || data.probes.length > 24) {
-    throw new Error('Le fichier de sondes doit définir un port de recette et une à vingt-quatre sondes.');
+  if (!validPort(data?.fixturePort) || !Array.isArray(data.probes) || !data.probes.length || data.probes.length > maxRemoteBrowserPages) {
+    throw new Error(`Le fichier de sondes doit définir un port de recette et de 1 à ${maxRemoteBrowserPages} sondes.`);
   }
   const names = new Set();
   const ports = new Set([data.fixturePort]);
@@ -25,13 +27,16 @@ export async function loadRemoteProbes(path) {
     const match = typeof endpoint === 'string' && localEndpoint.exec(endpoint);
     const port = match && Number(match[1]);
     if (typeof name !== 'string' || !probeAlias.test(name) || names.has(name)
-      || !validPort(port) || ports.has(port) || !Number.isInteger(pages) || pages < 1 || pages > 24) {
+      || !validPort(port) || ports.has(port) || !Number.isInteger(pages) || pages < 1 || pages > maxPagesPerProbe) {
       throw new Error(`Sonde ${index + 1} invalide. Vérifiez le nom unique, l’URL WebSocket locale et le nombre de pages.`);
     }
     names.add(name);
     ports.add(port);
     return { name, endpoint, pages };
   });
+  if (probes.reduce((total, { pages }) => total + pages, 0) > maxRemoteBrowserPages) {
+    throw new Error(`Le fichier de sondes accepte jusqu’à ${maxRemoteBrowserPages} pages Chromium au total.`);
+  }
   return { fixturePort: data.fixturePort, probes };
 }
 
@@ -82,23 +87,29 @@ export function probeClockRun(before, after) {
   return { before, after, offsetChangeMs, uncertaintyMs };
 }
 
-export function launchProbe({ port = 0, headless = true } = {}) {
+export function chromiumLaunchOptions({ headless = true, chromiumGpu = false } = {}) {
+  return chromiumGpu ? { headless, channel: 'chromium', args: ['--enable-gpu'] } : { headless };
+}
+
+export function launchProbe({ port = 0, headless = true, chromiumGpu = false } = {}) {
   if (port !== 0 && !validPort(port)) throw new Error('Le port de la sonde doit être compris entre 1024 et 65535.');
-  return chromium.launchServer({ host: '127.0.0.1', port, headless });
+  return chromium.launchServer({ host: '127.0.0.1', port, ...chromiumLaunchOptions({ headless, chromiumGpu }) });
 }
 
 async function main() {
   const { values } = parseArgs({ options: {
     port: { type: 'string', default: '0' },
     headed: { type: 'boolean', default: false },
+    'chromium-gpu': { type: 'boolean', default: false },
     output: { type: 'string', default: '.local/browser-probe.json' },
     help: { type: 'boolean', short: 'h', default: false },
   } });
   if (values.help) {
-    console.log('node scripts/browser-probe.mjs [--port N] [--headed] [--output FICHIER]');
+    console.log('node scripts/browser-probe.mjs [--port N] [--headed] [--chromium-gpu] [--output FICHIER]\n'
+      + '--chromium-gpu lance Chromium complet avec --enable-gpu.');
     return;
   }
-  const server = await launchProbe({ port: Number(values.port), headless: !values.headed });
+  const server = await launchProbe({ port: Number(values.port), headless: !values.headed, chromiumGpu: values['chromium-gpu'] });
   const closed = once(server, 'close');
   const stop = () => { void server.close().catch(() => { process.exitCode = 1; }); };
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, stop);

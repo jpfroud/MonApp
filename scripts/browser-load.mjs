@@ -11,7 +11,9 @@ import { chromium } from '@playwright/test';
 import { WebSocket } from 'ws';
 import { createStore } from '../server/store.mjs';
 import { account, request, temporaryDatabase } from '../tests/product/support.mjs';
-import { calibrateProbeClock, loadPhysicalProbeManifest, loadRemoteProbes, monotonicEpoch, probeClockRun } from './browser-probe.mjs';
+import { awaitDrainedRevision } from './browser-load-timing.mjs';
+import { calibrateProbeClock, chromiumLaunchOptions, loadPhysicalProbeManifest, loadRemoteProbes,
+  maxRemoteBrowserPages, monotonicEpoch, probeClockRun } from './browser-probe.mjs';
 import { browserBuildFingerprint, openChromiumDiagnostics, readChromiumRenderer } from './browser-trace.mjs';
 
 const { values } = parseArgs({ options: {
@@ -25,6 +27,7 @@ const { values } = parseArgs({ options: {
   'chromium-gpu': { type: 'boolean', default: false },
   'remote-probes': { type: 'string' },
   'physical-manifest': { type: 'string' },
+  'plan-only': { type: 'boolean', default: false },
   diagnostics: { type: 'boolean', default: false },
   'stationary-camera': { type: 'boolean', default: false },
   'gesture-mode': { type: 'string' },
@@ -46,8 +49,9 @@ if (values.help) {
 --output FICHIER        Rapport JSON, .local/recette-navigateurs.json par défaut.
 --ui-edits              Éditions Chromium par le champ de position et la file durable.
 --chromium-gpu          Chromium complet en mode sans interface avec --enable-gpu.
---remote-probes FICHIER Sondes Chromium via redirections SSH de boucle locale.
+--remote-probes FICHIER Sondes Chromium accessibles en boucle locale, directement ou via SSH.
 --physical-manifest FICHIER  Déclaration de placement physique des sondes distantes.
+--plan-only              Vérifie la répartition des clients sans démarrer le banc.
 --diagnostics           Mesures du rendu et du protocole par page.
 --stationary-camera     Comparaison à caméra fixe, sans gestes injectés. Requiert --diagnostics.
 --gesture-mode MODE     Panoramique seul (pan) ou zoom seul (zoom), avec direction alternée.
@@ -77,10 +81,11 @@ const physicalPlacementManifest = physicalManifestPath === undefined
   ? null : await loadPhysicalProbeManifest(physicalManifestPath, remote.probes);
 const chromiumGpu = values['chromium-gpu'];
 if (remote && chromiumGpu) throw new Error('Le réglage GPU est appliqué au démarrage des sondes distantes.');
-const chromiumLaunch = chromiumGpu ? { headless: true, channel: 'chromium', args: ['--enable-gpu'] } : { headless: true };
+const chromiumLaunch = chromiumLaunchOptions({ chromiumGpu });
 const probeAssignments = remote?.probes.flatMap(({ pages }, index) => Array(pages).fill(index));
 const clients = integer(values.clients, 2, 240, 'clients');
-const browserCount = integer(values.browsers ?? probeAssignments?.length ?? '12', 1, Math.min(24, clients), 'browsers');
+const maxBrowserPages = remote ? maxRemoteBrowserPages : 24;
+const browserCount = integer(values.browsers ?? probeAssignments?.length ?? '12', 1, Math.min(maxBrowserPages, clients), 'browsers');
 const browserProcessCount = integer(values['browser-processes'] ?? remote?.probes.length ?? '1', 1, browserCount, 'browser-processes');
 if (remote && (browserCount !== probeAssignments.length || browserProcessCount !== remote.probes.length)) {
   throw new Error('Le nombre de pages et d’instances doit correspondre au fichier de sondes.');
@@ -564,6 +569,7 @@ async function fixture(url, dbPath) {
       actors.push(guest);
     }
   }
+  assert.equal(new Set(actors.map(({ id }) => id)).size, clients, 'Les comptes éditeurs de recette doivent être distincts.');
   const targets = objects.sort((left, right) => Math.abs(left.x) + Math.abs(left.y) - Math.abs(right.x) - Math.abs(right.y))
     .slice(0, clients).map(({ id, x, y }) => ({ id, x, y }));
   return { owner, path, boardId, actors, targets };
@@ -795,7 +801,7 @@ async function run() {
       }
       const probe = remote.probes[index];
       try { browserInstances.push(await chromium.connect(probe.endpoint, { timeout: 10_000 })); } catch {
-        throw new Error(`Connexion à la sonde ${probe.name} impossible. Vérifiez la redirection SSH et la version de Playwright.`);
+        throw new Error(`Connexion à la sonde ${probe.name} impossible. Vérifiez la liaison en boucle locale et la version de Playwright.`);
       }
     }
     const chromiumVersion = browserInstances[0].version();
@@ -816,7 +822,9 @@ async function run() {
     if (remote) topology.instances.forEach((instance, index) => { instance.chromium = browserInstances[index].version(); });
 
     const clocksBefore = remote ? await Promise.all(rendered.map((peer) => peer.calibrateClock())) : [];
-    const armTime = clocksBefore.length ? Math.max(2000, ...clocksBefore.map(({ roundTripMs }) => Math.ceil(roundTripMs * 8 + 500))) : 2000;
+    const longestClockRtt = Math.max(0, ...clocksBefore.map(({ roundTripMs }) => roundTripMs));
+    const armTime = Math.max(2000, Math.ceil(longestClockRtt * 8 + 500));
+    const armingMarginMs = Math.ceil(longestClockRtt / 2 + 1);
     const startAt = controllerNow() + armTime;
     const endAt = startAt + seconds * 1000;
     await Promise.all(rendered.map((peer, index) => {
@@ -824,42 +832,39 @@ async function run() {
         ? targets[(index + browserCount - 1) % browserCount].id : undefined;
       return peer.start(editorPlan(startAt, index, targets[index], remoteUiTargetId, clocksBefore[index]?.offsetMs));
     }));
-    if (remote && controllerNow() >= startAt) throw new Error('Les sondes n’ont pas pu se préparer avant le départ commun.');
+    const armingLeadMs = startAt - controllerNow();
+    if (remote && armingLeadMs <= armingMarginMs) {
+      throw new Error('Les sondes n’ont pas toutes confirmé leur préparation avant le premier départ possible.');
+    }
     protocol.forEach((peer, index) => peer.start(editorPlan(startAt, index + browserCount, targets[index + browserCount])));
-    clock = setInterval(() => {
-      const now = controllerNow();
-      for (const peer of protocol) peer.tick(now);
-    }, 10);
+    if (protocol.length) {
+      clock = setInterval(() => {
+        const now = controllerNow();
+        for (const peer of protocol) peer.tick(now);
+      }, 10);
+    }
     const traceStartAt = remote ? Date.now() + startAt - controllerNow() : startAt;
     const captures = tracing?.captureWindows(traceStartAt, seconds).then(
       (result) => ({ result }), (error) => ({ error: error.message }),
     );
-    await wait(Math.max(0, endAt - controllerNow()));
+    while (controllerNow() < endAt) await wait(endAt - controllerNow());
     clearInterval(clock);
     clock = null;
 
     const drainBudgetMs = 5000;
-    const drainStartedAt = controllerNow();
-    const drainUntil = drainStartedAt + drainBudgetMs;
     // Collecting the full traces can exhaust the deadline while updates arrive in the pages.
-    const readDrainStates = () => Promise.all(rendered.map((peer) => peer.drainState()));
-    let browserStates = await readDrainStates();
     const nodeViews = protocol.map(({ observed }) => observed);
-    function drainedRevision() {
+    async function readDrainedRevision() {
+      const browserStates = await Promise.all(rendered.map((peer) => peer.drainState()));
       const peers = [...browserStates, ...nodeViews];
       const expected = objectCount + sum(peers, 'acknowledged');
       const drained = peers.every((peer) => peer.sent === peer.acknowledged && peer.revision === expected
         && (!peer.uiEdits || (peer.uiEdits.pending === 0 && peer.uiEdits.stored === 0)));
       return drained ? expected : null;
     }
-    let revisionBeforeDeadline = drainedRevision();
-    while (revisionBeforeDeadline === null && controllerNow() < drainUntil) {
-      await wait(150);
-      browserStates = await readDrainStates();
-      revisionBeforeDeadline = drainedRevision();
-    }
-    const drainElapsedMs = controllerNow() - drainStartedAt;
-    if (drainElapsedMs > drainBudgetMs) revisionBeforeDeadline = null;
+    const { revision: revisionBeforeDeadline, elapsedMs: drainElapsedMs } = await awaitDrainedRevision({
+      endAt, budgetMs: drainBudgetMs, now: remote ? monotonicEpoch : controllerNow, readRevision: readDrainedRevision,
+    });
     const browserViews = await Promise.all(rendered.map((peer) => peer.result()));
     const clocksAfter = remote ? await Promise.all(rendered.map((peer) => peer.calibrateClock())) : [];
     const clocks = clocksBefore.map((before, index) => probeClockRun(before, clocksAfter[index]));
@@ -904,7 +909,7 @@ async function run() {
       ...(rendererAfterLoad ? { rendererAfterLoad } : {}),
       ...(remote ? { clockCalibration: {
         method: 'Neuf allers-retours par page, avant et après la charge. Le plus court estime le décalage au milieu de l’aller-retour. Le seuil de latence inclut l’incertitude estimée aux deux extrémités et la variation mesurée.',
-        largestUncertaintyMs: largestClockUncertainty,
+        largestUncertaintyMs: largestClockUncertainty, armingLeadMs, armingMarginMs,
       } } : {}),
       build: { ...build, directory: staticDir, unchanged: buildUnchanged },
       ...(trace ? { trace } : {}),
@@ -914,7 +919,7 @@ async function run() {
         gestures: stationaryCamera ? { schedule: 'none', periodMs: null, phaseMs: null, phases: [] }
           : { schedule: 'monotonic-deadline-no-catchup', periodMs: gesturePeriod, phaseMs: gesturePhaseMs,
             phases: gesturePhases, ...(gestureMode ? { mode: gestureMode } : {}) },
-        network: remote ? 'Tableau unique servi en boucle locale. Les sondes utilisent les liaisons SSH configurées par l’opérateur, sans latence artificielle.' : 'Boucle locale, sans latence WAN injectée.',
+        network: remote ? 'Tableau et points d’accès aux sondes en boucle locale. L’opérateur configure le transport. Aucune latence artificielle injectée.' : 'Boucle locale, sans latence WAN injectée.',
         rendering: stationaryCamera
           ? 'Diagnostic Canvas2D dans la vue initiale, avec éditions et présence. Les horodatages rAF et les redessins du canevas ne mesurent pas la présentation sur écran.'
           : remote
@@ -1019,4 +1024,10 @@ async function run() {
   }
 }
 
-await run();
+if (values['plan-only']) {
+  console.log(JSON.stringify({ clients, browserCount, browserProcessCount, nodeWebSocketClients: clients - browserCount,
+    probes: remote?.probes.map(({ name, pages }) => ({ name, pages })) ?? [],
+    hostCount: remote ? null : 1, physicalPlacementVerified: false, physicalPlacementManifest }));
+} else {
+  await run();
+}
