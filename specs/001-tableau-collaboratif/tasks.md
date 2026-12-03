@@ -9,6 +9,8 @@
 - [x] T007 Relire le changement et consigner les limites et les preuves de recette.
 - [x] T008 Vérifier le centrage, les liens directs soumis aux droits du tableau et la persistance des styles des formes.
 - [ ] T009 Atteindre les objectifs de rendu de la recette de référence à 120 éditeurs et qualifier une installation partagée.
+  - [x] Permettre l’affectation des 120 comptes à 120 pages Chromium de sondes. Vérifier la répartition à froid sans ouvrir de connexion, les plafonds et le refus des déclarations incohérentes, puis la synchronisation, les acquittements et la convergence sur un passage entièrement navigateur en boucle locale. [Protocole des sondes](../../docs/quality/browser-probes.md#lancer-la-charge-et-lire-la-preuve) · [Reçu du conducteur](../../.local/preuve-charge-distribuee/RECU-FINAL.json)
+  - [ ] Mesurer les 120 sessions navigateur sur plusieurs postes physiques vérifiés, avec la charge et les seuils de la recette de référence. Rapprocher les preuves de placement, les créneaux émis, la mesure graphique, les écritures confirmées et la convergence. Conserver la recette de l’installation partagée et la qualification distincte des appels de groupe sur sa cible. [Recette de référence](../../docs/quality/product-recipe.md#charge-du-serveur-et-rendu)
 - [x] T010 Copier, couper, coller et dupliquer la sélection. Vérifier les relations, l’annulation et la lecture seule.
 - [x] T011 Enregistrer une version nommée et la restaurer dans un tableau privé. Vérifier les droits, l’intégrité et la compatibilité des données.
 - [x] T012 Comparer le rendu avant et après optimisation à charge identique et conserver les mesures sur l’artefact testé.

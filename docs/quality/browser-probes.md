@@ -1,10 +1,10 @@
 # Recette Chromium sur plusieurs postes
 
-Le contrôleur héberge le build, le serveur de recette et la base SQLite temporaire. Chaque sonde ouvre ce même tableau avec sa propre session Chromium. Les autres sessions du scénario empruntent le protocole WebSocket depuis le contrôleur. Préparez Node.js, les dépendances verrouillées et le binaire Chromium Playwright sur chaque poste de recette autorisé.
+Le contrôleur héberge le build, le serveur de recette et la base SQLite temporaire. Les sondes ouvrent ce même tableau dans des pages Chromium qui utilisent chacune un compte distinct. Un scénario peut compléter les pages navigateur par des sessions WebSocket sur le contrôleur. Préparez Node.js, les dépendances verrouillées et le binaire Chromium Playwright sur chaque poste de recette autorisé.
 
 ## Boucle locale de chaque poste
 
-Sur le poste de la sonde, lancez Chromium sur un port local. Ajoutez `--headed` si la recette utilise le navigateur avec affichage.
+Sur le poste de la sonde, lancez Chromium sur un port local. Ajoutez `--headed` si la recette utilise le navigateur avec affichage. `--chromium-gpu` sur la sonde sélectionne le navigateur Chromium complet avec `--enable-gpu`. Le rapport relève l’accélération que Chromium utilise pendant la recette.
 
 ```text
 node scripts/browser-probe.mjs --port 4451 --output .local/probe-a.json
@@ -35,8 +35,16 @@ Dans `.local/recette-sondes.json`, utilisez l’adresse WebSocket écrite par la
 
 ## Lancer la charge et lire la preuve
 
+Le fichier de sondes peut affecter jusqu’à 120 pages à des instances Chromium, avec 24 pages au maximum par instance. Pour un passage à 120 éditeurs navigateur, affectez 120 pages au total et répartissez-les selon la capacité mesurée des postes. Vérifiez le plan avant de démarrer. Cette commande affiche les noms des sondes, les nombres de pages et de clients protocole, et le résumé du placement déclaré. Elle ne démarre pas le banc et ne révèle pas les adresses de pilotage.
+
 ```text
-node scripts/browser-load.mjs --remote-probes .local/recette-sondes.json --ui-edits --clients 120 --objects 5000 --seconds 1200 --diagnostics --output .local/recette-sondes-resultat.json
+node scripts/browser-load.mjs --remote-probes .local/recette-sondes.json --physical-manifest .local/placement-sondes.json --clients 120 --browsers 120 --plan-only
+```
+
+Pour le passage intégral avec saisie et rendu depuis chaque navigateur, utilisez le même fichier de sondes et la durée de référence. Vérifiez que `browserCount` et `activeBrowserEditors` valent 120, que `nodeWebSocketClients` vaut 0, que les pages atteignent leur révision cible, et que les seuils passent sur chacune. Un passage équipé de plusieurs sondes sur le même poste peut éprouver le fonctionnement du banc. La qualification physique exige les preuves des postes effectivement utilisés.
+
+```text
+node scripts/browser-load.mjs --remote-probes .local/recette-sondes.json --physical-manifest .local/placement-sondes.json --ui-edits --clients 120 --browsers 120 --objects 5000 --seconds 1200 --diagnostics --output .local/recette-sondes-resultat.json
 ```
 
 Le fichier de sondes fixe le nombre de pages et leur répartition. Le rapport conserve l’empreinte du build, la convergence de l’interface, les mesures de chaque navigateur et les informations Chromium par sonde. Pour le seuil d’envoi à rendu distant, il ajoute une marge calculée à partir des mesures d’horloge avant et après le test. Les fenêtres de charge utilisent les horloges monotones des pages et un départ commun.
