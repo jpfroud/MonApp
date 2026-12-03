@@ -4,7 +4,7 @@ Cet aperçu privé sert à recueillir des retours sur le tableau collaboratif. U
 
 ## 1. Vérifier le poste et récupérer la branche
 
-Ouvrir un terminal Bash avec les outils de recette. Prérequis : Git, `oc`, `curl`, `jq`, `sha256sum` et un accès authentifié au [dépôt GitHub privé](https://github.com/jpfroud/MonApp). Le transfert au registre local utilise Skopeo. L’option GitHub demande `gh` et Docker. La reconstruction demande Docker Buildx. Si le transfert est fait depuis un autre environnement, comme WSL, vérifier que les noms `*.apps-crc.testing` y résolvent et y sont joignables. Garder les commandes dans le même terminal. [Installation et configuration CRC](https://crc.dev/docs/installing/) · [Réseau et DNS CRC](https://crc.dev/docs/networking/)
+Ouvrir un terminal Bash avec Git, `oc`, `curl`, `jq`, `sha256sum`, Skopeo et un accès authentifié au [dépôt GitHub privé](https://github.com/jpfroud/MonApp). Le téléchargement de l’archive demande `gh`. La reconstruction demande Docker Buildx. Si le transfert est fait depuis un autre environnement, comme WSL, vérifier que les noms `*.apps-crc.testing` y résolvent et y sont joignables. Garder les commandes dans le même terminal. [Installation et configuration CRC](https://crc.dev/docs/installing/) · [Réseau et DNS CRC](https://crc.dev/docs/networking/)
 
 Démarrer le preset `openshift` selon le guide Red Hat s’il n’est pas déjà actif. Charger `oc` en exécutant la commande affichée par `crc oc-env`, puis ouvrir une session `developer` sur l’API locale avec la chaîne de confiance indiquée par l’opérateur. Saisir les identifiants via la connexion interactive et garder le contexte courant pendant toute la recette. [Démarrage et connexion avec CRC](https://crc.dev/docs/using/#accessing-the-openshift-cluster)
 
@@ -56,7 +56,7 @@ Privilégier l’image exacte fournie avec le commit et son reçu, au format arc
 
 ### Option A — Archive de la préversion GitHub
 
-Si les pièces sont disponibles, télécharger le paquet privé de la [préversion `apercu-2026-12-03`](https://github.com/jpfroud/MonApp/releases/tag/apercu-2026-12-03) avec GitHub CLI authentifié. Comparer le commit du tag au checkout. Vérifier la somme de l’archive avant de la charger. [Télécharger les pièces d’une release](https://cli.github.com/manual/gh_release_download) · [Charger une image Docker](https://docs.docker.com/reference/cli/docker/image/load/)
+Si les pièces sont disponibles, télécharger le paquet privé de la [préversion `apercu-2026-12-03`](https://github.com/jpfroud/MonApp/releases/tag/apercu-2026-12-03) avec GitHub CLI authentifié. Comparer le commit du tag au checkout et vérifier la somme de l’archive. Skopeo lit directement l’archive et relève la plateforme et le digest de configuration. [Télécharger les pièces d’une release](https://cli.github.com/manual/gh_release_download) · [Lire les métadonnées d’une image avec Skopeo](https://github.com/containers/skopeo/blob/main/docs/skopeo-inspect.1.md)
 
 ~~~bash
 RELEASE_TAG=apercu-2026-12-03
@@ -72,15 +72,17 @@ ARCHIVE_SHA256="$(awk -v file="$RELEASE_FILE" '{
 [[ "$ARCHIVE_SHA256" =~ ^[0-9a-f]{64}$ ]]
 ( cd "$OUT"; printf '%s  %s\n' "$ARCHIVE_SHA256" "$RELEASE_FILE" | sha256sum -c - )
 RELEASE_ARCHIVE="$OUT/$RELEASE_FILE"
-docker load --input "$RELEASE_ARCHIVE"
-LOADED_IMAGE="monapp:$RELEASE_TAG"
-test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$LOADED_IMAGE")" = 'linux/amd64'
-docker image inspect --format '{{.Id}}' "$LOADED_IMAGE" > "$OUT/config-archive.digest"
-IMAGE_SOURCE="docker-archive:$RELEASE_ARCHIVE:$LOADED_IMAGE"
+ARCHIVE_IMAGE="monapp:$RELEASE_TAG"
+IMAGE_SOURCE="docker-archive:$RELEASE_ARCHIVE:$ARCHIVE_IMAGE"
+PLATFORM=(--override-os linux --override-arch amd64)
+test "$(skopeo "${PLATFORM[@]}" inspect --no-tags \
+  --format '{{.Os}}/{{.Architecture}}' "$IMAGE_SOURCE")" = 'linux/amd64'
+skopeo "${PLATFORM[@]}" inspect --raw "$IMAGE_SOURCE" | \
+  jq -er '.config.digest | select(test("^sha256:[0-9a-f]{64}$"))' > "$OUT/config-archive.digest"
 PRESERVE_DIGEST=0
 ~~~
 
-Le transfert de l’archive Docker peut produire un manifeste dans un autre format. Relever le digest servi par le registre CRC et vérifier que son digest de configuration correspond à l’image chargée. Pour attester le manifeste exact de l’artefact source, utiliser une archive OCI native avec son digest Linux attesté.
+Le transfert de l’archive Docker peut produire un manifeste dans un autre format. Relever le digest servi par le registre CRC et vérifier que son digest de configuration correspond à celui du manifeste de l’archive. Une archive OCI native permet aussi de vérifier le digest Linux du manifeste de l’artefact source.
 
 ### Option B — Construire depuis le checkout
 
