@@ -6,6 +6,72 @@ const boardActions = page => page.getByRole('menu', { name: 'Actions du tableau'
 const objectActions = page => page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
 const action = (menu, name) => menu.getByRole('menuitem', { name, exact: true });
 
+test('revoking editing restores focus to an action still available in the open menu', async ({ page, browser, baseURL }) => {
+  const editorContext = await browser.newContext({ baseURL });
+  try {
+    const editor = await editorContext.newPage();
+    const email = await registerByApi(editor, 'Lou Recette');
+    await registerByApi(page, 'Camille Accès');
+    const boardId = await makeBoard(page, 'Droits du menu', [rectangle('Objet à droite de la vue', 40)]);
+    await grantByApi(page, boardId, email, 'editor');
+    const { canvas, view } = await openBoard(editor, boardId);
+    await rightAt(canvas, view(), { x: 120, y: 0 });
+
+    const menu = objectActions(editor);
+    await action(menu, 'Dupliquer').focus();
+    await expect(action(menu, 'Dupliquer')).toBeFocused();
+    await grantByApi(page, boardId, email, 'viewer');
+    await expect(action(menu, 'Dupliquer')).toHaveCount(0);
+    await expect(action(menu, 'Propriétés')).toBeFocused();
+    await editor.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(canvas).toBeFocused();
+  } finally { await editorContext.close(); }
+});
+
+test('a clipboard read started on the canvas is discarded after leaving that editing context', async ({ page }) => {
+  await registerByApi(page, 'Camille Presse-papiers');
+  const boardId = await makeBoard(page, 'Collage différé');
+  const { canvas, view } = await openBoard(page, boardId);
+  await page.evaluate(() => {
+    let begin;
+    let complete;
+    window.deferredBoardPaste = {
+      started: new Promise(resolve => { begin = resolve; }),
+      release: () => complete([{
+        types: ['text/plain'],
+        getType: () => new Blob(['Texte du collage différé'], { type: 'text/plain' }),
+      }]),
+    };
+    Object.defineProperty(navigator.clipboard, 'read', {
+      configurable: true,
+      value: () => new Promise(resolve => { complete = resolve; begin(); }),
+    });
+  });
+  await rightAt(canvas, view(), { x: -180, y: -120 });
+  await action(boardActions(page), 'Coller ici').click();
+  await page.evaluate(() => window.deferredBoardPaste.started);
+
+  await page.getByRole('button', { name: 'Partager', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Partager le tableau' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Terminé', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.evaluate(async () => {
+    window.deferredBoardPaste.release();
+    await new Promise(resolve => requestAnimationFrame(resolve));
+  });
+
+  await rightAt(canvas, view(), { x: 0, y: 20 });
+  await action(boardActions(page), 'Ajouter une note').click();
+  const editor = page.getByTestId('canvas-text-editor');
+  await editor.fill('Note créée après le retour au tableau');
+  await editor.press('Control+Enter');
+  await expect.poll(async () => (await snapshot(page, boardId)).objects).toMatchObject([
+    { type: 'sticky', text: 'Note créée après le retour au tableau' },
+  ]);
+});
+
 function rectangle(text, x) {
   return { id: randomUUID(), type: 'rect', shape: 'rectangle', x, y: -70, w: 165, h: 128, text };
 }

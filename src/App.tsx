@@ -5031,7 +5031,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     writeSelection(data, detachExternalLinks(content, id => getProjectedObject(sync, id)));
   }, [sync]);
 
-  const pasteBoardContent = useCallback((data: DataTransfer, point: Point) => {
+  const pasteBoardContent = useCallback((data: DataTransfer, point: Point, stillCurrent?: () => boolean) => {
     const text = data.getData('text/plain');
     try {
       const selection = readSelection(data, text);
@@ -5041,7 +5041,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
       const image = Array.from(data.files).find(file => file.type.startsWith('image/'));
       if (image) {
-        void readImage(image, point).then(object => createObjects([object])).catch(error => setNotice(errorText(error)));
+        void readImage(image, point).then(object => {
+          if (!stillCurrent || stillCurrent()) createObjects([object]);
+        }).catch(error => {
+          if (!stillCurrent || stillCurrent()) setNotice(errorText(error));
+        });
         return true;
       }
       const linked = syncedCopyLinkFromClipboard(text);
@@ -6132,6 +6136,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [accessLost, closeDiagram, diagramProjection, diagramSession, dialog, focusBoardSurface]);
 
   const contextMenuEnabled = contentReady && !accessLost && !loggingOut && !dialog && !presenting && !sharedCanvas && !coverPicking && !prototypeLink;
+  const contextWriteSession = useRef<symbol | undefined>(undefined);
   const closeBoardContext = useCallback((restoreFocus: boolean) => {
     setBoardContext(null);
     if (restoreFocus) canvasArea.current?.querySelector<HTMLCanvasElement>('[data-testid="board-canvas"]')?.focus({ preventScroll: true });
@@ -6140,6 +6145,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   useEffect(() => {
     if (!contextMenuEnabled) closeBoardContext(false);
   }, [contextMenuEnabled, closeBoardContext]);
+
+  useLayoutEffect(() => {
+    contextWriteSession.current = contextMenuEnabled && canEdit ? Symbol() : undefined;
+    return () => { contextWriteSession.current = undefined; };
+  }, [contextMenuEnabled, canEdit, status, navigationFrame?.id, sync.draftScope]);
 
   function openBoardContext(request: CanvasContextRequest) {
     const object = request.objectId ? getProjectedObject(sync, request.objectId) : undefined;
@@ -6166,6 +6176,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }
 
   async function pasteBoardContext(point: Point) {
+    const activeSession = contextWriteSession.current;
+    const scope = sync.draftScope;
+    if (!activeSession || !sync.writeAllowed) return;
+    const stillCurrent = () => contextWriteSession.current === activeSession && sync.draftScope === scope && sync.writeAllowed;
     const data = new DataTransfer();
     try {
       if (typeof navigator.clipboard.read === 'function') {
@@ -6179,11 +6193,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         data.setData('text/plain', await navigator.clipboard.readText());
       }
     } catch {
-      setNotice('Utilisez Ctrl+V ou ⌘V pour coller depuis le presse-papiers.');
+      if (stillCurrent()) setNotice('Utilisez Ctrl+V ou ⌘V pour coller depuis le presse-papiers.');
       return;
     }
-    if (!canvasArea.current || !sync.writeAllowed) return;
-    if (!pasteBoardContent(data, point)) setNotice('Le presse-papiers est vide.');
+    if (!stillCurrent()) return;
+    if (!pasteBoardContent(data, point, stillCurrent)) setNotice('Le presse-papiers est vide.');
   }
 
   function insertContextSticky(point: Point) {

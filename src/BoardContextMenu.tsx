@@ -17,6 +17,7 @@ export default function BoardContextMenu({ x, y, label, actions, close }: {
   close: (restoreFocus: boolean) => void;
 }) {
   const menu = useRef<HTMLDivElement>(null);
+  const actionLabels = actions.map(action => action.label).join('\n');
 
   useLayoutEffect(() => {
     const element = menu.current;
@@ -25,8 +26,10 @@ export default function BoardContextMenu({ x, y, label, actions, close }: {
     const bounds = element.getBoundingClientRect();
     element.style.left = `${Math.max(margin, Math.min(x, window.innerWidth - bounds.width - margin))}px`;
     element.style.top = `${Math.max(margin, Math.min(y, window.innerHeight - bounds.height - margin))}px`;
-    element.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
-  }, [x, y, label]);
+    if (!element.contains(document.activeElement)) {
+      element.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
+    }
+  }, [x, y, label, actionLabels]);
 
   useEffect(() => {
     const dismissOutside = (event: PointerEvent) => {
