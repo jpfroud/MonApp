@@ -2,7 +2,7 @@
   "starter_version": "0.2.1",
   "profile": "enterprise",
   "stage": "implementation",
-  "project_name": "MonApp",
+  "project_name": "Canevif",
   "stack": "TypeScript, React, Canvas 2D, Node.js 24, WebSocket et SQLite",
   "hosting": null,
   "tools": {
