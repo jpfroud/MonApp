@@ -126,6 +126,8 @@ Dans **Propriétés**, sélectionner un connecteur natif puis **Insérer une ét
 
 L’éditeur en direct doit disposer des droits d’écriture et de réplication. L’annulation et le rétablissement vérifient les générations, la géométrie, les droits et les références courantes. Une copie liée depuis un autre tableau protège l’étape à l’annulation sans révéler le tableau de destination. [Parcours de référence](https://help.miro.com/hc/fr/articles/4403634496402-Miro-pour-la-cartographie-et-les-diagrammes) · [Recette](../../tests/browser/connector-step.spec.mjs)
 
+À la réception d’une insertion ou d’un rétablissement, le tableau sélectionne l’étape créée. Si la personne a entre-temps déplacé le focus sur une autre commande, cette commande reste active. L’annulation fonctionne toujours au clavier après la confirmation du serveur. [Essai depuis le clavier](../../tests/browser/connector-step.spec.mjs)
+
 
 ### Classement des quiz d’une présentation commune
 

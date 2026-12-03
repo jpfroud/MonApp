@@ -260,6 +260,45 @@ async function holdCommittedConnectorStep(page, endpoint) {
   }, endpoint);
 }
 
+test('a connector-step receipt preserves newly chosen focus and keeps undo keyboard-accessible', async ({ page }) => {
+  await registerByApi(page, 'Sol Focus');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const [from, to, edge] = scene();
+  const id = await install(page, [from, to, edge]);
+  const endpoint = '/api/boards/' + id + '/connector-steps';
+  const requests = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === endpoint && request.method() === 'POST') requests.push(request.postDataJSON().action);
+  });
+  await open(page, id, edge.id);
+  await expect(action(page)).toBeEnabled();
+  await holdCommittedConnectorStep(page, endpoint);
+  const before = await snapshot(page, id);
+  const keepFocus = button(page, 'Réduire le zoom');
+  const undo = button(page, 'Annuler (Ctrl+Z)');
+  try {
+    await action(page).focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.evaluate(() => window.heldConnectorStep.status)).toBe(201);
+    await expect(undo).toBeDisabled();
+    await keepFocus.focus();
+    await expect(keepFocus).toBeFocused();
+    await page.evaluate(() => { window.heldConnectorStep.release(); });
+    await expect(properties(page).getByRole('spinbutton', { name: 'Position horizontale', exact: true })).toHaveValue('198');
+    // Let the centering effect run after the step's properties commit.
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(keepFocus).toBeFocused();
+    await expect(undo).toBeEnabled();
+    expect(await snapshot(page, id)).toMatchObject({ revision: before.revision + 3 });
+    await undo.focus();
+    await expect(undo).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await snapshot(page, id)).revision).toBe(before.revision + 6);
+    expect((await snapshot(page, id)).objects).toEqual(before.objects);
+    expect(requests).toEqual(['insert', 'undo']);
+  } finally { await page.evaluate(() => { window.heldConnectorStep.release(); }); }
+});
+
 for (const withdrawal of ['classification', 'viewer role']) {
   test('a held connector receipt stops blocking navigation after a durable ' + withdrawal + ' change', async ({ page: owner, browser, baseURL }) => {
     const context = await browser.newContext({ baseURL, serviceWorkers: 'block' });

@@ -1253,9 +1253,10 @@ const noteClusterNotice: Record<NoteClusterEndpoint, string> = {
 type ConnectorStepIntent = { action: 'insert'; connectorId: string; observedRevision: number; anchor: string }
   | { action: 'undo' | 'redo'; previousRequestId: string };
 type ConnectorStepReceipt = { requestId: string; connectorId: string; stepId: string; lastRevision: number };
+type BoardCameraCommand = CameraCommand & { propertyFocusFrom?: Element | null };
 type ConnectorStepAttempt = {
   input: ConnectorStepIntent & { requestId: string; draftScope: string };
-  accept: (receipt: ConnectorStepReceipt) => void;
+  accept: (receipt: ConnectorStepReceipt, propertyFocusFrom: Element | null) => void;
   conflict?: (message: string) => void;
 };
 interface HistoryEntry {
@@ -2002,7 +2003,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const connectorStepWriting = useRef<AbortController | null>(null);
   const [connectorStepBusy, setConnectorStepBusy] = useState(false);
   const connectorStepRetry = useRef<ConnectorStepAttempt>(undefined);
-  const [placedConnectorStep, setPlacedConnectorStep] = useState<(ConnectorStepReceipt & { scope: string })>();
+  const [placedConnectorStep, setPlacedConnectorStep] = useState<(ConnectorStepReceipt & { scope: string; propertyFocusFrom: Element | null })>();
   const discardConnectorStep = useCallback(() => {
     const flight = connectorStepWriting.current;
     connectorStepWriting.current = null;
@@ -2110,7 +2111,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [zoomPercent, setZoomPercent] = useState(100);
   const displayZoom = useCallback((zoom: number) => setZoomPercent(Math.round(zoom * 100)), []);
   const [startView, setStartView] = useState<BoardView | null>(initialSnapshot.startView ?? null);
-  const [cameraCommand, setCameraCommand] = useState<CameraCommand | undefined>(() =>
+  const [cameraCommand, setCameraCommand] = useState<BoardCameraCommand | undefined>(() =>
     initialSnapshot.startView && !linkedObject && !linkedComment ? { action: 'start', view: initialSnapshot.startView, token: 0 } : undefined);
   const [presentationOpen, setPresenting] = useState(false);
   const diagramPresentation = useRef({ local: false, shared: false, offerId: null as string | null });
@@ -3721,7 +3722,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (existing.length !== selectedIds.length) onSelection(existing);
   }, [objects, mindMapView.hidden, selectedIds, onSelection, sync]);
 
-  const selectAndCenter = useCallback((id: string, destination: Panel = 'properties') => {
+  const selectAndCenter = useCallback((id: string, destination: Panel = 'properties', propertyFocusFrom?: Element | null) => {
     const object = getProjectedObject(sync, id);
     if (!object) return false;
     let bounds = { x: object.x, y: object.y, w: object.w, h: object.h };
@@ -3739,7 +3740,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     resumeNavigation();
     onSelection([id]);
     setPanel(destination);
-    setCameraCommand(current => ({ action: 'center', bounds, token: (current?.token ?? 0) + 1 }));
+    setCameraCommand(current => ({ action: 'center', bounds, token: (current?.token ?? 0) + 1, propertyFocusFrom }));
     return true;
   }, [onSelection, resumeNavigation, revealMindMapObject, sync]);
 
@@ -3778,7 +3779,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [comments, contentReady, linkedComment, presenting, selectAndCenter, sharedMode]);
 
   useEffect(() => {
-    if (cameraCommand?.action === 'center') propertyHeading.current?.focus({ preventScroll: true });
+    if (cameraCommand?.action !== 'center') return;
+    const active = document.activeElement;
+    const { propertyFocusFrom } = cameraCommand;
+    if (propertyFocusFrom === undefined || active === propertyFocusFrom || active === document.body) {
+      propertyHeading.current?.focus({ preventScroll: true });
+    }
   }, [cameraCommand]);
 
   const openObjectSearch = useCallback(() => {
@@ -4147,6 +4153,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       setNotice('Confirmez d’abord la dernière commande de connecteur.');
       return;
     }
+    const propertyFocusFrom = document.activeElement;
     const epoch = replication.current.epoch;
     const flight = new AbortController();
     connectorStepRetry.current = attempt;
@@ -4165,7 +4172,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             return;
           }
           connectorStepRetry.current = undefined;
-          attempt.accept(receipt);
+          attempt.accept(receipt, propertyFocusFrom);
           return;
         } catch (error) {
           if (!current()) return;
@@ -4212,7 +4219,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setNoteClusterConflict(undefined);
     void writeConnectorStep({
       input: { action: direction, previousRequestId: history.requestId, requestId: crypto.randomUUID(), draftScope: history.draftScope },
-      accept(receipt) {
+      accept(receipt, propertyFocusFrom) {
         const confirmed = { ...entry, order, afterRevision: receipt.lastRevision,
           connectorStep: { ...history, requestId: receipt.requestId } };
         if (direction === 'undo') {
@@ -4221,7 +4228,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         } else {
           setRedoHistory(entries => entries.filter(candidate => candidate !== entry));
           setUndoHistory(entries => [...entries, confirmed].sort((a, b) => a.order - b.order).slice(-50));
-          setPlacedConnectorStep({ ...receipt, scope: history.draftScope });
+          setPlacedConnectorStep({ ...receipt, scope: history.draftScope, propertyFocusFrom });
         }
         setNotice(direction === 'undo' ? 'Liaison initiale restaurée.' : 'Étape rétablie.');
       },
@@ -5610,7 +5617,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setPlacedConnectorStep(undefined);
     if (sync.draftScope !== placedConnectorStep.scope || panel !== 'properties' || selectedIds.length !== 1
       || selectedIds[0] !== placedConnectorStep.connectorId || !sync.objects.has(placedConnectorStep.stepId)) return;
-    selectAndCenter(placedConnectorStep.stepId);
+    selectAndCenter(placedConnectorStep.stepId, 'properties', placedConnectorStep.propertyFocusFrom);
   }, [panel, placedConnectorStep, revision, selectAndCenter, selectedIds, sync]);
 
   function insertConnectorStep() {
@@ -5625,12 +5632,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     void writeConnectorStep({
       input: { action: 'insert', connectorId: stepConnector.id, observedRevision: sync.revision,
         anchor: connectorStepAnchor(stepConnector, stepFrom, stepTo), requestId: crypto.randomUUID(), draftScope: scope },
-      accept(receipt) {
+      accept(receipt, propertyFocusFrom) {
         const entry: HistoryEntry = { redo: [], undo: [], atomic: true, order, afterRevision: receipt.lastRevision,
           connectorStep: { requestId: receipt.requestId, draftScope: scope } };
         setUndoHistory(history => [...history, entry].sort((a, b) => a.order - b.order).slice(-50));
         if (sync.historyOrder === order) setRedoHistory([]);
-        setPlacedConnectorStep({ ...receipt, scope });
+        setPlacedConnectorStep({ ...receipt, scope, propertyFocusFrom });
         setNotice('Étape insérée dans la liaison.');
       },
     });
