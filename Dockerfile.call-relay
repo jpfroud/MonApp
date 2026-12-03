@@ -1,0 +1,16 @@
+# syntax=docker/dockerfile:1
+FROM docker.io/library/node:24-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS node
+FROM docker.io/livekit/livekit-server@sha256:25cd902de7cacbd5f1f779f6a6ac1eae20ba8f56b0935934ce6b0ab80d1e3d20 AS livekit
+FROM gcr.io/distroless/cc-debian13@sha256:183a1ca2168a459d8579d0cbaa83b70e85a574616c44bee6f923f740f945756c
+
+ARG TARGETPLATFORM
+COPY --from=node --chmod=0555 /usr/local/bin/node /usr/local/bin/node
+COPY --from=livekit --chmod=0555 /livekit-server /livekit-server
+COPY --chmod=0444 scripts/board-call-relay-supervisor.mjs /opt/monapp/scripts/board-call-relay-supervisor.mjs
+
+# Docker copie ce répertoire dans le volume privé neuf au premier montage côté superviseur.
+USER 0:0
+RUN ["/usr/local/bin/node", "-e", "const fs = require('node:fs'); if (process.env.TARGETPLATFORM !== 'linux/amd64' || process.platform !== 'linux' || process.arch !== 'x64') throw new Error('MonApp call relay supports linux/amd64 only'); const dir = '/run/monapp-call-control'; fs.mkdirSync(dir, { recursive: true }); fs.chownSync(dir, 10001, 0); fs.chmodSync(dir, 0o750); fs.writeFileSync(dir + '/.volume-seed', '', { mode: 0o444, flag: 'wx' });"]
+
+USER 10001:0
+ENTRYPOINT ["/usr/local/bin/node", "/opt/monapp/scripts/board-call-relay-supervisor.mjs"]
