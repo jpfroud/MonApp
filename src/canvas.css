@@ -112,13 +112,6 @@
   font-weight: 650;
 }
 
-@media (max-width: 839px) {
-  .board-app.has-panel .monapp-canvas__selection-toolbar[data-positioned] {
-    visibility: hidden;
-    pointer-events: none;
-  }
-}
-
 .monapp-canvas__dimensions {
   position: absolute;
   z-index: 1;

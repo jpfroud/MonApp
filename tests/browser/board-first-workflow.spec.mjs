@@ -28,10 +28,24 @@ for (const width of [390, 1280]) {
         .getByRole('button', { name: 'Ajouter', exact: true }).click();
       await page.getByRole('menuitem', { name: 'Carte', exact: true }).click();
       await canvas.click({ position: await canvasPoint(.44, .68) });
+      if (width === 390) {
+        await page.keyboard.press('ControlOrMeta+f');
+        const search = page.getByRole('searchbox', { name: 'Rechercher un objet', exact: true });
+        await search.fill('Décider ensemble');
+        await search.press('Enter');
+        await expect(canvas).toBeFocused();
+        await page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true })
+          .getByRole('button', { name: 'Appliquer la couleur Lilas', exact: true }).click();
+      }
       await share(page, readerEmail, 'viewer');
 
       await reader.goto(`/?board=${boardId}`);
       await expect(reader.locator('#connection-status')).toContainText('En direct');
+      await expect(reader.getByRole('banner').getByText('Lecture seule', { exact: true })).toBeVisible();
+      const readerHeader = await reader.getByRole('banner').boundingBox();
+      const readerShare = await reader.locator('#share-board').boundingBox();
+      expect(readerHeader && readerShare).toBeTruthy();
+      expect(readerShare.x + readerShare.width).toBeLessThanOrEqual(readerHeader.x + readerHeader.width);
       await reader.locator('#share-board').click();
       const permissions = reader.getByRole('dialog', { name: 'Partager le tableau' });
       await expect(permissions.getByText('Votre rôle Lecteur', { exact: true })).toBeVisible();
@@ -43,7 +57,7 @@ for (const width of [390, 1280]) {
         expect(response.ok()).toBe(true);
         return (await response.json()).objects;
       }).toMatchObject([
-        { type: 'sticky', text: 'Décider ensemble' },
+        { type: 'sticky', text: 'Décider ensemble', ...(width === 390 && { fill: '#d8d2fc' }) },
         { type: 'card' },
       ]);
     } finally { await readerContext.close(); }

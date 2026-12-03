@@ -51,6 +51,8 @@ Entrées [spécification](spec.md), [plan](plan.md), [contrat](contracts/transpo
   - [x] Vérifier sous Kubernetes local le sous-répertoire privé en `emptyDir`, le partage entre deux UID distincts, le montage applicatif en lecture seule et le bail sur l’instance exacte. L’admission OpenShift et les réseaux participants gardent leur recette distincte. [Montage privé](quickstart.md#montage-privé-du-superviseur)
   - [x] T019 Produire et tester le rendu opt-in du Pod à partir du modèle OpenShift existant. Vérifier l’initialisation, les montages distincts, les Secrets référencés par nom, la boucle locale de RoomService et la poursuite du démarrage du tableau lorsque le relais est indisponible. [Recette Kubernetes locale](quickstart.md#rendu-du-pod-et-démarrage-sur-kind)
   - [ ] T020 Concevoir, implémenter et vérifier la reprise d’une nouvelle incarnation média devant un tableau toujours éditable. Refuser les anciens tickets, neutraliser les opérations anciennes et conserver l’interdiction du tour privé tant que l’arrêt de l’ancienne incarnation reste indéterminé. Tester séparément l’arrêt de LiveKit, la perte du superviseur et la rotation d’une incarnation. FR-004, FR-007–FR-008.
+    - [x] Vérifier le blocage des tours privés, y compris d’un autre tableau et d’une demande déjà en cours, jusqu’à la preuve d’arrêt de l’incarnation exacte. L’édition WebSocket du tableau continue et un ancien ticket reçoit 403.
+    - [ ] Vérifier la réadmission sur une nouvelle incarnation dotée de nouveaux identifiants, après l’arrêt attesté de l’enfant ou le remplacement du superviseur. [Diagnostic et tests](../../../Canevif-Reprise-Relais/.local/recette-t020/RECU-T020.md)
 
 ## Phase 5 — Revue
 

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 import type { BoardObject, BoardOperation, CanvasProps, ObjectType, Point, Presence, ShapeKind,
   PrototypeCanvasLink, SyncedCopyContent, SyncedFramePreview } from './model';
@@ -1265,8 +1265,12 @@ export default function Canvas(props: CanvasProps) {
   const surface = useRef<HTMLCanvasElement>(null);
   const cursorSurface = useRef<HTMLCanvasElement>(null);
   const selectionToolbar = useRef<HTMLDivElement>(null);
-  const selectionToolbarSize = useRef({ width: 0, height: 0 });
+  const selectionToolbarSize = useRef({ width: 0, height: 0, topInset: 0, bottomInset: 0 });
   const hasSelectionToolbar = Boolean(props.selectionToolbar);
+  const setSelectionToolbar = useCallback((element: HTMLDivElement | null) => {
+    if (!element && selectionToolbar.current?.contains(document.activeElement)) surface.current?.focus({ preventScroll: true });
+    selectionToolbar.current = element;
+  }, []);
   const minimap = useRef<MinimapHandle>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
   const shapeDimensionsLabel = useRef<HTMLSpanElement>(null);
@@ -1743,8 +1747,10 @@ export default function Canvas(props: CanvasProps) {
     const size = selectionToolbarSize.current;
     const edge = 8;
     const gap = 12;
+    const minTop = size.topInset + edge;
+    const maxTop = height - size.bottomInset - size.height - edge;
 
-    if (!anchor || !size.width || !size.height || width < size.width + edge * 2 || height < size.height + edge * 2
+    if (!anchor || !size.width || !size.height || width < size.width + edge * 2 || maxTop < minTop
       || !intersects(anchor, { x: 0, y: 0, width, height })) {
       if (toolbar.hasAttribute('data-positioned')) {
         if (toolbar.contains(document.activeElement)) surface.current?.focus({ preventScroll: true });
@@ -1756,7 +1762,7 @@ export default function Canvas(props: CanvasProps) {
     const x = clamp(anchor.x + (anchor.width - size.width) / 2, edge, width - size.width - edge);
     const above = anchor.y - size.height - gap;
     const below = anchor.y + anchor.height + gap;
-    const y = above >= edge ? above : below + size.height <= height - 60 ? below : edge;
+    const y = above >= minTop ? Math.min(above, maxTop) : below <= maxTop ? Math.max(below, minTop) : minTop;
     const transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
     if (toolbar.style.transform !== transform) toolbar.style.transform = transform;
     if (!toolbar.hasAttribute('data-positioned')) toolbar.setAttribute('data-positioned', '');
@@ -2139,20 +2145,28 @@ export default function Canvas(props: CanvasProps) {
 
   useLayoutEffect(() => {
     const toolbar = selectionToolbar.current;
-    if (!toolbar) return;
+    const canvas = surface.current;
+    if (!toolbar || !canvas) return;
+    const topControls = props.selectionToolbarTopBoundary?.current;
+    const bottomControls = props.selectionToolbarBottomBoundary?.current;
     const measure = () => {
       const { offsetWidth: width, offsetHeight: height } = toolbar;
-      selectionToolbarSize.current = { width, height };
+      const canvasBounds = canvas.getBoundingClientRect();
+      const topBounds = topControls?.getBoundingClientRect();
+      const bottomBounds = bottomControls?.getBoundingClientRect();
+      const topInset = topBounds?.height ? Math.max(0, topBounds.bottom - canvasBounds.top) : 0;
+      const bottomInset = bottomBounds?.height ? Math.max(0, canvasBounds.bottom - bottomBounds.top) : 0;
+      selectionToolbarSize.current = { width, height, topInset, bottomInset };
       requestDraw();
     };
     const observer = new ResizeObserver(measure);
     observer.observe(toolbar);
+    observer.observe(canvas);
+    if (topControls) observer.observe(topControls);
+    if (bottomControls) observer.observe(bottomControls);
     measure();
-    return () => {
-      observer.disconnect();
-      if (toolbar.contains(document.activeElement)) surface.current?.focus({ preventScroll: true });
-    };
-  }, [hasSelectionToolbar]);
+    return () => observer.disconnect();
+  }, [hasSelectionToolbar, props.selectionToolbarTopBoundary, props.selectionToolbarBottomBoundary]);
 
   useEffect(() => {
     if (interaction.current?.kind === 'erase' && (props.tool !== 'eraser' || !props.canEdit)) {
@@ -3090,7 +3104,7 @@ export default function Canvas(props: CanvasProps) {
         onBlur={(event) => clearSpace(event.currentTarget)}
       />
       <canvas className="monapp-canvas__surface" aria-hidden="true" ref={cursorSurface} style={{ pointerEvents: 'none' }}/>
-      {props.selectionToolbar && <div className="monapp-canvas__selection-toolbar" ref={selectionToolbar}>{props.selectionToolbar}</div>}
+      {props.selectionToolbar && <div className="monapp-canvas__selection-toolbar" ref={setSelectionToolbar}>{props.selectionToolbar}</div>}
       {props.showShapeDimensions && <span className="monapp-canvas__dimensions" ref={shapeDimensionsLabel}
         data-testid="shape-dimensions" aria-hidden="true" hidden/>}
       {props.tool === 'eraser' && props.canEdit && <span ref={eraserCursor} aria-hidden="true" hidden style={{

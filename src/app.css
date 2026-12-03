@@ -234,6 +234,7 @@ a { color: inherit; }
 .breadcrumb-home { min-width: max-content; padding: 5px 3px; border: 0; background: transparent; color: #647385; font-size: 13px; font-weight: 600; }
 .breadcrumb-home:hover { color: var(--accent-strong); }
 .board-title { min-width: 18px; overflow: hidden; color: #293846; font-size: 16px; font-weight: 720; letter-spacing: -.022em; text-overflow: ellipsis; white-space: nowrap; }
+.board-access-mode { flex: none; padding: 3px 6px; border: 1px solid #d5e5e9; border-radius: 6px; background: #f0f7f8; color: #355565; font-size: 11px; font-weight: 650; white-space: nowrap; }
 .rename-quick { width: 27px; height: 30px; }
 .rename-quick svg { width: 14px; height: 14px; }
 .connection-status { display: flex; align-items: center; gap: 6px; line-height: 1; color: #687b89; font-size: 12px; font-weight: 620; white-space: nowrap; }

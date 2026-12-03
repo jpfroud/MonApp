@@ -1,6 +1,6 @@
 export type Role = 'owner' | 'editor' | 'commenter' | 'viewer';
 export type ObjectType = 'sticky' | 'rect' | 'ellipse' | 'text' | 'pen' | 'line' | 'arrow' | 'frame' | 'image' | 'connector' | 'card' | 'table' | 'code' | 'document' | 'chart' | 'video';
-import type { ReactNode } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import type { BrushPresets } from './brush-settings';
 import type { CardDates, CardDetails, CardFields } from './card-fields';
 import type { LaserOverlay, LaserTrail } from './laser-trail';
@@ -340,6 +340,8 @@ export interface CanvasProps {
   linkedCopyIds?: ReadonlySet<string>;
   selectedIds: string[];
   selectionToolbar?: ReactNode;
+  selectionToolbarTopBoundary?: RefObject<HTMLDivElement | null>;
+  selectionToolbarBottomBoundary?: RefObject<HTMLDivElement | null>;
   tool: Tool;
   shape?: ShapeKind;
   peers: Presence[];

@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { connectorStepAnchor, connectorStepReason } from '../server/connector-step-layout.mjs';
 import { normalizeTableFieldArchive, normalizeTableFieldState, portableTableFields,
@@ -1546,7 +1546,7 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
   const bold = object.fontWeight === 'bold';
   const italic = object.fontStyle === 'italic';
   return <div className="selection-formatting" role="group" aria-label="Mise en forme de la sélection" onKeyDown={event => {
-    event.stopPropagation();
+    if (!event.ctrlKey && !event.metaKey) event.stopPropagation();
     if (event.key === 'Escape') {
       event.preventDefault();
       focusCanvas();
@@ -1853,6 +1853,13 @@ function commitOperation(state: SyncState, operation: BoardOperation, revision: 
 
 const outlinePageSize = 48;
 const compactBoardMedia = '(max-width: 839px)';
+const isCompactBoard = () => window.matchMedia(compactBoardMedia).matches;
+
+function subscribeToCompactBoard(listener: () => void) {
+  const media = window.matchMedia(compactBoardMedia);
+  media.addEventListener('change', listener);
+  return () => media.removeEventListener('change', listener);
+}
 
 const OutlineRow = memo(function OutlineRow({ object, selected, select, reveal, play }: {
   object: BoardObject; selected: boolean; select: (id: string) => void; reveal: (id: string) => void;
@@ -2070,7 +2077,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const laserOverlay = useRef<LaserOverlay>({ trails: [] });
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [styleClipboard, setStyleClipboard] = useState<{ style: BoardObjectStyle; scope: string; epoch: number } | null>(null);
-  const [panel, setPanel] = useState<Panel | null>(() => window.matchMedia(compactBoardMedia).matches ? null : 'outline');
+  const compactBoard = useSyncExternalStore(subscribeToCompactBoard, isCompactBoard);
+  const [panel, setPanel] = useState<Panel | null>(() => isCompactBoard() ? null : 'outline');
   const [dialog, setDialog] = useState<DialogMode | null>(linkedReplayId ? 'shared-replay' : linkedPrototypeId ? 'prototype' : null);
   const expandedGridId = useRef<string | null>(null);
   const tableFieldWatch = useRef<{ objectId: string; applied: boolean; revision: number; fields?: TableFieldState } | null>(null);
@@ -2381,6 +2389,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const lastPresence = useRef(0);
   const viewCenter = useRef<BoardView>({ x: 320, y: 220, zoom: 1 });
   const canvasArea = useRef<HTMLDivElement>(null);
+  const canvasActions = useRef<HTMLDivElement>(null);
+  const canvasControls = useRef<HTMLDivElement>(null);
   const [diagramSession, setDiagramSession] = useState<DiagramSession | null>(null);
   const activeDiagram = useRef<DiagramSession | null>(null);
   const [prototypeLink, setPrototypeLink] = useState<PrototypeLinkSession | null>(null);
@@ -6431,6 +6441,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const availableContextActions = boardContext && contextMenuEnabled ? contextActions(boardContext) : [];
   const selectionToolbar = selected && canEdit && !selected.locked && !selectedSyncedCopy && tool === 'select'
     && contextMenuEnabled && !boardContext && !menu && !addMenuAnchor
+    && !(compactBoard && showBoardPanel)
     && (selected.type === 'sticky' || selected.type === 'text' || isShape(selected))
     && <SelectionFormatting object={selected} color={color} update={updateObject}
       rememberColor={setColor} focusCanvas={focusBoardSurface}/>;
@@ -6472,6 +6483,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         <span className="header-divider divider-identity"/>
         <button type="button" className="breadcrumb-home" onClick={openLibrary}>Mes tableaux</button><Icon name="chevron" size={13}/>
         <h1 className="board-title">{board.name}</h1>
+        {(board.role === 'viewer' || board.role === 'commenter') && <span className="board-access-mode">
+          {board.role === 'viewer' ? 'Lecture seule' : 'Commentaire'}
+        </span>}
         {board.role === 'owner' && <IconButton icon="edit" label="Renommer le tableau" className="rename-quick" onClick={() => setDialog('rename')}/>}
         {board.status && <span className="board-status board-status-identity" data-status={board.status}>{boardStatusLabels[board.status]}</span>}
         {!presenting && board.classification && <ClassificationBadge label={board.classification} inHeader/>}
@@ -6621,6 +6635,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           onPresence={presenting ? ignorePresence : handlePresence} onViewCenter={rememberViewCenter} onManualNavigate={resumeNavigation} onZoomChange={displayZoom} cameraCommand={cameraCommand} navigationFrame={navigationFrame}
           onContextMenu={contextMenuEnabled ? openBoardContext : undefined}
           selectionToolbar={selectionToolbar}
+          selectionToolbarTopBoundary={canvasActions}
+          selectionToolbarBottomBoundary={canvasControls}
           wheelMode={presenting || sharedCanvas ? undefined : canvasWheelMode}
           background={board.background} gridStyle={presenting ? 'none' : grid.style} snapToGrid={!presenting && grid.snap} alignObjects={!presenting && grid.align} showCursors={!presenting && showCursors} showMinimap={!presenting && showMinimap}
           showShapeDimensions={canEdit && !presenting && showShapeDimensions}/>
@@ -6664,7 +6680,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         {canChat && cursorChatDraft !== null && <CursorChatComposer value={cursorChatDraft} update={updateCursorChat} submit={submitCursorChat} close={closeCursorChatAndFocus} restoreFocus={focusBoardSurface}/>}
         {((contentReady && !canEdit) || extraTool || tool === 'rect') && <div className="board-lens"><Icon name={extraTool?.icon ?? (tool === 'rect' ? 'rectangle' : 'boards')} size={13}/><span>{tool === 'rect' ? shapeOptions[shape] : extraTool?.label ?? roles[board.role]}</span></div>}
         {!presenting && panel !== 'properties' && selected?.linkUrl && <ObjectDestinationLink url={selected.linkUrl} className="board-object-destination"/>}
-        <div className="canvas-action-row">
+        <div className="canvas-action-row" ref={canvasActions}>
           <IconButton icon="undo" label="Annuler (Ctrl+Z)" onClick={performUndo} disabled={!canEdit || historyBusy || !undoHistory.length}/>
           <IconButton icon="redo" label="Rétablir (Ctrl+Maj+Z)" onClick={performRedo} disabled={!canEdit || historyBusy || !redoHistory.length}/>
           <span className="action-divider"/>
@@ -6680,7 +6696,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         </div>
         {!contentReady && <div className="canvas-empty"><p role="status">Chargement des objets du tableau…</p></div>}
         {contentReady && objects.length === 0 && <div className="canvas-empty"><span className="canvas-empty-icon"><Icon name="note" size={28}/></span><h2>{canEdit ? 'Un tableau à remplir' : 'Le tableau est vide'}</h2>{canEdit && <p>En mode Sélection, double-cliquez pour ajouter une note.</p>}</div>}
-        <div className="canvas-bottom">
+        <div className="canvas-bottom" ref={canvasControls}>
           <div className="shortcut-control"><IconButton icon="keyboard" label="Raccourcis clavier" onClick={() => setDialog('shortcuts')}/></div>
           <div className="tool-dock" role="toolbar" aria-label="Outils de tableau" onKeyDown={event => {
             if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
@@ -6760,7 +6776,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             if (event.key !== 'Enter' || event.nativeEvent.isComposing || outlineObjects.length !== 1) return;
             event.preventDefault();
             const { id } = outlineObjects[0];
-            if (replacing || !window.matchMedia(compactBoardMedia).matches) selectAndCenter(id, replacing ? 'outline' : 'properties');
+            if (replacing || !compactBoard) selectAndCenter(id, replacing ? 'outline' : 'properties');
             else revealOutlineResult(id);
           }}/></label>
           <div className="outline-search-actions">

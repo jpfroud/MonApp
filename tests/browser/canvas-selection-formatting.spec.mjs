@@ -59,7 +59,7 @@ for (const width of [390, 1280]) {
     await expect.poll(() => persistedObject(page, boardId, note.id)).toMatchObject({ fill: '#bde9e1' });
     await toolbar.getByRole('button', { name: 'Mettre la sélection en gras', exact: true }).press('Enter');
     await expect.poll(() => persistedObject(page, boardId, note.id)).toMatchObject({ fill: '#bde9e1', fontWeight: 'bold' });
-    await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
+    await page.keyboard.press('ControlOrMeta+z');
     await expect.poll(async () => (await persistedObject(page, boardId, note.id)).fontWeight).not.toBe('bold');
     await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
     await expect.poll(() => persistedObject(page, boardId, note.id)).toMatchObject({ fill: initialNote.fill });
@@ -68,6 +68,16 @@ for (const width of [390, 1280]) {
     await page.keyboard.press('Escape');
     await expect(canvas).toBeFocused();
     await expect(toolbar).toBeVisible();
+    if (width === 1280) {
+      await page.getByRole('button', { name: 'Afficher le plan du tableau', exact: true }).click();
+      await expect(page.getByRole('complementary', { name: 'Plan du tableau', exact: true })).toBeVisible();
+      const swatch = toolbar.getByRole('button', { name: 'Appliquer la couleur Menthe', exact: true });
+      await swatch.focus();
+      await expect(swatch).toBeFocused();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(toolbar).toHaveCount(0);
+      await expect(canvas).toBeFocused();
+    }
   });
 }
 
@@ -130,4 +140,61 @@ test('formatting follows the painted selection and stays out of inline editing a
     await reader.mouse.click(viewerPoint.x, viewerPoint.y);
     await expect(formatting(reader)).toHaveCount(0);
   } finally { await readerContext.close(); }
+});
+
+test('formatting stays between compact canvas controls near both edges', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await registerByApi(page, 'Camille Mise en forme');
+  const note = { ...initialNote, id: randomUUID(), x: -130, y: 282, w: 42, h: 33 };
+  const top = { ...initialNote, id: randomUUID(), x: -169, y: -387, w: 42, h: 24 };
+  const boardId = await importedBoard(page, [note, top]);
+  const canvas = await openBoard(page, boardId);
+  const atNote = await screenPoint(canvas, { x: note.x + note.w / 2, y: note.y + 9 });
+  await page.mouse.click(atNote.x, atNote.y);
+
+  const toolbar = formatting(page);
+  await expect(toolbar).toBeVisible();
+  const box = await toolbar.boundingBox();
+  const controls = await page.locator('.canvas-bottom').boundingBox();
+  expect(box && controls).toBeTruthy();
+  expect(box.y + box.height).toBeLessThanOrEqual(controls.y - 7);
+  await toolbar.getByRole('button', { name: 'Appliquer la couleur Gris', exact: true }).click();
+  await expect.poll(() => persistedObject(page, boardId, note.id)).toMatchObject({ fill: '#c9d3e1' });
+
+  const atTop = await screenPoint(canvas, { x: top.x + top.w / 2, y: top.y + 9 });
+  await page.mouse.click(atTop.x, atTop.y);
+  await expect(toolbar).toBeVisible();
+  const topToolbar = await toolbar.boundingBox();
+  const actionRow = await page.locator('.canvas-action-row').boundingBox();
+  expect(topToolbar && actionRow).toBeTruthy();
+  expect(topToolbar.y).toBeGreaterThanOrEqual(actionRow.y + actionRow.height + 7);
+  await toolbar.getByRole('button', { name: 'Appliquer la couleur Rose', exact: true }).click();
+  await expect.poll(() => persistedObject(page, boardId, top.id)).toMatchObject({ fill: '#f5c8d3' });
+});
+
+test('a change to read-only moves focus from a formatting control back to the canvas', async ({ page, browser, baseURL }) => {
+  await registerByApi(page, 'Camille Propriétaire');
+  const note = { ...initialNote, id: randomUUID() };
+  const boardId = await importedBoard(page, [note]);
+  const editorContext = await browser.newContext({ baseURL });
+  try {
+    const editor = await editorContext.newPage();
+    const address = await registerByApi(editor, 'Lou Édition');
+    await grantByApi(page, boardId, address, 'editor');
+    const canvas = await openBoard(editor, boardId);
+    const center = await screenPoint(canvas, { x: note.x + note.w / 2, y: note.y + note.h / 2 });
+    await editor.mouse.click(center.x, center.y);
+    const swatch = formatting(editor).getByRole('button', { name: 'Appliquer la couleur Menthe', exact: true });
+    await swatch.focus();
+    await expect(swatch).toBeFocused();
+
+    await grantByApi(page, boardId, address, 'viewer');
+    await expect(formatting(editor)).toHaveCount(0);
+    await expect(canvas).toBeFocused();
+    await expect(editor.getByRole('banner').getByText('Lecture seule', { exact: true })).toBeVisible();
+    await grantByApi(page, boardId, address, 'commenter');
+    await expect(editor.getByRole('banner').getByText('Commentaire', { exact: true })).toBeVisible();
+    await expect(formatting(editor)).toHaveCount(0);
+    await expect.poll(() => persistedObject(page, boardId, note.id)).toMatchObject({ fill: initialNote.fill });
+  } finally { await editorContext.close(); }
 });

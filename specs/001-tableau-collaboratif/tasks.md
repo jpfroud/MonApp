@@ -273,5 +273,6 @@ Le typage, le build et les sept tests Node de chronologie passent. Les 36 cas na
 - [x] Exposer les cartes, grilles et documents dans **Ajouter**. Vérifier l’ancrage du menu, le point de placement de l’objet et les droits en lecture seule.
 - [x] Clarifier le partage avec les personnes déjà autorisées, l’octroi par e-mail, les invitations et les options avancées. Vérifier le rôle actif dans le dialogue de partage.
 - [x] Rejouer création du compte et du tableau, ajout de contenu, partage et lecture à 390 et 1280 pixels.
-- [ ] Rapprocher la mise en forme de la sélection et faciliter la recherche et le retour au canevas dans les vues compactes.
-- [ ] Rendre le rôle visible dès l’ouverture en lecture et les actions fréquentes du tableau accessibles depuis sa carte dans la bibliothèque.
+- [x] Mettre la couleur, le gras et l’italique près de la sélection. Vérifier l’annulation au clavier, les droits et la reprise du focus, le zoom et la position par rapport aux commandes du canevas.
+- [x] Rendre le résultat de recherche accessible depuis le Plan compact. Vérifier le retour au canevas, la conservation de la recherche et les limites en atelier.
+- [x] Rendre le mode Lecture seule ou Commentaire visible dans le bandeau. Donner accès à la copie de l’adresse et au renommage selon le rôle dans la bibliothèque.

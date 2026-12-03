@@ -28,6 +28,10 @@ L’utilisateur peut créer une note et la mettre en forme depuis la sélection,
 
 Le bouton **Ajouter** rassemble les outils Carte, Grille, Document et Composants de maquette. La bibliothèque propose **Importer** pour choisir le format d’entrée du fichier, avec retour du focus au bouton après annulation. Le partage donne un rôle propre à chaque octroi par e-mail ou lien d’invitation, avec les accès spécialisés dans **Options avancées**.
 
+La sélection d’une note, d’un texte ou d’une forme modifiable affiche la couleur, le gras et l’italique près de l’objet peint. La barre suit le cadrage et respecte les rangées de navigation. Elle se retire pendant le déplacement et la saisie directe, pour les copies liées et quand le membre perd le droit de modifier l’objet. Les raccourcis d’annulation restent disponibles quand un bouton de la barre a le focus.
+
+Au format compact, **Voir** ramène le résultat du Plan sur le canevas et referme le volet. La recherche et les filtres sont retrouvés à la réouverture. En atelier, un résultat hors du cadre laisse le Plan ouvert et indique la limite. Le bandeau du tableau indique le mode **Lecture seule** ou **Commentaire** selon le rôle actif. Sur les cartes de la bibliothèque, le menu propose de copier l’adresse privée et donne le renommage au propriétaire.
+
 La recette de prise en main part d’un compte neuf, aux largeurs 1280 et 390 pixels. Elle enchaîne création du tableau, navigation, création, déplacement, mise en forme, recherche et partage. Une seconde session vérifie l’accès et le rôle accordés. La recette relève les détours nécessaires pour trouver une action, l’ordre du focus et les effets visibles des gestes pendant les animations. [Navigation et barres d’outils Miro](https://help.miro.com/hc/en-us/articles/360017730553-Toolbars) · [Prise en main Mural](https://support.mural.co/s/article/how-to-use-mural-your-quickstart-guide)
 
 ### Retrouver et partager un objet
