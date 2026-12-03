@@ -1,8 +1,8 @@
-import { boardObjectInput, detachVideoAttachment, stripCardAssignee } from '../server/validation.mjs';
+import { boardObjectInput, detachVideoAttachment, isPrototypeBranch, stripCardAssignee } from '../server/validation.mjs';
 import { normalizeMindMapArchive } from '../server/mind-map.mjs';
 import { validateFrameHierarchyArchive } from '../server/frame-hierarchy.mjs';
 import { validateCardDependencyArchive } from '../server/card-dependencies.mjs';
-import { canBePrototypeHotspot } from '../server/prototype-targets.mjs';
+import { canBePrototypeHotspot, detachUnavailablePrototypeBranch } from '../server/prototype-targets.mjs';
 import { detachCardMirror, isCardMirror, isPlanningCard } from './card-mirrors.ts';
 import type { BoardObject, Point } from './model';
 
@@ -16,19 +16,23 @@ function objectCenter(object: BoardObject): Point {
   return { x: object.x + object.w / 2, y: object.y + object.h / 2 };
 }
 
-function detachUncopiedTargets(object: BoardObject, selected: ReadonlySet<string>, frames: ReadonlySet<string>): BoardObject {
+function detachUncopiedTargets(object: BoardObject, selected: ReadonlyMap<string, BoardObject>): BoardObject {
   if (object.prototypeTargetId != null && !canBePrototypeHotspot(object)) throw new Error('Interaction de prototype invalide dans la sélection.');
-  const parentOutside = object.frameParentId != null && !selected.has(object.frameParentId);
-  const targetOutside = object.prototypeTargetId != null && !frames.has(object.prototypeTargetId);
-  if (!parentOutside && !targetOutside) return object;
-  return { ...object, ...(parentOutside && { frameParentId: null }), ...(targetOutside && { prototypeTargetId: null }) };
+  if (object.prototypeBranch != null && (!isPrototypeBranch(object.prototypeBranch) || object.prototypeTargetId != null
+    || object.prototypeControl !== undefined || !canBePrototypeHotspot(object))) {
+    throw new Error('Interaction de prototype invalide dans la sélection.');
+  }
+  const portable = detachUnavailablePrototypeBranch(object, id => selected.get(id));
+  const parentOutside = portable.frameParentId != null && !selected.has(portable.frameParentId);
+  const targetOutside = portable.prototypeTargetId != null && selected.get(portable.prototypeTargetId)?.type !== 'frame';
+  if (!parentOutside && !targetOutside) return portable;
+  return { ...portable, ...(parentOutside && { frameParentId: null }), ...(targetOutside && { prototypeTargetId: null }) };
 }
 
 export function detachExternalLinks(selection: BoardObject[], byId: (id: string) => BoardObject | undefined) {
-  const selected = new Set(selection.map(object => object.id));
-  const frames = new Set(selection.filter(object => object.type === 'frame').map(object => object.id));
+  const selected = new Map(selection.map(object => [object.id, object]));
   return selection.map(original => {
-    const object = detachUncopiedTargets(original, selected, frames);
+    const object = detachUncopiedTargets(original, selected);
     if (isCardMirror(object) && !selected.has(object.cardMirrorOf)) {
       const independent = detachCardMirror(object, { get: byId });
       if (!independent) throw new Error('La carte source de cette sélection est introuvable.');
@@ -59,7 +63,7 @@ function withinObjectLimit(count: number) {
 }
 
 function normalizeSelectionLinks(objects: BoardObject[]): BoardObject[] {
-  const selected = new Set(objects.map(object => object.id));
+  const selected = new Map(objects.map(object => [object.id, object]));
   if (selected.size !== objects.length) throw new Error('La sélection contient des identifiants en double.');
   if (objects.some(isCardMirror)) {
     const sources = new Set(objects.filter(isPlanningCard).map(object => object.id));
@@ -67,15 +71,18 @@ function normalizeSelectionLinks(objects: BoardObject[]): BoardObject[] {
       throw new Error('La sélection doit contenir les cartes sources de ses représentations synchronisées.');
     }
   }
-  if (!objects.some(object => object.frameParentId != null || object.prototypeTargetId != null || isCardMirror(object))) return objects;
-  const frames = new Set(objects.filter(object => object.type === 'frame').map(object => object.id));
-  const detached = objects.map(object => detachUncopiedTargets(object, selected, frames));
+  if (!objects.some(hasClipboardRelationships)) return objects;
+  const detached = objects.map(object => detachUncopiedTargets(object, selected));
   validateFrameHierarchyArchive(detached);
   return detached;
 }
 
+function hasClipboardRelationships(object: BoardObject) {
+  return object.frameParentId != null || object.prototypeTargetId != null || object.prototypeBranch != null || isCardMirror(object);
+}
+
 function orderClipboardParents(objects: BoardObject[]): BoardObject[] {
-  if (!objects.some(object => object.frameParentId != null || object.prototypeTargetId != null || isCardMirror(object))) return objects;
+  if (!objects.some(hasClipboardRelationships)) return objects;
   const byId = new Map(objects.map(object => [object.id, object]));
   const emitted = new Set<string>();
   const ordered: BoardObject[] = [];
@@ -83,7 +90,9 @@ function orderClipboardParents(objects: BoardObject[]): BoardObject[] {
     if (emitted.has(object.id)) return;
     emitted.add(object.id);
     // Prototype targets and frame parents may be different screens; both must already exist.
-    for (const id of [object.frameParentId, object.mindMapParentId, object.prototypeTargetId, object.cardMirrorOf]) {
+    const condition = object.prototypeBranch;
+    for (const id of [object.frameParentId, object.mindMapParentId, object.prototypeTargetId, object.cardMirrorOf,
+      condition?.checkboxId, condition?.checkedTargetId, condition?.uncheckedTargetId]) {
       const parent = id != null ? byId.get(id) : undefined;
       if (parent) place(parent);
     }
@@ -136,7 +145,8 @@ export function copyObjects(selection: BoardObject[], point?: Point, { restoreEx
   const bottom = Math.max(...selection.map(object => object.y + object.h));
   const dx = point ? point.x - (left + right) / 2 : 28;
   const dy = point ? point.y - (top + bottom) / 2 : 28;
-  const copies = ordered.map(({ fromId, toId, cardDependency, cardMirrorOf, groupId, mindMapParentId, frameParentId, prototypeTargetId, ...object }) => {
+  const copies = ordered.map(({ fromId, toId, cardDependency, cardMirrorOf, groupId, mindMapParentId, frameParentId,
+    prototypeTargetId, prototypeBranch, ...object }) => {
     const from = fromId ? ids.get(fromId) : undefined;
     const to = toId ? ids.get(toId) : undefined;
     const originalParent = originalFrameParents?.get(object.id);
@@ -151,6 +161,8 @@ export function copyObjects(selection: BoardObject[], point?: Point, { restoreEx
       ...(mindMapParentId !== undefined ? { mindMapParentId: mindMapParentId ? ids.get(mindMapParentId) ?? null : null } : {}),
       ...(parent !== undefined ? { frameParentId: parent } : {}),
       ...(prototypeTargetId !== undefined ? { prototypeTargetId: prototypeTargetId ? ids.get(prototypeTargetId) ?? null : null } : {}),
+      ...(prototypeBranch != null && { prototypeBranch: { checkboxId: ids.get(prototypeBranch.checkboxId),
+        checkedTargetId: ids.get(prototypeBranch.checkedTargetId), uncheckedTargetId: ids.get(prototypeBranch.uncheckedTargetId) } }),
     });
   });
   validateCardDependencyArchive(copies);
