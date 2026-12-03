@@ -1,0 +1,264 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { activityAudienceSchema } from '../../server/activity-audience.mjs';
+import { activityAudienceRankingSchema, createActivityAudienceRanking } from '../../server/activity-audience-ranking.mjs';
+import { activitiesSchema, createActivities, migrateActivities } from '../../server/activities.mjs';
+import { createPresentationQuizzes, createPresentationQuizTiming, migratePresentationQuizTiming, presentationQuizSchema } from '../../server/presentation-quiz.mjs';
+
+function fixture(t) {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  db.exec('PRAGMA foreign_keys = ON; CREATE TABLE boards (id TEXT PRIMARY KEY); CREATE TABLE users (id TEXT PRIMARY KEY);');
+  db.exec(activitiesSchema + presentationQuizSchema);
+  migrateActivities(db);
+  migratePresentationQuizTiming(db);
+  db.exec(activityAudienceSchema + activityAudienceRankingSchema);
+
+  const boardId = randomUUID();
+  const ownerId = 'synthetic-owner';
+  const frames = ['first', 'second', 'final'].map((id, generation) => ({ id, generation }));
+  const deck = new Map(frames.map(frame => [frame.id, frame]));
+  let currentFrame = frames[0];
+  let time = Date.now();
+  let nativeTime = time;
+  t.mock.method(Date, 'now', () => time);
+  db.function('unixepoch', precision => { assert.equal(precision, 'subsec'); return nativeTime / 1000; });
+  db.prepare('INSERT INTO boards VALUES (?)').run(boardId);
+  db.prepare('INSERT INTO users VALUES (?)').run(ownerId);
+  function transaction(work) {
+    db.exec('BEGIN IMMEDIATE');
+    try { const result = work(); db.exec('COMMIT'); return result; }
+    catch (error) { db.exec('ROLLBACK'); throw error; }
+  }
+  function requireBoard(id, user, permits = () => true) {
+    assert.equal(id, boardId);
+    const role = user === ownerId ? 'owner' : 'viewer';
+    assert.ok(permits(role));
+    return { role, draft_scope: 'synthetic-scope' };
+  }
+  const quizTiming = createPresentationQuizTiming(db);
+  const activities = createActivities(db, requireBoard, transaction, quizTiming);
+  const quizzes = createPresentationQuizzes(db, {
+    requireBoard, requireCurrentSession() {}, transaction, activities, quizTiming,
+    presentationSequences: { rankedFrames: (id, ids) => ids.map(key => deck.get(key)) },
+  });
+  const context = () => ({ frame: currentFrame, deck, host: { session: { user: { id: ownerId }, hash: 'synthetic' } }, scope: 'synthetic-scope' });
+  const runId = randomUUID();
+  const change = command => quizzes.change(boardId, ownerId, undefined, context, { id: runId, ...command });
+  change({ action: 'create', frames: ['first', 'second'], finalFrame: 'final' });
+  let grantId;
+  let issued = 0;
+  let sessions = 0;
+  let ranking = createActivityAudienceRanking(db, { quizTiming, now: () => time });
+  const rounds = db.prepare(`SELECT round.activity_id AS activityId, round.frame_id AS frameId, round.generation,
+      question.kind, question.closed_at AS closedAt, round.speed_bonus AS speedBonus
+    FROM board_presentation_quiz_rounds AS round
+    LEFT JOIN board_activities AS question ON question.board_id = round.board_id AND question.id = round.activity_id
+    WHERE round.board_id = ? AND round.run_id = ? ORDER BY round.position`);
+  const runRow = db.prepare(`SELECT id, status, final_frame_id AS finalFrame, final_generation AS finalGeneration
+    FROM board_presentation_quizzes WHERE board_id = ? AND id = ?`);
+  const grantRow = db.prepare('SELECT * FROM board_activity_audiences WHERE id = ?');
+  function request(id = runId) {
+    const row = runRow.get(boardId, id);
+    return { boardId, runId: id, grant: grantId ? grantRow.get(grantId) : null,
+      run: row ? { ...row, rounds: rounds.all(boardId, id) } : null };
+  }
+  function open(frame, timing = {}) {
+    currentFrame = deck.get(frame);
+    const id = randomUUID();
+    change({ action: 'open', activity: { id, kind: 'quiz', prompt: 'Question synthétique', settings: { options: ['A', 'B'], correctOption: 1 } }, ...timing });
+    return id;
+  }
+  function invite(activityId, expiresAt = time + 60_000) {
+    grantId = randomUUID();
+    db.prepare(`INSERT INTO board_activity_audiences
+      (id, board_id, activity_id, owner_id, code_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      .run(grantId, boardId, activityId, ownerId, (++issued).toString(16).padStart(64, '0'), time, expiresAt);
+    return grantId;
+  }
+  function session() {
+    const participantId = randomUUID();
+    const scope = randomUUID();
+    db.prepare(`INSERT INTO board_activity_audience_sessions (token_hash, audience_id, scope, participant_id)
+      VALUES (?, ?, ?, ?)`).run((++sessions).toString(16).padStart(64, '0'), grantId, scope, participantId);
+    return () => ({ ...grantRow.get(grantId), participant_id: participantId, scope });
+  }
+  return {
+    db, boardId, runId, open, invite, session, request,
+    readOwner: () => transaction(() => ranking.ownerRead(request())),
+    bind: () => transaction(() => ranking.bind(request())),
+    publish: () => transaction(() => ranking.publish(request())),
+    enroll: guest => transaction(() => ranking.enrollGuest(guest())),
+    read: (guest, cursor) => transaction(() => ranking.readGuest(guest(), cursor)),
+    answer: (guest, activityId, value, expectedResponseVersion = 0) => transaction(() =>
+      activities.answerAudience(boardId, activityId, guest().participant_id, { action: 'answer', id: activityId, value, expectedResponseVersion })),
+    close: id => activities.change(boardId, ownerId, { action: 'close', id }),
+    memberPublish() { currentFrame = deck.get('final'); return change({ action: 'publish' }); },
+    ordinaryOpen() {
+      const id = randomUUID();
+      activities.change(boardId, ownerId, { action: 'start', id, kind: 'quiz', prompt: 'Quiz ordinaire',
+        settings: { options: ['A', 'B'], correctOption: 1 } });
+      return id;
+    },
+    advance: id => db.prepare('UPDATE board_activity_audiences SET activity_id = ? WHERE id = ?').run(id, grantId),
+    leave: guest => db.prepare('DELETE FROM board_activity_audience_sessions WHERE participant_id = ?').run(guest().participant_id),
+    revoke: () => db.prepare('DELETE FROM board_activity_audiences WHERE id = ?').run(grantId),
+    setTime(value, sqlite = value) { time = value; nativeTime = sqlite; },
+    reloadRanking() { ranking = createActivityAudienceRanking(db, { quizTiming, now: () => time }); },
+  };
+}
+
+test('guest ranking freezes last ballots separately from members and keeps bounded scoped pages', t => {
+  const f = fixture(t);
+  const first = f.open('first');
+  const grant = f.invite(first);
+  const guests = Array.from({ length: 28 }, () => f.session());
+  const [leaving, noBallot, leader, ...rest] = guests;
+  const unranked = f.session();
+  const zero = rest.at(-1);
+  assert.equal(f.readOwner().invitationId, grant);
+  assert.equal(f.readOwner().canBind, true);
+  assert.equal(f.bind().state, 'bound');
+  assert.equal(f.bind().invitationId, grant);
+  for (const guest of guests) assert.equal(f.enroll(guest).state, 'joined');
+  assert.equal(f.enroll(leader).state, 'joined');
+  f.answer(unranked, first, 1);
+  assert.throws(() => f.enroll(unranked), { status: 409 });
+  f.answer(leaving, first, 1);
+  f.leave(leaving);
+  assert.equal(f.read(leaving).state, 'unavailable');
+  f.answer(leader, first, 2);
+  f.answer(leader, first, 1, 1);
+  for (const guest of rest) f.answer(guest, first, guest === zero ? 2 : 1);
+  f.close(first);
+  assert.throws(() => f.publish(), { status: 409 });
+
+  const second = f.open('second');
+  f.advance(second);
+  assert.equal(f.read(leader).state, 'joined');
+  assert.equal(f.read(unranked).state, 'consent-locked');
+  f.answer(leader, second, 1);
+  f.close(second);
+  f.memberPublish();
+  assert.equal(f.read(leader).state, 'joined');
+  assert.equal(f.publish().state, 'published');
+  assert.equal(f.publish().state, 'published');
+  assert.equal(f.read(unranked).state, 'consent-locked');
+  assert.equal(f.read(noBallot).mine, null);
+
+  const page = f.read(zero);
+  assert.equal(page.state, 'published');
+  assert.equal(page.mine.points, 0);
+  assert.equal(page.mine.rank, 26);
+  assert.equal(page.entries.length, 25);
+  assert.deepEqual(page.entries.map(({ rank, points }) => [rank, points]),
+    [[1, 2_000], ...Array.from({ length: 24 }, () => [2, 1_000])]);
+  assert.match(page.nextCursor, /^[a-z0-9_-]{40}$/iu);
+  assert.ok(page.entries.every(row => Object.keys(row).sort().join(',') === 'points,pseudonym,rank'));
+  assert.equal(page.entries.some(row => row.pseudonym === page.mine.pseudonym), false);
+  assert.throws(() => f.read(leader, page.nextCursor), { status: 400 });
+  assert.throws(() => f.read(zero, 'A'.repeat(40)), { status: 400 });
+  f.reloadRanking();
+  assert.deepEqual(f.read(zero, page.nextCursor).entries, [page.mine]);
+  assert.equal(f.read(zero, page.nextCursor).nextCursor, null);
+  f.leave(leader);
+  assert.equal(f.read(leader).state, 'unavailable');
+  assert.deepEqual(f.read(zero).entries, page.entries);
+  assert.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(), []);
+});
+
+test('native enrollment rejects T after a T−1 precheck and authorized consent replays at T', t => {
+  const f = fixture(t);
+  const start = Date.now();
+  const first = f.open('first', { durationSeconds: 30 });
+  f.invite(first);
+  const enrolled = f.session();
+  const late = f.session();
+  f.bind();
+  f.setTime(start + 29_999);
+  assert.equal(f.enroll(enrolled).state, 'joined');
+  f.setTime(start + 29_999, start + 30_000);
+  assert.equal(f.read(late).state, 'consent-available');
+  assert.throws(() => f.enroll(late), { status: 409, code: 'activity_deadline_reached' });
+  assert.equal(f.db.prepare('SELECT count(*) AS total FROM board_presentation_quiz_guest_enrollments').get().total, 1);
+  f.setTime(start + 30_000);
+  assert.equal(f.enroll(enrolled).state, 'joined');
+  assert.equal(f.read(late).state, 'consent-locked');
+});
+
+test('expiry during freezing rolls back every score and leaves no publication key', t => {
+  const f = fixture(t);
+  const start = Date.now();
+  const expiry = start + 60_000;
+  const first = f.open('first');
+  f.invite(first, expiry);
+  const guest = f.session();
+  f.bind();
+  f.enroll(guest);
+  f.answer(guest, first, 1);
+  f.close(first);
+  const second = f.open('second');
+  f.advance(second);
+  f.close(second);
+  assert.equal(f.readOwner().canPublish, true);
+
+  f.db.function('synthetic_expiry_at_scoring', () => { f.setTime(expiry); return 0; });
+  f.db.exec(`CREATE TRIGGER synthetic_expiry AFTER INSERT ON board_presentation_quiz_guest_scores
+    BEGIN SELECT synthetic_expiry_at_scoring(); END;`);
+  assert.throws(() => f.publish(), { status: 409 });
+  assert.equal(f.db.prepare('SELECT count(*) AS total FROM board_presentation_quiz_guest_scores').get().total, 0);
+  assert.equal(f.db.prepare('SELECT publication_key FROM board_presentation_quiz_guest_cohorts').get().publication_key, null);
+  assert.throws(() => f.read(guest), { status: 401 });
+});
+
+test('markers prevent reuse in both directions after a grant or run is deleted', t => {
+  const f = fixture(t);
+  const first = f.open('first');
+  f.invite(first);
+  const guest = f.session();
+  f.bind();
+  f.enroll(guest);
+  f.answer(guest, first, 1);
+  f.revoke();
+  f.invite(first);
+  assert.equal(f.readOwner().reason, 'cohort_closed');
+  assert.throws(() => f.bind(), { status: 409 });
+  const count = table => f.db.prepare(`SELECT count(*) AS total FROM ${table}`).get().total;
+  assert.equal(count('board_presentation_quiz_guest_enrollments'), 0);
+  assert.equal(count('board_presentation_quiz_guest_run_uses'), 1);
+  assert.equal(count('board_activity_guest_responses'), 1);
+
+  const other = fixture(t);
+  const otherFirst = other.open('first');
+  other.invite(otherFirst);
+  other.bind();
+  other.db.prepare('DELETE FROM board_presentation_quizzes WHERE board_id = ? AND id = ?').run(other.boardId, other.runId);
+  assert.equal(other.db.prepare('SELECT count(*) AS total FROM board_presentation_quiz_guest_grant_uses').get().total, 1);
+  assert.equal(other.db.prepare('SELECT count(*) AS total FROM board_presentation_quiz_guest_cohorts').get().total, 0);
+  assert.deepEqual(other.db.prepare('PRAGMA foreign_key_check').all(), []);
+});
+
+test('bonus or an unrelated current round leaves native participation available', t => {
+  const f = fixture(t);
+  const first = f.open('first');
+  f.invite(first);
+  const guest = f.session();
+  f.bind();
+  f.enroll(guest);
+  f.answer(guest, first, 1);
+  f.close(first);
+  const second = f.open('second', { durationSeconds: 30, speedBonus: true });
+  f.advance(second);
+  assert.equal(f.read(guest).state, 'unavailable');
+  f.answer(guest, second, 1);
+  f.close(second);
+  assert.equal(f.readOwner().reason, 'fixed_only');
+  assert.throws(() => f.publish(), { status: 409 });
+  f.memberPublish();
+  const ordinary = f.ordinaryOpen();
+  f.advance(ordinary);
+  assert.equal(f.read(guest).state, 'unavailable');
+  f.answer(guest, ordinary, 1);
+});
