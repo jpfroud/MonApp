@@ -35,16 +35,20 @@ async function setup(owner, baseURL, readers, scenario) {
   const socket = connectBoard(baseURL, board.id, `monapp_session=${session.value}`);
   try {
     await socket.open;
-    const { draftScope } = await socket.next(message => message.type === 'snapshot');
+    const snapshot = await socket.next(message => message.type === 'snapshot');
+    const { draftScope } = snapshot;
+    let revision = snapshot.revision;
     async function write(body) {
       const op = { id: randomUUID(), ...body };
       socket.send({ type: 'op', op, draftScope });
-      expect(await socket.next(message => message.op?.id === op.id || message.opId === op.id)).toMatchObject({ type: 'op' });
+      const applied = await socket.next(message => message.op?.id === op.id || message.opId === op.id);
+      expect(applied).toMatchObject({ type: 'op' });
+      revision = applied.revision;
     }
     for (const source of [scenario.local, scenario.remote]) {
       await write({ kind: 'update', objectId: source.id,
         patch: { prototypeTargetId: null, prototypeBranch: scenario.branch },
-        expectedPrototypeTargetId: null, expectedPrototypeBranch: null });
+        expectedPrototypeTargetId: null, expectedPrototypeBranch: null, expectedPrototypeRevision: revision });
     }
     return { boardId: board.id, write, close: () => socket.close() };
   } catch (error) {

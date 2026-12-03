@@ -7,8 +7,11 @@
 | `prototypeTargetId` | Lien direct déjà pris en charge. Absent ou nul sur un bouton conditionnel. |
 | `prototypeBranch` | Objet optionnel de trois identifiants `checkboxId`, `checkedTargetId` et `uncheckedTargetId`. Les destinations sont deux cadres distincts. Un patch nul efface la règle. |
 | `expectedPrototypeBranch` | Comparaison portée par le patch avant écriture. Valeur canonique complète ou nul pour l’absence. Le client qui convertit un lien fournit également la comparaison de `prototypeTargetId`. |
+| `expectedPrototypeRevision` | Révision du tableau au moment où l’éditeur ouvre le brouillon. Une révision de création plus récente indique que le bouton a été remplacé, même si sa définition n’a pas changé. |
 
 Les références sont validées dans le tableau de l’opération. La case peut appartenir à un autre écran du tableau. Une case interactive, un cadre ou un autre objet inadmissible ne peut héberger la règle. Le contrôle n’ajoute aucune propriété exécutable.
+
+Le brouillon d’édition appartient à la sélection et à la portée d’écriture courantes. L’enregistrement attend la confirmation du serveur avant de modifier la scène. Si la connexion se coupe, la liaison confirmée à la reconnexion permet de vérifier le résultat de la tentative. Le navigateur n’enregistre pas cette tentative dans la file hors ligne.
 
 ## Lecture et copies
 

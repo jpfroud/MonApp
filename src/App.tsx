@@ -39,7 +39,7 @@ import LinkedCopyNavigation from './LinkedCopyNavigation';
 import type { NoteClusterInput, NoteClusterPreview, NoteColorClusterInput, NoteColorClusterPreview, NoteTagClusterInput,
   NoteTagClusterPreview, NoteAuthorClusterInput, NoteAuthorClusterPreview, NoteKeywordClusterInput, NoteKeywordClusterPreview } from './NoteClusterDialog';
 import ObjectDestination, { ObjectDestinationLink } from './ObjectDestination';
-import PrototypeLinkControl, { prototypeLinkDefinition, samePrototypeLink, type PrototypeLinkDefinition } from './PrototypeLinkControl';
+import PrototypeLinkControl, { prototypeLinkDefinition, type PrototypeLinkDefinition, type PrototypeLinkSource } from './PrototypeLinkControl';
 import Presentation from './Presentation';
 import PresenterNotes, { type PresenterNoteDrafts } from './PresenterNotes';
 import type { RoomChatDraft } from './RoomChatPanel';
@@ -1716,7 +1716,7 @@ function addPending(state: SyncState, operation: BoardOperation, existing?: Boar
   }
   pending.set(operation.id, operation);
   state.pending.set(operation.id, operation);
-  if (waitForCommit || waitsForEditorUnlock(state, operation)) state.awaitingCommit.add(operation.id);
+  if (waitForCommit || isPrototypeBranchOperation(operation) || waitsForEditorUnlock(state, operation)) state.awaitingCommit.add(operation.id);
   else markProjectionChanged(state, existing, applyObjectOperation(existing, operation), positionOnly(operation));
 }
 
@@ -1727,6 +1727,12 @@ function isDiagramMove(operation: BoardOperation | undefined) {
 function isDocumentMerge(operation: BoardOperation | undefined) {
   return operation?.kind === 'update' && operation.expectedDocumentRevision !== undefined;
 }
+
+function isPrototypeBranchOperation(operation: BoardOperation | undefined) {
+  return operation?.kind === 'update' && operation.expectedPrototypeBranch !== undefined;
+}
+
+const prototypeWriteInterrupted = 'Connexion interrompue. Vérifiez la liaison après la reconnexion.';
 
 function finishPending(state: SyncState, opId: string, revision?: number, message?: string, code?: string) {
   state.sent.delete(opId);
@@ -1751,7 +1757,7 @@ function finishPending(state: SyncState, opId: string, revision?: number, messag
 
   const batchId = state.batchByOperation.get(opId);
   if (!batchId) {
-    if (!isDiagramMove(operation) && !isDocumentMerge(operation)) removeDraft(state, opId);
+    if (!isDiagramMove(operation) && !isDocumentMerge(operation) && !isPrototypeBranchOperation(operation)) removeDraft(state, opId);
     const completion = state.pendingCompletions.get(opId);
     state.pendingCompletions.delete(opId);
     if (revision === undefined) completion?.reject?.(message, code);
@@ -1781,7 +1787,8 @@ function removeDraft(state: SyncState, id: string) {
 }
 
 function clearPending(state: SyncState) {
-  const interrupted = [...state.pendingCompletions.values()].filter(completion => completion.notifyScopeLoss);
+  const interrupted = [...state.pendingCompletions].flatMap(([id, completion]) => completion.notifyScopeLoss
+    ? [{ completion, prototype: isPrototypeBranchOperation(state.pending.get(id)) }] : []);
   state.pending.clear();
   state.pendingByObject.clear();
   state.awaitingCommit.clear();
@@ -1795,12 +1802,13 @@ function clearPending(state: SyncState) {
   state.recovered.clear();
   state.formulaDrafts.clear();
   state.relationDrafts.clear();
-  for (const completion of interrupted) completion.reject?.('Les droits d’édition du document ont changé. Votre brouillon est conservé.');
+  for (const { completion, prototype } of interrupted) completion.reject?.(prototype
+    ? prototypeWriteInterrupted : 'Les droits d’édition du document ont changé. Votre brouillon est conservé.');
 }
 
 function restoreDrafts(state: SyncState, entries: DraftEntry[]) {
   for (const entry of entries) {
-    if (entry.operations.some(isDiagramMove)) {
+    if (entry.operations.some(operation => isDiagramMove(operation) || isPrototypeBranchOperation(operation))) {
       removeDraft(state, entry.id);
       continue;
     }
@@ -1903,6 +1911,7 @@ function bodyOf(operation: BoardOperation): OperationBody {
       ...(operation.expectedDiagramMove !== undefined ? { expectedDiagramMove: operation.expectedDiagramMove } : {}),
       ...(operation.expectedPrototypeTargetId !== undefined ? { expectedPrototypeTargetId: operation.expectedPrototypeTargetId } : {}),
       ...(operation.expectedPrototypeBranch !== undefined ? { expectedPrototypeBranch: operation.expectedPrototypeBranch } : {}),
+      ...(operation.expectedPrototypeRevision !== undefined ? { expectedPrototypeRevision: operation.expectedPrototypeRevision } : {}),
       ...(operation.expectedTableFields !== undefined ? { expectedTableFields: operation.expectedTableFields } : {}) };
     case 'delete': return { kind: operation.kind, objectId: operation.objectId };
   }
@@ -1912,6 +1921,7 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
   if (operation.kind === 'create') return { kind: 'delete', objectId: operation.object.id };
   if (!previous) return null;
   if (operation.kind === 'delete') return { kind: 'create', object: previous };
+  if (isPrototypeBranchOperation(operation) && previous.prototypeTargetId != null && previous.prototypeBranch != null) return null;
   if (operation.expectedDocumentRevision !== undefined) {
     if (typeof operation.expectedText !== 'string' || typeof operation.patch.text !== 'string') return null;
     return { kind: 'update', objectId: operation.objectId, patch: { text: operation.expectedText },
@@ -1964,7 +1974,8 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
       parentId: operation.patch.frameParentId !== undefined ? operation.patch.frameParentId : previous.frameParentId ?? null,
     } } : {}),
     ...(operation.expectedPrototypeTargetId !== undefined ? { expectedPrototypeTargetId: operation.patch.prototypeTargetId ?? null } : {}),
-    ...(operation.expectedPrototypeBranch !== undefined ? { expectedPrototypeBranch: operation.patch.prototypeBranch ?? null } : {}) };
+    ...(operation.expectedPrototypeBranch !== undefined ? { expectedPrototypeBranch: operation.patch.prototypeBranch ?? null } : {}),
+    ...(operation.expectedPrototypeRevision !== undefined ? { expectedPrototypeRevision: operation.expectedPrototypeRevision } : {}) };
 }
 
 function historyForCreationBatch(entry: HistoryEntry, operations: BoardOperation[], lastRevision: number): HistoryEntry {
@@ -3207,6 +3218,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         setHandoffPendingSession(null);
         window.clearTimeout(recoveryTimer);
         state.ready = false;
+        for (const [id, operation] of state.pending) {
+          if (!isPrototypeBranchOperation(operation)) continue;
+          finishPending(state, id, undefined, prototypeWriteInterrupted, 'prototype_branch_interrupted');
+          setNotice(prototypeWriteInterrupted);
+        }
         state.sent.clear();
         state.peers = [];
         changeFollowing(null);
@@ -3685,8 +3701,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               if (!activeDiagram.current) setNotice(message);
               break;
             }
-            if (data.opId) finishPending(state, data.opId, undefined, data.message);
-            setNotice(data.opId && !data.code.startsWith('card_dependency_') && !data.code.startsWith('frame_stage_') && !data.code.startsWith('synced_copy_')
+            if (data.opId) finishPending(state, data.opId, undefined, data.message, data.code);
+            setNotice(data.opId && !data.code.startsWith('card_dependency_') && !data.code.startsWith('frame_stage_') && !data.code.startsWith('synced_copy_') && !data.code.startsWith('prototype_branch_')
               && !['card_assignee_unavailable', 'object_replaced', 'text_changed', 'tags_changed', 'card_dates_changed', 'card_details_changed', 'card_has_dependencies'].includes(data.code) ? 'Une modification n’a pas pu être enregistrée.' : data.message);
             break;
           case 'batch-error':
@@ -3787,6 +3803,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const guardedDocument = operations.some(isDocumentMerge);
     if (guardedDocument && (operations.length !== 1 || atomic || !sync.documentMerges || !sync.ready || !sync.draftScope
       || socket.current?.readyState !== WebSocket.OPEN || sync.pendingByObject.has(operationObjectId(operations[0])))) return false;
+    const guardedPrototype = operations.some(isPrototypeBranchOperation);
+    if (guardedPrototype && (operations.length !== 1 || atomic || !sync.ready || !sync.draftScope
+      || socket.current?.readyState !== WebSocket.OPEN || sync.pendingByObject.has(operationObjectId(operations[0]))
+      || cursorChatPrivate.current || breakoutNavigation.current || presentationOpen || sharedPresentation || presentationOffer)) return false;
     const kind = operations[0].kind;
     const batchId = atomic ? crypto.randomUUID() : null;
     if (batchId) {
@@ -3812,7 +3832,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const undo: OperationBody[] = [];
     const redo: OperationBody[] = [];
     // An older bundle could restore a saved batch without its source guard.
-    const outbox = connectedShape || diagramOperation || guardedDocument ? null : sync.outbox;
+    const outbox = connectedShape || diagramOperation || guardedDocument || guardedPrototype ? null : sync.outbox;
     let confirmed = Boolean(single);
     for (const operation of operations) {
       const id = operationObjectId(operation);
@@ -3830,8 +3850,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           redo.push(forward);
         }
       }
-      const guardedPrototype = operation.kind === 'update' && operation.expectedPrototypeBranch !== undefined;
-      addPending(sync, operation, previous, Boolean(diagramOperation || connectedShape || guardedDocument || guardedPrototype || atomic?.waitForCommit));
+      addPending(sync, operation, previous, Boolean(diagramOperation || connectedShape || guardedDocument || atomic?.waitForCommit));
       if (outbox) sync.draftStatus.set(operation.id, 'writing');
     }
     const entry: HistoryEntry | null = undo.length ? { undo: undo.reverse(), redo, atomic: !!atomic, order: ++sync.historyOrder,
@@ -4578,6 +4597,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       || confirmsSingleOperation(operations[0], getProjectedObject(sync, operationObjectId(operations[0]))));
     const retireOnConflict = guarded || operations.some(op => op.kind === 'update' && op.expectedText !== undefined);
     const reject = retireOnConflict || entry.connectedShape ? (_message?: string, code?: string) => {
+      if (code === 'prototype_branch_interrupted' || code === 'prototype_branch_private_workshop') return;
       if (!entry.connectedShape || code === 'object_replaced') {
         setUndoHistory(history => history.filter(candidate => candidate !== entry));
       }
@@ -4639,7 +4659,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       setUndoHistory(history => [...history, redone].sort((a, b) => a.order - b.order).slice(-50));
     };
     const retireOnConflict = guarded || Boolean(connectedShape) || operations.some(op => op.kind === 'update' && op.expectedText !== undefined);
-    const reject = retireOnConflict ? () => setRedoHistory(history => history.filter(candidate => candidate !== entry)) : undefined;
+    const reject = retireOnConflict ? (_message?: string, code?: string) => {
+      if (code === 'prototype_branch_interrupted' || code === 'prototype_branch_private_workshop') return;
+      setRedoHistory(history => history.filter(candidate => candidate !== entry));
+    } : undefined;
     const completion = { accept, reject, connectedShape };
     const queued = enqueueOperations(operations, false, entry.atomic ? completion : undefined, guarded ? completion : undefined);
     if (queued && !entry.atomic && !guarded) accept();
@@ -6294,20 +6317,22 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     && !selected.locked && sync.objects.get(selected.id) === selected && !sync.pendingByObject.has(selected.id)
     && presentationFrames.some(frame => sync.objects.get(frame.id) === frame && !sync.pendingByObject.has(frame.id)));
 
-  function updatePrototypeBranch(before: PrototypeLinkDefinition, after: PrototypeLinkDefinition, completion: PendingCompletion) {
+  function updatePrototypeBranch(source: PrototypeLinkSource, after: PrototypeLinkDefinition, completion: PendingCompletion) {
     if (!selected || !prototypeEditingConnection() || selectedSyncedCopy || selected.locked
       || selected.prototypeControl || !canBePrototypeHotspot(selected)) return false;
     const confirmed = sync.objects.get(selected.id);
-    if (!confirmed || sync.pendingByObject.has(selected.id) || !samePrototypeLink(before, prototypeLinkDefinition(confirmed))) {
+    if (confirmed !== source.object || sync.pendingByObject.has(selected.id)) {
       completion.reject?.('La liaison a changé. Annulez puis ouvrez de nouveau la commande.');
       return false;
     }
+    const before = prototypeLinkDefinition(source.object);
     return enqueueOperations([newOperation({
       kind: 'update',
       objectId: selected.id,
       patch: { prototypeTargetId: after.targetId, prototypeBranch: after.branch },
       expectedPrototypeTargetId: before.targetId,
       expectedPrototypeBranch: before.branch,
+      expectedPrototypeRevision: source.revision,
     })], true, undefined, { ...completion, notifyScopeLoss: true });
   }
 
@@ -6993,7 +7018,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             editable={canEdit && !selected.locked} update={frameParentId => updateObject({ frameParentId })}/> : null}
           prototypeTarget={selected && !selectedSyncedCopy && !selected.prototypeControl && canBePrototypeHotspot(selected)
             && (presentationFrames.length > 0 || selected.prototypeTargetId || selected.prototypeBranch) ? <PrototypeLinkControl
-            key={selected.id} object={selected} frames={presentationFrames} objects={canvasObjects} frameLabel={frameChoiceLabel}
+            key={JSON.stringify([selected.id, board.role, sync.draftScope])} object={selected} confirmed={sync.objects.get(selected.id)}
+            readSource={() => {
+              const object = sync.objects.get(selected.id);
+              return object && { object, revision: sync.revision };
+            }} frames={presentationFrames} objects={canvasObjects} frameLabel={frameChoiceLabel}
             editable={canEdit && !selected.locked} canSaveBranch={Boolean(prototypeEditingConnection())}
             updateDirect={prototypeTargetId => updateObject({ prototypeTargetId })} updateBranch={updatePrototypeBranch}
             startCanvasLink={canLinkPrototypeOnCanvas ? startPrototypeLink : undefined}

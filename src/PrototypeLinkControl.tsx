@@ -3,21 +3,25 @@ import { prototypeCheckboxLabel } from '../server/validation.mjs';
 import type { BoardObject, PrototypeBranch } from './model';
 
 export type PrototypeLinkDefinition = { targetId: string | null; branch: PrototypeBranch | null };
+export type PrototypeLinkSource = { object: BoardObject; revision: number };
 type SaveHandlers = { accept: () => void; reject: (message?: string) => void };
 type Props = {
   object: BoardObject;
+  confirmed: BoardObject | undefined;
+  readSource: () => PrototypeLinkSource | undefined;
   frames: BoardObject[];
   objects: BoardObject[];
   editable: boolean;
   canSaveBranch: boolean;
   frameLabel: (frame: BoardObject, index: number) => string;
   updateDirect: (targetId: string | null) => boolean;
-  updateBranch: (before: PrototypeLinkDefinition, after: PrototypeLinkDefinition, handlers: SaveHandlers) => boolean;
+  updateBranch: (source: PrototypeLinkSource, after: PrototypeLinkDefinition, handlers: SaveHandlers) => boolean;
   startCanvasLink?: () => void;
   cancelCanvasLink?: () => void;
 };
 type Draft = {
   mode: 'branch' | 'direct';
+  source: PrototypeLinkSource;
   before: PrototypeLinkDefinition;
   checkboxId: string;
   checkedTargetId: string;
@@ -34,14 +38,15 @@ export function samePrototypeLink(first: PrototypeLinkDefinition, second: Protot
     && first.branch?.uncheckedTargetId === second.branch?.uncheckedTargetId;
 }
 
-export default function PrototypeLinkControl({ object, frames, objects, editable, canSaveBranch, frameLabel,
+export default function PrototypeLinkControl({ object, confirmed, readSource, frames, objects, editable, canSaveBranch, frameLabel,
   updateDirect, updateBranch, startCanvasLink, cancelCanvasLink }: Props) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const trigger = useRef<HTMLButtonElement>(null);
+  const directTrigger = useRef<HTMLButtonElement>(null);
   const firstField = useRef<HTMLSelectElement>(null);
-  const returnFocus = useRef(false);
+  const returnFocus = useRef<Draft['mode'] | null>(null);
   const mode = editable ? draft?.mode : undefined;
   const current = prototypeLinkDefinition(object);
   const frameOptions = useMemo(() => frames
@@ -78,22 +83,26 @@ export default function PrototypeLinkControl({ object, frames, objects, editable
   useLayoutEffect(() => {
     if (mode) firstField.current?.focus({ preventScroll: true });
     else if (returnFocus.current) {
-      returnFocus.current = false;
-      trigger.current?.focus({ preventScroll: true });
+      const target = returnFocus.current === 'direct' ? directTrigger.current ?? trigger.current : trigger.current;
+      returnFocus.current = null;
+      target?.focus({ preventScroll: true });
     }
   }, [mode]);
 
   function open(nextMode: Draft['mode']) {
+    const source = readSource();
+    if (!source) return;
     cancelCanvasLink?.();
     setError('');
-    setDraft({ mode: nextMode, before: current, checkboxId: current.branch?.checkboxId ?? '',
-      checkedTargetId: current.branch?.checkedTargetId ?? '',
-      uncheckedTargetId: (nextMode === 'direct' ? current.targetId ?? current.branch?.uncheckedTargetId
-        : current.branch?.uncheckedTargetId ?? current.targetId) ?? '' });
+    const before = prototypeLinkDefinition(source.object);
+    setDraft({ mode: nextMode, source, before, checkboxId: before.branch?.checkboxId ?? '',
+      checkedTargetId: before.branch?.checkedTargetId ?? '',
+      uncheckedTargetId: (nextMode === 'direct' ? before.targetId ?? before.branch?.uncheckedTargetId
+        : before.branch?.uncheckedTargetId ?? before.targetId) ?? '' });
   }
 
-  function close() {
-    returnFocus.current = true;
+  function close(to = draft?.mode) {
+    returnFocus.current = to ?? null;
     setDraft(null);
     setError('');
   }
@@ -101,7 +110,7 @@ export default function PrototypeLinkControl({ object, frames, objects, editable
   const targetExists = (id: string) => frameOptions.some(frame => frame.id === id);
   const frameName = (id: string | null) => id ? (frameOptions.find(frame => frame.id === id)?.label ?? 'Écran retiré') : 'Aucun écran lié';
   const caseExists = (id: string) => cases.some(choice => choice.id === id);
-  const stale = Boolean(draft && !samePrototypeLink(draft.before, current));
+  const stale = Boolean(draft && draft.source.object !== confirmed);
   const valid = draft && (draft.mode === 'direct'
     ? !draft.uncheckedTargetId || targetExists(draft.uncheckedTargetId)
     : caseExists(draft.checkboxId) && targetExists(draft.checkedTargetId) && targetExists(draft.uncheckedTargetId)
@@ -114,8 +123,8 @@ export default function PrototypeLinkControl({ object, frames, objects, editable
         uncheckedTargetId: draft.uncheckedTargetId } };
     if (samePrototypeLink(draft.before, after)) { close(); return; }
     setPending(true);
-    const sent = updateBranch(draft.before, after, {
-      accept: () => { setPending(false); close(); },
+    const sent = updateBranch(draft.source, after, {
+      accept: () => { setPending(false); close('branch'); },
       reject: message => { setPending(false); setError(message || 'La liaison n’a pas pu être enregistrée.'); },
     });
     if (!sent) setPending(false);
@@ -129,10 +138,6 @@ export default function PrototypeLinkControl({ object, frames, objects, editable
       <span>Décochée · {frameName(current.branch.uncheckedTargetId)}</span>
       <span>Cochée · {frameName(current.branch.checkedTargetId)}</span>
       {current.targetId && <p className="field-hint">La liaison contient deux modes. Choisissez la règle à appliquer.</p>}
-      {editable && <div className="prototype-link-actions">
-        <button ref={trigger} type="button" className="button button-secondary" onClick={() => open('branch')}>Modifier la condition</button>
-        <button type="button" className="button button-secondary" onClick={() => open('direct')}>Revenir au lien direct</button>
-      </div>}
     </> : <>
       {editable ? <select aria-label="Écran cible du prototype" value={current.targetId ?? ''} onChange={event => {
         cancelCanvasLink?.();
@@ -145,11 +150,14 @@ export default function PrototypeLinkControl({ object, frames, objects, editable
       {cancelCanvasLink ? <>
         <button type="button" className="button button-secondary" onClick={cancelCanvasLink}>Annuler la liaison</button>
         <p className="field-hint" role="status">Glissez le contrôle sélectionné vers l’écran à relier.</p>
-      </> : <>
-        {startCanvasLink && <button type="button" className="button button-secondary" onClick={startCanvasLink}>Relier sur le canevas</button>}
-        {editable && <button ref={trigger} type="button" className="button button-secondary" onClick={() => open('branch')}>Ajouter une condition</button>}
-      </>}
+      </> : startCanvasLink && <button type="button" className="button button-secondary" onClick={startCanvasLink}>Relier sur le canevas</button>}
     </>)}
+    {!mode && editable && !cancelCanvasLink && <div className="prototype-link-actions">
+      <button ref={trigger} type="button" className="button button-secondary" disabled={!confirmed} onClick={() => open('branch')}>
+        {current.branch ? 'Modifier la condition' : 'Ajouter une condition'}
+      </button>
+      {current.branch && <button ref={directTrigger} type="button" className="button button-secondary" disabled={!confirmed} onClick={() => open('direct')}>Revenir au lien direct</button>}
+    </div>}
     {mode && draft && <div className="prototype-link-fields" onKeyDown={event => {
       if (event.key === 'Escape' && !pending) { event.preventDefault(); event.stopPropagation(); close(); }
     }}>
@@ -186,7 +194,7 @@ export default function PrototypeLinkControl({ object, frames, objects, editable
         <button type="button" className="button button-primary" disabled={!valid || !canSaveBranch || stale || pending} onClick={apply}>
           {pending ? 'Enregistrement…' : 'Appliquer'}
         </button>
-        <button type="button" className="button button-secondary" disabled={pending} onClick={close}>Annuler</button>
+        <button type="button" className="button button-secondary" disabled={pending} onClick={() => close()}>Annuler</button>
       </div>
     </div>}
   </fieldset>;
