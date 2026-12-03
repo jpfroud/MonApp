@@ -232,8 +232,21 @@ jobs:
               sys.exit("Rapport Semgrep incomplet.")
           if not all(isinstance(path, str) for path in scanned):
               sys.exit("Cibles Semgrep invalides.")
-          roots = {PurePosixPath(path).parts[0] for path in scanned if PurePosixPath(path).parts}
+          roots = set()
+          for target in scanned:
+              path = PurePosixPath(target)
+              if path.is_absolute():
+                  try:
+                      path = path.relative_to(Path.cwd().as_posix())
+                  except ValueError:
+                      sys.exit("Une cible Semgrep sort du projet.")
+              if len(path.parts) < 2 or ".." in path.parts:
+                  sys.exit("Une cible Semgrep ne désigne pas un fichier du projet.")
+              roots.add(path.parts[0])
           print(f"Semgrep : {len(scanned)} fichiers analysés, {len(findings)} alertes, {len(errors)} erreurs.")
+          for error in errors[:5]:
+              if isinstance(error, dict):
+                  print(f"Erreur de scan {error.get('type')!r} dans {error.get('path')!r}.")
           if not {"server", "src"}.issubset(roots) or int(sys.argv[2]) or findings or errors:
               sys.exit("Analyse Semgrep incomplète ou signalement bloquant.")
           PY
