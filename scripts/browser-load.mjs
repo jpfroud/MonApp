@@ -11,6 +11,7 @@ import { chromium } from '@playwright/test';
 import { WebSocket } from 'ws';
 import { createStore } from '../server/store.mjs';
 import { account, request, temporaryDatabase } from '../tests/product/support.mjs';
+import { browserStartupPhases } from './browser-load-startup.mjs';
 import { awaitDrainedRevision } from './browser-load-timing.mjs';
 import { calibrateProbeClock, chromiumLaunchOptions, loadPhysicalProbeManifest, loadRemoteProbes,
   maxRemoteBrowserPages, monotonicEpoch, probeClockRun } from './browser-probe.mjs';
@@ -52,7 +53,7 @@ if (values.help) {
 --remote-probes FICHIER Sondes Chromium accessibles en boucle locale, directement ou via SSH.
 --physical-manifest FICHIER  Déclaration de placement physique des sondes distantes.
 --plan-only              Vérifie la répartition des clients sans démarrer le banc.
---diagnostics           Mesures du rendu et du protocole par page.
+--diagnostics           Mesures de l’ouverture, du rendu et du protocole par page.
 --stationary-camera     Comparaison à caméra fixe, sans gestes injectés. Requiert --diagnostics.
 --gesture-mode MODE     Panoramique seul (pan) ou zoom seul (zoom), avec direction alternée.
 --trace PRÉFIXE         Deux fenêtres de trace Chromium pour la première instance.`);
@@ -120,7 +121,7 @@ function slotCounts(planned, emitted) {
   return { planned, emitted, skipped: planned - emitted };
 }
 
-function observeBrowser(uiEdits) {
+function observeBrowser({ uiEdits, includeStartup }) {
   const NativeSocket = window.WebSocket;
   const nativeRaf = window.requestAnimationFrame.bind(window);
   const canvasPrototype = CanvasRenderingContext2D.prototype;
@@ -132,6 +133,11 @@ function observeBrowser(uiEdits) {
   };
   const pendingInputs = [];
   const pendingRemote = [];
+  const startup = includeStartup ? {
+    socket: { attempts: 0, createdAt: null, openedAt: null, snapshotReceivedAt: null, snapshotDecodedAt: null },
+    firstCanvasAfterSnapshot: null,
+  } : null;
+  let startupSocket;
   const positionSelector = 'input[aria-label="Position horizontale"]';
   const ui = uiEdits ? {
     inputs: [], wire: new Map(), durable: new Map(), recordIds: new Map(), remoteDraws: [],
@@ -189,9 +195,16 @@ function observeBrowser(uiEdits) {
   }
 
   function receive(event) {
+    const snapshotReceivedAt = startup?.socket.snapshotDecodedAt === null && event.currentTarget === startupSocket
+      ? performance.now() : null;
     let message;
     try { message = JSON.parse(String(event.data)); } catch { return; }
     if (message.type === 'snapshot') {
+      if (snapshotReceivedAt !== null) {
+        // Time our existing parse instead of decoding the snapshot a second time for diagnostics.
+        startup.socket.snapshotReceivedAt = snapshotReceivedAt;
+        startup.socket.snapshotDecodedAt = performance.now();
+      }
       observed.snapshots++;
       observed.revision = message.revision;
       observed.initialObjects = message.objects.length;
@@ -214,6 +227,15 @@ function observeBrowser(uiEdits) {
       super(url, ...options);
       if (!/\/api\/boards\/[^/]+\/live$/.test(new URL(url, window.location.href).pathname)) return;
       socket = this;
+      if (startup?.socket.snapshotDecodedAt === null && !plan) {
+        startupSocket = this;
+        startup.socket.attempts++;
+        startup.socket.createdAt = performance.now();
+        startup.socket.openedAt = null;
+        this.addEventListener('open', () => {
+          if (startupSocket === this) startup.socket.openedAt = performance.now();
+        }, { once: true });
+      }
       this.addEventListener('message', receive);
       this.addEventListener('close', () => { observed.socketClosures++; });
     }
@@ -329,6 +351,10 @@ function observeBrowser(uiEdits) {
   }
 
   canvasPrototype.clearRect = function (...args) {
+    if (startup && !plan && startup.socket.snapshotDecodedAt !== null && startup.firstCanvasAfterSnapshot === null
+      && this.canvas.dataset?.testid === 'board-canvas') {
+      startup.firstCanvasAfterSnapshot = performance.now();
+    }
     if (this.canvas.dataset?.testid === 'board-canvas' && measuring()) {
       const time = performance.now();
       if (callbackProbe) callbackProbe.scene = true;
@@ -484,6 +510,29 @@ function observeBrowser(uiEdits) {
     }, 10);
   }
 
+  function readStartup() {
+    const [navigation] = performance.getEntriesByType('navigation');
+    const entryScript = document.querySelector('script[type="module"][src]')?.src;
+    const resources = {};
+    for (const resource of performance.getEntriesByType('resource')) {
+      if (startup.socket.snapshotReceivedAt === null || resource.startTime > startup.socket.snapshotReceivedAt) continue;
+      const url = new URL(resource.name);
+      if (url.origin !== window.location.origin) continue;
+      const key = resource.name === entryScript ? 'entry'
+        : /^\/assets\/Canvas-[\w-]+\.js$/.test(url.pathname) ? 'canvas'
+          : /^\/api\/boards\/[^/]+$/.test(url.pathname) && url.searchParams.get('metadata') === '1' ? 'metadata' : null;
+      if (key && !resources[key] && resource.responseEnd > 0) {
+        resources[key] = { startTime: resource.startTime, responseEnd: resource.responseEnd };
+      }
+    }
+    // Export only phase timestamps and counters. URLs stay in the document.
+    return { ...startup, resources, navigation: {
+      responseStart: navigation?.responseStart || null,
+      responseEnd: navigation?.responseEnd || null,
+      domContentLoaded: navigation?.domContentLoadedEventEnd || null,
+    } };
+  }
+
   window.__monappBrowserLoad = {
     ready: () => observed.snapshots > 0 && socket?.readyState === NativeSocket.OPEN,
     positionReady: (x) => {
@@ -496,6 +545,7 @@ function observeBrowser(uiEdits) {
       uiEdits: ui && { pending: ui.inputs.length - observed.acknowledged, stored: ui.durable.size },
     }),
     result: () => ({ ...observed, visibility: document.visibilityState, diagnostics,
+      ...(startup ? { startup: readStartup() } : {}),
       gestureSlots: { ...gestureSlots, emitted: observed.gestures, skipped: gestureSlots.planned - observed.gestures,
         skippedAtEnd: gestureSlots.planned - (gestureSlots.lastEmittedSlot ?? -1) - 1 },
       ...(ui ? { uiEdits: {
@@ -653,18 +703,24 @@ async function browserActor(browser, url, boardId, actor, target) {
   const context = await browser.newContext({ viewport, deviceScaleFactor: 1 });
   const [name, value] = actor.cookie.split('=', 2);
   await context.addCookies([{ name, value, url, httpOnly: true, sameSite: 'Strict' }]);
-  await context.addInitScript(observeBrowser, values['ui-edits']);
+  await context.addInitScript(observeBrowser, { uiEdits: values['ui-edits'], includeStartup: values.diagnostics });
   const page = await context.newPage();
   const pageErrors = [];
   page.on('pageerror', (error) => { if (pageErrors.length < 20) pageErrors.push(error.message); });
   const started = performance.now();
+  const opening = values.diagnostics ? { started } : null;
   const objectLink = values['ui-edits'] ? `#object=${encodeURIComponent(target.id)}` : '';
   await page.goto(`${url}/?board=${encodeURIComponent(boardId)}${objectLink}`, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+  if (opening) opening.domContentLoaded = performance.now();
   await page.getByTestId('board-canvas').waitFor({ state: 'visible', timeout: 30_000 });
+  if (opening) opening.canvasVisible = performance.now();
   await page.waitForFunction(() => window.__monappBrowserLoad?.ready(), { polling: 100, timeout: 30_000 });
-  const joinMs = performance.now() - started;
+  const ready = performance.now();
+  const joinMs = ready - started;
+  if (opening) opening.ready = ready;
   if (values['ui-edits']) {
     await page.waitForFunction((x) => window.__monappBrowserLoad?.positionReady(x), target.x, { timeout: 30_000 });
+    if (opening) opening.positionReady = performance.now();
     await page.getByRole('button', { name: 'Ajuster au contenu (0)', exact: true }).click();
   }
   return {
@@ -674,7 +730,8 @@ async function browserActor(browser, url, boardId, actor, target) {
     drainState: () => page.evaluate(() => window.__monappBrowserLoad.drainState()),
     async result() {
       const observed = await page.evaluate(() => window.__monappBrowserLoad.result());
-      return { ...observed, pageErrors, joinMs };
+      return { ...observed, pageErrors, joinMs,
+        ...(opening ? { startup: browserStartupPhases(observed.startup, opening) } : {}) };
     },
     async visibleRevision(expectedX) {
       if (values['ui-edits']) {
@@ -717,6 +774,13 @@ function summarizeDiagnostics(views) {
       meanFraction: mean, p95Fraction: p95 },
     mainCanvasDrawImagesPerScene: quantityStats(diagnostics.flatMap(({ drawImagesPerScene }) => drawImagesPerScene)),
   };
+}
+
+function summarizeStartup(views) {
+  return Object.fromEntries(['browser', 'controller'].map((clock) => [clock,
+    Object.fromEntries(Object.keys(views[0].startup[clock]).map((phase) => [phase,
+      stats(views.map(({ startup }) => startup[clock][phase]).filter(Number.isFinite))])),
+  ]));
 }
 
 function correlateUiRenders(views) {
@@ -959,7 +1023,7 @@ async function run() {
       measurements: { ...aggregates, browserJoinToCanvas: stats(browserViews.map((peer) => peer.joinMs)),
         protocolJoinToSnapshot: stats(nodeViews.map((peer) => peer.joinMs)),
         ...(values['ui-edits'] ? { uiEdits: summarizeUiEdits(browserViews) } : {}),
-        ...(values.diagnostics ? { diagnostics: summarizeDiagnostics(browserViews) } : {}),
+        ...(values.diagnostics ? { diagnostics: summarizeDiagnostics(browserViews), startup: summarizeStartup(browserViews) } : {}),
       },
       browsers: browserViews.map((peer, index) => ({ client: index + 1, browserInstance: instanceForClient(index) + 1, visibility: peer.visibility,
         acknowledged: peer.acknowledged, sent: peer.sent, sentPresence: peer.sentPresence, gestures: peer.gestures, gestureSlots: peer.gestureSlots,
@@ -971,7 +1035,8 @@ async function run() {
         ...Object.fromEntries(browserMeasurement.map((key) => [key, stats(peer[key])])),
         ...(remote ? { clock: { ...clocks[index], remoteToDrawUncertaintyMs: clocks[index].uncertaintyMs + largestClockUncertainty } } : {}),
         ...(peer.uiEdits ? { uiEdits: summarizeUiEdits([peer]) } : {}),
-        ...(values.diagnostics ? { diagnostics: { ...summarizeDiagnostics([peer]), phases: peer.diagnostics.phases, view: peer.diagnostics.view } } : {}),
+        ...(values.diagnostics ? { startup: peer.startup,
+          diagnostics: { ...summarizeDiagnostics([peer]), phases: peer.diagnostics.phases, view: peer.diagnostics.view } } : {}),
       })),
       individualEditors: snapshots.map((peer, index) => ({ client: index + 1, transport: index < browserCount ? 'browser' : 'websocket',
         sent: peer.sent, acknowledged: peer.acknowledged, sentPresence: peer.sentPresence, revision: observedRevisions[index],
