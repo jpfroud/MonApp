@@ -77,3 +77,21 @@ Réutiliser le dialogue d’insertion du tableau, le lecteur Draw.io et le lot d
 La revue indépendante est favorable. Le build local Windows sous Node 24.22.3 passe les 21 tests Node ciblés et les 24 parcours navigateur, soit quatre cas Draw.io et quatre régressions Mermaid par moteur sur Chromium, Firefox et WebKit. En atelier, un dépassement de capacité ne publie aucune révision. L’annulation et le rétablissement recréent le sous-cadre, les groupes et les extrémités, avec le cadre assigné intact. Le reçu authentifie les entrées, les actifs servis et les résultats de la recette sur la boucle locale HTTP.
 
 [Reçu local](../../.local/drawio-page/recette-9626954719cf/RECU-DRAWIO-PAGE.json) · [Résultats navigateur](../../.local/drawio-page/recette-9626954719cf/navigateurs.json)
+
+## Conserver les liens web des formes Draw.io
+
+- **FR-012.** Importer le lien web porté par `UserObject` ou `object` sans espace de noms lorsque l’enveloppe identifie une forme feuille déjà prise en charge. Elle contient une seule cellule `mxCell` et fournit son identifiant et son éventuel libellé. Les connecteurs et le placement de groupe utilisent cet identifiant. Le même lecteur couvre la bibliothèque, le lot et l’insertion dans le tableau ouvert. [Format des liens Draw.io](https://www.drawio.com/docs/reference/file-format/#29-links)
+- **FR-013.** Valider l’URL absolue HTTP(S) avec la règle des liens natifs Canevif et conserver le résultat dans `linkUrl`. L’indication Draw.io `linkTarget="_blank"` est facultative. L’aperçu affiche le libellé sans ancre et sans requête vers la destination. L’ouverture depuis le tableau demande l’action explicite existante sur le lien. Le lien doit rester disponible après rechargement et après annulation suivie de rétablissement dans le tableau ouvert.
+- **FR-014.** Refuser atomiquement les autres enveloppes, les attributs actifs, les destinations ambiguës, les liens relatifs, les liens de page et les actions Draw.io. Les liens contenus dans du HTML ou un style et les images externes restent refusés. Une erreur empêche la création du tableau ou l’écriture du lot avant affichage d’un aperçu. Les limites de taille, les droits et la validation serveur des objets s’appliquent à chaque entrée.
+
+### Plan et vérification
+
+Restreindre le filtre XML et le projecteur aux enveloppes prévues. Réutiliser le normaliseur des liens, le champ natif et la validation serveur. Le changement ne demande ni schéma de données ni route supplémentaire.
+
+1. Importer une forme liée dans un groupe et reliée à une autre forme. Vérifier le libellé, les extrémités, le groupe, le lien et l’absence de requête pendant l’aperçu et la création. Comparer les objets relus après rechargement.
+2. Insérer une page liée dans un tableau ouvert. Vérifier le lien après rechargement et le cycle d’annulation et de rétablissement. Rejouer les parcours sur Chromium, Firefox et WebKit.
+3. Vérifier le rejet du document entier si une page contient un lien actif, un wrapper invalide ou un doublon d’identifiant. Vérifier l’absence de POST, de lot WebSocket et de requête hors origine à la préparation.
+
+- [ ] T009 Valider et projeter les liens web des formes dans le lecteur commun.
+- [ ] T010 Vérifier les liens persistants, l’insertion et la préparation sans requête réseau.
+- [ ] T011 Faire relire le diff et exécuter les recettes des trois moteurs sur le build candidat.
