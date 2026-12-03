@@ -231,6 +231,49 @@ test('locked breakout navigation clamps the editor viewport until leaving and do
   }
 });
 
+test('compact Plan keeps the assigned camera scope when a result lies outside it', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+  try {
+    const editor = await context.newPage();
+    const editorName = 'Lina Recherche';
+    const [, email] = await Promise.all([registerByApi(page, 'Nora Animation'), registerByApi(editor, editorName)]);
+    const frames = separatedFrames();
+    const [assigned, outside] = frames;
+    const inside = { id: randomUUID(), type: 'sticky', text: 'Repère du groupe', frameParentId: assigned.id,
+      x: assigned.x + 250, y: assigned.y + 250, w: 200, h: 130 };
+    const created = await page.request.post('/api/boards/import', { data: { name: 'Recherche dans le cadre du groupe', objects: [...frames, inside] } });
+    expect(created.status()).toBe(201);
+    const { board } = await created.json();
+    const wire = observeViews(editor, board.id);
+    await grantByApi(page, board.id, email, 'editor');
+    await Promise.all([page, editor].map(async view => {
+      await view.goto(`/?board=${board.id}`);
+      await expect(view.locator('#connection-status')).toContainText('En direct');
+    }));
+    await startLockedGroups(page, editorName, frames);
+    await expect(lockStatus(editor)).toBeVisible();
+    const screen = await canvasSize(editor);
+    await expect.poll(() => viewFits(wire.latest(), assigned, screen)).toBe(true);
+
+    await button(editor, 'Afficher le plan du tableau').click();
+    const plan = editor.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+    const outgoing = wire.views.length;
+    await button(plan, `Afficher ${outside.text} sur le canevas`).click();
+    await expect(plan).toBeVisible();
+    await expect(editor.getByText('Cet objet est en dehors du cadre de votre groupe.', { exact: true })).toBeVisible();
+
+    await button(plan, `Afficher ${inside.text} sur le canevas`).click();
+    await expect(plan).toHaveCount(0);
+    await expect(canvas(editor)).toBeFocused();
+    await expect(lockStatus(editor)).toBeVisible();
+    await expect.poll(() => wire.views.length).toBeGreaterThan(outgoing);
+    await expect.poll(() => wire.latest()?.x).toBeCloseTo(inside.x + inside.w / 2, 1);
+    expect(wire.views.slice(outgoing).every(view => viewFits(view, assigned, screen))).toBe(true);
+    const snapshot = await (await editor.request.get(`/api/boards/${board.id}`)).json();
+    expect(snapshot.revision).toBe(0);
+  } finally { await context.close(); }
+});
+
 test('two real touches keep a locked anchor and single-touch editing resumes after recentering', async ({ page, browser, browserName, baseURL }) => {
   test.skip(browserName !== 'chromium', 'Native multi-touch is injected via the Chromium DevTools Protocol.');
   const context = await browser.newContext({ baseURL, reducedMotion: 'reduce', hasTouch: true });

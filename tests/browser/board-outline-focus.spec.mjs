@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { createBoardByApi, registerByApi } from './support.mjs';
 
@@ -80,6 +81,79 @@ test('opening the Plan on desktop focuses its title and leaves the board control
   await expect(actions(page)).toBeHidden();
   await expect(tools(page)).toBeHidden();
   await expect(zoom(page)).toBeHidden();
+});
+
+async function openSearchBoard(page, width) {
+  await page.setViewportSize({ width, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await registerByApi(page, 'Camille Recherche');
+  const marker = { id: randomUUID(), type: 'sticky', text: 'Étape distante', x: 12000, y: 8300, w: 200, h: 130 };
+  const other = { ...marker, id: randomUUID(), type: 'rect', text: 'Étape proche', x: 40, y: 60 };
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Recherche sur le canevas', objects: [marker, other] } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  const views = [];
+  page.on('websocket', socket => {
+    if (new URL(socket.url()).pathname !== `/api/boards/${board.id}/live`) return;
+    socket.on('framesent', ({ payload }) => {
+      const message = JSON.parse(payload.toString());
+      if (message.type === 'view') views.push(message.view);
+    });
+  });
+  await page.goto(`/?board=${board.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  return { marker, view: () => views.at(-1), id: board.id };
+}
+
+test('compact search returns to the targeted canvas and remembers filters when the Plan reopens', async ({ page }) => {
+  const { marker, view, id } = await openSearchBoard(page, 390);
+  const canvas = page.getByTestId('board-canvas');
+  const open = button(page, 'Afficher le plan du tableau');
+  await open.click();
+  await expect(title(page)).toBeFocused();
+  await boardSearch(page).fill('etape');
+  await button(plan(page), 'Filtres').click();
+  const type = plan(page).getByRole('combobox', { name: 'Type d’objet' });
+  await type.selectOption('sticky');
+  await expect(plan(page).locator('.outline-list > li')).toHaveCount(1);
+
+  await boardSearch(page).press('Enter');
+  await expect(canvas).toBeFocused();
+  await expect(plan(page)).toHaveCount(0);
+  await expect(page.getByRole('complementary', { name: 'Propriétés', exact: true })).toHaveCount(0);
+  await expect(tools(page)).toBeVisible();
+  await expect(zoom(page)).toBeVisible();
+  await expect.poll(() => view()?.x).toBeCloseTo(marker.x + marker.w / 2, 1);
+  await expect.poll(() => view()?.y).toBeCloseTo(marker.y + marker.h / 2, 1);
+
+  await open.click();
+  await expect(boardSearch(page)).toHaveValue('etape');
+  await expect(type).toHaveValue('sticky');
+  await expect(plan(page).locator('.outline-list > li')).toHaveCount(1);
+  await button(plan(page), `Afficher ${marker.text} sur le canevas`).click();
+  await expect(canvas).toBeFocused();
+  await expect(plan(page)).toHaveCount(0);
+  await canvas.press('Control+f');
+  await expect(boardSearch(page)).toBeFocused();
+  await expect(boardSearch(page)).toHaveValue('etape');
+  await expect(type).toHaveValue('sticky');
+  await expect.poll(() => view()?.x).toBeCloseTo(marker.x + marker.w / 2, 1);
+  const response = await page.request.get(`/api/boards/${id}`);
+  expect(response.ok()).toBe(true);
+  expect((await response.json()).revision).toBe(0);
+});
+
+test('desktop search keeps Properties and its focus when a unique result is activated', async ({ page }) => {
+  const { marker, view } = await openSearchBoard(page, 840);
+  await page.getByTestId('board-canvas').press('Control+f');
+  await expect(boardSearch(page)).toBeFocused();
+  await boardSearch(page).fill('etape distante');
+  await expect(button(plan(page), `Afficher ${marker.text} sur le canevas`)).toHaveCount(0);
+  await boardSearch(page).press('Enter');
+  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  await expect(properties.getByRole('heading', { name: 'Propriétés' })).toBeFocused();
+  await expect(properties.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(marker.text);
+  await expect.poll(() => view()?.x).toBeCloseTo(marker.x + marker.w / 2, 1);
 });
 
 test.describe('touch', () => {

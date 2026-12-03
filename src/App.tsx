@@ -1775,19 +1775,28 @@ function commitOperation(state: SyncState, operation: BoardOperation, revision: 
 }
 
 const outlinePageSize = 48;
+const compactBoardMedia = '(max-width: 839px)';
 
-const OutlineRow = memo(function OutlineRow({ object, selected, select, play }: { object: BoardObject; selected: boolean; select: (id: string) => void; play: (object: BoardObject, trigger: HTMLElement) => void }) {
+const OutlineRow = memo(function OutlineRow({ object, selected, select, reveal, play }: {
+  object: BoardObject; selected: boolean; select: (id: string) => void; reveal: (id: string) => void;
+  play: (object: BoardObject, trigger: HTMLElement) => void;
+}) {
   const type = objectLabel(object);
   const label = object.type === 'image' && object.imageAlt != null ? object.imageAlt || 'Image décorative'
     : object.type === 'document' ? boardDocumentPreview(object).title
     : object.type === 'chart' ? readBoardChart(object)?.title.trim() || type
     : object.type === 'table' ? type : object.text?.trim() || type;
   const canPlay = object.type === 'video' && !!object.attachmentId;
-  return <li className={canPlay ? 'outline-video' : undefined}><button type="button" className={selected ? 'is-selected' : ''} onClick={() => select(object.id)}>
-    <span className="outline-icon" style={object.fill && object.type === 'sticky' ? { backgroundColor: object.fill } : undefined}><Icon name={objectIcons[object.type]} size={16}/></span>
-    <span className="outline-label"><strong>{label}</strong><span>{type}</span></span>
-    <Icon name="chevron" size={13}/>
-  </button>{canPlay && <button type="button" className="outline-play" aria-label={`Lire la vidéo ${label}`} title={`Lire ${label}`} onClick={event => play(object, event.currentTarget)}><Icon name="play" size={16}/></button>}</li>;
+  return <li className={`outline-row${canPlay ? ' outline-video' : ''}`}>
+    <button type="button" className={selected ? 'is-selected' : ''} onClick={() => select(object.id)}>
+      <span className="outline-icon" style={object.fill && object.type === 'sticky' ? { backgroundColor: object.fill } : undefined}><Icon name={objectIcons[object.type]} size={16}/></span>
+      <span className="outline-label"><strong>{label}</strong><span>{type}</span></span>
+      <Icon name="chevron" size={13}/>
+    </button>
+    <button type="button" className="outline-reveal" aria-label={`Afficher ${label} sur le canevas`} title="Afficher sur le canevas"
+      onClick={() => reveal(object.id)}><Icon name="expand" size={14}/> Voir</button>
+    {canPlay && <button type="button" className="outline-play" aria-label={`Lire la vidéo ${label}`} title={`Lire ${label}`} onClick={event => play(object, event.currentTarget)}><Icon name="play" size={16}/></button>}
+  </li>;
 });
 
 function bodyOf(operation: BoardOperation): OperationBody {
@@ -1984,7 +1993,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const laserOverlay = useRef<LaserOverlay>({ trails: [] });
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [styleClipboard, setStyleClipboard] = useState<{ style: BoardObjectStyle; scope: string; epoch: number } | null>(null);
-  const [panel, setPanel] = useState<Panel | null>(() => window.matchMedia('(min-width: 840px)').matches ? 'outline' : null);
+  const [panel, setPanel] = useState<Panel | null>(() => window.matchMedia(compactBoardMedia).matches ? null : 'outline');
   const [dialog, setDialog] = useState<DialogMode | null>(linkedReplayId ? 'shared-replay' : linkedPrototypeId ? 'prototype' : null);
   const expandedGridId = useRef<string | null>(null);
   const tableFieldWatch = useRef<{ objectId: string; applied: boolean; revision: number; fields?: TableFieldState } | null>(null);
@@ -3811,7 +3820,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (existing.length !== selectedIds.length) onSelection(existing);
   }, [objects, mindMapView.hidden, selectedIds, onSelection, sync]);
 
-  const selectAndCenter = useCallback((id: string, destination: Panel = 'properties', propertyFocusFrom?: Element | null) => {
+  const selectAndCenter = useCallback((id: string, destination: Panel | { frame?: BoardObject } = 'properties', propertyFocusFrom?: Element | null) => {
     const object = getProjectedObject(sync, id);
     if (!object) return false;
     let bounds = { x: object.x, y: object.y, w: object.w, h: object.h };
@@ -3825,10 +3834,19 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
       bounds = connectionLineBounds(object, linked);
     }
+    if (typeof destination !== 'string' && destination.frame) {
+      const { frame } = destination;
+      const centerX = bounds.x + bounds.w / 2;
+      const centerY = bounds.y + bounds.h / 2;
+      if (centerX < frame.x || centerX > frame.x + frame.w || centerY < frame.y || centerY > frame.y + frame.h) {
+        setNotice('Cet objet est en dehors du cadre de votre groupe.');
+        return false;
+      }
+    }
     revealMindMapObject(object);
     resumeNavigation();
     onSelection([id]);
-    setPanel(destination);
+    setPanel(typeof destination === 'string' ? destination : null);
     setCameraCommand(current => ({ action: 'center', bounds, token: (current?.token ?? 0) + 1, propertyFocusFrom }));
     return true;
   }, [onSelection, resumeNavigation, revealMindMapObject, sync]);
@@ -3847,6 +3865,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const focusBoardSurface = useCallback(() => {
     canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true });
   }, []);
+
+  const revealOutlineResult = useCallback((id: string) => {
+    if (selectAndCenter(id, { frame: navigationFrame })) focusBoardSurface();
+  }, [focusBoardSurface, navigationFrame, selectAndCenter]);
 
   function closeCursorChatAndFocus() {
     closeCursorChat();
@@ -6658,7 +6680,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         <div className="panel-tabs" role="group" aria-label="Vues du tableau"><IconButton icon="layers" label="Plan du tableau" active={panel === 'outline'} onClick={() => setPanel('outline')}/><IconButton icon="settings" label="Propriétés" active={panel === 'properties'} onClick={() => setPanel('properties')}/><IconButton icon="comment" label="Commentaires" active={panel === 'comments'} onClick={() => setPanel('comments')}/><IconButton icon="discussion" label="Discussion" active={panel === 'discussion'} onClick={() => setPanel('discussion')}/><IconButton icon="history" label="Historique" active={panel === 'history'} onClick={() => setPanel('history')}/><IconButton icon="people" label="Animation d’atelier" active={panel === 'workshop'} onClick={() => setPanel('workshop')}/></div>
         {panel === 'outline' && <div className="panel-body outline-panel">
           <label className="panel-search"><Icon name="search" size={15}/><input ref={outlineSearchInput} type="search" aria-label="Rechercher un objet" placeholder="Rechercher un objet" maxLength={160} value={outlineSearch} onChange={event => { setOutlineSearch(event.target.value); setOutlinePage(1); }} onKeyDown={event => {
-            if (event.key === 'Enter' && outlineObjects.length === 1) selectAndCenter(outlineObjects[0].id, replacing ? 'outline' : 'properties');
+            if (event.key !== 'Enter' || event.nativeEvent.isComposing || outlineObjects.length !== 1) return;
+            event.preventDefault();
+            const { id } = outlineObjects[0];
+            if (replacing || !window.matchMedia(compactBoardMedia).matches) selectAndCenter(id, replacing ? 'outline' : 'properties');
+            else revealOutlineResult(id);
           }}/></label>
           <div className="outline-search-actions">
             <button type="button" className="text-button" aria-pressed={outlineFilters} onClick={() => showOutlineFilters(current => !current)}>Filtres</button>
@@ -6697,7 +6723,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             <IconButton icon="chevron" label="Page suivante" disabled={currentOutlinePage === outlinePageCount} onClick={() => setOutlinePage(currentOutlinePage + 1)}/>
           </nav>}
           <ul className="outline-list">{outlineObjects.slice((currentOutlinePage - 1) * outlinePageSize, currentOutlinePage * outlinePageSize).map(object =>
-            <OutlineRow key={object.id} object={resolveCardMirror(object, cardLookup)} selected={outlineSelection.has(object.id)} select={replacing ? id => selectAndCenter(id, 'outline') : selectAndCenter} play={openVideo}/>)}</ul>
+             <OutlineRow key={object.id} object={resolveCardMirror(object, cardLookup)} selected={outlineSelection.has(object.id)} select={replacing ? id => selectAndCenter(id, 'outline') : selectAndCenter} reveal={revealOutlineResult} play={openVideo}/>)}</ul>
         </div>}
         {panel === 'properties' && <ObjectProperties object={selected && resolveCardMirror(selected, cardLookup)} members={members} selectionCount={selectedIds.length} canEdit={canEdit} color={color} update={updateObject} setColor={setColor} remove={removeSelected} duplicate={duplicateSelection}
           canReplicateContent={canReplicateContent} mindMapFold={mindMapFold}

@@ -356,6 +356,7 @@ a { color: inherit; }
 .outline-list button:hover, .outline-list button.is-selected { border-color: #dce9ec; background: #f1f8f8; }
 .outline-video { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; }
 .outline-list .outline-play { min-width: 34px; min-height: 36px; justify-content: center; }
+.outline-list .outline-reveal { display: none; }
 .outline-icon { display: grid; width: 29px; height: 29px; flex: 0 0 auto; place-items: center; border-radius: 7px; background: #edf3f8; color: #577285; }
 .outline-label { display: grid; min-width: 0; flex: 1; gap: 2px; }
 .outline-label strong { min-width: 0; overflow: hidden; color: #34495a; font-size: 12px; font-weight: 690; text-overflow: ellipsis; white-space: nowrap; }
@@ -636,6 +637,8 @@ kbd { padding: 3px 5px; border: 1px solid #d9e3eb; border-radius: 4px; backgroun
   .board-app[data-panel='outline'] .canvas-action-row,
   .board-app[data-panel='outline'] .canvas-bottom .tool-dock,
   .board-app[data-panel='outline'] .canvas-bottom .zoom-control { display: none; }
+  .outline-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-auto-flow: column; grid-auto-columns: auto; align-items: center; gap: 4px; }
+  .outline-list .outline-reveal { display: flex; width: auto; min-height: 36px; gap: 4px; padding-inline: 8px; color: var(--accent-strong); }
   .canvas-bottom .zoom-control { position: relative; right: auto; bottom: auto; }
 }
 @media (max-width: 700px) {
