@@ -2,6 +2,12 @@
 
 Cette préversion privée sert à recetter le tableau collaboratif Canevif. Utiliser une instance OpenShift Local dédiée, deux comptes de test et des données inventées. Le modèle standard utilise une image Linux amd64, une réplique et un PVC SQLite dédié. Les appels sont désactivés pour cette recette. La qualification d’OpenShift partagé, du SSO et du média suit des recettes distinctes. [Modèle OpenShift](README.md) · [Périmètre fonctionnel](../docs/project/feature-parity.md)
 
+## Changements depuis la préversion `99a9878`
+
+- Un propriétaire peut faire participer des invités sans compte à un quiz à plusieurs manches. Il peut publier le classement invité séparément du classement des membres. Les manches à score fixe et celles à bonus de vitesse peuvent coexister. La participation sans compte et le classement invité sont désactivés dans le déploiement standard de cette préversion. [Recette facultative du classement](#vérifier-le-classement-invité)
+- La recette du tableau couvre le double-clic pour ajouter une note, la stabilité de la note au lâcher, le zoom à la molette, le clic droit et les menus **Ajouter** et **Options du tableau**. [Vérifier les gestes du tableau](#vérifier-les-gestes-du-tableau)
+- Le conteneur Linux a été testé en local. La recette ci-dessous vise OpenShift Local. Les résultats d’un test de charge par clients WebSocket et ceux de la qualification sur 120 navigateurs répartis se mesurent sur des bancs différents. Cette dernière mesure et la qualification sur OpenShift partagé restent ouvertes. [Sondes navigateur](../docs/quality/browser-probes.md)
+
 ## Démarrage rapide pour un agent
 
 1. Utiliser un clone propre du dépôt privé et un contexte OpenShift Local dédié. Vérifier l’API CRC, le checkout du tag et les prérequis du poste. [Préparer le poste](#1-vérifier-le-poste-et-récupérer-le-tag)
@@ -11,7 +17,7 @@ Cette préversion privée sert à recetter le tableau collaboratif Canevif. Util
 
 ## 1. Vérifier le poste et récupérer le tag
 
-Ouvrir un terminal Bash avec Git, `oc`, `curl`, `jq`, `sha256sum`, Skopeo et un accès authentifié au [dépôt GitHub privé](https://github.com/jpfroud/MonApp). Le téléchargement des pièces de la préversion demande `gh`. Si le transfert est fait depuis un autre environnement, comme WSL, vérifier que les noms `*.apps-crc.testing` y résolvent et y sont joignables. Garder les commandes dans le même terminal. [Installation et configuration CRC](https://crc.dev/docs/installing/) · [Réseau et DNS CRC](https://crc.dev/docs/networking/)
+Ouvrir un terminal Bash avec Git, `crc`, `oc`, `curl`, `jq`, `sha256sum`, Skopeo et un accès authentifié au [dépôt GitHub privé](https://github.com/jpfroud/MonApp). Le téléchargement des pièces de la préversion demande `gh`. Si le transfert est fait depuis un autre environnement, comme WSL, vérifier que les noms `*.apps-crc.testing` y résolvent et y sont joignables. Garder les commandes dans le même terminal. [Installation et configuration CRC](https://crc.dev/docs/installing/) · [Réseau et DNS CRC](https://crc.dev/docs/networking/)
 
 Démarrer le preset `openshift` selon le guide Red Hat s’il n’est pas déjà actif. Charger `oc` en exécutant la commande affichée par `crc oc-env`, puis ouvrir une session `developer` sur l’API locale avec la chaîne de confiance indiquée par l’opérateur. Saisir les identifiants via la connexion interactive et garder le contexte courant pendant toute la recette. [Démarrage et connexion avec CRC](https://crc.dev/docs/using/#accessing-the-openshift-cluster)
 
@@ -28,9 +34,9 @@ oc version
 # git clone https://github.com/jpfroud/MonApp.git Canevif-Recette
 # cd Canevif-Recette
 # Depuis le clone privé, récupérer le tag de préversion.
-RELEASE_TAG=recette-canevif-603e7a5
-BUILD_COMMIT=603e7a51549929c7479fc87e6d60227a6de712d6
-BUILD_TREE=709ca9d71513f9b2030eb3a35e3c65a06aa3dbbd
+RELEASE_TAG=recette-canevif-02bba30
+BUILD_COMMIT=02bba30d0c29d77c90442df2be9fbd335a434bd0
+BUILD_TREE=a5c3b421b5e39583c34f7417d19212cb1ded1c77
 test -z "$(git status --porcelain)"
 git fetch origin "refs/tags/$RELEASE_TAG"
 git switch --detach 'FETCH_HEAD^{commit}'
@@ -48,15 +54,17 @@ git diff --exit-code "$BUILD_COMMIT" "$CHECKOUT_COMMIT" -- \
 OUT="$(mktemp -d)"
 OPENSHIFT_PROJECT="${OPENSHIFT_PROJECT:-canevif-recette-${BUILD_COMMIT:0:8}}"
 [[ "$OPENSHIFT_PROJECT" =~ ^[a-z]([a-z0-9-]*[a-z0-9])?$ ]]
+test "$OPENSHIFT_PROJECT" != canevif-recette-603e7a51
+test "$OPENSHIFT_PROJECT" != canevif-recette-99a98782
 (( ${#OPENSHIFT_PROJECT} <= 63 ))
 APPS_DOMAIN=apps-crc.testing
 ROUTE_HOST="$OPENSHIFT_PROJECT.$APPS_DOMAIN"
 printf 'checkout=%s\nbuild=%s\n' "$CHECKOUT_COMMIT" "$BUILD_COMMIT" > "$OUT/commits.txt"
 ~~~
 
-Le tag fige le checkout de recette. L’image a été construite depuis `603e7a5`. La comparaison vérifie le Dockerfile applicatif, son contexte, tous ses fichiers copiés et le modèle standard. Le Dockerfile du relais et ses scripts de reprise sont livrés par l’image séparée du relais. Le dépôt privé conserve l’historique nécessaire à la comparaison. [Branche de recette](https://github.com/jpfroud/MonApp/tree/codex/canevif-recette-603e7a5)
+Le tag fige le checkout de recette. L’image a été construite depuis `02bba30`. La comparaison vérifie le Dockerfile applicatif, son contexte, tous ses fichiers copiés et le modèle standard. Le Dockerfile du relais et ses scripts de reprise sont livrés par l’image séparée du relais. Le dépôt privé conserve l’historique nécessaire à la comparaison. [Branche de recette](https://github.com/jpfroud/MonApp/tree/codex/canevif-recette-02bba30)
 
-Le nom du projet donne aussi le premier label DNS de la Route. Par défaut, ouvrir `https://canevif-recette-603e7a51.apps-crc.testing`. Cette route utilise un projet distinct de l’aperçu précédent pour permettre une recette en parallèle. Si l’opérateur fournit un projet dédié, définir `OPENSHIFT_PROJECT` avant le bloc précédent et vérifier que le certificat du routeur couvre la Route correspondante. Si le projet existe, confirmer qu’il appartient à cette recette avant d’appliquer le modèle. La sortie de `oc whoami` peut identifier le compte local. Consigner uniquement les références nécessaires au passage de relais.
+Le nom du projet donne aussi le premier label DNS de la Route. Par défaut, ouvrir `https://canevif-recette-02bba30d.apps-crc.testing`. Le projet `canevif-recette-02bba30d` dispose de son propre PVC. Pour mener les recettes en parallèle, garder les projets précédents et leurs PVC. Si l’opérateur fournit un projet dédié, définir `OPENSHIFT_PROJECT` avant le bloc précédent et vérifier que le certificat du routeur couvre la Route correspondante. Si le projet existe, confirmer qu’il appartient à cette recette avant d’appliquer le modèle. Consigner uniquement les références nécessaires au passage de relais.
 
 ~~~bash
 test "$(oc whoami --show-server)" = 'https://api.crc.testing:6443'
@@ -79,15 +87,15 @@ Utiliser l’archive Canevif vérifiée et son reçu. Si l’image exacte est d�
 
 ### Télécharger l’archive de la préversion GitHub
 
-Télécharger les pièces de la préversion privée avec GitHub CLI authentifié. Vérifier les sommes, le reçu et la configuration de l’image. Skopeo lit l’archive Docker avec son tag interne de qualification d’origine. Conserver les octets de l’archive telle que téléchargée. [Préversion `recette-canevif-603e7a5`](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-603e7a5) · [Télécharger les pièces d’une release](https://cli.github.com/manual/gh_release_download) · [Lire les métadonnées d’une image avec Skopeo](https://github.com/containers/skopeo/blob/main/docs/skopeo-inspect.1.md)
+Télécharger les pièces de la préversion privée avec GitHub CLI authentifié. Vérifier les sommes, le reçu et la configuration de l’image. Skopeo lit l’archive Docker avec son tag interne de qualification d’origine. Conserver les octets de l’archive téléchargée. [Préversion `recette-canevif-02bba30`](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-02bba30) · [Télécharger les pièces d’une release](https://cli.github.com/manual/gh_release_download) · [Lire les métadonnées d’une image avec Skopeo](https://github.com/containers/skopeo/blob/main/docs/skopeo-inspect.1.md)
 
 ~~~bash
 RELEASE_FILE=canevif-linux-amd64.tar
 RECEIPT_FILE=RECU-IMAGE-CANEVIF.json
-ARCHIVE_IMAGE=monapp:canevif-603e7a5154-a3d227
-EXPECTED_ARCHIVE_SHA=3f9b7b4c088147facb8b91b5cf1563b4f9a785744e1db4ea5efdb19a0c6bbcf5
-EXPECTED_CONFIG=sha256:51e7ce2431f4086812507874dbb14bc273f0f683cbbedf448b24b2bdb43b9077
-EXPECTED_PLATFORM_MANIFEST=sha256:019fb64f11cc96740e427be04af4c9f42566e8bbff1b3ff5f6bc9326d55d7d44
+ARCHIVE_IMAGE=monapp:canevif-02bba30d0c-df4f34
+EXPECTED_ARCHIVE_SHA=9d8a4485944ef25783e73f2d9957246e1ce464a8f339ed45fff7338137238b4e
+EXPECTED_CONFIG=sha256:fa73d95749b396767b39f1736342ccfe52042d3a17c5027ed4c4f5c2b86d7a37
+EXPECTED_PLATFORM_MANIFEST=sha256:08028640f84ec9b3188b21ae80ea901060dd93d6e0ab91f542c1b32883dc6c6a
 gh release download "$RELEASE_TAG" --repo jpfroud/MonApp \
   --pattern "$RELEASE_FILE" --pattern "$RECEIPT_FILE" --pattern SBOM-CANEVIF.cdx.json \
   --pattern SHA256SUMS --dir "$OUT"
@@ -174,6 +182,8 @@ Le client envoie l’image par la Route TLS, puis le Pod la lit par le Service i
 
 Renseigner `STORAGE_CLASS` avec une classe exploitable par ce projet. L’autodétection ci-dessous accepte une seule classe par défaut. Confirmer que le pilote fournit un montage de type système de fichiers POSIX sur stockage local ou bloc, compatible avec SQLite WAL, les verrous et le `fsGroup`. La classe par défaut seule ne démontre pas ces propriétés. Utiliser le modèle standard, avec `TRUSTED_PROXY_IPS` vide pour cette recette locale. [Paramètres du modèle](README.md#paramètres-du-projet) · [Stockage et sauvegarde](../docs/operations/runbook.md#service-partagé-sur-docker-ou-openshift)
 
+Pour inclure le classement invité avec des données synthétiques, définir `RECETTE_CLASSEMENT_INVITE=1` dans le même terminal avant ce bloc. Le réglage s’applique au Deployment de ce projet de recette.
+
 ~~~bash
 test "$(oc whoami --show-server)" = 'https://api.crc.testing:6443'
 : "${IMAGE_REPOSITORY:?Chemin du dépôt d’image vu par le Pod}"
@@ -202,6 +212,18 @@ oc process --local -f openshift/monapp-template.json \
   -p ROUTE_HOST="$ROUTE_HOST" -p STORAGE_CLASS="$STORAGE_CLASS" \
   -p DATA_SIZE="$DATA_SIZE" -p TRUSTED_PROXY_IPS= \
   -o json > "$OUT/monapp-resources.json"
+case "${RECETTE_CLASSEMENT_INVITE:-0}" in
+  0) ;;
+  1)
+    jq '(.items[] | select(.kind == "Deployment" and .metadata.name == "monapp")
+      | .spec.template.spec.containers[] | select(.name == "monapp") | .env) += [
+        {"name": "MONAPP_ACTIVITY_AUDIENCE", "value": "1"},
+        {"name": "MONAPP_AUDIENCE_QUIZ_RANKING", "value": "1"}
+      ]' "$OUT/monapp-resources.json" > "$OUT/monapp-recette-classement.json"
+    mv "$OUT/monapp-recette-classement.json" "$OUT/monapp-resources.json"
+    ;;
+  *) printf '%s\n' 'RECETTE_CLASSEMENT_INVITE doit valoir 0 ou 1.' >&2; exit 1 ;;
+esac
 jq -e '
   [.items[] | select(.kind == "Deployment") | .spec.template.spec] | select(length == 1) | .[0] |
   ((.initContainers // []) | length) == 0
@@ -251,6 +273,11 @@ printf '%s\n' "$PVC_BEFORE" > "$OUT/pvc-uid.txt"
 curl --fail --silent --show-error --cacert "$ROUTE_CA" "https://$ROUTE_HOST/api/health"
 ~~~
 
+### Vérifier l’ouverture et le partage
+
+1. Recharger le tableau dans le profil propriétaire et ouvrir **Partager** dès que le tableau s’affiche. Vérifier que **Personnes ayant accès** affiche les deux comptes attendus. Si l’état **Chargement des accès…** apparaît, il doit laisser place à la liste.
+2. Fermer puis rouvrir **Partager** une fois le tableau **En direct**. Vérifier la liste et les rôles. Depuis le second profil, modifier une note avec « À vérifier · 20 ℃ », puis contrôler que le propriétaire reçoit le texte complet sans recharger.
+
 ### Vérifier les gestes du tableau
 
 1. En mode Sélection, double-cliquer sur le fond. Le curseur doit être actif dans la nouvelle note. Saisir un texte, le valider, puis double-cliquer sur la note. Le même texte doit s’ouvrir et une seule note doit figurer sur le tableau.
@@ -270,6 +297,13 @@ curl --fail --silent --show-error --cacert "$ROUTE_CA" "https://$ROUTE_HOST/api/
 2. Cliquer sur **Relier sur le canevas**, prendre la forme et la glisser vers « Arrivée ». Pendant le geste, appuyer sur Échap puis relâcher. Vérifier que l’écran cible reste vide et que la forme est restée en place.
 3. Refaire le geste, puis relâcher dans le cadre « Arrivée ». Le sélecteur doit afficher « Arrivée » et le second compte Éditeur doit retrouver cette cible sans recharger le tableau.
 4. Sélectionner le cadre « Départ », ouvrir **Options du tableau**, puis **Prévisualiser le prototype**. Cliquer sur le contrôle dans l’aperçu et vérifier l’arrivée sur le deuxième écran. Recharger le tableau et vérifier la persistance du lien.
+
+### Vérifier le classement invité
+
+1. Utiliser un tableau personnel synthétique et un quiz relié à deux activités. Mettre un barème fixe sur la première activité et une durée avec bonus de vitesse sur la deuxième. Garder la session propriétaire et ouvrir deux profils supplémentaires sans compte pour les invités.
+2. Ouvrir la première manche dans la présentation. Dans **Participation sans compte**, créer l’invitation puis la lier au classement invité. Les deux invités la rejoignent depuis la Route HTTPS et activent leur participation au classement avant de répondre.
+3. Clore la première manche, ouvrir la suivante, puis y faire avancer la même invitation. Faire voter les deux invités avant l’échéance. Clore le quiz, ouvrir le cadre final et publier le classement des membres puis celui des invités. Vérifier que les invités voient leur résultat seulement après la publication dédiée.
+4. Redémarrer le Deployment dédié et vérifier que les scores publiés restent consultables par les mêmes sessions. Retirer l’invitation puis vérifier que les deux profils perdent l’accès au classement. Dans le compte rendu, conserver les observations de test en omettant les codes, liens, cookies et identifiants internes. [Scénarios et résultats attendus](../specs/008-classement-quiz-invite/quickstart.md)
 
 ## 5. Sauvegarder et préparer le retour
 
