@@ -230,6 +230,10 @@
 - [x] Ajouter au clavier ou au pointeur une nouvelle ligne depuis sa colonne Kanban. Vérifier le préremplissage avec le groupe exact, y compris vide, le titre indépendant ou commun au groupe et le maintien du tri et du filtre.
 - [x] Vérifier le brouillon, une seule publication, l’annulation, la conservation des identifiants et dépendances, les limites et la consultation par un lecteur.
 
+## Modification du titre dans le Kanban d’une grille
+
+- [x] Vérifier sur l’image intégrée l’édition multiligne, la publication explicite, les droits et la reprise avec les identifiants de ligne et de colonne. Couvrir un titre changé, une ligne déplacée ou filtrée, le dernier champ de regroupement et la dernière carte. [Parcours](../../tests/browser/table-kanban.spec.mjs) · [Résultats sur les trois moteurs](../../.local/qualification-r4/navigateurs-cibles/RECU-NAVIGATEURS-CIBLES.json)
+
 ## Dépendances dans la chronologie
 
 - [x] Ajouter et retirer une dépendance depuis la chronologie. Vérifier la période, le filtre, les lignes homonymes, les cycles hors filtre et la publication avec annulation et rétablissement. [Parcours](../../tests/browser/table-timeline-relations.spec.mjs)

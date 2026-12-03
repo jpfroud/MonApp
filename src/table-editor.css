@@ -57,6 +57,7 @@
 }
 
 .table-editor-view input,
+.table-kanban-rename textarea,
 .table-editor-view select,
 .table-timeline-controls input,
 .table-timeline-controls select,
@@ -404,6 +405,12 @@
   font-size: .82rem;
 }
 
+.table-kanban .kanban-card-title:focus-visible {
+  outline: 2px solid #087a74;
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
 .table-kanban .kanban-card[draggable='true'] .kanban-card-title {
   cursor: grab;
 }
@@ -418,9 +425,15 @@
   padding: 2px;
 }
 
-.table-kanban-add {
+.table-kanban-add,
+.table-kanban-rename {
   display: grid;
   gap: 7px;
+}
+
+.table-kanban-add .table-editor-view,
+.table-kanban-rename .table-editor-view {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .table-kanban-move {

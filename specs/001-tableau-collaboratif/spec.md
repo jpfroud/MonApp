@@ -393,6 +393,12 @@ Un éditeur ajoute une carte au brouillon de la grille d’origine depuis une co
 
 Le filtre et le tri restent en place. Lorsque le filtre masque la nouvelle carte, un message signale que la ligne figure dans le brouillon. L’ajout, la sauvegarde, l’abandon et la reprise en cas de conflit suivent le parcours de la grille. Les lignes existantes conservent leurs identifiants et leurs dépendances. Les limites de la grille s’appliquent. L’ajout est réservé à l’éditeur de la grille d’origine. [Création depuis une colonne dans Miro](https://help.miro.com/hc/en-us/articles/29188841316114-Kanban#add-a-card)
 
+### Modifier le titre d’une carte dans le Kanban
+
+Un éditeur de la grille d’origine sélectionne **Modifier le titre** sur une carte au clavier ou au pointeur. Le champ reprend la valeur exacte de la cellule de titre, y compris les espaces et les sauts de ligne. Entrée ajoute le changement au brouillon, Maj+Entrée insère un saut de ligne et Échap retrouve le titre local. L’action est réservée à un champ de titre éditable et distinct du champ de regroupement.
+
+La cellule suit la validation de son type, les calculs, l’enregistrement et le contrôle de version existants. Avant l’enregistrement, les autres membres consultent le titre publié. Le filtre et le tri du brouillon restent en place, de même que les identifiants, les groupes et les dépendances. Une édition concurrente des cellules de la même grille conserve le titre déjà placé dans le brouillon et empêche son enregistrement jusqu’au rechargement. Une saisie en cours suit sa carte si elle change de colonne et reste accessible quand un filtre masque la carte. Si le titre change, l’éditeur peut vérifier la nouvelle valeur avant de reprendre sa saisie. Si la ligne ou le champ de titre est remplacé, ou si le dernier champ de regroupement disparaît, la saisie peut être copiée ou annulée et sa validation est suspendue. Si la dernière carte disparaît, Échap rend le focus au message du Kanban vide.
+
 ### Ouvrir une grille en vue agrandie
 
 Un membre ouvre la grille sélectionnée dans une vue élargie et retourne au canevas ou aux propriétés avec le clavier. Le même brouillon, les filtres et les réglages de colonnes accompagnent le changement de taille. Les lecteurs disposent de la vue agrandie et de leurs droits de consultation. L’enregistrement conserve les droits et la comparaison du contenu. Si la grille disparaît du tableau, la vue se ferme. [Vue agrandie des tables de référence](https://help.miro.com/hc/en-us/articles/22760922335506-Tables)

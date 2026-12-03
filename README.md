@@ -4,7 +4,7 @@ MonApp est un tableau blanc collaboratif à interface originale. Le canevas infi
 
 ## Déployer sous Linux
 
-Docker et OpenShift sont les cibles principales. L’image OCI embarque Node.js 24, le serveur et l’interface compilée. Docker Compose permet une recette locale sur `http://127.0.0.1:4173` avec un volume de données persistant.
+Docker et OpenShift sont les cibles principales. L’image OCI Linux amd64 embarque Node.js 24, le serveur et l’interface compilée. Docker Compose permet une recette locale sur `http://127.0.0.1:4173` avec un volume de données persistant.
 
 ```shell
 docker compose up --build

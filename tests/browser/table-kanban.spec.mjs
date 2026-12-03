@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import { portableTableFields } from '../../server/table-field-data.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
+import { connectBoard } from '../product/support.mjs';
 import { grantByApi, registerByApi } from './support.mjs';
 
 const records = [
@@ -36,16 +38,16 @@ async function observeOperations(page, endpoint, sent) {
   });
 }
 
-async function fixture(page, peer, role, typed, sourceRows = records) {
+async function fixture(page, peer, role, typed, sourceRows = records, configureFields = fields => fields) {
   const [, email] = await Promise.all([registerByApi(page, 'Lou Grille'), registerByApi(peer, 'Ari Kanban')]);
   const object = { id: randomUUID(), type: 'table', x: 25, y: 55, w: 540, h: 300, text: serializeTableText(sourceRows) };
-  const fields = ['text', 'text', 'text', 'decimal'].map(kind => ({ id: randomUUID(), kind }));
+  const fields = configureFields(['text', 'text', 'text', 'decimal'].map(kind => ({ id: randomUUID(), kind })));
   const ids = sourceRows.slice(1).map(() => randomUUID());
-  const rowLayout = { ids, edges: [[ids[0], ids[2]]] };
+  const rowLayout = { ids, edges: ids.length > 2 ? [[ids[0], ids[2]]] : [] };
   const response = await page.request.post('/api/boards/import', { data: {
     name: 'Recette Kanban de planning',
     objects: [object],
-    ...(typed && { tableFields: [{ objectId: object.id, fields }], tableRowLayouts: [{ objectId: object.id, rowLayout }] }),
+    ...(typed && portableTableFields([{ objectId: object.id, fields, rowLayout }])),
   } });
   expect(response.status()).toBe(201);
   const { board } = await response.json();
@@ -301,6 +303,7 @@ test('adds a card from an existing Kanban column without changing the saved grid
     expect(await add.count()).toBe(1);
     await add.press('Enter');
     await expect(input).toBeFocused();
+    expect(await input.evaluate(field => field.getBoundingClientRect().width >= field.form.clientWidth - 1)).toBe(true);
     await input.fill('Nouvelle carte');
     await input.press('Enter');
     await expect(edit.getByRole('status').filter({ hasText: 'masquée par les filtres' })).toBeVisible();
@@ -346,5 +349,210 @@ test('adds a card from an existing Kanban column without changing the saved grid
     await button(page, 'Annuler (Ctrl+Z)').click();
     await expect.poll(f.snapshot).toEqual({ revision: 2, objects: [f.object] });
     expect(await f.readFields()).toEqual(initialFields);
+  } finally { await context.close(); }
+});
+
+test('renames a Kanban card in the local grid draft and keeps the guarded publication path', async ({ browser, baseURL, page }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const peer = await context.newPage();
+    const sourceRows = records.map((row, index) => [...row, index ? String(Number(row[3]) * 2) : 'Score calculé']);
+    const f = await fixture(page, peer, 'viewer', true, sourceRows, fields => [...fields,
+      { id: randomUUID(), kind: 'decimal', formula: [{ fieldId: fields[3].id }, '*', { constant: '2' }] }]);
+    const [edit, read] = await Promise.all([open(page, f.url), open(peer, f.url)]);
+    const initialFields = await f.readFields();
+    await button(edit, 'Kanban').click();
+    await button(read, 'Kanban').click();
+    const filter = edit.getByRole('searchbox', { name: 'Filtrer les lignes', exact: true });
+    const title = select(edit, 'Titre des cartes');
+    const rename = where => where.getByRole('button', { name: /^Modifier le titre de /u });
+    const input = edit.getByRole('textbox', { name: 'Titre de la carte', exact: true });
+    await expect(rename(card(edit, gamma))).toBeVisible({ timeout: 1_500 });
+    await expect(rename(read)).toHaveCount(0);
+    await title.selectOption({ label: 'Statut' });
+    await expect(rename(edit)).toHaveCount(0);
+    await title.selectOption({ label: 'Score calculé' });
+    await expect(rename(edit)).toHaveCount(0);
+    await title.selectOption({ label: 'Projet' });
+    await filter.fill('Gamma');
+    await select(edit, 'Colonne du tri').selectOption('3');
+    await select(edit, 'Sens du tri').selectOption('desc');
+
+    await rename(card(edit, gamma)).press('Enter');
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue('Gamma');
+    await input.fill('  Projet');
+    await input.press('Shift+Enter');
+    await input.press('R');
+    await input.press('Space');
+    await expect(input).toHaveValue('  Projet\nR ');
+    await input.press('Enter');
+    const renamed = 'Projet R (ligne 4)';
+    const local = card(column(edit, 'À faire'), renamed);
+    await expect(local).toBeVisible();
+    await expect(rename(local)).toBeFocused();
+    await rename(local).click();
+    await expect(input).toHaveValue('  Projet\nR ');
+    await input.fill('Titre abandonné');
+    await input.press('Escape');
+    await expect(rename(local)).toBeFocused();
+    await expect(card(read, gamma)).toBeVisible();
+    await expect(filter).toHaveValue('Gamma');
+    await expect(select(edit, 'Sens du tri')).toHaveValue('desc');
+    expect(await f.snapshot()).toEqual({ revision: 0, objects: [f.object] });
+    expect(f.sent).toHaveLength(0);
+
+    await save(edit).click();
+    await expect(card(read, renamed)).toBeVisible();
+    const savedRows = sourceRows.map((row, index) => index === 3 ? ['  Projet\nR ', ...row.slice(1)] : row);
+    const published = serializeTableText(savedRows);
+    await expect.poll(f.snapshot).toEqual({ revision: 1, objects: [{ ...f.object, text: published }] });
+    expect(f.sent).toHaveLength(1);
+    expect(f.sent[0]).toMatchObject({ expectedText: f.object.text, patch: { text: published, tableRowLayout: f.rowLayout } });
+    expect(await f.readFields()).toEqual(initialFields);
+    await expect(filter).toHaveValue('Gamma');
+    await filter.fill('');
+
+    await grantByApi(page, f.boardId, f.email, 'editor');
+    const other = await open(peer, f.url);
+    await rename(card(edit, renamed)).click();
+    await input.fill('Saisie conservée');
+    await cell(other, 'C2').fill('Autre équipe');
+    await save(other).click();
+    await expect.poll(async () => (await f.snapshot()).revision).toBe(2);
+    await expect(input).toHaveValue('Saisie conservée');
+    await expect(button(card(edit, renamed), 'Appliquer au brouillon')).toBeEnabled();
+
+    await cell(other, 'B4').fill('En cours');
+    await save(other).click();
+    const moved = card(column(edit, 'En cours'), renamed);
+    await expect(moved.getByRole('textbox', { name: 'Titre de la carte', exact: true })).toHaveValue('Saisie conservée');
+    await expect(input).toBeFocused();
+    await filter.fill('Aucune carte ne porte ce titre');
+    await expect(input).toHaveValue('Saisie conservée');
+    await expect(filter).toBeFocused();
+    await expect(button(edit, 'Appliquer au brouillon')).toBeDisabled();
+    await expect(input).toHaveAccessibleDescription(/masquée par le filtre/u);
+    await filter.fill('');
+    await expect(moved.getByRole('textbox', { name: 'Titre de la carte', exact: true })).toHaveValue('Saisie conservée');
+    await input.press('Escape');
+    await expect(rename(moved)).toBeFocused();
+
+    await rename(moved).click();
+    await input.fill('Saisie périmée');
+    await cell(other, 'A4').fill('Projet distant');
+    await save(other).click();
+    const current = card(edit, 'Projet distant (ligne 4)');
+    await expect(input).toHaveAccessibleDescription(/Le titre a changé/u);
+    await expect(input).toHaveValue('Saisie périmée');
+    await expect(button(current, 'Appliquer au brouillon')).toBeDisabled();
+    await button(current, 'Reprendre la saisie').click();
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue('Saisie périmée');
+    await expect(button(current, 'Appliquer au brouillon')).toBeEnabled();
+    await expect(save(edit)).toBeDisabled();
+
+    await input.fill('Titre en brouillon');
+    await input.press('Enter');
+    await cell(other, 'C4').fill('Équipe distante');
+    await save(other).click();
+    await expect(edit.getByRole('alert').filter({ hasText: 'Le tableau a changé depuis le début de votre saisie.' })).toBeVisible();
+    await expect(card(edit, 'Titre en brouillon (ligne 4)')).toBeVisible();
+    await expect(save(edit)).toBeDisabled();
+    expect(f.sent).toHaveLength(1);
+    await button(edit, 'Recharger les cellules').click();
+    await expect(current).toBeVisible();
+    const remoteRows = savedRows.map((row, index) => {
+      if (index === 1) return [row[0], row[1], 'Autre équipe', ...row.slice(3)];
+      if (index === 3) return ['Projet distant', 'En cours', 'Équipe distante', ...row.slice(3)];
+      return row;
+    });
+    const remoteText = serializeTableText(remoteRows);
+    await expect.poll(f.snapshot).toEqual({ revision: 5, objects: [{ ...f.object, text: remoteText }] });
+    expect(await f.readFields()).toEqual(initialFields);
+
+    await rename(current).click();
+    await input.fill('Ne pas écrire dans le nouveau champ');
+    const cookie = (await peer.context().cookies(baseURL)).find(item => item.name === 'monapp_session');
+    const writer = connectBoard(baseURL, f.boardId, `${cookie.name}=${cookie.value}`);
+    try {
+      await writer.open;
+      const { draftScope } = await writer.next(message => message.type === 'snapshot');
+      const fields = f.fields.map((field, index) => index === 0 ? { ...field, id: randomUUID() } : field);
+      const op = { id: randomUUID(), kind: 'update', objectId: f.object.id, expectedText: remoteText,
+        expectedTableFields: initialFields, patch: { text: remoteText, tableFields: fields, tableRowLayout: f.rowLayout } };
+      writer.send({ type: 'op', op, draftScope });
+      expect(await writer.next(message => message.op?.id === op.id || message.opId === op.id)).toMatchObject({ type: 'op', revision: 6 });
+      await expect(input).toHaveAccessibleDescription(/Le champ du titre a changé/u);
+      await expect(input).toHaveValue('Ne pas écrire dans le nouveau champ');
+      await expect(button(edit, 'Appliquer au brouillon')).toBeDisabled();
+      await input.press('Enter');
+      await expect(save(edit)).toBeDisabled();
+      expect(f.sent).toHaveLength(1);
+      await input.press('Escape');
+      await expect(input).toHaveCount(0);
+      await expect.poll(f.snapshot).toEqual({ revision: 6, objects: [{ ...f.object, text: remoteText }] });
+    } finally { await writer.close(); }
+  } finally { await context.close(); }
+});
+
+async function openLastKanbanCard(page, peer) {
+  const f = await fixture(page, peer, 'editor', true, [['Projet', 'Statut', 'Équipe', 'Rang'], ['42', '7', '2', '1']],
+    fields => fields.map((field, index) => ({ ...field, kind: index === 1 ? 'text' : 'decimal' })));
+  const edit = await open(page, f.url);
+  await button(edit, 'Kanban').click();
+  await edit.getByRole('button', { name: 'Modifier le titre de 42 (ligne 2)', exact: true }).press('Enter');
+  const input = edit.getByRole('textbox', { name: 'Titre de la carte', exact: true });
+  await input.fill('43');
+  return { f, edit, input };
+}
+
+async function replaceKanbanGrid(baseURL, peer, f, patch) {
+  const expectedTableFields = await f.readFields();
+  const cookie = (await peer.context().cookies(baseURL)).find(item => item.name === 'monapp_session');
+  const writer = connectBoard(baseURL, f.boardId, `${cookie.name}=${cookie.value}`);
+  try {
+    await writer.open;
+    const { draftScope } = await writer.next(message => message.type === 'snapshot');
+    const op = { id: randomUUID(), kind: 'update', objectId: f.object.id, expectedText: f.object.text, expectedTableFields,
+      patch: { text: f.object.text, tableFields: f.fields, tableRowLayout: f.rowLayout, ...patch } };
+    writer.send({ type: 'op', op, draftScope });
+    expect(await writer.next(message => message.op?.id === op.id || message.opId === op.id)).toMatchObject({ type: 'op', revision: 1 });
+  } finally { await writer.close(); }
+}
+
+test('preserves a Kanban title entry when the last text grouping field changes type', async ({ browser, baseURL, page }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const peer = await context.newPage();
+    const { f, edit, input } = await openLastKanbanCard(page, peer);
+    const fields = f.fields.map(field => ({ ...field, kind: 'decimal' }));
+    await replaceKanbanGrid(baseURL, peer, f, { tableFields: fields });
+    await expect(input).toHaveAccessibleDescription(/plus de colonne de regroupement/u);
+    await expect(input).toHaveValue('43');
+    await expect(input).toHaveJSProperty('readOnly', true);
+    await expect(button(edit, 'Appliquer au brouillon')).toBeDisabled();
+    await input.press('Escape');
+    await expect(input).toHaveCount(0);
+    await expect(save(edit)).toBeDisabled();
+    expect(f.sent).toHaveLength(0);
+  } finally { await context.close(); }
+});
+
+test('returns keyboard focus when a Kanban title entry outlives the last card', async ({ browser, baseURL, page }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const peer = await context.newPage();
+    const { f, edit, input } = await openLastKanbanCard(page, peer);
+    const emptyText = serializeTableText([['Projet', 'Statut', 'Équipe', 'Rang']]);
+    await replaceKanbanGrid(baseURL, peer, f, { text: emptyText, tableRowLayout: { ids: [], edges: [] } });
+    await expect(input).toHaveAccessibleDescription(/La ligne a changé ou a disparu/u);
+    await expect(input).toHaveValue('43');
+    await expect(input).toBeFocused();
+    await input.press('Escape');
+    await expect(input).toHaveCount(0);
+    await expect(edit.getByText('La grille ne contient aucune ligne.', { exact: true })).toBeFocused();
+    await expect(save(edit)).toBeDisabled();
+    expect(f.sent).toHaveLength(0);
   } finally { await context.close(); }
 });

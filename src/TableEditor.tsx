@@ -250,7 +250,8 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
     ?? filterColumns.find(column => column.id !== kanbanGroup?.id) ?? filterColumns[0];
   const kanbanGroupColumn = kanbanGroup ? columnIds.indexOf(kanbanGroup.id) : -1;
   const kanbanTitleColumn = kanbanTitle ? columnIds.indexOf(kanbanTitle.id) : -1;
-  const kanbanTitleEditable = kanbanTitleColumn >= 0 && kanbanTitleColumn !== kanbanGroupColumn && !fields?.[kanbanTitleColumn]?.formula;
+  const kanbanTitleEditable = kanbanGroupColumn >= 0 && kanbanTitleColumn >= 0
+    && kanbanTitleColumn !== kanbanGroupColumn && !fields?.[kanbanTitleColumn]?.formula;
   const visibleFilterRules = filterRules.flatMap(rule => {
     const column = filterColumns.findIndex(column => column.id === rule.columnId);
     if (column === -1) return [];
@@ -457,6 +458,17 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
       setError(cause instanceof Error ? cause.message : saveFailure);
       return false;
     }
+  }
+
+  function renameKanbanCard(index: number, before: string[], fieldId: number, title: string) {
+    if (!canChangeStructure || !canStageCellChange || submission.current || !kanbanTitleEditable
+      || columnIds[kanbanTitleColumn] !== fieldId || !matchingRows.includes(index) || rows[index] !== before || title.length > tableCellLimit) return false;
+    if (before[kanbanTitleColumn] === title) return true;
+    const next = rows.slice();
+    next[index] = before.slice();
+    next[index][kanbanTitleColumn] = title;
+    change(next);
+    return true;
   }
 
   function moveKanbanRow(index: number, value: string) {
@@ -1012,8 +1024,8 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
       </div>
     </details>}</>}
     {visible.length === 1 && query.trim() && rows.length > 1 && <p className="panel-empty" role="status">Aucune ligne correspondante.</p>}
-    {kanban && (kanbanGroup && kanbanTitle ? <>
-      <div className="table-editor-view" role="group" aria-label="Champs du Kanban">
+    {kanban && <>
+      {kanbanGroup && kanbanTitle && <div className="table-editor-view" role="group" aria-label="Champs du Kanban">
         <label>Colonne de regroupement<select value={kanbanGroup.id} disabled={canEditLinkedViews}
           onChange={event => setKanbanGroupId(Number(event.currentTarget.value))}>
           {textColumns.map(column => <option key={column.id} value={column.id}>{column.label}</option>)}
@@ -1022,15 +1034,17 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
           onChange={event => setKanbanTitleId(Number(event.currentTarget.value))}>
           {filterColumns.map(column => <option key={column.id} value={column.id}>{column.label}</option>)}
         </select></label>
-      </div>
-      <TableKanban key={kanbanGroup.id} rows={rows} visibleRows={matchingRows} groupColumn={kanbanGroupColumn}
+      </div>}
+      <TableKanban groupId={kanbanGroup?.id ?? null} rows={rows} visibleRows={matchingRows} groupColumn={kanbanGroupColumn}
         titleColumn={kanbanTitleColumn} rowIds={rowLayout?.ids}
-        onMove={canStageCellChange && (!linkedView || (canEditLinkedViews && !linkedView.refreshing)) ? moveKanbanRow : undefined}
-        creation={canChangeStructure && !fields?.[kanbanGroupColumn]?.formula ? {
+        onMove={kanbanGroup && canStageCellChange && (!linkedView || (canEditLinkedViews && !linkedView.refreshing)) ? moveKanbanRow : undefined}
+        rename={canChangeStructure && kanbanTitle ? { fieldId: kanbanTitle.id, editable: kanbanTitleEditable,
+          disabled: !canStageCellChange, apply: renameKanbanCard } : undefined}
+        creation={kanbanGroup && canChangeStructure && !fields?.[kanbanGroupColumn]?.formula ? {
           disabled: !canStageCellChange || rows.length >= tableRowLimit, titleEditable: kanbanTitleEditable,
           hasDraft: !!activeDraft, add: createKanbanCard,
         } : undefined}/>
-    </> : <p className="panel-empty">Cette grille ne contient aucune colonne de type Texte.</p>)}
+    </>}
     {mode === 'timeline' && <TableTimeline rows={rows} visibleRows={matchingRows} columns={filterColumns} rowLayout={rowLayout}
       settings={timelineSettings} setSettings={setTimelineSettings}
       editRelations={rowRelations && canChangeStructure && availableFields

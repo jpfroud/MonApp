@@ -1,5 +1,11 @@
 # Plan actif et passage de relais
 
+## Candidat avec le renommage dans le Kanban
+
+Le candidat R4 reprend le commit local `eac65ce` qui préserve les fichiers de R3. Il intègre la disposition du formulaire, la modification du titre et la conservation de la saisie ou du focus lors des changements concurrents de la grille. Les 78 scénarios Kanban et grilles passent sur les 321 ressources extraites de l’image, à raison de 26 pour chacun des trois moteurs. [Tests du champ et du focus](../../../MonApp-Kanban-Creation/.local/kanban-renommer/stabilite/RECU-KANBAN-STABILITE.json) · [Recette intégrée](../../.local/qualification-r4/navigateurs-cibles/RECU-NAVIGATEURS-CIBLES.json)
+
+L’image Linux amd64 `monapp-container:qualification-combinee-r4-local`, `sha256:6f43833b314b069e14bfda99134e752cd7a3f470250b8c67ce4ccbca4bb10031`, incorpore les trois paquets C++ vérifiés et utilise la base Debian sans OpenSSL système. Les 148 fichiers serveur, 7 scripts livrés et fichiers de dépendances correspondent à R3. Le bac exact confirme TLS 1.3, HTTP et WebSocket, trois UID, l’arrêt forcé et la restauration. Le scan compte 0 alerte critique, 0 élevée, 23 moyennes et 12 faibles sur les composants du système. Le moteur Node conserve son OpenSSL statique. [Recette et provenance](../../.local/qualification-r4/controle-runtime/run-547c1f300c9a/RECU-R4-RUNTIME.json)
+
 ## Candidat avec le Kanban intégré
 
 L’image Linux `monapp-container:qualification-combinee-r3-local` porte l’identifiant `sha256:a468e0fca956212499d1b5a63f893ca1c184ad8ec46d880e61086be02ba8fa97`. Elle intègre la création de carte du Kanban et le test de transfert avec un seul geste. Les suites serveur et navigateur rejouent les parcours sur les 321 ressources exactes de cette image. Le point de reprise R2 est le commit local `eecb952`. [Construction R3](../../.local/recette-combinee/requalification-r3/docker-build-metadata.json) · [Contrôle navigateur](../../.local/recette-combinee/requalification-r3/navigateurs/recette-verifiee.json)
