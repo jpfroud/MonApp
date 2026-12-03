@@ -31,6 +31,13 @@ export async function createBoardByApi(page, name) {
   return (await response.json()).board.id;
 }
 
+export async function setCanvasWheelMode(page, mode) {
+  await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+  await page.getByRole('button', { name: 'Navigation du canevas', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Périphérique de navigation' }).selectOption(mode);
+  await page.getByRole('button', { name: 'Terminé', exact: true }).click();
+}
+
 export async function makeBoard(page, name) {
   await page.locator('#create-board').click();
   await page.getByLabel('Nom du tableau').fill(name);

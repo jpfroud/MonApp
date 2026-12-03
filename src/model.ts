@@ -8,6 +8,7 @@ import type { BoardBackground } from './board-background';
 import type { ClassificationLabel } from './board-classification';
 import type { CallRoster, CallSignal, CallTurnCredentials, GroupScreenRequest, OutgoingCallSignal } from './boardCallMedia';
 import type { GridStyle } from './grid-settings';
+import type { CanvasWheelMode } from './canvas-navigation-settings';
 import type { BpmnShapeKind } from './bpmn-shape';
 import type { BreakoutSession } from './BreakoutFrames';
 import type { TableRowLayout } from '../server/table-row-layout.mjs';
@@ -345,9 +346,10 @@ export interface CanvasProps {
   assistedDrawing?: boolean;
   onSelection: (ids: string[]) => void;
   onToolChange: (tool: Tool) => void;
-  onOperation: (operation: BoardOperation) => void;
+  onOperation: (operation: BoardOperation) => boolean | void;
   onInteractionError?: (message: string) => void;
   onOperations?: (operations: BoardOperation[]) => void;
+  onMoveFinished?: () => void;
   prototypeLink?: PrototypeCanvasLink;
   onPrototypeLinkFinish?: (link: PrototypeCanvasLink, result?: BoardObject | 'changed') => void;
   onEraseStrokes?: (ids: string[]) => void | boolean;
@@ -367,6 +369,7 @@ export interface CanvasProps {
   onManualNavigate?: () => void;
   onZoomChange?: (zoom: number) => void;
   cameraCommand?: CameraCommand;
+  wheelMode?: CanvasWheelMode;
   navigationFrame?: Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h'>;
   background?: BoardBackground;
   gridStyle?: GridStyle;

@@ -12,6 +12,10 @@ Un propriétaire ouvre un compte, crée un tableau et accorde à un collègue un
 
 Deux éditeurs ajoutent et modifient des notes, du texte et des formes au clavier, à la souris ou au trackpad. Ils naviguent sur le canevas et voient les curseurs et les changements de l’autre. L’édition d’un même champ suit un ordre commun. Le commentaire et la lecture suivent les droits du rôle.
 
+En mode sélection, un éditeur double-clique sur le fond pour créer une note et saisir son texte immédiatement. Un double-clic sur un objet conserve le comportement de cet objet. En lecture seule, ces gestes respectent les droits du membre. À la fin d’un déplacement, le prochain dessin du canevas conserve la position locale du dépôt pendant l’envoi. Un refus ou un changement d’accès applique ensuite l’état autorisé.
+
+En mode souris, la molette verticale zoome autour du pointeur. En mode pavé tactile, le défilement déplace la vue et le pincement ou le défilement avec `Ctrl` ou `⌘` zoome. Le réglage de navigation se conserve dans le navigateur. [Navigation à la souris et au pavé tactile](https://help.miro.com/hc/en-us/articles/360017731053-Using-Miro-with-a-mouse-trackpad-or-touchscreen) · [Gestes de création et de navigation](https://www.mural.co/blog/5-essential-skills-get-started-mural)
+
 ### Retrouver et partager un objet
 
 Un membre recherche un objet par son texte ou son type, puis sélectionne le résultat pour centrer le canevas sur l’objet. Un lien direct ouvre le même objet pour un compte qui dispose déjà d’un droit sur le tableau. Un autre compte reste soumis au contrôle d’accès du tableau.

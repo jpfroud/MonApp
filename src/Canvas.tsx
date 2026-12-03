@@ -1283,6 +1283,8 @@ export default function Canvas(props: CanvasProps) {
   const cursorStamps = useRef(new Map<string, CursorSprite>());
   const interaction = useRef<Interaction | null>(null);
   const activePointer = useRef<number | null>(null);
+  const backgroundClick = useRef(false);
+  const doubleClickStartedOnBackground = useRef(false);
   const touchGesture = useRef<TouchGesture>({
     points: new Map(), navigating: false, anchor: null, selection: null, zoomDirty: false, suppressDoubleClick: false,
   });
@@ -2049,10 +2051,14 @@ export default function Canvas(props: CanvasProps) {
       if (activePointer.current !== null || touchGesture.current.navigating || (!event.deltaX && !event.deltaY)) return;
       manualNavigation();
       const multiplier = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? dimensions.current.height : 1;
-      if (event.ctrlKey || event.metaKey || event.altKey) {
+      const modifiedZoom = event.ctrlKey || event.metaKey || event.altKey;
+      const mouseWheelZoom = current.current.wheelMode === 'mouse' && !event.shiftKey && Math.abs(event.deltaY) >= Math.abs(event.deltaX);
+      if (modifiedZoom || mouseWheelZoom) {
+        if (!event.deltaY) return;
         const bounds = canvas.getBoundingClientRect();
         const delta = clamp(event.deltaY * multiplier, -200, 200);
-        zoomAt({ x: event.clientX - bounds.left, y: event.clientY - bounds.top }, Math.exp(-delta * 0.009), 'wheel');
+        const sensitivity = modifiedZoom ? 0.009 : 0.0025;
+        zoomAt({ x: event.clientX - bounds.left, y: event.clientY - bounds.top }, Math.exp(-delta * sensitivity), 'wheel');
       } else {
         const camera = cameraTarget('wheel');
         const dx = (event.shiftKey && !event.deltaX ? event.deltaY : event.deltaX) * multiplier;
@@ -2507,6 +2513,7 @@ export default function Canvas(props: CanvasProps) {
     const active = activePointer.current;
     if (active !== null && !(touching && touch.points.has(active))) return;
     if (touching ? touch.points.has(event.pointerId) : touch.points.size > 0) return;
+    backgroundClick.current = false;
     const canvas = event.currentTarget;
     try { canvas.setPointerCapture(event.pointerId); }
     catch (error) {
@@ -2775,7 +2782,7 @@ export default function Canvas(props: CanvasProps) {
           return object.type === 'frame' ? contains(area, box) && contains(area, { x: box.x + box.width, y: box.y + box.height }) : intersects(area, box);
         });
         onSelection(expandGroups(matching, action.add ? selectedIds : []));
-      }
+      } else backgroundClick.current = !action.add;
       return;
     }
     if (!canEdit) return;
@@ -2794,6 +2801,7 @@ export default function Canvas(props: CanvasProps) {
       const frame = action.nestingFrame;
       const nesting = frame && !event.ctrlKey && !event.metaKey ? { frame, parentId: frameAtDrop(frame, dx, dy) } : undefined;
       moveSelection(action.ids, dx, dy, action.frameLayout, nesting);
+      current.current.onMoveFinished?.();
     } else if (action.kind === 'resize') {
       if (action.snap && action.end === action.snap.handle) return;
       onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: action.id, patch: resized(action) });
@@ -2903,15 +2911,31 @@ export default function Canvas(props: CanvasProps) {
           lastShare.current = -Infinity;
           current.current.onPresence(null);
         }}
+        onClick={(event) => {
+          if (event.detail === 1) doubleClickStartedOnBackground.current = backgroundClick.current;
+        }}
         onDoubleClick={(event) => {
-          if (touchGesture.current.suppressDoubleClick || current.current.prototypeLink) return;
-          if (current.current.tool === 'laser' || (current.current.tool === 'eraser' && current.current.canEdit)) return;
+          // Both clicks must be available to select the background. The first can place an object and switch tools.
+          const clickedBackgroundTwice = doubleClickStartedOnBackground.current && backgroundClick.current;
+          doubleClickStartedOnBackground.current = false;
+          const { tool, canEdit, color, snapToGrid, gridStyle, prototypeLink, onOperation, onSelection } = current.current;
+          if (touchGesture.current.suppressDoubleClick || prototypeLink || tool === 'laser' || (tool === 'eraser' && canEdit)) return;
           const point = toWorld(localPoint(event, event.currentTarget), viewport.current);
           const object = hitTest(point);
           if (object) {
-            if (object.groupId) current.current.onSelection([object.id]);
+            if (object.groupId) onSelection([object.id]);
             beginEditing(object);
+            return;
           }
+          if (!clickedBackgroundTwice || !canEdit || tool !== 'select' || space.current || event.button !== 0
+            || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+          const origin = snapToGrid && gridStyle !== 'none'
+            ? snapGridPoint(point, visibleGridSpacing(viewport.current.zoom)) : point;
+          const note = makeObject('sticky', crypto.randomUUID(), origin, origin, color, [], true);
+          if (onOperation({ id: crypto.randomUUID(), kind: 'create', object: note }) === false) return;
+          receivedObjects.current = true;
+          onSelection([note.id]);
+          beginEditing(note);
         }}
         onKeyDown={onKeyboard}
         onKeyUp={(event) => { if (event.code === 'Space') clearSpace(event.currentTarget); }}
