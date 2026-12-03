@@ -8,6 +8,7 @@ import type { BoardObject, Point } from './model';
 
 const format = 'application/x-monapp-selection';
 const prefix = 'MonApp/1\n';
+const windowsPrefix = 'MonApp/1\r\n';
 const lengthLimit = 8 * 1024 * 1024;
 const objectLimit = 200;
 
@@ -104,10 +105,11 @@ export function writeSelection(data: DataTransfer, selection: BoardObject[]) {
 
 export function readSelection(data: DataTransfer, text: string): BoardObject[] | undefined {
   const encoded = data.getData(format) || text;
-  if (!encoded.startsWith(prefix)) return undefined;
+  const header = encoded.startsWith(windowsPrefix) ? windowsPrefix : prefix;
+  if (!encoded.startsWith(header)) return undefined;
   if (encoded.length > lengthLimit) throw new Error('Le contenu du presse-papiers est trop volumineux.');
   let input: unknown;
-  try { input = JSON.parse(encoded.slice(prefix.length)); }
+  try { input = JSON.parse(encoded.slice(header.length)); }
   catch { throw new Error('Sélection Canevif illisible.'); }
   if (!Array.isArray(input) || !input.length) throw new Error('Sélection Canevif vide ou invalide.');
   withinObjectLimit(input.length);

@@ -1,0 +1,258 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+
+const boardActions = page => page.getByRole('menu', { name: 'Actions du tableau', exact: true });
+const objectActions = page => page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+const action = (menu, name) => menu.getByRole('menuitem', { name, exact: true });
+
+function rectangle(text, x) {
+  return { id: randomUUID(), type: 'rect', shape: 'rectangle', x, y: -70, w: 165, h: 128, text };
+}
+
+async function makeBoard(page, name, objects = []) {
+  let boardId;
+  if (objects.length) {
+    const imported = await page.request.post('/api/boards/import', { data: { name, objects } });
+    expect(imported.status()).toBe(201);
+    boardId = (await imported.json()).board.id;
+  } else boardId = await createBoardByApi(page, name);
+  const response = await page.request.put(`/api/boards/${boardId}/start-view`, { data: { x: 0, y: 0, zoom: 1 } });
+  expect(response.status()).toBe(200);
+  return boardId;
+}
+
+async function snapshot(page, boardId) {
+  const response = await page.request.get(`/api/boards/${boardId}`);
+  expect(response.status()).toBe(200);
+  const { revision, objects } = await response.json();
+  return { revision, objects };
+}
+
+async function openBoard(page, boardId) {
+  const views = [];
+  const writes = [];
+  page.on('websocket', socket => {
+    if (new URL(socket.url()).pathname !== `/api/boards/${boardId}/live`) return;
+    socket.on('framesent', ({ payload }) => {
+      const frame = JSON.parse(String(payload));
+      if (frame.type === 'view') views.push(frame.view);
+      if (frame.type === 'op' || frame.type.startsWith('op-batch')) writes.push(frame.type);
+    });
+  });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(`/?board=${boardId}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await expect.poll(() => views.at(-1)).toMatchObject({ x: 0, y: 0, zoom: 1 });
+  return { canvas: page.getByTestId('board-canvas'), view: () => views.at(-1), writes };
+}
+
+async function positionAt(canvas, view, point) {
+  const box = await canvas.boundingBox();
+  expect(box).toBeTruthy();
+  return { x: Math.round(box.width / 2 + (point.x - view.x) * view.zoom), y: Math.round(box.height / 2 + (point.y - view.y) * view.zoom) };
+}
+
+async function rightAt(canvas, view, point) {
+  await canvas.click({ button: 'right', position: await positionAt(canvas, view, point) });
+}
+
+test('a short right-click adds and edits a note at the pointer, then duplicates and undoes it', async ({ page }) => {
+  await registerByApi(page, 'Anne Menu');
+  const boardId = await makeBoard(page, 'Note par menu contextuel');
+  const { canvas, view } = await openBoard(page, boardId);
+
+  const point = { x: -250, y: -105 };
+  await rightAt(canvas, view(), point);
+  const boardMenu = boardActions(page);
+  await expect(boardMenu).toBeVisible();
+  await expect(action(boardMenu, 'Ajuster au contenu')).toBeVisible();
+  await expect(action(boardMenu, 'Navigation du canevas')).toBeVisible();
+  await action(boardMenu, 'Ajouter une note').click();
+  await expect(boardMenu).toHaveCount(0);
+  const editor = page.getByTestId('canvas-text-editor');
+  await expect(editor).toBeFocused();
+  await editor.fill('Note ouverte depuis le menu');
+  await editor.press('Control+Enter');
+  await expect.poll(async () => (await snapshot(page, boardId)).objects)
+    .toMatchObject([{ type: 'sticky', text: 'Note ouverte depuis le menu' }]);
+  const original = (await snapshot(page, boardId)).objects[0];
+  expect(Math.abs(original.x - point.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(original.y - point.y)).toBeLessThanOrEqual(1);
+  expect(view()).toMatchObject({ x: 0, y: 0, zoom: 1 });
+
+  await rightAt(canvas, view(), { x: original.x + original.w * .65, y: original.y + original.h * .65 });
+  const selectionMenu = objectActions(page);
+  await expect(action(selectionMenu, 'Propriétés')).toBeVisible();
+  await expect(action(selectionMenu, 'Copier le lien')).toBeVisible();
+  await expect(action(selectionMenu, 'Supprimer')).toBeVisible();
+  await action(selectionMenu, 'Dupliquer').click();
+  await expect(selectionMenu).toHaveCount(0);
+  await expect.poll(async () => (await snapshot(page, boardId)).objects.map(object => object.text))
+    .toEqual([original.text, original.text]);
+  const copies = (await snapshot(page, boardId)).objects;
+  expect(new Set(copies.map(object => object.id)).size).toBe(2);
+
+  await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
+  await expect.poll(async () => (await snapshot(page, boardId)).objects).toEqual([original]);
+});
+
+test('the keyboard opens the background or selected object menu and Escape restores canvas focus', async ({ page }) => {
+  await registerByApi(page, 'Camille Clavier');
+  const shape = rectangle('Repère clavier', -100);
+  const boardId = await makeBoard(page, 'Menu contextuel au clavier', [shape]);
+  const { canvas, view, writes } = await openBoard(page, boardId);
+  const before = await snapshot(page, boardId);
+
+  await canvas.press('Shift+F10');
+  const boardMenu = boardActions(page);
+  await expect(boardMenu).toBeVisible();
+  const items = boardMenu.getByRole('menuitem');
+  await expect(items.first()).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(items.nth(1)).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(items.last()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(boardMenu).toHaveCount(0);
+  await expect(canvas).toBeFocused();
+
+  const box = await canvas.boundingBox();
+  const viewport = page.viewportSize();
+  expect(box && viewport).toBeTruthy();
+  // The target leaves room for less than the menu's width. A tiny movement remains a click.
+  await page.mouse.move(box.x + box.width - 18, box.y + box.height * .35);
+  await page.mouse.down({ button: 'right' });
+  try { await page.mouse.move(box.x + box.width - 16, box.y + box.height * .35 + 1); }
+  finally { await page.mouse.up({ button: 'right' }); }
+  await expect(boardMenu).toBeVisible();
+  const menuBounds = await boardMenu.boundingBox();
+  expect(menuBounds).toBeTruthy();
+  expect(menuBounds.x + menuBounds.width).toBeLessThanOrEqual(viewport.width);
+  expect(menuBounds.y + menuBounds.height).toBeLessThanOrEqual(viewport.height);
+  expect(view()).toMatchObject({ x: 0, y: 0, zoom: 1 });
+  await page.keyboard.press('Escape');
+
+  await canvas.click({ position: await positionAt(canvas, view(), { x: shape.x + shape.w / 2, y: shape.y + shape.h / 2 }) });
+  await canvas.press('Shift+F10');
+  const selectionMenu = objectActions(page);
+  await expect(selectionMenu).toBeVisible();
+  await expect(selectionMenu.locator('[role="menuitem"]:focus')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(selectionMenu).toHaveCount(0);
+  await expect(canvas).toBeFocused();
+  expect(await snapshot(page, boardId)).toEqual(before);
+  expect(writes).toEqual([]);
+});
+
+test('right-drag over objects only pans the camera and leaves the canvas unselected', async ({ page }) => {
+  await registerByApi(page, 'Lou Caméra');
+  const first = rectangle('Objet sous le départ', -275);
+  const second = rectangle('Objet traversé', 85);
+  const boardId = await makeBoard(page, 'Glisser droit sans édition', [first, second]);
+  const { canvas, view, writes } = await openBoard(page, boardId);
+  const before = await snapshot(page, boardId);
+  const initial = view();
+  const box = await canvas.boundingBox();
+  expect(box).toBeTruthy();
+  const start = await positionAt(canvas, initial, { x: first.x + 70, y: first.y + 75 });
+  const end = await positionAt(canvas, initial, { x: second.x + 62, y: second.y + 51 });
+  await page.mouse.move(box.x + start.x, box.y + start.y);
+  await page.mouse.down({ button: 'right' });
+  try {
+    await expect(boardActions(page)).toHaveCount(0);
+    await expect(objectActions(page)).toHaveCount(0);
+    await page.mouse.move(box.x + end.x, box.y + end.y, { steps: 9 });
+    await expect.poll(() => view().x).toBeLessThan(initial.x - 100);
+    await expect(boardActions(page)).toHaveCount(0);
+    await expect(objectActions(page)).toHaveCount(0);
+  } finally { await page.mouse.up({ button: 'right' }); }
+  expect(view().zoom).toBeCloseTo(initial.zoom, 4);
+  await expect(boardActions(page)).toHaveCount(0);
+  await expect(objectActions(page)).toHaveCount(0);
+
+  await canvas.press('Shift+F10');
+  await expect(boardActions(page)).toBeVisible();
+  await expect(objectActions(page)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  expect(await snapshot(page, boardId)).toEqual(before);
+  expect(writes).toEqual([]);
+});
+
+test('a reader can open the contextual actions without acquiring any board mutation', async ({ page, browser, baseURL }) => {
+  await registerByApi(page, 'Hôte Lecture');
+  const shape = rectangle('Repère visiteur', -128);
+  const boardId = await makeBoard(page, 'Droits du menu contextuel', [shape]);
+  const context = await browser.newContext({ baseURL, viewport: { width: 1280, height: 900 } });
+  try {
+    const reader = await context.newPage();
+    const email = await registerByApi(reader, 'Alex Lecture');
+    await grantByApi(page, boardId, email, 'viewer');
+    const { canvas, view, writes } = await openBoard(reader, boardId);
+    const before = await snapshot(reader, boardId);
+
+    await rightAt(canvas, view(), { x: shape.x + shape.w / 2, y: shape.y + shape.h / 2 });
+    const selectionMenu = objectActions(reader);
+    await expect(selectionMenu).toBeVisible();
+    await expect(action(selectionMenu, 'Dupliquer')).toHaveCount(0);
+    await expect(action(selectionMenu, 'Supprimer')).toHaveCount(0);
+    await reader.keyboard.press('Escape');
+
+    await rightAt(canvas, view(), { x: -250, y: -125 });
+    const boardMenu = boardActions(reader);
+    await expect(boardMenu).toBeVisible();
+    await expect(action(boardMenu, 'Ajouter une note')).toHaveCount(0);
+    await expect(action(boardMenu, 'Coller ici')).toHaveCount(0);
+    await expect(action(boardMenu, 'Ajuster au contenu')).toBeEnabled();
+    await reader.keyboard.press('Escape');
+    await expect(reader.getByTestId('canvas-text-editor')).toHaveCount(0);
+    expect(await snapshot(reader, boardId)).toEqual(before);
+    expect(writes).toEqual([]);
+  } finally { await context.close(); }
+});
+
+
+test('the native clipboard pastes a copied sticky and a PNG at the contextual pointer', async ({ page, context, browserName, baseURL }) => {
+  test.skip(browserName !== 'chromium', 'Cette recette accorde les permissions natives de Chromium.');
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(baseURL).origin });
+  await registerByApi(page, 'Anne Presse-papiers');
+  const original = { id: randomUUID(), type: 'sticky', text: 'Témoin synthétique du presse-papiers',
+    x: -258, y: -143, w: 156, h: 106, color: '#f7d96c' };
+  const boardId = await makeBoard(page, 'Copier puis coller ici', [original]);
+  const { canvas, view } = await openBoard(page, boardId);
+  const loaded = (await snapshot(page, boardId)).objects[0];
+
+  await rightAt(canvas, view(), { x: loaded.x + loaded.w / 2, y: loaded.y + loaded.h / 2 });
+  await action(objectActions(page), 'Copier').click();
+  await expect(page.getByText('Sélection copiée.', { exact: true })).toBeVisible();
+
+  const notePoint = { x: 168, y: -106 };
+  await rightAt(canvas, view(), notePoint);
+  await action(boardActions(page), 'Coller ici').click();
+  await expect.poll(async () => (await snapshot(page, boardId)).objects).toHaveLength(2);
+  const duplicate = (await snapshot(page, boardId)).objects.find(object => object.id !== loaded.id);
+  expect(duplicate).toMatchObject({ type: 'sticky', text: loaded.text, color: loaded.color, w: loaded.w, h: loaded.h });
+  expect(Math.abs(duplicate.x + duplicate.w / 2 - notePoint.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(duplicate.y + duplicate.h / 2 - notePoint.y)).toBeLessThanOrEqual(1);
+
+  await page.evaluate(async () => {
+    const source = document.createElement('canvas');
+    source.width = 64;
+    source.height = 32;
+    const context = source.getContext('2d');
+    context.fillStyle = '#226e91';
+    context.fillRect(0, 0, 64, 32);
+    const png = await new Promise(resolve => source.toBlob(resolve, 'image/png'));
+    if (!png) throw new Error('Le témoin PNG n’a pas pu être produit.');
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+  });
+
+  const imagePoint = { x: 102, y: 134 };
+  await rightAt(canvas, view(), imagePoint);
+  await action(boardActions(page), 'Coller ici').click();
+  await expect.poll(async () => (await snapshot(page, boardId)).objects).toHaveLength(3);
+  const image = (await snapshot(page, boardId)).objects.find(object => object.type === 'image');
+  expect(image).toMatchObject({ w: 64, h: 32, url: expect.stringMatching(/^data:image\//u) });
+  expect(Math.abs(image.x + image.w / 2 - imagePoint.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(image.y + image.h / 2 - imagePoint.y)).toBeLessThanOrEqual(1);
+});
