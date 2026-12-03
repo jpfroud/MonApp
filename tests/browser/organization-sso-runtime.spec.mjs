@@ -138,7 +138,7 @@ async function exerciseOrganizationSso(browser, verifyTimedQuiz) {
     });
 
     const [denial] = await Promise.all([
-      page.waitForResponse(response => response.url() === origin + boardPath + '?metadata=1'),
+      page.waitForResponse(response => response.url() === origin + boardPath + '?metadata=1&members=0'),
       page.goto(boardUrl),
     ]);
     expect(denial.status()).toBe(403);

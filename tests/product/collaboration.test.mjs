@@ -159,3 +159,38 @@ test('busy rooms preserve revision order and scope idempotency to the author', {
   const full = await request(app.url, path, { cookie: owner.cookie });
   assert.equal(full.data.objects.length, 11);
 });
+
+test('opening metadata omits the roster without changing account and board access', async (t) => {
+  const database = await temporaryDatabase();
+  const app = await startServer(database.path);
+  t.after(async () => { await app.close(); await database.close(); });
+  const [owner, reader, outsider] = await Promise.all([
+    account(app.url, 'Propriétaire'), account(app.url, 'Lecteur'), account(app.url, 'Compte externe'),
+  ]);
+  const { data: { board } } = await request(app.url, '/api/boards', {
+    cookie: owner.cookie, method: 'POST', body: { name: 'Métadonnées d’ouverture' },
+  });
+  const path = `/api/boards/${board.id}`;
+  const openingPath = `${path}?metadata=1&members=0`;
+  assert.equal((await request(app.url, `${path}/share`, {
+    method: 'POST', cookie: owner.cookie, body: { email: reader.email, role: 'viewer' },
+  })).status, 200);
+
+  for (const actor of [owner, reader]) {
+    const options = { cookie: actor.cookie, headers: { 'X-MonApp-Account': actor.id } };
+    const standard = await request(app.url, `${path}?metadata=1`, options);
+    const { members, ...metadata } = standard.data;
+    assert.equal(members.length, 2);
+    assert.equal(members.find(member => member.userId === owner.id).email, actor === owner ? owner.email : '');
+    assert.deepEqual(await request(app.url, openingPath, options), { ...standard, data: metadata });
+    const { data: full } = await request(app.url, `${path}?members=0`, options);
+    assert.deepEqual(full.members, members);
+    const connection = connectBoard(app.url, board.id, actor.cookie, [['account', actor.id]]);
+    try { assert.deepEqual((await connection.next(message => message.type === 'snapshot')).members, members); }
+    finally { await connection.close(); }
+  }
+  assert.ok(dropped(await request(app.url, openingPath, { cookie: outsider.cookie })));
+  const wrongAccount = await request(app.url, openingPath, { cookie: reader.cookie, headers: { 'X-MonApp-Account': owner.id } });
+  assert.equal(wrongAccount.status, 403);
+  assert.equal(wrongAccount.data.code, 'board_account_changed');
+});

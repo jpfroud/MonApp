@@ -1348,6 +1348,7 @@ test('SSO direct board access rechecks placement after asynchronous preparation 
   const before = visibleState();
   const denied = { cookie: passwordCookie };
   assertVerificationDenied(await call(`${board}?metadata=1`, denied), 403, 'organization_sso_required');
+  assertVerificationDenied(await call(`${board}?metadata=1&members=0`, denied), 403, 'organization_sso_required');
   assertVerificationDenied(await call(`${board}/native-archive`, denied), 403, 'organization_sso_required');
   assertVerificationDenied(await call(board, { ...denied, method: 'PATCH', body: { name: 'Tableau de recette' } }),
     403, 'organization_sso_required');
@@ -1363,6 +1364,11 @@ test('SSO direct board access rechecks placement after asynchronous preparation 
   assert.equal(snapshot.status, 200);
   assert.equal(snapshot.data.board.description, 'Signal de recette');
   assert.equal(snapshot.data.revision, 0);
+  const { members, ...metadata } = snapshot.data;
+  assert.ok(members.length > 0);
+  const opening = await call(`${board}?metadata=1&members=0`);
+  assert.equal(opening.status, 200);
+  assert.deepEqual(opening.data, metadata);
   assert.equal((await call(`${board}/native-archive`)).status, 200);
   assert.equal(visibleState().audit, before.audit + 1);
 

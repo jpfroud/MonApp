@@ -443,7 +443,7 @@ test.describe('same-account identity verification', () => {
         await page.getByRole('button', { name: 'Vérifier mon identité d’organisation', exact: true }).click();
         scope = page.getByRole('dialog', { name: 'Vérifier l’identité d’organisation', exact: true });
       } else {
-        restrictedBoardMetadata = boardPath + '?metadata=1';
+        restrictedBoardMetadata = boardPath + '?metadata=1&members=0';
         const [denial] = await Promise.all([
           page.waitForResponse(response => response.url() === origin + restrictedBoardMetadata),
           page.goto(boardUrl),

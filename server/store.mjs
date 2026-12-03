@@ -2035,7 +2035,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return notifications.discardBoard(boardId);
   }
 
-  function readSnapshot(boardId, userId, board, { metadataOnly = false, includeWorkshopTimer = false } = {}) {
+  function readSnapshot(boardId, userId, board, { metadataOnly = false, includeMembers = true, includeWorkshopTimer = false } = {}) {
     return {
       board: { ...boardSummary(board), ...(boardSyncedCopies.has(boardId) && { hasSyncedCopies: true }) }, revision: board.revision,
       ...(canEdit(board.role) && board.draft_scope ? { draftScope: board.draft_scope } : {}),
@@ -2048,7 +2048,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       ...(includeWorkshopTimer && { workshopTimer: workshop.liveTimer(boardId) }),
       startView: startViews.read(boardId),
       objects: metadataOnly ? [] : snapshotObjects(board),
-      members: members(boardId, userId, board.role),
+      ...(includeMembers && { members: members(boardId, userId, board.role) }),
       comments: metadataOnly ? [] : statement.boardComments.all(boardId).map(commentSummary),
     };
   }

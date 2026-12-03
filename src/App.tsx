@@ -101,6 +101,9 @@ import type { BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, Boa
 
 type PrototypeLinkSession = PrototypeCanvasLink & { connection: WebSocket; draftScope: string; role: Role };
 type CanvasModule = typeof import('./Canvas');
+type BoardOpening = Omit<Snapshot, 'members'> & { members?: Member[] };
+const boardOpeningQuery = '?metadata=1&members=0';
+const emptyMembers: Member[] = [];
 type DiagramSession = { frameId: string; connection: WebSocket; role: Role; draftScope?: string; view: BoardView };
 const loadTimeline = () => import('./BoardTimeline');
 const loadRoomChat = () => import('./RoomChatPanel');
@@ -459,7 +462,7 @@ export default function App() {
   const [invitationError, setInvitationError] = useState('');
   const [invitedOrganization, setInvitedOrganization] = useState<string | null>(null);
   const [demoBoardId, setDemoBoardId] = useState<string | null>(null);
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [snapshot, setSnapshot] = useState<BoardOpening | null>(null);
   const [canvasModule, setCanvasModule] = useState<CanvasModule>();
   const [boardError, setBoardError] = useState<Error | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -694,7 +697,7 @@ export default function App() {
     const controller = new AbortController();
     const accountId = user.id;
     setBoardError(null);
-    const metadata = request<Snapshot>(`/boards/${encodeURIComponent(boardId)}?metadata=1`, 'GET', undefined,
+    const metadata = request<BoardOpening>(`/boards/${encodeURIComponent(boardId)}${boardOpeningQuery}`, 'GET', undefined,
       controller.signal, { 'X-MonApp-Account': accountId }).catch(error => {
       if (!controller.signal.aborted && error instanceof ApiRequestError && isOrganizationSsoDenial(error.status, error.details)) {
         requireBoardVerification(boardId, accountId);
@@ -2012,12 +2015,14 @@ function demoObjects(): BoardObject[] {
   ];
 }
 
-function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoard, linkedObject, linkedComment, linkedPrototypeId, linkedReplayId, onReplayClosed, inbox, seedDemo, finishDemo, logout, onSessionEnded, loggingOut, logoutPending, registerLeaveGuard, onOrganizationVerificationRequired }: { initialSnapshot: Snapshot; canvasModule: CanvasModule; user: User; openLibrary: () => void; openBoard: (id: string, commentId?: string, objectId?: string) => boolean; linkedObject: ObjectLink; linkedComment: CommentLink; linkedPrototypeId: string | null; linkedReplayId: string | null; onReplayClosed: () => void; inbox: InboxControls; seedDemo: boolean; finishDemo: () => void; logout: (onStarted?: () => void) => Promise<void>; onSessionEnded: () => void; loggingOut: boolean; logoutPending: { readonly current: boolean }; registerLeaveGuard: (guard: () => boolean) => () => void;
+function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoard, linkedObject, linkedComment, linkedPrototypeId, linkedReplayId, onReplayClosed, inbox, seedDemo, finishDemo, logout, onSessionEnded, loggingOut, logoutPending, registerLeaveGuard, onOrganizationVerificationRequired }: { initialSnapshot: BoardOpening; canvasModule: CanvasModule; user: User; openLibrary: () => void; openBoard: (id: string, commentId?: string, objectId?: string) => boolean; linkedObject: ObjectLink; linkedComment: CommentLink; linkedPrototypeId: string | null; linkedReplayId: string | null; onReplayClosed: () => void; inbox: InboxControls; seedDemo: boolean; finishDemo: () => void; logout: (onStarted?: () => void) => Promise<void>; onSessionEnded: () => void; loggingOut: boolean; logoutPending: { readonly current: boolean }; registerLeaveGuard: (guard: () => boolean) => () => void;
   onOrganizationVerificationRequired: (boardId: string, accountId: string) => void }) {
   const { default: Canvas, renderBoardImage } = canvasModule;
   const { board: initialBoard } = initialSnapshot;
   const [board, setBoard] = useState(initialBoard);
-  const [members, setMembers] = useState(initialSnapshot.members);
+  const [memberList, setMembers] = useState(initialSnapshot.members);
+  const members = memberList ?? emptyMembers;
+  const [memberReadFailed, setMemberReadFailed] = useState(false);
   const [comments, setComments] = useState(initialSnapshot.comments);
   const [presentationCommentResult, setPresentationCommentResult] = useState<PresentationCommentResult>();
   const presentationCommentAttempt = useRef<PresentationCommentAttempt | undefined>(undefined);
@@ -2080,6 +2085,20 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const compactBoard = useSyncExternalStore(subscribeToCompactBoard, isCompactBoard);
   const [panel, setPanel] = useState<Panel | null>(() => isCompactBoard() ? null : 'outline');
   const [dialog, setDialog] = useState<DialogMode | null>(linkedReplayId ? 'shared-replay' : linkedPrototypeId ? 'prototype' : null);
+  const needsMemberList = dialog === 'share' || dialog === 'details';
+  useEffect(() => {
+    if (!needsMemberList || memberList || accessLost || loggingOut) return;
+    // The live snapshot usually provides the list. An early dialog can still load it over HTTP.
+    const controller = new AbortController();
+    setMemberReadFailed(false);
+    void request<Pick<Snapshot, 'members'>>(`/boards/${encodeURIComponent(initialBoard.id)}?metadata=1`, 'GET', undefined,
+      controller.signal, { 'X-MonApp-Account': user.id }).then(data => {
+      if (!controller.signal.aborted) setMembers(current => current ?? data.members);
+    }).catch(() => {
+      if (!controller.signal.aborted) setMemberReadFailed(true);
+    });
+    return () => controller.abort();
+  }, [needsMemberList, memberList, accessLost, loggingOut, initialBoard.id, user.id]);
   const expandedGridId = useRef<string | null>(null);
   const tableFieldWatch = useRef<{ objectId: string; applied: boolean; revision: number; fields?: TableFieldState } | null>(null);
   const [tableFieldReload, reloadTableFields] = useState(0);
@@ -3188,7 +3207,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         }
         const renewingBeforeSnapshot = renewed && !receivedSnapshot;
         if (event.code === 1006 && navigator.onLine) {
-          const url = `/api/boards/${encodeURIComponent(initialBoard.id)}?metadata=1`;
+          const url = `/api/boards/${encodeURIComponent(initialBoard.id)}${boardOpeningQuery}`;
           const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(3000),
             headers: { 'X-MonApp-Account': user.id } }).catch(() => null);
           if (response?.status !== 403 && response?.body) void response.body.cancel().catch(() => {});
@@ -6995,7 +7014,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         aria-disabled={status !== 'live' || privateRoundActive || !canReplicateContent}
         onClick={() => void writeConnectorStep(pendingConnectorStep)}>Confirmer la commande</button>
     </div> : (notice || exportingPptx) && <div className="toast" role="status">{notice || 'Préparation de la présentation PowerPoint…'}</div>}
-    {dialog === 'share' && <ShareDialog board={board} accountId={user.id} members={members} canShare={board.role === 'owner'} allowVisitorLinks={allowVisitorLinks && !board.organizationId} directGrants={initialSnapshot.directGrants ?? true} accessRequestRevision={accessRequestRevision} close={() => setDialog(null)} onMembers={setMembers} onBoard={next => {
+    {dialog === 'share' && <ShareDialog board={board} accountId={user.id} members={memberList} memberReadFailed={memberReadFailed} canShare={board.role === 'owner'} allowVisitorLinks={allowVisitorLinks && !board.organizationId} directGrants={initialSnapshot.directGrants ?? true} accessRequestRevision={accessRequestRevision} close={() => setDialog(null)} onMembers={setMembers} onBoard={next => {
       updateReplicationAccess({ role: next.role, restricted: Boolean(next.classification?.restrictReplication) });
       setBoard(next);
     }} notify={setNotice}/>}
@@ -8154,7 +8173,7 @@ function CommentsPanel({ boardId, userId, comments, hiddenObjectIds, members, li
   </div>;
 }
 
-function ShareDialog({ board, accountId, members, canShare, allowVisitorLinks, directGrants, accessRequestRevision, close, onMembers, onBoard, notify }: { board: BoardSummary; accountId: string; members: Member[]; canShare: boolean; allowVisitorLinks: boolean; directGrants: boolean; accessRequestRevision: number; close: () => void; onMembers: (members: Member[]) => void; onBoard: (board: BoardSummary) => void; notify: (message: string) => void }) {
+function ShareDialog({ board, accountId, members, memberReadFailed, canShare, allowVisitorLinks, directGrants, accessRequestRevision, close, onMembers, onBoard, notify }: { board: BoardSummary; accountId: string; members?: Member[]; memberReadFailed: boolean; canShare: boolean; allowVisitorLinks: boolean; directGrants: boolean; accessRequestRevision: number; close: () => void; onMembers: (members: Member[]) => void; onBoard: (board: BoardSummary) => void; notify: (message: string) => void }) {
   const linkHeading = useId();
   const linkDescription = useId();
   const grantHeading = useId();
@@ -8266,14 +8285,14 @@ function ShareDialog({ board, accountId, members, canShare, allowVisitorLinks, d
         <p className="field-hint">La personne doit avoir un compte Canevif.</p>
       </form>
     </section>}
-    <div className="share-members"><h3>Personnes ayant accès <span>{members.length}</span></h3><ul>{members.map(member => {
+    <div className="share-members"><h3>Personnes ayant accès {members && <span>{members.length}</span>}</h3>{members ? <ul>{members.map(member => {
       const direct = canShare && member.role !== 'owner' && (!board.organizationId || member.directRole);
       const scope = member.inheritedRole || member.groupRole ? 'direct ' : '';
       return <li key={member.userId}><Avatar name={member.name} small/><span><strong>{member.name}</strong><small>{member.email}</small>
         {member.inheritedRole && <small>Espace · {roles[member.inheritedRole]}</small>}
         {member.groupRole && <small>Groupe · {roles[member.groupRole]}</small>}</span><span className="access-role">{roles[member.role]}</span>
         {direct && <IconButton icon="close" label={`Retirer l’accès ${scope}de ${member.name}`} onClick={() => setRevokeMember(member)} disabled={busy}/>}</li>;
-    })}</ul></div>
+    })}</ul> : <p className="field-hint" role="status">{memberReadFailed ? 'La liste des accès est indisponible.' : 'Chargement des accès…'}</p>}</div>
     {revokeMember && <div className="revoke-prompt"><p>Retirer l’accès {revokeMember.inheritedRole || revokeMember.groupRole ? 'direct ' : ''}de {revokeMember.name} à ce tableau ?</p><div className="button-row"><button type="button" className="button button-secondary" onClick={() => setRevokeMember(null)}>Annuler</button><button type="button" className="button button-danger" disabled={busy} onClick={() => void revoke()}>Retirer l’accès {(revokeMember.inheritedRole || revokeMember.groupRole) && 'direct'}</button></div></div>}
     {canShare && <>
       <OwnerAccessRequests boardId={board.id} accountId={accountId} revision={accessRequestRevision}/>
@@ -8295,7 +8314,7 @@ function ShareDialog({ board, accountId, members, canShare, allowVisitorLinks, d
           {canManageGroups && (BoardGroupGrants ? <BoardGroupGrants boardId={board.id} accountId={accountId}/>
             : groupLoadError ? <p className="form-error" role="alert">Les accès par groupe n’ont pas pu être chargés.</p>
               : <p className="field-hint" role="status">Chargement des accès par groupe…</p>)}
-          <BoardOwnership boardId={board.id} accountId={accountId} members={members} onTransferred={result => {
+          <BoardOwnership boardId={board.id} accountId={accountId} members={members ?? emptyMembers} onTransferred={result => {
             onBoard(result.board);
             onMembers(result.members);
             notify('Propriété transférée. Vous avez le rôle éditeur.');
