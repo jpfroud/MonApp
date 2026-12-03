@@ -77,4 +77,4 @@ L’animateur publie la somme des manches au cadre final après clôture. Les pa
 
 ## Hypothèses et périmètre
 
-La présentation commune, la clôture des activités et l’inscription volontaire existent déjà. Ce lot couvre le score des membres inscrits. Le classement multi-manches invité et la pause d’une manche restent des sujets distincts. [Classement membre](../002-classement-quiz-presentation/spec.md) · [Chronométrage](../004-quiz-chronometre/spec.md)
+La présentation commune, la clôture des activités et l’inscription volontaire existent déjà. Ce lot couvre le score des membres inscrits. La spécification du classement multi-manches invité reprend ce barème dans une publication propre à l’invitation. La pause d’une manche reste un sujet distinct. [Classement membre](../002-classement-quiz-presentation/spec.md) · [Chronométrage](../004-quiz-chronometre/spec.md) · [Classement invité](../008-classement-quiz-invite/spec.md)

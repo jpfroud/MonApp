@@ -1,5 +1,9 @@
 # Plan actif et passage de relais
 
+## Classement des invités d’un quiz
+
+Le dossier 008 formalise une cohorte par invitation, le consentement distinct et la publication par le propriétaire qui anime. La matrice décrit le premier parcours au barème fixe et les preuves à produire pour la vitesse, le retrait des droits et le retour d’image. Le lot est à l’étape de spécification. Le plan technique, la revue de confidentialité, l’implémentation et la qualification restent à réaliser. [Spécification](../../specs/008-classement-quiz-invite/spec.md) · [Matrice de recette](../../specs/008-classement-quiz-invite/matrice-recette.md)
+
 ## Préversion Canevif pour OpenShift Local
 
 La préversion privée `recette-canevif-603e7a5` et la branche dédiée figent le checkout `9fa29f9` avec l’image Linux amd64 construite depuis `603e7a5`. Les quatre pièces ont été retéléchargées de GitHub et leurs empreintes sont identiques. Skopeo lit l’archive sous son tag interne et confirme le digest de configuration. Le guide déploie le modèle standard dans un projet CRC dédié dont le nom contient `603e7a51`. La Route, le SCC et le PVC sur le poste destinataire restent à qualifier. [Préversion privée](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-603e7a5) · [Guide du tag](https://github.com/jpfroud/MonApp/blob/recette-canevif-603e7a5/openshift/apercu-local.md) · [Reçu GitHub](../../../MonApp-Recette-603e7a5/.local/publication/RECU-GITHUB.json)
