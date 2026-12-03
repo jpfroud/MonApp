@@ -355,7 +355,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (queued > ephemeralBufferLimit) return ephemeralBackpressure;
       if (typeof message === 'function') message = message();
     }
-    client.socket.send(message);
+    client.socket.send(message, Buffer.isBuffer(message) ? { binary: false } : undefined);
   }
 
   function distribute(room, payload, ephemeral = false) {
@@ -650,7 +650,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const payload = operations.length === 1
       ? `{\"type\":\"op\",${operations[0].slice(1)}`
       : `{\"type\":\"ops\",\"operations\":[${operations.join(',')}]}`;
-    distribute(room, payload);
+    // Share encoded bytes across recipients, retaining the text framing in send().
+    distribute(room, Buffer.from(payload, 'utf8'));
   }
 
   function refreshSharedPresentation(room, commits) {
