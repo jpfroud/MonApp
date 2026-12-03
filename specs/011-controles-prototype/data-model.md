@@ -34,12 +34,14 @@ Les deux types d’interaction se partagent la limite de 100 interactions de l�
 |---|---|
 | Nouvelle ouverture, fermeture puis ouverture ou rechargement | Toutes les cases commencent décochées. Le lien, s’il existe, fixe uniquement l’écran de départ. |
 | Activation de la case présentée | Bascule locale de la case. Le focus reste sur le contrôle et le cadre courant ne change pas. |
-| Changement de cadre ou retour dans l’historique de lecture | Les cases de l’ouverture conservent leurs valeurs malgré la disparition temporaire de l’écran. |
+| Changement de cadre ou retour dans l’historique de lecture | Les cases de l’ouverture conservent leurs valeurs malgré la disparition temporaire de l’écran. Une entrée d’historique désigne l’incarnation du cadre visité. Le retour ne retrouve pas un cadre effacé puis recréé avec le même identifiant. |
 | Mise à jour confirmée du libellé, du placement, du lien ou du style | L’incarnation reste la même et l’état demeure attaché à l’objet. Le lecteur invalide les zones périmées dès la publication de la révision confirmée, même si le rafraîchissement du canevas attend. |
 | Suppression confirmée, même suivie d’une recréation dans le lot | L’ancienne incarnation et son état local cessent d’exister. Une recréation, même avec le même identifiant, commence décochée. Les suppressions et créations ordonnées déjà reçues suffisent à indexer cette identité locale sans enrichir le transport. |
 | **Recommencer le prototype** | Vide les choix et la pile d’écrans. Revient au cadre de départ de l’ouverture. |
 | Copie du lien en cours puis changement de cadre | Le bouton reste indisponible jusqu’à la fin de la copie. Le résultat de cette copie appartient à la visite qui l’a demandée. |
 | Perte de droits constatée ou démontage du lecteur | Libère les états, interactions et URL de raster. Un travail qui se termine après démontage n’a plus de projection valide. |
+
+Un lien ouvert dans l’onglet du tableau démarre sa propre lecture, y compris si le lecteur jouait déjà le même écran. Si le dialogue perd son élément focalisé au remplacement, le titre de l’écran reprend le focus. Une copie de lien en cours conserve l’exclusivité du presse-papiers dans le tableau jusqu’à la fin de l’écriture. Son message d’état reste attaché à l’écran et à la lecture qui l’ont déclenchée.
 
 ## Contrats de transport et de compatibilité
 
