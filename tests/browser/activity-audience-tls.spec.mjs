@@ -304,7 +304,7 @@ async function prepareTimedPresentation(moderator, origin) {
       action: 'create', id: run, frames: [objects[0].id, objects[1].id], finalFrame: objects[2].id,
     } });
     expect(configured.status()).toBe(200);
-    return { board, headers, path, quizPath, run, socket };
+    return { board, headers, path, quizPath, run, socket, draftScope, presentation, frames: objects };
   } catch (error) {
     await socket.close();
     throw error;
@@ -445,6 +445,177 @@ test('a guest invited over HTTPS can answer a timed presentation quiz only befor
     await expect(results.getByText(/Bonne réponse · Rivage \(1\/1\)/u)).toBeVisible();
   } finally {
     await Promise.allSettled([socket?.close(), moderatorContext?.close(), guestContext?.close()]);
+    try { await app?.close(); }
+    finally {
+      tls.closeAllConnections();
+      try { await new Promise(resolve => tls.close(resolve)); }
+      finally { await database.close(); }
+    }
+  }
+});
+
+test('a guest invited over HTTPS can answer a speed quiz without joining its leaderboard', async ({ browser }) => {
+  test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+  const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
+  const database = await temporaryDatabase();
+  let app;
+  let moderatorContext;
+  let memberContext;
+  let guestContext;
+  let socket;
+  let origin;
+  let guestScope;
+  const votes = [];
+  const round = '/api/audience/round';
+  const tls = createServer({ key, cert }, (request, response) => {
+    if (request.method === 'POST' && request.url === round) {
+      const encrypted = Boolean(request.socket.encrypted && request.socket.getProtocol());
+      const pinned = hasHeader(request, 'x-monapp-activity-session', guestScope);
+      const canonicalOrigin = hasHeader(request, 'origin', origin);
+      response.once('finish', () => votes.push({ status: response.statusCode, encrypted, pinned, canonicalOrigin }));
+    }
+    app.server.emit('request', request, response);
+  });
+  const expectNoRanking = snapshot => {
+    expect(JSON.stringify(snapshot)).not.toMatch(/"(?:speedBonus|points|rank|pseudonym|consent)":/u);
+  };
+
+  try {
+    const listening = once(tls, 'listening');
+    tls.listen(0, '127.0.0.1');
+    await listening;
+    origin = `https://127.0.0.1:${tls.address().port}`;
+    app = application(origin, database.path);
+    tls.on('upgrade', (request, connection, head) => app.server.emit('upgrade', request, connection, head));
+    moderatorContext = await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
+    memberContext = await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
+    guestContext = await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true, viewport: { width: 360, height: 760 }, hasTouch: true });
+    const [moderator, member, guest] = await Promise.all([moderatorContext.newPage(), memberContext.newPage(), guestContext.newPage()]);
+    await Promise.all([registerByApi(moderator, 'Animation vitesse'), registerByApi(member, 'Membre classement')]);
+    const quiz = await prepareTimedPresentation(moderator, origin);
+    socket = quiz.socket;
+    const { user } = await (await member.request.get('/api/auth/me')).json();
+    const memberHeaders = { 'X-MonApp-Account': user.id, Origin: origin };
+    const invite = await moderator.request.post(`${quiz.path}/invite`, { headers: quiz.headers, data: { role: 'viewer' } });
+    expect(invite.status()).toBe(201);
+    const { token } = await invite.json();
+    const admitted = await member.request.post('/api/invites/redeem', { headers: memberHeaders, data: { token } });
+    expect(admitted.status()).toBe(200);
+    expect((await admitted.json()).board.role).toBe('viewer');
+
+    let presentation = quiz.presentation;
+    async function selectFrame(frame) {
+      const previous = presentation.step;
+      socket.send({ type: 'shared-presentation-frame', id: presentation.id, step: previous, draftScope: quiz.draftScope, frameId: frame.id });
+      ({ presentation } = await socket.next(message => message.type === 'shared-presentation'
+        && message.presentation?.step > previous && message.presentation.frameId === frame.id));
+      return `${quiz.path}/presentation-quiz?${new URLSearchParams({
+        presentation: presentation.id, frame: presentation.frameId, step: String(presentation.step),
+      })}`;
+    }
+
+    const question = 'Quel parcours choisissez-vous ?';
+    const activityId = randomUUID();
+    const opened = await moderator.request.post(quiz.quizPath, { headers: quiz.headers, data: {
+      action: 'open', id: quiz.run, durationSeconds: 120, speedBonus: true,
+      activity: { action: 'start', id: activityId, kind: 'quiz', prompt: question,
+        settings: { options: ['Atlas', 'Rivage'], correctOption: 2 } },
+    } });
+    expect(opened.status()).toBe(200);
+    expect((await opened.json()).frame.activity).toMatchObject({ id: activityId, speedBonus: true });
+    const memberFrame = await member.request.get(quiz.quizPath, { headers: memberHeaders });
+    expect(memberFrame.status()).toBe(200);
+    expect((await memberFrame.json()).frame).toMatchObject({ status: 'open', activity: { id: activityId, speedBonus: true, results: null } });
+    const enrollment = await member.request.post(quiz.quizPath, { headers: memberHeaders, data: { action: 'join', id: quiz.run } });
+    expect(enrollment.status()).toBe(200);
+    await member.goto(`/?atelier=${quiz.board.id}`);
+    const memberActivity = panel(member);
+    await expect(memberActivity.getByRole('heading', { name: question, exact: true })).toBeVisible();
+    await expect(memberActivity.getByText(/Bonus de vitesse.*500 à 1\s000 points par bonne réponse/u)).toBeVisible();
+
+    const invitation = await moderator.request.post(`${quiz.path}/activities/audience`, {
+      headers: quiz.headers, data: { activityId, lifetimeMinutes: 5 },
+    });
+    expect(invitation.status()).toBe(201);
+    const { code } = await invitation.json();
+    const link = new URL('/participer', origin);
+    link.hash = new URLSearchParams({ code }).toString();
+    await guest.goto(link.href);
+    const [joined] = await Promise.all([
+      guest.waitForResponse(response => new URL(response.url()).pathname === '/api/audience/join'),
+      button(guest, 'Rejoindre l’activité').click(),
+    ]);
+    expect(joined.status()).toBe(200);
+    expect(new URL(guest.url()).protocol).toBe('https:');
+    const joinedData = await joined.json();
+    guestScope = joinedData.scope;
+    expect(typeof guestScope).toBe('string');
+    expectNoRanking(joinedData);
+    const cookies = await guestContext.cookies(origin);
+    expect(cookies.some(cookie => cookie.name === '__Host-monapp_activity' && cookie.secure && cookie.httpOnly)).toBe(true);
+    expect(cookies.some(cookie => cookie.name === 'monapp_session')).toBe(false);
+
+    const guestActivity = panel(guest);
+    await expect(guestActivity.getByRole('heading', { name: question, exact: true })).toBeVisible();
+    await expect(guestActivity.getByRole('timer', { name: 'Temps restant pour répondre' })).toBeVisible();
+    await expect(guestActivity.getByText(/Bonus de vitesse|Barème fixe|points par bonne réponse/u)).toHaveCount(0);
+    await expect(button(guestActivity, 'Participer au classement')).toHaveCount(0);
+    const audienceHeaders = { 'X-MonApp-Activity-Session': guestScope, Origin: origin };
+    const readGuestRound = () => guest.request.get(round, { headers: audienceHeaders });
+    const currentRound = await readGuestRound();
+    expect(currentRound.status()).toBe(200);
+    const current = await currentRound.json();
+    expect(current.activity).toMatchObject({ id: activityId, active: true, results: null });
+    expectNoRanking(current);
+
+    await guestActivity.getByRole('radio', { name: 'Rivage', exact: true }).check();
+    const [accepted] = await Promise.all([
+      guest.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === round),
+      button(guestActivity, 'Envoyer ma réponse').click(),
+    ]);
+    expect(accepted.status()).toBe(200);
+    const confirmed = await accepted.json();
+    expect(confirmed.activity).toMatchObject({ id: activityId, myResponse: { value: 2, version: 1 }, results: null });
+    expectNoRanking(confirmed);
+    await expect(guestActivity.getByText('Votre réponse a été enregistrée.', { exact: true })).toBeVisible();
+    expect(votes).toEqual([{ status: 200, encrypted: true, pinned: true, canonicalOrigin: true }]);
+
+    await memberActivity.getByRole('radio', { name: 'Rivage', exact: true }).check();
+    await button(memberActivity, 'Envoyer ma réponse').click();
+    await expect(memberActivity.getByText('Votre réponse a été enregistrée.', { exact: true })).toBeVisible();
+    const close = id => moderator.request.post(`${quiz.path}/activities`, { headers: quiz.headers, data: { action: 'close', id } });
+    expect((await close(activityId)).status()).toBe(200);
+    await expect(guestActivity.getByText(/Bonne réponse · Rivage \(2\/2\)/u)).toBeVisible();
+
+    const secondPath = await selectFrame(quiz.frames[1]);
+    const second = randomUUID();
+    const secondOpened = await moderator.request.post(secondPath, { headers: quiz.headers, data: {
+      action: 'open', id: quiz.run, activity: { action: 'start', id: second, kind: 'quiz', prompt: 'Question de clôture',
+        settings: { options: ['Oui', 'Non'], correctOption: 1 } },
+    } });
+    expect(secondOpened.status()).toBe(200);
+    expect((await close(second)).status()).toBe(200);
+    const finalPath = await selectFrame(quiz.frames[2]);
+    const beforePublication = await member.request.get(finalPath, { headers: memberHeaders });
+    expect(beforePublication.status()).toBe(200);
+    expect((await beforePublication.json()).frame).toEqual({ kind: 'results', results: null });
+    const published = await moderator.request.post(finalPath, { headers: quiz.headers, data: { action: 'publish', id: quiz.run } });
+    expect(published.status()).toBe(200);
+    const memberResults = await member.request.get(finalPath, { headers: memberHeaders });
+    expect(memberResults.status()).toBe(200);
+    const { entries, mine } = (await memberResults.json()).frame.results;
+    expect(entries).toEqual([mine]);
+    expect(mine).toEqual({ rank: 1, pseudonym: expect.stringMatching(/^Joueur [a-f0-9]{16}$/u), points: expect.any(Number) });
+    expect(mine.points).toBeGreaterThanOrEqual(500);
+    expect(mine.points).toBeLessThanOrEqual(1000);
+    expect((await guest.request.get(finalPath)).status()).toBe(401);
+    const guestAfterPublication = await readGuestRound();
+    expect(guestAfterPublication.status()).toBe(200);
+    const closedGuestRound = await guestAfterPublication.json();
+    expect(closedGuestRound.activity).toMatchObject({ id: activityId, active: false, results: { responseCount: 2, correctCount: 2 } });
+    expectNoRanking(closedGuestRound);
+  } finally {
+    await Promise.allSettled([socket?.close(), moderatorContext?.close(), memberContext?.close(), guestContext?.close()]);
     try { await app?.close(); }
     finally {
       tls.closeAllConnections();

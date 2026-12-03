@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { setImmediate as yieldTurn } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
 import { RequestError } from './validation.mjs';
-import { quizPublicationBatch, quizScoreLimit } from './presentation-quiz-publication-store.mjs';
+import { quizPublicationBatch, quizScoreLimit, quizScoreUnavailable } from './presentation-quiz-publication-store.mjs';
 
 const capacity = 2;
 const deadlineMs = 12_000;
@@ -25,6 +25,7 @@ async function* captureScores(databasePath, scope, signal) {
       const reply = once(worker, 'message', { signal });
       worker.postMessage('next');
       const [message] = await Promise.race([reply, stopped]);
+      if (message?.type === 'missing_speed_points') throw quizScoreUnavailable();
       if (message?.type !== 'scores' || !Array.isArray(message.rows) || message.rows.length > quizPublicationBatch
         || typeof message.done !== 'boolean' || (!message.done && message.rows.length !== quizPublicationBatch)) throw unavailable();
       seen += message.rows.length;

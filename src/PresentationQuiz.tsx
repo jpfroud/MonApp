@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ActivityResults, OpenActivity, StartActivity, activityResponseExpired, observeActivityDeadline,
-  type Activity, type ActivityCommand, type StartActivityCommand } from './Activities';
+  type Activity, type ActivityCommand, type QuizRoundOptions, type StartActivityCommand } from './Activities';
 import { getApiError, type BoardObject } from './model';
 import './workshop.css';
 
@@ -11,7 +11,7 @@ type Round = { kind: 'round'; status: 'pending' | 'unavailable'; activity: null 
   | { kind: 'round'; status: 'open' | 'closed'; activity: Activity; consent: 'joined' | 'available' | 'locked' };
 interface Snapshot { run: Run | null; frame: Round | { kind: 'results'; results: ScorePage | null } | null }
 type Command = { action: 'create'; id: string; frames: string[]; finalFrame: string }
-  | { action: 'open'; id: string; activity: StartActivityCommand; durationSeconds?: number }
+  | ({ action: 'open'; id: string; activity: StartActivityCommand } & Partial<QuizRoundOptions>)
   | { action: 'join' | 'publish' | 'abandon'; id: string };
 export interface PresentationQuizProps {
   boardId: string;
@@ -297,7 +297,7 @@ export default function PresentationQuiz({ boardId, accountId, presentationId, f
       {moderator && snapshot && !run && !canConfigure && <p className="workshop-muted">La présentation doit inclure au moins trois cadres racines.</p>}
       {run?.status === 'draft' && frame?.kind === 'round' && frame.status === 'pending'
         && (moderator ? opening ? <StartActivity quizOnly busy={busy} cancel={finishOpening} finish={finishOpening}
-          write={(activity, durationSeconds) => mutate({ action: 'open', id: run.id, activity, durationSeconds })}/>
+          write={(activity, quizOptions) => mutate({ action: 'open', id: run.id, activity, ...quizOptions })}/>
           : <button type="button" className="button button-primary" disabled={busy} onClick={() => setOpening(true)}>Ouvrir le quiz de ce cadre</button>
           : <p className="workshop-muted">En attente de l’ouverture du quiz.</p>)}
       {frame?.kind === 'round' && frame.status === 'unavailable' && <p className="workshop-muted">La manche de ce cadre est indisponible.</p>}

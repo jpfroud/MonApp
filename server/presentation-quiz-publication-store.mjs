@@ -1,5 +1,10 @@
+import { RequestError } from './validation.mjs';
+
 export const quizPublicationBatch = 192;
 export const quizScoreLimit = 40_000;
+
+export const quizScoreUnavailable = () => new RequestError(409, 'presentation_quiz_score_unavailable',
+  'Le classement ne peut pas être publié. Reprenez la manche avec un nouveau classement si nécessaire.');
 
 const dirtyMember = row => `UPDATE board_presentation_quiz_publications SET inputs_changed = 1
   WHERE board_id = ${row}.board_id AND run_id = ${row}.run_id AND inputs_changed = 0;`;
@@ -43,15 +48,32 @@ export const presentationQuizPublicationSchema = `
 `;
 
 // Keep the plan driven by the selected rounds instead of the board's entire activity history.
-export const quizRanking = `WITH totals AS (
-  SELECT ballot.user_id AS userId, member.pseudonym,
-    SUM(CASE WHEN json_extract(ballot.value, '$') = question.correct_option THEN 1000 ELSE 0 END) AS points
+const selectedBallots = `
   FROM board_presentation_quiz_rounds AS round
   CROSS JOIN board_activities AS question ON question.board_id = round.board_id AND question.id = round.activity_id
   CROSS JOIN board_activity_responses AS ballot ON ballot.board_id = round.board_id AND ballot.activity_id = round.activity_id
   CROSS JOIN board_presentation_quiz_members AS member ON member.board_id = round.board_id AND member.run_id = round.run_id
     AND member.user_id = ballot.user_id
-  WHERE round.board_id = ? AND round.run_id = ? GROUP BY ballot.user_id, member.pseudonym
+  LEFT JOIN board_presentation_quiz_ballot_speed AS speed ON round.speed_bonus = 1
+    AND speed.board_id = round.board_id AND speed.activity_id = round.activity_id AND speed.run_id = round.run_id
+    AND speed.user_id = ballot.user_id AND speed.version = ballot.version
+  WHERE round.board_id = ? AND round.run_id = ?`;
+
+export const quizMissingSpeedPointsSql = `SELECT 1 ${selectedBallots}
+  AND round.speed_bonus = 1 AND speed.speed_points IS NULL LIMIT 1`;
+
+const hasSpeedRound = (board, run) => `EXISTS (SELECT 1 FROM board_presentation_quiz_rounds AS round
+  WHERE round.board_id = ${board} AND round.run_id = ${run} AND round.speed_bonus = 1)`;
+
+export const publishQuizScoresSql = `UPDATE board_presentation_quizzes
+  SET status = 'published', score_version = ${hasSpeedRound('board_presentation_quizzes.board_id', 'board_presentation_quizzes.id')}
+  WHERE board_id = ? AND id = ? AND status = 'draft'`;
+
+export const quizRanking = `WITH totals AS (
+  SELECT ballot.user_id AS userId, member.pseudonym,
+    SUM(CASE WHEN json_extract(ballot.value, '$') = question.correct_option
+      THEN CASE WHEN round.speed_bonus = 1 THEN speed.speed_points ELSE 1000 END ELSE 0 END) AS points
+  ${selectedBallots} GROUP BY ballot.user_id, member.pseudonym
 ), ranked AS (
   SELECT userId, points, RANK() OVER (ORDER BY points DESC) AS rank,
     ROW_NUMBER() OVER (ORDER BY points DESC, pseudonym) AS position FROM totals
@@ -60,15 +82,17 @@ export const quizRanking = `WITH totals AS (
 export const quizRankedRowsSql = `${quizRanking}
   SELECT userId, position, rank, points FROM ranked ORDER BY position`;
 
-function validScore(row, position) {
+function validScore(row, position, hasSpeedBonus) {
   return typeof row?.userId === 'string' && row.userId.length > 0 && row.userId.length <= 128
     && row.position === position && Number.isSafeInteger(row.rank) && row.rank > 0 && row.rank <= position
-    && Number.isSafeInteger(row.points) && row.points >= 0 && row.points <= 20_000 && row.points % 1000 === 0;
+    && Number.isSafeInteger(row.points) && row.points >= 0 && row.points <= 20_000
+    && (hasSpeedBonus || row.points % 1000 === 0);
 }
 
 // The main connection owns every write. Call these operations inside its activity transaction.
 export function prepareQuizPublicationStore(db) {
-  const marker = db.prepare(`SELECT work.attempt, work.written, work.inputs_changed AS dirty, run.status
+  const marker = db.prepare(`SELECT work.attempt, work.written, work.inputs_changed AS dirty, run.status,
+    ${hasSpeedRound('work.board_id', 'work.run_id')} AS hasSpeedBonus
     FROM board_presentation_quiz_publications work JOIN board_presentation_quizzes run
       ON run.board_id = work.board_id AND run.id = work.run_id
     WHERE work.board_id = ? AND work.run_id = ?`);
@@ -80,7 +104,7 @@ export function prepareQuizPublicationStore(db) {
   const write = db.prepare(`UPDATE board_presentation_quiz_members SET position = ?, rank = ?, points = ?
     WHERE board_id = ? AND run_id = ? AND user_id = ? AND position IS NULL`);
   const written = db.prepare('UPDATE board_presentation_quiz_publications SET written = ? WHERE board_id = ? AND run_id = ? AND attempt = ?');
-  const publish = db.prepare("UPDATE board_presentation_quizzes SET status = 'published' WHERE board_id = ? AND id = ? AND status = 'draft'");
+  const publish = db.prepare(publishQuizScoresSql);
   const scoreExtent = db.prepare(`SELECT count(*) AS total, max(position) AS last FROM board_presentation_quiz_members
     WHERE board_id = ? AND run_id = ? AND position IS NOT NULL`);
   const invalidate = db.prepare('UPDATE board_presentation_quiz_publications SET inputs_changed = 1 WHERE board_id = ? AND run_id = ? AND attempt = ?');
@@ -115,7 +139,7 @@ export function prepareQuizPublicationStore(db) {
       const state = current(scope);
       if (state?.status !== 'draft' || state.dirty || !Array.isArray(rows) || rows.length < 1
         || rows.length > quizPublicationBatch || state.written + rows.length > quizScoreLimit
-        || !rows.every((row, index) => validScore(row, state.written + index + 1))) return false;
+        || !rows.every((row, index) => validScore(row, state.written + index + 1, state.hasSpeedBonus))) return false;
       const { boardId, id, attempt } = scope;
       for (const { userId, position, rank, points } of rows) {
         if (write.run(position, rank, points, boardId, id, userId).changes !== 1) return false;

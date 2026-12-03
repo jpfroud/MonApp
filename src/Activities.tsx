@@ -31,9 +31,11 @@ interface Results {
 export type Activity = Settings & {
   id: string; prompt: string; active: boolean; myResponse: { version: number; value: Value } | null; results: Results | null;
   timing?: { endsAt: number; serverNow: number };
+  speedBonus?: boolean;
   responseDeadline?: number;
 };
 export type StartActivityCommand = { action: 'start'; id: string; prompt: string } & StartSettings;
+export type QuizRoundOptions = { durationSeconds: number; speedBonus?: boolean };
 export type ActivityCommand = StartActivityCommand
   | { action: 'answer'; id: string; expectedResponseVersion: number; value: Value }
   | { action: 'close'; id: string };
@@ -62,6 +64,9 @@ const fold = (value: string) => value.normalize('NFKD').replace(/\p{M}/gu, '').t
 const numberFormat = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 });
 const percentFormat = new Intl.NumberFormat('fr-FR', { style: 'percent', maximumFractionDigits: 1 });
 const maxAudienceLifetimeMs = 60 * 60 * 1000;
+const quizPoints = (speedBonus: boolean) => speedBonus
+  ? 'De 500 à 1 000 points par bonne réponse selon le temps restant.'
+  : '1 000 points par bonne réponse.';
 const activityClock = (): ActivityClock => ({ monotonic: performance.now(), wall: Date.now() });
 
 class ActivityRequestError extends Error {
@@ -319,7 +324,7 @@ function ActivityLabels({ legend, item, add, labels, limit, change, remove }: {
 
 export function StartActivity({ busy, write, cancel, finish, quizOnly = false }: {
   busy: boolean;
-  write: (command: StartActivityCommand, durationSeconds?: number) => Promise<boolean>;
+  write: (command: StartActivityCommand, quizOptions?: QuizRoundOptions) => Promise<boolean>;
   cancel: () => void; finish: () => void; quizOnly?: boolean;
 }) {
   const [kind, setKind] = useState<Kind>(quizOnly ? 'quiz' : 'scale');
@@ -333,6 +338,8 @@ export function StartActivity({ busy, write, cancel, finish, quizOnly = false }:
   const [correctOption, setCorrectOption] = useState(0);
   const [timed, setTimed] = useState(false);
   const [duration, setDuration] = useState('30');
+  const [speedBonus, setSpeedBonus] = useState(false);
+  const scoringDescription = useId();
   const [error, setError] = useState('');
   const attempt = useRef<{ signature: string; id: string } | null>(null);
 
@@ -372,10 +379,11 @@ export function StartActivity({ busy, write, cancel, finish, quizOnly = false }:
       case 'matrix': details = { kind, settings: matrix }; break;
       default: details = { kind, settings: {} };
     }
-    const signature = JSON.stringify([question, details, durationSeconds]);
+    const quizOptions = durationSeconds === undefined ? undefined : { durationSeconds, ...(speedBonus && { speedBonus }) };
+    const signature = JSON.stringify([question, details, quizOptions]);
     const id = attempt.current?.signature === signature ? attempt.current.id : crypto.randomUUID();
     attempt.current = { signature, id };
-    if (await write({ action: 'start', id, prompt: question, ...details }, durationSeconds)) finish();
+    if (await write({ action: 'start', id, prompt: question, ...details }, quizOptions)) finish();
   }
 
   return <form className="activity-form" onSubmit={start}>
@@ -401,15 +409,25 @@ export function StartActivity({ busy, write, cancel, finish, quizOnly = false }:
       </select></label>}
       {quizOnly && <>
         <label>Temps de réponse<select value={timed ? 'timed' : 'unlimited'} onChange={event => {
-          setTimed(event.currentTarget.value === 'timed');
+          const nextTimed = event.currentTarget.value === 'timed';
+          setTimed(nextTimed);
+          if (!nextTimed) setSpeedBonus(false);
           setDuration('30');
           setError('');
         }}>
           <option value="unlimited">Sans limite</option>
           <option value="timed">Chronométrée</option>
         </select></label>
-        {timed && <label>Durée en secondes<input type="number" required min={15} max={120} step={1} value={duration}
-          onChange={event => setDuration(event.currentTarget.value)}/></label>}
+        {timed ? <>
+          <label>Durée en secondes<input type="number" required min={15} max={120} step={1} value={duration}
+            onChange={event => setDuration(event.currentTarget.value)}/></label>
+          <fieldset className="activity-quiz" aria-describedby={scoringDescription}>
+            <legend>Barème du quiz</legend>
+            <label><input type="radio" name={scoringDescription} checked={!speedBonus} onChange={() => setSpeedBonus(false)}/>Barème fixe</label>
+            <label><input type="radio" name={scoringDescription} checked={speedBonus} onChange={() => setSpeedBonus(true)}/>Bonus de vitesse</label>
+          </fieldset>
+          <p id={scoringDescription} className="workshop-muted">{quizPoints(speedBonus)}</p>
+        </> : <p className="workshop-muted">Barème fixe · {quizPoints(false)}</p>}
       </>}
       {kind === 'poll' && <>
         <ActivityLabels legend="Options du sondage" item="Choix" add="Ajouter un choix" labels={pollOptions} limit={20}
@@ -569,6 +587,9 @@ export function OpenActivity({ activity, facilitator, busy, write, renderBeforeA
   return <>
     {renderBeforeAnswer?.(expired)}
     <h4 className="activity-question">{activity.prompt}</h4>
+    {activity.kind === 'quiz' && typeof activity.speedBonus === 'boolean' && <p className="workshop-muted">
+      {activity.speedBonus ? 'Bonus de vitesse' : 'Barème fixe'} · {quizPoints(activity.speedBonus)}
+    </p>}
     {seconds !== undefined && <div className="activity-response-timer" data-expired={expired}>
       <span>Temps restant</span>
       <time dateTime={`PT${seconds}S`} role="timer" aria-live="off" aria-label="Temps restant pour répondre">

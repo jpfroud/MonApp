@@ -439,13 +439,13 @@ export function createActivities(db, requireBoard, transaction, quizTiming) {
   function state(boardId, participantId, row, responses) {
     if (!row) return { activity: null };
     const response = responses.own.get(boardId, row.id, participantId);
-    const timing = row.kind === 'quiz' && row.closed_at === null ? quizTiming?.read(boardId, row.id) : null;
+    const round = row.kind === 'quiz' && row.closed_at === null ? quizTiming?.read(boardId, row.id, responses === members) : null;
     return { activity: {
       id: row.id, kind: row.kind, prompt: row.prompt, settings: JSON.parse(row.settings),
       active: row.closed_at === null, openedAt: row.opened_at, closedAt: row.closed_at,
       myResponse: response ? { version: response.version, value: JSON.parse(response.value) } : null,
       results: row.results === null ? null : JSON.parse(row.results),
-      ...(timing && { timing }),
+      ...round,
     } };
   }
 

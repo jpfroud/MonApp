@@ -10,6 +10,7 @@ import { Worker } from 'node:worker_threads';
 import { WebSocket } from 'ws';
 import { oidcOptions } from '../../server/oidc.mjs';
 import { createActivityWriteQueue } from '../../server/activity-write-queue.mjs';
+import { quizPublicationBatch } from '../../server/presentation-quiz-publication-store.mjs';
 import { createStore } from '../../server/store.mjs';
 import { createBoardBatchImportExecutor } from '../../server/board-batch-import-executor.mjs';
 import { createBoardVersionCaptureExecutor } from '../../server/board-version-capture.mjs';
@@ -4211,3 +4212,168 @@ test('presentation quiz checks current organization proofs for participants and 
   assert.equal(hidden.data.code, 'presentation_quiz_changed');
   assert.equal(Object.hasOwn(hidden.data, 'frame'), false);
 });
+
+function seedProtectedSpeedBallots(h, run, round, count) {
+  const db = new DatabaseSync(h.f.fixtureDatabasePath, { enableForeignKeyConstraints: true });
+  const boardId = h.board.id;
+  try {
+    const user = db.prepare('INSERT INTO users (id, name, email, password_hash) VALUES (?, ?, ?, ?)');
+    const organization = db.prepare("INSERT INTO organization_members (organization_id, user_id, role) VALUES (?, ?, 'member')");
+    const member = db.prepare("INSERT INTO board_members (board_id, user_id, role) VALUES (?, ?, 'viewer')");
+    const enroll = db.prepare('INSERT INTO board_presentation_quiz_members (board_id, run_id, user_id, pseudonym) VALUES (?, ?, ?, ?)');
+    const answer = db.prepare('INSERT INTO board_activity_responses (board_id, activity_id, user_id, version, value) VALUES (?, ?, ?, 1, ?)');
+    db.exec('BEGIN IMMEDIATE');
+    for (let index = 0; index < count; index++) {
+      const id = randomUUID();
+      user.run(id, `Participant synthétique ${index}`, `${id}@example.test`, 'fixture-without-login');
+      organization.run(h.organization.id, id);
+      member.run(boardId, id);
+      enroll.run(boardId, run, id, `Joueur ${index.toString(16).padStart(16, '0')}`);
+      answer.run(boardId, round, id, '1');
+    }
+    db.prepare('UPDATE board_presentation_quizzes SET enrolled = ? WHERE board_id = ? AND id = ?').run(count, boardId, run);
+    db.exec('COMMIT');
+    const scores = db.prepare(`SELECT count(*) AS total, min(speed_points) AS low, max(speed_points) AS high
+      FROM board_presentation_quiz_ballot_speed WHERE board_id = ? AND run_id = ? AND activity_id = ?`).get(boardId, run, round);
+    assert.equal(scores.total, count);
+    assert.ok(scores.low >= 500 && scores.high <= 1000);
+  } finally {
+    if (db.isTransaction) db.exec('ROLLBACK');
+    db.close();
+  }
+}
+
+async function withdrawProofAfterFirstQuizBlock(t, h, actor, run, publish) {
+  const db = new DatabaseSync(h.f.fixtureDatabasePath, { enableForeignKeyConstraints: true });
+  const progress = db.prepare(`SELECT work.written, run.status, run.score_version AS scoreVersion,
+    (SELECT count(*) FROM board_presentation_quiz_members member
+      WHERE member.board_id = work.board_id AND member.run_id = work.run_id AND member.position IS NOT NULL) AS ranked
+    FROM board_presentation_quiz_publications work JOIN board_presentation_quizzes run
+      ON run.board_id = work.board_id AND run.id = work.run_id
+    WHERE work.board_id = ? AND work.run_id = ?`);
+  const removeProof = db.prepare('DELETE FROM session_oidc_proofs WHERE token_hash = ?');
+  const hash = h.f.fixtureSessionHash(actor.cookie);
+  const exec = DatabaseSync.prototype.exec;
+  let checkpoint;
+  let largestBlock = 0;
+  let removed = 0;
+  // The actual COMMIT returns before this second connection sees the staged rows and withdraws the proof.
+  // The ranking worker runs independently with its normal SQLite snapshot and native protocol.
+  const observedCommit = t.mock.method(DatabaseSync.prototype, 'exec', function (sql) {
+    const result = Reflect.apply(exec, this, [sql]);
+    if (sql === 'COMMIT' && this !== db) {
+      const current = progress.get(h.board.id, run);
+      if (current) largestBlock = Math.max(largestBlock, current.written);
+      if (!checkpoint && current?.written === quizPublicationBatch) {
+        checkpoint = { ...current };
+        removed = removeProof.run(hash).changes;
+      }
+    }
+    return result;
+  });
+  try {
+    const response = await publish();
+    assert.deepEqual(checkpoint, { written: quizPublicationBatch, status: 'draft', scoreVersion: 0, ranked: quizPublicationBatch });
+    assert.equal(removed, 1);
+    assert.equal(largestBlock, quizPublicationBatch, 'No additional block may commit after the proof withdrawal');
+    return response;
+  } finally {
+    observedCommit.mock.restore();
+    db.close();
+  }
+}
+
+for (const lostRole of ['host', 'publisher']) {
+  test(`presentation quiz rechecks the ${lostRole} SSO proof after the first committed speed-score block`, { timeout: 25_000 }, async t => {
+    const h = await protectedSharingFixture(t);
+    const { f, board, boardPath } = h;
+    let host = h.owner;
+    let publisher = await activityParticipant(h, 'editor');
+    assert.notEqual(publisher.id, host.id);
+    assert.equal((await h.call(host, boardPath)).data.board.role, 'owner');
+    assert.equal((await h.call(publisher, boardPath)).data.board.role, 'editor');
+    assert.ok(f.proofFor(host.cookie));
+    assert.ok(f.proofFor(publisher.cookie));
+
+    let connection = await contributionSocket(h, host);
+    const [first, second, final] = await workshopFrames(connection, ['Quiz vitesse', 'Quiz fixe', 'Classement']);
+    let presentation;
+    const send = frame => connection.socket.send(JSON.stringify({ ...frame, draftScope: connection.snapshot.draftScope }));
+    const wait = predicate => connection.waitForFrame(event => event.type === 'shared-presentation'
+      && event.presentation && predicate(event.presentation)).then(event => event.presentation);
+    async function start() {
+      send({ type: 'shared-presentation-start' });
+      presentation = await wait(state => state.step === 0 && state.frameId === first.frameId);
+    }
+    async function select(frame) {
+      const { id, step } = presentation;
+      send({ type: 'shared-presentation-frame', id, step, frameId: frame.frameId });
+      presentation = await wait(state => state.id === id && state.step > step && state.frameId === frame.frameId);
+    }
+    const route = () => `${boardPath}/presentation-quiz?${new URLSearchParams({
+      presentation: presentation.id, frame: presentation.frameId, step: String(presentation.step),
+    })}`;
+    const run = randomUUID();
+    const question = prompt => ({ action: 'start', id: randomUUID(), kind: 'quiz', prompt,
+      settings: { options: ['Correct', 'Incorrect'], correctOption: 1 } });
+    const close = activity => h.post(host, boardPath + '/activities', { action: 'close', id: activity.id }, 200);
+    await start();
+    await h.post(host, route(), { action: 'create', id: run, frames: [first.frameId, second.frameId], finalFrame: final.frameId }, 200);
+    const speed = question('Question chronométrée');
+    const opened = await h.post(host, route(), { action: 'open', id: run, activity: speed, durationSeconds: 120, speedBonus: true }, 200);
+    assert.equal(opened.frame.activity.speedBonus, true);
+    const count = quizPublicationBatch + 1;
+    seedProtectedSpeedBallots(h, run, speed.id, count);
+    await close(speed);
+    await select(second);
+    const fixed = question('Question fixe');
+    await h.post(host, route(), { action: 'open', id: run, activity: fixed }, 200);
+    await close(fixed);
+    await select(final);
+
+    const draft = { run: { id: run, status: 'draft', total: 2, closed: 2 }, frame: { kind: 'results', results: null } };
+    assert.deepEqual((await h.call(publisher, route())).data, draft);
+    const body = { action: 'publish', id: run };
+    const publish = () => h.call(publisher, route(), { method: 'POST', body });
+    const affected = lostRole === 'host' ? host : publisher;
+    const unaffected = lostRole === 'host' ? publisher : host;
+    const denied = await withdrawProofAfterFirstQuizBlock(t, h, affected, run, publish);
+    expectPrivateDenial(denied, lostRole === 'host' ? 409 : 403,
+      lostRole === 'host' ? 'presentation_quiz_changed' : 'organization_sso_required');
+    assert.equal((await h.call(affected, '/api/auth/me')).status, 200);
+    assert.equal(f.proofFor(affected.cookie), null);
+    assert.ok(f.proofFor(unaffected.cookie));
+    assert.equal((await h.call(unaffected, boardPath)).status, 200);
+    assert.deepEqual(f.readFixtureSql('SELECT status, score_version AS scoreVersion FROM board_presentation_quizzes WHERE board_id = ? AND id = ?',
+      board.id, run), { status: 'draft', scoreVersion: 0 });
+    if (lostRole === 'host') {
+      expectPrivateDenial(await h.call(publisher, route()), 409, 'presentation_quiz_changed');
+      if (connection.socket.readyState !== WebSocket.CLOSED) {
+        const closed = once(connection.socket, 'close', { signal: AbortSignal.timeout(4_000) });
+        connection.socket.terminate();
+        await closed;
+      }
+      host = await h.verify(host);
+      connection = await contributionSocket(h, host);
+      await start();
+      await select(final);
+    } else {
+      assert.deepEqual((await h.call(host, route())).data, draft);
+      publisher = await h.verify(publisher);
+    }
+
+    assert.deepEqual((await h.call(publisher, route())).data, draft);
+    const published = await publish();
+    assert.equal(published.status, 200, published.data?.code);
+    assert.equal(published.data.run.status, 'published');
+    assert.ok(published.data.frame.results.nextAfter);
+    for (const entry of published.data.frame.results.entries) {
+      assert.deepEqual(Object.keys(entry).sort(), ['points', 'pseudonym', 'rank']);
+      assert.ok(entry.points >= 500 && entry.points <= 1000);
+    }
+    assert.deepEqual(f.readFixtureSql(`SELECT status, score_version AS scoreVersion,
+      (SELECT count(*) FROM board_presentation_quiz_members WHERE board_id = ? AND run_id = ? AND position IS NOT NULL) AS ranked
+      FROM board_presentation_quizzes WHERE board_id = ? AND id = ?`, board.id, run, board.id, run),
+    { status: 'published', scoreVersion: 1, ranked: count });
+  });
+}

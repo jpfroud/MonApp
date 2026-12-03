@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { parentPort, workerData } from 'node:worker_threads';
-import { quizPublicationBatch, quizRankedRowsSql } from './presentation-quiz-publication-store.mjs';
+import { quizMissingSpeedPointsSql, quizPublicationBatch, quizRankedRowsSql, quizScoreUnavailable }
+  from './presentation-quiz-publication-store.mjs';
 
 if (parentPort) {
   let database;
@@ -25,6 +26,7 @@ if (parentPort) {
       JOIN board_presentation_quizzes run ON run.board_id = work.board_id AND run.id = work.run_id
       WHERE work.board_id = ? AND work.run_id = ? AND work.attempt = ? AND work.inputs_changed = 0 AND run.status = 'draft'`);
     if (!pinned.get(boardId, id, attempt)) throw new Error('Quiz publication changed');
+    if (database.prepare(quizMissingSpeedPointsSql).get(boardId, id)) throw quizScoreUnavailable();
     reader = database.prepare(quizRankedRowsSql).iterate(boardId, id);
   }
 
@@ -44,10 +46,10 @@ if (parentPort) {
         rows.push(row.value);
       }
       parentPort.postMessage({ type: 'scores', rows, done: false });
-    } catch {
+    } catch (error) {
       try { closeReader(); }
       finally {
-        parentPort.postMessage({ type: 'failed' });
+        parentPort.postMessage({ type: error?.code === 'presentation_quiz_score_unavailable' ? 'missing_speed_points' : 'failed' });
         parentPort.close();
       }
     }
