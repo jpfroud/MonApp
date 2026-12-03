@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { visioFixture, visioFixtureText, visioFixtureTitles, visioPngFixture } from './fixtures/visio.mjs';
+import { visioFixture, visioFixtureText, visioFixtureTitles, visioJpegFixture, visioPngFixture } from './fixtures/visio.mjs';
 import { registerByApi } from './support.mjs';
 
 const importPath = '/api/boards/import-batch';
@@ -205,6 +205,47 @@ test('an authenticated PDF and Visio batch lands in one selected space and recov
   } finally {
     await Promise.all([readerContext.close(), outsideContext.close()]);
   }
+});
+
+test('a truncated JPEG blocks the batch while a valid Visio JPEG remains ready', async ({ page }) => {
+  await registerByApi(page, 'Lou Import JPEG');
+  await page.goto('/');
+  await choice(page, title).click();
+  const dialog = page.getByRole('dialog', { name: title, exact: true });
+  const input = dialog.getByLabel('Fichiers PDF et Visio', { exact: true });
+  const valid = 'photo-embarquee.vsdx';
+  const invalid = 'photo-tronquee.vsdx';
+  const submit = choice(dialog, 'Importer les tableaux');
+  const posts = [];
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === importPath) posts.push(request);
+  });
+  const source = (name, embeddedJpeg) => ({
+    name, mimeType: 'application/vnd.ms-visio.drawing', buffer: Buffer.from(visioFixture({ embeddedJpeg })),
+  });
+  await input.setInputFiles([source(valid, true), source(invalid, { bytes: visioJpegFixture({ truncated: true }) })]);
+  const list = dialog.getByRole('list', { name: 'Fichiers à importer', exact: true });
+  const good = list.getByRole('img', { name: `Aperçu de ${valid}`, exact: true });
+  const bad = list.getByRole('listitem').filter({ hasText: invalid });
+  await expect(good).toBeVisible();
+  await expect(bad.getByRole('alert')).toContainText(/image JPEG.*invalide/u);
+  await expect(bad.getByRole('img')).toHaveCount(0);
+  await expect(submit).toBeDisabled();
+  expect(posts).toHaveLength(0);
+  expect((await json(await page.request.get('/api/boards'))).boards).toEqual([]);
+  await choice(bad, `Retirer ${invalid}`).click();
+  await expect(good).toBeVisible();
+  const receipt = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === importPath);
+  await submit.click();
+  const { boards } = await json(await receipt, 201);
+  expect(boards).toHaveLength(1);
+  await page.reload();
+  const { objects } = await json(await page.request.get(`/api/boards/${boards[0].id}`));
+  const images = objects.filter(object => object.type === 'image');
+  expect(images).toHaveLength(1);
+  const [bitmap] = await pixels(page, [images[0].url]);
+  expect([bitmap.width, bitmap.height]).toEqual([24, 18]);
+  expect(posts).toHaveLength(1);
 });
 
 test('abandoning an uncertain batch holds the original import ID until the server confirms', async ({ page }) => {

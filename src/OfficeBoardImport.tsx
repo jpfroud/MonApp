@@ -46,7 +46,7 @@ const officeFormats = {
   visio: {
     extension: /\.vsdx$/iu,
     accept: '.vsdx,application/vnd.ms-visio.drawing',
-    description: 'Importez les pages dans un nouveau tableau privé. Les formes simples, les textes, les connecteurs et les images PNG embarquées pris en charge deviennent des objets modifiables.',
+    description: 'Importez les pages dans un nouveau tableau privé. Les formes simples, les textes, les connecteurs et les images PNG et JPEG embarquées pris en charge deviennent des objets modifiables.',
     file: 'Fichier Visio',
     invalid: 'Sélectionnez un dessin .vsdx de 32 Mio maximum.',
     unreadable: 'Le dessin n’a pas pu être lu.',

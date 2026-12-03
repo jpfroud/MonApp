@@ -1,5 +1,6 @@
 import { imageFromFile } from './board-files';
 import type { OfficePackage } from './pptx-package';
+import { inspectVisioJpeg, invalidVisioJpeg } from './visio-jpeg.ts';
 
 const mediaLimit = 12 * 1024 ** 2;
 const sideLimit = 8_000;
@@ -16,25 +17,31 @@ const channelsByColourType = [1, 0, 3, 1, 2, 0, 4];
 const adam7Passes = [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]];
 const inputChunkBytes = 4 * 1024;
 
-type Bitmap = {
-  width: number; height: number; animated: boolean;
-  dataStart: number; dataEnd: number; scanlineBytes: number; url?: string;
-};
+type ImageMime = 'image/png' | 'image/jpeg';
+type Raster = { width: number; height: number; url?: string };
+type Png = Raster & { mime: 'image/png'; animated: boolean; dataStart: number; dataEnd: number; scanlineBytes: number };
+type Jpeg = Raster & { mime: 'image/jpeg'; orientation: number };
+type Bitmap = Png | Jpeg;
 
-function invalidImage(): never {
+function invalidImage(mime: ImageMime = 'image/png'): never {
+  if (mime === 'image/jpeg') throw invalidVisioJpeg();
   throw new Error('Une image PNG du dessin Visio est invalide.');
 }
 
-function readPng(bytes: Uint8Array): Bitmap {
+function checkDimensions(width: number, height: number, mime: ImageMime) {
+  if (!width || !height) invalidImage(mime);
+  if (Math.max(width, height) > sideLimit || width * height > imagePixelLimit) {
+    throw new Error(`Une image ${mime === 'image/png' ? 'PNG' : 'JPEG'} du dessin Visio dépasse la limite de dimensions ou de pixels.`);
+  }
+}
+
+function readPng(bytes: Uint8Array): Png {
   if (bytes.length < 45 || !signature.every((byte, index) => bytes[index] === byte)) invalidImage();
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (view.getUint32(8) !== 13 || view.getUint32(12) !== ihdr) invalidImage();
   const width = view.getUint32(16);
   const height = view.getUint32(20);
-  if (!width || !height) invalidImage();
-  if (Math.max(width, height) > sideLimit || width * height > imagePixelLimit) {
-    throw new Error('Une image PNG du dessin Visio dépasse la limite de dimensions ou de pixels.');
-  }
+  checkDimensions(width, height, 'image/png');
   const depth = view.getUint8(24);
   const colourType = view.getUint8(25);
   const interlace = view.getUint8(28);
@@ -54,7 +61,7 @@ function readPng(bytes: Uint8Array): Bitmap {
     if (next > bytes.length || kind === ihdr) invalidImage();
     if (kind === iend) {
       if (length || !dataStart || next !== bytes.length) invalidImage();
-      return { width, height, animated, dataStart, dataEnd, scanlineBytes };
+      return { mime: 'image/png', width, height, animated, dataStart, dataEnd, scanlineBytes };
     }
     if (kind === idat) {
       if (dataEnd && dataEnd !== offset) invalidImage();
@@ -67,7 +74,7 @@ function readPng(bytes: Uint8Array): Bitmap {
   return invalidImage();
 }
 
-async function validatePixels(bytes: Uint8Array, bitmap: Bitmap, signal: AbortSignal) {
+async function validatePngPixels(bytes: Uint8Array, bitmap: Png, signal: AbortSignal) {
   // Image.decode() may accept incomplete scanlines. Validate the zlib stream with bounded input first.
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let chunk = bitmap.dataStart;
@@ -103,42 +110,49 @@ async function validatePixels(bytes: Uint8Array, bitmap: Bitmap, signal: AbortSi
 }
 
 export function visioImageReader(pkg: OfficePackage, signal: AbortSignal, sceneLimit: number) {
-  const images = new Map<string, Bitmap>();
+  const images = new Map<string, Bitmap | null>();
   let pixels = 0;
   let imageBytes = 0;
 
-  function read(path: string) {
+  function read(path: string, mime: ImageMime) {
     const bytes = pkg.read(path, mediaLimit);
-    if (!bytes) invalidImage();
+    if (!bytes) invalidImage(mime);
     return bytes;
   }
 
-  return async (path: string, w: number, h: number) => {
+  return async (path: string, w: number, h: number, mime: ImageMime = 'image/png') => {
     signal.throwIfAborted();
     let bytes: Uint8Array | undefined;
     let bitmap = images.get(path);
-    if (!bitmap) {
-      bytes = read(path);
-      bitmap = readPng(bytes);
+    if (bitmap === undefined) {
+      bytes = read(path, mime);
+      if (mime === 'image/png') bitmap = readPng(bytes);
+      else {
+        const header = inspectVisioJpeg(bytes, mediaLimit, (width, height) => checkDimensions(width, height, mime));
+        bitmap = header ? { ...header, mime } : null;
+      }
       images.set(path, bitmap);
     }
-    if (bitmap.animated || Math.abs((w * bitmap.height) / (h * bitmap.width) - 1) > aspectTolerance) return undefined;
+    if (!bitmap || (bitmap.mime === 'image/png' && bitmap.animated)) return undefined;
+    const swapsAxes = bitmap.mime === 'image/jpeg' && bitmap.orientation >= 5;
+    const [width, height] = swapsAxes ? [bitmap.height, bitmap.width] : [bitmap.width, bitmap.height];
+    if (Math.abs((w * height) / (h * width) - 1) > aspectTolerance) return undefined;
     if (!bitmap.url) {
       pixels += bitmap.width * bitmap.height;
       if (pixels > drawingPixelLimit) throw new Error('Les images dépassent la limite de pixels du dessin Visio.');
-      bytes ??= read(path);
+      bytes ??= read(path, mime);
       signal.throwIfAborted();
       try {
-        await validatePixels(bytes, bitmap, signal);
+        if (bitmap.mime === 'image/png') await validatePngPixels(bytes, bitmap, signal);
         signal.throwIfAborted();
-        const file = new File([Uint8Array.from(bytes)], 'visio.png', { type: 'image/png' });
+        const file = new File([Uint8Array.from(bytes)], mime === 'image/png' ? 'visio.png' : 'visio.jpg', { type: mime });
         bitmap.url = (await imageFromFile(file)).url;
       } catch {
         signal.throwIfAborted();
-        invalidImage();
+        invalidImage(mime);
       }
       signal.throwIfAborted();
-      if (!bitmap.url) invalidImage();
+      if (!bitmap.url) invalidImage(mime);
     }
     // The full scene is measured on assembly. Bound the retained data URLs while reading pages too.
     imageBytes += bitmap.url.length;

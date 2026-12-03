@@ -298,18 +298,20 @@ function foreignBounds(element: Element, page: Page, layers: ReadonlyMap<number,
   return { x, y, w, h };
 }
 
-function foreignPng(archive: Archive, pagePath: string, element: Element) {
+function foreignBitmap(archive: Archive, pagePath: string, element: Element) {
   const data = child(element, 'ForeignData');
   if (data?.getAttribute('ForeignType') !== 'Bitmap') return undefined;
-  const id = child(data, 'Rel')?.getAttributeNS(officeRelations, 'id');
+  const links = children(data, 'Rel');
+  const id = links.length === 1 ? links[0].getAttributeNS(officeRelations, 'id') : undefined;
   const relation = id ? archive.relationsFor(pagePath).get(id) : undefined;
   if (relation?.type !== `${officeRelations}/image`) invalid('Une relation d’image Visio est manquante ou invalide.');
   const path = archive.names.get(archive.partKey(relation.target));
   if (!path) invalid('Une partie image du dessin Visio est manquante.');
-  const pngExtension = /\.png$/iu.test(path);
-  const pngContent = archive.contentType(path) === 'image/png';
-  if (pngExtension && !pngContent) invalid('Le type d’une image PNG du dessin Visio est incohérent.');
-  return pngContent ? path : undefined;
+  const type = archive.contentType(path);
+  const key = archive.partKey(path);
+  const extension = key.endsWith('.png') ? 'image/png' : /\.jpe?g$/u.test(key) ? 'image/jpeg' : undefined;
+  if (extension && extension !== type) invalid('Le type d’une image du dessin Visio est incohérent.');
+  return type === 'image/png' || type === 'image/jpeg' ? { path, type } as const : undefined;
 }
 
 function parseShape(element: Element, id: number, layer: number, page: Page, layers: ReadonlyMap<number, boolean>,
@@ -475,9 +477,9 @@ export async function readVisioImport(bytes: Uint8Array, signal: AbortSignal, ma
       let item: Page['shapes'][number] | undefined;
       if (element.getAttribute('Type') === 'Foreign') {
         const bounds = foreignBounds(element, page, layers, styles.defaults);
-        const target = bounds && foreignPng(archive, path, element);
+        const target = bounds && foreignBitmap(archive, path, element);
         if (bounds && target) {
-          const url = await readImage(target, bounds.w, bounds.h);
+          const url = await readImage(target.path, bounds.w, bounds.h, target.type);
           if (url) item = { ...bounds, type: 'image', id: shapeId, layer: layer + 1, url, approximate: false };
         }
       } else {

@@ -84,10 +84,52 @@ export function visioInterlacedPngFixture() {
   ]);
 }
 
+// Synthetic 24 × 18 JPEGs with red, green, blue and yellow quadrants in reading order.
+const baselineJpeg = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgMCAgMDAgMDAwMDBAcFBAQEBAkGBwUHCgkLCwoJCgoMDREODAwQDAoKDhQPEBES' +
+  'ExMTCw4UFhQSFhESExL/2wBDAQMDAwQEBAgFBQgSDAoMEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhIS' +
+  'EhISEhISEhL/wAARCAASABgDAREAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAACAcJ/8QALhAAAAIFBw0AAAAAAAAAAAAAABEB' +
+  'AwQFFQIHEhMUFtEICUVGVFWDhZGTlMLE/8QAGAEAAwEBAAAAAAAAAAAAAAAABQcICQr/xAAzEQAAAwMIBQ0AAAAAAAAAAAAAERIB' +
+  'AgMEBQYIExUxVRaEk8TSFBcjQkRFRlOBgpLC0f/aAAwDAQACEQMRAD8Ai4SQ0gFEmj0twfcD5f1fUQFXm7h1ndxRAPEAgVRdu21r' +
+  '70rEaxc39Esrk+xh8Is7TylWZx9tE4gr8hFmUv2/EbVK3hUQ+qtUhC2gdpMqRkZI6IELV05qkExXHdMByTr5QqydZDUmwJSGMMja' +
+  'R4G0sWg3M8R+ky78a2V2ZItulSo1JWpKkumRGTDwYFhdZy7odfhq8BC17Th57/yb+g1oZRvL4Oyc4RkqOgAJ8L/N+a+8u+kZ717/' +
+  'AA/rO7hh0D7R7fsF8M9wwh//2Q==';
+const progressiveJpeg = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgMCAgMDAgMDAwMDBAcFBAQEBAkGBwUHCgkLCwoJCgoMDREODAwQDAoKDhQPEBES' +
+  'ExMTCw4UFhQSFhESExL/2wBDAQMDAwQEBAgFBQgSDAoMEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhIS' +
+  'EhISEhISEhL/wgARCAASABgDAREAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABwYI/8QAGAEAAwEBAAAAAAAAAAAAAAAABAYH' +
+  'CAn/2gAMAwEAAhADEAAAAYtI0hRDwCiHgAprGzrELOWIUbkroAnr+e2Ffz2w/wD/xAAdEAABAwUBAAAAAAAAAAAAAAAAAgMQAQUG' +
+  'BxMU/9oACAEBAAEFAi0R1WYImj55WY1/H//EACoRAAEBBAYLAAAAAAAAAAAAABECAAEFEBIVMVSS0QQHFCIjQ0SBg8HD/9oACAED' +
+  'AQE/AW159B5PnKvoreV41ZtoanxM7dxaNlPeBtBIIc1TQ27owuylAeZ29y//xAAqEQAAAggCCwAAAAAAAAAAAAADEQABAgQHEBIU' +
+  'BRMWMUFFUlSDkZLD0f/aAAgBAgEBPwFB9ktH8J5UPwZ+JGl1AcbG0YUGeYdKqTKjWSXbxxr7yjvu/qeuX//EACUQAAADBAsAAAAA' +
+  'AAAAAAAAAAABAwQQERMCEiEyM1KBg5GSwv/aAAgBAQAGPwIK6Ov0uQ3TiJSEuFa3MMJLoTm/b9O//8QAGxAAAQQDAAAAAAAAAAAA' +
+  'AAAAABAgIYFh8PH/2gAIAQEAAT8hNdp3ZikTCzWI/9oADAMBAAIAAwAAABBN8Jf/AP/EABoRAAICAwAAAAAAAAAAAAAAAAERICEx' +
+  'cYH/2gAIAQMBAT8QgRiyjVunSBJoPAjGD//EAB8RAAIBAgcAAAAAAAAAAAAAAAERABAxICFBYcHR8f/aAAgBAgEBPxCc1UG3mloO' +
+  'SGmU7Mq5npu8Ff/EAB0QAAEDBQEAAAAAAAAAAAAAABEAASEQIGHB8JH/2gAIAQEAAT8QqPWbWFZWeYkCG8ZdRqz/AP/Z';
+
+export function visioJpegFixture({ progressive = false, orientation, width, height, truncated = false, invalidQuantizer = false } = {}) {
+  const bytes = Buffer.from(progressive ? progressiveJpeg : baselineJpeg, 'base64');
+  if (invalidQuantizer) {
+    const table = bytes.indexOf(Buffer.from([0xff, 0xdb]));
+    bytes[table + 5] = 0;
+  }
+  if (width !== undefined || height !== undefined) {
+    const frame = bytes.indexOf(Buffer.from([0xff, progressive ? 0xc2 : 0xc0]));
+    if (width !== undefined) bytes.writeUInt16BE(width, frame + 7);
+    if (height !== undefined) bytes.writeUInt16BE(height, frame + 5);
+  }
+  const image = truncated ? bytes.subarray(0, -2) : bytes;
+  if (orientation === undefined) return image;
+  const exif = Buffer.from('ffe1002245786966000049492a0008000000010012010300010000000100000000000000', 'hex');
+  exif.writeUInt16LE(orientation, 28);
+  return Buffer.concat([image.subarray(0, 2), exif, image.subarray(2)]);
+}
+
 export function visioFixture({ external = false, activePart = false, dtd = false, count = 2, embeddedPng = false,
-  pageRelationship = 'page' } = {}) {
-  const picture = embeddedPng && (embeddedPng === true ? {} : embeddedPng);
-  const pictureName = picture?.partName ?? 'image-recette.png';
+  embeddedJpeg = false, pageRelationship = 'page' } = {}) {
+  const embedded = embeddedJpeg || embeddedPng;
+  const picture = embedded && (embedded === true ? {} : embedded);
+  const extension = embeddedJpeg ? 'jpg' : 'png';
+  const mimeType = picture?.contentType ?? (embeddedJpeg ? 'image/jpeg' : 'image/png');
+  const pictureName = picture?.partName ?? `image-recette.${extension}`;
   const foreground = [2, 1, ...Array.from({ length: count - 2 }, (_, index) => index + 4)];
   const order = [foreground[0], 3, ...foreground.slice(1)];
   const parts = {};
@@ -98,10 +140,10 @@ export function visioFixture({ external = false, activePart = false, dtd = false
     ...order.map(index => [`visio/pages/page${index}.xml`, `${mime}.page+xml`]),
     ...(activePart ? [['visio/vbaProject.bin', 'application/vnd.ms-office.vbaProject']] : []),
   ];
-  const pngContentType = picture ? (picture.partName
-    ? `<Override PartName="/visio/media/${pictureName}" ContentType="${picture.contentType ?? 'image/png'}"/>`
-    : `<Default Extension="png" ContentType="${picture.contentType ?? 'image/png'}"/>`) : '';
-  add('[Content_Types].xml', `<Types xmlns="${opc}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>${pngContentType}${contentTypes.map(([path, type]) => `<Override PartName="/${path}" ContentType="${type}"/>`).join('')}</Types>`);
+  const pictureContentType = picture ? (picture.partName
+    ? `<Override PartName="/visio/media/${pictureName}" ContentType="${mimeType}"/>`
+    : `<Default Extension="${extension}" ContentType="${mimeType}"/>`) : '';
+  add('[Content_Types].xml', `<Types xmlns="${opc}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>${pictureContentType}${contentTypes.map(([path, type]) => `<Override PartName="/${path}" ContentType="${type}"/>`).join('')}</Types>`);
   add('_rels/.rels', relationships([[1, 'document', 'visio/document.xml']]));
   add('visio/document.xml', `<VisioDocument ${ns}/>`);
   add('visio/_rels/document.xml.rels', relationships([[1, 'pages', 'pages/pages.xml'], [2, 'masters', 'masters/masters.xml'],
@@ -136,8 +178,8 @@ export function visioFixture({ external = false, activePart = false, dtd = false
     records.push('<Shape ID="99" Name="Image embarquée" Type="Foreign">' +
       transform(3, 2.5, 1.5, height) + cells({ ImgOffsetX: 0, ImgOffsetY: 0, ImgWidth: 1.5, ImgHeight: height }) +
       (picture.hidden ? cell('LayerMember', 0) : '') +
-      `<ForeignData ForeignType="Bitmap" CompressionType="PNG">${rel(99)}</ForeignData></Shape>`);
-    if (!picture.missing) parts[`visio/media/${pictureName}`] = picture.bytes ?? visioPngFixture();
+      `<ForeignData ForeignType="Bitmap" CompressionType="${picture.compression ?? 'PNG'}">${rel(99)}${picture.duplicateRel ? rel(99) : ''}</ForeignData></Shape>`);
+    if (!picture.missing) parts[`visio/media/${pictureName}`] = picture.bytes ?? (embeddedJpeg ? visioJpegFixture() : visioPngFixture());
   }
   const connect = (at, shapeId, part) => `<Connect FromSheet="7" FromCell="${at}X" FromPart="${part}" ToSheet="${shapeId}" ToCell="PinX" ToPart="3"/>`;
   const connections = `<Connects>${connect('Begin', 1, 9)}${connect('End', 2, 12)}</Connects>`;

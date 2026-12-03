@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { visioFixture, visioFixtureText, visioFixtureTitles, visioInterlacedPngFixture, visioMetricPage, visioPngFixture } from './fixtures/visio.mjs';
+import { visioFixture, visioFixtureText, visioFixtureTitles, visioInterlacedPngFixture, visioJpegFixture, visioMetricPage, visioPngFixture } from './fixtures/visio.mjs';
 import { grantByApi, registerByApi } from './support.mjs';
 
 const importPath = '/api/boards/import';
@@ -236,6 +236,69 @@ test('Visio imports an embedded PNG as a persistent native board image', async (
   expect(external).toEqual([]);
 });
 
+async function jpegCorners(page, url, width, height, expected) {
+  const result = await page.evaluate(async url => {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    const width = canvas.width = image.naturalWidth;
+    const height = canvas.height = image.naturalHeight;
+    const context = canvas.getContext('2d');
+    context.drawImage(image, 0, 0);
+    const corners = [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]]
+      .map(([x, y]) => [...context.getImageData(Math.floor(x * width), Math.floor(y * height), 1, 1).data].slice(0, 3));
+    return { width, height, corners };
+  }, url);
+  expect([result.width, result.height]).toEqual([width, height]);
+  const colors = { red: [240, 26, 17], green: [25, 217, 46], blue: [27, 38, 229], yellow: [239, 213, 20] };
+  for (const [index, color] of expected.entries()) {
+    expect(result.corners[index].map((component, k) => Math.abs(component - colors[color][k])).every(delta => delta <= 35)).toBe(true);
+  }
+}
+
+test('Visio applies JPEG orientation once in the preview and the persisted native image', async ({ page }) => {
+  await registerByApi(page, 'Noémie JPEG');
+  await page.goto('/');
+  await observePreviewBlobs(page);
+  const dialog = await openImporter(page);
+  await chooseFile(dialog, 'image-miroir.vsdx', {
+    embeddedJpeg: { partName: 'miroir.JPEG', bytes: visioJpegFixture({ orientation: 2 }) },
+  });
+  await expectPreview(dialog);
+  const mirrored = await bitmapSources(dialog);
+  expect(mirrored).toHaveLength(1);
+  await jpegCorners(page, mirrored[0], 24, 18, ['green', 'red', 'yellow', 'blue']);
+
+  await chooseFile(dialog, 'image-orientee.vsdx', {
+    embeddedJpeg: { partName: 'image-sans-extension', height: 2, bytes: visioJpegFixture({ orientation: 6 }) },
+  });
+  await expectPreview(dialog);
+  const previewImages = await bitmapSources(dialog);
+  expect(previewImages).toHaveLength(1);
+  const receipt = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === importPath);
+  await button(dialog, 'Créer le tableau').click();
+  const { board } = await json(await receipt, 201);
+  await expect(page).toHaveURL(new RegExp(`[?&]board=${board.id}(?:&|$)`, 'u'));
+  await page.reload();
+  const { objects } = await json(await page.request.get(`/api/boards/${board.id}`));
+  const frames = objects.filter(object => object.type === 'frame');
+  expect(frames.map(frame => frame.text)).toEqual(visioFixtureTitles);
+  expect(objects).toHaveLength(10);
+  const [first] = frames;
+  const images = objects.filter(object => object.type === 'image');
+  expect(images).toHaveLength(1);
+  const [image] = images;
+  expect(image).toMatchObject({ frameParentId: first.id, url: previewImages[0] });
+  expect(image.layer).toBeGreaterThan(objects.find(object => object.type === 'connector').layer);
+  const scale = first.w / visioMetricPage.w;
+  expect(Math.abs(image.x - (first.x + 2.25 * scale))).toBeLessThan(2);
+  expect(Math.abs(image.y - (first.y + (visioMetricPage.h - 3.5) * scale))).toBeLessThan(2);
+  expect(Math.abs(image.w - 1.5 * scale)).toBeLessThan(2);
+  expect(Math.abs(image.h - 2 * scale)).toBeLessThan(2);
+  await jpegCorners(page, image.url, 18, 24, ['blue', 'red', 'yellow', 'green']);
+});
+
 test('Visio omits a hidden, stretched or animated image while keeping the drawing ready', async ({ page }) => {
   await registerByApi(page, 'Noémie');
   await page.goto('/');
@@ -248,12 +311,15 @@ test('Visio omits a hidden, stretched or animated image while keeping the drawin
   const referenceCount = Number.parseInt(await omitted.textContent(), 10);
   expect(Number.isInteger(referenceCount)).toBe(true);
 
-  for (const [name, embeddedPng] of [
-    ['image-masquee.vsdx', { hidden: true, missing: true }],
-    ['image-etiree.vsdx', { height: 1.5 }],
-    ['image-animee.vsdx', { bytes: visioPngFixture({ animated: true }) }],
+  for (const [name, options] of [
+    ['image-masquee.vsdx', { embeddedPng: { hidden: true, missing: true } }],
+    ['image-etiree.vsdx', { embeddedPng: { height: 1.5 } }],
+    ['image-animee.vsdx', { embeddedPng: { bytes: visioPngFixture({ animated: true }) } }],
+    ['jpeg-masque.vsdx', { embeddedJpeg: { hidden: true, bytes: Uint8Array.of(0) } }],
+    ['jpeg-progressif.vsdx', { embeddedJpeg: { bytes: visioJpegFixture({ progressive: true }) } }],
+    ['jpeg-rapport-incompatible.vsdx', { embeddedJpeg: { bytes: visioJpegFixture({ orientation: 6 }) } }],
   ]) {
-    await chooseFile(dialog, name, { embeddedPng });
+    await chooseFile(dialog, name, options);
     await expectPreview(dialog);
     await expect(dialog.getByRole('alert')).toHaveCount(0);
     await expect(button(dialog, 'Créer le tableau')).toBeEnabled();
@@ -289,6 +355,11 @@ test('a blocked Visio package clears the previous preview and does not write or 
     ['image-signature-invalide.vsdx', { embeddedPng: { bytes: Uint8Array.from([0]) } }, /image PNG.*invalide/u],
     ['image-idat-invalide.vsdx', { embeddedPng: { bytes: visioPngFixture({ corruptPixels: true }) } }, /image PNG.*invalide/u],
     ['image-hauteur-excessive.vsdx', { embeddedPng: { bytes: visioPngFixture({ height: 8_001 }) } }, /limite de dimensions/u],
+    ['jpeg-type-incoherent.vsdx', { embeddedJpeg: { contentType: 'image/png' } }, /type.*incohérent/u],
+    ['jpeg-suffixe-canonique.vsdx', { embeddedJpeg: { partName: 'image%2EJPEG', contentType: 'application/octet-stream' } }, /type.*incohérent/u],
+    ['jpeg-signature-incoherente.vsdx', { embeddedJpeg: { bytes: visioPngFixture() } }, /image JPEG.*invalide/u],
+    ['jpeg-relation-double.vsdx', { embeddedJpeg: { duplicateRel: true } }, /relation d’image/u],
+    ['jpeg-tronque.vsdx', { embeddedJpeg: { bytes: visioJpegFixture({ truncated: true }) } }, /image JPEG.*invalide/u],
   ]) {
     await chooseFile(dialog, 'image-valide.vsdx', { embeddedPng: true });
     await expectPreview(dialog);

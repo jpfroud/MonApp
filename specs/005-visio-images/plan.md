@@ -1,8 +1,8 @@
-# Plan d’implémentation des images PNG dans Visio
+# Plan d’implémentation des images dans Visio
 
 - **Branche** `005-visio-images`
 - **Date** 3 décembre 2026
-- **Spécification** [Images PNG embarquées](spec.md)
+- **Spécification** [Images embarquées](spec.md)
 
 L’import Visio retourne aujourd’hui une scène avec des cadres, des formes et des liens. Le parseur doit y ajouter un objet image pour chaque PNG visible qu’il sait placer. Les deux entrées existantes, import individuel et import par lot, continueront d’utiliser la même scène préparée dans le navigateur.
 
@@ -28,3 +28,10 @@ L’import Visio retourne aujourd’hui une scène avec des cadres, des formes e
 - Les archives synthétiques et les assertions restent dans `tests/browser/fixtures/visio.mjs` et les suites d’import Visio et par lot.
 
 Le [choix technique](research.md), le [modèle de données](data-model.md), le [contrat d’import](contracts/import.md), la [recette](quickstart.md) et les [tâches](tasks.md) précisent les limites. Le plan intègre les constats de la revue technique indépendante. Les bornes initiales sont des décisions techniques réversibles.
+
+## Extension JPEG
+
+- Dans `src/visio-scene.ts`, résoudre une cible canonique et le MIME admis après visibilité et géométrie. Vérifier la relation Office exacte. Appliquer le même contrôle de suffixe aux PNG et JPEG, sans imposer un suffixe à un Override compatible. Réutiliser l’archive OPC existante.
+- Isoler dans `src/visio-jpeg.ts` la sélection du profil à l’en-tête et la lecture de l’orientation EXIF primaire. Réutiliser `server/jpeg-structure.mjs`, pur et déjà commun aux couvertures et pages PDF, pour contrôler les tables, les marqueurs, les scans et les dimensions du profil admis. Les dimensions codées servent au plafond de pixels, et le rapport de la boîte est comparé aux dimensions orientées. Le navigateur vérifie et décode ensuite les pixels. Le contrôle structurel ne décode pas les coefficients JPEG.
+- Dans `src/visio-images.ts`, conserver la validation PNG spécifique. Les deux formats partagent la conversion de `src/board-files.ts`, les budgets, le cache et l’annulation existants. L’orientation est appliquée lors du réencodage Canvas. Vérifier cette étape par positions de couleurs avec tolérance, car l’encodage peut varier selon le moteur.
+- Étendre les fixtures synthétiques, les essais de lecteur et les recettes individuelles et par lot. Vérifier la non-régression PNG et PowerPoint. Les parcours existants conservent leurs routes, les droits serveur et le format stocké.

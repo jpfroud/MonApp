@@ -1,4 +1,4 @@
-# Images PNG embarquées dans un dessin Visio
+# Images embarquées dans un dessin Visio
 
 - **Branche** `005-visio-images`
 - **Créée le** 3 décembre 2026
@@ -52,3 +52,16 @@ Critères d’acceptation indépendants
 ## Hypothèses et périmètre
 
 Le premier incrément couvre un PNG statique directement embarqué sur une page. L’animation, l’étirement, le recadrage, les effets complexes, les autres formats d’image, les images groupées ou héritées d’un maître et l’import direct depuis un compte Lucidchart sont hors périmètre. Aucune migration de données n’est attendue puisque les tableaux peuvent déjà contenir des images natives.
+
+## Extension JPEG
+
+- **FR-006.** Appliquer la même règle de visibilité et de placement aux JPEG directement embarqués. La relation image doit être interne et unique. Reconnaître la partie par le type OPC `image/jpeg`, y compris un Override sur une partie sans suffixe JPEG. Les suffixes `.jpg` et `.jpeg` sont équivalents, quelle que soit la casse. Une contradiction entre suffixe PNG/JPEG, déclaration OPC et en-tête bloque la préparation. Le champ `CompressionType` ne participe pas à la décision.
+- **FR-007.** Prendre en charge le JPEG séquentiel baseline 8 bits, à une ou trois composantes, avec une seule trame aux dimensions fixes et un seul scan. Le progressif, le CMJN et les images baseline dont les composantes sont réparties sur plusieurs scans sont identifiés à l’en-tête et signalés comme omis. Dans le profil retenu, des marqueurs ou tables mal formés, une enveloppe multitrames ou à dimensions variables, une image structurellement incomplète ou un échec de conversion bloquent le fichier. Un média structurellement valide dont le rapport de boîte est incompatible est omis.
+- **FR-008.** Lire l’orientation EXIF primaire, si elle existe, avant d’évaluer le rapport d’image. Les orientations 5 à 8 intervertissent la largeur et la hauteur. L’image convertie conserve l’orientation visuelle sans seconde rotation ni copie des métadonnées EXIF. Une orientation présente mais invalide ou ambiguë bloque la préparation du fichier. La position et le rang de la forme restent ceux de la page.
+- **FR-009.** Appliquer les limites de FR-004 aux JPEG. Le cumul de 60 millions de pixels inclut les PNG et JPEG. Une même cible canonique n’est décodée et comptabilisée qu’une fois et chaque occurrence conserve son propre objet et coût de sérialisation.
+
+### Critères d’acceptation JPEG
+
+1. Un dessin synthétique avec un JPEG asymétrique en orientation EXIF 6 présente la bonne orientation et les dimensions après conversion. L’aperçu puis le tableau rechargé contiennent l’image native dans le cadre prévu, avec la bonne position, le bon ordre et les autres objets intacts.
+2. Un lot avec un JPEG compatible et un JPEG tronqué conserve l’aperçu du premier et bloque toute création jusqu’au retrait du second. Le JPEG créé est encore présent au rechargement. Une forme masquée dont le média est inutilisable est omise sans lecture du JPEG.
+3. Vérifier l’orientation miroir, les incohérences, la cible répétée, les limites JPEG et PNG/JPEG cumulées, l’absence de création ou de lecture externe avant confirmation. Exécuter le parcours sur les trois moteurs avant intégration.
