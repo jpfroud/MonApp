@@ -890,6 +890,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const [workspaceModule, workspaceLoadError] = useBoardModule(true, loadWorkspaceLibrary);
   const WorkspaceLibrary = workspaceModule?.default;
   const [createOpen, setCreateOpen] = useState(false);
+  const createNameInput = useRef<HTMLInputElement>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [mermaidTrigger, setMermaidTrigger] = useState<HTMLButtonElement | null>(null);
   const [mermaidModule, mermaidLoadError] = useBoardModule(!!mermaidTrigger, loadMermaidImport);
@@ -1088,7 +1089,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
         </span>
       </button><IconButton icon="star" label={`Favori « ${board.name} »`} active={Boolean(board.favorite)} disabled={favoriteRequests.has(board.id)} className="board-favorite" onClick={() => void toggleFavorite(board)}/></li>)}</ul>}
     </main>
-    {createOpen && <Dialog title="Nouveau tableau" icon="boards" onClose={() => setCreateOpen(false)}><form className="stack-form" onSubmit={create}><label>Nom du tableau<input name="name" autoFocus required maxLength={120} placeholder="Atelier produit"/></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="button button-secondary" onClick={() => setCreateOpen(false)}>Annuler</button><button className="button button-primary" disabled={busy}>{busy ? 'Création…' : 'Créer le tableau'}</button></div></form></Dialog>}
+    {createOpen && <Dialog title="Nouveau tableau" icon="boards" initialFocus={createNameInput} onClose={() => setCreateOpen(false)}><form className="stack-form" onSubmit={create}><label>Nom du tableau<input name="name" ref={createNameInput} required maxLength={120} placeholder="Atelier produit"/></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="button button-secondary" onClick={() => setCreateOpen(false)}>Annuler</button><button className="button button-primary" disabled={busy}>{busy ? 'Création…' : 'Créer le tableau'}</button></div></form></Dialog>}
     {importOpen && <BoardImportDialog accountId={user.id} close={() => setImportOpen(false)} openBoard={openBoard}/>}
     {mermaidTrigger && <Dialog title="Importer un diagramme Mermaid" icon="connector" wide restoreFocus={mermaidTrigger} dismissible={!nativeImporting} onClose={() => setMermaidTrigger(null)}>
       {MermaidImport ? <MermaidImport close={() => setMermaidTrigger(null)} setImporting={setNativeImporting} create={importNativeBoard}/>
@@ -7803,6 +7804,7 @@ function BoardDetailsDialog({ board, ownerName, canEdit, trigger, close, onSaved
 }
 
 function RenameDialog({ board, close, onBoard }: { board: BoardSummary; close: () => void; onBoard: (board: BoardSummary) => void }) {
+  const nameInput = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -7817,7 +7819,7 @@ function RenameDialog({ board, close, onBoard }: { board: BoardSummary; close: (
     } catch (error) { setError(errorText(error)); }
     finally { setBusy(false); }
   }
-  return <Dialog title="Renommer le tableau" icon="edit" onClose={close}><form className="stack-form" onSubmit={submit}><label>Nom du tableau<input name="name" defaultValue={board.name} maxLength={120} required autoFocus/></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="button button-secondary" onClick={close}>Annuler</button><button className="button button-primary" disabled={busy}>Enregistrer</button></div></form></Dialog>;
+  return <Dialog title="Renommer le tableau" icon="edit" initialFocus={nameInput} onClose={close}><form className="stack-form" onSubmit={submit}><label>Nom du tableau<input name="name" defaultValue={board.name} ref={nameInput} maxLength={120} required/></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="button button-secondary" onClick={close}>Annuler</button><button className="button button-primary" disabled={busy}>Enregistrer</button></div></form></Dialog>;
 }
 
 function ArchiveDialog({ board, close, onArchive, canArchive }: { board: BoardSummary; close: () => void; onArchive: () => void; canArchive: () => boolean }) {
