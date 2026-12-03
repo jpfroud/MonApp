@@ -6461,7 +6461,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     {boardCallOpen && boardCallStatus && (BoardCallPanel ? <BoardCallPanel status={boardCallStatus} canStart={editorRole} connected={status === 'live'}
       observe={observeBoardCall} send={sendBoardCall} cancelJoin={cancelBoardCallJoin}
       close={() => { dismissBoardCall(); boardCallTrigger.current?.focus(); }}/>
-      : <section className="board-call-loading" aria-label="Appel du tableau">
+      : <section className="board-call-loading board-call-loading--call" aria-label="Appel du tableau">
         <p role={boardCallLoadError ? 'alert' : 'status'}>{boardCallLoadError ? 'L’appel n’a pas pu être chargé.' : 'Chargement de l’appel…'}</p>
         <button type="button" className="button button-secondary" onClick={dismissBoardCall}>Fermer</button>
       </section>)}

@@ -170,6 +170,69 @@ test('ordinary boards leave calls and all capture permissions disabled', async (
   await expect(page.getByRole('button', callSelector)).toHaveCount(0);
 });
 
+for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  test(`the call lobby leaves Plan selection and note editing usable at ${viewport.width}px`, async ({ browser }) => {
+    const database = await temporaryDatabase();
+    let fixture;
+    let context;
+    try {
+      fixture = await startCallServer(database.path);
+      context = await browser.newContext({ baseURL: fixture.url, viewport, reducedMotion: 'reduce' });
+      const page = await context.newPage();
+      await registerByApi(page, 'Éditeur du tableau');
+      const boardId = await createBoardByApi(page, 'Plan et appel');
+      await page.goto(`/?board=${boardId}`);
+      await expect(page.locator('#connection-status')).toContainText('En direct');
+
+      const canvas = page.getByTestId('board-canvas');
+      await page.getByRole('button', { name: 'Note (N)', exact: true }).click();
+      await canvas.click({ position: { x: 120, y: 120 } });
+      const canvasEditor = page.getByTestId('canvas-text-editor');
+      const initialText = 'Point de coordination';
+      await canvasEditor.fill(initialText);
+      await canvasEditor.press('Control+Enter');
+
+      await canvas.press('Control+f');
+      const plan = page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+      const row = plan.getByRole('button', { name: `${initialText} Note`, exact: true });
+      await expect(row).toBeVisible();
+      const call = await openCallPanel(page);
+      const closeCall = call.getByRole('button', { name: 'Fermer l’appel', exact: true });
+      await expect(closeCall).toBeVisible();
+      const [planBounds, callBounds] = await Promise.all([plan.boundingBox(), call.boundingBox()]);
+
+      await row.click();
+      const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+      const noteText = properties.getByRole('textbox', { name: 'Texte', exact: true });
+      await expect(noteText).toHaveValue(initialText);
+      await noteText.click();
+      const editedText = 'Point de coordination actualisé';
+      await noteText.fill(editedText);
+      await noteText.press('Tab');
+      await properties.getByRole('button', { name: 'Plan du tableau', exact: true }).click();
+      await expect(plan.getByRole('button', { name: `${editedText} Note`, exact: true })).toBeVisible();
+      await expect(closeCall).toBeVisible();
+      await expect.poll(async () => {
+        const response = await page.request.get(`/api/boards/${boardId}`);
+        expect(response.ok()).toBe(true);
+        return (await response.json()).objects.map(object => object.text);
+      }).toContain(editedText);
+
+      expect(planBounds).not.toBeNull();
+      expect(callBounds).not.toBeNull();
+      const horizontalOverlap = Math.min(planBounds.x + planBounds.width, callBounds.x + callBounds.width) - Math.max(planBounds.x, callBounds.x);
+      const verticalOverlap = Math.min(planBounds.y + planBounds.height, callBounds.y + callBounds.height) - Math.max(planBounds.y, callBounds.y);
+      expect(horizontalOverlap <= 0 || verticalOverlap <= 0).toBe(true);
+    } finally {
+      try { await context?.close(); }
+      finally {
+        try { await fixture?.close(); }
+        finally { await database.close(); }
+      }
+    }
+  });
+}
+
 test.describe('real browser media with synthetic sources', () => {
   test.skip(({ browserName }) => browserName !== 'chromium', 'Uses Chromium fake microphone and camera devices.');
 
