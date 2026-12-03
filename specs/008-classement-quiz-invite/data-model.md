@@ -34,6 +34,10 @@ Le calcul parcourt au plus 20 manches. Il croise chaque inscription active à la
 
 La première page d’une publication figée et le résultat personnel sont lus sous les mêmes droits. Les lectures ultérieures vérifient un curseur opaque authentifié lié à cette publication, à l’invitation et à la session, sans encoder de clé interne en clair. Le tri est stable et le curseur ne confère aucun droit. Les pages dépassées ou les tampons d’interface d’une autre portée ne sont pas réutilisés. [Contrat HTTP](contracts/api.md)
 
+## Restauration
+
+Une sauvegarde antérieure à une révocation peut contenir l’ancienne invitation, ses sessions et ses résultats. La réouverture après restauration exige de réappliquer les retraits intervenus depuis la sauvegarde à partir d’une preuve d’exploitation, ou de conserver le classement invité désactivé tant que ces autorisations restaurées peuvent être utilisées. Un aller-retour sur une copie d’un même état vérifie la compatibilité des données. La reprise sur une sauvegarde plus ancienne vérifie aussi la prise en compte des retraits ultérieurs.
+
 ## Extension du bonus de vitesse
 
 L’étape US4 ajoutera une preuve de points par version invitée, rattachée à l’inscription et au bulletin exact. Elle sera écrite à l’acceptation selon la même borne serveur que la garde de délai, sans partager les écritures membre. La révision précédente du bulletin n’est pas une source de points. Une preuve absente sur un bulletin éligible empêche la confirmation. Cette garde s’applique aussi à une version de bulletin confirmée par une image de retour qui ne produit pas la preuve. Le classement déjà figé et l’agrégat ordinaire gardent leurs propres règles. [Spécification 010](../010-quiz-vitesse/spec.md)

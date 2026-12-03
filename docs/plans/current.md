@@ -1,5 +1,11 @@
 # Plan actif et passage de relais
 
+## Qualification Linux du candidat `99a9878`
+
+L’image Linux amd64 construite depuis `99a9878` désigne le manifeste `sha256:c69737c8237a1257f91821f36eab332acd21b7dac2ad3f5eca1c58571b992a53`. Le bac Docker confirme HTTPS et WebSocket, trois UID non privilégiés, la racine en lecture seule, la restauration d’une sauvegarde et la reprise sur le volume après arrêt forcé. Le scan hors ligne relève 23 avis moyens et 12 faibles dans les paquets Debian et zéro avis élevé ou critique. Le SBOM CycloneDX contient 62 composants. [Reçu du paquet](../../.local/paquet-canevif/run-ec24d7459525/RECU-QUALIFICATION.json)
+
+Les 326 fichiers frontend de l’archive ont été extraits et vérifiés. Servis sur la boucle locale par le serveur de la même révision, ils passent 88 scénarios de gestes, de menus, de partage, de changement de compte et de SSO sur Chromium, Firefox et WebKit. Les deux cas conditionnés à Chromium concernent le presse-papiers natif. Le rendu `oc process --local` valide la Route HTTPS, le PVC de recette, les sondes et la stratégie `Recreate` à une réplique. Le digest reçu par CRC, l’admission SCC et le stockage sur l’instance cible restent à constater. [Reçu d’extraction](../../../MonApp-Recette-99a9878/.local/recette-image-exacte/RECU-EXTRACTION.json) · [Recette navigateur](../../../MonApp-Recette-99a9878/.local/recette-image-exacte/navigateurs.log) · [Rendu OpenShift](../../../MonApp-Recette-99a9878/.local/recette-image-exacte/openshift/RECU-OPENSHIFT-LOCAL.json)
+
 ## Ouverture et diffusion des modifications
 
 L’éditeur omet la liste des membres lors de sa lecture initiale. Il la reçoit par WebSocket, ou la demande avec le compte épinglé s’il ouvre le partage ou les informations avant la connexion. Les essais vérifient le changement de compte, la bascule de propriétaire avec une réponse HTTP retardée, le SSO et la conservation de la vue de départ. Le build et le typage passent. Les 30 scénarios passent sur Chromium, Firefox et WebKit, dont les parcours HTTPS. [Contrat d’ouverture](../architecture/overview.md#flux-du-premier-parcours) · [Recette navigateur](../../.local/recette-ouverture-metadata/navigateurs-final.log)
@@ -16,7 +22,7 @@ La suite produit intégrée sur `7224d19` compte 1 137 réussites et aucun éc
 
 ## Classement des invités d’un quiz
 
-Le dossier 008 formalise une cohorte par invitation, le consentement distinct et la publication par le propriétaire qui anime. La matrice décrit le premier parcours au barème fixe et les preuves à produire pour la vitesse, le retrait des droits et le retour d’image. Le lot est à l’étape de spécification. Le plan technique, la revue de confidentialité, l’implémentation et la qualification restent à réaliser. [Spécification](../../specs/008-classement-quiz-invite/spec.md) · [Matrice de recette](../../specs/008-classement-quiz-invite/matrice-recette.md)
+Le dossier 008 définit la cohorte, le consentement distinct et la publication par le propriétaire qui anime, avec deux canaux HTTP soumis à leurs propres contrôles. Le plan et les tâches distinguent le barème fixe et la vitesse. `b657325` partage le calcul du rang et de la position sans modifier le format membre. Les 95 tests ciblés passent, dont les parcours de publication synchrone et par worker, la vitesse, l’audience et le SSO. La liaison, le consentement et la publication invitée restent à implémenter et à qualifier. Les décisions de confidentialité et l’activation réelle restent soumises aux responsables. [Plan](../../specs/008-classement-quiz-invite/plan.md) · [Tâches](../../specs/008-classement-quiz-invite/tasks.md) · [Journal produit](../../.local/recette-classement-invite-plan/produit.log)
 
 ## Préversion Canevif pour OpenShift Local
 
