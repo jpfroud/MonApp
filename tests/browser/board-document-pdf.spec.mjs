@@ -79,8 +79,9 @@ test('the published PDF is selectable for two accounts and excludes the editor d
     const [, email] = await Promise.all([registerByApi(owner, 'Sacha Édition'), registerByApi(reader, 'Camille Lecture')]);
     const title = 'Œuvre publiée — Česky και Київ';
     const beginning = 'Échéance à 23 € — compte rendu «\u00a0accepté\u202f». Άλφα µ μ Σ σ ς. е\u0308 Ё.';
+    const typography = 'Relevé A‑3 · −12 ℃ · 8 ‰ · № 18 · 30 ₴, 45 ₺, 55 ₽.';
     const lines = Array.from({ length: 49 }, (_, index) => (index + 1) + '. Καλημέρα — український текст.');
-    const source = [beginning, ...lines].join('\n');
+    const source = [beginning, typography, ...lines].join('\n');
     const board = await seed(owner, title, source);
     await grantByApi(owner, board.boardId, email, 'viewer');
     const requests = [];
@@ -104,7 +105,7 @@ test('the published PDF is selectable for two accounts and excludes the editor d
     const fromReader = await transferPdf(reader, reading);
     for (const result of [fromOwner, fromReader]) {
       expect(result.download.suggestedFilename()).toBe(title + '.pdf');
-      const expected = [title, '[x]', beginning.replace(/\s+/gu, ' '), ...lines, 'Fin du document'].join(' ').normalize('NFC');
+      const expected = [title, '[x]', beginning.replace(/\s+/gu, ' '), typography, ...lines, 'Fin du document'].join(' ').normalize('NFC');
       expect(result.text).toBe(expected);
       expect(result.pages.length).toBeGreaterThan(1);
     }
