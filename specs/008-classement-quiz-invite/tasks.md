@@ -19,9 +19,9 @@ La première livraison du parcours regroupe US1 à US3 au barème fixe. US4 ajou
 
 ## US2 · Garder le contrôle de l’invitation et de sa diffusion
 
-- [ ] T010 [US2] Tester A04 à A07 dans `tests/product/activity-audience-ranking.test.mjs` et `tests/product/oidc.test.mjs`. Couvrir l’expiration, la rotation, le remplacement de session, la révocation, la politique, le changement de placement ou de propriétaire, l’archivage, le parrainage SSO et l’avance ordinaire hors de l’exécution.
+- [ ] T010 [US2] Tester A04 à A07 dans `tests/product/activity-audience-runtime.test.mjs`, `tests/product/activity-audience-ranking-store.test.mjs` et `tests/product/oidc.test.mjs`. Couvrir l’expiration, la rotation, le remplacement de session, la révocation, la politique, le changement de placement ou de propriétaire, l’archivage, le parrainage SSO et l’avance ordinaire hors de l’exécution.
 - [x] T011 [US2] Effacer la vue lors du changement de portée, du refus d’accès ou de l’échéance dans `src/AudienceParticipation.tsx` et tester les réseaux retardés dans `tests/browser/activity-audience-ranking-ui.spec.mjs`. Reprendre l’échéance observée dans `src/Activities.tsx` sans prolonger l’autorisation. Qualifier la lecture d’un résultat figé après la fin de la présentation puis son refus après retrait de l’invitation dans `tests/browser/activity-audience-ranking-tls.spec.mjs`.
-- [ ] T012 [US2] Exercer la non-divulgation à un invité hors cohorte, à un membre ordinaire et par les routes publiques dans `tests/product/activity-audience-ranking.test.mjs` et `docs/security/controls.md`. Vérifier les exports, les ETags ordinaires, le cache, les journaux et le WebSocket. Examiner les inférences permises par une cohorte pseudonymisée.
+- [ ] T012 [US2] Exercer la non-divulgation à un invité hors cohorte, à un membre ordinaire et par les routes publiques dans `tests/product/activity-audience-runtime.test.mjs` et `docs/security/controls.md`. Vérifier les exports, les ETags ordinaires, le cache, les journaux et le WebSocket. Examiner les inférences permises par une cohorte pseudonymisée.
 
 ## US3 · Reprendre le quiz sans dévoiler une publication incomplète
 
@@ -33,6 +33,7 @@ La première livraison du parcours regroupe US1 à US3 au barème fixe. US4 ajou
 
 - [x] T016 [US4] Ajouter dans `server/activity-audience-ranking.mjs` la preuve de points du bulletin invité à la version et à l’instant exacts de son acceptation avec la borne serveur. Raccorder l’écriture à `server/activities.mjs`. Vérifier correction, rejeu, limite de clôture et absence d’ancienne preuve dans `tests/product/activity-audience-ranking-store.test.mjs`.
 - [x] T017 [US4] Étendre le calcul au barème confirmé de chaque manche dans `server/activity-audience-ranking.mjs` et annoncer le barème dans l’interface invitée. Rejouer A10, y compris les valeurs 1 000, 750 et 500, la preuve manquante, le mélange fixe et bonus et le résultat membre indépendant dans `tests/browser/activity-audience-ranking-tls.spec.mjs`, `tests/product/activity-audience-ranking-store.test.mjs` et `tests/product/presentation-quiz.test.mjs`.
+- [ ] T020 [US4] Ramener le p95 distant autour de la publication mixte au repère de 250 ms avec 2 000 invités, 20 manches et 120 coéditeurs. Conserver la suppression atomique des preuves et le refus lorsque la version du dernier bulletin est absente ou périmée. Mesurer séparément le scan des preuves, le figement, la purge, le commit et la collecte dans la même fenêtre. Rejouer la reprise et la montée de version sur les images exactes si le stockage change. [Banc de référence](../../.local/recette-classement-invite-fixe/recu-capacite-mixte-1c84572-01.json)
 
 ## Qualification et activation
 

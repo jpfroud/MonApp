@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { request } from 'node:http';
-import { DatabaseSync } from 'node:sqlite';
+import { backup, DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { createMonAppServer } from '../../server/index.mjs';
 import { organizationSsoPolicySchema } from '../../server/organization-sso-policy.mjs';
@@ -115,8 +115,8 @@ test('guest quiz ranking routes are unavailable by default even when the ordinar
 
 test('a guest quiz ranking is published separately and stays bound to its invitation after restart', { timeout: 25_000 }, async t => {
   const database = await temporaryDatabase();
-  const start = () => withAudienceEnvironment({ MONAPP_ACTIVITY_AUDIENCE: '1', MONAPP_AUDIENCE_QUIZ_RANKING: '1',
-    MONAPP_PUBLIC_ORIGIN: origin }, () => startServer(database.path, { secureCookies: true, staticDir: null }));
+  const start = (dbPath = database.path) => withAudienceEnvironment({ MONAPP_ACTIVITY_AUDIENCE: '1', MONAPP_AUDIENCE_QUIZ_RANKING: '1',
+    MONAPP_PUBLIC_ORIGIN: origin }, () => startServer(dbPath, { secureCookies: true, staticDir: null }));
   let app = await start();
   let socket;
   let editorSocket;
@@ -296,6 +296,40 @@ test('a guest quiz ranking is published separately and stays bound to its invita
   await app.close();
   app = await start();
   assert.deepEqual((await expectStatus(send(rankingPath, winner), 200)).data.entries, published.data.entries);
+
+  const otherBoard = (await expectStatus(post('/api/boards', { name: 'Autre tableau de recette' }, owner), 201)).data.board.id;
+  const otherActivity = activity('Question hors du classement');
+  await expectStatus(post(`/api/boards/${otherBoard}/activities`, otherActivity, owner), 200);
+  const otherCode = (await expectStatus(post(`/api/boards/${otherBoard}/activities/audience`, {
+    activityId: otherActivity.id, lifetimeMinutes: 15,
+  }, owner), 201)).data.code;
+  const swapped = await expectStatus(post(joinPath, { code: otherCode }, tieA), 200);
+  const anotherScope = { cookie: guestCookie(swapped), scope: swapped.data.scope };
+  assert.ok(anotherScope.cookie !== tieA.cookie && anotherScope.scope !== tieA.scope);
+  await expectStatus(send(rankingPath, tieA), 401, 'activity_audience_unavailable');
+  assert.equal((await expectStatus(send(rankingPath, anotherScope), 200)).data.state, 'unavailable');
+  assert.deepEqual((await expectStatus(send(rankingPath, winner), 200)).data.entries, published.data.entries);
+
+  const expiredCopy = await temporaryDatabase();
+  let expiredApp;
+  try {
+    const source = new DatabaseSync(database.path, { readOnly: true });
+    try { await backup(source, expiredCopy.path); }
+    finally { source.close(); }
+    const copy = new DatabaseSync(expiredCopy.path);
+    try {
+      assert.equal(copy.prepare('UPDATE board_activity_audiences SET expires_at = created_at + 1 WHERE id = ?')
+        .run(issued.audience.id).changes, 1);
+    } finally { copy.close(); }
+    expiredApp = await start(expiredCopy.path);
+    await expectStatus(call(expiredApp.url, rankingPath, winner), 401, 'activity_audience_unavailable');
+    await expectStatus(call(expiredApp.url, rankingPath, { ...winner, method: 'POST', body: { consent: true } }), 401);
+    await expectStatus(call(expiredApp.url, roundPath, { ...ordinary, ifNoneMatch: ordinaryBefore.etag }), 401);
+    await expectStatus(call(expiredApp.url, joinPath, { method: 'POST', body: { code: issued.code } }), 404);
+  } finally {
+    try { await expiredApp?.close(); } finally { await expiredCopy.close(); }
+  }
+
   await expectStatus(send(`${path}/activities/audience`, { ...owner, method: 'DELETE', body: { id: issued.audience.id } }), 200);
   await expectStatus(send(rankingPath, winner), 401, 'activity_audience_unavailable');
 });

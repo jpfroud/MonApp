@@ -2,7 +2,7 @@
 
 - **Branche** `codex/canevif-classement-invite-spec`
 - **Base canonique** `4dfb75ef95d6bbba32e2b9ae98b3e741a6363bf1`
-- **État** Spécification. Le parcours invité actuel enregistre les réponses et affiche les résultats agrégés de la manche. Le classement invité décrit ici reste à réaliser.
+- **État** Le classement fixe et mixte est implémenté et désactivé par défaut. La recette de capacité du barème mixte, les vérifications sur l’installation partagée et les décisions d’ouverture restent en cours. [Suivi](tasks.md)
 
 Un invité sans compte rejoint un quiz avec le code, le lien ou le QR de l’invitation. Il peut choisir d’être classé avant son premier bulletin et suivre plusieurs manches avec la même session. Après la clôture, le propriétaire qui anime la présentation peut publier les résultats de cette invitation. L’invité inscrit retrouve alors son score et les rangs de sa cohorte. Les membres gardent leur inscription, leur barème et leur propre classement.
 

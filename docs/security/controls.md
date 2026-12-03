@@ -15,6 +15,14 @@ Statuts : À définir / Configuré / Exécuté (résultat daté) / Bloquant vér
 | SEC-09 | Restrictions des agents, CI et secrets | CI à permissions minimales, actions épinglées. Protection de branche et egress à vérifier sur l’installation | [CI](../../.github/workflows/product.yml) | CI configurée. Exécution hébergée et protection effective à vérifier | Projet |
 | SEC-10 | Restauration et incident | Sauvegarde restaurée dans un test isolé et dans le paquet local. Exercice d’incident partagé à préparer | [Test de reprise](../../tests/product/recovery.test.mjs) · [Dernière recette](../quality/product-recipe.md#lecture-dune-grille-synchronisée) · [Runbook](../operations/runbook.md) | Restauration exécutée localement | Projet |
 
+## Classement invité de quiz
+
+La lecture et l’inscription vérifient l’invitation, le cookie et la portée de participation. La publication contrôle la session exacte du propriétaire qui anime et revérifie l’invitation après avoir préparé les scores. La réponse ordinaire conserve son ETag après une publication invitée. Le contrôle synthétique ne retrouve aucun pseudonyme classé dans l’activité, son historique, les objets exportés ni les messages WebSocket. Les sept transitions de droits d’organisation testées ferment définitivement la cohorte, y compris le durcissement d’un registre SSO synthétique suivi d’un redémarrage. La participation à un autre tableau remplace la portée précédente et une copie dont l’invitation a expiré refuse lecture, inscription et réutilisation de l’ETag. [Tests HTTP et WebSocket](../../tests/product/activity-audience-runtime.test.mjs)
+
+Le curseur authentifié impose un tag GCM de 16 octets dans le chiffrement et la lecture. La recette vérifie le refus d’une autre portée et la pagination sous les droits en vigueur. Semgrep ne relève aucune alerte sur les 349 sources analysées du candidat `1c84572`. Gitleaks ne relève aucun secret dans les diffs depuis la préversion privée. [Test du curseur](../../tests/product/activity-audience-ranking-store.test.mjs) · [Reçu du contrôle statique](../../.local/recette-classement-invite-fixe/assurance-source-1c84572/results/RECU-STATIQUE.json)
+
+Une personne qui connaît les participants ou observe de très petits groupes peut rapprocher une ligne pseudonymisée de quelqu’un. Les responsables doivent valider la diffusion, la conservation et le traitement des retraits avant toute activation réelle. La recette sur la cible doit aussi vérifier le masquage des codes, portées, cookies et curseurs dans les journaux d’accès du proxy et du routeur. [Validations du classement invité](../../specs/008-classement-quiz-invite/checklists/requirements.md)
+
 ## Exceptions (aucune approuvée)
 
 | ID / contrôle | CVE ou risque | Justification + impact/exposition | Mitigation | Responsable | Approbateur et date | Expiration / revalidation |
