@@ -54,6 +54,10 @@ La recette de livraison sur deux versions a installé leurs dépendances de prod
 
 Qualifier le paquet de secours avec les formats susceptibles d’être écrits dans la base et dans les brouillons locaux. Un paquet antérieur aux blocs de code garde leurs lignes en base, mais la recette isolée a observé le refus de leur import, l’absence de recherche et l’absence de garde de concurrence. Dès qu’un format nouveau est utilisé, assurer la reprise par une version qui le comprend et rejouer son parcours complet. Une restauration à une sauvegarde antérieure impose d’identifier les révisions postérieures et de valider leur récupération avant la réouverture du service.
 
+### Retour avec des contrôles de prototype
+
+Sur des copies synthétiques, le retour de `d94b3b0` à `1c84572` conserve les définitions de case dans le tableau et les copies de version. L’ancienne image accepte les modifications ordinaires. Elle refuse l’import ou le collage enrichi ainsi que le rétablissement d’une case supprimée. Après un tel refus, reprendre sur une image qui reconnaît la définition pour rétablir la case. Garder la sauvegarde et le reçu du test avec les deux digests utilisés. [Retour sur volume](../../.local/recette-prototype-controles/retour-volume.json) · [Import et collage](../../.local/recette-prototype-controles/retour-format-navigateur.json)
+
 ## Précontrôle du paquet de retour
 
 Arrêter les écrivains et conserver une sauvegarde vérifiée avant la bascule. Le registre opérateur est un objet JSON dont chaque clé est le SHA‑256 exact du manifeste `.local/build-record/sha256.txt` du paquet approuvé. Le registre réside hors du paquet et son écriture est réservée à l’exploitation.
