@@ -1,0 +1,34 @@
+# Import des groupes Draw.io ordinaires
+
+## Parcours et critères
+
+Un propriétaire ouvre l’import Draw.io depuis la bibliothèque et sélectionne un fichier contenant des formes déjà prises en charge, des groupes ordinaires et des connecteurs attachés. L’aperçu conserve l’ordre et la géométrie des pages. La confirmation crée un tableau privé avec des formes et des liens natifs.
+
+- **FR-001.** Accepter les groupes `group` émis par la commande Grouper de Draw.io. Un groupe ouvert a des coordonnées fixes mesurées depuis l’origine de son parent, sans transformation ni style supplémentaire. Chaque chaîne peut contenir jusqu’à huit groupes. Les feuilles conservent leurs positions par addition des translations source. Les couches et l’ordre des frères sont conservés.
+- **FR-002.** Les descendants d’un même groupe extérieur sont regroupés sous un seul groupe MonApp. Les groupes imbriqués servent à calculer la géométrie. Après l’import, le déplacement collectif et Dissocier sont disponibles pour le groupe extérieur. Le propriétaire peut alors modifier une forme séparément. La hiérarchie des groupes Draw.io n’est pas éditable dans cet incrément.
+- **FR-003.** Deux formes admissibles d’une même page conservent leurs références à travers un connecteur natif, y compris si elles appartiennent à deux groupes différents. Les connecteurs dont le parent est une couche restent indépendants. Ceux déclarés dans un groupe doivent relier deux formes du même groupe extérieur et suivent ce groupe. Le chemin continue d’être recalculé par MonApp.
+- **FR-004.** Refuser un parent absent, un cycle, un parent feuille, une chaîne trop profonde, une coordonnée composée hors limites et un terminal de connecteur qui désigne un groupe. Les conteneurs spécialisés, `transparentBounds`, les groupes libellés, repliés ou transformés et les contenus actifs restent refusés. Appliquer les limites de fichier, pages, cellules et objets avant création. Les groupes consomment aussi une place dans la limite de 199 cellules graphiques par page.
+- **FR-005.** Continuer à créer un tableau privé au seul clic de confirmation via l’import existant. Un fichier invalide bloque l’aperçu et la création. L’autorisation et la représentation stockée restent celles du tableau natif. Aucun format supplémentaire, appel externe ou changement d’export.
+
+### Acceptation
+
+1. Une page de recette représente un groupe ordinaire, un deuxième groupe indépendant et un groupe imbriqué avec décalage négatif. Les positions relatives des formes sont vérifiées par des valeurs numériques. Le lien du groupe et celui entre groupes restent attachés après rechargement. Le premier suit le groupe pendant son déplacement. L’autre garde les deux formes comme extrémités. Dissocier permet de modifier une seule forme.
+2. Des pages synthétiques refusent au moins un cycle, un parent feuille, un terminal groupe, un lien détenu par un groupe qui sort de celui-ci, un style de groupe hors périmètre et les dépassements des bornes d’imbrication et de coordonnées. Les contrôles existants de contenu et de volume restent vérifiés.
+
+## Plan technique
+
+Modifier le projecteur `src/drawio-scene.ts` après les contrôles XML existants. Classifier les cellules par type. Traverser les enfants de chaque couche dans l’ordre du document et contrôler la profondeur et l’accessibilité de toutes les cellules. Accumuler les translations et le `groupId` extérieur jusqu’aux formes. Résoudre les connecteurs après conversion des formes. Conserver les UUID natifs, le cadre de page, le point d’entrée privé et les limites communes. Les styles ordinaires et le comportement de la commande de groupement sont documentés par Draw.io. [Format et coordonnées](https://www.drawio.com/docs/reference/file-format/#25-mxgeometry) · [Groupement](https://www.drawio.com/docs/manual/editor/group-shapes-connectors/)
+
+Huit niveaux est une borne d’import propre à ce lot et réversible. L’aperçu et la sauvegarde utilisent la même projection. Un groupe invalide entraîne le rejet de la page entière.
+
+## Tâches
+
+- [x] T001 Ajouter et observer le rouge du témoin de géométrie et de connexions dans les tests Node.
+- [x] T002 Implémenter la projection et vérifier les cas défavorables et les plafonds en Node.
+- [x] T003 Confirmer en navigateur natif le parcours aperçu, création privée et édition après rechargement.
+
+## Preuves de recette
+
+Le témoin Node reproduit le refus du groupe ordinaire avant correction. Les neuf cas Node passent après correction. Les deux parcours du fichier Playwright passent sur chacun de Chromium, Firefox et WebKit. Ils vérifient les formes et liens, le déplacement collectif, la dissociation, l’édition individuelle et la lecture privée du tableau après rechargement.
+
+La recette locale utilise la dérivée Tableau `ecf89fc`, la correction du focus du nom issue de R6 `9f5e325` et les sources de cet incrément. TypeScript et Vite ont compilé cette dérivée sans SDK d’appels de groupe. Les entrées, les fichiers de l’interface et le serveur ont été vérifiés par empreinte. Les résultats restent attachés à ce build local.

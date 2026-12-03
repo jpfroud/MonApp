@@ -17,6 +17,10 @@ const model = (...cells) => tag('mxGraphModel', {}, [tag('root', {}, [cell({ id:
 const vertex = (id, fields = {}, placement = {}) => cell({
   id, parent: 'layer', vertex: '1', ...fields,
 }, [geometry({ x: '20', y: '40', width: '120', height: '60', ...placement })]);
+const group = (id, parent = 'layer', placement = {}, fields = {}) => vertex(id,
+  { parent, style: 'group', connectable: '0', ...fields }, { as: 'geometry', ...placement });
+const connector = (id, parent, source, target, value = id) => cell({ id, edge: '1', parent, source, target, value,
+  style: 'edgeStyle=orthogonalEdgeStyle;endArrow=block;' }, [geometry({ relative: '1', as: 'geometry' })]);
 const compressed = value => deflateRawSync(Buffer.from(encodeURIComponent(value), 'utf8')).toString('base64');
 
 test('Draw.io creates frames and native shapes, preserves literal labels, and remaps attached lines', async () => {
@@ -64,10 +68,54 @@ test('Draw.io creates frames and native shapes, preserves literal labels, and re
   assert.notDeepEqual(connectionGeometry(connection, lookup).start, before.start);
 });
 
-test('unsupported groups, nested or hidden shapes, missing targets and active styles fail the whole page', () => {
+test('Draw.io imports ordinary groups, sums nested translations and keeps crossing links attached', async () => {
+  const project = model(
+    vertex('source-a', { parent: 'source-inner', value: 'A' }, { x: '12', y: '6', width: '40', height: '24' }),
+    vertex('source-d', { value: 'D' }, { x: '410', y: '110', width: '40', height: '24' }),
+    connector('source-across', 'layer', 'source-c', 'source-e', 'Entre groupes'),
+    group('source-outer', 'layer', { x: '120', y: '80', width: '270', height: '110' }),
+    group('source-inner', 'source-outer', { x: '-10', y: '30', width: '126', height: '70' }),
+    vertex('source-b', { parent: 'source-inner', value: 'B', style: 'ellipse;' }, { x: '72', y: '40', width: '40', height: '24' }),
+    connector('source-inside', 'source-inner', 'source-a', 'source-b', 'Intérieur'),
+    vertex('source-c', { parent: 'source-outer', value: 'C' }, { x: '220', y: '10', width: '40', height: '24' }),
+    connector('source-outside', 'layer', 'source-a', 'source-d', 'Sortant'),
+    cell({ id: 'source-layer-two', parent: '0' }),
+    group('source-other', 'source-layer-two', { x: '480', y: '100' }),
+    vertex('source-e', { parent: 'source-other', value: 'E' }, { x: '12', y: '6', width: '40', height: '24' }),
+    vertex('source-f', { parent: 'source-other', value: 'F' }, { x: '64', y: '6', width: '40', height: '24' }),
+  );
+  const scene = await readDrawioPages(project, 2_000, signal());
+  const items = scene.objects.map(boardObjectInput);
+  assert.equal(items.length, 10);
+  const [frame] = items;
+  const find = value => items.find(object => object.text === value);
+  const [a, b, c, d, e, f] = ['A', 'B', 'C', 'D', 'E', 'F'].map(find);
+  assert.deepEqual([a.x - d.x, a.y - d.y], [-288, 6]);
+  assert.deepEqual([b.x - a.x, b.y - a.y], [60, 34]);
+  assert.deepEqual([c.x - a.x, c.y - a.y], [218, -26]);
+  assert.ok(d.layer < a.layer && a.layer < b.layer && b.layer < c.layer && c.layer < e.layer);
+  assert.ok(a.groupId && a.groupId === b.groupId && a.groupId === c.groupId);
+  assert.ok(e.groupId && e.groupId === f.groupId && e.groupId !== a.groupId);
+  assert.equal(d.groupId, undefined);
+  assert.equal(b.type, 'ellipse');
+  assert.equal(frame.type, 'frame');
+  assert.ok(items.slice(1).every(object => object.frameParentId === frame.id));
+  const [inside, outside, across] = ['Intérieur', 'Sortant', 'Entre groupes'].map(find);
+  assert.deepEqual([inside.fromId, inside.toId, inside.groupId], [a.id, b.id, a.groupId]);
+  assert.deepEqual([outside.fromId, outside.toId, outside.groupId], [a.id, d.id, undefined]);
+  assert.deepEqual([across.fromId, across.toId, across.groupId], [c.id, e.id, undefined]);
+  assert.ok(d.layer < across.layer && across.layer < a.layer);
+  const lookup = new Map(items.map(item => [item.id, item]));
+  const before = connectionGeometry(outside, lookup);
+  lookup.set(a.id, { ...a, x: a.x + 14 });
+  const after = connectionGeometry(outside, lookup);
+  assert.notDeepEqual(after.start, before.start);
+  assert.doesNotMatch(JSON.stringify(items), /source-/u);
+});
+
+test('unsupported nesting, hidden shapes, missing targets and active styles fail the whole page', () => {
   for (const [page, error] of [
-    [model(vertex('group', { style: 'group;' }), vertex('child', { parent: 'group' })), /formes imbriquées/u],
-    [model(vertex('container'), vertex('child', { parent: 'container' })), /formes imbriquées/u],
+    [model(vertex('container'), vertex('child', { parent: 'container' })), /couche ou un groupe/u],
     [model(vertex('special', { style: 'shape=mxgraph.circuit.source' })), /forme Draw.io n’est pas prise en charge/u],
     [model(vertex('hidden', { visible: 'false' })), /couches masquées/u],
     [model(vertex('hidden', { style: 'textOpacity=0.0;' })), /libellés masqués/u],
@@ -77,6 +125,41 @@ test('unsupported groups, nested or hidden shapes, missing targets and active st
     [model(vertex('before'), cell({ id: 'edge', edge: '1', parent: 'layer', source: 'before', target: 'inconnue' })), /attaché à deux formes/u],
     [model(...Array.from({ length: 200 }, (_, index) => vertex('element-' + index))), /199 objets/u],
   ]) assert.throws(() => projectDrawioPage(page, 'Page'), error);
+});
+
+test('Draw.io rejects invalid group ownership, geometry and unsupported group styles', () => {
+  for (const [page, error] of [
+    [model(group('a', 'b'), group('b', 'a')), /contient un cycle/u],
+    [model(group('a', 'ghost')), /couche ou un groupe/u],
+    [model(group('group'), vertex('other'), connector('attached-to-group', 'layer', 'group', 'other')), /attaché à deux formes/u],
+    [model(group('group'), vertex('inside', { parent: 'group' }), vertex('outside'), connector('crossing', 'group', 'inside', 'outside')),
+      /même groupe extérieur/u],
+    [model(group('group', 'layer', { relative: '1' })), /géométrie.*sans transformation/u],
+    [model(group('group', 'layer', {}, { value: 'Groupe annoté' })), /sans libellé/u],
+    [model(group('group', 'layer', {}, { style: 'group;rotation=10;' })), /style supplémentaire/u],
+    [model(group('group', 'layer', {}, { style: 'group;transparentBounds=1;' })), /style supplémentaire/u],
+    [model(group('group', 'layer', {}, { style: 'group;image=valeur-synthétique;' })), /contenus actifs/u],
+    [model(group('group', 'layer', {}, { collapsed: '1' })), /groupes repliés/u],
+    [model(group('group', 'layer', { x: '99999' }), vertex('child', { parent: 'group' }, { x: '2' })), /coordonnée cumulée/u],
+    [model(group('root', 'layer', { y: '-80000' }), group('child', 'root', { y: '-21000' })), /coordonnée cumulée/u],
+  ]) assert.throws(() => projectDrawioPage(page, 'Page'), error);
+});
+
+test('Draw.io keeps the graphics-cell limit and bounds nested groups before traversal', () => {
+  function nested(count) {
+    return model(...Array.from({ length: count }, (_value, index) => group(`g${index}`, index ? `g${index - 1}` : 'layer')),
+      vertex('leaf', { parent: `g${count - 1}` }, { x: '1', y: '3' }));
+  }
+  const [leaf] = projectDrawioPage(nested(8), 'Page').objects;
+  assert.deepEqual([leaf.x, leaf.y], [161, 323]);
+  assert.ok(leaf.groupId);
+  assert.throws(() => projectDrawioPage(nested(9), 'Page'), /8 niveaux de groupes imbriqués/u);
+
+  function groupedLeaves(count) {
+    return model(group('group'), ...Array.from({ length: count }, (_value, index) => vertex(`shape${index}`, { parent: 'group' })));
+  }
+  assert.equal(projectDrawioPage(groupedLeaves(198), 'Page').objects.length, 198);
+  assert.throws(() => projectDrawioPage(groupedLeaves(199), 'Page'), /199 objets/u);
 });
 
 test('Draw.io safety checks declarations and the strict XML vocabulary before DOM parsing', () => {

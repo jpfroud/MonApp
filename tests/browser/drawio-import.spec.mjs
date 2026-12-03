@@ -17,6 +17,38 @@ const fixture = '<mxfile host="preuve-drawio-original">'
     '<mxCell id="id-rect-source" parent="1" vertex="1" value="Note décompressée ☀" style="text;html=1;">'
       + '<mxGeometry x="12" y="340" width="200" height="100" as="geometry"/></mxCell>')))).toString('base64') + '</diagram></mxfile>';
 
+const groupedFixture = xmlPage(`
+  <mxCell id="outer" style="group" vertex="1" connectable="0" parent="1">
+    <mxGeometry x="120" y="80" width="270" height="110" as="geometry"/>
+  </mxCell>
+  <mxCell id="inner" style="group" vertex="1" connectable="0" parent="outer">
+    <mxGeometry x="-10" y="30" width="126" height="70" as="geometry"/>
+  </mxCell>
+  <mxCell id="a" value="Forme A" vertex="1" parent="inner">
+    <mxGeometry x="12" y="6" width="40" height="24" as="geometry"/>
+  </mxCell>
+  <mxCell id="b" value="Forme B" style="ellipse;" vertex="1" parent="inner">
+    <mxGeometry x="72" y="40" width="40" height="24" as="geometry"/>
+  </mxCell>
+  <mxCell id="inside" value="Lien interne" edge="1" parent="inner" source="a" target="b">
+    <mxGeometry relative="1" as="geometry"/>
+  </mxCell>
+  <mxCell id="c" value="Forme C" vertex="1" parent="outer">
+    <mxGeometry x="220" y="10" width="40" height="24" as="geometry"/>
+  </mxCell>
+  <mxCell id="simple" style="group" vertex="1" connectable="0" parent="1">
+    <mxGeometry x="400" y="100" width="130" height="55" as="geometry"/>
+  </mxCell>
+  <mxCell id="d" value="Forme D" vertex="1" parent="simple">
+    <mxGeometry x="10" y="10" width="40" height="24" as="geometry"/>
+  </mxCell>
+  <mxCell id="e" value="Forme E" vertex="1" parent="simple">
+    <mxGeometry x="65" y="20" width="40" height="24" as="geometry"/>
+  </mxCell>
+  <mxCell id="across" value="Lien entre groupes" edge="1" parent="1" source="a" target="d">
+    <mxGeometry relative="1" as="geometry"/>
+  </mxCell>`);
+
 async function json(response, status = 200) {
   expect(response.status()).toBe(status);
   return response.json();
@@ -101,5 +133,105 @@ test('Draw.io previews ordered pages, creates one private board, and keeps text 
     expect(svg).toContain('&lt;mon-texte&gt;');
     expect(svg).not.toContain('<mon-texte>');
     expect(requestPaths).toHaveLength(0);
+  } finally { await unrelated.close(); }
+});
+
+test('Draw.io imports groups with native movement, ungrouping and links across groups', async ({ page, browser, baseURL }) => {
+  const unrelated = await browser.newContext({ baseURL });
+  try {
+    const reader = await unrelated.newPage();
+    await Promise.all([registerByApi(page, 'Camille Dessin'), registerByApi(reader, 'Compte sans accès')]);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 1280, height: 844 });
+    await page.goto('/');
+
+    const imports = [];
+    page.on('request', request => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/boards/import') imports.push(request);
+    });
+    const importButton = 'Importer un dessin Draw.io';
+    await button(page, importButton).click();
+    const dialog = page.getByRole('dialog', { name: importButton, exact: true });
+    const file = dialog.getByLabel('Fichier Draw.io', { exact: true });
+    const create = button(dialog, 'Créer le tableau');
+    const cycle = xmlPage(`
+      <mxCell id="left" style="group" vertex="1" parent="right"><mxGeometry width="60" height="24" as="geometry"/></mxCell>
+      <mxCell id="right" style="group" vertex="1" parent="left"><mxGeometry width="60" height="24" as="geometry"/></mxCell>`);
+    await file.setInputFiles({ name: 'cycle.drawio', mimeType: 'application/vnd.jgraph.mxfile', buffer: Buffer.from(cycle) });
+    await expect(dialog.getByRole('alert')).toBeVisible();
+    await expect(create).toBeDisabled();
+    expect(imports).toHaveLength(0);
+
+    await file.setInputFiles({ name: 'groupes.drawio', mimeType: 'application/vnd.jgraph.mxfile', buffer: Buffer.from(groupedFixture) });
+    const preview = dialog.getByRole('img', { name: 'Aperçu du dessin Draw.io', exact: true });
+    await expect(preview).toBeVisible();
+    await expect.poll(() => preview.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
+    expect(imports).toHaveLength(0);
+    const [created] = await Promise.all([page.waitForResponse(item => item.request().method() === 'POST'
+      && new URL(item.url()).pathname === '/api/boards/import'), create.click()]);
+    const { board } = await json(created, 201);
+    expect(imports).toHaveLength(1);
+    expect(board).toMatchObject({ name: 'groupes', role: 'owner' });
+    expect(board.organizationId).toBeUndefined();
+    const path = `/api/boards/${board.id}`;
+    expect((await reader.request.get(path)).status()).toBe(404);
+
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    await page.reload();
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    const objects = async () => (await json(await page.request.get(path))).objects;
+    const initial = await objects();
+    const find = value => initial.find(object => object.text === value);
+    const [a, b, c, d, e] = ['Forme A', 'Forme B', 'Forme C', 'Forme D', 'Forme E'].map(find);
+    const inside = find('Lien interne');
+    const across = find('Lien entre groupes');
+    expect(initial).toHaveLength(8);
+    expect(a.groupId).toEqual(expect.any(String));
+    expect([b.groupId, c.groupId, inside.groupId]).toEqual([a.groupId, a.groupId, a.groupId]);
+    expect(d.groupId).toEqual(e.groupId);
+    expect(d.groupId).toEqual(expect.any(String));
+    expect(d.groupId).not.toEqual(a.groupId);
+    expect([a.x - d.x, a.y - d.y, b.x - a.x, b.y - a.y]).toEqual([-288, 6, 60, 34]);
+    expect(inside).toMatchObject({ type: 'connector', fromId: a.id, toId: b.id });
+    expect(across).toMatchObject({ type: 'connector', fromId: a.id, toId: d.id });
+    expect(across.groupId).toBeUndefined();
+
+    const plan = page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+    const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+    const selectA = async () => {
+      if (!(await plan.isVisible())) await button(page, 'Plan du tableau').click();
+      await plan.getByRole('button', { name: /^Forme A/u }).click();
+      await expect(properties.getByRole('heading', { name: 'Propriétés', exact: true })).toBeFocused();
+    };
+    await selectA();
+    const canvas = page.getByTestId('board-canvas');
+    const bounds = await canvas.boundingBox();
+    await canvas.click({ position: { x: Math.floor(bounds.width / 2), y: Math.floor(bounds.height / 2) } });
+    await expect(properties.getByText('4 objets', { exact: true })).toBeVisible();
+    const firstGroup = [a, b, c, inside];
+    const firstGroupIds = firstGroup.map(object => object.id);
+    const positions = async () => {
+      const current = await objects();
+      return [...firstGroup, d, e].map(object => current.find(item => item.id === object.id).x);
+    };
+    await canvas.press('ArrowRight');
+    await expect.poll(positions).toEqual([...firstGroup.map(object => object.x + 1), d.x, e.x]);
+    await button(properties, 'Dissocier').click();
+    await expect.poll(async () => (await objects()).filter(object => firstGroupIds.includes(object.id)).map(object => object.groupId))
+      .toEqual([null, null, null, null]);
+
+    await selectA();
+    const position = properties.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
+    await position.fill(String(a.x + 24));
+    await position.blur();
+    const finalPositions = [a.x + 24, b.x + 1, c.x + 1, inside.x + 1, d.x, e.x];
+    await expect.poll(positions).toEqual(finalPositions);
+    await page.reload();
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    expect(await positions()).toEqual(finalPositions);
+    const final = await objects();
+    expect(final.find(object => object.id === inside.id)).toMatchObject({ fromId: a.id, toId: b.id, groupId: null });
+    expect(final.find(object => object.id === across.id)).toMatchObject({ fromId: a.id, toId: d.id });
+    expect(final.find(object => object.id === d.id).groupId).toBe(d.groupId);
   } finally { await unrelated.close(); }
 });

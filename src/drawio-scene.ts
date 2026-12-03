@@ -6,7 +6,9 @@ type NativeBox = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;
 type DrawioPage = { title: string; objects: BoardObject[]; bounds: NativeBox; approximated: number };
 type DrawioShape = 'ellipse' | 'rectangle' | 'rounded-rectangle' | 'diamond' | 'text';
 type Style = ReadonlyMap<string, string>;
+type DrawioCell = { key: string; element: Element; vertex: boolean; named: string; style: Style; group?: Point };
 const coordinateLimit = 100_000;
+const groupDepthLimit = 8;
 const labelLimit = 1_024;
 const padding = 48;
 const pageGap = 96;
@@ -48,7 +50,7 @@ function readStyle(value = '') {
     if (!token.trim()) continue;
     const equals = token.indexOf('=');
     if (equals < 0) {
-      if (named || (!shapes.has(token.trim()) && !['defaultVertex', 'defaultEdge'].includes(token.trim()))) {
+      if (named || (!shapes.has(token.trim()) && !['defaultVertex', 'defaultEdge', 'group'].includes(token.trim()))) {
         fail('Une forme, un groupe ou un style nommé Draw.io n’est pas pris en charge.');
       }
       named = token.trim();
@@ -118,6 +120,29 @@ function geometry(element: Element, required: boolean) {
   return node;
 }
 
+function readGroup(element: Element, vertex: boolean, style: Style): Point {
+  if (!vertex || style.size || element.getAttribute('value')?.trim()) {
+    fail('Un groupe Draw.io doit être ordinaire, sans libellé ni style supplémentaire.');
+  }
+  const position = geometry(element, true)!;
+  const relative = position.getAttribute('relative');
+  if ((relative !== null && relative !== '0') || position.children.length
+    || readNumber(position.getAttribute('width'), coordinateLimit) <= 0
+    || readNumber(position.getAttribute('height'), coordinateLimit) <= 0) {
+    fail('La géométrie d’un groupe Draw.io doit être absolue et sans transformation.');
+  }
+  return { x: readNumber(position.getAttribute('x'), coordinateLimit, 0), y: readNumber(position.getAttribute('y'), coordinateLimit, 0) };
+}
+
+function translatedPoint(point: Point, offset: Point): Point {
+  const x = point.x + offset.x;
+  const y = point.y + offset.y;
+  if (Math.abs(x) > coordinateLimit || Math.abs(y) > coordinateLimit) {
+    fail('Une coordonnée cumulée Draw.io dépasse la limite.');
+  }
+  return { x, y };
+}
+
 function readVertex(id: string, element: Element, layer: number, named: string, style: Style): BoardObject {
   const shapeName = style.get('shape') || (named && named !== 'defaultVertex' ? named : 'rectangle');
   let shape = shapes.get(shapeName);
@@ -143,13 +168,16 @@ function arrow(value: string | undefined, fallback: 'none' | 'arrow') {
 
 function center(node: NativeBox): Point { return { x: node.x + node.w / 2, y: node.y + node.h / 2 }; }
 
-function readConnector(id: string, element: Element, layer: number, named: string, style: Style, nodes: ReadonlyMap<string, BoardObject>) {
+function readConnector(id: string, element: Element, layer: number, named: string, style: Style, nodes: ReadonlyMap<string, BoardObject>, groupId?: string) {
   if ((named && named !== 'defaultEdge') || style.has('shape') && style.get('shape') !== 'connector') {
     fail('Un type de connecteur Draw.io n’est pas pris en charge.');
   }
   const from = nodes.get(readId(element.getAttribute('source')));
   const to = nodes.get(readId(element.getAttribute('target')));
   if (!from || !to) fail('Un connecteur Draw.io doit être attaché à deux formes prises en charge sur sa page.');
+  if (groupId && (from.groupId !== groupId || to.groupId !== groupId)) {
+    fail('Un connecteur placé dans un groupe Draw.io doit relier deux formes du même groupe extérieur.');
+  }
   const position = geometry(element, false);
   const start = center(from);
   const end = center(to);
@@ -167,7 +195,7 @@ function readConnector(id: string, element: Element, layer: number, named: strin
     points: [start, end].map(point => ({ x: point.x - x, y: point.y - y })), lineAnchors: 'outline', lineRoute,
     linePattern: style.get('dashed') === '1' ? 'dashed' : 'solid',
     lineStartArrow: arrow(style.get('startArrow'), 'none'), lineEndArrow: arrow(style.get('endArrow'), 'arrow'),
-    ...(text !== undefined && { text }),
+    ...(text !== undefined && { text }), ...(groupId && { groupId }),
   };
   return { object, approximated };
 }
@@ -199,35 +227,60 @@ export function projectDrawioPage(model: Element, title: string, id = () => cryp
   }
   const rootIds = [...cells].filter(([, element]) => !element.hasAttribute('parent')).map(([key]) => key);
   if (rootIds.length !== 1) fail('Les couches d’une page Draw.io sont invalides.');
-  const layerIds = new Map<string, number>();
+  const layerIds = new Set<string>();
   for (const [key, element] of cells) {
     if (key !== rootIds[0] && element.getAttribute('parent') !== rootIds[0]) continue;
     if (element.children.length || element.getAttribute('vertex') === '1' || element.getAttribute('edge') === '1') {
       fail('Les couches d’une page Draw.io sont invalides.');
     }
-    if (key !== rootIds[0]) layerIds.set(key, layerIds.size);
+    if (key !== rootIds[0]) layerIds.add(key);
   }
   if (!layerIds.size) fail('Une page Draw.io ne contient pas de couche.');
   const entries = [...cells].filter(([key]) => key !== rootIds[0] && !layerIds.has(key));
   if (entries.length > drawioImportLimits.pageObjects) fail('Une page Draw.io accepte au plus 199 objets.');
-  for (const [, element] of entries) {
-    if (!layerIds.has(element.getAttribute('parent') ?? '')) fail('Les groupes et formes imbriquées Draw.io ne sont pas pris en charge.');
-  }
-  const ordered = entries.sort(([, a], [, b]) => layerIds.get(a.getAttribute('parent')!)! - layerIds.get(b.getAttribute('parent')!)!);
-  const nodes = new Map<string, BoardObject>();
-  const connectors: { id: string; element: Element; layer: number; named: string; style: Style }[] = [];
-  for (const [index, [key, element]] of ordered.entries()) {
+  const groups = new Set<string>();
+  const byParent = new Map<string, DrawioCell[]>();
+  for (const [key, element] of entries) {
     const vertex = element.getAttribute('vertex') === '1';
     const edge = element.getAttribute('edge') === '1';
     if (vertex === edge) fail('Une cellule Draw.io ne correspond pas à une forme ou à un connecteur pris en charge.');
     const { named, style } = readStyle(element.getAttribute('style') ?? '');
-    const layer = index + 1;
-    if (vertex) nodes.set(key, readVertex(id(), element, layer, named, style));
-    else connectors.push({ id: id(), element, layer, named, style });
+    const group = named === 'group' ? readGroup(element, vertex, style) : undefined;
+    if (group) groups.add(key);
+    const parent = element.getAttribute('parent') ?? '';
+    let siblings = byParent.get(parent);
+    if (!siblings) byParent.set(parent, siblings = []);
+    siblings.push({ key, element, vertex, named, style, group });
   }
+  for (const parent of byParent.keys()) {
+    if (!layerIds.has(parent) && !groups.has(parent)) fail('Une cellule Draw.io doit avoir une couche ou un groupe pris en charge comme parent.');
+  }
+
+  const nodes = new Map<string, BoardObject>();
+  const connectors: { id: string; element: Element; layer: number; named: string; style: Style; groupId?: string }[] = [];
+  let visited = 0;
+  let layer = 0;
+  function visit(parent: string, offset: Point, depth: number, groupId?: string) {
+    for (const { key, element, vertex, named, style, group } of byParent.get(parent) ?? []) {
+      visited++;
+      if (group) {
+        if (depth === groupDepthLimit) fail(`Un dessin Draw.io accepte au plus ${groupDepthLimit} niveaux de groupes imbriqués.`);
+        visit(key, translatedPoint(group, offset), depth + 1, groupId ?? id());
+        continue;
+      }
+      layer++;
+      if (vertex) {
+        const node = readVertex(id(), element, layer, named, style);
+        nodes.set(key, groupId ? { ...node, ...translatedPoint(node, offset), groupId } : node);
+      } else connectors.push({ id: id(), element, layer, named, style, groupId });
+    }
+  }
+  for (const layerId of layerIds) visit(layerId, { x: 0, y: 0 }, 0);
+  if (visited !== entries.length) fail('La hiérarchie des groupes Draw.io contient un cycle.');
+
   let approximated = 0;
-  const objects = [...nodes.values(), ...connectors.map(({ id: edgeId, element, layer, named, style }) => {
-    const result = readConnector(edgeId, element, layer, named, style, nodes);
+  const objects = [...nodes.values(), ...connectors.map(({ id: edgeId, element, layer, named, style, groupId }) => {
+    const result = readConnector(edgeId, element, layer, named, style, nodes, groupId);
     if (result.approximated) approximated++;
     return result.object;
   })];
