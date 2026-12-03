@@ -1,5 +1,7 @@
 # Déployer MonApp sur OpenShift
 
+Pour tester la préversion privée du tableau sur un poste dédié, suivre le [guide de recette Canevif sur OpenShift Local](apercu-local.md).
+
 Le [modèle JSON](monapp-template.json) crée un Deployment, un PVC, un Service interne et une Route. La commande `oc process --local` accepte ce format. [Syntaxe de `oc process`](https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/cli_tools/openshift-cli-oc#oc-process)
 
 ## Paramètres du projet
