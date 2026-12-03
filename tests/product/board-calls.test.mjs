@@ -172,6 +172,161 @@ function scopeFor(fixture, client, requestIndex = 0) {
   return { roomName: fixture.requests[requestIndex].handle.roomName, mediaIdentity, accountId, sessionId };
 }
 
+function withdrawalClock(t) {
+  const start = 10_000;
+  let time = start;
+  t.mock.method(performance, 'now', () => time);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  return { start, advance(milliseconds) { time += milliseconds; t.mock.timers.tick(milliseconds); },
+    advanceBeforeTimers(milliseconds) { time += milliseconds; } };
+}
+
+async function participantWithdrawalFixture(t, relay, options) {
+  const f = withRelay({ createRoom: () => true, ...relay }, undefined, options);
+  t.after(() => f.api.close());
+  const room = f.room();
+  const host = f.client(room, 'host', 'editor');
+  const guest = f.client(room, 'guest');
+  const listener = f.client(room, 'listener');
+  const candidate = f.client(room, 'candidate');
+  f.sendInput(host, { type: 'call-start' });
+  await afterRelayCallbacks();
+  f.sendInput(guest, { type: 'call-join' });
+  f.sendInput(listener, { type: 'call-join' });
+  const { callId } = last(host, 'call-group-roster');
+  return { ...f, room, host, guest, listener, candidate, callId };
+}
+
+test('individual media withdrawal gates new admissions until the exact participant is confirmed absent', async t => {
+  const removed = Promise.withResolvers();
+  const targets = [];
+  const stops = [];
+  const f = await participantWithdrawalFixture(t, { verifyRelayStopped(target) { stops.push(target); return false; } }, {
+    confirmGroupCutoff(target) { targets.push(target); return removed.promise; },
+  });
+  const withdrawing = scopeFor(f, f.guest);
+  const listener = scopeFor(f, f.listener);
+  f.sendInput(f.guest, { type: 'call-leave', callId: f.callId });
+  assert.equal(f.api.resolveGroupAdmission(withdrawing), null);
+  f.sendInput(f.candidate, { type: 'call-join' });
+  assert.equal(last(f.candidate, 'call-error')?.code, 'call_unavailable');
+  assert.equal(f.api.resolveGroupAdmission(listener), f.admissions.get(f.listener));
+  await afterRelayCallbacks();
+  assert.deepEqual(targets, [{ boardId: f.room.boardId, generation: f.callId, mediaIdentity: withdrawing.mediaIdentity }]);
+
+  removed.resolve(true);
+  await afterRelayCallbacks();
+  f.sendInput(f.guest, { type: 'call-join' });
+  assert.notEqual(scopeFor(f, f.guest).mediaIdentity, withdrawing.mediaIdentity);
+  assert.equal(f.api.resolveGroupAdmission(withdrawing), null);
+  assert.equal(f.api.resolveGroupAdmission(listener), f.admissions.get(f.listener));
+  assert.equal(stops.length, 0);
+});
+
+test('individual media withdrawal failure escalates the whole generation and requires the exact relay stop', async t => {
+  const clock = withdrawalClock(t);
+  const stopped = Promise.withResolvers();
+  const stops = [];
+  const f = await participantWithdrawalFixture(t, {
+    verifyRelayStopped(target, deadline) { stops.push({ target, deadline }); return stopped.promise; },
+  }, { confirmGroupCutoff() { return Promise.reject(new Error('Synthetic control failure')); } });
+  const hostScope = scopeFor(f, f.host);
+  const listenerScope = scopeFor(f, f.listener);
+  f.guest.access = null;
+  f.api.revalidate(f.guest);
+  await afterRelayCallbacks();
+  assert.deepEqual(stops, [{ target: { relayInstanceId: f.requests[0].handle.relayInstanceId, roomName: hostScope.roomName }, deadline: clock.start + 5_000 }]);
+  assert.equal(last(f.host, 'call-ended')?.callId, f.callId);
+  assert.equal(last(f.listener, 'call-ended')?.callId, f.callId);
+  assert.equal(f.api.resolveGroupAdmission(hostScope), null);
+  assert.equal(f.api.resolveGroupAdmission(listenerScope), null);
+  f.sendInput(f.host, { type: 'call-start' });
+  assert.equal(last(f.host, 'call-error')?.code, 'call_unavailable');
+  const transition = f.api.beginPrivateTransition(f.room.boardId);
+  assert.equal(f.api.commitPrivateTransition(transition, () => true), false);
+
+  stopped.resolve(true);
+  assert.equal(await transition.ready, true);
+  assert.equal(f.api.commitPrivateTransition(transition, () => true), true);
+});
+
+for (const lateProof of [false, true]) test(lateProof
+  ? 'individual media withdrawal at the reserve boundary ignores a late proof even before the timer runs'
+  : 'individual media withdrawal still pending at the reserve boundary starts the supervisor', async t => {
+  const clock = withdrawalClock(t);
+  const removed = Promise.withResolvers();
+  const stopped = Promise.withResolvers();
+  const stops = [];
+  const f = await participantWithdrawalFixture(t, {
+    verifyRelayStopped(target, deadline) { stops.push({ target, deadline, time: performance.now() }); return stopped.promise; },
+  }, { confirmGroupCutoff: () => removed.promise });
+  const { roomName, relayInstanceId } = f.requests[0].handle;
+  f.sendInput(f.guest, { type: 'call-leave', callId: f.callId });
+  await afterRelayCallbacks();
+  if (lateProof) {
+    clock.advanceBeforeTimers(1_500);
+    removed.resolve(true);
+  } else {
+    clock.advance(1_499);
+    assert.deepEqual(stops, []);
+    clock.advance(1);
+  }
+  await afterRelayCallbacks();
+  assert.deepEqual(stops, [{ target: { roomName, relayInstanceId }, deadline: clock.start + 5_000, time: clock.start + 1_500 }]);
+  const transition = f.api.beginPrivateTransition(f.room.boardId);
+  assert.equal(f.api.commitPrivateTransition(transition, () => true), false);
+  stopped.resolve(true);
+  assert.equal(await transition.ready, true);
+  assert.equal(f.api.abortPrivateTransition(transition), true);
+});
+
+test('individual media withdrawal, screen transition and private round preserve the oldest shutdown deadline', async t => {
+  const clock = withdrawalClock(t);
+  const deleteRoom = Promise.withResolvers();
+  const stopped = Promise.withResolvers();
+  const removals = [];
+  const stops = [];
+  const f = await groupScreenFixture({ confirmGroupCutoff(target) {
+    const pending = Promise.withResolvers();
+    removals.push({ target, ...pending });
+    return pending.promise;
+  }, relay: { deleteRoom: () => deleteRoom.promise,
+    verifyRelayStopped(target, deadline) { stops.push({ target, deadline, time: performance.now() }); return stopped.promise; } } });
+  t.after(() => f.api.close());
+  const ordinaryGuest = f.client(f.room, 'ordinary');
+  f.sendInput(ordinaryGuest, { type: 'call-join' });
+  f.api.detach(ordinaryGuest);
+  await afterRelayCallbacks();
+  clock.advance(400);
+  f.command(f.guest, randomUUID(), true);
+  await afterRelayCallbacks();
+  clock.advance(400);
+  f.api.detach(f.guest);
+  await afterRelayCallbacks();
+  const transition = f.api.beginPrivateTransition(f.room.boardId);
+  await afterRelayCallbacks();
+  clock.advance(699);
+  await afterRelayCallbacks();
+  assert.deepEqual(stops, []);
+  clock.advance(1);
+  await afterRelayCallbacks();
+  const { relayInstanceId, roomName } = f.requests[0].handle;
+  assert.deepEqual(stops, [{ target: { relayInstanceId, roomName }, deadline: clock.start + 5_000, time: clock.start + 1_500 }]);
+
+  f.updates[0].finish(true);
+  for (const removal of removals) removal.resolve(true);
+  deleteRoom.resolve('deleted');
+  await afterRelayCallbacks();
+  assert.equal(f.api.commitPrivateTransition(transition, () => true), false);
+  clock.advance(3_500);
+  assert.equal(await transition.ready, false);
+  stopped.resolve(true);
+  await afterRelayCallbacks();
+  assert.equal(f.api.abortPrivateTransition(transition), true);
+  f.sendInput(f.host, { type: 'call-start' });
+  assert.equal(last(f.host, 'call-error')?.code, 'call_unavailable');
+});
+
 async function groupScreenFixture(options = {}) {
   const transports = new Map();
   const updates = [];

@@ -19,6 +19,8 @@ Entrées [spécification](spec.md), [plan](plan.md), [contrat](contracts/transpo
 - [ ] T006 [US2] Dans `server/board-calls.mjs` et dans le chemin de tour privé de `server/index.mjs` et `server/live.mjs`, intégrer la [transition de tour privé](data-model.md). Acquérir le verrou du tableau avant la coupure, tenir l’interdiction d’entrée jusqu’au commit ou à l’abandon et revalider la demande avant l’écriture. FR-004 et SC-002.
 - [ ] T007 [US2] Dans l’adaptateur média décrit par [le contrat](contracts/transport.md), capturer l’ancienne salle et l’ancienne identité avant retrait. Gérer les créations tardives, les confirmations dépassées et les réponses `404` pendant une création. Borner la perte de contrôle par le superviseur du bac. FR-003, FR-004 et FR-007.
 - [ ] T008 [US2] Dans les suites d’appel de `tests/product/` et `tests/browser/`, couvrir le jeton et le retrait tardifs, l’ouverture concurrente pendant le verrou, le retour d’une ancienne transition, la création tardive, la perte d’accès et la perte partielle de contrôle du SFU. Distinguer le résultat du serveur des mesures de réception. SC-002.
+  - [x] Vérifier en Node le retrait individuel normal, l’escalade sur échec ou RPC suspendue, la preuve exacte et la conservation de la plus proche échéance lorsque le tour privé ou le partage d’écran se croise avec un retrait.
+  - [ ] Mesurer séparément la coupure chez les récepteurs dans le bac intégré. Avant raccord opérateur, borner la réconciliation explicite et vérifier que son expiration maintient la garde.
 
 ## Phase 4 — Média et qualification (US3, P1)
 

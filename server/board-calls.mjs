@@ -176,15 +176,16 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
     return Promise.resolve().then(() => confirmGroupCutoff(target)).then(result => result === true, () => false);
   }
 
-  function supervisedRoomCutoff(handle, deadline) {
-    if (typeof groupRelay.verifyStop !== 'function') return groupRelay.cutoff(handle);
+  function supervisedRoomCutoff(handle, cutoff) {
+    const deadline = cutoff.stopDeadline;
+    const canSupervise = typeof groupRelay.verifyStop === 'function';
+    const reserveAt = deadline - relayStopLeadMs;
     const ready = Promise.withResolvers();
     let settled = false;
     let ordinaryFailed = false;
-    let stopStarted = false;
     let stopFailed = false;
     const deadlineTimer = setTimeout(() => finish(false), Math.max(0, deadline - performance.now()));
-    const fallbackTimer = setTimeout(stop, Math.max(0, deadline - performance.now() - relayStopLeadMs));
+    const fallbackTimer = canSupervise ? setTimeout(stop, Math.max(0, reserveAt - performance.now())) : undefined;
 
     function finish(confirmed) {
       if (settled) return;
@@ -195,8 +196,8 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
     }
 
     function stop() {
-      if (settled || stopStarted) return;
-      stopStarted = true;
+      if (settled || cutoff.stopStarted) return;
+      cutoff.stopStarted = true;
       void Promise.resolve().then(() => groupRelay.verifyStop(handle, deadline)).then(result => result === true, () => false).then(confirmed => {
         if (confirmed) finish(true);
         else {
@@ -206,17 +207,22 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
       });
     }
 
-    void Promise.resolve().then(() => groupRelay.cutoff(handle)).then(result => result === true, () => false).then(confirmed => {
-      if (confirmed) {
-        // Once the dedicated relay may be stopping, only its exact shutdown proof can release the generation.
-        if (!stopStarted) finish(true);
-      }
-      else {
-        ordinaryFailed = true;
-        if (stopFailed) finish(false);
-        else stop();
-      }
-    });
+    if (canSupervise && (cutoff.forceStop || performance.now() >= reserveAt)) {
+      ordinaryFailed = true;
+      stop();
+    } else {
+      void Promise.resolve().then(() => groupRelay.cutoff(handle)).then(result => result === true, () => false).then(confirmed => {
+        if (confirmed) {
+          // Once the relay may be stopping, only its exact shutdown proof can release the generation.
+          if (!cutoff.stopStarted && (!canSupervise || performance.now() < reserveAt)) finish(true);
+          else if (!cutoff.stopStarted) stop();
+        } else {
+          ordinaryFailed = true;
+          if (!canSupervise || stopFailed) finish(false);
+          else stop();
+        }
+      });
+    }
     return ready.promise;
   }
 
@@ -224,7 +230,7 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
     if (!call.relayReservation) return requestCutoff({ boardId: call.key, generation: call.id });
     return call.relayReservation.then(handle => {
       cutoff.relayHandle = handle;
-      return handle === null || supervisedRoomCutoff(handle, cutoff.stopDeadline);
+      return handle === null || supervisedRoomCutoff(handle, cutoff);
     });
   }
 
@@ -249,18 +255,26 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
     const cutoff = generationCutoffs.get(target?.boardId);
     if (closed || !cutoff?.relayHandle || cutoff.generation !== target.generation) return Promise.resolve(false);
     if (cutoff.attempt) return cutoff.attempt.reconciliation ? cutoff.attempt.ready : Promise.resolve(false);
-    const operation = Promise.resolve().then(() => groupRelay.reconcile(cutoff.relayHandle));
+    const operation = Promise.resolve().then(() => cutoff.stopStarted
+      ? groupRelay.verifyStop(cutoff.relayHandle) : groupRelay.reconcile(cutoff.relayHandle));
     return trackGenerationCutoff(cutoff, operation, true);
   }
 
-  function end(call) {
+  function end(call, forceStop = false) {
     if (!current(call)) return;
     clearTimeout(call.screen?.timer);
     if (call.admissions) {
       call.admissions.close();
       if (call.relayReservation || confirmGroupCutoff) {
-        const stopDeadline = call.screen && call.screen.phase !== 'sharing' ? call.screen.stopDeadline : performance.now() + groupCutoffDeadlineMs;
-        const cutoff = { boardId: call.key, generation: call.id, room: call.room, relayHandle: null, attempt: null, stopDeadline };
+        let stopDeadline = performance.now() + groupCutoffDeadlineMs;
+        if (call.screen && call.screen.phase !== 'sharing') stopDeadline = Math.min(stopDeadline, call.screen.stopDeadline);
+        for (const withdrawal of call.withdrawals?.values() ?? []) {
+          clearTimeout(withdrawal.timer);
+          stopDeadline = Math.min(stopDeadline, withdrawal.stopDeadline);
+        }
+        call.withdrawals?.clear();
+        const cutoff = { boardId: call.key, generation: call.id, room: call.room, relayHandle: null, attempt: null,
+          stopDeadline, forceStop, stopStarted: false };
         generationCutoffs.set(call.key, cutoff);
         trackGenerationCutoff(cutoff, cutoffGeneration(call, cutoff));
       }
@@ -279,30 +293,48 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
     publishStatus(call.room);
   }
 
+  function superviseParticipantWithdrawal(call, admission, withdrawal, screen) {
+    const isCurrent = () => current(call) && call.withdrawals.get(admission) === withdrawal;
+    const fallback = () => { if (isCurrent()) end(call, true); };
+    const remaining = withdrawal.reserveAt - performance.now();
+    if (!confirmGroupCutoff || remaining <= 0) return fallback();
+    withdrawal.timer = setTimeout(fallback, remaining).unref();
+    const target = Object.freeze({ boardId: call.key, generation: call.id, mediaIdentity: admission.mediaIdentity });
+    void requestCutoff(target).then(confirmed => {
+      if (!isCurrent()) return;
+      if (!confirmed || performance.now() >= withdrawal.reserveAt || !call.admissions.confirmRemoval(admission)) return fallback();
+      clearTimeout(withdrawal.timer);
+      call.withdrawals.delete(admission);
+      if (screen && call.screen === screen) finishScreenReservation(call, screen);
+    });
+  }
+
   function remove(call, peer) {
     if (!current(call) || call.peers.get(peer.accountId) !== peer) return;
     if (peer === call.host) return end(call);
+    const decisionAt = performance.now();
     const { admission } = peer;
     const fenced = call.admissions?.fence(admission);
     const withdrawingScreen = call.screen?.peer === peer ? call.screen : null;
+    let stopDeadline = decisionAt + groupCutoffDeadlineMs;
     if (withdrawingScreen) {
+      if (withdrawingScreen.phase !== 'sharing') stopDeadline = Math.min(stopDeadline, withdrawingScreen.stopDeadline);
+      clearTimeout(withdrawingScreen.timer);
       withdrawingScreen.phase = 'withdrawing';
-      boundScreenTransition(call, withdrawingScreen);
+      withdrawingScreen.stopDeadline = stopDeadline;
     }
+    const withdrawal = fenced && call.withdrawals ? { stopDeadline, reserveAt: stopDeadline - relayStopLeadMs, timer: null } : null;
+    if (withdrawal) call.withdrawals.set(admission, withdrawal);
     call.peers.delete(peer.accountId);
     if (!call.admissions) peer.rate.lastUsed = now();
     if (call.screenPeerId === peer.peerId) call.screenPeerId = null;
     if (fenced) {
       notifyAdmissionClosed(admission);
       if (current(call)) {
-        if (confirmGroupCutoff) {
-          requestCutoff({ boardId: call.key, generation: call.id, mediaIdentity: admission.mediaIdentity })
-            .then(confirmed => {
-              if (confirmed) call.admissions.confirmRemoval(admission);
-              if (!withdrawingScreen || !current(call) || call.screen !== withdrawingScreen) return;
-              if (confirmed && performance.now() < withdrawingScreen.deadline) finishScreenReservation(call, withdrawingScreen);
-              else end(call);
-            });
+        if (withdrawal) superviseParticipantWithdrawal(call, admission, withdrawal, withdrawingScreen);
+        else if (confirmGroupCutoff) {
+          void requestCutoff({ boardId: call.key, generation: call.id, mediaIdentity: admission.mediaIdentity })
+            .then(confirmed => { if (confirmed && current(call)) call.admissions.confirmRemoval(admission); });
         } else if (!call.relayReservation) call.admissions.confirmRemoval(admission);
       }
     }
@@ -575,6 +607,7 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
       if (existing) return error(client, 'call_account_joined');
       if (starts) return error(client, 'call_active');
       if (call.admissions) {
+        if (call.withdrawals?.size) return error(client, 'call_unavailable');
         if (addGroupPeer(call, client, time)) roster(call);
         return;
       }
@@ -590,6 +623,7 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
     if (createGroupAdmissions) {
       call.admissions = createGroupAdmissions(callId);
       call.pendingRelay = Boolean(groupRelay);
+      if (groupRelay) call.withdrawals = new Map();
       call.host = addGroupPeer(call, client, time);
       if (!call.host) return;
     } else {
