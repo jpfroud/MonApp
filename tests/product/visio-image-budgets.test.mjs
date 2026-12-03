@@ -189,3 +189,65 @@ for (const [label, firstComponentQuantizers] of [['changed', [2]], ['changed and
     assert.throws(() => inspectVisioJpeg(bytes, 12 * 1024 ** 2, () => {}), /image JPEG.*invalide/u);
   });
 }
+
+test('Visio serializes native conversions across readers and drops a cancelled queued draw', { timeout: 2000 }, async context => {
+  const encoded = 'data:image/png;base64,AA==';
+  const image = Object.getOwnPropertyDescriptor(globalThis, 'Image');
+  const document = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const attempts = [];
+  const decodes = [];
+  const controllers = [new AbortController(), new AbortController(), new AbortController()];
+  const bytes = visioJpegFixture({ progressive: true });
+  let active = 0;
+  let peak = 0;
+
+  globalThis.Image = class {
+    naturalWidth = 24;
+    naturalHeight = 18;
+
+    async decode() {
+      const completion = Promise.withResolvers();
+      decodes.push(completion);
+      peak = Math.max(peak, ++active);
+      try { await completion.promise; }
+      finally { active--; }
+    }
+  };
+  globalThis.document = {
+    createElement: () => ({ getContext: () => ({ drawImage() {} }), toDataURL: () => encoded }),
+  };
+  context.after(async () => {
+    for (const controller of controllers) controller.abort();
+    for (const decode of decodes) decode.resolve();
+    await Promise.allSettled(attempts);
+    if (image) Object.defineProperty(globalThis, 'Image', image);
+    else delete globalThis.Image;
+    if (document) Object.defineProperty(globalThis, 'document', document);
+    else delete globalThis.document;
+  });
+
+  function read(controller) {
+    const reader = visioImageReader({ read: () => bytes }, controller.signal, 14 * 1024 ** 2);
+    const attempt = reader('one.jpg', 4, 3, 'image/jpeg');
+    attempts.push(attempt);
+    return attempt;
+  }
+
+  const first = read(controllers[0]);
+  assert.equal(decodes.length, 1);
+  controllers[0].abort();
+  const superseded = read(controllers[1]);
+  const latest = read(controllers[2]);
+  assert.equal(decodes.length, 1, 'only the first native conversion has acquired the slot');
+
+  controllers[1].abort();
+  await assert.rejects(superseded, { name: 'AbortError' });
+  assert.equal(active, 1, 'cancelling readers leaves the original native conversion in progress');
+
+  decodes[0].reject(new Error('Native decode failed after cancellation'));
+  await assert.rejects(first, { name: 'AbortError' });
+  assert.equal(decodes.length, 2, 'the latest reader acquires the slot after the failed conversion finishes');
+  decodes[1].resolve();
+  assert.equal(await latest, encoded);
+  assert.equal(peak, 1);
+});

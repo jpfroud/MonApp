@@ -109,6 +109,42 @@ async function validatePngPixels(bytes: Uint8Array, bitmap: Png, signal: AbortSi
   }
 }
 
+let convertingVisioImage = false;
+const waitingVisioImages = new Set<() => void>();
+
+async function convertBitmap(bytes: Uint8Array, bitmap: Bitmap, signal: AbortSignal) {
+  signal.throwIfAborted();
+  if (convertingVisioImage) {
+    await new Promise<void>((resolve, reject) => {
+      const takeSlot = () => {
+        signal.removeEventListener('abort', cancel);
+        resolve();
+      };
+      const cancel = () => {
+        waitingVisioImages.delete(takeSlot);
+        reject(signal.reason);
+      };
+      waitingVisioImages.add(takeSlot);
+      signal.addEventListener('abort', cancel, { once: true });
+    });
+  }
+  convertingVisioImage = true;
+  try {
+    signal.throwIfAborted();
+    if (bitmap.mime === 'image/png') await validatePngPixels(bytes, bitmap, signal);
+    signal.throwIfAborted();
+    const file = new File([Uint8Array.from(bytes)], bitmap.mime === 'image/png' ? 'visio.png' : 'visio.jpg', { type: bitmap.mime });
+    return (await imageFromFile(file)).url;
+  } finally {
+    // Keep the slot occupied during handoff, even if the next reader has already been cancelled.
+    const next = waitingVisioImages.values().next().value;
+    if (next) {
+      waitingVisioImages.delete(next);
+      next();
+    } else convertingVisioImage = false;
+  }
+}
+
 export function visioImageReader(pkg: OfficePackage, signal: AbortSignal, sceneLimit: number) {
   const images = new Map<string, Bitmap | null>();
   let pixels = 0;
@@ -141,12 +177,8 @@ export function visioImageReader(pkg: OfficePackage, signal: AbortSignal, sceneL
       pixels += bitmap.width * bitmap.height;
       if (pixels > drawingPixelLimit) throw new Error('Les images dépassent la limite de pixels du dessin Visio.');
       bytes ??= read(path, mime);
-      signal.throwIfAborted();
       try {
-        if (bitmap.mime === 'image/png') await validatePngPixels(bytes, bitmap, signal);
-        signal.throwIfAborted();
-        const file = new File([Uint8Array.from(bytes)], mime === 'image/png' ? 'visio.png' : 'visio.jpg', { type: mime });
-        bitmap.url = (await imageFromFile(file)).url;
+        bitmap.url = await convertBitmap(bytes, bitmap, signal);
       } catch {
         signal.throwIfAborted();
         invalidImage(mime);

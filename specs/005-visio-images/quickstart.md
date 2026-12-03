@@ -19,3 +19,5 @@ pnpm exec playwright test tests/browser/visio-import.spec.mjs tests/browser/boar
 Conserver les rapports par moteur. La recette repose sur des fichiers synthétiques du dépôt.
 
 - **Progressif.** Vérifier les sorties couleur orientées, le rendu monochrome et l’aperçu du lot avec un JPEG progressif légitime et un JPEG dont le dernier scan est incohérent. Conserver séparément le contrôle structurel avec un marqueur de fin présent, la troncature et le budget. Suivre la [mesure de mémoire native](plan.md#incrément-progressif) en plage isolée avant intégration.
+
+- **Conversions concurrentes.** Garder la première promesse de conversion en suspens, fermer l’individuel et ouvrir le lot pour un second dessin. Vérifier la préparation en attente, puis un seul aperçu après libération et aucune écriture. Le témoin Node contrôle aussi l’annulation du candidat en file et le transfert après échec. La recette de mesure rejoue le remplacement sur le même build, avec le pic de mémoire privée attribuable et les intervalles des deux promesses.

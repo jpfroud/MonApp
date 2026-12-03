@@ -61,6 +61,75 @@ async function pixels(page, images) {
   })), images);
 }
 
+test('Visio keeps one conversion active when switching from an individual import to a batch', async ({ page }) => {
+  await registerByApi(page, 'Noémie Visio');
+  await page.addInitScript(() => {
+    const jpegUrls = new Set();
+    let releaseFirst;
+    const first = new Promise(resolve => { releaseFirst = resolve; });
+    const probe = { entered: 0, active: 0, peak: 0, filesRead: [], releaseFirst };
+    window.visioConversionProbe = probe;
+    const readFile = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = async function (...args) {
+      const buffer = await Reflect.apply(readFile, this, args);
+      probe.filesRead.push(this.name);
+      return buffer;
+    };
+    const objectUrl = URL.createObjectURL;
+    URL.createObjectURL = function (blob) {
+      const url = Reflect.apply(objectUrl, this, [blob]);
+      if (blob?.type === 'image/jpeg') jpegUrls.add(url);
+      return url;
+    };
+    const decode = HTMLImageElement.prototype.decode;
+    HTMLImageElement.prototype.decode = async function (...args) {
+      if (!jpegUrls.has(this.src)) return Reflect.apply(decode, this, args);
+      const waiting = ++probe.entered === 1;
+      probe.peak = Math.max(probe.peak, ++probe.active);
+      try {
+        const result = await Reflect.apply(decode, this, args);
+        if (waiting) await first;
+        return result;
+      } finally { probe.active--; }
+    };
+  });
+  await page.goto('/');
+  const writes = [];
+  page.on('request', request => {
+    if (request.method() === 'POST' && ['/api/boards/import', importPath].includes(new URL(request.url()).pathname)) writes.push(request);
+  });
+  const file = (name, progressive) => ({ name, mimeType: 'application/vnd.ms-visio.drawing',
+    buffer: Buffer.from(visioFixture({ embeddedJpeg: { bytes: visioJpegFixture({ progressive }) } })) });
+  await choice(page, 'Importer un dessin').click();
+  const individual = page.getByRole('dialog', { name: 'Importer un dessin Visio', exact: true });
+  const batch = page.getByRole('dialog', { name: title, exact: true });
+  try {
+    await individual.getByLabel('Fichier Visio', { exact: true }).setInputFiles(file('individuel.vsdx', true));
+    await page.waitForFunction(() => window.visioConversionProbe.entered === 1);
+    await choice(individual, 'Annuler').click();
+    await expect(individual).toHaveCount(0);
+    await choice(page, title).click();
+    await batch.getByLabel('Fichiers PDF, Visio et Mermaid', { exact: true }).setInputFiles(file('lot.vsdx', false));
+    const row = batch.getByRole('listitem').filter({ hasText: 'lot.vsdx' });
+    await expect(row.getByRole('status')).toHaveText('Préparation du fichier…');
+    await page.waitForFunction(() => window.visioConversionProbe.filesRead.includes('lot.vsdx'));
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    expect(await page.evaluate(() => window.visioConversionProbe.entered)).toBe(1);
+    await expect(choice(batch, 'Importer les tableaux')).toBeDisabled();
+
+    await page.evaluate(() => window.visioConversionProbe.releaseFirst());
+    await expect(row.getByRole('img')).toBeVisible();
+    await expect(choice(batch, 'Importer les tableaux')).toBeEnabled();
+    expect(await page.evaluate(() => {
+      const { entered, active, peak } = window.visioConversionProbe;
+      return { entered, active, peak };
+    })).toEqual({ entered: 2, active: 0, peak: 1 });
+    expect(writes).toEqual([]);
+  } finally {
+    await page.evaluate(() => window.visioConversionProbe.releaseFirst());
+  }
+});
+
 test('an authenticated PDF and Visio batch lands in one selected space and recovers its lost receipt', async ({ page, browser, baseURL }) => {
   test.setTimeout(100_000);
   const readerContext = await browser.newContext({ baseURL });
