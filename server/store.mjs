@@ -3,7 +3,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setImmediate as yieldImportTurn } from 'node:timers/promises';
-import { atomicLifecycleMessageLimit, boardObjectInput, detachVideoAttachment, hasCardDates, hasCardFields, invalid, isFormattingUpdate, operationInput, RequestError, signature, stripCardAssignee,
+import { atomicLifecycleMessageLimit, boardObjectInput, detachVideoAttachment, hasCardDates, hasCardFields, invalid, isFormattingUpdate, operationInput, RequestError, signature, stripCardAssignee, validatePrototypeControl,
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLineStyleTarget } from './validation.mjs';
 import { createVisitorLinks } from './visitor-links.mjs';
 import { connectedShapePair, isConnectedShapeSource } from './connected-shape.mjs';
@@ -887,6 +887,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (requireUnlocked) validateGroupedFormattingTarget(object, operation.patch);
         const comparesText = operation.expectedText !== undefined;
         const textPatch = Object.hasOwn(operation.patch, 'text');
+        const editsPrototypeControl = object.prototypeControl !== undefined && (textPatch || Object.hasOwn(operation.patch, 'shape'));
         const documentTextPatch = object.type === 'document' && textPatch;
         const chartTextPatch = object.type === 'chart' && textPatch;
         const tableTextPatch = object.type === 'table' && textPatch;
@@ -899,7 +900,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (chartTextPatch && !comparesText) throw invalid('Indiquez les données actuelles du graphique pour le modifier.');
         if (tableTextPatch && !comparesText) throw invalid('Indiquez les cellules actuelles du tableau pour les modifier.');
         if (object.locked && (requireUnlocked || cardPatch || tagPatch || imageAltPatch || lineStylePatch || comparesText || operation.expectedFrameLayout
-          || assignsFrame || linksPrototype || Object.hasOwn(operation.patch, 'linkUrl'))) {
+          || assignsFrame || linksPrototype || editsPrototypeControl || Object.hasOwn(operation.patch, 'linkUrl'))) {
           throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
         }
         checkFrameLayout(object, operation.expectedFrameLayout);
@@ -960,6 +961,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (assignment === undefined || Object.keys(storedPatch).length) {
           const next = { ...object, ...storedPatch };
           if (hasCardDates(storedPatch)) validateCardDateRange(next);
+          if (editsPrototypeControl || linksPrototype) validatePrototypeControl(next);
           statement.updateObject.run(JSON.stringify(next), boardId, operation.objectId);
           if (object.text !== next.text || object.tags !== next.tags || (object.cardDescription ?? null) !== (next.cardDescription ?? null)
             || (object.imageAlt ?? null) !== (next.imageAlt ?? null)) {

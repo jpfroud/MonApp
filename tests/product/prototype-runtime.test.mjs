@@ -161,3 +161,64 @@ test('portable copies keep prototype links and a deleted target is inert until r
   assert.deepEqual((await f.snapshot(board)).objects, [plainSource]);
   assert.deepEqual((await f.snapshot(duplicated.data.board)).objects, state.objects);
 });
+
+test('restored interactive checkboxes keep the full validation and lock on subsequent edits', { timeout: 15_000 }, async t => {
+  const f = await fixture(t, ['Laurence']);
+  const [reader] = f.members;
+  const source = frame('Accueil');
+  const target = frame('Confirmation');
+  const control = { ...box('Activer les notifications'), x: 120, y: 42, frameParentId: source.id,
+    shape: 'rounded-rectangle', prototypeControl: 'checkbox' };
+  const board = await f.importObjects([source, target]);
+  assert.equal((await f.share(board, reader, 'viewer')).status, 200);
+  const [writer, viewer] = await Promise.all([f.open(board), f.open(board, reader)]);
+  const edit = patch => operation({ kind: 'update', objectId: control.id, patch });
+  assert.equal((await submit(viewer, operation({ kind: 'create', object: control }))).code, 'forbidden');
+  await commit(writer, operation({ kind: 'create', object: control }));
+  const deleted = await commit(writer, operation({ kind: 'delete', objectId: control.id }));
+  assert.equal((await f.restore(board, deleted.revision, writer.draftScope)).status, 200);
+
+  async function checkFullShape(currentBoard, owner) {
+    const restored = await f.snapshot(currentBoard);
+    const restoredControl = restored.objects.find(object => object.id === control.id);
+    assert.equal(restoredControl?.prototypeControl, 'checkbox');
+    for (const patch of [{ text: ' ' }, { shape: 'triangle' }, { prototypeControl: null }, { checked: true }]) {
+      assert.equal((await submit(owner, edit(patch))).code, 'invalid_request');
+    }
+    assert.equal((await submit(owner, link(control, null, target.id))).code, 'invalid_request');
+    const afterRejected = await f.snapshot(currentBoard);
+    assert.equal(afterRejected.revision, restored.revision);
+    assert.deepEqual(afterRejected.objects, restored.objects);
+    const text = restoredControl.text === 'Me prévenir' ? 'Choisir les notifications' : 'Me prévenir';
+    await commit(owner, edit({ text }));
+    await commit(owner, edit({ locked: true }));
+    assert.equal((await submit(owner, edit({ text: 'Texte sous verrou' }))).code, 'object_locked');
+    await commit(owner, edit({ locked: false }));
+    assert.equal((await f.snapshot(currentBoard)).objects.find(object => object.id === control.id).text, text);
+  }
+
+  await checkFullShape(board, writer);
+  assert.equal((await submit(viewer, edit({ text: 'Changement sans droit' }))).code, 'forbidden');
+  const saved = await f.call(f.owner, `${boardPath(board.id)}/versions`, 'POST', { name: 'Avec case à cocher' });
+  assert.equal(saved.status, 201);
+  const copy = await f.call(f.owner, `${boardPath(board.id)}/versions/${saved.data.version.id}`, 'POST');
+  assert.equal(copy.status, 201);
+  await checkFullShape(copy.data.board, await f.open(copy.data.board));
+
+  const db = new DatabaseSync(f.database.path);
+  try {
+    const boards = () => db.prepare('SELECT count(*) AS total FROM boards').get().total;
+    const before = boards();
+    const rejected = await f.importBoard([source, target, { ...control, prototypeTargetId: target.id }]);
+    assert.equal(rejected.status, 400);
+    assert.equal(boards(), before);
+    // Archive copies validate their serialized objects before opening a destination board.
+    const stored = db.prepare('SELECT snapshot FROM board_versions WHERE id = ?').get(saved.data.version.id);
+    const badSnapshot = JSON.parse(stored.snapshot).map(object => object.id === control.id
+      ? { ...object, shape: 'diamond' } : object);
+    db.prepare('UPDATE board_versions SET snapshot = ? WHERE id = ?').run(JSON.stringify(badSnapshot), saved.data.version.id);
+    const rejectedCopy = await f.call(f.owner, `${boardPath(board.id)}/versions/${saved.data.version.id}`, 'POST');
+    assert.equal(rejectedCopy.status, 400);
+    assert.equal(boards(), before);
+  } finally { db.close(); }
+});

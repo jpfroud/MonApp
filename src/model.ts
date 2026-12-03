@@ -133,6 +133,7 @@ export interface BoardObject extends CardFields, CardDetails {
   mindMapParentId?: string | null;
   frameParentId?: string | null;
   prototypeTargetId?: string | null;
+  prototypeControl?: 'checkbox';
 }
 
 type SyncedPortableType = 'sticky' | 'text' | 'rect' | 'ellipse' | 'document' | 'chart' | 'code' | 'table';
@@ -198,7 +199,7 @@ export interface DiagramMoveGuard { frameId: string; observedRevision: number; x
 
 export type BoardOperation =
   | { id: string; kind: 'create'; object: BoardObject }
-  | { id: string; kind: 'update'; objectId: string; patch: Partial<Omit<BoardObject, 'id' | 'type' | 'mindMapParentId' | 'attachmentId' | 'cardMirrorOf'>>
+  | { id: string; kind: 'update'; objectId: string; patch: Partial<Omit<BoardObject, 'id' | 'type' | 'mindMapParentId' | 'attachmentId' | 'cardMirrorOf' | 'prototypeControl'>>
       & { tableFields?: TableFieldLayout; tableRowLayout?: TableRowLayout | null };
       expectedText?: string | null; expectedDocumentRevision?: number; expectedImageAlt?: string | null; expectedTags?: string[]; expectedCardDates?: CardDates; expectedCardDetails?: CardDetails;
       expectedFrameLayout?: { x: number; y: number; parentId: string | null }; expectedDiagramMove?: DiagramMoveGuard; expectedPrototypeTargetId?: string | null; expectedTableFields?: TableFieldState }

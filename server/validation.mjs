@@ -115,6 +115,7 @@ export function operationInput(input) {
       if (Object.hasOwn(fields, 'mindMapParentId')) throw invalid('Le parent d’un nœud de carte mentale ne peut pas être modifié.');
       if (Object.hasOwn(fields, 'cardDependency')) throw invalid('Une dépendance est définie à la création du connecteur.');
       if (Object.hasOwn(fields, 'attachmentId')) throw invalid('La référence vidéo est définie à la création de l’objet.');
+      if (Object.hasOwn(fields, 'prototypeControl')) throw invalid('Le contrôle du prototype est défini à la création de l’objet.');
       if (comparesText && !Object.hasOwn(fields, 'text')) throw invalid('Le texte attendu doit accompagner une modification de texte.');
       if (comparesImageAlt !== Object.hasOwn(fields, 'imageAlt')) throw invalid('Indiquez le texte alternatif actuel et sa nouvelle valeur.');
       if (comparesTags !== Object.hasOwn(fields, 'tags')) throw invalid('Indiquez les étiquettes actuelles et la nouvelle liste pour les modifier.');
@@ -196,6 +197,7 @@ export function boardObjectInput(input) {
   }
   if (fields.frameParentId !== null && fields.frameParentId === id) throw invalid('Un objet ne peut pas être son propre cadre parent.');
   const validated = validateObjectFields(fields);
+  validatePrototypeControl({ type, ...validated });
   if (Object.hasOwn(validated, 'cardDependency')) validateCardDependencyShape({ type, ...validated });
   if (Object.hasOwn(validated, 'cardMirrorOf')) validateCardMirrorShape({ id, type, ...validated });
   if (type === 'card') validateCardDateRange(validated);
@@ -210,6 +212,27 @@ export function boardObjectInput(input) {
     w: dimension(fields.w),
     h: dimension(fields.h),
   };
+}
+
+export function normalizePrototypeLabel(text) {
+  return typeof text === 'string'
+    ? text.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, ' ').replace(/\s+/gu, ' ').trim()
+    : '';
+}
+
+export function prototypeCheckboxLabel(object) {
+  if (object.prototypeControl !== 'checkbox' || object.type !== 'rect' || object.prototypeTargetId != null
+    || object.mindMapParentId != null || (object.shape !== undefined && object.shape !== 'rectangle' && object.shape !== 'rounded-rectangle')) {
+    return null;
+  }
+  const label = normalizePrototypeLabel(object.text);
+  return label && Array.from(label).length <= 120 ? label : null;
+}
+
+export function validatePrototypeControl(object) {
+  if (Object.hasOwn(object, 'prototypeControl') && prototypeCheckboxLabel(object) === null) {
+    throw invalid('Une case interactive doit être un rectangle avec un libellé de 1 à 120 caractères et sans écran cible.');
+  }
 }
 
 export function validateDocumentText(text) {
@@ -561,6 +584,10 @@ const fieldValidators = new Map([
   ['mindMapParentId', (value) => value === null ? null : identifier(value)],
   ['frameParentId', (value) => value === null ? null : identifier(value)],
   ['prototypeTargetId', (value) => value === null ? null : identifier(value)],
+  ['prototypeControl', (value) => {
+    if (value !== 'checkbox') throw invalid('Contrôle de prototype inconnu.');
+    return value;
+  }],
   ['cardStatus', (value) => taskOption(value, cardStatuses, 'Statut de carte inconnu.')],
   ['cardPriority', (value) => taskOption(value, cardPriorities, 'Priorité de carte inconnue.')],
   ['cardStartDate', cardStartDate],

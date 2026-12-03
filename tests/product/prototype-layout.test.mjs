@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { boardObjectInput, operationInput } from '../../server/validation.mjs';
 import { copyObjects, detachExternalLinks, readSelection } from '../../src/clipboard.ts';
 import { prototypeFrames, prototypeHotspots } from '../../src/prototype-layout.ts';
 
@@ -7,6 +8,26 @@ const first = { id: 'accueil', type: 'frame', x: 0, y: 0, w: 200, h: 100, text: 
 const nested = { id: 'detail', type: 'frame', x: 30, y: 10, w: 100, h: 50, frameParentId: first.id, text: 'Détail' };
 const last = { ...first, id: 'destination', x: 400, text: 'Destination' };
 const hotspot = { id: 'action', type: 'rect', x: 40, y: 20, w: 20, h: 10, prototypeTargetId: last.id, text: 'Continuer' };
+
+test('a checkbox marker accepts only a labelled native rectangle without a prototype destination', () => {
+  const checkbox = { id: 'checkbox', type: 'rect', x: 40, y: 20, w: 120, h: 30,
+    text: 'Activer <les notifications>', prototypeControl: 'checkbox' };
+  assert.deepEqual(boardObjectInput(checkbox), checkbox);
+  assert.deepEqual(boardObjectInput({ ...checkbox, shape: 'rectangle', prototypeTargetId: null }),
+    { ...checkbox, shape: 'rectangle', prototypeTargetId: null });
+  assert.equal(boardObjectInput({ ...checkbox, shape: 'rounded-rectangle', text: 'é'.repeat(120) }).prototypeControl, 'checkbox');
+  for (const patch of [
+    { prototypeControl: 'radio' }, { prototypeControl: null }, { prototypeControl: { kind: 'checkbox' } },
+    { type: 'frame' }, { type: 'ellipse' }, { shape: 'diamond' }, { text: '' }, { text: ' \u202e ' },
+    { text: 'é'.repeat(121) }, { prototypeTargetId: last.id }, { mindMapParentId: first.id },
+  ]) {
+    assert.throws(() => boardObjectInput({ ...checkbox, ...patch }), { code: 'invalid_request' });
+  }
+  assert.throws(() => boardObjectInput({ ...checkbox, checked: true }), { code: 'invalid_request' });
+  assert.throws(() => operationInput({ id: 'edit', kind: 'update', objectId: checkbox.id,
+    patch: { prototypeControl: 'checkbox' } }), { code: 'invalid_request' });
+  assert.deepEqual(boardObjectInput(hotspot), hotspot);
+});
 
 test('prototype lists renderable screens in board order, including nested screens', () => {
   const empty = { ...first, id: 'empty', h: 0 };
