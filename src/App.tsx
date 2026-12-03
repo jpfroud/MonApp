@@ -93,8 +93,9 @@ import { atomicLifecycleMessageLimit, atomicUpdateMessageLimit, detachVideoAttac
 import { facilitatorLockV1, facilitatorLockV2, isFacilitatorLockTarget } from '../server/facilitator-lock-contract.mjs';
 import { canBePrototypeHotspot } from '../server/prototype-targets.mjs';
 import { maximumClusterNotes } from '../server/note-cluster-layout.mjs';
-import type { BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, BoardOperation, BoardReaction, BoardStatus, BoardSummary, BoardVersion, BoardView, CameraCommand, Comment, InboxNotification, InboxPage, LineArrow, LinePattern, LineRoute, Member, Point, Presence, ReactionKind, Role, ScenePositionChanges, ServerMessage, ShapeKind, SharedPresentation, SharedPresentationOffer, Snapshot, Tool, User } from './model';
+import type { BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, BoardOperation, BoardReaction, BoardStatus, BoardSummary, BoardVersion, BoardView, CameraCommand, Comment, InboxNotification, InboxPage, LineArrow, LinePattern, LineRoute, Member, Point, Presence, PrototypeCanvasLink, ReactionKind, Role, ScenePositionChanges, ServerMessage, ShapeKind, SharedPresentation, SharedPresentationOffer, Snapshot, Tool, User } from './model';
 
+type PrototypeLinkSession = PrototypeCanvasLink & { connection: WebSocket; draftScope: string; role: Role };
 type CanvasModule = typeof import('./Canvas');
 type DiagramSession = { frameId: string; connection: WebSocket; role: Role; draftScope?: string; view: BoardView };
 const loadTimeline = () => import('./BoardTimeline');
@@ -2226,6 +2227,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const canvasArea = useRef<HTMLDivElement>(null);
   const [diagramSession, setDiagramSession] = useState<DiagramSession | null>(null);
   const activeDiagram = useRef<DiagramSession | null>(null);
+  const [prototypeLink, setPrototypeLink] = useState<PrototypeLinkSession | null>(null);
+  const activePrototypeLink = useRef<PrototypeLinkSession | null>(null);
   const lastDiagramProjection = useRef<DiagramFrameProjection | null>(null);
   const diagramEntry = useRef<HTMLButtonElement>(null);
   const restoreDiagramFocus = useRef<'entry' | 'surface' | null>(null);
@@ -5998,7 +6001,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     enqueueOperations(operations, true, { accept: () => setNotice(operations.length === 1 ? 'Texte remplacé.' : `Texte remplacé dans ${operations.length} objets.`) });
   }
 
-  function diagramConnection() {
+  function boardCanvasConnection() {
     const connection = socket.current;
     const access = replication.current;
     const proof = organizationProofDeadline.current;
@@ -6007,9 +6010,75 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       || access.renewingSession || access.role !== board.role
       || (proof && (proof.monotonic <= performance.now() || proof.wall <= Date.now()))
       || presentationOpen || diagramPresentation.current.shared || sharedPresentation || presentationOffer || breakoutSession?.lockNavigation || cursorChatPrivate.current
-      || coverPicking || boardCallOpen || recordingOpen || dialog) return null;
+      || coverPicking || dialog) return null;
     return connection;
   }
+
+  function diagramConnection() {
+    return boardCallOpen || recordingOpen ? null : boardCanvasConnection();
+  }
+
+  function prototypeEditingConnection() {
+    return canEdit && sync.writeAllowed && sync.draftScope && !privateRoundActive && !activeDiagram.current
+      && showBoardPanel && panel === 'properties' ? boardCanvasConnection() : null;
+  }
+
+  const canLinkPrototypeOnCanvas = Boolean(prototypeEditingConnection()
+    && selected && !selectedSyncedCopy && canBePrototypeHotspot(selected)
+    && !selected.locked && sync.objects.get(selected.id) === selected && !sync.pendingByObject.has(selected.id)
+    && presentationFrames.some(frame => sync.objects.get(frame.id) === frame && !sync.pendingByObject.has(frame.id)));
+
+  function startPrototypeLink() {
+    const connection = prototypeEditingConnection();
+    const draftScope = sync.draftScope;
+    if (!canLinkPrototypeOnCanvas || !connection || !draftScope || !selected || activePrototypeLink.current) return;
+    const frames = new Map<string, BoardObject>();
+    for (const frame of canvasObjects) {
+      if (frame.type === 'frame' && frame.w > 0 && frame.h > 0
+        && sync.objects.get(frame.id) === frame && !sync.pendingByObject.has(frame.id)) frames.set(frame.id, frame);
+    }
+    const session = { source: selected, frames, connection, draftScope, role: board.role };
+    activePrototypeLink.current = session;
+    setPrototypeLink(session);
+    setNotice(current => current === prototypeLinkChangedNotice ? '' : current);
+    setTool('select');
+    focusBoardSurface();
+  }
+
+  const prototypeLinkChangedNotice = 'Le contrôle ou l’écran a changé. Relancez la liaison.';
+
+  function prototypeLinkSourceChanged(session: PrototypeLinkSession) {
+    return sync.objects.get(session.source.id) !== session.source || sync.pendingByObject.has(session.source.id);
+  }
+
+  function prototypeLinkIsCurrent(session: PrototypeLinkSession) {
+    return activePrototypeLink.current === session && selected === session.source && tool === 'select'
+      && !prototypeLinkSourceChanged(session) && sync.draftScope === session.draftScope
+      && prototypeEditingConnection() === session.connection && board.role === session.role;
+  }
+
+  function finishPrototypeLink(link: PrototypeCanvasLink, result?: BoardObject | 'changed') {
+    const session = activePrototypeLink.current;
+    if (!session || session !== link) return;
+    const current = prototypeLinkIsCurrent(session);
+    activePrototypeLink.current = null;
+    setPrototypeLink(null);
+    if (!result) return;
+    if (result === 'changed' || !current || sync.objects.get(result.id) !== result || session.frames.get(result.id) !== result
+      || sync.pendingByObject.has(result.id)) {
+      setNotice(prototypeLinkChangedNotice);
+      return;
+    }
+    if (result.id !== session.source.prototypeTargetId && !updateObject({ prototypeTargetId: result.id })) {
+      setNotice('La liaison est indisponible pendant la synchronisation.');
+    }
+  }
+
+  useLayoutEffect(() => {
+    if (prototypeLink && !prototypeLinkIsCurrent(prototypeLink)) {
+      finishPrototypeLink(prototypeLink, prototypeLinkSourceChanged(prototypeLink) ? 'changed' : undefined);
+    }
+  });
 
   function openDiagram(frameId: string) {
     const connection = diagramConnection();
@@ -6200,6 +6269,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       <div className="canvas-area" ref={canvasArea} data-dark={'ink' in boardBackgrounds[background]} data-projection-veiled={projectionVeiled || undefined}>
         <Canvas objects={canvasObjects} layoutObjects={canvasObjects === objects ? undefined : objects}
           positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={syncedCopies} linkedCopyIds={linkedCopyIds} selectedIds={presenting ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} peers={peers} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} color={color} brushPresets={brushPresets} assistedDrawing={assistedDrawing} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={addMindMapBranch} onSelection={onSelection} onToolChange={setTool} onOperation={enqueueCanvasOperation} onOperations={enqueueAtomic} onEraseStrokes={eraseStrokes} onDeleteSelection={removeSelected} onImageRequest={chooseLocalImage}
+          prototypeLink={prototypeLink ?? undefined} onPrototypeLinkFinish={finishPrototypeLink}
           onCodeRequest={presenting ? undefined : openTextFormat} onDocumentRequest={presenting ? undefined : openTextFormat}
           onChartRequest={presenting ? undefined : openTextFormat} onVideoRequest={presenting ? undefined : openVideo} onInteractionError={setNotice}
           onPresence={presenting ? ignorePresence : handlePresence} onViewCenter={rememberViewCenter} onManualNavigate={resumeNavigation} onZoomChange={displayZoom} cameraCommand={cameraCommand} navigationFrame={navigationFrame}
@@ -6442,7 +6512,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           frameParent={selected && presentationFrames.length > 0 ? <FrameParentControl key={selected.id} object={selected} objects={objects} frames={presentationFrames}
             editable={canEdit && !selected.locked} update={frameParentId => updateObject({ frameParentId })}/> : null}
           prototypeTarget={selected && !selectedSyncedCopy && canBePrototypeHotspot(selected) && (presentationFrames.length > 0 || selected.prototypeTargetId) ? <PrototypeTargetControl
-            object={selected} frames={presentationFrames} editable={canEdit && !selected.locked} update={prototypeTargetId => updateObject({ prototypeTargetId })}/> : null}
+            object={selected} frames={presentationFrames} editable={canEdit && !selected.locked}
+            update={prototypeTargetId => updateObject({ prototypeTargetId })}
+            startCanvasLink={canLinkPrototypeOnCanvas ? startPrototypeLink : undefined}
+            cancelCanvasLink={prototypeLink ? () => finishPrototypeLink(prototypeLink) : undefined}/> : null}
           arrangement={arrangementSelection.length ? <>
             <ArrangementControls selection={arrangementSelection} pending={arrangementPending} run={executeArrangement}/>
             {canClusterNotes && <button type="button" className="button button-secondary" aria-haspopup="dialog"
@@ -7168,19 +7241,27 @@ function FrameParentControl({ object, objects, frames, editable, update }: {
   </fieldset>;
 }
 
-function PrototypeTargetControl({ object, frames, editable, update }: {
+function PrototypeTargetControl({ object, frames, editable, update, startCanvasLink, cancelCanvasLink }: {
   object: BoardObject; frames: BoardObject[]; editable: boolean; update: (frameId: string | null) => boolean;
+  startCanvasLink?: () => void; cancelCanvasLink?: () => void;
 }) {
   if (!editable && !object.prototypeTargetId) return null;
   const value = object.prototypeTargetId ?? '';
   const target = value ? frames.find(frame => frame.id === value) : undefined;
   return <fieldset className="frame-parent-control">
     <legend>Interaction du prototype</legend>
-    {editable ? <select aria-label="Écran cible du prototype" value={value} onChange={event => update(event.currentTarget.value || null)}>
+    {editable ? <select aria-label="Écran cible du prototype" value={value} onChange={event => {
+      cancelCanvasLink?.();
+      update(event.currentTarget.value || null);
+    }}>
       <option value="">Aucun écran lié</option>
       {value && !target && <option value={value} disabled>Écran retiré</option>}
       {frames.map((frame, index) => <option key={frame.id} value={frame.id}>{frameChoiceLabel(frame, index)}</option>)}
     </select> : <span>{target ? frameChoiceLabel(target, frames.indexOf(target)) : 'Écran retiré'}</span>}
+    {cancelCanvasLink ? <>
+      <button type="button" className="button button-secondary" onClick={cancelCanvasLink}>Annuler la liaison</button>
+      <p className="field-hint" role="status">Glissez le contrôle sélectionné vers l’écran à relier.</p>
+    </> : startCanvasLink && <button type="button" className="button button-secondary" onClick={startCanvasLink}>Relier sur le canevas</button>}
   </fieldset>;
 }
 

@@ -327,6 +327,8 @@ export interface BoardVersion {
 
 export type ScenePositionChanges = { before: BoardObject[]; after: BoardObject[]; indices: readonly number[] };
 
+export type PrototypeCanvasLink = { source: BoardObject; frames: ReadonlyMap<string, BoardObject> };
+
 export interface CanvasProps {
   objects: BoardObject[];
   layoutObjects?: readonly BoardObject[];
@@ -346,6 +348,8 @@ export interface CanvasProps {
   onOperation: (operation: BoardOperation) => void;
   onInteractionError?: (message: string) => void;
   onOperations?: (operations: BoardOperation[]) => void;
+  prototypeLink?: PrototypeCanvasLink;
+  onPrototypeLinkFinish?: (link: PrototypeCanvasLink, result?: BoardObject | 'changed') => void;
   onEraseStrokes?: (ids: string[]) => void | boolean;
   canLaser?: boolean;
   laserOverlay?: LaserOverlay;

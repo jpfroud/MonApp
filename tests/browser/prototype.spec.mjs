@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { grantByApi, registerByApi } from './support.mjs';
+import { connectBoard } from '../product/support.mjs';
 
 const dialogName = 'Prototype du tableau';
 const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -104,4 +105,126 @@ test('a board owner authors a prototype link and readers navigate without changi
   } finally {
     await Promise.all([readerContext.close(), strangerContext.close()]);
   }
+});
+
+test('dragging a prototype link on the canvas saves only its destination and supports cancellation and undo', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await registerByApi(page, 'Noa Liaison');
+  const first = { id: randomUUID(), type: 'frame', x: -380, y: -170, w: 340, h: 280, text: 'Départ du prototype' };
+  const last = { id: randomUUID(), type: 'frame', x: 25, y: -170, w: 320, h: 280, layer: 5, text: 'Écran de confirmation' };
+  const behind = { id: randomUUID(), type: 'frame', x: 135, y: -90, w: 140, h: 130, layer: 2, text: 'Cadre arrière plus petit' };
+  const control = { id: randomUUID(), type: 'rect', x: -310, y: -65, w: 130, h: 62, text: 'Continuer', frameParentId: first.id };
+  const imported = await page.request.post('/api/boards/import', {
+    data: { name: 'Liaison visuelle', objects: [first, last, control, behind] },
+  });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  const view = { x: 0, y: 0, zoom: 1 };
+  expect((await page.request.put(`/api/boards/${board.id}/start-view`, { data: view })).status()).toBe(200);
+  let liveView;
+  const sent = [];
+  page.on('websocket', socket => {
+    if (new URL(socket.url()).pathname !== `/api/boards/${board.id}/live`) return;
+    socket.on('framesent', ({ payload }) => {
+      const message = JSON.parse(payload.toString());
+      if (message.type === 'view') liveView = message.view;
+      if (message.type === 'op' || message.type === 'op-batch') sent.push(message);
+    });
+  });
+  await page.goto(`/?board=${board.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await expect.poll(() => liveView).toEqual(view);
+
+  const canvas = page.getByTestId('board-canvas');
+  async function point(object) {
+    return canvas.evaluate((surface, { object, view }) => {
+      const rect = surface.getBoundingClientRect();
+      return {
+        x: rect.left + surface.clientWidth / 2 + (object.x + object.w / 2 - view.x) * view.zoom,
+        y: rect.top + surface.clientHeight / 2 + (object.y + object.h / 2 - view.y) * view.zoom,
+      };
+    }, { object, view });
+  }
+  const source = await point(control);
+  await page.mouse.click(source.x, source.y);
+  const properties = page.getByRole('group', { name: 'Interaction du prototype', exact: true });
+  const choose = properties.getByRole('combobox', { name: 'Écran cible du prototype', exact: true });
+  const arm = button(properties, 'Relier sur le canevas');
+  const cancel = button(properties, 'Annuler la liaison');
+  const changedNotice = page.getByText('Le contrôle ou l’écran a changé. Relancez la liaison.', { exact: true });
+  await expect(choose).toHaveValue('');
+  const initial = await snapshot(page, board.id);
+
+  async function beginDrag(destination = last) {
+    await arm.click();
+    await expect(cancel).toBeVisible();
+    const [from, to] = await Promise.all([point(control), point(destination)]);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 5 });
+  }
+
+  await beginDrag();
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(cancel).toHaveCount(0);
+  await expect(changedNotice).toHaveCount(0);
+  expect(await snapshot(page, board.id)).toEqual(initial);
+  expect(sent).toHaveLength(0);
+
+  const origin = new URL(page.url()).origin;
+  const session = (await page.context().cookies(origin)).find(cookie => cookie.name === 'monapp_session');
+  expect(Boolean(session)).toBe(true);
+  const peer = connectBoard(origin, board.id, `monapp_session=${session.value}`);
+  try {
+    await peer.open;
+    const { draftScope } = await peer.next(message => message.type === 'snapshot');
+    await beginDrag();
+    last.text = 'Confirmation actualisée';
+    const op = { id: randomUUID(), kind: 'update', objectId: last.id, patch: { text: last.text } };
+    peer.send({ type: 'op', op, draftScope });
+    const committed = await peer.next(message => message.op?.id === op.id || message.opId === op.id);
+    expect(committed).toMatchObject({ type: 'op', revision: initial.revision + 1, op });
+    await expect(choose.locator('option').filter({ hasText: last.text })).toHaveCount(1);
+    await page.mouse.up();
+    await expect(cancel).toHaveCount(0);
+    await expect(changedNotice).toBeVisible();
+    await expect(choose).toHaveValue('');
+    expect(sent).toHaveLength(0);
+  } finally { await peer.close(); }
+
+  const before = await snapshot(page, board.id);
+  expect(before).toEqual({ revision: initial.revision + 1,
+    objects: initial.objects.map(object => object.id === last.id ? { ...object, text: last.text } : object) });
+
+  await beginDrag();
+  expect(await snapshot(page, board.id)).toEqual(before);
+  await page.mouse.up();
+  await expect(cancel).toHaveCount(0);
+  await expect(choose).toHaveValue(last.id);
+  const updated = before.objects.map(object => object.id === control.id ? { ...object, prototypeTargetId: last.id } : object);
+  await expect.poll(() => snapshot(page, board.id)).toEqual({ revision: before.revision + 1, objects: updated });
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ type: 'op', op: { objectId: control.id, patch: { prototypeTargetId: last.id }, expectedPrototypeTargetId: null } });
+  expect(liveView).toEqual(view);
+
+  await button(page, 'Options du tableau').click();
+  await button(page, 'Prévisualiser le prototype').click();
+  await actualScreen(player(page), first);
+  await button(player(page).locator('.prototype-player__screen'), control.text).click();
+  await actualScreen(player(page), last);
+  await page.keyboard.press('Escape');
+  await expect(player(page)).toHaveCount(0);
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(async () => (await snapshot(page, board.id)).objects.find(object => object.id === control.id)?.prototypeTargetId).toBeNull();
+  await expect.poll(async () => (await snapshot(page, board.id)).revision).toBe(before.revision + 2);
+  await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
+  await expect.poll(() => snapshot(page, board.id)).toEqual({ revision: before.revision + 3, objects: updated });
+
+  await beginDrag(first);
+  await page.mouse.up();
+  await expect(choose).toHaveValue(first.id);
+  await expect.poll(() => snapshot(page, board.id)).toEqual({ revision: before.revision + 4,
+    objects: updated.map(object => object.id === control.id ? { ...object, prototypeTargetId: first.id } : object) });
 });
