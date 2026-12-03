@@ -3,11 +3,32 @@
 - **Branche** `006-appels-groupe`
 - **Date** 3 décembre 2026
 - **Spécification** [Appels de groupe](spec.md)
-- **État** Conception d’un essai local réversible. L’intégration et ses preuves restent à réaliser.
+- **État** Le chemin injecté dispose de preuves locales. Le raccordement au démarrage standard et sa recette restent à réaliser.
 
 ## Résumé
 
 Essayer LiveKit auto-hébergé dans un bac local par option explicite, sur une génération d’appel synthétique à la fois. MonApp conserve la décision d’entrée, les droits et l’état utilisateur. Le relais distribue les pistes après admission. Le premier incrément doit permettre à deux pages de rejoindre un appel, de recevoir un média et d’éditer le même tableau, puis prouver le retrait et la concurrence à 25 comptes. L’appel direct à quatre garde son chemin actuel.
+
+## Démarrage standard dans le bac local
+
+Le lot relie les appels de groupe au CMD de l’image, avec la base persistante normale et les mêmes contrôles de session. Les passages R10 Chromium, WebKit et Firefox documentent le chemin injecté. Le reçu Firefox 03b60c628642 utilise le frontal HTTPS privé, le micro synthétique natif et la caméra et l’écran Canvas. Le démarrage par configuration, l’arrêt supervisé et le retour sont les nouvelles preuves de ce lot.
+
+1. Lire l’option groupe au démarrage et assembler les composants existants depuis le point d’entrée image. Réutiliser la vérification des jetons, la passerelle SDK, le contrôleur privé et le cycle de vie du relais. Les injections restent un moyen de tester les courses. L’option absente conserve le comportement direct selon la configuration existante. Une option active avec un relais indisponible garde le tableau accessible et refuse les appels de groupe avec un état explicite.
+2. Dédier un seul processus LiveKit à ce bac. Le superviseur local lance ce processus sous un UID non privilégié et annonce une identité opaque fraîche liée à cette incarnation. MonApp utilise un socket Unix partagé dans un volume Linux privé pour consulter cette identité et demander l’arrêt exact. Restreindre l’accès au volume aux deux services attendus. MonApp n’a besoin d’aucun accès Docker ou Kubernetes. Identifier par digests l’image du superviseur et le binaire LiveKit utilisés en recette. Le bac garde une instance MonApp et un volume SQLite, avec un relais unique par exécution. Le superviseur désactive la relance automatique.
+3. Distinguer le réseau client, qui joint le frontal HTTPS et le média UDP du bac, du réseau de contrôle où MonApp joint LiveKit. Le listener HTTP de MonApp est accessible au proxy TLS sur le réseau privé du bac. L’API, les métriques et le socket du superviseur restent privés. Maintenir le trajet de signalisation de même origine et les vérifications d’admission et de preuve SSO de bout en bout. Voir le [contrat de démarrage](contracts/transport.md#configuration-du-démarrage-local).
+4. Utiliser le retrait ciblé tant qu’il reste confirmable dans le budget existant. Borner une vérification privée du contrôle tant que du média peut circuler, à raison d’une vérification par relais dédié. En cas de perte du contrôle observée, fermer l’admission et demander l’arrêt vérifié du processus média exact. Capturer l’identité du relais dans chaque opération asynchrone, puis rejeter les retours devenus obsolètes. Les vérifications de santé et les reconnexions du tableau restent indépendantes du relais.
+5. Pour revenir au direct, interdire les nouvelles admissions de groupe, constater l’arrêt du relais dédié, puis redémarrer le CMD normal avec l’option groupe désactivée sur le même volume. Garder la configuration directe existante et vérifier les révisions relues après le redémarrage. La base et le format du tableau restent identiques.
+
+### Vérification du plan de démarrage
+
+| Axe | Décision et preuve attendue |
+|---|---|
+| Frontières | Un relais dédié, un chemin privé de contrôle, le CMD normal. Les routes de tableau restent disponibles si le réseau média ou le superviseur tombe. |
+| Réutilisation | Assembler les fabriques existantes. Garder les règles d’admission, de tour privé et d’autorisation dans leurs modules actuels, avec un seul chemin pour les appels depuis le CMD standard. |
+| Tests | Recettes séparées pour activation et configuration refusée, garde de session et SSO, course à l’admission finale, perte du contrôle avec arrêt vérifié, absence de confirmation et retour direct sur le même volume. Le compte rendu identifie l’image, le superviseur, le relais et le scénario. |
+| Limites et cadence | Conserver le plafond de 25 et les délais de coupure du contrat. Soumettre séparément la charge mixte SC-004. La recette OpenShift SC-005 couvre la capacité multi-réseau et le comportement de la plateforme cible. |
+
+La conception conserve les frontières d’admission et de données de la constitution. Les revues technique et de sécurité Entreprise et la CI restent des conditions de livraison. L’exploitation sur OpenShift demande sa propre validation avec le responsable, les objectifs de reprise, les alertes et la procédure opérateur sur la plateforme cible.
 
 ## Contexte technique
 

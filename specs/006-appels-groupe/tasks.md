@@ -14,6 +14,11 @@ Entrées [spécification](spec.md), [plan](plan.md), [contrat](contracts/transpo
 - [ ] T005 [US1] Écrire les essais d’admission intégrée dans les suites d’appel de `tests/product/` et `tests/browser/`. Vérifier le refus du 26ᵉ, le rejeu, la place réutilisée et l’absence de pistes pour les comptes refusés. SC-001.
   - [x] Vérifier les 25 admissions de MonApp avec un vrai relais privé, la validation de chaque jeton, le refus du 26e compte, la réutilisation et le refus local de l’ancien jeton. [Reçu du banc serveur](../../.local/recette-appels-25-livekit/RECU-APPELS-25-df825a270d40.json)
 
+### Raccordement au démarrage standard
+
+- [ ] T014 [US1] Lire l’option groupe au CMD normal. Assembler l’adaptateur privé et la passerelle avec les modules existants, les fichiers de secrets montés et l’identité courante du relais. Préserver la configuration directe, les validations applicatives de session, SSO, origine et admission exacte et le refus explicite en cas de configuration incorrecte ou de relais indisponible. FR-002, FR-003, FR-006, FR-007, SC-002.
+- [ ] T015 [US1] Vérifier sur l’image au CMD normal l’option absente, l’option active, les entrées manquantes ou invalides et le relais absent. Couvrir HTTPS/WSS, droits et preuve SSO synthétique, refus API/métriques, absence de capture préalable, course à la dernière place, 26ᵉ refusé et réutilisation après retrait confirmé. La charge média à 25 comptes reste T010. SC-001 à SC-003.
+
 ## Phase 3 — Révocation et tour privé (US2, P1)
 
 - [ ] T006 [US2] Dans `server/board-calls.mjs` et dans le chemin de tour privé de `server/index.mjs` et `server/live.mjs`, intégrer la [transition de tour privé](data-model.md). Acquérir le verrou du tableau avant la coupure, tenir l’interdiction d’entrée jusqu’au commit ou à l’abandon et revalider la demande avant l’écriture. FR-004 et SC-002.
@@ -22,6 +27,10 @@ Entrées [spécification](spec.md), [plan](plan.md), [contrat](contracts/transpo
   - [x] Vérifier en Node le retrait individuel normal, l’escalade sur échec ou RPC suspendue, la preuve exacte et la conservation de la plus proche échéance lorsque le tour privé ou le partage d’écran se croise avec un retrait.
   - [x] Borner la réconciliation explicite interne et vérifier que son expiration maintient la garde jusqu’à une nouvelle demande. La [suite ciblée](../../tests/product/board-calls.test.mjs) couvre délai, déduplication et preuve tardive.
   - [ ] Mesurer la coupure chez les récepteurs dans le bac intégré et qualifier séparément le raccord opérateur de la réconciliation.
+
+- [ ] T016 [US2] Raccorder le superviseur local au cycle de vie réel. Borner et authentifier le canal privé, surveiller RoomService pendant les appels actifs, associer admission et RPC à l’incarnation du SFU, annuler les requêtes anciennes et confirmer l’arrêt du processus exact avant de libérer la garde. Conserver l’indisponibilité en cas de preuve absente ou tardive. FR-003, FR-004, FR-006, FR-007, SC-002.
+- [ ] T017 [US2] Rejouer le retrait ordinaire, la panne exclusive RoomService avec RTP encore actif, l’arrêt vérifié dans les 5 s et le refus avec superviseur absent, tardif ou d’identité erronée. Vérifier que le tour privé reste fermé tant que la coupure reste indéterminée et que le tableau s’édite pendant la panne. SC-002.
+- [ ] T018 [US2] Prouver le retour sur le même volume après arrêt vérifié du SFU et désactivation de l’opt-in. Relire le tableau, poursuivre l’édition, vérifier l’appel direct à quatre et le refus des anciennes admissions de groupe. FR-007, SC-002.
 
 ## Phase 4 — Média et qualification (US3, P1)
 
@@ -39,6 +48,8 @@ Entrées [spécification](spec.md), [plan](plan.md), [contrat](contracts/transpo
 - T001 et T002 forment le premier lot. Les tests isolés précèdent le branchement. Le mode, les routes, les dépendances et la garde de tableau ne sont pas activés par ce lot.
 - T003 dépend de T002 et de sa relecture indépendante. T004 puis T005 s’appuient sur T003. T006 et T007 doivent être complets avant la validation de révocation T008. La garde de tableau s’ajoute au registre d’une génération.
 - T009 utilise le contrat de T004 et les protections T006 à T008 avant la recette intégrée T010. T011 et T012 peuvent être préparés séparément après stabilisation du bac. La qualification OpenShift a besoin d’un environnement autorisé.
+
+T014 et T015 complètent T004 et T005 pour le CMD normal. T016 complète T007. T017 et T018 complètent T008 par la mesure RTP et le retour direct. Réutiliser les reçus du chemin injecté comme références et exécuter les contrôles d’intégration sur le nouveau digest. Garder T011 pour SC-004 et T012 pour SC-005 et la validation d’exploitation avant toute exposition de la cible.
 
 ## Réception des caméras selon la visibilité
 
