@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
+import { prepareBoardBatchImport } from '../../server/board-batch-import-plan.mjs';
 import { normalizeMindMapArchive } from '../../server/mind-map.mjs';
 import { boardObjectInput } from '../../server/validation.mjs';
 import { copyObjects } from '../../src/clipboard.ts';
@@ -13,7 +14,7 @@ const hook = registerHooks({
   },
 });
 const { parseMermaidMindmap } = await import('../../src/mermaid-mindmap.ts');
-const { prepareMermaidScene } = await import('../../src/mermaid-scene.ts');
+const { prepareMermaidScene, readMermaidSource } = await import('../../src/mermaid-scene.ts');
 hook.deregister();
 
 const source = [
@@ -102,4 +103,46 @@ test('mindmap enforces UTF-8 bytes, code points, node count and tree depth befor
   assert.equal(parseMermaidMindmap('mindmap\n' + '🪵'.repeat(240)).nodes.length, 1);
   assert.throws(() => parseMermaidMindmap('mindmap\n' + '🪵'.repeat(241)), /Ligne 2 — .*240 caractères/u);
   assert.throws(() => parseMermaidMindmap('mindmap\nRacine\n%%' + 'é'.repeat(32_768)), /64 Kio/u);
+});
+
+test('the shared Mermaid file reader bounds UTF-8 bytes and honors cancellation before parsing', async () => {
+  const file = (data, name = 'atelier.MMD') => new File([data], name, { type: 'text/plain' });
+  const bytes = 'mindmap\nRacine\n%%';
+  const maximum = bytes + 'x'.repeat(65_536 - Buffer.byteLength(bytes));
+  const decoded = await readMermaidSource(file(maximum));
+  assert.equal(prepareMermaidScene(decoded).objects.length, 1);
+  assert.equal(await readMermaidSource(file(source, 'atelier.mermaid')), source.slice(1));
+  await assert.rejects(readMermaidSource(file(maximum + 'é')), /64 Kio/u);
+  await assert.rejects(readMermaidSource(file(Uint8Array.of(0xc3, 0x28))), /UTF-8/u);
+
+  const before = AbortSignal.abort(new Error('Lecture déjà annulée'));
+  let started = false;
+  const small = { size: 2, async arrayBuffer() { started = true; return new ArrayBuffer(2); } };
+  await assert.rejects(readMermaidSource(small, before), error => error === before.reason);
+  assert.equal(started, false);
+
+  const controller = new AbortController();
+  const buffered = Promise.withResolvers();
+  const reading = readMermaidSource({ size: 2, arrayBuffer: () => buffered.promise }, controller.signal);
+  controller.abort(new Error('Fichier retiré pendant la lecture'));
+  buffered.resolve(new ArrayBuffer(2));
+  await assert.rejects(reading, error => error === controller.signal.reason);
+});
+
+test('the existing batch preparation keeps Mermaid graph order and native references', async () => {
+  const tree = prepareMermaidScene(await readMermaidSource(new File([source], 'plan.mmd'))).objects;
+  const flow = prepareMermaidScene(await readMermaidSource(new File(['flowchart LR\nA-->B'], 'trajet.mermaid'))).objects;
+  const boards = [{ name: 'Plan', objects: tree }, { name: 'Trajet', objects: flow }];
+  const input = { boards, importId: 'recette-mermaid', spaceId: 'destination' };
+  const prepare = batch => prepareBoardBatchImport(Buffer.from(JSON.stringify(batch)));
+  const result = await prepare(input);
+  assert.equal(result.spaceId, input.spaceId);
+  assert.equal(result.requestId, input.importId);
+  assert.deepEqual(result.inputs.map(scene => scene.name), ['Plan', 'Trajet']);
+  const [nativeTree, nativeFlow] = result.inputs.map(scene => scene.objects);
+  assert.deepEqual(nativeTree.map(node => node.mindMapParentId), tree.map(node => node.mindMapParentId));
+  assert.deepEqual(nativeFlow.map(({ type, fromId, toId }) => [type, fromId, toId]),
+    [['rect', undefined, undefined], ['rect', undefined, undefined], ['connector', flow[0].id, flow[1].id]]);
+  assert.equal((await prepare(input)).digest, result.digest);
+  assert.notEqual((await prepare({ ...input, boards: boards.toReversed() })).digest, result.digest);
 });

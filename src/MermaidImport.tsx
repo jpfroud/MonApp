@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { renderBoardSvg } from './board-svg';
-import { boardDiagramLimit, mermaidSourceLimit } from './mermaid-flowchart';
-import { prepareMermaidScene } from './mermaid-scene';
+import { boardDiagramLimit } from './mermaid-flowchart';
+import { prepareMermaidScene, readMermaidSource } from './mermaid-scene';
 import type { BoardObject } from './model';
 
 type Props = {
@@ -55,15 +55,13 @@ export default function MermaidImport({ close, create, insert, setImporting }: P
     event.currentTarget.value = '';
     if (!file || working.current) return;
     clearPreview();
-    if (file.size > mermaidSourceLimit) { setError('Le fichier Mermaid dépasse 64 Kio.'); return; }
     working.current = true;
     setPhase('reading');
     try {
-      const buffer = await file.arrayBuffer();
-      const contents = new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+      const contents = await readMermaidSource(file);
       if (alive.current) setSource(contents);
-    } catch {
-      if (alive.current) setError('Le fichier n’a pas pu être lu. Utilisez un fichier texte encodé en UTF-8.');
+    } catch (cause) {
+      if (alive.current) setError(cause instanceof Error ? cause.message : 'Le fichier n’a pas pu être lu.');
     } finally {
       working.current = false;
       if (alive.current) setPhase(null);

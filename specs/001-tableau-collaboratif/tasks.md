@@ -248,3 +248,9 @@
 - [x] Ajouter les oracles Node de syntaxe, limites, ordre topologique et géométrie ainsi que les parcours navigateur bibliothèque et tableau.
 - [x] Utiliser le même répartiteur pour les deux entrées Mermaid et produire des nœuds natifs. Vérifier sans nouveau stockage ni nouvelle route.
 - [x] Vérifier Chromium, Firefox et WebKit, la régression des autres dialectes, les droits et l’historique collaboratif. Les 18 cas par moteur et la revue indépendante sont consignés. [Recette](../../docs/quality/product-recipe.md#import-de-cartes-mentales-mermaid)
+
+## Import en lot de fichiers Mermaid
+
+- [x] Ajouter les oracles de lecture UTF-8, de limite et d’annulation. Préparer la recette d’un lot mixte avec des fichiers refusés et une réponse perdue.
+- [x] Relier les extensions Mermaid au lecteur et au répartiteur communs dans le lot. Garder les aperçus, l’ordre, les plafonds et le contrat serveur en vigueur.
+- [ ] Vérifier les rapports Node et les parcours navigateur sur Chromium, Firefox et WebKit avec les régressions PDF et Visio. Consigner la revue avant intégration.

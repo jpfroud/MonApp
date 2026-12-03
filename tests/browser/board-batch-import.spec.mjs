@@ -74,7 +74,7 @@ test('an authenticated PDF and Visio batch lands in one selected space and recov
     await choice(page, space.name).click();
     await choice(page, title).click();
     const dialog = page.getByRole('dialog', { name: title, exact: true });
-    const fileInput = dialog.getByLabel('Fichiers PDF et Visio', { exact: true });
+    const fileInput = dialog.getByLabel('Fichiers PDF, Visio et Mermaid', { exact: true });
     const list = dialog.getByRole('list', { name: 'Fichiers à importer', exact: true });
     const submit = choice(dialog, 'Importer les tableaux');
     await expect(dialog.getByText(space.name, { exact: false })).toBeVisible();
@@ -212,7 +212,7 @@ test('a truncated JPEG blocks the batch while a valid Visio JPEG remains ready',
   await page.goto('/');
   await choice(page, title).click();
   const dialog = page.getByRole('dialog', { name: title, exact: true });
-  const input = dialog.getByLabel('Fichiers PDF et Visio', { exact: true });
+  const input = dialog.getByLabel('Fichiers PDF, Visio et Mermaid', { exact: true });
   const valid = 'photo-embarquee.vsdx';
   const invalid = 'photo-tronquee.vsdx';
   const submit = choice(dialog, 'Importer les tableaux');
@@ -256,7 +256,7 @@ test('abandoning an uncertain batch holds the original import ID until the serve
   await page.goto('/');
   const opener = choice(page, title);
   const dialog = page.getByRole('dialog', { name: title, exact: true });
-  const files = dialog.getByLabel('Fichiers PDF et Visio', { exact: true });
+  const files = dialog.getByLabel('Fichiers PDF, Visio et Mermaid', { exact: true });
 
   // A temporary POST failure leaves the outcome uncertain without creating a small, immediate import.
   // The second DELETE goes to the real API. The server test uses a reservation with staged rows.
@@ -337,4 +337,94 @@ test('abandoning an uncertain batch holds the original import ID until the serve
   expect(await library()).toEqual([existing.id]);
   await expect(page.locator('.board-card').getByText(existing.name, { exact: true })).toBeVisible();
   await expect(page.locator('.board-card').getByText('dessin-en-attente', { exact: true })).toHaveCount(0);
+});
+
+test('a mixed Visio and Mermaid batch preserves previews, native graphs, access and receipt order', async ({ page, browser, baseURL }) => {
+  const readerContext = await browser.newContext({ baseURL });
+  const outsideContext = await browser.newContext({ baseURL });
+  try {
+    const [reader, outsider] = await Promise.all([readerContext.newPage(), outsideContext.newPage()]);
+    await Promise.all([registerByApi(page, 'Lou Lot Mermaid'), registerByApi(reader, 'Ari Lecture'), registerByApi(outsider, 'Mina Autre compte')]);
+    const { organization: tenant, space, owner } = await organization(page, reader);
+    await page.goto('/');
+    await page.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption(tenant.id);
+    await choice(page, space.name).click();
+    await choice(page, title).click();
+    const dialog = page.getByRole('dialog', { name: title, exact: true });
+    const files = dialog.getByLabel('Fichiers PDF, Visio et Mermaid', { exact: true });
+    const list = dialog.getByRole('list', { name: 'Fichiers à importer', exact: true });
+    const submit = choice(dialog, 'Importer les tableaux');
+    let writes = 0;
+    const external = [];
+    page.on('request', request => {
+      const url = new URL(request.url());
+      if (request.method() === 'POST' && url.pathname === importPath) writes++;
+      if (['http:', 'https:'].includes(url.protocol) && url.origin !== new URL(baseURL).origin) external.push(url.origin);
+    });
+    const file = (name, source) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(source) });
+    const visio = { name: 'dessin.vsdx', mimeType: 'application/vnd.ms-visio.drawing', buffer: Buffer.from(visioFixture()) };
+    const tree = file('Équipe.MMD', '\uFEFFmindmap\n  Racine\n    Préparer\n      Valider');
+    const flow = file('liaisons.mermaid', 'flowchart LR\nA[Départ] --> B[Arrivée]');
+    const syntax = file('branches-incohérentes.mermaid', 'mindmap\nRacine\nAutre');
+    const encoding = file('octets-illisibles.mmd', [0xc3, 0x28]);
+    await files.setInputFiles([visio, tree, flow, syntax, encoding]);
+    await expect(list.getByRole('listitem')).toHaveCount(5);
+    const row = name => list.getByRole('listitem').filter({ hasText: name });
+    for (const [source, summary] of [[visio, '2 pages'], [tree, '3 nœuds, 2 branches'], [flow, '2 formes, 1 lien']]) {
+      await expect(row(source.name).getByText(summary, { exact: true })).toBeVisible();
+      const image = row(source.name).getByRole('img', { name: `Aperçu de ${source.name}`, exact: true });
+      await expect.poll(() => image.evaluate(node => node.complete && node.naturalWidth > 0)).toBe(true);
+    }
+    await expect(row(syntax.name).getByRole('alert')).toHaveText(/Ligne 3 — .*racine/u);
+    await expect(row(encoding.name).getByRole('alert')).toContainText('UTF-8');
+    await expect(row(syntax.name).getByRole('img')).toHaveCount(0);
+    await expect(row(encoding.name).getByRole('img')).toHaveCount(0);
+    await expect(submit).toBeDisabled();
+    expect(writes).toBe(0);
+    expect((await json(await reader.request.get('/api/boards'))).boards).toEqual([]);
+    await choice(row(syntax.name), `Retirer ${syntax.name}`).click();
+    await expect(submit).toBeDisabled();
+    await choice(row(encoding.name), `Retirer ${encoding.name}`).click();
+    await expect(submit).toBeEnabled();
+
+    await page.evaluate(path => {
+      const original = window.fetch.bind(window);
+      window.mermaidBatch = [];
+      window.fetch = async (input, init) => {
+        const response = await original(input, init);
+        if (init?.method !== 'POST' || new URL(input instanceof Request ? input.url : input, location.href).pathname !== path) return response;
+        window.mermaidBatch.push({ body: JSON.parse(init.body), status: response.status, receipt: await response.clone().json(),
+          account: new Headers(init.headers).get('X-MonApp-Account') });
+        if (window.mermaidBatch.length === 1) throw new TypeError('Réponse de recette perdue.');
+        return response;
+      };
+    }, importPath);
+    await submit.click();
+    await expect(dialog.getByText('La confirmation n’a pas été reçue. Réessayez le même import.', { exact: true })).toBeVisible();
+    await choice(dialog, 'Réessayer l’import').click();
+    await expect(dialog.getByRole('status')).toHaveText('3 tableaux importés.');
+    const names = ['dessin', 'Équipe', 'liaisons'];
+    await expect(dialog.getByRole('list', { name: 'Tableaux importés', exact: true }).getByRole('listitem')).toHaveText(names);
+    const [first, retry] = await page.evaluate(() => window.mermaidBatch);
+    expect(first).toMatchObject({ account: owner.id, status: 201, body: { spaceId: space.id } });
+    expect(first.body.boards.map(({ name }) => name)).toEqual(names);
+    expect(retry).toEqual(first);
+    expect(writes).toBe(2);
+    const listing = (await json(await reader.request.get('/api/boards'))).boards;
+    expect(listing.map(({ id }) => id).sort()).toEqual(first.receipt.boards.map(({ id }) => id).sort());
+    await page.reload();
+    const scenes = await Promise.all(first.receipt.boards.map(async ({ id }) => {
+      expect((await outsider.request.get(`/api/boards/${id}`)).status()).toBe(404);
+      return json(await reader.request.get(`/api/boards/${id}`));
+    }));
+    for (const scene of scenes) expect(scene).toMatchObject({ board: { role: 'viewer', spaceId: space.id }, revision: 0 });
+    expect(scenes[0].objects.filter(object => object.type === 'frame').map(object => object.text)).toEqual(visioFixtureTitles);
+    const [root, child] = scenes[1].objects;
+    expect(scenes[1].objects.map(object => [object.type, object.text, object.mindMapParentId])).toEqual([
+      ['rect', 'Racine', null], ['rect', 'Préparer', root.id], ['rect', 'Valider', child.id],
+    ]);
+    const [from, to, connector] = scenes[2].objects;
+    expect(connector).toMatchObject({ type: 'connector', fromId: from.id, toId: to.id });
+    expect(external).toEqual([]);
+  } finally { await Promise.all([readerContext.close(), outsideContext.close()]); }
 });

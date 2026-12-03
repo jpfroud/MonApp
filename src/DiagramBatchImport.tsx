@@ -12,7 +12,7 @@ type Props = {
   create: (input: DiagramBatchSubmission, signal: AbortSignal) => Promise<BoardSummary[]>;
   abandon: (input: DiagramBatchSubmission, signal: AbortSignal) => Promise<void>;
 };
-type ImportedFile = { objects: BoardObject[]; pages: number; preview?: Blob | string; omitted: number; approximated: number };
+type ImportedFile = { objects: BoardObject[]; summary: string; preview?: Blob | string; omitted: number; approximated: number };
 type FileState = { kind: 'queued' | 'reading' } | { kind: 'failed'; message: string }
   | { kind: 'ready'; file: Omit<ImportedFile, 'preview'>; bytes: number; preview?: string };
 type Draft = { id: string; fileName: string; name: string; state: FileState };
@@ -23,15 +23,29 @@ const sceneLimit = 6 * 1024 * 1024;
 const requestLimit = 12 * 1024 * 1024;
 const objectLimit = 10_000;
 const nameLimit = 120;
-const extensions = /\.(pdf|vsdx)$/iu;
+const extensions = /\.(pdf|vsdx|mmd|mermaid)$/iu;
 const encoder = new TextEncoder();
 
 function fileMessage(error: unknown) {
   return error instanceof Error && error.message ? error.message : 'Ce fichier n’a pas pu être lu.';
 }
 
+function pageSummary(count: number) {
+  return `${count} ${count === 1 ? 'page' : 'pages'}`;
+}
+
 async function readFile(file: File, signal: AbortSignal): Promise<ImportedFile> {
-  if (/\.pdf$/iu.test(file.name)) {
+  const extension = extensions.exec(file.name)?.[1].toLowerCase();
+  if (extension === 'mmd' || extension === 'mermaid') {
+    const [{ readMermaidSource, prepareMermaidScene }, { renderBoardSvg }] = await Promise.all([
+      import('./mermaid-scene'), import('./board-svg'),
+    ]);
+    const source = await readMermaidSource(file, signal);
+    signal.throwIfAborted();
+    const prepared = prepareMermaidScene(source);
+    return { ...prepared, preview: renderBoardSvg(prepared.objects), omitted: 0, approximated: 0 };
+  }
+  if (extension === 'pdf') {
     const { openPdfImport, pdfImportLimits } = await import('./pdf-import');
     signal.throwIfAborted();
     const document = await openPdfImport(file, signal);
@@ -41,10 +55,10 @@ async function readFile(file: File, signal: AbortSignal): Promise<ImportedFile> 
       }
       const pages = Array.from({ length: document.pageCount }, (_, index) => index + 1);
       const objects = await document.build(pages, signal);
-      return { objects, pages: pages.length, preview: objects.find(object => object.type === 'image')?.url, omitted: 0, approximated: 0 };
+      return { objects, summary: pageSummary(pages.length), preview: objects.find(object => object.type === 'image')?.url, omitted: 0, approximated: 0 };
     } finally { await document.close(); }
   }
-  if (!/\.vsdx$/iu.test(file.name)) throw new Error('Choisissez un fichier PDF ou Visio (.vsdx).');
+  if (extension !== 'vsdx') throw new Error('Choisissez un fichier PDF, Visio (.vsdx) ou Mermaid (.mmd ou .mermaid).');
   const [{ officePackageLimits }, { readVisioImport }, { renderBoardSvg }] = await Promise.all([
     import('./pptx-package'), import('./visio-scene'), import('./board-svg'),
   ]);
@@ -56,7 +70,7 @@ async function readFile(file: File, signal: AbortSignal): Promise<ImportedFile> 
   signal.throwIfAborted();
   const first = objects.find(object => object.type === 'frame');
   const preview = first && renderBoardSvg(objects.filter(object => object.id === first.id || object.frameParentId === first.id));
-  return { objects, pages: titles.length, preview, omitted, approximated };
+  return { objects, summary: pageSummary(titles.length), preview, omitted, approximated };
 }
 
 function requestStatus(error: unknown) {
@@ -257,8 +271,8 @@ export default function DiagramBatchImport({ destination, close, cancelRef, setI
 
   return <form className="stack-form diagram-batch-import" onSubmit={submit}>
     {destinationInfo}
-    <label>Fichiers PDF et Visio
-      <input type="file" multiple autoFocus aria-describedby={filesHint} accept=".pdf,.vsdx,application/pdf,application/vnd.ms-visio.drawing"
+    <label>Fichiers PDF, Visio et Mermaid
+      <input type="file" multiple autoFocus aria-describedby={filesHint} accept=".pdf,.vsdx,.mmd,.mermaid,application/pdf,application/vnd.ms-visio.drawing"
         disabled={preparing || locked} onChange={event => void addFiles(event)}/>
     </label>
     <p id={filesHint} className="field-hint">Choisissez jusqu’à huit fichiers. Chaque fichier crée un tableau.</p>
@@ -268,7 +282,7 @@ export default function DiagramBatchImport({ destination, close, cancelRef, setI
         <div className="diagram-batch-file-body">
           <strong>{fileName}</strong>
           {state.kind === 'ready' ? <>
-            <p className="field-hint">{state.file.pages} {state.file.pages === 1 ? 'page' : 'pages'}</p>
+            <p className="field-hint">{state.file.summary}</p>
             {state.file.omitted > 0 && <p className="field-hint">Éléments écartés ({state.file.omitted})</p>}
             {state.file.approximated > 0 && <p className="field-hint">Éléments simplifiés ({state.file.approximated})</p>}
           </> : state.kind === 'failed' ? <p className="form-error" role="alert">{state.message}</p>

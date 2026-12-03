@@ -1,6 +1,6 @@
 import { isMermaidClass, parseMermaidClass } from './mermaid-class.ts';
 import { isMermaidEr, parseMermaidEr } from './mermaid-er.ts';
-import { parseMermaidFlowchart } from './mermaid-flowchart.ts';
+import { mermaidSourceLimit, parseMermaidFlowchart } from './mermaid-flowchart.ts';
 import { mermaidClassObjects, mermaidErObjects, mermaidFlowchartObjects, mermaidStateObjects } from './mermaid-layout.ts';
 import { isMermaidMindmap, mermaidMindmapObjects, parseMermaidMindmap } from './mermaid-mindmap.ts';
 import { isMermaidSequence, parseMermaidSequence } from './mermaid-sequence.ts';
@@ -10,6 +10,19 @@ import type { BoardObject } from './model';
 
 function counted(size: number, name: string) {
   return `${size} ${name}${size === 1 ? '' : 's'}`;
+}
+
+export async function readMermaidSource(file: Blob, signal?: AbortSignal): Promise<string> {
+  signal?.throwIfAborted();
+  if (file.size > mermaidSourceLimit) throw new Error('Le fichier Mermaid dépasse 64 Kio.');
+  try {
+    const bytes = await file.arrayBuffer();
+    signal?.throwIfAborted();
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    signal?.throwIfAborted();
+    throw new Error('Le fichier n’a pas pu être lu. Utilisez un fichier texte encodé en UTF-8.');
+  }
 }
 
 export function prepareMermaidScene(source: string): { objects: BoardObject[]; summary: string } {
