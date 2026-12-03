@@ -1,9 +1,13 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const permittedLicenses = new Set(['MIT', 'ISC', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', '0BSD']);
 const reviewedExpressions = new Map([
+  ['@bufbuild/protobuf@1.10.1', {
+    declared: '(Apache-2.0 AND BSD-3-Clause)',
+    notice: { path: 'dist/licenses/bufbuild-protobuf-1.10.1.txt', sha256: '213e301d64475410222988a1da2318341a087e4eaa9b1e86efedccd706b16aa5' },
+  }],
   ['dompurify@3.5.0', { declared: '(MPL-2.0 OR Apache-2.0)', selected: 'Apache-2.0' }],
   ['pako@2.2.0', { declared: '(MIT AND Zlib)' }],
   ['rgbcolor@1.0.1', { declared: 'MIT OR SEE LICENSE IN FEEL-FREE.md', selected: 'MIT' }],
@@ -19,7 +23,12 @@ function inventory(dependencies = {}) {
       const { license } = JSON.parse(readFileSync(join(path, 'package.json'), 'utf8'));
       const reviewed = reviewedExpressions.get(`${name}@${version}`);
       const single = permittedLicenses.has(license);
-      if (!single && (!reviewed || reviewed.declared !== license)) throw new Error(`Licence à examiner : ${name}@${version} (${license ?? 'absente'})`);
+      if (reviewed ? reviewed.declared !== license : !single) throw new Error(`Licence à examiner : ${name}@${version} (${license ?? 'absente'})`);
+      const notice = reviewed?.notice;
+      if (notice && (!existsSync(notice.path) || createHash('sha256')
+        .update(readFileSync(notice.path, 'utf8').replaceAll('\r\n', '\n')).digest('hex') !== notice.sha256)) {
+        throw new Error(`Notice de licence absente ou différente : ${name}@${version}`);
+      }
       components.set(reference, {
         type: 'library', name, version, purl: reference, 'bom-ref': reference,
         licenses: [single || reviewed?.selected ? { license: { id: reviewed?.selected ?? license } } : { expression: license }],
