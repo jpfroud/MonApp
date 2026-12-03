@@ -427,7 +427,7 @@ test('abandoning or revoking a guest bonus removes proof while preserving ordina
   }
 });
 
-test('revoking a cohort purges proofs before either branch of enrollment cascades', async t => {
+test('revoking a cohort purges legacy proofs before either branch of enrollment cascades', async t => {
   for (const root of ['invitation', 'sponsor session', 'quiz run']) await t.test(root, subtest => {
     const f = fixture(subtest);
     const activityId = f.open('first', { durationSeconds: 30, speedBonus: true });
@@ -436,7 +436,8 @@ test('revoking a cohort purges proofs before either branch of enrollment cascade
     const guests = Array.from({ length: 3 }, () => f.session());
     for (const guest of guests) {
       f.enroll(guest);
-      f.answer(guest, activityId, 1);
+      const { version } = f.answerWithoutRanking(guest, activityId, 1).activity.myResponse;
+      seedLegacyProof(f, guest, activityId, version, 1000);
     }
 
     const count = table => f.db.prepare(`SELECT count(*) AS total FROM ${table}`).get().total;
