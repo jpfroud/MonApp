@@ -275,6 +275,42 @@ test('a temporary HTTPS invitation lets a mobile guest vote across activities un
   }
 });
 
+async function prepareTimedPresentation(moderator, origin) {
+  const { user } = await (await moderator.request.get('/api/auth/me')).json();
+  const headers = { 'X-MonApp-Account': user.id, Origin: origin };
+  const objects = ['Quiz des parcours', 'Quiz de décision', 'Résultats'].map((text, index) => ({
+    id: randomUUID(), text, type: 'frame', x: index * 480, y: 0, w: 420, h: 270,
+  }));
+  const imported = await moderator.request.post('/api/boards/import', { data: {
+    name: 'Présentation sur invitation', objects, presentationSequence: objects.map(({ id }) => ({ id, omitted: false })),
+  } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  const path = `/api/boards/${board.id}`;
+  const session = (await moderator.context().cookies(origin)).find(cookie => cookie.name === 'monapp_session');
+  expect(Boolean(session)).toBe(true);
+  const socket = connectBoard(origin, board.id, `monapp_session=${session.value}`, [['presentationVeil', '1']]);
+  try {
+    await socket.open;
+    const { draftScope } = await socket.next(message => message.type === 'snapshot');
+    socket.send({ type: 'shared-presentation-start', draftScope });
+    const { presentation } = await socket.next(message => message.type === 'shared-presentation' && message.presentation?.step === 0);
+    expect(presentation.frameId).toBe(objects[0].id);
+    const quizPath = `${path}/presentation-quiz?${new URLSearchParams({
+      presentation: presentation.id, frame: presentation.frameId, step: String(presentation.step),
+    })}`;
+    const run = randomUUID();
+    const configured = await moderator.request.post(quizPath, { headers, data: {
+      action: 'create', id: run, frames: [objects[0].id, objects[1].id], finalFrame: objects[2].id,
+    } });
+    expect(configured.status()).toBe(200);
+    return { board, headers, path, quizPath, run, socket };
+  } catch (error) {
+    await socket.close();
+    throw error;
+  }
+}
+
 test('a guest invited over HTTPS can answer a timed presentation quiz only before its deadline', async ({ browser }) => {
   test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
   const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
@@ -309,33 +345,9 @@ test('a guest invited over HTTPS can answer a timed presentation quiz only befor
     guestContext = await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true, viewport: { width: 360, height: 760 }, hasTouch: true });
     const [moderator, guest] = await Promise.all([moderatorContext.newPage(), guestContext.newPage()]);
     await registerByApi(moderator, 'Animation chronométrée');
-    const { user } = await (await moderator.request.get('/api/auth/me')).json();
-    const headers = { 'X-MonApp-Account': user.id, Origin: origin };
-    const objects = ['Quiz des parcours', 'Quiz de décision', 'Résultats'].map((text, index) => ({
-      id: randomUUID(), text, type: 'frame', x: index * 480, y: 0, w: 420, h: 270,
-    }));
-    const imported = await moderator.request.post('/api/boards/import', { data: {
-      name: 'Présentation sur invitation', objects, presentationSequence: objects.map(({ id }) => ({ id, omitted: false })),
-    } });
-    expect(imported.status()).toBe(201);
-    const { board } = await imported.json();
-    const path = `/api/boards/${board.id}`;
-    const session = (await moderatorContext.cookies(origin)).find(cookie => cookie.name === 'monapp_session');
-    expect(Boolean(session)).toBe(true);
-    socket = connectBoard(origin, board.id, `monapp_session=${session.value}`, [['presentationVeil', '1']]);
-    await socket.open;
-    const { draftScope } = await socket.next(message => message.type === 'snapshot');
-    socket.send({ type: 'shared-presentation-start', draftScope });
-    const { presentation } = await socket.next(message => message.type === 'shared-presentation' && message.presentation?.step === 0);
-    expect(presentation.frameId).toBe(objects[0].id);
-    const quizPath = `${path}/presentation-quiz?${new URLSearchParams({
-      presentation: presentation.id, frame: presentation.frameId, step: String(presentation.step),
-    })}`;
-    const run = randomUUID();
-    const configured = await moderator.request.post(quizPath, { headers, data: {
-      action: 'create', id: run, frames: [objects[0].id, objects[1].id], finalFrame: objects[2].id,
-    } });
-    expect(configured.status()).toBe(200);
+    const quiz = await prepareTimedPresentation(moderator, origin);
+    const { headers, path, quizPath, run } = quiz;
+    socket = quiz.socket;
 
     guest.on('request', request => {
       const pathname = new URL(request.url()).pathname;
@@ -433,6 +445,144 @@ test('a guest invited over HTTPS can answer a timed presentation quiz only befor
     await expect(results.getByText(/Bonne réponse · Rivage \(1\/1\)/u)).toBeVisible();
   } finally {
     await Promise.allSettled([socket?.close(), moderatorContext?.close(), guestContext?.close()]);
+    try { await app?.close(); }
+    finally {
+      tls.closeAllConnections();
+      try { await new Promise(resolve => tls.close(resolve)); }
+      finally { await database.close(); }
+    }
+  }
+});
+
+test('a member offline before a timed quiz expires keeps the accepted ballot after reconnecting over HTTPS', async ({ browser }) => {
+  test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+  test.setTimeout(60_000);
+  const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
+  const database = await temporaryDatabase();
+  let app;
+  let moderatorContext;
+  let memberContext;
+  let socket;
+  let origin;
+  let activityPath;
+  let memberId;
+  const voteStatuses = [];
+  const tls = createServer({ key, cert }, (request, response) => {
+    if (request.method === 'POST' && request.url === activityPath && hasHeader(request, 'x-monapp-account', memberId)) {
+      response.once('finish', () => voteStatuses.push(response.statusCode));
+    }
+    app.server.emit('request', request, response);
+  });
+  try {
+    const listening = once(tls, 'listening');
+    tls.listen(0, '127.0.0.1');
+    await listening;
+    origin = `https://127.0.0.1:${tls.address().port}`;
+    app = application(origin, database.path);
+    tls.on('upgrade', (request, connection, head) => app.server.emit('upgrade', request, connection, head));
+    moderatorContext = await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
+    memberContext = await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true, serviceWorkers: 'block' });
+    const [moderator, member] = await Promise.all([moderatorContext.newPage(), memberContext.newPage()]);
+    await Promise.all([registerByApi(moderator, 'Animation chronométrée'), registerByApi(member, 'Membre de recette')]);
+    const quiz = await prepareTimedPresentation(moderator, origin);
+    socket = quiz.socket;
+    activityPath = `${quiz.path}/activities`;
+    const identity = await member.request.get('/api/auth/me');
+    expect(identity.status()).toBe(200);
+    memberId = (await identity.json()).user.id;
+    const memberHeaders = { 'X-MonApp-Account': memberId, Origin: origin };
+    const invite = await moderator.request.post(`${quiz.path}/invite`, { headers: quiz.headers, data: { role: 'viewer' } });
+    expect(invite.status()).toBe(201);
+    const { token } = await invite.json();
+    const admitted = await member.request.post('/api/invites/redeem', { headers: memberHeaders, data: { token } });
+    expect(admitted.status()).toBe(200);
+    expect((await admitted.json()).board.role).toBe('viewer');
+
+    await member.goto(`/?atelier=${quiz.board.id}`);
+    const scope = panel(member);
+    await expect(scope.getByText('Aucune activité ouverte.', { exact: true })).toBeVisible();
+    const id = randomUUID();
+    const opened = await moderator.request.post(quiz.quizPath, { headers: quiz.headers, data: {
+      action: 'open', id: quiz.run, durationSeconds: 15,
+      activity: { action: 'start', id, kind: 'quiz', prompt: 'Quelle direction choisissons-nous ?',
+        settings: { options: ['Atlas', 'Rivage'], correctOption: 2 } },
+    } });
+    expect(opened.status()).toBe(200);
+    const { endsAt } = (await opened.json()).frame.activity.timing;
+
+    const timer = scope.getByRole('timer', { name: 'Temps restant pour répondre' });
+    const result = scope.getByRole('region', { name: 'Résultats de l’activité', exact: true });
+    const firstOption = scope.getByRole('radio', { name: 'Rivage', exact: true });
+    const otherOption = scope.getByRole('radio', { name: 'Atlas', exact: true });
+    const submit = button(scope, 'Envoyer ma réponse');
+    const activityRequest = (request, method) => request.method() === method && new URL(request.url()).pathname === activityPath;
+
+    await firstOption.check();
+    const [accepted] = await Promise.all([
+      member.waitForResponse(response => activityRequest(response.request(), 'POST')),
+      submit.click(),
+    ]);
+    expect(accepted.status()).toBe(200);
+    const { activity: confirmed } = await accepted.json();
+    expect(confirmed).toMatchObject({ active: true, myResponse: { value: 2, version: 1 }, results: null, timing: { endsAt } });
+    expect(confirmed.timing.serverNow).toBeLessThan(endsAt);
+    await expect(scope.getByText('Votre réponse a été enregistrée.', { exact: true })).toBeVisible();
+    await expect.poll(() => voteStatuses).toEqual([200]);
+
+    await memberContext.setOffline(true);
+    expect(await member.evaluate(() => navigator.onLine)).toBe(false);
+    const readHostRound = async () => {
+      const response = await moderator.request.get(activityPath, { headers: quiz.headers });
+      expect(response.status()).toBe(200);
+      return (await response.json()).activity;
+    };
+    expect((await readHostRound()).timing.serverNow).toBeLessThan(endsAt);
+    await otherOption.check();
+    const [failed] = await Promise.all([
+      member.waitForEvent('requestfailed', request => activityRequest(request, 'POST')),
+      submit.click(),
+    ]);
+    expect(failed.failure()).not.toBeNull();
+    await expect(scope.getByRole('alert')).toHaveText('L’action a été interrompue. Réessayez.');
+    await expect(otherOption).toBeChecked();
+    expect(voteStatuses).toEqual([200]);
+
+    await expect.poll(async () => (await readHostRound()).timing.serverNow, { timeout: 20_000 })
+      .toBeGreaterThanOrEqual(endsAt);
+    expect(await member.evaluate(() => navigator.onLine)).toBe(false);
+    await expect(timer).toHaveText('0:00');
+    await expect(submit).toBeDisabled();
+    await expect(result).toHaveCount(0);
+
+    const refreshed = member.waitForResponse(response => response.status() === 200 && activityRequest(response.request(), 'GET'));
+    await memberContext.setOffline(false);
+    expect(await member.evaluate(() => navigator.onLine)).toBe(true);
+    const resumed = (await (await refreshed).json()).activity;
+    expect(resumed).toMatchObject({ active: true, myResponse: confirmed.myResponse, results: null, timing: { endsAt } });
+    expect(resumed.timing.serverNow).toBeGreaterThanOrEqual(endsAt);
+    expect(voteStatuses).toEqual([200]);
+
+    await member.reload();
+    await expect(timer).toHaveText('0:00');
+    await expect(firstOption).toBeChecked();
+    await expect(otherOption).toBeDisabled();
+    await expect(submit).toBeDisabled();
+    await expect(result).toHaveCount(0);
+
+    const ballot = { action: 'answer', id };
+    const late = await member.request.post(activityPath, { headers: memberHeaders, data: {
+      ...ballot, value: 1, expectedResponseVersion: confirmed.myResponse.version,
+    } });
+    expect(late.status()).toBe(409);
+    expect((await late.json()).code).toBe('activity_deadline_reached');
+    const replay = await member.request.post(activityPath, { headers: memberHeaders, data: {
+      ...ballot, value: 2, expectedResponseVersion: 0,
+    } });
+    expect(replay.status()).toBe(200);
+    expect((await replay.json()).activity).toMatchObject({ active: true, myResponse: confirmed.myResponse, results: null });
+    await expect.poll(() => voteStatuses).toEqual([200, 409, 200]);
+  } finally {
+    await Promise.allSettled([socket?.close(), moderatorContext?.close(), memberContext?.close()]);
     try { await app?.close(); }
     finally {
       tls.closeAllConnections();
