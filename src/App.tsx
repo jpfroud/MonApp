@@ -6341,7 +6341,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           {!sharedMode && sharedPresentation && dismissedPresentation === sharedPresentation.id && <button type="button" className="atelier-button" onClick={() => enterPresentation(sharedPresentation.id, sharedPresentation.canvas)}><Icon name="play" size={15}/> Rejoindre la présentation</button>}
         </div>
         {!contentReady && <div className="canvas-empty"><p role="status">Chargement des objets du tableau…</p></div>}
-        {contentReady && objects.length === 0 && <div className="canvas-empty"><span className="canvas-empty-icon"><Icon name="note" size={28}/></span><h2>{canEdit ? 'Un tableau à remplir' : 'Le tableau est vide'}</h2>{canEdit && <><p>Double-cliquez sur le canevas pour ajouter une note.</p><button type="button" className="button button-secondary" onClick={() => setTool('sticky')}><Icon name="plus" size={16}/> Ajouter une note</button></>}</div>}
+        {contentReady && objects.length === 0 && <div className="canvas-empty"><span className="canvas-empty-icon"><Icon name="note" size={28}/></span><h2>{canEdit ? 'Un tableau à remplir' : 'Le tableau est vide'}</h2>{canEdit && <p>En mode Sélection, double-cliquez pour ajouter une note.</p>}</div>}
         <div className="canvas-bottom">
           <div className="shortcut-control"><IconButton icon="keyboard" label="Raccourcis clavier" onClick={() => setDialog('shortcuts')}/></div>
           <div className="tool-dock" role="toolbar" aria-label="Outils de tableau" onKeyDown={event => {

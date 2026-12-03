@@ -1295,7 +1295,7 @@ export default function Canvas(props: CanvasProps) {
   const cursorInk = useRef<Box | null>(null);
   const space = useRef(false);
   const lastShare = useRef(-Infinity);
-  const receivedObjects = useRef(false);
+  const initialViewEstablished = useRef(false);
   const editing = useRef<Edit | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null);
   current.current = props;
@@ -1642,6 +1642,7 @@ export default function Canvas(props: CanvasProps) {
 
   function render(now: number) {
     pendingFrame.current = 0;
+    const previousZoom = viewport.current.zoom;
     const motion = cameraMotion.current;
     if (motion) {
       const progress = clamp((now - motion.start) / CAMERA_DURATION[motion.kind], 0, 1);
@@ -1659,6 +1660,7 @@ export default function Canvas(props: CanvasProps) {
       touchGesture.current.zoomDirty = false;
       if (!motion) current.current.onZoomChange?.(camera.zoom);
     }
+    if (motion?.kind === 'wheel' && camera.zoom !== previousZoom) current.current.onZoomChange?.(camera.zoom);
     if (sceneDirty.current || motion) {
       const context = surface.current?.getContext('2d');
       const requestedPaint = sceneDirty.current;
@@ -1735,14 +1737,18 @@ export default function Canvas(props: CanvasProps) {
       const target = cameraTarget(kind);
       if (target.x === next.x && target.y === next.y && target.zoom === next.zoom) return;
     }
+    if (kind === 'wheel') initialViewEstablished.current = true;
     const previousZoom = cameraMotion.current?.to.zoom ?? viewport.current.zoom;
-    if (kind && !(motionPreference.current ??= window.matchMedia('(prefers-reduced-motion: reduce)')).matches) {
+    const animate = kind && !(motionPreference.current ??= window.matchMedia('(prefers-reduced-motion: reduce)')).matches;
+    if (animate) {
       cameraMotion.current = { start: performance.now(), from: viewport.current, to: next, kind };
     } else {
       cameraMotion.current = null;
       viewport.current = next;
     }
-    if (!kind || kind === 'command' || previousZoom !== next.zoom) current.current.onZoomChange?.(next.zoom);
+    if ((!animate || kind !== 'wheel') && (!kind || kind === 'command' || previousZoom !== next.zoom)) {
+      current.current.onZoomChange?.(next.zoom);
+    }
     requestDraw();
   }
 
@@ -1833,7 +1839,8 @@ export default function Canvas(props: CanvasProps) {
 
   function zoomAt(point: Vector, amount: number, kind: CameraMotionKind) {
     const camera = cameraTarget(kind);
-    const world = toWorld(point, camera);
+    // Accumulate wheel input at the target scale, with the point the user can see as the anchor.
+    const world = toWorld(point, kind === 'wheel' ? viewport.current : camera);
     const zoom = clamp(camera.zoom * amount, navigationMinimumZoom(MIN_ZOOM), MAX_ZOOM);
     if (zoom === camera.zoom) return;
     setCamera({ x: point.x - world.x * zoom, y: point.y - world.y * zoom, zoom }, kind);
@@ -1860,7 +1867,7 @@ export default function Canvas(props: CanvasProps) {
     const orderChanged = indices === undefined && (next.length !== previous.length
       || next.some((object, index) => !sameObjectOrder(previous[index], object)));
     const { width, height } = dimensions.current;
-    let needsDraw = orderChanged || !width || !height || !receivedObjects.current
+    let needsDraw = orderChanged || !width || !height || !initialViewEstablished.current
       || !!interaction.current || !!editing.current || !!cameraMotion.current || !!focusedFrame.current
       || anchoredLines.current > 0 || mindMapBranches.current.length > 0;
     const view = needsDraw ? null : sceneView(viewport.current, width, height);
@@ -1966,8 +1973,8 @@ export default function Canvas(props: CanvasProps) {
     previousObjects.current = next;
     const activeEdit = editing.current;
     if (activeEdit && (lineObject(activeEdit.object) || activeEdit.object.type === 'card') && !hasEditableTextTarget(activeEdit.object)) stopEditing(false);
-    if (props.objects.length && !receivedObjects.current && dimensions.current.width) {
-      receivedObjects.current = true;
+    if (props.objects.length && !initialViewEstablished.current && dimensions.current.width) {
+      initialViewEstablished.current = true;
       const command = current.current.cameraCommand;
       const hasCameraTarget = command?.action === 'follow' || command?.action === 'start'
         ? command.view : command?.bounds && (command.action === 'center' || command.action === 'focus');
@@ -2040,7 +2047,7 @@ export default function Canvas(props: CanvasProps) {
         viewport.current.x += x;
         viewport.current.y += y;
       } else {
-        receivedObjects.current = orderedObjects.current.length > 0;
+        initialViewEstablished.current = orderedObjects.current.length > 0;
         if ((cameraCommand?.action !== 'follow' && cameraCommand?.action !== 'start') || !cameraCommand.view || !followView(cameraCommand.view, false)) fit();
       }
       if (touchGesture.current.navigating) rebaseTouchGesture(canvas);
@@ -2538,7 +2545,7 @@ export default function Canvas(props: CanvasProps) {
           current.current.onPresence(null);
           manualNavigation();
           stopCameraMotion();
-          receivedObjects.current = true;
+          initialViewEstablished.current = true;
           requestDraw();
         }
         if (!touch.anchor) rebaseTouchGesture(canvas);
@@ -2597,7 +2604,7 @@ export default function Canvas(props: CanvasProps) {
       return;
     }
     if (tool !== 'select' && tool !== 'eraser' && tool !== 'laser' && canEdit) {
-      receivedObjects.current = true;
+      initialViewEstablished.current = true;
       const strokeStyle = tool === 'pen' || tool === 'highlight' ? resolveBrushPreset(tool, brushPresets[tool], color) : undefined;
       const snap = spacing && !strokeStyle && tool !== 'connector' ? { pointer: start, rawEnd: start, spacing } : undefined;
       const origin = snap ? snapGridPoint(start, spacing) : start;
@@ -2933,7 +2940,7 @@ export default function Canvas(props: CanvasProps) {
             ? snapGridPoint(point, visibleGridSpacing(viewport.current.zoom)) : point;
           const note = makeObject('sticky', crypto.randomUUID(), origin, origin, color, [], true);
           if (onOperation({ id: crypto.randomUUID(), kind: 'create', object: note }) === false) return;
-          receivedObjects.current = true;
+          initialViewEstablished.current = true;
           onSelection([note.id]);
           beginEditing(note);
         }}

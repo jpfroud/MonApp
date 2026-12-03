@@ -16,6 +16,8 @@ En mode sélection, un éditeur double-clique sur le fond pour créer une note e
 
 En mode souris, la molette verticale zoome autour du pointeur. En mode pavé tactile, le défilement déplace la vue et le pincement ou le défilement avec `Ctrl` ou `⌘` zoome. Le réglage de navigation se conserve dans le navigateur. [Navigation à la souris et au pavé tactile](https://help.miro.com/hc/en-us/articles/360017731053-Using-Miro-with-a-mouse-trackpad-or-touchscreen) · [Gestes de création et de navigation](https://www.mural.co/blog/5-essential-skills-get-started-mural)
 
+Pendant un zoom animé, le pourcentage suit la vue affichée. Un nouveau cran part du point visible sous le pointeur. Si la molette a déjà changé la vue lors de l’ouverture, l’arrivée des premiers objets conserve ce cadrage. L’indication d’un tableau vide laisse le canevas recevoir le double-clic.
+
 ### Retrouver et partager un objet
 
 Un membre recherche un objet par son texte ou son type, puis sélectionne le résultat pour centrer le canevas sur l’objet. Un lien direct ouvre le même objet pour un compte qui dispose déjà d’un droit sur le tableau. Un autre compte reste soumis au contrôle d’accès du tableau.
