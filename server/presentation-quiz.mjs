@@ -332,7 +332,7 @@ export function createPresentationQuizzes(db, {
   const publish = db.prepare(publishQuizScoresSql);
   const freeze = db.prepare(`${quizRanking} UPDATE board_presentation_quiz_members AS member
     SET position = ranked.position, rank = ranked.rank, points = ranked.points
-    FROM ranked WHERE member.board_id = ? AND member.run_id = ? AND member.user_id = ranked.userId`);
+    FROM ranked WHERE member.board_id = ? AND member.run_id = ? AND member.user_id = ranked.participantKey`);
   const clearPendingParticipants = db.prepare(`DELETE FROM board_presentation_quiz_members
     WHERE board_id = ? AND run_id = ? AND position IS NULL`);
   const page = db.prepare(`SELECT position, rank, pseudonym, points FROM board_presentation_quiz_members

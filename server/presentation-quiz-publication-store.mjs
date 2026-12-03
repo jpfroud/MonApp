@@ -1,4 +1,5 @@
 import { RequestError } from './validation.mjs';
+import { quizRankingFromTotals } from './quiz-ranking.mjs';
 
 export const quizPublicationBatch = 192;
 export const quizScoreLimit = 40_000;
@@ -69,18 +70,15 @@ export const publishQuizScoresSql = `UPDATE board_presentation_quizzes
   SET status = 'published', score_version = ${hasSpeedRound('board_presentation_quizzes.board_id', 'board_presentation_quizzes.id')}
   WHERE board_id = ? AND id = ? AND status = 'draft'`;
 
-export const quizRanking = `WITH totals AS (
-  SELECT ballot.user_id AS userId, member.pseudonym,
+export const quizRanking = quizRankingFromTotals(`
+  SELECT ballot.user_id AS participantKey, member.pseudonym,
     SUM(CASE WHEN json_extract(ballot.value, '$') = question.correct_option
       THEN CASE WHEN round.speed_bonus = 1 THEN speed.speed_points ELSE 1000 END ELSE 0 END) AS points
   ${selectedBallots} GROUP BY ballot.user_id, member.pseudonym
-), ranked AS (
-  SELECT userId, points, RANK() OVER (ORDER BY points DESC) AS rank,
-    ROW_NUMBER() OVER (ORDER BY points DESC, pseudonym) AS position FROM totals
-)`;
+`);
 
 export const quizRankedRowsSql = `${quizRanking}
-  SELECT userId, position, rank, points FROM ranked ORDER BY position`;
+  SELECT participantKey AS userId, position, rank, points FROM ranked ORDER BY position`;
 
 function validScore(row, position, hasSpeedBonus) {
   return typeof row?.userId === 'string' && row.userId.length > 0 && row.userId.length <= 128
