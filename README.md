@@ -27,7 +27,7 @@ Ouvrir l’application puis créer un compte ou choisir **Essayer avec un tablea
 
 ## Travailler sur un tableau
 
-- Créer un tableau, naviguer à la souris ou au trackpad et choisir un outil dans la barre du bas. Double-cliquer sur une note pour modifier son texte. `Ctrl+K` ou `⌘K` ouvre les commandes.
+- Double-cliquer sur le fond du tableau pour ajouter une note, ou sur une note pour modifier son texte. La molette zoome en mode **Souris**. Pour déplacer la vue à deux doigts, choisir **Pavé tactile** dans **Options du tableau → Navigation du canevas**. `Ctrl+K` ou `⌘K` ouvre les commandes.
 - Sur un écran tactile, déplacer la vue à deux doigts ou écarter les doigts pour zoomer autour de leur milieu.
 - Utiliser `Ctrl+F` ou `⌘F` pour retrouver un objet sur le canevas. Le plan filtre par type, casse et mot entier. Un éditeur peut remplacer du texte dans un objet ou un lot. Le serveur refuse le lot si un texte a changé entre-temps.
 - Dans **Mes tableaux**, combiner les filtres par propriétaire, statut et favoris. Trier par dernière modification, date de création ou nom. **Rechercher dans les contenus** retrouve des titres, descriptions, objets et commentaires dans les tableaux accessibles. Le volet **Informations du tableau** permet aux éditeurs de modifier la description et le statut.
@@ -62,6 +62,7 @@ Ouvrir l’application puis créer un compte ou choisir **Essayer avec un tablea
 - **Tableaux archivés** permet au propriétaire de récupérer le tableau original en privé pendant 90 jours.
 - Ouvrir **Atelier** pour lancer un minuteur ou un vote. Les résultats apparaissent à la clôture. Utiliser **Présenter** sur un tableau avec des cadres pour parcourir les sections.
 - Dans **Atelier**, ouvrir **Activités** pour proposer un sondage à choix unique ou multiple, une échelle, une réponse libre, un nuage de mots, un classement, une matrice ou un quiz. Chaque membre peut mettre sa réponse à jour pendant la collecte. Les résultats deviennent visibles à la clôture sans attribution aux comptes.
+- Dans une présentation commune, **Quiz de la présentation** répartit les manches sur plusieurs cadres. Avec une durée, l’animateur peut choisir **Bonus de vitesse**. Une bonne réponse vaut alors 500 à 1 000 points selon le temps restant. Le classement pseudonyme apparaît après publication sur le dernier cadre. [Barème](specs/010-quiz-vitesse/spec.md)
 - Dans **Activités**, le propriétaire peut copier le lien de participation destiné aux membres du tableau. Ce lien ouvre la question et les résultats sur téléphone. La connexion par l’organisation reprend l’activité après le retour du fournisseur.
 - Après la clôture d’une activité, un éditeur peut confirmer **Ajouter les résultats en grilles** ou **Ajouter les résultats en notes**. Le tableau conserve les résultats de la synthèse sous forme d’objets éditables.
 - Ouvrir **Ordre de présentation** dans les options du tableau pour déplacer ou omettre des cadres. Ce réglage s’applique à la présentation et au PDF et conserve tous les cadres sur le canevas.
