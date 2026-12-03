@@ -519,8 +519,9 @@ function observeBrowser({ uiEdits, includeStartup }) {
       const url = new URL(resource.name);
       if (url.origin !== window.location.origin) continue;
       const key = resource.name === entryScript ? 'entry'
-        : /^\/assets\/Canvas-[\w-]+\.js$/.test(url.pathname) ? 'canvas'
-          : /^\/api\/boards\/[^/]+$/.test(url.pathname) && url.searchParams.get('metadata') === '1' ? 'metadata' : null;
+        : url.pathname === '/api/auth/me' ? 'session'
+          : /^\/assets\/Canvas-[\w-]+\.js$/.test(url.pathname) ? 'canvas'
+            : /^\/api\/boards\/[^/]+$/.test(url.pathname) && url.searchParams.get('metadata') === '1' ? 'metadata' : null;
       if (key && !resources[key] && resource.responseEnd > 0) {
         resources[key] = { startTime: resource.startTime, responseEnd: resource.responseEnd };
       }

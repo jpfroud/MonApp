@@ -7,6 +7,7 @@ test('startup reports duration groups in their original clocks and omits resourc
     navigation: { responseStart: 10, responseEnd: 15, domContentLoaded: 50 },
     resources: {
       entry: { name: 'https://example.test/?secret=fixture', startTime: 16, responseEnd: 29 },
+      session: { startTime: 32, responseEnd: 55 },
       canvas: { startTime: 56, responseEnd: 84 },
       metadata: { startTime: 57, responseEnd: 63 },
     },
@@ -17,7 +18,9 @@ test('startup reports duration groups in their original clocks and omits resourc
   assert.deepEqual(browserStartupPhases(browser, controller), {
     browser: {
       documentToHeaders: 10, documentBody: 5, documentEndToDomContentLoaded: 35,
-      entryScriptFetch: 13, canvasChunkFetch: 28, boardMetadataFetch: 6,
+      entryScriptFetch: 13, navigationToSessionFetch: 32, sessionFetch: 23,
+      navigationToCanvasFetch: 56, canvasChunkFetch: 28,
+      navigationToMetadataFetch: 57, boardMetadataFetch: 6,
       navigationToSocket: 109, socketHandshake: 5, socketOpenToSnapshot: 26,
       snapshotObserverDecode: 2.1, snapshotDecodeToFirstCanvas: 22.9,
     },
@@ -38,7 +41,11 @@ test('missing marks or a reversed pair report null while valid zero-duration mar
   const controller = { started: 300, domContentLoaded: 310, canvasVisible: 320, ready: 330 };
   const result = browserStartupPhases(browser, controller);
   assert.equal(result.browser.documentToHeaders, null);
+  assert.equal(result.browser.navigationToSessionFetch, null);
+  assert.equal(result.browser.sessionFetch, null);
+  assert.equal(result.browser.navigationToCanvasFetch, null);
   assert.equal(result.browser.canvasChunkFetch, null);
+  assert.equal(result.browser.navigationToMetadataFetch, null);
   assert.equal(result.browser.socketHandshake, null);
   assert.equal(result.browser.socketOpenToSnapshot, null);
   assert.equal(result.browser.snapshotObserverDecode, 0);
