@@ -1232,6 +1232,7 @@ function BoardImportDialog({ accountId, close, openBoard }: { accountId: string;
 
 type LocaleStatus = 'connecting' | 'live' | 'offline';
 type Panel = 'outline' | 'properties' | 'comments' | 'discussion' | 'history' | 'workshop';
+type OutlineFocus = 'heading' | 'search';
 type DialogMode = 'share' | 'rename' | 'details' | 'appearance' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'board-mermaid' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'object-link' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'shapes' | 'wireframe' | 'brushes' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-handoff' | 'frame-stage' | 'people' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
 type OperationBody = BoardOperation extends infer Operation ? Operation extends BoardOperation ? Omit<Operation, 'id'> : never : never;
 
@@ -2143,7 +2144,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [outlineTag, setOutlineTag] = useState('');
   const [replaceVisible, showReplace] = useState(false);
   const [replacement, setReplacement] = useState('');
-  const [searchRequest, setSearchRequest] = useState(0);
+  const [outlineFocusRequest, setOutlineFocusRequest] = useState<{ target: OutlineFocus }>();
   const [objectLinkId, setObjectLinkId] = useState<string | null>(null);
   const [noteFrameId, setNoteFrameId] = useState<string | null>(null);
   const presenterNotesTrigger = useRef<HTMLButtonElement | null>(null);
@@ -2212,6 +2213,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const replaceImage = useRef<BoardObject | null>(null);
   const presentationButton = useRef<HTMLButtonElement>(null);
   const outlineSearchInput = useRef<HTMLInputElement>(null);
+  const outlineHeading = useRef<HTMLHeadingElement>(null);
   const openedComment = useRef<CommentLink>(null);
   const propertyHeading = useRef<HTMLHeadingElement>(null);
   const previousPanel = useRef<Panel | null>(null);
@@ -3789,14 +3791,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }, [cameraCommand]);
 
-  const openObjectSearch = useCallback(() => {
+  const openOutline = useCallback((target: OutlineFocus) => {
     setPanel('outline');
-    setSearchRequest(value => value + 1);
+    setOutlineFocusRequest({ target });
   }, []);
 
   useEffect(() => {
-    if (searchRequest > 0) outlineSearchInput.current?.focus();
-  }, [searchRequest]);
+    if (outlineFocusRequest?.target === 'heading') outlineHeading.current?.focus({ preventScroll: true });
+    if (outlineFocusRequest?.target === 'search') outlineSearchInput.current?.focus();
+  }, [outlineFocusRequest]);
 
   const command = useCallback((action: Exclude<CameraCommand['action'], 'focus' | 'center' | 'follow' | 'start'>) => {
     resumeNavigation();
@@ -5097,7 +5100,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
         event.preventDefault();
-        openObjectSearch();
+        openOutline('search');
         return;
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
@@ -5136,7 +5139,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     };
     window.addEventListener('keydown', shortcuts);
     return () => window.removeEventListener('keydown', shortcuts);
-  }, [applySelectionStyle, canChat, canEdit, canReplicateSelection, closeDiagram, command, copySelectionStyle, coverPicking, dialog, duplicateSelection, executeArrangement, presenting, onSelection, openCursorChat, openObjectSearch, performRedo, performUndo, removeSelected, resumeNavigation, selectedIds.length]);
+  }, [applySelectionStyle, canChat, canEdit, canReplicateSelection, closeDiagram, command, copySelectionStyle, coverPicking, dialog, duplicateSelection, executeArrangement, presenting, onSelection, openCursorChat, openOutline, performRedo, performUndo, removeSelected, resumeNavigation, selectedIds.length]);
 
   useEffect(() => {
     if (tool === 'laser' ? !canLaser : !canEdit && tool !== 'select' && tool !== 'hand') setTool('select');
@@ -5905,6 +5908,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const statusLabel = status === 'live' ? recoveringDrafts ? 'Récupération des brouillons…' : pendingCount || processingFiles ? 'Synchronisation' : 'En direct' : status === 'offline' ? 'Hors ligne' : 'Connexion…';
   const zoomLabel = `${zoomPercent}%`;
   const panelTitles: Record<Panel, string> = { outline: 'Plan du tableau', properties: 'Propriétés', comments: 'Commentaires', discussion: 'Discussion du tableau', history: 'Historique', workshop: 'Atelier' };
+  const panelHeadingRef = panel === 'outline' ? outlineHeading : panel === 'properties' ? propertyHeading : panel === 'discussion' ? roomChatHeading : undefined;
   const panelIcons: Record<Panel, IconName> = { outline: 'layers', properties: 'settings', comments: 'comment', discussion: 'discussion', history: 'history', workshop: 'people' };
   function changeGrid(preferences: GridPreferences) {
     if (preferences.style !== 'none') lastVisibleGrid.current = preferences.style;
@@ -6051,7 +6055,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       describe={objectLabel} moves={moves} exit={() => closeDiagram(true)}/>;
   }
 
-  return <div className={`board-app${showBoardPanel ? ' has-panel' : ''}${presenting ? ' is-presenting' : ''}`} id="board-app">
+  return <div className={`board-app${showBoardPanel ? ' has-panel' : ''}${presenting ? ' is-presenting' : ''}`} id="board-app" data-panel={showBoardPanel ? panel : undefined}>
     <header className="board-header">
       <div className="board-identity">
         <button type="button" className="home-mark" title="Mes tableaux" aria-label="Mes tableaux" onClick={openLibrary}><Mark/></button>
@@ -6280,7 +6284,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           laserActive={tool === 'laser'} onLaser={canLaser ? () => setTool(current => current === 'laser' ? 'select' : 'laser') : undefined}/>}
       </div>
       {showBoardPanel && panel && <aside className="side-panel" aria-label={panelTitles[panel]}>
-        <div className="panel-header"><div><Icon name={panelIcons[panel]} size={16}/><h2 ref={panel === 'properties' ? propertyHeading : panel === 'discussion' ? roomChatHeading : undefined} tabIndex={panel === 'properties' || panel === 'discussion' ? -1 : undefined}>{panelTitles[panel]}</h2></div><IconButton icon="close" label="Fermer le volet" onClick={() => {
+        <div className="panel-header"><div><Icon name={panelIcons[panel]} size={16}/><h2 ref={panelHeadingRef} tabIndex={panelHeadingRef ? -1 : undefined}>{panelTitles[panel]}</h2></div><IconButton icon="close" label="Fermer le volet" onClick={() => {
           setPanel(null);
           if (panel === 'discussion') roomChatTrigger.current?.focus({ preventScroll: true });
           else focusBoardSurface();
@@ -6451,7 +6455,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           : workshopLoadError ? <p className="panel-empty" role="alert">L’atelier n’a pas pu être chargé.</p>
             : <p className="panel-empty" role="status">Chargement de l’atelier…</p>)}
       </aside>}
-      {!panel && <div className="show-panel"><IconButton icon="panel" label="Afficher le plan du tableau" onClick={() => setPanel('outline')}/></div>}
+      {!panel && <div className="show-panel"><IconButton icon="panel" label="Afficher le plan du tableau" onClick={() => openOutline('heading')}/></div>}
     </main>
     {boardCallOpen && boardCallStatus && (BoardCallPanel ? <BoardCallPanel status={boardCallStatus} canStart={editorRole} connected={status === 'live'}
       observe={observeBoardCall} send={sendBoardCall} cancelJoin={cancelBoardCallJoin}
@@ -6879,8 +6883,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       ] : []),
       { icon: 'expand', label: 'Ajuster au contenu', action: () => command('fit') },
       { icon: 'map', label: showMinimap ? 'Masquer la vue d’ensemble' : 'Afficher la vue d’ensemble', action: () => setShowMinimap(value => !value) },
-      { icon: 'layers', label: 'Plan du tableau', action: () => setPanel('outline') },
-      { icon: 'search', label: 'Rechercher un objet', action: openObjectSearch },
+      { icon: 'layers', label: 'Plan du tableau', action: () => openOutline('heading') },
+      { icon: 'search', label: 'Rechercher un objet', action: () => openOutline('search') },
       { icon: 'comment', label: 'Commentaires', action: () => setPanel('comments') },
       { icon: 'discussion', label: 'Discussion du tableau', action: () => setPanel('discussion') },
       { icon: 'people', label: 'Atelier', action: () => setPanel('workshop') },

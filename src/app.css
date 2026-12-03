@@ -597,6 +597,9 @@ kbd { padding: 3px 5px; border: 1px solid #d9e3eb; border-radius: 4px; backgroun
 @media (max-width: 839px) {
   .board-app.has-panel .work-area { grid-template-columns: minmax(0, 1fr); }
   .side-panel { position: absolute; z-index: 6; inset: 0 0 0 auto; width: min(305px, 83vw); box-shadow: -10px 0 29px #263d5426; }
+  .board-app[data-panel='outline'] .canvas-action-row,
+  .board-app[data-panel='outline'] .canvas-bottom .tool-dock,
+  .board-app[data-panel='outline'] .canvas-bottom .zoom-control { display: none; }
   .canvas-bottom .zoom-control { position: relative; right: auto; bottom: auto; }
 }
 @media (max-width: 700px) {
