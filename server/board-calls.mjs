@@ -823,6 +823,11 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
       if (!groupRelay) return;
       for (const call of calls.values()) end(call, true);
     },
+    relayAvailable() {
+      for (const cutoff of generationCutoffs.values()) {
+        if (cutoff.stopStarted && !cutoff.attempt) void reconcileGroupCutoff(cutoff);
+      }
+    },
     pause(room) {
       const call = calls.get(callKey(room));
       if (call && room.privateRoundActive) end(call);

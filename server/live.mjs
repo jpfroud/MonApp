@@ -1149,6 +1149,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         calls.relayUnavailable();
         for (const room of rooms.values()) calls.pause(room);
       },
+      groupRelayAvailable() {
+        calls.relayAvailable();
+        for (const room of rooms.values()) calls.pause(room);
+      },
     }),
     ...(groupCalls?.groupScreens && {
       allowNewGroupScreenTransport: calls.allowNewScreenTransport,

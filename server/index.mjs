@@ -316,6 +316,7 @@ export function createMonAppServer({
   const live = createLive(store, auth, { ...versionOptions, captureExecutor: versionCapture }, ingress.allowsOrigin, allowsCalls,
     sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls);
   groupCallRuntime?.onUnavailable(live.groupRelayUnavailable);
+  groupCallRuntime?.onAvailable?.(live.groupRelayAvailable);
   const scheduledDiscovery = runOrganizationDiscoverySchedule(store.discoverySchedule, {
     pollMilliseconds: discoveryScheduleOptions?.pollMilliseconds,
     onClassification: ({ boardId, label }) => live.broadcast(boardId, { type: 'board-classification-changed', label }),

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
-import { request as httpRequest } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import { test } from 'node:test';
 import { WebSocket } from 'ws';
 import { startBoardCallGroup } from '../../server/board-call-group-runtime.mjs';
+import { createBoardCallMediaTokens } from '../../server/board-call-media-tokens.mjs';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from './support.mjs';
 
@@ -110,8 +111,8 @@ async function fixture(t, { groupCallRuntime } = {}) {
     assert.equal(redeemed.data.board.role, role);
   }
 
-  async function live(actor) {
-    const endpoint = new URL(`${url.replace(/^http/u, 'ws')}${path}/live`);
+  async function live(actor, boardPath = path) {
+    const endpoint = new URL(`${url.replace(/^http/u, 'ws')}${boardPath}/live`);
     endpoint.searchParams.set('account', actor.id);
     const socket = new WebSocket(endpoint, { headers: { ...authority, Cookie: actor.cookie }, handshakeTimeout: 4_000 });
     const frames = [];
@@ -316,6 +317,104 @@ test('loss of the relay keeps editing and closes private rounds until the exact 
     firstStopProof.resolve(false);
     stopProof.resolve(false);
   }
+});
+
+test('a replaced relay resumes availability on the same board socket and requires a fresh call', { timeout: 12_000 }, async t => {
+  const first = { id: randomUUID(), issuer: 'fixture-first', secret: 'a'.repeat(48) };
+  const second = { id: randomUUID(), issuer: 'fixture-second', secret: 'b'.repeat(48) };
+  let running = first;
+  let healthy = true;
+  let relayRequests = 0;
+  let firstStops = 0;
+  const validationEntered = Promise.withResolvers();
+  const releaseValidation = Promise.withResolvers();
+  let holdOldValidation = false;
+  const relay = createServer(async (request, response) => {
+    relayRequests++;
+    const token = new URL(request.url, 'http://127.0.0.1').searchParams.get('access_token');
+    const accepted = running && await createBoardCallMediaTokens(running).verifyParticipant(token);
+    if (holdOldValidation && relayRequests === 2) {
+      validationEntered.resolve();
+      await releaseValidation.promise;
+    }
+    response.writeHead(accepted ? 200 : 403).end(accepted ? 'success' : '');
+  });
+  t.after(() => {
+    releaseValidation.resolve();
+    return new Promise(resolve => relay.close(resolve));
+  });
+  relay.listen(0, '127.0.0.1');
+  await once(relay, 'listening');
+  let mounted = first;
+  const groupCallRuntime = await startBoardCallGroup({ MONAPP_BOARD_GROUP_CALLS: '1',
+    MONAPP_BOARD_CALLS: '1', MONAPP_SECURE_COOKIES: '1', MONAPP_PUBLIC_ORIGIN: origin }, {
+    readSecret: path => path.endsWith('/api-key') ? mounted.issuer : mounted.secret,
+    supervisor: {
+      instance: async () => ({ id: running.id, state: 'running' }),
+      lease: async id => id === running.id,
+      async stop(id) {
+        if (id === first.id) return ++firstStops > 1;
+        return id === second.id;
+      },
+    },
+    createControl: ({ relayInstance, instanceSignal }) => ({
+      inspectRoom: async () => !instanceSignal.aborted && healthy && relayInstance.id === running.id ? 'absent' : undefined,
+      createRoom: async () => !instanceSignal.aborted && relayInstance.id === running.id,
+      deleteRoom: async () => !instanceSignal.aborted && relayInstance.id === running.id ? 'deleted' : undefined,
+    }),
+  });
+  groupCallRuntime.adapter.signal.relayOrigin = `http://127.0.0.1:${relay.address().port}`;
+  const f = await fixture(t, { groupCallRuntime });
+  const privateBoard = await f.call('/api/boards', { actor: f.owner, body: { name: 'Tour privé conservé' } });
+  assert.equal(privateBoard.status, 201);
+  const privatePath = `/api/boards/${privateBoard.data.board.id}`;
+  assert.equal((await f.call(`${privatePath}/private-workshop`, { actor: f.owner, body: startRound })).status, 200);
+  const privateHost = await f.live(f.owner, privatePath);
+  await privateHost.next('call-status', ({ available }) => !available);
+  const host = await f.live(f.owner);
+  const snapshot = await host.next('snapshot');
+  await host.next('call-status', ({ available }) => available);
+  host.send({ type: 'call-start' });
+  const old = await host.next('call-group-media');
+  const validate = token => f.call(`/signal/rtc/v1/validate?${new URLSearchParams({ access_token: token, join_request: 'YWJjZA==' })}`, {
+    actor: f.owner, headers: { 'Sec-Fetch-Site': 'same-origin' },
+  });
+  assert.equal((await validate(old.token)).status, 200);
+  holdOldValidation = true;
+  const lateValidation = validate(old.token);
+  await validationEntered.promise;
+  healthy = false;
+  await host.next('call-ended', frame => frame.callId === old.callId);
+  const afterLoss = host.frames.length;
+  const afterPrivateStart = privateHost.frames.length;
+  assert.equal((await validate(old.token)).status, 403);
+  const objectId = randomUUID();
+  host.send({ type: 'op', draftScope: snapshot.draftScope, op: { id: randomUUID(), kind: 'create',
+    object: { id: objectId, type: 'sticky', text: 'Édition pendant la coupure', x: 10, y: 30, w: 170, h: 110 } } });
+  const edit = await host.next('op', frame => frame.op.object?.id === objectId);
+  running = second;
+  mounted = second;
+  healthy = true;
+
+  await host.next('call-status', ({ active, available }) => !active && available, afterLoss);
+  assert.equal(host.socket.readyState, WebSocket.OPEN);
+  assert.equal(firstStops, 2);
+  assert.equal(host.frames.slice(afterLoss).some(frame => frame.type === 'call-group-media'), false);
+  await privateHost.barrier();
+  assert.equal(privateHost.frames.slice(afterPrivateStart).some(frame => frame.type === 'call-status' && frame.available), false);
+  releaseValidation.resolve();
+  assert.equal((await lateValidation).status, 403);
+  assert.equal((await validate(old.token)).status, 403);
+  assert.equal(relayRequests, 2);
+
+  host.send({ type: 'call-start' });
+  const roster = await host.next('call-group-roster', frame => frame.callId !== old.callId, afterLoss);
+  const current = await host.next('call-group-media', frame => frame.callId === roster.callId, afterLoss);
+  assert.equal((await validate(current.token)).status, 200);
+  assert.equal(relayRequests, 3);
+  const board = await f.call(`/api/boards/${f.boardId}`, { actor: f.owner });
+  assert.equal(board.data.revision, edit.revision);
+  assert.ok(board.data.objects.some(object => object.id === objectId));
 });
 
 test('a concurrent relay fence still blocks a private round after its room cutoff completes', { timeout: 12_000 }, async t => {

@@ -197,6 +197,156 @@ test('closing the runtime cancels scheduled stop retries and ignores a pending p
   assert.equal(runtime.blocksPrivateRound, true);
 });
 
+test('a running application admits a fresh relay only after exact stop, fresh credentials and a new lease', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const first = randomUUID();
+  const second = randomUUID();
+  const observations = [];
+  const leases = [];
+  const stops = [];
+  let observed = first;
+  let confirmed = false;
+  let issuer = 'fixture-a';
+  let secret = 'a'.repeat(48);
+  let healthy = true;
+  let allowSecondLease = false;
+  let secondHolder;
+  let loseLeaseReply = true;
+  let loseFinalObservation = true;
+  let observationUnavailable = false;
+  const runtime = await startBoardCallGroup(enabled, {
+    readSecret: path => path.endsWith('/api-key') ? issuer : secret,
+    supervisor: {
+      async instance() {
+        observations.push(observed);
+        if (observationUnavailable) { observationUnavailable = false; return null; }
+        return { id: observed, state: 'running' };
+      },
+      async lease(id, holder) {
+        leases.push({ id, holder });
+        if (id === first) return true;
+        if (!allowSecondLease || secondHolder && secondHolder !== holder) return false;
+        secondHolder = holder;
+        if (loseLeaseReply) { loseLeaseReply = false; return false; }
+        if (loseFinalObservation) {
+          loseFinalObservation = false;
+          observationUnavailable = true;
+        }
+        return true;
+      },
+      async stop(id) { stops.push(id); return confirmed && (id === first || id === second); },
+    },
+    createControl({ relayInstance, instanceSignal }) {
+      return {
+        async inspectRoom() { return !instanceSignal.aborted && (relayInstance.id === second || healthy) ? 'absent' : undefined; },
+        async createRoom() { return !instanceSignal.aborted; },
+        async deleteRoom() { return instanceSignal.aborted ? undefined : 'deleted'; },
+      };
+    },
+  });
+  t.after(() => runtime.close());
+  async function check() { t.mock.timers.tick(500); await setImmediate(); }
+  const { groupRelay, signal } = runtime.adapter;
+  const room = groupRelay.open({ boardId: 'board', generation: 'first' });
+  assert.equal((await room.ready).status, 'open');
+  const identity = randomUUID();
+  const ticket = await signal.tokens.issueParticipant({ roomName: room.roomName, mediaIdentity: identity, leaseExpiresAt: Date.now() + 60_000 });
+  assert.ok(await signal.tokens.verifyParticipant(ticket.token));
+
+  observed = second;
+  healthy = false;
+  await check();
+  await check();
+  assert.deepEqual(observations, [first], 'Discovery must wait for the exact prior stop acknowledgement');
+  assert.equal(runtime.blocksPrivateRound, true);
+  assert.equal(groupRelay.isOpen(room), false);
+  assert.equal(await signal.tokens.verifyParticipant(ticket.token), null);
+  assert.ok(stops.every(id => id === first));
+
+  confirmed = true;
+  await check();
+  issuer = 'fixture-b';
+  await check();
+  assert.equal(groupRelay.available(), false);
+  assert.deepEqual(leases.map(({ id }) => id), [first], 'A fresh issuer with the old secret cannot claim the successor');
+
+  secret = 'b'.repeat(48);
+  await check();
+  assert.equal(leases.at(-1).id, second);
+  assert.equal(groupRelay.available(), false);
+  let publications = 0;
+  runtime.onAvailable(() => { publications++; });
+  allowSecondLease = true;
+  await check();
+  assert.equal(groupRelay.available(), false);
+  await check();
+  assert.equal(groupRelay.available(), false);
+  assert.equal(publications, 0);
+  await check();
+  assert.equal(groupRelay.available(), true);
+  assert.equal(publications, 1);
+  assert.equal(new Set(leases.map(({ holder }) => holder)).size, 1);
+  assert.equal(await signal.tokens.verifyParticipant(ticket.token), null);
+
+  const successorRoom = groupRelay.open({ boardId: 'board', generation: 'second' });
+  assert.equal(successorRoom.relayInstanceId, second);
+  assert.equal((await successorRoom.ready).status, 'open');
+  assert.equal(await groupRelay.verifyStop(room, performance.now() + 1_000), true);
+  assert.equal(groupRelay.isOpen(successorRoom), true);
+  assert.ok(stops.every(id => id === first));
+  const successor = await signal.tokens.issueParticipant({ roomName: successorRoom.roomName,
+    mediaIdentity: randomUUID(), leaseExpiresAt: Date.now() + 60_000 });
+  assert.equal((await signal.tokens.verifyParticipant(successor.token)).roomName, successorRoom.roomName);
+});
+
+test('a successor lease finishing during application shutdown cannot publish the relay', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const f = fixture();
+  const successor = randomUUID();
+  const pending = Promise.withResolvers();
+  const readSecret = f.options.readSecret;
+  const originalLease = f.options.supervisor.lease;
+  const createControl = f.options.createControl;
+  let observed = f.instance;
+  f.options.readSecret = path => {
+    if (observed === f.instance) return readSecret(path);
+    return path.endsWith('/api-key') ? 'local-test-successor' : 'y'.repeat(48);
+  };
+  let leasesForSuccessor = 0;
+  f.options.supervisor.instance = async () => ({ id: observed, state: 'running' });
+  f.options.supervisor.lease = async (id, holder) => {
+    if (id !== successor) return originalLease(id, holder);
+    leasesForSuccessor++;
+    return pending.promise;
+  };
+  f.options.createControl = options => {
+    const control = createControl(options);
+    if (options.relayInstance.id === successor) return { ...control, inspectRoom: async () => 'absent' };
+    return control;
+  };
+  const runtime = await startBoardCallGroup(enabled, f.options);
+  t.after(() => pending.resolve(false));
+  let publications = 0;
+  runtime.onAvailable(() => { publications++; });
+  f.loseControl();
+  t.mock.timers.tick(500);
+  await setImmediate();
+  assert.deepEqual(f.stops.map(({ id }) => id), [f.instance]);
+
+  observed = successor;
+  t.mock.timers.tick(500);
+  await setImmediate();
+  assert.equal(leasesForSuccessor, 1);
+  assert.equal(await runtime.close(), true);
+  pending.resolve(true);
+  t.mock.timers.tick(1_000);
+  await setImmediate();
+  assert.equal(publications, 0);
+  assert.equal(runtime.adapter.groupRelay.available(), false);
+  assert.equal(f.scopes.at(-1).instanceSignal.aborted, true);
+  assert.deepEqual(f.stops.map(({ id }) => id), [f.instance]);
+});
+
 test('a shorter concurrent stop budget reaches the same supervisor incarnation', async t => {
   const now = 100;
   t.mock.method(performance, 'now', () => now);
