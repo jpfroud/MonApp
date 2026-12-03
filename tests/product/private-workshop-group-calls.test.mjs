@@ -63,9 +63,9 @@ async function fixture(t, { groupCallRuntime } = {}) {
   await once(app.server, 'listening');
   const url = `http://127.0.0.1:${app.server.address().port}`;
 
-  function call(path, { actor, body, method = body === undefined ? 'GET' : 'POST', signal, disconnectId } = {}) {
+  function call(path, { actor, body, method = body === undefined ? 'GET' : 'POST', signal, disconnectId, headers: extraHeaders } = {}) {
     const data = body === undefined ? undefined : JSON.stringify(body);
-    const headers = { ...authority };
+    const headers = { ...authority, ...extraHeaders };
     if (actor) Object.assign(headers, { Cookie: actor.cookie, 'X-MonApp-Account': actor.id });
     if (data !== undefined) Object.assign(headers, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) });
     if (disconnectId) headers['X-Test-Close-Id'] = disconnectId;
@@ -76,7 +76,9 @@ async function fixture(t, { groupCallRuntime } = {}) {
         response.on('error', reject);
         response.on('end', () => {
           try {
-            resolve({ status: response.statusCode, data: JSON.parse(Buffer.concat(chunks).toString('utf8')),
+            const raw = Buffer.concat(chunks).toString('utf8');
+            const data = response.headers['content-type']?.startsWith('application/json') ? JSON.parse(raw) : raw;
+            resolve({ status: response.statusCode, data,
               cookie: response.headers['set-cookie']?.[0]?.split(';')[0] });
           } catch (error) { reject(error); }
         });
@@ -128,7 +130,8 @@ async function fixture(t, { groupCallRuntime } = {}) {
       while (true) {
         const match = frames.slice(after).find(frame => frame.type === type && predicate(frame));
         if (match) return match;
-        await once(messages, 'frame', { signal });
+        try { await once(messages, 'frame', { signal }); }
+        catch (error) { throw new Error(`Missing ${type}; frames: ${frames.map(frame => frame.code ?? frame.type).join(', ')}`, { cause: error }); }
       }
     }
     async function barrier() {
@@ -152,7 +155,7 @@ async function fixture(t, { groupCallRuntime } = {}) {
 
   const workshop = (actor, body, options) => call(`${path}/private-workshop`, { actor, body, ...options });
   const nextCutoff = async () => cutoffs[0] ?? (await once(events, 'cutoff', { signal: AbortSignal.timeout(4_000) }))[0];
-  return { owner, boardId, account, grant, live, workshop, opens, cutoffs, nextCutoff, observedDisconnect,
+  return { owner, boardId, account, grant, live, workshop, opens, cutoffs, nextCutoff, observedDisconnect, call,
     revoke: actor => call(`${path}/share?email=${encodeURIComponent(actor.email)}`, { actor: owner, method: 'DELETE' }) };
 }
 
@@ -225,6 +228,101 @@ test('a process refused the relay lease cannot start a private round with empty 
   const rejected = await f.workshop(f.owner, startRound);
   assert.equal(rejected.status, 503);
   assert.equal(rejected.data.code, 'call_cutoff_unconfirmed');
+  assert.equal((await f.workshop(f.owner)).data.round, null);
+});
+
+test('loss of the relay keeps editing and closes private rounds until the exact stop is confirmed', { timeout: 12_000 }, async t => {
+  const instance = randomUUID();
+  const stopRequested = Promise.withResolvers();
+  const stopProof = Promise.withResolvers();
+  let relayReachable = true;
+  const groupCallRuntime = await startBoardCallGroup({ MONAPP_BOARD_GROUP_CALLS: '1',
+    MONAPP_BOARD_CALLS: '1', MONAPP_SECURE_COOKIES: '1', MONAPP_PUBLIC_ORIGIN: origin }, {
+    readSecret: path => path.endsWith('/api-key') ? 'local-test-key' : 'x'.repeat(48),
+    supervisor: {
+      instance: async () => ({ id: instance, state: 'running' }),
+      lease: async id => id === instance && relayReachable,
+      stop(id) {
+        stopRequested.resolve(id);
+        return id === instance ? stopProof.promise : false;
+      },
+    },
+    createControl: ({ instanceSignal }) => ({
+      inspectRoom: async () => relayReachable && !instanceSignal.aborted ? 'absent' : undefined,
+      createRoom: async () => relayReachable && !instanceSignal.aborted,
+      deleteRoom: async () => relayReachable && !instanceSignal.aborted ? 'deleted' : undefined,
+    }),
+  });
+  try {
+    assert.equal(groupCallRuntime.adapter.groupRelay.available(), true);
+    const f = await fixture(t, { groupCallRuntime });
+    const second = await f.call('/api/boards', { actor: f.owner, body: { name: 'Tableau sans appel actif' } });
+    assert.equal(second.status, 201);
+    const privateRound = `/api/boards/${second.data.board.id}/private-workshop`;
+    const host = await f.live(f.owner);
+    const snapshot = await host.next('snapshot');
+    assert.equal(groupCallRuntime.adapter.groupRelay.available(), true);
+    host.send({ type: 'call-start' });
+    const old = await host.next('call-group-media');
+    relayReachable = false;
+    assert.equal(await stopRequested.promise, instance);
+    await host.next('call-ended', frame => frame.callId === old.callId);
+
+    const oldTicket = new URLSearchParams({ access_token: old.token, join_request: 'YWJjZA==' });
+    assert.equal((await f.call(`/signal/rtc/v1/validate?${oldTicket}`, {
+      actor: f.owner, headers: { 'Sec-Fetch-Site': 'same-origin' },
+    })).status, 403);
+    const objectId = randomUUID();
+    const id = randomUUID();
+    host.send({ type: 'op', draftScope: snapshot.draftScope, op: { id, kind: 'create',
+      object: { id: objectId, type: 'sticky', text: 'Édition pendant la panne', x: 10, y: 30, w: 170, h: 110 } } });
+    const ack = await host.next('op', frame => frame.op.id === id);
+    const afterEdit = await f.call(`/api/boards/${f.boardId}`, { actor: f.owner });
+    assert.equal(afterEdit.status, 200);
+    assert.equal(afterEdit.data.revision, ack.revision);
+    assert(afterEdit.data.objects.some(object => object.id === objectId));
+
+    const rejected = await f.call(privateRound, { actor: f.owner, body: startRound });
+    assert.equal(rejected.status, 503);
+    assert.equal(rejected.data.code, 'call_cutoff_unconfirmed');
+    assert.equal((await f.call(privateRound, { actor: f.owner })).data.round, null);
+    const since = host.frames.length;
+    host.send({ type: 'call-start' });
+    assert.equal((await host.next('call-error', () => true, since)).code, 'call_unavailable');
+
+    stopProof.resolve(true);
+    assert.equal(await groupCallRuntime.close(), true);
+    assert.equal((await f.call(privateRound, { actor: f.owner, body: startRound })).status, 200);
+  } finally { stopProof.resolve(false); }
+});
+
+test('a concurrent relay fence still blocks a private round after its room cutoff completes', { timeout: 12_000 }, async t => {
+  const started = Promise.withResolvers();
+  const cutoff = Promise.withResolvers();
+  let blocked = false;
+  const groupCallRuntime = {
+    adapter: { groupRelay: {
+      open(target) {
+        return Object.freeze({ ...target, roomName: randomUUID(), ready: Promise.resolve({ status: 'open' }) });
+      },
+      isOpen: () => !blocked,
+      cutoff() { started.resolve(); return cutoff.promise; },
+    } },
+    get blocksPrivateRound() { return blocked; },
+    onUnavailable() {},
+    close() { cutoff.resolve(false); },
+  };
+  const f = await fixture(t, { groupCallRuntime });
+  const host = await f.live(f.owner);
+  host.send({ type: 'call-start' });
+  await host.next('call-group-roster');
+  const opening = f.workshop(f.owner, startRound);
+  await started.promise;
+  blocked = true;
+  cutoff.resolve(true);
+  const response = await opening;
+  assert.equal(response.status, 503);
+  assert.equal(response.data.code, 'call_cutoff_unconfirmed');
   assert.equal((await f.workshop(f.owner)).data.round, null);
 });
 

@@ -161,6 +161,7 @@ export async function startBoardCallGroup(env = process.env, {
           return confirmed && groupRelay.isOpen(relayHandle);
         },
       },
+      get blocksPrivateRound() { return !available() && !stopped; },
       onUnavailable(handler) { notifying = handler; },
       close: () => stopRelay(performance.now() + cutoffBudgetMs),
     };

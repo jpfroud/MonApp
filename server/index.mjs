@@ -2078,7 +2078,7 @@ export function createMonAppServer({
           try {
             const confirmed = await Promise.race([transition.ready, waiting.promise]);
             if (response.destroyed || response.socket?.destroyed) return;
-            if (!confirmed || performance.now() >= cutoffDeadline) throw unconfirmed();
+            if (!confirmed || performance.now() >= cutoffDeadline || groupCallRuntime?.blocksPrivateRound) throw unconfirmed();
             let result;
             if (!live.commitPrivateCallTransition(transition, () => { result = change(); return true; })) throw conflict();
             return json(response, 200, result);
