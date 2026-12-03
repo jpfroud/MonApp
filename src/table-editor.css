@@ -418,6 +418,11 @@
   padding: 2px;
 }
 
+.table-kanban-add {
+  display: grid;
+  gap: 7px;
+}
+
 .table-kanban-move {
   display: grid;
   gap: 5px;

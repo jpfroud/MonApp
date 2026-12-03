@@ -36,11 +36,11 @@ async function observeOperations(page, endpoint, sent) {
   });
 }
 
-async function fixture(page, peer, role, typed) {
+async function fixture(page, peer, role, typed, sourceRows = records) {
   const [, email] = await Promise.all([registerByApi(page, 'Lou Grille'), registerByApi(peer, 'Ari Kanban')]);
-  const object = { id: randomUUID(), type: 'table', x: 25, y: 55, w: 540, h: 300, text };
+  const object = { id: randomUUID(), type: 'table', x: 25, y: 55, w: 540, h: 300, text: serializeTableText(sourceRows) };
   const fields = ['text', 'text', 'text', 'decimal'].map(kind => ({ id: randomUUID(), kind }));
-  const ids = records.slice(1).map(() => randomUUID());
+  const ids = sourceRows.slice(1).map(() => randomUUID());
   const rowLayout = { ids, edges: [[ids[0], ids[2]]] };
   const response = await page.request.post('/api/boards/import', { data: {
     name: 'Recette Kanban de planning',
@@ -163,6 +163,13 @@ test('Kanban keeps a conflicting draft local and reloads the latest source', asy
     await button(edit, 'Kanban').click();
     await moveGamma(edit, 'En cours');
     await expect(card(column(edit, 'En cours'), gamma)).toBeVisible();
+    const finished = column(edit, 'Terminé');
+    await button(finished, 'Ajouter une carte').click();
+    const title = finished.getByRole('textbox', { name: 'Titre de la carte', exact: true });
+    await title.fill('Carte en attente');
+    await title.press('Enter');
+    const added = card(finished, 'Carte en attente (ligne 6)');
+    await expect(added).toBeVisible();
     expect(f.sent).toHaveLength(0);
 
     await cell(other, 'B4').fill('Relecture');
@@ -170,6 +177,8 @@ test('Kanban keeps a conflicting draft local and reloads the latest source', asy
     await expect(edit.getByRole('alert').filter({ hasText: 'Le tableau a changé depuis le début de votre saisie.' })).toBeVisible();
     await expect(save(edit)).toBeDisabled();
     await expect(card(column(edit, 'En cours'), gamma)).toBeVisible();
+    await expect(added).toBeVisible();
+    await expect(button(finished, 'Ajouter une carte')).toBeDisabled();
     await expect(select(edit, 'Destination de ' + gamma)).toHaveCount(0);
     const committed = changedText(3, 1, 'Relecture');
     await expect.poll(f.snapshot).toEqual({ revision: 1, objects: [{ ...f.object, text: committed }] });
@@ -177,6 +186,7 @@ test('Kanban keeps a conflicting draft local and reloads the latest source', asy
 
     await button(edit, 'Recharger les cellules').click();
     await expect(card(column(edit, 'Relecture'), gamma)).toBeVisible();
+    await expect(added).toHaveCount(0);
     await expect(save(edit)).toBeDisabled();
   } finally { await context.close(); }
 });
@@ -265,5 +275,76 @@ test('Kanban drag stages the same guarded cell and rejects stale or external dro
     expect(f.sent[0]).toMatchObject({ kind: 'update', objectId: f.object.id,
       expectedText: text, patch: { text: committed, tableFields: f.fields, tableRowLayout: f.rowLayout } });
     expect(await f.readFields()).toMatchObject({ fields: f.fields, rowLayout: f.rowLayout });
+  } finally { await context.close(); }
+});
+
+test('adds a card from an existing Kanban column without changing the saved grid until publication', async ({ browser, baseURL, page }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const reader = await context.newPage();
+    const sourceRows = [...records, ['Sans statut', '', '', ''], ['Statut littéral', 'Sans valeur', '', ''],
+      ...Array.from({ length: 15 }, (_, index) => [`Ligne ${index + 7}`, 'À faire', '', ''])];
+    const f = await fixture(page, reader, 'viewer', true, sourceRows);
+    const [edit, read] = await Promise.all([open(page, f.url), open(reader, f.url)]);
+    const initialFields = await f.readFields();
+    await cell(edit, 'C4').fill('Équipe conservée');
+    await button(edit, 'Kanban').click();
+    await button(read, 'Kanban').click();
+    const filter = edit.getByRole('searchbox', { name: 'Filtrer les lignes', exact: true });
+    const title = select(edit, 'Titre des cartes');
+    const input = edit.getByRole('textbox', { name: 'Titre de la carte', exact: true });
+    await filter.fill('Gamma');
+    await select(edit, 'Colonne du tri').selectOption('3');
+    await select(edit, 'Sens du tri').selectOption('desc');
+    await expect(button(read, 'Ajouter une carte')).toHaveCount(0);
+    const add = button(column(edit, 'Terminé'), 'Ajouter une carte');
+    expect(await add.count()).toBe(1);
+    await add.press('Enter');
+    await expect(input).toBeFocused();
+    await input.fill('Nouvelle carte');
+    await input.press('Enter');
+    await expect(edit.getByRole('status').filter({ hasText: 'masquée par les filtres' })).toBeVisible();
+    await expect(add).toBeFocused();
+    await expect(filter).toHaveValue('Gamma');
+    await expect(select(edit, 'Sens du tri')).toHaveValue('desc');
+    await expect(save(edit)).toBeEnabled();
+    await expect(card(edit, 'Nouvelle carte (ligne 23)')).toHaveCount(0);
+    expect(await f.snapshot()).toEqual({ revision: 0, objects: [f.object] });
+    expect(f.sent).toHaveLength(0);
+
+    await filter.fill('');
+    await expect(card(column(edit, 'Terminé'), 'Nouvelle carte (ligne 23)')).toBeVisible();
+    const empty = column(edit, 'Sans valeur').first();
+    const addEmpty = button(empty, 'Ajouter une carte');
+    await addEmpty.press('Enter');
+    await input.fill('Titre abandonné');
+    await input.press('Escape');
+    await expect(addEmpty).toBeFocused();
+    await expect(card(column(edit, 'Terminé'), 'Nouvelle carte (ligne 23)')).toBeVisible();
+    await title.selectOption({ label: 'Statut' });
+    await addEmpty.click();
+    await expect(input).toHaveCount(0);
+    await expect(card(empty, 'Ligne sans titre (ligne 24)').getByRole('heading')).toBeFocused();
+    await expect(addEmpty).toBeDisabled();
+    await title.selectOption({ label: 'Projet' });
+    await expect(card(column(edit, 'Terminé'), 'Nouvelle carte (ligne 23)')).toBeVisible();
+    await expect(card(column(read, 'Terminé'), 'Nouvelle carte (ligne 23)')).toHaveCount(0);
+
+    await save(edit).click();
+    await expect(card(column(read, 'Terminé'), 'Nouvelle carte (ligne 23)')).toBeVisible();
+    const expectedRows = sourceRows.map((row, index) => index === 3 ? [row[0], row[1], 'Équipe conservée', row[3]] : row);
+    const published = serializeTableText([...expectedRows, ['Nouvelle carte', 'Terminé', '', ''], ['', '', '', '']]);
+    await expect.poll(f.snapshot).toEqual({ revision: 1, objects: [{ ...f.object, text: published }] });
+    expect(f.sent).toHaveLength(1);
+    expect(f.sent[0]).toMatchObject({ expectedText: f.object.text, expectedTableFields: initialFields });
+    const persistedFields = await f.readFields();
+    expect(persistedFields.rowLayout.ids).toHaveLength(f.rowLayout.ids.length + 2);
+    expect(persistedFields.rowLayout.ids.slice(0, -2)).toEqual(f.rowLayout.ids);
+    expect(new Set(persistedFields.rowLayout.ids).size).toBe(persistedFields.rowLayout.ids.length);
+    expect(persistedFields.rowLayout.edges).toEqual(f.rowLayout.edges);
+
+    await button(page, 'Annuler (Ctrl+Z)').click();
+    await expect.poll(f.snapshot).toEqual({ revision: 2, objects: [f.object] });
+    expect(await f.readFields()).toEqual(initialFields);
   } finally { await context.close(); }
 });

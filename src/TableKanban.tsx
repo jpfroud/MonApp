@@ -50,17 +50,67 @@ function TableKanbanCard({ cells, index, titleColumn, lane, lanes, onMove, title
   </article>;
 }
 
-export default function TableKanban({ rows, visibleRows, groupColumn, titleColumn, rowIds, onMove }: {
+type CardCreation = { disabled: boolean; titleEditable: boolean; hasDraft: boolean; add: (value: string, title: string) => boolean };
+
+function TableKanbanAdd({ disabled, titleEditable, onAdd }: {
+  disabled: boolean;
+  titleEditable: boolean;
+  onAdd: (title: string) => boolean;
+}) {
+  const [title, setTitle] = useState<string | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const editing = title !== null;
+
+  useLayoutEffect(() => {
+    if (editing) input.current?.focus();
+  }, [editing]);
+
+  function close() {
+    setTitle(null);
+    trigger.current?.focus();
+  }
+
+  return <div className="table-kanban-add">
+    <button className="button button-secondary" type="button" ref={trigger} disabled={disabled}
+      aria-expanded={titleEditable ? editing : undefined} onClick={() => {
+        if (!titleEditable) onAdd('');
+        else if (editing) input.current?.focus();
+        else setTitle('');
+      }}>Ajouter une carte</button>
+    {editing && <form className="table-editor-view" onSubmit={event => {
+      event.preventDefault();
+      if (!disabled && onAdd(title)) close();
+    }} onKeyDown={event => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    }}>
+      <label>Titre de la carte<input ref={input} value={title} maxLength={tableCellLimit} readOnly={disabled}
+        onChange={event => setTitle(event.currentTarget.value)}/></label>
+      <div className="table-editor-actions">
+        <button className="button button-primary" type="submit" disabled={disabled}>Ajouter au brouillon</button>
+        <button className="text-button" type="button" onClick={close}>Annuler</button>
+      </div>
+    </form>}
+  </div>;
+}
+
+export default function TableKanban({ rows, visibleRows, groupColumn, titleColumn, rowIds, onMove, creation }: {
   rows: TableRows;
   visibleRows: number[];
   groupColumn: number;
   titleColumn: number;
   rowIds?: readonly string[];
   onMove?: (index: number, value: string) => boolean;
+  creation?: CardCreation;
 }) {
   const scroll = useRef<HTMLDivElement>(null);
   const headings = useRef(new Map<string | number, HTMLHeadingElement>());
   const pendingFocus = useRef<string | number | null>(null);
+  const pendingCreation = useRef<number | null>(null);
+  const [addedRow, setAddedRow] = useState<{ index: number; id: string | number } | null>(null);
   const drag = useRef<CardDrag | null>(null);
   const [dropLane, setDropLane] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
@@ -116,6 +166,7 @@ export default function TableKanban({ rows, visibleRows, groupColumn, titleColum
   function move(index: number, value: string) {
     if (!onMove?.(index, value)) return false;
     pendingFocus.current = rowId(index);
+    setAddedRow(null);
     setNotice(`Ligne ${index + 1} déplacée vers « ${laneLabel(value)} » dans le brouillon.`);
     return true;
   }
@@ -125,14 +176,24 @@ export default function TableKanban({ rows, visibleRows, groupColumn, titleColum
   });
 
   useLayoutEffect(() => {
+    const index = pendingCreation.current;
+    if (index !== null && index < rows.length) {
+      pendingCreation.current = null;
+      const id = rowId(index);
+      setAddedRow({ index, id });
+      headings.current.get(id)?.focus();
+    }
     const id = pendingFocus.current;
     if (id === null) return;
     pendingFocus.current = null;
     (headings.current.get(id) ?? scroll.current)?.focus();
   }, [rows]);
 
+  const addedToDraft = creation?.hasDraft && addedRow && addedRow.index < rows.length && rowId(addedRow.index) === addedRow.id;
+  const addedIsHidden = addedToDraft && !visibleRows.includes(addedRow.index);
   return <div className="kanban table-kanban">
-    <p className="sr-only" role="status">{notice}</p>
+    <p className={addedIsHidden ? 'field-hint' : 'sr-only'} role="status">{addedToDraft
+      ? `Carte ajoutée au brouillon.${addedIsHidden ? ' Elle est masquée par les filtres.' : ''}` : notice}</p>
     {lanes.length > 0 ? <div ref={scroll} className="kanban-columns" role="region" aria-label="Colonnes Kanban" tabIndex={0}>
       {lanes.map(lane => <section key={lane.value} className="kanban-column" aria-label={lane.label} data-drop-target={dropLane === lane.value || undefined}
         onDragOver={event => {
@@ -165,6 +226,13 @@ export default function TableKanban({ rows, visibleRows, groupColumn, titleColum
               onMove={onMove && (value => move(index, value))}/>;
           })}
           {!lane.indices.length && <p className="kanban-empty">Aucune ligne</p>}
+          {creation && <TableKanbanAdd key={titleColumn} disabled={creation.disabled || lane.value.length > tableCellLimit}
+            titleEditable={creation.titleEditable} onAdd={title => {
+              if (!creation.add(lane.value, title)) return false;
+              pendingCreation.current = rows.length;
+              setNotice('');
+              return true;
+            }}/>}
         </div>
       </section>)}
     </div> : <p className="panel-empty">La grille ne contient aucune ligne.</p>}

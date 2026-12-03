@@ -161,6 +161,7 @@ test('a linked table opens its full current grid and follows role changes in the
     await expect(kanban.getByRole('heading', { name: 'Séquence 8', exact: true })).toBeVisible();
     await expect(kanban.getByRole('heading', { name: 'Séquence 1', exact: true })).toHaveCount(0);
     await expect(kanban.locator('[draggable="true"]')).toHaveCount(0);
+    await expect(kanban.getByRole('button', { name: 'Ajouter une carte', exact: true })).toHaveCount(0);
     await filter.fill('');
     await mode('Chronologie').click();
     const timelineTitle = timeline.getByRole('combobox', { name: 'Titre des lignes', exact: true });

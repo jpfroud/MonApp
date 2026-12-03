@@ -225,11 +225,16 @@
 
 - [x] Fusionner dans le brouillon les modifications de titres et de blocs compatibles. Vérifier les conflits, l’ordre des blocs, les limites, le focus et l’enregistrement après des changements concurrents.
 
+## Création dans le Kanban d’une grille
+
+- [x] Ajouter au clavier ou au pointeur une nouvelle ligne depuis sa colonne Kanban. Vérifier le préremplissage avec le groupe exact, y compris vide, le titre indépendant ou commun au groupe et le maintien du tri et du filtre.
+- [x] Vérifier le brouillon, une seule publication, l’annulation, la conservation des identifiants et dépendances, les limites et la consultation par un lecteur.
+
 ## Dépendances dans la chronologie
 
-- [ ] Ajouter et retirer une dépendance depuis la chronologie. Vérifier la période, le filtre, les lignes homonymes, les cycles hors filtre et la publication avec annulation et rétablissement.
+- [x] Ajouter et retirer une dépendance depuis la chronologie. Vérifier la période, le filtre, les lignes homonymes, les cycles hors filtre et la publication avec annulation et rétablissement. [Parcours](../../tests/browser/table-timeline-relations.spec.mjs)
 
 ## Dates de la chronologie d’une grille synchronisée
 
-- [ ] Vérifier la saisie au clavier sur une ligne identifiée, la plage invalide et l’enregistrement des deux dates dans une seule révision de l’original.
-- [ ] Vérifier la période, les dépendances conservées, la lecture après retrait du droit et la reprise après modification concurrente ou remplacement de la copie.
+- [x] Vérifier la saisie au clavier sur une ligne identifiée, la plage invalide et l’enregistrement des deux dates dans une seule révision de l’original. [Parcours](../../tests/browser/synced-table-edit.spec.mjs)
+- [x] Vérifier la période, les dépendances conservées, la lecture après retrait du droit et la reprise après modification concurrente ou remplacement de la copie. [Édition](../../tests/browser/synced-table-edit.spec.mjs) · [Lecture et accès](../../tests/browser/synced-table-projection.spec.mjs)

@@ -249,6 +249,8 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
   const kanbanTitle = filterColumns.find(column => column.id === kanbanTitleId)
     ?? filterColumns.find(column => column.id !== kanbanGroup?.id) ?? filterColumns[0];
   const kanbanGroupColumn = kanbanGroup ? columnIds.indexOf(kanbanGroup.id) : -1;
+  const kanbanTitleColumn = kanbanTitle ? columnIds.indexOf(kanbanTitle.id) : -1;
+  const kanbanTitleEditable = kanbanTitleColumn >= 0 && kanbanTitleColumn !== kanbanGroupColumn && !fields?.[kanbanTitleColumn]?.formula;
   const visibleFilterRules = filterRules.flatMap(rule => {
     const column = filterColumns.findIndex(column => column.id === rule.columnId);
     if (column === -1) return [];
@@ -432,6 +434,31 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
     }
   }
 
+  function appendRow(cells = Array<string>(columns).fill(''), reference?: TableRows) {
+    if (!canChangeStructure || pending || submission.current || rows.length >= tableRowLimit) return false;
+    changeRows([...rows, cells], [...rows.slice(1).map((_, index) => index), null], reference);
+    return true;
+  }
+
+  function createKanbanCard(groupValue: string, title: string) {
+    if (!canChangeStructure || !canStageCellChange || kanbanGroupColumn < 0 || fields?.[kanbanGroupColumn]?.formula
+      || !rows.slice(1).some(cells => cells[kanbanGroupColumn] === groupValue)) return false;
+    const cells = Array<string>(columns).fill('');
+    cells[kanbanGroupColumn] = groupValue;
+    if (kanbanTitleEditable) cells[kanbanTitleColumn] = title;
+    try {
+      const next = applyTableFormulas([...rows, cells], fields);
+      validateTableFieldCells(serializeTableText(next), fields);
+      const reference = (activeDraft?.reference ?? original).slice();
+      // Kanban cards start with values the current view can filter and sort.
+      reference[rows.length] = next[rows.length];
+      return appendRow(cells, reference);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : saveFailure);
+      return false;
+    }
+  }
+
   function moveKanbanRow(index: number, value: string) {
     if (!canStageCellChange || submission.current || kanbanGroupColumn < 0 || value.length > tableCellLimit
       || !matchingRows.includes(index) || rows[index][kanbanGroupColumn] === value) return false;
@@ -558,8 +585,10 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
     if (!selectedCount) return;
     const indices = new Set(selectedRows);
     const keep = (_row: string[], index: number) => !indices.has(index);
-    changeRows(rows.filter(keep), rows.slice(1).flatMap((_, index) => indices.has(index + 1) ? [] : [index]),
-      (activeDraft?.reference ?? original).filter(keep));
+    const reference = (activeDraft?.reference ?? original).slice();
+    // Splice keeps reference gaps for any rows previously added from the grid.
+    for (const index of selectedRows.slice().reverse()) reference.splice(index, 1);
+    changeRows(rows.filter(keep), rows.slice(1).flatMap((_, index) => indices.has(index + 1) ? [] : [index]), reference);
     gridScroll.current?.focus();
   }
 
@@ -995,8 +1024,12 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
         </select></label>
       </div>
       <TableKanban key={kanbanGroup.id} rows={rows} visibleRows={matchingRows} groupColumn={kanbanGroupColumn}
-        titleColumn={columnIds.indexOf(kanbanTitle.id)} rowIds={rowLayout?.ids}
-        onMove={canStageCellChange && (!linkedView || (canEditLinkedViews && !linkedView.refreshing)) ? moveKanbanRow : undefined}/>
+        titleColumn={kanbanTitleColumn} rowIds={rowLayout?.ids}
+        onMove={canStageCellChange && (!linkedView || (canEditLinkedViews && !linkedView.refreshing)) ? moveKanbanRow : undefined}
+        creation={canChangeStructure && !fields?.[kanbanGroupColumn]?.formula ? {
+          disabled: !canStageCellChange || rows.length >= tableRowLimit, titleEditable: kanbanTitleEditable,
+          hasDraft: !!activeDraft, add: createKanbanCard,
+        } : undefined}/>
     </> : <p className="panel-empty">Cette grille ne contient aucune colonne de type Texte.</p>)}
     {mode === 'timeline' && <TableTimeline rows={rows} visibleRows={matchingRows} columns={filterColumns} rowLayout={rowLayout}
       settings={timelineSettings} setSettings={setTimelineSettings}
@@ -1051,7 +1084,7 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
     </div>}
     {canChangeStructure && <div className="table-editor-resize">
       <button className="button button-secondary" type="button" disabled={pending || rows.length >= tableRowLimit}
-        onClick={() => changeRows([...rows, Array<string>(columns).fill('')], [...rows.slice(1).map((_, index) => index), null])}>Ajouter une ligne</button>
+        onClick={() => appendRow()}>Ajouter une ligne</button>
       <button className="button button-secondary" type="button" disabled={pending || columns >= tableColumnLimit}
         onClick={addColumn}>Ajouter une colonne</button>
       <button className="text-button" type="button" disabled={pending || rows.length === 1}

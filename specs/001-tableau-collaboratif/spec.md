@@ -387,6 +387,12 @@ Dans les propriétés de la grille source et dans sa vue agrandie, le lecteur ou
 
 Un éditeur choisit une destination sur une carte et confirme le déplacement au clavier ou au pointeur. Le déplacement modifie la cellule de regroupement dans le même brouillon. L’enregistrement suit les règles d’accès et de conflits de la grille. Une fois confirmé, le changement apparaît dans les deux présentations et préserve l’identité et les dépendances de la ligne. Les lecteurs peuvent changer la présentation, les champs, les filtres et le tri.
 
+### Ajouter une carte depuis une colonne du Kanban
+
+Un éditeur ajoute une carte au brouillon de la grille d’origine depuis une colonne Kanban existante, au clavier ou au pointeur. La nouvelle ligne reçoit la valeur exacte du groupe, y compris une valeur vide. Quand le champ de titre est distinct et modifiable, l’éditeur peut saisir sa valeur à l’ajout. Si le titre et le groupe utilisent le même champ, la carte reprend la valeur du groupe. Les champs calculés suivent leurs règles existantes.
+
+Le filtre et le tri restent en place. Lorsque le filtre masque la nouvelle carte, un message signale que la ligne figure dans le brouillon. L’ajout, la sauvegarde, l’abandon et la reprise en cas de conflit suivent le parcours de la grille. Les lignes existantes conservent leurs identifiants et leurs dépendances. Les limites de la grille s’appliquent. L’ajout est réservé à l’éditeur de la grille d’origine. [Création depuis une colonne dans Miro](https://help.miro.com/hc/en-us/articles/29188841316114-Kanban#add-a-card)
+
 ### Ouvrir une grille en vue agrandie
 
 Un membre ouvre la grille sélectionnée dans une vue élargie et retourne au canevas ou aux propriétés avec le clavier. Le même brouillon, les filtres et les réglages de colonnes accompagnent le changement de taille. Les lecteurs disposent de la vue agrandie et de leurs droits de consultation. L’enregistrement conserve les droits et la comparaison du contenu. Si la grille disparaît du tableau, la vue se ferme. [Vue agrandie des tables de référence](https://help.miro.com/hc/en-us/articles/22760922335506-Tables)

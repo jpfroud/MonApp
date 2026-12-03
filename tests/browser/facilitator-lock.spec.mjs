@@ -293,6 +293,7 @@ test('a pending owner unlock waits for confirmation after the owner becomes an e
     }
     const original = await readBoard(page);
     const pending = [];
+    const attemptedLocks = [];
     const snapshots = [];
     const confirmed = [];
     await page.routeWebSocket(url => url.pathname === boardPath + '/live', downstream => {
@@ -301,9 +302,12 @@ test('a pending owner unlock waits for confirmation after the owner becomes an e
         if (typeof message === 'string') {
           const packet = JSON.parse(message);
           if (packet.type === 'op' && packet.op.kind === 'update' && packet.op.objectId === note.id
-            && packet.op.patch.locked === false) {
-            pending.push({ packet, release: () => upstream.send(message) });
-            return;
+            && typeof packet.op.patch.locked === 'boolean') {
+            attemptedLocks.push(packet.op.patch.locked);
+            if (!packet.op.patch.locked) {
+              pending.push({ packet, release: () => upstream.send(message) });
+              return;
+            }
           }
         }
         upstream.send(message);
@@ -323,7 +327,7 @@ test('a pending owner unlock waits for confirmation after the owner becomes an e
     await expect(page.locator('#connection-status')).toContainText('En direct');
     await expect(ordinary(page)).toBeChecked();
     await expect(ordinary(page)).toBeEnabled();
-    await ordinary(page).uncheck();
+    await ordinary(page).press('Space');
     await expect.poll(() => pending.length).toBe(1);
     await expect(ordinary(page)).not.toBeChecked();
     const scope = snapshots.find(snapshot => snapshot.role === 'owner')?.scope;
@@ -340,6 +344,7 @@ test('a pending owner unlock waits for confirmation after the owner becomes an e
     await expect(ordinary(page)).toBeDisabled();
     await expect(page.getByText('Objet verrouillé', { exact: true })).toBeVisible();
     await expect(page.getByText('Attente de la confirmation du déverrouillage…', { exact: true })).toBeVisible();
+    expect(attemptedLocks).toEqual([false]);
     expect(confirmed).toHaveLength(0);
     const transferred = await readBoard(successor);
     expect(transferred.board.role).toBe('owner');
@@ -351,6 +356,7 @@ test('a pending owner unlock waits for confirmation after the owner becomes an e
     await expect(ordinary(page)).not.toBeChecked();
     await expect(page.getByText('Objet verrouillé', { exact: true })).toHaveCount(0);
     const committed = await readBoard(successor);
+    expect(attemptedLocks).toEqual([false]);
     expect(committed.revision).toBe(original.revision + 1);
     expect(committed.objects.find(object => object.id === note.id)?.locked).toBe(false);
   } finally {
