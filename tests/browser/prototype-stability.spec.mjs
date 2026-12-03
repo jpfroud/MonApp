@@ -201,6 +201,12 @@ test('a confirmed move makes the old hotspot inert even while the canvas animati
     await reader.evaluate(() => window.testCanvasFrame.release());
     await expect.poll(async () => (await checkbox.boundingBox())?.x ?? 0).toBeGreaterThan(before.x + before.width);
     await expect(checkbox).not.toBeChecked();
+    await checkbox.focus();
+    await expect(checkbox).toBeFocused();
+    const removal = await peer.write({ kind: 'delete', objectId: control.id });
+    await expect.poll(() => delivered).toContain(removal);
+    await expect(checkbox).toHaveCount(0);
+    await expect(viewer(reader).getByRole('heading', { name: frame.text, exact: true })).toBeFocused();
   } finally { await peer?.close(); await context.close(); }
 });
 

@@ -182,7 +182,7 @@ export default function PrototypePlayer({ objects, initialFrameId, incarnations,
     const lostDialogFocus = dialog?.open && (active === dialog || !dialog.contains(active));
     if (focusScreen.current || lostDialogFocus) title?.focus({ preventScroll: true });
     focusScreen.current = false;
-  }, [renderKey]);
+  }, [interactions, renderKey]);
 
   useLayoutEffect(() => {
     if (navigation.id && !screens.has(navigation.id)) {
