@@ -55,3 +55,25 @@ La compilation complète du candidat local part de R7 `e96d6ed` avec les dépend
 Le rejeu du témoin final utilise le même build. Les trois moteurs montrent deux pages dans le résumé. La première figure dans le Blob SVG de l’aperçu. Le titre et la forme de l’annexe se retrouvent dans le tableau après rechargement. Le contrôle final lit le Blob produit par le dialogue. Le premier essai de l’oracle reste conservé avec le refus CSP de son appel de lecture par `fetch`.
 
 [Recette initiale](../../.local/drawio-lot/navigateurs-b31833a08633/recu.json) · [Provenance du build](../../.local/drawio-lot/navigateurs-b31833a08633/provenance.json) · [Rejeu deux pages](../../.local/drawio-lot/deux-pages-bc4919a82b21/recu.json)
+
+## Insérer une page Draw.io dans le tableau ouvert
+
+- **FR-009.** Un propriétaire ou éditeur connecté ouvre « Insérer une page Draw.io » depuis les options du tableau ou la palette. Le même lecteur local valide le fichier entier. Un choix par numéro et titre distingue les pages de même nom. L’aperçu affiche uniquement la page choisie. Un fichier refusé, remplacé ou fermé ne déclenche aucune écriture.
+- **FR-010.** La confirmation insère le cadre de page, les formes et les liaisons natives dans le tableau courant. Elle conserve les groupes et leurs extrémités, en un seul lot de 200 objets maximum, cadre compris, et de 512 Kio pour le message sérialisé. L’annulation retire le lot entier. Le rétablissement recrée des identifiants cohérents. Une reconnexion rejoue la même insertion en attente sans dupliquer les objets.
+- **FR-011.** Les permissions, le SSO et la portée d’écriture actuels restent obligatoires. La présentation et le tour privé ferment ce parcours comme pour Mermaid. Avec une navigation d’atelier limitée, le cadre importé devient enfant du cadre assigné courant. Les objets de la page conservent leur parent. Le cadre assigné doit rester présent, déverrouillé et assez grand. Les limites de la branche englobante peuvent refuser le lot entier.
+
+### Plan et vérification
+
+Réutiliser le dialogue d’insertion du tableau, le lecteur Draw.io et le lot de créations avec accusé de réception. Sélectionner la scène d’un cadre par son rang dans le résultat du lecteur. Préparer le cadre avant ses formes et les formes avant les liens. Vérifier la taille de l’enveloppe réellement envoyée après placement. Rattacher uniquement les racines entrantes au cadre d’atelier. L’écriture et son historique suivent la transaction et les mécanismes de reprise existants.
+
+1. Choisir la seconde de deux pages, confirmer une fois et observer uniquement cette page dans le tableau, avec ses groupes et liens. Vérifier un seul lot reçu par un lecteur, une annulation complète et un rétablissement avec les relations remappées.
+2. Refuser un fichier invalide et une page dont le message dépasse 512 Kio sans émission. Vérifier le refus du lecteur, la fermeture sur rétrogradation et le rejeu du lot exact après perte de confirmation. Comparer les révisions pour écarter une écriture partielle ou en double.
+3. Vérifier un atelier qui accepte la page imbriquée, un refus de placement hors gabarit et un refus atomique lorsque la branche ne dispose plus d’assez de places.
+
+- [x] T006 Raccorder le dialogue et le placement de page au tableau existant.
+- [x] T007 Vérifier la limite d’objets et la hiérarchie par les tests Node. Préparer les régressions navigateur de sélection, de taille, de droits et d’historique. Le typage et les 21 tests Node ciblés passent.
+- [x] T008 Faire relire le diff et exécuter les parcours navigateur sur les trois moteurs.
+
+La revue indépendante est favorable. Le build local Windows sous Node 24.22.3 passe les 21 tests Node ciblés et les 24 parcours navigateur, soit quatre cas Draw.io et quatre régressions Mermaid par moteur sur Chromium, Firefox et WebKit. En atelier, un dépassement de capacité ne publie aucune révision. L’annulation et le rétablissement recréent le sous-cadre, les groupes et les extrémités, avec le cadre assigné intact. Le reçu authentifie les entrées, les actifs servis et les résultats de la recette sur la boucle locale HTTP.
+
+[Reçu local](../../.local/drawio-page/recette-9626954719cf/RECU-DRAWIO-PAGE.json) · [Résultats navigateur](../../.local/drawio-page/recette-9626954719cf/navigateurs.json)

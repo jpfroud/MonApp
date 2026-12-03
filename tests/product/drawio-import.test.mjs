@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deflateRawSync } from 'node:zlib';
-import { boardObjectInput } from '../../server/validation.mjs';
+import { atomicLifecycleOperations, boardObjectInput } from '../../server/validation.mjs';
 import { connectionGeometry } from '../../src/connection-line.ts';
 import { projectDrawioPage, readDrawioPages } from '../../src/drawio-scene.ts';
 import { checkDrawioXml, drawioImportLimits, inflateDrawioPage } from '../../src/drawio-xml.ts';
@@ -160,6 +160,19 @@ test('Draw.io keeps the graphics-cell limit and bounds nested groups before trav
   }
   assert.equal(projectDrawioPage(groupedLeaves(198), 'Page').objects.length, 198);
   assert.throws(() => projectDrawioPage(groupedLeaves(199), 'Page'), /199 objets/u);
+});
+
+test('a full Draw.io page and its native frame fit exactly one 200-object creation batch', async () => {
+  const cells = Array.from({ length: 199 }, (_, index) => vertex(`shape${index}`));
+  const { objects } = await readDrawioPages(model(...cells), 1_000, signal());
+  const [frame, ...members] = objects;
+  assert.equal(frame.type, 'frame');
+  assert.equal(members.length, 199);
+  assert.ok(members.every(object => object.frameParentId === frame.id));
+  const operations = objects.map((object, index) => ({ id: `operation-${index}`, kind: 'create', object }));
+  assert.equal(atomicLifecycleOperations(operations, 'create').length, 200);
+  assert.throws(() => atomicLifecycleOperations([...operations, operations[0]], 'create'), /200 objets/u);
+  await assert.rejects(readDrawioPages(model(...cells, vertex('excess')), 1_000, signal()), /199 objets/u);
 });
 
 test('Draw.io safety checks declarations and the strict XML vocabulary before DOM parsing', () => {

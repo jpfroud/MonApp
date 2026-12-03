@@ -129,6 +129,7 @@ const loadBoardAttachments = () => import('./BoardAttachments');
 const loadPrototypePlayer = () => import('./PrototypePlayer');
 const loadPresentationSequenceEditor = () => import('./PresentationSequenceEditor');
 const loadMermaidImport = () => import('./MermaidImport');
+const loadDrawioPageInsert = () => import('./DrawioPageInsert');
 const loadOrgChartImport = () => import('./OrgChartImport');
 const loadOfficeBoardImport = () => import('./OfficeBoardImport');
 const loadPdfBoardImport = () => import('./PdfBoardImport');
@@ -1234,7 +1235,7 @@ function BoardImportDialog({ accountId, close, openBoard }: { accountId: string;
 type LocaleStatus = 'connecting' | 'live' | 'offline';
 type Panel = 'outline' | 'properties' | 'comments' | 'discussion' | 'history' | 'workshop';
 type OutlineFocus = 'heading' | 'search';
-type DialogMode = 'share' | 'rename' | 'details' | 'appearance' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'board-mermaid' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'object-link' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'shapes' | 'wireframe' | 'brushes' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-handoff' | 'frame-stage' | 'people' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
+type DialogMode = 'share' | 'rename' | 'details' | 'appearance' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'object-link' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'shapes' | 'wireframe' | 'brushes' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-handoff' | 'frame-stage' | 'people' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
 type OperationBody = BoardOperation extends infer Operation ? Operation extends BoardOperation ? Omit<Operation, 'id'> : never : never;
 
 type NoteClusterReceipt = { requestId: string; frameId: string; firstRevision: number; lastRevision: number };
@@ -1983,11 +1984,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const StickyBatch = stickyBatchModule?.default;
   const stickyBatchTrigger = useRef<HTMLButtonElement | null>(null);
   const [boardMermaidModule, boardMermaidLoadError] = useBoardModule(dialog === 'board-mermaid', loadMermaidImport);
+  const [drawioPageModule, drawioPageLoadError] = useBoardModule(dialog === 'board-drawio', loadDrawioPageInsert);
   const [orgChartModule, orgChartLoadError] = useBoardModule(dialog === 'org-chart', loadOrgChartImport);
-  const boardDiagramDialog = dialog === 'board-mermaid' || dialog === 'org-chart';
-  const boardDiagramModule = dialog === 'org-chart' ? orgChartModule : boardMermaidModule;
+  const boardDiagramDialog = dialog === 'board-mermaid' || dialog === 'board-drawio' || dialog === 'org-chart';
+  const boardDiagramModule = dialog === 'org-chart' ? orgChartModule : dialog === 'board-drawio' ? drawioPageModule : boardMermaidModule;
   const BoardDiagramImport = boardDiagramModule?.default;
-  const boardDiagramLoadError = dialog === 'org-chart' ? orgChartLoadError : boardMermaidLoadError;
+  const boardDiagramLoadError = dialog === 'org-chart' ? orgChartLoadError : dialog === 'board-drawio' ? drawioPageLoadError : boardMermaidLoadError;
   const [boardDiagramBusy, setBoardDiagramBusy] = useState(false);
   const boardDiagramOrigin = useRef<HTMLElement | null>(null);
   const wireframeTrigger = useRef<HTMLButtonElement | null>(null);
@@ -4640,16 +4642,20 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const y = Math.min(...boxes.map(box => box.y));
     const w = Math.max(...boxes.map(box => box.x + box.w)) - x;
     const h = Math.max(...boxes.map(box => box.y + box.h)) - y;
-    const parent = navigationFrame;
-    if (parent && (parent.locked || w > parent.w || h > parent.h)) {
+    const assigned = breakoutSession?.lockNavigation && breakoutSession.frameId;
+    const parent = navigationFrame && getProjectedObject(sync, navigationFrame.id);
+    if (assigned && (!parent || parent.type !== 'frame' || parent.locked || w > parent.w || h > parent.h)) {
       throw new Error('Le diagramme doit tenir dans le cadre d’atelier déverrouillé.');
     }
     const center = parent ? { x: parent.x + parent.w / 2, y: parent.y + parent.h / 2 } : getViewCenter();
     const bounds = { x: center.x - w / 2, y: center.y - h / 2, w, h };
     const placed = scene.map(object => ({ ...object, x: bounds.x + (object.x - x), y: bounds.y + (object.y - y),
-      ...(parent && { frameParentId: parent.id }) }));
+      ...(parent && object.frameParentId == null && { frameParentId: parent.id }) }));
     const scope = sync.draftScope;
     const operations = placed.map(object => newOperation({ kind: 'create', object }));
+    if (dialog === 'board-drawio' && new TextEncoder().encode(atomicBatchMessage('00000000-0000-0000-0000-000000000000', operations, scope)).byteLength > atomicLifecycleMessageLimit) {
+      throw new Error('La page dépasse la taille de 512 Kio autorisée pour une insertion.');
+    }
     await new Promise<void>((resolve, reject) => {
       if (!enqueueOperations(operations, true, {
         accept: () => resolve(),
@@ -4661,7 +4667,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     onSelection(placed.map(object => object.id));
     setTool('select');
     setCameraCommand(current => ({ action: 'focus', bounds, token: (current?.token ?? 0) + 1 }));
-    setNotice(dialog === 'org-chart' ? 'Organigramme ajouté.' : 'Diagramme ajouté.');
+    setNotice(dialog === 'org-chart' ? 'Organigramme ajouté.' : dialog === 'board-drawio' ? 'Page Draw.io insérée.' : 'Diagramme ajouté.');
     setDialog(null);
   }
 
@@ -6101,6 +6107,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               <button type="button" aria-haspopup="dialog" onClick={() => {
                 boardDiagramOrigin.current = boardOptionsButton.current;
                 setMenu(false);
+                setDialog('board-drawio');
+              }}><Icon name="connector" size={16}/> Insérer une page Draw.io</button>
+              <button type="button" aria-haspopup="dialog" onClick={() => {
+                boardDiagramOrigin.current = boardOptionsButton.current;
+                setMenu(false);
                 setDialog('org-chart');
               }}><Icon name="connector" size={16}/> Importer un organigramme CSV</button>
             </>}
@@ -6678,13 +6689,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             ? 'La saisie en série n’a pas pu être ouverte. Fermez puis réessayez.' : 'Ouverture de la saisie en série…'}</p>}
       </Dialog>}
     {boardDiagramDialog && canEdit && !presenting && !privateRoundActive &&
-      <Dialog title={dialog === 'org-chart' ? 'Importer un organigramme CSV' : 'Insérer un diagramme Mermaid'}
+      <Dialog title={dialog === 'org-chart' ? 'Importer un organigramme CSV' : dialog === 'board-drawio' ? 'Insérer une page Draw.io' : 'Insérer un diagramme Mermaid'}
         icon="connector" wide restoreFocus={boardDiagramOrigin.current} dismissible={!boardDiagramBusy} onClose={() => setDialog(null)}>
         {BoardDiagramImport ? <BoardDiagramImport close={() => setDialog(null)} setImporting={setBoardDiagramBusy} insert={insertBoardDiagram}/>
           : <p className="field-hint" role={boardDiagramLoadError ? 'alert' : 'status'}>{boardDiagramLoadError
             ? dialog === 'org-chart' ? 'L’import d’organigramme n’a pas pu être chargé. Rechargez le tableau pour réessayer.'
+              : dialog === 'board-drawio' ? 'L’insertion Draw.io n’a pas pu être chargée. Rechargez le tableau pour réessayer.'
               : 'L’import Mermaid n’a pas pu être chargé. Rechargez le tableau pour réessayer.'
-            : dialog === 'org-chart' ? 'Chargement de l’import d’organigramme…' : 'Chargement de l’import Mermaid…'}</p>}
+            : dialog === 'org-chart' ? 'Chargement de l’import d’organigramme…'
+              : dialog === 'board-drawio' ? 'Chargement de l’insertion Draw.io…' : 'Chargement de l’import Mermaid…'}</p>}
       </Dialog>}
     {dialog === 'note-cluster' && editorRole && !accessLost && !loggingOut && !presenting &&
       <Dialog title="Regrouper des notes" icon="frame" restoreFocus={noteClusterOrigin.current} dismissible={!noteClusterBusy} onClose={() => setDialog(null)}>
@@ -6853,6 +6866,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         { icon: 'connector' as const, label: 'Insérer un diagramme Mermaid', action: () => {
           boardDiagramOrigin.current = null;
           setDialog('board-mermaid');
+        } },
+        { icon: 'connector' as const, label: 'Insérer une page Draw.io', action: () => {
+          boardDiagramOrigin.current = null;
+          setDialog('board-drawio');
         } },
         { icon: 'connector' as const, label: 'Importer un organigramme CSV', action: () => {
           boardDiagramOrigin.current = null;
