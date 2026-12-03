@@ -987,6 +987,39 @@ test('only explicit reconciliation can release an unconfirmed relay cutoff and o
   assert.equal(targets.length, 3);
 });
 
+test('a supervised reconciliation has its own deadline and never releases the guard on a late proof', async t => {
+  const clock = withdrawalClock(t);
+  const stopped = Promise.withResolvers();
+  const stops = [];
+  const f = await participantWithdrawalFixture(t, {
+    verifyRelayStopped(target, deadline) {
+      stops.push({ target, deadline });
+      return stops.length === 1 ? false : stopped.promise;
+    },
+  }, { confirmGroupCutoff: () => false });
+  f.sendInput(f.guest, { type: 'call-leave', callId: f.callId });
+  await afterRelayCallbacks();
+  const { target, handle } = f.requests[0];
+  const exactRelay = { roomName: handle.roomName, relayInstanceId: handle.relayInstanceId };
+  assert.deepEqual(stops, [{ target: exactRelay, deadline: clock.start + 5_000 }]);
+
+  clock.advance(250);
+  const recovery = f.api.reconcileGroupCutoff(target);
+  assert.equal(f.api.reconcileGroupCutoff(target), recovery);
+  await afterRelayCallbacks();
+  assert.deepEqual(stops[1], { target: exactRelay, deadline: clock.start + 5_250 });
+  clock.advance(5_000);
+  assert.equal(await recovery, false);
+
+  stopped.resolve(true);
+  await afterRelayCallbacks();
+  f.sendInput(f.host, { type: 'call-start' });
+  assert.equal(last(f.host, 'call-error').code, 'call_unavailable');
+  assert.equal(f.requests.length, 1);
+  assert.equal(await f.api.reconcileGroupCutoff(target), true);
+  assert.equal(await f.api.reconcileGroupCutoff(target), false);
+});
+
 test('an unconfirmed generation cutoff blocks the board after abandoning a private transition', async () => {
   for (const failCutoff of [
     ({ reject }) => reject(new Error('Contrôle indisponible dans la fixture')),

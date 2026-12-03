@@ -176,9 +176,10 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
     return Promise.resolve().then(() => confirmGroupCutoff(target)).then(result => result === true, () => false);
   }
 
-  function supervisedRoomCutoff(handle, cutoff) {
+  function supervisedRoomCutoff(handle, cutoff, mediaWithdrawal) {
     const deadline = cutoff.stopDeadline;
     const canSupervise = typeof groupRelay.verifyStop === 'function';
+    if (!canSupervise && !cutoff.forceStop && !mediaWithdrawal) return groupRelay.cutoff(handle);
     const reserveAt = deadline - relayStopLeadMs;
     const ready = Promise.withResolvers();
     let settled = false;
@@ -226,11 +227,11 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
     return ready.promise;
   }
 
-  function cutoffGeneration(call, cutoff) {
+  function cutoffGeneration(call, cutoff, mediaWithdrawal) {
     if (!call.relayReservation) return requestCutoff({ boardId: call.key, generation: call.id });
     return call.relayReservation.then(handle => {
       cutoff.relayHandle = handle;
-      return handle === null || supervisedRoomCutoff(handle, cutoff);
+      return handle === null || supervisedRoomCutoff(handle, cutoff, mediaWithdrawal);
     });
   }
 
@@ -255,8 +256,14 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
     const cutoff = generationCutoffs.get(target?.boardId);
     if (closed || !cutoff?.relayHandle || cutoff.generation !== target.generation) return Promise.resolve(false);
     if (cutoff.attempt) return cutoff.attempt.reconciliation ? cutoff.attempt.ready : Promise.resolve(false);
-    const operation = Promise.resolve().then(() => cutoff.stopStarted
-      ? groupRelay.verifyStop(cutoff.relayHandle) : groupRelay.reconcile(cutoff.relayHandle));
+    const deadline = performance.now() + groupCutoffDeadlineMs;
+    const expired = Promise.withResolvers();
+    const timer = setTimeout(expired.resolve, groupCutoffDeadlineMs, false);
+    const proof = Promise.resolve().then(() => cutoff.stopStarted
+      ? groupRelay.verifyStop(cutoff.relayHandle, deadline) : groupRelay.reconcile(cutoff.relayHandle, deadline));
+    const operation = Promise.race([proof, expired.promise])
+      .then(confirmed => confirmed === true && performance.now() < deadline)
+      .finally(() => clearTimeout(timer));
     return trackGenerationCutoff(cutoff, operation, true);
   }
 
@@ -267,7 +274,9 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
       call.admissions.close();
       if (call.relayReservation || confirmGroupCutoff) {
         let stopDeadline = performance.now() + groupCutoffDeadlineMs;
-        if (call.screen && call.screen.phase !== 'sharing') stopDeadline = Math.min(stopDeadline, call.screen.stopDeadline);
+        const screenTransition = call.screen && call.screen.phase !== 'sharing';
+        const mediaWithdrawal = Boolean(screenTransition || call.withdrawals?.size);
+        if (screenTransition) stopDeadline = Math.min(stopDeadline, call.screen.stopDeadline);
         for (const withdrawal of call.withdrawals?.values() ?? []) {
           clearTimeout(withdrawal.timer);
           stopDeadline = Math.min(stopDeadline, withdrawal.stopDeadline);
@@ -276,7 +285,7 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
         const cutoff = { boardId: call.key, generation: call.id, room: call.room, relayHandle: null, attempt: null,
           stopDeadline, forceStop, stopStarted: false };
         generationCutoffs.set(call.key, cutoff);
-        trackGenerationCutoff(cutoff, cutoffGeneration(call, cutoff));
+        trackGenerationCutoff(cutoff, cutoffGeneration(call, cutoff, mediaWithdrawal));
       }
     }
     calls.delete(call.key);

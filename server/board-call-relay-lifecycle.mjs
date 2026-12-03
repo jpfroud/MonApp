@@ -149,8 +149,8 @@ export function createBoardCallRelayLifecycle({ createRoom, deleteRoom, inspectR
     return check;
   }
 
-  function reconcile(handle) {
-    return handles.get(handle)?.created ? cutoff(handle) : verifyStop(handle);
+  function reconcile(handle, deadline) {
+    return handles.get(handle)?.created ? cutoff(handle) : verifyStop(handle, deadline);
   }
 
   return { open, isOpen, cutoff, reconcile, verifyStop };
