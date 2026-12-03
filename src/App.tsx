@@ -13,6 +13,7 @@ import ArchiveLibrary from './ArchiveLibrary';
 import { OwnerAccessRequests, RequestBoardAccess } from './AccessRequests';
 import BoardOwnership from './BoardOwnership';
 import BoardContextMenu, { type BoardContextAction } from './BoardContextMenu';
+import BoardOptionsMenu from './BoardOptionsMenu';
 import BoardReactions, { ReactionsPicker } from './BoardReactions';
 import { SyncedCopyForm, supportsSyncedCopy, syncedCopyClipboardText, syncedCopyLinkFromClipboard, useSyncedBoardCopies, type SyncedCopyAttempt } from './BoardSyncedCopies';
 import type { BoardClassificationView, BoardDiscoveryResult, ClassificationChange, ScheduledBoardDiscovery } from './BoardClassificationDialog';
@@ -6290,103 +6291,126 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           <Icon name="discussion"/>{roomChatUnread && <><i aria-hidden="true"/><span className="sr-only" id="room-chat-unread">Nouveaux messages</span></>}
         </button>
         <InboxButton unread={inbox.unread} open={() => setDialog('inbox')}/>
-        <div className="menu-anchor">
-          <IconButton icon="more" label="Options du tableau" active={menu} onClick={event => { boardOptionsButton.current = event.currentTarget; setMenu(!menu); }}/>
-          {menu && <><button type="button" className="menu-scrim" tabIndex={-1} aria-label="Fermer les options" onClick={() => setMenu(false)}/><div className="board-menu">
-            <button type="button" onClick={() => { setMenu(false); setDialog('details'); }}><Icon name="boards" size={16}/> Informations du tableau</button>
-            {board.organizationId && <button type="button" onClick={() => { setMenu(false); setDialog('classification'); }}><Icon name="settings" size={16}/> Classification du tableau</button>}
-            {board.role === 'owner' && board.organizationId && board.spaceId && <button type="button" onClick={() => { setMenu(false); setDialog('space-move'); }}>
-              <Icon name="boards" size={16}/> Déplacer vers un autre espace</button>}
-            {board.role === 'owner' && <button type="button" onClick={() => { setMenu(false); closeCover(); setDialog('cover'); }}><Icon name="rectangle" size={16}/> Couverture du tableau</button>}
-            {allowLiveBoardEmbeds && board.role === 'owner' && !board.organizationId && status === 'live' &&
-              <button type="button" onClick={() => { setMenu(false); setDialog('live-embed'); }}><Icon name="link" size={16}/> Intégrer le tableau en direct</button>}
-            {board.role === 'owner' && status === 'live' && <button type="button" onClick={() => { setMenu(false); setDialog('read-grants'); }}><Icon name="link" size={16}/> Jetons de lecture API</button>}
-            {allowBoardNoteGrants && board.role === 'owner' && status === 'live' && <button type="button" onClick={() => { setMenu(false); setDialog('note-grants'); }}><Icon name="link" size={16}/> Jetons de création de notes</button>}
-            {canInsertDiagram && <>
-              <button type="button" aria-haspopup="dialog" onClick={() => {
-                boardDiagramOrigin.current = boardOptionsButton.current;
+         <div className="menu-anchor">
+           <button type="button" className={`icon-button${menu ? ' is-active' : ''}`} title="Options du tableau" aria-label="Options du tableau"
+             aria-expanded={menu} aria-controls={menu ? 'board-options-panel' : undefined}
+             ref={boardOptionsButton} onClick={() => setMenu(!menu)}><Icon name="more"/></button>
+           {menu && <BoardOptionsMenu dismiss={() => { setMenu(false); boardOptionsButton.current?.focus(); }}
+             shortcuts={<>
+              {!presenting && !sharedCanvas && <button type="button" aria-haspopup="dialog" onClick={() => {
                 setMenu(false);
-                setDialog('board-mermaid');
-              }}><Icon name="connector" size={16}/> Insérer un diagramme Mermaid</button>
-              <button type="button" aria-haspopup="dialog" onClick={() => {
-                boardDiagramOrigin.current = boardOptionsButton.current;
+                setDialog('canvas-navigation');
+              }}><Icon name="hand" size={16}/> Navigation du canevas</button>}
+              <button type="button" onClick={() => { setMenu(false); setDialog('commands'); }}><Icon name="search" size={16}/> Palette de commandes</button>
+              <button type="button" onClick={() => { setPanel('history'); setMenu(false); }}><Icon name="history" size={16}/> Historique</button>
+             </>}
+             groups={[
+              { label: 'Gérer le tableau', icon: <Icon name="boards" size={16}/>, actions: <>
+              <button type="button" onClick={() => { setMenu(false); setDialog('details'); }}><Icon name="boards" size={16}/> Informations du tableau</button>
+              {board.organizationId && <button type="button" onClick={() => { setMenu(false); setDialog('classification'); }}><Icon name="settings" size={16}/> Classification du tableau</button>}
+              {board.role === 'owner' && board.organizationId && board.spaceId && <button type="button" onClick={() => { setMenu(false); setDialog('space-move'); }}>
+                <Icon name="boards" size={16}/> Déplacer vers un autre espace</button>}
+               {board.role === 'owner' && <>
+                 <button type="button" onClick={() => { setMenu(false); setDialog('rename'); }}><Icon name="edit" size={16}/> Renommer</button>
+                 <button type="button" onClick={() => void duplicateBoard()}><Icon name="copy" size={16}/> Dupliquer</button>
+                 <button type="button" onClick={() => { setMenu(false); setDialog('archive'); }}><Icon name="trash" size={16}/> Archiver</button>
+               </>}
+              </> },
+              { label: 'Affichage', icon: <Icon name="settings" size={16}/>, actions: <>
+              <button type="button" onClick={() => { setMenu(false); setDialog('appearance'); }}><Icon name="settings" size={16}/> Apparence du tableau</button>
+              {board.role === 'owner' && <button type="button" onClick={() => { setMenu(false); closeCover(); setDialog('cover'); }}><Icon name="rectangle" size={16}/> Couverture du tableau</button>}
+              {board.role === 'owner' && <button type="button" disabled={!contentReady} onClick={() => { setMenu(false); setDialog('start-view'); }}><Icon name="map" size={16}/> Vue de départ</button>}
+              <button type="button" disabled={!contentReady} onClick={() => {
                 setMenu(false);
-                setDialog('board-drawio');
-              }}><Icon name="connector" size={16}/> Insérer une page Draw.io</button>
-              <button type="button" aria-haspopup="dialog" onClick={() => {
-                boardDiagramOrigin.current = boardOptionsButton.current;
+                accessibilityOrigin.current = boardOptionsButton.current;
+                setDialog('accessibility');
+              }}><Icon name="settings" size={16}/> Vérifier l’accessibilité</button>
+              <button type="button" onClick={() => { changeGrid({ ...grid, style: grid.style === 'none' ? lastVisibleGrid.current : 'none' }); setMenu(false); }}><Icon name="boards" size={16}/> {grid.style !== 'none' ? 'Masquer la grille' : 'Afficher la grille'}</button>
+              <button type="button" onClick={() => { setShowCursors(value => !value); setMenu(false); }}><Icon name="select" size={16}/> {showCursors ? 'Masquer les curseurs' : 'Afficher les curseurs'}</button>
+              </> },
+              { label: 'Insérer et importer', icon: <Icon name="upload" size={16}/>, actions: <>
+              <button type="button" onClick={() => {
                 setMenu(false);
-                setDialog('org-chart');
-              }}><Icon name="connector" size={16}/> Importer un organigramme CSV</button>
-            </>}
-            <button type="button" onClick={() => { setMenu(false); setDialog('appearance'); }}><Icon name="settings" size={16}/> Apparence du tableau</button>
-            {!presenting && !sharedCanvas && <button type="button" aria-haspopup="dialog" onClick={() => {
-              setMenu(false);
-              setDialog('canvas-navigation');
-            }}><Icon name="hand" size={16}/> Navigation du canevas</button>}
-            <button type="button" onClick={() => { setMenu(false); setDialog('comment-preferences'); }}><Icon name="bell" size={16}/> Notifications du tableau</button>
-            <button type="button" onClick={() => {
-              setMenu(false);
-              attachmentOrigin.current = boardOptionsButton.current;
-              setAttachmentTarget(undefined);
-              setDialog('attachments');
-            }}><Icon name="document" size={16}/> Fichiers du tableau</button>
-            {canRecord && <button type="button" aria-expanded={recordingOpen} onClick={() => { setMenu(false); setRecordingOpen(true); }}><Icon name="video" size={16}/> Enregistrer l’écran</button>}
-            {board.role === 'owner' && <><button type="button" onClick={() => { setMenu(false); setDialog('rename'); }}><Icon name="edit" size={16}/> Renommer</button><button type="button" onClick={() => void duplicateBoard()}><Icon name="copy" size={16}/> Dupliquer</button><button type="button" onClick={() => { setMenu(false); setDialog('archive'); }}><Icon name="trash" size={16}/> Archiver</button></>}
-            {canEdit && <button type="button" onClick={() => { setMenu(false); chooseLocalImage(); }}><Icon name="rectangle" size={16}/> Importer une image</button>}
-            {canEdit && <button type="button" onClick={() => { setMenu(false); csvInput.current?.click(); }}><Icon name="upload" size={16}/> Importer un CSV</button>}
-            {canEdit && <button type="button" onClick={() => { setMenu(false); setDialog('excel-grid'); }}><Icon name="upload" size={16}/> Importer un classeur Excel</button>}
-            {canInsertWordDocument && <button type="button" onClick={() => {
-              wordImportOrigin.current = boardOptionsButton.current;
-              setMenu(false);
-              setDialog('word-document');
-            }}><Icon name="document" size={16}/> Importer un document Word</button>}
-            {canInsertSyncedCopy && <button type="button" onClick={() => { setMenu(false); setSyncedPrefill(undefined); setDialog('synced-copy'); }}><Icon name="link" size={16}/> Insérer une copie liée</button>}
-            <button type="button" onClick={() => { setMenu(false); setDialog('kanban'); }}><Icon name="boards" size={16}/> Vue Kanban</button>
-            <button type="button" onClick={() => { setMenu(false); setDialog('timeline'); }}><Icon name="history" size={16}/> Chronologie du tableau</button>
-            <button type="button" disabled={!contentReady} onClick={() => {
-              setMenu(false);
-              accessibilityOrigin.current = boardOptionsButton.current;
-              setDialog('accessibility');
-            }}><Icon name="settings" size={16}/> Vérifier l’accessibilité</button>
-            <button type="button" onClick={() => { setMenu(false); openCardTable(); }}><Icon name="boards" size={16}/> Table des cartes</button>
-            {board.role === 'owner' && <button type="button" disabled={!contentReady} onClick={() => { setMenu(false); setDialog('start-view'); }}><Icon name="map" size={16}/> Vue de départ</button>}
-            {hasFrames && <button type="button" onClick={() => { setMenu(false); setSequenceRefresh(value => value + 1); setDialog('presentation-sequence'); }}><Icon name="layers" size={16}/> Ordre de présentation</button>}
-            {hasFrames && <button type="button" onClick={() => {
-              setMenu(false);
-              setPrototypeStart(selected?.type === 'frame' ? selected.id : selected?.frameParentId ?? undefined);
-              setDialog('prototype');
-            }}><Icon name="play" size={16}/> Prévisualiser le prototype</button>}
-            {presentationFrames.length > 0 && <button type="button" onClick={startPresentation}><Icon name="play" size={16}/> Présenter les cadres</button>}
-            {hasFrames && canEdit && status === 'live' && !privateRoundActive && !sharedPresentation && !breakoutSession && <button type="button" onClick={startSharedPresentation}><Icon name="people" size={16}/> Lancer une présentation commune</button>}
-            <button type="button" onClick={() => { setMenu(false); setDialog('people'); }}><Icon name="people" size={16}/> Participants en ligne</button>
-            <button type="button" onClick={() => { setPanel('history'); setMenu(false); }}><Icon name="history" size={16}/> Historique</button>
-            {canReplicateContent ? <>
-              <button type="button" onClick={exportBoard}><Icon name="download" size={16}/> Exporter le tableau (JSON)</button>
-              <button type="button" onClick={() => void exportImage()}><Icon name="download" size={16}/> Exporter en PNG</button>
-              <button type="button" disabled={exportingPdf || exportingPptx} onClick={() => void exportPdf()}><Icon name="download" size={16}/> {exportingPdf ? 'Export PDF en cours…' : 'Exporter en PDF'}</button>
-              <button type="button" disabled={exportingPdf || exportingPptx || !contentReady} onClick={() => void exportPptx()}><Icon name="download" size={16}/> {exportingPptx ? 'Export PowerPoint en cours…' : 'Exporter en PowerPoint'}</button>
-              {canExportEditablePowerPoint && <button type="button" disabled={exportingPdf || exportingPptx} onClick={() => void exportPptx(true)}><Icon name="download" size={16}/> Exporter en PowerPoint modifiable</button>}
-              <button type="button" onClick={() => void exportSvg()}><Icon name="download" size={16}/> Exporter en SVG</button>
-              <button type="button" onClick={() => void exportTextCsv()}><Icon name="download" size={16}/> Exporter en CSV</button>
-              {selectedIds.length > 0 && <button type="button" onClick={() => void exportTextCsv(true)}><Icon name="download" size={16}/> Exporter la sélection en CSV</button>}
-              {canExportDiagramSelection && <button type="button" onClick={() => void exportOrgChartSelection()}
-                title="Exporte les rectangles et les liens sélectionnés pour réimporter l’organigramme."><Icon name="download" size={16}/> Exporter l’organigramme en CSV</button>}
-              {canExportDiagramSelection && <button type="button" onClick={exportMermaidSelection}
-                title="Exporte les formes et liens ou une branche de carte mentale complète. La disposition et les couleurs sont recalculées à l’import."><Icon name="download" size={16}/> Exporter la sélection en Mermaid</button>}
-              {canExportDiagramSelection && <button type="button" onClick={() => void exportVisioSelection()}
-                title="Exporte les formes simples et liens droits de la sélection en fichier modifiable."><Icon name="download" size={16}/> Exporter la sélection en Visio</button>}
-            </> : organizationBoard && <p className="muted">{status === 'live' ? 'Exports réservés au propriétaire du tableau.'
-              : 'Reconnectez-vous pour vérifier vos droits d’export.'}</p>}
-            <button type="button" onClick={() => { setMenu(false); setDialog('commands'); }}><Icon name="search" size={16}/> Palette de commandes</button>
-            <button type="button" onClick={() => { changeGrid({ ...grid, style: grid.style === 'none' ? lastVisibleGrid.current : 'none' }); setMenu(false); }}><Icon name="boards" size={16}/> {grid.style !== 'none' ? 'Masquer la grille' : 'Afficher la grille'}</button><button type="button" onClick={() => { setShowCursors(value => !value); setMenu(false); }}><Icon name="select" size={16}/> {showCursors ? 'Masquer les curseurs' : 'Afficher les curseurs'}</button>
-            <hr/><button type="button" onClick={() => {
-              setReplicationAllowed(false);
-              setMenu(false);
-              void logout(() => discardPresentationCommentAttempt(true)).catch(error => setNotice(errorText(error)));
-            }}><Icon name="logout" size={16}/> Se déconnecter</button>
-          </div></>}
-        </div>
+                attachmentOrigin.current = boardOptionsButton.current;
+                setAttachmentTarget(undefined);
+                setDialog('attachments');
+              }}><Icon name="document" size={16}/> Fichiers du tableau</button>
+              {canEdit && <button type="button" onClick={() => { setMenu(false); chooseLocalImage(); }}><Icon name="rectangle" size={16}/> Importer une image</button>}
+              {canEdit && <button type="button" onClick={() => { setMenu(false); csvInput.current?.click(); }}><Icon name="upload" size={16}/> Importer un CSV</button>}
+              {canEdit && <button type="button" onClick={() => { setMenu(false); setDialog('excel-grid'); }}><Icon name="upload" size={16}/> Importer un classeur Excel</button>}
+              {canInsertWordDocument && <button type="button" onClick={() => {
+                wordImportOrigin.current = boardOptionsButton.current;
+                setMenu(false);
+                setDialog('word-document');
+              }}><Icon name="document" size={16}/> Importer un document Word</button>}
+              {canInsertSyncedCopy && <button type="button" onClick={() => { setMenu(false); setSyncedPrefill(undefined); setDialog('synced-copy'); }}><Icon name="link" size={16}/> Insérer une copie liée</button>}
+              {canInsertDiagram && <>
+                <button type="button" aria-haspopup="dialog" onClick={() => {
+                  boardDiagramOrigin.current = boardOptionsButton.current;
+                  setMenu(false);
+                  setDialog('board-mermaid');
+                }}><Icon name="connector" size={16}/> Insérer un diagramme Mermaid</button>
+                <button type="button" aria-haspopup="dialog" onClick={() => {
+                  boardDiagramOrigin.current = boardOptionsButton.current;
+                  setMenu(false);
+                  setDialog('board-drawio');
+                }}><Icon name="connector" size={16}/> Insérer une page Draw.io</button>
+                <button type="button" aria-haspopup="dialog" onClick={() => {
+                  boardDiagramOrigin.current = boardOptionsButton.current;
+                  setMenu(false);
+                  setDialog('org-chart');
+                }}><Icon name="connector" size={16}/> Importer un organigramme CSV</button>
+              </>}
+              </> },
+              { label: 'Vues et présentation', icon: <Icon name="play" size={16}/>, actions: <>
+              <button type="button" onClick={() => { setMenu(false); setDialog('kanban'); }}><Icon name="boards" size={16}/> Vue Kanban</button>
+              <button type="button" onClick={() => { setMenu(false); setDialog('timeline'); }}><Icon name="history" size={16}/> Chronologie du tableau</button>
+              <button type="button" onClick={() => { setMenu(false); openCardTable(); }}><Icon name="boards" size={16}/> Table des cartes</button>
+              {hasFrames && <button type="button" onClick={() => { setMenu(false); setSequenceRefresh(value => value + 1); setDialog('presentation-sequence'); }}><Icon name="layers" size={16}/> Ordre de présentation</button>}
+              {hasFrames && <button type="button" onClick={() => {
+                setMenu(false);
+                setPrototypeStart(selected?.type === 'frame' ? selected.id : selected?.frameParentId ?? undefined);
+                setDialog('prototype');
+              }}><Icon name="play" size={16}/> Prévisualiser le prototype</button>}
+              {presentationFrames.length > 0 && <button type="button" onClick={startPresentation}><Icon name="play" size={16}/> Présenter les cadres</button>}
+              {hasFrames && canEdit && status === 'live' && !privateRoundActive && !sharedPresentation && !breakoutSession && <button type="button" onClick={startSharedPresentation}><Icon name="people" size={16}/> Lancer une présentation commune</button>}
+              {canRecord && <button type="button" aria-expanded={recordingOpen} onClick={() => { setMenu(false); setRecordingOpen(true); }}><Icon name="video" size={16}/> Enregistrer l’écran</button>}
+              </> },
+              { label: 'Accès et collaboration', icon: <Icon name="people" size={16}/>, actions: <>
+              <button type="button" onClick={() => { setMenu(false); setDialog('people'); }}><Icon name="people" size={16}/> Participants en ligne</button>
+              <button type="button" onClick={() => { setMenu(false); setDialog('comment-preferences'); }}><Icon name="bell" size={16}/> Notifications du tableau</button>
+              {allowLiveBoardEmbeds && board.role === 'owner' && !board.organizationId && status === 'live' &&
+                <button type="button" onClick={() => { setMenu(false); setDialog('live-embed'); }}><Icon name="link" size={16}/> Intégrer le tableau en direct</button>}
+              {board.role === 'owner' && status === 'live' && <button type="button" onClick={() => { setMenu(false); setDialog('read-grants'); }}><Icon name="link" size={16}/> Jetons de lecture API</button>}
+              {allowBoardNoteGrants && board.role === 'owner' && status === 'live' && <button type="button" onClick={() => { setMenu(false); setDialog('note-grants'); }}><Icon name="link" size={16}/> Jetons de création de notes</button>}
+              </> },
+              (canReplicateContent || organizationBoard) && { label: 'Exporter', icon: <Icon name="download" size={16}/>, actions: <>
+              {canReplicateContent ? <>
+                <button type="button" onClick={exportBoard}><Icon name="download" size={16}/> Exporter le tableau (JSON)</button>
+                <button type="button" onClick={() => void exportImage()}><Icon name="download" size={16}/> Exporter en PNG</button>
+                <button type="button" disabled={exportingPdf || exportingPptx} onClick={() => void exportPdf()}><Icon name="download" size={16}/> {exportingPdf ? 'Export PDF en cours…' : 'Exporter en PDF'}</button>
+                <button type="button" disabled={exportingPdf || exportingPptx || !contentReady} onClick={() => void exportPptx()}><Icon name="download" size={16}/> {exportingPptx ? 'Export PowerPoint en cours…' : 'Exporter en PowerPoint'}</button>
+                {canExportEditablePowerPoint && <button type="button" disabled={exportingPdf || exportingPptx} onClick={() => void exportPptx(true)}><Icon name="download" size={16}/> Exporter en PowerPoint modifiable</button>}
+                <button type="button" onClick={() => void exportSvg()}><Icon name="download" size={16}/> Exporter en SVG</button>
+                <button type="button" onClick={() => void exportTextCsv()}><Icon name="download" size={16}/> Exporter en CSV</button>
+                {selectedIds.length > 0 && <button type="button" onClick={() => void exportTextCsv(true)}><Icon name="download" size={16}/> Exporter la sélection en CSV</button>}
+                {canExportDiagramSelection && <button type="button" onClick={() => void exportOrgChartSelection()}
+                  title="Exporte les rectangles et les liens sélectionnés pour réimporter l’organigramme."><Icon name="download" size={16}/> Exporter l’organigramme en CSV</button>}
+                {canExportDiagramSelection && <button type="button" onClick={exportMermaidSelection}
+                  title="Exporte les formes et liens ou une branche de carte mentale complète. La disposition et les couleurs sont recalculées à l’import."><Icon name="download" size={16}/> Exporter la sélection en Mermaid</button>}
+                {canExportDiagramSelection && <button type="button" onClick={() => void exportVisioSelection()}
+                  title="Exporte les formes simples et liens droits de la sélection en fichier modifiable."><Icon name="download" size={16}/> Exporter la sélection en Visio</button>}
+              </> : organizationBoard && <p className="muted">{status === 'live' ? 'Exports réservés au propriétaire du tableau.'
+                : 'Reconnectez-vous pour vérifier vos droits d’export.'}</p>}
+              </> },
+             ]}
+             account={<button type="button" onClick={() => {
+                setReplicationAllowed(false);
+                setMenu(false);
+                void logout(() => discardPresentationCommentAttempt(true)).catch(error => setNotice(errorText(error)));
+               }}><Icon name="logout" size={16}/> Se déconnecter</button>}
+           />}
+         </div>
       </div>
     </header>
     <main className="work-area" aria-label={presenting ? `Présentation de ${board.name}` : `Tableau ${board.name}`}>
