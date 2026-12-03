@@ -79,7 +79,7 @@ pnpm exec playwright test tests/browser/prototype.spec.mjs tests/browser/wirefra
 
 ### Qualification du prédécesseur
 
-Le point de retour à éprouver pour cette tranche est `1c845729987dc7f1139d2fec65cd8fe683225909`, Linux amd64, manifeste `sha256:53f363159b2511c1928af3dadded610a61cd362750a808dbbe2e319352a74e34`. Il remplace l’hypothèse initiale `d19628a` figurant dans la spec. `99a9878` est une préversion publiée antérieurement et `d19628a` un candidat historique. Aucun des deux ne reçoit une qualification de retour par héritage.
+Le point de retour à éprouver pour cette tranche est `1c845729987dc7f1139d2fec65cd8fe683225909`, Linux amd64, manifeste `sha256:53f363159b2511c1928af3dadded610a61cd362750a808dbbe2e319352a74e34`. `99a9878` est une préversion publiée antérieurement et `d19628a` un candidat historique. Aucun des deux ne reçoit une qualification de retour par héritage.
 
 - **Entrée de format.** Conserver les fichiers et leurs empreintes. Soumettre au prédécesseur un JSON ancien et un JSON enrichi, puis vérifier le collage natif. La lecture de son validateur établit qu’un champ inconnu est refusé. L’état réel de l’interface et le caractère atomique du refus restent à observer sur l’image. Pour l’instant, considérer le format enrichi comme non pris en charge par le prédécesseur.
 - **Retour de service.** Préparer avec le candidat une sauvegarde synthétique contenant une case, un lien ordinaire et une version. Après restauration sur un volume distinct, ouvrir le même tableau sur le prédécesseur et exercer lecture, édition autorisée d’un objet ordinaire, redémarrage et validation de l’état. Revenir au candidat sur cette même copie et comparer droits, révisions et définition. Éprouver séparément le comportement d’une copie de version et de la récupération d’un contrôle effacé. Consigner ce qui passe et les opérations refusées. Tant que ce scénario n’a pas passé sur les deux manifestes exacts, le retour sur ces données reste à qualifier.
@@ -87,3 +87,5 @@ Le point de retour à éprouver pour cette tranche est `1c845729987dc7f1139d2fec
 ## Conclusion de la revue technique
 
 La tranche réutilise la palette, le contrat d’objet, le cadrage et la voie de récupération. Les deux points d’attention pour la revue indépendante sont l’objet complet après les mises à jour partielles et la concurrence entre rendu et révisions. Les tests de performance se bornent aux propriétés observables de cette interaction et aux plafonds existants. Les autres contrôles et les variantes restent ouverts dans l’inventaire. Aucun nouveau contrôle de promotion n’est déclaré acquis par le plan.
+
+[Décisions et alternatives](research.md) · [Contrat du contrôle](contracts/prototype-controls.md) · [Exécution de la recette](quickstart.md) · [Tâches](tasks.md)

@@ -2,6 +2,8 @@
 
 ## Définition d’objet
 
+Nom de l’entité dans les tâches et le contrat · `BoardObject`.
+
 | Champ | Contrat de la première tranche |
 |---|---|
 | `id` | Identifiant d’objet du tableau. Une copie reçoit un identifiant neuf selon la voie de copie existante. Une récupération peut réutiliser l’identifiant avec une incarnation neuve. |
@@ -16,12 +18,13 @@ La définition est enregistrée dans le JSON d’objet existant. `boardObjectInp
 
 ## Projection dans le lecteur
 
+Les tâches désignent la cible projetée par `PrototypeInteraction`, le rendu courant par `PrototypePreview` et l’ouverture du lecteur par `PrototypeReading`. Les valeurs ci-dessous sont internes au lecteur.
+
 | Entité | Contenu et limite |
 |---|---|
-| Bouton de navigation | Identité d’objet, cadre de destination, libellé et géométrie en pourcentage. Il est actionnable si la destination existe encore dans la scène autorisée. |
-| Case de lecteur | Identité d’objet et incarnation observée, libellé, géométrie en pourcentage. La valeur cochée provient uniquement de l’ouverture du lecteur. |
-| Travail de rendu | Identité propre du travail incluant la scène utilisée et le cadre. Le bitmap et la projection interactive deviennent utilisables ensemble si ce travail reste courant. Une clé de navigation identique ne vaut pas preuve que les objets sont identiques. |
-| Ouverture du lecteur | Identité locale délimitée par le tableau, le compte et l’ouverture du dialogue. Elle possède la pile d’écrans et l’ensemble des cases cochées par incarnation. Elle ne contient pas de commandes d’édition du tableau. |
+| Interaction projetée | `kind` distingue le bouton de navigation de la case. Les deux portent `id`, `label`, `left`, `top`, `width` et `height`. La géométrie est exprimée en pourcentage du cadre courant. Le bouton porte `targetId`, correspondant à un cadre encore visible dans la scène autorisée. La case porte une `incarnation` observée. La valeur cochée provient uniquement de l’ouverture. |
+| Travail de rendu | `job` identifie le travail incluant la scène et le cadre. Le bitmap et la projection deviennent utilisables ensemble si ce travail reste courant. Une clé de navigation identique ne vaut pas preuve que les objets sont identiques. |
+| Ouverture du lecteur | Identité locale délimitée par le tableau, le compte et l’ouverture du dialogue. `history` contient la pile d’écrans et `checked` les cases cochées par incarnation. L’ouverture ne contient pas de commandes d’édition du tableau. |
 
 Les deux types d’interaction se partagent la limite de 100 interactions de l’écran, avec le cadrage et l’ordre de couche actuels. Les contrôles visibles du dernier rendu valable peuvent seuls agir. Un marqueur invalide reçu dans un instantané ne déclenche aucun contrôle. [Géométrie](../../src/prototype-layout.ts#L62) · [File de rendu](../../src/PrototypePlayer.tsx#L30)
 
