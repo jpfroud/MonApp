@@ -133,7 +133,14 @@ export interface BoardObject extends CardFields, CardDetails {
   mindMapParentId?: string | null;
   frameParentId?: string | null;
   prototypeTargetId?: string | null;
+  prototypeBranch?: PrototypeBranch | null;
   prototypeControl?: 'checkbox';
+}
+
+export interface PrototypeBranch {
+  checkboxId: string;
+  checkedTargetId: string;
+  uncheckedTargetId: string;
 }
 
 type SyncedPortableType = 'sticky' | 'text' | 'rect' | 'ellipse' | 'document' | 'chart' | 'code' | 'table';
@@ -202,7 +209,8 @@ export type BoardOperation =
   | { id: string; kind: 'update'; objectId: string; patch: Partial<Omit<BoardObject, 'id' | 'type' | 'mindMapParentId' | 'attachmentId' | 'cardMirrorOf' | 'prototypeControl'>>
       & { tableFields?: TableFieldLayout; tableRowLayout?: TableRowLayout | null };
       expectedText?: string | null; expectedDocumentRevision?: number; expectedImageAlt?: string | null; expectedTags?: string[]; expectedCardDates?: CardDates; expectedCardDetails?: CardDetails;
-      expectedFrameLayout?: { x: number; y: number; parentId: string | null }; expectedDiagramMove?: DiagramMoveGuard; expectedPrototypeTargetId?: string | null; expectedTableFields?: TableFieldState }
+      expectedFrameLayout?: { x: number; y: number; parentId: string | null }; expectedDiagramMove?: DiagramMoveGuard;
+      expectedPrototypeTargetId?: string | null; expectedPrototypeBranch?: PrototypeBranch | null; expectedPrototypeRevision?: number; expectedTableFields?: TableFieldState }
   | { id: string; kind: 'delete'; objectId: string; expectedCreatedRevision?: number };
 
 export interface WorkshopTimerState {

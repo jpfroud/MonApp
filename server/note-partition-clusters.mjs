@@ -3,7 +3,7 @@ import { clusterAnchors, clusterCommits, clusterPositionOperations, noteClusterC
 import { atomicLifecycleMessageLimit, boardObjectInput, RequestError } from './validation.mjs';
 
 function copyFields(object) {
-  const { id, x, y, frameParentId, groupId, fromId, toId, prototypeTargetId, ...content } = object;
+  const { id, x, y, frameParentId, groupId, fromId, toId, prototypeTargetId, prototypeBranch, ...content } = object;
   return content;
 }
 

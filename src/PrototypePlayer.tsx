@@ -1,7 +1,7 @@
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import type { BoardObject } from './model';
-import { currentPrototypeInteractions, prototypeFrames, prototypeInteractions, samePrototypeInteractions,
-  type PrototypeSceneInteraction } from './prototype-layout';
+import { currentPrototypeInteractions, prototypeFrames, prototypeInteractions, prototypeNavigationTarget, samePrototypeInteractions,
+  type PrototypeNavigation, type PrototypeSceneInteraction } from './prototype-layout';
 import './prototype-player.css';
 
 type FrameArea = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;
@@ -158,7 +158,7 @@ export default function PrototypePlayer({ objects, initialFrameId, incarnations,
   const frame = selected?.frame;
   const renderKey = frame ? `${navigation.visit}:${attempt}:${frame.id}` : null;
   const viewport = frame ? `${renderKey}:${incarnations.get(frame.id) ?? 0}:${frame.x}:${frame.y}:${frame.w}:${frame.h}` : null;
-  const projected = useMemo(() => frame ? prototypeInteractions(objects, frame.id).map(item =>
+  const projected = useMemo(() => frame ? prototypeInteractions(objects, frame.id, incarnations).map(item =>
     ({ ...item, incarnation: incarnations.get(item.id) ?? 0 })) : [],
   [objects, frame?.id, incarnations]);
   const job = useMemo(() => frame && viewport ? { viewport, objects, frame, renderPage, interactions: projected } : null,
@@ -207,6 +207,16 @@ export default function PrototypePlayer({ objects, initialFrameId, incarnations,
     focusScreen.current = focus;
     const visit = { id: frame.id, incarnation: incarnations.get(frame.id) ?? 0 };
     setNavigation(current => ({ id, visit: current.visit + 1, history: [...previous, visit].slice(-historyLimit) }));
+  }
+
+  function destination(item: PrototypeNavigation) {
+    const id = prototypeNavigationTarget(item, checked, incarnations);
+    return id && screens.has(id) ? id : null;
+  }
+
+  function follow(item: PrototypeNavigation) {
+    const id = destination(item);
+    if (id) open(id, true);
   }
 
   function goBack() {
@@ -290,9 +300,9 @@ export default function PrototypePlayer({ objects, initialFrameId, incarnations,
             onError={image === candidate ? () => discard(image) : undefined}/>)}
           {interactions.map(item => {
             const style = { left: `${item.left}%`, top: `${item.top}%`, width: `${item.width}%`, height: `${item.height}%` };
-            return item.kind === 'link'
+            return item.kind !== 'checkbox'
               ? <button key={item.id} type="button" className="prototype-player__hotspot" aria-label={item.label} title={item.label}
-                style={style} onClick={() => open(item.targetId, true)}/>
+                style={style} disabled={!destination(item)} onClick={() => follow(item)}/>
               : <label key={item.id} className="prototype-player__hotspot prototype-player__checkbox" style={style}>
                 {checkboxInput(item)}<span className="prototype-player__checkmark" aria-hidden="true"/>
               </label>;
@@ -307,8 +317,8 @@ export default function PrototypePlayer({ objects, initialFrameId, incarnations,
       {!!interactions.length && <details className="prototype-player__links" key={selected.frame.id}>
         <summary>{interactions.some(item => item.kind === 'checkbox') ? 'Interactions de cet écran' : 'Liens de cet écran'}</summary>
         <ul>{interactions.map(item => <li key={item.id}>
-          {item.kind === 'link'
-            ? <button type="button" className="button button-secondary" onClick={() => open(item.targetId, true)}>{item.label}</button>
+          {item.kind !== 'checkbox'
+            ? <button type="button" className="button button-secondary" disabled={!destination(item)} onClick={() => follow(item)}>{item.label}</button>
             : <label className="prototype-player__checkbox-fallback">{checkboxInput(item)}<span>{item.label}</span></label>}
         </li>)}</ul>
       </details>}

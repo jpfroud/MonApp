@@ -118,8 +118,10 @@
   touch-action: manipulation;
 }
 
+.prototype-player__hotspot:disabled { cursor: default; }
+
 @media (hover: hover) {
-  .prototype-player__hotspot:hover {
+  .prototype-player__hotspot:not(:disabled):hover {
     background: #26b1a327;
     box-shadow: inset 0 0 0 2px #007c78;
   }

@@ -39,8 +39,14 @@ export function emailAddress(value) {
   return email;
 }
 
+const identifierPattern = /^[a-z0-9][a-z0-9_.:-]{0,127}$/i;
+
+function isIdentifier(value) {
+  return typeof value === 'string' && identifierPattern.test(value);
+}
+
 export function identifier(value) {
-  if (typeof value !== 'string' || !/^[a-z0-9][a-z0-9_.:-]{0,127}$/i.test(value)) {
+  if (!isIdentifier(value)) {
     throw invalid('Identifiant invalide.');
   }
   return value;
@@ -55,7 +61,8 @@ export function coordinate(value, limit = 1e8) {
 
 export function operationInput(input) {
   const { id: operationId, kind, object, objectId, patch, expectedText, expectedImageAlt, expectedTags, expectedCardDates,
-    expectedCardDetails, expectedCreatedRevision, expectedFrameLayout, expectedPrototypeTargetId, expectedTableFields } = requireRecord(input);
+    expectedCardDetails, expectedCreatedRevision, expectedFrameLayout, expectedPrototypeTargetId, expectedPrototypeBranch, expectedPrototypeRevision,
+    expectedTableFields } = requireRecord(input);
   if (Object.hasOwn(input, 'expectedDiagramMove')) throw invalid('Utilisez la commande de déplacement du diagramme.');
   if (Object.hasOwn(input, 'expectedDocumentRevision')) throw invalid('Utilisez la commande de fusion du document.');
   const id = identifier(operationId);
@@ -67,6 +74,8 @@ export function operationInput(input) {
   const comparesCreation = Object.hasOwn(input, 'expectedCreatedRevision');
   const comparesFrameLayout = Object.hasOwn(input, 'expectedFrameLayout');
   const comparesPrototype = Object.hasOwn(input, 'expectedPrototypeTargetId');
+  const comparesPrototypeBranch = Object.hasOwn(input, 'expectedPrototypeBranch');
+  const comparesPrototypeRevision = Object.hasOwn(input, 'expectedPrototypeRevision');
   const comparesTableFields = Object.hasOwn(input, 'expectedTableFields');
   if (comparesText && kind !== 'update') throw invalid('Le texte attendu doit accompagner une modification de texte.');
   if (comparesImageAlt && kind !== 'update') throw invalid('La description attendue doit accompagner une modification du texte alternatif.');
@@ -74,7 +83,13 @@ export function operationInput(input) {
   if (comparesCardDates && kind !== 'update') throw invalid('Les dates attendues doivent accompagner une modification de dates.');
   if (comparesCardDetails && kind !== 'update') throw invalid('Les champs attendus doivent accompagner une modification de carte.');
   if (comparesFrameLayout && kind !== 'update') throw invalid('La position attendue doit accompagner une modification de cadre.');
-  if (comparesPrototype && kind !== 'update') throw invalid('L’écran attendu doit accompagner une modification de prototype.');
+  if ((comparesPrototype || comparesPrototypeBranch) && kind !== 'update') {
+    throw invalid('La navigation attendue doit accompagner une modification de prototype.');
+  }
+  if (comparesPrototypeRevision !== comparesPrototypeBranch
+    || (comparesPrototypeRevision && (!Number.isSafeInteger(expectedPrototypeRevision) || expectedPrototypeRevision < 0))) {
+    throw invalid('La révision observée doit accompagner la modification d’une condition de prototype.');
+  }
   if (comparesTableFields && kind !== 'update') throw invalid('Indiquez les champs de grille actuels lors de leur modification.');
   if (comparesCreation && (kind !== 'delete' || !Number.isSafeInteger(expectedCreatedRevision) || expectedCreatedRevision < 0)) {
     throw invalid('La révision de création attendue doit accompagner une suppression.');
@@ -123,6 +138,12 @@ export function operationInput(input) {
       if (comparesCardDetails !== hasCardDetails(fields)) throw invalid('Indiquez les valeurs actuelles des champs de carte modifiés.');
       const assignsFrame = Object.hasOwn(fields, 'frameParentId');
       if (comparesPrototype !== Object.hasOwn(fields, 'prototypeTargetId')) throw invalid('Indiquez l’écran actuel et le nouvel écran pour modifier cette interaction.');
+      if (comparesPrototypeBranch !== Object.hasOwn(fields, 'prototypeBranch') || (comparesPrototypeBranch && !comparesPrototype)) {
+        throw invalid('Indiquez le lien et la condition actuels ainsi que leurs nouvelles valeurs.');
+      }
+      if (fields.prototypeBranch != null && fields.prototypeTargetId != null) {
+        throw invalid('Une interaction utilise un lien direct ou une condition.');
+      }
       if (assignsFrame && !comparesFrameLayout) throw invalid('Indiquez le cadre et la position actuels avant de modifier le rattachement.');
       if (comparesFrameLayout && !assignsFrame && !Object.hasOwn(fields, 'x') && !Object.hasOwn(fields, 'y')) {
         throw invalid('La position attendue doit accompagner un déplacement ou un rattachement.');
@@ -135,6 +156,7 @@ export function operationInput(input) {
         ...(comparesCardDetails ? { expectedCardDetails: cardDetailComparison(fields, expectedCardDetails) } : {}),
         ...(comparesFrameLayout ? { expectedFrameLayout: frameLayoutComparison(expectedFrameLayout) } : {}),
         ...(comparesPrototype ? { expectedPrototypeTargetId: expectedPrototypeTargetId === null ? null : identifier(expectedPrototypeTargetId) } : {}),
+        ...(comparesPrototypeBranch ? { expectedPrototypeBranch: prototypeBranchInput(expectedPrototypeBranch), expectedPrototypeRevision } : {}),
         ...(tableFieldGuard ? { expectedTableFields: tableFieldGuard } : {}),
       };
     }
@@ -198,6 +220,8 @@ export function boardObjectInput(input) {
   if (fields.frameParentId !== null && fields.frameParentId === id) throw invalid('Un objet ne peut pas être son propre cadre parent.');
   const validated = validateObjectFields(fields);
   validatePrototypeControl({ type, ...validated });
+  validatePrototypeBranchMode({ type, ...validated });
+  if (validated.prototypeBranch === null) delete validated.prototypeBranch;
   if (Object.hasOwn(validated, 'cardDependency')) validateCardDependencyShape({ type, ...validated });
   if (Object.hasOwn(validated, 'cardMirrorOf')) validateCardMirrorShape({ id, type, ...validated });
   if (type === 'card') validateCardDateRange(validated);
@@ -222,7 +246,8 @@ export function normalizePrototypeLabel(text) {
 
 export function prototypeCheckboxLabel(object) {
   if (object.prototypeControl !== 'checkbox' || object.type !== 'rect' || object.prototypeTargetId != null
-    || object.mindMapParentId != null || (object.shape !== undefined && object.shape !== 'rectangle' && object.shape !== 'rounded-rectangle')) {
+    || object.prototypeBranch != null || object.mindMapParentId != null
+    || (object.shape !== undefined && object.shape !== 'rectangle' && object.shape !== 'rounded-rectangle')) {
     return null;
   }
   const label = normalizePrototypeLabel(object.text);
@@ -233,6 +258,34 @@ export function validatePrototypeControl(object) {
   if (Object.hasOwn(object, 'prototypeControl') && prototypeCheckboxLabel(object) === null) {
     throw invalid('Une case interactive doit être un rectangle avec un libellé de 1 à 120 caractères et sans écran cible.');
   }
+}
+
+const prototypeHotspotTypes = new Set(['sticky', 'rect', 'ellipse', 'text', 'image', 'card', 'table', 'code', 'document', 'chart']);
+const prototypeBranchKeys = ['checkboxId', 'checkedTargetId', 'uncheckedTargetId'];
+
+export function canBePrototypeHotspot(object) {
+  return prototypeHotspotTypes.has(object.type);
+}
+
+export function isPrototypeBranch(value) {
+  return isRecord(value) && Object.keys(value).length === prototypeBranchKeys.length
+    && prototypeBranchKeys.every(key => Object.hasOwn(value, key) && isIdentifier(value[key]))
+    && value.checkedTargetId !== value.uncheckedTargetId;
+}
+
+export function prototypeBranchInput(value) {
+  if (value === null) return null;
+  if (!isPrototypeBranch(value)) throw invalid('Une condition exige une case et deux écrans différents.');
+  const { checkboxId, checkedTargetId, uncheckedTargetId } = value;
+  return { checkboxId, checkedTargetId, uncheckedTargetId };
+}
+
+export function validatePrototypeBranchMode(object) {
+  if (object.prototypeBranch == null) return;
+  if (!canBePrototypeHotspot(object) || object.prototypeControl !== undefined || object.prototypeTargetId != null) {
+    throw invalid('Cette condition exige une interaction sans case ni lien direct.');
+  }
+  prototypeBranchInput(object.prototypeBranch);
 }
 
 export function validateDocumentText(text) {
@@ -584,6 +637,7 @@ const fieldValidators = new Map([
   ['mindMapParentId', (value) => value === null ? null : identifier(value)],
   ['frameParentId', (value) => value === null ? null : identifier(value)],
   ['prototypeTargetId', (value) => value === null ? null : identifier(value)],
+  ['prototypeBranch', prototypeBranchInput],
   ['prototypeControl', (value) => {
     if (value !== 'checkbox') throw invalid('Contrôle de prototype inconnu.');
     return value;

@@ -149,8 +149,11 @@ test('a reader can toggle an authored checkbox in place using keyboard, click an
     expect(control).toMatchObject({ type: 'rect', frameParentId: first.id, prototypeControl: 'checkbox' });
 
     const label = 'Activer les notifications';
+    const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+    await expect(properties.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(control.text);
     await page.getByTestId('board-canvas').press('Enter');
     const text = page.getByRole('textbox', { name: 'Texte de l’objet', exact: true });
+    await expect(text).toBeFocused();
     await text.fill(label);
     await text.press('Control+Enter');
     await expect.poll(async () => (await snapshot(page, board.id)).objects.find(object => object.id === control.id)?.text).toBe(label);

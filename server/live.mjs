@@ -52,9 +52,9 @@ export function publicOperation(operation) {
   }
   if (operation.expectedText !== undefined || operation.expectedImageAlt !== undefined || operation.expectedTags !== undefined || operation.expectedCardDates !== undefined
     || operation.expectedCardDetails !== undefined || operation.expectedFrameLayout !== undefined || operation.expectedPrototypeTargetId !== undefined
-    || operation.expectedDocumentRevision !== undefined) {
+    || operation.expectedPrototypeBranch !== undefined || operation.expectedPrototypeRevision !== undefined || operation.expectedDocumentRevision !== undefined) {
     const { expectedText, expectedImageAlt, expectedTags, expectedCardDates, expectedCardDetails, expectedFrameLayout, expectedPrototypeTargetId,
-      expectedDocumentRevision, ...applied } = operation;
+      expectedPrototypeBranch, expectedPrototypeRevision, expectedDocumentRevision, ...applied } = operation;
     return applied;
   }
   if (operation.expectedCreatedRevision !== undefined) {
