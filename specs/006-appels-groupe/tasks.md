@@ -39,3 +39,9 @@ Entrées [spécification](spec.md), [plan](plan.md), [contrat](contracts/transpo
 - T001 et T002 forment le premier lot. Les tests isolés précèdent le branchement. Le mode, les routes, les dépendances et la garde de tableau ne sont pas activés par ce lot.
 - T003 dépend de T002 et de sa relecture indépendante. T004 puis T005 s’appuient sur T003. T006 et T007 doivent être complets avant la validation de révocation T008. La garde de tableau s’ajoute au registre d’une génération.
 - T009 utilise le contrat de T004 et les protections T006 à T008 avant la recette intégrée T010. T011 et T012 peuvent être préparés séparément après stabilisation du bac. La qualification OpenShift a besoin d’un environnement autorisé.
+
+## Réception des caméras selon la visibilité
+
+- [x] Relier l’intersection des tuiles distantes à la publication caméra de l’appel de groupe. Le typage et 49 tests Node ciblés passent. Le témoin Node vérifie la reprise, la republication et la séparation des admissions. La reprise RTP par défilement a sa recette ci-dessous.
+- [ ] Dans le bac réel, comparer avant, pendant et après un défilement. Le témoin doit continuer à recevoir une caméra hors champ. Le candidat doit l’interrompre puis recevoir une image neuve dès son retour. Vérifier l’audio et le partage d’écran pendant les mêmes fenêtres.
+- [ ] Comparer la fluidité dans un essai distinct avec visibilité instrumentée, avec les mêmes seuils SC-004. Conserver la recette T011 de capacité et ses contrôles de réception intégrale.

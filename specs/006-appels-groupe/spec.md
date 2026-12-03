@@ -50,6 +50,8 @@ Les participants activent séparément le micro, la caméra et le partage d’é
 - **FR-007.** Maintenir l’accès et la synchronisation du tableau indépendamment de la santé du média. En mode groupe, l’absence ou l’arrêt du service média doit produire un état d’appel explicite. Le déploiement du média est activé séparément et la fonction reste désactivée par défaut là où elle n’est pas qualifiée.
 - **FR-008.** Qualifier séparément le chemin média et le chemin applicatif sur Docker et sur la préproduction OpenShift cible. Documenter les droits d’exécution, l’exposition réseau autorisée, TLS, UDP et les replis validés, l’isolation des secrets, les limites de ressources et l’arrêt ou le redémarrage du service média. La qualification OpenShift porte sur les contrôles effectivement appliqués par la plateforme et sur l’accès depuis les réseaux participants.
 
+- **FR-009.** Dans un appel de groupe, une caméra distante peut interrompre son flux vers un seul récepteur lorsque sa tuile sort de la zone visible du panneau. La tuile et l’abonnement restent présents. Le flux reprend automatiquement au retour, sans modifier la publication ni demander une permission. Le micro, le partage d’écran, les caméras en vue et les appels directs suivent leurs chemins habituels. Le contrôle utilise la publication caméra de l’admission courante, y compris après reconnexion ou republication. En l’absence d’observation de la visibilité, les caméras sont reçues normalement.
+
 ### Données
 
 | Entité | Données et périmètre |

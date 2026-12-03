@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 import type { BoardObject, BoardOperation, CanvasProps, ObjectType, Presence, ShapeKind,
-  SyncedCopyContent, SyncedFramePreview } from './model';
+  PrototypeCanvasLink, SyncedCopyContent, SyncedFramePreview } from './model';
 import { videoTileColors, videoTileLayout } from './board-video-tile';
 import Minimap from './Minimap';
 import type { MinimapHandle } from './Minimap';
@@ -1007,6 +1007,7 @@ type Corner = 'nw' | 'ne' | 'sw' | 'se';
 type Interaction =
   | { kind: 'pan'; screen: Vector; origin: Viewport }
   | { kind: 'marquee'; start: Vector; end: Vector; add: boolean }
+  | { kind: 'prototype-link'; link: PrototypeCanvasLink; frames: BoardObject[]; start: Vector; end: Vector }
   | { kind: 'move'; start: Vector; end: Vector; ids: string[]; snap?: { origin: Vector; spacing: number };
       frameLayout?: ReturnType<typeof frameMoveSelection>; nestingFrame?: BoardObject;
       alignment?: { box: GuideBox; targets: AlignmentTargets; guides: AlignmentGuide[] } }
@@ -1016,6 +1017,14 @@ type Interaction =
   | { kind: 'create'; id: string; type: DrawableObjectType | 'highlight'; start: Vector; end: Vector; path: Vector[]; strokeStyle?: StrokeStyle;
       assistedDrawing?: boolean;
       snap?: { pointer: Vector; rawEnd: Vector; spacing: number } };
+
+function prototypeFrameAt(objects: readonly BoardObject[], point: Vector) {
+  for (let index = objects.length - 1; index >= 0; index--) {
+    const frame = objects[index];
+    if (frame.type === 'frame' && frame.w > 0 && frame.h > 0 && contains(bounds(frame), point)) return frame;
+  }
+  return undefined;
+}
 
 type TouchAnchor = { ids: [number, number]; world: Vector; separation: number; zoom: number };
 type TouchGesture = {
@@ -1518,6 +1527,24 @@ export default function Canvas(props: CanvasProps) {
       if (intersects(box, view)) {
         drawSelection(context, { ...toScreen(box, camera), width: box.width * camera.zoom, height: box.height * camera.zoom }, canEdit && selected.size === 1 && canResize(object));
       }
+    }
+    if (action?.kind === 'prototype-link') {
+      const start = toScreen(action.start, camera);
+      const end = toScreen(action.end, camera);
+      const frame = prototypeFrameAt(action.frames, action.end);
+      context.save();
+      context.strokeStyle = SELECTED;
+      context.lineWidth = 2;
+      if (frame && action.link.frames.get(frame.id) === frame && prototypeFrameAt(orderedObjects.current, action.end) === frame) {
+        const box = toScreen(frame, camera);
+        context.strokeRect(box.x, box.y, frame.w * camera.zoom, frame.h * camera.zoom);
+      }
+      context.setLineDash([6, 4]);
+      context.beginPath();
+      context.moveTo(start.x, start.y);
+      context.lineTo(end.x, end.y);
+      context.stroke();
+      context.restore();
     }
     if (action?.kind === 'marquee') {
       const box = dragBox(toScreen(action.start, camera), toScreen(action.end, camera));
@@ -2057,6 +2084,13 @@ export default function Canvas(props: CanvasProps) {
     if (!props.canEdit && editing.current) stopEditing(false);
   }, [props.tool, props.canEdit]);
 
+  useLayoutEffect(() => {
+    const action = interaction.current;
+    if (action?.kind !== 'prototype-link' || (props.canEdit && props.prototypeLink === action.link)) return;
+    if (surface.current) resetCameraGesture(surface.current);
+    requestDraw();
+  }, [props.canEdit, props.prototypeLink]);
+
   useEffect(() => {
     requestDraw(false);
   }, [props.peers, props.showCursors]);
@@ -2437,7 +2471,8 @@ export default function Canvas(props: CanvasProps) {
     }
     const pointer = activePointer.current;
     if (pointer === null) return;
-    if (interaction.current?.kind === 'laser') clearLocalLaser();
+    const action = interaction.current;
+    if (action?.kind === 'laser') clearLocalLaser();
     activePointer.current = null;
     interaction.current = null;
     touch.points.delete(pointer);
@@ -2445,6 +2480,7 @@ export default function Canvas(props: CanvasProps) {
     placeEraserCursor();
     canvas.style.cursor = space.current ? 'grab' : toolCursor(current.current);
     if (canvas.hasPointerCapture(pointer)) canvas.releasePointerCapture(pointer);
+    if (action?.kind === 'prototype-link') current.current.onPrototypeLinkFinish?.(action.link);
   }
 
   function updateTouchCamera(event: ReactPointerEvent<HTMLCanvasElement>, touch: TouchGesture) {
@@ -2486,6 +2522,8 @@ export default function Canvas(props: CanvasProps) {
           touch.selection = null;
           activePointer.current = null;
           interaction.current = null;
+          const link = current.current.prototypeLink;
+          if (link) current.current.onPrototypeLinkFinish?.(link);
           if (usedLaser.current) clearLocalLaser();
           placeEraserCursor();
           canvas.style.cursor = 'grabbing';
@@ -2518,6 +2556,16 @@ export default function Canvas(props: CanvasProps) {
       interaction.current = { kind: 'pan', screen, origin: viewport.current };
       placeEraserCursor();
       canvas.style.cursor = 'grabbing';
+      event.preventDefault();
+      return;
+    }
+    const link = current.current.prototypeLink;
+    if (link) {
+      if (canEdit && event.isPrimary && hitTest(start) === link.source && !link.source.locked) {
+        const frames = orderedObjects.current.filter(object => object.type === 'frame');
+        interaction.current = { kind: 'prototype-link', link, frames, start, end: start };
+        requestDraw();
+      } else current.current.onPrototypeLinkFinish?.(link);
       event.preventDefault();
       return;
     }
@@ -2702,6 +2750,21 @@ export default function Canvas(props: CanvasProps) {
       return;
     }
     requestDraw();
+    if (action?.kind === 'prototype-link') {
+      const { prototypeLink, canEdit, onPrototypeLinkFinish } = current.current;
+      const { width, height } = dimensions.current;
+      const inside = contains({ x: 0, y: 0, width, height }, localPoint(event, canvas));
+      const moved = distance(action.start, action.end) * viewport.current.zoom > 4;
+      if (!save || !canEdit || prototypeLink !== action.link || !inside || !moved) {
+        onPrototypeLinkFinish?.(action.link);
+        return;
+      }
+      const frame = prototypeFrameAt(action.frames, action.end);
+      const currentFrame = prototypeFrameAt(orderedObjects.current, action.end);
+      const changed = currentFrame !== frame || (frame && action.link.frames.get(frame.id) !== frame);
+      onPrototypeLinkFinish?.(action.link, changed ? 'changed' : frame);
+      return;
+    }
     if (!save || !action || action.kind === 'pan') return;
     const { canEdit, selectedIds, color, shape, onOperation, onSelection, onToolChange } = current.current;
     if (action.kind === 'marquee') {
@@ -2764,7 +2827,15 @@ export default function Canvas(props: CanvasProps) {
   }
 
   function onKeyboard(event: ReactKeyboardEvent<HTMLCanvasElement>) {
-    const { canEdit, selectedIds, onOperation, onSelection, onToolChange, onDeleteSelection } = current.current;
+    const { canEdit, selectedIds, onOperation, onSelection, onToolChange, onDeleteSelection, prototypeLink } = current.current;
+    if (event.key === 'Escape' && prototypeLink) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (interaction.current?.kind === 'prototype-link') resetCameraGesture(event.currentTarget);
+      else current.current.onPrototypeLinkFinish?.(prototypeLink);
+      requestDraw();
+      return;
+    }
     if (event.code === 'Space') {
       event.preventDefault();
       space.current = true;
@@ -2833,7 +2904,7 @@ export default function Canvas(props: CanvasProps) {
           current.current.onPresence(null);
         }}
         onDoubleClick={(event) => {
-          if (touchGesture.current.suppressDoubleClick) return;
+          if (touchGesture.current.suppressDoubleClick || current.current.prototypeLink) return;
           if (current.current.tool === 'laser' || (current.current.tool === 'eraser' && current.current.canEdit)) return;
           const point = toWorld(localPoint(event, event.currentTarget), viewport.current);
           const object = hitTest(point);
