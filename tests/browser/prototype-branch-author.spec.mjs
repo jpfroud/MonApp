@@ -45,6 +45,48 @@ async function completeBranchForm(group, seed) {
   await group.getByRole('combobox', { name: 'Écran si cochée', exact: true }).selectOption(seed.checked.id);
 }
 
+async function observeInterruptedSave(page, seed, holdAt) {
+  const snapshots = [];
+  const attempts = [];
+  const heldReplies = [];
+  let connection = 0;
+  let active;
+  await page.routeWebSocket(url => url.pathname === `/api/boards/${seed.boardId}/live`, downstream => {
+    const number = ++connection;
+    active = downstream;
+    const upstream = downstream.connectToServer();
+    upstream.onMessage(wire => {
+      const message = JSON.parse(String(wire));
+      if (message.type === 'snapshot') snapshots.push({ number, revision: message.revision, scope: message.draftScope });
+      if (holdAt === 'reply' && number === 1 && attempts.length) {
+        const firstId = attempts[0].id;
+        if ((message.type === 'op' && message.op.id === firstId) || (message.type === 'ack' && message.opId === firstId)) {
+          heldReplies.push(firstId);
+          return;
+        }
+        if (message.type === 'ops' && message.operations.some(entry => entry.op.id === firstId)) {
+          heldReplies.push(firstId);
+          const operations = message.operations.filter(entry => entry.op.id !== firstId);
+          if (operations.length) downstream.send(JSON.stringify({ ...message, operations }));
+          return;
+        }
+      }
+      downstream.send(wire);
+    });
+    downstream.onMessage(wire => {
+      const message = JSON.parse(String(wire));
+      const op = message.type === 'op' ? message.op : undefined;
+      if (op?.kind === 'update' && op.objectId === seed.source.id && Object.hasOwn(op.patch, 'prototypeBranch')) {
+        attempts.push({ number, id: op.id });
+        if (holdAt === 'request' && number === 1) return;
+      }
+      upstream.send(wire);
+    });
+  });
+  return { snapshots, attempts, heldReplies,
+    disconnect: () => active.close({ code: 4001, reason: 'Lien de recette interrompu' }) };
+}
+
 test('the inspector converts a direct link to a conditional one and back in single revisions', async ({ page, browser, baseURL }) => {
   const viewerContext = await browser.newContext({ baseURL });
   try {
@@ -220,30 +262,7 @@ test('Escape and Cancel from returning to a direct link restore its initiating b
 test('a guarded inspector save interrupted before delivery does not replay after reconnection', async ({ page }) => {
   await registerByApi(page, 'Autrice de la liaison interrompue');
   const setup = await seed(page);
-  const path = `/api/boards/${setup.boardId}/live`;
-  const snapshots = [];
-  const attempts = [];
-  let connection = 0;
-  let active;
-  await page.routeWebSocket(url => url.pathname === path, downstream => {
-    const number = ++connection;
-    active = downstream;
-    const upstream = downstream.connectToServer();
-    upstream.onMessage(wire => {
-      const message = JSON.parse(String(wire));
-      if (message.type === 'snapshot') snapshots.push({ number, revision: message.revision, scope: message.draftScope });
-      downstream.send(wire);
-    });
-    downstream.onMessage(wire => {
-      const message = JSON.parse(String(wire));
-      const op = message.type === 'op' ? message.op : undefined;
-      if (op?.kind === 'update' && op.objectId === setup.source.id && Object.hasOwn(op.patch, 'prototypeBranch')) {
-        attempts.push({ number, id: op.id });
-        if (number === 1) return;
-      }
-      upstream.send(wire);
-    });
-  });
+  const { snapshots, attempts, disconnect } = await observeInterruptedSave(page, setup, 'request');
 
   await openSource(page, setup);
   const before = await routing(page, setup);
@@ -258,7 +277,7 @@ test('a guarded inspector save interrupted before delivery does not replay after
   expect(first.number).toBe(1);
   expect(await routing(page, setup)).toEqual(before);
 
-  await active.close({ code: 4001, reason: 'Lien de recette interrompu avant livraison' });
+  await disconnect();
   await expect.poll(() => snapshots.length).toBeGreaterThan(1);
   expect(snapshots[1].number).toBe(2);
   expect(snapshots[1].revision).toBe(before.revision);
@@ -267,4 +286,39 @@ test('a guarded inspector save interrupted before delivery does not replay after
   await expect(pending).toHaveCount(0);
   expect.soft(attempts).toEqual([first]);
   expect(await routing(page, setup)).toEqual(before);
+});
+
+test('a confirmed inspector save with a lost reply is read without replay after reconnection', async ({ page }) => {
+  await registerByApi(page, 'Autrice de la liaison confirmée');
+  const setup = await seed(page);
+  const { snapshots, attempts, heldReplies, disconnect } = await observeInterruptedSave(page, setup, 'reply');
+  await openSource(page, setup);
+  const before = await routing(page, setup);
+  const group = inspector(page);
+  await group.getByRole('button', { name: 'Ajouter une condition', exact: true }).click();
+  await completeBranchForm(group, setup);
+  await group.getByRole('button', { name: 'Appliquer', exact: true }).click();
+  const pending = group.getByRole('button', { name: 'Enregistrement…', exact: true });
+  await expect.poll(() => attempts.length).toBe(1);
+  const first = attempts[0];
+  expect(first.number).toBe(1);
+  await expect.poll(() => heldReplies).toContain(first.id);
+  const confirmed = { revision: before.revision + 1, targetId: null,
+    branch: { checkboxId: setup.checkbox.id, checkedTargetId: setup.checked.id, uncheckedTargetId: setup.unchecked.id } };
+  await expect.poll(() => routing(page, setup)).toEqual(confirmed);
+  await expect(pending).toBeDisabled();
+
+  await disconnect();
+  await expect.poll(() => snapshots.length).toBeGreaterThan(1);
+  expect(snapshots[1].number).toBe(2);
+  expect(snapshots[1].revision).toBe(confirmed.revision);
+  expect(Boolean(snapshots[0].scope && snapshots[0].scope === snapshots[1].scope)).toBe(true);
+  await expect(page.locator('#connection-status')).toHaveText('En direct');
+  await expect(pending).toHaveCount(0);
+  const cancel = group.getByRole('button', { name: 'Annuler', exact: true });
+  if (await cancel.isVisible()) await cancel.click();
+  await expect(group.getByText('Cochée · Avec notification', { exact: true })).toBeVisible();
+  await expect(group.getByText('Décochée · Sans notification', { exact: true })).toBeVisible();
+  expect(await routing(page, setup)).toEqual(confirmed);
+  expect(attempts).toEqual([first]);
 });
