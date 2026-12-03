@@ -135,7 +135,7 @@ L’éditeur en direct doit disposer des droits d’écriture et de réplication
 
 Dans une présentation commune, **Quiz de la présentation** ouvre le panneau. Le pilotage donne la liste des cadres à un éditeur qui prépare de deux à vingt manches et choisit un cadre distinct pour les résultats. Un éditeur ouvre et clôt chaque quiz depuis son cadre. Les membres répondent avec leur compte actif et peuvent rejoindre le classement avant leur premier bulletin. Une réponse correcte finale rapporte 1 000 points. La publication regroupe les résultats sous pseudonymes, par pages de 25, et affiche séparément le résultat du membre courant. Le retour sur le cadre final d’une nouvelle présentation retrouve les résultats du tableau.
 
-La recette de ce candidat couvre les rangs ex æquo, le zéro, la dernière réponse enregistrée, le compte épinglé, le SSO et la révocation. Le chronomètre par manche, les bonus de vitesse et les classements multi-manches pour invités restent des écarts. [Spécification](../../specs/002-classement-quiz-presentation/spec.md) · [Recette](../../tests/browser/presentation-quiz.spec.mjs)
+La recette de ce candidat couvre les rangs ex æquo, le zéro, la dernière réponse enregistrée, le compte épinglé, le SSO et la révocation. Le chronomètre par manche est éprouvé. Le barème de vitesse des membres est spécifié. Les classements multi-manches pour invités restent un écart. [Chronométrage](../../specs/004-quiz-chronometre/spec.md) · [Barème de vitesse](../../specs/010-quiz-vitesse/spec.md) · [Recette](../../tests/browser/presentation-quiz.spec.mjs)
 
 ### Inviter à une activité d’organisation
 
