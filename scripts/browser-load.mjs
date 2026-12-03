@@ -121,7 +121,7 @@ function slotCounts(planned, emitted) {
   return { planned, emitted, skipped: planned - emitted };
 }
 
-function observeBrowser({ uiEdits, includeStartup }) {
+function observeBrowser({ uiEdits, includeStartup, initialPosition }) {
   const NativeSocket = window.WebSocket;
   const nativeRaf = window.requestAnimationFrame.bind(window);
   const canvasPrototype = CanvasRenderingContext2D.prototype;
@@ -134,7 +134,10 @@ function observeBrowser({ uiEdits, includeStartup }) {
   const pendingInputs = [];
   const pendingRemote = [];
   const startup = includeStartup ? {
+    timeOrigin: performance.timeOrigin,
     socket: { attempts: 0, createdAt: null, openedAt: null, snapshotReceivedAt: null, snapshotDecodedAt: null },
+    canvasVisibleAt: null,
+    editablePositionAt: null,
     firstCanvasAfterSnapshot: null,
   } : null;
   let startupSocket;
@@ -145,6 +148,31 @@ function observeBrowser({ uiEdits, includeStartup }) {
     written: 0, removed: 0, strictWrites: 0, missingAtSend: 0, retries: 0, peakPending: 0, peakStored: 0,
   } : null;
   let socket, plan, previousRaf, previousDraw, frameTime, callbackProbe, diagnostics, gestureSlots;
+  const startupObserver = startup ? new MutationObserver(observeStartupDom) : null;
+  startupObserver?.observe(document, {
+    childList: true, subtree: true, attributes: true,
+    attributeFilter: ['class', 'style', 'hidden', 'disabled', 'value'],
+  });
+
+  function positionReady(x) {
+    const position = document.querySelector(positionSelector);
+    return !!position && position.valueAsNumber === x && !position.matches(':disabled');
+  }
+
+  function observeStartupDom() {
+    if (!startup) return;
+    if (startup.canvasVisibleAt === null) {
+      const canvas = document.querySelector('[data-testid="board-canvas"]');
+      if (canvas && getComputedStyle(canvas).visibility === 'visible') {
+        const { width, height } = canvas.getBoundingClientRect();
+        if (width > 0 && height > 0) startup.canvasVisibleAt = performance.now();
+      }
+    }
+    if (uiEdits && startup.editablePositionAt === null && startup.socket.snapshotDecodedAt !== null && positionReady(initialPosition)) {
+      startup.editablePositionAt = performance.now();
+    }
+    if (startup.canvasVisibleAt !== null && (!uiEdits || startup.editablePositionAt !== null)) startupObserver.disconnect();
+  }
 
   function nowAtController() {
     if (plan?.clockOffsetMs === undefined) return Date.now();
@@ -536,10 +564,7 @@ function observeBrowser({ uiEdits, includeStartup }) {
 
   window.__monappBrowserLoad = {
     ready: () => observed.snapshots > 0 && socket?.readyState === NativeSocket.OPEN,
-    positionReady: (x) => {
-      const position = document.querySelector(positionSelector);
-      return position?.valueAsNumber === x && !position.matches(':disabled');
-    },
+    positionReady,
     start,
     drainState: () => ({
       sent: observed.sent, acknowledged: observed.acknowledged, revision: observed.revision,
@@ -701,15 +726,19 @@ function protocolActor(url, path, actor) {
 }
 
 async function browserActor(browser, url, boardId, actor, target) {
+  const opening = values.diagnostics ? { timeOrigin: performance.timeOrigin, contextStarted: performance.now() } : null;
   const context = await browser.newContext({ viewport, deviceScaleFactor: 1 });
+  if (opening) opening.contextCreated = performance.now();
   const [name, value] = actor.cookie.split('=', 2);
   await context.addCookies([{ name, value, url, httpOnly: true, sameSite: 'Strict' }]);
-  await context.addInitScript(observeBrowser, { uiEdits: values['ui-edits'], includeStartup: values.diagnostics });
+  await context.addInitScript(observeBrowser, { uiEdits: values['ui-edits'], includeStartup: values.diagnostics, initialPosition: target.x });
+  if (opening) opening.contextConfigured = performance.now();
   const page = await context.newPage();
+  if (opening) opening.pageCreated = performance.now();
   const pageErrors = [];
   page.on('pageerror', (error) => { if (pageErrors.length < 20) pageErrors.push(error.message); });
   const started = performance.now();
-  const opening = values.diagnostics ? { started } : null;
+  if (opening) opening.started = started;
   const objectLink = values['ui-edits'] ? `#object=${encodeURIComponent(target.id)}` : '';
   await page.goto(`${url}/?board=${encodeURIComponent(boardId)}${objectLink}`, { waitUntil: 'domcontentloaded', timeout: 30_000 });
   if (opening) opening.domContentLoaded = performance.now();
@@ -730,9 +759,9 @@ async function browserActor(browser, url, boardId, actor, target) {
     start: (plan) => page.evaluate((configuration) => window.__monappBrowserLoad.start(configuration), plan),
     drainState: () => page.evaluate(() => window.__monappBrowserLoad.drainState()),
     async result() {
-      const observed = await page.evaluate(() => window.__monappBrowserLoad.result());
+      const { startup, ...observed } = await page.evaluate(() => window.__monappBrowserLoad.result());
       return { ...observed, pageErrors, joinMs,
-        ...(opening ? { startup: browserStartupPhases(observed.startup, opening) } : {}) };
+        ...(opening ? { startup: { browser: startup, controller: opening } } : {}) };
     },
     async visibleRevision(expectedX) {
       if (values['ui-edits']) {
@@ -778,7 +807,7 @@ function summarizeDiagnostics(views) {
 }
 
 function summarizeStartup(views) {
-  return Object.fromEntries(['browser', 'controller'].map((clock) => [clock,
+  return Object.fromEntries(['browser', 'controller', 'correlation'].map((clock) => [clock,
     Object.fromEntries(Object.keys(views[0].startup[clock]).map((phase) => [phase,
       stats(views.map(({ startup }) => startup[clock][phase]).filter(Number.isFinite))])),
   ]));
@@ -933,6 +962,9 @@ async function run() {
     const browserViews = await Promise.all(rendered.map((peer) => peer.result()));
     const clocksAfter = remote ? await Promise.all(rendered.map((peer) => peer.calibrateClock())) : [];
     const clocks = clocksBefore.map((before, index) => probeClockRun(before, clocksAfter[index]));
+    if (values.diagnostics) browserViews.forEach((peer, index) => {
+      peer.startup = browserStartupPhases(peer.startup.browser, peer.startup.controller, clocks[index]);
+    });
     const largestClockUncertainty = Math.max(0, ...clocks.map(({ uncertaintyMs }) => uncertaintyMs));
     const final = await request(service.url, path, { cookie: owner.cookie });
     assert.equal(final.status, 200);
