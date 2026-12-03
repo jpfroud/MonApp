@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
-import type { BoardObject, BoardOperation, CanvasProps, ObjectType, Presence, ShapeKind,
+import type { BoardObject, BoardOperation, CanvasProps, ObjectType, Point, Presence, ShapeKind,
   PrototypeCanvasLink, SyncedCopyContent, SyncedFramePreview } from './model';
 import { videoTileColors, videoTileLayout } from './board-video-tile';
 import Minimap from './Minimap';
@@ -1003,9 +1003,15 @@ function makeObject(tool: DrawableObjectType | 'highlight', id: string, start: V
   return object;
 }
 
+export function createCanvasSticky(point: Point, color: string, spacing = 0): BoardObject {
+  const origin = spacing > 0 ? snapGridPoint(point, spacing) : point;
+  return makeObject('sticky', crypto.randomUUID(), origin, origin, color, [], true);
+}
+
 type Corner = 'nw' | 'ne' | 'sw' | 'se';
 type Interaction =
-  | { kind: 'pan'; screen: Vector; origin: Viewport }
+  | { kind: 'pan'; screen: Vector; origin: Viewport; secondary?: true }
+  | { kind: 'context-menu'; screen: Vector }
   | { kind: 'marquee'; start: Vector; end: Vector; add: boolean }
   | { kind: 'prototype-link'; link: PrototypeCanvasLink; frames: BoardObject[]; start: Vector; end: Vector }
   | { kind: 'move'; start: Vector; end: Vector; ids: string[]; snap?: { origin: Vector; spacing: number };
@@ -1017,6 +1023,12 @@ type Interaction =
   | { kind: 'create'; id: string; type: DrawableObjectType | 'highlight'; start: Vector; end: Vector; path: Vector[]; strokeStyle?: StrokeStyle;
       assistedDrawing?: boolean;
       snap?: { pointer: Vector; rawEnd: Vector; spacing: number } };
+
+const contextDragThreshold = 4;
+
+function isSecondaryGesture(action: Interaction | null) {
+  return action?.kind === 'context-menu' || (action?.kind === 'pan' && action.secondary === true);
+}
 
 function prototypeFrameAt(objects: readonly BoardObject[], point: Vector) {
   for (let index = objects.length - 1; index >= 0; index--) {
@@ -1978,7 +1990,8 @@ export default function Canvas(props: CanvasProps) {
       const command = current.current.cameraCommand;
       const hasCameraTarget = command?.action === 'follow' || command?.action === 'start'
         ? command.view : command?.bounds && (command.action === 'center' || command.action === 'focus');
-      if (!hasCameraTarget) fit();
+      const editingNewSticky = props.nodeToEdit && objectsById.current.get(props.nodeToEdit)?.type === 'sticky';
+      if (!hasCameraTarget && !editingNewSticky) fit();
     }
     const alreadyPartial = sceneDirty.current !== null && sceneDirty.current !== 'full';
     if (captureDamage && tileDamage && (needsDraw || alreadyPartial)) requestOverviewDraw(tileDamage);
@@ -2166,14 +2179,16 @@ export default function Canvas(props: CanvasProps) {
     const id = props.nodeToEdit;
     if (!id || id === editedRequest.current || !props.canEdit) return;
     const object = objectsById.current.get(id);
-    if (!isMindMapNode(object)) return;
+    if (!isMindMapNode(object) && object?.type !== 'sticky') return;
     editedRequest.current = id;
-    manualNavigation();
-    const { width, height } = dimensions.current;
-    const camera = viewport.current;
-    const topLeft = toScreen(object, camera);
-    const bottomRight = toScreen({ x: object.x + object.w, y: object.y + object.h }, camera);
-    if (camera.zoom < 0.6 || topLeft.x < 16 || topLeft.y < 16 || bottomRight.x > width - 16 || bottomRight.y > height - 16) centerObject(object);
+    if (isMindMapNode(object)) {
+      manualNavigation();
+      const { width, height } = dimensions.current;
+      const camera = viewport.current;
+      const topLeft = toScreen(object, camera);
+      const bottomRight = toScreen({ x: object.x + object.w, y: object.y + object.h }, camera);
+      if (camera.zoom < 0.6 || topLeft.x < 16 || topLeft.y < 16 || bottomRight.x > width - 16 || bottomRight.y > height - 16) centerObject(object);
+    }
     beginEditing(object);
   }, [props.nodeToEdit, props.objects, props.canEdit]);
 
@@ -2199,6 +2214,30 @@ export default function Canvas(props: CanvasProps) {
       if (hitObject(object, point, viewport.current.zoom, objectsById.current, context)) return object;
     }
     return undefined;
+  }
+
+  function showContextMenu(canvas: HTMLCanvasElement, screen: Vector, point: Vector, objectId?: string) {
+    const box = canvas.getBoundingClientRect();
+    current.current.onContextMenu?.({
+      clientX: box.left + screen.x, clientY: box.top + screen.y, point,
+      ...(objectId && { objectId }),
+    });
+  }
+
+  function showKeyboardContextMenu(canvas: HTMLCanvasElement) {
+    const { width, height } = dimensions.current;
+    if (!width || !height) return;
+    const camera = viewport.current;
+    const selected = current.current.selectedIds.map(id => objectsById.current.get(id)).find(object => object !== undefined);
+    if (!selected) {
+      const screen = { x: width / 2, y: height / 2 };
+      showContextMenu(canvas, screen, toWorld(screen, camera));
+      return;
+    }
+    const box = objectBounds(selected, objectsById.current, camera.zoom);
+    const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const screen = toScreen(point, camera);
+    showContextMenu(canvas, { x: clamp(screen.x, 0, width - 1), y: clamp(screen.y, 0, height - 1) }, point, selected.id);
   }
 
   function addGroupMember(object: BoardObject) {
@@ -2514,7 +2553,8 @@ export default function Canvas(props: CanvasProps) {
   }
 
   function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
-    if (event.button !== 0 && event.button !== 1) return;
+    const secondary = event.button === 2 && event.pointerType === 'mouse' && Boolean(current.current.onContextMenu);
+    if (event.button !== 0 && event.button !== 1 && !secondary) return;
     const touching = event.pointerType === 'touch';
     const touch = touchGesture.current;
     const active = activePointer.current;
@@ -2524,8 +2564,14 @@ export default function Canvas(props: CanvasProps) {
     const canvas = event.currentTarget;
     try { canvas.setPointerCapture(event.pointerId); }
     catch (error) {
-      if (error instanceof DOMException && error.name === 'NotFoundError') return;
-      throw error;
+      if (!(error instanceof DOMException) || (error.name !== 'NotFoundError' && !(secondary && error.name === 'InvalidStateError'))) throw error;
+      if (!secondary) return;
+    }
+    if (secondary) {
+      activePointer.current = event.pointerId;
+      interaction.current = { kind: 'context-menu', screen: localPoint(event, canvas) };
+      event.preventDefault();
+      return;
     }
     if (touching) {
       touch.points.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -2663,7 +2709,20 @@ export default function Canvas(props: CanvasProps) {
     if (event.pointerType === 'touch' && !trackedTouch) return;
     if (activePointer.current !== null && activePointer.current !== event.pointerId) return;
     const screen = localPoint(event, event.currentTarget);
-    const action = interaction.current;
+    let action = interaction.current;
+    if (isSecondaryGesture(action) && event.type !== 'pointerup' && !(event.buttons & 2)) {
+      finishPointer(event, false);
+      return;
+    }
+    if (action?.kind === 'context-menu') {
+      if (distance(action.screen, screen) < contextDragThreshold) return;
+      manualNavigation();
+      stopCameraMotion();
+      initialViewEstablished.current = true;
+      action = { kind: 'pan', screen: action.screen, origin: viewport.current, secondary: true };
+      interaction.current = action;
+      event.currentTarget.style.cursor = 'grabbing';
+    }
     if (eraserCursor.current) placeEraserCursor(action?.kind === 'erase' || (action?.kind !== 'pan' && !space.current) ? screen : undefined);
     if (action?.kind === 'pan') {
       viewport.current = limitNavigation({ ...action.origin, x: action.origin.x + screen.x - action.screen.x, y: action.origin.y + screen.y - action.screen.y });
@@ -2742,6 +2801,7 @@ export default function Canvas(props: CanvasProps) {
       return;
     }
     if (activePointer.current !== pointerId) return;
+    if (isSecondaryGesture(interaction.current) && event.button !== 2) save = false;
     if (save) onPointerMove(event);
     activePointer.current = null;
     const action = interaction.current;
@@ -2758,6 +2818,14 @@ export default function Canvas(props: CanvasProps) {
     if (!save || touching) placeEraserCursor();
     canvas.style.cursor = space.current ? 'grab' : toolCursor(current.current);
     if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
+    if (action?.kind === 'context-menu') {
+      const { width, height } = dimensions.current;
+      if (save && contains({ x: 0, y: 0, width, height }, localPoint(event, canvas))) {
+        const point = toWorld(action.screen, viewport.current);
+        showContextMenu(canvas, action.screen, point, hitTest(point)?.id);
+      }
+      return;
+    }
     if (action?.kind === 'laser') {
       if (save && current.current.canLaser) sendLaser(action, performance.now(), true);
       else clearLocalLaser();
@@ -2843,6 +2911,21 @@ export default function Canvas(props: CanvasProps) {
 
   function onKeyboard(event: ReactKeyboardEvent<HTMLCanvasElement>) {
     const { canEdit, selectedIds, onOperation, onSelection, onToolChange, onDeleteSelection, prototypeLink } = current.current;
+    if (current.current.onContextMenu && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat && activePointer.current === null && !touchGesture.current.navigating) {
+        showKeyboardContextMenu(event.currentTarget);
+      }
+      return;
+    }
+    if (event.key === 'Escape' && isSecondaryGesture(interaction.current)) {
+      event.preventDefault();
+      event.stopPropagation();
+      resetCameraGesture(event.currentTarget);
+      requestDraw();
+      return;
+    }
     if (event.key === 'Escape' && prototypeLink) {
       event.preventDefault();
       event.stopPropagation();
@@ -2913,10 +2996,17 @@ export default function Canvas(props: CanvasProps) {
         onPointerUp={(event) => finishPointer(event, true)}
         onPointerCancel={(event) => finishPointer(event, false)}
         onLostPointerCapture={(event) => finishPointer(event, false)}
-        onPointerLeave={() => {
+        onPointerLeave={event => {
+          if (isSecondaryGesture(interaction.current) && !event.currentTarget.hasPointerCapture(event.pointerId)) {
+            finishPointer(event, false);
+          }
           placeEraserCursor();
           lastShare.current = -Infinity;
           current.current.onPresence(null);
+        }}
+        onContextMenu={event => {
+          // A native contextmenu can arrive before or after pointerup.
+          if (current.current.onContextMenu) event.preventDefault();
         }}
         onClick={(event) => {
           if (event.detail === 1) doubleClickStartedOnBackground.current = backgroundClick.current;
@@ -2936,9 +3026,8 @@ export default function Canvas(props: CanvasProps) {
           }
           if (!clickedBackgroundTwice || !canEdit || tool !== 'select' || space.current || event.button !== 0
             || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-          const origin = snapToGrid && gridStyle !== 'none'
-            ? snapGridPoint(point, visibleGridSpacing(viewport.current.zoom)) : point;
-          const note = makeObject('sticky', crypto.randomUUID(), origin, origin, color, [], true);
+          const spacing = snapToGrid && gridStyle !== 'none' ? visibleGridSpacing(viewport.current.zoom) : 0;
+          const note = createCanvasSticky(point, color, spacing);
           if (onOperation({ id: crypto.randomUUID(), kind: 'create', object: note }) === false) return;
           initialViewEstablished.current = true;
           onSelection([note.id]);

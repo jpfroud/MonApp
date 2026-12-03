@@ -329,6 +329,7 @@ export interface BoardVersion {
 export type ScenePositionChanges = { before: BoardObject[]; after: BoardObject[]; indices: readonly number[] };
 
 export type PrototypeCanvasLink = { source: BoardObject; frames: ReadonlyMap<string, BoardObject> };
+export type CanvasContextRequest = { clientX: number; clientY: number; objectId?: string; point: Point };
 
 export interface CanvasProps {
   objects: BoardObject[];
@@ -345,6 +346,7 @@ export interface CanvasProps {
   brushPresets: BrushPresets;
   assistedDrawing?: boolean;
   onSelection: (ids: string[]) => void;
+  onContextMenu?: (request: CanvasContextRequest) => void;
   onToolChange: (tool: Tool) => void;
   onOperation: (operation: BoardOperation) => boolean | void;
   onInteractionError?: (message: string) => void;

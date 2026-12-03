@@ -264,3 +264,12 @@
 - [x] Vérifier les trois moteurs et relire le diff séparément.
 
 Le typage, le build et les sept tests Node de chronologie passent. Les 36 cas navigateur passent à raison de douze sur chaque moteur, suivis par les artefacts du second build. Le premier passage a interrompu un geste Chromium après une perte de capture précédente. La correction conserve la géométrie du rail pendant le geste et maintient l’annulation quand un défilement la modifie. Le cas a ensuite passé trois rejeux ciblés et la recette complète. Le témoin préserve aussi la valeur textuelle brute de la borne opposée. [Parcours](../../tests/browser/table-timeline-edit.spec.mjs) · [Rapport local](../../.local/recette-bornes-9448f56-r2/navigateurs.json)
+
+## Prise en main du tableau
+
+- [x] Reproduire sur les deux aperçus publiés les problèmes du parcours qui enchaîne zoom, création au double-clic et déplacement. Vérifier le cadrage au chargement, l’ancrage pendant l’animation et le dépôt au dessin suivant sur l’image Linux corrigée.
+- [ ] Qualifier le clic droit court, le déplacement de la vue au bouton droit et les actions disponibles sur le fond, en sélection et pour un lecteur. Vérifier les limites du canevas et le retour du focus.
+- [ ] Qualifier les options regroupées par usage et le retour au niveau précédent sur écran large et compact. Rejouer les imports, exports et actions de gestion selon le rôle.
+- [ ] Mieux exposer la création, la mise en forme de la sélection, la recherche et la navigation dans les vues compactes.
+- [ ] Clarifier le partage et le parcours de lecture. Qualifier les liens pour les personnes déjà autorisées, les invitations et les demandes de changement de rôle.
+- [ ] Rendre les actions fréquentes du tableau accessibles depuis la bibliothèque et rejouer le parcours complet sur écran large et compact.

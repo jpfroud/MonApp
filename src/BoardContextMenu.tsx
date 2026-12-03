@@ -1,0 +1,78 @@
+import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import './board-context-menu.css';
+
+export type BoardContextAction = {
+  label: string;
+  icon: ReactNode;
+  run: () => void;
+  danger?: boolean;
+};
+
+export default function BoardContextMenu({ x, y, label, actions, close }: {
+  x: number;
+  y: number;
+  label: string;
+  actions: BoardContextAction[];
+  close: (restoreFocus: boolean) => void;
+}) {
+  const menu = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const element = menu.current;
+    if (!element) return;
+    const margin = 8;
+    const bounds = element.getBoundingClientRect();
+    element.style.left = `${Math.max(margin, Math.min(x, window.innerWidth - bounds.width - margin))}px`;
+    element.style.top = `${Math.max(margin, Math.min(y, window.innerHeight - bounds.height - margin))}px`;
+    element.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
+  }, [x, y, label]);
+
+  useEffect(() => {
+    const dismissOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !menu.current?.contains(event.target)) close(false);
+    };
+    const dismissOnResize = () => close(true);
+    document.addEventListener('pointerdown', dismissOutside, true);
+    window.addEventListener('resize', dismissOnResize);
+    return () => {
+      document.removeEventListener('pointerdown', dismissOutside, true);
+      window.removeEventListener('resize', dismissOnResize);
+    };
+  }, [close]);
+
+  function navigate(event: KeyboardEvent<HTMLDivElement>) {
+    event.stopPropagation();
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      close(true);
+      return;
+    }
+    if (event.key === 'Tab') {
+      close(true);
+      return;
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    const items = Array.from(event.currentTarget.querySelectorAll('button'));
+    if (!items.length) return;
+    event.preventDefault();
+    const index = items.findIndex(item => item === document.activeElement);
+    if (event.key === 'Home') items[0].focus();
+    else if (event.key === 'End') items[items.length - 1].focus();
+    else {
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      items[(index + step + items.length) % items.length].focus();
+    }
+  }
+
+  return createPortal(<div className="board-context-menu" ref={menu} role="menu" aria-label={label}
+    onKeyDown={navigate} onBlur={event => {
+      if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) close(false);
+    }} onContextMenu={event => event.preventDefault()}>
+    {actions.map(action => <button key={action.label} type="button" role="menuitem" tabIndex={-1}
+      className={action.danger ? 'board-context-menu__danger' : undefined}
+      onClick={() => { close(true); action.run(); }}>
+      {action.icon}<span>{action.label}</span>
+    </button>)}
+  </div>, document.body);
+}

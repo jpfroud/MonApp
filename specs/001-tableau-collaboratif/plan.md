@@ -14,6 +14,7 @@ L’authentification et les autorisations sont contrôlées côté serveur. Les 
 |---|---|---|
 | Modèle partagé et API | Comptes, tableaux, rôles, commentaires et opérations stables. | Contrats de données et tests serveur. |
 | Éditeur graphique | Outils, navigation, sélection et présence. | Parcours dans plusieurs navigateurs et vérification de l’interface. |
+| Prise en main | Distinguer clic droit et glisser sur le canevas. Raccorder le menu contextuel aux actions déjà contrôlées par l’éditeur. Grouper les options rares et préserver les chemins de clavier et de lecture. | Rejouer l’arrivée, les actions courantes et la navigation sur Chromium, Firefox et WebKit. Vérifier le cadrage, le catalogue des actions, le focus et deux rôles. |
 | Reprise et capacité | Persistance, idempotence, révocation, pression sur un tableau. | Tests de redémarrage, de charge et de rendu. |
 | Livraison locale | Build, démarrage, documentation et diagnostics. | Exécution depuis le point d’entrée normal. |
 | Lecture incrémentale de l’audit d’organisation | Réutiliser les UUID et la projection publique du journal. Lire les deux repères dans la même transaction que la garde de propriétaire, la preuve SSO et la page partitionnée. | Comparer les octets après des ajouts et un redémarrage. Vérifier la purge à la 10 001e écriture, les refus d’accès, une ancienne sauvegarde, le plan SQLite et l’aller-retour avec T269. |

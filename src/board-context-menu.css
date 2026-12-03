@@ -1,0 +1,49 @@
+.board-context-menu {
+  position: fixed;
+  z-index: 45;
+  inset: 8px auto auto 8px;
+  width: min(226px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #fff;
+  color: #293d4b;
+  box-shadow: var(--shadow);
+}
+
+.board-context-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+
+.board-context-menu button:hover,
+.board-context-menu button:focus-visible {
+  background: #edf4f7;
+}
+
+.board-context-menu button:focus-visible {
+  outline: 2px solid #347976;
+  outline-offset: -2px;
+}
+
+.board-context-menu button svg {
+  flex: none;
+}
+
+.board-context-menu .board-context-menu__danger {
+  margin-top: 4px;
+  color: #974339;
+}
