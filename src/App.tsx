@@ -6947,6 +6947,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       {!panel && <div className="show-panel"><IconButton icon="panel" label="Afficher le plan du tableau" onClick={() => openOutline('heading')}/></div>}
     </main>
     {boardCallOpen && boardCallStatus && (BoardCallPanel ? <BoardCallPanel status={boardCallStatus} canStart={editorRole} connected={status === 'live'}
+      privateRoundActive={privateRoundActive}
       observe={observeBoardCall} send={sendBoardCall} cancelJoin={cancelBoardCallJoin}
       close={() => { dismissBoardCall(); boardCallTrigger.current?.focus(); }}/>
       : <section className="board-call-loading board-call-loading--call" aria-label="Appel du tableau">

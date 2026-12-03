@@ -16,6 +16,7 @@ interface Props {
   status: BoardCallStatus;
   canStart: boolean;
   connected: boolean;
+  privateRoundActive: boolean;
   observe: (receive: (message: BoardCallEvent) => void) => () => void;
   send: (action: BoardCallAction) => boolean;
   cancelJoin: () => void;
@@ -91,7 +92,7 @@ function CallTile({ name, stream, local, hasVideo, hasAudio, screen, label, outp
   </figure>;
 }
 
-export default function BoardCallPanel({ status, canStart, connected, observe, send, cancelJoin, close }: Props) {
+export default function BoardCallPanel({ status, canStart, connected, privateRoundActive, observe, send, cancelJoin, close }: Props) {
   const title = useRef<HTMLHeadingElement>(null);
   const controller = useRef<BoardCallMedia | null>(null);
   const current = useRef<CallRoster | null>(null);
@@ -442,7 +443,9 @@ export default function BoardCallPanel({ status, canStart, connected, observe, s
     {!roster ? <div className="board-call-lobby">
       {!supported ? <p>L’appel nécessite un navigateur compatible et une connexion sécurisée.</p>
         : status.pending ? <p role="status">Préparation de l’appel…</p>
-          : !status.available ? <p>L’appel est indisponible pendant un atelier privé.</p>
+          : !status.available ? <p role="status">{privateRoundActive
+            ? 'L’appel est indisponible pendant un atelier privé.'
+            : 'L’appel est temporairement indisponible.'}</p>
           : !status.active && !canStart ? <p>Un propriétaire ou un éditeur peut ouvrir un appel.</p>
             : <><p>Le micro et la caméra restent coupés jusqu’à leur activation.</p>
               <button type="button" className="button button-primary" disabled={!connected || joining} onClick={join}>

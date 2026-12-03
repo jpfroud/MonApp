@@ -170,6 +170,52 @@ test('ordinary boards leave calls and all capture permissions disabled', async (
   await expect(page.getByRole('button', callSelector)).toHaveCount(0);
 });
 
+test('the call lobby distinguishes a relay outage from an active private round', async ({ browser }) => {
+  const database = await temporaryDatabase();
+  let fixture;
+  let context;
+  try {
+    fixture = await startCallServer(database.path);
+    context = await browser.newContext({ baseURL: fixture.url, reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    await registerByApi(page, 'Propriétaire du tableau');
+    const boardId = await createBoardByApi(page, 'Appels et tour privé');
+    const boardPath = `/api/boards/${boardId}`;
+    let live;
+    await page.routeWebSocket(url => url.pathname === `${boardPath}/live`, route => {
+      route.connectToServer();
+      live = route;
+    });
+
+    await page.goto(`/?board=${boardId}`);
+    const panel = await openCallPanel(page);
+    const supportsCalls = await page.evaluate(() => isSecureContext && typeof RTCPeerConnection === 'function'
+      && typeof MediaStream === 'function');
+    if (!supportsCalls) {
+      await expect(panel.getByText('L’appel nécessite un navigateur compatible et une connexion sécurisée.')).toBeVisible();
+      await expect(panel.getByRole('button', { name: 'Ouvrir un appel', exact: true })).toHaveCount(0);
+      return;
+    }
+    await expect(panel.getByRole('button', { name: 'Ouvrir un appel', exact: true })).toBeVisible();
+    live.send(JSON.stringify({ type: 'call-status', active: false, available: false }));
+    await expect(panel.getByRole('status')).toHaveText('L’appel est temporairement indisponible.');
+    await expect(panel.getByText('L’appel est indisponible pendant un atelier privé.', { exact: true })).toHaveCount(0);
+
+    const round = await page.request.post(`${boardPath}/private-workshop`, {
+      data: { action: 'start', anonymous: true, allowOthersToClose: false },
+    });
+    expect(round.status()).toBe(200);
+    await expect(panel.getByRole('status')).toHaveText('L’appel est indisponible pendant un atelier privé.');
+    await expect(panel.getByText('L’appel est temporairement indisponible.', { exact: true })).toHaveCount(0);
+  } finally {
+    try { await context?.close(); }
+    finally {
+      try { await fixture?.close(); }
+      finally { await database.close(); }
+    }
+  }
+});
+
 for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }, { width: 740, height: 320 }]) {
   test(`the call lobby leaves Plan selection and note editing usable at ${viewport.width}px`, async ({ browser }) => {
     const database = await temporaryDatabase();
