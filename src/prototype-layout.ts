@@ -1,6 +1,6 @@
 import { canBePrototypeHotspot } from '../server/prototype-targets.mjs';
-import { normalizePrototypeLabel, prototypeCheckboxLabel } from '../server/validation.mjs';
-import type { BoardObject, PrototypeBranch } from './model';
+import { isPrototypeBranch, normalizePrototypeLabel, prototypeCheckboxLabel } from '../server/validation.mjs';
+import type { BoardObject } from './model';
 
 type PrototypeReference = { id: string; incarnation: number };
 type BranchAction = { kind: 'branch'; checkbox: PrototypeReference;
@@ -68,13 +68,6 @@ export function prototypeFrames(objects: readonly BoardObject[]): BoardObject[] 
 function visibleBounds(object: BoardObject) {
   if (object.opacity !== undefined && (!Number.isFinite(object.opacity) || object.opacity <= 0)) return undefined;
   return bounds(object);
-}
-
-function isPrototypeBranch(value: unknown): value is PrototypeBranch {
-  if (!value || typeof value !== 'object' || Object.keys(value).length !== 3) return false;
-  const { checkboxId, checkedTargetId, uncheckedTargetId } = value as Partial<PrototypeBranch>;
-  return [checkboxId, checkedTargetId, uncheckedTargetId].every(id => typeof id === 'string' && /^[a-z0-9][a-z0-9_.:-]{0,127}$/iu.test(id))
-    && checkedTargetId !== uncheckedTargetId;
 }
 
 function visibleCheckbox(checkbox: BoardObject | undefined, screens: ReadonlyMap<string, Screen>) {

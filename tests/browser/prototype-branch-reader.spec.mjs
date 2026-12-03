@@ -75,7 +75,16 @@ test('a checkbox plays both conditional paths locally with the keyboard, touch a
   ]);
   let editor;
   try {
+    await desktop.addInitScript(() => {
+      const encode = HTMLCanvasElement.prototype.toBlob;
+      window.prototypeJpegEncodes = 0;
+      HTMLCanvasElement.prototype.toBlob = function (callback, type, quality) {
+        if (type === 'image/jpeg') window.prototypeJpegEncodes++;
+        return encode.call(this, callback, type, quality);
+      };
+    });
     const [reader, other] = await Promise.all([desktop.newPage(), touch.newPage()]);
+    await reader.clock.install();
     const scenario = fixture();
     const { first, next, checked, unchecked, checkbox, local, direct, remote } = scenario;
     editor = await setup(page, baseURL, [reader, other], scenario);
@@ -84,11 +93,16 @@ test('a checkbox plays both conditional paths locally with the keyboard, touch a
     await Promise.all([reader.goto(`${url}${first.id}`), other.goto(`${url}${next.id}`)]);
     const image = await actualScreen(reader, first);
     const blob = await image.getAttribute('src');
+    const encodes = await reader.evaluate(() => window.prototypeJpegEncodes);
+    expect(encodes).toBeGreaterThan(0);
     const control = choose(reader, checkbox);
     await expect(control).not.toBeChecked();
     await control.press('Space');
     await expect(control).toBeChecked();
     await expect(control).toBeFocused();
+    // Let any queued raster render run before checking the encoder, even if its image is still pending.
+    await reader.clock.runFor(80);
+    expect(await reader.evaluate(() => window.prototypeJpegEncodes)).toBe(encodes);
     await expect(image).toHaveAttribute('src', blob);
     await expect(viewer(reader).getByRole('heading', { name: first.text, exact: true })).toBeVisible();
 
