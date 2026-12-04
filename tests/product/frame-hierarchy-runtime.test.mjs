@@ -345,3 +345,158 @@ test('live frame drops reject stale source and destination geometry or incarnati
   assert.deepEqual(success.op.patch, fresh.patch);
   assert.equal(byId(await f.snapshot(), note.id).frameParentId, right.id);
 });
+
+function frameDropBatch(snapshot, draftScope, items, dx, dy) {
+  const operations = items.map(({ objectId, parentId }) => {
+    const object = byId(snapshot, objectId);
+    return {
+      id: randomUUID(), objectId,
+      patch: { x: object.x + dx, y: object.y + dy, frameParentId: parentId },
+      expected: { ...guard(object), w: object.w, h: object.h, rotation: object.rotation ?? 0, groupId: object.groupId ?? null },
+    };
+  });
+  const parents = new Set(operations.flatMap(({ expected, patch }) => [expected.parentId, patch.frameParentId]));
+  parents.delete(null);
+  const frames = Array.from(parents, id => {
+    const parent = byId(snapshot, id);
+    return { id, ...guard(parent), w: parent.w, h: parent.h, locked: Boolean(parent.locked) };
+  });
+  return { type: 'op-batch-frame-drop', id: operations[0].id, draftScope, observedRevision: snapshot.revision, frames, operations };
+}
+
+function publicFrameDropOperations(command) {
+  return command.operations.map(({ id, objectId, patch }) => ({ id, kind: 'update', objectId, patch }));
+}
+
+test('a live frame drop batch exchanges 200 members between full branches and replays its exact ordered receipts', {
+  timeout: 20_000,
+}, async t => {
+  const left = frame('left', { w: 1000, h: 1200 });
+  const right = frame('right', { x: -300, y: -20, w: 1550, h: 1240 });
+  const moving = (parent, x) => Array.from({ length: 100 }, (_, index) =>
+    leaf(parent.id + '-moving-' + index, { x, y: 30 + index * 10, w: 24, h: 24, frameParentId: parent.id }));
+  const residents = (parent, x) => Array.from({ length: 99 }, (_, index) => leaf(parent.id + '-resident-' + index, {
+    x: x + index % 5 * 35, y: 40 + Math.floor(index / 5) * 45, w: 24, h: 24, frameParentId: parent.id,
+  }));
+  const leftMoving = moving(left, 955);
+  const rightMoving = moving(right, -40);
+  const leftResidents = residents(left, 220);
+  const rightResidents = residents(right, -265);
+  const f = await fixture(t, [left, right, ...leftMoving, ...rightMoving, ...leftResidents, ...rightResidents]);
+  const [writer, viewer] = await Promise.all([f.open(f.editor), f.open(f.reader)]);
+  assert.equal(writer.initialSnapshot.frameObjectDropBatches, true);
+  const { draftScope } = writer.initialSnapshot;
+  assert.equal(typeof draftScope, 'string');
+  const before = await f.snapshot();
+  const members = [...leftMoving.map(({ id }) => ({ objectId: id, parentId: right.id })),
+    ...rightMoving.map(({ id }) => ({ objectId: id, parentId: left.id }))];
+  const command = frameDropBatch(before, draftScope, members, 65, 0);
+  assert.equal(command.operations.length, 200);
+  const branchSize = (snapshot, parentId) => 1 + snapshot.objects.filter(object => object.frameParentId === parentId).length;
+  assert.deepEqual([branchSize(before, left.id), branchSize(before, right.id)], [200, 200]);
+
+  assert.equal(viewer.initialSnapshot.draftScope, undefined);
+  viewer.send(command);
+  assert.equal((await batchRejection(viewer, command)).code, 'write_scope_changed');
+  assert.deepEqual(await f.snapshot(), before);
+
+  const overflow = frameDropBatch(before, draftScope, members.slice(0, 2), 65, 0);
+  writer.send(overflow);
+  assert.equal((await batchRejection(writer, overflow)).code, 'frame_hierarchy_limit');
+  assert.deepEqual(await f.snapshot(), before);
+
+  const publications = [];
+  viewer.socket.on('message', raw => {
+    const event = JSON.parse(String(raw));
+    if (event.type === 'ops') publications.push(event);
+  });
+  writer.send(command);
+  await applied(viewer, command.operations.at(-1));
+  assert.equal(publications.length, 1);
+  assert.deepEqual(publications[0].operations.map(({ op }) => op), publicFrameDropOperations(command));
+  assert.deepEqual(publications[0].operations.map(({ revision }) => revision),
+    Array.from({ length: 200 }, (_, index) => before.revision + index + 1));
+
+  const exchanged = await f.snapshot();
+  assert.equal(exchanged.revision, before.revision + 200);
+  assert.deepEqual([branchSize(exchanged, left.id), branchSize(exchanged, right.id)], [200, 200]);
+  const patches = new Map(command.operations.map(({ objectId, patch }) => [objectId, patch]));
+  assert.deepEqual(exchanged.objects, before.objects.map(object => ({ ...object, ...patches.get(object.id) })));
+
+  await f.restart();
+  assert.deepEqual(await f.snapshot(), exchanged);
+  const reopened = await f.open(f.editor);
+  const acknowledgements = [];
+  reopened.socket.on('message', raw => {
+    const event = JSON.parse(String(raw));
+    if (event.type === 'ack') acknowledgements.push({ opId: event.opId, revision: event.revision });
+  });
+  reopened.send(command);
+  await reopened.next(message => message.type === 'ack' && message.opId === command.operations.at(-1).id);
+  assert.deepEqual(acknowledgements, command.operations.map(({ id }, index) => ({ opId: id, revision: before.revision + index + 1 })));
+  assert.deepEqual(await f.snapshot(), exchanged);
+});
+
+test('a live frame drop batch guards unchanged parents and complete groups, then restores heterogeneous parents', {
+  timeout: 16_000,
+}, async t => {
+  const left = frame('left', { w: 320 });
+  const middle = frame('middle', { x: 360, w: 320 });
+  const right = frame('right', { x: 760, w: 520 });
+  const groupId = 'atelier';
+  const first = leaf('first', { x: 110, w: 60, frameParentId: left.id, groupId });
+  const second = leaf('second', { x: 420, w: 60, frameParentId: middle.id, groupId });
+  const independent = leaf('independent', { x: 8, y: 450, w: 52, h: 60 });
+  const joiner = leaf('joiner', { x: 180, w: 52, frameParentId: left.id });
+  const f = await fixture(t, [left, middle, right, first, second, independent, joiner]);
+  const [writer, peer, viewer] = await Promise.all([f.open(f.owner), f.open(f.editor), f.open(f.reader)]);
+  const { draftScope } = writer.initialSnapshot;
+  const members = [{ objectId: first.id, parentId: right.id }, { objectId: second.id, parentId: right.id },
+    { objectId: independent.id, parentId: null }];
+
+  async function commit(operation) {
+    sendOperation(peer, operation);
+    await applied(viewer, operation);
+  }
+
+  async function rejectsWithoutChange(command, label, code = 'frame_layout_changed') {
+    const before = await f.snapshot();
+    writer.send(command);
+    assert.equal((await batchRejection(writer, command)).code, code, label);
+    assert.deepEqual(await f.snapshot(), before, label);
+  }
+
+  const nonRigid = frameDropBatch(await f.snapshot(), draftScope, members, 700, 0);
+  nonRigid.operations[1].patch.x += 1;
+  await rejectsWithoutChange(nonRigid, 'all moving members must share one translation', 'invalid_request');
+
+  const staleGeometry = frameDropBatch(await f.snapshot(), draftScope, members, 700, 0);
+  await commit(update(independent.id, { w: independent.w + 8 }));
+  await rejectsWithoutChange(staleGeometry, 'geometry of an object whose parent would not change');
+
+  const staleGroup = frameDropBatch(await f.snapshot(), draftScope, members, 700, 0);
+  await commit(update(joiner.id, { groupId }));
+  await rejectsWithoutChange(staleGroup, 'a new group member was not in the original selection');
+  await commit(update(joiner.id, { groupId: null }));
+
+  const before = await f.snapshot();
+  const moveTogether = frameDropBatch(before, draftScope, members, 700, 0);
+  writer.send(moveTogether);
+  await applied(viewer, moveTogether.operations.at(-1));
+  const moved = await f.snapshot();
+  assert.equal(moved.revision, before.revision + members.length);
+  for (const { objectId, patch } of moveTogether.operations) {
+    assert.deepEqual(byId(moved, objectId), { ...byId(before, objectId), ...patch });
+  }
+  assert.deepEqual(byId(moved, joiner.id), byId(before, joiner.id));
+
+  const originalParents = members.map(({ objectId }) => ({ objectId, parentId: byId(before, objectId).frameParentId ?? null }));
+  const restore = frameDropBatch(moved, draftScope, originalParents, -700, 0);
+  writer.send(restore);
+  await applied(viewer, restore.operations.at(-1));
+  const restored = await f.snapshot();
+  const restoredParents = new Map(originalParents.map(({ objectId, parentId }) => [objectId, parentId]));
+  assert.equal(restored.revision, before.revision + members.length * 2);
+  assert.deepEqual(restored.objects, before.objects.map(object => restoredParents.has(object.id)
+    ? { ...object, frameParentId: restoredParents.get(object.id) } : object));
+});
