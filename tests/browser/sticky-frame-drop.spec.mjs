@@ -459,3 +459,46 @@ test('undo of a frame drop remains available after another editor unlocks the no
     await expect(undo).toBeDisabled();
   } finally { await editorContext.close(); }
 });
+
+test('a group drops into the larger available frame when an overlapping smaller frame is full', async ({ page }) => {
+  await registerByApi(page, 'Anne Cadres pleins');
+  const groupId = randomUUID();
+  const note = object('sticky', 'Post-it groupé', 72, 160, 90, 62, { groupId });
+  const rectangle = object('rect', 'Rectangle groupé', 183, 197, 100, 58, { shape: 'rectangle', groupId });
+  const full = object('frame', 'Petit cadre plein', 345, -1200, 280, 1560);
+  const roomy = object('frame', 'Grand cadre disponible', 295, -1300, 445, 1770);
+  const witness = object('sticky', 'Post-it indépendant', 695, 325, 82, 50);
+  const occupants = Array.from({ length: 199 }, (_, index) => object('sticky', 'Occupant',
+    355 + index % 7 * 24, -1105 + Math.floor(index / 7) * 20, 17, 14, { frameParentId: full.id }));
+  const board = await importBoard(page, [note, rectangle, witness, full, roomy, ...occupants]);
+  let batchError;
+  page.on('websocket', socket => {
+    if (new URL(socket.url()).pathname !== '/api/boards/' + board + '/live') return;
+    socket.on('framereceived', ({ payload }) => {
+      const message = JSON.parse(String(payload));
+      if (message.type === 'batch-error') batchError = message.code;
+    });
+  });
+  const canvas = await openBoard(page, board);
+  const before = await scene(page, board);
+  expect([...before.objects.values()].filter(item => item.frameParentId === full.id)).toHaveLength(199);
+  expect([...before.objects.values()].filter(item => item.frameParentId === roomy.id)).toHaveLength(0);
+
+  const dx = 300;
+  for (const item of [note, rectangle]) {
+    expect(item.x + dx).toBeGreaterThan(full.x);
+    expect(item.x + dx + item.w).toBeLessThan(full.x + full.w);
+    expect(item.y).toBeGreaterThan(full.y);
+    expect(item.y + item.h).toBeLessThan(full.y + full.h);
+  }
+  await drag(page, canvas, centre(note), centre({ ...note, x: note.x + dx }));
+  await expect.poll(async () => {
+    const { revision, objects } = await scene(page, board);
+    return { revision, parents: [objects.get(note.id).frameParentId ?? null, objects.get(rectangle.id).frameParentId ?? null], batchError };
+  }).toEqual({ revision: before.revision + 2, parents: [roomy.id, roomy.id], batchError: undefined });
+
+  const moved = await expectTranslation(page, board, [note, rectangle], dx, 0);
+  expect(moved.map(item => item.groupId)).toEqual([groupId, groupId]);
+  const after = await scene(page, board);
+  for (const item of [witness, full, roomy, ...occupants]) expect(after.objects.get(item.id)).toEqual(before.objects.get(item.id));
+});
