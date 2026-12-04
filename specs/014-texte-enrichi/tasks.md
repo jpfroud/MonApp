@@ -18,8 +18,8 @@ Les codes A01–A10 renvoient à la [recette](acceptance.md). Le [modèle](data-
 
 ## US2 · Structurer des listes
 
-- [ ] T009 [US2] Gérer la projection des compteurs, ruptures, retraits et continuations dans `src/board-rich-text-layout.ts` et le validateur partagé, avec refus des références hors [modèle de liste](data-model.md#texte-et-représentation-de-format). Couvrir les transformations en tests Node. A03, A10.
-- [ ] T010 [US2] Raccorder les commandes clavier et le collage externe borné de listes à l’éditeur dans `src/Canvas.tsx` et `src/clipboard.ts`. Ajouter la recette des deux types, trois niveaux, continuation, composition et sortie de focus à `tests/browser/canvas-rich-text.spec.mjs`. Exercer les marqueurs de saisie documentés et un collage Markdown pour les styles déjà pris en charge. A02, A03, A06, A07. [Saisie des listes](https://support.mural.co/s/article/Update-text-formatting) · [Collage dans les zones de texte](https://support.mural.co/s/article/add-text-to-your-canvas)
+- [x] T009 [US2] Gérer la projection des compteurs, ruptures, retraits et continuations dans `src/board-rich-text-layout.ts` et le validateur partagé, avec refus des références hors [modèle de liste](data-model.md#texte-et-représentation-de-format). Couvrir les transformations en tests Node. A03, A10.
+- [x] T010 [US2] Raccorder les commandes clavier et le collage externe borné des listes sur les post-it et le texte libre dans `src/Canvas.tsx` et les transformations de liste. Les [scénarios navigateur](../../tests/browser/canvas-rich-text.spec.mjs) exercent les deux types, trois niveaux, les continuations, la sortie de focus, les marqueurs documentés et le collage Markdown. La composition et le saut de ligne logiciel sont simulés sur chacun des trois moteurs. Le clavier physique IME, l’alignement du caret pendant la frappe et les autres surfaces gardent leurs propres critères A02 et A07. [Saisie des listes](https://support.mural.co/s/article/Update-text-formatting) · [Collage dans les zones de texte](https://support.mural.co/s/article/add-text-to-your-canvas)
 
 ## US3 · Poser un lien sur des mots
 

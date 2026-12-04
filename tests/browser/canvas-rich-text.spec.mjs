@@ -319,3 +319,45 @@ test('typed and pasted bullet markers become editable list structure on a free t
   });
   await expect.poll(async () => (await paintedMarkers(page)).map(marker => marker.text)).toEqual(['•', '•']);
 });
+
+test('composition keeps its text and a keyboard line-break event starts the next list item', async ({ page }) => {
+  await registerByApi(page, 'Anne Saisie de liste');
+  const boardId = await createBoardByApi(page, 'Liste et composition');
+  const messages = await receiveRichText(page, boardId);
+  await page.goto(`/?board=${boardId}`);
+  await live(page);
+  await canvas(page).dblclick({ position: { x: 265, y: 205 } });
+  const field = editor(page);
+  await expect(field).toBeFocused();
+  await button(page, 'Liste à puces').click();
+  const keyDuringComposition = await field.evaluate(input => {
+    input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter', isComposing: true });
+    input.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  expect(keyDuringComposition).toBe(false);
+  await expect(button(page, 'Terminer')).toBeDisabled();
+  await page.keyboard.insertText('Café');
+  await field.evaluate(input => input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: 'Café' })));
+  await expect(button(page, 'Terminer')).toBeEnabled();
+  await expect(field).toHaveValue('Café');
+
+  await setCaret(field, 'Café'.length);
+  await field.evaluate(input => {
+    const options = { bubbles: true, inputType: 'insertLineBreak' };
+    input.dispatchEvent(new InputEvent('beforeinput', { ...options, cancelable: true }));
+    const next = `${input.value}\n`;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, next);
+    input.setSelectionRange(next.length, next.length);
+    input.dispatchEvent(new InputEvent('input', options));
+  });
+  await expect(field).toHaveValue('Café\n');
+  await expect(button(page, 'Liste à puces')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.insertText('Suite');
+  await button(page, 'Terminer').click();
+  const object = await publishedObject(page, boardId, 'sticky', 'Café\nSuite');
+  await expect.poll(() => messages.find(message => message.op?.objectId === object.id)?.textFormat?.label.list).toEqual([
+    { start: 0, kind: 'bullet', depth: 1 }, { start: 'Café\n'.length, kind: 'bullet', depth: 1 },
+  ]);
+});
