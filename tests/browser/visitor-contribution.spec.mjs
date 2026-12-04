@@ -1826,6 +1826,8 @@ test('a guest places, moves, and resizes shapes while a reader follows', async (
     await expect(shapes).toBeEnabled();
     await expect.poll(guestShapes).toEqual(expect.arrayContaining([painted(movedRectangle), painted(grown)]));
 
+    await shapes.selectOption('rect');
+    const beforeReconnect = (await snapshot()).revision;
     const readyCount = guestEvents.filter(event => event.type === 'ready').length;
     holdRead = true;
     expect(contributionSocket).toBeTruthy();
@@ -1834,8 +1836,11 @@ test('a guest places, moves, and resizes shapes while a reader follows', async (
     await expect.poll(() => heldReads.length).toBeGreaterThan(0);
     await expect(button(actions, 'Post-it')).toBeEnabled();
     await expect(shapes).toBeDisabled();
+    await surface.dblclick({ position: { x: 815, y: 465 } });
+    await expect(guest.getByTestId('canvas-text-editor')).toHaveCount(0);
     releaseReads();
     await expect(shapes).toBeEnabled();
+    expect((await snapshot()).revision).toBe(beforeReconnect);
 
     expect((await owner.request.delete(`${boardPath}/visitor-link/${writeLink.link.id}`, { headers: account })).status()).toBe(200);
     await expect(surface).toHaveCount(0);
