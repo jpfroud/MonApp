@@ -6,7 +6,7 @@ Le commit `87c5e4a` expose le **Lien visiteur sans compte** dans **Partager** po
 
 La lecture seule est vérifiée en session neuve, avec et sans phrase secrète. La contribution sans compte reste un chantier de parité prioritaire. Cadrer la portée de l’écriture sur le tableau, la politique d’organisation, l’expiration, la révocation en présence et la compatibilité des sessions avant tout changement de droits. [Critères](../project/parite-usage-mural.md#parcours-prioritaire--rejoindre-un-tableau-sans-compte)
 
-Le build texte enrichi précédent `517ab4c` passe 1 256 tests produit avec sept ignorés. Sur la recette ciblée à trois moteurs, son formulaire de lien ferme le brouillon lors d’une validation sous WebKit. Les 26 autres cas passent. Reproduire et corriger le focus avec la recette dédiée avant de qualifier ce volet. [Produit](../../.local/produit-517ab4c.log) · [Navigateurs](../../.local/navigateurs-517ab4c.log)
+Le build texte enrichi `517ab4c` passe 1 256 tests produit avec sept ignorés. Sa recette ciblée a isolé la fermeture du brouillon lors d’une action sur le formulaire de lien sous WebKit. Le build `4f125fe` corrige ce focus et place le clavier sur le premier lien à l’ouverture du sélecteur. Les neuf scénarios sur Chromium, Firefox et WebKit passent pour les liens, l’archive native et la confirmation explicite après perte de réponse. Les passages liés sont accessibles par **Liens du texte**. L’activation directe sur le mot dessiné et la recette tactile restent à couvrir. [Produit 517ab4c](../../.local/produit-517ab4c.log) · [Navigateurs 4f125fe](../../.local/texte-focus-v2-navigateurs.log)
 
 ## Priorité du 4 décembre · Parcours de manipulation Mural
 
