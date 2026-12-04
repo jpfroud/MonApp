@@ -285,7 +285,7 @@ Le typage, le build et les sept tests Node de chronologie passent. Les 36 cas na
 
 Réutiliser le composeur et la création native d’un post-it. Associer l’action à la sauvegarde en cours, au post-it qui l’a déclenchée et à la portée d’édition. Après confirmation, relire la note dans ce contexte pour placer le post-it suivant et lui donner le focus. Dédupliquer les activations et reprendre les mêmes identifiants en cas de réponse perdue.
 
-- [ ] Ajouter et qualifier **Enregistrer et ajouter le suivant** et le raccourci **Tab** contextuel. Enchaîner trois notes, vérifier le focus et la géométrie chez un second membre, puis couvrir le rejet concurrent, la réponse perdue, la perte d’accès, la composition de texte et la sortie au clavier d’une note vide ou d’une liste. Vérifier aussi l’activation du bouton au toucher et à la souris.
+- [x] Ajouter et qualifier **Enregistrer et ajouter le suivant** et le raccourci **Tab** contextuel. Enchaîner trois notes, vérifier le focus et la géométrie chez un second membre, puis couvrir le rejet concurrent, la réponse perdue, la perte d’accès, la composition de texte et la sortie au clavier d’une note vide ou d’une liste. Vérifier aussi l’activation du bouton au toucher et à la souris. [Recette](../../tests/browser/canvas-sticky-tab.spec.mjs) · [Entrées, lecture et droits](../../tests/browser/canvas-sticky-sequence-input.spec.mjs)
 
 ## Redimensionnement de plusieurs post-it
 
