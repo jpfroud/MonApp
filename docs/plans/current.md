@@ -1,5 +1,13 @@
 # Plan actif et passage de relais
 
+## Priorité du 4 décembre · Partage sans compte
+
+Le commit `87c5e4a` expose le **Lien visiteur sans compte** dans **Partager** pour le propriétaire d’un tableau personnel sur une instance HTTPS autorisée. Le modèle OpenShift accepte `-p MONAPP_VISITOR_LINKS=1`. Le build, les neuf scénarios de partage sous Chromium, Firefox et WebKit et dix-huit tests Node ciblés passent. Le rendu `oc process --local` confirme les valeurs `0` et `1`. Aucun déploiement partagé. [Recette navigateurs](../../.local/partage-navigateurs.log) · [Droits visiteurs](../../.local/partage-produit.log) · [Contrat OpenShift](../../.local/partage-openshift.log) · [Configuration](../../openshift/README.md#paramètres-du-projet)
+
+La lecture seule est vérifiée en session neuve, avec et sans phrase secrète. La contribution sans compte reste un chantier de parité prioritaire. Cadrer la portée de l’écriture sur le tableau, la politique d’organisation, l’expiration, la révocation en présence et la compatibilité des sessions avant tout changement de droits. [Critères](../project/parite-usage-mural.md#parcours-prioritaire--rejoindre-un-tableau-sans-compte)
+
+Le build texte enrichi précédent `517ab4c` passe 1 256 tests produit avec sept ignorés. Sur la recette ciblée à trois moteurs, son formulaire de lien ferme le brouillon lors d’une validation sous WebKit. Les 26 autres cas passent. Reproduire et corriger le focus avec la recette dédiée avant de qualifier ce volet. [Produit](../../.local/produit-517ab4c.log) · [Navigateurs](../../.local/navigateurs-517ab4c.log)
+
 ## Priorité du 4 décembre · Parcours de manipulation Mural
 
 L’objectif donne la priorité au confort et à la richesse des actions du canevas. Le chantier couvre l’ajustement automatique du texte, les prises de redimensionnement avec report de dimensions, les actions directes et contextuelles, et la mise en forme des sélections. La recette charge et OpenShift restent à qualifier. [Parcours et sources](../project/parite-usage-mural.md)
