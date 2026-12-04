@@ -259,12 +259,18 @@ test('visitors comment from the canvas and open threads catch up after a lost re
     await writer.reload();
     await expect(button(writer, 'Post-it')).toBeEnabled();
     const afterReload = await openThread(writer, false, movedX);
-    await expect(afterReload.getByText(text, { exact: true })).toHaveCount(1);
+    await expect(afterReload.getByText(late, { exact: true })).toHaveCount(1);
+    const older = button(afterReload, 'Voir les commentaires précédents');
+    await older.click();
+    await expect(afterReload.getByRole('listitem')).toHaveCount(40);
+    await older.click();
+    await expect(afterReload.getByRole('listitem').locator('p')).toHaveText(chronological);
+    await expect(older).toHaveCount(0);
     const current = await (await owner.request.get(`${path}/visitor-link`, { headers: account })).json();
     expect((await owner.request.delete(`${path}/visitor-link/${current.link.id}`, { headers: account })).status()).toBe(200);
     await expect(writer.getByRole('heading', { name: 'Visite indisponible' })).toBeVisible();
     await expect(reader.getByRole('heading', { name: 'Visite indisponible' })).toBeVisible();
-    await expect(ownerThread.getByText(text, { exact: true })).toHaveCount(1);
+    await expect(ownerThread.getByText(late, { exact: true })).toHaveCount(1);
   } finally {
     releaseRead?.();
     releaseLimitedRead?.();
