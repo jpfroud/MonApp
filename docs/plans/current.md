@@ -1,5 +1,11 @@
 # Plan actif et passage de relais
 
+## Priorité du 4 décembre · Parcours de manipulation Mural
+
+L’objectif donne la priorité au confort et à la richesse des actions du canevas. Le chantier couvre l’ajustement automatique du texte, les prises de redimensionnement avec report de dimensions, les actions directes et contextuelles, et la mise en forme des sélections. La recette charge et OpenShift restent à qualifier. [Parcours et sources](../project/parite-usage-mural.md)
+
+Le commit local b8a9cc9 intègre le candidat 543127c des règles de prototype à deux cases. Le build, 1 195 tests produit avec sept ignorés, et 39 scénarios sur trois moteurs avant la dernière correction d’interaction sont passés. Le scénario de collage renforcé a échoué avant correction et passé sur les trois moteurs après. Le paquet exact Linux passe le smoke et le retour V2 vers a58a7e9 puis V2 sur volume synthétique avec Chromium. Le scan exact hors ligne relève zéro avis élevé ou critique et 62 composants au SBOM. [Spécification](../../specs/013-conditions-composees/spec.md) · [Image](../../.local/paquet-canevif/run-98e0a4acc2ab/RECU-IMAGE-CANEVIF.json) · [Retour Linux](../../../Canevif-Conditions-Composees/.local/recette-013-rollback/essai-run-5181480a-2be5-4d36-836a-d6e4b61d4d31/RECU-T006.json) · [Scan](../../../Canevif-Conditions-Composees/.local/recette-013-rollback/scanner-543127c/RECU-SCAN.json)
+
 ## Préversion privée Canevif a58a7e9
 
 Le tag `recette-canevif-a58a7e9` et la branche de recette pointent sur `30f916a`. L’image Linux amd64 vient de `a58a7e9`. Les quatre pièces retéléchargées de GitHub correspondent aux empreintes locales. Le guide prévoit le projet `canevif-recette-a58a7e9b` et un volume dédié. L’admission, la Route et le montage du PVC sur l’instance destinataire restent à vérifier. [Préversion privée](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-a58a7e9) · [Guide du tag](https://github.com/jpfroud/MonApp/blob/recette-canevif-a58a7e9/openshift/apercu-local.md) · [Reçu GitHub](../../../Canevif-Apercu-a58a7e9/.local/RECU-GITHUB.json) · [Rendu local](../../../Canevif-Apercu-a58a7e9/.local/guide/RECU-GUIDE-LOCAL.json)

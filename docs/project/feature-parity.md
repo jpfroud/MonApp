@@ -2,6 +2,8 @@
 
 Inventaire initial au 2026-11-29. La cible inclut les fonctionnalités Miro documentées pour les offres grand public, Business et Entreprise, leurs modules spécialisés et les options Entreprise. Les modèles de tableaux et d’espaces, leurs galeries et leur publication sont différés à la demande de l’utilisateur. Une fonctionnalité est acquise pour Canevif après validation d’un parcours et de ses critères d’acceptation. Les fonctions bêta et les intégrations changent plus vite et doivent être revérifiées avant de spécifier leur équivalent. [Comparaison des offres](https://help.miro.com/hc/en-us/articles/360017730233-Plans-and-features-available) · [Historique produit](https://miro.com/whats-new/) · [Modèles d’espace](https://help.miro.com/hc/en-us/articles/28400360101010-Custom-Blueprints)
 
+La parité d’usage avec Mural est la priorité du travail sur le canevas. La recette couvre les gestes habituels, les actions disponibles à la sélection et leur accessibilité, au-delà de la présence des fonctions dans les panneaux. [Parcours Mural et preuves attendues](parite-usage-mural.md)
+
 | Domaine | Usages à couvrir | Livraison visée et preuve |
 |---|---|---|
 | Canevas et navigation | Canevas infini, panoramique et zoom souris, clavier, trackpad et tactile, zoom exact, vue d’ensemble, sélection, recherche, plan, guides, alignement, liens vers des objets et raccourcis. | Socle puis éditeur complet. Retrouver un objet dans un tableau volumineux et l’éditer avec les modes d’entrée pris en charge. |
