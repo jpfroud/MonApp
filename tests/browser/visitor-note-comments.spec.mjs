@@ -28,6 +28,182 @@ function visitorApp(origin, dbPath) {
   finally { apply(previous); }
 }
 
+test('a guest reconnects to an open thread and a delayed page cannot survive loss of its anchor', async ({ browser }) => {
+  test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+  const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
+  const database = await temporaryDatabase();
+  const contexts = [];
+  const guestSockets = [];
+  const readyMessages = [];
+  const threadWatches = [];
+  let app;
+  let holdNextThreadRead = false;
+  let heldRead;
+  const tls = createServer({ key, cert }, (request, response) => {
+    const url = new URL(request.url, 'https://localhost');
+    if (holdNextThreadRead && url.pathname === commentsPath && request.method === 'GET') {
+      holdNextThreadRead = false;
+      const { writeHead, end } = response;
+      let head;
+      response.writeHead = function (...args) {
+        head = args;
+        return response;
+      };
+      response.end = function (body, ...args) {
+        heldRead = {
+          status: head[0],
+          data: JSON.parse(String(body)),
+          release() {
+            if (response.destroyed || response.writableEnded) return;
+            writeHead.apply(response, head);
+            end.call(response, body, ...args);
+          },
+        };
+        return response;
+      };
+    }
+    app.server.emit('request', request, response);
+  });
+
+  try {
+    const listening = once(tls, 'listening');
+    tls.listen(0, '127.0.0.1');
+    await listening;
+    const origin = `https://127.0.0.1:${tls.address().port}`;
+    app = visitorApp(origin, database.path);
+    tls.on('upgrade', (request, socket, head) => {
+      if (request.url === '/api/visitors/live') guestSockets.push(socket);
+      app.server.emit('upgrade', request, socket, head);
+    });
+    const options = { baseURL: origin, ignoreHTTPSErrors: true, reducedMotion: 'reduce', viewport: { width: 1100, height: 820 } };
+    for (let index = 0; index < 2; index++) contexts.push(await browser.newContext(options));
+    const [owner, guest] = await Promise.all(contexts.map(context => context.newPage()));
+    owner.setDefaultTimeout(8000);
+    guest.setDefaultTimeout(8000);
+    guest.on('websocket', socket => {
+      if (new URL(socket.url()).pathname !== '/api/visitors/live') return;
+      socket.on('framereceived', ({ payload }) => {
+        const message = JSON.parse(payload.toString());
+        if (message.type === 'ready') readyMessages.push(message);
+      });
+      socket.on('framesent', ({ payload }) => {
+        const message = JSON.parse(payload.toString());
+        if (message.type === 'visitor-comments-watch') threadWatches.push(message);
+      });
+    });
+
+    await registerByApi(owner, 'Lou Recette reconnexion');
+    const { user } = await (await owner.request.get('/api/auth/me')).json();
+    const account = { 'X-MonApp-Account': user.id, Origin: origin };
+    const note = { id: randomUUID(), type: 'sticky', text: 'Post-it témoin', x: -180, y: -115, w: 240, h: 150 };
+    const name = 'Fil visiteur après reconnexion';
+    const imported = await owner.request.post('/api/boards/import', { headers: account, data: { name, objects: [note] } });
+    expect(imported.status()).toBe(201);
+    const { board } = await imported.json();
+    const path = `/api/boards/${board.id}`;
+    expect((await owner.request.put(`${path}/start-view`, { headers: account, data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+    const issued = await owner.request.post(`${path}/visitor-link`, {
+      headers: account, data: { role: 'contribute', durationHours: 1, noteComments: true },
+    });
+    expect(issued.status()).toBe(201);
+    const { token } = await issued.json();
+    await owner.goto(`/?board=${board.id}`);
+    await expect(owner.locator('#connection-status')).toContainText('En direct');
+    await guest.goto(`/visiteur#visiteur=${token}&contribution=1`);
+    await guest.bringToFront();
+    await button(guest, 'Ouvrir pour contribuer').click();
+    await expect(guest.getByRole('heading', { name, exact: true })).toBeVisible();
+    await expect(button(guest, 'Post-it')).toBeEnabled();
+    expect(await (await guest.request.get('/api/auth/me')).json()).toEqual({ user: null });
+
+    async function openNoteMenu(page) {
+      const canvas = page.getByTestId('board-canvas');
+      await expect(canvas).toBeVisible();
+      const bounds = await canvas.boundingBox();
+      expect(bounds).toBeTruthy();
+      await page.mouse.click(bounds.x + bounds.width / 2 + note.x + note.w / 2,
+        bounds.y + bounds.height / 2 + note.y + note.h / 2, { button: 'right' });
+      const menu = page.getByRole('menu');
+      await expect(menu).toBeVisible();
+      return menu;
+    }
+
+    const canvas = guest.getByTestId('board-canvas');
+    const thread = guest.getByRole('dialog', { name: 'Commentaires de la note', exact: true });
+    const composer = thread.getByRole('textbox', { name: 'Votre commentaire', exact: true });
+    const saved = 'Commentaire confirmé avant la reconnexion.';
+    const draft = 'Brouillon à conserver si la note est verrouillée.';
+    await (await openNoteMenu(guest)).getByRole('menuitem', { name: 'Commenter la note', exact: true }).click();
+    await expect(composer).toBeFocused();
+    await expect(thread.getByText('Aucun commentaire.', { exact: true })).toBeVisible();
+    await composer.fill(saved);
+    await button(thread, 'Publier').click();
+    await expect(thread.getByText(saved, { exact: true })).toBeVisible();
+    await expect(composer).toHaveValue('');
+    await composer.press('Escape');
+    await expect(thread).toHaveCount(0);
+    await expect(canvas).toBeFocused();
+    await canvas.press('Shift+F10');
+    await guest.getByRole('menu').getByRole('menuitem', { name: 'Commenter la note', exact: true }).click();
+    await expect(thread.getByText(saved, { exact: true })).toBeVisible();
+    await composer.fill(draft);
+
+    await expect.poll(() => readyMessages.length).toBe(1);
+    await expect.poll(() => threadWatches.length).toBe(2);
+    const oldWatch = threadWatches.at(-1);
+    holdNextThreadRead = true;
+    guestSockets[0].destroy();
+    await expect.poll(() => guestSockets.length).toBe(2);
+    await expect.poll(() => readyMessages.length).toBe(2);
+    expect(readyMessages[1].scope).toBe(readyMessages[0].scope);
+    expect(readyMessages[1].projectionChannel).not.toBe(readyMessages[0].projectionChannel);
+    await expect.poll(() => threadWatches.length).toBe(3);
+    const renewedWatch = threadWatches.at(-1);
+    expect(renewedWatch).toMatchObject({ objectId: note.id, createdRevision: oldWatch.createdRevision });
+    expect(renewedWatch.watchId).not.toBe(oldWatch.watchId);
+    await expect.poll(() => heldRead?.status).toBe(200);
+    expect(heldRead.data.comments).toMatchObject([{ objectId: note.id, text: saved, createdRevision: oldWatch.createdRevision }]);
+    await expect(thread).toBeVisible();
+    await expect(thread.getByText(saved, { exact: true })).toHaveCount(0);
+    await expect(composer).toHaveValue(draft);
+
+    // Sample all DOM updates while the old authorized page is delayed.
+    await guest.evaluate(text => {
+      const trace = { paints: 0 };
+      const collect = () => {
+        const dialog = document.querySelector('dialog.visitor-note-comments[open]');
+        if (dialog?.textContent.includes(text)) trace.paints++;
+      };
+      const observer = new MutationObserver(collect);
+      observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true });
+      window.noteCommentObservation = { trace, observer };
+    }, saved);
+    await owner.bringToFront();
+    await (await openNoteMenu(owner)).getByRole('menuitem', { name: 'Verrouiller la note', exact: true }).click();
+    await expect.poll(async () => (await (await owner.request.get(path, { headers: account })).json()).objects[0].locked).toBe(true);
+    await guest.bringToFront();
+    await expect(thread).toHaveCount(0);
+    await expect(canvas).toBeFocused();
+    await expect(guest.getByRole('textbox', { name: 'Commentaire non publié', exact: true })).toHaveValue(draft);
+    heldRead.release();
+    await canvas.press('Shift+F10');
+    await expect(guest.getByRole('menuitem', { name: 'Commenter la note', exact: true })).toHaveCount(0);
+    await expect(guest.getByText(saved, { exact: true })).toHaveCount(0);
+    const stalePaints = await guest.evaluate(() => {
+      const { trace, observer } = window.noteCommentObservation;
+      observer.disconnect();
+      return trace.paints;
+    });
+    expect(stalePaints).toBe(0);
+  } finally {
+    heldRead?.release();
+    await Promise.all(contexts.map(context => context.close()));
+    tls.closeAllConnections();
+    await Promise.all([new Promise(resolve => tls.close(resolve)), app?.close()]);
+    await database.close();
+  }
+});
+
 test('visitors comment from the canvas and open threads catch up after a lost receipt and a burst', async ({ browser }) => {
   test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
   const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
