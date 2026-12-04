@@ -281,6 +281,12 @@ Le typage, le build et les sept tests Node de chronologie passent. Les 36 cas na
 - [x] Rendre le résultat de recherche accessible depuis le Plan compact. Vérifier le retour au canevas, la conservation de la recherche et les limites en atelier.
 - [x] Rendre le mode Lecture seule ou Commentaire visible dans le bandeau. Donner accès à la copie de l’adresse et au renommage selon le rôle dans la bibliothèque.
 
+## Enchaîner la saisie de post-it
+
+Réutiliser le composeur et la création native d’un post-it. Associer l’action à la sauvegarde en cours, au post-it qui l’a déclenchée et à la portée d’édition. Après confirmation, relire la note dans ce contexte pour placer le post-it suivant et lui donner le focus. Dédupliquer les activations et reprendre les mêmes identifiants en cas de réponse perdue.
+
+- [ ] Ajouter et qualifier **Enregistrer et ajouter le suivant** et le raccourci **Tab** contextuel. Enchaîner trois notes, vérifier le focus et la géométrie chez un second membre, puis couvrir le rejet concurrent, la réponse perdue, la perte d’accès, la composition de texte et la sortie au clavier d’une note vide ou d’une liste. Vérifier aussi l’activation du bouton au toucher et à la souris.
+
 ## Redimensionnement de plusieurs post-it
 
 - [x] Afficher les prises et le curseur sur la sélection homogène. Borne commune, ancrages opposés, aperçu et préférence individuelle.
