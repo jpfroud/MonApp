@@ -1502,7 +1502,8 @@ function atomicBatchMessage(id: string, operations: BoardOperation[], draftScope
     const witnesses = new Map<string, FrameDropGuard['frames'][number]>();
     const members = operations.map(({ id, objectId, patch, expectedFrameLayout: { x, y, parentId, drop } }) => {
       for (const frame of drop.frames) witnesses.set(frame.id, frame);
-      return { id, objectId, patch, expected: { x, y, parentId, w: drop.w, h: drop.h, rotation: drop.rotation, groupId: drop.groupId } };
+      return { id, objectId, patch: { ...patch, frameParentId: patch.frameParentId === undefined ? parentId : patch.frameParentId },
+        expected: { x, y, parentId, w: drop.w, h: drop.h, rotation: drop.rotation, groupId: drop.groupId } };
     });
     return JSON.stringify({ type: 'op-batch-frame-drop', id, draftScope,
       observedRevision: operations[0].expectedFrameLayout.drop.observedRevision, frames: [...witnesses.values()], operations: members });
@@ -4304,7 +4305,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         setNotice('Une action groupée accepte jusqu’à 200 opérations compatibles.');
         return false;
       }
-      const limit = kind === 'update' ? atomicUpdateMessageLimit : atomicLifecycleMessageLimit;
+      const limit = kind === 'update' && !frameDrop ? atomicUpdateMessageLimit : atomicLifecycleMessageLimit;
       if (new TextEncoder().encode(atomicBatchMessage(batchId, operations, sync.draftScope, connectedShape, richSelection)).byteLength > limit) {
         setNotice('Le lot dépasse la taille autorisée. Réduisez le nombre d’objets.');
         return false;

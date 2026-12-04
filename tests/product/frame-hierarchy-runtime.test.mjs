@@ -485,8 +485,10 @@ test('a live frame drop batch guards unchanged parents and complete groups, then
   await applied(viewer, moveTogether.operations.at(-1));
   const moved = await f.snapshot();
   assert.equal(moved.revision, before.revision + members.length);
-  for (const { objectId, patch } of moveTogether.operations) {
-    assert.deepEqual(byId(moved, objectId), { ...byId(before, objectId), ...patch });
+  for (const { objectId, patch: { x, y, frameParentId } } of moveTogether.operations) {
+    const original = byId(before, objectId);
+    assert.deepEqual(byId(moved, objectId), { ...original, x, y,
+      ...((original.frameParentId ?? null) !== frameParentId && { frameParentId }) });
   }
   assert.deepEqual(byId(moved, joiner.id), byId(before, joiner.id));
 
@@ -495,8 +497,6 @@ test('a live frame drop batch guards unchanged parents and complete groups, then
   writer.send(restore);
   await applied(viewer, restore.operations.at(-1));
   const restored = await f.snapshot();
-  const restoredParents = new Map(originalParents.map(({ objectId, parentId }) => [objectId, parentId]));
   assert.equal(restored.revision, before.revision + members.length * 2);
-  assert.deepEqual(restored.objects, before.objects.map(object => restoredParents.has(object.id)
-    ? { ...object, frameParentId: restoredParents.get(object.id) } : object));
+  assert.deepEqual(restored.objects, before.objects);
 });

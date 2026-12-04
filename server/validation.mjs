@@ -313,7 +313,7 @@ export function frameDropBatchInput(input, id) {
     objects.add(objectId);
     return {
       kind: 'update', id: identifier(operationId), objectId: identifier(objectId),
-      patch: { x: coordinate(x), y: coordinate(y), frameParentId: nextParent },
+      patch: { x: coordinate(x), y: coordinate(y), ...(beforeParent !== nextParent && { frameParentId: nextParent }) },
       expectedFrameLayout: {
         x: coordinate(beforeX), y: coordinate(beforeY), parentId: beforeParent,
         drop: { observedRevision, w: dimension(w), h: dimension(h), rotation: coordinate(rotation),

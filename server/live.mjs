@@ -877,7 +877,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const frameDrop = input.type === frameDropBatchType;
     const scope = writeScope(client, lifecycleKind || frameDrop ? identifier(input.draftScope) : input.draftScope);
     requireEditor(client);
-    const byteLimit = lifecycleKind ? atomicLifecycleMessageLimit : atomicUpdateMessageLimit;
+    const byteLimit = lifecycleKind || frameDrop ? atomicLifecycleMessageLimit : atomicUpdateMessageLimit;
     if (byteLength > byteLimit) throw invalid('Cette action groupée est trop volumineuse.');
     if (richCopyKind && !client.richCopy) throw invalid('Cette connexion ne prend pas en charge les copies enrichies.');
     const richCopy = richCopyKind && richCopyBatchInput(input, id, richCopyKind);

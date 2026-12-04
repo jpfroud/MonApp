@@ -126,22 +126,61 @@ export function frameDropParent(objects: readonly BoardObject[], object: BoardOb
   return parent;
 }
 
-export function selectionFrameDropParents(objects: readonly BoardObject[], units: readonly {
-  members: readonly BoardObject[];
-  box: Placement;
-}[]) {
+type FrameDropUnit = { members: readonly BoardObject[]; box: Placement };
+
+export function selectionFrameDropParents(objects: readonly BoardObject[], units: readonly FrameDropUnit[]) {
   const index = frameIndex(objects);
   const frames = objects.flatMap(frame => {
     if (frame.type !== 'frame') return [];
     const path = ancestry(index, frame);
-    return path ? [{ frame, acceptsChildren: !frame.locked && path.depth < depthLimit }] : [];
+    return path ? [{ frame, root: path.root, acceptsChildren: !frame.locked && path.depth < depthLimit }] : [];
   }).sort((a, b) => a.frame.w * a.frame.h - b.frame.w * b.frame.h);
+  const rootsByFrame = new Map(frames.map(({ frame, root }) => [frame.id, root]));
+  const occupancy = new Map<string, number>();
+
+  function count(root: BoardObject) {
+    let size = occupancy.get(root.id);
+    if (size === undefined) {
+      size = branch(index, root)?.ids.size ?? Infinity;
+      occupancy.set(root.id, size);
+    }
+    return size;
+  }
+
+  function adjust(root: BoardObject | undefined, delta: number) {
+    if (root) occupancy.set(root.id, count(root) + delta);
+  }
+
+  function parentFor({ members, box }: FrameDropUnit, checkCapacity: boolean) {
+    return frames.find(({ frame, root, acceptsChildren }) => containsPlacement(frame, box)
+      && (acceptsChildren || members.every(member => member.frameParentId === frame.id))
+      && (!checkCapacity || count(root) + members.length <= memberLimit));
+  }
+
+  // Count every departure before resolving crowded destinations. An exchange between full
+  // branches succeeds directly when the first choices already fit as a whole.
+  const assignments = units.map(unit => ({ unit, parent: parentFor(unit, false) }));
+  for (const { unit, parent } of assignments) {
+    for (const member of unit.members) adjust(rootsByFrame.get(member.frameParentId ?? ''), -1);
+    adjust(parent?.root, unit.members.length);
+  }
+  const displaced: typeof assignments = [];
+  for (const assignment of [...assignments].reverse()) {
+    const root = assignment.parent?.root;
+    if (!root || count(root) <= memberLimit
+      || assignment.unit.members.every(member => rootsByFrame.get(member.frameParentId ?? '') === root)) continue;
+    adjust(root, -assignment.unit.members.length);
+    assignment.parent = undefined;
+    displaced.push(assignment);
+  }
+  for (const assignment of displaced.reverse()) {
+    assignment.parent = parentFor(assignment.unit, true);
+    adjust(assignment.parent?.root, assignment.unit.members.length);
+  }
+
   const parents = new Map<string, string>();
-  for (const { members, box } of units) {
-    // Capacity is verified for the final arrangement so two full branches can trade objects.
-    const target = frames.find(({ frame, acceptsChildren }) => containsPlacement(frame, box)
-      && (acceptsChildren || members.every(member => member.frameParentId === frame.id)));
-    if (target) for (const member of members) parents.set(member.id, target.frame.id);
+  for (const { unit, parent } of assignments) {
+    if (parent) for (const member of unit.members) parents.set(member.id, parent.frame.id);
   }
   return parents;
 }

@@ -2973,7 +2973,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const parentId = parents ? parents.get(source.id) ?? null : originalParent;
       const frames = dropWitnessFrames(originalParent, parentId);
       if (!frames) return onInteractionError?.('Un cadre du déplacement a changé. Faites glisser la sélection de nouveau.');
-      operations.push({ id: crypto.randomUUID(), ...update, patch: { ...update.patch, frameParentId: parentId },
+      operations.push({ id: crypto.randomUUID(), ...update, patch: { ...update.patch, ...(parentId !== originalParent && { frameParentId: parentId }) },
         expectedFrameLayout: { ...update.expectedFrameLayout,
           drop: { ...frameObjectDropGuard(source, selection.revision, frames), groupId: source.groupId ?? null } } });
     }

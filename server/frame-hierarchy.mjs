@@ -178,12 +178,13 @@ export function createFrameHierarchy(db, getObjectRow) {
       }
       if (object.groupId != null) groups.add(object.groupId);
       const previousParent = object.frameParentId ?? null;
-      if (previousParent === patch.frameParentId) continue;
-      const destination = patch.frameParentId === null ? null : liveFrame(boardId, patch.frameParentId);
-      if (patch.frameParentId !== null && !destination) reject('frame_parent_unavailable');
+      const { frameParentId } = patch;
+      if (frameParentId === undefined) continue;
+      const destination = frameParentId === null ? null : liveFrame(boardId, frameParentId);
+      if (frameParentId !== null && !destination) reject('frame_parent_unavailable');
       if (destination) requireUnlocked(destination);
       changeCount(rootFor(previousParent), -1);
-      changeCount(rootFor(patch.frameParentId), 1);
+      changeCount(rootFor(frameParentId), 1);
     }
     for (const group of groups) {
       if (listGroup.all(boardId, group).some(({ id }) => !selected.has(id))) {
