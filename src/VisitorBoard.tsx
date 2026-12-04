@@ -123,6 +123,7 @@ function VisitorNoteActions({ note, format, disabled, group, chooseColor, resize
   restoreFocus: (button: HTMLButtonElement) => void;
 }) {
   const [panel, setPanel] = useState<'size' | 'text'>();
+  const removalPress = useRef<{ pointerId: number; remove: () => void } | null>(null);
   return <div ref={group} className="selection-formatting visitor-note-actions" role="group" aria-label="Actions du post-it"
     onKeyDown={event => {
       if (event.key !== 'Escape') return;
@@ -138,7 +139,22 @@ function VisitorNoteActions({ note, format, disabled, group, chooseColor, resize
     {changeTextStyle && <VisitorNoteTextStyle note={note} format={format} disabled={disabled} open={panel === 'text'}
       onOpen={open => setPanel(open ? 'text' : undefined)} update={changeTextStyle} restoreFocus={restoreFocus}/>}
     {remove && <button type="button" aria-label="Supprimer le post-it" title="Supprimer le post-it" disabled={disabled}
-      onClick={remove}><Trash2 aria-hidden="true" size={16}/></button>}
+      onPointerDown={event => {
+        if (event.isPrimary && event.button === 0) removalPress.current = { pointerId: event.pointerId, remove };
+      }}
+      onPointerCancel={event => {
+        if (removalPress.current?.pointerId === event.pointerId) removalPress.current = null;
+      }}
+      onPointerLeave={event => {
+        if (event.pointerType === 'mouse' && removalPress.current?.pointerId === event.pointerId) removalPress.current = null;
+      }}
+      onBlur={() => { removalPress.current = null; }}
+      onClick={event => {
+        const pressed = removalPress.current;
+        removalPress.current = null;
+        if (event.detail === 0) remove();
+        else pressed?.remove();
+      }}><Trash2 aria-hidden="true" size={16}/></button>}
   </div>;
 }
 
