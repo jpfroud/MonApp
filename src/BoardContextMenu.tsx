@@ -33,12 +33,20 @@ export default function BoardContextMenu({ x, y, anchor, label, actions, close }
     const margin = 8;
     const bounds = element.getBoundingClientRect();
     const trigger = anchor?.getBoundingClientRect();
-    const left = trigger ? trigger.left + (trigger.width - bounds.width) / 2 : x ?? margin;
+    let left = x ?? margin;
     let top = y ?? margin;
     if (trigger) {
       const above = trigger.top - bounds.height - margin;
       const below = trigger.bottom + margin;
-      top = above >= margin || below + bounds.height > window.innerHeight - margin ? above : below;
+      const before = trigger.left - bounds.width - margin;
+      const after = trigger.right + margin;
+      left = trigger.left + (trigger.width - bounds.width) / 2;
+      if (above >= margin) top = above;
+      else if (below + bounds.height <= window.innerHeight - margin) top = below;
+      else if (after + bounds.width <= window.innerWidth - margin || before >= margin) {
+        left = after + bounds.width <= window.innerWidth - margin ? after : before;
+        top = trigger.top + (trigger.height - bounds.height) / 2;
+      } else top = above;
     }
     element.style.left = `${Math.max(margin, Math.min(left, window.innerWidth - bounds.width - margin))}px`;
     element.style.top = `${Math.max(margin, Math.min(top, window.innerHeight - bounds.height - margin))}px`;

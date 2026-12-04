@@ -11,10 +11,12 @@ const menu = page => page.getByRole('menu', { name: 'Actions de la sélection', 
 const action = (page, name) => menu(page).getByRole('menuitem', { name, exact: true });
 const properties = page => page.getByRole('complementary', { name: 'Propriétés', exact: true });
 
-async function fixture(page) {
+async function fixture(page, notesOnly = false) {
   await registerByApi(page, 'Anne Actions tactiles');
-  const shape = { id: randomUUID(), type: 'rect', shape: 'rectangle', x: -124, y: -143, w: 156, h: 95, text: 'Repère à dupliquer' };
-  const text = { id: randomUUID(), type: 'text', x: -38, y: 55, w: 144, h: 86, text: 'Repère à lire' };
+  const shape = { id: randomUUID(), x: -124, y: -143, w: 156, h: 95,
+    ...(notesOnly ? { type: 'sticky', text: 'Première idée' } : { type: 'rect', shape: 'rectangle', text: 'Repère à dupliquer' }) };
+  const text = { id: randomUUID(), x: -38, y: 55, w: 144, h: 86,
+    ...(notesOnly ? { type: 'sticky', text: 'Deuxième idée' } : { type: 'text', text: 'Repère à lire' }) };
   const imported = await page.request.post('/api/boards/import', { data: { name: 'Actions tactiles de recette', objects: [shape, text] } });
   expect(imported.status()).toBe(201);
   const { board } = await imported.json();
@@ -85,6 +87,9 @@ async function expectMenuWithin(page, bounds) {
 
 async function openSelectionMenu(page) {
   await expect(trigger(page)).toBeVisible();
+  const hitArea = await trigger(page).boundingBox();
+  expect(hitArea?.width).toBeGreaterThanOrEqual(44);
+  expect(hitArea?.height).toBeGreaterThanOrEqual(44);
   await trigger(page).tap();
   await expectMenuWithin(page, viewport);
 }
@@ -172,9 +177,10 @@ test('a remote removal closes the touch menu and restores canvas focus', async (
   } finally { await readerContext.close(); }
 });
 
-test('a touch marquee duplicates both selected objects after a compact menu closes on viewport resize', async ({ page, browserName }) => {
+for (const selection of ['a shape and free text', 'two sticky notes']) {
+test(`a touch marquee duplicates ${selection} after a compact menu closes on viewport resize`, async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'Cette recette injecte un glisser tactile natif via le protocole DevTools de Chromium.');
-  const { boardId, shape, text } = await fixture(page);
+  const { boardId, shape, text } = await fixture(page, selection === 'two sticky notes');
   const { canvas, writes } = await openBoard(page, boardId);
   const before = await snapshot(page, boardId);
   await expect(button(page, 'Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
@@ -206,6 +212,10 @@ test('a touch marquee duplicates both selected objects after a compact menu clos
 
     await trigger(page).tap();
     await expectMenuWithin(page, wide);
+    const menuBox = await menu(page).boundingBox();
+    const triggerBox = await trigger(page).boundingBox();
+    expect(menuBox && triggerBox && (menuBox.x >= triggerBox.x + triggerBox.width
+      || triggerBox.x >= menuBox.x + menuBox.width)).toBe(true);
     await action(page, 'Dupliquer').tap();
     await expect(menu(page)).toHaveCount(0);
     await expect.poll(async () => (await snapshot(page, boardId)).objects.length).toBe(4);
@@ -216,3 +226,4 @@ test('a touch marquee duplicates both selected objects after a compact menu clos
     expect(after.objects.filter(object => object.id === shape.id || object.id === text.id)).toEqual(before.objects);
   } finally { await session.detach(); }
 });
+}
