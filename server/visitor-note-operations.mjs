@@ -67,6 +67,21 @@ export function isVisitorBasicShape(object) {
     && !object.prototypeTargetId && !object.prototypeBranch && !object.prototypeControl && !object.linkUrl);
 }
 
+export function isVisitorConnectorAnchor(object) {
+  return Boolean(object && (object.type === 'sticky' || isVisitorBasicShape(object))
+    && !object.groupId && !object.frameParentId && !object.locked && !Object.hasOwn(object, 'mindMapParentId')
+    && !object.prototypeTargetId && !object.prototypeBranch && !object.prototypeControl && !object.linkUrl
+    && !object.url && !object.attachmentId);
+}
+
+function connectorAnchor(value) {
+  const anchor = requireRecord(value);
+  if (!exactFields(anchor, ['objectId', 'createdRevision']) || !Number.isSafeInteger(anchor.createdRevision)) {
+    throw invalid('L’extrémité du connecteur est invalide.');
+  }
+  return { objectId: identifier(anchor.objectId), createdRevision: anchor.createdRevision };
+}
+
 function basicShape(input) {
   const hasShape = Object.hasOwn(input, 'shape');
   const matchesType = input.type === 'rect' ? rectangularShapes.has(input.shape) : input.shape === 'ellipse';
@@ -82,13 +97,23 @@ function basicShape(input) {
   return { id, type, x, y, w, h, stroke, fill, ...(hasShape && { shape }) };
 }
 
-export function visitorNoteOperation(input, supportsFreeText = false, supportsBasicShapes = false, supportsShapeColors = false) {
+export function visitorNoteOperation(input, supportsFreeText = false, supportsBasicShapes = false, supportsShapeColors = false, supportsConnectors = false) {
   const operation = requireRecord(input);
+  if (operation.kind === 'connect') {
+    if (!supportsConnectors || !exactFields(operation, ['id', 'kind', 'connectorId', 'from', 'to'])) {
+      throw invalid('Création de connecteur invalide.');
+    }
+    const from = connectorAnchor(operation.from);
+    const to = connectorAnchor(operation.to);
+    if (from.objectId === to.objectId) throw invalid('Reliez deux objets distincts.');
+    return { id: operationId(operation.id), kind: 'connect', connectorId: operationId(operation.connectorId), from, to };
+  }
   const { objectType, shapeColor } = operation;
   const typed = Object.hasOwn(operation, 'objectType');
   const isText = objectType === 'text';
   const isShape = isVisitorBasicShapeType(objectType);
-  if (typed && !((isText && supportsFreeText) || (isShape && supportsBasicShapes))) {
+  const isConnector = objectType === 'connector';
+  if (typed && !((isText && supportsFreeText) || (isShape && supportsBasicShapes) || (isConnector && supportsConnectors))) {
     throw invalid('Type de contribution invalide.');
   }
   const changesColor = Object.hasOwn(operation, 'shapeColor');
@@ -101,6 +126,7 @@ export function visitorNoteOperation(input, supportsFreeText = false, supportsBa
   if ((operation.kind === 'undo' || operation.kind === 'redo') && matches(['id', 'kind', 'targetOperationId'])) {
     return { id: operationId(operation.id), kind: operation.kind, targetOperationId: operationId(operation.targetOperationId), ...type };
   }
+  if (isConnector) throw invalid('Seules la création et les actions d’historique sont disponibles pour ce connecteur.');
   if (operation.kind === 'rich-text' && !isShape && matches(richFields)) {
     const { expectedCreatedRevision, observedRevision } = operation;
     if (!Number.isSafeInteger(expectedCreatedRevision) || !Number.isSafeInteger(observedRevision) || observedRevision < 0) {

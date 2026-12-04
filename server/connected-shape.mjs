@@ -30,15 +30,18 @@ export function connectedShapePair(source, direction, shapeId, connectorId) {
     id: shapeId, type: source.type, ...(source.shape && { shape: source.shape }),
     x: source.x + dx, y: source.y + dy, w, h, fill: '#f0eafa', stroke: '#7051a7',
   });
-  const start = { x: source.x + w / 2, y: source.y + h / 2 };
-  const end = { x: shape.x + w / 2, y: shape.y + h / 2 };
+  return [shape, anchoredConnector(source, shape, connectorId)];
+}
+
+export function anchoredConnector(source, target, connectorId) {
+  const start = { x: source.x + source.w / 2, y: source.y + source.h / 2 };
+  const end = { x: target.x + target.w / 2, y: target.y + target.h / 2 };
   const x = Math.min(start.x, end.x);
   const y = Math.min(start.y, end.y);
-  const connector = boardObjectInput({
-    id: connectorId, type: 'connector', fromId: source.id, toId: shape.id, x, y,
+  return boardObjectInput({
+    id: connectorId, type: 'connector', fromId: source.id, toId: target.id, x, y,
     w: Math.abs(start.x - end.x), h: Math.abs(start.y - end.y),
     points: [{ x: start.x - x, y: start.y - y }, { x: end.x - x, y: end.y - y }],
     stroke: '#7051a7', lineAnchors: 'outline', lineEndArrow: 'arrow',
   });
-  return [shape, connector];
 }

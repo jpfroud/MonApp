@@ -7,13 +7,13 @@ import { atomicLifecycleMessageLimit, boardObjectInput, detachVideoAttachment, h
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLineStyleTarget } from './validation.mjs';
 import { createVisitorLinks, visitorSchema } from './visitor-links.mjs';
 import { createVisitorComments } from './visitor-comments.mjs';
-import { isVisitorBasicShape, isVisitorBasicShapeType, isVisitorNoteTextStyleField, isVisitorShapeColorField, visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField } from './visitor-note-operations.mjs';
+import { isVisitorBasicShape, isVisitorBasicShapeType, isVisitorConnectorAnchor, isVisitorNoteTextStyleField, isVisitorShapeColorField, visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField } from './visitor-note-operations.mjs';
 import { createOrganizationVisitorPolicy, organizationVisitorPolicySchema } from './organization-visitor-policy.mjs';
 import { editableRichTextLabelTypes as richTextLabelTypes, hasRichTextLinks, normalizeEditableLabelFormat, projectEditableLabelFormat,
   restoreEditableLabelLinks } from './board-rich-text.mjs';
 import { boardRichTextSchema, createBoardRichTextStore } from './board-rich-text-store.mjs';
 import { normalizeNativeRichTextFormats } from './board-native-rich-text.mjs';
-import { connectedShapePair, isConnectedShapeSource } from './connected-shape.mjs';
+import { anchoredConnector, connectedShapePair, isConnectedShapeSource } from './connected-shape.mjs';
 import { connectorStepAnchor, connectorStepEndpointAnchor, connectorStepPlan, connectorStepReason } from './connector-step-layout.mjs';
 import { connectorStepConflict, connectorStepDigest, connectorStepReceiptSchema, createConnectorStepReceipts } from './connector-step-receipts.mjs';
 import { createFacilitatorLocks, initializeFacilitatorLocks, requireFacilitatorLockPrincipal } from './facilitator-locks.mjs';
@@ -1125,11 +1125,34 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (!row?.deleted || row.created_revision !== generation) throw objectReplaced();
   }
 
-  function requireVisitorReceiptTarget(boardId, objectId, generation, kind, objectType) {
+  function readVisitorConnectorAnchor(boardId, { objectId, createdRevision }) {
+    const row = statement.objectById.get(boardId, objectId);
+    if (!row || row.deleted) throw new RequestError(404, 'visitor_connector_anchor_unavailable', 'Cette extrémité n’est plus disponible.');
+    if (row.created_revision !== createdRevision) throw objectReplaced();
+    const object = JSON.parse(row.payload);
+    facilitatorLocks.requireMutable(boardId, objectId);
+    if (object.locked) throw new RequestError(409, 'object_locked', 'Cette extrémité est verrouillée.');
+    if (boardSyncedCopies.isLinked(boardId, objectId, createdRevision)) throw syncedCopyReadOnly();
+    if (!isVisitorConnectorAnchor(object)) {
+      throw new RequestError(409, 'visitor_connector_anchor_unavailable', 'Cet objet ne peut pas servir d’extrémité.');
+    }
+    return object;
+  }
+
+  function requireVisitorConnectorAnchors(boardId, anchors, connector) {
+    if (!anchors || connector.fromId !== anchors.from?.objectId || connector.toId !== anchors.to?.objectId) {
+      throw new RequestError(409, 'visitor_connector_changed', 'Les extrémités de ce connecteur ont changé.');
+    }
+    readVisitorConnectorAnchor(boardId, anchors.from);
+    readVisitorConnectorAnchor(boardId, anchors.to);
+  }
+
+  function requireVisitorReceiptTarget(boardId, objectId, generation, kind, objectType, connectorAnchors = null) {
     if (kind === 'delete') return requireVisitorTombstone(boardId, objectId, generation);
     const object = readVisitorNoteTarget(boardId, objectId, generation, objectType);
     facilitatorLocks.requireMutable(boardId, objectId);
     if (object.locked) throw new RequestError(409, 'object_locked', 'Cette note est verrouillée.');
+    if (objectType === 'connector') requireVisitorConnectorAnchors(boardId, connectorAnchors, object);
   }
 
   function commitVisitorScene(session, operation, createdRevision, before = null, visitorStyleField = null, textFormat = undefined) {
@@ -1175,6 +1198,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function mutateVisitorNote(session, request) {
     const boardId = session.id;
+    if (request.kind === 'connect') {
+      const { id, connectorId, from, to } = request;
+      if (statement.objectById.get(boardId, connectorId)) throw objectReplaced();
+      const object = anchoredConnector(readVisitorConnectorAnchor(boardId, from), readVisitorConnectorAnchor(boardId, to), connectorId);
+      return { ...commitVisitorScene(session, { id, kind: 'create', object }, session.revision + 1), connectorAnchors: { from, to } };
+    }
     if (request.kind === 'create') {
       if (statement.objectById.get(boardId, request.object.id)) throw objectReplaced();
       return commitVisitorScene(session, { id: request.id, kind: 'create', object: request.object }, session.revision + 1);
@@ -1217,7 +1246,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (isVisitorBasicShapeType(request.objectType)
         && (source.object?.type !== request.objectType || !isVisitorBasicShape(source.object))) throw conflict();
       requireVisitorTombstone(session.id, objectId, generation);
-      return commitVisitorScene(session, { id, kind: 'create', object: source.object }, session.revision + 1);
+      const connectorAnchors = source.visitorConnectorAnchors;
+      if (request.objectType === 'connector') requireVisitorConnectorAnchors(session.id, connectorAnchors, source.object);
+      const restored = commitVisitorScene(session, { id, kind: 'create', object: source.object }, session.revision + 1);
+      return connectorAnchors ? { ...restored, connectorAnchors } : restored;
     }
     const current = readVisitorNoteTarget(session.id, objectId, generation, request.objectType ?? 'sticky');
     if (source.kind === 'create') {
