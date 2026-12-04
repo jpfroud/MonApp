@@ -1,8 +1,9 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:https';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '@playwright/test';
 import { encodeBoardChart } from '../../server/board-chart.mjs';
 import { encodeBoardDocument } from '../../server/board-document.mjs';
@@ -290,6 +291,122 @@ test('a loopback HTTPS visitor link gives a separate read-only session and revok
     expect((await guest.request.get(publicBoard)).status()).toBe(401);
   } finally {
     await Promise.all([ownerContext?.close(), guestContext?.close()]);
+    tls.closeAllConnections();
+    await Promise.all([new Promise(resolve => tls.close(resolve)), app?.close()]);
+    await database.close();
+  }
+});
+
+test('a guest retries a full workshop link after a visitor frees a place', async ({ browser }) => {
+  test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+  const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
+  const database = await temporaryDatabase();
+  const contexts = [];
+  let app;
+  const tls = createServer({ key, cert }, (request, response) => app.server.emit('request', request, response));
+  try {
+    const listening = once(tls, 'listening');
+    tls.listen(0, '127.0.0.1');
+    await listening;
+    const origin = `https://127.0.0.1:${tls.address().port}`;
+    app = makeVisitorApp(origin, database.path);
+    const page = async () => {
+      const context = await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true, reducedMotion: 'reduce' });
+      contexts.push(context);
+      return context.newPage();
+    };
+    const owner = await page();
+    const admitted = await page();
+    const waiting = await page();
+    const name = 'Grand atelier de recette';
+    await registerByApi(owner, 'Lou Recette grand atelier');
+    const boardId = await createBoardByApi(owner, name);
+    const boardPage = `/?board=${boardId}`;
+    const linkPath = `/api/boards/${boardId}/visitor-link`;
+    const links = owner.getByRole('region', { name: 'Lien visiteur sans compte', exact: true });
+    const capacity = links.getByRole('combobox', { name: 'Capacité du lien', exact: true });
+    const issue = links.getByRole('button', { name: 'Créer un lien visiteur', exact: true });
+    const opening = target => target.getByRole('button', { name: 'Ouvrir en lecture seule', exact: true });
+    const board = target => target.getByRole('heading', { name, exact: true });
+    async function share() {
+      await owner.bringToFront();
+      await owner.locator('#share-board').click();
+      await expect(links).toBeVisible();
+    }
+
+    await owner.goto(boardPage);
+    await share();
+    await expect(capacity).toHaveValue('50');
+    await capacity.selectOption('120');
+    await issue.click();
+    const link = links.getByRole('textbox', { name: 'Lien de lecture seule', exact: true });
+    await expect(link).toBeVisible();
+    const address = await link.inputValue();
+    const capacityStatus = links.getByText('Capacité du lien : 120 invités', { exact: true });
+    await expect(capacityStatus).toBeVisible();
+
+    await owner.reload();
+    await share();
+    await expect(capacityStatus).toBeVisible();
+    await admitted.goto(address);
+    await admitted.bringToFront();
+    const grant = admitted.waitForResponse(response => new URL(response.url()).pathname === redeemPath && response.ok());
+    await opening(admitted).click();
+    await expect(board(admitted)).toBeVisible();
+    const { linkId, expiresAt } = await (await grant).json();
+    const local = new DatabaseSync(database.path);
+    try {
+      local.exec('BEGIN IMMEDIATE');
+      const insert = local.prepare('INSERT INTO board_visitor_sessions (token_hash, link_id, expires_at) VALUES (?, ?, ?)');
+      for (let index = 0; index < 119; index++) {
+        const synthetic = createHash('sha256').update(`${linkId}:workshop-fixture:${index}`).digest('hex');
+        insert.run(synthetic, linkId, Date.parse(expiresAt));
+      }
+      local.exec('COMMIT');
+    } finally { local.close(); }
+
+    await waiting.goto(address);
+    await waiting.bringToFront();
+    await opening(waiting).click();
+    await expect(waiting.getByRole('alert')).toHaveText('Ce lien est complet. Réessayez lorsqu’une place se libère.');
+    expect((await waiting.context().cookies(origin)).some(cookie => cookie.name === guestCookie)).toBe(false);
+    await expect(opening(waiting)).toBeEnabled();
+
+    await admitted.bringToFront();
+    const left = admitted.waitForResponse(response => new URL(response.url()).pathname === '/api/visitors/session'
+      && response.request().method() === 'DELETE' && response.ok());
+    await admitted.getByRole('button', { name: 'Fermer la visite', exact: true }).click();
+    await left;
+    await waiting.bringToFront();
+    await opening(waiting).click();
+    await expect(board(waiting)).toBeVisible();
+    expect(await (await waiting.request.get('/api/auth/me')).json()).toEqual({ user: null });
+
+    await owner.bringToFront();
+    await links.getByRole('button', { name: 'Retirer le lien visiteur', exact: true }).click();
+    await expect(links.getByText('Lien retiré.', { exact: true })).toBeVisible();
+    await expect(waiting.getByRole('heading', { name: 'Visite indisponible', exact: true })).toBeVisible({ timeout: 13_000 });
+
+    await owner.route(`**${linkPath}`, async route => {
+      if (route.request().method() !== 'GET') return route.continue();
+      const response = await route.fetch();
+      const { largeWorkshopAvailable, ...legacy } = await response.json();
+      expect(largeWorkshopAvailable).toBe(true);
+      await route.fulfill({ response, json: legacy });
+    });
+    await owner.reload();
+    await share();
+    await expect(issue).toBeEnabled();
+    await expect(capacity).toHaveCount(0);
+    const legacyIssue = owner.waitForResponse(response => new URL(response.url()).pathname === linkPath
+      && response.request().method() === 'POST');
+    await issue.click();
+    const response = await legacyIssue;
+    expect(response.status()).toBe(201);
+    expect(response.request().postDataJSON()).not.toHaveProperty('maxSessions');
+    await expect(link).toBeVisible();
+  } finally {
+    await Promise.all(contexts.map(context => context.close()));
     tls.closeAllConnections();
     await Promise.all([new Promise(resolve => tls.close(resolve)), app?.close()]);
     await database.close();
