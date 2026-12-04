@@ -3,16 +3,17 @@ import { identifier, invalid, requireRecord, requiredText, RequestError } from '
 
 const uuidSource = '[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
 const uuid = new RegExp('^' + uuidSource + '$', 'iu');
-const cursorPattern = new RegExp(`^([0-9]{1,16})\\.(${uuidSource})\\.([a-zA-Z0-9_-]{43})$`, 'u');
+const cursorPattern = new RegExp(`^(${uuidSource})\\.([a-zA-Z0-9_-]{43})$`, 'u');
 const maximumPageLength = 20;
 const maximumPageBytes = 512 * 1024;
-const maximumTime = 8_640_000_000_000_000;
+const maximumSequence = 9_223_372_036_854_775_807n;
 
 export const visitorCommentSchema = `
   CREATE TABLE IF NOT EXISTS board_visitor_comment_links (
     link_id TEXT PRIMARY KEY REFERENCES board_visitor_contribution_links(link_id) ON DELETE CASCADE
   ) STRICT, WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS board_visitor_comments (
+    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
     board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
     id TEXT NOT NULL,
     link_id TEXT NOT NULL,
@@ -21,12 +22,12 @@ export const visitorCommentSchema = `
     created_revision INTEGER NOT NULL,
     body TEXT NOT NULL CHECK (length(body) <= 4000),
     created_at INTEGER NOT NULL,
-    PRIMARY KEY (board_id, id)
-  ) STRICT, WITHOUT ROWID;
+    UNIQUE (board_id, id)
+  ) STRICT;
   CREATE INDEX IF NOT EXISTS board_visitor_comments_member_page
-    ON board_visitor_comments(board_id, object_id, created_revision, created_at DESC, id DESC);
+    ON board_visitor_comments(board_id, object_id, created_revision, sequence DESC);
   CREATE INDEX IF NOT EXISTS board_visitor_comments_link_page
-    ON board_visitor_comments(board_id, link_id, object_id, created_revision, created_at DESC, id DESC);
+    ON board_visitor_comments(board_id, link_id, object_id, created_revision, sequence DESC);
   CREATE TABLE IF NOT EXISTS board_visitor_comment_receipts (
     board_id TEXT NOT NULL,
     author_id TEXT NOT NULL,
@@ -70,10 +71,12 @@ export function createVisitorComments(db) {
     JOIN board_visitor_comments c ON c.board_id = r.board_id AND c.id = r.comment_id
     WHERE r.board_id = ? AND r.author_id = ? AND r.request_id = ?`);
   const exists = db.prepare('SELECT 1 FROM board_visitor_comments WHERE board_id = ? AND object_id = ? AND created_revision = ? LIMIT 1');
+  const cursorSequence = db.prepare('SELECT sequence FROM board_visitor_comments WHERE board_id = ? AND id = ?');
+  cursorSequence.setReadBigInts(true);
   const pageSql = audience => `SELECT id, object_id, created_revision, author_name, body, created_at FROM board_visitor_comments
     WHERE board_id = :boardId AND object_id = :objectId AND created_revision = :createdRevision ${audience}
-      AND (created_at, id) < (:beforeTime, :beforeId)
-    ORDER BY created_at DESC, id DESC LIMIT ${maximumPageLength + 1}`;
+      AND sequence < :beforeSequence
+    ORDER BY sequence DESC LIMIT ${maximumPageLength + 1}`;
   const memberPage = db.prepare(pageSql(''));
   const visitorPage = db.prepare(pageSql('AND link_id = :linkId'));
 
@@ -84,14 +87,16 @@ export function createVisitorComments(db) {
   }
 
   function readCursor(topic, identity, cursor) {
-    if (cursor === null || cursor === undefined) return { beforeTime: maximumTime + 1, beforeId: '' };
-    const match = typeof cursor === 'string' && cursor.length <= 97 && cursorPattern.exec(cursor);
-    if (!match || Number(match[1]) > maximumTime) throw badCursor();
-    const [, time, id, mac] = match;
+    if (cursor === null || cursor === undefined) return maximumSequence;
+    const match = typeof cursor === 'string' && cursor.length === 80 && cursorPattern.exec(cursor);
+    if (!match) throw badCursor();
+    const [, id, mac] = match;
     const actual = Buffer.from(mac, 'base64url');
     if (actual.length !== 32 || actual.toString('base64url') !== mac
-      || !timingSafeEqual(actual, cursorMac(topic, identity, time + '.' + id))) throw badCursor();
-    return { beforeTime: Number(time), beforeId: id };
+      || !timingSafeEqual(actual, cursorMac(topic, identity, id))) throw badCursor();
+    const boundary = cursorSequence.get(topic.boardId, id);
+    if (!boundary) throw badCursor();
+    return boundary.sequence;
   }
 
   return {
@@ -100,7 +105,7 @@ export function createVisitorComments(db) {
     has(boardId, objectId, createdRevision) { return Boolean(exists.get(boardId, objectId, createdRevision)); },
     page(topic, identity, cursor) {
       const { boardId, objectId, createdRevision, linkId } = topic;
-      const bindings = { boardId, objectId, createdRevision, ...readCursor(topic, identity, cursor) };
+      const bindings = { boardId, objectId, createdRevision, beforeSequence: readCursor(topic, identity, cursor) };
       const rows = linkId ? visitorPage.iterate({ ...bindings, linkId }) : memberPage.iterate(bindings);
       const comments = [];
       let nextCursor = null;
@@ -110,8 +115,7 @@ export function createVisitorComments(db) {
         const comment = projectComment(row);
         bytes += Buffer.byteLength(JSON.stringify(comment)) + 1;
         if (comments.length === maximumPageLength || bytes > maximumPageBytes) {
-          const value = last.created_at + '.' + last.id;
-          nextCursor = value + '.' + cursorMac(topic, identity, value).toString('base64url');
+          nextCursor = last.id + '.' + cursorMac(topic, identity, last.id).toString('base64url');
           break;
         }
         comments.push(comment);

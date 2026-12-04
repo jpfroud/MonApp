@@ -185,7 +185,7 @@ test('the storage schema cascades on permanent board removal but not on link rem
   } finally { raw.close(); }
 });
 
-test('comment pages are bounded and their cursors cannot cross an incarnation, session or audience', async t => {
+test('comment pages keep insertion order through clock ties and rollback, with bounded, scoped cursors', async t => {
   const f = await fixture(t);
   const grant = f.issue(true);
   const visitor = f.admit(grant);
@@ -193,7 +193,13 @@ test('comment pages are bounded and their cursors cannot cross an incarnation, s
   const anchor = f.target(visitor);
   const otherAnchor = f.target(visitor, f.other.id);
   const maximumText = String.fromCharCode(1).repeat(3997);
-  const publish = index => f.store.visitorLinks.writeComment(...visitor, f.send(anchor, 'x' + maximumText + String(index).padStart(2, '0')));
+  const publishedIds = [];
+  function publish(index) {
+    const text = 'x' + maximumText + String(index).padStart(2, '0');
+    const { comment } = f.store.visitorLinks.writeComment(...visitor, f.send(anchor, text));
+    publishedIds.push(comment.id);
+    return comment.id;
+  }
   for (let index = 0; index < 20; index++) publish(index);
   assert.equal(f.store.visitorLinks.readComments(...visitor, anchor).comments.length, 20);
   assert.equal(f.store.visitorLinks.readComments(...visitor, anchor).nextCursor, null);
@@ -206,6 +212,7 @@ test('comment pages are bounded and their cursors cannot cross an incarnation, s
 
   const firstPage = f.store.visitorLinks.readComments(...visitor, anchor);
   assert.ok(firstPage.nextCursor && firstPage.comments.length === 20);
+  assert.deepEqual(firstPage.comments.map(comment => comment.id), publishedIds.slice(-20).reverse());
   assert.ok(firstPage.comments.every(comment => comment.text.length === 4000));
   const cursor = firstPage.nextCursor;
   assert.equal(cursor.includes(grant.link.id), false);
@@ -227,7 +234,16 @@ test('comment pages are bounded and their cursors cannot cross an incarnation, s
     page = f.store.visitorLinks.readComments(...visitor, { ...anchor, cursor: page.nextCursor });
   } while (true);
   assert.equal(new Set(ids).size, 35);
-  assert.deepEqual(ids, [...ids].sort().reverse());
+  assert.deepEqual(ids, [...publishedIds].reverse());
+
+  const newest = publish(35);
+  const backwardsClock = new DatabaseSync(f.database.path);
+  try { backwardsClock.prepare('UPDATE board_visitor_comments SET created_at = ? WHERE id = ?').run(1_729_999_999_000, newest); }
+  finally { backwardsClock.close(); }
+  assert.equal(f.store.visitorLinks.readComments(...visitor, anchor).comments[0].id, newest);
+  assert.equal(f.current(anchor).comments[0].id, newest);
+  assert.deepEqual(f.store.visitorLinks.readComments(...visitor, { ...anchor, cursor }).comments.map(comment => comment.id),
+    ids.slice(20));
 });
 
 test('undo creation is blocked by a visitor comment from the same incarnation', async t => {
