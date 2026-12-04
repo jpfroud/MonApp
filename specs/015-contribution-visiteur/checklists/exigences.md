@@ -12,3 +12,4 @@
 - [x] C10 · Les gestes des deux formes, les bornes, la portée, les anciens clients et le retour sur une création annulée ont chacun une règle et une recette. A01 et A11.
 - [x] C11 · Les couleurs ont chacune une préimage, une règle de concurrence et un parcours de compatibilité après reconnexion ou retour de version. A01 et A12.
 - [x] C12 · La liaison précise les gestes à la souris et au clavier, le rendu partagé, les deux générations et leurs conditions d’accès, les reçus et l’ancien binaire. A21–A23.
+- [x] C13 · Les réglages précisent leurs commandes natives, les trois générations, les préimages et la concurrence par champ, le focus, le brouillon et le retour v9. A24–A26.

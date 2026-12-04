@@ -44,6 +44,12 @@
         - [x] T008c.3f.3 Raccorder le geste sur le canevas, la sélection au clavier, la reprise de portée, l’historique et l’aperçu natif. Vérifier côté membre et lecteur.
         - [x] T008c.3f.4 Vérifier les trois navigateurs, les deltas des gestes simples, les anciens clients, le retour au binaire précédent et la récupération sur sauvegarde. Conserver les preuves A21–A23.
 
+      - [ ] T008c.3g Modifier le libellé et l’apparence d’un connecteur pendant une visite sans compte. A24–A26.
+        - [x] T008c.3g.1 Revoir les gardes des trois objets, les valeurs brutes, la diffusion des retraits, les conflits par champ, le journal v10 et l’expérience sur petit écran. [Contrat](contracts/contribution.md#apparence-des-connecteurs-visiteurs)
+        - [ ] T008c.3g.2 Raccorder négociation, commande gardée, projection, reçu et journal additif. Vérifier refus, rejeu, absence de propriété et concurrence sur une base SQLite de recette.
+        - [ ] T008c.3g.3 Raccorder l’éditeur de libellé et les réglages du trait à la sélection. Vérifier le brouillon, le focus, les trois moteurs et le rendu confirmé chez les autres participants.
+        - [ ] T008c.3g.4 Vérifier anciens onglets, ancien binaire, sauvegarde restaurée, paquet Linux et retour des droits. Conserver les preuves A24–A26.
+
 ## I3 et I4 · Organisation et qualification
 
 - [x] T009 [US3] Raccorder l’activation dédiée à l’organisation. L’administration, les classifications autorisées, la lecture, la contribution et la révocation sont vérifiées côté serveur et sur les trois moteurs. Le témoin HTTPS et WSS de l’image Linux confirme la persistance du reçu et le retrait. A03–A05. [Produit](../../tests/product/organization-visitor-policy.test.mjs) · [Navigateurs](../../tests/browser/organization-visitor-policy.spec.mjs) · [Conteneur](../../.local/015-t009-conteneur-organisation-3ec22886-3324-4c97-9c11-2471677af892.json)
