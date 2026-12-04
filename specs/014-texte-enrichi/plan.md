@@ -36,6 +36,8 @@ Le texte des libellés garde son champ canonique. Les styles et les listes forme
 
 ## Risques à lever avant livraison
 
+La copie d’objets enrichis réemploie le codec d’archive, le remappage des objets et le lot d’édition du tableau. Les objets et leurs formats sont publiés à la même confirmation. La coupe demande un reçu du presse-papiers, puis compare la scène attendue dans la transaction de suppression. L’annulation vérifie les révisions exactes du journal des suppressions. Les cas de test distinguent l’annulation de la coupe et le rétablissement d’une copie à de nouveaux identifiants. [Contrat de copie](contracts/editing.md#copier-dupliquer-et-couper-les-objets-enrichis)
+
 | Point de décision | Risque concret | Preuve |
 | --- | --- | --- |
 | Édition de plages et composition | Police différente entre textarea et Canvas, perte de sélection, coupure d’un caractère composé | Essais visuels et clavier, composition native quand le moteur le permet et oracle de codepoints |

@@ -4160,7 +4160,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       || socket.current?.readyState !== WebSocket.OPEN || sync.pendingByObject.has(operationObjectId(operations[0]))
       || cursorChatPrivate.current || breakoutNavigation.current || presentationOpen || sharedPresentation || presentationOffer)) return false;
     const kind = operations[0].kind;
-    const batchId = atomic ? crypto.randomUUID() : null;
+    const batchId = atomic ? (richSelection ? operations[0].id : crypto.randomUUID()) : null;
     if (batchId) {
       if (operations.length > 200 || operations.some(operation => operation.kind !== kind
         || operation.kind === 'delete' && operation.expectedCreatedRevision === undefined && richSelection?.kind !== 'delete')) {
