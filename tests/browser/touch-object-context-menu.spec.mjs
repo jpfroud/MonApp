@@ -44,9 +44,7 @@ async function openBoard(page, boardId) {
   await page.goto(`/?board=${boardId}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await expect.poll(() => views.at(-1)).toMatchObject({ x: 0, y: 0, zoom: 1 });
-  const environment = await page.evaluate(() => ({ width: innerWidth, touch: navigator.maxTouchPoints }));
-  expect(environment.width).toBe(viewport.width);
-  expect(environment.touch).toBeGreaterThan(0);
+  expect(await page.evaluate(() => innerWidth)).toBe(viewport.width);
   const canvas = page.getByTestId('board-canvas');
   await expect(canvas).toBeVisible();
   return { canvas, writes };
@@ -55,8 +53,12 @@ async function openBoard(page, boardId) {
 async function tapObject(canvas, object) {
   const box = await canvas.boundingBox();
   expect(box).toBeTruthy();
+  await canvas.evaluate(node => {
+    node.addEventListener('pointerdown', event => { node.dataset.testPointerType = event.pointerType; }, { once: true });
+  });
   await canvas.tap({ position: { x: Math.round(box.width / 2 + object.x + object.w / 2),
     y: Math.round(box.height / 2 + object.y + object.h / 2) } });
+  await expect(canvas).toHaveAttribute('data-test-pointer-type', 'touch');
 }
 
 async function openProperties(page) {
@@ -156,6 +158,7 @@ test('a touch marquee duplicates both selected objects after a compact menu clos
   const point = (x, y) => ({ id: 1, x: Math.round(box.x + box.width / 2 + x), y: Math.round(box.y + box.height / 2 + y) });
   const session = await page.context().newCDPSession(page);
   try {
+    await session.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
     const send = (type, touchPoints) => session.send('Input.dispatchTouchEvent', { type, touchPoints });
     await send('touchStart', [point(-152, -176)]);
     await send('touchMove', [point(-78, -88)]);

@@ -1657,6 +1657,44 @@ function swatchPatch(type: BoardObject['type'], value: string): Extract<BoardOpe
   return { color: value, fill: value };
 }
 
+function SelectionMenuButton({ label, expanded, onActivate }: {
+  label: string;
+  expanded: boolean;
+  onActivate: (button: HTMLButtonElement) => void;
+}) {
+  const touch = useRef<{ id: number; x: number; y: number; frame?: number; opened?: boolean } | null>(null);
+  return <button type="button" className="selection-formatting__menu" aria-label={label} title={label}
+    aria-haspopup="menu" aria-expanded={expanded}
+    onPointerDown={event => {
+      touch.current = event.pointerType === 'touch' && event.isPrimary
+        ? { id: event.pointerId, x: event.clientX, y: event.clientY } : null;
+    }}
+    onPointerCancel={() => { touch.current = null; }}
+    onPointerUp={event => {
+      const press = touch.current;
+      if (!press || press.id !== event.pointerId) return;
+      const { clientX, clientY, currentTarget } = event;
+      if (Math.hypot(clientX - press.x, clientY - press.y) > 12
+        || !currentTarget.contains(document.elementFromPoint(clientX, clientY))) return;
+      // Some engines omit the compatibility click immediately after a canvas gesture.
+      press.frame = requestAnimationFrame(() => {
+        if (touch.current !== press || !currentTarget.isConnected) return;
+        press.frame = undefined;
+        press.opened = true;
+        onActivate(currentTarget);
+      });
+    }}
+    onMouseDown={event => { if (touch.current?.opened) event.preventDefault(); }}
+    onClick={event => {
+      const press = touch.current;
+      if (press?.frame !== undefined) {
+        cancelAnimationFrame(press.frame);
+        press.frame = undefined;
+      }
+      if (event.detail === 0 || !press?.opened) onActivate(event.currentTarget);
+    }}><Icon name="more" size={18}/></button>;
+}
+
 function SelectionFormatting({ object, color, update, rememberColor, focusCanvas, noteActions, menuAction }: {
   object?: BoardObject;
   color: string;
@@ -3708,6 +3746,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             receivedSnapshot = true;
             state.sent.clear();
             if (data.revision !== state.revision || data.objects.length !== state.objects.size) {
+              setBoardContext(current => current?.objectId ? { ...current, invalidated: true } : current);
               if (prototypeReading.current) {
                 prototypeProjection.current = { epoch: prototypeProjection.current.epoch + 1, incarnations: new Map() };
                 prototypePublicationPending.current = true;
@@ -7300,17 +7339,26 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const selection = getSelection().filter(object => !mindMapView.hidden.has(object.id));
     const first = selection[0];
     if (!first || selection.length !== selectedIds.length) return;
-    let left = first.x, top = first.y, right = first.x + first.w, bottom = first.y + first.h;
+    const view = viewCenter.current;
+    const halfWidth = (canvasArea.current?.clientWidth ?? 0) / view.zoom / 2;
+    const halfHeight = (canvasArea.current?.clientHeight ?? 0) / view.zoom / 2;
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
     for (const object of selection) {
-      left = Math.min(left, object.x);
-      top = Math.min(top, object.y);
-      right = Math.max(right, object.x + object.w);
-      bottom = Math.max(bottom, object.y + object.h);
+      const visibleLeft = Math.max(object.x, view.x - halfWidth);
+      const visibleTop = Math.max(object.y, view.y - halfHeight);
+      const visibleRight = Math.min(object.x + object.w, view.x + halfWidth);
+      const visibleBottom = Math.min(object.y + object.h, view.y + halfHeight);
+      if (visibleRight < visibleLeft || visibleBottom < visibleTop) continue;
+      left = Math.min(left, visibleLeft);
+      top = Math.min(top, visibleTop);
+      right = Math.max(right, visibleRight);
+      bottom = Math.max(bottom, visibleBottom);
     }
+    const point = Number.isFinite(left) ? { x: (left + right) / 2, y: (top + bottom) / 2 } : getViewCenter();
     setMenu(false);
     setAddMenuAnchor(null);
     const bounds = anchor.getBoundingClientRect();
-    setBoardContext({ objectId: first.id, point: { x: (left + right) / 2, y: (top + bottom) / 2 },
+    setBoardContext({ objectId: first.id, point,
       clientX: bounds.left, clientY: bounds.bottom, anchor, selectedIds, scope: sync.draftScope, frameId: navigationFrame?.id });
   }
 
@@ -7400,9 +7448,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const selectionToolbar = selectionToolbarEnabled && (!boardContext || boardContext.anchor)
     && <SelectionFormatting object={formattingTarget} color={color} update={updateObject}
       rememberColor={setColor} focusCanvas={focusBoardSurface} noteActions={toolbarNoteActions}
-      menuAction={<button type="button" className="selection-formatting__menu" aria-label={selectionMenuLabel} title={selectionMenuLabel}
-        aria-haspopup="menu" aria-expanded={Boolean(boardContext?.anchor && selectionContextValid)}
-        onClick={event => openSelectionMenu(event.currentTarget)}><Icon name="more" size={18}/></button>}/>;
+      menuAction={<SelectionMenuButton label={selectionMenuLabel} expanded={Boolean(boardContext?.anchor && selectionContextValid)}
+        onActivate={openSelectionMenu}/>}/>;
 
   if (accessLost) return <main className="loading-page"><Mark large/><p role="alert">{renewingSession ? 'La connexion à ce tableau n’a pas pu reprendre.' : 'Vous n’avez plus accès à ce tableau.'}</p><button type="button" ref={lostAccessReturn} className="button button-primary" onClick={openLibrary}>Mes tableaux</button></main>;
 
@@ -7601,7 +7648,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           onChartRequest={presenting ? undefined : openTextFormat} onVideoRequest={presenting ? undefined : openVideo} onInteractionError={setNotice}
           onPresence={presenting ? ignorePresence : handlePresence} onViewCenter={rememberViewCenter} onManualNavigate={() => {
             resumeNavigation();
-            if (boardContext?.anchor) setBoardContext(null);
+            if (boardContext?.anchor) {
+              const focusWasInMenu = document.activeElement?.closest('.board-context-menu');
+              setBoardContext(null);
+              if (focusWasInMenu) focusBoardSurface();
+            }
           }} onZoomChange={displayZoom} cameraCommand={cameraCommand} navigationFrame={navigationFrame}
           onContextMenu={contextMenuEnabled ? openBoardContext : undefined}
           selectionToolbar={selectionToolbar}
