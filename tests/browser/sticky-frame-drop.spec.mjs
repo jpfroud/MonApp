@@ -256,3 +256,54 @@ test('cancelled motion restores the visible note and a partial inner drop joins 
   expect(sent).toHaveLength(1);
   expect(sent[0]).toMatchObject({ type: 'op', op: { objectId: note.id, patch: { x: moved.x, y: moved.y, frameParentId: outer.id } } });
 });
+
+test('undo of a frame drop remains available after another editor unlocks the note', async ({ page, browser, baseURL }) => {
+  const editorContext = await browser.newContext({ baseURL });
+  try {
+    const peer = await editorContext.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Anne Historique'), registerByApi(peer, 'Lou Verrouillage')]);
+    const frame = object('frame', 'Cadre de tri', 300, 80, 360, 270);
+    const note = object('sticky', 'Post-it à ranger', 72, 160, 112, 80);
+    const board = await importBoard(page, [note, frame]);
+    await grantByApi(page, board, email, 'editor');
+    const messages = [];
+    page.on('websocket', socket => {
+      if (new URL(socket.url()).pathname !== '/api/boards/' + board + '/live') return;
+      socket.on('framereceived', ({ payload }) => {
+        const message = JSON.parse(String(payload));
+        if (message.type === 'error') messages.push(message);
+      });
+    });
+
+    const canvas = await openBoard(page, board);
+    const initial = await scene(page, board);
+    const destination = { ...note, x: 395, y: 170 };
+    await drag(page, canvas, centre(note), centre(destination));
+    const attached = await expectPosition(page, board, note.id, destination.x, destination.y);
+    expect(attached.frameParentId).toBe(frame.id);
+
+    await peer.goto('/?board=' + board + '#object=' + note.id);
+    await expect(peer.locator('#connection-status')).toContainText('En direct');
+    const lock = peer.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true });
+    await expect(lock).not.toBeChecked();
+    await lock.click();
+    await expect.poll(async () => (await scene(peer, board)).objects.get(note.id).locked).toBe(true);
+    const locked = await scene(peer, board);
+    expect(locked.revision).toBe(initial.revision + 2);
+
+    const undo = page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true });
+    await undo.click();
+    await expect.poll(() => messages.map(message => message.code)).toContain('object_locked');
+    expect(await scene(peer, board)).toEqual(locked);
+    await expect(undo).toBeEnabled();
+
+    await expect(lock).toBeChecked();
+    await lock.click();
+    await expect.poll(async () => Boolean((await scene(peer, board)).objects.get(note.id).locked)).toBe(false);
+    await undo.click();
+    const restored = await expectPosition(peer, board, note.id, note.x, note.y);
+    expect(restored.frameParentId ?? null).toBeNull();
+    expect((await scene(peer, board)).revision).toBe(initial.revision + 4);
+    await expect(undo).toBeDisabled();
+  } finally { await editorContext.close(); }
+});
