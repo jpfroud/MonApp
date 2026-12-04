@@ -201,3 +201,57 @@ test('a reader receives the note chain live and Tab on its empty note only moves
     expect(await fixture.snapshot()).toEqual(complete);
   } finally { await readerContext.close(); }
 });
+
+test('losing edit rights while the first save is held ends the note sequence', async ({ page, browser, baseURL }) => {
+  const fixture = await openSticky(page);
+  const initial = await fixture.snapshot();
+  const editableContext = await browser.newContext({ baseURL });
+  try {
+    const editable = await editableContext.newPage();
+    const email = await registerByApi(editable, 'Lou Édition de recette');
+    await grantByApi(page, fixture.boardId, email, 'editor');
+    let heldSaves = 0;
+    let sentCreations = 0;
+    await editable.routeWebSocket(url => url.pathname === fixture.path + '/live', route => {
+      const server = route.connectToServer();
+      route.onMessage(wire => {
+        const { type, op, operations } = JSON.parse(String(wire));
+        if (type === 'op-rich-text' && op.objectId === fixture.note.id) {
+          heldSaves += 1;
+          return;
+        }
+        sentCreations += (operations ?? [op]).filter(operation => operation?.kind === 'create').length;
+        server.send(wire);
+      });
+    });
+    await editable.goto('/?board=' + fixture.boardId);
+    await expect(editable.locator('#connection-status')).toContainText('En direct');
+    const close = editable.getByRole('button', { name: 'Fermer le volet', exact: true });
+    if (await close.isVisible()) await close.click();
+    const canvas = editable.getByTestId('board-canvas');
+    const box = await canvas.boundingBox();
+    expect(box).toBeTruthy();
+    const position = {
+      x: Math.round(box.width / 2 + fixture.note.x + fixture.note.w / 2),
+      y: Math.round(box.height / 2 + fixture.note.y + fixture.note.h / 2),
+    };
+    await canvas.dblclick({ position });
+    const field = editor(editable);
+    await expect(field).toBeFocused();
+    await field.fill('Idée tenue avant le retrait du droit');
+    await field.press('Tab');
+    await expect.poll(() => heldSaves).toBe(1);
+    expect(await fixture.snapshot()).toEqual(initial);
+
+    await grantByApi(page, fixture.boardId, email, 'viewer');
+    await expect(editable.getByRole('banner').getByText('Lecture seule', { exact: true })).toBeVisible();
+    await expect(field).toHaveCount(0);
+    await expect(nextNote(editable)).toHaveCount(0);
+    await expect(editable.locator('#connection-status')).toContainText('En direct');
+    await canvas.dblclick({ position });
+    await expect(field).toHaveCount(0);
+    expect(heldSaves).toBe(1);
+    expect(sentCreations).toBe(0);
+    expect(await fixture.snapshot()).toEqual(initial);
+  } finally { await editableContext.close(); }
+});
