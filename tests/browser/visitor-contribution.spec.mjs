@@ -1393,3 +1393,197 @@ test('a guest styles a selection while private links and concurrent position sta
     await database.close();
   }
 });
+
+test('a guest creates and formats free text while a legacy tab keeps sticky permissions', async ({ browser }) => {
+  test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+  const [key, cert] = await Promise.all([readFile(join(certificates, 'server.key')), readFile(join(certificates, 'server.pem'))]);
+  const database = await temporaryDatabase();
+  const contexts = [];
+  const capability = 'X-MonApp-Visitor-Free-Text';
+  let downgrade = false;
+  let app;
+  const tls = createServer({ key, cert }, (request, response) => {
+    if (downgrade && request.method === 'GET' && request.url.startsWith(publicBoard)) {
+      delete request.headers[capability.toLowerCase()];
+      delete request.headersDistinct[capability.toLowerCase()];
+    }
+    app.server.emit('request', request, response);
+  });
+  try {
+    const listening = once(tls, 'listening');
+    tls.listen(0, '127.0.0.1');
+    await listening;
+    const origin = `https://127.0.0.1:${tls.address().port}`;
+    app = makeVisitorApp(origin, database.path);
+    tls.on('upgrade', (request, socket, head) => app.server.emit('upgrade', request, socket, head));
+    const options = { baseURL: origin, ignoreHTTPSErrors: true, reducedMotion: 'reduce', viewport: { width: 1100, height: 820 } };
+    for (let index = 0; index < 2; index++) contexts.push(await browser.newContext(options));
+    const [owner, guest] = await Promise.all(contexts.map(context => context.newPage()));
+    await registerByApi(owner, 'Lou Recette texte libre');
+    const { user } = await (await owner.request.get('/api/auth/me')).json();
+    const account = { 'X-MonApp-Account': user.id, Origin: origin };
+    const boardName = 'Un texte à partager';
+    const boardId = await createBoardByApi(owner, boardName);
+    const boardPath = `/api/boards/${boardId}`;
+    const startingView = await owner.request.put(`${boardPath}/start-view`, { headers: account, data: { x: 0, y: 0, zoom: 1 } });
+    expect(startingView.status()).toBe(200);
+    await observeGuest(owner);
+    await observeGuest(guest);
+    await owner.goto(`/?board=${boardId}`);
+    await expect(owner.locator('#connection-status')).toContainText('En direct');
+    const issued = await owner.request.post(`${boardPath}/visitor-link`, { headers: account, data: { role: 'contribute', durationHours: 1 } });
+    expect(issued.status()).toBe(201);
+    const { link, token } = await issued.json();
+    await guest.goto(`/visiteur#visiteur=${token}&contribution=1`);
+    await button(guest, 'Ouvrir pour contribuer').click();
+    await expect(guest.getByRole('heading', { name: boardName, exact: true })).toBeVisible();
+    await expect(guest.getByText('En direct', { exact: true })).toBeVisible();
+    expect(await (await guest.request.get('/api/auth/me')).json()).toEqual({ user: null });
+    const visit = { 'X-MonApp-Visit': link.id };
+    const actions = guest.getByRole('toolbar', { name: 'Outils de contribution', exact: true });
+    const textTool = button(actions, 'Texte');
+    await expect(textTool).toBeEnabled();
+    const surface = canvas(guest);
+    const field = guest.getByTestId('canvas-text-editor');
+    const composer = guest.getByRole('group', { name: 'Mise en forme du texte', exact: true });
+
+    async function scene(freeText = true) {
+      const read = await guest.request.get(publicBoard, { headers: { ...visit, ...(freeText ? { [capability]: '1' } : {}) } });
+      expect(read.status()).toBe(200);
+      return read.json();
+    }
+    async function finishWrite(pending) {
+      const response = await pending;
+      expect(response.status()).toBe(200);
+      const headers = await response.request().allHeaders();
+      expect(headers[capability.toLowerCase()]).toBe('1');
+      expect(headers['x-monapp-visit-scope']).toMatch(/^[a-f0-9]{64}$/u);
+      return { command: response.request().postDataJSON(), receipt: await response.json(), scope: headers['x-monapp-visit-scope'] };
+    }
+    async function place(position) {
+      const creation = writeResponse(guest, command => command.kind === 'create' && command.object.type === 'text');
+      await textTool.click();
+      await surface.click({ position });
+      await expect(field).toBeFocused();
+      return finishWrite(creation);
+    }
+    async function openText(point) {
+      await surface.dblclick({ position: point });
+      await expect(field).toBeFocused();
+    }
+    async function selectAll() {
+      await field.focus();
+      await field.evaluate(input => input.select());
+      await field.press('Shift');
+    }
+    async function historyAction(kind, targetOperationId) {
+      const control = button(actions, kind === 'undo' ? 'Annuler' : 'Rétablir');
+      const pending = writeResponse(guest, command => command.kind === kind && command.targetOperationId === targetOperationId);
+      await expect(control).toBeEnabled();
+      await control.click();
+      const result = await finishWrite(pending);
+      expect(result.command.objectType).toBe('text');
+      return result;
+    }
+
+    const position = { x: 275, y: 290 };
+    const created = await place(position);
+    const id = created.receipt.objectId;
+    expect(created.command.object).toEqual({ id, type: 'text', x: expect.any(Number), y: expect.any(Number), w: 260, h: 74, text: '' });
+    const text = 'Plan\nÉquipe';
+    const plainWrite = writeResponse(guest, command => command.kind === 'update' && command.objectId === id && command.patch?.text === text);
+    await field.fill(text);
+    await button(composer, 'Terminer').click();
+    const plain = await finishWrite(plainWrite);
+    expect(plain.command).toMatchObject({ objectType: 'text', expectedCreatedRevision: created.receipt.createdRevision });
+    await expect(field).toHaveCount(0);
+    await owner.bringToFront();
+    await expectPainted(owner, text);
+    await guest.bringToFront();
+    await expect.poll(() => guest.evaluate(() => document.visibilityState)).toBe('visible');
+
+    const point = { x: position.x + 33, y: position.y + 31 };
+    const drag = { x: 37, y: 26 };
+    const bounds = await surface.boundingBox();
+    expect(bounds).toBeTruthy();
+    const moveWrite = writeResponse(guest, command => command.kind === 'update' && command.objectId === id && Object.hasOwn(command.patch, 'x'));
+    await guest.mouse.move(bounds.x + point.x, bounds.y + point.y);
+    await guest.mouse.down();
+    await guest.mouse.move(bounds.x + point.x + drag.x, bounds.y + point.y + drag.y, { steps: 6 });
+    await guest.mouse.up();
+    const moved = await finishWrite(moveWrite);
+    expect(moved.command).toMatchObject({ objectType: 'text', expectedCreatedRevision: created.receipt.createdRevision });
+    expect(moved.command.patch.x).not.toBe(moved.command.expected.x);
+    const readMoved = await owner.request.get(boardPath, { headers: account });
+    expect((await readMoved.json()).objects.find(object => object.id === id)).toMatchObject(moved.command.patch);
+
+    const movedPoint = { x: point.x + drag.x, y: point.y + drag.y };
+    await openText(movedPoint);
+    await expect(field).toHaveValue(text);
+    await selectAll();
+    await composer.getByRole('combobox', { name: 'Police', exact: true }).selectOption('serif');
+    await selectAll();
+    await button(composer, 'Liste à puces').click();
+    const richWrite = writeResponse(guest, command => command.kind === 'rich-text' && command.objectId === id);
+    await button(composer, 'Terminer').click();
+    const styled = await finishWrite(richWrite);
+    const format = styled.command.textFormat;
+    expect(styled.command).toMatchObject({ objectType: 'text', expectedCreatedRevision: created.receipt.createdRevision, expectedText: text, text });
+    expect(format.label).toMatchObject({ basis: text, list: [{ start: 0, kind: 'bullet', depth: 1 }, { start: 5, kind: 'bullet', depth: 1 }] });
+    expect(JSON.stringify(format.label)).toContain('"family":"serif"');
+    await expect(field).toHaveCount(0);
+    await expectPainted(guest, '•');
+    const archive = await owner.request.get(`${boardPath}/native-archive`, { headers: { ...account, 'X-MonApp-Native-Archive-Version': '2' } });
+    expect((await archive.json()).textFormats).toContainEqual({ objectId: id, format });
+    const [modern, legacy] = await Promise.all([scene(), scene(false)]);
+    expect(modern.contribution.freeText).toMatchObject({ objects: [{ id, textEditable: true, richTextWritable: true }], history: { undo: true, redo: false } });
+    expect(modern.contribution.history.undo).toBe(styled.command.id);
+    expect(legacy.contribution).not.toHaveProperty('freeText');
+    expect(legacy.contribution.notes).toEqual(modern.contribution.notes);
+    expect(legacy.contribution.history.undo).toBeNull();
+    expect(legacy.version).not.toBe(modern.version);
+    const legacyAttempt = { id: randomUUID(), kind: 'undo', targetOperationId: styled.command.id };
+    for (const data of [legacyAttempt, { ...legacyAttempt, objectType: 'text' }]) {
+      const rejected = await guest.request.post(notesPath, { headers: { ...visit, Origin: origin, 'X-MonApp-Visit-Scope': styled.scope }, data });
+      expect(rejected.ok()).toBe(false);
+    }
+    expect((await scene()).revision).toBe(styled.receipt.revision);
+    await historyAction('undo', styled.command.id);
+    await historyAction('redo', styled.command.id);
+    await guest.reload();
+    await expect(textTool).toBeEnabled();
+    await expectPainted(guest, text);
+    await expectPainted(guest, '•');
+
+    const extra = await place({ x: 751, y: 247 });
+    await field.press('Escape');
+    await expect(field).toHaveCount(0);
+    await historyAction('undo', extra.command.id);
+    expect((await scene()).objects.some(object => object.id === extra.receipt.objectId)).toBe(false);
+    expect((await scene(false)).contribution.history.redo).toBeNull();
+    const restored = await historyAction('redo', extra.command.id);
+    expect(restored.receipt.createdRevision).toBeGreaterThan(extra.receipt.createdRevision);
+
+    const sticky = writeResponse(guest, command => command.kind === 'create' && command.object.type === 'sticky');
+    await surface.dblclick({ position: { x: 205, y: 575 } });
+    await finishWrite(sticky);
+    await field.press('Escape');
+    const latest = (await scene()).revision;
+    await openText(movedPoint);
+    const localDraft = 'Texte gardé dans le brouillon';
+    await field.fill(localDraft);
+    downgrade = true;
+    await guest.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(textTool).toHaveCount(0);
+    const copyableDraft = field.or(guest.getByRole('textbox', { name: 'Texte non enregistré', exact: true })).first();
+    await expect(copyableDraft).toHaveValue(localDraft);
+    await expect(copyableDraft).toHaveJSProperty('readOnly', true);
+    expect((await scene(false)).revision).toBe(latest);
+    await expect(button(actions, 'Post-it')).toBeEnabled();
+  } finally {
+    await Promise.all(contexts.map(context => context.close()));
+    tls.closeAllConnections();
+    await Promise.all([new Promise(resolve => tls.close(resolve)), app?.close()]);
+    await database.close();
+  }
+});
