@@ -245,7 +245,7 @@ export type BoardRichTextOperation = {
 };
 
 type BoardRichTextSnapshot = {
-  richText: { version: 1; labelTypes: ('sticky' | 'text')[]; lists?: boolean; links?: boolean };
+  richText: { version: 1; labelTypes: ('sticky' | 'text')[]; lists?: boolean; links?: boolean; createBatch?: boolean };
   textFormats: { objectId: string; format: BoardLabelTextFormat }[];
 };
 
@@ -315,7 +315,8 @@ export type BoardCallAction = OutgoingCallSignal
   | { type: 'call-screen'; callId: string; active: boolean }
   | ({ type: 'call-group-screen' } & GroupScreenRequest);
 
-type CommittedOperation = { op: BoardOperation; revision: number; userId: string; tableFields?: TableFieldState; tableRowLayout?: TableRowLayout };
+type CommittedOperation = { op: BoardOperation; revision: number; userId: string; tableFields?: TableFieldState; tableRowLayout?: TableRowLayout;
+  textFormat?: BoardLabelTextFormat | null };
 
 export type ServerMessage = BoardCallStatus | BoardCallEvent
   | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean } & Snapshot & Partial<BoardRichTextSnapshot>)
