@@ -664,11 +664,8 @@ async function observeNoteTypography(page, label) {
   await page.addInitScript(target => {
     window.canevifNoteTypography = null;
     const context = CanvasRenderingContext2D.prototype;
-    const { clearRect, fillText } = context;
-    context.clearRect = function (...args) {
-      if (this.canvas.dataset?.testid === 'board-canvas') window.canevifNoteTypography = null;
-      return Reflect.apply(clearRect, this, args);
-    };
+    const { fillText } = context;
+    // The canvas also clears regions that do not contain this label.
     context.fillText = function (text, ...args) {
       if (this.canvas.dataset?.testid === 'board-canvas' && text === target) {
         const font = this.font;
@@ -1307,6 +1304,7 @@ test('a guest styles a selection while private links and concurrent position sta
     await checkLinked(styled.revision + 1, formatIn(beforeArchive, linked), undefined);
     await stepHistory('redo', 'Rétablir', styled.revision + 2);
     await checkLinked(styled.revision + 2, storedFormat, publicFormat);
+    await expect(button(history, 'Annuler')).toBeEnabled();
 
     const plainRights = rightsIn(initial, plain);
     const listText = 'Ordre\nBilan';
