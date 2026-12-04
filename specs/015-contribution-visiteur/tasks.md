@@ -11,7 +11,7 @@
 
 ## I2 · Étendre les gestes et l’historique
 
-- [ ] T007 [US2] Raccorder l’attribution d’historique visiteur et l’annulation par auteur pour les commandes prises en charge. Qualifier les cas de persistance et de révision partagée. A03, A04.
+- [x] T007 [US2] Raccorder l’attribution d’historique visiteur et l’annulation par auteur pour les commandes prises en charge. Les trois moteurs, la portée privée, les conflits, les dépendances, le redémarrage, la sauvegarde et le retour sur le binaire précédent passent. A03, A04. [Recette HTTPS](../../tests/browser/visitor-contribution.spec.mjs) · [Recette produit](../../tests/product/visitor-live.test.mjs) · [Retour de version](../../.local/015-t007-retour-sauvegarde.log)
 - [ ] T008 [US2] Étendre l’édition à chaque famille d’objets que la politique autorise, avec commandes et projections propres. Éprouver les conflits, les objets liés, les formats riches, les commentaires et les contributions d’atelier selon leurs droits. A02–A05.
 
 ## I3 et I4 · Organisation et qualification
