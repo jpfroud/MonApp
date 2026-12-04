@@ -1,0 +1,377 @@
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:https';
+import { join } from 'node:path';
+import { expect, test } from '@playwright/test';
+import { WebSocket } from 'ws';
+import { createMonAppServer } from '../../server/index.mjs';
+import { temporaryDatabase } from '../product/support.mjs';
+import { registerByApi } from './support.mjs';
+
+const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
+const commandsPath = '/api/visitors/notes';
+const removalHeader = 'X-MonApp-Visitor-Note-Removal';
+const deleteLabel = 'Supprimer le post-it';
+const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+const canvas = page => page.getByTestId('board-canvas');
+const actions = page => page.getByRole('toolbar', { name: 'Outils de contribution', exact: true });
+
+test.use({ trace: 'off', screenshot: 'off' });
+
+function visitorApp(origin, dbPath) {
+  const options = { MONAPP_PUBLIC_ORIGIN: origin, MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1',
+    MONAPP_TRUSTED_PROXY_IPS: undefined, MONAPP_OIDC_ISSUER: undefined, MONAPP_OIDC_CLIENT_ID: undefined, MONAPP_OIDC_CLIENT_SECRET: undefined };
+  const previous = Object.fromEntries(Object.keys(options).map(name => [name, process.env[name]]));
+  function apply(settings) {
+    for (const [key, value] of Object.entries(settings)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+  try { apply(options); return createMonAppServer({ dbPath, secureCookies: true, authRateLimit: false }); }
+  finally { apply(previous); }
+}
+
+function note(text, x, y, fields = {}) {
+  return { id: randomUUID(), type: 'sticky', text, x, y, w: 184, h: 114, ...fields };
+}
+
+async function fixture(browser, cleanup) {
+  const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
+  const database = await temporaryDatabase();
+  const contexts = [];
+  const memberSockets = [];
+  let app;
+  const tls = createServer({ key, cert }, (request, response) => app.server.emit('request', request, response));
+  cleanup.push(async () => {
+    for (const socket of memberSockets) socket.terminate();
+    await Promise.all(contexts.map(context => context.close()));
+    tls.closeAllConnections();
+    await Promise.all([new Promise(resolve => tls.close(resolve)), app?.close()]);
+    await database.close();
+  });
+  tls.listen(0, '127.0.0.1');
+  await once(tls, 'listening');
+  const origin = `https://127.0.0.1:${tls.address().port}`;
+  app = visitorApp(origin, database.path);
+  tls.on('upgrade', (request, socket, head) => app.server.emit('upgrade', request, socket, head));
+
+  async function createPage() {
+    const context = await browser.newContext({ baseURL: origin, viewport: { width: 1100, height: 820 },
+      ignoreHTTPSErrors: true, deviceScaleFactor: 1, reducedMotion: 'reduce', serviceWorkers: 'block' });
+    contexts.push(context);
+    await context.addInitScript(() => {
+      window.visitorRemovalDraws = [];
+      const prototype = CanvasRenderingContext2D.prototype;
+      const { clearRect, fillText } = prototype;
+      prototype.clearRect = function (...args) {
+        if (this.canvas.dataset?.testid === 'board-canvas') window.visitorRemovalDraws = [];
+        return Reflect.apply(clearRect, this, args);
+      };
+      prototype.fillText = function (text, ...args) {
+        if (this.canvas.dataset?.testid === 'board-canvas') window.visitorRemovalDraws.push(text);
+        return Reflect.apply(fillText, this, [text, ...args]);
+      };
+    });
+    return context.newPage();
+  }
+
+  const owner = await createPage();
+  await registerByApi(owner, 'Lou Recette retrait');
+  const { user } = await (await owner.request.get('/api/auth/me')).json();
+  const headers = { 'X-MonApp-Account': user.id, Origin: origin };
+  const first = note('Choix confirmé', -295, -160, { color: '#bde9e1', fontWeight: 'bold', textAlign: 'center' });
+  const second = note('Travail de cuisine', 65, -160);
+  const protectedNote = note('Rappel verrouillé', -295, 15, { locked: true });
+  const intact = note('Repère permanent', 65, 15);
+  const name = 'Atelier de retrait invité';
+  const imported = await owner.request.post('/api/boards/import', { headers, data: { name, objects: [first, second, protectedNote, intact] } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  const path = `/api/boards/${board.id}`;
+  expect((await owner.request.put(path + '/start-view', { headers, data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+  await owner.goto(`/?board=${board.id}`);
+  await expect(owner.locator('#connection-status')).toContainText('En direct');
+
+  async function issue(role) {
+    const response = await owner.request.post(path + '/visitor-link', { headers,
+      data: { role, durationHours: 1, ...(role === 'contribute' && { noteComments: true }) } });
+    expect(response.status()).toBe(201);
+    return response.json();
+  }
+
+  async function guest(grant, role = 'contribute') {
+    const page = await createPage();
+    const writes = [];
+    const outgoing = [];
+    const incoming = [];
+    page.on('request', request => {
+      if (new URL(request.url()).pathname === commandsPath && request.method() === 'POST') writes.push(request.postDataJSON());
+    });
+    page.on('websocket', socket => {
+      if (new URL(socket.url()).pathname !== '/api/visitors/live') return;
+      socket.on('framesent', ({ payload }) => outgoing.push(JSON.parse(payload.toString())));
+      socket.on('framereceived', ({ payload }) => incoming.push(JSON.parse(payload.toString())));
+    });
+    await page.goto(`/visiteur#visiteur=${grant.token}${role === 'contribute' ? '&contribution=1' : ''}`);
+    await page.bringToFront();
+    await button(page, role === 'contribute' ? 'Ouvrir pour contribuer' : 'Ouvrir en lecture seule').click();
+    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+    await expect(canvas(page)).toBeVisible();
+    expect(await (await page.request.get('/api/auth/me')).json()).toEqual({ user: null });
+    if (role === 'contribute') {
+      await expect(button(actions(page), 'Sélection')).toBeEnabled();
+      await expect.poll(() => outgoing.some(frame => frame.type === 'projection-base')).toBe(true);
+    }
+    return { page, writes, incoming };
+  }
+
+  async function boardSnapshot() {
+    const response = await owner.request.get(path, { headers });
+    expect(response.status()).toBe(200);
+    return response.json();
+  }
+
+  async function visitorSnapshot(page, grant, negotiated = true) {
+    const response = await page.request.get('/api/visitors/board', { headers: {
+      'X-MonApp-Visit': grant.link.id, ...(negotiated && { [removalHeader]: '1' }),
+    } });
+    expect(response.status()).toBe(200);
+    return response.json();
+  }
+
+  async function memberEdit(op) {
+    const cookies = (await owner.context().cookies(origin)).map(item => item.name + '=' + item.value).join('; ');
+    const socket = new WebSocket(origin.replace(/^https/u, 'wss') + path + '/live?account=' + encodeURIComponent(user.id),
+      { origin, headers: { Cookie: cookies }, rejectUnauthorized: false });
+    memberSockets.push(socket);
+    const frames = [];
+    socket.on('message', raw => {
+      const frame = JSON.parse(raw.toString());
+      frames.push(...(frame.type === 'ops' ? frame.operations.map(entry => ({ type: 'op', ...entry })) : [frame]));
+    });
+    socket.on('error', () => {});
+    await once(socket, 'open', { signal: AbortSignal.timeout(8_000) });
+    await expect.poll(() => frames.some(frame => frame.type === 'snapshot')).toBe(true);
+    const { draftScope } = frames.find(frame => frame.type === 'snapshot');
+    const id = randomUUID();
+    socket.send(JSON.stringify({ type: 'op', draftScope, op: { id, ...op } }));
+    await expect.poll(() => frames.some(frame => frame.type === 'op' && frame.op?.id === id)).toBe(true);
+    return frames.find(frame => frame.type === 'op' && frame.op?.id === id).revision;
+  }
+
+  return { owner, headers, path, first, second, protectedNote, intact, issue, guest, boardSnapshot, visitorSnapshot, memberEdit };
+}
+
+async function pointOn(page, note) {
+  const bounds = await canvas(page).boundingBox();
+  expect(bounds).toBeTruthy();
+  return { x: bounds.width / 2 + note.x + note.w / 2, y: bounds.height / 2 + note.y + note.h / 2 };
+}
+
+async function select(page, note, modifiers = []) {
+  await canvas(page).click({ position: await pointOn(page, note), modifiers });
+}
+
+async function openMenu(page, note) {
+  await canvas(page).click({ button: 'right', position: await pointOn(page, note) });
+  const menu = page.getByRole('menu');
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+async function painted(page, intact, note, present = true) {
+  await page.bringToFront();
+  const normalize = value => value.replace(/\s/gu, '');
+  await expect.poll(async () => {
+    const text = normalize(await page.evaluate(() => (window.visitorRemovalDraws ?? []).join('')));
+    return text.includes(normalize(intact.text)) && text.includes(normalize(note.text)) === present;
+  }, { timeout: 12_000 }).toBe(true);
+}
+
+function commandResponse(page, accepts) {
+  return page.waitForResponse(response => {
+    const request = response.request();
+    return new URL(response.url()).pathname === commandsPath && request.method() === 'POST' && accepts(request.postDataJSON());
+  });
+}
+
+async function expectRemoval(response, target, generation, observedRevision) {
+  expect(response.status()).toBe(200);
+  expect(await response.request().headerValue(removalHeader)).toBe('1');
+  const command = response.request().postDataJSON();
+  expect(command).toEqual({ id: expect.any(String), kind: 'delete', objectId: target.id,
+    expectedCreatedRevision: generation, observedRevision });
+  const saved = await response.json();
+  expect(saved).toMatchObject({ operationId: command.id, objectId: target.id, createdRevision: generation, duplicate: false });
+  return saved;
+}
+
+async function changeHistory(page, kind, targetOperationId) {
+  const response = commandResponse(page, command => command.kind === kind);
+  await button(actions(page), kind === 'undo' ? 'Annuler' : 'Rétablir').click();
+  const confirmed = await response;
+  expect(confirmed.status()).toBe(200);
+  expect(await confirmed.request().headerValue(removalHeader)).toBe('1');
+  expect(confirmed.request().postDataJSON()).toEqual({ id: expect.any(String), kind, targetOperationId, removeNote: true });
+  return confirmed.json();
+}
+
+test('a guest removes and restores a painted sticky, and a member can recover it after revocation', async ({ browser }) => {
+  test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+  test.setTimeout(75_000);
+  const cleanup = [];
+  try {
+    const f = await fixture(browser, cleanup);
+    const grant = await f.issue('contribute');
+    const { page: writer, writes, incoming } = await f.guest(grant);
+    const { page: witness } = await f.guest(grant);
+    const initial = await f.visitorSnapshot(writer, grant);
+    const generation = initial.contribution.notes.find(entry => entry.id === f.first.id).createdRevision;
+    expect(initial.contribution.notes.find(entry => entry.id === f.first.id)).toMatchObject({ removable: true });
+    expect(initial.contribution.noteRemoval.history).toEqual({ undo: false, redo: false });
+    const legacy = await f.visitorSnapshot(writer, grant, false);
+    expect(legacy.contribution.noteRemoval).toBeUndefined();
+    expect(legacy.contribution.notes.find(entry => entry.id === f.first.id).removable).toBeUndefined();
+    for (const page of [f.owner, witness, writer]) await painted(page, f.intact, f.first);
+
+    await canvas(writer).dblclick({ position: await pointOn(writer, f.first) });
+    const field = writer.getByTestId('canvas-text-editor');
+    await expect(field).toBeFocused();
+    await field.fill(f.first.text + 'x');
+    await field.press('End');
+    await field.press('Backspace');
+    await expect(field).toHaveValue(f.first.text);
+    await field.press('Delete');
+    await expect(field).toHaveValue(f.first.text);
+    await field.press('Escape');
+    expect(writes.filter(command => command.kind === 'delete')).toEqual([]);
+    expect((await f.boardSnapshot()).revision).toBe(initial.revision);
+
+    const menu = await openMenu(writer, f.first);
+    await expect(menu.getByRole('menuitem', { name: 'Commenter la note', exact: true })).toBeVisible();
+    const deletion = commandResponse(writer, command => command.kind === 'delete');
+    await menu.getByRole('menuitem', { name: deleteLabel, exact: true }).click();
+    const removed = await expectRemoval(await deletion, f.first, generation, initial.revision);
+    await expect(canvas(writer)).toBeFocused();
+    for (const page of [writer, witness, f.owner]) await painted(page, f.intact, f.first, false);
+
+    await writer.bringToFront();
+    const restored = await changeHistory(writer, 'undo', removed.operationId);
+    expect(restored.createdRevision).toBe(restored.revision);
+    expect(restored.createdRevision).not.toBe(generation);
+    for (const page of [writer, witness, f.owner]) await painted(page, f.intact, f.first);
+    expect((await f.boardSnapshot()).objects.find(object => object.id === f.first.id)).toMatchObject(f.first);
+
+    await writer.bringToFront();
+    const removedAgain = await changeHistory(writer, 'redo', removed.operationId);
+    await painted(witness, f.intact, f.first, false);
+    const unknownHistory = await f.visitorSnapshot(writer, grant, false);
+    expect(unknownHistory.contribution.history.undo).toBeNull();
+    expect(unknownHistory.contribution.noteRemoval).toBeUndefined();
+
+    expect((await f.owner.request.delete(f.path + '/visitor-link/' + grant.link.id, { headers: f.headers })).status()).toBe(200);
+    await expect.poll(() => incoming.some(frame => frame.type === 'ended')).toBe(true);
+    const closed = await writer.request.get('/api/visitors/board', { headers: { 'X-MonApp-Visit': grant.link.id } });
+    expect(closed.status()).toBe(401);
+    const viewerGrant = await f.issue('read');
+    const { page: reader, writes: readerWrites } = await f.guest(viewerGrant, 'read');
+    await expect(reader.getByText('Lecture seule', { exact: true })).toBeVisible();
+    await painted(reader, f.intact, f.first, false);
+    await select(reader, f.intact);
+    await expect(button(reader, deleteLabel)).toHaveCount(0);
+    await canvas(reader).press('Delete');
+    expect(readerWrites).toEqual([]);
+    await painted(reader, f.intact, f.intact);
+
+    const recovery = await f.owner.request.get(f.path + '/history?kind=deleted', { headers: f.headers });
+    expect(recovery.status()).toBe(200);
+    const { history } = await recovery.json();
+    expect(history).toEqual(expect.arrayContaining([expect.objectContaining({ objectId: f.first.id,
+      revision: removedAgain.revision, kind: 'delete', restorable: true })]));
+    const ownerSnapshot = await f.boardSnapshot();
+    const reclaimed = await f.owner.request.post(f.path + '/history/' + removedAgain.revision, {
+      headers: f.headers, data: { operationId: randomUUID(), draftScope: ownerSnapshot.draftScope },
+    });
+    expect(reclaimed.status()).toBe(200);
+    await painted(f.owner, f.intact, f.first);
+    await painted(reader, f.intact, f.first);
+    expect((await f.boardSnapshot()).objects.find(object => object.id === f.first.id)).toMatchObject(f.first);
+  } finally { await Promise.all(cleanup.map(fn => fn())); }
+});
+
+test('keyboard removal respects selection, protected notes and a concurrent edit', async ({ browser }) => {
+  test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+  test.setTimeout(75_000);
+  const cleanup = [];
+  try {
+    const f = await fixture(browser, cleanup);
+    const grant = await f.issue('contribute');
+    const { page: writer, writes } = await f.guest(grant);
+    const initial = await f.visitorSnapshot(writer, grant);
+    expect(initial.contribution.notes.find(entry => entry.id === f.protectedNote.id)?.removable).not.toBe(true);
+    await select(writer, f.protectedNote);
+    await canvas(writer).press('Delete');
+    await select(writer, f.first);
+    await select(writer, f.second, ['Shift']);
+    await expect(button(writer, deleteLabel)).toHaveCount(0);
+    await canvas(writer).press('Backspace');
+    expect(writes).toEqual([]);
+    expect((await f.boardSnapshot()).revision).toBe(initial.revision);
+
+    await select(writer, f.second);
+    await expect(button(writer, deleteLabel)).toBeVisible();
+    await canvas(writer).press('Shift+F10');
+    const menu = writer.getByRole('menu');
+    await expect(menu.getByRole('menuitem', { name: deleteLabel, exact: true })).toBeVisible();
+    await writer.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(canvas(writer)).toBeFocused();
+    const secondGeneration = initial.contribution.notes.find(entry => entry.id === f.second.id).createdRevision;
+    const keyboardDeletion = commandResponse(writer, command => command.kind === 'delete');
+    await canvas(writer).press('Delete');
+    const removed = await expectRemoval(await keyboardDeletion, f.second, secondGeneration, initial.revision);
+    await painted(writer, f.intact, f.second, false);
+    const restored = await changeHistory(writer, 'undo', removed.operationId);
+    await painted(writer, f.intact, f.second);
+    await select(writer, f.second);
+    const backspace = commandResponse(writer, command => command.kind === 'delete');
+    await canvas(writer).press('Backspace');
+    await expectRemoval(await backspace, f.second, restored.createdRevision, restored.revision);
+    await painted(writer, f.intact, f.second, false);
+
+    let intercepted;
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const route = '**/api/visitors/notes';
+    await writer.route(route, async request => {
+      const body = request.request().postDataJSON();
+      if (body?.kind === 'delete' && body.objectId === f.first.id) {
+        intercepted = body;
+        await gate;
+      }
+      await request.continue();
+    });
+    try {
+      await select(writer, f.first);
+      const response = commandResponse(writer, command => command.kind === 'delete' && command.objectId === f.first.id);
+      await button(writer, deleteLabel).click();
+      await expect.poll(() => intercepted).toMatchObject({
+        kind: 'delete', objectId: f.first.id, expectedCreatedRevision: initial.contribution.notes.find(entry => entry.id === f.first.id).createdRevision,
+      });
+      const text = 'Corrigé par le membre';
+      const committed = await f.memberEdit({ kind: 'update', objectId: f.first.id, patch: { text } });
+      expect(committed).toBeGreaterThan(intercepted.observedRevision);
+      release();
+      expect((await response).status()).toBe(409);
+      const final = await f.boardSnapshot();
+      expect(final.revision).toBe(committed);
+      expect(final.objects.find(object => object.id === f.first.id)?.text).toBe(text);
+      await painted(writer, f.intact, { ...f.first, text });
+    } finally {
+      release();
+      await writer.unroute(route);
+    }
+  } finally { await Promise.all(cleanup.map(fn => fn())); }
+});
