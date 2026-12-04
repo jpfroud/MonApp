@@ -1,0 +1,161 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { grantByApi, registerByApi } from './support.mjs';
+
+const viewport = { width: 1440, height: 900 };
+const startView = { x: 360, y: 240, zoom: 1 };
+const button = (page, name) => page.getByRole('button', { name, exact: true });
+const object = (type, text, x, y, w, h, fields = {}) => ({ id: randomUUID(), type, text, x, y, w, h, ...fields });
+const centre = ({ x, y, w, h }) => ({ x: x + w / 2, y: y + h / 2 });
+
+test.use({ viewport, reducedMotion: 'reduce' });
+
+async function openBoard(page, boardId, objectId) {
+  let publishedView;
+  const observeView = socket => {
+    if (new URL(socket.url()).pathname !== `/api/boards/${boardId}/live`) return;
+    socket.on('framesent', ({ payload }) => {
+      const { type, view } = JSON.parse(String(payload));
+      if (type === 'view') publishedView = view;
+    });
+  };
+  page.on('websocket', observeView);
+  try {
+    const sameBoard = objectId && new URL(page.url()).searchParams.get('board') === boardId;
+    await page.goto(`/?board=${boardId}${objectId ? '#object=' + objectId : ''}`);
+    if (sameBoard) await page.reload();
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    if (!objectId) await expect.poll(() => publishedView).toEqual(startView);
+  } finally { page.off('websocket', observeView); }
+  return page.getByTestId('board-canvas');
+}
+
+async function fixture(page, reader, objects) {
+  const [, readerEmail] = await Promise.all([registerByApi(page, 'Anne Grille'), registerByApi(reader, 'Camille Lecture')]);
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Disposition de recette', objects } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  const path = `/api/boards/${board.id}`;
+  expect((await page.request.put(path + '/start-view', { data: startView })).status()).toBe(200);
+  await grantByApi(page, board.id, readerEmail, 'viewer');
+  const [canvas] = await Promise.all([openBoard(page, board.id), openBoard(reader, board.id)]);
+  return { id: board.id, path, canvas };
+}
+
+async function scene(page, board) {
+  const response = await page.request.get(board.path);
+  expect(response.status()).toBe(200);
+  const snapshot = await response.json();
+  return { ...snapshot, objects: new Map(snapshot.objects.map(entry => [entry.id, entry])) };
+}
+
+async function drag(page, canvas, from, to) {
+  const box = await canvas.boundingBox();
+  expect(box).toBeTruthy();
+  const screen = ({ x, y }) => ({ x: box.x + box.width / 2 + x - startView.x, y: box.y + box.height / 2 + y - startView.y });
+  const start = screen(from);
+  const end = screen(to);
+  expect(await canvas.evaluate((surface, point) => document.elementFromPoint(point.x, point.y) === surface, start)).toBe(true);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  try { await page.mouse.move(end.x, end.y, { steps: 6 }); }
+  finally { await page.mouse.up(); }
+}
+
+const width = page => page.getByRole('spinbutton', { name: 'Largeur', exact: true });
+const height = page => page.getByRole('spinbutton', { name: 'Hauteur', exact: true });
+
+async function gridState(reader, board, grid, notes, width) {
+  const columns = Math.floor((width - 40 + 24) / (164 + 24));
+  const rows = Math.ceil(notes.length / columns);
+  const expected = notes.map((note, index) => ({ id: note.id, type: 'sticky', frameParentId: grid.id,
+    x: grid.x + 20 + index % columns * (note.w + 24),
+    y: grid.y + 20 + Math.floor(index / columns) * (note.h + 24), w: note.w, h: note.h }));
+  await expect.poll(async () => {
+    const { objects } = await scene(reader, board);
+    return { frame: objects.get(grid.id), notes: notes.map(note => objects.get(note.id)) };
+  }).toMatchObject({ frame: { id: grid.id, x: grid.x, y: grid.y, w: width, h: Math.max(80, 40 + rows * 60 + (rows - 1) * 24),
+    gridArea: { version: 1, noteIds: notes.map(note => note.id) } }, notes: expected });
+  return scene(reader, board);
+}
+
+test('a member creates a blank grid, drops and reorders notes, compacts on exit and restores with one undo', async ({ page, browser, baseURL }) => {
+  const readerContext = await browser.newContext({ baseURL, viewport, reducedMotion: 'reduce' });
+  try {
+    const reader = await readerContext.newPage();
+    const notes = [
+      object('sticky', 'Idée A', -125, 102, 164, 60),
+      object('sticky', 'Idée B', -125, 240, 164, 60),
+      object('sticky', 'Idée C', -125, 379, 164, 60),
+    ];
+    const freeform = object('frame', 'Cadre libre', 670, 320, 175, 140);
+    const freeNote = object('sticky', 'Idée sans grille', 630, 67, 110, 53);
+    const board = await fixture(page, reader, [...notes, freeNote, freeform]);
+    const before = await scene(reader, board);
+    expect(before.board.role).toBe('viewer');
+
+    await button(page, 'Ajouter').click();
+    const createGrid = button(page, 'Zone en grille');
+    await expect(createGrid, 'Le menu Ajouter doit offrir la création d’une zone en grille').toBeVisible();
+    await createGrid.click();
+    const readGrid = async () => [...(await scene(reader, board)).objects.values()].find(item => item.gridArea?.version === 1);
+    await expect.poll(readGrid).toMatchObject({ type: 'frame', text: 'Zone en grille', w: 420, h: 80,
+      gridArea: { version: 1, noteIds: [] } });
+    const grid = await readGrid();
+    expect(before.objects.has(grid.id)).toBe(false);
+
+    await openBoard(reader, board.id, grid.id);
+    await expect(width(reader)).toHaveValue('420');
+    await expect(width(reader)).toBeDisabled();
+    await expect(height(reader)).toHaveValue('80');
+    for (const [index, note] of notes.entries()) {
+      await drag(page, board.canvas, centre(note), { x: grid.x + [120, 310, 330][index], y: grid.y + 48 });
+      await gridState(reader, board, grid, notes.slice(0, index + 1), 420);
+    }
+    await expect(height(reader)).toHaveValue('184');
+
+    const ordered = await scene(reader, board);
+    await drag(page, board.canvas, centre(ordered.objects.get(notes[2].id)), { x: grid.x + 38, y: grid.y + 42 });
+    const reorderedNotes = [notes[2], notes[0], notes[1]];
+    const reordered = await gridState(reader, board, grid, reorderedNotes, 420);
+
+    const outside = { x: 63, y: 435 };
+    await drag(page, board.canvas, centre(reordered.objects.get(notes[2].id)), outside);
+    const compact = await gridState(reader, board, grid, notes.slice(0, 2), 420);
+    const removed = compact.objects.get(notes[2].id);
+    expect(removed.frameParentId ?? null).toBeNull();
+    expect(Math.abs(centre(removed).x - outside.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(centre(removed).y - outside.y)).toBeLessThanOrEqual(1);
+    await expect(height(reader)).toHaveValue('100');
+
+    const undo = button(page, 'Annuler (Ctrl+Z)');
+    await expect(undo).toBeEnabled();
+    await undo.click();
+    const restored = await gridState(reader, board, grid, reorderedNotes, 420);
+    for (const item of [grid, ...notes]) expect(restored.objects.get(item.id)).toEqual(reordered.objects.get(item.id));
+    await reader.reload();
+    await expect(reader.locator('#connection-status')).toContainText('En direct');
+    await expect(height(reader)).toHaveValue('184');
+    await gridState(reader, board, grid, reorderedNotes, 420);
+
+    const freeDestination = { x: freeform.x + 90, y: freeform.y + 73 };
+    await drag(page, board.canvas, centre(freeNote), freeDestination);
+    await expect.poll(async () => {
+      const { objects } = await scene(reader, board);
+      const item = objects.get(freeNote.id);
+      const position = centre(item);
+      return { parent: item.frameParentId, atDrop: Math.abs(position.x - freeDestination.x) <= 1
+        && Math.abs(position.y - freeDestination.y) <= 1, frame: objects.get(freeform.id) };
+    }).toEqual({ parent: freeform.id, atDrop: true, frame: before.objects.get(freeform.id) });
+
+    await openBoard(page, board.id, grid.id);
+    await expect(width(page)).toBeEditable();
+    await expect(height(page)).not.toBeEditable();
+    await width(page).fill('300');
+    await width(page).press('Tab');
+    await gridState(reader, board, grid, reorderedNotes, 300);
+    await expect(width(reader)).toHaveValue('300');
+    await expect(height(reader)).toHaveValue('268');
+    await expect(width(reader)).toBeDisabled();
+  } finally { await readerContext.close(); }
+});
