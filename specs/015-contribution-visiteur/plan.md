@@ -33,6 +33,12 @@ Au raccord de la première écriture, extraire l’insertion au journal membre d
 
 Le canal temps réel visiteur ne transmet que la scène projetée et ses changements visibles, avec relecture de l’instantané si la révision ou la projection n’est plus continue. Aucune réutilisation de trame adhésion, commentaire, historique, document privé ou activité interne. Un flux d’invalidation borné et un instantané conditionnel peuvent amorcer la projection, puis les deltas évitent une scène entière à chaque mouvement. La recette mesure la convergence et la fluidité avant validation.
 
+## Convergence des ateliers mixtes
+
+Le pilote à 80 membres et 40 invités acquitte les 1 200 écritures, puis atteint la limite de lecture des invités avant convergence. Le flux de changements négocié doit maintenir la lecture initiale autorisée et utiliser le canal déjà ouvert pour transmettre les révisions suivantes. Le serveur compare le repère du client à sa visite et vérifie l’accès avec la décision courante avant chaque lot. Les objets et formats transmis passent par le filtrage de l’instantané, avec permissions et historique prévus pour la visite. La scène reconstruite doit respecter le plafond cumulé du tableau, y compris les styles enrichis. Une révocation arrête le flux et invalide tout repère de reprise. [Mesure du palier 120](../../.local/015-t011-atelier-mixte-9834ba2-target-transport-frais.json)
+
+Le canal garde un lot borné et un ordre de révision vérifiable. Une discontinuité, une projection modifiée ou un client en retard déclenche un nouvel instantané avec temporisation bornée. Un client historique conserve son comportement. Mesurer séparément la publication du membre, l’acquittement de l’invité et l’application réelle du changement distant. Rejouer les paliers 32 et 120 avec les mêmes plafonds, puis vérifier l’édition dans les navigateurs et la reprise sur l’installation partagée.
+
 ## Gestes sur un post-it partagé
 
 La palette du post-it sélectionné se place au-dessus de la note et reprend les mêmes nuances côté membre et invité. La prévisualisation suit la file locale. La confirmation, l’annulation et le rétablissement suivent la révision du tableau. Les deux champs possibles du fond et le texte enrichi conservent leurs propres invariants. [Personnalisation des post-it dans Mural](https://support.mural.co/s/article/Customize-sticky-notes)
