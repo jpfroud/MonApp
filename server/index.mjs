@@ -719,7 +719,7 @@ export function createMonAppServer({
         if (commit) {
           const { boardId, ...applied } = commit;
           visitorLive.invalidate();
-          live.publishContributionOperations(boardId, [applied]);
+          live.publishVisitorNoteOperation(boardId, applied);
         }
         return json(response, 200, receipt);
       }

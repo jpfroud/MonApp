@@ -363,10 +363,10 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         const { id, name, revision, link_id: linkId, expires_at: expiry } = session;
         const background = readBackground(id);
         const startView = readStartView(id);
-        const writable = session.contribution ? !privateRound(id) : undefined;
-        const history = session.contribution ? noteHistory.state(id, readAuthor.get(sessionHash)?.author_id ?? null) : undefined;
+        const contribution = session.contribution ? { writable: !privateRound(id), noteColor: true,
+          history: noteHistory.state(id, readAuthor.get(sessionHash)?.author_id ?? null) } : null;
         const version = hash('snapshot', JSON.stringify([linkId, id, name, revision, background, startView,
-          ...(session.contribution ? [writable, contributionScope(sessionHash), history] : [])]));
+          ...(contribution ? [contributionScope(sessionHash), contribution] : [])]));
         const expiresAt = isoDate(expiry);
         const visit = { linkId, version, expiresAt, ...contributionRole(session) };
         if (version === cachedVersion) return { unchanged: true, ...visit };
@@ -388,7 +388,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
           }
         }
         return { ...visit, board: { id, name, background }, startView, revision, objects,
-          ...(session.contribution && { contribution: { writable, notes, history } }) };
+          ...(contribution && { contribution: { ...contribution, notes } }) };
       }, 'DEFERRED');
     },
     liveStates(connections) {

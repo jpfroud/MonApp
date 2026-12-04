@@ -317,11 +317,62 @@ test('a guest edits a live board over HTTPS without an account and immediately l
     await button(views, 'Propriétés').click();
     await expectMemberPosition(relocated);
 
+    await guest.bringToFront();
+    await guestCanvas.click({ position: { x: bounds.width / 2 + relocated.x + relocated.w / 2,
+      y: bounds.height / 2 + relocated.y + relocated.h / 2 } });
+    const palette = guest.getByRole('group', { name: 'Couleur du post-it', exact: true });
+    const mintButton = button(palette, 'Appliquer la couleur Menthe');
+    await expect(mintButton).toBeEnabled();
+    const mint = '#bde9e1';
+    const initialFill = relocated.fill ?? relocated.color ?? '#fff1a5';
+    function noteFill() {
+      return guestCanvas.evaluate((element, object) => {
+        const { width, height } = element.getBoundingClientRect();
+        // The known start view is 1× at the origin. Read inside the rounded corner, away from the label and selection outline.
+        const x = Math.floor((width / 2 + object.x + 14) * element.width / width);
+        const y = Math.floor((height / 2 + object.y + 14) * element.height / height);
+        const [r, g, b, a] = element.getContext('2d').getImageData(x, y, 1, 1).data;
+        return a === 255 ? '#' + [r, g, b].map(channel => channel.toString(16).padStart(2, '0')).join('') : null;
+      }, relocated);
+    }
+    await expect.poll(noteFill).toBe(initialFill);
+    const colorResponse = writeResponse(guest, command => command.kind === 'update' && command.patch?.color === mint);
+    await mintButton.press('Enter');
+    const colored = await colorResponse;
+    expect(colored.status()).toBe(200);
+    const colorCommand = colored.request().postDataJSON();
+    expect(colorCommand).toMatchObject({ objectId, expectedCreatedRevision: createdRevision,
+      expected: { color: relocated.color ?? null, fill: null }, patch: { color: mint } });
+    const coloredRevision = redoneRevision + 1;
+    expect(await colored.json()).toEqual({ operationId: colorCommand.id, objectId, createdRevision, revision: coloredRevision, duplicate: false });
+    const coloredNote = { ...relocated, color: mint };
+    await expect.poll(memberScene).toEqual({ revision: coloredRevision, objects: [coloredNote] });
+    await expect.poll(noteFill).toBe(mint);
+
+    async function colorHistory(kind, shortcut, revision, object, fill) {
+      await expect(kind === 'undo' ? undo : redo).toBeEnabled();
+      const saved = writeResponse(guest, command => command.kind === kind && command.targetOperationId === colorCommand.id);
+      await guestCanvas.press(shortcut);
+      const response = await saved;
+      expect(response.status()).toBe(200);
+      expect(await response.json()).toEqual({ operationId: response.request().postDataJSON().id,
+        objectId, createdRevision, revision, duplicate: false });
+      await expect.poll(memberScene).toEqual({ revision, objects: [object] });
+      await expect.poll(noteFill).toBe(fill);
+    }
+    await colorHistory('undo', 'Control+z', coloredRevision + 1, relocated, initialFill);
+    const colorRedoneRevision = coloredRevision + 2;
+    await colorHistory('redo', 'Control+Shift+z', colorRedoneRevision, coloredNote, mint);
+    if (process.env.CANEVIF_VISITOR_CAPTURE === '1' && testInfo.project.name === 'chromium') {
+      await expect(mintButton).toHaveAttribute('aria-pressed', 'true');
+      await guest.screenshot({ path: testInfo.outputPath('palette-visiteur.png') });
+    }
+
     const memberText = 'Note actualisée par le membre';
     const ownerField = properties.getByRole('textbox', { name: 'Texte', exact: true });
     await ownerField.fill(memberText);
     await ownerField.press('Tab');
-    const confirmed = { revision: redoneRevision + 1, objects: [{ ...relocated, text: memberText }] };
+    const confirmed = { revision: colorRedoneRevision + 1, objects: [{ ...coloredNote, text: memberText }] };
     await expect.poll(memberScene).toEqual(confirmed);
     await expect.poll(() => events.find(event => event.connection === first && event.type === 'board-changed'
       && event.revision === confirmed.revision)).toMatchObject({ writable: true });
@@ -356,7 +407,7 @@ test('a guest edits a live board over HTTPS without an account and immediately l
     await expect(field).toHaveValue(`${memberText}x`);
     await field.press('Control+z');
     await expect(field).toHaveValue(memberText);
-    expect(historyAttempts).toEqual(['undo', 'redo']);
+    expect(historyAttempts).toEqual(['undo', 'redo', 'undo', 'redo']);
     expect(await memberScene()).toEqual(confirmed);
     await field.fill(interruptedText);
     dropNextNoteResponse = true;
@@ -369,7 +420,7 @@ test('a guest edits a live board over HTTPS without an account and immediately l
     const newerText = 'Texte membre après le reçu perdu';
     await ownerField.fill(newerText);
     await ownerField.press('Tab');
-    const latest = { revision: confirmed.revision + 2, objects: [{ ...relocated, text: newerText }] };
+    const latest = { revision: confirmed.revision + 2, objects: [{ ...coloredNote, text: newerText }] };
     await expect.poll(memberScene).toEqual(latest);
     await expect.poll(() => events.some(event => event.connection === first && event.type === 'board-changed'
       && event.revision === latest.revision)).toBe(true);
@@ -438,7 +489,7 @@ test('a guest edits a live board over HTTPS without an account and immediately l
     expect(refused.status()).toBe(401);
     expect((await guest.request.get(publicBoard, { headers: visit })).status()).toBe(401);
     expect(await memberScene()).toEqual(finalScene);
-    expect(historyAttempts).toEqual(['undo', 'redo']);
+    expect(historyAttempts).toEqual(['undo', 'redo', 'undo', 'redo']);
   } finally {
     await Promise.all([ownerContext?.close(), guestContext?.close()]);
     tls.closeAllConnections();

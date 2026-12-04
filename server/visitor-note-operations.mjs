@@ -1,6 +1,7 @@
 import { boardObjectInput, coordinate, identifier, invalid, operationInput, requireRecord } from './validation.mjs';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+const noteColorHex = /^#[0-9a-f]{6}$/iu;
 const createFields = ['id', 'type', 'x', 'y', 'w', 'h', 'text'];
 const updateFields = ['id', 'kind', 'objectId', 'expectedCreatedRevision', 'expected', 'patch'];
 
@@ -16,6 +17,10 @@ function operationId(value) {
 function noteText(value) {
   if (typeof value !== 'string' || !value.isWellFormed()) throw invalid('Texte de note invalide.');
   return value;
+}
+
+export function visitorNoteColors(object) {
+  return { color: object.color ?? null, fill: object.fill ?? null };
 }
 
 export function visitorNoteOperation(input) {
@@ -52,5 +57,15 @@ export function visitorNoteOperation(input) {
     return { id, kind: 'update', objectId, expectedCreatedRevision,
       expected: { x: coordinate(expected.x), y: coordinate(expected.y) }, patch: { x: coordinate(patch.x), y: coordinate(patch.y) } };
   }
-  throw invalid('Indiquez le texte ou la position actuelle et la nouvelle valeur de la note.');
+  if (exactFields(expected, ['color', 'fill'])) {
+    const field = expected.fill === null ? 'color' : 'fill';
+    const next = patch[field];
+    if (!exactFields(patch, [field]) || typeof next !== 'string' || !noteColorHex.test(next)) {
+      throw invalid('Indiquez une couleur hexadécimale pour le champ de couleur actif de la note.');
+    }
+    const entries = Object.entries(expected).filter(([, value]) => value !== null);
+    const validated = entries.length ? operationInput({ id, kind: 'update', objectId, patch: Object.fromEntries(entries) }).patch : {};
+    return { id, kind: 'update', objectId, expectedCreatedRevision, expected: visitorNoteColors(validated), patch: { [field]: next } };
+  }
+  throw invalid('Indiquez le texte, la position ou la couleur actuelle et la nouvelle valeur de la note.');
 }

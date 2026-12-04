@@ -23,6 +23,7 @@ import type { DiagramBatchSubmission } from './DiagramBatchImport';
 import DiagramFrameViewer, { type DiagramMoveControls } from './DiagramFrameViewer';
 import { diagramMoveOffsets, isMovableDiagramShape, projectDiagramFrame, type DiagramFrameProjection } from './diagram-frame';
 import BrushSettings from './BrushSettings';
+import SelectionColorSwatches, { boardColorSwatches as swatches } from './SelectionColorSwatches';
 import CommentMentionField, { type CommentMention } from './CommentMentionField';
 import type { CommentFollowPreferences } from './CommentNotificationPreferences';
 import CommentRevisionActions from './CommentRevisionActions';
@@ -1608,11 +1609,6 @@ function defaultTextColor(object: BoardObject) {
   return object.type === 'text' ? object.color ?? '#29263d' : object.type === 'frame' ? '#676581' : '#29263d';
 }
 
-const swatches = [
-  { value: '#bde9e1', label: 'Menthe' }, { value: '#f9e1a9', label: 'Sable' }, { value: '#d8d2fc', label: 'Lilas' }, { value: '#f5c8d3', label: 'Rose' },
-  { value: '#cbdcfa', label: 'Bleu' }, { value: '#e1ecb3', label: 'Citron' }, { value: '#ffffff', label: 'Blanc' }, { value: '#c9d3e1', label: 'Gris' },
-];
-
 function swatchPatch(type: BoardObject['type'], value: string): Extract<BoardOperation, { kind: 'update' }>['patch'] {
   if (type === 'text') return { textColor: value };
   if (type === 'pen' || type === 'arrow' || type === 'line' || type === 'connector') return { color: value, stroke: value };
@@ -1638,12 +1634,9 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
       focusCanvas();
     }
   }}>
-    {!object.locked && <><div className="selection-formatting__colors">
-      {swatches.map(swatch => <button key={swatch.value} type="button" className="selection-formatting__color"
-        title={swatch.label} aria-label={`Appliquer la couleur ${swatch.label}`} aria-pressed={activeColor === swatch.value}
-        style={{ '--selection-swatch': swatch.value } as CSSProperties}
-        onClick={() => { if (update(swatchPatch(object.type, swatch.value))) rememberColor(swatch.value); }}/>)}
-    </div>
+    {!object.locked && <><SelectionColorSwatches activeColor={activeColor} onChoose={value => {
+      if (update(swatchPatch(object.type, value))) rememberColor(value);
+    }}/>
     <div className="selection-formatting__text">
       <button type="button" className="selection-formatting__bold" title="Gras" aria-label="Mettre la sélection en gras"
         aria-pressed={bold} onClick={() => update({ fontWeight: bold ? 'normal' : 'bold' })}>G</button>
@@ -3181,7 +3174,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const liveQuery = new URLSearchParams({
         account: user.id, presentationVeil: '1', presentationComments: '1', presentationCommentPosting: '1',
-        richText: '1', richTextLists: '1', richTextLinks: '1',
+        richText: '1', richTextLists: '1', richTextLinks: '1', noteStyleResets: '1',
       });
       const handshakeStarted = { monotonic: performance.now(), wall: Date.now() };
       const connection = new WebSocket(`${protocol}//${window.location.host}/api/boards/${encodeURIComponent(initialBoard.id)}/live?${liveQuery}`);

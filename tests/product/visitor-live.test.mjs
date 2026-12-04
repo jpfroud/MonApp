@@ -185,7 +185,7 @@ test('visitor channel follows both ledgers with opaque scope, guarded note metad
   const pull = (suffix = '') => f.call(snapshots + suffix, { cookie: a.cookie, extraHeaders: pin(link.id) });
   const before = await pull();
   assert.equal(before.status, 200);
-  assert.deepEqual(before.data.contribution, { writable: true, history: { undo: null, redo: null }, notes: [
+  assert.deepEqual(before.data.contribution, { writable: true, noteColor: true, history: { undo: null, redo: null }, notes: [
     { id: 'plain-import', createdRevision: -5, textEditable: true },
     { id: 'rich-import', createdRevision: -4, textEditable: false },
   ] });
@@ -260,6 +260,172 @@ test('visitor channel follows both ledgers with opaque scope, guarded note metad
   }
   assert.equal((await pull()).status, 401);
   assert.equal(await f.deniedUpgrade(a.cookie, origin), 401);
+});
+
+test('a guest updates only the effective sticky color and keeps undo, replay and rich text intact', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  const owner = await f.account('Couleurs de recette');
+  const plain = note(randomUUID());
+  const decorated = note(randomUUID(), { color: '#f9e1a9', fill: '#f5c8d3' });
+  const format = { version: 1, label: { basis: decorated.text, runs: [{ start: 0, end: 4, underline: true }] } };
+  const accountPin = { 'X-MonApp-Account': owner.id };
+  const ownerAccess = { cookie: owner.cookie, extraHeaders: accountPin };
+  const imported = await f.call('/api/boards/import', { ...ownerAccess, method: 'POST',
+    body: { format: 'canevif-board', version: 2, name: 'Recette couleur', scene: {
+      objects: [plain, decorated], textFormats: [{ objectId: decorated.id, format }],
+    } },
+  });
+  assert.equal(imported.status, 201);
+  const { id } = imported.data.board;
+  const path = `/api/boards/${id}`;
+  const member = connectBoard(f.app.url, id, owner.cookie, [['account', owner.id], ['noteStyleResets', '1']], headers);
+  const legacy = connectBoard(f.app.url, id, owner.cookie, [['account', owner.id]], headers);
+  const legacyOperationRevisions = [];
+  legacy.socket.on('message', raw => {
+    const packet = JSON.parse(raw.toString());
+    if (packet.type === 'op') legacyOperationRevisions.push(packet.revision);
+    if (packet.type === 'ops') legacyOperationRevisions.push(...packet.operations.map(commit => commit.revision));
+  });
+  for (const client of [member, legacy]) f.sockets.add(client.socket);
+  await Promise.all([member.open, legacy.open]);
+  const { draftScope, revision: initialRevision } = await member.next(notice('snapshot'));
+  assert.equal((await legacy.next(notice('snapshot'))).revision, initialRevision);
+  let revision = initialRevision;
+  async function writeMember(body) {
+    const op = { id: randomUUID(), ...body };
+    member.send({ type: 'op', op, draftScope });
+    const result = await member.next(message => message.type === 'op' && message.op.id === op.id
+      || message.type === 'error' && message.opId === op.id);
+    assert.equal(result.type, 'op', result.code);
+    assert.equal(result.revision, ++revision);
+  }
+  async function admit(role) {
+    const issued = await f.call(path + '/visitor-link', { ...ownerAccess, method: 'POST', body: { durationHours: 1, role } });
+    assert.equal(issued.status, 201);
+    const { link, token } = issued.data;
+    const redeemed = await f.call('/api/visitors/redeem', { method: 'POST', body: { token } });
+    assert.equal(redeemed.status, 200);
+    let scope;
+    if (role === 'contribute') {
+      const live = f.visitor(redeemed.cookie);
+      await live.opened;
+      live.socket.send(JSON.stringify({ type: 'join', linkId: link.id }));
+      ({ scope } = await live.next(notice('ready')));
+    }
+    return { link, cookie: redeemed.cookie, extraHeaders: pin(link.id, scope) };
+  }
+  const reload = async (actor, route = snapshots) => {
+    const response = await f.call(route, actor);
+    assert.equal(response.status, 200);
+    assert.equal(response.data.revision, revision);
+    return response.data;
+  };
+  const submit = (actor, body) => f.call('/api/visitors/notes', { ...actor, method: 'POST', body });
+  const change = (objectId, generation, expected, patch) => ({
+    id: randomUUID(), kind: 'update', objectId, expectedCreatedRevision: generation, expected, patch,
+  });
+  const mint = '#bde9e1';
+  const lilac = '#d8d2fc';
+  const defaults = { color: null, fill: null };
+  const reader = await admit('read');
+  assert.equal((await reload(reader)).contribution, undefined);
+  const readOnly = await submit(reader, change(plain.id, -2, defaults, { color: mint }));
+  assert.equal(readOnly.status, 403);
+  assert.equal(readOnly.data.code, 'visitor_read_only');
+  await reload(ownerAccess, path);
+  assert.equal((await f.call(`${path}/visitor-link/${reader.link.id}`, { ...ownerAccess, method: 'DELETE' })).status, 200);
+
+  const guest = await admit('contribute');
+  const before = await reload(guest);
+  assert.equal(before.contribution.noteColor, true);
+  const generation = id => before.contribution.notes.find(note => note.id === id).createdRevision;
+  const oldStyle = { color: decorated.color, fill: decorated.fill };
+  const richColor = change(decorated.id, generation(decorated.id), oldStyle, { fill: mint });
+  for (const expected of [{ ...oldStyle, fill: lilac }, { ...oldStyle, color: lilac }]) {
+    const stale = await submit(guest, change(decorated.id, richColor.expectedCreatedRevision, expected, richColor.patch));
+    assert.equal(stale.status, 409);
+    assert.equal(stale.data.code, 'visitor_note_changed');
+  }
+  assert.equal((await submit(guest, change(decorated.id, richColor.expectedCreatedRevision, oldStyle, { color: mint }))).status, 400);
+  await reload(guest);
+
+  async function accept(body, objectId, createdRevision, patch) {
+    const response = await submit(guest, body);
+    assert.equal(response.status, 200, response.data?.code);
+    assert.deepEqual(response.data, { operationId: body.id, objectId, createdRevision, revision: ++revision, duplicate: false });
+    const commit = await member.next(message => message.type === 'op' && message.revision === revision);
+    assert.deepEqual(commit.op.patch, patch);
+    return response.data;
+  }
+  const fillReceipt = await accept(richColor, decorated.id, richColor.expectedCreatedRevision, { fill: mint });
+  const legacyOperation = receipt => legacy.next(message => message.type === 'op' && message.revision === receipt.revision);
+  assert.deepEqual((await legacyOperation(fillReceipt)).op.patch, { fill: mint });
+  const changedDecorated = { ...decorated, fill: mint };
+  assert.deepEqual((await reload(guest)).objects.find(object => object.id === decorated.id), changedDecorated);
+  const archive = await f.call(path + '/native-archive', { ...ownerAccess,
+    extraHeaders: { ...accountPin, 'X-MonApp-Native-Archive-Version': '2' } });
+  assert.equal(archive.status, 200);
+  assert.deepEqual(archive.data.textFormats, [{ objectId: decorated.id, format }]);
+
+  const plainColor = change(plain.id, generation(plain.id), defaults, { color: mint });
+  const receipt = await accept(plainColor, plain.id, plainColor.expectedCreatedRevision, { color: mint });
+  assert.deepEqual((await legacyOperation(receipt)).op.patch, { color: mint });
+  async function duplicate(body, receipt) {
+    const response = await submit(guest, body);
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.data, { ...receipt, duplicate: true });
+    await reload(guest);
+  }
+  await duplicate(richColor, fillReceipt);
+  await duplicate(plainColor, receipt);
+  const command = kind => ({ id: randomUUID(), kind, targetOperationId: plainColor.id });
+  const undo = command('undo');
+  const undone = await accept(undo, plain.id, receipt.createdRevision, { color: null });
+  const legacyUndo = await legacy.next(message => message.revision === undone.revision && ['op', 'snapshot'].includes(message.type));
+  assert.equal(legacyUndo.type, 'snapshot');
+  const legacyRestored = legacyUndo.objects.find(object => object.id === plain.id);
+  assert.deepEqual(legacyRestored, plain);
+  assert.equal(Object.hasOwn(legacyRestored, 'color'), false);
+  await duplicate(undo, undone);
+  for (const scene of [await reload(guest), await reload(ownerAccess, path)]) {
+    const restored = scene.objects.find(object => object.id === plain.id);
+    assert.deepEqual(restored, plain);
+    assert.equal(Object.hasOwn(restored, 'color'), false);
+  }
+  const redo = command('redo');
+  const redone = await accept(redo, plain.id, receipt.createdRevision, { color: mint });
+  assert.deepEqual((await legacyOperation(redone)).op.patch, { color: mint });
+  assert.ok(!legacyOperationRevisions.includes(undone.revision));
+  await duplicate(redo, redone);
+  assert.deepEqual((await reload(guest)).objects.find(object => object.id === plain.id), { ...plain, color: mint });
+
+  await writeMember({ kind: 'update', objectId: plain.id, patch: { color: lilac } });
+  await writeMember({ kind: 'update', objectId: plain.id, patch: { color: mint } });
+  const aba = await submit(guest, command('undo'));
+  assert.equal(aba.status, 409);
+  assert.equal(aba.data.code, 'visitor_history_conflict');
+  assert.deepEqual((await reload(guest)).objects.find(object => object.id === plain.id), { ...plain, color: mint });
+
+  await writeMember({ kind: 'update', objectId: plain.id, patch: { locked: true } });
+  const locked = await submit(guest, change(plain.id, receipt.createdRevision, { color: mint, fill: null }, { color: lilac }));
+  assert.equal(locked.status, 409);
+  assert.equal(locked.data.code, 'object_locked');
+  await writeMember({ kind: 'delete', objectId: decorated.id });
+  const restored = await f.call(`${path}/history/${revision}`, { ...ownerAccess, method: 'POST',
+    body: { operationId: randomUUID(), draftScope } });
+  assert.equal(restored.status, 200);
+  assert.equal(restored.data.revision, ++revision);
+  assert.deepEqual(restored.data.op.object, changedDecorated);
+  for (const request of [richColor, change(decorated.id, richColor.expectedCreatedRevision, { ...oldStyle, fill: mint }, { fill: lilac })]) {
+    const replaced = await submit(guest, request);
+    assert.equal(replaced.status, 409);
+    assert.equal(replaced.data.code, 'object_replaced');
+  }
+  assert.deepEqual((await reload(ownerAccess, path)).objects, [{ ...plain, color: mint, locked: true }, changedDecorated]);
+  const fresh = note(randomUUID(), { text: 'Création reçue sans capacité de remise à zéro' });
+  const create = { id: randomUUID(), kind: 'create', object: fresh };
+  const created = await accept(create, fresh.id, revision + 1, undefined);
+  assert.deepEqual((await legacyOperation(created)).op, create);
 });
 
 test('a session leave ends only that live visitor and expiry ends the remaining live visitor', { timeout: 12_000 }, async t => {

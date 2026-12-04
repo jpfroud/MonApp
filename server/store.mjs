@@ -6,6 +6,7 @@ import { setImmediate as yieldImportTurn } from 'node:timers/promises';
 import { atomicLifecycleMessageLimit, boardObjectInput, detachVideoAttachment, hasCardDates, hasCardFields, invalid, isFormattingUpdate, operationInput, RequestError, signature, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLineStyleTarget } from './validation.mjs';
 import { createVisitorLinks, visitorSchema } from './visitor-links.mjs';
+import { visitorNoteColors } from './visitor-note-operations.mjs';
 import { createOrganizationVisitorPolicy, organizationVisitorPolicySchema } from './organization-visitor-policy.mjs';
 import { editableRichTextLabelTypes as richTextLabelTypes, hasRichTextLinks, normalizeEditableLabelFormat, projectEditableLabelFormat } from './board-rich-text.mjs';
 import { boardRichTextSchema, createBoardRichTextStore } from './board-rich-text-store.mjs';
@@ -831,7 +832,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function writeSceneOperation(boardId, userId, operation, revision, time, {
     requireUnlocked = false, validatedFrameBatch = false, verifiedRecovery = false, previousBoardRevision = revision - 1,
-    richTextEdit = false, captureForRecovery = true,
+    richTextEdit = false, captureForRecovery = true, visitorColorField = null,
   } = {}) {
     const writesPrototypeBranch = operation.kind === 'create' ? operation.object.prototypeBranch != null
       : operation.kind === 'update' && Object.hasOwn(operation.patch, 'prototypeBranch');
@@ -935,6 +936,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         } else statement.deleteObject.run(boardId, operation.objectId);
         librarySearch.removeObject(boardId, operation.objectId);
       } else {
+        if (visitorColorField !== null && (object.type !== 'sticky' || (visitorColorField !== 'color' && visitorColorField !== 'fill')
+          || Object.keys(operation.patch).length !== 1 || !Object.hasOwn(operation.patch, visitorColorField))) {
+          throw new TypeError('Invalid internal visitor note color edit');
+        }
         const resetsFontSize = operation.patch.fontSize === null;
         if (resetsFontSize && object.type !== 'sticky') throw invalid('La taille de texte automatique est réservée aux notes autocollantes.');
         const changesNoteFontSize = object.type === 'sticky' && operation.patch.fontSize !== undefined;
@@ -954,7 +959,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const imageAltPatch = Object.hasOwn(operation.patch, 'imageAlt');
         if (imageAltPatch && object.type !== 'image') throw invalid('Le texte alternatif est réservé aux images.');
         const lineStylePatch = validateLineStyleTarget(object.type, operation.patch);
-        if (requireUnlocked) validateGroupedFormattingTarget(object, operation.patch);
+        if (requireUnlocked && visitorColorField === null) validateGroupedFormattingTarget(object, operation.patch);
         const comparesText = operation.expectedText !== undefined;
         const textPatch = Object.hasOwn(operation.patch, 'text');
         if (!richTextEdit && textPatch && operation.patch.text !== object.text
@@ -1042,6 +1047,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (assignment === undefined || Object.keys(storedPatch).length) {
           const next = { ...object, ...storedPatch };
           if (resetsFontSize) delete next.fontSize;
+          if (visitorColorField !== null && storedPatch[visitorColorField] === null) delete next[visitorColorField];
           if (hasCardDates(storedPatch)) validateCardDateRange(next);
           if (editsPrototypeControl || linksPrototype) validatePrototypeControl(next);
           if (changesPrototypeBranch && next.prototypeBranch === null) delete next.prototypeBranch;
@@ -1100,17 +1106,21 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (object.locked) throw new RequestError(409, 'object_locked', 'Cette note est verrouillée.');
   }
 
-  function commitVisitorScene(session, operation, createdRevision, before = null) {
+  function commitVisitorScene(session, operation, createdRevision, before = null, visitorColorField = null) {
     const revision = session.revision + 1;
     const time = revisionTime();
     const objectId = operation.objectId ?? operation.object.id;
-    writeSceneOperation(session.id, null, operation, revision, time, { requireUnlocked: true, captureForRecovery: false });
+    writeSceneOperation(session.id, null, operation, revision, time, { requireUnlocked: true, captureForRecovery: false, visitorColorField });
     statement.updateRevision.run(revision, time, session.id);
     const { expectedCreatedRevision, ...published } = operation;
     return { operation: published, objectId, createdRevision, revision, time, before };
   }
 
   function hasVisitorNoteValues(object, expected) {
+    if (Object.hasOwn(expected, 'color')) {
+      const { color, fill } = visitorNoteColors(object);
+      return color === expected.color && fill === expected.fill;
+    }
     return Object.entries(expected).every(([field, value]) => (object[field] ?? '') === (value ?? ''));
   }
 
@@ -1124,6 +1134,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const object = readVisitorNoteTarget(boardId, objectId, expectedCreatedRevision);
     if (!hasVisitorNoteValues(object, expected)) {
       throw new RequestError(409, 'visitor_note_changed', 'La note a changé depuis votre dernière lecture.');
+    }
+    if (Object.hasOwn(expected, 'color')) {
+      const field = expected.fill === null ? 'color' : 'fill';
+      return commitVisitorScene(session, { id, kind: 'update', objectId, patch }, expectedCreatedRevision, visitorNoteColors(object), field);
     }
     const before = Object.hasOwn(patch, 'text') ? { text: object.text ?? null } : { x: object.x, y: object.y };
     return commitVisitorScene(session, { id, kind: 'update', objectId, patch }, expectedCreatedRevision, before);
@@ -1141,6 +1155,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (source.kind === 'create') {
       if (signature(current) !== signature(source.object) || clusterObjectsReferenced(session.id, [objectId])) throw conflict();
       return commitVisitorScene(session, { id, kind: 'delete', objectId, expectedCreatedRevision: generation }, generation);
+    }
+    if (Object.hasOwn(before, 'color')) {
+      const expected = kind === 'undo' ? { ...before, ...source.patch } : before;
+      if (!hasVisitorNoteValues(current, expected)) throw conflict();
+      const field = before.fill === null ? 'color' : 'fill';
+      const patch = kind === 'undo' ? { [field]: before[field] } : source.patch;
+      return commitVisitorScene(session, { id, kind: 'update', objectId, patch }, generation, null, field);
     }
     if (!hasVisitorNoteValues(current, kind === 'undo' ? source.patch : before)) throw conflict();
     const patch = kind === 'redo' ? source.patch : (Object.hasOwn(before, 'text') ? { text: before.text ?? '' } : before);

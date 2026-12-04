@@ -1,13 +1,17 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CanvasNoteGeneration, CanvasNoteObservation } from './Canvas';
+import { objectBodyFill } from './canvas-object-style';
 import { applyOperation, type BoardObject, type BoardOperation } from './model';
 import { VisitorRequestError, visitorRequest, type VisitorNoteHistoryAction, type VisitorSnapshot, type VisitorSnapshotRead } from './visitor-board-api';
 import type { VisitorLiveConnection } from './use-visitor-live';
 
 type NoteFields = { text: string } | { x: number; y: number };
+type ColorFields = { color: string | null; fill: string | null };
+type NoteExpected = NoteFields | ColorFields;
+type NotePatch = NoteFields | { color: string } | { fill: string };
 type Note = Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h' | 'color'> & { type: 'sticky'; text: string };
 type NoteCommand = { id: string; kind: 'create'; object: Note }
-  | { id: string; kind: 'update'; objectId: string; expectedCreatedRevision: number; expected: NoteFields; patch: NoteFields };
+  | { id: string; kind: 'update'; objectId: string; expectedCreatedRevision: number; expected: NoteExpected; patch: NotePatch };
 type NoteReceipt = { operationId: string; objectId: string; createdRevision: number; revision: number };
 type LocalCreation = Exclude<CanvasNoteGeneration, number>;
 type PendingOperation = { scope: string; receipt?: NoteReceipt; uncertain?: true };
@@ -19,7 +23,7 @@ type PendingNote = PendingOperation & {
   kind: 'note';
   operation: Exclude<BoardOperation, { kind: 'delete' }>;
   objectId: string;
-  original?: { values: NoteFields; patch: NoteFields; generation: CanvasNoteGeneration };
+  original?: { values: NoteExpected; patch: NotePatch; generation: CanvasNoteGeneration };
   creation?: LocalCreation;
   command?: NoteCommand;
 };
@@ -45,8 +49,8 @@ function projections(snapshot: VisitorSnapshot | null, entries: Pending[], resol
       const sameIncarnation = resolvedGeneration !== undefined && resolvedGeneration === permissions.get(entry.objectId)
         || generation === local.get(entry.objectId);
       if (!sameIncarnation || Object.entries(values).some(([field, value]) => {
-        const key = field as 'text' | 'x' | 'y';
-        return (current[key] ?? '') !== value;
+        const key = field as 'text' | 'x' | 'y' | 'color' | 'fill';
+        return (current[key] ?? (key === 'text' ? '' : null)) !== value;
       })) continue;
     } else continue;
     objects = applyOperation(objects, entry.operation);
@@ -84,8 +88,8 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
 
   function publish() { setEntries([...runtime.current.entries]); }
 
-  function localCreation(id: string) {
-    return runtime.current.entries.find((entry): entry is PendingNote => entry.kind === 'note' && entry.objectId === id && entry.operation.kind === 'create');
+  function localCreation(id: string, pending = runtime.current.entries) {
+    return pending.find((entry): entry is PendingNote => entry.kind === 'note' && entry.objectId === id && entry.operation.kind === 'create');
   }
 
   function notePermission(id: string) {
@@ -96,15 +100,29 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
   function canEditText(id: string) { return Boolean(localCreation(id) || notePermission(id)?.textEditable); }
   function generation(id: string) { return notePermission(id)?.createdRevision ?? localCreation(id)?.creation; }
 
-  function send(operation: BoardOperation, observed?: CanvasNoteObservation) {
+  function writeScope() {
     const state = runtime.current;
     const { snapshot: live, connection: peer } = state;
     if (!live?.contribution?.writable || !peer?.writable
       || (live.contribution.history && state.snapshotRead?.scope !== peer.scope)
-      || state.blocked || state.entries.some(entry => entry.kind === 'history')) return false;
+      || state.blocked || state.entries.some(entry => entry.kind === 'history')) return;
+    return peer.scope;
+  }
+
+  function enqueue(pending: PendingNote) {
+    runtime.current.entries.push(pending);
+    setNotice('');
+    publish();
+    void drain();
+    return true;
+  }
+
+  function send(operation: BoardOperation, observed?: CanvasNoteObservation) {
+    const scope = writeScope();
+    if (!scope) return false;
     if (operation.kind === 'delete') return false;
     const objectId = operation.kind === 'create' ? operation.object.id : operation.objectId;
-    const pending: PendingNote = { kind: 'note', operation, objectId, scope: peer.scope };
+    const pending: PendingNote = { kind: 'note', operation, objectId, scope };
     if (operation.kind === 'create') {
       const { id, type, x, y, w, h, text, color } = operation.object;
       if (type !== 'sticky') return false;
@@ -122,11 +140,30 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
         pending.original = { generation, values: position, patch: { x: patch.x, y: patch.y } };
       } else return false;
     }
-    state.entries.push(pending);
-    setNotice('');
-    publish();
-    void drain();
-    return true;
+    return enqueue(pending);
+  }
+
+  function colorTarget(id: string) {
+    if (snapshot?.contribution?.noteColor !== true || !connection || snapshotRead?.scope !== connection.scope) return;
+    const observed = snapshot.contribution.notes.find(note => note.id === id)?.createdRevision ?? localCreation(id, entries)?.creation;
+    if (observed !== undefined) return { id, scope: connection.scope, generation: observed };
+  }
+
+  function chooseColor(target: NonNullable<ReturnType<typeof colorTarget>>, color: string) {
+    const state = runtime.current;
+    if (writeScope() !== target.scope || state.snapshotRead?.scope !== target.scope
+      || state.snapshot?.contribution?.noteColor !== true) return false;
+    const currentGeneration = generation(target.id);
+    const resolved = typeof target.generation === 'number' ? target.generation : resolvedCreations.current.get(target.generation);
+    if (target.generation !== currentGeneration && (resolved === undefined || resolved !== currentGeneration)) return false;
+
+    const current = projections(state.snapshot, state.entries, resolvedCreations.current).find(object => object.id === target.id);
+    if (!current || current.type !== 'sticky' || current.locked || current.groupId || objectBodyFill(current).toLowerCase() === color) return false;
+    const expected = { color: current.color ?? null, fill: current.fill ?? null };
+    const patch = expected.fill === null ? { color } : { fill: color };
+    const operation = { id: crypto.randomUUID(), kind: 'update' as const, objectId: target.id, patch };
+    return enqueue({ kind: 'note', operation, objectId: target.id, scope: target.scope,
+      original: { generation: target.generation, values: expected, patch } });
   }
 
   function historyAction(kind: VisitorNoteHistoryAction) {
@@ -285,6 +322,6 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     && snapshot.revision >= connection.revision);
   const changingHistory = entries.some(entry => entry.kind === 'history');
   return { objects, writable: writable && !retryable && !changingHistory, send, canMove, canEditText, generation, retry, retryable, notice, draft,
-    history, historyAction, canUndo: canUseHistory && Boolean(history?.undo), canRedo: canUseHistory && Boolean(history?.redo),
+    history, historyAction, canUndo: canUseHistory && Boolean(history?.undo), canRedo: canUseHistory && Boolean(history?.redo), colorTarget, chooseColor,
     preserveDraft, clearDraft: () => setDraft(null) };
 }

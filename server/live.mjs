@@ -397,6 +397,28 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     for (const client of room.clients) if (canReceiveContribution(client)) send(client, payload);
   }
 
+  function broadcastNoteStyleReset(room, message) {
+    const payload = JSON.stringify(message);
+    for (const client of room.clients) {
+      if (!canReceiveContribution(client)) continue;
+      if (client.noteStyleResets) {
+        send(client, payload);
+        continue;
+      }
+      try {
+        const snapshot = store.snapshot(client.boardId, client.session.user.id, { includeWorkshopTimer: true }, client.ssoPrincipal);
+        sendSnapshot(client, snapshot);
+      } catch (error) {
+        if (error instanceof RequestError && error.code === 'organization_sso_required') closeExpiredSso(client);
+        else if (error instanceof RequestError && (error.status === 403 || error.status === 404)) disconnect(client, 'Access revoked', 1008, false);
+        else {
+          console.error('MonApp note style refresh:', error.code ?? error.name);
+          disconnect(client, 'Reconnect to resync', 1013);
+        }
+      }
+    }
+  }
+
   function sendGroupEvent(client, payload) {
     if (!canReceiveContribution(client)) return false;
     return send(client, payload);
@@ -1109,12 +1131,14 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const richText = url.searchParams.getAll('richText');
       const richTextLists = url.searchParams.getAll('richTextLists');
       const richTextLinks = url.searchParams.getAll('richTextLinks');
+      const noteStyleResets = url.searchParams.getAll('noteStyleResets');
       const richTextSupported = accounts.length === 1 && richText.length === 1 && richText[0] === '1';
       const commentsSupported = presentationComments.length === 1 && presentationComments[0] === '1';
       const client = {
         socket: websocket, room, boardId, session, role: snapshot.board.role, draftScope: snapshot.draftScope, ssoPrincipal,
         presentationVeil: presentationVeil.length === 1 && presentationVeil[0] === '1',
         presentationComments: commentsSupported,
+        noteStyleResets: noteStyleResets.length === 1 && noteStyleResets[0] === '1',
         richTextSupported,
         richTextFeatures: {
           lists: richTextSupported && richTextLists.length === 1 && richTextLists[0] === '1',
@@ -1232,6 +1256,11 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     publishOperations(boardId, operations) { broadcastOperationBatch(rooms.get(boardId), operations); },
     publishContributionOperations(boardId, operations) {
       broadcastOperationBatch(rooms.get(boardId), operations, broadcastContribution);
+    },
+    publishVisitorNoteOperation(boardId, commit) {
+      const { op } = commit;
+      const resetsStyle = op.kind === 'update' && (op.patch.color === null || op.patch.fill === null);
+      broadcastOperationBatch(rooms.get(boardId), [commit], resetsStyle ? broadcastNoteStyleReset : broadcastContribution);
     },
     publishDocumentSuggestionChange(boardId, objectId) {
       const room = rooms.get(boardId);
