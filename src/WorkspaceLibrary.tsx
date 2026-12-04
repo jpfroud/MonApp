@@ -10,6 +10,7 @@ import OrganizationClassificationAutomation from './OrganizationClassificationAu
 import OrganizationDiscovery from './OrganizationDiscovery';
 import OrganizationRetention from './OrganizationRetention';
 import OrganizationSsoPreflight from './OrganizationSsoPreflight';
+import OrganizationVisitorLinkPolicy from './OrganizationVisitorLinkPolicy';
 import OrganizationAuditFilters, { appendAuditFilters, emptyAuditFilters, type AuditFilters } from './OrganizationAuditFilters';
 import SpaceClassificationDefault from './SpaceClassificationDefault';
 import './workspace-library.css';
@@ -584,6 +585,8 @@ function OrganizationPanel({ organization, accountId, selectedSpaceId, onSelectS
       <OrganizationSsoPreflight key={`${accountId}:${organization.id}`}
         path={`${path}/sso/preflight`} request={organizationSettingsRequest} onVerifyIdentity={onVerifyIdentity}/>
       <OrganizationActivityAudience key={`audience:${accountId}:${organization.id}`} path={`${path}/activity-audience-policy`} request={organizationSettingsRequest}/>
+      <OrganizationVisitorLinkPolicy key={`visitor-links:${accountId}:${organization.id}`}
+        path={`${path}/visitor-link-policy`} catalogRevision={catalogRevision} request={organizationSettingsRequest}/>
       <OrganizationClassification key={`classification:${accountId}`} path={`${path}/classification`} onPublished={() => {
         setCatalogRevision(value => value + 1);
         onClassificationPublished?.();

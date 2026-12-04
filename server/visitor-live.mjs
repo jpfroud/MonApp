@@ -1,6 +1,6 @@
 import { WebSocket, WebSocketServer } from 'ws';
 import { requireCanonicalOrigin } from './public-ingress.mjs';
-import { visitorSessionHash } from './visitor-links.mjs';
+import { isContributionVisitorSession, visitorSessionHash } from './visitor-links.mjs';
 
 const linkIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
 const maximumConnections = 512;
@@ -129,7 +129,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates }) {
         return error.status === 429 ? reject(socket, 429, 'Too Many Requests') : reject(socket, 403, 'Forbidden');
       }
       const sessionHash = visitorSessionHash(request);
-      if (!sessionHash?.startsWith('c1.')) return reject(socket, 401, 'Unauthorized');
+      if (!isContributionVisitorSession(sessionHash)) return reject(socket, 401, 'Unauthorized');
       if (wss.clients.size >= maximumConnections || (connectionCounts.get(sessionHash) ?? 0) >= maximumSessionConnections) {
         return reject(socket, 429, 'Too Many Requests');
       }

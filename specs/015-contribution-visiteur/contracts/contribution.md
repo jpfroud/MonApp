@@ -10,6 +10,14 @@ Les mutations desservies sous `/api/visitors/` exigent l’origine canonique, le
 
 La première trame après ouverture du canal de contribution identifie le lien. Le message `ready` donne un repère de continuité opaque pour cette session seulement. Le client l’épingle dans `X-MonApp-Visit-Scope` pour ses écritures. En cas de changement de repère, il écarte les intentions de la session précédente. L’onglet garde l’identifiant du lien en mémoire d’historique pour que le rechargement relise le même tableau.
 
+## Politique d’organisation
+
+Les réglages **Liens visiteurs de l’organisation** apparaissent pour le propriétaire de l’organisation. Le mode **Fermé** est initial. Il peut ouvrir la **Lecture seule** ou la **Lecture et contribution** aux classifications publiées qu’il sélectionne. Seuls les niveaux qui permettent la réplication sont proposés. Un plancher automatique restrictif, une obligation SSO ou un compte émetteur suspendu bloquent l’accès.
+
+`GET /api/organizations/:id/visitor-link-policy` lit ce réglage. `PUT` compare `expectedVersion`, prend le `mode` et les `allowedLabelIds`, puis révoque les liens existants à chaque modification confirmée. Ces opérations exigent la session actuelle et le compte épinglé par `X-MonApp-Account`. La gestion du lien par le propriétaire du tableau exige aussi ce compte épinglé. Lors d’une dérivation de phrase secrète, le serveur compare la base d’autorisation avant et après le calcul.
+
+L’autorisation acquise suit le propriétaire et l’échéance du lien après fermeture de la session membre. Le jeton, le cookie et la garde d’organisation sont distincts des liens personnels. Le serveur compare le placement, la classification effective, les versions du catalogue, de la politique et du SSO pour chaque ouverture ou utilisation du lien. Un retrait ferme l’accès et précède la diffusion aux visiteurs. Un changement suivi d’un retour à l’état précédent demande un nouveau lien.
+
 ## Commandes de scène
 
 Chaque commande recevable du premier incrément contient un identifiant d’opération, le type d’action et les champs explicitement prévus. La création insère un post-it vierge ou avec son premier texte et conserve son identifiant sur tout le parcours. La mise à jour compare l’identifiant, l’incarnation et les champs attendus pour le texte ou la position. Les limites géométriques et textuelles existantes restent applicables. La commande ne confère pas d’action sur un objet verrouillé ou lié, un brouillon privé, un tableau différent ou une fonction réservée au compte membre.

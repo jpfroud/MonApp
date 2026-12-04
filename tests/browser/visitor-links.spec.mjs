@@ -229,7 +229,8 @@ test('a loopback HTTPS visitor link gives a separate read-only session and revok
     await openedCode.dialog.getByRole('button', { name: 'Fermer le bloc de code', exact: true }).click();
     await expect(openedCode.opener).toBeFocused();
     const openedDocument = await readVisitorDocument(guest);
-    await openedDocument.dialog.getByRole('button', { name: 'Fermer le document', exact: true }).press('Enter');
+    await expect(openedDocument.dialog.getByRole('button', { name: 'Fermer le document', exact: true })).toBeFocused();
+    await guest.keyboard.press('Enter');
     await expect(openedDocument.dialog).toHaveCount(0);
     await expect(openedDocument.opener).toBeFocused();
 

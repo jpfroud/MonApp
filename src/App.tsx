@@ -2350,6 +2350,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const knownMilestones = useRef<TimelineMilestoneState | undefined>(undefined);
   const [allowVisitorLinks, setAllowVisitorLinks] = useState(Boolean(initialSnapshot.visitorLinks));
   const [allowVisitorContribution, setAllowVisitorContribution] = useState(initialSnapshot.visitorContribution === true);
+  const [visitorAccessRevision, setVisitorAccessRevision] = useState(0);
   const [allowLiveBoardEmbeds, setAllowLiveBoardEmbeds] = useState(Boolean(initialSnapshot.liveBoardEmbeds));
   const [allowBoardNoteGrants, setAllowBoardNoteGrants] = useState(Boolean(initialSnapshot.boardNoteGrants));
   const [allowActivityAudience, setAllowActivityAudience] = useState(Boolean(initialSnapshot.activityAudience));
@@ -3794,7 +3795,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             knownMilestones.current = undefined;
             setMilestoneRevision(value => value + 1);
             return;
-          case 'board-space-changed': setBoard(current => ({ ...current, spaceId: data.spaceId })); return;
+          case 'board-space-changed':
+            setBoard(current => ({ ...current, spaceId: data.spaceId }));
+            setVisitorAccessRevision(value => value + 1);
+            return;
           case 'room-chat-changed':
             if (roomChatActive.current) setRoomChatRevision(value => value + 1);
             else setRoomChatUnread(true);
@@ -3866,9 +3870,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           case 'board-classification-invalidated':
             classificationChanges.current++;
             setClassificationRevision(value => value + 1);
+            setVisitorAccessRevision(value => value + 1);
             updateReplicationAccess({ restricted: Boolean(data.label?.restrictReplication) });
             setBoard(current => ({ ...current, classification: data.label ?? undefined }));
             return;
+          case 'board-visitor-links-changed': setVisitorAccessRevision(value => value + 1); return;
           case 'presentation-sequence-changed': setSequenceRefresh(value => value + 1); return;
           case 'document-suggestions-changed': {
             const subscription = documentSuggestionsRead.current;
@@ -7750,8 +7756,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         aria-disabled={status !== 'live' || privateRoundActive || !canReplicateContent}
         onClick={() => void writeConnectorStep(pendingConnectorStep)}>Confirmer la commande</button>
     </div> : (notice || exportingPptx) && <div className="toast" role="status">{notice || 'Préparation de la présentation PowerPoint…'}</div>}
-    {dialog === 'share' && <ShareDialog board={board} accountId={user.id} members={memberList} memberReadFailed={memberReadFailed} canShare={board.role === 'owner'} allowVisitorLinks={allowVisitorLinks && !board.organizationId}
-      allowVisitorContribution={allowVisitorContribution && !board.organizationId} directGrants={initialSnapshot.directGrants ?? true} accessRequestRevision={accessRequestRevision} close={() => setDialog(null)} onMembers={setMembers} onBoard={next => {
+    {dialog === 'share' && <ShareDialog board={board} accountId={user.id} members={memberList} memberReadFailed={memberReadFailed} canShare={board.role === 'owner'} allowVisitorLinks={allowVisitorLinks}
+      allowVisitorContribution={allowVisitorContribution} visitorAccessRevision={visitorAccessRevision} directGrants={initialSnapshot.directGrants ?? true} accessRequestRevision={accessRequestRevision} close={() => setDialog(null)} onMembers={setMembers} onBoard={next => {
       updateReplicationAccess({ role: next.role, restricted: Boolean(next.classification?.restrictReplication) });
       setBoard(next);
     }} notify={setNotice}/>}
@@ -8931,10 +8937,10 @@ function CommentsPanel({ boardId, userId, comments, hiddenObjectIds, members, li
   </div>;
 }
 
-function ShareDialog({ board, accountId, members, memberReadFailed, canShare, allowVisitorLinks, allowVisitorContribution,
+function ShareDialog({ board, accountId, members, memberReadFailed, canShare, allowVisitorLinks, allowVisitorContribution, visitorAccessRevision,
   directGrants, accessRequestRevision, close, onMembers, onBoard, notify }: {
   board: BoardSummary; accountId: string; members?: Member[]; memberReadFailed: boolean; canShare: boolean;
-  allowVisitorLinks: boolean; allowVisitorContribution: boolean; directGrants: boolean; accessRequestRevision: number;
+  allowVisitorLinks: boolean; allowVisitorContribution: boolean; visitorAccessRevision: number; directGrants: boolean; accessRequestRevision: number;
   close: () => void; onMembers: (members: Member[]) => void; onBoard: (board: BoardSummary) => void; notify: (message: string) => void;
 }) {
   const linkHeading = useId();
@@ -8952,11 +8958,33 @@ function ShareDialog({ board, accountId, members, memberReadFailed, canShare, al
   const invitationButton = useRef<HTMLButtonElement>(null);
   const [revokeMember, setRevokeMember] = useState<Member | null>(null);
   const openedAsOwner = useRef(canShare);
-  const [visitorModule, visitorLoadError] = useBoardModule(canShare && allowVisitorLinks, loadVisitorLinkControls);
-  const VisitorLinkControls = visitorModule?.default;
   const canManageGroups = canShare && Boolean(board.organizationId);
+  const [organizationVisitorAccess, setOrganizationVisitorAccess] = useState<
+    { scope: string; links: boolean; contribution: boolean }>();
+  const visitorAccessScope = JSON.stringify([board.id, board.organizationId, board.spaceId, board.classification?.id,
+    board.classification?.restrictReplication, accountId, visitorAccessRevision]);
+  const organizationAccess = organizationVisitorAccess?.scope === visitorAccessScope ? organizationVisitorAccess : undefined;
+  const showVisitorLinks = board.organizationId ? organizationAccess?.links === true : allowVisitorLinks;
+  const offerVisitorContribution = board.organizationId ? organizationAccess?.contribution === true : allowVisitorContribution;
+  const [visitorModule, visitorLoadError] = useBoardModule(canShare && showVisitorLinks, loadVisitorLinkControls);
+  const VisitorLinkControls = visitorModule?.default;
   const [groupModule, groupLoadError] = useBoardModule(canManageGroups, loadBoardGroupGrants);
   const BoardGroupGrants = groupModule?.default;
+
+  useEffect(() => {
+    if (!canManageGroups) return;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
+    const path = `/boards/${encodeURIComponent(board.id)}?metadata=1&members=0`;
+    void request<Pick<Snapshot, 'visitorLinks' | 'visitorContribution'>>(path, 'GET', undefined, signal, { 'X-MonApp-Account': accountId })
+      .then(data => {
+        if (!signal.aborted) setOrganizationVisitorAccess({ scope: visitorAccessScope,
+          links: data.visitorLinks === true, contribution: data.visitorContribution === true });
+      }).catch(() => {
+        if (!controller.signal.aborted) setOrganizationVisitorAccess({ scope: visitorAccessScope, links: false, contribution: false });
+      });
+    return () => controller.abort();
+  }, [accountId, board.id, canManageGroups, visitorAccessScope]);
 
   useEffect(() => {
     if (invitation && document.activeElement === invitationButton.current) invitationInput.current?.focus();
@@ -9037,7 +9065,7 @@ function ShareDialog({ board, accountId, members, memberReadFailed, canShare, al
       <button type="button" className="button button-secondary" aria-describedby={linkDescription} onClick={() => void copyLink()}><Icon name={copied ? 'check' : 'link'} size={16}/><span aria-live="polite">{copied ? 'Lien copié' : 'Copier le lien'}</span></button>
       {linkError && <p className="form-error" role="alert">{linkError}</p>}
     </section>
-    {canShare && allowVisitorLinks && (VisitorLinkControls ? <VisitorLinkControls boardId={board.id} request={request} canContribute={allowVisitorContribution}/>
+    {canShare && showVisitorLinks && (VisitorLinkControls ? <VisitorLinkControls boardId={board.id} accountId={accountId} request={request} canContribute={offerVisitorContribution}/>
       : visitorLoadError ? <p className="form-error" role="alert">Les réglages du lien visiteur n’ont pas pu être chargés.</p>
         : <p className="field-hint" role="status">Chargement des réglages du lien visiteur…</p>)}
     {!canShare && <p className="share-active-role">Votre rôle <strong>{roles[board.role]}</strong></p>}

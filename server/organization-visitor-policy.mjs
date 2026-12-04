@@ -1,0 +1,271 @@
+import { invalid, RequestError, requireRecord } from './validation.mjs';
+
+const modes = new Set(['closed', 'read', 'contribute']);
+const maximumLabels = 30;
+const labelIdPattern = /^[a-z0-9_-]{1,64}$/u;
+const invalidPolicy = () => invalid('Le réglage de partage par lien est invalide.');
+
+const retireOrganization = organization => `
+  DELETE FROM board_visitor_links WHERE id IN (
+    SELECT link_id FROM board_visitor_link_organizations WHERE organization_id = ${organization});
+`;
+const retireBoard = board => `
+  DELETE FROM board_visitor_links WHERE board_id = ${board}
+    AND id IN (SELECT link_id FROM board_visitor_link_organizations);
+`;
+const retireMember = `
+  DELETE FROM board_visitor_links WHERE owner_id = OLD.user_id
+    AND id IN (SELECT link_id FROM board_visitor_link_organizations WHERE organization_id = OLD.organization_id);
+`;
+
+export const organizationVisitorPolicySchema = `
+  CREATE TABLE IF NOT EXISTS organization_visitor_link_policies (
+    organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
+    mode TEXT NOT NULL CHECK (mode IN ('closed', 'read', 'contribute')),
+    version INTEGER NOT NULL CHECK (version BETWEEN 1 AND ${Number.MAX_SAFE_INTEGER}),
+    allowed_label_ids TEXT NOT NULL CHECK (json_type(allowed_label_ids) = 'array'
+      AND json_array_length(allowed_label_ids) <= ${maximumLabels}
+      AND (mode = 'closed' OR json_array_length(allowed_label_ids) > 0))
+  ) STRICT, WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS board_visitor_link_organizations (
+    link_id TEXT PRIMARY KEY REFERENCES board_visitor_links(id) ON DELETE CASCADE,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    stamp TEXT NOT NULL CHECK (json_type(stamp) = 'object')
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS board_visitor_link_organizations_by_org
+    ON board_visitor_link_organizations(organization_id, link_id);
+
+  CREATE TRIGGER IF NOT EXISTS retire_organization_visitor_links_on_policy_change
+  AFTER UPDATE OF mode, version, allowed_label_ids ON organization_visitor_link_policies
+  WHEN OLD.version IS NOT NEW.version OR OLD.mode IS NOT NEW.mode OR OLD.allowed_label_ids IS NOT NEW.allowed_label_ids
+  BEGIN
+    ${retireOrganization('OLD.organization_id')}
+  END;
+  CREATE TRIGGER IF NOT EXISTS retire_organization_visitor_links_on_policy_delete
+  BEFORE DELETE ON organization_visitor_link_policies
+  BEGIN
+    ${retireOrganization('OLD.organization_id')}
+  END;
+  CREATE TRIGGER IF NOT EXISTS retire_organization_visitor_links_on_organization_delete
+  BEFORE DELETE ON organizations
+  BEGIN
+    ${retireOrganization('OLD.id')}
+  END;
+  CREATE TRIGGER IF NOT EXISTS retire_organization_visitor_links_on_catalog_publish
+  AFTER UPDATE OF published_version, published ON organization_classifications
+  WHEN OLD.published_version IS NOT NEW.published_version OR OLD.published IS NOT NEW.published
+  BEGIN
+    ${retireOrganization('OLD.organization_id')}
+  END;
+  CREATE TRIGGER IF NOT EXISTS retire_organization_visitor_links_on_catalog_delete
+  BEFORE DELETE ON organization_classifications
+  BEGIN
+    ${retireOrganization('OLD.organization_id')}
+  END;
+  CREATE TRIGGER IF NOT EXISTS retire_organization_visitor_links_on_classification_insert
+  AFTER INSERT ON board_classifications
+  BEGIN
+    ${retireBoard('NEW.board_id')}
+  END;
+  CREATE TRIGGER IF NOT EXISTS retire_organization_visitor_links_on_classification_update
+  AFTER UPDATE OF version, label_id ON board_classifications
+  WHEN OLD.version IS NOT NEW.version OR OLD.label_id IS NOT NEW.label_id
+  BEGIN
+    ${retireBoard('OLD.board_id')}
+  END;
+  CREATE TRIGGER IF NOT EXISTS retire_organization_visitor_links_on_classification_delete
+  BEFORE DELETE ON board_classifications
+  BEGIN
+    ${retireBoard('OLD.board_id')}
+  END;
+  CREATE TRIGGER IF NOT EXISTS retire_organization_visitor_links_on_automatic_floor_insert
+  AFTER INSERT ON board_automatic_classifications
+  BEGIN
+    ${retireBoard('NEW.board_id')}
+  END;
+  CREATE TRIGGER IF NOT EXISTS retire_organization_visitor_links_on_automatic_floor_update
+  AFTER UPDATE OF base_label_id ON board_automatic_classifications
+  WHEN OLD.base_label_id IS NOT NEW.base_label_id
+  BEGIN
+    ${retireBoard('OLD.board_id')}
+  END;
+  CREATE TRIGGER IF NOT EXISTS retire_organization_visitor_links_on_automatic_floor_delete
+  BEFORE DELETE ON board_automatic_classifications
+  BEGIN
+    ${retireBoard('OLD.board_id')}
+  END;
+  CREATE TRIGGER IF NOT EXISTS retire_organization_visitor_links_on_board_move
+  AFTER UPDATE OF organization_id, space_id ON organization_boards
+  WHEN OLD.organization_id IS NOT NEW.organization_id OR OLD.space_id IS NOT NEW.space_id
+  BEGIN
+    DELETE FROM board_visitor_links WHERE board_id = OLD.board_id;
+  END;
+  CREATE TRIGGER IF NOT EXISTS retire_organization_visitor_links_on_board_detach
+  BEFORE DELETE ON organization_boards
+  BEGIN
+    DELETE FROM board_visitor_links WHERE board_id = OLD.board_id;
+  END;
+  CREATE TRIGGER IF NOT EXISTS retire_organization_visitor_links_on_organization_member_delete
+  BEFORE DELETE ON organization_members
+  BEGIN
+    ${retireMember}
+  END;
+  CREATE TRIGGER IF NOT EXISTS retire_organization_visitor_links_on_organization_member_move
+  AFTER UPDATE OF user_id, organization_id ON organization_members
+  WHEN OLD.user_id IS NOT NEW.user_id OR OLD.organization_id IS NOT NEW.organization_id
+  BEGIN
+    ${retireMember}
+  END;
+  CREATE TRIGGER IF NOT EXISTS retire_organization_visitor_links_on_board_owner_delete
+  BEFORE DELETE ON board_members WHEN OLD.role = 'owner'
+  BEGIN
+    ${retireBoard('OLD.board_id')}
+  END;
+  CREATE TRIGGER IF NOT EXISTS retire_organization_visitor_links_on_board_owner_change
+  AFTER UPDATE OF role, user_id, board_id ON board_members
+  WHEN OLD.role = 'owner' AND (OLD.role IS NOT NEW.role OR OLD.user_id IS NOT NEW.user_id OR OLD.board_id IS NOT NEW.board_id)
+  BEGIN
+    ${retireBoard('OLD.board_id')}
+  END;
+  CREATE TRIGGER IF NOT EXISTS retire_organization_visitor_links_on_board_archive_or_transfer
+  AFTER UPDATE OF archived, owner_id ON boards WHEN NEW.archived = 1 OR OLD.owner_id IS NOT NEW.owner_id
+  BEGIN
+    ${retireBoard('OLD.id')}
+  END;
+  CREATE TRIGGER IF NOT EXISTS retire_organization_visitor_links_on_account_suspension
+  AFTER UPDATE OF active ON scim_directory_users WHEN OLD.active = 1 AND NEW.active = 0
+  BEGIN
+    DELETE FROM board_visitor_links WHERE owner_id = NEW.user_id
+      AND id IN (SELECT link_id FROM board_visitor_link_organizations);
+  END;
+`;
+
+export function organizationVisitorPolicyInput(value) {
+  const { mode, expectedVersion, allowedLabelIds } = requireRecord(value);
+  if (Object.keys(value).length !== 3 || !['mode', 'expectedVersion', 'allowedLabelIds'].every(key => Object.hasOwn(value, key))
+    || !modes.has(mode) || !Number.isSafeInteger(expectedVersion)
+    || expectedVersion < 0 || expectedVersion >= Number.MAX_SAFE_INTEGER || !Array.isArray(allowedLabelIds)
+    || allowedLabelIds.length > maximumLabels || (mode !== 'closed' && allowedLabelIds.length === 0)) throw invalidPolicy();
+  const unique = new Set();
+  for (const id of allowedLabelIds) {
+    if (typeof id !== 'string' || !labelIdPattern.test(id) || unique.has(id)) throw invalidPolicy();
+    unique.add(id);
+  }
+  return { mode, expectedVersion, allowedLabelIds: [...unique].sort() };
+}
+
+export function createOrganizationVisitorPolicy(db, {
+  enabled, contributionEnabled, transaction, requireOrganizationOwner, requireCurrentSession, readSsoPolicy, classification,
+  publishedLabels, recordEvent,
+}) {
+  const policy = db.prepare('SELECT mode, version, allowed_label_ids FROM organization_visitor_link_policies WHERE organization_id = ?');
+  const writePolicy = db.prepare(`INSERT INTO organization_visitor_link_policies (organization_id, mode, version, allowed_label_ids)
+    VALUES (?, ?, ?, ?) ON CONFLICT(organization_id) DO UPDATE SET mode = excluded.mode, version = excluded.version,
+      allowed_label_ids = excluded.allowed_label_ids`);
+  const placement = db.prepare('SELECT organization_id FROM organization_boards WHERE board_id = ?');
+  const eligibleBoard = db.prepare(`SELECT scope.organization_id, scope.space_id
+    FROM organization_boards scope
+    JOIN boards b ON b.id = scope.board_id AND b.archived = 0 AND b.owner_id = :ownerId
+    JOIN board_members owner ON owner.board_id = b.id AND owner.user_id = b.owner_id AND owner.role = 'owner'
+    JOIN organization_members member ON member.organization_id = scope.organization_id AND member.user_id = b.owner_id
+    WHERE scope.board_id = :boardId
+      AND NOT EXISTS (SELECT 1 FROM scim_directory_users account WHERE account.user_id = b.owner_id AND account.active = 0)`);
+  const binding = db.prepare('SELECT organization_id, stamp FROM board_visitor_link_organizations WHERE link_id = ?');
+  const insertBinding = db.prepare('INSERT INTO board_visitor_link_organizations (link_id, organization_id, stamp) VALUES (?, ?, ?)');
+  const registryExists = db.prepare("SELECT 1 FROM main.sqlite_schema WHERE lower(name) = 'organization_sso_policies'");
+
+  function ssoVersion(organizationId) {
+    // The operator's registry must pass startup validation before it can permit visitor links.
+    if (!readSsoPolicy && registryExists.get()) return null;
+    const current = readSsoPolicy?.(organizationId);
+    if (!current) return 0;
+    return current.enforced === 0 && Number.isSafeInteger(current.version) && current.version > 0 ? current.version : null;
+  }
+
+  function adminState(organizationId) {
+    const current = policy.get(organizationId);
+    const available = Boolean(enabled) && ssoVersion(organizationId) !== null;
+    const labels = publishedLabels(organizationId).filter(label => label.restrictReplication !== true).map(({ id, name }) => ({ id, name }));
+    return {
+      mode: current?.mode ?? 'closed', version: current?.version ?? 0, available,
+      contributionAvailable: available && Boolean(contributionEnabled),
+      allowedLabelIds: current ? JSON.parse(current.allowed_label_ids) : [], labels,
+    };
+  }
+
+  function authorize(principal, organizationId) {
+    requireCurrentSession(principal.accountId, principal.sessionHash, Date.now());
+    requireOrganizationOwner(organizationId, principal.accountId, principal);
+  }
+
+  function basis(boardId, ownerId, role) {
+    if (!enabled || (role !== 'read' && (role !== 'contribute' || !contributionEnabled))) return null;
+    const location = eligibleBoard.get({ boardId, ownerId });
+    if (!location) return null;
+    const { organization_id: organizationId, space_id: spaceId } = location;
+    const current = policy.get(organizationId);
+    if (!current || (current.mode !== 'contribute' && (current.mode !== 'read' || role !== 'read'))) return null;
+    const sso = ssoVersion(organizationId);
+    if (sso === null) return null;
+    const scope = classification(boardId, organizationId);
+    if (!scope?.labelId || !Number.isSafeInteger(scope.catalogVersion) || scope.catalogVersion < 1
+      || !Number.isSafeInteger(scope.version) || scope.version < 0 || scope.restricted !== false
+      || !JSON.parse(current.allowed_label_ids).includes(scope.labelId)) return null;
+    const stamp = JSON.stringify({ boardId, ownerId, spaceId, role, policyVersion: current.version, ssoVersion: sso,
+      labelId: scope.labelId, catalogVersion: scope.catalogVersion, classificationVersion: scope.version });
+    return { organizationId, stamp };
+  }
+
+  if (readSsoPolicy && registryExists.get()) {
+    // The supported SSO operator can change policy on a stopped copy of the database.
+    transaction(() => db.prepare(`DELETE FROM board_visitor_links WHERE id IN (
+      SELECT guard.link_id FROM board_visitor_link_organizations guard
+      LEFT JOIN main.organization_sso_policies sso ON sso.organization_id = guard.organization_id
+      WHERE sso.enforced IS 1 OR json_extract(guard.stamp, '$.ssoVersion') IS NOT coalesce(sso.version, 0)
+    )`).run());
+  }
+
+  return {
+    organizationOf(boardId) { return placement.get(boardId)?.organization_id ?? null; },
+    basis,
+    bind(linkId, guard) { insertBinding.run(linkId, guard.organizationId, guard.stamp); },
+    authorized(linkId, boardId, ownerId, role) {
+      const saved = binding.get(linkId);
+      if (!saved) return false;
+      const current = basis(boardId, ownerId, role);
+      return saved.organization_id === current?.organizationId && saved.stamp === current.stamp;
+    },
+    read(organizationId, principal) {
+      return transaction(() => {
+        authorize(principal, organizationId);
+        return adminState(organizationId);
+      }, 'DEFERRED');
+    },
+    change(organizationId, principal, input) {
+      const { mode, expectedVersion, allowedLabelIds } = organizationVisitorPolicyInput(input);
+      return transaction(() => {
+        authorize(principal, organizationId);
+        const current = adminState(organizationId);
+        if (current.version !== expectedVersion) throw new RequestError(409, 'visitor_link_policy_changed',
+          'Le réglage de partage par lien a changé. Actualisez-le avant de continuer.');
+        if (mode !== 'closed') {
+          if (!current.available || (mode === 'contribute' && !current.contributionAvailable)) {
+            throw new RequestError(409, 'visitor_link_policy_unavailable',
+              'Ce mode de partage par lien est indisponible avec les réglages HTTPS ou SSO actuels.');
+          }
+          const eligible = new Set(current.labels.map(label => label.id));
+          if (allowedLabelIds.some(id => !eligible.has(id))) {
+            throw new RequestError(409, 'visitor_link_policy_classification_unavailable',
+              'Choisissez des niveaux de classification publiés qui autorisent le partage par lien.');
+          }
+        }
+        const labels = JSON.stringify(allowedLabelIds);
+        if (mode === current.mode && labels === JSON.stringify(current.allowedLabelIds)) return current;
+        const version = current.version + 1;
+        writePolicy.run(organizationId, mode, version, labels);
+        recordEvent(organizationId, { type: 'organization.visitor_links.changed', actorId: principal.accountId });
+        return { ...current, mode, version, allowedLabelIds };
+      });
+    },
+  };
+}

@@ -7,6 +7,8 @@ const cookieName = '__Host-monapp_visitor';
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/u;
 const protectedSessionPrefix = 'p1.';
 const contributionSessionPrefix = 'c1.';
+const organizationReadPrefix = 'o1.';
+const organizationContributionPrefix = 'oc1.';
 const versionPattern = /^[a-f0-9]{64}$/u;
 const linkIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
 const embeddedImage = /^data:image\/(?:png|jpeg|gif|webp|avif);base64,[a-z0-9+/=]+$/iu;
@@ -19,6 +21,7 @@ const accessUnavailable = () => new RequestError(401, 'visitor_access_unavailabl
 export const visitorPassphraseRequired = () => new RequestError(401, 'visitor_passphrase_required', 'Saisissez la phrase secrète de ce lien.');
 const hash = (domain, data) => createHash('sha256').update(`monapp:visitor:${domain}:`).update(data).digest('hex');
 const contributionSessionHash = token => `${contributionSessionPrefix}${hash('contribution-session', token)}`;
+const organizationSessionHash = (prefix, token) => `${prefix}${hash('organization-session-' + prefix, token)}`;
 const freshToken = () => randomBytes(32).toString('base64url');
 const isoDate = time => new Date(time).toISOString();
 
@@ -115,6 +118,12 @@ export function visitorSessionHash(request) {
   const scoped = cookies.filter(part => part.startsWith(`${cookieName}=`));
   if (scoped.length !== 1) return null;
   const token = scoped[0].slice(cookieName.length + 1);
+  const organizationPrefix = token.startsWith(organizationReadPrefix) ? organizationReadPrefix
+    : token.startsWith(organizationContributionPrefix) ? organizationContributionPrefix : null;
+  if (organizationPrefix) {
+    const raw = token.slice(organizationPrefix.length);
+    return tokenPattern.test(raw) ? organizationSessionHash(organizationPrefix, raw) : null;
+  }
   if (token.startsWith(contributionSessionPrefix)) {
     const contributionToken = token.slice(contributionSessionPrefix.length);
     return tokenPattern.test(contributionToken) ? contributionSessionHash(contributionToken) : null;
@@ -128,6 +137,10 @@ export function visitorSessionHash(request) {
 
 export function visitorCookie(token, maxAgeSeconds) {
   return `${cookieName}=${token}; Path=/; HttpOnly; SameSite=Strict; Secure; Max-Age=${maxAgeSeconds}`;
+}
+
+export function isContributionVisitorSession(sessionHash) {
+  return Boolean(sessionHash?.startsWith(contributionSessionPrefix) || sessionHash?.startsWith(organizationContributionPrefix));
 }
 
 export function createVisitorRateLimits({ now = Date.now } = {}) {
@@ -165,9 +178,9 @@ function linkSummary(row) {
 
 const contributionRole = row => row.contribution ? { role: 'contribute' } : {};
 
-function linkDomain(contribution, protectedLink) {
-  if (contribution) return protectedLink ? 'protected-contribution-link' : 'contribution-link';
-  return protectedLink ? 'protected-link' : 'link';
+function linkDomain(contribution, protectedLink, organization = false) {
+  const type = contribution ? 'contribution-link' : 'link';
+  return `${organization ? 'organization-' : ''}${protectedLink ? 'protected-' : ''}${type}`;
 }
 
 function portableObject(payload) {
@@ -177,18 +190,22 @@ function portableObject(payload) {
 }
 
 export function createVisitorLinks(db, { transaction, requireOwner, accountActive, privateRound, readBackground, readStartView,
-  iterateObjects, mutateNote, mutateNoteHistory, requireReceiptTarget, contributionEnabled = false, now = Date.now }) {
-  const personalBoard = 'b.archived = 0 AND NOT EXISTS (SELECT 1 FROM organization_boards o WHERE o.board_id = b.id)';
-  const activeBoard = `FROM board_visitor_links l JOIN boards b ON b.id = l.board_id AND b.owner_id = l.owner_id AND ${personalBoard}`;
+  iterateObjects, mutateNote, mutateNoteHistory, requireReceiptTarget, organizationPolicy, requireCurrentSession,
+  contributionEnabled = false, now = Date.now }) {
+  const activeBoard = `FROM board_visitor_links l JOIN boards b ON b.id = l.board_id AND b.owner_id = l.owner_id AND b.archived = 0
+    LEFT JOIN organization_boards o ON o.board_id = b.id
+    LEFT JOIN board_visitor_link_organizations g ON g.link_id = l.id`;
   const contributionJoin = 'LEFT JOIN board_visitor_contribution_links c ON c.link_id = l.id';
-  const boardEligible = db.prepare(`SELECT 1 FROM boards b WHERE b.id = ? AND ${personalBoard}`);
+  const boardEligible = db.prepare('SELECT owner_id FROM boards WHERE id = ? AND archived = 0');
   const boardLink = db.prepare(`SELECT l.id, l.created_at, l.expires_at, s.link_id IS NOT NULL AS protected, c.link_id IS NOT NULL AS contribution
     FROM board_visitor_links l LEFT JOIN board_visitor_link_secrets s ON s.link_id = l.id ${contributionJoin}
     WHERE l.board_id = ? AND l.expires_at > ?`);
-  const byToken = db.prepare(`SELECT l.id, l.expires_at, l.token_hash, s.salt, s.digest, c.link_id IS NOT NULL AS contribution ${activeBoard}
-    LEFT JOIN board_visitor_link_secrets s ON s.link_id = l.id ${contributionJoin} WHERE l.token_hash IN (?, ?, ?, ?) AND l.expires_at > ?`);
+  const byToken = db.prepare(`SELECT l.id, l.expires_at, l.token_hash, l.board_id, l.owner_id, s.salt, s.digest,
+    o.organization_id, g.organization_id AS guard_organization_id, c.link_id IS NOT NULL AS contribution ${activeBoard}
+    LEFT JOIN board_visitor_link_secrets s ON s.link_id = l.id ${contributionJoin}
+    WHERE l.token_hash IN (?, ?, ?, ?, ?, ?, ?, ?) AND l.expires_at > ?`);
   const guestSession = db.prepare(`SELECT l.id AS link_id, MIN(s.expires_at, l.expires_at) AS expires_at, b.id, b.name, b.revision, b.owner_id,
-    c.link_id IS NOT NULL AS contribution ${activeBoard}
+    o.organization_id, g.organization_id AS guard_organization_id, c.link_id IS NOT NULL AS contribution ${activeBoard}
     JOIN board_visitor_sessions s ON s.link_id = l.id ${contributionJoin}
     WHERE s.token_hash = ? AND s.expires_at > ? AND l.expires_at > ?`);
   const insertLink = db.prepare('INSERT INTO board_visitor_links (id, board_id, owner_id, token_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)');
@@ -212,24 +229,44 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const noteHistory = createVisitorNoteHistory(db);
 
-  function eligible(boardId) { return Boolean(boardEligible.get(boardId)); }
-
-  function authorizeOwner(boardId, actorId) {
-    const board = requireOwner(boardId, actorId);
-    if (board.owner_id !== actorId || !eligible(boardId)) throw notAvailable();
+  function eligible(boardId, actorId, role = 'read') {
+    if (role === 'contribute' && !contributionEnabled || boardEligible.get(boardId)?.owner_id !== actorId) return false;
+    return !organizationPolicy.organizationOf(boardId) || Boolean(organizationPolicy.basis(boardId, actorId, role));
   }
 
-  function requireVacantLink(boardId, actorId, time, role) {
-    authorizeOwner(boardId, actorId);
-    if (role === 'contribute' && !contributionEnabled) throw notAvailable();
+  function authorizeOwner(boardId, actorId, role, principal) {
+    const board = requireOwner(boardId, actorId);
+    if (board.owner_id !== actorId || (role === 'contribute' && !contributionEnabled)) throw notAvailable();
+    if (!board.organization_id) return null;
+    const guard = organizationPolicy.basis(boardId, actorId, role);
+    if (!guard) throw notAvailable();
+    const pins = principal?.accountPins;
+    if (principal?.accountId !== actorId || pins?.length !== 1 || pins[0] !== actorId) {
+      throw new RequestError(403, 'visitor_link_account_changed', 'Rouvrez le tableau avec le compte actif.');
+    }
+    requireCurrentSession(actorId, principal.sessionHash, now());
+    return guard;
+  }
+
+  function requireVacantLink(boardId, actorId, time, role, principal) {
+    const guard = authorizeOwner(boardId, actorId, role, principal);
     if (boardLink.get(boardId, time)) throw new RequestError(409, 'visitor_link_exists', 'Ce tableau a déjà un lien visiteur actif.');
+    return guard;
+  }
+
+  function authorizedLocation(row, linkId, boardId) {
+    if (!row.organization_id) return !row.guard_organization_id;
+    return row.organization_id === row.guard_organization_id
+      && organizationPolicy.authorized(linkId, boardId, row.owner_id, row.contribution ? 'contribute' : 'read');
   }
 
   function activeSession(sessionHash, linkPin, time) {
     const session = sessionHash ? guestSession.get(sessionHash, time, time) : null;
-    const contribution = sessionHash?.startsWith(contributionSessionPrefix) === true;
+    const organization = sessionHash?.startsWith(organizationReadPrefix) || sessionHash?.startsWith(organizationContributionPrefix);
+    const contribution = isContributionVisitorSession(sessionHash);
     if (!session || Boolean(session.contribution) !== contribution || (contribution && !contributionEnabled)
-      || (linkPin !== null && session.link_id !== linkPin) || (contribution && !accountActive(session.owner_id))) return null;
+      || (linkPin !== null && session.link_id !== linkPin) || (contribution && !accountActive(session.owner_id))
+      || Boolean(session.organization_id) !== organization || !authorizedLocation(session, session.link_id, session.id)) return null;
     return session;
   }
 
@@ -241,38 +278,46 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
 
   function linkForToken(token, time) {
     const row = byToken.get(hash('link', token), hash('protected-link', token),
-      hash('contribution-link', token), hash('protected-contribution-link', token), time);
-    if (!row || (row.contribution && !contributionEnabled) || row.token_hash !== hash(linkDomain(row.contribution, row.salt), token)) throw notAvailable();
+      hash('contribution-link', token), hash('protected-contribution-link', token),
+      hash('organization-link', token), hash('organization-protected-link', token),
+      hash('organization-contribution-link', token), hash('organization-protected-contribution-link', token), time);
+    if (!row || (row.contribution && !contributionEnabled)
+      || row.token_hash !== hash(linkDomain(row.contribution, row.salt, row.organization_id), token)
+      || !authorizedLocation(row, row.id, row.board_id)) throw notAvailable();
     return row;
   }
 
   return {
     eligible,
-    current(boardId, actorId) {
+    current(boardId, actorId, principal) {
       return transaction(() => {
-        authorizeOwner(boardId, actorId);
+        authorizeOwner(boardId, actorId, 'read', principal);
         const row = boardLink.get(boardId, now());
         return row ? linkSummary(row) : null;
       }, 'DEFERRED');
     },
-    prepareIssue(boardId, actorId, role = 'read') { requireVacantLink(boardId, actorId, now(), role); },
-    create(boardId, actorId, lifetime, secret = null, role = 'read') {
+    prepareIssue(boardId, actorId, role = 'read', principal) {
+      return transaction(() => requireVacantLink(boardId, actorId, now(), role, principal)?.stamp ?? null, 'DEFERRED');
+    },
+    create(boardId, actorId, lifetime, secret = null, role = 'read', { principal, expectedBasis } = {}) {
       return transaction(() => {
         const time = now();
-        requireVacantLink(boardId, actorId, time, role);
+        const guard = requireVacantLink(boardId, actorId, time, role, principal);
+        if (expectedBasis !== undefined && expectedBasis !== (guard?.stamp ?? null)) throw notAvailable();
         deleteExpiredBoardLink.run(boardId, time);
         const token = freshToken();
         const contribution = role === 'contribute';
         const link = { id: randomUUID(), created_at: time, expires_at: time + lifetime, protected: Boolean(secret), contribution };
-        insertLink.run(link.id, boardId, actorId, hash(linkDomain(contribution, secret), token), time, link.expires_at);
+        insertLink.run(link.id, boardId, actorId, hash(linkDomain(contribution, secret, Boolean(guard)), token), time, link.expires_at);
         if (secret) insertSecret.run(link.id, secret.salt, secret.digest);
         if (contribution) insertContribution.run(link.id);
+        if (guard) organizationPolicy.bind(link.id, guard);
         return { link: linkSummary(link), token };
       });
     },
-    revoke(boardId, actorId, linkId) {
+    revoke(boardId, actorId, linkId, principal) {
       return transaction(() => {
-        authorizeOwner(boardId, actorId);
+        authorizeOwner(boardId, actorId, 'read', principal);
         return deleteLink.run(boardId, linkId).changes > 0;
       });
     },
@@ -282,7 +327,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
       const time = now();
       const link = linkForToken(token, time);
       if (!link.salt) return null;
-      const previous = previousHash ? guestSession.get(previousHash, time, time) : null;
+      const previous = activeSession(previousHash, null, time);
       if (previous?.link_id === link.id) return null;
       return { linkId: link.id, salt: link.salt, digest: link.digest };
     },
@@ -292,7 +337,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         const link = linkForToken(token, time);
         const maxAgeSeconds = Math.floor((link.expires_at - time) / 1000);
         if (maxAgeSeconds < 1) throw notAvailable();
-        const previous = previousHash ? guestSession.get(previousHash, time, time) : null;
+        const previous = activeSession(previousHash, null, time);
         const expiresAt = isoDate(link.expires_at);
         const admission = { linkId: link.id, expiresAt, ...contributionRole(link) };
         if (previous?.link_id === link.id) return { ...admission, token: null, maxAgeSeconds: 0 };
@@ -304,8 +349,10 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         }
         const session = freshToken();
         if (previousHash) deleteSession.run(previousHash);
-        const prefix = link.contribution ? contributionSessionPrefix : link.salt ? protectedSessionPrefix : '';
-        const sessionHash = link.contribution ? contributionSessionHash(session) : hash(link.salt ? 'protected-session' : 'session', session);
+        const prefix = link.organization_id ? (link.contribution ? organizationContributionPrefix : organizationReadPrefix)
+          : link.contribution ? contributionSessionPrefix : link.salt ? protectedSessionPrefix : '';
+        const sessionHash = link.organization_id ? organizationSessionHash(prefix, session)
+          : link.contribution ? contributionSessionHash(session) : hash(link.salt ? 'protected-session' : 'session', session);
         insertSession.run(sessionHash, link.id, link.expires_at);
         return { ...admission, token: `${prefix}${session}`, maxAgeSeconds };
       });

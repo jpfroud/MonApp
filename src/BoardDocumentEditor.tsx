@@ -129,8 +129,12 @@ export default function BoardDocumentEditor({ text, readOnly, canReplicateConten
 
   useEffect(() => {
     mounted.current = true;
+    const currentForm = form.current;
+    const modal = readOnly ? currentForm?.closest('dialog[open]') : null;
     const button = exportButton.current;
-    (title.current ?? (button?.disabled ? form.current : button))?.focus({ preventScroll: true });
+    if (!modal?.contains(currentForm?.ownerDocument.activeElement ?? null)) {
+      (title.current ?? (button?.disabled ? currentForm : button))?.focus({ preventScroll: true });
+    }
     return () => { mounted.current = false; };
   }, []);
 

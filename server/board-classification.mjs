@@ -353,8 +353,10 @@ export function createBoardClassification(db, { archiveNow = Date.now, discovery
     },
     delegation(boardId, organizationId) {
       const { classification } = boardState(boardId, organizationId);
+      const label = labelFor(classification);
       return {
-        restricted: labelFor(classification)?.restrictReplication === true,
+        labelId: label?.id ?? null,
+        restricted: label?.restrictReplication === true,
         version: classification.version,
         catalogVersion: classification.catalogVersion,
       };

@@ -13,7 +13,9 @@ function clearPassphrase(input: HTMLInputElement | null) {
   if (input) input.value = '';
 }
 
-export default function VisitorLinkControls({ boardId, request, canContribute }: { boardId: string; request: ApiRequest; canContribute: boolean }) {
+export default function VisitorLinkControls({ boardId, accountId, request, canContribute }: {
+  boardId: string; accountId: string; request: ApiRequest; canContribute: boolean;
+}) {
   const path = `/boards/${encodeURIComponent(boardId)}/visitor-link`;
   const [link, setLink] = useState<VisitorLink | null>();
   const [url, setUrl] = useState('');
@@ -46,7 +48,8 @@ export default function VisitorLinkControls({ boardId, request, canContribute }:
     setProtect(false);
     setRole('read');
     pending.current = false;
-    void request<{ link: VisitorLink | null }>(path, 'GET', undefined, AbortSignal.any([lifecycle.signal, AbortSignal.timeout(8000)]))
+    void request<{ link: VisitorLink | null }>(path, 'GET', undefined, AbortSignal.any([lifecycle.signal, AbortSignal.timeout(8000)]),
+      { 'X-MonApp-Account': accountId })
       .then(result => {
         if (lifecycle.signal.aborted) return;
         setLink(result.link);
@@ -57,7 +60,7 @@ export default function VisitorLinkControls({ boardId, request, canContribute }:
       controller.current = null;
       clearPassphrase(passphraseInput.current);
     };
-  }, [path, refresh, request]);
+  }, [accountId, path, refresh, request]);
 
   useEffect(() => {
     if (!canContribute) setRole('read');
@@ -91,15 +94,16 @@ export default function VisitorLinkControls({ boardId, request, canContribute }:
     clearPassphrase(passphraseInput.current);
     try {
       const signal = AbortSignal.any([lifecycle.signal, AbortSignal.timeout(8000)]);
+      const headers = { 'X-MonApp-Account': accountId };
       if (link) {
-        await request(`${path}/${encodeURIComponent(link.id)}`, 'DELETE', undefined, signal);
+        await request(`${path}/${encodeURIComponent(link.id)}`, 'DELETE', undefined, signal, headers);
         if (lifecycle.signal.aborted) return;
         setLink(null);
         setUrl('');
         setNotice('Lien retiré.');
         setRefresh(value => value + 1);
       } else {
-        const result = await request<{ link: VisitorLink; token: string }>(path, 'POST', body, signal);
+        const result = await request<{ link: VisitorLink; token: string }>(path, 'POST', body, signal, headers);
         if (lifecycle.signal.aborted) return;
         setProtect(false);
         setLink(result.link);

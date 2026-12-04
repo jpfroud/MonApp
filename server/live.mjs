@@ -1248,6 +1248,12 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         broadcast(rooms.get(boardId), { type: 'board-classification-invalidated', label });
       }
     },
+    refreshVisitorLinks(organizationId) {
+      if (!rooms.size) return;
+      for (const { boardId } of store.classifications.forOpenBoards(organizationId, rooms.keys())) {
+        broadcast(rooms.get(boardId), { type: 'board-visitor-links-changed' });
+      }
+    },
     publishCommentFollowChange(userId, boardId) { sendToUser(userId, '{"type":"comment-follows-changed"}', boardId); },
     disconnectMember(boardId, userId) {
       const room = rooms.get(boardId);

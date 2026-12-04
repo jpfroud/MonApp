@@ -313,6 +313,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent
   | { type: 'board-cover-changed'; tag: string | null }
   | { type: 'board-classification-changed'; label: ClassificationLabel | null }
   | { type: 'board-classification-invalidated'; label: ClassificationLabel | null }
+  | { type: 'board-visitor-links-changed' }
   | { type: 'synced-copies-added' | 'synced-copies-invalidated' }
   | { type: 'presentation-sequence-changed' }
   | { type: 'document-suggestions-changed'; objectId: string }

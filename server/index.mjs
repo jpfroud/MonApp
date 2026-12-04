@@ -9,6 +9,7 @@ import { activityAction, activityExportInput, activityHistoryQuery } from './act
 import { presentationQuizAction, presentationQuizAudienceAction, presentationQuizQuery, presentationQuizUnavailable } from './presentation-quiz.mjs';
 import { createPresentationQuizPublisher } from './presentation-quiz-publisher.mjs';
 import { organizationActivityAudienceInput } from './organization-activity-audience.mjs';
+import { organizationVisitorPolicyInput } from './organization-visitor-policy.mjs';
 import { audienceAdvanceInput, audienceCodeInput, audienceCookie, audienceIssueInput, audienceRequestHash, audienceScope, createAudienceRateLimits } from './activity-audience-http.mjs';
 import { createActivityWriteQueue } from './activity-write-queue.mjs';
 import { createAuth, publicSessionId, sessionQuery } from './auth.mjs';
@@ -326,10 +327,6 @@ export function createMonAppServer({
     sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls);
   groupCallRuntime?.onUnavailable(live.groupRelayUnavailable);
   groupCallRuntime?.onAvailable?.(live.groupRelayAvailable);
-  const scheduledDiscovery = runOrganizationDiscoverySchedule(store.discoverySchedule, {
-    pollMilliseconds: discoveryScheduleOptions?.pollMilliseconds,
-    onClassification: ({ boardId, label }) => live.broadcast(boardId, { type: 'board-classification-changed', label }),
-  });
   const scim = createScimHandler(scimConfig, {
     directory: store.scimDirectory, groups: store.scimGroups, allowsOrigin: ingress.allowsOrigin, endSessions, publishGroupAccess,
   });
@@ -354,6 +351,13 @@ export function createMonAppServer({
     limit: request => limitVisitors('live', ingress.clientAddress(request)),
     readStates: store.visitorLinks.liveStates,
   }) : null;
+  const scheduledDiscovery = runOrganizationDiscoverySchedule(store.discoverySchedule, {
+    pollMilliseconds: discoveryScheduleOptions?.pollMilliseconds,
+    onClassification: ({ boardId, label }) => {
+      live.broadcast(boardId, { type: 'board-classification-changed', label });
+      visitorLive?.invalidate();
+    },
+  });
   const limitEmbeds = versionEmbedsOrigin ? createVisitorRateLimits() : null;
   const limitLiveEmbeds = liveBoardEmbedsOrigin ? createVisitorRateLimits() : null;
   const reserveLiveEmbedTransfer = liveBoardEmbedsOrigin ? createAttachmentTransfers() : null;
@@ -394,7 +398,10 @@ export function createMonAppServer({
     for (const boardId of change.revokedBoardIds) live.disconnectMember(boardId, userId);
     for (const boardId of change.boardIds) live.refreshMembers(boardId);
     if (change.notificationsChanged) live.publishAccountNotificationsChange(userId);
-    if (change.changed) live.publishOrganizationChange(userId);
+    if (change.changed) {
+      live.publishOrganizationChange(userId);
+      visitorLive?.invalidate();
+    }
   }
 
   function publishGroupAccess(access) {
@@ -843,7 +850,7 @@ export function createMonAppServer({
       refreshOrganizationAccess(change, user.id);
       return json(response, 200, { organization: change.organization });
     }
-    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy)(?:\/([^/]+))?$/.exec(path);
+    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-link-policy)(?:\/([^/]+))?$/.exec(path);
     if (organizationMatch) {
       const [, encodedOrg, section, target] = organizationMatch;
       const organizationId = segment(encodedOrg);
@@ -858,6 +865,23 @@ export function createMonAppServer({
         const input = organizationActivityAudienceInput(await readJson(request, false, 512));
         requirePrincipalSession(request, principal);
         return json(response, 200, { policy: store.organizationActivityAudience.change(organizationId, principal, input) });
+      }
+      if (section === 'visitor-link-policy') {
+        if (target || url.search || (method !== 'GET' && method !== 'PUT')) return failNotFound();
+        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+        if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
+          throw new RequestError(403, 'visitor_link_account_changed', 'Rouvrez cette politique avec le compte actif.');
+        }
+        if (method === 'GET') return json(response, 200, { policy: store.organizationVisitorPolicy.read(organizationId, principal) });
+        if (visitorOrigin) requireCanonicalOrigin(request, visitorOrigin);
+        const input = organizationVisitorPolicyInput(await readJson(request, false, 4096));
+        requirePrincipalSession(request, principal);
+        const policy = store.organizationVisitorPolicy.change(organizationId, principal, input);
+        if (policy.version !== input.expectedVersion) {
+          visitorLive?.invalidate();
+          live.refreshVisitorLinks(organizationId);
+        }
+        return json(response, 200, { policy });
       }
       if (section === 'retention') {
         if (target ? method !== 'PUT' || url.search : method !== 'GET') return failNotFound();
@@ -943,7 +967,10 @@ export function createMonAppServer({
           requirePrincipalSession(request, principal);
           const result = publish ? store.classifications.publish(organizationId, user.id, input.expectedVersion, principal)
             : store.classifications.discard(organizationId, user.id, input.expectedVersion, principal);
-          if (result.publishedChanged) live.refreshClassifications(organizationId);
+          if (result.publishedChanged) {
+            live.refreshClassifications(organizationId);
+            visitorLive?.invalidate();
+          }
           return json(response, 200, { state: result.state });
         }
         return failNotFound();
@@ -1261,6 +1288,7 @@ export function createMonAppServer({
           live.refreshMembers(boardId, { sceneUnchanged: true });
           if (notifications.length) live.publishNotifications(notifications, boardId);
           live.broadcast(boardId, { type: 'board-space-changed', spaceId: board.spaceId });
+          visitorLive?.invalidate();
         }
         return json(response, 200, { board, changed });
       }
@@ -1437,31 +1465,34 @@ export function createMonAppServer({
           return json(response, 201, { token, expiresAt: new Date(expiry).toISOString() });
         }
         break;
-      case 'visitor-link':
+      case 'visitor-link': {
         if (!visitorOrigin) return failNotFound();
+        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
         if (method === 'GET' && !itemId) {
-          return json(response, 200, { link: store.visitorLinks.current(boardId, user.id) });
+          return json(response, 200, { link: store.visitorLinks.current(boardId, user.id, principal) });
         }
         if (method === 'POST' && !itemId) {
           requireCanonicalOrigin(request, visitorOrigin);
           const { lifetime, passphrase, role } = visitorLinkIssue(await readJson(request, false, 1_024));
-          auth.requireSession(request);
+          requirePrincipalSession(request, principal);
           limitVisitors('issue', user.id);
           let secret = null;
+          let expectedBasis;
           if (passphrase !== null) {
-            store.visitorLinks.prepareIssue(boardId, user.id, role);
+            expectedBasis = store.visitorLinks.prepareIssue(boardId, user.id, role, principal);
             secret = await visitorVerifier.derive(passphrase);
             if (response.destroyed) return;
-            auth.requireSession(request);
+            requirePrincipalSession(request, principal);
           }
-          return json(response, 201, store.visitorLinks.create(boardId, user.id, lifetime, secret, role));
+          return json(response, 201, store.visitorLinks.create(boardId, user.id, lifetime, secret, role, { principal, expectedBasis }));
         }
         if (method === 'DELETE' && itemId) {
           requireCanonicalOrigin(request, visitorOrigin);
-          if (store.visitorLinks.revoke(boardId, user.id, identifier(segment(itemId)))) visitorLive?.invalidate();
+          if (store.visitorLinks.revoke(boardId, user.id, identifier(segment(itemId)), principal)) visitorLive?.invalidate();
           return json(response, 200, { ok: true });
         }
         break;
+      }
       case 'access-requests': {
         const principal = organizationMemberPrincipal(request, user, hash);
         if (method === 'POST' && !itemId) {
@@ -1751,7 +1782,10 @@ export function createMonAppServer({
         requirePrincipalSession(request, principal);
         const { draftScope, ...assignment } = input;
         const { classification, label, changed } = store.classifications.assign(boardId, user.id, identifier(draftScope), assignment, principal);
-        if (changed) live.broadcast(boardId, { type: 'board-classification-changed', label });
+        if (changed) {
+          live.broadcast(boardId, { type: 'board-classification-changed', label });
+          visitorLive?.invalidate();
+        }
         return json(response, 200, { classification });
       }
       case 'start-view':

@@ -6,6 +6,7 @@ import { setImmediate as yieldImportTurn } from 'node:timers/promises';
 import { atomicLifecycleMessageLimit, boardObjectInput, detachVideoAttachment, hasCardDates, hasCardFields, invalid, isFormattingUpdate, operationInput, RequestError, signature, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLineStyleTarget } from './validation.mjs';
 import { createVisitorLinks, visitorSchema } from './visitor-links.mjs';
+import { createOrganizationVisitorPolicy, organizationVisitorPolicySchema } from './organization-visitor-policy.mjs';
 import { editableRichTextLabelTypes as richTextLabelTypes, hasRichTextLinks, normalizeEditableLabelFormat, projectEditableLabelFormat } from './board-rich-text.mjs';
 import { boardRichTextSchema, createBoardRichTextStore } from './board-rich-text-store.mjs';
 import { normalizeNativeRichTextFormats } from './board-native-rich-text.mjs';
@@ -363,7 +364,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       + accessRequestSchema + organizationSchema + commentFollowSchema + organizationAuditSchema + organizationDiscoverySchema
       + boardClassificationSchema + organizationDiscoveryScheduleSchema + organizationClassificationAutomationSchema + scimDirectorySchema + scimGroupsSchema
       + boardGroupGrantsSchema + spaceGroupGrantsSchema + boardSpaceMoveSchema + activityMaterializationsSchema + versionEmbedSchema + liveBoardEmbedSchema
-      + noteClusterSchema + backfillDraftScopes + boardReadGrantSchema + boardNoteGrantSchema + visitorSchema);
+      + noteClusterSchema + backfillDraftScopes + boardReadGrantSchema + boardNoteGrantSchema + visitorSchema + organizationVisitorPolicySchema);
     transaction(() => initializeFacilitatorLocks(db));
     const hasAuthMethod = db.prepare("SELECT 1 FROM pragma_table_info('session_metadata') WHERE name = 'auth_method'");
     if (!hasAuthMethod.get()) transaction(() => {
@@ -2063,9 +2064,17 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     deferPublicationCleanup: dbPath !== ':memory:', quizTiming, activityAudience, audienceRanking,
   });
   const limitActivityExports = createActivityExportBudget();
+  const organizationVisitorPolicy = createOrganizationVisitorPolicy(db, {
+    enabled: visitorLinksEnabled, contributionEnabled: visitorContributionEnabled,
+    transaction, requireOrganizationOwner: requireOrganizationOwnerWithSso, requireCurrentSession,
+    readSsoPolicy: readGrantSsoPolicies?.read, classification: boardClassification.delegation,
+    publishedLabels: organizationId => boardClassification.admin(organizationId).published?.labels ?? [],
+    recordEvent: organizationAudit.record,
+  });
   const visitorLinks = createVisitorLinks(db, {
     transaction, requireOwner: (boardId, userId) => requireBoard(boardId, userId, (role) => role === 'owner'),
-    contributionEnabled: visitorContributionEnabled, accountActive, privateRound: privateWorkshop.isActive,
+    organizationPolicy: organizationVisitorPolicy, requireCurrentSession, contributionEnabled: visitorContributionEnabled,
+    accountActive, privateRound: privateWorkshop.isActive,
     mutateNote: mutateVisitorNote, mutateNoteHistory: mutateVisitorNoteHistory, requireReceiptTarget: requireVisitorReceiptTarget,
     readBackground: boardAppearance.read, readStartView: startViews.read,
     iterateObjects: (boardId, contribution) => (contribution ? statement.visitorContributionObjects : statement.boardObjects).iterate(boardId),
@@ -2276,11 +2285,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function readSnapshot(boardId, userId, board, { metadataOnly = false, includeMembers = true, includeWorkshopTimer = false } = {}) {
-    const visitorOwner = visitorLinksEnabled && board.role === 'owner' && visitorLinks.eligible(boardId);
+    const visitorOwner = visitorLinksEnabled && board.role === 'owner' && visitorLinks.eligible(boardId, userId);
     return {
       board: { ...boardSummary(board), ...(boardSyncedCopies.has(boardId) && { hasSyncedCopies: true }) }, revision: board.revision,
       ...(canEdit(board.role) && board.draft_scope ? { draftScope: board.draft_scope } : {}),
-      ...(visitorOwner && { visitorLinks: true, ...(visitorContributionEnabled && { visitorContribution: true }) }),
+      ...(visitorOwner && { visitorLinks: true, ...(visitorLinks.eligible(boardId, userId, 'contribute') && { visitorContribution: true }) }),
       ...(board.role === 'owner' && versionEmbeds.eligible(boardId) ? { versionEmbeds: true } : {}),
       ...(board.role === 'owner' && liveBoardEmbeds.eligible(boardId) ? { liveBoardEmbeds: true } : {}),
       ...(boardNoteGrants && board.role === 'owner' && !board.organization_id ? { boardNoteGrants: true } : {}),
@@ -2530,6 +2539,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     activities,
     activityAudience,
     organizationActivityAudience,
+    organizationVisitorPolicy,
     commitActivityRequests,
     attachments: {
       list: boardAttachments.list, put: boardAttachments.put, download: boardAttachments.download,

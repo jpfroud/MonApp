@@ -1,0 +1,156 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+type Mode = 'closed' | 'read' | 'contribute';
+type Policy = {
+  mode: Mode;
+  version: number;
+  available: boolean;
+  contributionAvailable: boolean;
+  allowedLabelIds: string[];
+  labels: { id: string; name: string }[];
+};
+type Update = { mode: Mode; expectedVersion: number; allowedLabelIds: string[] };
+type Props = {
+  path: string;
+  catalogRevision: number;
+  request: <T>(path: string, signal?: AbortSignal, method?: string, body?: unknown) => Promise<T>;
+};
+
+const unavailablePolicy = 'La politique de partage par lien est indisponible.';
+
+function isMode(value: unknown): value is Mode {
+  return value === 'closed' || value === 'read' || value === 'contribute';
+}
+
+function policyInput(value: unknown): Policy {
+  const policy = value as Partial<Policy> | null | undefined;
+  if (!policy || !isMode(policy.mode) || typeof policy.version !== 'number'
+    || !Number.isSafeInteger(policy.version) || policy.version < 0
+    || typeof policy.available !== 'boolean' || typeof policy.contributionAvailable !== 'boolean'
+    || !Array.isArray(policy.allowedLabelIds) || !policy.allowedLabelIds.every(id => typeof id === 'string' && id.length > 0)
+    || new Set(policy.allowedLabelIds).size !== policy.allowedLabelIds.length
+    || !Array.isArray(policy.labels) || !policy.labels.every(label => label && typeof label.id === 'string'
+      && label.id.length > 0 && typeof label.name === 'string' && label.name.length > 0)
+    || new Set(policy.labels.map(label => label.id)).size !== policy.labels.length) {
+    throw new Error(unavailablePolicy);
+  }
+  return policy as Policy;
+}
+
+export default function OrganizationVisitorLinkPolicy({ path, catalogRevision, request }: Props) {
+  const disclosure = useRef<HTMLDetailsElement>(null);
+  const pending = useRef<AbortController | null>(null);
+  const [policy, setPolicy] = useState<Policy>();
+  const [mode, setMode] = useState<Mode>('closed');
+  const [allowedLabelIds, setAllowedLabelIds] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState('');
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => () => {
+    pending.current?.abort();
+    pending.current = null;
+  }, []);
+
+  const submit = useCallback(async (update?: Update) => {
+    if (pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setBusy(true);
+    setFailure('');
+    setNotice('');
+    try {
+      let conflictNotice = '';
+      let received;
+      try {
+        received = await request<{ policy?: unknown }>(path, controller.signal, update ? 'PUT' : 'GET', update);
+      } catch (error) {
+        if (!update || controller.signal.aborted || !(error instanceof Error && 'status' in error && error.status === 409)) throw error;
+        const code = 'code' in error ? error.code : undefined;
+        conflictNotice = code === 'visitor_link_policy_changed' ? 'La politique a changé. Vérifiez les réglages actualisés avant d’enregistrer de nouveau.'
+          : code === 'visitor_link_policy_classification_unavailable' ? 'Les classifications admissibles ont changé. Vérifiez votre sélection.'
+          : 'Cette ouverture est indisponible. Vérifiez les réglages actualisés.';
+        received = await request<{ policy?: unknown }>(path, controller.signal);
+      }
+      if (controller.signal.aborted) return;
+      const next = policyInput(received?.policy);
+      setPolicy(next);
+      setMode(next.mode);
+      setAllowedLabelIds(next.allowedLabelIds);
+      if (conflictNotice) {
+        setNotice(conflictNotice);
+      } else if (update) {
+        setNotice('La politique est enregistrée. Les liens visiteurs déjà émis pour l’organisation ont été révoqués.');
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setPolicy(undefined);
+        setFailure(error instanceof Error ? error.message : unavailablePolicy);
+      }
+    } finally {
+      if (pending.current === controller) pending.current = null;
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }, [path, request]);
+
+  useEffect(() => {
+    if (disclosure.current?.open) void submit();
+  }, [catalogRevision, submit]);
+
+  const eligibleIds = new Set(policy?.labels.map(label => label.id));
+  const hasIneligibleLabels = allowedLabelIds.some(id => !eligibleIds.has(id));
+  const idsToSave = mode === 'closed' ? policy?.allowedLabelIds ?? [] : allowedLabelIds;
+  const dirty = policy && (mode !== policy.mode || idsToSave.length !== policy.allowedLabelIds.length
+    || idsToSave.some(id => !policy.allowedLabelIds.includes(id)));
+  const canSave = !busy && dirty && (mode === 'closed' || (policy.available
+    && (mode === 'read' || policy.contributionAvailable) && allowedLabelIds.length > 0 && !hasIneligibleLabels));
+
+  return <details className="workspace-details" ref={disclosure} onToggle={event => {
+    if (event.currentTarget.open) void submit();
+  }}>
+    <summary>Liens visiteurs de l’organisation</summary>
+    <div className="workspace-details-content">
+      <p className="workspace-help">Autorisez les propriétaires de tableaux à créer des liens visiteurs pour les classifications que vous sélectionnez.</p>
+      <p className="workspace-help">Tout changement enregistré révoque les liens visiteurs déjà émis pour l’organisation.</p>
+      {failure && <p className="workspace-error" role="alert">{failure}</p>}
+      {notice && <p className="workspace-help" role="status">{notice}</p>}
+      {busy && <p className="workspace-help" role="status">{policy ? 'Mise à jour de la politique…' : 'Chargement de la politique…'}</p>}
+      {!policy && !busy && <button type="button" className="button button-secondary workspace-fit" onClick={() => void submit()}>Relire la politique</button>}
+      {policy && <form className="workspace-details-content" onSubmit={event => {
+        event.preventDefault();
+        if (canSave) void submit({ mode, expectedVersion: policy.version, allowedLabelIds: [...idsToSave].sort() });
+      }}>
+        <div className="workspace-form">
+          <label>Accès par lien visiteur
+            <select value={mode} disabled={busy} onChange={event => {
+              if (isMode(event.currentTarget.value)) setMode(event.currentTarget.value);
+            }}>
+              <option value="closed">Fermé</option>
+              <option value="read" disabled={!policy.available}>Lecture seule</option>
+              <option value="contribute" disabled={!policy.available || !policy.contributionAvailable}>Lecture et contribution</option>
+            </select>
+          </label>
+        </div>
+        {!policy.available && <p className="workspace-help">Les réglages actuels de l’organisation empêchent l’ouverture des liens visiteurs.</p>}
+        {mode !== 'closed' && <fieldset disabled={busy}>
+          <legend>Classifications autorisées</legend>
+          {policy.labels.map(label => <div key={label.id}>
+            <label><input type="checkbox" checked={allowedLabelIds.includes(label.id)} onChange={event => {
+              const checked = event.currentTarget.checked;
+              setAllowedLabelIds(ids => checked ? [...ids, label.id] : ids.filter(id => id !== label.id));
+            }}/> {label.name}</label>
+          </div>)}
+          <p className="workspace-help">{policy.labels.length === 0 ? 'Aucune classification publiée ne permet le partage par lien.'
+            : 'Sélectionnez au moins une classification publiée.'}</p>
+          {hasIneligibleLabels && <>
+            <p className="workspace-help">Des classifications sélectionnées ne permettent plus le partage par lien.</p>
+            <button type="button" className="button button-secondary" onClick={() => setAllowedLabelIds(ids => ids.filter(id => eligibleIds.has(id)))}>
+              Retirer les classifications indisponibles
+            </button>
+          </>}
+        </fieldset>}
+        <button type="submit" className="button button-primary workspace-fit" disabled={!canSave}>Enregistrer</button>
+      </form>}
+    </div>
+  </details>;
+}
