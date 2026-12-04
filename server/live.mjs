@@ -1277,7 +1277,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const room = rooms.get(boardId);
       if (!room) return;
       if (textFormat !== undefined) {
-        if (op.patch.text === null) {
+        if (op.kind === 'update' && op.patch.text === null) {
           return broadcastOperationBatch(room, [commit], (target, message) => broadcastNoteStyleReset(target, message, null));
         }
         return commitOperation(room, commit, textFormat);

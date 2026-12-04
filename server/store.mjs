@@ -8,7 +8,8 @@ import { atomicLifecycleMessageLimit, boardObjectInput, detachVideoAttachment, h
 import { createVisitorLinks, visitorSchema } from './visitor-links.mjs';
 import { createVisitorComments } from './visitor-comments.mjs';
 import { isVisitorBasicShape, isVisitorBasicShapeType, isVisitorConnectorAnchor, isVisitorConnectorStyleField, isVisitorNoteTextStyleField,
-  isVisitorShapeColorField, isVisitorStyledConnector, visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField } from './visitor-note-operations.mjs';
+  isVisitorRemovableNote, isVisitorShapeColorField, isVisitorStyledConnector, visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField }
+  from './visitor-note-operations.mjs';
 import { createOrganizationVisitorPolicy, organizationVisitorPolicySchema } from './organization-visitor-policy.mjs';
 import { editableRichTextLabelTypes as richTextLabelTypes, hasRichTextLinks, normalizeEditableLabelFormat, projectEditableLabelFormat,
   restoreEditableLabelLinks } from './board-rich-text.mjs';
@@ -559,13 +560,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       LEFT JOIN board_object_preimages r ON r.board_id = o.board_id AND r.delete_revision = o.revision AND r.expires_at > :time
       WHERE o.board_id = :boardId
       UNION ALL
-      SELECT revision, payload, created_at, NULL, 'Visiteur ' || upper(substr(author_id, 1, 8)), 0, 0, 1
-      FROM board_visitor_operations WHERE board_id = :boardId
+      SELECT v.revision, v.payload, v.created_at, NULL, 'Visiteur ' || upper(substr(v.author_id, 1, 8)),
+        0, r.ordinal IS NOT NULL, 1 FROM board_visitor_operations v
+      LEFT JOIN board_object_preimages r ON r.board_id = v.board_id AND r.delete_revision = v.revision AND r.expires_at > :time
+      WHERE v.board_id = :boardId
       ORDER BY revision DESC LIMIT 100`,
-    deletedHistory: `SELECT o.revision, o.payload, o.created_at, u.id AS user_id, u.name AS author_name, 1 AS restorable
+    deletedHistory: `SELECT o.revision, o.payload, o.created_at, u.id AS user_id, u.name AS author_name, 1 AS restorable, 0 AS visitor
       FROM board_object_preimages r JOIN board_operations o ON o.board_id = r.board_id AND o.revision = r.delete_revision
       JOIN users u ON u.id = o.user_id
-      WHERE r.board_id = ? AND r.expires_at > ? ORDER BY r.delete_revision DESC LIMIT 100`,
+      WHERE r.board_id = :boardId AND r.expires_at > :time
+      UNION ALL
+      SELECT v.revision, v.payload, v.created_at, NULL, 'Visiteur ' || upper(substr(v.author_id, 1, 8)), 1, 1
+      FROM board_object_preimages r JOIN board_visitor_operations v ON v.board_id = r.board_id AND v.revision = r.delete_revision
+      WHERE r.board_id = :boardId AND r.expires_at > :time ORDER BY revision DESC LIMIT 100`,
     boardComments: `${commentProjection} WHERE c.board_id = ? ORDER BY c.created_at, c.id`,
     commentById: `${commentProjection} WHERE c.id = ? AND c.board_id = ?`,
     commentHasReplies: 'SELECT 1 FROM comments WHERE board_id = ? AND parent_id = ? LIMIT 1',
@@ -1169,13 +1176,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (objectType === 'connector') requireVisitorConnectorAnchors(boardId, connectorAnchors, object);
   }
 
-  function commitVisitorScene(session, operation, createdRevision, before = null, visitorStyleField = null, textFormat = undefined) {
+  function commitVisitorScene(session, operation, createdRevision, before = null, visitorStyleField = null, textFormat = undefined,
+    captureForRecovery = false) {
     const revision = session.revision + 1;
     const time = revisionTime();
     const objectId = operation.objectId ?? operation.object.id;
     const write = () => writeSceneOperation(session.id, null, operation, revision, time, {
-      requireUnlocked: true, captureForRecovery: false, visitorStyleField, richTextEdit: textFormat !== undefined,
-      visitorRichTextReset: textFormat !== undefined && operation.patch.text === null,
+      requireUnlocked: true, captureForRecovery, visitorStyleField, richTextEdit: textFormat !== undefined,
+      visitorRichTextReset: textFormat !== undefined && operation.kind === 'update' && operation.patch.text === null,
     });
     if (textFormat === undefined) write();
     else boardRichText.withPermit(session.id, objectId, () => {
@@ -1210,6 +1218,48 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return Object.entries(expected).every(([field, value]) => (object[field] ?? '') === (value ?? ''));
   }
 
+  const visitorNoteRemovalUnavailable = () => new RequestError(409, 'visitor_note_removal_unavailable',
+    'Ce post-it est protégé ou ne peut plus être récupéré.');
+
+  function visitorNoteState(object, format) {
+    return createHash('sha256').update(signature({ object, format })).digest('hex');
+  }
+
+  function removeVisitorNote(session, id, objectId, generation, expectedState) {
+    const boardId = session.id;
+    const object = readVisitorNoteTarget(boardId, objectId, generation, 'sticky');
+    facilitatorLocks.requireMutable(boardId, objectId);
+    const format = boardRichText.read(boardId, objectId, generation);
+    if (!isVisitorRemovableNote(object) || hasRichTextLinks(format) || clusterObjectsReferenced(boardId, [objectId])
+      || linkedStep.get(boardId, objectId, generation) || visitorComments.has(boardId, objectId, generation)) {
+      throw visitorNoteRemovalUnavailable();
+    }
+    const noteState = visitorNoteState(object, format);
+    if (expectedState !== undefined && noteState !== expectedState) {
+      throw new RequestError(409, 'visitor_history_conflict', 'Ce post-it a changé depuis sa restauration.');
+    }
+    const written = commitVisitorScene(session, { id, kind: 'delete', objectId, expectedCreatedRevision: generation }, generation,
+      { noteState }, null, undefined, true);
+    // A deletion requested by a visitor must have a recoverable native preimage at commit time.
+    if (!deletedObjects.find(boardId, written.revision)) throw visitorNoteRemovalUnavailable();
+    return written;
+  }
+
+  function restoreVisitorNote(session, id, step) {
+    const { objectId, generation, before, originalRevision, redoRevision } = step;
+    const boardId = session.id;
+    requireVisitorTombstone(boardId, objectId, generation);
+    const deletionRevision = redoRevision ?? originalRevision;
+    const cutoff = deletedObjects.now();
+    const saved = deletedObjects.find(boardId, deletionRevision, cutoff);
+    if (saved?.object_id !== objectId) throw visitorNoteRemovalUnavailable();
+    const object = JSON.parse(saved.payload);
+    const format = boardRichText.readDeleted(boardId, deletionRevision, cutoff);
+    if (object.id !== objectId || !isVisitorRemovableNote(object) || hasRichTextLinks(format)
+      || visitorNoteState(object, format) !== before?.noteState) throw visitorNoteRemovalUnavailable();
+    return commitVisitorScene(session, { id, kind: 'create', object }, session.revision + 1, null, null, format ?? undefined);
+  }
+
   function mutateVisitorNote(session, request) {
     const boardId = session.id;
     if (request.kind === 'connect') {
@@ -1223,6 +1273,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       return commitVisitorScene(session, { id: request.id, kind: 'create', object: request.object }, session.revision + 1);
     }
     const { id, objectId, expectedCreatedRevision, expected, patch, shapeColor, connectorField } = request;
+    if (request.kind === 'delete' && request.removeNote === true) return removeVisitorNote(session, id, objectId, expectedCreatedRevision);
     if (connectorField) {
       const anchors = { from: request.from, to: request.to };
       const connector = readVisitorConnectorForStyle(boardId, objectId, expectedCreatedRevision, anchors);
@@ -1264,9 +1315,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function mutateVisitorNoteHistory(session, request, step) {
-    const { id, kind, shapeColor, connectorField } = request;
+    const { id, kind, shapeColor, connectorField, removeNote } = request;
     const { objectId, generation, operation: source, before } = step;
     const conflict = () => new RequestError(409, 'visitor_history_conflict', 'La note a changé depuis cette contribution.');
+    if (removeNote) {
+      if (source.kind !== 'delete' || !before?.noteState) throw conflict();
+      return kind === 'undo' ? restoreVisitorNote(session, id, step) : removeVisitorNote(session, id, objectId, generation, before.noteState);
+    }
     if (source.kind === 'create' && kind === 'redo') {
       if (isVisitorBasicShapeType(request.objectType)
         && (source.object?.type !== request.objectType || !isVisitorBasicShape(source.object))) throw conflict();
@@ -3934,7 +3989,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       return transaction(() => {
         const board = requireBoardWithSso(boardId, userId, deletedOnly ? canEdit : undefined, principal);
         const time = deletedObjects.now();
-        const rows = deletedOnly ? statement.deletedHistory.all(boardId, time) : statement.boardHistory.all({ time, boardId });
+        const rows = deletedOnly ? statement.deletedHistory.all({ time, boardId }) : statement.boardHistory.all({ time, boardId });
         return rows.map(({ revision, payload, created_at, user_id, author_name, anonymous, restorable, visitor }) => {
           const operation = JSON.parse(payload);
           const identity = anonymous ? anonymousWorkshopIdentity : { userId: user_id, authorName: author_name };
