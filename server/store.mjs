@@ -330,6 +330,14 @@ const commentSummary = ({ id, board_id, object_id, parent_id, user_id, author_na
   version: comment_version, editedAt: edited_at, deletedAt: deleted_at,
 });
 
+const visitorObjectProjection = `object.created_revision, rich.format AS text_format,
+  CASE WHEN :contribution = 1 THEN EXISTS (SELECT 1 FROM board_facilitator_locks lock
+    WHERE lock.board_id = object.board_id AND lock.object_id = object.id) ELSE 0 END AS facilitator_locked,
+  CASE WHEN :contribution = 1 THEN EXISTS (SELECT 1 FROM board_synced_copies copy
+    WHERE copy.board_id = object.board_id AND copy.id = object.id AND copy.revision = object.created_revision) ELSE 0 END AS linked`;
+const visitorObjectFormats = `LEFT JOIN board_rich_text rich
+  ON rich.board_id = object.board_id AND rich.object_id = object.id AND rich.created_revision = object.created_revision`;
+
 export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Date.now } = {}, deletedObjectOptions, {
   visitorLinksEnabled = false, visitorContributionEnabled = false, activityAudienceEnabled = false,
   audienceQuizRankingEnabled = false, directoryScope = null,
@@ -503,14 +511,20 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       LEFT JOIN organization_board_grants g ON g.board_id = m.board_id AND g.user_id = m.user_id
       WHERE m.board_id = ? ORDER BY m.role <> 'owner', u.name, u.id`,
     boardObjects: 'SELECT payload FROM board_objects WHERE board_id = ? AND deleted = 0 ORDER BY created_revision, id',
-    visitorObjects: `SELECT object.payload, object.created_revision, rich.format AS text_format,
-      CASE WHEN :contribution = 1 THEN EXISTS (SELECT 1 FROM board_facilitator_locks lock
-        WHERE lock.board_id = object.board_id AND lock.object_id = object.id) ELSE 0 END AS facilitator_locked,
-      CASE WHEN :contribution = 1 THEN EXISTS (SELECT 1 FROM board_synced_copies copy
-        WHERE copy.board_id = object.board_id AND copy.id = object.id AND copy.revision = object.created_revision) ELSE 0 END AS linked
-      FROM board_objects object LEFT JOIN board_rich_text rich
-        ON rich.board_id = object.board_id AND rich.object_id = object.id AND rich.created_revision = object.created_revision
+    visitorObjects: `SELECT object.payload, ${visitorObjectProjection} FROM board_objects object
+      ${visitorObjectFormats}
       WHERE object.board_id = :boardId AND object.deleted = 0 ORDER BY object.created_revision, object.id`,
+    visitorProjectionRevisions: `SELECT revision, NULL AS object_id,
+      CASE WHEN length(CAST(payload AS BLOB)) <= 32768 THEN payload END AS payload FROM board_operations
+      WHERE board_id = :boardId AND revision > :after AND revision <= :through
+      UNION ALL SELECT revision, object_id, CASE WHEN length(CAST(payload AS BLOB)) <= 32768 THEN payload END AS payload
+      FROM board_visitor_operations WHERE board_id = :boardId AND revision > :after AND revision <= :through
+      ORDER BY revision LIMIT :limit`,
+    visitorProjectionObjects: `SELECT object.id, CASE WHEN length(CAST(object.payload AS BLOB)) <= :maxPayloadBytes THEN object.payload END AS payload,
+      ${visitorObjectProjection}
+      FROM json_each(:ids) touched CROSS JOIN board_objects object
+      ${visitorObjectFormats}
+      WHERE object.board_id = :boardId AND object.id = touched.value AND object.deleted = 0`,
     objectById: 'SELECT payload, deleted, created_revision FROM board_objects WHERE board_id = ? AND id = ?',
     authorName: 'SELECT name FROM users WHERE id = ?',
     insertObject: 'INSERT INTO board_objects (board_id, id, payload, created_revision) VALUES (?, ?, ?, ?)',
@@ -2168,6 +2182,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     mutateNote: mutateVisitorNote, mutateNoteHistory: mutateVisitorNoteHistory, requireReceiptTarget: requireVisitorReceiptTarget,
     readBackground: boardAppearance.read, readStartView: startViews.read,
     iterateObjects: (boardId, contribution) => statement.visitorObjects.iterate({ boardId, contribution: Number(contribution) }),
+    projectionRevisions: (boardId, after, through, limit) => statement.visitorProjectionRevisions.iterate({ boardId, after, through, limit }),
+    projectionObjects: (boardId, ids, maxPayloadBytes) => statement.visitorProjectionObjects.iterate({
+      boardId, ids: JSON.stringify(ids), maxPayloadBytes, contribution: 1,
+    }),
     projectTextFormat: (object, format) => projectBoardTextFormat(object, format, { lists: true, links: false }),
   });
   const scimDirectory = createScimDirectory(db, {

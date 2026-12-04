@@ -18,6 +18,10 @@ const durations = new Set([1, 24, 168]);
 const oneHour = 60 * 60 * 1000;
 const maximumSessionCount = 50;
 const snapshotByteLimit = 16 * 1024 * 1024;
+const maximumProjectionRevisions = 128;
+const maximumProjectionJournalBytes = 256 * 1024;
+const maximumProjectionPayloadBytes = 16 * 1024;
+const simpleProjectionTypes = new Set(['sticky', 'text', 'rect', 'ellipse']);
 const snapshotProjectionVersion = 2;
 const textFormatsFieldBytes = Buffer.byteLength(',"textFormats":[]');
 const snapshotTooLarge = () => new RequestError(413, 'visitor_board_too_large', 'Ce tableau est trop volumineux pour la consultation par lien.');
@@ -211,8 +215,49 @@ function portableObject(canonical) {
   return object;
 }
 
+function projectionCapabilities(options) {
+  return [options?.freeText === true, options?.basicShapes === true, options?.shapeColors === true];
+}
+
+function touchedProjectionObjects(rows, after, through) {
+  let count = 0;
+  let bytes = 0;
+  const touched = new Map();
+  for (const row of rows) {
+    if (row.revision !== after + ++count || row.revision > through || typeof row.payload !== 'string') return null;
+    bytes += Buffer.byteLength(row.payload);
+    if (bytes > maximumProjectionJournalBytes) return null;
+
+    let operation;
+    try { operation = JSON.parse(row.payload); }
+    catch (error) { if (error instanceof SyntaxError) return null; throw error; }
+    if (!operation || typeof operation !== 'object' || Array.isArray(operation)) return null;
+    const { id, kind, objectId, patch, visitorObjectType, ...extra } = operation;
+    if (kind !== 'update' || typeof id !== 'string' || typeof objectId !== 'string'
+      || (row.object_id !== null && row.object_id !== objectId) || Object.keys(extra).length || (visitorObjectType !== undefined && !simpleProjectionTypes.has(visitorObjectType))
+      || !patch || typeof patch !== 'object' || Array.isArray(patch)) return null;
+    const keys = Object.keys(patch).sort().join(',');
+    const editsText = keys === 'text' && typeof patch.text === 'string';
+    const editsGeometry = (keys === 'x,y' || keys === 'h,w,x,y') && Object.values(patch).every(Number.isFinite);
+    if (!editsText && !editsGeometry) return null;
+
+    const previous = touched.get(objectId);
+    if (previous?.type && visitorObjectType && previous.type !== visitorObjectType) return null;
+    touched.set(objectId, { type: visitorObjectType ?? previous?.type, editsText: editsText || previous?.editsText });
+  }
+  return after + count === through ? touched : null;
+}
+
+function isSimpleProjectionObject(object, change) {
+  if (!change || !simpleProjectionTypes.has(object.type) || (change.type && change.type !== object.type)
+    || object.groupId || object.frameParentId || object.locked || object.linkUrl || object.url || object.attachmentId
+    || object.cardAssigneeId || object.prototypeControl || object.prototypeTargetId || object.prototypeBranch
+    || Object.hasOwn(object, 'mindMapParentId')) return false;
+  return object.type === 'sticky' || object.type === 'text' || (!change.editsText && isVisitorBasicShape(object));
+}
+
 export function createVisitorLinks(db, { transaction, requireOwner, accountActive, privateRound, readBackground, readStartView,
-  iterateObjects, projectTextFormat, mutateNote, mutateNoteHistory, requireReceiptTarget, organizationPolicy, requireCurrentSession,
+  iterateObjects, projectionRevisions, projectionObjects, projectTextFormat, mutateNote, mutateNoteHistory, requireReceiptTarget, organizationPolicy, requireCurrentSession,
   contributionEnabled = false, now = Date.now }) {
   const activeBoard = `FROM board_visitor_links l JOIN boards b ON b.id = l.board_id AND b.owner_id = l.owner_id AND b.archived = 0
     LEFT JOIN organization_boards o ON o.board_id = b.id
@@ -312,6 +357,85 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     return row;
   }
 
+  function snapshotContext(session, sessionHash, supportsFreeText, supportsBasicShapes, supportsShapeColors) {
+    const { id, name, revision, link_id: linkId, expires_at: expiry } = session;
+    const background = readBackground(id);
+    const startView = readStartView(id);
+    const history = session.contribution
+      ? noteHistory.state(id, readAuthor.get(sessionHash)?.author_id ?? null, supportsFreeText, supportsBasicShapes, supportsShapeColors) : null;
+    const contribution = history ? { writable: !privateRound(id), noteColor: true, noteResize: true, noteTextStyle: true, noteRichText: true,
+      history: history.heads } : null;
+    const freeText = history?.text ? { objects: [], history: history.text } : null;
+    const basicShapes = history?.shapes ? { objects: [], history: history.shapes } : null;
+    const shapeColors = history?.colors ? { history: history.colors } : null;
+    const scope = contribution ? contributionScope(sessionHash) : null;
+    const version = hash('snapshot', JSON.stringify([snapshotProjectionVersion, linkId, id, name, revision, background, startView,
+      ...(contribution ? [scope, contribution] : []), ...(freeText ? [freeText.history] : []),
+      ...(basicShapes ? [['basicShapes', basicShapes.history]] : []), ...(shapeColors ? [['shapeColors', shapeColors.history]] : [])]));
+    const visit = { linkId, version, expiresAt: isoDate(expiry), ...contributionRole(session) };
+    return { visit, board: { id, name, background }, startView, revision, scope, contribution, freeText, basicShapes, shapeColors };
+  }
+
+  function projectionBasis(context, budget) {
+    const { board, visit, startView, revision, scope, contribution, freeText, basicShapes, shapeColors } = context;
+    const { history, ...permissions } = contribution;
+    const metadataVersion = hash('projection-metadata', JSON.stringify([snapshotProjectionVersion, board, startView, visit.linkId,
+      visit.expiresAt, permissions, Boolean(freeText), Boolean(basicShapes), Boolean(shapeColors)]));
+    return { boardId: board.id, scope, revision, version: visit.version, metadataVersion, budget, writable: contribution.writable };
+  }
+
+  function readSnapshot(sessionHash, cachedVersion, linkPin, capabilities, withProjectionBasis = false) {
+    return transaction(() => {
+      const session = authorizedSession(sessionHash, linkPin, now());
+      const context = snapshotContext(session, sessionHash, ...capabilities);
+      const { visit, board, startView, revision, contribution, freeText, basicShapes, shapeColors } = context;
+      if (visit.version === cachedVersion) return { unchanged: true, ...visit };
+
+      let bytes = 0;
+      function countBytes(value) {
+        bytes += value;
+        if (bytes > snapshotByteLimit) throw snapshotTooLarge();
+      }
+      const objects = [];
+      const notes = [];
+      const textFormats = [];
+      if (freeText) countBytes(Buffer.byteLength(JSON.stringify({ freeText })));
+      if (basicShapes) countBytes(Buffer.byteLength(JSON.stringify({ basicShapes })));
+      if (shapeColors) countBytes(Buffer.byteLength(JSON.stringify({ shapeColors })));
+      for (const row of iterateObjects(board.id, Boolean(contribution))) {
+        const { payload, text_format: rawFormat } = row;
+        countBytes(Buffer.byteLength(payload));
+        const canonical = JSON.parse(payload);
+        const object = portableObject(canonical);
+        const storedFormat = rawFormat == null ? null : JSON.parse(rawFormat);
+        objects.push(object);
+        const permissions = object.type === 'sticky' ? notes : object.type === 'text' ? freeText?.objects : null;
+        if (contribution && permissions && !object.groupId && !object.locked && !row.facilitator_locked && !row.linked) {
+          const access = { id: object.id, createdRevision: row.created_revision, textEditable: storedFormat === null,
+            richTextWritable: !hasRichTextLinks(storedFormat) };
+          countBytes(Buffer.byteLength(JSON.stringify(access)) + 1);
+          permissions.push(access);
+        }
+        if (basicShapes && !row.facilitator_locked && !row.linked && isVisitorBasicShape(canonical)) {
+          const access = { id: object.id, type: object.type, createdRevision: row.created_revision };
+          countBytes(Buffer.byteLength(JSON.stringify(access)) + 1);
+          basicShapes.objects.push(access);
+        }
+        const format = storedFormat === null ? null : projectTextFormat(object, storedFormat);
+        if (format) {
+          const entry = { objectId: object.id, format };
+          countBytes(Buffer.byteLength(JSON.stringify(entry)) + (textFormats.length ? 1 : textFormatsFieldBytes));
+          textFormats.push(entry);
+        }
+      }
+      const snapshot = { ...visit, board, startView, revision, objects,
+        ...(textFormats.length > 0 && { textFormats }),
+        ...(contribution && { contribution: { ...contribution, notes, ...(freeText && { freeText }), ...(basicShapes && { basicShapes }),
+          ...(shapeColors && { shapeColors }) } }) };
+      return withProjectionBasis ? { snapshot, basis: contribution ? projectionBasis(context, bytes) : null } : snapshot;
+    }, 'DEFERRED');
+  }
+
   return {
     eligible,
     current(boardId, actorId, principal) {
@@ -383,66 +507,54 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
       });
     },
     snapshot(sessionHash, cachedVersion, linkPin = null, supportsFreeText = false, supportsBasicShapes = false, supportsShapeColors = false) {
+      return readSnapshot(sessionHash, cachedVersion, linkPin, [supportsFreeText, supportsBasicShapes, supportsShapeColors]);
+    },
+    projectionSnapshot(sessionHash, linkId, capabilities) {
+      if (!linkId) throw accessUnavailable();
+      return readSnapshot(sessionHash, null, linkId, projectionCapabilities(capabilities), true);
+    },
+    projectionDelta(sessionHash, linkId, capabilities, basis) {
       return transaction(() => {
-        const session = authorizedSession(sessionHash, linkPin, now());
-        const { id, name, revision, link_id: linkId, expires_at: expiry } = session;
-        const background = readBackground(id);
-        const startView = readStartView(id);
-        const history = session.contribution
-          ? noteHistory.state(id, readAuthor.get(sessionHash)?.author_id ?? null, supportsFreeText, supportsBasicShapes, supportsShapeColors) : null;
-        const contribution = history ? { writable: !privateRound(id), noteColor: true, noteResize: true, noteTextStyle: true, noteRichText: true,
-          history: history.heads } : null;
-        const freeText = history?.text ? { objects: [], history: history.text } : null;
-        const basicShapes = history?.shapes ? { objects: [], history: history.shapes } : null;
-        const shapeColors = history?.colors ? { history: history.colors } : null;
-        const version = hash('snapshot', JSON.stringify([snapshotProjectionVersion, linkId, id, name, revision, background, startView,
-          ...(contribution ? [contributionScope(sessionHash), contribution] : []), ...(freeText ? [freeText.history] : []),
-          ...(basicShapes ? [['basicShapes', basicShapes.history]] : []), ...(shapeColors ? [['shapeColors', shapeColors.history]] : [])]));
-        const expiresAt = isoDate(expiry);
-        const visit = { linkId, version, expiresAt, ...contributionRole(session) };
-        if (version === cachedVersion) return { unchanged: true, ...visit };
+        const session = linkId ? activeSession(sessionHash, linkId, now()) : null;
+        if (!session?.contribution) return { kind: 'ended' };
+        const refresh = { kind: 'refresh' };
+        if (basis?.boardId !== session.id || basis.scope !== contributionScope(sessionHash)
+          || !Number.isSafeInteger(basis.revision) || basis.revision < 0 || basis.revision > session.revision
+          || session.revision - basis.revision > maximumProjectionRevisions
+          || !Number.isSafeInteger(basis.budget) || basis.budget < 0 || basis.budget > snapshotByteLimit) return refresh;
 
-        let bytes = 0;
-        function countBytes(value) {
-          bytes += value;
-          if (bytes > snapshotByteLimit) throw snapshotTooLarge();
+        const context = snapshotContext(session, sessionHash, ...projectionCapabilities(capabilities));
+        const { revision, contribution, freeText, basicShapes, shapeColors } = context;
+        const nextBasis = projectionBasis(context, basis.budget);
+        if (nextBasis.metadataVersion !== basis.metadataVersion) return refresh;
+        if (revision === basis.revision) return nextBasis.version === basis.version ? { kind: 'unchanged' } : refresh;
+        if (!contribution.writable) return refresh;
+
+        const rows = projectionRevisions(session.id, basis.revision, revision, maximumProjectionRevisions + 1);
+        const touched = touchedProjectionObjects(rows, basis.revision, revision);
+        if (!touched) return refresh;
+        const projection = { history: contribution.history,
+          ...(freeText && { freeTextHistory: freeText.history }),
+          ...(basicShapes && { basicShapesHistory: basicShapes.history }),
+          ...(shapeColors && { shapeColorsHistory: shapeColors.history }),
+          objects: [] };
+        // The socket checks its actual envelope and buffered amount. Bound the materialized projection here too.
+        let bytes = Buffer.byteLength(JSON.stringify(projection));
+        for (const row of projectionObjects(session.id, [...touched.keys()], maximumProjectionPayloadBytes)) {
+          if (row.payload === null) return refresh;
+          bytes += Buffer.byteLength(row.payload) + 1;
+          if (bytes > maximumProjectionPayloadBytes || basis.budget + bytes > snapshotByteLimit
+            || row.created_revision > basis.revision || row.text_format !== null || row.facilitator_locked || row.linked) return refresh;
+          let canonical;
+          try { canonical = JSON.parse(row.payload); }
+          catch (error) { if (error instanceof SyntaxError) return refresh; throw error; }
+          if (canonical?.id !== row.id || !isSimpleProjectionObject(canonical, touched.get(row.id))) return refresh;
+          projection.objects.push(portableObject(canonical));
         }
-        const objects = [];
-        const notes = [];
-        const textFormats = [];
-        if (freeText) countBytes(Buffer.byteLength(JSON.stringify({ freeText })));
-        if (basicShapes) countBytes(Buffer.byteLength(JSON.stringify({ basicShapes })));
-        if (shapeColors) countBytes(Buffer.byteLength(JSON.stringify({ shapeColors })));
-        for (const row of iterateObjects(id, Boolean(session.contribution))) {
-          const { payload, text_format: rawFormat } = row;
-          countBytes(Buffer.byteLength(payload));
-          const canonical = JSON.parse(payload);
-          const object = portableObject(canonical);
-          const storedFormat = rawFormat == null ? null : JSON.parse(rawFormat);
-          objects.push(object);
-          const permissions = object.type === 'sticky' ? notes : object.type === 'text' ? freeText?.objects : null;
-          if (contribution && permissions && !object.groupId && !object.locked && !row.facilitator_locked && !row.linked) {
-            const access = { id: object.id, createdRevision: row.created_revision, textEditable: storedFormat === null,
-              richTextWritable: !hasRichTextLinks(storedFormat) };
-            countBytes(Buffer.byteLength(JSON.stringify(access)) + 1);
-            permissions.push(access);
-          }
-          if (basicShapes && !row.facilitator_locked && !row.linked && isVisitorBasicShape(canonical)) {
-            const access = { id: object.id, type: object.type, createdRevision: row.created_revision };
-            countBytes(Buffer.byteLength(JSON.stringify(access)) + 1);
-            basicShapes.objects.push(access);
-          }
-          const format = storedFormat === null ? null : projectTextFormat(object, storedFormat);
-          if (format) {
-            const entry = { objectId: object.id, format };
-            countBytes(Buffer.byteLength(JSON.stringify(entry)) + (textFormats.length ? 1 : textFormatsFieldBytes));
-            textFormats.push(entry);
-          }
-        }
-        return { ...visit, board: { id, name, background }, startView, revision, objects,
-          ...(textFormats.length > 0 && { textFormats }),
-          ...(contribution && { contribution: { ...contribution, notes, ...(freeText && { freeText }), ...(basicShapes && { basicShapes }),
-            ...(shapeColors && { shapeColors }) } }) };
+        if (projection.objects.length !== touched.size) return refresh;
+        // The baseline already covers unchanged objects. Conservatively charge all replacement and history bytes.
+        nextBasis.budget += bytes;
+        return { kind: 'delta', basis: nextBasis, projection };
       }, 'DEFERRED');
     },
     liveStates(connections) {
