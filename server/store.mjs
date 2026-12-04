@@ -6,6 +6,7 @@ import { setImmediate as yieldImportTurn } from 'node:timers/promises';
 import { atomicLifecycleMessageLimit, boardObjectInput, detachVideoAttachment, hasCardDates, hasCardFields, invalid, isFormattingUpdate, operationInput, RequestError, signature, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLineStyleTarget } from './validation.mjs';
 import { createVisitorLinks, visitorSchema } from './visitor-links.mjs';
+import { createVisitorComments } from './visitor-comments.mjs';
 import { isVisitorBasicShape, isVisitorBasicShapeType, isVisitorNoteTextStyleField, isVisitorShapeColorField, visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField } from './visitor-note-operations.mjs';
 import { createOrganizationVisitorPolicy, organizationVisitorPolicySchema } from './organization-visitor-policy.mjs';
 import { editableRichTextLabelTypes as richTextLabelTypes, hasRichTextLinks, normalizeEditableLabelFormat, projectEditableLabelFormat,
@@ -1220,7 +1221,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
     const current = readVisitorNoteTarget(session.id, objectId, generation, request.objectType ?? 'sticky');
     if (source.kind === 'create') {
-      if (signature(current) !== signature(source.object) || clusterObjectsReferenced(session.id, [objectId])) throw conflict();
+      if (signature(current) !== signature(source.object) || clusterObjectsReferenced(session.id, [objectId])
+        || visitorComments.has(session.id, objectId, generation)) throw conflict();
       return commitVisitorScene(session, { id, kind: 'delete', objectId, expectedCreatedRevision: generation }, generation);
     }
     if (source.visitorRichText === true) {
@@ -2175,11 +2177,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     publishedLabels: organizationId => boardClassification.admin(organizationId).published?.labels ?? [],
     recordEvent: organizationAudit.record,
   });
+  const visitorComments = createVisitorComments(db);
   const visitorLinks = createVisitorLinks(db, {
     transaction, requireOwner: (boardId, userId) => requireBoard(boardId, userId, (role) => role === 'owner'),
     organizationPolicy: organizationVisitorPolicy, requireCurrentSession, contributionEnabled: visitorContributionEnabled,
     accountActive, privateRound: privateWorkshop.isActive,
     mutateNote: mutateVisitorNote, mutateNoteHistory: mutateVisitorNoteHistory, requireReceiptTarget: requireVisitorReceiptTarget,
+    visitorComments,
+    requireCommentTarget: (boardId, objectId, generation) => requireVisitorReceiptTarget(boardId, objectId, generation, 'update', 'sticky'),
     readBackground: boardAppearance.read, readStartView: startViews.read,
     iterateObjects: (boardId, contribution) => statement.visitorObjects.iterate({ boardId, contribution: Number(contribution) }),
     projectionRevisions: (boardId, after, through, limit) => statement.visitorProjectionRevisions.iterate({ boardId, after, through, limit }),
@@ -2188,6 +2193,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }),
     projectTextFormat: (object, format) => projectBoardTextFormat(object, format, { lists: true, links: false }),
   });
+
+  function memberVisitorCommentTopic(boardId, userId, principal, objectId, createdRevision) {
+    if (principal?.kind !== 'member' || principal.accountId !== userId || !principal.sessionHash
+      || (principal.accountPins && (principal.accountPins.length !== 1 || principal.accountPins[0] !== userId))) {
+      throw new RequestError(403, 'visitor_comment_account_changed', 'Rouvrez le tableau avec le compte actif.');
+    }
+    requireCurrentSession(userId, principal.sessionHash, Date.now());
+    requireBoardWithSso(boardId, userId, undefined, principal);
+    const row = statement.objectById.get(boardId, objectId);
+    if (!row || row.deleted || JSON.parse(row.payload).type !== 'sticky') throw missingObject();
+    if (createdRevision !== undefined && createdRevision !== row.created_revision) throw objectReplaced();
+    return { boardId, objectId, createdRevision: row.created_revision };
+  }
   const scimDirectory = createScimDirectory(db, {
     transaction, eraseBoardLocalDataKeys: userId => statement.deleteBoardLocalDataKeys.run(userId),
     revokeOwnedVisitorLinks(userId) {
@@ -2399,6 +2417,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       board: { ...boardSummary(board), ...(boardSyncedCopies.has(boardId) && { hasSyncedCopies: true }) }, revision: board.revision,
       ...(canEdit(board.role) && board.draft_scope ? { draftScope: board.draft_scope } : {}),
       ...(visitorOwner && { visitorLinks: true, ...(visitorLinks.eligible(boardId, userId, 'contribute') && { visitorContribution: true }) }),
+      visitorNoteComments: true,
       ...(board.role === 'owner' && versionEmbeds.eligible(boardId) ? { versionEmbeds: true } : {}),
       ...(board.role === 'owner' && liveBoardEmbeds.eligible(boardId) ? { liveBoardEmbeds: true } : {}),
       ...(boardNoteGrants && board.role === 'owner' && !board.organization_id ? { boardNoteGrants: true } : {}),
@@ -2526,6 +2545,22 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }, 'DEFERRED');
     },
     visitorLinks,
+    readMemberVisitorComments(boardId, userId, principal, { objectId, createdRevision, cursor }) {
+      if (cursor != null && !Number.isSafeInteger(createdRevision)) throw invalid('Incarnation de commentaire invalide.');
+      return transaction(() => {
+        const topic = memberVisitorCommentTopic(boardId, userId, principal, objectId, createdRevision);
+        return visitorComments.page(topic, ['member', userId, principal.sessionHash], cursor);
+      }, 'DEFERRED');
+    },
+    canWatchMemberVisitorComments(boardId, userId, principal, { objectId, createdRevision }) {
+      if (!Number.isSafeInteger(createdRevision)) return null;
+      try {
+        return transaction(() => memberVisitorCommentTopic(boardId, userId, principal, objectId, createdRevision), 'DEFERRED');
+      } catch (error) {
+        if (error instanceof RequestError) return null;
+        throw error;
+      }
+    },
     presenterNotes,
     roomChat,
     organizationAudit,

@@ -4,6 +4,7 @@ import { visitorPassword } from './visitor-passwords.mjs';
 import { createVisitorNoteHistory, visitorNoteHistorySchema } from './visitor-note-history.mjs';
 import { hasRichTextLinks } from './board-rich-text.mjs';
 import { isVisitorBasicShape } from './visitor-note-operations.mjs';
+import { visitorCommentInput, visitorCommentSchema } from './visitor-comments.mjs';
 
 const cookieName = '__Host-monapp_visitor';
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/u;
@@ -70,7 +71,7 @@ export const visitorSchema = `
     BEGIN
       DELETE FROM board_visitor_links WHERE board_id = NEW.board_id;
     END;
-` + visitorNoteHistorySchema;
+` + visitorNoteHistorySchema + visitorCommentSchema;
 
 export function visitorLinkOrigin(env, secureCookies) {
   if (env.MONAPP_VISITOR_LINKS !== '1') return null;
@@ -84,12 +85,13 @@ export function visitorLinkOrigin(env, secureCookies) {
 }
 
 export function visitorLinkIssue(input) {
-  const { durationHours, passphrase, role = 'read' } = requireRecord(input);
-  if (Object.keys(input).some(key => !['durationHours', 'passphrase', 'role'].includes(key)) || !durations.has(durationHours)
-    || (role !== 'read' && role !== 'contribute')) {
+  const { durationHours, passphrase, role = 'read', noteComments = false } = requireRecord(input);
+  if (Object.keys(input).some(key => !['durationHours', 'passphrase', 'role', 'noteComments'].includes(key)) || !durations.has(durationHours)
+    || (role !== 'read' && role !== 'contribute') || typeof noteComments !== 'boolean' || (noteComments && role !== 'contribute')) {
     throw invalid('Durée ou rôle du lien visiteur invalide.');
   }
-  return { lifetime: durationHours * oneHour, passphrase: passphrase === undefined ? null : visitorPassword(passphrase, { creating: true }), role };
+  return { lifetime: durationHours * oneHour, passphrase: passphrase === undefined ? null : visitorPassword(passphrase, { creating: true }),
+    role, noteComments };
 }
 
 export function visitorLinkRedemption(input) {
@@ -199,7 +201,7 @@ export function createVisitorRateLimits({ now = Date.now } = {}) {
 
 function linkSummary(row) {
   return { id: row.id, createdAt: isoDate(row.created_at), expiresAt: isoDate(row.expires_at),
-    ...(row.protected && { protected: true }), ...contributionRole(row) };
+    ...(row.protected && { protected: true }), ...contributionRole(row), ...(row.noteComments && { noteComments: true }) };
 }
 
 const contributionRole = row => row.contribution ? { role: 'contribute' } : {};
@@ -258,7 +260,7 @@ function isSimpleProjectionObject(object, change) {
 
 export function createVisitorLinks(db, { transaction, requireOwner, accountActive, privateRound, readBackground, readStartView,
   iterateObjects, projectionRevisions, projectionObjects, projectTextFormat, mutateNote, mutateNoteHistory, requireReceiptTarget, organizationPolicy, requireCurrentSession,
-  contributionEnabled = false, now = Date.now }) {
+  visitorComments, requireCommentTarget, contributionEnabled = false, now = Date.now }) {
   const activeBoard = `FROM board_visitor_links l JOIN boards b ON b.id = l.board_id AND b.owner_id = l.owner_id AND b.archived = 0
     LEFT JOIN organization_boards o ON o.board_id = b.id
     LEFT JOIN board_visitor_link_organizations g ON g.link_id = l.id`;
@@ -272,8 +274,10 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     LEFT JOIN board_visitor_link_secrets s ON s.link_id = l.id ${contributionJoin}
     WHERE l.token_hash IN (?, ?, ?, ?, ?, ?, ?, ?) AND l.expires_at > ?`);
   const guestSession = db.prepare(`SELECT l.id AS link_id, MIN(s.expires_at, l.expires_at) AS expires_at, b.id, b.name, b.revision, b.owner_id,
-    o.organization_id, g.organization_id AS guard_organization_id, c.link_id IS NOT NULL AS contribution ${activeBoard}
+    o.organization_id, g.organization_id AS guard_organization_id, c.link_id IS NOT NULL AS contribution,
+    cm.link_id IS NOT NULL AS note_comments ${activeBoard}
     JOIN board_visitor_sessions s ON s.link_id = l.id ${contributionJoin}
+    LEFT JOIN board_visitor_comment_links cm ON cm.link_id = c.link_id
     WHERE s.token_hash = ? AND s.expires_at > ? AND l.expires_at > ?`);
   const insertLink = db.prepare('INSERT INTO board_visitor_links (id, board_id, owner_id, token_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)');
   const insertSecret = db.prepare('INSERT INTO board_visitor_link_secrets (link_id, salt, digest) VALUES (?, ?, ?)');
@@ -346,6 +350,20 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     return session;
   }
 
+  function authorizeComments(sessionHash, linkId, scope, { objectId, createdRevision }, time) {
+    if (!linkId || !scope || scope !== contributionScope(sessionHash ?? '')) throw accessUnavailable();
+    const session = authorizedSession(sessionHash, linkId, time);
+    if (!session.contribution || !session.note_comments) {
+      throw new RequestError(403, 'visitor_comments_unavailable', 'Ce lien ne donne pas accès aux commentaires visiteurs.');
+    }
+    if (privateRound(session.id)) {
+      throw new RequestError(409, 'visitor_private_workshop', 'La contribution par lien reprend à la fin de l’atelier privé.');
+    }
+    if (!Number.isSafeInteger(createdRevision)) throw invalid('Incarnation de commentaire invalide.');
+    requireCommentTarget(session.id, objectId, createdRevision);
+    return { boardId: session.id, linkId, objectId, createdRevision };
+  }
+
   function linkForToken(token, time) {
     const row = byToken.get(hash('link', token), hash('protected-link', token),
       hash('contribution-link', token), hash('protected-contribution-link', token),
@@ -363,7 +381,9 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     const startView = readStartView(id);
     const history = session.contribution
       ? noteHistory.state(id, readAuthor.get(sessionHash)?.author_id ?? null, supportsFreeText, supportsBasicShapes, supportsShapeColors) : null;
-    const contribution = history ? { writable: !privateRound(id), noteColor: true, noteResize: true, noteTextStyle: true, noteRichText: true,
+    const writable = history ? !privateRound(id) : false;
+    const contribution = history ? { writable, noteColor: true, noteResize: true, noteTextStyle: true, noteRichText: true,
+      ...(writable && session.note_comments && { noteComments: true }),
       history: history.heads } : null;
     const freeText = history?.text ? { objects: [], history: history.text } : null;
     const basicShapes = history?.shapes ? { objects: [], history: history.shapes } : null;
@@ -442,13 +462,14 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
       return transaction(() => {
         authorizeOwner(boardId, actorId, 'read', principal);
         const row = boardLink.get(boardId, now());
-        return row ? linkSummary(row) : null;
+        return row ? linkSummary({ ...row, noteComments: row.contribution && visitorComments.permitted(row.id) }) : null;
       }, 'DEFERRED');
     },
     prepareIssue(boardId, actorId, role = 'read', principal) {
       return transaction(() => requireVacantLink(boardId, actorId, now(), role, principal)?.stamp ?? null, 'DEFERRED');
     },
-    create(boardId, actorId, lifetime, secret = null, role = 'read', { principal, expectedBasis } = {}) {
+    create(boardId, actorId, lifetime, secret = null, role = 'read', { principal, expectedBasis, noteComments = false } = {}) {
+      if (typeof noteComments !== 'boolean' || (noteComments && role !== 'contribute')) throw invalid('Option de commentaire invalide.');
       return transaction(() => {
         const time = now();
         const guard = requireVacantLink(boardId, actorId, time, role, principal);
@@ -456,10 +477,11 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         deleteExpiredBoardLink.run(boardId, time);
         const token = freshToken();
         const contribution = role === 'contribute';
-        const link = { id: randomUUID(), created_at: time, expires_at: time + lifetime, protected: Boolean(secret), contribution };
+        const link = { id: randomUUID(), created_at: time, expires_at: time + lifetime, protected: Boolean(secret), contribution, noteComments };
         insertLink.run(link.id, boardId, actorId, hash(linkDomain(contribution, secret, Boolean(guard)), token), time, link.expires_at);
         if (secret) insertSecret.run(link.id, secret.salt, secret.digest);
         if (contribution) insertContribution.run(link.id);
+        if (noteComments) visitorComments.permit(link.id);
         if (guard) organizationPolicy.bind(link.id, guard);
         return { link: linkSummary(link), token };
       });
@@ -572,6 +594,34 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
           return { ...state, expiresAt: session.expires_at, scope: contributionScope(sessionHash) };
         });
       }, 'DEFERRED');
+    },
+    readComments(sessionHash, linkId, scope, { objectId, createdRevision, cursor }) {
+      return transaction(() => {
+        const topic = authorizeComments(sessionHash, linkId, scope, { objectId, createdRevision }, now());
+        return visitorComments.page(topic, ['visit', scope], cursor);
+      }, 'DEFERRED');
+    },
+    writeComment(sessionHash, linkId, scope, input) {
+      const request = visitorCommentInput(input);
+      const { objectId, expectedCreatedRevision: createdRevision } = request;
+      return transaction(() => {
+        const time = now();
+        const topic = authorizeComments(sessionHash, linkId, scope, { objectId, createdRevision }, time);
+        let author = readAuthor.get(sessionHash)?.author_id;
+        if (!author) {
+          author = randomUUID();
+          insertAuthor.run(sessionHash, author);
+        }
+        return visitorComments.write(topic, author, request, time);
+      });
+    },
+    canWatchComments(sessionHash, linkId, scope, anchor) {
+      try {
+        return transaction(() => authorizeComments(sessionHash, linkId, scope, anchor, now()), 'DEFERRED');
+      } catch (error) {
+        if (error instanceof RequestError) return null;
+        throw error;
+      }
     },
     writeNote(sessionHash, linkPin, request, scopePin = null) {
       const result = transaction(() => {
