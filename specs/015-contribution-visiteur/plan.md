@@ -33,6 +33,12 @@ Au raccord de la première écriture, extraire l’insertion au journal membre d
 
 Le canal temps réel visiteur ne transmet que la scène projetée et ses changements visibles, avec relecture de l’instantané si la révision ou la projection n’est plus continue. Aucune réutilisation de trame adhésion, commentaire, historique, document privé ou activité interne. Un flux d’invalidation borné et un instantané conditionnel peuvent amorcer la projection, puis les deltas évitent une scène entière à chaque mouvement. La recette mesure la convergence et la fluidité avant validation.
 
+## Gestes sur un post-it partagé
+
+La palette du post-it sélectionné se place au-dessus de la note et reprend les mêmes nuances côté membre et invité. La prévisualisation suit la file locale. La confirmation, l’annulation et le rétablissement suivent la révision du tableau. Les deux champs possibles du fond et le texte enrichi conservent leurs propres invariants. [Personnalisation des post-it dans Mural](https://support.mural.co/s/article/Customize-sticky-notes)
+
+Pour le redimensionnement, réutiliser les bords, les coins et les curseurs du canevas membre. Capturer l’incarnation, la portée et la géométrie au début du geste. L’acceptation comparera ces quatre coordonnées avant de modifier la scène. Échap, l’annulation du pointeur et la perte d’accès abandonnent le geste. Après confirmation d’un changement de taille, le double-clic doit reprendre les dimensions dans la même session de contribution. Une annulation et les gestes d’un tiers ne modifient pas cette préférence. Prévoir un moyen de saisir les dimensions au clavier avec la même commande.
+
 ## Partage des tableaux d’organisation
 
 Le propriétaire de l’organisation choisit une politique versionnée depuis les réglages d’organisation et désigne les classifications publiées auxquelles il autorise le partage. Le mode **Fermé** s’applique sans configuration. Le mode **Lecture seule** limite le choix du propriétaire du tableau. **Lecture et contribution** permet aussi un lien d’édition lorsque l’instance autorise ce rôle. Le parcours de référence propose ces deux niveaux d’accès aux visiteurs, avec un réglage d’organisation. [Réglages Mural](https://support.mural.co/s/article/general-settings-in-the-company-dashboard)

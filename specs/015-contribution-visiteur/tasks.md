@@ -13,6 +13,9 @@
 
 - [x] T007 [US2] Raccorder l’attribution d’historique visiteur et l’annulation par auteur pour les commandes prises en charge. Les trois moteurs, la portée privée, les conflits, les dépendances, le redémarrage, la sauvegarde et le retour sur le binaire précédent passent. A03, A04. [Recette HTTPS](../../tests/browser/visitor-contribution.spec.mjs) · [Recette produit](../../tests/product/visitor-live.test.mjs) · [Retour de version](../../.local/015-t007-retour-sauvegarde.log)
 - [ ] T008 [US2] Étendre l’édition à chaque famille d’objets que la politique autorise, avec commandes et projections propres. Éprouver les conflits, les objets liés, les formats riches, les commentaires et les contributions d’atelier selon leurs droits. A02–A05.
+  - [x] T008a Appliquer la couleur du fond depuis la sélection du post-it, avec la palette partagée, le clavier, les révisions d’annulation et les clients membres antérieurs. [Recette HTTPS](../../tests/browser/visitor-contribution.spec.mjs) · [Droits, concurrence et compatibilité](../../tests/product/visitor-live.test.mjs)
+  - [ ] T008b Agrandir ou réduire un post-it autorisé depuis ses prises. Reprendre le curseur directionnel et réutiliser les dernières dimensions confirmées au prochain double-clic dans la même session visiteur.
+  - [ ] T008c Ajouter les autres actions de mise en forme et les objets prévus par la politique, puis qualifier les surfaces de commentaires et d’atelier avec leurs droits propres.
 
 ## I3 et I4 · Organisation et qualification
 
