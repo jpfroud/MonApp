@@ -1423,6 +1423,7 @@ type CanvasNotePermissions = {
     commit: (target: VisitorConnectorStyleTarget, before: string | null, value: string | null) => boolean;
     preserve: (text: string) => void;
   };
+  remove?: (id: string) => boolean;
   scope?: string;
   richTextWritable?: (id: string) => boolean | undefined;
   generation: (id: string) => CanvasNoteGeneration | undefined;
@@ -3719,7 +3720,15 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         beginEditing(object);
       }
     } else if (event.key === 'Delete' || event.key === 'Backspace') {
-      if (!canEdit || current.current.notePermissions || !selectedIds.length) return;
+      if (!canEdit || !selectedIds.length) return;
+      const { notePermissions, tool } = current.current;
+      if (notePermissions) {
+        if (tool === 'select' && selectedIds.length === 1 && !event.repeat && !event.nativeEvent.isComposing
+          && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !editing.current
+          && activePointer.current === null && !touchGesture.current.navigating && !interaction.current
+          && notePermissions.remove?.(selectedIds[0])) event.preventDefault();
+        return;
+      }
       event.preventDefault();
       if (onDeleteSelection) {
         onDeleteSelection();

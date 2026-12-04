@@ -8,6 +8,7 @@ export interface VisitorNotePermission {
   textEditable: boolean;
   richTextWritable?: boolean;
   connectorAnchor?: true;
+  removable?: true;
 }
 
 export interface VisitorNoteComment {
@@ -67,6 +68,7 @@ export interface VisitorSnapshot {
     noteTextStyle?: true;
     noteRichText?: true;
     noteComments?: true;
+    noteRemoval?: { history: Record<VisitorNoteHistoryAction, boolean> };
     freeText?: {
       objects: VisitorNotePermission[];
       history: Record<VisitorNoteHistoryAction, boolean>;
@@ -110,7 +112,7 @@ export async function visitorRequest<T>(path: string, method = 'GET', body?: obj
       ...(projectionChannel && { 'X-MonApp-Visit-Projection-Channel': projectionChannel }),
       ...(negotiateEditing && {
         'X-MonApp-Visitor-Free-Text': '1', 'X-MonApp-Visitor-Basic-Shapes': '1', 'X-MonApp-Visitor-Shape-Colors': '1',
-        'X-MonApp-Visitor-Connectors': '1', 'X-MonApp-Visitor-Connector-Styles': '1',
+        'X-MonApp-Visitor-Connectors': '1', 'X-MonApp-Visitor-Connector-Styles': '1', 'X-MonApp-Visitor-Note-Removal': '1',
       }),
     },
     ...(body && { body: JSON.stringify(body) }),

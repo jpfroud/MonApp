@@ -1,4 +1,4 @@
-import { Hand, Keyboard, MessageSquare, MousePointer2, Redo2, StickyNote, Type, Undo2, Waypoints } from 'lucide-react';
+import { Hand, Keyboard, MessageSquare, MousePointer2, Redo2, StickyNote, Trash2, Type, Undo2, Waypoints } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type ComponentProps, type KeyboardEvent, type Ref } from 'react';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
@@ -15,7 +15,7 @@ import VisitorNoteTextStyle from './VisitorNoteTextStyle';
 import VisitorNoteComments, { sameCommentTarget, type VisitorCommentDraft, type VisitorCommentTarget } from './VisitorNoteComments';
 import VisitorShapeActions from './VisitorShapeActions';
 import { useVisitorLive, type VisitorLiveConnection } from './use-visitor-live';
-import { useVisitorNotes } from './use-visitor-notes';
+import { useVisitorNotes, type VisitorNoteRemovalTarget } from './use-visitor-notes';
 import { applyVisitorProjection, type VisitorProjectionDelta } from './visitor-projection';
 import { passphraseRequiredCode, VisitorRequestError, visitorRequest as request,
   type UnchangedVisitorSnapshot, type VisitorBasicShapeType, type VisitorConnectorStyleTarget, type VisitorNoteHistoryAction, type VisitorNoteTextStyleChange,
@@ -23,6 +23,7 @@ import { passphraseRequiredCode, VisitorRequestError, visitorRequest as request,
 import './visitor-board.css';
 
 interface ReadTarget { id: string; boardId: string; linkId: string }
+type VisitorNoteMenu = CanvasContextRequest & { comment?: VisitorCommentTarget; removal?: VisitorNoteRemovalTarget };
 type VisitorTextObject = BoardObject & { type: 'code' | 'document' | 'chart' };
 type CanvasModule = typeof import('./Canvas');
 type DocumentModule = typeof import('./BoardDocumentEditor');
@@ -110,7 +111,7 @@ function VisitorReadingDialog({ object, trigger, close }: { object: VisitorTextO
   </dialog>;
 }
 
-function VisitorNoteActions({ note, format, disabled, group, chooseColor, resize, changeTextStyle, restoreFocus }: {
+function VisitorNoteActions({ note, format, disabled, group, chooseColor, resize, changeTextStyle, remove, restoreFocus }: {
   note: BoardObject;
   format?: BoardLabelTextFormat;
   disabled: boolean;
@@ -118,6 +119,7 @@ function VisitorNoteActions({ note, format, disabled, group, chooseColor, resize
   chooseColor?: (color: string) => boolean;
   resize?: ComponentProps<typeof VisitorNoteSize>['resize'];
   changeTextStyle?: (change: VisitorNoteTextStyleChange) => boolean;
+  remove?: () => void;
   restoreFocus: (button: HTMLButtonElement) => void;
 }) {
   const [panel, setPanel] = useState<'size' | 'text'>();
@@ -135,6 +137,8 @@ function VisitorNoteActions({ note, format, disabled, group, chooseColor, resize
       onOpen={open => setPanel(open ? 'size' : undefined)} resize={resize}/>}
     {changeTextStyle && <VisitorNoteTextStyle note={note} format={format} disabled={disabled} open={panel === 'text'}
       onOpen={open => setPanel(open ? 'text' : undefined)} update={changeTextStyle} restoreFocus={restoreFocus}/>}
+    {remove && <button type="button" aria-label="Supprimer le post-it" title="Supprimer le post-it" disabled={disabled}
+      onClick={remove}><Trash2 aria-hidden="true" size={16}/></button>}
   </div>;
 }
 
@@ -152,7 +156,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const [needsPassphrase, setNeedsPassphrase] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [readTarget, setReadTarget] = useState<ReadTarget | null>(null);
-  const [commentMenu, setCommentMenu] = useState<(CanvasContextRequest & { note: VisitorCommentTarget }) | null>(null);
+  const [noteMenu, setNoteMenu] = useState<VisitorNoteMenu | null>(null);
   const [commentTarget, setCommentTarget] = useState<VisitorCommentTarget | null>(null);
   const [commentDraft, setCommentDraft] = useState<VisitorCommentDraft>();
   const [tool, setTool] = useState<'hand' | 'select' | 'sticky' | 'text' | 'connector' | VisitorBasicShapeType>('hand');
@@ -225,11 +229,12 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const noteCommentsAvailable = snapshot?.contribution?.noteComments === true;
   const connectorEpoch = notes.writable && notes.connectorsWritable ? connectionEpoch : undefined;
   const negotiatedEpoch = notes.freeTextAvailable || notes.basicShapesAvailable || notes.connectorsAvailable
-    || notes.connectorStylesAvailable || noteCommentsAvailable
+    || notes.connectorStylesAvailable || noteCommentsAvailable || notes.noteRemovalAvailable
     ? connectionEpoch : undefined;
   const scopedContribution = Boolean(snapshot?.contribution?.history || snapshot?.contribution?.noteColor
     || snapshot?.contribution?.noteResize || snapshot?.contribution?.noteTextStyle || snapshot?.contribution?.noteRichText
-    || notes.freeTextAvailable || notes.basicShapesAvailable || notes.connectorsAvailable || notes.connectorStylesAvailable || noteCommentsAvailable);
+    || notes.freeTextAvailable || notes.basicShapesAvailable || notes.connectorsAvailable || notes.connectorStylesAvailable
+    || noteCommentsAvailable || notes.noteRemovalAvailable);
   const richTextScope = snapshot?.contribution?.noteRichText || notes.freeTextAvailable ? connectedScope ?? snapshotRead?.scope : undefined;
   const hasBoard = snapshot !== null;
   const hasReadable = useMemo(() => Boolean(snapshot?.objects.some(isReadable)), [snapshot]);
@@ -258,25 +263,33 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   useLayoutEffect(() => {
     if (connectorPickerEpoch && connectorPickerEpoch !== connectorEpoch) closeConnectorPicker();
   }, [closeConnectorPicker, connectorEpoch, connectorPickerEpoch]);
-  const closeCommentMenu = useCallback((restoreFocus: boolean) => {
-    setCommentMenu(null);
+  const closeNoteMenu = useCallback((restoreFocus: boolean) => {
+    setNoteMenu(null);
     if (restoreFocus) focusCanvas();
   }, [focusCanvas]);
   const closeComments = useCallback(() => { setCommentTarget(null); }, []);
   const activeComment = commentTarget && currentCommentTarget(snapshot, connection, snapshotRead, commentTarget.objectId);
   const commentEpoch = commentTarget && activeComment && sameCommentTarget(commentTarget, activeComment) ? connectionEpoch : undefined;
-  const currentMenuNote = commentMenu && currentCommentTarget(snapshot, connection, snapshotRead, commentMenu.note.objectId);
-  const menuNote = commentMenu && currentMenuNote && sameCommentTarget(commentMenu.note, currentMenuNote) ? commentMenu.note : undefined;
+  const menuComment = noteMenu?.comment;
+  const currentMenuComment = menuComment && currentCommentTarget(snapshot, connection, snapshotRead, menuComment.objectId);
+  const commentAction = menuComment && currentMenuComment && sameCommentTarget(menuComment, currentMenuComment) ? menuComment : undefined;
+  const menuRemoval = noteMenu?.removal;
+  const currentMenuRemoval = menuRemoval && notes.writable ? notes.noteRemovalTarget(menuRemoval.id) : undefined;
+  const removalAction = currentMenuRemoval && menuRemoval && selectedIds.length === 1 && selectedIds[0] === menuRemoval.id
+    && currentMenuRemoval.scope === menuRemoval.scope && currentMenuRemoval.epoch === menuRemoval.epoch
+    && currentMenuRemoval.generation === menuRemoval.generation ? menuRemoval : undefined;
   const commentReadCurrent = Boolean(connection && connection.scope === snapshotRead?.scope && connectionEpoch === snapshotRead.connectionEpoch);
   const canOpenComments = Boolean(noteCommentsAvailable && connection?.writable && snapshot?.contribution?.writable && commentReadCurrent);
 
-  function showCommentMenu(request: CanvasContextRequest) {
-    if (!request.objectId) { closeCommentMenu(false); return; }
-    const target = currentCommentTarget(snapshot, connection, snapshotRead, request.objectId);
-    if (!target || connectionEpoch === undefined || !commentAuthorized(target, connectionEpoch)) { closeCommentMenu(false); return; }
-    setSelectedIds([target.objectId]);
+  function showNoteMenu(request: CanvasContextRequest) {
+    if (!request.objectId) { closeNoteMenu(false); return; }
+    const target = canOpenComments ? currentCommentTarget(snapshot, connection, snapshotRead, request.objectId) : undefined;
+    const comment = target && connectionEpoch !== undefined && commentAuthorized(target, connectionEpoch) ? target : undefined;
+    const removal = notes.writable && selectedIds.length <= 1 ? notes.noteRemovalTarget(request.objectId) : undefined;
+    if (!comment && !removal) { closeNoteMenu(false); return; }
+    setSelectedIds([request.objectId]);
     setTool('select');
-    setCommentMenu({ ...request, note: target });
+    setNoteMenu({ ...request, comment, removal });
   }
 
   function openComments(target: VisitorCommentTarget) {
@@ -286,10 +299,10 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   }
 
   useLayoutEffect(() => {
-    if (commentMenu && !menuNote) closeCommentMenu(true);
+    if (noteMenu && !commentAction && !removalAction) closeNoteMenu(true);
     if (commentTarget && (!snapshot || (connection && (connection.linkId !== commentTarget.linkId
       || connection.scope !== commentTarget.scope || !connection.writable || commentReadCurrent && !commentEpoch)))) closeComments();
-  }, [closeCommentMenu, closeComments, commentEpoch, commentMenu, commentReadCurrent, commentTarget, connection, menuNote, snapshot]);
+  }, [closeNoteMenu, closeComments, commentAction, commentEpoch, noteMenu, commentReadCurrent, commentTarget, connection, removalAction, snapshot]);
 
   function pinVisit(linkId: string) {
     visit.current = linkId;
@@ -350,6 +363,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     let advertisedConnectors = false;
     let advertisedConnectorStyles = false;
     let advertisedNoteComments = false;
+    let advertisedNoteRemoval = false;
 
     async function load() {
       if (controller.signal.aborted || document.hidden) return;
@@ -386,7 +400,8 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
             || advertisedShapeColors && !shapeColors
             || advertisedConnectors && !data.contribution?.connectors
             || advertisedConnectorStyles && !connectorStyles
-            || advertisedNoteComments && !data.contribution?.noteComments;
+            || advertisedNoteComments && !data.contribution?.noteComments
+            || advertisedNoteRemoval && !data.contribution?.noteRemoval;
           if (removesNegotiatedCapability && (!currentEpoch || read.connectionEpoch !== currentEpoch)) {
             // Only a read from the current socket can remove an advertised editing capability.
             if (currentEpoch) { fullSnapshot = true; queued = true; }
@@ -399,6 +414,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
           advertisedConnectors = Boolean(data.contribution?.connectors);
           advertisedConnectorStyles = connectorStyles;
           advertisedNoteComments = data.contribution?.noteComments === true;
+          advertisedNoteRemoval = Boolean(data.contribution?.noteRemoval);
           if (before === null) {
             const view = data.startView;
             setCameraCommand(view ? { action: 'start', view, token: 0 } : { action: 'fit', token: 0 });
@@ -621,7 +637,8 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     const resizeTarget = selectedNote && notes.resizeTarget(selectedNote.id);
     const geometryTarget = resizeTarget || (selectedIds.length === 1 && notes.shapeResizeTarget(selectedIds[0]));
     const textTarget = selectedNote && notes.noteStyleTarget(selectedNote.id, 'noteTextStyle');
-    const noteTarget = resizeTarget ?? colorTarget ?? textTarget;
+    const removalTarget = selectedNote && notes.noteRemovalTarget(selectedNote.id);
+    const noteTarget = resizeTarget ?? colorTarget ?? textTarget ?? removalTarget;
     const shapePermission = tool === 'select' && selectedIds.length === 1 && notes.shapeColorsAvailable
       ? snapshot.contribution?.basicShapes?.objects.find(shape => shape.id === selectedIds[0]) : undefined;
     const selectedShape = shapePermission && notes.objects.find(object => object.id === shapePermission.id && object.type === shapePermission.type);
@@ -645,7 +662,8 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
       restoreFocus={requestSelectionFocus}
       chooseColor={colorTarget ? color => notes.chooseColor(colorTarget, color) : undefined}
       resize={resizeTarget ? (before, after) => notes.resize({ ...resizeTarget, geometry: before }, after) : undefined}
-      changeTextStyle={textTarget ? change => notes.changeTextStyle(textTarget, change) : undefined}/>;
+      changeTextStyle={textTarget ? change => notes.changeTextStyle(textTarget, change) : undefined}
+      remove={removalTarget ? () => { if (notes.removeNote(removalTarget)) focusCanvas(); } : undefined}/>;
     return <div className="visitor-board">
       <header><div><h1>{snapshot.board.name}</h1><span>{contributionLink ? 'Contribution au tableau' : 'Lecture seule'}</span>
         {contributionLink && <span className="visitor-live-status" role="status">{connection ? 'En direct' : 'Reconnexion…'}</span>}
@@ -668,6 +686,10 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
               request: connectorLabelRequest, target: notes.connectorStyleTarget, preserve: notes.preserveConnectorDraft,
               commit: (target, before, value) => notes.changeConnectorStyle(target, 'text', before, value),
             },
+            remove: id => {
+              const target = notes.noteRemovalTarget(id);
+              return Boolean(target && notes.removeNote(target));
+            },
             commit: notes.send, preserveDraft: notes.preserveDraft, resize: geometryTarget ? { target: geometryTarget, commit: notes.resize } : undefined } : undefined}
           getStickySizeForDoubleClick={notes.stickyCreationSize}
           color="#8065e9" shape={canvasTool === 'rect' ? 'rectangle' : undefined}
@@ -678,7 +700,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
               || next === 'connector' && connectorEpoch
               || (next === 'rect' || next === 'ellipse') && notes.writable && notes.basicShapesWritable) setTool(next);
           }}
-          onContextMenu={canOpenComments && !commentTarget ? showCommentMenu : undefined}
+          onContextMenu={!commentTarget && !openedObject && (canOpenComments || notes.noteRemovalAvailable && notes.writable) ? showNoteMenu : undefined}
           onOperation={operation => notes.send(operation)} onPresence={noAction} onCodeRequest={readObject} onDocumentRequest={readObject} onChartRequest={readObject}/>
         <div ref={controlsBar} className="visitor-controls" data-contribution={Boolean(contributionLink) || undefined}
           data-shapes={notes.basicShapesAvailable || undefined} data-connectors={notes.connectorsAvailable || undefined}>
@@ -754,9 +776,13 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
             closeConnectorPicker();
             return true;
           }}/>}
-        {commentMenu && menuNote && <BoardContextMenu x={commentMenu.clientX} y={commentMenu.clientY} label="Actions de la note"
-          actions={[{ label: 'Commenter la note', icon: <MessageSquare aria-hidden="true" size={16}/>, run: () => openComments(menuNote) }]}
-          close={closeCommentMenu}/>}
+        {noteMenu && (commentAction || removalAction) && <BoardContextMenu x={noteMenu.clientX} y={noteMenu.clientY} label="Actions de la note"
+          actions={[
+            ...(commentAction ? [{ label: 'Commenter la note', icon: <MessageSquare aria-hidden="true" size={16}/>,
+              run: () => openComments(commentAction) }] : []),
+            ...(removalAction ? [{ label: 'Supprimer le post-it', icon: <Trash2 aria-hidden="true" size={16}/>, danger: true,
+              run: () => notes.removeNote(removalAction) }] : []),
+          ]} close={closeNoteMenu}/>}
         {commentTarget && <VisitorNoteComments target={commentTarget} epoch={commentEpoch} readyEpoch={readyEpoch} watch={watchComments}
           draft={commentDraft && sameCommentTarget(commentTarget, commentDraft.target) ? commentDraft : undefined}
           changeDraft={setCommentDraft} retryUntil={commentRetryUntil} isAuthorized={commentAuthorized}
