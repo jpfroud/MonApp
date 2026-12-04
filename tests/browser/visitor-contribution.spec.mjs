@@ -1869,15 +1869,30 @@ test('a guest changes shape colors independently and restores an absent fill', a
   const colorCapability = 'X-MonApp-Visitor-Shape-Colors';
   let app;
   let muteColor = false;
+  let holdNextWrite = false;
+  let heldWrite;
   let dropNextWrite = false;
   let droppedWrites = 0;
   let visitorSocket;
+  function releaseHeldWrite() {
+    const forward = heldWrite;
+    heldWrite = undefined;
+    forward?.();
+  }
   const tls = createServer({ key, cert }, (request, response) => {
-    if (dropNextWrite && request.method === 'POST' && request.url === notesPath) {
-      dropNextWrite = false;
-      droppedWrites++;
-      response.destroy();
-      return;
+    if (request.method === 'POST' && request.url === notesPath) {
+      if (dropNextWrite) {
+        dropNextWrite = false;
+        droppedWrites++;
+        response.writeHead(503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        response.end('{"code":"fixture_unconfirmed_write"}');
+        return;
+      }
+      if (holdNextWrite) {
+        holdNextWrite = false;
+        heldWrite = () => { if (!response.destroyed) app.server.emit('request', request, response); };
+        return;
+      }
     }
     if (muteColor && request.method === 'GET' && request.url.startsWith(publicBoard)) {
       delete request.headers[colorCapability.toLowerCase()];
@@ -1953,6 +1968,12 @@ test('a guest changes shape colors independently and restores an absent fill', a
       expect(response.status()).toBe(200);
       return response.json();
     }
+    async function memberPatch(id, patch) {
+      await owner.evaluate(({ id, patch }) => {
+        const { scope, socket } = window.canevifLegacyMember;
+        socket.send(JSON.stringify({ type: 'op', draftScope: scope, op: { id: crypto.randomUUID(), kind: 'update', objectId: id, patch } }));
+      }, { id, patch });
+    }
     async function selectShape(shape) {
       await surface.click({ position: { x: bounds.width / 2 + shape.x + shape.w / 2, y: bounds.height / 2 + shape.y + shape.h / 2 } });
     }
@@ -2011,10 +2032,7 @@ test('a guest changes shape colors independently and restores an absent fill', a
     expect((await guestScene()).revision).toBe(colored.receipt.revision);
 
     const movement = { x: rectangle.x + 19, y: rectangle.y + 13, stroke: '#7051a7' };
-    await owner.evaluate(({ id, patch }) => {
-      const { scope, socket } = window.canevifLegacyMember;
-      socket.send(JSON.stringify({ type: 'op', draftScope: scope, op: { id: crypto.randomUUID(), kind: 'update', objectId: id, patch } }));
-    }, { id: rectangle.id, patch: movement });
+    await memberPatch(rectangle.id, movement);
     await expect.poll(async () => objectIn(await memberScene(), rectangle)).toMatchObject(movement);
     const undone = await historyAction('undo', colored.command.id, 'rect', 'fill');
     await expect.poll(() => legacyAt(undone)).toMatchObject({ revision: undone });
@@ -2023,6 +2041,26 @@ test('a guest changes shape colors independently and restores an absent fill', a
     expect(objectIn(await memberScene(), rectangle)).not.toHaveProperty('fill');
     await historyAction('redo', colored.command.id, 'rect', 'fill');
     expect(objectIn(await memberScene(), rectangle)).toEqual({ ...rectangle, ...movement, fill: '#bde9e1' });
+
+    const competingPosition = { x: movement.x + 13, y: movement.y + 7 };
+    const move = writeResponse(guest, command => command.kind === 'update' && command.objectId === rectangle.id && !command.shapeColor);
+    const followingColor = writeResponse(guest, command => command.kind === 'update' && command.objectId === rectangle.id && command.shapeColor === 'stroke');
+    holdNextWrite = true;
+    try {
+      const center = { x: bounds.x + bounds.width / 2 + movement.x + rectangle.w / 2,
+        y: bounds.y + bounds.height / 2 + movement.y + rectangle.h / 2 };
+      await guest.mouse.move(center.x, center.y);
+      await guest.mouse.down();
+      await guest.mouse.move(center.x + 25, center.y + 17, { steps: 6 });
+      await guest.mouse.up();
+      await expect.poll(() => typeof heldWrite).toBe('function');
+      await choose('stroke', 'Rose');
+      await memberPatch(rectangle.id, competingPosition);
+      await expect.poll(async () => objectIn(await memberScene(), rectangle)).toMatchObject(competingPosition);
+    } finally { releaseHeldWrite(); }
+    expect((await move).status()).toBe(409);
+    await confirmation(followingColor);
+    expect(objectIn(await memberScene(), rectangle)).toMatchObject({ ...competingPosition, fill: '#bde9e1', stroke: '#f5c8d3' });
 
     await selectShape(ellipse);
     const strokeRequest = writeResponse(guest, command => command.kind === 'update' && command.shapeColor === 'stroke');
@@ -2049,6 +2087,7 @@ test('a guest changes shape colors independently and restores an absent fill', a
     expect((await memberScene()).revision).toBe(outlined.receipt.revision);
     expect(objectIn(await memberScene(), ellipse)).toEqual({ ...ellipse, stroke: '#cbdcfa' });
   } finally {
+    releaseHeldWrite();
     await Promise.all(contexts.map(context => context.close()));
     tls.closeAllConnections();
     await Promise.all([new Promise(resolve => tls.close(resolve)), app?.close()]);
