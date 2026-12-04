@@ -262,12 +262,67 @@ function frameDropComparison(input) {
   if (Object.keys(guard).length !== 5 || !Number.isSafeInteger(observedRevision) || observedRevision < 0
     || !Array.isArray(frames) || frames.length < 1 || frames.length > 2) throw invalid('Dépôt observé invalide.');
   return { observedRevision, w: dimension(w), h: dimension(h), rotation: coordinate(rotation),
-    frames: frames.map(raw => {
-      const { id, x, y, w, h, parentId, locked } = requireRecord(raw);
-      if (Object.keys(raw).length !== 7 || typeof locked !== 'boolean') throw invalid('Cadre de dépôt invalide.');
-      return { id: identifier(id), x: coordinate(x), y: coordinate(y), w: dimension(w), h: dimension(h),
-        parentId: parentId === null ? null : identifier(parentId), locked };
-    }) };
+    frames: frames.map(frameDropWitness) };
+}
+
+function frameDropWitness(raw) {
+  const { id, x, y, w, h, parentId, locked } = requireRecord(raw);
+  if (Object.keys(raw).length !== 7 || typeof locked !== 'boolean') throw invalid('Cadre de dépôt invalide.');
+  return { id: identifier(id), x: coordinate(x), y: coordinate(y), w: dimension(w), h: dimension(h),
+    parentId: parentId === null ? null : identifier(parentId), locked };
+}
+
+export const frameDropBatchType = 'op-batch-frame-drop';
+
+export function frameDropBatchInput(input, id) {
+  const { observedRevision, frames: rawFrames, operations: rawOperations } = requireRecord(input);
+  if (Object.keys(input).length !== 6 || input.type !== frameDropBatchType || input.id !== id
+    || !Number.isSafeInteger(observedRevision) || observedRevision < 0
+    || !Array.isArray(rawOperations) || rawOperations.length < 2 || rawOperations.length > 200
+    || !Array.isArray(rawFrames) || rawFrames.length > rawOperations.length * 2) {
+    throw invalid('Dépôt groupé invalide.');
+  }
+  identifier(input.draftScope);
+  const frames = new Map();
+  for (const raw of rawFrames) {
+    const frame = frameDropWitness(raw);
+    if (frames.has(frame.id)) throw invalid('Un cadre de dépôt ne peut apparaître qu’une fois.');
+    frames.set(frame.id, frame);
+  }
+
+  const operationIds = new Set();
+  const objects = new Set();
+  const usedFrames = new Set();
+  const operations = rawOperations.map(raw => {
+    const { id: operationId, objectId, patch, expected } = requireRecord(raw);
+    const { x, y, frameParentId } = requireRecord(patch);
+    const { x: beforeX, y: beforeY, parentId, w, h, rotation, groupId } = requireRecord(expected);
+    if (Object.keys(raw).length !== 4 || Object.keys(patch).length !== 3 || Object.keys(expected).length !== 7) {
+      throw invalid('Indiquez les positions et les parents pour chaque objet du dépôt.');
+    }
+    const beforeParent = parentId === null ? null : identifier(parentId);
+    const nextParent = frameParentId === null ? null : identifier(frameParentId);
+    const witness = [...new Set([beforeParent, nextParent])].filter(parent => parent !== null).map(parent => {
+      const frame = frames.get(parent);
+      if (!frame) throw invalid('Un cadre de départ ou de destination est absent du dépôt.');
+      usedFrames.add(parent);
+      return frame;
+    });
+    if (operationIds.has(operationId) || objects.has(objectId)) throw invalid('Le dépôt groupé exige des opérations et des objets distincts.');
+    operationIds.add(operationId);
+    objects.add(objectId);
+    return {
+      kind: 'update', id: identifier(operationId), objectId: identifier(objectId),
+      patch: { x: coordinate(x), y: coordinate(y), frameParentId: nextParent },
+      expectedFrameLayout: {
+        x: coordinate(beforeX), y: coordinate(beforeY), parentId: beforeParent,
+        drop: { observedRevision, w: dimension(w), h: dimension(h), rotation: coordinate(rotation),
+          groupId: groupId === null ? null : identifier(groupId), frames: witness },
+      },
+    };
+  });
+  if (operations[0].id !== id || usedFrames.size !== frames.size) throw invalid('L’identité ou les cadres du dépôt sont invalides.');
+  return { observedRevision, frames: [...frames.values()], operations };
 }
 
 export function boardObjectInput(input) {

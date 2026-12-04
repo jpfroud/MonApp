@@ -824,21 +824,48 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
   }
 
-  function checkFrameObjectDrop(boardId, row, object, drop, previousBoardRevision) {
-    if (row.created_revision > drop.observedRevision || drop.observedRevision > previousBoardRevision) throw objectReplaced();
-    if (privateWorkshop.isActive(boardId)) throw frameDropPrivateWorkshop();
-    if (object.type === 'frame' || object.groupId != null
+  function checkDropMember(boardId, row, object, drop, expectedGroup) {
+    if (row.created_revision > drop.observedRevision) throw objectReplaced();
+    if (object.type === 'frame' || (object.groupId ?? null) !== expectedGroup
       || object.fromId || object.toId || Object.hasOwn(object, 'mindMapParentId')
       || object.w !== drop.w || object.h !== drop.h || (object.rotation ?? 0) !== drop.rotation
       || boardSyncedCopies.isLinked(boardId, object.id, row.created_revision)) throw frameLayoutChanged();
-    for (const expected of drop.frames) {
+  }
+
+  function checkDropWitnesses(boardId, frames, observedRevision) {
+    for (const expected of frames) {
       const frameRow = statement.objectById.get(boardId, expected.id);
-      if (!frameRow || frameRow.deleted || frameRow.created_revision > drop.observedRevision) throw frameLayoutChanged();
+      if (!frameRow || frameRow.deleted || frameRow.created_revision > observedRevision) throw frameLayoutChanged();
       const frame = JSON.parse(frameRow.payload);
       if (frame.type !== 'frame' || frame.w !== expected.w || frame.h !== expected.h) throw frameLayoutChanged();
       if (frame.locked && !expected.locked) throw new RequestError(409, 'object_locked', 'Un cadre du déplacement est verrouillé.');
       checkFrameLayout(frame, expected);
     }
+  }
+
+  function checkFrameObjectDrop(boardId, row, object, drop, previousBoardRevision) {
+    if (row.created_revision > drop.observedRevision || drop.observedRevision > previousBoardRevision) throw objectReplaced();
+    if (privateWorkshop.isActive(boardId)) throw frameDropPrivateWorkshop();
+    checkDropMember(boardId, row, object, drop, null);
+    checkDropWitnesses(boardId, drop.frames, drop.observedRevision);
+  }
+
+  function checkFrameDropBatch(board, { operations, frames, observedRevision }) {
+    const boardId = board.id;
+    if (observedRevision > board.revision) throw objectReplaced();
+    if (privateWorkshop.isActive(boardId)) throw frameDropPrivateWorkshop();
+    checkDropWitnesses(boardId, frames, observedRevision);
+    const moves = operations.map(({ objectId, patch, expectedFrameLayout: expected }) => {
+      const row = statement.objectById.get(boardId, objectId);
+      if (!row || row.deleted) throw missingObject();
+      const object = JSON.parse(row.payload);
+      facilitatorLocks.requireMutable(boardId, objectId);
+      if (object.locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
+      checkFrameLayout(object, expected);
+      checkDropMember(boardId, row, object, expected.drop, expected.drop.groupId);
+      return { object, patch };
+    });
+    frameHierarchy.validateLeafDrop(boardId, moves);
   }
 
   function checkDiagramMove(board, { objectId, expectedDiagramMove: { frameId, observedRevision, x, y } }) {
@@ -892,7 +919,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function writeSceneOperation(boardId, userId, operation, revision, time, {
-    requireUnlocked = false, validatedFrameBatch = false, verifiedRecovery = false, previousBoardRevision = revision - 1,
+    requireUnlocked = false, validatedFrameBatch = false, validatedFrameDrop = false,
+    verifiedRecovery = false, previousBoardRevision = revision - 1,
     richTextEdit = false, captureForRecovery = true, visitorStyleField = null, visitorRichTextReset = false,
   } = {}) {
     const writesPrototypeBranch = operation.kind === 'create' ? operation.object.prototypeBranch != null
@@ -1052,7 +1080,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           throw invalid('Le redimensionnement de plusieurs post-it doit être envoyé dans un lot.');
         }
         checkFrameLayout(object, operation.expectedFrameLayout);
-        if (operation.expectedFrameLayout?.drop) {
+        if (operation.expectedFrameLayout?.drop && !validatedFrameDrop) {
           checkFrameObjectDrop(boardId, current, object, operation.expectedFrameLayout.drop, previousBoardRevision);
         }
         if (linksPrototype) {
@@ -1071,7 +1099,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         }
         if (assignsFrame && (object.frameParentId ?? null) !== operation.patch.frameParentId) {
           if (!operation.expectedFrameLayout) throw invalid('Indiquez le cadre et la position actuels avant de modifier le rattachement.');
-          frameHierarchy.assign(boardId, object, operation.patch.frameParentId);
+          // Mixed-parent drops have already checked the final capacity of every affected root.
+          if (!validatedFrameDrop) frameHierarchy.assign(boardId, object, operation.patch.frameParentId);
         }
         if (object.type === 'frame' && !validatedFrameBatch && (Object.hasOwn(operation.patch, 'x') || Object.hasOwn(operation.patch, 'y'))) {
           frameHierarchy.validateTranslation(boardId, object, operation.patch);
@@ -2548,15 +2577,18 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     });
   }
 
-  function writeOperationBatch(board, userId, operations, id, scope, { connectedShape, richCopy } = {}) {
+  function writeOperationBatch(board, userId, operations, id, scope, { connectedShape, richCopy, frameDropBatch } = {}) {
     const boardId = board.id;
-    const rejected = statement.batchRejection.get(scope, id);
+    // A frame drop uses the first operation ID as its batch ID. Its per-operation receipts also hold terminal rejections.
+    const rejected = !frameDropBatch && statement.batchRejection.get(scope, id);
     if (rejected) throw previousRejection(rejected.code);
     let fresh = false;
     db.exec('SAVEPOINT arrangement');
     try {
+      const frameDropBatchHash = frameDropBatch && createHash('sha256').update(signature([id, operations])).digest('hex');
       const entries = operations.map(operation => operationEntry(boardId, userId, operation, scope,
-        richCopy && operationSignature({ ...operation, richCopyHash: richCopy.digest })));
+        richCopy ? operationSignature({ ...operation, richCopyHash: richCopy.digest })
+          : frameDropBatchHash ? operationSignature({ ...operation, frameDropBatchHash }) : undefined));
       const previousEntries = entries.filter(({ previous }) => previous);
       if (previousEntries.length === entries.length) {
         db.exec('RELEASE arrangement');
@@ -2586,7 +2618,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         }
       }
       if (isFormattingUpdate(operations[0]) && replicationRestricted(board)) throw formattingRestricted();
-      const validatedFrameBatch = checkFrameBatch(board, operations);
+      if (frameDropBatch) checkFrameDropBatch(board, frameDropBatch);
+      const validatedFrameBatch = !frameDropBatch && checkFrameBatch(board, operations);
       const time = revisionTime();
       let fieldChanges;
       let notificationRecipients;
@@ -2594,7 +2627,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const revision = board.revision + index + 1;
         const format = operation.kind === 'create' ? formats?.get(operation.object.id) : undefined;
         const write = () => writeOperation(boardId, userId, operation, entries[index].payload, revision, time, {
-          requireUnlocked: true, validatedFrameBatch, previousBoardRevision: board.revision,
+          requireUnlocked: true, validatedFrameBatch, validatedFrameDrop: Boolean(frameDropBatch), previousBoardRevision: board.revision,
         });
         const changes = format ? boardRichText.withPermit(boardId, operation.object.id, () => {
           const written = write();
@@ -2626,7 +2659,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         ? richTextChanged() : error;
       if (!isTerminalFailure(failure)) throw failure;
       db.exec('ROLLBACK TO arrangement; RELEASE arrangement;');
-      if (!richCopy || fresh) statement.rememberRejection.run(scope, 'batch', id, failure.code);
+      if (!frameDropBatch && (!richCopy || fresh)) statement.rememberRejection.run(scope, 'batch', id, failure.code);
       if (fresh) for (const { id: operationId } of operations) statement.rememberRejection.run(scope, 'op', operationId, failure.code);
       return { rejection: failure };
     }
@@ -2659,6 +2692,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       visitorNoteComments: true,
       stickyResizeBatches: true,
       frameObjectDrops: true,
+      frameObjectDropBatches: true,
       ...(board.role === 'owner' && versionEmbeds.eligible(boardId) ? { versionEmbeds: true } : {}),
       ...(board.role === 'owner' && liveBoardEmbeds.eligible(boardId) ? { liveBoardEmbeds: true } : {}),
       ...(boardNoteGrants && board.role === 'owner' && !board.organization_id ? { boardNoteGrants: true } : {}),
@@ -3906,6 +3940,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const board = requireWriteBoard(boardId, userId, scope);
         requireOrganizationSso(board.organization_id, userId, principal);
         return writeOperationBatch(board, userId, operations, id, scope);
+      });
+      if (result.rejection) throw result.rejection;
+      return result;
+    },
+    applyFrameDropBatch(boardId, userId, batch, id, scope, sessionHash, principal) {
+      const result = transaction(() => {
+        requireCurrentSession(userId, sessionHash, Date.now());
+        const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
+        return writeOperationBatch(board, userId, batch.operations, id, scope, { frameDropBatch: batch });
       });
       if (result.rejection) throw result.rejection;
       return result;

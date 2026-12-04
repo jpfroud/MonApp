@@ -139,6 +139,62 @@ export function createFrameHierarchy(db, getObjectRow) {
     if (!destination.has(object.id) && destination.size + moving.members.size > frameHierarchyLimits.members) reject('frame_hierarchy_limit');
   }
 
+  function validateLeafDrop(boardId, moves) {
+    const { object: anchor, patch: anchorPatch } = moves[0];
+    const dx = anchorPatch.x - anchor.x;
+    const dy = anchorPatch.y - anchor.y;
+    const selected = new Set(moves.map(({ object }) => object.id));
+    const groups = new Set();
+    const rootsByParent = new Map();
+    const counts = new Map();
+
+    function rootFor(parentId) {
+      if (parentId === null) return null;
+      if (rootsByParent.has(parentId)) return rootsByParent.get(parentId);
+      const seen = new Set();
+      let root;
+      for (let id = parentId; id != null; id = root.frameParentId) {
+        if (seen.has(id)) reject('frame_hierarchy_cycle');
+        if (seen.size >= frameHierarchyLimits.depth) reject('frame_hierarchy_depth');
+        seen.add(id);
+        const frame = liveFrame(boardId, id);
+        if (!frame) reject('frame_parent_unavailable');
+        root = frame;
+      }
+      rootsByParent.set(parentId, root);
+      return root;
+    }
+
+    function changeCount(root, delta) {
+      if (!root) return;
+      const count = counts.get(root.id);
+      if (count) count.delta += delta;
+      else counts.set(root.id, { root, delta });
+    }
+
+    for (const { object, patch } of moves) {
+      if (!translates(object.x, patch.x, dx, anchor.x) || !translates(object.y, patch.y, dy, anchor.y)) {
+        throw invalid('Tous les objets du dépôt doivent parcourir la même distance.');
+      }
+      if (object.groupId != null) groups.add(object.groupId);
+      const previousParent = object.frameParentId ?? null;
+      if (previousParent === patch.frameParentId) continue;
+      const destination = patch.frameParentId === null ? null : liveFrame(boardId, patch.frameParentId);
+      if (patch.frameParentId !== null && !destination) reject('frame_parent_unavailable');
+      if (destination) requireUnlocked(destination);
+      changeCount(rootFor(previousParent), -1);
+      changeCount(rootFor(patch.frameParentId), 1);
+    }
+    for (const group of groups) {
+      if (listGroup.all(boardId, group).some(({ id }) => !selected.has(id))) {
+        throw new RequestError(409, 'frame_layout_changed', 'La composition du groupe a changé. Sélectionnez de nouveau ses objets.');
+      }
+    }
+    for (const { root, delta } of counts.values()) {
+      if (delta > 0 && readBranch(boardId, root).members.size + delta > frameHierarchyLimits.members) reject('frame_hierarchy_limit');
+    }
+  }
+
   function assertCanDelete(boardId, object) {
     if (object.type === 'frame' && hasChildren.get(boardId, object.id)) reject('frame_has_children');
   }
@@ -176,5 +232,5 @@ export function createFrameHierarchy(db, getObjectRow) {
     }
   }
 
-  return { assign, assertCanDelete, publishedDescendants, validateTranslation };
+  return { assign, assertCanDelete, publishedDescendants, validateLeafDrop, validateTranslation };
 }

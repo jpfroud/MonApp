@@ -12,7 +12,8 @@ import { visitorNoteTextStyleField } from './visitor-note-operations.mjs';
 import { createSharedPresentations, sharedPresentationTypes } from './shared-presentation.mjs';
 import { canComment, canEdit } from './store.mjs';
 import { atomicLifecycleMessageLimit, atomicLifecycleOperations, atomicUpdateMessageLimit, atomicUpdateOperations,
-  coordinate, diagramMoveOperationInput, documentMergeOperationInput, identifier, invalid, operationInput, RequestError, requireRecord, requiredText,
+  coordinate, diagramMoveOperationInput, documentMergeOperationInput, frameDropBatchInput, frameDropBatchType,
+  identifier, invalid, operationInput, RequestError, requireRecord, requiredText,
   richTextOperationInput } from './validation.mjs';
 import { startAutomaticVersions } from './versions.mjs';
 
@@ -873,13 +874,15 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
 
   function receiveOperationBatch(client, input, byteLength, id, lifecycleKind, richCopyKind) {
     flushCanvasWrites();
-    const scope = writeScope(client, lifecycleKind ? identifier(input.draftScope) : input.draftScope);
+    const frameDrop = input.type === frameDropBatchType;
+    const scope = writeScope(client, lifecycleKind || frameDrop ? identifier(input.draftScope) : input.draftScope);
     requireEditor(client);
     const byteLimit = lifecycleKind ? atomicLifecycleMessageLimit : atomicUpdateMessageLimit;
     if (byteLength > byteLimit) throw invalid('Cette action groupée est trop volumineuse.');
     if (richCopyKind && !client.richCopy) throw invalid('Cette connexion ne prend pas en charge les copies enrichies.');
     const richCopy = richCopyKind && richCopyBatchInput(input, id, richCopyKind);
-    const operations = richCopy?.operations
+    const frameDropBatch = frameDrop ? frameDropBatchInput(input, id) : undefined;
+    const operations = richCopy?.operations ?? frameDropBatch?.operations
       ?? (lifecycleKind ? atomicLifecycleOperations(input.operations, lifecycleKind) : atomicUpdateOperations(input.operations));
     if (client.atomicOperations + operations.length > atomicOperationLimit) {
       throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessaie dans un instant.');
@@ -889,6 +892,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     let result;
     if (richCopy) {
       result = store.applyRichCopyBatch(client.boardId, userId, richCopy, id, scope, client.session.hash, client.ssoPrincipal);
+    } else if (frameDropBatch) {
+      result = store.applyFrameDropBatch(client.boardId, userId, frameDropBatch, id, scope, client.session.hash, client.ssoPrincipal);
     } else if (input.type === connectedShapeBatchType) {
       result = store.applyConnectedShapeBatch(client.boardId, userId, operations, id, scope, client.ssoPrincipal, connectedShapeGuardInput(input.connectedShape));
     } else {
@@ -1080,7 +1085,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       }
       const richCopyKind = richCopyBatchKinds.get(input.type);
       const lifecycleKind = input.type === connectedShapeBatchType ? 'create' : richCopyKind ?? lifecycleBatchKinds.get(input.type);
-      if (input.type === 'op-batch' || lifecycleKind) {
+      if (input.type === 'op-batch' || lifecycleKind || input.type === frameDropBatchType) {
         batchId = identifier(input.id);
         if (Object.hasOwn(input, 'expectedDiagramMove')) throw invalid('Utilisez la commande de déplacement du diagramme.');
         if (Object.hasOwn(input, 'expectedDocumentRevision')) throw invalid('Utilisez la commande de fusion du document.');
