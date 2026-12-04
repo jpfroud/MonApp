@@ -28,7 +28,7 @@ function visitorApp(origin, dbPath) {
   finally { apply(previous); }
 }
 
-test('visitors comment from the canvas and an open thread catches up once after a lost receipt', async ({ browser }) => {
+test('visitors comment from the canvas and open threads catch up after a lost receipt and a burst', async ({ browser }) => {
   test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
   const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
   const database = await temporaryDatabase();
@@ -40,6 +40,10 @@ test('visitors comment from the canvas and an open thread catches up once after 
   let boardReads = 0;
   let commentReads = 0;
   let committedComment;
+  let releaseLimitedRead;
+  let bufferNotices = false;
+  const bufferedNotices = new Map();
+  const readerPages = [];
   const tls = createServer({ key, cert }, (request, response) => {
     const path = new URL(request.url, 'https://localhost').pathname;
     if (path === visitorBoard && request.method === 'GET') boardReads++;
@@ -79,6 +83,22 @@ test('visitors comment from the canvas and an open thread catches up once after 
     const options = { baseURL: origin, ignoreHTTPSErrors: true, reducedMotion: 'reduce', viewport: { width: 1100, height: 820 } };
     for (let index = 0; index < 3; index++) contexts.push(await browser.newContext(options));
     const [owner, writer, reader] = await Promise.all(contexts.map(context => context.newPage()));
+    async function controlNotices(page, url) {
+      await page.routeWebSocket(url, socket => {
+        const upstream = socket.connectToServer();
+        upstream.onMessage(message => {
+          if (bufferNotices && JSON.parse(message.toString()).type === 'visitor-comments-changed') {
+            bufferedNotices.set(page, () => socket.send(message));
+          } else socket.send(message);
+        });
+      });
+    }
+    await controlNotices(owner, /\/api\/boards\/[^/]+\/live\?/u);
+    await controlNotices(reader, '**/api/visitors/live');
+    function deliverBufferedNotices() {
+      for (const deliver of bufferedNotices.values()) deliver();
+      bufferedNotices.clear();
+    }
     await registerByApi(owner, 'Lou Recette commentaires');
     const { user } = await (await owner.request.get('/api/auth/me')).json();
     const account = { 'X-MonApp-Account': user.id, Origin: origin };
@@ -155,7 +175,9 @@ test('visitors comment from the canvas and an open thread catches up once after 
     });
     const text = 'Je valide cette étape <à garder>.';
     await composer.fill(text);
+    const sent = writer.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname === commentsPath);
     await button(writerThread, 'Publier').click();
+    const originalHeaders = (await sent).headers();
     const retry = button(writerThread, 'Réessayer l’envoi');
     await expect(retry).toBeEnabled();
     await expect.poll(() => committedComment?.objectId).toBe(note.id);
@@ -185,6 +207,46 @@ test('visitors comment from the canvas and an open thread catches up once after 
     await writer.getByRole('menu').getByRole('menuitem', { name: 'Commenter la note', exact: true }).click();
     await expect(writerThread.getByText(text, { exact: true })).toBeVisible();
 
+    await reader.route(url => url.pathname === commentsPath, async route => {
+      const cursor = new URL(route.request().url()).searchParams.get('cursor');
+      readerPages.push({ cursor, at: Date.now() });
+      if (cursor && !releaseLimitedRead) {
+        await new Promise(resolve => { releaseLimitedRead = resolve; });
+        await route.fulfill({ status: 429, headers: { 'Retry-After': '1' }, json: { code: 'rate_limited' } });
+      } else await route.continue();
+    });
+    const beforeBurstSceneReads = boardReads;
+    const batch = Array.from({ length: 41 }, (_, index) => `Commentaire de la rafale ${index + 1}`);
+    async function addComment(message) {
+      const response = await writer.request.post(commentsPath, {
+        headers: { Origin: origin, 'X-MonApp-Visit': originalHeaders['x-monapp-visit'],
+          'X-MonApp-Visit-Scope': originalHeaders['x-monapp-visit-scope'] },
+        data: { id: randomUUID(), objectId: note.id, expectedCreatedRevision: committedComment.createdRevision, text: message },
+      });
+      expect(response.status()).toBe(201);
+    }
+    bufferNotices = true;
+    for (const message of batch) await addComment(message);
+    await expect.poll(() => bufferedNotices.size).toBe(2);
+    deliverBufferedNotices();
+    await expect.poll(() => typeof releaseLimitedRead).toBe('function');
+    const firstBridgeCursor = readerPages.find(({ cursor }) => cursor).cursor;
+    const late = 'Commentaire pendant le rattrapage';
+    await addComment(late);
+    await expect.poll(() => bufferedNotices.size).toBe(2);
+    deliverBufferedNotices();
+    bufferNotices = false;
+    const releasedAt = Date.now();
+    releaseLimitedRead();
+    const chronological = [text, ...batch, late];
+    await expect(readerThread.getByRole('listitem').locator('p')).toHaveText(chronological);
+    await expect(ownerThread.getByRole('listitem').locator('p')).toHaveText(chronological.slice().reverse());
+    const bridgeRetries = readerPages.filter(({ cursor }) => cursor === firstBridgeCursor);
+    expect(bridgeRetries).toHaveLength(2);
+    expect(bridgeRetries[1].at - releasedAt).toBeGreaterThanOrEqual(950);
+    expect(readerPages.slice(0, 3).map(({ cursor }) => cursor)).toEqual([null, firstBridgeCursor, firstBridgeCursor]);
+    expect(boardReads).toBe(beforeBurstSceneReads);
+
     const movedX = note.x + 37;
     await button(ownerThread, 'Fermer').click();
     await (await openNoteMenu(owner)).getByRole('menuitem', { name: 'Propriétés', exact: true }).click();
@@ -205,6 +267,7 @@ test('visitors comment from the canvas and an open thread catches up once after 
     await expect(ownerThread.getByText(text, { exact: true })).toHaveCount(1);
   } finally {
     releaseRead?.();
+    releaseLimitedRead?.();
     await Promise.all(contexts.map(context => context.close()));
     tls.closeAllConnections();
     await Promise.all([new Promise(resolve => tls.close(resolve)), app?.close()]);

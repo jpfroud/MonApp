@@ -32,6 +32,8 @@ Le contributeur peut aussi choisir **Texte**, placer une zone de texte, la dépl
 
 Dans **Formes**, un contributeur sans compte peut placer un rectangle ou une ellipse par clic ou glisser, les déplacer et les redimensionner par leurs coins. Le curseur indique le redimensionnement et l’aperçu suit la même géométrie que la confirmation. Le membre et le lecteur reçoivent l’état confirmé. Après sélection, **Remplissage** et **Contour** ouvrent deux palettes accessibles au clavier. Chaque couleur s’annule séparément et l’annulation peut rétablir l’absence de couleur explicite. [Palette](../../.local/couleurs-formes-visiteur-a2b2c35.png) · [Recette](../../.local/RECU-a2b2c35.json)
 
+Si le propriétaire coche **Autoriser les commentaires visiteurs** à la création du lien de contribution, les invités peuvent choisir **Commenter la note** au clic droit ou avec **Maj+F10** sur un post-it autorisé. Les invités du même lien suivent le fil. Les membres qui ont accès à la note retrouvent les messages dans **Commentaires des invités**. Déplacer la note conserve son fil. Retirer le lien ferme l’accès des invités et conserve les commentaires confirmés pour les membres autorisés. [Recette navigateur](../../tests/browser/visitor-note-comments.spec.mjs)
+
 La parité couvre encore les autres familles d’objets. La qualification d’atelier mesure les droits, la fluidité et la convergence sous une adresse d’ingress partagée. Les invitations aux activités gardent leur portée sur l’activité. [Spécification de contribution](../../specs/015-contribution-visiteur/spec.md) · [Tâches](../../specs/015-contribution-visiteur/tasks.md)
 
 ## Recette de parité
