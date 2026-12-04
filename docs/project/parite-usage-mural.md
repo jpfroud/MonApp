@@ -24,6 +24,8 @@ Sur une instance HTTPS qui autorise les liens visiteurs, le propriétaire peut c
 
 Les visiteurs voient aussi les polices, les styles et les listes des post-it et des objets texte publiés. Le canevas affiche les changements de format pendant une visite ouverte. Les destinations des plages liées restent réservées aux membres. [Capture](../../.local/texte-enrichi-visiteur-d385733.png) · [Recette](../../.local/RECU-d385733.json)
 
+Depuis la barre de sélection, un contributeur ouvre **Format du texte du post-it** pour régler la taille, l’alignement, le gras, l’italique et la couleur. Le passage au manuel reprend la taille enrichie affichée dans la plage de réglage. Le panneau reste utilisable au clavier sur un petit écran. [Capture](../../.local/typographie-visiteur-66061fb.png) · [Scénario HTTPS](../../tests/browser/visitor-contribution.spec.mjs)
+
 La parité couvre encore les autres familles d’objets. La qualification d’atelier mesure les droits, la fluidité et la convergence sous une adresse d’ingress partagée. Les invitations aux activités gardent leur portée sur l’activité. [Spécification de contribution](../../specs/015-contribution-visiteur/spec.md) · [Tâches](../../specs/015-contribution-visiteur/tasks.md)
 
 ## Recette de parité
