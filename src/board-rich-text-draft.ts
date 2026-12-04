@@ -1,11 +1,24 @@
 import { boardRichTextLimits, normalizeBoardTextFormat } from '../server/board-rich-text.mjs';
-import type { BoardLabelTextFormat, BoardRichTextRun } from '../server/board-rich-text.mjs';
+import type { BoardLabelTextFormat, BoardRichTextListLine, BoardRichTextRun } from '../server/board-rich-text.mjs';
 import { normalizeBoardRichTextLines } from './board-rich-text-layout.ts';
 
 type DraftRebase = { ok: true; format: BoardLabelTextFormat | null } | { ok: false };
 type DraftEditHint = { before: { start: number; end: number }; caret: number };
 
 const graphemes = new Intl.Segmenter('und', { granularity: 'grapheme' });
+
+export function repairBoardRichTextList(text: string, lines: readonly BoardRichTextListLine[]) {
+  const result: BoardRichTextListLine[] = [];
+  for (const [start, line] of [...new Map(lines.map(line => [line.start, line])).entries()].sort(([a], [b]) => a - b)) {
+    if (start > text.length || (start > 0 && text[start - 1] !== '\n')) continue;
+    const previous = result.at(-1);
+    const adjacent = previous && text.indexOf('\n', previous.start) + 1 === start ? previous : undefined;
+    const depth = adjacent ? Math.min(line.depth, adjacent.depth + 1) as BoardRichTextListLine['depth'] : 1;
+    const continuation = line.continuation && adjacent?.depth === depth && adjacent.kind === line.kind;
+    result.push({ start, depth, kind: line.kind, ...(continuation && { continuation }) });
+  }
+  return result;
+}
 
 function changedRange(previous: string, next: string, hint?: DraftEditHint) {
   if (hint) {
@@ -67,10 +80,11 @@ export function rebaseBoardRichTextDraft(previousText: string, nextText: string,
   }
   rebased.sort((a, b) => a.start - b.start);
 
-  const lines = list?.flatMap(line => {
+  const mappedLines = list?.flatMap(line => {
     if (line.start <= start) return [line];
     return line.start >= oldEnd ? [{ ...line, start: line.start + shift }] : [];
   });
+  const lines = mappedLines && repairBoardRichTextList(basis, mappedLines);
   if (!defaults && !rebased.length && !lines?.length) return { ok: true, format: null };
   try {
     return { ok: true, format: normalizeBoardTextFormat({ version: 1, label: {

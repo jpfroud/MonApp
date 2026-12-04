@@ -40,7 +40,7 @@ test('native label archive reorders canonical receipts and binds valid rich text
   }
 
   async function open(id, actor = owner) {
-    const live = connectBoard(app.url, id, actor.cookie, [['account', actor.id], ['richText', '1']]);
+    const live = connectBoard(app.url, id, actor.cookie, [['account', actor.id], ['richText', '1'], ['richTextLists', '1']]);
     sockets.push(live);
     await live.open;
     return { live, snapshot: await live.next(event => event.type === 'snapshot') };
@@ -70,10 +70,13 @@ test('native label archive reorders canonical receipts and binds valid rich text
     return live.next(message => message.type === 'op' && message.op.id === op.id);
   }
 
-  const note = label('post-it-enrichi', 'sticky', 'C’est quand même pas mal');
+  const note = label('post-it-enrichi', 'sticky', 'C’est quand même pas mal\nDétail');
   const text = label('texte-enrichi', 'text', 'Équipe e\u0301👩‍💻 demain', 250);
   const control = label('rectangle-simple', 'rect', 'Objet non éligible', 500);
-  const noteFormat = format(note.text, { runs: [{ start: 12, end: 16, family: 'serif', underline: true }] });
+  const noteFormat = format(note.text, { runs: [{ start: 12, end: 16, family: 'serif', underline: true }], list: [
+    { start: 0, kind: 'ordered', depth: 1 },
+    { start: note.text.indexOf('\n') + 1, kind: 'ordered', depth: 1, continuation: true },
+  ] });
   const textFormat = format(text.text, { runs: [{ start: 7, end: 14, family: 'mono', strikethrough: true }] });
   const objects = [note, text, control];
   const formats = [{ objectId: note.id, format: noteFormat }, { objectId: text.id, format: textFormat }];
@@ -120,7 +123,7 @@ test('native label archive reorders canonical receipts and binds valid rich text
     [{ objectId: control.id, format: format(control.text, { defaults: { underline: true } }) }],
     [{ ...formats[0], format: format('Texte périmé', { defaults: { underline: true } }) }],
     [malformedLabel({ runs: [{ start: 0, end: 1, link: 'https://example.test/guide' }] })],
-    [malformedLabel({ list: [{ start: 0, kind: 'bullet', depth: 1 }] })],
+    [malformedLabel({ list: [{ start: 0, kind: 'bullet', depth: 2 }] })],
   ]) await submit({ ...input, scene: { ...input.scene, textFormats: invalid } }, { status: 400 });
   await submit({ ...input, objects }, { status: 400 });
   await submit({ ...input, version: 9 }, { status: 400 });

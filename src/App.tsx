@@ -1471,6 +1471,7 @@ interface SyncState {
   documentMerges: boolean;
   prototypeBranchAnd: boolean;
   richTextTypes: readonly ('sticky' | 'text')[];
+  richTextLists: boolean;
   richTextFormats: ReadonlyMap<string, BoardLabelTextFormat>;
   publishedRichTextFormats: ReadonlyMap<string, BoardLabelTextFormat>;
   richTextEpoch: number;
@@ -2592,7 +2593,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     revision: initialSnapshot.revision, pending: new Map(), pendingByObject: new Map(),
     editorUnlockNeedsCommit: initialBoard.role === 'editor', awaitingCommit: new Set(), facilitatorLockShapes: false, connectedShapeActions: false, connectorStepActions: false,
     diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false, prototypeBranchAnd: false,
-    richTextTypes: [], richTextFormats: emptyRichTextFormats, publishedRichTextFormats: emptyRichTextFormats,
+    richTextTypes: [], richTextLists: false, richTextFormats: emptyRichTextFormats, publishedRichTextFormats: emptyRichTextFormats,
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), historyOrder: 0,
     sent: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
@@ -3097,6 +3098,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       state.ready = false;
       state.writeAllowed = false;
       state.richTextTypes = [];
+      state.richTextLists = false;
       state.richTextFormats = emptyRichTextFormats;
       state.publishedRichTextFormats = emptyRichTextFormats;
       state.richTextLocalCreations.clear();
@@ -3164,7 +3166,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       setStatus('connecting');
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const liveQuery = new URLSearchParams({
-        account: user.id, presentationVeil: '1', presentationComments: '1', presentationCommentPosting: '1', richText: '1',
+        account: user.id, presentationVeil: '1', presentationComments: '1', presentationCommentPosting: '1', richText: '1', richTextLists: '1',
       });
       const handshakeStarted = { monotonic: performance.now(), wall: Date.now() };
       const connection = new WebSocket(`${protocol}//${window.location.host}/api/boards/${encodeURIComponent(initialBoard.id)}/live?${liveQuery}`);
@@ -3590,8 +3592,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.prototypeBranchAnd = data.prototypeBranchAnd === true;
             const richTextTypes = data.richText?.version === 1 && Array.isArray(data.richText.labelTypes) && Array.isArray(data.textFormats)
               ? data.richText.labelTypes.filter(type => type === 'sticky' || type === 'text') : [];
-            if (!richTextTypes.length && state.richTextTypes.length) invalidateRichTextScope();
+            const richTextLists = richTextTypes.length > 0 && data.richText?.lists === true;
+            if ((!richTextTypes.length && state.richTextTypes.length) || (state.richTextLists && !richTextLists)) invalidateRichTextScope();
             state.richTextTypes = richTextTypes;
+            state.richTextLists = richTextLists;
             if (richTextTypes.length && data.textFormats?.length) {
               const labels = new Set(data.objects.filter(richTextLabel).map(object => object.id));
               state.richTextFormats = new Map(data.textFormats.filter(entry => labels.has(entry.objectId)).map(entry => [entry.objectId, entry.format]));
@@ -4849,7 +4853,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       || richTextLinkedCopies.current.has(objectId) || sync.pendingByObject.has(objectId)) return Promise.resolve(undefined);
     if (!object) return Promise.resolve<RichTextConflict>('object_not_found');
     if (!richTextLabel(object)) return Promise.resolve<RichTextConflict>('object_replaced');
-    if (object.locked || !sync.richTextTypes.includes(object.type)) return Promise.resolve(undefined);
+    if (object.locked || !sync.richTextTypes.includes(object.type)
+      || (!sync.richTextLists && (before.format?.label.list || after.format?.label.list))) return Promise.resolve(undefined);
     const confirmedFormat = sync.richTextFormats.get(objectId) ?? null;
     if ((object.text ?? null) !== before.text || !sameRichTextFormat(confirmedFormat, before.format)) {
       return Promise.resolve<RichTextConflict>('rich_text_changed');
@@ -7306,6 +7311,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       <div className="canvas-area" ref={canvasArea} data-dark={'ink' in boardBackgrounds[background]} data-projection-veiled={projectionVeiled || undefined}>
         <Canvas objects={canvasObjects} layoutObjects={canvasObjects === objects ? undefined : objects}
           richTextFormats={scene.richTextFormats ?? emptyRichTextFormats} richTextScope={richTextScope}
+          richTextLists={sync.richTextLists}
           submitRichText={richTextScope ? submitRichText : undefined} beginRichText={richTextScope ? beginRichText : undefined}
           richTextEditRequest={richTextScope ? richTextEditRequest : undefined}
           onRichTextDraftChange={onRichTextDraftChange}

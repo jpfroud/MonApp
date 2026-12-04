@@ -1,4 +1,4 @@
-import type { BoardRichTextDefaults, BoardRichTextFamily, BoardRichTextLabel, BoardRichTextRun } from '../server/board-rich-text.mjs';
+import type { BoardRichTextDefaults, BoardRichTextFamily, BoardRichTextLabel, BoardRichTextListLine, BoardRichTextRun } from '../server/board-rich-text.mjs';
 
 type FontStyle = 'normal' | 'italic';
 type LineRange = { start: number; end: number };
@@ -26,11 +26,49 @@ export type BoardRichTextSegmentStyle = {
 type StyledRange = LineRange & { style: BoardRichTextSegmentStyle };
 export type BoardRichTextLine = { width: number; segments: Array<StyledRange & { x: number; width: number }> };
 export type BoardRichTextMeasure = (text: string, style: BoardRichTextSegmentStyle) => number;
+export type BoardRichTextListParagraph = Pick<BoardRichTextListLine, 'kind' | 'depth'> & { groupStart: number; marker?: string };
 
 const graphemeSegmenter = new Intl.Segmenter('und', { granularity: 'grapheme' });
 
 export function normalizeBoardRichTextLines(text: string) {
   return text.replace(/\r\n?/gu, '\n');
+}
+
+/** Projects the markers at LF-normalized paragraph starts without modifying the source. */
+export function projectBoardRichTextList(text: string, label: BoardRichTextLabel | null | undefined): ReadonlyMap<number, BoardRichTextListParagraph> {
+  const paragraphs = new Map<number, BoardRichTextListParagraph>();
+  if (!label?.list?.length) return paragraphs;
+  const source = normalizeBoardRichTextLines(text);
+  if (label.basis !== source) return paragraphs;
+
+  const levels: { kind: BoardRichTextListLine['kind']; number: number }[] = [];
+  let previous: BoardRichTextListLine | undefined;
+  let groupStart = 0;
+  for (const line of label.list) {
+    const { start, kind, depth, continuation } = line;
+    if (!Number.isSafeInteger(start) || start < 0 || start > source.length || (start > 0 && source[start - 1] !== '\n')
+      || (previous !== undefined && start <= previous.start) || (kind !== 'bullet' && kind !== 'ordered')
+      || (depth !== 1 && depth !== 2 && depth !== 3) || (continuation !== undefined && continuation !== true)) return new Map();
+    const adjacent = previous !== undefined && source.indexOf('\n', previous.start) + 1 === start;
+    if (!previous || !adjacent) {
+      if (depth !== 1 || continuation) return new Map();
+      levels.length = 0;
+      groupStart = start;
+    } else if (depth > previous.depth + 1) return new Map();
+
+    if (continuation) {
+      if (previous?.kind !== kind || previous.depth !== depth) return new Map();
+      paragraphs.set(start, { kind, depth, groupStart });
+    } else {
+      const current = levels[depth - 1];
+      const number = current?.kind === kind ? current.number + 1 : 1;
+      levels.length = depth;
+      levels[depth - 1] = { kind, number };
+      paragraphs.set(start, { kind, depth, groupStart, marker: kind === 'ordered' ? `${number}.` : '•' });
+    }
+    previous = line;
+  }
+  return paragraphs;
 }
 
 function inheritedStyle(base: BoardRichTextLineBase, defaults?: BoardRichTextDefaults, run?: BoardRichTextRun): BoardRichTextSegmentStyle {

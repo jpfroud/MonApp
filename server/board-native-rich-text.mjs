@@ -38,7 +38,7 @@ export function normalizeNativeRichTextFormats(input, objects) {
       throw invalid('Une mise en forme doit désigner un seul post-it ou objet texte présent dans l’archive.');
     }
     seen.add(objectId);
-    const format = normalizeEditableLabelFormat(entry.format, object.text ?? null);
+    const format = normalizeEditableLabelFormat(entry.format, object.text ?? null, { lists: true });
     if (format === null) throw invalid('Omettez les libellés sans mise en forme du tableau des formats.');
     return { objectId, format };
   });

@@ -5,6 +5,7 @@ import { connectedShapeBatchType, connectedShapeGuardInput } from './connected-s
 import { breakoutTypes, createBreakoutFrames } from './breakout-frames.mjs';
 import { createCursorChat, cursorChatInput } from './cursor-chat.mjs';
 import { createLiveSnapshotEncoder } from './live-snapshot.mjs';
+import { editableRichTextLabelTypes, withoutRichTextLists } from './board-rich-text.mjs';
 import { createSharedPresentations, sharedPresentationTypes } from './shared-presentation.mjs';
 import { canComment, canEdit } from './store.mjs';
 import { atomicLifecycleMessageLimit, atomicLifecycleOperations, atomicUpdateMessageLimit, atomicUpdateOperations,
@@ -130,8 +131,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorStepActions: true, diagramMoves: true, documentMerges: true,
       prototypeBranchAnd: true,
       boardNoteGrants: client.noteGrantsAvailable ? snapshot.boardNoteGrants : undefined,
-      ...(richText && { richText: { version: 1, labelTypes: ['sticky', 'text'] },
-        textFormats: store.boardTextFormatsForSnapshot(client.boardId, snapshot.objects) }),
+      ...(richText && { richText: { version: 1, labelTypes: editableRichTextLabelTypes, ...(client.richTextLists && { lists: true }) },
+        textFormats: store.boardTextFormatsForSnapshot(client.boardId, snapshot.objects, { lists: client.richTextLists }) }),
       ...(client.presentationCommentPosting && client.presentationVeil && { presentationIdle: !client.room.sharedPresentation }),
       organizationProofRemainingMs: remaining }));
   }
@@ -687,9 +688,11 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const applied = { type: 'op', ...publicCommit(commit) };
       const raw = JSON.stringify(applied);
       const enriched = JSON.stringify({ ...applied, textFormat });
+      const styleFormat = withoutRichTextLists(textFormat);
+      const styled = styleFormat === textFormat ? enriched : JSON.stringify({ ...applied, textFormat: styleFormat });
       for (const client of room.clients) {
         if (client.richTextSupported) {
-          if (hasPresentationSession(client) && workshopRights(client)) send(client, enriched);
+          if (hasPresentationSession(client) && workshopRights(client)) send(client, client.richTextLists ? enriched : styled);
         } else if (canReceiveContribution(client)) send(client, raw);
       }
       if (affectsPresentation) refreshSharedPresentation(room, [commit]);
@@ -1037,7 +1040,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         const operation = richTextOperationInput(input.op);
         const { observedRevision, expectedTextFormat, textFormat, ...plain } = operation;
         return publishSingleOperation(client, plain, store.applyRichText(
-          client.boardId, client.session.user.id, operation, scope, client.session.hash, client.ssoPrincipal));
+          client.boardId, client.session.user.id, operation, scope, client.session.hash, client.ssoPrincipal, { lists: client.richTextLists }));
       }
       const scope = writeScope(client, input.draftScope);
       requireEditor(client);
@@ -1096,12 +1099,15 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const presentationComments = url.searchParams.getAll('presentationComments');
       const presentationCommentPosting = url.searchParams.getAll('presentationCommentPosting');
       const richText = url.searchParams.getAll('richText');
+      const richTextLists = url.searchParams.getAll('richTextLists');
+      const richTextSupported = accounts.length === 1 && richText.length === 1 && richText[0] === '1';
       const commentsSupported = presentationComments.length === 1 && presentationComments[0] === '1';
       const client = {
         socket: websocket, room, boardId, session, role: snapshot.board.role, draftScope: snapshot.draftScope, ssoPrincipal,
         presentationVeil: presentationVeil.length === 1 && presentationVeil[0] === '1',
         presentationComments: commentsSupported,
-        richTextSupported: accounts.length === 1 && richText.length === 1 && richText[0] === '1',
+        richTextSupported,
+        richTextLists: richTextSupported && richTextLists.length === 1 && richTextLists[0] === '1',
         presentationCommentPosting: accounts.length === 1 && commentsSupported
           && presentationCommentPosting.length === 1 && presentationCommentPosting[0] === '1',
         callsEnabled: allowsCalls?.(request) === true,

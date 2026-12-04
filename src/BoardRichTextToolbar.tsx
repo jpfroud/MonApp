@@ -1,4 +1,4 @@
-import { Bold, Check, Italic, Strikethrough, Underline } from 'lucide-react';
+import { Bold, Check, Italic, List, ListOrdered, Strikethrough, Underline } from 'lucide-react';
 import { useId, useState, type CSSProperties, type PointerEvent } from 'react';
 import type { BoardLabelTextFormat, BoardRichTextFamily } from '../server/board-rich-text.mjs';
 import { applyBoardRichTextSelectionStyle, type BoardRichTextSelectionPatch } from './board-rich-text-selection';
@@ -16,6 +16,12 @@ const markControls = [
   { key: 'underline', label: 'Souligner', Icon: Underline },
   { key: 'strikethrough', label: 'Barrer', Icon: Strikethrough },
 ] as const;
+
+const listControls = [
+  { kind: 'bullet', label: 'Liste à puces', Icon: List },
+  { kind: 'ordered', label: 'Liste numérotée', Icon: ListOrdered },
+] as const;
+type ListKind = typeof listControls[number]['kind'];
 
 const families: { value: BoardRichTextFamily; label: string }[] = [
   { value: 'sans', label: 'Sans sérif' },
@@ -54,13 +60,27 @@ function keepTextFocus(event: PointerEvent<HTMLButtonElement>) {
   if (event.button === 0 && event.pointerType === 'mouse') event.preventDefault();
 }
 
-export function BoardRichTextToolbar({ selection, text, format, disabled, style, baseMarks = {}, onChange, onFinish }: {
+function selectedListState(format: BoardLabelTextFormat | null, text: string, selection: TextSelection | undefined, kind: ListKind) {
+  const entries = format?.label.list;
+  if (!entries?.length) return false;
+  const from = selection?.start ?? text.length;
+  const to = selection && selection.end > from ? selection.end - 1 : from;
+  const start = from === 0 ? 0 : text.lastIndexOf('\n', from - 1) + 1;
+  const matched = entries.filter(entry => entry.kind === kind && entry.start >= start && entry.start <= to).length;
+  if (matched === 0) return false;
+  const selectedLines = text.slice(start, to + 1).split('\n').length - Number(text[to] === '\n');
+  return matched === selectedLines ? true : 'mixed';
+}
+
+export function BoardRichTextToolbar({ selection, text, format, disabled, style, baseMarks = {}, listEnabled, onListChange, onChange, onFinish }: {
   selection?: TextSelection;
   text: string;
   format: BoardLabelTextFormat | null;
   disabled?: boolean;
   style?: CSSProperties;
   baseMarks?: BaseMarks;
+  listEnabled?: boolean;
+  onListChange?: (kind: ListKind) => void;
   onChange: (format: BoardLabelTextFormat | null) => void;
   onFinish: () => void;
 }) {
@@ -99,7 +119,13 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
         </button>;
       })}
     </div>
-    <button className="monapp-rich-text-toolbar__finish" type="button" disabled={disabled} onPointerDown={keepTextFocus} onClick={onFinish}>
+    {listEnabled && onListChange && <div className="monapp-rich-text-toolbar__marks monapp-rich-text-toolbar__lists">
+      {listControls.map(({ kind, label, Icon }) => <button key={kind} type="button" title={label} aria-label={label}
+        aria-pressed={selectedListState(format, text, selection, kind)} disabled={disabled} onPointerDown={keepTextFocus}
+        onClick={() => onListChange(kind)}><Icon aria-hidden="true" /></button>)}
+    </div>}
+    <button className="monapp-rich-text-toolbar__finish" type="button" aria-label="Terminer" title="Terminer"
+      disabled={disabled} onPointerDown={keepTextFocus} onClick={onFinish}>
       <Check aria-hidden="true" />
       <span>Terminer</span>
     </button>

@@ -155,11 +155,17 @@ export function normalizeBoardTextFormat(input, source) {
   return format;
 }
 
-export function normalizeEditableLabelFormat(input, text) {
+export function normalizeEditableLabelFormat(input, text, { lists = false } = {}) {
   if (text !== null && (typeof text !== 'string' || /\p{Cs}/u.test(text))) throw invalid('Texte invalide.');
   const format = normalizeBoardTextFormat(input, { kind: 'label', text: text ?? '' });
-  if (format?.label.list || format?.label.runs?.some(run => run.link !== undefined)) {
-    throw invalid('Les listes et les liens ne sont pas disponibles avec cette version du texte enrichi.');
+  if ((!lists && format?.label.list) || format?.label.runs?.some(run => run.link !== undefined)) {
+    throw invalid('Ce format n’est pas disponible avec cette version du texte enrichi.');
   }
   return format;
+}
+
+export function withoutRichTextLists(format) {
+  if (!format?.label?.list) return format;
+  const { basis, defaults, runs } = format.label;
+  return defaults || runs?.length ? { version: format.version, label: { basis, ...(defaults && { defaults }), ...(runs && { runs }) } } : null;
 }

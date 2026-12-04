@@ -15,6 +15,7 @@
 }
 
 .monapp-rich-text-toolbar__marks { display: flex; align-items: center; gap: 2px; }
+.monapp-rich-text-toolbar__lists { border-inline-start: 1px solid var(--border, #d6e0e0); padding-inline-start: 3px; }
 .monapp-rich-text-toolbar button,
 .monapp-rich-text-toolbar select {
   display: inline-flex;
@@ -47,4 +48,9 @@
   .monapp-rich-text-toolbar { gap: 2px; }
   .monapp-rich-text-toolbar__marks { gap: 1px; }
   .monapp-rich-text-toolbar button { min-width: 26px; min-height: 32px; }
+  .monapp-rich-text-toolbar select { max-width: 81px; }
+}
+
+@media (max-width: 360px) {
+  .monapp-rich-text-toolbar__finish span { display: none; }
 }

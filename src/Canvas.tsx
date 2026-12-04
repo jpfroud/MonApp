@@ -31,6 +31,7 @@ import { clearRichCanvasLayouts, drawRichCanvasText, preloadRichCanvasFonts } fr
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { BoardRichTextToolbar } from './BoardRichTextToolbar';
 import { rebaseBoardRichTextDraft } from './board-rich-text-draft';
+import { changeBoardRichTextListWithKey, pasteBoardRichTextList, toggleBoardRichTextList } from './board-rich-text-list-edit';
 import { shapeTextAreas, shapeVertices } from './shape-geometry';
 import { isCreationClick, shapeDimensionHint } from './shape-dimensions';
 import { recognizeSmartStroke } from './smart-stroke';
@@ -877,8 +878,9 @@ function drawObject(
     const imageLabel = object.type === 'image' && (!object.url || !EMBEDDED_IMAGE.test(object.url)) ? 'Image non intégrée' : '';
     const text = object.type === 'table' ? '' : object.text || imageLabel;
     const tag = !editing && isSticky && stickyTagBadgeStyle.size * zoom >= 7 ? stickyTagBadge(object) : null;
-    if (!editing && text && isSticky) drawStickyLabel(context, object, text, zoom, richTextFormat);
-    else if (!editing && text) {
+    const hasRichList = (isSticky || object.type === 'text') && Boolean(richTextFormat?.label.list?.length);
+    if (!editing && (text || hasRichList) && isSticky) drawStickyLabel(context, object, text, zoom, richTextFormat);
+    else if (!editing && (text || hasRichList)) {
       const { fontSize, padding, fontWeight, fontStyle, textColor, textAlign } = textStyle(object, !!bpmn);
       const onBoardSurface = object.type === 'text' || isFrame || (bpmn && bpmn.outline !== 'rounded-rectangle');
       const ink = renderedLabelColor(object, textColor, onBoardSurface ? surfaceInk : undefined);
@@ -1389,6 +1391,7 @@ export default function Canvas(props: CanvasProps) {
   const editor = useRef<HTMLTextAreaElement>(null);
   const richToolbar = useRef<HTMLDivElement>(null);
   const beforeTextInput = useRef<TextSelection | null>(null);
+  const listSelection = useRef<TextSelection | null>(null);
   const richComposition = useRef<RichComposition | null>(null);
   const notifiedRichDraftDirty = useRef(false);
   const richEditRequest = useRef<CanvasProps['richTextEditRequest']>(undefined);
@@ -2466,6 +2469,13 @@ export default function Canvas(props: CanvasProps) {
   }, [edit?.object.id]);
 
   useLayoutEffect(() => {
+    const selection = listSelection.current;
+    if (!selection || !editor.current) return;
+    listSelection.current = null;
+    editor.current.setSelectionRange(selection.start, selection.end);
+  }, [edit]);
+
+  useLayoutEffect(() => {
     const textarea = editor.current;
     if (!textarea || !editing.current?.rich) return;
     const rememberSelection = () => {
@@ -2796,6 +2806,22 @@ export default function Canvas(props: CanvasProps) {
     if ('preview' in patch || 'format' in patch) requestDraw();
   }
 
+  function applyListChange(result: ReturnType<typeof changeBoardRichTextListWithKey>) {
+    const active = editing.current;
+    if (!result || !active?.rich || active.rich.saving || richComposition.current) return false;
+    if (!result.ok) {
+      current.current.onInteractionError?.(result.reason === 'depth' ? 'La liste accepte jusqu’à trois niveaux.'
+        : 'Ce changement ne peut pas conserver la structure de la liste.');
+      return false;
+    }
+    beforeTextInput.current = null;
+    listSelection.current = result.selection;
+    updateEdit({ ...active, value: result.value,
+      rich: { ...active.rich, format: result.format, selection: result.selection, preview: true, error: undefined } });
+    requestDraw();
+    return true;
+  }
+
   function stopEditing(save: boolean) {
     const active = editing.current;
     if (!active) return;
@@ -2823,6 +2849,7 @@ export default function Canvas(props: CanvasProps) {
     }
     clearRichComposition();
     beforeTextInput.current = null;
+    listSelection.current = null;
     updateEdit(null);
     requestDraw();
     if (!sameScope || !save || !current.current.canEdit || (object.text ?? '') === value) return;
@@ -3536,6 +3563,16 @@ export default function Canvas(props: CanvasProps) {
               if (richComposition.current === composition) finishRichComposition(textarea);
             }, 0);
           }}
+          onPaste={event => {
+            const active = editing.current;
+            if (!current.current.richTextLists || !active?.rich || richComposition.current || event.currentTarget.readOnly) return;
+            const result = pasteBoardRichTextList(active.value, active.rich.format, textSelection(event.currentTarget),
+              event.clipboardData.getData('text/plain'));
+            if (result) {
+              event.preventDefault();
+              applyListChange(result);
+            }
+          }}
           onChange={(event) => {
             const active = editing.current;
             if (!active) return;
@@ -3548,6 +3585,15 @@ export default function Canvas(props: CanvasProps) {
                 return;
               }
               const selection = textSelection(event.currentTarget);
+              const input = event.nativeEvent;
+              if (current.current.richTextLists && before && input instanceof InputEvent) {
+                const space = input.inputType === 'insertText' && input.data === ' ';
+                const lineBreak = input.inputType === 'insertLineBreak' || input.inputType === 'insertParagraph';
+                if ((space || lineBreak) && value === active.value.slice(0, before.start) + (space ? ' ' : '\n') + active.value.slice(before.end)) {
+                  const list = changeBoardRichTextListWithKey(active.value, active.rich.format, before, space ? ' ' : 'Enter');
+                  if (list) { applyListChange(list); return; }
+                }
+              }
               const rebased = rebaseBoardRichTextDraft(active.value, value, active.rich.format,
                 before ? { before, caret: selection.start } : undefined);
               if (!rebased.ok) {
@@ -3560,6 +3606,18 @@ export default function Canvas(props: CanvasProps) {
           }}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing || richComposition.current) return;
+            const active = editing.current;
+            const { key, shiftKey } = event;
+            if (current.current.richTextLists && active?.rich && !event.currentTarget.readOnly
+                && !event.ctrlKey && !event.metaKey && !event.altKey && (key === 'Enter' || key === 'Tab' || key === ' ')) {
+              const result = changeBoardRichTextListWithKey(active.value, active.rich.format, textSelection(event.currentTarget), key, shiftKey);
+              if (applyListChange(result)) { event.preventDefault(); return; }
+              if (result && key !== 'Tab') { event.preventDefault(); return; }
+              if (result && key === 'Tab' && !shiftKey) {
+                const next = richToolbar.current?.querySelector<HTMLButtonElement>('.monapp-rich-text-toolbar__lists button:not(:disabled)');
+                if (next) { event.preventDefault(); next.focus({ preventScroll: true }); return; }
+              }
+            }
             if (editing.current?.rich) {
               const edits = event.key.length === 1 || ['Backspace', 'Delete', 'Enter'].includes(event.key);
               beforeTextInput.current = edits && !event.ctrlKey && !event.metaKey ? textSelection(event.currentTarget) : null;
@@ -3595,6 +3653,13 @@ export default function Canvas(props: CanvasProps) {
             disabled={edit.rich.saving || edit.rich.composing || richEditorBlocked}
             style={{ left: 0, top: 0, pointerEvents: 'auto' }}
             baseMarks={{ bold: edit.object.fontWeight === 'bold', italic: edit.object.fontStyle === 'italic' }}
+            listEnabled={props.richTextLists}
+            onListChange={kind => {
+              const active = editing.current;
+              if (!active?.rich || !editor.current || !current.current.richTextLists || editor.current.readOnly) return;
+              const selection = active.rich.selection ?? textSelection(editor.current);
+              applyListChange(toggleBoardRichTextList(active.value, active.rich.format, selection, kind));
+            }}
             onChange={format => updateRichEdit({ format, preview: true, error: undefined })}
             onFinish={() => stopEditing(true)}/>
           {edit.rich.error && <span className="sr-only" role="status">{edit.rich.error}</span>}

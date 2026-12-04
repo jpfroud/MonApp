@@ -37,7 +37,7 @@ function observeCanvasText() {
     return Reflect.apply(clearRect, this, args);
   };
   context.fillText = function (text, ...args) {
-    if (this.canvas.dataset?.testid === 'board-canvas') window.__richTextCanvasDraws.push({ text, font: this.font });
+    if (this.canvas.dataset?.testid === 'board-canvas') window.__richTextCanvasDraws.push({ text, font: this.font, x: args[0], y: args[1] });
     return Reflect.apply(fillText, this, [text, ...args]);
   };
 }
@@ -196,4 +196,126 @@ test('a concurrent plain edit keeps the formatted draft local until its author d
   } finally {
     await context.close();
   }
+});
+
+async function setCaret(field, index) {
+  await field.focus();
+  await field.evaluate((input, at) => input.setSelectionRange(at, at), index);
+  await field.press('Shift');
+}
+
+function paintedMarkers(page) {
+  return page.evaluate(() => window.__richTextCanvasDraws.filter(draw => /^\d+\.$|^•$/u.test(draw.text.trim()))
+    .map(draw => ({ text: draw.text.trim(), x: draw.x })));
+}
+
+test('ordered items keep three levels, continuation and counters after live confirmation and reload', async ({ page, browser, baseURL }, testInfo) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const reader = await context.newPage();
+    await registerByApi(page, 'Anne Listes');
+    const email = await registerByApi(reader, 'Camille Lecture listes');
+    const boardId = await createBoardByApi(page, 'Liste structurée');
+    await grantByApi(page, boardId, email, 'viewer');
+    const messages = await receiveRichText(reader, boardId);
+    await reader.addInitScript(observeCanvasText);
+    await Promise.all([page.goto(`/?board=${boardId}`), reader.goto(`/?board=${boardId}`)]);
+    await Promise.all([live(page), live(reader)]);
+    await expect.poll(() => messages.find(message => message.type === 'snapshot')?.richText?.lists).toBe(true);
+
+    const position = { x: 265, y: 205 };
+    const initial = 'Alpha\nBeta\nGamma';
+    await canvas(page).dblclick({ position });
+    const field = editor(page);
+    await selectFragment(field, initial, initial);
+    await button(page, 'Liste numérotée').click();
+    await expect(button(page, 'Liste numérotée')).toHaveAttribute('aria-pressed', 'true');
+    await setCaret(field, initial.indexOf('Beta'));
+    await field.press('Tab');
+    await expect(field).toBeFocused();
+    await setCaret(field, initial.length);
+    await field.press('Tab');
+    await expect(field).toBeFocused();
+    await field.press('Tab');
+    await expect(field).toBeFocused();
+    await field.press('Tab');
+    await expect(field).not.toBeFocused();
+
+    await setCaret(field, initial.length);
+    await field.press('Shift+Enter');
+    await page.keyboard.insertText('Détail');
+    await field.press('Enter');
+    await page.keyboard.insertText('Suite');
+    await field.press('Shift+Tab');
+    const text = `${initial}\nDétail\nSuite`;
+    await expect(field).toHaveValue(text);
+    await button(page, 'Terminer').click();
+    await expect(field).toHaveCount(0);
+
+    const note = await publishedObject(page, boardId, 'sticky', text);
+    const list = [
+      { start: 0, kind: 'ordered', depth: 1 },
+      { start: text.indexOf('Beta'), kind: 'ordered', depth: 2 },
+      { start: text.indexOf('Gamma'), kind: 'ordered', depth: 3 },
+      { start: text.indexOf('Détail'), kind: 'ordered', depth: 3, continuation: true },
+      { start: text.indexOf('Suite'), kind: 'ordered', depth: 2 },
+    ];
+    await expect.poll(() => messages.find(message => message.op?.objectId === note.id)?.textFormat?.label.list).toEqual(list);
+    await expect.poll(async () => (await paintedMarkers(reader)).map(marker => marker.text)).toEqual(['1.', '1.', '1.', '2.']);
+    const [parent, child, grandchild] = await paintedMarkers(reader);
+    expect(child.x).toBeGreaterThan(parent.x);
+    expect(grandchild.x).toBeGreaterThan(child.x);
+
+    const beforeReload = messages.length;
+    await reader.reload();
+    await live(reader);
+    await expect.poll(() => messages.slice(beforeReload).find(message => message.type === 'snapshot')?.textFormats
+      .find(entry => entry.objectId === note.id)?.format.label.list).toEqual(list);
+    await expect.poll(async () => (await paintedMarkers(reader)).map(marker => marker.text)).toEqual(['1.', '1.', '1.', '2.']);
+    if (process.env.CANEVIF_RICH_TEXT_CAPTURE === '1' && testInfo.project.name === 'chromium') {
+      await reader.screenshot({ path: testInfo.outputPath('liste-imbriquee.png') });
+    }
+  } finally {
+    await context.close();
+  }
+});
+
+test('typed and pasted bullet markers become editable list structure on a free text object', async ({ page }) => {
+  await registerByApi(page, 'Anne Collage liste');
+  const boardId = await createBoardByApi(page, 'Collage structuré');
+  const messages = await receiveRichText(page, boardId);
+  await page.addInitScript(observeCanvasText);
+  await page.goto(`/?board=${boardId}`);
+  await live(page);
+  await button(page, 'Texte (T)').click();
+  await canvas(page).click({ position: { x: 280, y: 240 } });
+  const field = editor(page);
+  await expect(field).toBeFocused();
+  await field.press('-');
+  await field.press('Space');
+  await expect(field).toHaveValue('');
+  await expect(button(page, 'Liste à puces')).toHaveAttribute('aria-pressed', 'true');
+
+  const paste = text => field.evaluate((input, value) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', value);
+    const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: data });
+    input.dispatchEvent(event);
+    return event.defaultPrevented;
+  }, text);
+  expect(await paste('- Niveau un\n      - Trop profond')).toBe(true);
+  await expect(field).toHaveValue('');
+  expect(await paste('- **Première**\n- _Seconde_')).toBe(true);
+  const text = 'Première\nSeconde';
+  await expect(field).toHaveValue(text);
+  await button(page, 'Terminer').click();
+  await expect(field).toHaveCount(0);
+  const object = await publishedObject(page, boardId, 'text', text);
+  await expect.poll(() => messages.find(message => message.op?.objectId === object.id)?.textFormat?.label).toEqual({
+    basis: text,
+    runs: [{ start: 0, end: 'Première'.length, bold: true }, { start: text.indexOf('Seconde'), end: text.length, italic: true }],
+    list: [{ start: 0, kind: 'bullet', depth: 1 }, { start: text.indexOf('Seconde'), kind: 'bullet', depth: 1 }],
+  });
+  await expect.poll(async () => (await paintedMarkers(page)).map(marker => marker.text)).toEqual(['•', '•']);
 });

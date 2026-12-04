@@ -5,7 +5,7 @@ import { chooseLibraryImport, registerByApi, showBoardOptionsGroup } from './sup
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const label = (type, text, x) => ({ id: randomUUID(), type, text, x, y: 25, w: 188, h: 160 });
-const format = (basis, range) => ({ version: 1, label: { basis, runs: [range] } });
+const format = (basis, range, list) => ({ version: 1, label: { basis, runs: [range], ...(list && { list }) } });
 const byId = entries => [...entries].sort((a, b) => a.objectId.localeCompare(b.objectId));
 
 test('a downloaded rich board file imports through the library and restores styles in its live snapshot', async ({ page }) => {
@@ -13,12 +13,14 @@ test('a downloaded rich board file imports through the library and restores styl
   const identity = await page.request.get('/api/auth/me');
   expect(identity.ok()).toBe(true);
   const { user } = await identity.json();
-  const note = label('sticky', 'C’est quand même pas mal', -160);
+  const note = label('sticky', 'C’est quand même pas mal\nÉtape suivante', -160);
   const free = label('text', 'Équipe e\u0301👩‍💻 demain', 60);
   const snapshot = {
     objects: [note, free], description: 'Une archive réimportée depuis la bibliothèque.',
     textFormats: [
-      { objectId: note.id, format: format(note.text, { start: 12, end: 16, family: 'serif', underline: true }) },
+      { objectId: note.id, format: format(note.text, { start: 12, end: 16, family: 'serif', underline: true }, [
+        { start: 0, kind: 'ordered', depth: 1 }, { start: note.text.indexOf('\n') + 1, kind: 'ordered', depth: 2 },
+      ]) },
       { objectId: free.id, format: format(free.text, { start: 7, end: 14, family: 'mono', strikethrough: true }) },
     ],
   };

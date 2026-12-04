@@ -236,7 +236,7 @@ export type BoardRichTextOperation = {
 };
 
 type BoardRichTextSnapshot = {
-  richText: { version: 1; labelTypes: ('sticky' | 'text')[] };
+  richText: { version: 1; labelTypes: ('sticky' | 'text')[]; lists?: boolean };
   textFormats: { objectId: string; format: BoardLabelTextFormat }[];
 };
 
@@ -374,6 +374,7 @@ export type CanvasContextRequest = { clientX: number; clientY: number; objectId?
 export interface CanvasProps {
   objects: BoardObject[];
   richTextFormats?: ReadonlyMap<string, BoardLabelTextFormat>;
+  richTextLists?: boolean;
   submitRichText?: (objectId: string, expectedText: string | null, expectedFormat: BoardLabelTextFormat | null,
     text: string, format: BoardLabelTextFormat | null) => Promise<boolean>;
   beginRichText?: (objectId: string) => NonNullable<CanvasProps['submitRichText']>;
