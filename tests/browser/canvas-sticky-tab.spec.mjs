@@ -1,0 +1,165 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { grantByApi, registerByApi } from './support.mjs';
+
+const button = (page, name) => page.getByRole('button', { name, exact: true });
+const editor = page => page.getByTestId('canvas-text-editor');
+
+async function fixture(page, { text = 'Post-it de départ', list = [] } = {}) {
+  await registerByApi(page, 'Anne Saisie de post-it');
+  const identity = await page.request.get('/api/auth/me');
+  expect(identity.status()).toBe(200);
+  const { user } = await identity.json();
+  const headers = { 'X-MonApp-Account': user.id };
+  const note = { id: randomUUID(), type: 'sticky', text, x: -320, y: -70, w: 166, h: 104, fill: '#bde9e1' };
+  const scene = { objects: [note], textFormats: list.length ? [{ objectId: note.id,
+    format: { version: 1, label: { basis: text, runs: [], list } } }] : [] };
+  const response = await page.request.post('/api/boards/import', { headers, data: {
+    format: 'canevif-board', version: 2, name: 'Saisie de post-it de recette', scene,
+  } });
+  expect(response.status()).toBe(201);
+  const { board } = await response.json();
+  const path = `/api/boards/${board.id}`;
+  const view = await page.request.put(path + '/start-view', { headers, data: { x: 0, y: 0, zoom: 1 } });
+  expect(view.status()).toBe(200);
+  return { path, boardId: board.id, note, headers };
+}
+
+async function openBoard(page, boardId) {
+  await page.goto(`/?board=${boardId}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const close = button(page, 'Fermer le volet');
+  if (await close.isVisible()) await close.click();
+  return page.getByTestId('board-canvas');
+}
+
+async function writeNote(page, canvas, note) {
+  const box = await canvas.boundingBox();
+  expect(box).toBeTruthy();
+  await canvas.dblclick({ position: { x: Math.round(box.width / 2 + note.x + note.w / 2),
+    y: Math.round(box.height / 2 + note.y + note.h / 2) } });
+  const field = editor(page);
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue(note.text);
+  return field;
+}
+
+async function snapshot(page, fixture) {
+  const reply = await page.request.get(fixture.path, { headers: fixture.headers });
+  expect(reply.status()).toBe(200);
+  const { revision, objects } = await reply.json();
+  return { revision, objects: [...objects].sort((a, b) => a.x - b.x) };
+}
+
+async function expectNotes(page, fixture, texts) {
+  await expect.poll(async () => (await snapshot(page, fixture)).objects.map(item => item.text ?? ''),
+    { message: 'Chaque nouvelle note doit suivre une confirmation et garder son propre texte' }).toEqual(texts);
+  const { objects } = await snapshot(page, fixture);
+  expect(new Set(objects.map(item => item.id)).size).toBe(texts.length);
+  expect(objects[0].id).toBe(fixture.note.id);
+  for (const [index, item] of objects.entries()) {
+    expect(item).toMatchObject({ type: 'sticky', w: fixture.note.w, h: fixture.note.h, y: fixture.note.y, fill: fixture.note.fill });
+    if (index) expect(item.x).toBeGreaterThanOrEqual(objects[index - 1].x + objects[index - 1].w);
+  }
+  return objects;
+}
+
+test('Tab and the accessible next-note action write three individually edited sticky notes', async ({ page }) => {
+  const board = await fixture(page);
+  const canvas = await openBoard(page, board.boardId);
+  const field = await writeNote(page, canvas, board.note);
+  await field.fill('Première idée');
+  await field.press('Tab');
+  await expectNotes(page, board, ['Première idée', '']);
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('');
+
+  await field.fill('Deuxième idée');
+  await button(page, 'Enregistrer et ajouter le suivant').click();
+  await expectNotes(page, board, ['Première idée', 'Deuxième idée', '']);
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('');
+
+  await field.fill('Troisième idée');
+  await field.press('Control+Enter');
+  await expect(field).toHaveCount(0);
+  const [, , third] = await expectNotes(page, board, ['Première idée', 'Deuxième idée', 'Troisième idée']);
+  const complete = await snapshot(page, board);
+  await writeNote(page, canvas, third);
+  await field.press('Shift+Tab');
+  await expect(field).not.toBeFocused();
+  expect(await snapshot(page, board)).toEqual(complete);
+});
+
+test('Tab indents an existing rich list before considering a new sticky note', async ({ page }) => {
+  const list = [{ start: 0, kind: 'ordered', depth: 1 }, { start: 6, kind: 'ordered', depth: 1 }];
+  const board = await fixture(page, { text: 'Alpha\nBeta', list });
+  const canvas = await openBoard(page, board.boardId);
+  const before = await snapshot(page, board);
+  const field = await writeNote(page, canvas, board.note);
+  await field.evaluate(input => input.setSelectionRange(6, 6));
+  await field.press('Shift');
+  await field.press('Tab');
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue(board.note.text);
+  expect(await snapshot(page, board)).toEqual(before);
+  await button(page, 'Terminer').click();
+  await expect(field).toHaveCount(0);
+  await expect.poll(async () => {
+    const reply = await page.request.get(board.path + '/native-archive', { headers: {
+      ...board.headers, 'X-MonApp-Native-Archive-Version': '2',
+    } });
+    expect(reply.status()).toBe(200);
+    const archive = await reply.json();
+    return { ids: archive.objects.map(object => object.id), list: archive.textFormats[0]?.format.label.list };
+  }).toEqual({ ids: [board.note.id], list: [list[0], { ...list[1], depth: 2 }] });
+});
+
+test('a pending sticky save cannot add a note when a member locks its source before acceptance', async ({ page, browser, baseURL }) => {
+  const board = await fixture(page);
+  const ownerCanvas = await openBoard(page, board.boardId);
+  const editableContext = await browser.newContext({ baseURL });
+  try {
+    const editable = await editableContext.newPage();
+    const email = await registerByApi(editable, 'Lou Sauvegarde en attente');
+    await grantByApi(page, board.boardId, email, 'editor');
+    const proposed = 'Idée concurrente en attente';
+    let held, rejection;
+    await editable.routeWebSocket(url => url.pathname === board.path + '/live', route => {
+      const server = route.connectToServer();
+      route.onMessage(wire => {
+        const frame = JSON.parse(String(wire));
+        const operations = frame.operations ?? [frame.op];
+        const proposedOperation = operations.find(op => op?.objectId === board.note.id && op.patch?.text === proposed);
+        if (!held && proposedOperation) {
+          held = { id: frame.id ?? proposedOperation.id, release: () => server.send(wire) };
+        } else server.send(wire);
+      });
+      server.onMessage(wire => {
+        const frame = JSON.parse(String(wire));
+        if (held && (frame.type === 'error' || frame.type === 'batch-error') && (frame.id ?? frame.opId) === held.id) {
+          rejection = frame.code;
+        }
+        route.send(wire);
+      });
+    });
+    const canvas = await openBoard(editable, board.boardId);
+    const before = await snapshot(page, board);
+    const field = await writeNote(editable, canvas, board.note);
+    await field.fill(proposed);
+    await field.press('Tab');
+    await expect.poll(() => Boolean(held)).toBe(true);
+    expect(await snapshot(page, board)).toEqual(before);
+
+    const box = await ownerCanvas.boundingBox();
+    expect(box).toBeTruthy();
+    await ownerCanvas.click({ position: { x: Math.round(box.width / 2 + board.note.x + board.note.w / 2),
+      y: Math.round(box.height / 2 + board.note.y + board.note.h / 2) } });
+    await button(page, 'Verrouiller la note').click();
+    await expect.poll(async () => (await snapshot(page, board)).objects).toEqual([{ ...before.objects[0], locked: true }]);
+    const locked = await snapshot(page, board);
+    held.release();
+    await expect.poll(() => rejection).toBe('object_locked');
+    expect(await snapshot(page, board)).toEqual(locked);
+  } finally { await editableContext.close(); }
+});
