@@ -173,6 +173,30 @@ test('the Chromium clipboard preserves rich labels across two board tabs', async
   } finally { await recipient.close(); }
 });
 
+test('a session without a complete format snapshot cannot silently flatten a rich selection', async ({ page }) => {
+  const { boardId, headers, labels } = await fixture(page);
+  const initial = await archive(page, boardId, headers);
+  await page.routeWebSocket(url => url.pathname === `/api/boards/${boardId}/live`, route => {
+    const server = route.connectToServer();
+    server.onMessage(message => {
+      const { richText, textFormats, ...plain } = JSON.parse(String(message));
+      route.send(plain.type === 'snapshot' ? JSON.stringify(plain) : message);
+    });
+  });
+  const target = center(labels[0].object);
+  for (const action of ['Dupliquer', 'Copier', 'Couper']) {
+    const { canvas } = await openBoard(page, boardId);
+    await at(canvas, target, { button: 'right' });
+    await menuAction(page, 'Actions de la sélection', action).click();
+    await expect(page.getByText('Rouvrez le tableau avec une version compatible pour vérifier la mise en forme de la sélection.',
+      { exact: true })).toBeVisible();
+    const current = await archive(page, boardId, headers);
+    expect(current.revision).toBe(initial.revision);
+    expect(current.objects).toEqual(initial.objects);
+    expect(current.textFormats).toEqual(initial.textFormats);
+  }
+});
+
 test('undo of a contextual cut restores the original rich label', async ({ page, context, browserName, baseURL }) => {
   test.skip(browserName !== 'chromium', 'Cette recette utilise les permissions de presse-papiers de Chromium.');
   await context.grantPermissions(['clipboard-write'], { origin: new URL(baseURL).origin });

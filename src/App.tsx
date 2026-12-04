@@ -1476,7 +1476,7 @@ function samePeerRoster(before: readonly BoardPeer[], next: readonly Presence[])
 }
 type TimedReaction = BoardReaction & { expiresAt: number };
 type RichSelectionBatch = { kind: 'create'; scene: ClipboardScene; expectedDeletions?: { objectId: string; revision: number }[] }
-  | { kind: 'delete'; scene: ClipboardScene; observedRevision: number };
+  | { kind: 'delete'; scene: ClipboardScene; observedRevision: number; requireRecovery?: true };
 interface PendingBatch extends PendingCompletion {
   operations: BoardOperation[];
   connectedShape?: ConnectedShapeGuard;
@@ -1491,7 +1491,8 @@ function atomicBatchMessage(id: string, operations: BoardOperation[], draftScope
     textFormats: richSelection.scene.textFormats,
     ...(richSelection.expectedDeletions && { expectedDeletions: richSelection.expectedDeletions }) });
   if (richSelection?.kind === 'delete') return JSON.stringify({ type: 'op-batch-delete-rich-text', id, draftScope, operations,
-    expectedScene: { ...richSelection.scene, observedRevision: richSelection.observedRevision } });
+    expectedScene: { ...richSelection.scene, observedRevision: richSelection.observedRevision,
+      ...(richSelection.requireRecovery && { requireRecovery: true }) } });
   if (connectedShape) return JSON.stringify({ type: connectedShapeBatchType, id, operations, draftScope, connectedShape });
   const kind = operations[0].kind;
   const type = kind === 'update' ? 'op-batch' : `op-batch-${kind}`;
@@ -5091,7 +5092,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const expectedDeletions = creating && selection.kind === 'delete' ? richSelectionDeletionOrder(scene.objects)
         .map(({ id }, index) => ({ objectId: id, revision: observedRevision - scene.objects.length + index + 1 })) : undefined;
       const richSelection: RichSelectionBatch = creating ? { kind: 'create', scene, expectedDeletions }
-        : { kind: 'delete', scene, observedRevision };
+        : { kind: 'delete', scene, observedRevision, ...(selection.kind === 'delete' && { requireRecovery: true }) };
       const order = direction === 'redo' ? ++sync.historyOrder : sync.historyOrder;
       const from = direction === 'redo' ? setRedoHistory : setUndoHistory;
       const to = direction === 'redo' ? setUndoHistory : setRedoHistory;
@@ -5892,6 +5893,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
     try {
       const scene = selectionWithTextFormats(selection, sync);
+      if (selection.length > 100) throw new Error('Coupez au plus 100 objets à la fois pour pouvoir les restaurer.');
+      if (selection.some(object => object.cardAssigneeId)) {
+        throw new Error('Retirez les cartes assignées de la sélection pour pouvoir restaurer tous les objets après la coupe.');
+      }
       const stillCurrent = () => contextWriteSession.current === activeSession && sync.draftScope === scope
         && sync.writeAllowed && replication.current.allowed && replication.current.epoch === epoch && checkOrganizationProof.current();
       const matchesSelection = () => selection.every(object => sync.objects.get(object.id) === object)
@@ -5910,7 +5915,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         return;
       }
       enqueueOperations(richSelectionDeleteOperations(selection), true, {
-        richSelection: { kind: 'delete', scene, observedRevision },
+        richSelection: { kind: 'delete', scene, observedRevision, requireRecovery: true },
         accept: () => {
           const removed = new Set(selection.map(object => object.id));
           setSelectedIds(ids => ids.filter(id => !removed.has(id)));
