@@ -344,7 +344,12 @@ test('visitor channel follows both ledgers with opaque scope, guarded note metad
   await first.opened;
   first.socket.send(JSON.stringify({ type: 'join', linkId: link.id }));
   const ready = await first.next(notice('ready'));
-  assert.deepEqual(ready, { type: 'ready', revision: 0, writable: true, participants: 1, scope: ready.scope });
+  const { projection, projectionChannel, ...legacyReady } = ready;
+  assert.deepEqual(legacyReady, { type: 'ready', revision: 0, writable: true, participants: 1, scope: ready.scope });
+  if (projection !== undefined) {
+    assert.equal(projection, 1);
+    assert.match(projectionChannel, /^[a-f0-9]{64}$/u);
+  }
   assert.match(ready.scope, /^[a-f0-9]{64}$/u);
   const second = f.visitor(b.cookie);
   await second.opened;

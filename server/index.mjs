@@ -69,7 +69,7 @@ import { emailAddress, identifier, invalid, requiredText, RequestError, requireR
 import { versionEmbedBearer, versionEmbedId, versionEmbedOrigin } from './version-embeds.mjs';
 import { liveBoardEmbedOrigin } from './live-board-embeds.mjs';
 import { createVisitorRateLimits, visitorBasicShapesCapability, visitorBoardVersion, visitorCookie, visitorFreeTextCapability, visitorLinkIssue, visitorLinkOrigin, visitorLinkPin, visitorLinkRedemption, visitorPassphraseRequired, visitorScopePin, visitorSessionHash, visitorShapeColorsCapability } from './visitor-links.mjs';
-import { createVisitorLive } from './visitor-live.mjs';
+import { createVisitorLive, visitorProjectionChannel } from './visitor-live.mjs';
 import { visitorNoteOperation } from './visitor-note-operations.mjs';
 import { createVisitorPasswordVerifier } from './visitor-passwords.mjs';
 import { liveWorkshopTimer, workshopAction } from './workshop.mjs';
@@ -350,6 +350,8 @@ export function createMonAppServer({
     origin: visitorOrigin, allowsHost: ingress.allowsHost,
     limit: request => limitVisitors('live', ingress.clientAddress(request)),
     readStates: store.visitorLinks.liveStates,
+    projectionSnapshot: store.visitorLinks.projectionSnapshot,
+    projectionDelta: store.visitorLinks.projectionDelta,
   }) : null;
   const scheduledDiscovery = runOrganizationDiscoverySchedule(store.discoverySchedule, {
     pollMilliseconds: discoveryScheduleOptions?.pollMilliseconds,
@@ -706,9 +708,17 @@ export function createMonAppServer({
       }
       if (method === 'GET' && path === '/api/visitors/board') {
         limitVisitors('read', ingress.clientAddress(request));
-        const snapshot = store.visitorLinks.snapshot(visitorSessionHash(request), visitorBoardVersion(url), visitorLinkPin(request),
-          visitorFreeTextCapability(request), visitorBasicShapesCapability(request), visitorShapeColorsCapability(request));
-        return json(response, 200, snapshot);
+        const sessionHash = visitorSessionHash(request);
+        const version = visitorBoardVersion(url);
+        const linkId = visitorLinkPin(request);
+        const channel = visitorProjectionChannel(request);
+        const caps = { freeText: visitorFreeTextCapability(request), basicShapes: visitorBasicShapesCapability(request),
+          shapeColors: visitorShapeColorsCapability(request) };
+        if (channel && version === null) {
+          if (!visitorLive) throw new RequestError(409, 'visitor_projection_channel_unavailable', 'Reconnectez le flux de ce tableau.');
+          return json(response, 200, visitorLive.snapshotForProjection(channel, sessionHash, linkId, caps));
+        }
+        return json(response, 200, store.visitorLinks.snapshot(sessionHash, version, linkId, caps.freeText, caps.basicShapes, caps.shapeColors));
       }
       if (method === 'POST' && path === '/api/visitors/notes' && visitorContributionEnabled) {
         requireCanonicalOrigin(request, visitorOrigin);

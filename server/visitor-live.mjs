@@ -1,8 +1,11 @@
+import { randomBytes } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import { requireCanonicalOrigin } from './public-ingress.mjs';
+import { invalid, RequestError } from './validation.mjs';
 import { isContributionVisitorSession, visitorSessionHash } from './visitor-links.mjs';
 
 const linkIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
+const projectionTokenPattern = /^[a-f0-9]{64}$/u;
 const maximumConnections = 512;
 const maximumSessionConnections = 2;
 const maximumBufferedBytes = 16 * 1024;
@@ -10,25 +13,43 @@ const joinDeadlineMs = 5_000;
 const coalesceIntervalMs = 35;
 const reviewIntervalMs = 250;
 const keepaliveIntervalMs = 20_000;
+const projectionDeadlineMs = 8_000;
+const projectionMessageLimit = 120;
+const maximumProjectionBudget = 16 * 1024 * 1024;
+
+const projectionToken = () => randomBytes(32).toString('hex');
+const channelUnavailable = () => new RequestError(409, 'visitor_projection_channel_unavailable', 'Reconnectez le flux de ce tableau.');
+
+export function visitorProjectionChannel(request) {
+  const values = request.headersDistinct['x-monapp-visit-projection-channel'];
+  if (!values) return null;
+  if (values.length !== 1 || !projectionTokenPattern.test(values[0])) throw invalid('Canal de projection invalide.');
+  return values[0];
+}
 
 function reject(socket, status, reason) {
   socket.end(`HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
 }
 
-function readJoin(raw, binary) {
+function readMessage(raw, binary) {
   if (binary) return null;
   try {
     const message = JSON.parse(raw.toString());
-    if (message?.type === 'join' && Object.keys(message).length === 2
-      && typeof message.linkId === 'string' && linkIdPattern.test(message.linkId)) return message.linkId;
-  } catch { /* Invalid messages never carry session information back to the client. */ }
-  return null;
+    return message && typeof message === 'object' && !Array.isArray(message) ? message : null;
+  } catch { return null; }
 }
 
-export function createVisitorLive({ origin, allowsHost, limit, readStates }) {
+function readJoin(message) {
+  return message?.type === 'join' && Object.keys(message).length === 2
+    && typeof message.linkId === 'string' && linkIdPattern.test(message.linkId) ? message.linkId : null;
+}
+
+export function createVisitorLive({ origin, allowsHost, limit, readStates, projectionSnapshot, projectionDelta }) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false });
   const clients = new Set();
   const connectionCounts = new Map();
+  const projectionChannels = new Map();
+  const offersProjection = typeof projectionSnapshot === 'function' && typeof projectionDelta === 'function';
   let closed = false;
   let timer;
   let immediate = false;
@@ -43,20 +64,31 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates }) {
   function forget(client) {
     if (!clients.delete(client)) return;
     clearTimeout(client.joinTimer);
+    if (client.projection) {
+      projectionChannels.delete(client.projection.channel);
+      client.projection = null;
+    }
     const remaining = connectionCounts.get(client.sessionHash) - 1;
     if (remaining > 0) connectionCounts.set(client.sessionHash, remaining);
     else connectionCounts.delete(client.sessionHash);
     if (client.linkId) schedule(true);
   }
 
+  function fits(socket, message) {
+    const bytes = Buffer.byteLength(message);
+    const frameHeader = bytes < 126 ? 2 : 4;
+    return socket.bufferedAmount + bytes + frameHeader <= maximumBufferedBytes;
+  }
+
   function send(client, message) {
     const { socket } = client;
-    if (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > maximumBufferedBytes) {
+    if (socket.readyState !== WebSocket.OPEN || !fits(socket, message)) {
       socket.terminate();
       forget(client);
-      return;
+      return false;
     }
     socket.send(message);
+    return true;
   }
 
   function end(client) {
@@ -66,6 +98,124 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates }) {
     client.socket.close(1008, 'Visitor access ended');
     const deadline = setTimeout(() => client.socket.terminate(), 1_000).unref();
     client.socket.once('close', () => clearTimeout(deadline));
+  }
+
+  function resetProjection(client, notify = false) {
+    const projection = client.projection;
+    projection.offeredBasis = null;
+    projection.active = null;
+    projection.outgoing = null;
+    if (notify) send(client, '{"type":"projection-refresh"}');
+  }
+
+  function matchesBasis(projection, basis) {
+    return basis?.boardId === projection.boardId && basis.scope === projection.scope
+      && Number.isSafeInteger(basis.revision) && basis.revision >= 0
+      && typeof basis.version === 'string' && projectionTokenPattern.test(basis.version)
+      && typeof basis.metadataVersion === 'string' && basis.metadataVersion.length > 0
+      && Number.isSafeInteger(basis.budget) && basis.budget >= 0 && basis.budget <= maximumProjectionBudget
+      && typeof basis.writable === 'boolean';
+  }
+
+  function currentProjectionAccess(client) {
+    const [state] = readStates([client]);
+    const projection = client.projection;
+    return state && state.expiresAt > Date.now()
+      && state.boardId === projection.boardId && state.scope === projection.scope ? state : null;
+  }
+
+  function receiveProjection(client, message) {
+    const projection = client.projection;
+    if (!projection || !message) return end(client);
+    const time = Date.now();
+    if (time - projection.messageWindow >= 1_000) {
+      projection.messageWindow = time;
+      projection.messages = 0;
+    }
+    if (++projection.messages > projectionMessageLimit) return end(client);
+
+    const fields = Object.keys(message).length;
+    if (message.type === 'projection-refresh' && fields === 1) {
+      // The GET may already have replaced the base on the other transport.
+      if (!projection.offeredBasis) resetProjection(client);
+      return;
+    }
+    if (message.type === 'projection-base' && fields === 2
+      && typeof message.basis === 'string' && projectionTokenPattern.test(message.basis)) {
+      const offer = projection.offeredBasis;
+      if (!offer || offer.token !== message.basis) return;
+      if (offer.deadline <= time) return resetProjection(client, true);
+      let state;
+      try { state = currentProjectionAccess(client); }
+      catch { return end(client); }
+      if (!state) return end(client);
+      if (state.writable !== offer.basis.writable || state.revision < offer.basis.revision) return resetProjection(client, true);
+      projection.offeredBasis = null;
+      projection.active = { basis: offer.basis, caps: offer.caps };
+      schedule(true);
+      return;
+    }
+    if (message.type === 'projection-applied' && fields === 2
+      && typeof message.ack === 'string' && projectionTokenPattern.test(message.ack)) {
+      const outgoing = projection.outgoing;
+      // A late ACK from a superseded basis cannot advance the new one.
+      if (!outgoing) return;
+      if (outgoing.ack !== message.ack || outgoing.deadline <= time) return resetProjection(client, true);
+      projection.active.basis = outgoing.basis;
+      projection.outgoing = null;
+      schedule(true);
+      return;
+    }
+    end(client);
+  }
+
+  function flushProjection(client, state) {
+    const projection = client.projection;
+    if (!projection) return null;
+    if (state.boardId !== projection.boardId || state.scope !== projection.scope) {
+      end(client);
+      return null;
+    }
+    const now = Date.now();
+    const waiting = projection.offeredBasis ?? projection.outgoing;
+    if (waiting?.deadline <= now || (projection.active && projection.active.basis.writable !== state.writable)) {
+      resetProjection(client, true);
+      return null;
+    }
+    if (waiting) return waiting.deadline;
+    if (!projection.active) return null;
+
+    const { basis, caps } = projection.active;
+    let result;
+    try { result = projectionDelta(client.sessionHash, client.linkId, caps, basis); }
+    catch (error) {
+      if ([401, 403, 404].includes(error?.status)) end(client);
+      else resetProjection(client, true);
+      return null;
+    }
+    if (result?.kind === 'ended' || Date.now() >= state.expiresAt) {
+      end(client);
+      return null;
+    }
+    if (result?.kind === 'unchanged') return null;
+    if (result?.kind !== 'delta' || !matchesBasis(projection, result.basis) || result.basis.revision <= basis.revision
+      || result.basis.writable !== state.writable || !Array.isArray(result.projection?.objects) || !result.projection.history) {
+      resetProjection(client, true);
+      return null;
+    }
+    const { objects, history, freeTextHistory, basicShapesHistory, shapeColorsHistory } = result.projection;
+    const ack = projectionToken();
+    const message = JSON.stringify({ type: 'projection-delta', fromRevision: basis.revision, revision: result.basis.revision,
+      version: result.basis.version, objects, history, ...(caps.freeText && { freeTextHistory }),
+      ...(caps.basicShapes && { basicShapesHistory }), ...(caps.basicShapes && caps.shapeColors && { shapeColorsHistory }), ack });
+    if (!fits(client.socket, message)) {
+      resetProjection(client, true);
+      return null;
+    }
+    if (!send(client, message)) return null;
+    const deadline = now + projectionDeadlineMs;
+    projection.outgoing = { ack, basis: result.basis, deadline };
+    return deadline;
   }
 
   function refresh() {
@@ -108,11 +258,25 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates }) {
     for (const { client, state } of admitted) {
       const { revision, writable, scope } = state;
       const participants = boards.get(state.boardId).size;
-      const next = JSON.stringify({ revision, writable, participants });
-      if (client.lastState === next) continue;
-      const type = client.lastState === undefined ? 'ready' : 'board-changed';
-      client.lastState = next;
-      send(client, JSON.stringify({ type, revision, writable, participants, ...(type === 'ready' && { scope }) }));
+      const previous = client.lastNotice;
+      const ready = previous === undefined;
+      if (ready && offersProjection) {
+        const channel = projectionToken();
+        client.projection = { channel, boardId: state.boardId, scope, messageWindow: time, messages: 0,
+          offeredBasis: null, active: null, outgoing: null };
+        projectionChannels.set(channel, client);
+      }
+      const deadline = flushProjection(client, state);
+      if (deadline !== null) delay = Math.min(delay, deadline - Date.now());
+      if (!clients.has(client)) continue;
+      const changed = !previous || previous.writable !== writable || previous.participants !== participants
+        || (!client.projection?.active && previous.revision !== revision);
+      if (changed) {
+        client.lastNotice = { revision, writable, participants };
+        const type = ready ? 'ready' : 'board-changed';
+        send(client, JSON.stringify({ type, ...client.lastNotice, ...(ready && { scope }),
+          ...(ready && client.projection && { projection: 1, projectionChannel: client.projection.channel }) }));
+      }
     }
     if (admitted.length) schedule(false, Math.max(1, delay));
   }
@@ -146,14 +310,39 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates }) {
         websocket.on('pong', () => { client.lastPong = Date.now(); });
         websocket.on('message', (raw, binary) => {
           if (!clients.has(client)) return;
-          if (client.linkId) return end(client);
-          const linkId = readJoin(raw, binary);
+          const message = readMessage(raw, binary);
+          if (client.linkId) return receiveProjection(client, message);
+          const linkId = readJoin(message);
           if (!linkId) return end(client);
           clearTimeout(client.joinTimer);
           client.linkId = linkId;
           schedule(true);
         });
       });
+    },
+    snapshotForProjection(channel, sessionHash, linkId, caps) {
+      const client = projectionChannels.get(channel);
+      if (!client || !linkId || client.linkId !== linkId || client.sessionHash !== sessionHash
+        || client.socket.readyState !== WebSocket.OPEN) throw channelUnavailable();
+
+      let offered;
+      try { offered = projectionSnapshot(sessionHash, linkId, caps); }
+      catch (error) {
+        if ([401, 403, 404].includes(error?.status)) end(client);
+        throw error;
+      }
+      const { snapshot, basis } = offered;
+      const projection = client.projection;
+      if (!matchesBasis(projection, basis) || snapshot?.linkId !== linkId || snapshot.role !== 'contribute'
+        || snapshot.board?.id !== basis.boardId || snapshot.version !== basis.version || snapshot.revision !== basis.revision) {
+        resetProjection(client, true);
+        throw channelUnavailable();
+      }
+
+      resetProjection(client);
+      const token = projectionToken();
+      projection.offeredBasis = { token, caps, basis, deadline: Date.now() + projectionDeadlineMs };
+      return { ...snapshot, projectionBasis: token };
     },
     invalidate() { schedule(true); },
     close() {
