@@ -201,3 +201,34 @@ test('mixed, locked and read-only selections do not offer a shared sticky resize
     await expectGeometry(page, board, first, second, locked, rect);
   } finally { await readerContext.close(); }
 });
+
+test('a west grip stops at the smallest note and preserves both opposite edges after reload', async ({ page }) => {
+  await registerByApi(page, 'Anne Ancrage');
+  const first = sticky('Note étroite', -218, -140, 62, 89);
+  const second = sticky('Note large', 66, -124, 170, 114);
+  const board = await importedBoard(page, [first, second]);
+  const opened = page.waitForEvent('websocket', { predicate: socket => new URL(socket.url()).pathname === `/api/boards/${board}/live` });
+  const canvas = await openBoard(page, board);
+  const socket = await opened;
+  const edits = [];
+  socket.on('framesent', ({ payload }) => {
+    const frame = JSON.parse(String(payload));
+    if (frame.type === 'op' || frame.type === 'op-batch') edits.push(frame);
+  });
+  await selectPair(page, canvas, first, second);
+  const grip = await screenPoint(canvas, { x: second.x - 5, y: second.y + second.h / 2 });
+  await page.mouse.move(grip.x, grip.y);
+  await expect(canvas).toHaveCSS('cursor', 'ew-resize');
+  await page.mouse.down();
+  try {
+    await page.mouse.move(grip.x + 82, grip.y, { steps: 4 });
+    expect(edits).toHaveLength(0);
+    await expectGeometry(page, board, first, second);
+  } finally { await page.mouse.up(); }
+  const shrink = object => ({ ...object, x: object.x + 46, w: object.w - 46 });
+  await expectGeometry(page, board, shrink(first), shrink(second));
+  expect(edits.map(frame => [frame.type, frame.operations?.length])).toEqual([['op-batch', 2]]);
+  const reopened = await openBoard(page, board);
+  await expectPeerGeometry(page, reopened, shrink(first));
+  await expectPeerGeometry(page, reopened, shrink(second));
+});
