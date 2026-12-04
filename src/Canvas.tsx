@@ -40,8 +40,8 @@ import { recognizeSmartStroke } from './smart-stroke';
 import { parseTableText, type TableRows } from './table';
 import { blankBoardChart, encodeBoardChart } from '../server/board-chart.mjs';
 import { blankBoardDocument, encodeBoardDocument } from '../server/board-document.mjs';
-import type { VisitorBasicShapeType, VisitorConnectorAnchor } from './visitor-board-api';
-import { visitorConnectorColor, visitorConnectorObject } from './visitor-connector';
+import type { VisitorBasicShapeType, VisitorConnectorAnchor, VisitorConnectorStyleTarget } from './visitor-board-api';
+import { sameConnectorStyleTarget, visitorConnectorColor, visitorConnectorObject } from './visitor-connector';
 import './canvas.css';
 import './board-rich-text-fonts.css';
 
@@ -1112,7 +1112,13 @@ type RichEdit = {
   conflicted?: true;
   error?: string;
 };
-type Edit = { object: BoardObject; value: string; rich?: RichEdit; noteObservation?: CanvasNoteObservation };
+type Edit = {
+  object: BoardObject;
+  value: string;
+  rich?: RichEdit;
+  noteObservation?: CanvasNoteObservation;
+  connectorLabel?: { target: VisitorConnectorStyleTarget; preserve: (text: string) => void };
+};
 type RichComposition = { draft: Edit; before: TextSelection; saveOnEnd: boolean; timer?: number };
 
 function textSelection(editor: HTMLTextAreaElement): TextSelection {
@@ -1411,6 +1417,12 @@ type CanvasNotePermissions = {
     anchor: (objectId: string) => VisitorConnectorAnchor | undefined;
     commit: (epoch: symbol, from: VisitorConnectorAnchor, to: VisitorConnectorAnchor) => string | undefined;
   };
+  connectorLabel?: {
+    request?: VisitorConnectorStyleTarget;
+    target: (id: string) => VisitorConnectorStyleTarget | undefined;
+    commit: (target: VisitorConnectorStyleTarget, before: string | null, value: string | null) => boolean;
+    preserve: (text: string) => void;
+  };
   scope?: string;
   richTextWritable?: (id: string) => boolean | undefined;
   generation: (id: string) => CanvasNoteGeneration | undefined;
@@ -1425,6 +1437,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const noteScope = props.notePermissions?.scope;
   const basicShapesEpoch = props.notePermissions?.basicShapesEpoch;
   const connectorEpoch = props.notePermissions?.connector?.epoch;
+  const connectorLabel = props.notePermissions?.connectorLabel;
+  const connectorLabelRequest = useRef<VisitorConnectorStyleTarget | undefined>(undefined);
   const layoutLockedGroups = useMemo(() => {
     const groups = new Set<string>();
     for (const object of props.layoutObjects ?? []) {
@@ -2258,7 +2272,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     previousObjects.current = next;
     const activeEdit = editing.current;
-    if (activeEdit && (lineObject(activeEdit.object) || activeEdit.object.type === 'card') && !hasEditableTextTarget(activeEdit.object)) stopEditing(false);
+    if (activeEdit && !activeEdit.connectorLabel && (lineObject(activeEdit.object) || activeEdit.object.type === 'card')
+      && !hasEditableTextTarget(activeEdit.object)) stopEditing(false);
     if (props.objects.length && !initialViewEstablished.current && dimensions.current.width) {
       initialViewEstablished.current = true;
       const command = current.current.cameraCommand;
@@ -2410,6 +2425,20 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     if (active && props.richTextScope !== active.session.scope) stopEditing(false);
   }, [props.richTextScope, freeTextAvailable, noteScope]);
+
+  useLayoutEffect(() => {
+    const active = editing.current;
+    if (!active?.connectorLabel || props.canEdit
+      && sameConnectorStyleTarget(active.connectorLabel.target, connectorLabel?.target(active.object.id))) return;
+    const hadFocus = surface.current?.ownerDocument.activeElement === editor.current;
+    stopEditing(true);
+    if (hadFocus) surface.current?.focus({ preventScroll: true });
+  }, [connectorLabel, props.canEdit, props.objects]);
+
+  useLayoutEffect(() => () => {
+    const active = editing.current;
+    if (active?.connectorLabel && active.value !== (active.object.text ?? '')) active.connectorLabel.preserve(active.value);
+  }, []);
 
   useLayoutEffect(() => {
     const toolbar = selectionToolbar.current;
@@ -2588,6 +2617,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const object = objectsById.current.get(request.id);
     if (object?.type === 'sticky' || object?.type === 'text') beginEditing(object);
   }, [props.richTextEditRequest, props.richTextScope, props.beginRichText, props.submitRichText, props.canEdit]);
+
+  useEffect(() => {
+    const request = connectorLabel?.request;
+    if (!request || request === connectorLabelRequest.current) return;
+    connectorLabelRequest.current = request;
+    const object = objectsById.current.get(request.id);
+    if (object && props.canEdit && sameConnectorStyleTarget(request, connectorLabel.target(request.id))) beginEditing(object);
+  }, [connectorLabel, props.canEdit]);
 
   useEffect(() => {
     if (!edit || !editor.current) return;
@@ -2895,6 +2932,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return;
     }
     const { canEdit, notePermissions, beginRichText, submitRichText, richTextScope, richTextFormats } = current.current;
+    if (notePermissions && object.type === 'connector') {
+      const label = notePermissions.connectorLabel;
+      const target = label?.target(object.id);
+      if (canEdit && !object.locked && label && target) updateEdit({
+        object, value: object.text ?? '', connectorLabel: { target, preserve: label.preserve },
+      });
+      return;
+    }
     const generation = notePermissions?.generation(object.id);
     const noteRichPermission = notePermissions?.richTextWritable?.(object.id)
       ?? (typeof generation === 'object' && notePermissions?.richTextWritable ? true : undefined);
@@ -3003,7 +3048,17 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   function stopEditing(save: boolean, { explicit = false } = {}) {
     const active = editing.current;
     if (!active) return;
-    const { object, value, rich } = active;
+    const { object, value, rich, connectorLabel: label } = active;
+    if (label) {
+      updateEdit(null);
+      requestDraw();
+      if (save && value !== (object.text ?? '')) {
+        const editor = current.current.notePermissions?.connectorLabel;
+        if (!current.current.canEdit || !sameConnectorStyleTarget(label.target, editor?.target(object.id))
+          || !editor?.commit(label.target, object.text ?? null, value || null)) label.preserve(value);
+      }
+      return;
+    }
     const sameScope = !rich || current.current.richTextScope === rich.session.scope;
     if (save && rich?.conflicted) {
       if (explicit) stopEditing(false);

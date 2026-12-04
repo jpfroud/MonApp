@@ -9,6 +9,7 @@ import { objectBodyFill } from './canvas-object-style';
 import type { BoardObject, CameraCommand, CanvasContextRequest } from './model';
 import SelectionColorSwatches from './SelectionColorSwatches';
 import VisitorConnectorPicker from './VisitorConnectorPicker';
+import VisitorConnectorStyleActions from './VisitorConnectorStyleActions';
 import VisitorNoteSize from './VisitorNoteSize';
 import VisitorNoteTextStyle from './VisitorNoteTextStyle';
 import VisitorNoteComments, { sameCommentTarget, type VisitorCommentDraft, type VisitorCommentTarget } from './VisitorNoteComments';
@@ -17,7 +18,7 @@ import { useVisitorLive, type VisitorLiveConnection } from './use-visitor-live';
 import { useVisitorNotes } from './use-visitor-notes';
 import { applyVisitorProjection, type VisitorProjectionDelta } from './visitor-projection';
 import { passphraseRequiredCode, VisitorRequestError, visitorRequest as request,
-  type UnchangedVisitorSnapshot, type VisitorBasicShapeType, type VisitorNoteHistoryAction, type VisitorNoteTextStyleChange,
+  type UnchangedVisitorSnapshot, type VisitorBasicShapeType, type VisitorConnectorStyleTarget, type VisitorNoteHistoryAction, type VisitorNoteTextStyleChange,
   type VisitorSnapshot, type VisitorSnapshotRead } from './visitor-board-api';
 import './visitor-board.css';
 
@@ -156,6 +157,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const [commentDraft, setCommentDraft] = useState<VisitorCommentDraft>();
   const [tool, setTool] = useState<'hand' | 'select' | 'sticky' | 'text' | 'connector' | VisitorBasicShapeType>('hand');
   const [connectorPickerEpoch, setConnectorPickerEpoch] = useState<symbol>();
+  const [connectorLabelRequest, setConnectorLabelRequest] = useState<VisitorConnectorStyleTarget>();
   const [minimap, setMinimap] = useState(false);
   const [cameraCommand, setCameraCommand] = useState<CameraCommand>();
   const readOrigin = useRef<HTMLElement | null>(null);
@@ -222,11 +224,12 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const connectionEpoch = connection?.epoch;
   const noteCommentsAvailable = snapshot?.contribution?.noteComments === true;
   const connectorEpoch = notes.writable && notes.connectorsWritable ? connectionEpoch : undefined;
-  const negotiatedEpoch = notes.freeTextAvailable || notes.basicShapesAvailable || notes.connectorsAvailable || noteCommentsAvailable
+  const negotiatedEpoch = notes.freeTextAvailable || notes.basicShapesAvailable || notes.connectorsAvailable
+    || notes.connectorStylesAvailable || noteCommentsAvailable
     ? connectionEpoch : undefined;
   const scopedContribution = Boolean(snapshot?.contribution?.history || snapshot?.contribution?.noteColor
     || snapshot?.contribution?.noteResize || snapshot?.contribution?.noteTextStyle || snapshot?.contribution?.noteRichText
-    || notes.freeTextAvailable || notes.basicShapesAvailable || notes.connectorsAvailable || noteCommentsAvailable);
+    || notes.freeTextAvailable || notes.basicShapesAvailable || notes.connectorsAvailable || notes.connectorStylesAvailable || noteCommentsAvailable);
   const richTextScope = snapshot?.contribution?.noteRichText || notes.freeTextAvailable ? connectedScope ?? snapshotRead?.scope : undefined;
   const hasBoard = snapshot !== null;
   const hasReadable = useMemo(() => Boolean(snapshot?.objects.some(isReadable)), [snapshot]);
@@ -345,6 +348,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     let advertisedBasicShapes = false;
     let advertisedShapeColors = false;
     let advertisedConnectors = false;
+    let advertisedConnectorStyles = false;
     let advertisedNoteComments = false;
 
     async function load() {
@@ -376,10 +380,12 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
         if (!('unchanged' in data)) {
           const currentEpoch = readyEpoch.current;
           const shapeColors = Boolean(data.contribution?.shapeColors && data.contribution.basicShapes);
+          const connectorStyles = Boolean(data.contribution?.connectorStyles && data.contribution.connectors);
           const removesNegotiatedCapability = advertisedFreeText && !data.contribution?.freeText
             || advertisedBasicShapes && !data.contribution?.basicShapes
             || advertisedShapeColors && !shapeColors
             || advertisedConnectors && !data.contribution?.connectors
+            || advertisedConnectorStyles && !connectorStyles
             || advertisedNoteComments && !data.contribution?.noteComments;
           if (removesNegotiatedCapability && (!currentEpoch || read.connectionEpoch !== currentEpoch)) {
             // Only a read from the current socket can remove an advertised editing capability.
@@ -391,6 +397,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
           advertisedBasicShapes = Boolean(data.contribution?.basicShapes);
           advertisedShapeColors = shapeColors;
           advertisedConnectors = Boolean(data.contribution?.connectors);
+          advertisedConnectorStyles = connectorStyles;
           advertisedNoteComments = data.contribution?.noteComments === true;
           if (before === null) {
             const view = data.startView;
@@ -589,6 +596,12 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
       onFocus={event => event.currentTarget.select()}/></label>
     <button type="button" className="text-button" onClick={() => setCommentDraft(undefined)}>Fermer le brouillon de commentaire</button>
   </div> : null;
+  const savedConnectorLabel = notes.connectorDraft !== null ? <div className="visitor-comment-draft">
+    <label>{notes.draft === null ? 'Texte non enregistré' : 'Libellé non enregistré'}
+      <textarea readOnly value={notes.connectorDraft} rows={3} onFocus={event => event.currentTarget.select()}/>
+    </label>
+    <button type="button" className="text-button" onClick={notes.clearConnectorDraft}>Fermer le brouillon de libellé</button>
+  </div> : null;
 
   if (snapshot && canvasModule) {
     const { default: Canvas } = canvasModule;
@@ -611,7 +624,16 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
       ? snapshot.contribution?.basicShapes?.objects.find(shape => shape.id === selectedIds[0]) : undefined;
     const selectedShape = shapePermission && notes.objects.find(object => object.id === shapePermission.id && object.type === shapePermission.type);
     const shapeTarget = selectedShape && notes.shapeColorTarget(selectedShape.id);
-    const selectionToolbar = selectedShape && shapePermission
+    const connectorStyleTarget = tool === 'select' && selectedIds.length === 1 && notes.writable
+      ? notes.connectorStyleTarget(selectedIds[0]) : undefined;
+    const selectedConnector = connectorStyleTarget && notes.objects.find(object => object.id === connectorStyleTarget.id);
+    const selectionToolbar = selectedConnector && connectorStyleTarget
+      ? <VisitorConnectorStyleActions key={JSON.stringify([connectorStyleTarget.id, connectorStyleTarget.scope,
+        connectorStyleTarget.generation, connectorStyleTarget.from, connectorStyleTarget.to])}
+        connector={selectedConnector} group={setSelectionActionsGroup} requestFocus={requestSelectionFocus}
+        editLabel={() => setConnectorLabelRequest({ ...connectorStyleTarget })}
+        change={(field, before, value) => notes.changeConnectorStyle(connectorStyleTarget, field, before, value)}/>
+      : selectedShape && shapePermission
       ? <VisitorShapeActions key={JSON.stringify([shapePermission.id, shapePermission.type, shapePermission.createdRevision])}
         shape={selectedShape} target={shapeTarget} disabled={!shapeTarget || !notes.writable} group={setSelectionActionsGroup}
         chooseColor={notes.chooseShapeColor} requestFocus={requestSelectionFocus}/>
@@ -640,6 +662,10 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
             richTextWritable: notes.richTextWritable, freeTextAvailable: notes.freeTextAvailable, freeTextWritable: notes.freeTextWritable,
             scope: connectedScope ?? snapshotRead?.scope, basicShapesEpoch: notes.basicShapesWritable ? connectionEpoch : undefined,
             connector: connectorEpoch ? { epoch: connectorEpoch, anchor: id => notes.connectorAnchors.get(id), commit: notes.connect } : undefined,
+            connectorLabel: {
+              request: connectorLabelRequest, target: notes.connectorStyleTarget, preserve: notes.preserveConnectorDraft,
+              commit: (target, before, value) => notes.changeConnectorStyle(target, 'text', before, value),
+            },
             commit: notes.send, preserveDraft: notes.preserveDraft, resize: geometryTarget ? { target: geometryTarget, commit: notes.resize } : undefined } : undefined}
           getStickySizeForDoubleClick={notes.stickyCreationSize}
           color="#8065e9" shape={canvasTool === 'rect' ? 'rectangle' : undefined}
@@ -733,13 +759,14 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
           draft={commentDraft && sameCommentTarget(commentTarget, commentDraft.target) ? commentDraft : undefined}
           changeDraft={setCommentDraft} retryUntil={commentRetryUntil} isAuthorized={commentAuthorized}
           unavailable={closeComments} close={closeComments} restoreFocus={focusCanvas}/>}
-        {(failure || notes.notice || notes.draft !== null || !commentTarget && savedComment) && <div className="visitor-error">
+        {(failure || notes.notice || notes.draft !== null || savedConnectorLabel || !commentTarget && savedComment) && <div className="visitor-error">
           {(failure || notes.notice) && <p role="alert">{failure || notes.notice}</p>}
           {notes.retryable && <button type="button" className="button button-secondary" disabled={!connection?.writable || notes.retryNeedsFreshProjection}
             onClick={notes.retry}>Réessayer l’enregistrement</button>}
           {notes.draft !== null && <><label>Texte non enregistré<textarea readOnly value={notes.draft}
             onFocus={event => event.currentTarget.select()}/></label>
           <button type="button" className="text-button" onClick={notes.clearDraft}>Fermer le brouillon</button></>}
+          {savedConnectorLabel}
           {!commentTarget && savedComment}
         </div>}
       </main>
@@ -761,6 +788,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
           : <><h1>Ouverture du tableau</h1><p role="status">Chargement de la visite…</p></>}
     {failure && <p id="visitor-landing-feedback" className="form-error" role="alert">{failure}</p>}
     {savedComment}
+    {savedConnectorLabel}
     <a href="/" className="text-button">Mes tableaux</a>
   </div></main>;
 }

@@ -1,5 +1,6 @@
 import type { BoardObject } from './model';
-import type { VisitorSnapshot, VisitorBasicShapeType, VisitorShapeColor } from './visitor-board-api';
+import { visitorConnectorFields, type VisitorSnapshot, type VisitorBasicShapeType, type VisitorShapeColor,
+  type VisitorConnectorField } from './visitor-board-api';
 
 type History<Value> = { undo: Value; redo: Value };
 
@@ -13,6 +14,7 @@ export interface VisitorProjectionDelta {
   basicShapesHistory?: History<VisitorBasicShapeType | null>;
   shapeColorsHistory?: History<VisitorShapeColor | null>;
   connectorsHistory?: History<boolean>;
+  connectorStylesHistory?: History<VisitorConnectorField | null>;
   ack: string;
 }
 
@@ -34,7 +36,8 @@ function pair(value: unknown, valid: (entry: unknown) => boolean) {
 
 export function visitorProjectionDelta(input: unknown): input is VisitorProjectionDelta {
   if (!record(input)) return false;
-  const { fromRevision, revision: to, version, objects, history, freeTextHistory, basicShapesHistory, shapeColorsHistory, connectorsHistory, ack } = input;
+  const { fromRevision, revision: to, version, objects, history, freeTextHistory, basicShapesHistory, shapeColorsHistory,
+    connectorsHistory, connectorStylesHistory, ack } = input;
   return revision(fromRevision) && revision(to) && to > fromRevision && to - fromRevision <= 128
     && projectionToken(version) && projectionToken(ack) && Array.isArray(objects) && objects.length > 0 && objects.length <= 128
     && objects.every(object => record(object) && typeof object.id === 'string' && ['sticky', 'text', 'rect', 'ellipse'].includes(String(object.type))
@@ -43,7 +46,9 @@ export function visitorProjectionDelta(input: unknown): input is VisitorProjecti
     && (freeTextHistory === undefined || pair(freeTextHistory, value => typeof value === 'boolean'))
     && (basicShapesHistory === undefined || pair(basicShapesHistory, value => value === null || value === 'rect' || value === 'ellipse'))
     && (shapeColorsHistory === undefined || pair(shapeColorsHistory, value => value === null || value === 'fill' || value === 'stroke'))
-    && (connectorsHistory === undefined || pair(connectorsHistory, value => typeof value === 'boolean'));
+    && (connectorsHistory === undefined || pair(connectorsHistory, value => typeof value === 'boolean'))
+    && (connectorStylesHistory === undefined || pair(connectorStylesHistory,
+      value => value === null || visitorConnectorFields.some(field => field === value)));
 }
 
 export function applyVisitorProjection(snapshot: VisitorSnapshot, delta: VisitorProjectionDelta): VisitorSnapshot | undefined {
@@ -52,7 +57,8 @@ export function applyVisitorProjection(snapshot: VisitorSnapshot, delta: Visitor
     || Boolean(contribution.freeText) !== Boolean(delta.freeTextHistory)
     || Boolean(contribution.basicShapes) !== Boolean(delta.basicShapesHistory)
     || Boolean(contribution.shapeColors) !== Boolean(delta.shapeColorsHistory)
-    || Boolean(contribution.connectors) !== Boolean(delta.connectorsHistory)) return;
+    || Boolean(contribution.connectors) !== Boolean(delta.connectorsHistory)
+    || Boolean(contribution.connectorStyles) !== Boolean(delta.connectorStylesHistory)) return;
   const replacements = new Map(delta.objects.map(object => [object.id, object]));
   if (replacements.size !== delta.objects.length) return;
   let valid = true;
@@ -64,13 +70,14 @@ export function applyVisitorProjection(snapshot: VisitorSnapshot, delta: Visitor
     return replacement;
   });
   if (!valid || replacements.size) return;
-  const { freeText, basicShapes, shapeColors, connectors } = contribution;
+  const { freeText, basicShapes, shapeColors, connectors, connectorStyles } = contribution;
   return { ...snapshot, version: delta.version, revision: delta.revision, objects,
     contribution: { ...contribution, history: delta.history,
       ...(freeText && delta.freeTextHistory && { freeText: { ...freeText, history: delta.freeTextHistory } }),
       ...(basicShapes && delta.basicShapesHistory && { basicShapes: { ...basicShapes, history: delta.basicShapesHistory } }),
       ...(shapeColors && delta.shapeColorsHistory && { shapeColors: { history: delta.shapeColorsHistory } }),
       ...(connectors && delta.connectorsHistory && { connectors: { history: delta.connectorsHistory } }),
+      ...(connectorStyles && delta.connectorStylesHistory && { connectorStyles: { ...connectorStyles, history: delta.connectorStylesHistory } }),
     },
   };
 }

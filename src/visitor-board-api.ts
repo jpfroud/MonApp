@@ -30,6 +30,17 @@ export type VisitorBasicShapeType = 'rect' | 'ellipse';
 export type VisitorShapeColor = 'fill' | 'stroke';
 export type VisitorObjectType = 'text' | VisitorBasicShapeType | 'connector';
 export interface VisitorConnectorAnchor { objectId: string; createdRevision: number }
+export const visitorConnectorFields = ['text', 'lineRoute', 'linePattern', 'lineStartArrow', 'lineEndArrow', 'stroke', 'strokeWidth'] as const;
+export type VisitorConnectorField = typeof visitorConnectorFields[number];
+export type VisitorConnectorFieldValue = string | number | null;
+export interface VisitorConnectorStyleTarget {
+  id: string;
+  scope: string;
+  epoch: symbol;
+  generation: number;
+  from: VisitorConnectorAnchor;
+  to: VisitorConnectorAnchor;
+}
 export type VisitorNoteTextStyleChange = {
   [Field in keyof BoardNoteTextStyle]-?: { field: Field; before: NonNullable<BoardNoteTextStyle[Field]> | null;
     after: NonNullable<BoardNoteTextStyle[Field]> | (Field extends 'fontSize' ? null : never) };
@@ -66,6 +77,10 @@ export interface VisitorSnapshot {
     };
     shapeColors?: { history: Record<VisitorNoteHistoryAction, VisitorShapeColor | null> };
     connectors?: { history: Record<VisitorNoteHistoryAction, boolean> };
+    connectorStyles?: {
+      objects: { id: string; createdRevision: number }[];
+      history: Record<VisitorNoteHistoryAction, VisitorConnectorField | null>;
+    };
   };
 }
 
@@ -95,7 +110,7 @@ export async function visitorRequest<T>(path: string, method = 'GET', body?: obj
       ...(projectionChannel && { 'X-MonApp-Visit-Projection-Channel': projectionChannel }),
       ...(negotiateEditing && {
         'X-MonApp-Visitor-Free-Text': '1', 'X-MonApp-Visitor-Basic-Shapes': '1', 'X-MonApp-Visitor-Shape-Colors': '1',
-        'X-MonApp-Visitor-Connectors': '1',
+        'X-MonApp-Visitor-Connectors': '1', 'X-MonApp-Visitor-Connector-Styles': '1',
       }),
     },
     ...(body && { body: JSON.stringify(body) }),

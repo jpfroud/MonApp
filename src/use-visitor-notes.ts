@@ -7,7 +7,8 @@ import { applyOperation, type BoardNoteTextStylePatch, type BoardObject, type Bo
 import { boardColorSwatches } from './SelectionColorSwatches';
 import { visitorConnectorObject } from './visitor-connector';
 import { VisitorRequestError, visitorRequest, type VisitorNoteHistoryAction, type VisitorNoteTextStyleChange,
-  type VisitorBasicShapeType, type VisitorConnectorAnchor, type VisitorObjectType, type VisitorShapeColor, type VisitorSnapshot,
+  type VisitorBasicShapeType, type VisitorConnectorAnchor, type VisitorConnectorField, type VisitorConnectorFieldValue,
+  type VisitorConnectorStyleTarget, type VisitorObjectType, type VisitorShapeColor, type VisitorSnapshot,
   type VisitorSnapshotRead } from './visitor-board-api';
 import type { VisitorLiveConnection } from './use-visitor-live';
 
@@ -23,8 +24,8 @@ type ConfirmedStickySize = { boardId: string; scope: string; size: Pick<BoardObj
 type VisitorCreation = Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h'> &
   (({ text: string } & ({ type: 'sticky'; color?: string } | { type: 'text' }))
     | { type: VisitorBasicShapeType; stroke: string; fill: string; shape?: BoardObject['shape'] });
-type VisitorCommandTarget = { objectType?: VisitorObjectType; shapeColor?: VisitorShapeColor };
-type NegotiatedCapability = 'freeText' | 'basicShapes' | 'shapeColors' | 'connectors';
+type VisitorCommandTarget = { objectType?: VisitorObjectType; shapeColor?: VisitorShapeColor; connectorField?: VisitorConnectorField };
+type NegotiatedCapability = 'freeText' | 'basicShapes' | 'shapeColors' | 'connectors' | 'connectorStyles';
 type NoteCommand = { id: string; kind: 'create'; object: VisitorCreation }
   | ({ id: string; kind: 'update'; objectId: string; expectedCreatedRevision: number; expected: NoteExpected; patch: NotePatch } & VisitorCommandTarget);
 type RichTextCommand = { id: string; kind: 'rich-text'; objectId: string; expectedCreatedRevision: number;
@@ -56,14 +57,34 @@ type PendingRichText = PendingOperation & {
 };
 type ConnectCommand = { id: string; kind: 'connect'; connectorId: string; from: VisitorConnectorAnchor; to: VisitorConnectorAnchor };
 type PendingConnector = PendingOperation & { kind: 'connector'; objectType: 'connector'; objectId: string; command: ConnectCommand };
-type Pending = PendingNote | PendingHistory | PendingRichText | PendingConnector;
+type ConnectorStyleCommand = {
+  id: string;
+  kind: 'update';
+  objectType: 'connector';
+  objectId: string;
+  expectedCreatedRevision: number;
+  from: VisitorConnectorAnchor;
+  to: VisitorConnectorAnchor;
+  connectorField: VisitorConnectorField;
+  expected: Partial<Record<VisitorConnectorField, VisitorConnectorFieldValue>>;
+  patch: Partial<Record<VisitorConnectorField, VisitorConnectorFieldValue>>;
+};
+type PendingConnectorStyle = PendingOperation & {
+  kind: 'connector-style';
+  objectType: 'connector';
+  objectId: string;
+  connectorField: VisitorConnectorField;
+  command: ConnectorStyleCommand;
+};
+type Pending = PendingNote | PendingHistory | PendingRichText | PendingConnector | PendingConnectorStyle;
 type ConnectorPermission = { id: string; createdRevision: number; connectorAnchor?: true };
 
 const emptyObjects: BoardObject[] = [];
 
 function hasCapability(snapshot: VisitorSnapshot | null, capability: NegotiatedCapability) {
   const contribution = snapshot?.contribution;
-  return Boolean(contribution?.[capability] && (capability !== 'shapeColors' || contribution.basicShapes));
+  return Boolean(contribution?.[capability] && (capability !== 'shapeColors' || contribution.basicShapes)
+    && (capability !== 'connectorStyles' || contribution.connectors));
 }
 
 function freshCapability(snapshot: VisitorSnapshot | null, connection: VisitorLiveConnection | null,
@@ -77,12 +98,15 @@ function objectCapability(objectType: VisitorObjectType) {
   return objectType === 'text' ? 'freeText' : 'basicShapes';
 }
 
-function commandCapability({ objectType, shapeColor }: VisitorCommandTarget): NegotiatedCapability | undefined {
+function commandCapability({ objectType, shapeColor, connectorField }: VisitorCommandTarget): NegotiatedCapability | undefined {
+  if (connectorField) return 'connectorStyles';
   return shapeColor ? 'shapeColors' : objectType && objectCapability(objectType);
 }
 
 function historyTarget(snapshot: VisitorSnapshot | null, kind: VisitorNoteHistoryAction): VisitorCommandTarget {
   const contribution = snapshot?.contribution;
+  const connectorField = contribution?.connectorStyles?.history[kind];
+  if (connectorField) return { objectType: 'connector', connectorField };
   return {
     objectType: contribution?.connectors?.history[kind] ? 'connector'
       : contribution?.basicShapes?.history[kind] ?? (contribution?.freeText?.history[kind] ? 'text' : undefined),
@@ -111,6 +135,15 @@ function validConnector(anchors: ReadonlyMap<string, VisitorConnectorAnchor>, fr
     && anchors.get(to.objectId)?.createdRevision === to.createdRevision;
 }
 
+function validConnectorStyle(snapshot: VisitorSnapshot | null, anchors: ReadonlyMap<string, VisitorConnectorAnchor>,
+  { objectId, expectedCreatedRevision, from, to }: Pick<ConnectorStyleCommand, 'objectId' | 'expectedCreatedRevision' | 'from' | 'to'>,
+  object = snapshot?.objects.find(item => item.id === objectId)) {
+  return object?.type === 'connector' && object.fromId === from.objectId && object.toId === to.objectId
+    && snapshot?.contribution?.connectorStyles?.objects.some(permission =>
+      permission.id === objectId && permission.createdRevision === expectedCreatedRevision)
+    && validConnector(anchors, from, to);
+}
+
 function projections(snapshot: VisitorSnapshot | null, entries: Pending[], resolved: WeakMap<LocalCreation, number>,
   anchors: ReadonlyMap<string, VisitorConnectorAnchor>) {
   let objects = snapshot?.objects ?? emptyObjects;
@@ -123,6 +156,17 @@ function projections(snapshot: VisitorSnapshot | null, entries: Pending[], resol
   for (const entry of entries) {
     if (entry.uncertain) break;
     const capability = commandCapability(entry);
+    if (entry.kind === 'connector-style') {
+      const { command, connectorField: field } = entry;
+      const current = objects.find(object => object.id === entry.objectId);
+      if (!current || !hasCapability(snapshot, 'connectorStyles') || !validConnectorStyle(snapshot, anchors, command, current)
+        || (current[field] ?? null) !== command.expected[field]) continue;
+      const value = command.patch[field];
+      const updated = { ...current, [field]: value };
+      if (value === null) delete updated[field];
+      objects = objects.map(object => object === current ? updated : object);
+      continue;
+    }
     if (entry.kind === 'connector' && hasCapability(snapshot, 'connectors')) {
       const { from, to } = entry.command;
       if (objects.some(object => object.id === entry.objectId) || !entry.receipt && !validConnector(anchors, from, to)) continue;
@@ -161,6 +205,16 @@ function latestPendingText(entries: Pending[]) {
   return undefined;
 }
 
+function latestPendingConnectorLabel(entries: Pending[]) {
+  for (let index = entries.length - 1; index >= 0; index--) {
+    const pending = entries[index];
+    if (pending.kind === 'connector-style' && !pending.receipt && pending.connectorField === 'text') {
+      const text = pending.command.patch.text;
+      return typeof text === 'string' ? text : '';
+    }
+  }
+}
+
 function noticeFor(error: VisitorRequestError, objectType?: VisitorObjectType) {
   if (error.code === 'visitor_private_workshop') return 'La contribution reprend à la fin de l’atelier privé.';
   if (objectType === 'text') {
@@ -190,7 +244,9 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
   const [retryable, setRetryable] = useState(false);
   const [notice, setNotice] = useState('');
   const [draft, setDraft] = useState<string | null>(null);
+  const [connectorDraft, setConnectorDraft] = useState<string | null>(null);
   const connectorsAvailable = hasCapability(snapshot, 'connectors');
+  const connectorStylesAvailable = hasCapability(snapshot, 'connectorStyles');
   const connectorPermissions = connectorsAvailable && snapshot?.contribution?.writable ? snapshot.contribution : undefined;
   const anchorNotes = connectorPermissions?.notes;
   const anchorShapes = connectorPermissions?.basicShapes?.objects;
@@ -210,6 +266,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
   const shapeColorsAvailable = hasCapability(snapshot, 'shapeColors');
   const shapeColorsWritable = freshCapability(snapshot, connection, snapshotRead, 'shapeColors');
   const connectorsWritable = writable && freshCapability(snapshot, connection, snapshotRead, 'connectors');
+  const connectorStylesWritable = writable && freshCapability(snapshot, connection, snapshotRead, 'connectorStyles');
 
   function publish() { setEntries([...runtime.current.entries]); }
 
@@ -272,7 +329,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
 
   function canWriteObject(objectType: VisitorObjectType) { return canWriteCapability(objectCapability(objectType)); }
 
-  function enqueue(pending: PendingNote | PendingRichText | PendingConnector) {
+  function enqueue(pending: Exclude<Pending, PendingHistory>) {
     runtime.current.entries.push(pending);
     setNotice('');
     publish();
@@ -289,6 +346,36 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     enqueue({ kind: 'connector', scope, objectType: 'connector', objectId: connectorId,
       command: { id: crypto.randomUUID(), kind: 'connect', connectorId, from, to } });
     return connectorId;
+  }
+
+  function connectorStyleTarget(id: string): VisitorConnectorStyleTarget | undefined {
+    if (!connectorStylesWritable || !connection) return;
+    const object = snapshot?.objects.find(item => item.id === id);
+    const permission = snapshot?.contribution?.connectorStyles?.objects.find(item => item.id === id);
+    if (object?.type !== 'connector' || !object.fromId || !object.toId || !permission || !Number.isSafeInteger(permission.createdRevision)) return;
+    const from = connectorAnchors.get(object.fromId);
+    const to = connectorAnchors.get(object.toId);
+    if (from && to && from.objectId !== to.objectId) {
+      return { id, scope: connection.scope, epoch: connection.epoch, generation: permission.createdRevision, from, to };
+    }
+  }
+
+  function changeConnectorStyle(target: VisitorConnectorStyleTarget, field: VisitorConnectorField,
+    before: VisitorConnectorFieldValue, value: VisitorConnectorFieldValue) {
+    const state = runtime.current;
+    if (writeScope() !== target.scope || target.epoch !== state.connection?.epoch || !canWriteCapability('connectorStyles')) return false;
+    const observed = { objectId: target.id, expectedCreatedRevision: target.generation, from: target.from, to: target.to };
+    if (!validConnectorStyle(state.snapshot, state.connectorAnchors, observed)) return false;
+    const current = projections(state.snapshot, state.entries, resolvedCreations.current, state.connectorAnchors)
+      .find(object => object.id === target.id);
+    if (!current || (current[field] ?? null) !== before) return false;
+    if (before === value) return true;
+    if (field === 'text' && value !== null
+      && (typeof value !== 'string' || value.length > 8192 || /[\uD800-\uDFFF]/u.test(value))) return false;
+    const command: ConnectorStyleCommand = { id: crypto.randomUUID(), kind: 'update', objectType: 'connector', ...observed,
+      connectorField: field, expected: { [field]: before }, patch: { [field]: value } };
+    return enqueue({ kind: 'connector-style', objectType: 'connector', objectId: target.id, scope: target.scope,
+      connectorField: field, command });
   }
 
   function beginRichText(id: string): NonNullable<CanvasProps['submitRichText']> {
@@ -492,14 +579,20 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     }
     const shapeValueConflict = (entry.objectType === 'rect' || entry.objectType === 'ellipse')
       && error.status === 409 && error.code === 'visitor_note_changed';
+    const connectorValueConflict = entry.kind === 'connector-style' && error.status === 409 && error.code === 'visitor_note_changed';
     const rejected = state.entries.filter(item => item.kind !== 'history' && item.objectId === entry.objectId && !item.receipt
-      && (!shapeValueConflict || (item.objectType === entry.objectType && item.shapeColor === entry.shapeColor)));
+      && (!shapeValueConflict || (item.objectType === entry.objectType && item.shapeColor === entry.shapeColor))
+      && (!connectorValueConflict || item.connectorField === entry.connectorField));
     const text = latestPendingText(rejected.filter(item => item.kind === 'note'));
     if (text !== undefined) setDraft(text);
+    const label = latestPendingConnectorLabel(rejected);
+    if (label !== undefined) setConnectorDraft(label);
     state.entries = state.entries.filter(item => !rejected.includes(item));
     const conflict = error.status === 404 || (error.status === 409 && error.code !== 'visitor_private_workshop');
     for (const item of rejected) if (item.kind === 'rich-text') item.complete(conflict ? 'conflict' : false);
-    setNotice(noticeFor(error, entry.objectType));
+    setNotice(entry.kind === 'connector-style' && error.code !== 'visitor_private_workshop'
+      ? 'Le réglage du connecteur n’a pas été enregistré. Sélectionnez sa version actuelle pour reprendre.'
+      : noticeFor(error, entry.objectType));
     publish();
     refresh();
   }
@@ -524,6 +617,11 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     }
     if (capability && !canWriteCapability(capability)) return;
     if (entry.kind === 'connector' && !validConnector(state.connectorAnchors, entry.command.from, entry.command.to)) {
+      rejects(entry, new VisitorRequestError(409));
+      void drain();
+      return;
+    }
+    if (entry.kind === 'connector-style' && !validConnectorStyle(live, state.connectorAnchors, entry.command)) {
       rejects(entry, new VisitorRequestError(409));
       void drain();
       return;
@@ -613,10 +711,13 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
   function discardUnavailableWrites() {
     const state = runtime.current;
     const endpointsCurrent = freshCapability(state.snapshot, state.connection, state.snapshotRead, 'connectors');
+    const connectorStylesCurrent = freshCapability(state.snapshot, state.connection, state.snapshotRead, 'connectorStyles');
     function unavailable(entry: Pending) {
       const capability = commandCapability(entry);
       return capability && !entry.receipt && (!hasCapability(state.snapshot, capability)
-        || entry.kind === 'connector' && endpointsCurrent && !validConnector(state.connectorAnchors, entry.command.from, entry.command.to));
+        || entry.kind === 'connector' && endpointsCurrent && !validConnector(state.connectorAnchors, entry.command.from, entry.command.to)
+        || entry.kind === 'connector-style' && connectorStylesCurrent
+          && !validConnectorStyle(state.snapshot, state.connectorAnchors, entry.command));
     }
     const discarded = state.entries.filter(unavailable);
     if (!discarded.length) return;
@@ -632,8 +733,12 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     state.entries = state.entries.filter(entry => !unavailable(entry));
     const text = latestPendingText(discarded.filter(entry => entry.kind === 'note'));
     if (text !== undefined) setDraft(text);
+    const label = latestPendingConnectorLabel(discarded);
+    if (label !== undefined) setConnectorDraft(label);
     for (const entry of discarded) if (entry.kind === 'rich-text') entry.complete('conflict');
-    setNotice(discarded.some(entry => entry.objectType === 'connector')
+    setNotice(discarded.some(entry => entry.connectorField)
+      ? 'Les réglages du connecteur ne sont plus disponibles.'
+      : discarded.some(entry => entry.objectType === 'connector')
       ? 'Les extrémités ont changé ou la création de connecteurs est indisponible.'
       : discarded.some(entry => entry.objectType === 'text')
       ? 'La contribution au texte libre est indisponible.'
@@ -648,6 +753,8 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     state.controller = new AbortController();
     return () => {
       state.controller.abort();
+      const label = latestPendingConnectorLabel(state.entries);
+      if (label !== undefined) setConnectorDraft(current => current ?? label);
       for (const entry of state.entries) if (entry.kind === 'rich-text') entry.complete(false);
       state.entries = [];
       state.scope = undefined;
@@ -673,6 +780,8 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     if (!linkId || scopeReplaced || snapshot?.contribution?.noteResize !== true) state.confirmedSize = undefined;
     if (!linkId || scopeReplaced) {
       const text = scopeReplaced ? latestPendingText(state.entries) : undefined;
+      const label = latestPendingConnectorLabel(state.entries);
+      if (label !== undefined) setConnectorDraft(current => current ?? label);
       for (const entry of state.entries) if (entry.kind === 'rich-text') entry.complete(false);
       state.entries = [];
       state.blocked = false;
@@ -717,12 +826,15 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     if (capability === 'shapeColors') return shapeColorsWritable;
     if (capability === 'basicShapes') return basicShapesWritable;
     if (capability === 'connectors') return connectorsWritable;
+    if (capability === 'connectorStyles') return connectorStylesWritable;
     return capability !== 'freeText' || freeTextWritable;
   }
   const retryNeedsFreshProjection = !targetReady(entries.find(entry => !entry.receipt));
   return { objects, writable: writable && !retryable && !changingHistory, send, canMove, canEditText, generation, retry, retryable, notice, draft,
     freeTextAvailable, freeTextWritable, basicShapesAvailable, basicShapesWritable, shapeColorsAvailable, retryNeedsFreshProjection, richTextWritable, beginRichText,
     connectorsAvailable, connectorsWritable, connectorAnchors, connect,
+    connectorStylesAvailable, connectorStyleTarget, changeConnectorStyle, connectorDraft,
+    preserveConnectorDraft: setConnectorDraft, clearConnectorDraft: () => setConnectorDraft(null),
     history, historyAction, canUndo: canUseHistory && Boolean(history?.undo) && targetReady(historyTarget(snapshot, 'undo')),
     canRedo: canUseHistory && Boolean(history?.redo) && targetReady(historyTarget(snapshot, 'redo')),
     noteStyleTarget, chooseColor, changeTextStyle,
