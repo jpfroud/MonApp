@@ -5,8 +5,10 @@ import { objectBodyFill } from './canvas-object-style';
 import { applyOperation, type BoardNoteTextStylePatch, type BoardObject, type BoardOperation, type CanvasProps,
   type CanvasRichTextResult } from './model';
 import { boardColorSwatches } from './SelectionColorSwatches';
+import { visitorConnectorObject } from './visitor-connector';
 import { VisitorRequestError, visitorRequest, type VisitorNoteHistoryAction, type VisitorNoteTextStyleChange,
-  type VisitorBasicShapeType, type VisitorObjectType, type VisitorShapeColor, type VisitorSnapshot, type VisitorSnapshotRead } from './visitor-board-api';
+  type VisitorBasicShapeType, type VisitorConnectorAnchor, type VisitorObjectType, type VisitorShapeColor, type VisitorSnapshot,
+  type VisitorSnapshotRead } from './visitor-board-api';
 import type { VisitorLiveConnection } from './use-visitor-live';
 
 type NoteFields = { text: string } | { x: number; y: number };
@@ -22,7 +24,7 @@ type VisitorCreation = Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h'> &
   (({ text: string } & ({ type: 'sticky'; color?: string } | { type: 'text' }))
     | { type: VisitorBasicShapeType; stroke: string; fill: string; shape?: BoardObject['shape'] });
 type VisitorCommandTarget = { objectType?: VisitorObjectType; shapeColor?: VisitorShapeColor };
-type NegotiatedCapability = 'freeText' | 'basicShapes' | 'shapeColors';
+type NegotiatedCapability = 'freeText' | 'basicShapes' | 'shapeColors' | 'connectors';
 type NoteCommand = { id: string; kind: 'create'; object: VisitorCreation }
   | ({ id: string; kind: 'update'; objectId: string; expectedCreatedRevision: number; expected: NoteExpected; patch: NotePatch } & VisitorCommandTarget);
 type RichTextCommand = { id: string; kind: 'rich-text'; objectId: string; expectedCreatedRevision: number;
@@ -52,7 +54,10 @@ type PendingRichText = PendingOperation & {
   command?: RichTextCommand;
   complete: (result: CanvasRichTextResult) => void;
 };
-type Pending = PendingNote | PendingHistory | PendingRichText;
+type ConnectCommand = { id: string; kind: 'connect'; connectorId: string; from: VisitorConnectorAnchor; to: VisitorConnectorAnchor };
+type PendingConnector = PendingOperation & { kind: 'connector'; objectType: 'connector'; objectId: string; command: ConnectCommand };
+type Pending = PendingNote | PendingHistory | PendingRichText | PendingConnector;
+type ConnectorPermission = { id: string; createdRevision: number; connectorAnchor?: true };
 
 const emptyObjects: BoardObject[] = [];
 
@@ -68,6 +73,7 @@ function freshCapability(snapshot: VisitorSnapshot | null, connection: VisitorLi
 }
 
 function objectCapability(objectType: VisitorObjectType) {
+  if (objectType === 'connector') return 'connectors';
   return objectType === 'text' ? 'freeText' : 'basicShapes';
 }
 
@@ -78,7 +84,8 @@ function commandCapability({ objectType, shapeColor }: VisitorCommandTarget): Ne
 function historyTarget(snapshot: VisitorSnapshot | null, kind: VisitorNoteHistoryAction): VisitorCommandTarget {
   const contribution = snapshot?.contribution;
   return {
-    objectType: contribution?.basicShapes?.history[kind] ?? (contribution?.freeText?.history[kind] ? 'text' : undefined),
+    objectType: contribution?.connectors?.history[kind] ? 'connector'
+      : contribution?.basicShapes?.history[kind] ?? (contribution?.freeText?.history[kind] ? 'text' : undefined),
     shapeColor: contribution?.shapeColors?.history[kind] ?? undefined,
   };
 }
@@ -87,7 +94,25 @@ function noteGeometry({ x, y, w, h }: CanvasNoteGeometry): CanvasNoteGeometry {
   return { x, y, w, h };
 }
 
-function projections(snapshot: VisitorSnapshot | null, entries: Pending[], resolved: WeakMap<LocalCreation, number>) {
+function connectorTargets(notes: readonly ConnectorPermission[] = [], shapes: readonly ConnectorPermission[] = []) {
+  const anchors = new Map<string, VisitorConnectorAnchor>();
+  for (const permissions of [notes, shapes]) {
+    for (const permission of permissions) {
+      if (permission.connectorAnchor && Number.isSafeInteger(permission.createdRevision)) {
+        anchors.set(permission.id, { objectId: permission.id, createdRevision: permission.createdRevision });
+      }
+    }
+  }
+  return anchors;
+}
+
+function validConnector(anchors: ReadonlyMap<string, VisitorConnectorAnchor>, from: VisitorConnectorAnchor, to: VisitorConnectorAnchor) {
+  return from.objectId !== to.objectId && anchors.get(from.objectId)?.createdRevision === from.createdRevision
+    && anchors.get(to.objectId)?.createdRevision === to.createdRevision;
+}
+
+function projections(snapshot: VisitorSnapshot | null, entries: Pending[], resolved: WeakMap<LocalCreation, number>,
+  anchors: ReadonlyMap<string, VisitorConnectorAnchor>) {
   let objects = snapshot?.objects ?? emptyObjects;
   if (!entries.length) return objects;
   const permissions = new Map(snapshot?.contribution?.notes.map(note => [note.id, note.createdRevision]));
@@ -98,6 +123,15 @@ function projections(snapshot: VisitorSnapshot | null, entries: Pending[], resol
   for (const entry of entries) {
     if (entry.uncertain) break;
     const capability = commandCapability(entry);
+    if (entry.kind === 'connector' && hasCapability(snapshot, 'connectors')) {
+      const { from, to } = entry.command;
+      if (objects.some(object => object.id === entry.objectId) || !entry.receipt && !validConnector(anchors, from, to)) continue;
+      const source = objects.find(object => object.id === from.objectId);
+      const destination = objects.find(object => object.id === to.objectId);
+      if (source && destination) objects = applyOperation(objects, { id: entry.command.id, kind: 'create',
+        object: visitorConnectorObject(entry.objectId, source, destination, destination) });
+      continue;
+    }
     if (entry.kind !== 'note' || (capability && !hasCapability(snapshot, capability))) continue;
     const current = objects.find(object => object.id === entry.objectId);
     if (entry.creation) {
@@ -134,6 +168,10 @@ function noticeFor(error: VisitorRequestError, objectType?: VisitorObjectType) {
     if (error.status === 404 || error.status === 409) return 'La zone de texte a changé. Sélectionnez sa version actuelle pour reprendre.';
     return 'Cette modification de la zone de texte a été refusée.';
   }
+  if (objectType === 'connector') {
+    if (error.status === 404 || error.status === 409) return 'Les extrémités ont changé. Reliez de nouveau les objets.';
+    return 'Le connecteur n’a pas pu être enregistré.';
+  }
   if (objectType) {
     if (error.code === 'object_locked') return 'Cette forme est verrouillée.';
     if (error.status === 404 || error.status === 409) return 'La forme a changé. Sélectionnez sa version actuelle pour reprendre.';
@@ -152,11 +190,17 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
   const [retryable, setRetryable] = useState(false);
   const [notice, setNotice] = useState('');
   const [draft, setDraft] = useState<string | null>(null);
-  const runtime = useRef({ snapshot, connection, snapshotRead, entries: [] as Pending[], inFlight: undefined as Pending | undefined, blocked: false,
+  const connectorsAvailable = hasCapability(snapshot, 'connectors');
+  const connectorPermissions = connectorsAvailable && snapshot?.contribution?.writable ? snapshot.contribution : undefined;
+  const anchorNotes = connectorPermissions?.notes;
+  const anchorShapes = connectorPermissions?.basicShapes?.objects;
+  const connectorAnchors = useMemo(() => connectorTargets(anchorNotes, anchorShapes), [anchorNotes, anchorShapes]);
+  const runtime = useRef({ snapshot, connection, snapshotRead, connectorAnchors, entries: [] as Pending[],
+    inFlight: undefined as Pending | undefined, blocked: false,
     historyReadMinimum: 0, scope: undefined as string | undefined, controller: new AbortController(),
     confirmedSize: undefined as ConfirmedStickySize | undefined });
   const resolvedCreations = useRef(new WeakMap<LocalCreation, number>());
-  const objects = useMemo(() => projections(snapshot, entries, resolvedCreations.current), [entries, snapshot]);
+  const objects = useMemo(() => projections(snapshot, entries, resolvedCreations.current, connectorAnchors), [entries, snapshot, connectorAnchors]);
   const writable = Boolean(snapshot?.contribution?.writable && connection?.writable
     && (!snapshot.contribution.history || snapshotRead?.scope === connection.scope));
   const freeTextAvailable = Boolean(snapshot?.contribution?.freeText);
@@ -165,6 +209,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
   const basicShapesWritable = freshCapability(snapshot, connection, snapshotRead, 'basicShapes');
   const shapeColorsAvailable = hasCapability(snapshot, 'shapeColors');
   const shapeColorsWritable = freshCapability(snapshot, connection, snapshotRead, 'shapeColors');
+  const connectorsWritable = writable && freshCapability(snapshot, connection, snapshotRead, 'connectors');
 
   function publish() { setEntries([...runtime.current.entries]); }
 
@@ -227,12 +272,23 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
 
   function canWriteObject(objectType: VisitorObjectType) { return canWriteCapability(objectCapability(objectType)); }
 
-  function enqueue(pending: PendingNote | PendingRichText) {
+  function enqueue(pending: PendingNote | PendingRichText | PendingConnector) {
     runtime.current.entries.push(pending);
     setNotice('');
     publish();
     void drain();
     return true;
+  }
+
+  function connect(epoch: symbol, from: VisitorConnectorAnchor, to: VisitorConnectorAnchor) {
+    const scope = writeScope();
+    const state = runtime.current;
+    if (!scope || state.connection?.epoch !== epoch || !canWriteCapability('connectors')
+      || !validConnector(state.connectorAnchors, from, to)) return;
+    const connectorId = crypto.randomUUID();
+    enqueue({ kind: 'connector', scope, objectType: 'connector', objectId: connectorId,
+      command: { id: crypto.randomUUID(), kind: 'connect', connectorId, from, to } });
+    return connectorId;
   }
 
   function beginRichText(id: string): NonNullable<CanvasProps['submitRichText']> {
@@ -316,7 +372,8 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     const resolved = typeof target.generation === 'number' ? target.generation : resolvedCreations.current.get(target.generation);
     if (target.generation !== currentGeneration && (resolved === undefined || resolved !== currentGeneration)) return;
 
-    const current = projections(state.snapshot, state.entries, resolvedCreations.current).find(object => object.id === target.id);
+    const current = projections(state.snapshot, state.entries, resolvedCreations.current, state.connectorAnchors)
+      .find(object => object.id === target.id);
     if (current?.type === 'sticky' && !current.locked && !current.groupId) return current;
   }
 
@@ -364,7 +421,8 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       || !boardColorSwatches.some(swatch => swatch.value === color)) return false;
     const permitted = state.snapshot?.contribution?.basicShapes?.objects.find(item => item.id === target.id);
     if (permitted?.type !== target.objectType || permitted.createdRevision !== target.generation) return false;
-    const current = projections(state.snapshot, state.entries, resolvedCreations.current).find(object => object.id === target.id);
+    const current = projections(state.snapshot, state.entries, resolvedCreations.current, state.connectorAnchors)
+      .find(object => object.id === target.id);
     if (current?.type !== target.objectType || (current[field] ?? null) !== before) return false;
     if (before === color) return true;
     const expected = field === 'fill' ? { fill: before } : { stroke: before };
@@ -465,6 +523,11 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       return;
     }
     if (capability && !canWriteCapability(capability)) return;
+    if (entry.kind === 'connector' && !validConnector(state.connectorAnchors, entry.command.from, entry.command.to)) {
+      rejects(entry, new VisitorRequestError(409));
+      void drain();
+      return;
+    }
     if (entry.kind === 'note' && !entry.command && entry.original) {
       const observedGeneration = entry.original.generation;
       const generation = typeof observedGeneration === 'number' ? observedGeneration : resolvedCreations.current.get(observedGeneration);
@@ -549,9 +612,11 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
 
   function discardUnavailableWrites() {
     const state = runtime.current;
+    const endpointsCurrent = freshCapability(state.snapshot, state.connection, state.snapshotRead, 'connectors');
     function unavailable(entry: Pending) {
       const capability = commandCapability(entry);
-      return capability && !entry.receipt && !hasCapability(state.snapshot, capability);
+      return capability && !entry.receipt && (!hasCapability(state.snapshot, capability)
+        || entry.kind === 'connector' && endpointsCurrent && !validConnector(state.connectorAnchors, entry.command.from, entry.command.to));
     }
     const discarded = state.entries.filter(unavailable);
     if (!discarded.length) return;
@@ -568,7 +633,9 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     const text = latestPendingText(discarded.filter(entry => entry.kind === 'note'));
     if (text !== undefined) setDraft(text);
     for (const entry of discarded) if (entry.kind === 'rich-text') entry.complete('conflict');
-    setNotice(discarded.some(entry => entry.objectType === 'text')
+    setNotice(discarded.some(entry => entry.objectType === 'connector')
+      ? 'Les extrémités ont changé ou la création de connecteurs est indisponible.'
+      : discarded.some(entry => entry.objectType === 'text')
       ? 'La contribution au texte libre est indisponible.'
       : discarded.every(entry => entry.shapeColor) && hasCapability(state.snapshot, 'basicShapes')
         ? 'La modification des couleurs est indisponible.' : 'La contribution aux formes est indisponible.');
@@ -596,6 +663,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     state.snapshot = snapshot;
     state.connection = connection;
     state.snapshotRead = snapshotRead;
+    state.connectorAnchors = connectorAnchors;
     const scopeReplaced = Boolean(connection && state.scope && state.scope !== connection.scope);
     if (scopeReplaced) {
       state.controller.abort();
@@ -616,11 +684,12 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     }
     if (connection) state.scope = connection.scope;
     const length = state.entries.length;
-    if (!snapshot?.contribution?.freeText || !snapshot?.contribution?.basicShapes || !snapshot.contribution.shapeColors) discardUnavailableWrites();
+    if (!snapshot?.contribution?.freeText || !snapshot?.contribution?.basicShapes || !snapshot.contribution.shapeColors
+      || state.entries.some(entry => entry.objectType === 'connector')) discardUnavailableWrites();
     reconcile();
     if (length !== state.entries.length || !state.entries.length && entries.length) publish();
     void drain();
-  }, [connection, linkId, snapshot, snapshotRead]);
+  }, [connection, connectorAnchors, linkId, snapshot, snapshotRead]);
 
   function retry() {
     const entry = runtime.current.entries.find(item => !item.receipt);
@@ -647,11 +716,13 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     const capability = commandCapability(target);
     if (capability === 'shapeColors') return shapeColorsWritable;
     if (capability === 'basicShapes') return basicShapesWritable;
+    if (capability === 'connectors') return connectorsWritable;
     return capability !== 'freeText' || freeTextWritable;
   }
   const retryNeedsFreshProjection = !targetReady(entries.find(entry => !entry.receipt));
   return { objects, writable: writable && !retryable && !changingHistory, send, canMove, canEditText, generation, retry, retryable, notice, draft,
     freeTextAvailable, freeTextWritable, basicShapesAvailable, basicShapesWritable, shapeColorsAvailable, retryNeedsFreshProjection, richTextWritable, beginRichText,
+    connectorsAvailable, connectorsWritable, connectorAnchors, connect,
     history, historyAction, canUndo: canUseHistory && Boolean(history?.undo) && targetReady(historyTarget(snapshot, 'undo')),
     canRedo: canUseHistory && Boolean(history?.redo) && targetReady(historyTarget(snapshot, 'redo')),
     noteStyleTarget, chooseColor, changeTextStyle,

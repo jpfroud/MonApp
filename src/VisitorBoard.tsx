@@ -1,4 +1,4 @@
-import { MessageSquare, Redo2, Undo2 } from 'lucide-react';
+import { Keyboard, MessageSquare, Redo2, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type ComponentProps, type KeyboardEvent, type Ref } from 'react';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
@@ -8,6 +8,7 @@ import { defaultBrushPresets } from './brush-settings';
 import { objectBodyFill } from './canvas-object-style';
 import type { BoardObject, CameraCommand, CanvasContextRequest } from './model';
 import SelectionColorSwatches from './SelectionColorSwatches';
+import VisitorConnectorPicker from './VisitorConnectorPicker';
 import VisitorNoteSize from './VisitorNoteSize';
 import VisitorNoteTextStyle from './VisitorNoteTextStyle';
 import VisitorNoteComments, { sameCommentTarget, type VisitorCommentDraft, type VisitorCommentTarget } from './VisitorNoteComments';
@@ -153,11 +154,13 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const [commentMenu, setCommentMenu] = useState<(CanvasContextRequest & { note: VisitorCommentTarget }) | null>(null);
   const [commentTarget, setCommentTarget] = useState<VisitorCommentTarget | null>(null);
   const [commentDraft, setCommentDraft] = useState<VisitorCommentDraft>();
-  const [tool, setTool] = useState<'hand' | 'select' | 'sticky' | 'text' | VisitorBasicShapeType>('hand');
+  const [tool, setTool] = useState<'hand' | 'select' | 'sticky' | 'text' | 'connector' | VisitorBasicShapeType>('hand');
+  const [connectorPickerEpoch, setConnectorPickerEpoch] = useState<symbol>();
   const [minimap, setMinimap] = useState(false);
   const [cameraCommand, setCameraCommand] = useState<CameraCommand>();
   const readOrigin = useRef<HTMLElement | null>(null);
   const canvasArea = useRef<HTMLElement>(null);
+  const connectorPickerTrigger = useRef<HTMLButtonElement>(null);
   const commentRetryUntil = useRef(0);
   const selectionActionsGroup = useRef<HTMLDivElement>(null);
   const selectionActionsFocus = useRef<HTMLButtonElement | null>(null);
@@ -217,10 +220,12 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const connectedScope = connection?.scope;
   const connectionEpoch = connection?.epoch;
   const noteCommentsAvailable = snapshot?.contribution?.noteComments === true;
-  const negotiatedEpoch = notes.freeTextAvailable || notes.basicShapesAvailable || noteCommentsAvailable ? connectionEpoch : undefined;
+  const connectorEpoch = notes.writable && notes.connectorsWritable ? connectionEpoch : undefined;
+  const negotiatedEpoch = notes.freeTextAvailable || notes.basicShapesAvailable || notes.connectorsAvailable || noteCommentsAvailable
+    ? connectionEpoch : undefined;
   const scopedContribution = Boolean(snapshot?.contribution?.history || snapshot?.contribution?.noteColor
     || snapshot?.contribution?.noteResize || snapshot?.contribution?.noteTextStyle || snapshot?.contribution?.noteRichText
-    || notes.freeTextAvailable || notes.basicShapesAvailable || noteCommentsAvailable);
+    || notes.freeTextAvailable || notes.basicShapesAvailable || notes.connectorsAvailable || noteCommentsAvailable);
   const richTextScope = snapshot?.contribution?.noteRichText || notes.freeTextAvailable ? connectedScope ?? snapshotRead?.scope : undefined;
   const hasBoard = snapshot !== null;
   const hasReadable = useMemo(() => Boolean(snapshot?.objects.some(isReadable)), [snapshot]);
@@ -240,6 +245,15 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const focusCanvas = useCallback(() => {
     canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true });
   }, []);
+  const closeConnectorPicker = useCallback(() => setConnectorPickerEpoch(undefined), []);
+  const restoreConnectorFocus = useCallback(() => {
+    const trigger = connectorPickerTrigger.current;
+    if (trigger && !trigger.disabled) trigger.focus({ preventScroll: true });
+    else focusCanvas();
+  }, [focusCanvas]);
+  useLayoutEffect(() => {
+    if (connectorPickerEpoch && connectorPickerEpoch !== connectorEpoch) closeConnectorPicker();
+  }, [closeConnectorPicker, connectorEpoch, connectorPickerEpoch]);
   const closeCommentMenu = useCallback((restoreFocus: boolean) => {
     setCommentMenu(null);
     if (restoreFocus) focusCanvas();
@@ -307,8 +321,9 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
 
   useEffect(() => {
     setTool(current => (current === 'text' && !notes.freeTextAvailable
-      || (current === 'rect' || current === 'ellipse') && !notes.basicShapesAvailable) ? 'select' : current);
-  }, [notes.freeTextAvailable, notes.basicShapesAvailable]);
+      || (current === 'rect' || current === 'ellipse') && !notes.basicShapesAvailable
+      || current === 'connector' && !notes.connectorsAvailable) ? 'select' : current);
+  }, [notes.freeTextAvailable, notes.basicShapesAvailable, notes.connectorsAvailable]);
 
   useLayoutEffect(() => { readScope.current = connectedScope; }, [connectedScope]);
   useEffect(() => {
@@ -328,6 +343,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     let advertisedFreeText = false;
     let advertisedBasicShapes = false;
     let advertisedShapeColors = false;
+    let advertisedConnectors = false;
     let advertisedNoteComments = false;
 
     async function load() {
@@ -362,6 +378,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
           const removesNegotiatedCapability = advertisedFreeText && !data.contribution?.freeText
             || advertisedBasicShapes && !data.contribution?.basicShapes
             || advertisedShapeColors && !shapeColors
+            || advertisedConnectors && !data.contribution?.connectors
             || advertisedNoteComments && !data.contribution?.noteComments;
           if (removesNegotiatedCapability && (!currentEpoch || read.connectionEpoch !== currentEpoch)) {
             // Only a read from the current socket can remove an advertised editing capability.
@@ -372,6 +389,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
           advertisedFreeText = Boolean(data.contribution?.freeText);
           advertisedBasicShapes = Boolean(data.contribution?.basicShapes);
           advertisedShapeColors = shapeColors;
+          advertisedConnectors = Boolean(data.contribution?.connectors);
           advertisedNoteComments = data.contribution?.noteComments === true;
           if (before === null) {
             const view = data.startView;
@@ -548,11 +566,17 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     setReadTarget(null);
   }
 
-  function onHistoryShortcut(event: KeyboardEvent<HTMLElement>) {
+  function onCanvasShortcut(event: KeyboardEvent<HTMLElement>) {
     if (!contributionLink || openedObject || event.defaultPrevented || event.nativeEvent.isComposing || event.repeat || event.altKey
-      || !(event.target instanceof HTMLCanvasElement) || !event.target.classList.contains('monapp-canvas__surface')
-      || (!event.ctrlKey && !event.metaKey)) return;
+      || !(event.target instanceof HTMLCanvasElement) || !event.target.classList.contains('monapp-canvas__surface')) return;
     const key = event.key.toLowerCase();
+    if (!event.ctrlKey && !event.metaKey) {
+      if (key === 'l' && !event.shiftKey && connectorEpoch) {
+        event.preventDefault();
+        setTool('connector');
+      }
+      return;
+    }
     let kind: VisitorNoteHistoryAction | undefined;
     if (key === 'z') kind = event.shiftKey ? 'redo' : 'undo';
     else if (key === 'y' && event.ctrlKey && !event.metaKey && !event.shiftKey) kind = 'redo';
@@ -569,8 +593,10 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     const { default: Canvas } = canvasModule;
     const shapeTool = tool === 'rect' || tool === 'ellipse' ? tool : undefined;
     const shapeSuspended = shapeTool && notes.basicShapesAvailable && !notes.basicShapesWritable;
-    const toolUnavailable = tool === 'text' && !notes.freeTextAvailable || shapeTool && !notes.basicShapesAvailable;
-    const canvasTool = shapeSuspended ? 'hand' : toolUnavailable ? 'select' : tool;
+    const connectorSuspended = tool === 'connector' && notes.connectorsAvailable && !connectorEpoch;
+    const toolUnavailable = tool === 'text' && !notes.freeTextAvailable || shapeTool && !notes.basicShapesAvailable
+      || tool === 'connector' && !notes.connectorsAvailable;
+    const canvasTool = shapeSuspended || connectorSuspended ? 'hand' : toolUnavailable ? 'select' : tool;
     const selectedObject = selectedIds.length === 1 ? findReadable(snapshot.objects, selectedIds[0]) : undefined;
     const selectedNote = tool === 'select' && selectedIds.length === 1 && snapshot.contribution
       ? notes.objects.find(object => object.id === selectedIds[0] && object.type === 'sticky' && !object.locked && !object.groupId)
@@ -602,7 +628,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
         {connection && connection.participants > 1 && <span className="visitor-live-status">{connection.participants} visiteurs</span>}
         </div><a href="/" className="button button-secondary">Mes tableaux</a>
         <button type="button" className="button button-secondary" disabled={busy} onClick={() => void leave()}>Fermer la visite</button></header>
-      <main ref={canvasArea} aria-label={`Tableau ${snapshot.board.name}`} onKeyDown={onHistoryShortcut}>
+      <main ref={canvasArea} aria-label={`Tableau ${snapshot.board.name}`} onKeyDown={onCanvasShortcut}>
         <Canvas objects={contributionLink ? notes.objects : snapshot.objects} background={snapshot.board.background}
           richTextFormats={richTextFormats} richTextScope={richTextScope} richTextLists={Boolean(richTextScope)}
           beginRichText={notes.beginRichText}
@@ -612,6 +638,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
           notePermissions={contributionLink ? { canMove: notes.canMove, canEditText: notes.canEditText, generation: notes.generation,
             richTextWritable: notes.richTextWritable, freeTextAvailable: notes.freeTextAvailable, freeTextWritable: notes.freeTextWritable,
             scope: connectedScope ?? snapshotRead?.scope, basicShapesEpoch: notes.basicShapesWritable ? connectionEpoch : undefined,
+            connector: connectorEpoch ? { epoch: connectorEpoch, anchor: id => notes.connectorAnchors.get(id), commit: notes.connect } : undefined,
             commit: notes.send, preserveDraft: notes.preserveDraft, resize: geometryTarget ? { target: geometryTarget, commit: notes.resize } : undefined } : undefined}
           getStickySizeForDoubleClick={notes.stickyCreationSize}
           color="#8065e9" shape={canvasTool === 'rect' ? 'rectangle' : undefined}
@@ -619,11 +646,13 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
           onSelection={setSelectedIds} onToolChange={next => {
             if (next === 'hand' || next === 'select' || next === 'sticky' && notes.writable
               || next === 'text' && notes.writable && notes.freeTextWritable
+              || next === 'connector' && connectorEpoch
               || (next === 'rect' || next === 'ellipse') && notes.writable && notes.basicShapesWritable) setTool(next);
           }}
           onContextMenu={canOpenComments && !commentTarget ? showCommentMenu : undefined}
           onOperation={operation => notes.send(operation)} onPresence={noAction} onCodeRequest={readObject} onDocumentRequest={readObject} onChartRequest={readObject}/>
-        {contributionLink && <div ref={contributionBar} className="visitor-contribution-tools" data-shapes={notes.basicShapesAvailable || undefined}
+        {contributionLink && <div ref={contributionBar} className="visitor-contribution-tools"
+          data-shapes={notes.basicShapesAvailable || undefined} data-connectors={notes.connectorsAvailable || undefined}
           role="toolbar" aria-label="Outils de contribution">
           <button type="button" className="button button-secondary" aria-pressed={tool === 'select'} onClick={() => setTool('select')}>Sélection</button>
           <button type="button" className="button button-secondary" aria-pressed={tool === 'hand'} onClick={() => setTool('hand')}>Main</button>
@@ -642,6 +671,15 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
             <option value="rect">Rectangle</option>
             <option value="ellipse">Ellipse</option>
           </select>}
+          {notes.connectorsAvailable && <>
+            <button type="button" className="button button-secondary" aria-pressed={tool === 'connector'}
+              aria-keyshortcuts="L" title="Connecteur (L)" disabled={!connectorEpoch}
+              onClick={() => { setTool('connector'); focusCanvas(); }}>Connecteur</button>
+            <button type="button" ref={connectorPickerTrigger} className="button button-secondary visitor-connector-picker__trigger"
+              aria-haspopup="dialog" aria-label="Relier au clavier" title="Relier au clavier"
+              disabled={!connectorEpoch || notes.connectorAnchors.size < 2}
+              onClick={() => setConnectorPickerEpoch(connectorEpoch)}><Keyboard aria-hidden="true" size={16}/><span>Relier au clavier</span></button>
+          </>}
           {notes.history && <div className="visitor-contribution-history">
             <button type="button" className="button button-secondary" aria-label="Annuler" aria-keyshortcuts="Control+Z Meta+Z"
               title="Annuler (Ctrl ou ⌘ + Z)" disabled={!notes.canUndo} onClick={() => notes.historyAction('undo')}>
@@ -664,6 +702,16 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
         </div>
         {openedObject && <VisitorReadingDialog key={`${openedObject.type}:${openedObject.id}`} object={openedObject}
           trigger={readOrigin.current} close={closeReader}/>}
+        {connectorPickerEpoch && connectorPickerEpoch === connectorEpoch && <VisitorConnectorPicker
+          objects={snapshot.objects} anchors={notes.connectorAnchors} close={closeConnectorPicker} restoreFocus={restoreConnectorFocus}
+          connect={(from, to) => {
+            const id = notes.connect(connectorPickerEpoch, from, to);
+            if (!id) return false;
+            setSelectedIds([id]);
+            setTool('select');
+            closeConnectorPicker();
+            return true;
+          }}/>}
         {commentMenu && menuNote && <BoardContextMenu x={commentMenu.clientX} y={commentMenu.clientY} label="Actions de la note"
           actions={[{ label: 'Commenter la note', icon: <MessageSquare aria-hidden="true" size={16}/>, run: () => openComments(menuNote) }]}
           close={closeCommentMenu}/>}
