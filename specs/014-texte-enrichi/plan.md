@@ -1,0 +1,51 @@
+# Plan de réalisation · Texte enrichi sur le canevas
+
+**Branche** · `codex/canevif-texte-selection` · **Socle** · `140cb9801bbe67ad104c47fe1fc3fb6fa7e7cf8d` · [Exigences](spec.md)
+
+## Architecture et contexte
+
+TypeScript et React pour l’éditeur, Canvas 2D et les aperçus, Node 24, WebSocket et SQLite pour les écritures confirmées. Les composants de l’inspecteur, le rendu des post-it, le stockage du tableau, les comparaisons d’incarnation et les reçus restent les chemins de référence. Aucun fournisseur tiers ou style distant n’est nécessaire. Les entrées et les rendus utilisent le [contrat des données](data-model.md). Le [contrat d’édition](contracts/editing.md) décrit les écritures, l’historique, les sessions mixtes et le retour. La [recette](acceptance.md) relie chaque preuve à une exigence.
+
+```text
+Utilisateur → sélection d’un texte + brouillon → validation explicite
+           → comparaison d’autorité et de version → transaction SQLite
+           → même scène confirmée → éditeur / Canvas / accessibilité / sorties
+```
+
+Le texte des libellés garde son champ canonique. Les styles et les listes forment un complément déclaratif qui ne modifie pas la lecture du texte par la recherche ou l’API existante. Les cellules utilisent la lecture et les écritures de grille dans leur propre domaine, avec les identités de ligne et de colonne et la génération de la disposition. Un ancien tableau sans identités stables peut garder sa lecture simple. L’activation de la mise en forme d’une cellule commence par l’attribution des identités via la commande de grille existante.
+
+## Surfaces et ordonnancement
+
+| Surface | Rendu et commandes prévues |
+| --- | --- |
+| Post-it, texte libre, titre | Tous les styles, format de base de la sélection, listes et liens de plage. Taille automatique du post-it conservée. |
+| Forme à libellé et nœud de carte mentale | Styles et liens de plage. Listes lorsque le libellé accepte plusieurs lignes. Les gestes d’édition du nœud restent accessibles hors d’une liste active. |
+| Cellule textuelle de grille | Styles, liens de plage et listes dans l’éditeur de cellule multiligne. La vue compacte présente un aperçu et donne accès au texte complet. Portée à la grille d’origine et aux deux droits existants sur une copie liée. |
+| Libellés de cadre, carte et liaison | Conserver les commandes historiques et leurs droits. Le style d’objet s’étend seulement là où une surface peut le restituer et le signaler. Une nouvelle commande de plage sur un libellé spécialisé passe les mêmes tests de lecture et de navigation avant d’être annoncée. |
+| Document, formule, champ typé | Conserver le format, la projection et la validation propres au domaine. |
+
+**Première livraison intégrable** · US1 sur post-it et texte libre, famille locale, souligné et barré sur une plage, lecture à deux sessions et aller-retour natif, avec compatibilité serveur et annulation. Les sélecteurs préexistants de taille, d’alignement et de couleur restent utilisables. La preuve peut être indépendante des listes et des liens. Les exigences US2, US3, US4 et les autres surfaces restent au programme de 014. La première tranche active par surface les variantes que le lecteur et les protections savent restituer.
+
+## Réemploi et interfaces
+
+- **Éditeur et lecture.** Réutiliser l’inspecteur, le mécanisme de sélection et récupération de la position de `CommentMentionField.tsx`, le traitement de composition du textarea et les métriques du post-it. Le texte en édition a une source unique. La couche visuelle se nourrit de segments React ou Canvas contrôlés. Les commandes de liste et de style sont séparées de la saisie IME. Un essai technique vérifie sélection, défilement, composition et mouvement du caret avant de choisir entre un textarea avec miroir et un éditeur structuré. Dans les deux cas, seules des données typées passent la frontière.
+- **Rendu.** Partager un calcul pur de segments, lignes, retraits, métriques et géométrie des liens entre l’éditeur, Canvas et les rendus visuels. Une police est identifiée par un jeton de catalogue compilé, servi de la même origine avec licence et empreinte. Les styles de poids et d’italique sont connus et un fallback local a des résultats définis. En absence de glyphe, afficher le texte par le fallback disponible ou un refus explicite dans une sortie à police fermée. Le moteur de mise en page ne tente aucun chargement depuis le contenu.
+- **Écriture.** Déclarer une capacité de version et de surface avec le premier instantané, puis l’invalider au changement de session ou de connexion. Comparer les valeurs canoniques et la révision de création dans la transaction avant mutation. Réutiliser la fermeture des tentatives de prototype, la comparaison de document, la validation commune des objets et la portée de grille. Le serveur annonce la capacité mais décide seul de l’autorisation. Le reçu idempotent est antérieur à la garde d’une nouvelle écriture et reste sous les droits actuels.
+- **Compatibilité du volume.** Les métadonnées riches des objets et de leurs versions restent dans des tables SQLite additives. L’ancien JSON de scène en est exempt afin que les projections historiques qui propagent les champs restants ne puissent pas transmettre une destination enrichie. Une garde native refuse une réécriture du contenu ou une suppression/restauration d’un objet enrichi issue d’une ancienne écriture. La voie compatible ouvre un permis de portée objet dans la transaction et le retire avant de la valider. Une exception annule le permis et les écritures en bloc. Sur ancienne image réelle, qualifier mises à jour de géométrie, écritures sur objets simples, séquence A→B→A et lectures publiques. Voir [le contrat](contracts/editing.md#compatibilité-du-volume).
+- **Transmission.** Garder les sorties texte en texte, et partager la projection des marques pour les formats compatibles. Le JSON natif et la sélection Canevif utilisent le même validateur avant écriture. Les copies entre tableaux, vues liées et sorties historiques conservent les restrictions de réplication et les contrôles d’accès déjà en place. Le [tableau des sorties](acceptance.md#sorties) précise les garanties.
+
+## Risques à lever avant livraison
+
+| Point de décision | Risque concret | Preuve |
+| --- | --- | --- |
+| Édition de plages et composition | Police différente entre textarea et Canvas, perte de sélection, coupure d’un caractère composé | Essais visuels et clavier, composition native quand le moteur le permet et oracle de codepoints |
+| Autorité mixte | Un ancien onglet renvoie des valeurs brutes ou le texte d’un objet recréé. Une ancienne mutation peut rétablir la même chaîne. | Comparer portée et incarnation. Exercer le client ancien et le volume sur deux images. |
+| Collage et exports | Données riches invalides converties en texte sans signal, marques absentes de SVG ou PPTX, lien exposé via une projection filtrée | Validateur commun, relecture des sorties et des métadonnées, tests selon la classification |
+| Listes et clavier | Tab piège la sortie ou le parcours attribue un nouveau numéro à une continuation. | Scénarios clavier et lecteur d’écran sur deux listes hybrides, avec niveaux voisins et sorties de l’éditeur |
+| Coût de mesure | Mise en page à chaque trame de présence, gros document qui force des mesures répétées | Bornes par objet, cache limité fondé sur contenu et géométrie, tests dans les vues à tuiles et mesure de recette comparable |
+
+## Constitution et preuve
+
+Les contrôles incluent tests de droits, tests de comparaison, reprise après coupure, revue indépendante du diff, trois moteurs, scan des dépendances et polices et vérification de retour sur deux images exactes. La qualification d’activation réelle conserve les exigences Entreprise déjà définies. Les données de cette recette sont synthétiques et un changement de déploiement suit les autorisations du produit.
+
+La revue de conception valide la frontière entre styles déclaratifs, contenu, droits et export. Si un prédécesseur exact ne peut pas appliquer le déclencheur ou les contrôles de retour, cette combinaison devient un échec de qualification à résoudre avant publication. La mesure conserve le seuil de fluidité du projet. La recette à plusieurs postes fournit une preuve distincte.
