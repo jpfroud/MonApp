@@ -223,6 +223,15 @@ async function changeStyle(page, field, action) {
   return response;
 }
 
+function confirmColor(input, color) {
+  // Headless WebKit does not reliably send these events through fill() for a native color input.
+  return input.evaluate((element, value) => {
+    element.value = value;
+    element.dispatchEvent(new Event('input', { bubbles: true }));
+    element.dispatchEvent(new Event('change', { bubbles: true }));
+  }, color);
+}
+
 test('a guest color picker keeps its observed stroke after a second activation without losing focus', async ({ browser }) => {
   test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
   const cleanup = [];
@@ -235,9 +244,12 @@ test('a guest color picker keeps its observed stroke after a second activation w
     const colorInput = writer.getByLabel('Couleur du trait', { exact: true });
     await colorInput.focus();
     // Deliver the input's click without leaving an OS-native dialog open in the test.
-    const activate = () => colorInput.dispatchEvent('click');
+    const activate = () => colorInput.evaluate(input => {
+      input.addEventListener('click', event => event.preventDefault(), { once: true });
+      input.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
     await activate();
-    await changeStyle(writer, 'stroke', () => colorInput.fill(editedStroke));
+    await changeStyle(writer, 'stroke', () => confirmColor(colorInput, editedStroke));
     await expect.poll(async () => (await f.snapshot()).objects.find(item => item.id === f.connector.id).stroke).toBe(editedStroke);
     await expect(colorInput).toBeFocused();
 
@@ -259,7 +271,7 @@ test('a guest color picker keeps its observed stroke after a second activation w
       styleResponse(writer, 'stroke').then(response => ({ kind: 'network-write', status: response.status(),
         expected: response.request().postDataJSON().expected.stroke })),
     ]);
-    await colorInput.fill('#053771');
+    await confirmColor(colorInput, '#053771');
     expect(await outcome).toEqual({ kind: 'local-conflict' });
     expect(writes).toEqual([]);
     const after = await f.snapshot();
@@ -322,7 +334,7 @@ test('a guest edits the label and all native line styles, and other visitors ren
       await expect(control).toHaveValue(value);
     }
     const colorInput = writer.getByLabel('Couleur du trait', { exact: true });
-    await changeStyle(writer, 'stroke', () => colorInput.fill(editedStroke));
+    await changeStyle(writer, 'stroke', () => confirmColor(colorInput, editedStroke));
     const thickness = writer.getByRole('spinbutton', { name: 'Épaisseur du trait', exact: true });
     await thickness.fill('5');
     await changeStyle(writer, 'strokeWidth', () => thickness.press('Enter'));
