@@ -5,14 +5,14 @@ import { grantByApi, registerByApi } from './support.mjs';
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const editor = page => page.getByTestId('canvas-text-editor');
 
-async function fixture(page, { text = 'Post-it de départ', list = [] } = {}) {
+async function fixture(page, { text = 'Post-it de départ', list = [], empty = false } = {}) {
   await registerByApi(page, 'Anne Saisie de post-it');
   const identity = await page.request.get('/api/auth/me');
   expect(identity.status()).toBe(200);
   const { user } = await identity.json();
   const headers = { 'X-MonApp-Account': user.id };
   const note = { id: randomUUID(), type: 'sticky', text, x: -320, y: -70, w: 166, h: 104, fill: '#bde9e1' };
-  const scene = { objects: [note], textFormats: list.length ? [{ objectId: note.id,
+  const scene = { objects: empty ? [] : [note], textFormats: list.length ? [{ objectId: note.id,
     format: { version: 1, label: { basis: text, runs: [], list } } }] : [] };
   const response = await page.request.post('/api/boards/import', { headers, data: {
     format: 'canevif-board', version: 2, name: 'Saisie de post-it de recette', scene,
@@ -58,7 +58,8 @@ async function expectNotes(page, fixture, texts) {
   expect(new Set(objects.map(item => item.id)).size).toBe(texts.length);
   expect(objects[0].id).toBe(fixture.note.id);
   for (const [index, item] of objects.entries()) {
-    expect(item).toMatchObject({ type: 'sticky', w: fixture.note.w, h: fixture.note.h, y: fixture.note.y, fill: fixture.note.fill });
+    expect(item).toMatchObject({ type: 'sticky', w: fixture.note.w, h: fixture.note.h, y: fixture.note.y });
+    expect(item.fill ?? item.color).toBe(fixture.note.fill ?? fixture.note.color);
     if (index) expect(item.x).toBeGreaterThanOrEqual(objects[index - 1].x + objects[index - 1].w);
   }
   return objects;
@@ -87,7 +88,7 @@ test('Tab and the accessible next-note action write three individually edited st
   const complete = await snapshot(page, board);
   await writeNote(page, canvas, third);
   await field.press('Shift+Tab');
-  await expect(field).not.toBeFocused();
+  await expect(field).toHaveCount(0);
   expect(await snapshot(page, board)).toEqual(complete);
 });
 
@@ -162,4 +163,55 @@ test('a pending sticky save cannot add a note when a member locks its source bef
     await expect.poll(() => rejection).toBe('object_locked');
     expect(await snapshot(page, board)).toEqual(locked);
   } finally { await editableContext.close(); }
+});
+
+test('Tab waits for the very first sticky creation receipt and opens only one blank neighbor', async ({ page }) => {
+  const board = await fixture(page, { empty: true });
+  const outgoingCreations = [];
+  let releaseCreation;
+  await page.routeWebSocket(url => url.pathname === board.path + '/live', route => {
+    const server = route.connectToServer();
+    route.onMessage(wire => {
+      const { op, operations } = JSON.parse(String(wire));
+      outgoingCreations.push(...(operations ?? [op]).filter(item => item?.kind === 'create' && item.object.type === 'sticky'));
+      server.send(wire);
+    });
+    server.onMessage(wire => {
+      const frame = JSON.parse(String(wire));
+      const first = outgoingCreations[0];
+      const confirmsCreation = first && (frame.type === 'ack' && frame.opId === first.id
+        || frame.type === 'op' && frame.op?.id === first.id
+        || frame.type === 'ops' && frame.operations.some(({ op }) => op.id === first.id));
+      if (!releaseCreation && confirmsCreation) releaseCreation = () => route.send(wire);
+      else route.send(wire);
+    });
+  });
+  const canvas = await openBoard(page, board.boardId);
+  await canvas.dblclick({ position: { x: 290, y: 210 } });
+  const field = editor(page);
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('');
+  const text = 'Note tapée avant le premier reçu';
+  await field.fill(text);
+  await expect.poll(() => Boolean(releaseCreation)).toBe(true);
+  expect(outgoingCreations).toHaveLength(1);
+  const firstCreation = outgoingCreations[0].object;
+  const before = await snapshot(page, board);
+  expect(before.objects).toHaveLength(1);
+  expect(before.objects[0].id).toBe(firstCreation.id);
+  expect(before.objects[0].text ?? '').toBe('');
+
+  await page.keyboard.down('Tab');
+  try { await page.keyboard.down('Tab'); }
+  finally { await page.keyboard.up('Tab'); }
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue(text);
+  expect(await snapshot(page, board)).toEqual(before);
+  expect(outgoingCreations).toHaveLength(1);
+
+  releaseCreation();
+  const [first, next] = await expectNotes(page, { ...board, note: firstCreation }, [text, '']);
+  expect(outgoingCreations.map(({ object }) => object.id)).toEqual([first.id, next.id]);
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('');
 });
