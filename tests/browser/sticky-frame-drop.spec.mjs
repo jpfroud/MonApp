@@ -44,7 +44,7 @@ function centre(note) {
   return { x: note.x + note.w / 2, y: note.y + note.h / 2 };
 }
 
-async function drag(page, canvas, from, to) {
+async function drag(page, canvas, from, to, modifier) {
   const box = await canvas.boundingBox();
   expect(box).toBeTruthy();
   const screen = ({ x, y }) => ({ x: box.x + box.width / 2 + x - startView.x, y: box.y + box.height / 2 + y - startView.y });
@@ -53,9 +53,13 @@ async function drag(page, canvas, from, to) {
   expect(await canvas.evaluate((surface, point) => document.elementFromPoint(point.x, point.y) === surface, start)).toBe(true);
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
+  if (modifier) await page.keyboard.down(modifier);
   try {
     if (start.x !== end.x || start.y !== end.y) await page.mouse.move(end.x, end.y, { steps: 6 });
-  } finally { await page.mouse.up(); }
+  } finally {
+    await page.mouse.up();
+    if (modifier) await page.keyboard.up(modifier);
+  }
 }
 
 async function expectPosition(page, board, id, x, y) {
@@ -118,7 +122,44 @@ test('a sticky joins a frame on drop, travels with it, then detaches and can be 
     await canvas.press('Control+z');
     await expect.poll(async () => (await scene(reader, board)).objects.get(note.id)).toEqual(carried);
     await expect(horizontal(reader)).toHaveValue(String(Math.round(carried.x * 10) / 10));
+
+    const redo = page.getByRole('button', { name: 'Rétablir (Ctrl+Maj+Z)', exact: true });
+    await expect(redo).toBeEnabled();
+    await redo.click();
+    await expect.poll(async () => (await scene(reader, board)).objects.get(note.id)).toEqual(detached);
+    await expect(horizontal(reader)).toHaveValue(String(Math.round(detached.x * 10) / 10));
+
+    await canvas.press('Control+z');
+    await expect.poll(async () => (await scene(reader, board)).objects.get(note.id)).toEqual(carried);
+    await drag(page, canvas, centre(carried), centre(note), 'Control');
+    const keptParent = await expectPosition(reader, board, note.id, note.x, note.y);
+    expect(keptParent.frameParentId).toBe(frame.id);
+    await expect(horizontal(reader)).toHaveValue(String(Math.round(keptParent.x * 10) / 10));
   } finally { await readerContext.close(); }
+});
+
+test('a rectangle dropped into equal-area frames chooses the first in durable scene order again after reload', async ({ page }) => {
+  await registerByApi(page, 'Anne Cadres superposés');
+  const left = object('frame', 'Cadre gauche', 300, 85, 270, 250);
+  const right = object('frame', 'Cadre droit', 395, 100, 250, 270);
+  const rectangle = object('rect', 'Rectangle à ranger', 72, 160, 90, 62, { shape: 'rectangle' });
+  const board = await importBoard(page, [rectangle, right, left]);
+  let canvas = await openBoard(page, board);
+  const before = await scene(page, board);
+  expect([...before.objects.keys()].filter(id => id === right.id || id === left.id)).toEqual([right.id, left.id]);
+
+  const overlap = { ...rectangle, x: 420, y: 170 };
+  await drag(page, canvas, centre(rectangle), centre(overlap));
+  const firstDrop = await expectPosition(page, board, rectangle.id, overlap.x, overlap.y);
+  expect(firstDrop.frameParentId).toBe(right.id);
+  await drag(page, canvas, centre(firstDrop), centre(rectangle));
+  const detached = await expectPosition(page, board, rectangle.id, rectangle.x, rectangle.y);
+  expect(detached.frameParentId ?? null).toBeNull();
+
+  canvas = await openBoard(page, board);
+  await drag(page, canvas, centre(detached), centre(overlap));
+  const secondDrop = await expectPosition(page, board, rectangle.id, firstDrop.x, firstDrop.y);
+  expect(secondDrop.frameParentId).toBe(firstDrop.frameParentId);
 });
 
 test('a sticky stays free over a locked frame and joins the innermost fully containing frame', async ({ page }) => {
