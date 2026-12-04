@@ -292,3 +292,7 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 - [x] Afficher les prises et le curseur sur la sélection homogène. Borne commune, ancrages opposés, aperçu et préférence individuelle.
 - [x] Confirmer position, taille, accès et incarnation du lot en une transaction. Vérifier ancien protocole, rejeu, verrouillage et refus concurrent sans sous-ensemble.
 - [x] Vérifier annulation et rétablissement, propagation à un second navigateur et rechargement. [Preuves Chromium, Firefox et WebKit](../../.local/RECU-918a1d4.json)
+
+## Rattachement des objets par dépôt dans un cadre libre
+
+- [ ] Réutiliser les contrôles du rattachement natif et confirmer la position et le parent dans la même action d’historique. Qualifier avec deux comptes un post-it autonome et les formes d’objet admises. Vérifier la contenance, l’imbrication et l’égalité de surface, puis **Ctrl** ou **⌘**, un cadre parent verrouillé, un geste interrompu, un lecteur, un conflit sur l’objet ou sur le cadre et l’annulation/rétablissement atomiques. Vérifier que les gestes des objets exclus et le choix de parent dans les Propriétés restent accessibles comme prévu. [Critères](spec.md#entrer-dans-un-cadre-libre-ou-en-sortir-par-glisser-déposer)
