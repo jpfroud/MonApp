@@ -95,9 +95,12 @@ export default function VisitorConnectorStyleActions({ connector, group, editLab
       </label>)}
       <label>Couleur du trait
         <input ref={colorInput} type="color" value={colorDraft ?? pickerColor}
-          onFocus={() => { colorBefore.current = connector.stroke ?? null; }}
-          onInput={event => setColorDraft(event.currentTarget.value)}
-          onBlur={() => { colorBefore.current = undefined; setColorDraft(undefined); }}/>
+          onClick={() => { colorBefore.current = connector.stroke ?? null; }}
+          onInput={event => {
+            if (colorBefore.current === undefined) colorBefore.current = connector.stroke ?? null;
+            setColorDraft(event.currentTarget.value);
+          }}
+          onBlur={() => setColorDraft(undefined)}/>
       </label>
       <label>Épaisseur du trait
         <input type="number" step={0.1} min={0} max={32} inputMode="decimal" value={widthDraft?.value ?? connector.strokeWidth ?? 2.5}
