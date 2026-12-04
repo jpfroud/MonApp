@@ -27,6 +27,7 @@ import SelectionColorSwatches, { boardColorSwatches as swatches } from './Select
 import CommentMentionField, { type CommentMention } from './CommentMentionField';
 import type { CommentFollowPreferences } from './CommentNotificationPreferences';
 import CommentRevisionActions from './CommentRevisionActions';
+import MemberVisitorNoteComments from './MemberVisitorNoteComments';
 import FacilitatorLock, { EditorOrdinaryUnlock, type EditorUnlockTransport, type FacilitatorLockTransport } from './FacilitatorLock';
 import { CursorChatComposer, CursorChatLayer, useCursorChat, type CursorChatLayerHandle } from './CursorChat';
 import { forgetIdentityInvitation, forgetIdentityVerification, IdentityLinkForm, IdentitySignIn, IdentityVerificationForm,
@@ -2344,6 +2345,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const knownMilestones = useRef<TimelineMilestoneState | undefined>(undefined);
   const [allowVisitorLinks, setAllowVisitorLinks] = useState(Boolean(initialSnapshot.visitorLinks));
   const [allowVisitorContribution, setAllowVisitorContribution] = useState(initialSnapshot.visitorContribution === true);
+  const [allowVisitorNoteComments, setAllowVisitorNoteComments] = useState(initialSnapshot.visitorNoteComments === true);
+  const [visitorCommentObjectId, setVisitorCommentObjectId] = useState<string>();
   const [visitorAccessRevision, setVisitorAccessRevision] = useState(0);
   const [allowLiveBoardEmbeds, setAllowLiveBoardEmbeds] = useState(Boolean(initialSnapshot.liveBoardEmbeds));
   const [allowBoardNoteGrants, setAllowBoardNoteGrants] = useState(Boolean(initialSnapshot.boardNoteGrants));
@@ -3661,6 +3664,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             }
             setAllowVisitorLinks(Boolean(data.visitorLinks));
             setAllowVisitorContribution(data.visitorContribution === true);
+            setAllowVisitorNoteComments(data.visitorNoteComments === true);
             setAllowLiveBoardEmbeds(Boolean(data.liveBoardEmbeds));
             setAllowBoardNoteGrants(Boolean(data.boardNoteGrants));
             setAllowActivityAudience(Boolean(data.activityAudience));
@@ -3678,6 +3682,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             break;
           }
           case 'op':
+            if (data.op.kind === 'delete') {
+              const { objectId } = data.op;
+              setVisitorCommentObjectId(current => current === objectId ? undefined : current);
+            }
             commit(data.op, data.revision, data.tableFields && { ...data.tableFields,
               ...(data.tableRowLayout && { rowLayout: data.tableRowLayout }) }, data.textFormat);
             if (data.userId === user.id) {
@@ -3694,6 +3702,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             break;
           case 'ops':
             for (const entry of data.operations) {
+              if (entry.op.kind === 'delete') {
+                const { objectId } = entry.op;
+                setVisitorCommentObjectId(current => current === objectId ? undefined : current);
+              }
               commit(entry.op, entry.revision, entry.tableFields && { ...entry.tableFields,
                 ...(entry.tableRowLayout && { rowLayout: entry.tableRowLayout }) });
               if (entry.userId === user.id) {
@@ -7108,6 +7120,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
       if (single) {
         if (canComment) add('Échanges', sticky ? 'Commenter la note' : 'Commenter l’objet', 'comment', () => openObjectComments(single));
+        if (sticky && allowVisitorNoteComments && !selectedSyncedCopy && !sync.pendingByObject.has(sticky.id)) {
+          add('Échanges', 'Commentaires des invités', 'comment', () => setVisitorCommentObjectId(sticky.id));
+        }
         if (writable) add('Échanges', single.linkUrl ? 'Modifier le lien associé' : 'Ajouter un lien associé', 'link', () => openQuickDestination(single));
         const url = normalizeObjectLink(single.linkUrl);
         if (url) add('Échanges', 'Ouvrir le lien associé', 'link', () => { window.open(url, '_blank', 'noopener,noreferrer'); });
@@ -8043,6 +8058,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         <p className="field-hint">Ctrl ou ⌘ et défilement pour zoomer dans les deux modes.</p>
         <div className="dialog-actions"><button type="button" className="button button-primary" onClick={() => setDialog(null)}>Terminé</button></div>
       </div>
+    </Dialog>}
+    {visitorCommentObjectId && allowVisitorNoteComments && !accessLost && !loggingOut && <Dialog title="Commentaires des invités" icon="comment" onClose={() => {
+      setVisitorCommentObjectId(undefined);
+      requestAnimationFrame(focusBoardSurface);
+    }}>
+      <MemberVisitorNoteComments boardId={board.id} accountId={user.id} objectId={visitorCommentObjectId}
+        connection={status === 'live' && sync.ready && socket.current?.readyState === WebSocket.OPEN ? socket.current : null}/>
     </Dialog>}
     {dialog === 'comment-preferences' && !loggingOut && <Dialog title="Notifications du tableau" icon="bell" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
       {CommentPreferences ? <CommentPreferences key={`${board.id}/${user.id}`} boardId={board.id} accountId={user.id} revision={commentFollowsRevision} request={request}/>

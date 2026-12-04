@@ -70,6 +70,9 @@ import { versionEmbedBearer, versionEmbedId, versionEmbedOrigin } from './versio
 import { liveBoardEmbedOrigin } from './live-board-embeds.mjs';
 import { createVisitorRateLimits, visitorBasicShapesCapability, visitorBoardVersion, visitorCookie, visitorFreeTextCapability, visitorLinkIssue, visitorLinkOrigin, visitorLinkPin, visitorLinkRedemption, visitorPassphraseRequired, visitorScopePin, visitorSessionHash, visitorShapeColorsCapability } from './visitor-links.mjs';
 import { createVisitorLive, visitorProjectionChannel } from './visitor-live.mjs';
+import { createVisitorCommentLive } from './visitor-comment-live.mjs';
+import { visitorCommentQuery } from './visitor-comment-input.mjs';
+import { visitorCommentInput } from './visitor-comments.mjs';
 import { visitorNoteOperation } from './visitor-note-operations.mjs';
 import { createVisitorPasswordVerifier } from './visitor-passwords.mjs';
 import { liveWorkshopTimer, workshopAction } from './workshop.mjs';
@@ -323,8 +326,9 @@ export function createMonAppServer({
     report: phase => console.error('MonApp quiz publication cleanup:', phase),
   });
   const oidc = createOidc(oidcConfig, auth, store);
+  const visitorComments = createVisitorCommentLive();
   const live = createLive(store, auth, { ...versionOptions, captureExecutor: versionCapture }, ingress.allowsOrigin, allowsCalls,
-    sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls);
+    sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls, visitorComments);
   groupCallRuntime?.onUnavailable(live.groupRelayUnavailable);
   groupCallRuntime?.onAvailable?.(live.groupRelayAvailable);
   const scim = createScimHandler(scimConfig, {
@@ -352,6 +356,8 @@ export function createMonAppServer({
     readStates: store.visitorLinks.liveStates,
     projectionSnapshot: store.visitorLinks.projectionSnapshot,
     projectionDelta: store.visitorLinks.projectionDelta,
+    visitorComments,
+    canWatchComments: store.visitorLinks.canWatchComments,
   }) : null;
   const scheduledDiscovery = runOrganizationDiscoverySchedule(store.discoverySchedule, {
     pollMilliseconds: discoveryScheduleOptions?.pollMilliseconds,
@@ -734,6 +740,26 @@ export function createMonAppServer({
           live.publishVisitorNoteOperation(boardId, applied, textFormat, operation.shapeColor);
         }
         return json(response, 200, receipt);
+      }
+      if (path === '/api/visitors/comments' && visitorContributionEnabled) {
+        const linkId = visitorLinkPin(request);
+        const scope = visitorScopePin(request);
+        const address = ingress.clientAddress(request);
+        if (method === 'GET') {
+          limitVisitors('read', address);
+          return json(response, 200, store.visitorLinks.readComments(visitorSessionHash(request), linkId, scope,
+            visitorCommentQuery(url.searchParams)));
+        }
+        if (method === 'POST' && !url.search) {
+          requireCanonicalOrigin(request, visitorOrigin);
+          limitVisitors('write', address);
+          const input = visitorCommentInput(await readJson(request));
+          if (response.destroyed) return;
+          const { comment, duplicate, topic } = store.visitorLinks.writeComment(visitorSessionHash(request), linkId, scope, input);
+          if (topic) visitorComments.publish(topic);
+          return json(response, duplicate ? 200 : 201, { comment, duplicate });
+        }
+        return failNotFound();
       }
       if (method === 'DELETE' && path === '/api/visitors/session') {
         requireCanonicalOrigin(request, visitorOrigin);
@@ -1202,7 +1228,7 @@ export function createMonAppServer({
       return failNotFound();
     }
 
-    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|comments|comment-follows|history|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|connector-steps|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|private-workshop|access-requests|ownership|start-view|presenter-notes|presentation-sequence|presentation-quiz|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock)(?:\/([^/]+))?)?$/.exec(path);
+    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|visitor-comments|comments|comment-follows|history|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|connector-steps|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|private-workshop|access-requests|ownership|start-view|presenter-notes|presentation-sequence|presentation-quiz|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock)(?:\/([^/]+))?)?$/.exec(path);
     if (!boardMatch) return failNotFound();
     const boardId = segment(boardMatch[1]);
     const [, , section, itemId] = boardMatch;
@@ -1481,11 +1507,16 @@ export function createMonAppServer({
         if (!visitorOrigin) return failNotFound();
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
         if (method === 'GET' && !itemId) {
-          return json(response, 200, { link: store.visitorLinks.current(boardId, user.id, principal) });
+          const commentCapabilities = request.headersDistinct['x-monapp-visitor-note-comments'];
+          if (commentCapabilities && (commentCapabilities.length !== 1 || commentCapabilities[0] !== '1')) {
+            throw invalid('Capacité de commentaire invalide.');
+          }
+          return json(response, 200, { link: store.visitorLinks.current(boardId, user.id, principal),
+            ...(visitorContributionEnabled && commentCapabilities && { noteCommentsAvailable: true }) });
         }
         if (method === 'POST' && !itemId) {
           requireCanonicalOrigin(request, visitorOrigin);
-          const { lifetime, passphrase, role } = visitorLinkIssue(await readJson(request, false, 1_024));
+          const { lifetime, passphrase, role, noteComments } = visitorLinkIssue(await readJson(request, false, 1_024));
           requirePrincipalSession(request, principal);
           limitVisitors('issue', user.id);
           let secret = null;
@@ -1496,7 +1527,7 @@ export function createMonAppServer({
             if (response.destroyed) return;
             requirePrincipalSession(request, principal);
           }
-          return json(response, 201, store.visitorLinks.create(boardId, user.id, lifetime, secret, role, { principal, expectedBasis }));
+          return json(response, 201, store.visitorLinks.create(boardId, user.id, lifetime, secret, role, { principal, expectedBasis, noteComments }));
         }
         if (method === 'DELETE' && itemId) {
           requireCanonicalOrigin(request, visitorOrigin);
@@ -1528,6 +1559,13 @@ export function createMonAppServer({
           return json(response, 200, { ok: true });
         }
         break;
+      }
+      case 'visitor-comments': {
+        if (method !== 'GET' || itemId) break;
+        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+        requirePrincipalSession(request, principal);
+        return json(response, 200, store.readMemberVisitorComments(boardId, user.id, principal,
+          visitorCommentQuery(url.searchParams, { resolveGeneration: true })));
       }
       case 'comments': {
         const principal = organizationMemberPrincipal(request, user, hash);
@@ -2277,6 +2315,7 @@ export function createMonAppServer({
       chatHints.close();
       const groupShutdown = groupCallRuntime?.close();
       groupSignals?.close();
+      visitorComments.close();
       visitorLive?.close();
       live.close();
       const discoveryShutdown = scheduledDiscovery.close();

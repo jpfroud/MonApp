@@ -265,6 +265,7 @@ export interface Snapshot {
   directGrants?: boolean;
   visitorLinks?: boolean;
   visitorContribution?: true;
+  visitorNoteComments?: true;
   activityAudience?: boolean;
   audienceQuizRanking?: boolean;
   versionEmbeds?: boolean;
