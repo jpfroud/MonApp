@@ -1462,6 +1462,7 @@ interface PendingCompletion {
   reject?: (message?: string, code?: string) => void;
   notifyScopeLoss?: boolean;
 }
+type StickyFollower = { scope: string; sourceText: string; operationId: string; noteId: string };
 interface RecoveryAttempt { scope: string; order: number; committed: boolean }
 const connectedShapeDirections = [
   ['right', 'À droite'], ['down', 'En dessous'], ['left', 'À gauche'], ['up', 'Au-dessus'],
@@ -2311,7 +2312,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [brushPresets, setBrushPresets] = useState(() => readBrushPresets(user.id));
   const [assistedDrawing, setAssistedDrawing] = useState(false);
   const [nodeToEdit, setNodeToEdit] = useState<string | null>(null);
-  const pendingStickyFollowers = useRef(new Map<string, string>());
+  const pendingStickyFollowers = useRef(new Map<string, StickyFollower>());
   const laserOverlay = useRef<LaserOverlay>({ trails: [] });
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [styleClipboard, setStyleClipboard] = useState<{ style: BoardObjectStyle; scope: string; epoch: number } | null>(null);
@@ -5038,7 +5039,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   const writeRichText = useCallback((
     scope: string, viewEpoch: number, objectId: string, observedRevision: number, before: RichTextValue, after: RichTextValue,
-    intent: RichTextIntent,
+    intent: RichTextIntent, verifyUnchanged = false,
   ) => {
     const connection = socket.current;
     const object = sync.objects.get(objectId);
@@ -5063,7 +5064,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (!sameRichTextValue({ text: object.text ?? null, format: confirmedFormat }, before)) {
         return Promise.resolve<RichTextConflict>('rich_text_changed');
       }
-      if (sameRichTextValue(before, after)) {
+      if (!verifyUnchanged && sameRichTextValue(before, after)) {
         return Promise.resolve({ ...before, revision: sync.revision, order: sync.historyOrder });
       }
       if (after.text === null && before.text !== null) return Promise.resolve(undefined);
@@ -5106,7 +5107,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (observedRevision === undefined) return false;
       const before = { text: expectedText, format: expectedFormat };
       const after = { text: text === (expectedText ?? '') ? expectedText : text, format };
-      const saved = await writeRichText(view.scope, view.epoch, objectId, observedRevision, before, after, 'draft');
+      const saved = await writeRichText(view.scope, view.epoch, objectId, observedRevision, before, after, 'draft', Boolean(waitForCreation));
       if (!saved || richTextView.current !== view || richTextScopeKey(sync) !== view.scope) return false;
       if (typeof saved === 'string') {
         setNotice(`${richTextConflictNotice[saved]} Relisez la version actuelle.`);
@@ -5678,6 +5679,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   const appendSticky = useCallback<NonNullable<CanvasProps['appendSticky']>>(async (sourceId, savedText, signal) => {
     const scope = richTextView.current;
+    const draftScope = sync.draftScope;
     const connection = socket.current;
     const selection = selectionContext.current;
     const writeContext = contextWriteSession.current;
@@ -5687,11 +5689,20 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       && sync.ready && sync.writeAllowed && !sync.terminal && !cursorChatPrivate.current && !breakoutNavigation.current
       && selectionContext.current === selection && selection.selectedIds.length === 1 && selection.selectedIds[0] === sourceId;
     const source = sync.objects.get(sourceId);
-    if (!stillCurrent() || source?.type !== 'sticky' || source.locked || linkedCopyIds.has(sourceId)
+    if (!draftScope || !stillCurrent() || source?.type !== 'sticky' || source.locked || linkedCopyIds.has(sourceId)
       || (source.text ?? '') !== savedText || sync.pendingByObject.has(sourceId)) return undefined;
     const pending = pendingStickyFollowers.current;
-    const precedingOperation = pending.get(sourceId);
-    if (precedingOperation && sync.pending.has(precedingOperation)) return undefined;
+    const previous = pending.get(sourceId);
+    if (previous?.scope === draftScope) {
+      if (sync.pending.has(previous.operationId)) {
+        if (previous.sourceText !== savedText || !await waitForStickyCreation(sync, previous.operationId, signal) || !stillCurrent()) return undefined;
+      }
+      const confirmed = sync.objects.get(previous.noteId);
+      pending.delete(sourceId);
+      if (previous.sourceText === savedText) {
+        return confirmed?.type === 'sticky' && !confirmed.locked && !linkedCopyIds.has(confirmed.id) ? confirmed : undefined;
+      }
+    }
 
     const gap = 24;
     let x = source.x + source.w + gap;
@@ -5710,19 +5721,28 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       fontWeight: source.fontWeight, fontStyle: source.fontStyle, textAlign: source.textAlign, fontSize: source.fontSize,
       ...(frameParentId && { frameParentId }) };
     const operation = newOperation({ kind: 'create', object: note });
+    const attempt: StickyFollower = { scope: draftScope, sourceText: savedText, operationId: operation.id, noteId: note.id };
     return new Promise<BoardObject | undefined>(resolve => {
+      let awaiting = true;
       const finish = (next?: BoardObject) => {
+        if (!awaiting) return;
+        awaiting = false;
         window.clearTimeout(timeout);
         signal.removeEventListener('abort', abort);
         resolve(next);
       };
       const abort = () => finish();
-      const release = () => { if (pending.get(sourceId) === operation.id) pending.delete(sourceId); };
+      const release = () => { if (pending.get(sourceId) === attempt) pending.delete(sourceId); };
       const timeout = window.setTimeout(abort, 8000);
       signal.addEventListener('abort', abort, { once: true });
-      pending.set(sourceId, operation.id);
+      pending.set(sourceId, attempt);
       if (!enqueueOperations([operation], true, undefined, { notifyScopeLoss: true,
-        accept: () => { release(); finish(stillCurrent() ? sync.objects.get(note.id) : undefined); },
+        accept: () => {
+          const next = awaiting && stillCurrent() ? sync.objects.get(note.id) : undefined;
+          // A receipt that arrives after the editor has left is available to the next explicit attempt.
+          if (next) release();
+          finish(next);
+        },
         reject: () => { release(); finish(); },
       })) { release(); finish(); }
     });

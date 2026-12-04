@@ -3918,7 +3918,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     || props.notePermissions && activeRichPermission === undefined
     || props.objects.find(object => object.id === edit.object.id)?.locked));
   const richTextReadOnly = Boolean(edit?.rich && (edit.rich.session.textReadOnly || activeRichPermission === false));
-  const stickySequence = edit?.object.type === 'sticky' && Boolean(edit.rich && props.appendSticky && !richEditorBlocked
+  const stickySequence = edit?.object.type === 'sticky' && props.selectedIds.length === 1 && props.selectedIds[0] === edit.object.id
+    && Boolean(edit.rich && props.appendSticky && !richEditorBlocked
     && !richTextReadOnly && !edit.rich.conflicted);
 
   return (
