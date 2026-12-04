@@ -6,6 +6,7 @@ import { breakoutTypes, createBreakoutFrames } from './breakout-frames.mjs';
 import { createCursorChat, cursorChatInput } from './cursor-chat.mjs';
 import { createLiveSnapshotEncoder } from './live-snapshot.mjs';
 import { editableRichTextLabelTypes, projectEditableLabelFormat } from './board-rich-text.mjs';
+import { isVisitorCommentWatch } from './visitor-comment-live.mjs';
 import { visitorNoteTextStyleField } from './visitor-note-operations.mjs';
 import { createSharedPresentations, sharedPresentationTypes } from './shared-presentation.mjs';
 import { canComment, canEdit } from './store.mjs';
@@ -81,7 +82,7 @@ function publicCommit(commit) {
 }
 
 export function createLive(store, auth, versionOptions, allowsOrigin, allowsCalls, sharedPresentationOptions,
-  organizationSsoNow = Date.now, issueTurnCredentials, allowsBoardNoteGrants, groupCanvasWrites = false, groupCalls) {
+  organizationSsoNow = Date.now, issueTurnCredentials, allowsBoardNoteGrants, groupCanvasWrites = false, groupCalls, visitorComments) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024, perMessageDeflate: false });
   const rooms = new Map();
   const sessions = new Map();
@@ -311,6 +312,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   function detach(client, editingDeparture = true) {
     if (client.closed) return;
     client.closed = true;
+    visitorComments?.forget(client);
     if (client.ssoTimer) clearTimeout(client.ssoTimer);
     const { room, session } = client;
     const userId = session.user.id;
@@ -1016,6 +1018,14 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (input.type === 'cursor-chat') return receiveCursorChat(client, input, raw.length);
       if (input.type === 'shared-presentation-comment-view') return presentationCommentView(client, input, raw.length);
       if (input.type === 'shared-presentation-comment-post') return postPresentationComment(client, input, raw.length);
+      if (visitorComments && isVisitorCommentWatch(input)) {
+        const { boardId, session, visitorCommentPrincipal } = client;
+        return visitorComments.receive(client, input, raw.length, anchor => {
+          if (!canDeliver(client) || !visitorCommentPrincipal) return null;
+          const topic = store.canWatchMemberVisitorComments(boardId, session.user.id, visitorCommentPrincipal, anchor);
+          return topic?.boardId === boardId && topic.linkId === undefined ? topic : null;
+        }, (type, watchId) => send(client, JSON.stringify({ type, watchId })));
+      }
       if (client.callsEnabled && callTypes.has(input.type)) return calls.handle(client, input, raw.length);
       if (input.type === 'view') return updateView(client, input.view);
       if (input.type === 'follow') return follow(client, input.userId);
@@ -1138,6 +1148,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const commentsSupported = presentationComments.length === 1 && presentationComments[0] === '1';
       const client = {
         socket: websocket, room, boardId, session, role: snapshot.board.role, draftScope: snapshot.draftScope, ssoPrincipal,
+        visitorCommentPrincipal: visitorComments && accounts.length === 1
+          ? ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: session.hash, accountPins: accounts } : null,
         presentationVeil: presentationVeil.length === 1 && presentationVeil[0] === '1',
         presentationComments: commentsSupported,
         noteStyleResets: noteStyleResets.length === 1 && noteStyleResets[0] === '1',

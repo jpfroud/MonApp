@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import { requireCanonicalOrigin } from './public-ingress.mjs';
 import { invalid, RequestError } from './validation.mjs';
+import { isVisitorCommentWatch } from './visitor-comment-live.mjs';
 import { isContributionVisitorSession, visitorSessionHash } from './visitor-links.mjs';
 
 const linkIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
@@ -14,7 +15,7 @@ const coalesceIntervalMs = 35;
 const reviewIntervalMs = 250;
 const keepaliveIntervalMs = 20_000;
 const projectionDeadlineMs = 8_000;
-const projectionMessageLimit = 120;
+const joinedMessageLimit = 120;
 const maximumProjectionBudget = 16 * 1024 * 1024;
 
 const projectionToken = () => randomBytes(32).toString('hex');
@@ -44,7 +45,8 @@ function readJoin(message) {
     && typeof message.linkId === 'string' && linkIdPattern.test(message.linkId) ? message.linkId : null;
 }
 
-export function createVisitorLive({ origin, allowsHost, limit, readStates, projectionSnapshot, projectionDelta }) {
+export function createVisitorLive({ origin, allowsHost, limit, readStates, projectionSnapshot, projectionDelta,
+  visitorComments, canWatchComments }) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false });
   const clients = new Set();
   const connectionCounts = new Map();
@@ -64,6 +66,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
   function forget(client) {
     if (!clients.delete(client)) return;
     clearTimeout(client.joinTimer);
+    visitorComments?.forget(client);
     if (client.projection) {
       projectionChannels.delete(client.projection.channel);
       client.projection = null;
@@ -128,11 +131,6 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
     const projection = client.projection;
     if (!projection || !message) return end(client);
     const time = Date.now();
-    if (time - projection.messageWindow >= 1_000) {
-      projection.messageWindow = time;
-      projection.messages = 0;
-    }
-    if (++projection.messages > projectionMessageLimit) return end(client);
 
     const fields = Object.keys(message).length;
     if (message.type === 'projection-refresh' && fields === 1) {
@@ -167,6 +165,27 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       return;
     }
     end(client);
+  }
+
+  function receiveJoined(client, message, bytes) {
+    const time = Date.now();
+    if (time - client.messageWindow >= 1_000) {
+      client.messageWindow = time;
+      client.messages = 0;
+    }
+    if (++client.messages > joinedMessageLimit) return end(client);
+    if (!visitorComments || !isVisitorCommentWatch(message)) return receiveProjection(client, message);
+
+    function resolveTopic(anchor) {
+      if (!clients.has(client) || client.socket.readyState !== WebSocket.OPEN || !client.commentIdentity) return null;
+      const { boardId, scope } = client.commentIdentity;
+      const topic = canWatchComments?.(client.sessionHash, client.linkId, scope, anchor);
+      return topic?.boardId === boardId && topic.linkId === client.linkId ? topic : null;
+    }
+    try {
+      visitorComments.receive(client, message, bytes, resolveTopic,
+        (type, watchId) => send(client, JSON.stringify({ type, watchId })));
+    } catch { end(client); }
   }
 
   function flushProjection(client, state) {
@@ -260,10 +279,10 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       const participants = boards.get(state.boardId).size;
       const previous = client.lastNotice;
       const ready = previous === undefined;
+      if (ready && visitorComments) client.commentIdentity = { boardId: state.boardId, scope };
       if (ready && offersProjection) {
         const channel = projectionToken();
-        client.projection = { channel, boardId: state.boardId, scope, messageWindow: time, messages: 0,
-          offeredBasis: null, active: null, outgoing: null };
+        client.projection = { channel, boardId: state.boardId, scope, offeredBasis: null, active: null, outgoing: null };
         projectionChannels.set(channel, client);
       }
       const deadline = flushProjection(client, state);
@@ -301,7 +320,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       if (!admission || admission.expiresAt <= Date.now()) return reject(socket, 401, 'Unauthorized');
       wss.handleUpgrade(request, socket, head, websocket => {
         const time = Date.now();
-        const client = { sessionHash, socket: websocket, lastPing: time, lastPong: time };
+        const client = { sessionHash, socket: websocket, lastPing: time, lastPong: time, messages: 0, messageWindow: time };
         clients.add(client);
         connectionCounts.set(sessionHash, (connectionCounts.get(sessionHash) ?? 0) + 1);
         client.joinTimer = setTimeout(() => end(client), joinDeadlineMs).unref();
@@ -311,7 +330,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
         websocket.on('message', (raw, binary) => {
           if (!clients.has(client)) return;
           const message = readMessage(raw, binary);
-          if (client.linkId) return receiveProjection(client, message);
+          if (client.linkId) return receiveJoined(client, message, raw.length);
           const linkId = readJoin(message);
           if (!linkId) return end(client);
           clearTimeout(client.joinTimer);
