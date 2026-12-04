@@ -2,7 +2,16 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { ApiRequest } from './model';
 
 type VisitorRole = 'read' | 'contribute';
-interface VisitorLink { id: string; createdAt: string; expiresAt: string; protected?: true; role?: VisitorRole; noteComments?: true }
+type VisitorLinkCapacity = 50 | 120;
+interface VisitorLink {
+  id: string;
+  createdAt: string;
+  expiresAt: string;
+  protected?: true;
+  role?: VisitorRole;
+  noteComments?: true;
+  maxSessions?: VisitorLinkCapacity;
+}
 const dateFormat = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
 
 function errorText(error: unknown) {
@@ -21,6 +30,8 @@ export default function VisitorLinkControls({ boardId, accountId, request, canCo
   const [url, setUrl] = useState('');
   const [durationHours, setDurationHours] = useState<1 | 24 | 168>(24);
   const [role, setRole] = useState<VisitorRole>('read');
+  const [capacity, setCapacity] = useState<VisitorLinkCapacity>(50);
+  const [largeWorkshopAvailable, setLargeWorkshopAvailable] = useState(false);
   const [noteCommentsAvailable, setNoteCommentsAvailable] = useState(false);
   const [noteComments, setNoteComments] = useState(false);
   const [protect, setProtect] = useState(false);
@@ -49,16 +60,19 @@ export default function VisitorLinkControls({ boardId, accountId, request, canCo
     setUrl('');
     setProtect(false);
     setRole('read');
+    setCapacity(50);
+    setLargeWorkshopAvailable(false);
     setNoteComments(false);
     setNoteCommentsAvailable(false);
     pending.current = false;
-    void request<{ link: VisitorLink | null; noteCommentsAvailable?: true }>(path, 'GET', undefined,
+    void request<{ link: VisitorLink | null; noteCommentsAvailable?: true; largeWorkshopAvailable?: true }>(path, 'GET', undefined,
       AbortSignal.any([lifecycle.signal, AbortSignal.timeout(8000)]),
-      { 'X-MonApp-Account': accountId, 'X-MonApp-Visitor-Note-Comments': '1' })
+      { 'X-MonApp-Account': accountId, 'X-MonApp-Visitor-Note-Comments': '1', 'X-MonApp-Visitor-Link-Capacity': '1' })
       .then(result => {
         if (lifecycle.signal.aborted) return;
         setLink(result.link);
         setNoteCommentsAvailable(result.noteCommentsAvailable === true);
+        setLargeWorkshopAvailable(result.largeWorkshopAvailable === true);
       }).catch(error => { if (!lifecycle.signal.aborted) setFailure(errorText(error)); })
       .finally(() => { if (!lifecycle.signal.aborted) setLoading(false); });
     return () => {
@@ -98,8 +112,10 @@ export default function VisitorLinkControls({ boardId, accountId, request, canCo
     setFailure('');
     setNotice('');
     const requestedRole = canContribute ? role : 'read';
+    const requestedCapacity = largeWorkshopAvailable ? capacity : 50;
     const requestedComments = requestedRole === 'contribute' && noteCommentsAvailable && noteComments;
     const body = { durationHours, ...(canContribute && { role: requestedRole }),
+      ...(requestedCapacity === 120 && { maxSessions: requestedCapacity }),
       ...(requestedComments && { noteComments: true }),
       ...(!link && protect && { passphrase: passphraseInput.current?.value ?? '' }) };
     clearPassphrase(passphraseInput.current);
@@ -121,6 +137,10 @@ export default function VisitorLinkControls({ boardId, accountId, request, canCo
         const confirmedRole = result.link.role ?? 'read';
         if (confirmedRole !== requestedRole || (result.link.noteComments === true) !== requestedComments) {
           setFailure('Le droit du lien ne correspond pas au choix. Retirez le lien et créez-en un nouveau.');
+          return;
+        }
+        if ((result.link.maxSessions ?? 50) !== requestedCapacity) {
+          setFailure('La capacité du lien ne correspond pas au choix. Retirez le lien et créez-en un nouveau.');
           return;
         }
         const destination = new URL('/visiteur', window.location.origin);
@@ -185,6 +205,10 @@ export default function VisitorLinkControls({ boardId, accountId, request, canCo
         <p id={passphraseHint} className="field-hint">Au moins 12 caractères visibles et au plus 256 octets. Transmettez la phrase séparément du lien.</p>
       </div>}
       <div className="visitor-link-actions">
+        {largeWorkshopAvailable && <label>Capacité du lien<select value={capacity} disabled={busy}
+          onChange={event => setCapacity(event.currentTarget.value === '120' ? 120 : 50)}>
+          <option value="50">50 invités</option><option value="120">120 invités</option>
+        </select></label>}
         <label>Durée du lien<select value={durationHours} disabled={busy} onChange={event => setDurationHours(Number(event.currentTarget.value) as typeof durationHours)}>
           <option value="1">1 heure</option><option value="24">24 heures</option><option value="168">7 jours</option>
         </select></label>
@@ -193,6 +217,7 @@ export default function VisitorLinkControls({ boardId, accountId, request, canCo
     </form>}
     {!loading && link && <>
       {(canContribute || contributionLink) && <p className="field-hint">Accès du lien <strong>{contributionLink ? 'Peut contribuer' : 'Lecture seule'}</strong></p>}
+      {(largeWorkshopAvailable || link.maxSessions === 120) && <p className="field-hint">Capacité du lien : {link.maxSessions ?? 50} invités</p>}
       {contributionLink && link.noteComments && <p className="field-hint">Commentaires visiteurs autorisés pour ce lien.</p>}
       {contributionLink && !canContribute && <p className="field-hint">La contribution est indisponible sur ce tableau.</p>}
       {link.protected && <p className="field-hint">Lien protégé par une phrase secrète. Pour changer de phrase, retirez ce lien puis créez-en un nouveau.</p>}

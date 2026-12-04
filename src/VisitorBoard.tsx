@@ -534,7 +534,9 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
         setNeedsPassphrase(false);
         setState('closed');
       } else if (error instanceof VisitorRequestError && error.status === 429) {
-        setFailure('Trop de tentatives. Réessayez dans un instant.');
+        setFailure(error.code === 'visitor_session_limit'
+          ? 'Ce lien est complet. Réessayez lorsqu’une place se libère.'
+          : 'Trop de tentatives. Réessayez dans un instant.');
       } else setFailure('L’ouverture n’a pas abouti. Réessayez dans un instant.');
     } finally {
       if (redemption.current === controller) {
