@@ -9,16 +9,17 @@ const note = { id: 'post-it', type: 'sticky', text: 'Note enrichie', x: 10, y: 2
 const text = { id: 'texte', type: 'text', text: 'Libellé', x: 180, y: 20, w: 150, h: 100 };
 const format = { version: 1, label: { basis: note.text, runs: [{ start: 0, end: 4, underline: true, link }] } };
 const textFormats = [{ objectId: note.id, format }];
-const create = (objects = [note, text], formats = textFormats, expectedDeletions) => ({
-  type: 'op-batch-create-rich-text', id: randomUUID(), textFormats: formats,
-  operations: objects.map(object => ({ id: randomUUID(), kind: 'create', object })),
-  ...(expectedDeletions && { expectedDeletions }),
-});
-const remove = ({ revision, objects, textFormats: formats }, generations) => ({
-  type: 'op-batch-delete-rich-text', id: randomUUID(), expectedScene: { observedRevision: revision, objects, textFormats: formats },
-  operations: objects.map(({ id }, index) => ({ id: randomUUID(), kind: 'delete', objectId: id,
-    ...(generations && { expectedCreatedRevision: generations[index] }) })),
-});
+function create(objects = [note, text], formats = textFormats, expectedDeletions) {
+  const operations = objects.map(object => ({ id: randomUUID(), kind: 'create', object }));
+  return { type: 'op-batch-create-rich-text', id: operations[0].id, textFormats: formats, operations,
+    ...(expectedDeletions && { expectedDeletions }) };
+}
+function remove({ revision, objects, textFormats: formats }, generations) {
+  const operations = objects.map(({ id }, index) => ({ id: randomUUID(), kind: 'delete', objectId: id,
+    ...(generations && { expectedCreatedRevision: generations[index] }) }));
+  return { type: 'op-batch-delete-rich-text', id: operations[0].id, operations,
+    expectedScene: { observedRevision: revision, objects, textFormats: formats } };
+}
 
 async function fixture(t, restricted = false) {
   const database = await temporaryDatabase();
@@ -130,8 +131,22 @@ test('rich creates commit objects and formats together and project ordered frame
   const modified = { ...packet, textFormats: [{ objectId: note.id, format: { ...format, label: {
     ...format.label, runs: [{ ...format.label.runs[0], link: 'https://example.test/autre' }],
   } } }] };
-  send(reconnected, modified);
-  assert.equal((await rejection(reconnected, modified)).code, 'operation_id_conflict');
+  const sameBatchId = { ...create([{ ...note, id: 'autre' }], []), id: packet.id };
+  send(reconnected, sameBatchId);
+  assert.equal((await rejection(reconnected, sameBatchId)).code, 'invalid_request');
+  await reconnected.client.close();
+  const nextClient = await f.connect(f.owner, full, true);
+  send(nextClient, modified);
+  assert.equal((await rejection(nextClient, modified)).code, 'operation_id_conflict');
+  await nextClient.client.close();
+  const retryClient = await f.connect(f.owner, full, true);
+  send(retryClient, packet);
+  const firstReplay = await retryClient.client.next(message => message.type === 'ack' && message.opId === packet.id
+    || message.type === 'batch-error' && message.id === packet.id);
+  assert.equal(firstReplay.type, 'ack', firstReplay.code);
+  const replay = await receipt(retryClient, packet.operations);
+  assert.deepEqual(replay.map(message => message.revision), receipts.map(message => message.revision));
+  assert.deepEqual(await f.archive(), states);
   const db = new DatabaseSync(f.database.path, { readOnly: true });
   try {
     const stored = JSON.parse(db.prepare('SELECT payload FROM board_operations WHERE operation_id = ?').get(packet.operations[0].id).payload);
@@ -273,4 +288,46 @@ test('a restorable rich cut does not discard a card assignment', async t => {
   send(author, cut);
   assert.equal((await rejection(author, cut)).code, 'rich_copy_recovery_unavailable');
   assert.deepEqual((await f.call(f.owner, f.path)).data, before);
+});
+
+test('undoing a rich copy protects dependencies added by another editor while allowing its own connector', async t => {
+  const f = await fixture(t);
+  assert.equal((await f.call(f.owner, f.path + '/share', 'POST', { email: f.reader.email, role: 'editor' })).status, 200);
+  const [owner, editor] = await Promise.all([f.connect(f.owner, full, true), f.connect(f.reader, full, true)]);
+  const connector = { id: 'interne', type: 'connector', x: 10, y: 20, w: 100, h: 10, fromId: note.id, toId: text.id };
+  const copied = create([note, text, connector]);
+  send(owner, copied);
+  await published(owner, copied);
+  const copiedScene = await f.archive();
+  const independent = { ...text, id: 'hors-selection' };
+  const externalConnector = { ...connector, id: 'externe', toId: independent.id };
+  await memberOperation(editor, { kind: 'create', object: independent });
+  await memberOperation(editor, { kind: 'create', object: externalConnector });
+
+  const before = await f.archive();
+  const redo = remove(copiedScene);
+  send(owner, redo);
+  const signal = await owner.client.next(message => message.type === 'batch-error' && message.id === redo.id
+    || message.type === 'op' && message.op.id === redo.operations[0].id);
+  assert.equal(signal.code, 'rich_copy_referenced');
+  assert.deepEqual(await f.archive(), before);
+
+  await memberOperation(editor, { kind: 'delete', objectId: externalConnector.id });
+  const comments = f.path + '/comments';
+  const added = await f.call(f.reader, comments, 'POST', { text: 'Commentaire concurrent', objectId: note.id });
+  assert.equal(added.status, 201);
+  const { comment } = added.data;
+  const commented = await f.archive();
+  const withComment = remove(copiedScene);
+  send(owner, withComment);
+  assert.equal((await rejection(owner, withComment)).code, 'rich_copy_referenced');
+  assert.deepEqual(await f.archive(), commented);
+  assert.equal((await f.call(f.reader, comments + '/' + comment.id + '?expectedVersion=' + comment.version, 'DELETE')).status, 200);
+
+  const undo = remove(copiedScene);
+  send(owner, undo);
+  await published(owner, undo);
+  const remaining = await f.archive();
+  assert.deepEqual(remaining.objects, [independent]);
+  assert.deepEqual(remaining.textFormats, []);
 });

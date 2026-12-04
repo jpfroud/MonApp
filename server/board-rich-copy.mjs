@@ -10,6 +10,7 @@ export function richCopyBatchInput(input, id, kind) {
   const restores = kind === 'create' && Object.hasOwn(input, 'expectedDeletions');
   if (Object.keys(input).length !== (restores ? 6 : 5) || !Object.hasOwn(input, field)) throw invalid('Copie enrichie invalide.');
   const operations = atomicLifecycleOperations(input.operations, kind, { requireDeleteGeneration: false });
+  if (operations[0].id !== id) throw invalid('L’identifiant du lot doit être celui de sa première opération.');
   const allowed = kind === 'create' ? createKeys : deleteKeys;
   if (input.operations.some(operation => Object.keys(operation).some(key => !allowed.includes(key)))) {
     throw invalid('Opération de copie enrichie invalide.');

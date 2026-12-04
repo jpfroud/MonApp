@@ -125,6 +125,8 @@ const objectReplaced = () => new RequestError(409, 'object_replaced', 'L’objet
 const richTextChanged = () => new RequestError(409, 'rich_text_changed', 'Le texte ou sa mise en forme a changé. Relisez la version actuelle.');
 const richCopyRecoveryUnavailable = () => new RequestError(409, 'rich_copy_recovery_unavailable',
   'La coupe ne peut pas conserver tous les objets et leurs données pour l’annulation. Réduisez la sélection.');
+const richCopyReferenced = () => new RequestError(409, 'rich_copy_referenced',
+  'Un objet copié est utilisé par un autre objet ou un commentaire. La copie a été conservée.');
 const richTextEditRequired = () => new RequestError(409, 'rich_text_edit_required', 'Ouvrez ce tableau dans une version de Canevif qui prend en charge le texte enrichi.');
 const richTextListRequired = () => new RequestError(409, 'rich_text_list_required', 'Ouvrez une version de Canevif qui prend en charge les listes pour modifier ce texte.');
 const richTextLinkRequired = () => new RequestError(409, 'rich_text_link_required', 'Ouvrez une version de Canevif qui prend en charge les liens de sélection pour modifier ce texte.');
@@ -763,6 +765,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function previousRejection(code) {
     if (code === 'rich_copy_recovery_unavailable') return richCopyRecoveryUnavailable();
+    if (code === 'rich_copy_referenced') return richCopyReferenced();
     if (code === 'text_changed') return textChanged();
     if (code === 'rich_text_changed') return richTextChanged();
     if (code === 'rich_text_list_required') return richTextListRequired();
@@ -792,7 +795,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function isTerminalFailure(error) {
     return error instanceof RequestError && (terminalOperationErrors.has(error.code)
       || error.code === 'rich_text_changed' || error.code === 'rich_text_list_required' || error.code === 'rich_text_link_required'
-      || error.code === 'rich_copy_recovery_unavailable'
+      || error.code === 'rich_copy_recovery_unavailable' || error.code === 'rich_copy_referenced'
       || isCardDependencyRejection(error.code)
       || isCardMirrorRejection(error.code) || isFrameHierarchyRejection(error.code));
   }
@@ -1915,8 +1918,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   const connectorStepReceipts = createConnectorStepReceipts(db);
-  const externalStepLinks = db.prepare(`WITH targets AS (SELECT value FROM json_each(?))
-    SELECT 1 FROM board_objects WHERE board_id = ? AND deleted = 0 AND id NOT IN (?, ?) AND (
+  const externalObjectLinks = db.prepare(`WITH targets AS (SELECT value FROM json_each(@targets))
+    SELECT 1 FROM board_objects WHERE board_id = @boardId AND deleted = 0
+      AND id NOT IN (SELECT value FROM json_each(@excluded)) AND (
       json_extract(payload, '$.fromId') IN (SELECT value FROM targets) OR
       json_extract(payload, '$.toId') IN (SELECT value FROM targets) OR
       json_extract(payload, '$.mindMapParentId') IN (SELECT value FROM targets) OR
@@ -1924,7 +1928,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       json_extract(payload, '$.prototypeBranch.checkboxId') IN (SELECT value FROM targets) OR
       json_extract(payload, '$.prototypeBranch.andCheckboxId') IN (SELECT value FROM targets) OR
       json_extract(payload, '$.prototypeBranch.checkedTargetId') IN (SELECT value FROM targets) OR
-      json_extract(payload, '$.prototypeBranch.uncheckedTargetId') IN (SELECT value FROM targets)
+      json_extract(payload, '$.prototypeBranch.uncheckedTargetId') IN (SELECT value FROM targets) OR
+      (@structures = 1 AND (
+        json_extract(payload, '$.frameParentId') IN (SELECT value FROM targets) OR
+        json_extract(payload, '$.cardMirrorOf') IN (SELECT value FROM targets)
+      ))
     ) LIMIT 1`);
   const linkedStep = db.prepare(`SELECT 1 FROM board_synced_copies c JOIN board_objects target
     ON target.board_id = c.board_id AND target.id = c.id
@@ -1969,7 +1977,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         throw connectorStepConflict();
       }
       const removed = JSON.stringify([previous.stepId, previous.upstreamId]);
-      if (externalStepLinks.get(removed, boardId, previous.connectorId, previous.upstreamId) || clusterComment.get(boardId, removed)
+      if (externalObjectLinks.get({ targets: removed, boardId, excluded: JSON.stringify([previous.connectorId, previous.upstreamId]), structures: 0 })
+        || clusterComment.get(boardId, removed)
         || linkedStep.get(boardId, previous.stepId, step.generation) || linkedStep.get(boardId, previous.upstreamId, upstream.generation)) {
         throw connectorStepConflict();
       }
@@ -2471,7 +2480,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function checkRichCopyDelete(board, operations, expected, formats) {
     if (expected.observedRevision > board.revision) throw objectReplaced();
-    operations.forEach(({ objectId, expectedCreatedRevision }, index) => {
+    const targets = operations.map(({ objectId, expectedCreatedRevision }, index) => {
       const current = statement.objectById.get(board.id, objectId);
       if (!current || current.deleted) throw missingObject();
       if (current.created_revision > expected.observedRevision
@@ -2487,7 +2496,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const currentFormat = boardRichText.read(board.id, objectId, current.created_revision);
       if (signature(object) !== signature(expected.objects[index])
         || signature(currentFormat) !== signature(formats.get(objectId) ?? null)) throw richTextChanged();
+      return { objectId, generation: current.created_revision };
     });
+    if (!expected.requireRecovery) {
+      const ids = JSON.stringify(targets.map(({ objectId }) => objectId));
+      if (externalObjectLinks.get({ targets: ids, boardId: board.id, excluded: ids, structures: 1 })
+        || clusterComment.get(board.id, ids)
+        || targets.some(({ objectId, generation }) => linkedStep.get(board.id, objectId, generation)
+          || visitorComments.has(board.id, objectId, generation))) throw richCopyReferenced();
+    }
   }
 
   function checkRichCopyCreate(boardId, operations, deletions, formats) {
@@ -2586,7 +2603,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         ? richTextChanged() : error;
       if (!isTerminalFailure(failure)) throw failure;
       db.exec('ROLLBACK TO arrangement; RELEASE arrangement;');
-      statement.rememberRejection.run(scope, 'batch', id, failure.code);
+      if (!richCopy || fresh) statement.rememberRejection.run(scope, 'batch', id, failure.code);
       if (fresh) for (const { id: operationId } of operations) statement.rememberRejection.run(scope, 'op', operationId, failure.code);
       return { rejection: failure };
     }
