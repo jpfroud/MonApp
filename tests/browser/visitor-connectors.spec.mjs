@@ -279,7 +279,7 @@ test('a guest connects published objects, sees native anchors follow a move and 
     const destination = picker.getByRole('combobox', { name: 'Arrivée', exact: true });
     await expect(departure).toBeFocused();
     await departure.selectOption({ label: `${f.first.text} · Post-it` });
-    expect(await destination.locator('option').evaluateAll(options => options.map(option => option.value))).not.toContain(f.first.id);
+    await expect(destination.locator(`option[value="${f.first.id}"]`)).toHaveCount(0);
     await destination.selectOption({ label: `${f.third.text} · Ellipse` });
     const keyboardConnection = commandResponse(writer, command => command.kind === 'connect' && command.to.objectId === f.third.id);
     await button(picker, 'Relier').press('Enter');
