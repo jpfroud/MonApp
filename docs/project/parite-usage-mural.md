@@ -34,6 +34,8 @@ Dans **Formes**, un contributeur sans compte peut placer un rectangle ou une ell
 
 Si le propriétaire coche **Autoriser les commentaires visiteurs** à la création du lien de contribution, les invités peuvent choisir **Commenter la note** au clic droit ou avec **Maj+F10** sur un post-it autorisé. Les invités du même lien suivent le fil. Les membres qui ont accès à la note retrouvent les messages dans **Commentaires des invités**. Déplacer la note conserve son fil. Retirer le lien ferme l’accès des invités et conserve les commentaires confirmés pour les membres autorisés. [Recette navigateur](../../tests/browser/visitor-note-comments.spec.mjs)
 
+Un contributeur ouvre **Connecteur** avec le bouton ou la touche **L**, puis glisse d’un post-it, d’un rectangle ou d’une ellipse autorisés à un autre. **Relier au clavier** permet de choisir le **Départ** et l’**Arrivée**, puis de confirmer. La flèche reste attachée au bord des objets déplacés. Le contributeur peut confirmer plusieurs liaisons depuis le même objet, annuler ou rétablir sa propre liaison. Une perte de l’autorisation ou un changement d’incarnation pendant le geste interrompt l’aperçu. [Capture](../../.local/connecteurs-visiteur-2611117.png) · [Recette](../../tests/browser/visitor-connectors.spec.mjs) · [Geste de référence dans Mural](https://learn.mural.co/lessons/connect-concepts-with-lines-and-arrows)
+
 La parité couvre encore les autres familles d’objets. La qualification d’atelier mesure les droits, la fluidité et la convergence sous une adresse d’ingress partagée. Les invitations aux activités gardent leur portée sur l’activité. [Spécification de contribution](../../specs/015-contribution-visiteur/spec.md) · [Tâches](../../specs/015-contribution-visiteur/tasks.md)
 
 ## Recette de parité

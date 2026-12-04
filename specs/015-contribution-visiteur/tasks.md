@@ -38,11 +38,11 @@
         - [x] T008c.3e.3 Raccorder le dialogue de partage, le menu et le composeur visiteur dans `src/VisitorLinkControls.tsx` et `src/VisitorBoard.tsx` avec `Canvas.tsx` et `BoardContextMenu.tsx`. Raccorder la lecture membre dédiée. Vérifier le focus, la fraîcheur de la portée, le brouillon, le rattrapage du fil et le comportement des anciens onglets.
         - [x] T008c.3e.4 Exécuter le parcours HTTPS des trois moteurs, la qualification Node des refus et rejeux, le témoin Linux exact en TLS et le retour et la restauration natifs sur le même arbre serveur. Vérifier transfert, fermeture du lien, cycle de vie SQLite, cloisonnement des projections et rattrapage du fil. La qualification de l’effacement et de la politique de rétention des données réelles reste ouverte. [Preuves A16–A20](../../.local/RECU-4b6aa0a.json)
 
-      - [ ] T008c.3f Relier deux objets publiés par un contributeur sans compte. A21–A23.
+      - [x] T008c.3f Relier deux objets publiés par un contributeur sans compte. A21–A23. [Recette](../../.local/RECU-2611117.json)
         - [x] T008c.3f.1 Revoir les droits des deux extrémités, la capture du geste, les générations privées, la compatibilité et le plan de recette. [Contrat](contracts/contribution.md#connecteurs-visiteurs)
-        - [ ] T008c.3f.2 Raccorder négociation, action fermée, gardes atomiques des extrémités, reçu, annulation et rétablissement v9, instantané et base de projection. Éprouver les refus et les rejeux sur un serveur SQLite de recette.
-        - [ ] T008c.3f.3 Raccorder le geste sur le canevas, la sélection au clavier, la reprise de portée, l’historique et l’aperçu natif. Vérifier côté membre et lecteur.
-        - [ ] T008c.3f.4 Vérifier les trois navigateurs, les deltas des gestes simples, les anciens clients, le retour au binaire précédent et la récupération sur sauvegarde. Conserver les preuves A21–A23.
+        - [x] T008c.3f.2 Raccorder négociation, action fermée, gardes atomiques des extrémités, reçu, annulation et rétablissement v9, instantané et base de projection. Éprouver les refus et les rejeux sur un serveur SQLite de recette.
+        - [x] T008c.3f.3 Raccorder le geste sur le canevas, la sélection au clavier, la reprise de portée, l’historique et l’aperçu natif. Vérifier côté membre et lecteur.
+        - [x] T008c.3f.4 Vérifier les trois navigateurs, les deltas des gestes simples, les anciens clients, le retour au binaire précédent et la récupération sur sauvegarde. Conserver les preuves A21–A23.
 
 ## I3 et I4 · Organisation et qualification
 
