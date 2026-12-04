@@ -2843,6 +2843,13 @@ export default function Canvas(props: CanvasProps) {
     return true;
   }
 
+  function keepsRichEditorOpen(target: EventTarget | null) {
+    const toolbar = richToolbar.current;
+    if (target instanceof Node && (target === editor.current || toolbar?.contains(target))) return true;
+    // WebKit can report no focus target when a link action is pressed.
+    return target === null && toolbar?.firstElementChild?.hasAttribute('data-link-open') === true;
+  }
+
   function stopEditing(save: boolean, { explicit = false } = {}) {
     const active = editing.current;
     if (!active) return;
@@ -3560,7 +3567,7 @@ export default function Canvas(props: CanvasProps) {
             if (editing.current?.rich?.preview) updateRichEdit({ preview: false });
           }}
           onBlur={event => {
-            if (editing.current?.rich && event.relatedTarget instanceof Node && richToolbar.current?.contains(event.relatedTarget)) {
+            if (editing.current?.rich && keepsRichEditorOpen(event.relatedTarget)) {
               if (!richComposition.current) updateRichEdit({ preview: true });
               return;
             }
@@ -3665,7 +3672,7 @@ export default function Canvas(props: CanvasProps) {
         />
         {edit.rich && <div ref={richToolbar} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}
           onBlur={event => {
-            if (event.relatedTarget instanceof Node && (event.relatedTarget === editor.current || event.currentTarget.contains(event.relatedTarget))) return;
+            if (keepsRichEditorOpen(event.relatedTarget)) return;
             stopEditing(true);
           }}
           onKeyDown={event => {

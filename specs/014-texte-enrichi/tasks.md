@@ -23,7 +23,7 @@ Les codes A01–A10 renvoient à la [recette](acceptance.md). Le [modèle](data-
 
 ## US3 · Poser un lien sur des mots
 
-- [ ] T011 [US3] Raccorder application, édition et retrait au [contrat de lien](contracts/editing.md#autorisation-et-comparative), en réutilisant `server/object-link.mjs` et les principes de `src/ObjectDestination.tsx`. Couvrir les liens distincts, la plage obsolète, l’absence de requête automatique et les destinations refusées dans `tests/product/board-rich-text-runtime.test.mjs`. A04, A05.
+- [x] T011 [US3] Raccorder application, édition et retrait sur les post-it et le texte libre au [contrat de lien](contracts/editing.md#autorisation-et-comparative). Les tests `tests/product/board-rich-text-link-runtime.test.mjs`, `tests/product/board-rich-text-runtime.test.mjs` et `tests/browser/board-rich-text-links.spec.mjs` couvrent les destinations distinctes, les états obsolètes, les URL refusées et l’absence de requête automatique. A04, A05.
 - [ ] T012 [US3] Projeter les zones et la liste de liens accessibles depuis la scène confirmée dans `src/Canvas.tsx`, `src/App.tsx` et `src/VisitorBoard.tsx`, avec la politique de visibilité existante. Vérifier clic, clavier, toucher, glissement et suppression d’une seule destination dans `tests/browser/canvas-rich-text.spec.mjs`. A02, A04, A07.
 
 ## US4 · Conserver et transmettre

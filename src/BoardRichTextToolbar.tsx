@@ -188,9 +188,9 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
         onChange={event => { setLinkDraft({ ...linkDraft, address: event.target.value }); setLinkError(''); }}/></label>
       {linkError && <p role="alert">{linkError}</p>}
       <div className="monapp-rich-text-link-editor__actions">
-        <button type="submit" disabled={disabled || !linkDraft.address.trim()}>Appliquer le lien</button>
-        {linkDraft.removable && <button type="button" disabled={disabled} onClick={() => saveLink(true)}>Retirer le lien</button>}
-        <button type="button" onClick={closeLink}>Annuler</button>
+        <button type="submit" disabled={disabled || !linkDraft.address.trim()} onPointerDown={keepTextFocus}>Appliquer le lien</button>
+        {linkDraft.removable && <button type="button" disabled={disabled} onPointerDown={keepTextFocus} onClick={() => saveLink(true)}>Retirer le lien</button>}
+        <button type="button" onPointerDown={keepTextFocus} onClick={closeLink}>Annuler</button>
       </div>
     </form>}
     <span className="sr-only" role="status" id={feedbackId}>{feedback}</span>

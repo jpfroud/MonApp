@@ -105,7 +105,10 @@ test('a reader opens a linked passage deliberately and removing it keeps the oth
     await expect(guideLink).toHaveAttribute('rel', 'noopener noreferrer');
     await expect(minutesLink).toHaveAttribute('href', minutes);
     if (capture) await reader.screenshot({ path: testInfo.outputPath('liens-du-texte.png') });
-    await reader.keyboard.press('Tab');
+    await expect(guideLink).toBeFocused();
+    await reader.keyboard.press('ArrowDown');
+    await expect(minutesLink).toBeFocused();
+    await reader.keyboard.press('ArrowUp');
     await expect(guideLink).toBeFocused();
     expect(requested).toEqual([]);
     const [opened] = await Promise.all([reader.waitForEvent('popup'), reader.keyboard.press('Enter')]);
