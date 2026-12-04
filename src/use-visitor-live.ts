@@ -21,6 +21,10 @@ interface VisitorLiveNotice {
 }
 
 export interface VisitorProjectionRead { channel: string; scope: string; epoch: symbol }
+export interface VisitorCommentAnchor { objectId: string; createdRevision: number }
+export type VisitorCommentNotice = 'ready' | 'changed' | 'unavailable';
+type VisitorCommentObserver = (notice: VisitorCommentNotice) => void;
+export type WatchVisitorComments = (epoch: symbol, anchor: VisitorCommentAnchor, observe: VisitorCommentObserver) => (() => void) | undefined;
 
 interface VisitorLiveReads {
   begin(full: boolean): VisitorProjectionRead | undefined;
@@ -44,6 +48,7 @@ export function useVisitorLive(linkId: string | undefined, refresh: (full?: bool
   const [connection, setConnection] = useState<VisitorLiveConnection | null>(null);
   const readyEpoch = useRef<symbol | undefined>(undefined);
   const reads = useRef<VisitorLiveReads | null>(null);
+  const watchComments = useRef<WatchVisitorComments | null>(null);
 
   useEffect(() => {
     if (!linkId) return;
@@ -67,6 +72,7 @@ export function useVisitorLive(linkId: string | undefined, refresh: (full?: bool
       let appliedRevision = -1;
       let expectedRevision = -1;
       let watchdog: number | undefined;
+      let commentWatch: { id: string; observe: VisitorCommentObserver } | undefined;
       const current = () => active && socket === peer;
       function stopTimer() {
         window.clearTimeout(watchdog);
@@ -119,6 +125,18 @@ export function useVisitorLive(linkId: string | undefined, refresh: (full?: bool
         },
       };
       reads.current = controls;
+      watchComments.current = (expectedEpoch, anchor, observe) => {
+        if (epoch !== expectedEpoch || !current() || !previous?.writable || peer.readyState !== WebSocket.OPEN) return;
+        if (commentWatch) send({ type: 'visitor-comments-unwatch', watchId: commentWatch.id });
+        const id = crypto.randomUUID();
+        commentWatch = { id, observe };
+        send({ type: 'visitor-comments-watch', watchId: id, ...anchor });
+        return () => {
+          if (commentWatch?.id !== id) return;
+          commentWatch = undefined;
+          send({ type: 'visitor-comments-unwatch', watchId: id });
+        };
+      };
       peer.onopen = () => { if (active) peer.send(JSON.stringify({ type: 'join', linkId: pinnedLink })); };
       peer.onmessage = event => {
         if (!current() || typeof event.data !== 'string') return;
@@ -128,11 +146,18 @@ export function useVisitorLive(linkId: string | undefined, refresh: (full?: bool
           active = false;
           previous = null;
           reads.current = null;
+          watchComments.current = null;
           stopTimer();
           readyEpoch.current = undefined;
           setConnection(null);
           ended();
           peer.close();
+          return;
+        }
+        if (commentWatch && message?.watchId === commentWatch.id) {
+          if (message.type === 'visitor-comments-ready') commentWatch.observe('ready');
+          if (message.type === 'visitor-comments-changed') commentWatch.observe('changed');
+          if (message.type === 'visitor-comments-unavailable') commentWatch.observe('unavailable');
           return;
         }
         if (message?.type === 'projection-refresh' && channel) {
@@ -177,6 +202,7 @@ export function useVisitorLive(linkId: string | undefined, refresh: (full?: bool
         stopTimer();
         previous = null;
         reads.current = null;
+        watchComments.current = null;
         readyEpoch.current = undefined;
         setConnection(null);
         refresh();
@@ -190,11 +216,12 @@ export function useVisitorLive(linkId: string | undefined, refresh: (full?: bool
       active = false;
       readyEpoch.current = undefined;
       reads.current = null;
+      watchComments.current = null;
       stopWatchdog?.();
       window.clearTimeout(retry);
       socket?.close();
     };
   }, [linkId, refresh, ended, applyProjection]);
 
-  return { connection: connection?.linkId === linkId ? connection : null, readyEpoch, reads };
+  return { connection: connection?.linkId === linkId ? connection : null, readyEpoch, reads, watchComments };
 }

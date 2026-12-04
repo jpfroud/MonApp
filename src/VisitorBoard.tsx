@@ -1,14 +1,16 @@
-import { Redo2, Undo2 } from 'lucide-react';
+import { MessageSquare, Redo2, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type ComponentProps, type KeyboardEvent, type Ref } from 'react';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
+import BoardContextMenu from './BoardContextMenu';
 import CodeBlockEditor from './CodeBlockEditor';
 import { defaultBrushPresets } from './brush-settings';
 import { objectBodyFill } from './canvas-object-style';
-import type { BoardObject, CameraCommand } from './model';
+import type { BoardObject, CameraCommand, CanvasContextRequest } from './model';
 import SelectionColorSwatches from './SelectionColorSwatches';
 import VisitorNoteSize from './VisitorNoteSize';
 import VisitorNoteTextStyle from './VisitorNoteTextStyle';
+import VisitorNoteComments, { sameCommentTarget, type VisitorCommentDraft, type VisitorCommentTarget } from './VisitorNoteComments';
 import VisitorShapeActions from './VisitorShapeActions';
 import { useVisitorLive, type VisitorLiveConnection } from './use-visitor-live';
 import { useVisitorNotes } from './use-visitor-notes';
@@ -47,6 +49,17 @@ function isReadable(object: BoardObject): object is VisitorTextObject {
 
 function findReadable(objects: BoardObject[], id: string) {
   return objects.find((object): object is VisitorTextObject => object.id === id && isReadable(object));
+}
+
+function currentCommentTarget(snapshot: VisitorSnapshot | null, connection: VisitorLiveConnection | null,
+  read: VisitorSnapshotRead | undefined, id: string): VisitorCommentTarget | undefined {
+  const permissions = snapshot?.contribution;
+  if (!snapshot || !connection?.writable || snapshot.linkId !== connection.linkId || read?.scope !== connection.scope
+    || read.connectionEpoch !== connection.epoch || !permissions?.noteComments || !permissions.writable) return;
+  const note = snapshot.objects.find(object => object.id === id);
+  const permission = permissions.notes.find(object => object.id === id);
+  if (!permission || !note || note.type !== 'sticky' || note.locked || note.groupId) return;
+  return { linkId: snapshot.linkId, scope: connection.scope, objectId: id, createdRevision: permission.createdRevision };
 }
 
 function VisitorStructuredReader({ kind, text, close }: { kind: 'document' | 'chart'; text: string; close: () => void }) {
@@ -137,10 +150,15 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const [needsPassphrase, setNeedsPassphrase] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [readTarget, setReadTarget] = useState<ReadTarget | null>(null);
+  const [commentMenu, setCommentMenu] = useState<(CanvasContextRequest & { note: VisitorCommentTarget }) | null>(null);
+  const [commentTarget, setCommentTarget] = useState<VisitorCommentTarget | null>(null);
+  const [commentDraft, setCommentDraft] = useState<VisitorCommentDraft>();
   const [tool, setTool] = useState<'hand' | 'select' | 'sticky' | 'text' | VisitorBasicShapeType>('hand');
   const [minimap, setMinimap] = useState(false);
   const [cameraCommand, setCameraCommand] = useState<CameraCommand>();
   const readOrigin = useRef<HTMLElement | null>(null);
+  const canvasArea = useRef<HTMLElement>(null);
+  const commentRetryUntil = useRef(0);
   const selectionActionsGroup = useRef<HTMLDivElement>(null);
   const selectionActionsFocus = useRef<HTMLButtonElement | null>(null);
   const setSelectionActionsGroup = useCallback((element: HTMLDivElement | null) => {
@@ -190,7 +208,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     return true;
   }, []);
   const contributionLink = snapshot?.contribution ? snapshot.linkId : undefined;
-  const { connection, readyEpoch, reads } = useVisitorLive(contributionLink, refresh, closeVisit, applyProjection);
+  const { connection, readyEpoch, reads, watchComments } = useVisitorLive(contributionLink, refresh, closeVisit, applyProjection);
   const confirmed = (revision: number) => {
     if (reads.current) reads.current.expect(revision);
     else refresh();
@@ -198,10 +216,11 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const notes = useVisitorNotes(snapshot, connection, snapshotRead, readyEpoch, refresh, confirmed, closeVisit);
   const connectedScope = connection?.scope;
   const connectionEpoch = connection?.epoch;
-  const negotiatedEpoch = notes.freeTextAvailable || notes.basicShapesAvailable ? connectionEpoch : undefined;
+  const noteCommentsAvailable = snapshot?.contribution?.noteComments === true;
+  const negotiatedEpoch = notes.freeTextAvailable || notes.basicShapesAvailable || noteCommentsAvailable ? connectionEpoch : undefined;
   const scopedContribution = Boolean(snapshot?.contribution?.history || snapshot?.contribution?.noteColor
     || snapshot?.contribution?.noteResize || snapshot?.contribution?.noteTextStyle || snapshot?.contribution?.noteRichText
-    || notes.freeTextAvailable || notes.basicShapesAvailable);
+    || notes.freeTextAvailable || notes.basicShapesAvailable || noteCommentsAvailable);
   const richTextScope = snapshot?.contribution?.noteRichText || notes.freeTextAvailable ? connectedScope ?? snapshotRead?.scope : undefined;
   const hasBoard = snapshot !== null;
   const hasReadable = useMemo(() => Boolean(snapshot?.objects.some(isReadable)), [snapshot]);
@@ -210,6 +229,49 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     ? new Map(textFormats.map(({ objectId, format }) => [objectId, format])) : undefined, [textFormats]);
   const openedObject = snapshot && readTarget && snapshot.board.id === readTarget.boardId && snapshot.linkId === readTarget.linkId
     ? findReadable(snapshot.objects, readTarget.id) : undefined;
+  const commentRead = useRef({ connection, snapshotRead });
+  useLayoutEffect(() => { commentRead.current = { connection, snapshotRead }; }, [connection, snapshotRead]);
+  const commentAuthorized = useCallback((target: VisitorCommentTarget, epoch: symbol) => {
+    const observed = commentRead.current;
+    if (readyEpoch.current !== epoch || observed.connection?.epoch !== epoch) return false;
+    const current = currentCommentTarget(currentSnapshot.current, observed.connection, observed.snapshotRead, target.objectId);
+    return current !== undefined && sameCommentTarget(target, current);
+  }, [readyEpoch]);
+  const focusCanvas = useCallback(() => {
+    canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true });
+  }, []);
+  const closeCommentMenu = useCallback((restoreFocus: boolean) => {
+    setCommentMenu(null);
+    if (restoreFocus) focusCanvas();
+  }, [focusCanvas]);
+  const closeComments = useCallback(() => { setCommentTarget(null); }, []);
+  const activeComment = commentTarget && currentCommentTarget(snapshot, connection, snapshotRead, commentTarget.objectId);
+  const commentEpoch = commentTarget && activeComment && sameCommentTarget(commentTarget, activeComment) ? connectionEpoch : undefined;
+  const currentMenuNote = commentMenu && currentCommentTarget(snapshot, connection, snapshotRead, commentMenu.note.objectId);
+  const menuNote = commentMenu && currentMenuNote && sameCommentTarget(commentMenu.note, currentMenuNote) ? commentMenu.note : undefined;
+  const commentReadCurrent = Boolean(connection && connection.scope === snapshotRead?.scope && connectionEpoch === snapshotRead.connectionEpoch);
+  const canOpenComments = Boolean(noteCommentsAvailable && connection?.writable && snapshot?.contribution?.writable && commentReadCurrent);
+
+  function showCommentMenu(request: CanvasContextRequest) {
+    if (!request.objectId) { closeCommentMenu(false); return; }
+    const target = currentCommentTarget(snapshot, connection, snapshotRead, request.objectId);
+    if (!target || connectionEpoch === undefined || !commentAuthorized(target, connectionEpoch)) { closeCommentMenu(false); return; }
+    setSelectedIds([target.objectId]);
+    setTool('select');
+    setCommentMenu({ ...request, note: target });
+  }
+
+  function openComments(target: VisitorCommentTarget) {
+    if (connectionEpoch === undefined || !commentAuthorized(target, connectionEpoch)) return;
+    setReadTarget(null);
+    setCommentTarget(target);
+  }
+
+  useLayoutEffect(() => {
+    if (commentMenu && !menuNote) closeCommentMenu(true);
+    if (commentTarget && (!snapshot || (connection && (connection.linkId !== commentTarget.linkId
+      || connection.scope !== commentTarget.scope || !connection.writable || commentReadCurrent && !commentEpoch)))) closeComments();
+  }, [closeCommentMenu, closeComments, commentEpoch, commentMenu, commentReadCurrent, commentTarget, connection, menuNote, snapshot]);
 
   function pinVisit(linkId: string) {
     visit.current = linkId;
@@ -266,6 +328,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     let advertisedFreeText = false;
     let advertisedBasicShapes = false;
     let advertisedShapeColors = false;
+    let advertisedNoteComments = false;
 
     async function load() {
       if (controller.signal.aborted || document.hidden) return;
@@ -298,7 +361,8 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
           const shapeColors = Boolean(data.contribution?.shapeColors && data.contribution.basicShapes);
           const removesNegotiatedCapability = advertisedFreeText && !data.contribution?.freeText
             || advertisedBasicShapes && !data.contribution?.basicShapes
-            || advertisedShapeColors && !shapeColors;
+            || advertisedShapeColors && !shapeColors
+            || advertisedNoteComments && !data.contribution?.noteComments;
           if (removesNegotiatedCapability && (!currentEpoch || read.connectionEpoch !== currentEpoch)) {
             // Only a read from the current socket can remove an advertised editing capability.
             if (currentEpoch) { fullSnapshot = true; queued = true; }
@@ -308,6 +372,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
           advertisedFreeText = Boolean(data.contribution?.freeText);
           advertisedBasicShapes = Boolean(data.contribution?.basicShapes);
           advertisedShapeColors = shapeColors;
+          advertisedNoteComments = data.contribution?.noteComments === true;
           if (before === null) {
             const view = data.startView;
             setCameraCommand(view ? { action: 'start', view, token: 0 } : { action: 'fit', token: 0 });
@@ -494,6 +559,12 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     if (kind && notes.historyAction(kind)) event.preventDefault();
   }
 
+  const savedComment = commentDraft?.text.trim() ? <div className="visitor-comment-draft">
+    <label>Commentaire non publié<textarea readOnly value={commentDraft.text} rows={3}
+      onFocus={event => event.currentTarget.select()}/></label>
+    <button type="button" className="text-button" onClick={() => setCommentDraft(undefined)}>Fermer le brouillon de commentaire</button>
+  </div> : null;
+
   if (snapshot && canvasModule) {
     const { default: Canvas } = canvasModule;
     const shapeTool = tool === 'rect' || tool === 'ellipse' ? tool : undefined;
@@ -531,7 +602,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
         {connection && connection.participants > 1 && <span className="visitor-live-status">{connection.participants} visiteurs</span>}
         </div><a href="/" className="button button-secondary">Mes tableaux</a>
         <button type="button" className="button button-secondary" disabled={busy} onClick={() => void leave()}>Fermer la visite</button></header>
-      <main aria-label={`Tableau ${snapshot.board.name}`} onKeyDown={onHistoryShortcut}>
+      <main ref={canvasArea} aria-label={`Tableau ${snapshot.board.name}`} onKeyDown={onHistoryShortcut}>
         <Canvas objects={contributionLink ? notes.objects : snapshot.objects} background={snapshot.board.background}
           richTextFormats={richTextFormats} richTextScope={richTextScope} richTextLists={Boolean(richTextScope)}
           beginRichText={notes.beginRichText}
@@ -550,6 +621,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
               || next === 'text' && notes.writable && notes.freeTextWritable
               || (next === 'rect' || next === 'ellipse') && notes.writable && notes.basicShapesWritable) setTool(next);
           }}
+          onContextMenu={canOpenComments && !commentTarget ? showCommentMenu : undefined}
           onOperation={operation => notes.send(operation)} onPresence={noAction} onCodeRequest={readObject} onDocumentRequest={readObject} onChartRequest={readObject}/>
         {contributionLink && <div ref={contributionBar} className="visitor-contribution-tools" data-shapes={notes.basicShapesAvailable || undefined}
           role="toolbar" aria-label="Outils de contribution">
@@ -592,13 +664,21 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
         </div>
         {openedObject && <VisitorReadingDialog key={`${openedObject.type}:${openedObject.id}`} object={openedObject}
           trigger={readOrigin.current} close={closeReader}/>}
-        {(failure || notes.notice || notes.draft !== null) && <div className="visitor-error">
+        {commentMenu && menuNote && <BoardContextMenu x={commentMenu.clientX} y={commentMenu.clientY} label="Actions de la note"
+          actions={[{ label: 'Commenter la note', icon: <MessageSquare aria-hidden="true" size={16}/>, run: () => openComments(menuNote) }]}
+          close={closeCommentMenu}/>}
+        {commentTarget && <VisitorNoteComments target={commentTarget} epoch={commentEpoch} readyEpoch={readyEpoch} watch={watchComments}
+          draft={commentDraft && sameCommentTarget(commentTarget, commentDraft.target) ? commentDraft : undefined}
+          changeDraft={setCommentDraft} retryUntil={commentRetryUntil} isAuthorized={commentAuthorized}
+          unavailable={closeComments} close={closeComments} restoreFocus={focusCanvas}/>}
+        {(failure || notes.notice || notes.draft !== null || !commentTarget && savedComment) && <div className="visitor-error">
           {(failure || notes.notice) && <p role="alert">{failure || notes.notice}</p>}
           {notes.retryable && <button type="button" className="button button-secondary" disabled={!connection?.writable || notes.retryNeedsFreshProjection}
             onClick={notes.retry}>Réessayer l’enregistrement</button>}
           {notes.draft !== null && <><label>Texte non enregistré<textarea readOnly value={notes.draft}
             onFocus={event => event.currentTarget.select()}/></label>
           <button type="button" className="text-button" onClick={notes.clearDraft}>Fermer le brouillon</button></>}
+          {!commentTarget && savedComment}
         </div>}
       </main>
     </div>;
@@ -618,6 +698,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
         : state === 'retry' ? <><h1>Ouverture du tableau</h1><button type="button" className="button button-secondary" onClick={() => { setFailure(''); setState('checking'); setActive(true); }}>Réessayer</button></>
           : <><h1>Ouverture du tableau</h1><p role="status">Chargement de la visite…</p></>}
     {failure && <p id="visitor-landing-feedback" className="form-error" role="alert">{failure}</p>}
+    {savedComment}
     <a href="/" className="text-button">Mes tableaux</a>
   </div></main>;
 }

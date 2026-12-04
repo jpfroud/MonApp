@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { ApiRequest } from './model';
 
 type VisitorRole = 'read' | 'contribute';
-interface VisitorLink { id: string; createdAt: string; expiresAt: string; protected?: true; role?: VisitorRole }
+interface VisitorLink { id: string; createdAt: string; expiresAt: string; protected?: true; role?: VisitorRole; noteComments?: true }
 const dateFormat = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
 
 function errorText(error: unknown) {
@@ -21,6 +21,8 @@ export default function VisitorLinkControls({ boardId, accountId, request, canCo
   const [url, setUrl] = useState('');
   const [durationHours, setDurationHours] = useState<1 | 24 | 168>(24);
   const [role, setRole] = useState<VisitorRole>('read');
+  const [noteCommentsAvailable, setNoteCommentsAvailable] = useState(false);
+  const [noteComments, setNoteComments] = useState(false);
   const [protect, setProtect] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -47,12 +49,16 @@ export default function VisitorLinkControls({ boardId, accountId, request, canCo
     setUrl('');
     setProtect(false);
     setRole('read');
+    setNoteComments(false);
+    setNoteCommentsAvailable(false);
     pending.current = false;
-    void request<{ link: VisitorLink | null }>(path, 'GET', undefined, AbortSignal.any([lifecycle.signal, AbortSignal.timeout(8000)]),
-      { 'X-MonApp-Account': accountId })
+    void request<{ link: VisitorLink | null; noteCommentsAvailable?: true }>(path, 'GET', undefined,
+      AbortSignal.any([lifecycle.signal, AbortSignal.timeout(8000)]),
+      { 'X-MonApp-Account': accountId, 'X-MonApp-Visitor-Note-Comments': '1' })
       .then(result => {
         if (lifecycle.signal.aborted) return;
         setLink(result.link);
+        setNoteCommentsAvailable(result.noteCommentsAvailable === true);
       }).catch(error => { if (!lifecycle.signal.aborted) setFailure(errorText(error)); })
       .finally(() => { if (!lifecycle.signal.aborted) setLoading(false); });
     return () => {
@@ -63,7 +69,10 @@ export default function VisitorLinkControls({ boardId, accountId, request, canCo
   }, [accountId, path, refresh, request]);
 
   useEffect(() => {
-    if (!canContribute) setRole('read');
+    if (!canContribute) {
+      setRole('read');
+      setNoteComments(false);
+    }
   }, [canContribute]);
 
   useEffect(() => {
@@ -89,7 +98,9 @@ export default function VisitorLinkControls({ boardId, accountId, request, canCo
     setFailure('');
     setNotice('');
     const requestedRole = canContribute ? role : 'read';
+    const requestedComments = requestedRole === 'contribute' && noteCommentsAvailable && noteComments;
     const body = { durationHours, ...(canContribute && { role: requestedRole }),
+      ...(requestedComments && { noteComments: true }),
       ...(!link && protect && { passphrase: passphraseInput.current?.value ?? '' }) };
     clearPassphrase(passphraseInput.current);
     try {
@@ -108,7 +119,7 @@ export default function VisitorLinkControls({ boardId, accountId, request, canCo
         setProtect(false);
         setLink(result.link);
         const confirmedRole = result.link.role ?? 'read';
-        if (confirmedRole !== requestedRole) {
+        if (confirmedRole !== requestedRole || (result.link.noteComments === true) !== requestedComments) {
           setFailure('Le droit du lien ne correspond pas au choix. Retirez le lien et créez-en un nouveau.');
           return;
         }
@@ -150,11 +161,19 @@ export default function VisitorLinkControls({ boardId, accountId, request, canCo
       {canContribute && <>
         <div className="visitor-link-actions"><label>Droit du lien visiteur
           <select value={role} aria-describedby={roleHint} disabled={busy}
-            onChange={event => setRole(event.currentTarget.value === 'contribute' ? 'contribute' : 'read')}>
+            onChange={event => {
+              const nextRole = event.currentTarget.value === 'contribute' ? 'contribute' : 'read';
+              setRole(nextRole);
+              if (nextRole === 'read') setNoteComments(false);
+            }}>
             <option value="read">Lecture seule</option><option value="contribute">Peut contribuer</option>
           </select>
         </label></div>
         <p id={roleHint} className="field-hint">Avec « Peut contribuer », les visiteurs peuvent créer, modifier et déplacer des post-it, des zones de texte, des rectangles et des ellipses.</p>
+        {noteCommentsAvailable && role === 'contribute' && <label className="checkbox-field">
+          <input type="checkbox" checked={noteComments} disabled={busy} onChange={event => setNoteComments(event.currentTarget.checked)}/>
+          Autoriser les commentaires visiteurs
+        </label>}
       </>}
       <label className="checkbox-field"><input type="checkbox" checked={protect} disabled={busy} onChange={event => {
         clearPassphrase(passphraseInput.current);
@@ -174,6 +193,7 @@ export default function VisitorLinkControls({ boardId, accountId, request, canCo
     </form>}
     {!loading && link && <>
       {(canContribute || contributionLink) && <p className="field-hint">Accès du lien <strong>{contributionLink ? 'Peut contribuer' : 'Lecture seule'}</strong></p>}
+      {contributionLink && link.noteComments && <p className="field-hint">Commentaires visiteurs autorisés pour ce lien.</p>}
       {contributionLink && !canContribute && <p className="field-hint">La contribution est indisponible sur ce tableau.</p>}
       {link.protected && <p className="field-hint">Lien protégé par une phrase secrète. Pour changer de phrase, retirez ce lien puis créez-en un nouveau.</p>}
       <div className="visitor-link-actions"><p className="field-hint">Expire le {dateFormat.format(new Date(link.expiresAt))}.</p>

@@ -9,6 +9,21 @@ export interface VisitorNotePermission {
   richTextWritable?: boolean;
 }
 
+export interface VisitorNoteComment {
+  id: string;
+  objectId: string;
+  createdRevision: number;
+  authorName: string;
+  text: string;
+  createdAt: string;
+}
+
+export interface VisitorNoteCommentPage {
+  createdRevision: number;
+  comments: VisitorNoteComment[];
+  nextCursor: string | null;
+}
+
 export type VisitorNoteHistoryAction = 'undo' | 'redo';
 export type VisitorBasicShapeType = 'rect' | 'ellipse';
 export type VisitorShapeColor = 'fill' | 'stroke';
@@ -38,6 +53,7 @@ export interface VisitorSnapshot {
     noteResize?: true;
     noteTextStyle?: true;
     noteRichText?: true;
+    noteComments?: true;
     freeText?: {
       objects: VisitorNotePermission[];
       history: Record<VisitorNoteHistoryAction, boolean>;
