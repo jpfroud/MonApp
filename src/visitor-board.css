@@ -7,7 +7,8 @@
 .visitor-redeem { display: grid; justify-items: start; gap: 9px; width: 100%; }
 .visitor-redeem label { display: grid; gap: 5px; width: 100%; color: #203d58; font-size: .88rem; font-weight: 650; }
 .visitor-redeem input { min-width: 0; min-height: 39px; padding: 7px 10px; border: 1px solid #dae6f1; border-radius: 8px; color: #203d58; }
-.visitor-board { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100dvh; overflow: hidden; }
+.visitor-board { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100dvh; overflow: clip; }
+.visitor-board .monapp-canvas { overflow: clip; }
 .visitor-board header { z-index: 1; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 13px; border-bottom: 1px solid #dae6f1; background: #fff; }
 .visitor-board header > div { flex: 1; min-width: 150px; }
 .visitor-board header h1 { overflow: hidden; color: #223d56; font-size: 1rem; text-overflow: ellipsis; white-space: nowrap; }

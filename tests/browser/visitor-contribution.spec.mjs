@@ -847,14 +847,19 @@ test('a guest confirms and undoes sticky typography without editing the rich lab
     await expect(panel).toBeVisible();
     const tools = guest.getByRole('toolbar', { name: 'Outils de contribution', exact: true });
     const navigation = guest.getByRole('toolbar', { name: 'Navigation du tableau', exact: true });
-    const top = await tools.boundingBox();
-    const bottom = await navigation.boundingBox();
-    expect(top).toBeTruthy();
-    expect(bottom).toBeTruthy();
     await expect.poll(async () => {
-      const box = await panel.boundingBox();
-      return box && box.y >= top.y + top.height && box.y + box.height <= bottom.y;
+      const [surface, top, bottom, box] = await Promise.all([
+        guestCanvas.boundingBox(), tools.boundingBox(), navigation.boundingBox(), panel.boundingBox(),
+      ]);
+      return Boolean(surface && top && bottom && box && surface.y + surface.height <= 320
+        && box.y >= top.y + top.height && box.y + box.height <= bottom.y);
     }).toBe(true);
+    expect(await guestCanvas.evaluate(surface => {
+      const frame = surface.closest('.monapp-canvas');
+      const board = surface.closest('.visitor-board');
+      frame.scrollTop = board.scrollTop = 90;
+      return [frame.scrollTop, board.scrollTop];
+    })).toEqual([0, 0]);
     await mode.focus();
     await expect(mode).toBeFocused();
     await guest.keyboard.press('Escape');
