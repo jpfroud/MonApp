@@ -77,11 +77,13 @@ function selectedListState(format: BoardLabelTextFormat | null, text: string, se
 }
 
 export function BoardRichTextToolbar({ selection, text, format, disabled, style, baseMarks = {}, listEnabled, onListChange,
-  onLinkChange, onChange, onFinish }: {
+  onLinkChange, onChange, onFinish, styleDisabled, finishLabel = 'Terminer' }: {
   selection?: TextSelection;
   text: string;
   format: BoardLabelTextFormat | null;
   disabled?: boolean;
+  styleDisabled?: boolean;
+  finishLabel?: string;
   style?: CSSProperties;
   baseMarks?: BaseMarks;
   listEnabled?: boolean;
@@ -96,7 +98,7 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
   const [feedback, setFeedback] = useState('');
   const [linkDraft, setLinkDraft] = useState<LinkDraft | null>(null);
   const [linkError, setLinkError] = useState('');
-  const available = !disabled && !!selection && selection.start < selection.end;
+  const available = !disabled && !styleDisabled && !!selection && selection.start < selection.end;
   const family = selectedValue(format, baseMarks, selection, 'family');
 
   function apply(patch: BoardRichTextSelectionPatch) {
@@ -164,17 +166,17 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
     </div>
     {listEnabled && onListChange && <div className="monapp-rich-text-toolbar__marks monapp-rich-text-toolbar__lists">
       {listControls.map(({ kind, label, Icon }) => <button key={kind} type="button" title={label} aria-label={label}
-        aria-pressed={selectedListState(format, text, selection, kind)} disabled={disabled} onPointerDown={keepTextFocus}
+        aria-pressed={selectedListState(format, text, selection, kind)} disabled={disabled || styleDisabled} onPointerDown={keepTextFocus}
         onClick={() => onListChange(kind)}><Icon aria-hidden="true" /></button>)}
     </div>}
     {onLinkChange && <button ref={linkButton} type="button" title="Lien du texte" aria-label="Lien du texte" disabled={!available}
       aria-controls={linkDraft ? linkFormId : undefined} aria-expanded={Boolean(linkDraft)} onPointerDown={keepTextFocus} onClick={toggleLink}>
       <Link2 aria-hidden="true" />
     </button>}
-    <button className="monapp-rich-text-toolbar__finish" type="button" aria-label="Terminer" title="Terminer"
+    <button className="monapp-rich-text-toolbar__finish" type="button" aria-label={finishLabel} title={finishLabel}
       disabled={disabled} onPointerDown={keepTextFocus} onClick={onFinish}>
       <Check aria-hidden="true" />
-      <span>Terminer</span>
+      <span>{finishLabel}</span>
     </button>
     {onLinkChange && linkDraft && <form className="monapp-rich-text-link-editor" id={linkFormId} aria-label="Modifier le lien du texte"
       onSubmit={event => { event.preventDefault(); saveLink(false); }} onKeyDown={event => {

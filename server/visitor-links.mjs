@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { detachVideoAttachment, invalid, requireRecord, RequestError } from './validation.mjs';
 import { visitorPassword } from './visitor-passwords.mjs';
 import { createVisitorNoteHistory, visitorNoteHistorySchema } from './visitor-note-history.mjs';
+import { hasRichTextLinks } from './board-rich-text.mjs';
 
 const cookieName = '__Host-monapp_visitor';
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/u;
@@ -366,7 +367,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         const { id, name, revision, link_id: linkId, expires_at: expiry } = session;
         const background = readBackground(id);
         const startView = readStartView(id);
-        const contribution = session.contribution ? { writable: !privateRound(id), noteColor: true, noteResize: true, noteTextStyle: true,
+        const contribution = session.contribution ? { writable: !privateRound(id), noteColor: true, noteResize: true, noteTextStyle: true, noteRichText: true,
           history: noteHistory.state(id, readAuthor.get(sessionHash)?.author_id ?? null) } : null;
         const version = hash('snapshot', JSON.stringify([snapshotProjectionVersion, linkId, id, name, revision, background, startView,
           ...(contribution ? [contributionScope(sessionHash), contribution] : [])]));
@@ -383,16 +384,18 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         const notes = [];
         const textFormats = [];
         for (const row of iterateObjects(id, Boolean(session.contribution))) {
-          const { payload, text_format: storedFormat } = row;
+          const { payload, text_format: rawFormat } = row;
           countBytes(Buffer.byteLength(payload));
           const object = portableObject(payload);
+          const storedFormat = rawFormat == null ? null : JSON.parse(rawFormat);
           objects.push(object);
           if (session.contribution && object.type === 'sticky' && !object.groupId && !object.locked && !row.facilitator_locked && !row.linked) {
-            const note = { id: object.id, createdRevision: row.created_revision, textEditable: storedFormat == null };
+            const note = { id: object.id, createdRevision: row.created_revision, textEditable: storedFormat === null,
+              richTextWritable: !hasRichTextLinks(storedFormat) };
             countBytes(Buffer.byteLength(JSON.stringify(note)) + 1);
             notes.push(note);
           }
-          const format = storedFormat == null ? null : projectTextFormat(object, storedFormat);
+          const format = storedFormat === null ? null : projectTextFormat(object, storedFormat);
           if (format) {
             const entry = { objectId: object.id, format };
             countBytes(Buffer.byteLength(JSON.stringify(entry)) + (textFormats.length ? 1 : textFormatsFieldBytes));
@@ -442,18 +445,26 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
           return { receipt: { operationId: request.id, objectId: previous.object_id, createdRevision: previous.created_revision,
             revision: previous.revision, duplicate: true } };
         }
+        if (request.kind === 'rich-text') {
+          requireReceiptTarget(session.id, request.objectId, request.expectedCreatedRevision, 'update');
+          if (request.observedRevision > session.revision || request.observedRevision < request.expectedCreatedRevision
+            || noteHistory.textChangedSince(session.id, request.objectId, request.observedRevision)) {
+            throw new RequestError(409, 'rich_text_changed', 'Le texte ou sa mise en forme a changé. Relisez la version actuelle.');
+          }
+        }
         const historyAction = request.kind === 'undo' || request.kind === 'redo' ? request.kind : null;
         const step = historyAction ? noteHistory.prepare(session.id, author, historyAction, request.targetOperationId) : null;
         if (historyAction && !step) return { historyConflict: true };
         const written = step ? mutateNoteHistory(session, request, step) : mutateNote(session, request);
-        const { operation, objectId, createdRevision, revision, time } = written;
+        const { operation, objectId, createdRevision, revision, time, textFormat } = written;
         if (!savedAuthor) insertAuthor.run(sessionHash, author);
-        const payload = historyAction ? { ...operation, visitorHistoryAction: historyAction } : operation;
+        const payload = { ...operation, ...(historyAction && { visitorHistoryAction: historyAction }),
+          ...(textFormat !== undefined && { visitorRichText: true }) };
         insertReceipt.run(session.id, revision, author, request.id, digest, objectId, createdRevision, JSON.stringify(payload), time);
         if (step) noteHistory.record(session.id, author, historyAction, step, written);
         else noteHistory.remember(session.id, author, request, written);
         return { receipt: { operationId: request.id, objectId, createdRevision, revision, duplicate: false },
-          commit: { boardId: session.id, op: operation, revision, userId: author } };
+          commit: { boardId: session.id, op: operation, revision, userId: author }, textFormat };
       });
       if (result.historyConflict) {
         throw new RequestError(409, 'visitor_history_conflict', 'La note a changé depuis cette contribution.');

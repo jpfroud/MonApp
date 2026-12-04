@@ -402,7 +402,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const payload = JSON.stringify(message);
     for (const client of room.clients) {
       if (!canReceiveContribution(client)) continue;
-      if (client[capability]) {
+      if (capability && client[capability]) {
         send(client, payload);
         continue;
       }
@@ -1260,15 +1260,23 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     publishContributionOperations(boardId, operations) {
       broadcastOperationBatch(rooms.get(boardId), operations, broadcastContribution);
     },
-    publishVisitorNoteOperation(boardId, commit) {
+    publishVisitorNoteOperation(boardId, commit, textFormat) {
       const { op } = commit;
+      const room = rooms.get(boardId);
+      if (!room) return;
+      if (textFormat !== undefined) {
+        if (op.patch.text === null) {
+          return broadcastOperationBatch(room, [commit], (target, message) => broadcastNoteStyleReset(target, message, null));
+        }
+        return commitOperation(room, commit, textFormat);
+      }
       const style = op.kind === 'update' ? visitorNoteTextStyleField(op.patch) : null;
       if (style && style !== 'fontSize' && op.patch[style] === null) {
-        return broadcastOperationBatch(rooms.get(boardId), [commit],
+        return broadcastOperationBatch(room, [commit],
           (room, message) => broadcastNoteStyleReset(room, message, 'noteTextStyleResets'));
       }
       const resetsStyle = op.kind === 'update' && (op.patch.color === null || op.patch.fill === null || op.patch.fontSize === null);
-      broadcastOperationBatch(rooms.get(boardId), [commit], resetsStyle ? broadcastNoteStyleReset : broadcastContribution);
+      broadcastOperationBatch(room, [commit], resetsStyle ? broadcastNoteStyleReset : broadcastContribution);
     },
     publishDocumentSuggestionChange(boardId, objectId) {
       const room = rooms.get(boardId);

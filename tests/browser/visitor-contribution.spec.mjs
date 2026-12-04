@@ -650,7 +650,7 @@ async function observeNoteTypography(page, label) {
     context.fillText = function (text, ...args) {
       if (this.canvas.dataset?.testid === 'board-canvas' && text === target) {
         const font = this.font;
-        window.canevifNoteTypography = { x: args[0], size: Number(font.match(/([\d.]+)px/u)?.[1]),
+        window.canevifNoteTypography = { x: args[0], font, size: Number(font.match(/([\d.]+)px/u)?.[1]),
           bold: /\b(?:700|bold)\b/u.test(font), italic: /\bitalic\b/u.test(font), color: this.fillStyle };
       }
       return Reflect.apply(fillText, this, [text, ...args]);
@@ -1056,7 +1056,12 @@ test('rich visitor labels preserve lists and style without exposing link destina
     expect(bounds).toBeTruthy();
     await guestCanvas.dblclick({ position: { x: bounds.width / 2 + hiddenLink.x + hiddenLink.w / 2,
       y: bounds.height / 2 + hiddenLink.y + hiddenLink.h / 2 } });
-    await expect(contributor.page.getByTestId('canvas-text-editor')).toHaveCount(0);
+    const linkedEditor = contributor.page.getByTestId('canvas-text-editor');
+    const linkedRights = before.contribution.notes.find(note => note.id === hiddenLink.id);
+    if (before.contribution.noteRichText && typeof linkedRights?.richTextWritable === 'boolean') {
+      await expect(linkedEditor).toHaveJSProperty('readOnly', true);
+      await linkedEditor.press('Escape');
+    } else await expect(linkedEditor).toHaveCount(0);
     await expect(button(contributor.page, 'Liens du texte')).toHaveCount(0);
 
     const afterRevision = await changeLabelFormatThroughMember(owner, board.id, user.id, styled, storedFormat('serif'));
@@ -1074,6 +1079,312 @@ test('rich visitor labels preserve lists and style without exposing link destina
       await testInfo.attach('texte enrichi invité', { body: await contributor.page.screenshot(), contentType: 'image/png' });
     }
   } finally {
+    await Promise.all(contexts.map(context => context.close()));
+    tls.closeAllConnections();
+    await Promise.all([new Promise(resolve => tls.close(resolve)), app?.close()]);
+    await database.close();
+  }
+});
+
+test('a guest styles a selection while private links and concurrent position stay intact', async ({ browser }) => {
+  test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+  const [key, cert] = await Promise.all([readFile(join(certificates, 'server.key')), readFile(join(certificates, 'server.pem'))]);
+  const database = await temporaryDatabase();
+  let app;
+  const contexts = [];
+  let loseNextConfirmation = false;
+  let lostConfirmation;
+  let heldProjectionAfter;
+  const heldProjections = [];
+  function releaseProjections() {
+    heldProjectionAfter = undefined;
+    for (const release of heldProjections.splice(0)) release();
+  }
+  const tls = createServer({ key, cert }, (request, response) => {
+    if (loseNextConfirmation && request.method === 'POST' && request.url === notesPath) {
+      loseNextConfirmation = false;
+      response.end = function (body) {
+        lostConfirmation = { status: response.statusCode, receipt: JSON.parse(String(body)) };
+        const socket = response.socket;
+        // Keep the actual commit and close TLS before the browser has a complete receipt.
+        response.write('{', () => socket.end());
+        return response;
+      };
+    } else if (heldProjectionAfter !== undefined && request.method === 'GET' && request.url.startsWith(`${publicBoard}?version=`)) {
+      const end = response.end;
+      response.end = function (...args) {
+        const { revision } = JSON.parse(String(args[0]));
+        if (!(revision > heldProjectionAfter)) return end.apply(response, args);
+        heldProjections.push(() => { if (!response.destroyed) end.apply(response, args); });
+        return response;
+      };
+    }
+    app.server.emit('request', request, response);
+  });
+  try {
+    const listening = once(tls, 'listening');
+    tls.listen(0, '127.0.0.1');
+    await listening;
+    const origin = `https://127.0.0.1:${tls.address().port}`;
+    app = makeVisitorApp(origin, database.path);
+    tls.on('upgrade', (request, socket, head) => app.server.emit('upgrade', request, socket, head));
+    const options = { baseURL: origin, ignoreHTTPSErrors: true, reducedMotion: 'reduce', viewport: { width: 1100, height: 820 } };
+    for (let index = 0; index < 2; index++) contexts.push(await browser.newContext(options));
+    const [owner, guest] = await Promise.all(contexts.map(context => context.newPage()));
+    await registerByApi(owner, 'Lou Recette style de sélection');
+    const { user } = await (await owner.request.get('/api/auth/me')).json();
+    const account = { 'X-MonApp-Account': user.id, Origin: origin };
+    const archiveHeaders = { ...account, 'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Links': '1' };
+    const boardName = 'Mise en forme de sélection visiteur';
+    const guide = 'https://private.example.test/visitor-selection-guide';
+    const report = 'https://private.example.test/visitor-selection-report';
+    const linked = { id: randomUUID(), type: 'sticky', text: 'Guide et bilan', x: -340, y: -110, w: 290, h: 220 };
+    const plain = { id: randomUUID(), type: 'sticky', text: 'Ordre', x: 65, y: -110, w: 300, h: 220 };
+    const privateRuns = [{ start: 0, end: 5, link: guide }, { start: 9, end: 14, link: report }];
+    const imported = await owner.request.post('/api/boards/import', { headers: account, data: {
+      format: 'canevif-board', version: 2, name: boardName, scene: { objects: [linked, plain], textFormats: [
+        { objectId: linked.id, format: { version: 1, label: { basis: linked.text, runs: privateRuns } } },
+      ] },
+    } });
+    expect(imported.status()).toBe(201);
+    const { board } = await imported.json();
+    const path = `/api/boards/${board.id}`;
+    expect((await owner.request.put(`${path}/start-view`, { headers: account, data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+    await owner.goto(`/?board=${board.id}`);
+    await expect(owner.locator('#connection-status')).toContainText('En direct');
+    const issued = await owner.request.post(`${path}/visitor-link`, { headers: account, data: { role: 'contribute', durationHours: 1 } });
+    expect(issued.status()).toBe(201);
+    const { link, token } = await issued.json();
+    const events = await observeGuest(guest);
+    const guidePaint = await observeNoteTypography(guest, 'Guide');
+    await guest.goto(`/visiteur#visiteur=${token}&contribution=1`);
+    await button(guest, 'Ouvrir pour contribuer').click();
+    await expect(guest.getByRole('heading', { name: boardName, exact: true })).toBeVisible();
+    await expect(guest.getByText('En direct', { exact: true })).toBeVisible();
+    const guestCanvas = canvas(guest);
+    await expectPainted(guest, linked.text);
+    await expectPainted(guest, plain.text);
+
+    async function guestScene() {
+      const read = await guest.request.get(publicBoard, { headers: { 'X-MonApp-Visit': link.id } });
+      expect(read.status()).toBe(200);
+      const wire = await read.text();
+      expect(wire.includes(guide) || wire.includes(report)).toBe(false);
+      return JSON.parse(wire);
+    }
+    async function ownerArchive() {
+      const read = await owner.request.get(`${path}/native-archive`, { headers: archiveHeaders });
+      expect(read.status()).toBe(200);
+      return read.json();
+    }
+    const objectIn = (scene, object) => scene.objects.find(entry => entry.id === object.id);
+    const formatIn = (scene, object) => scene.textFormats?.find(entry => entry.objectId === object.id)?.format;
+    const rightsIn = (scene, object) => scene.contribution.notes.find(entry => entry.id === object.id);
+    const field = guest.getByTestId('canvas-text-editor');
+    const composer = guest.getByRole('group', { name: 'Mise en forme du texte', exact: true });
+    const history = guest.getByRole('toolbar', { name: 'Outils de contribution', exact: true });
+    async function openNote(note) {
+      const bounds = await guestCanvas.boundingBox();
+      expect(bounds).toBeTruthy();
+      await guestCanvas.dblclick({ position: { x: bounds.width / 2 + note.x + note.w / 2, y: bounds.height / 2 + note.y + note.h / 2 } });
+      await expect(field).toBeFocused();
+    }
+    async function select(start, end) {
+      await field.focus();
+      await field.evaluate((input, [start, end]) => input.setSelectionRange(start, end), [start, end]);
+      await field.press('Shift');
+      await expect.poll(() => field.evaluate(input => [input.selectionStart, input.selectionEnd])).toEqual([start, end]);
+    }
+
+    const initial = await guestScene();
+    const beforeArchive = await ownerArchive();
+    expect(formatIn(beforeArchive, linked)).toEqual({ version: 1, label: { basis: linked.text, runs: privateRuns } });
+    const revision = initial.revision;
+    await openNote(linked);
+    expect(initial.contribution.noteRichText).toBe(true);
+    const linkedRights = rightsIn(initial, linked);
+    expect(linkedRights).toMatchObject({ textEditable: false, richTextWritable: false, createdRevision: expect.any(Number) });
+    expect(rightsIn(initial, plain)).toMatchObject({ textEditable: true, richTextWritable: true });
+    await expect(field).toHaveValue(linked.text);
+    await expect(field).toHaveJSProperty('readOnly', true);
+    await expect(button(composer, 'Lien du texte')).toHaveCount(0);
+    await select(0, 5);
+    await field.press('x');
+    await expect(field).toHaveValue(linked.text);
+    await select(0, 5);
+    await composer.getByRole('combobox', { name: 'Police', exact: true }).selectOption('serif');
+    await select(0, linked.text.length);
+    await button(composer, 'Souligner').click();
+    await expect(button(composer, 'Souligner')).toHaveAttribute('aria-pressed', 'true');
+    expect((await guestScene()).revision).toBe(revision);
+
+    const movedX = linked.x + 23;
+    await owner.locator('.outline-list').getByRole('button', { name: 'Guide et bilan Note', exact: true }).click();
+    const x = owner.getByRole('complementary', { name: 'Propriétés', exact: true })
+      .getByRole('spinbutton', { name: 'Position horizontale', exact: true });
+    await x.fill(String(movedX));
+    await x.press('Tab');
+    await expect.poll(() => events.some(event => event.type === 'board-changed' && event.revision === revision + 1)).toBe(true);
+    const moved = await guestScene();
+    expect(moved.revision).toBe(revision + 1);
+    expect(objectIn(moved, linked)).toMatchObject({ x: movedX, text: linked.text });
+    await guest.bringToFront();
+    await expect(field).toHaveValue(linked.text);
+
+    async function confirm(note, generation, predecessor, value, format, observed) {
+      const pending = writeResponse(guest, command => command.kind === 'rich-text' && command.objectId === note.id);
+      await button(composer, 'Terminer').click();
+      const response = await pending;
+      const command = response.request().postDataJSON();
+      expect(command).toEqual({ id: expect.any(String), kind: 'rich-text', objectId: note.id,
+        expectedCreatedRevision: generation, observedRevision: expect.any(Number), expectedText: predecessor, text: value, textFormat: format });
+      const headers = await response.request().allHeaders();
+      expect(headers['x-monapp-visit']).toBe(link.id);
+      expect(headers['x-monapp-visit-scope']).toMatch(/^[a-f0-9]{64}$/u);
+      const body = JSON.stringify(command);
+      expect(body.includes(guide) || body.includes(report)).toBe(false);
+      expect(response.status()).toBe(200);
+      const receipt = await response.json();
+      expect(receipt).toMatchObject({ operationId: command.id, objectId: note.id, createdRevision: generation, duplicate: false });
+      expect(command.observedRevision).toBeGreaterThanOrEqual(observed);
+      expect(command.observedRevision).toBeLessThan(receipt.revision);
+      await expect(field).toHaveCount(0);
+      return receipt;
+    }
+    const publicRun = { start: 0, end: 5, family: 'serif', underline: true };
+    const publicFormat = { version: 1, label: { basis: linked.text, runs: [publicRun, { start: 5, end: 14, underline: true }] } };
+    const storedFormat = { version: 1, label: { basis: linked.text, runs: [
+      { ...publicRun, link: guide }, { start: 5, end: 9, underline: true }, { ...privateRuns[1], underline: true },
+    ] } };
+    const styled = await confirm(linked, linkedRights.createdRevision, linked.text, linked.text, publicFormat, revision);
+    expect(styled.revision).toBe(revision + 2);
+    await expect.poll(async () => (await guidePaint())?.font).toContain('Canevif Noto Serif');
+
+    async function checkLinked(revision, privateFormat, projectedFormat) {
+      const [projection, archive] = await Promise.all([guestScene(), ownerArchive()]);
+      expect(projection.revision).toBe(revision);
+      expect(objectIn(projection, linked)).toMatchObject({ x: movedX, text: linked.text });
+      expect(objectIn(archive, linked)).toMatchObject({ x: movedX, text: linked.text });
+      expect(formatIn(projection, linked)).toEqual(projectedFormat);
+      expect(formatIn(archive, linked)).toEqual(privateFormat);
+    }
+    await checkLinked(styled.revision, storedFormat, publicFormat);
+    async function stepHistory(kind, label, revision) {
+      const control = button(history, label);
+      await expect(control).toBeEnabled();
+      const pending = writeResponse(guest, command => command.kind === kind && command.targetOperationId === styled.operationId);
+      await control.click();
+      const response = await pending;
+      expect(response.status()).toBe(200);
+      expect(await response.json()).toMatchObject({ objectId: linked.id, createdRevision: linkedRights.createdRevision, revision, duplicate: false });
+    }
+    await stepHistory('undo', 'Annuler', styled.revision + 1);
+    await checkLinked(styled.revision + 1, formatIn(beforeArchive, linked), undefined);
+    await stepHistory('redo', 'Rétablir', styled.revision + 2);
+    await checkLinked(styled.revision + 2, storedFormat, publicFormat);
+
+    const plainRights = rightsIn(initial, plain);
+    const listText = 'Ordre\nBilan';
+    await openNote(plain);
+    await expect(field).toHaveJSProperty('readOnly', false);
+    await field.fill(listText);
+    const simplePending = writeResponse(guest, command => command.kind === 'update' && command.objectId === plain.id && command.patch?.text === listText);
+    await button(composer, 'Terminer').click();
+    const simpleResponse = await simplePending;
+    expect(simpleResponse.status()).toBe(200);
+    expect(simpleResponse.request().postDataJSON()).toMatchObject({ expectedCreatedRevision: plainRights.createdRevision,
+      expected: { text: plain.text }, patch: { text: listText } });
+    const simpleReceipt = await simpleResponse.json();
+    expect(simpleReceipt.revision).toBe(styled.revision + 3);
+    await expect(field).toHaveCount(0);
+    await expectPainted(guest, 'Bilan');
+    await openNote(plain);
+    await expect(field).toHaveValue(listText);
+    await select(0, 5);
+    await button(composer, 'Barrer').click();
+    await select(0, listText.length);
+    await button(composer, 'Liste à puces').click();
+    const list = [{ start: 0, depth: 1, kind: 'bullet' }, { start: 6, depth: 1, kind: 'bullet' }];
+    const runs = [{ start: 0, end: 5, strikethrough: true }];
+    const withList = { version: 1, label: { basis: listText, runs, list } };
+    const plainReceipt = await confirm(plain, plainRights.createdRevision, listText, listText, withList, simpleReceipt.revision);
+    expect(plainReceipt.revision).toBe(simpleReceipt.revision + 1);
+    expect(formatIn(await ownerArchive(), plain)).toEqual(withList);
+
+    await openNote(plain);
+    await expect(field).toHaveJSProperty('readOnly', false);
+    await expect(field).toHaveValue(listText);
+    await select(listText.length, listText.length);
+    await guest.keyboard.insertText('!');
+    const extended = `${listText}!`;
+    await expect(field).toHaveValue(extended);
+    const continued = { version: 1, label: { basis: extended, runs, list } };
+    const attempts = [];
+    const continuing = command => command.kind === 'rich-text' && command.objectId === plain.id && command.text === extended;
+    guest.on('request', request => {
+      if (request.method() !== 'POST' || new URL(request.url()).pathname !== notesPath) return;
+      const command = request.postDataJSON();
+      if (continuing(command)) attempts.push(command);
+    });
+    const continuedRevision = plainReceipt.revision + 1;
+    heldProjectionAfter = plainReceipt.revision;
+    loseNextConfirmation = true;
+    try {
+      await button(composer, 'Terminer').click();
+      await expect.poll(() => lostConfirmation).toMatchObject({ status: 200, receipt: {
+        operationId: expect.any(String), objectId: plain.id, createdRevision: plainRights.createdRevision, revision: continuedRevision, duplicate: false,
+      } });
+      await expect.poll(() => heldProjections.length).toBeGreaterThan(0);
+      const retry = button(guest, 'Réessayer l’enregistrement');
+      await expect(retry).toBeEnabled({ timeout: 12_000 });
+      await expect(field).toHaveValue(extended);
+      await expect(composer).toBeVisible();
+      const committed = await guestScene();
+      expect(committed.revision).toBe(continuedRevision);
+      expect(formatIn(committed, plain)).toEqual(continued);
+      expect(attempts).toEqual([{ id: lostConfirmation.receipt.operationId, kind: 'rich-text', objectId: plain.id,
+        expectedCreatedRevision: plainRights.createdRevision, observedRevision: plainReceipt.revision,
+        expectedText: listText, text: extended, textFormat: continued }]);
+
+      const pendingReplay = writeResponse(guest, continuing);
+      await retry.click();
+      const replay = await pendingReplay;
+      expect(replay.status()).toBe(200);
+      expect(await replay.json()).toEqual({ ...lostConfirmation.receipt, duplicate: true });
+      expect(attempts).toEqual([attempts[0], attempts[0]]);
+      await expect(field).toHaveValue(extended);
+    } finally { releaseProjections(); }
+    await expect(field).toHaveCount(0);
+    const [archive, projection] = await Promise.all([ownerArchive(), guestScene()]);
+    expect(projection.revision).toBe(continuedRevision);
+    expect(objectIn(archive, plain).text).toBe(extended);
+    expect(objectIn(projection, plain).text).toBe(extended);
+    expect(formatIn(archive, plain)).toEqual(continued);
+    expect(formatIn(projection, plain)).toEqual(continued);
+    expect(formatIn(archive, linked)).toEqual(storedFormat);
+    await expectPainted(guest, 'Bilan!');
+
+    await openNote(plain);
+    await select(0, 5);
+    await button(composer, 'Souligner').click();
+    const protectedFormat = { version: 1, label: { basis: extended, runs: [{ ...runs[0], link: guide }], list } };
+    const protectedRevision = await changeLabelFormatThroughMember(owner, board.id, user.id, { ...plain, text: extended }, protectedFormat);
+    expect(protectedRevision).toBe(continuedRevision + 1);
+    await expect(field).toHaveJSProperty('readOnly', true);
+    const pendingConflict = writeResponse(guest, command => command.kind === 'rich-text' && command.objectId === plain.id);
+    await button(composer, 'Terminer').click();
+    const conflict = await pendingConflict;
+    expect(conflict.status()).toBe(409);
+    expect(await conflict.json()).toMatchObject({ code: 'rich_text_changed' });
+    await expect(field).toHaveValue(extended);
+    await expect(button(composer, 'Souligner')).toBeDisabled();
+    await button(composer, 'Fermer le brouillon').click();
+    await expect(field).toHaveCount(0);
+    expect((await guestScene()).revision).toBe(protectedRevision);
+    expect(formatIn(await ownerArchive(), plain)).toEqual(protectedFormat);
+    expect(events.filter(event => event.type === 'open')).toHaveLength(1);
+  } finally {
+    releaseProjections();
     await Promise.all(contexts.map(context => context.close()));
     tls.closeAllConnections();
     await Promise.all([new Promise(resolve => tls.close(resolve)), app?.close()]);

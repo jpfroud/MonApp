@@ -1,4 +1,5 @@
 import { boardObjectInput, coordinate, identifier, invalid, operationInput, requireRecord } from './validation.mjs';
+import { boardRichTextLimits, normalizeEditableLabelFormat } from './board-rich-text.mjs';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const noteColorHex = /^#[0-9a-f]{6}$/iu;
@@ -7,6 +8,7 @@ const minimumResizedNoteDimension = 16;
 const noteTextStyleFields = new Set(['fontSize', 'textAlign', 'fontWeight', 'fontStyle', 'textColor']);
 const createFields = ['id', 'type', 'x', 'y', 'w', 'h', 'text'];
 const updateFields = ['id', 'kind', 'objectId', 'expectedCreatedRevision', 'expected', 'patch'];
+const richFields = ['id', 'kind', 'objectId', 'expectedCreatedRevision', 'observedRevision', 'expectedText', 'text', 'textFormat'];
 
 function exactFields(value, fields) {
   return Object.keys(value).length === fields.length && fields.every(field => Object.hasOwn(value, field));
@@ -20,6 +22,13 @@ function operationId(value) {
 function noteText(value) {
   if (typeof value !== 'string' || !value.isWellFormed()) throw invalid('Texte de note invalide.');
   return value;
+}
+
+function richTextValue(value) {
+  if (value === null) return null;
+  const text = noteText(value);
+  if (text.length > boardRichTextLimits.text) throw invalid('Le texte de la note dépasse la taille autorisée.');
+  return text;
 }
 
 export function visitorNoteColors(object) {
@@ -43,6 +52,17 @@ export function visitorNoteOperation(input) {
   const operation = requireRecord(input);
   if ((operation.kind === 'undo' || operation.kind === 'redo') && exactFields(operation, ['id', 'kind', 'targetOperationId'])) {
     return { id: operationId(operation.id), kind: operation.kind, targetOperationId: operationId(operation.targetOperationId) };
+  }
+  if (operation.kind === 'rich-text' && exactFields(operation, richFields)) {
+    const { expectedCreatedRevision, observedRevision } = operation;
+    if (!Number.isSafeInteger(expectedCreatedRevision) || !Number.isSafeInteger(observedRevision) || observedRevision < 0) {
+      throw invalid('La révision observée de la note est invalide.');
+    }
+    const expectedText = richTextValue(operation.expectedText);
+    const text = richTextValue(operation.text);
+    const textFormat = normalizeEditableLabelFormat(operation.textFormat, text, { lists: true, links: false });
+    return { id: operationId(operation.id), kind: 'rich-text', objectId: identifier(operation.objectId),
+      expectedCreatedRevision, observedRevision, expectedText, text, textFormat };
   }
   if (operation.kind === 'create' && exactFields(operation, ['id', 'kind', 'object'])) {
     const object = requireRecord(operation.object);

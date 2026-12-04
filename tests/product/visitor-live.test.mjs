@@ -325,9 +325,10 @@ test('visitor channel follows both ledgers with opaque scope, guarded note metad
   const pull = (suffix = '') => f.call(snapshots + suffix, { cookie: a.cookie, extraHeaders: pin(link.id) });
   const before = await pull();
   assert.equal(before.status, 200);
-  assert.deepEqual(before.data.contribution, { writable: true, noteColor: true, noteResize: true, noteTextStyle: true, history: { undo: null, redo: null }, notes: [
-    { id: 'plain-import', createdRevision: -5, textEditable: true },
-    { id: 'rich-import', createdRevision: -4, textEditable: false },
+  assert.deepEqual(before.data.contribution, { writable: true, noteColor: true, noteResize: true, noteTextStyle: true, noteRichText: true,
+    history: { undo: null, redo: null }, notes: [
+    { id: 'plain-import', createdRevision: -5, textEditable: true, richTextWritable: true },
+    { id: 'rich-import', createdRevision: -4, textEditable: false, richTextWritable: false },
   ] });
   assert.equal(JSON.stringify(before.data).includes(destination), false);
 
@@ -808,6 +809,112 @@ test('a guest updates individual sticky text styles with reversible absent value
   assert.deepEqual(native.data.textFormats, [{ objectId: sticky.id, format }]);
   assert.equal((await f.call(path + '/visitor-link/' + link.id, { ...ownerAccess, method: 'DELETE' })).status, 200);
   assert.equal((await submit(a, weight)).status, 401);
+});
+
+test('a guest rich draft keeps canonical links while formatting a selection and retains no-link text editing', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  const owner = await f.account('Lou');
+  const ownerAccess = { cookie: owner.cookie, extraHeaders: { 'X-MonApp-Account': owner.id } };
+  const linked = note('selection-linked', { text: 'Alpha Bravo' });
+  const plain = note('selection-plain');
+  delete plain.text;
+  const second = 'https://other.example.test/second';
+  const format = (basis, runs) => ({ version: 1, label: { basis, runs } });
+  const initialFormat = format(linked.text, [{ start: 0, end: 5, link: destination }, { start: 6, end: 11, link: second }]);
+  const created = await f.call('/api/boards/import', { ...ownerAccess, method: 'POST',
+    body: { format: 'canevif-board', version: 2, name: 'Sélection invitée', scene: { objects: [linked, plain],
+      textFormats: [{ objectId: linked.id, format: initialFormat }] } } });
+  assert.equal(created.status, 201);
+  const { id } = created.data.board;
+  const path = `/api/boards/${id}`;
+  const args = [['account', owner.id], ['richText', '1'], ['richTextLists', '1'], ['richTextLinks', '1']];
+  const member = connectBoard(f.app.url, id, owner.cookie, args, headers);
+  f.sockets.add(member.socket);
+  await member.open;
+  await member.next(notice('snapshot'));
+  const issued = await f.call(path + '/visitor-link', { ...ownerAccess, method: 'POST', body: { role: 'contribute', durationHours: 1 } });
+  assert.equal(issued.status, 201);
+  const { token, link } = issued.data;
+  const admitted = await f.call('/api/visitors/redeem', { method: 'POST', body: { token } });
+  assert.equal(admitted.status, 200);
+  const live = f.visitor(admitted.cookie);
+  await live.opened;
+  live.socket.send(JSON.stringify({ type: 'join', linkId: link.id }));
+  const { scope } = await live.next(notice('ready'));
+  const guest = { cookie: admitted.cookie, extraHeaders: pin(link.id, scope) };
+  const read = async () => {
+    const snapshot = await f.call(snapshots, guest);
+    assert.equal(snapshot.status, 200);
+    for (const hidden of [destination, second]) assert.equal(JSON.stringify(snapshot.data).includes(hidden), false);
+    return snapshot.data;
+  };
+  const original = await read();
+  const generation = id => original.contribution.notes.find(entry => entry.id === id).createdRevision;
+  const edit = (object, expectedText, text, textFormat, observedRevision) => ({ id: randomUUID(), kind: 'rich-text',
+    objectId: object.id, expectedCreatedRevision: generation(object.id), observedRevision, expectedText, text, textFormat });
+  const submit = body => f.call('/api/visitors/notes', { ...guest, method: 'POST', body });
+  const action = (kind, targetOperationId) => ({ id: randomUUID(), kind, targetOperationId });
+  const shown = format(linked.text, [{ start: 0, end: 11, italic: true }]);
+  const style = edit(linked, linked.text, linked.text, shown, original.revision);
+  const moved = await submit({ id: randomUUID(), kind: 'update', objectId: linked.id, expectedCreatedRevision: generation(linked.id),
+    expected: { x: 0, y: 0 }, patch: { x: 20, y: 10 } });
+  assert.equal(moved.status, 200);
+  const applied = await submit(style);
+  assert.equal(applied.status, 200, applied.data.code);
+  assert.equal(applied.data.revision, moved.data.revision + 1);
+  const delta = await member.next(message => message.op?.id === style.id);
+  assert.deepEqual(delta.textFormat, format(linked.text, [{ start: 0, end: 5, italic: true, link: destination },
+    { start: 5, end: 6, italic: true }, { start: 6, end: 11, italic: true, link: second }]));
+  const current = await read();
+  assert.equal(current.contribution.noteRichText, true);
+  assert.equal(current.contribution.notes.find(entry => entry.id === linked.id).richTextWritable, false);
+  assert.equal(current.contribution.notes.find(entry => entry.id === plain.id).richTextWritable, true);
+  assert.deepEqual(current.textFormats, [{ objectId: linked.id, format: shown }]);
+  assert.deepEqual((await submit(style)).data, { ...applied.data, duplicate: true });
+  const historyDatabase = new DatabaseSync(f.dbPath, { readOnly: true });
+  try {
+    const saved = historyDatabase.prepare('SELECT before FROM board_visitor_note_history_v5 WHERE board_id = ? AND original_revision = ?')
+      .get(id, applied.data.revision);
+    for (const hidden of [destination, second]) assert.equal(saved.before.includes(hidden), false);
+  } finally { historyDatabase.close(); }
+
+  const unlinkText = await submit(edit(linked, linked.text, 'Replaced', null, current.revision));
+  assert.equal(unlinkText.status, 409);
+  assert.equal((await submit(edit(linked, linked.text, linked.text, initialFormat, current.revision))).status, 400);
+  const undoStyle = await submit(action('undo', style.id));
+  assert.equal(undoStyle.status, 200);
+  assert.equal((await read()).textFormats, undefined);
+  assert.equal((await submit(action('redo', style.id))).status, 200);
+  assert.equal((await submit(edit(linked, linked.text, linked.text, null, current.revision))).status, 409);
+
+  const other = await f.call('/api/visitors/redeem', { method: 'POST', body: { token } });
+  assert.equal(other.status, 200);
+  const otherLive = f.visitor(other.cookie);
+  await otherLive.opened;
+  otherLive.socket.send(JSON.stringify({ type: 'join', linkId: link.id }));
+  const { scope: otherScope } = await otherLive.next(notice('ready'));
+  const otherAccess = { cookie: other.cookie, extraHeaders: pin(link.id, otherScope) };
+  const during = await f.call('/api/visitors/notes', { ...otherAccess, method: 'POST',
+    body: edit(linked, linked.text, linked.text, null, (await read()).revision) });
+  assert.equal(during.status, 200);
+  const after = await f.call('/api/visitors/notes', { ...otherAccess, method: 'POST',
+    body: edit(linked, linked.text, linked.text, shown, during.data.revision) });
+  assert.equal(after.status, 200);
+  const conflict = await submit(action('undo', style.id));
+  assert.equal(conflict.status, 409);
+  assert.equal(conflict.data.code, 'visitor_history_conflict');
+  assert.deepEqual((await read()).textFormats, [{ objectId: linked.id, format: shown }]);
+
+  const text = 'Texte enrichi';
+  const latest = await read();
+  const createdText = edit(plain, null, text, format(text, [{ start: 0, end: 5, bold: true }]), latest.revision);
+  assert.equal((await submit(createdText)).status, 200);
+  assert.equal((await read()).contribution.notes.find(entry => entry.id === plain.id).richTextWritable, true);
+  const removedText = await submit(action('undo', createdText.id));
+  assert.equal(removedText.status, 200);
+  const memberReload = await member.next(message => message.type === 'snapshot' && message.revision === removedText.data.revision);
+  assert.equal(Object.hasOwn(memberReload.objects.find(item => item.id === plain.id), 'text'), false);
+  assert.equal(Object.hasOwn((await read()).objects.find(item => item.id === plain.id), 'text'), false);
 });
 
 test('a session leave ends only that live visitor and expiry ends the remaining live visitor', { timeout: 12_000 }, async t => {

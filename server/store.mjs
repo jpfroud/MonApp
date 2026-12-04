@@ -8,7 +8,8 @@ import { atomicLifecycleMessageLimit, boardObjectInput, detachVideoAttachment, h
 import { createVisitorLinks, visitorSchema } from './visitor-links.mjs';
 import { isVisitorNoteTextStyleField, visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField } from './visitor-note-operations.mjs';
 import { createOrganizationVisitorPolicy, organizationVisitorPolicySchema } from './organization-visitor-policy.mjs';
-import { editableRichTextLabelTypes as richTextLabelTypes, hasRichTextLinks, normalizeEditableLabelFormat, projectEditableLabelFormat } from './board-rich-text.mjs';
+import { editableRichTextLabelTypes as richTextLabelTypes, hasRichTextLinks, normalizeEditableLabelFormat, projectEditableLabelFormat,
+  restoreEditableLabelLinks } from './board-rich-text.mjs';
 import { boardRichTextSchema, createBoardRichTextStore } from './board-rich-text-store.mjs';
 import { normalizeNativeRichTextFormats } from './board-native-rich-text.mjs';
 import { connectedShapePair, isConnectedShapeSource } from './connected-shape.mjs';
@@ -832,7 +833,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function writeSceneOperation(boardId, userId, operation, revision, time, {
     requireUnlocked = false, validatedFrameBatch = false, verifiedRecovery = false, previousBoardRevision = revision - 1,
-    richTextEdit = false, captureForRecovery = true, visitorStyleField = null,
+    richTextEdit = false, captureForRecovery = true, visitorStyleField = null, visitorRichTextReset = false,
   } = {}) {
     const writesPrototypeBranch = operation.kind === 'create' ? operation.object.prototypeBranch != null
       : operation.kind === 'update' && Object.hasOwn(operation.patch, 'prototypeBranch');
@@ -1049,6 +1050,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const next = { ...object, ...storedPatch };
           if (resetsFontSize) delete next.fontSize;
           if (visitorStyleField !== null && storedPatch[visitorStyleField] === null) delete next[visitorStyleField];
+          if (visitorRichTextReset) delete next.text;
           if (hasCardDates(storedPatch)) validateCardDateRange(next);
           if (editsPrototypeControl || linksPrototype) validatePrototypeControl(next);
           if (changesPrototypeBranch && next.prototypeBranch === null) delete next.prototypeBranch;
@@ -1107,14 +1109,35 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (object.locked) throw new RequestError(409, 'object_locked', 'Cette note est verrouillée.');
   }
 
-  function commitVisitorScene(session, operation, createdRevision, before = null, visitorStyleField = null) {
+  function commitVisitorScene(session, operation, createdRevision, before = null, visitorStyleField = null, textFormat = undefined) {
     const revision = session.revision + 1;
     const time = revisionTime();
     const objectId = operation.objectId ?? operation.object.id;
-    writeSceneOperation(session.id, null, operation, revision, time, { requireUnlocked: true, captureForRecovery: false, visitorStyleField });
+    const write = () => writeSceneOperation(session.id, null, operation, revision, time, {
+      requireUnlocked: true, captureForRecovery: false, visitorStyleField, richTextEdit: textFormat !== undefined,
+      visitorRichTextReset: textFormat !== undefined && operation.patch.text === null,
+    });
+    if (textFormat === undefined) write();
+    else boardRichText.withPermit(session.id, objectId, () => {
+      write();
+      boardRichText.write(session.id, objectId, createdRevision, textFormat);
+    });
     statement.updateRevision.run(revision, time, session.id);
     const { expectedCreatedRevision, ...published } = operation;
-    return { operation: published, objectId, createdRevision, revision, time, before };
+    return { operation: published, objectId, createdRevision, revision, time, before, textFormat };
+  }
+
+  function visitorRichTextState(object, canonical) {
+    return { text: object.text ?? null, format: projectEditableLabelFormat(canonical, { lists: true, links: false }) };
+  }
+
+  function commitVisitorRichText(session, id, objectId, generation, canonical, before, next) {
+    if (before.text !== next.text && hasRichTextLinks(canonical)) {
+      throw new RequestError(409, 'visitor_rich_text_read_only', 'Vous pouvez modifier le style de cette note. Son texte doit rester identique.');
+    }
+    const textFormat = restoreEditableLabelLinks(canonical, next.format, next.text);
+    const patch = before.text === next.text ? {} : { text: next.text };
+    return commitVisitorScene(session, { id, kind: 'update', objectId, patch }, generation, { before, after: next }, null, textFormat);
   }
 
   function hasVisitorNoteValues(object, expected) {
@@ -1135,6 +1158,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
     const { id, objectId, expectedCreatedRevision, expected, patch } = request;
     const object = readVisitorNoteTarget(boardId, objectId, expectedCreatedRevision);
+    if (request.kind === 'rich-text') {
+      const canonical = boardRichText.read(boardId, objectId, expectedCreatedRevision);
+      const before = visitorRichTextState(object, canonical);
+      if (before.text !== request.expectedText) throw richTextChanged();
+      return commitVisitorRichText(session, id, objectId, expectedCreatedRevision, canonical, before, {
+        text: request.text, format: request.textFormat,
+      });
+    }
     if (!hasVisitorNoteValues(object, expected)) {
       throw new RequestError(409, 'visitor_note_changed', 'La note a changé depuis votre dernière lecture.');
     }
@@ -1163,6 +1194,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (source.kind === 'create') {
       if (signature(current) !== signature(source.object) || clusterObjectsReferenced(session.id, [objectId])) throw conflict();
       return commitVisitorScene(session, { id, kind: 'delete', objectId, expectedCreatedRevision: generation }, generation);
+    }
+    if (source.visitorRichText === true) {
+      const canonical = boardRichText.read(session.id, objectId, generation);
+      const actual = visitorRichTextState(current, canonical);
+      const expected = kind === 'undo' ? before.after : before.before;
+      if (signature(actual) !== signature(expected)) throw conflict();
+      return commitVisitorRichText(session, id, objectId, generation, canonical, actual, kind === 'undo' ? before.before : before.after);
     }
     if (Object.hasOwn(before, 'color')) {
       const expected = kind === 'undo' ? { ...before, ...source.patch } : before;
@@ -2109,7 +2147,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     mutateNote: mutateVisitorNote, mutateNoteHistory: mutateVisitorNoteHistory, requireReceiptTarget: requireVisitorReceiptTarget,
     readBackground: boardAppearance.read, readStartView: startViews.read,
     iterateObjects: (boardId, contribution) => statement.visitorObjects.iterate({ boardId, contribution: Number(contribution) }),
-    projectTextFormat: (object, format) => projectBoardTextFormat(object, JSON.parse(format), { lists: true, links: false }),
+    projectTextFormat: (object, format) => projectBoardTextFormat(object, format, { lists: true, links: false }),
   });
   const scimDirectory = createScimDirectory(db, {
     transaction, eraseBoardLocalDataKeys: userId => statement.deleteBoardLocalDataKeys.run(userId),

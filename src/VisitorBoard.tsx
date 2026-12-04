@@ -178,7 +178,8 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const notes = useVisitorNotes(snapshot, connection, snapshotRead, refresh, closeVisit);
   const connectedScope = connection?.scope;
   const scopedContribution = Boolean(snapshot?.contribution?.history || snapshot?.contribution?.noteColor
-    || snapshot?.contribution?.noteResize || snapshot?.contribution?.noteTextStyle);
+    || snapshot?.contribution?.noteResize || snapshot?.contribution?.noteTextStyle || snapshot?.contribution?.noteRichText);
+  const richTextScope = snapshot?.contribution?.noteRichText ? connectedScope ?? snapshotRead?.scope : undefined;
   const hasBoard = snapshot !== null;
   const hasReadable = useMemo(() => Boolean(snapshot?.objects.some(isReadable)), [snapshot]);
   const textFormats = snapshot?.textFormats;
@@ -438,11 +439,13 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
         <button type="button" className="button button-secondary" disabled={busy} onClick={() => void leave()}>Fermer la visite</button></header>
       <main aria-label={`Tableau ${snapshot.board.name}`} onKeyDown={onHistoryShortcut}>
         <Canvas objects={contributionLink ? notes.objects : snapshot.objects} background={snapshot.board.background}
-          richTextFormats={richTextFormats}
+          richTextFormats={richTextFormats} richTextScope={richTextScope} richTextLists={Boolean(richTextScope)}
+          beginRichText={notes.beginRichText}
           selectedIds={selectedIds} peers={[]} canEdit={notes.writable} tool={tool}
           selectionToolbar={selectionToolbar} selectionToolbarFocus={noteActionsFocus} selectionToolbarTopBoundary={toolsAtTop ? contributionBar : undefined}
           selectionToolbarBottomBoundary={navigationBar}
           notePermissions={contributionLink ? { canMove: notes.canMove, canEditText: notes.canEditText, generation: notes.generation,
+            richTextWritable: notes.richTextWritable,
             commit: notes.send, preserveDraft: notes.preserveDraft, resize: resizeTarget ? { target: resizeTarget, commit: notes.resize } : undefined } : undefined}
           getStickySizeForDoubleClick={notes.stickyCreationSize}
           color="#8065e9" brushPresets={defaultBrushPresets} cameraCommand={cameraCommand} showCursors={false} showMinimap={minimap}

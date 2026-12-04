@@ -182,3 +182,29 @@ export function projectEditableLabelFormat(format, { lists = true, links = true 
     ...(projectedList?.length && { list: projectedList }),
   } }, { kind: 'label', text: basis });
 }
+
+export function restoreEditableLabelLinks(canonical, projection, text) {
+  if (!hasRichTextLinks(canonical)) return projection;
+  const links = canonical.label.runs.filter(run => run.link !== undefined);
+  const styles = projection?.label.runs ?? [];
+  const boundary = [...new Set([...links, ...styles].flatMap(({ start, end }) => [start, end]))].sort((a, b) => a - b);
+  const runs = [];
+  let linkIndex = 0;
+  let styleIndex = 0;
+  for (let index = 1; index < boundary.length; index++) {
+    const start = boundary[index - 1];
+    const end = boundary[index];
+    while (links[linkIndex]?.end <= start) linkIndex++;
+    while (styles[styleIndex]?.end <= start) styleIndex++;
+    const link = links[linkIndex]?.start <= start ? links[linkIndex].link : undefined;
+    const style = styles[styleIndex]?.start <= start ? styles[styleIndex] : null;
+    if (!style && !link) continue;
+    const next = { ...style, start, end, ...(link && { link }) };
+    const previous = runs.at(-1);
+    if (previous?.end === start && runStyleKeys.every(key => previous[key] === next[key])) previous.end = end;
+    else runs.push(next);
+  }
+  const { defaults, list } = projection?.label ?? {};
+  return normalizeEditableLabelFormat({ version: 1, label: { basis: canonical.label.basis, runs,
+    ...(defaults && { defaults }), ...(list && { list }) } }, text, { lists: true, links: true });
+}

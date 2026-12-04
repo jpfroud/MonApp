@@ -380,6 +380,7 @@ export type ScenePositionChanges = { before: BoardObject[]; after: BoardObject[]
 
 export type PrototypeCanvasLink = { source: BoardObject; frames: ReadonlyMap<string, BoardObject> };
 export type CanvasContextRequest = { clientX: number; clientY: number; objectId?: string; point: Point };
+export type CanvasRichTextResult = boolean | 'conflict';
 
 export interface CanvasProps {
   objects: BoardObject[];
@@ -387,7 +388,7 @@ export interface CanvasProps {
   richTextLists?: boolean;
   richTextLinks?: boolean;
   submitRichText?: (objectId: string, expectedText: string | null, expectedFormat: BoardLabelTextFormat | null,
-    text: string, format: BoardLabelTextFormat | null) => Promise<boolean>;
+    text: string, format: BoardLabelTextFormat | null) => Promise<CanvasRichTextResult>;
   beginRichText?: (objectId: string) => NonNullable<CanvasProps['submitRichText']>;
   onRichTextDraftChange?: (dirty: boolean) => void;
   richTextScope?: string;

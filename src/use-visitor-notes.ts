@@ -1,7 +1,9 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import type { CanvasNoteGeneration, CanvasNoteGeometry, CanvasNoteObservation, CanvasNoteResizeObservation, CanvasNoteResizeTarget } from './Canvas';
 import { objectBodyFill } from './canvas-object-style';
-import { applyOperation, type BoardNoteTextStylePatch, type BoardObject, type BoardOperation } from './model';
+import { applyOperation, type BoardNoteTextStylePatch, type BoardObject, type BoardOperation, type CanvasProps,
+  type CanvasRichTextResult } from './model';
 import { VisitorRequestError, visitorRequest, type VisitorNoteHistoryAction, type VisitorNoteTextStyleChange,
   type VisitorSnapshot, type VisitorSnapshotRead } from './visitor-board-api';
 import type { VisitorLiveConnection } from './use-visitor-live';
@@ -16,6 +18,8 @@ type ConfirmedStickySize = { boardId: string; scope: string; size: Pick<BoardObj
 type Note = Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h' | 'color'> & { type: 'sticky'; text: string };
 type NoteCommand = { id: string; kind: 'create'; object: Note }
   | { id: string; kind: 'update'; objectId: string; expectedCreatedRevision: number; expected: NoteExpected; patch: NotePatch };
+type RichTextCommand = { id: string; kind: 'rich-text'; objectId: string; expectedCreatedRevision: number;
+  observedRevision: number; expectedText: string | null; text: string | null; textFormat: BoardLabelTextFormat | null };
 type NoteReceipt = { operationId: string; objectId: string; createdRevision: number; revision: number };
 type LocalCreation = Exclude<CanvasNoteGeneration, number>;
 type PendingOperation = { scope: string; receipt?: NoteReceipt; uncertain?: true };
@@ -32,7 +36,15 @@ type PendingNote = PendingOperation & {
   creation?: LocalCreation;
   command?: NoteCommand;
 };
-type Pending = PendingNote | PendingHistory;
+type PendingRichText = PendingOperation & {
+  kind: 'rich-text';
+  objectId: string;
+  generation: CanvasNoteGeneration;
+  request: Omit<RichTextCommand, 'expectedCreatedRevision'>;
+  command?: RichTextCommand;
+  complete: (result: CanvasRichTextResult) => void;
+};
+type Pending = PendingNote | PendingHistory | PendingRichText;
 
 const emptyObjects: BoardObject[] = [];
 
@@ -47,7 +59,7 @@ function projections(snapshot: VisitorSnapshot | null, entries: Pending[], resol
   const local = new Map<string, LocalCreation>();
   for (const entry of entries) {
     if (entry.uncertain) break;
-    if (entry.kind === 'history') continue;
+    if (entry.kind !== 'note') continue;
     const current = objects.find(object => object.id === entry.objectId);
     if (entry.creation) {
       if (current) continue;
@@ -71,6 +83,7 @@ function latestPendingText(entries: Pending[]) {
   for (let index = entries.length - 1; index >= 0; index--) {
     const entry = entries[index];
     if (entry.kind === 'note' && !entry.receipt && entry.original && 'text' in entry.original.patch) return entry.original.patch.text;
+    if (entry.kind === 'rich-text' && !entry.receipt && entry.request.text !== entry.request.expectedText) return entry.request.text ?? '';
   }
   return undefined;
 }
@@ -78,6 +91,7 @@ function latestPendingText(entries: Pending[]) {
 function noticeFor(error: VisitorRequestError) {
   if (error.code === 'visitor_private_workshop') return 'La contribution reprend à la fin de l’atelier privé.';
   if (error.code === 'object_locked') return 'Ce post-it est verrouillé.';
+  if (error.code === 'rich_text_changed') return 'Le texte ou sa mise en forme a changé. Vous pouvez copier votre brouillon avant de rouvrir le post-it.';
   if (error.status === 404 || error.status === 409) return 'Le post-it a changé. Sélectionnez sa version actuelle pour reprendre.';
   return 'Cette modification du post-it a été refusée.';
 }
@@ -109,6 +123,14 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
   function canMove(id: string) { return Boolean(localCreation(id) || notePermission(id)); }
   function canEditText(id: string) { return Boolean(localCreation(id) || notePermission(id)?.textEditable); }
   function generation(id: string) { return notePermission(id)?.createdRevision ?? localCreation(id)?.creation; }
+  function richTextPermission(id: string, viewed: VisitorSnapshot | null, pending: Pending[]) {
+    if (viewed?.contribution?.noteRichText !== true) return;
+    const permission = viewed.contribution.notes.find(note => note.id === id);
+    if (permission) return permission.richTextWritable;
+    if (localCreation(id, pending) && !viewed.objects.some(object => object.id === id)) return true;
+  }
+
+  function richTextWritable(id: string) { return richTextPermission(id, snapshot, entries); }
 
   function writeScope() {
     const state = runtime.current;
@@ -119,12 +141,36 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     return peer.scope;
   }
 
-  function enqueue(pending: PendingNote) {
+  function enqueue(pending: PendingNote | PendingRichText) {
     runtime.current.entries.push(pending);
     setNotice('');
     publish();
     void drain();
     return true;
+  }
+
+  function beginRichText(id: string): NonNullable<CanvasProps['submitRichText']> {
+    const opened = runtime.current;
+    const revision = opened.snapshot?.revision;
+    const scope = writeScope();
+    const observed = generation(id);
+    const writable = richTextPermission(id, opened.snapshot, opened.entries);
+    return (objectId, expectedText, _expectedFormat, text, textFormat) => {
+      const state = runtime.current;
+      const current = generation(id);
+      const confirmedCreation = typeof observed === 'object' ? resolvedCreations.current.get(observed) : undefined;
+      const currentWritable = richTextPermission(id, state.snapshot, state.entries);
+      const next = text === '' && expectedText === null ? null : text;
+      if (objectId !== id || !scope || writeScope() !== scope || revision === undefined || observed === undefined
+        || writable === undefined) return Promise.resolve(false);
+      if ((observed !== current && (confirmedCreation === undefined || confirmedCreation !== current))
+        || currentWritable === undefined || (next !== expectedText && (!writable || !currentWritable))) {
+        setNotice('Le post-it a changé. Vous pouvez copier votre brouillon avant de le fermer.');
+        return Promise.resolve('conflict');
+      }
+      return new Promise(complete => enqueue({ kind: 'rich-text', scope, objectId: id, generation: observed, complete,
+        request: { kind: 'rich-text', id: crypto.randomUUID(), objectId: id, observedRevision: revision, expectedText, text: next, textFormat } }));
+    };
   }
 
   function send(operation: BoardOperation, observed?: CanvasNoteObservation) {
@@ -247,10 +293,12 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       publish();
       return;
     }
-    const rejected = state.entries.filter(item => item.kind === 'note' && item.objectId === entry.objectId && !item.receipt);
-    const text = latestPendingText(rejected);
+    const rejected = state.entries.filter(item => item.kind !== 'history' && item.objectId === entry.objectId && !item.receipt);
+    const text = latestPendingText(rejected.filter(item => item.kind === 'note'));
     if (text !== undefined) setDraft(text);
     state.entries = state.entries.filter(item => !rejected.includes(item));
+    const conflict = error.status === 404 || (error.status === 409 && error.code !== 'visitor_private_workshop');
+    for (const item of rejected) if (item.kind === 'rich-text') item.complete(conflict ? 'conflict' : false);
     setNotice(noticeFor(error));
     publish();
     refresh();
@@ -264,8 +312,10 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     if (!entry || entry.scope !== peer.scope) return;
     const resize = entry.kind === 'note' && entry.original && 'w' in entry.original.patch ? entry.original : undefined;
     const textStyle = entry.kind === 'note' && entry.textStyle;
-    if ((resize || textStyle) && state.snapshotRead?.scope !== peer.scope) return;
-    if ((resize && live.contribution.noteResize !== true) || (textStyle && live.contribution.noteTextStyle !== true)) {
+    const richText = entry.kind === 'rich-text';
+    if ((resize || textStyle || richText) && state.snapshotRead?.scope !== peer.scope) return;
+    if ((resize && live.contribution.noteResize !== true) || (textStyle && live.contribution.noteTextStyle !== true)
+      || (richText && live.contribution.noteRichText !== true)) {
       rejects(entry, new VisitorRequestError(403));
       void drain();
       return;
@@ -281,6 +331,17 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       entry.command = { id: entry.operation.id, kind: 'update', objectId: entry.objectId,
         expectedCreatedRevision: generation, expected: entry.original.values, patch: entry.original.patch };
     }
+    if (entry.kind === 'rich-text' && !entry.command) {
+      const observed = entry.generation;
+      const incarnation = typeof observed === 'number' ? observed : resolvedCreations.current.get(observed);
+      if (incarnation === undefined) {
+        rejects(entry, new VisitorRequestError(404));
+        void drain();
+        return;
+      }
+      const observedRevision = typeof observed === 'number' ? entry.request.observedRevision : Math.max(entry.request.observedRevision, incarnation);
+      entry.command = { ...entry.request, expectedCreatedRevision: incarnation, observedRevision };
+    }
     if (!entry.command) return;
     state.busy = true;
     try {
@@ -288,9 +349,9 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
         AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), live.linkId, entry.scope);
       if (controller.signal.aborted || !state.entries.includes(entry)) return;
       if (receipt.operationId !== entry.command.id || typeof receipt.objectId !== 'string'
-        || (entry.kind === 'note' && receipt.objectId !== entry.objectId)
+        || (entry.kind !== 'history' && receipt.objectId !== entry.objectId)
         || !Number.isSafeInteger(receipt.revision) || !Number.isSafeInteger(receipt.createdRevision)
-        || ((resize || textStyle) && entry.command.kind === 'update'
+        || (((resize || textStyle) && entry.command.kind === 'update' || entry.command.kind === 'rich-text')
           && receipt.createdRevision !== entry.command.expectedCreatedRevision)) throw new Error('Invalid note receipt');
       entry.receipt = receipt;
       delete entry.uncertain;
@@ -329,7 +390,11 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
   function reconcile() {
     const state = runtime.current;
     const revision = state.snapshot?.revision;
-    if (revision !== undefined) state.entries = state.entries.filter(entry => !entry.receipt || entry.receipt.revision > revision);
+    if (revision !== undefined) state.entries = state.entries.filter(entry => {
+      if (!entry.receipt || entry.receipt.revision > revision) return true;
+      if (entry.kind === 'rich-text') entry.complete(true);
+      return false;
+    });
   }
 
   const linkId = snapshot?.contribution ? snapshot.linkId : undefined;
@@ -339,6 +404,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     state.controller = new AbortController();
     return () => {
       state.controller.abort();
+      for (const entry of state.entries) if (entry.kind === 'rich-text') entry.complete(false);
       state.entries = [];
       state.scope = undefined;
       state.busy = false;
@@ -362,6 +428,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     if (!linkId || scopeReplaced || snapshot?.contribution?.noteResize !== true) state.confirmedSize = undefined;
     if (!linkId || scopeReplaced) {
       const text = scopeReplaced ? latestPendingText(state.entries) : undefined;
+      for (const entry of state.entries) if (entry.kind === 'rich-text') entry.complete(false);
       state.entries = [];
       state.blocked = false;
       state.historyReadMinimum = 0;
@@ -396,6 +463,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     && snapshot.revision >= connection.revision);
   const changingHistory = entries.some(entry => entry.kind === 'history');
   return { objects, writable: writable && !retryable && !changingHistory, send, canMove, canEditText, generation, retry, retryable, notice, draft,
+    richTextWritable, beginRichText,
     history, historyAction, canUndo: canUseHistory && Boolean(history?.undo), canRedo: canUseHistory && Boolean(history?.redo),
     noteStyleTarget, chooseColor, changeTextStyle,
     resizeTarget, resize, stickyCreationSize, preserveDraft, clearDraft: () => setDraft(null) };

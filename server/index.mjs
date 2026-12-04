@@ -714,12 +714,12 @@ export function createMonAppServer({
         const linkPin = visitorLinkPin(request);
         const scopePin = visitorScopePin(request);
         limitVisitors('write', ingress.clientAddress(request));
-        const operation = visitorNoteOperation(await readJson(request, false, 64 * 1024));
-        const { receipt, commit } = store.visitorLinks.writeNote(visitorSessionHash(request), linkPin, operation, scopePin);
+        const operation = visitorNoteOperation(await readJson(request, false, 128 * 1024));
+        const { receipt, commit, textFormat } = store.visitorLinks.writeNote(visitorSessionHash(request), linkPin, operation, scopePin);
         if (commit) {
           const { boardId, ...applied } = commit;
           visitorLive.invalidate();
-          live.publishVisitorNoteOperation(boardId, applied);
+          live.publishVisitorNoteOperation(boardId, applied, textFormat);
         }
         return json(response, 200, receipt);
       }

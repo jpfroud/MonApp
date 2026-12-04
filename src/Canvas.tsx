@@ -1098,13 +1098,15 @@ type TouchGesture = {
 
 type TextSelection = { start: number; end: number };
 type RichEdit = {
-  session: { scope: string; submit: NonNullable<CanvasProps['submitRichText']>; expectedFormat: BoardLabelTextFormat | null };
+  session: { scope: string; submit: NonNullable<CanvasProps['submitRichText']>; expectedFormat: BoardLabelTextFormat | null;
+    textReadOnly?: true };
   format: BoardLabelTextFormat | null;
   selection?: TextSelection;
   saving?: boolean;
   needsExplicitSave?: boolean;
   composing?: boolean;
   preview?: boolean;
+  conflicted?: true;
   error?: string;
 };
 type Edit = { object: BoardObject; value: string; rich?: RichEdit; noteObservation?: CanvasNoteObservation };
@@ -1390,6 +1392,7 @@ export type CanvasNoteResizeObservation = CanvasNoteResizeTarget & { geometry: C
 type CanvasNotePermissions = {
   canMove: (id: string) => boolean;
   canEditText: (id: string) => boolean;
+  richTextWritable?: (id: string) => boolean | undefined;
   generation: (id: string) => CanvasNoteGeneration | undefined;
   commit: (operation: BoardOperation, observed?: CanvasNoteObservation) => boolean;
   preserveDraft: (text: string) => void;
@@ -2525,11 +2528,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   useEffect(() => {
     const request = props.richTextEditRequest;
-    if (!request || richEditRequest.current === request || !props.richTextScope || !props.submitRichText || !props.canEdit) return;
+    if (!request || richEditRequest.current === request || !props.richTextScope
+      || (!props.beginRichText && !props.submitRichText) || !props.canEdit) return;
     richEditRequest.current = request;
     const object = objectsById.current.get(request.id);
     if (object?.type === 'sticky' || object?.type === 'text') beginEditing(object);
-  }, [props.richTextEditRequest, props.richTextScope, props.submitRichText, props.canEdit]);
+  }, [props.richTextEditRequest, props.richTextScope, props.beginRichText, props.submitRichText, props.canEdit]);
 
   useEffect(() => {
     if (!edit || !editor.current) return;
@@ -2825,9 +2829,13 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       current.current.onCodeRequest?.(object, surface.current);
       return;
     }
-    const { canEdit, notePermissions } = current.current;
-    if (!canEdit || object.locked || notePermissions && !notePermissions.canEditText(object.id)) return;
+    const { canEdit, notePermissions, beginRichText, submitRichText, richTextScope, richTextFormats } = current.current;
     const generation = notePermissions?.generation(object.id);
+    const noteRichPermission = notePermissions?.richTextWritable?.(object.id)
+      ?? (typeof generation === 'object' && notePermissions?.richTextWritable ? true : undefined);
+    const richScope = (beginRichText || submitRichText) && (object.type === 'sticky' || object.type === 'text')
+      && (!notePermissions || noteRichPermission !== undefined) ? richTextScope : undefined;
+    if (!canEdit || object.locked || notePermissions && !richScope && !notePermissions.canEditText(object.id)) return;
     if (notePermissions && generation === undefined) return;
     if (object.type === 'image') {
       current.current.onImageRequest?.(object);
@@ -2839,12 +2847,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (!source || source.locked) return;
       object = resolveCardMirror(object, objectsById.current);
     }
-    const { beginRichText, submitRichText, richTextScope, richTextFormats } = current.current;
     let rich: RichEdit | undefined;
-    if (richTextScope && submitRichText && (object.type === 'sticky' || object.type === 'text')) {
+    const submit = richScope ? beginRichText?.(object.id) ?? submitRichText : undefined;
+    if (richScope && submit) {
       const format = richTextFormats?.get(object.id) ?? null;
-      const submit = beginRichText?.(object.id) ?? submitRichText;
-      rich = { session: { scope: richTextScope, submit, expectedFormat: format }, format };
+      rich = { session: { scope: richScope, submit, expectedFormat: format, ...(noteRichPermission === false && { textReadOnly: true }) }, format };
     }
     updateEdit({ object, value: object.text ?? '', rich, ...(generation !== undefined && { noteObservation: { generation } }) });
   }
@@ -2933,6 +2940,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const { object, value, rich } = active;
     const sameScope = !rich || current.current.richTextScope === rich.session.scope;
     if (save && rich && sameScope) {
+      if (rich.conflicted) {
+        if (explicit) stopEditing(false);
+        return;
+      }
       if (rich.needsExplicitSave && !explicit) return;
       if (richComposition.current) {
         richComposition.current.saveOnEnd = true;
@@ -2943,9 +2954,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const needsRich = Boolean(format || session.expectedFormat || current.current.richTextFormats?.has(object.id));
       if (richDraftChanged(active, rich) && needsRich) {
         updateRichEdit({ saving: true, error: undefined });
-        const settle = (accepted: boolean) => {
+        const settle = (result: Awaited<ReturnType<typeof session.submit>>) => {
           if (editing.current?.rich?.session !== session || current.current.richTextScope !== session.scope) return;
-          if (accepted) stopEditing(false);
+          if (result === true) stopEditing(false);
+          else if (result === 'conflict') updateRichEdit({ saving: false, conflicted: true, preview: false,
+            error: 'Le post-it a changé. Vous pouvez copier votre brouillon avant de le fermer.' });
           else updateRichEdit({ saving: false, needsExplicitSave: true, error: 'Le brouillon est conservé. Choisissez Terminer pour réessayer.' });
         };
         void Promise.resolve().then(() => session.submit(object.id, object.text ?? null, session.expectedFormat, value, format))
@@ -3573,8 +3586,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     refreshResizeCursor(canvas);
   }
 
+  const activeRichPermission = edit?.rich && props.notePermissions?.richTextWritable?.(edit.object.id);
   const richEditorBlocked = Boolean(edit?.rich && (!props.canEdit
+    || props.notePermissions && activeRichPermission === undefined
     || props.objects.find(object => object.id === edit.object.id)?.locked));
+  const richTextReadOnly = Boolean(edit?.rich && (edit.rich.session.textReadOnly || activeRichPermission === false));
 
   return (
     <div className="monapp-canvas" style={props.background && props.background !== defaultBoardBackground ? { backgroundColor: boardBackgrounds[props.background].surface } : undefined}>
@@ -3665,7 +3681,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           style={{ ...editorStyle(edit.object, viewport.current, objectsById.current, dimensions.current, edit.value),
             ...(edit.rich?.preview && { color: 'transparent', backgroundColor: 'transparent' }) }}
           value={edit.value}
-          readOnly={edit.rich?.saving || richEditorBlocked}
+          readOnly={edit.rich?.saving || richEditorBlocked || richTextReadOnly || edit.rich?.conflicted}
           onFocus={() => { if (editing.current?.rich?.preview) updateRichEdit({ preview: false }); }}
           onPointerDown={() => {
             beforeTextInput.current = null;
@@ -3673,7 +3689,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           }}
           onBlur={event => {
             if (editing.current?.rich && keepsRichEditorOpen(event.relatedTarget)) {
-              if (!richComposition.current) updateRichEdit({ preview: true });
+              if (!richComposition.current && !editing.current.rich.conflicted) updateRichEdit({ preview: true });
               return;
             }
             stopEditing(true);
@@ -3787,15 +3803,18 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
             surface.current?.focus({ preventScroll: true });
           }}>
           <BoardRichTextToolbar selection={edit.rich.selection} text={edit.value} format={edit.rich.format}
-            disabled={edit.rich.saving || edit.rich.composing || richEditorBlocked}
+            disabled={edit.rich.saving || edit.rich.composing || (richEditorBlocked && !edit.rich.conflicted)}
+            styleDisabled={edit.rich.conflicted} finishLabel={edit.rich.conflicted ? 'Fermer le brouillon' : undefined}
             style={{ left: 0, top: 0, pointerEvents: 'auto' }}
             baseMarks={{ bold: edit.object.fontWeight === 'bold', italic: edit.object.fontStyle === 'italic' }}
             listEnabled={props.richTextLists}
             onListChange={kind => {
               const active = editing.current;
-              if (!active?.rich || !editor.current || !current.current.richTextLists || editor.current.readOnly) return;
+              if (!active?.rich || !editor.current || !current.current.richTextLists || richEditorBlocked) return;
               const selection = active.rich.selection ?? textSelection(editor.current);
-              applyListChange(toggleBoardRichTextList(active.value, active.rich.format, selection, kind));
+              const next = toggleBoardRichTextList(active.value, active.rich.format, selection, kind);
+              if (editor.current.readOnly && next?.ok && next.value !== active.value) return;
+              applyListChange(next);
             }}
             onLinkChange={props.richTextLinks ? (previous, next) => {
               const active = editing.current;

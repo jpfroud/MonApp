@@ -2,7 +2,8 @@ import { RequestError } from './validation.mjs';
 import { isVisitorNoteTextStyleField, visitorNoteBounds, visitorNoteTextStyleField } from './visitor-note-operations.mjs';
 
 const historyLimit = 100;
-const historyTables = ['board_visitor_note_history_v4', 'board_visitor_note_history_v3', 'board_visitor_note_history_v2', 'board_visitor_note_history'];
+const historyTables = ['board_visitor_note_history_v5', 'board_visitor_note_history_v4', 'board_visitor_note_history_v3',
+  'board_visitor_note_history_v2', 'board_visitor_note_history'];
 const historyColumns = 'board_id, author_id, original_revision, object_id, generation, before, undo_revision, redo_revision, discarded';
 const unavailable = () => new RequestError(409, 'visitor_history_unavailable', 'Cette action ne correspond plus à votre historique.');
 const conflict = () => new RequestError(409, 'visitor_history_conflict', 'La note ou votre historique a changé. Cette action ne peut plus être reprise.');
@@ -29,6 +30,7 @@ export const visitorNoteHistorySchema = historyTables.map(historySchema).join(''
 `;
 
 function affectedField(operation) {
+  if (operation.visitorRichText === true) return 'text';
   if (operation.kind === 'create') return 'all';
   if (operation.kind === 'update' && operation.patch) {
     const keys = Object.keys(operation.patch);
@@ -47,6 +49,7 @@ function preimage(field, before) {
   if (field === 'text' && before && (before.text === null || typeof before.text === 'string')) {
     return JSON.stringify({ text: before.text ?? '' });
   }
+  if (field === 'text' && before?.before && before?.after) return JSON.stringify(before);
   if (field === 'position' && before && Number.isFinite(before.x) && Number.isFinite(before.y)) {
     return JSON.stringify({ x: before.x, y: before.y });
   }
@@ -69,7 +72,8 @@ function preimage(field, before) {
 
 function prepareCompetingWrites(db) {
   const fieldWasTouched = `(:field = 'all' OR json_extract(payload, '$.kind') IS NOT 'update'
-    OR (:field = 'text' AND (json_type(payload, '$.patch.text') IS NOT NULL OR json_type(payload, '$.richTextHash') IS NOT NULL))
+    OR (:field = 'text' AND (json_type(payload, '$.patch.text') IS NOT NULL
+      OR json_type(payload, '$.richTextHash') IS NOT NULL OR json_extract(payload, '$.visitorRichText') = 1))
     OR (:field IN ('position', 'bounds') AND (json_type(payload, '$.patch.x') IS NOT NULL OR json_type(payload, '$.patch.y') IS NOT NULL))
     OR (:field = 'bounds' AND (json_type(payload, '$.patch.w') IS NOT NULL OR json_type(payload, '$.patch.h') IS NOT NULL))
     OR (:field = 'color' AND (json_type(payload, '$.patch.color') IS NOT NULL OR json_type(payload, '$.patch.fill') IS NOT NULL))
@@ -79,7 +83,7 @@ function prepareCompetingWrites(db) {
     AND coalesce(json_extract(payload, '$.objectId'), json_extract(payload, '$.object.id')) = :objectId
     AND ${fieldWasTouched} LIMIT 1`);
   const visitorTouch = db.prepare(`SELECT 1 FROM board_visitor_operations WHERE board_id = :boardId AND revision > :revision
-    AND author_id <> :authorId AND object_id = :objectId AND ${fieldWasTouched} LIMIT 1`);
+    AND (:authorId IS NULL OR author_id <> :authorId) AND object_id = :objectId AND ${fieldWasTouched} LIMIT 1`);
   return (params, authorId) => memberTouch.get(params) || visitorTouch.get({ ...params, authorId });
 }
 
@@ -129,7 +133,7 @@ function prepareHistoryTable(db, table, competingWrites) {
     },
     remember(boardId, authorId, request, result) {
       const { operation, revision, objectId, createdRevision } = result;
-      const field = affectedField(operation);
+      const field = result.textFormat !== undefined ? 'text' : affectedField(operation);
       const before = preimage(field, result.before);
       dropRedo.run(boardId, authorId);
       if (insert.run({ boardId, authorId, revision, operationId: request.id, objectId, generation: createdRevision, before }).changes !== 1) {
@@ -192,6 +196,9 @@ export function createVisitorNoteHistory(db) {
   }
 
   return {
+    textChangedSince(boardId, objectId, revision) {
+      return Boolean(competingWrites({ boardId, objectId, revision, field: 'text' }, null));
+    },
     state(boardId, authorId) {
       return (authorId && activeHistory(boardId, authorId)?.state(boardId, authorId)) || { undo: null, redo: null };
     },

@@ -6,6 +6,7 @@ export interface VisitorNotePermission {
   id: string;
   createdRevision: number;
   textEditable: boolean;
+  richTextWritable?: boolean;
 }
 
 export type VisitorNoteHistoryAction = 'undo' | 'redo';
@@ -32,6 +33,7 @@ export interface VisitorSnapshot {
     noteColor?: true;
     noteResize?: true;
     noteTextStyle?: true;
+    noteRichText?: true;
   };
 }
 
