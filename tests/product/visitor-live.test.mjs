@@ -289,3 +289,64 @@ test('a session leave ends only that live visitor and expiry ends the remaining 
   await remaining.live.closed;
   assert.equal((await f.call(snapshots, { cookie: remaining.cookie, extraHeaders: pin(link.id) })).status, 401);
 });
+
+test('an organization placement permanently revokes a personal contribution link and preserves confirmed notes', { timeout: 12_000 }, async t => {
+  const f = await fixture(t);
+  const owner = await f.account('Lina');
+  const created = await f.call('/api/boards', { cookie: owner.cookie, method: 'POST', body: { name: 'Tableau personnel de recette' } });
+  assert.equal(created.status, 201);
+  const boardId = created.data.board.id;
+  const organization = await f.call('/api/organizations', { cookie: owner.cookie, method: 'POST', body: { name: 'Organisation de recette' } });
+  assert.equal(organization.status, 201);
+  const organizationId = organization.data.organization.id;
+  const linkPath = `/api/boards/${boardId}/visitor-link`;
+  const issueLink = () => f.call(linkPath, { cookie: owner.cookie, method: 'POST', body: { durationHours: 1, role: 'contribute' } });
+  const issued = await issueLink();
+  assert.equal(issued.status, 201);
+  const { link, token } = issued.data;
+  const redeem = () => f.call('/api/visitors/redeem', { method: 'POST', body: { token } });
+  const guest = await redeem();
+  assert.equal(guest.status, 200);
+  const live = f.visitor(guest.cookie);
+  await live.opened;
+  live.socket.send(JSON.stringify({ type: 'join', linkId: link.id }));
+  const ready = await live.next(notice('ready'));
+  const guestHeaders = pin(link.id, ready.scope);
+  const snapshot = () => f.call(snapshots, { cookie: guest.cookie, extraHeaders: guestHeaders });
+  const submit = body => f.call('/api/visitors/notes', { cookie: guest.cookie, method: 'POST', extraHeaders: guestHeaders, body });
+  const confirmedNote = note(randomUUID(), { text: 'Contribution acquittée' });
+  const create = { id: randomUUID(), kind: 'create', object: confirmedNote };
+  const confirmed = await submit(create);
+  assert.equal(confirmed.status, 200);
+  assert.equal((await snapshot()).data.revision, confirmed.data.revision);
+  const pending = { id: randomUUID(), kind: 'create', object: note(randomUUID(), { text: 'Contribution hors portée' }) };
+
+  const database = new DatabaseSync(f.dbPath);
+  try {
+    database.exec('PRAGMA foreign_keys = ON');
+    // The product has no personal-to-organization move. Exercise a persisted migration on the real schema.
+    const placed = database.prepare('INSERT INTO organization_boards (board_id, organization_id, space_id) VALUES (?, ?, NULL)').run(boardId, organizationId);
+    assert.equal(placed.changes, 1);
+    assert.deepEqual(await live.next(notice('ended')), { type: 'ended' });
+    await live.closed;
+    assert.equal((await snapshot()).status, 401);
+    assert.equal((await submit(pending)).status, 401);
+    assert.equal((await submit(create)).status, 401);
+    const unplaced = database.prepare('DELETE FROM organization_boards WHERE board_id = ? AND organization_id = ?').run(boardId, organizationId);
+    assert.equal(unplaced.changes, 1);
+  } finally { database.close(); }
+
+  assert.equal((await snapshot()).status, 401);
+  assert.equal((await submit(pending)).status, 401);
+  assert.equal((await submit(create)).status, 401);
+  assert.equal(await f.deniedUpgrade(guest.cookie, origin), 401);
+  assert.equal((await redeem()).status, 404);
+  const owned = await f.call(`/api/boards/${boardId}`, { cookie: owner.cookie });
+  assert.equal(owned.status, 200);
+  assert.equal(owned.data.visitorContribution, true);
+  assert.equal(owned.data.revision, confirmed.data.revision);
+  assert.deepEqual(owned.data.objects, [confirmedNote]);
+  const replacement = await issueLink();
+  assert.equal(replacement.status, 201);
+  assert.notEqual(replacement.data.link.id, link.id);
+});

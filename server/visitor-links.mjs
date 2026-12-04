@@ -52,6 +52,11 @@ export const visitorSchema = `
     object_id TEXT NOT NULL, created_revision INTEGER NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL,
     PRIMARY KEY (board_id, revision), UNIQUE (board_id, author_id, operation_id)
   ) STRICT, WITHOUT ROWID;
+  CREATE TRIGGER IF NOT EXISTS close_visitor_links_when_board_enters_organization
+    AFTER INSERT ON organization_boards
+    BEGIN
+      DELETE FROM board_visitor_links WHERE board_id = NEW.board_id;
+    END;
 `;
 
 export function visitorLinkOrigin(env, secureCookies) {
