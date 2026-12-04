@@ -24,6 +24,11 @@
         - [x] T008c.3b.1 Ajouter au serveur la sélection de capacité, les commandes bornées de texte libre et la pile compatible. Cibler `server/visitor-note-operations.mjs`, `server/visitor-note-history.mjs`, `server/store.mjs` et la lecture HTTP visiteur. Vérifier A03–A05 et A10 dans `tests/product/visitor-live.test.mjs`.
         - [x] T008c.3b.2 Réutiliser le placement de l’outil **Texte** et le composeur dans `src/VisitorBoard.tsx`, `src/use-visitor-notes.ts` et `src/Canvas.tsx`. Vérifier les droits de la vue et la perte de capacité pendant une file de saisie.
         - [x] T008c.3b.3 Passer le parcours HTTPS des trois moteurs dans `tests/browser/visitor-contribution.spec.mjs` et le retour sur le volume synthétique avec une création annulée. Conserver les preuves d’image et de restauration A01 et A10.
+      - [ ] T008c.3c Ajouter les gestes géométriques sur rectangle et ellipse en contribution sans compte. A11.
+        - [ ] T008c.3c.1 Raccorder négociation, projection, opérations bornées et journal versionné dans `server/visitor-links.mjs`, `server/visitor-note-operations.mjs`, `server/visitor-note-history.mjs` et `server/store.mjs`. Vérifier conflits, incarnation, rôle et anciens clients dans `tests/product/visitor-live.test.mjs`.
+        - [ ] T008c.3c.2 Raccorder outils de formes, placement, déplacement et poignées dans `src/VisitorBoard.tsx`, `src/Canvas.tsx` et `src/use-visitor-notes.ts`. Vérifier le rattrapage et l’abandon d’un geste périmé.
+        - [ ] T008c.3c.3 Exécuter le parcours HTTPS des trois moteurs et le retour de version avec état sauvegardé, dont une forme annulée. Conserver le reçu d’image.
+      - [ ] T008c.3d Ajouter le réglage de remplissage et de contour des formes simples depuis la sélection. Vérifier le rétablissement des propriétés absentes et la compatibilité des clients membres.
 
 ## I3 et I4 · Organisation et qualification
 

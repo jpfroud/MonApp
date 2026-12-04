@@ -49,6 +49,12 @@ Les nouveaux clients annoncent une capacité de texte libre sur la lecture et le
 
 Versionner la pile privée pour qu’un binaire antérieur ignore une étape de texte libre, y compris si l’objet a disparu après annulation. Attester le type à la confirmation et protéger les têtes d’annulation et de rétablissement avant leur lecture ou mutation. Comparer les capacités des deux onglets sous un même cookie. Exécuter le passage au binaire précédent sur un volume où la création figure dans la pile de rétablissement, puis revenir au candidat. Rejouer aussi le parcours où le binaire précédent a ajouté un post-it.
 
+## Rectangles et ellipses
+
+Réutiliser le placement et les poignées de coin du canevas. Une seule décision canonique détermine quelles formes sont autonomes, ordinaires et géométriquement modifiables. La projection et les transactions appliquent cette décision, avec les contrôles d’admission, de verrouillage et d’atelier existants. Un connecteur publié peut suivre la forme par son ancrage natif. Une tentative d’annuler une création encore référencée suit le garde de dépendance de la scène. Les changements de remplissage et de contour ont des préimages propres et suivent T008c.3d. [Placement et redimensionnement dans Mural](https://support.mural.co/s/article/using-mural-on-an-interactive-display)
+
+La capacité propre aux formes réutilise la preuve de lecture issue de la connexion courante. Une commande compare le type canonique, la génération et les coordonnées observées. Le journal de version 7 atteste le type concret, y compris pour le rétablissement après suppression. Il préserve les piles compatibles tant qu’elles ne contiennent pas de formes. Vérifier une ancienne tête texte, une tête forme sans objet présent, les concurrents géométriques et la reprise de l’historique après retour sur la même base.
+
 ## Partage des tableaux d’organisation
 
 Le propriétaire de l’organisation choisit une politique versionnée depuis les réglages d’organisation et désigne les classifications publiées auxquelles il autorise le partage. Le mode **Fermé** s’applique sans configuration. Le mode **Lecture seule** limite le choix du propriétaire du tableau. **Lecture et contribution** permet aussi un lien d’édition lorsque l’instance autorise ce rôle. Le parcours de référence propose ces deux niveaux d’accès aux visiteurs, avec un réglage d’organisation. [Réglages Mural](https://support.mural.co/s/article/general-settings-in-the-company-dashboard)
