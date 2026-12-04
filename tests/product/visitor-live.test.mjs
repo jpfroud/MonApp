@@ -1108,6 +1108,43 @@ test('guest free-text capability gates typed writes, scoped receipts and both hi
   await confirm(action('redo', move.id));
   assert.deepEqual((await read()).objects.find(item => item.id === object.id), { ...object, ...move.patch });
 
+  const source = await f.call('/api/boards/import', { ...ownerAccess, method: 'POST',
+    body: { name: 'Source de texte liée', objects: [note('source-free-text', { type: 'text' })] } });
+  assert.equal(source.status, 201);
+  const targetBoard = await f.call(path, ownerAccess);
+  assert.equal(targetBoard.status, 200);
+  const copy = await f.call(path + '/synced-copies', { ...ownerAccess, method: 'POST',
+    body: { id: randomUUID(), sourceBoardId: source.data.board.id, sourceObjectId: 'source-free-text',
+      draftScope: targetBoard.data.draftScope, x: 25, y: 35 } });
+  assert.equal(copy.status, 201);
+  const copied = (await read()).objects.find(item => item.id === copy.data.copyId);
+  // Linked text is stored in this board as a copy marker, not an editable text object.
+  assert.equal(copied.type, 'rect');
+  assert.equal((await read()).contribution.freeText.objects.some(item => item.id === copied.id), false);
+  assert.equal((await submit({ ...move, id: randomUUID(), objectId: copied.id, expectedCreatedRevision: copy.data.revision,
+    expected: { x: copied.x, y: copied.y } })).data.code, 'visitor_note_unavailable');
+
+  const lockPath = path + '/object-lock/' + object.id;
+  const open = await f.call(lockPath, ownerAccess);
+  assert.equal(open.status, 200);
+  const held = await f.call(lockPath, { ...ownerAccess, method: 'PUT',
+    body: { operationId: randomUUID(), draftScope: targetBoard.data.draftScope, expectedGeneration: open.data.generation,
+      expectedToken: open.data.token, mode: 'facilitator' } });
+  assert.equal(held.status, 200);
+  assert.equal((await read()).contribution.freeText.objects.some(item => item.id === object.id), false);
+  const freshMove = { ...move, id: randomUUID(), expectedCreatedRevision: recreated.createdRevision, expected: move.patch, patch: { x: 60, y: 70 } };
+  assert.equal((await submit(freshMove)).data.code, 'object_locked');
+  assert.equal((await submit(redo)).data.code, 'object_locked');
+
+  const workshop = body => f.call(path + '/private-workshop', { ...ownerAccess, method: 'POST', body });
+  const started = await workshop({ action: 'start', anonymous: true, allowOthersToClose: false });
+  assert.equal(started.status, 200);
+  assert.equal((await read()).contribution.writable, false);
+  assert.equal((await submit(redo)).data.code, 'visitor_private_workshop');
+  assert.equal((await submit({ ...freshMove, objectId: linkedText.id, expectedCreatedRevision: permission.createdRevision })).data.code,
+    'visitor_private_workshop');
+  assert.equal((await workshop({ action: 'close', roundId: started.data.round.id })).status, 200);
+
   assert.equal((await f.call(path + '/visitor-link/' + link.id, { ...ownerAccess, method: 'DELETE' })).status, 200);
   assert.equal((await submit(redo)).status, 401);
 });
