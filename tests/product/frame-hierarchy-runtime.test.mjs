@@ -43,8 +43,8 @@ async function fixture(t, objects) {
   async function open(user) {
     const socket = connectBoard(app.url, id, user.cookie);
     await socket.open;
-    await socket.next(message => message.type === 'snapshot');
-    return socket;
+    const initialSnapshot = await socket.next(message => message.type === 'snapshot');
+    return { ...socket, initialSnapshot };
   }
 
   async function snapshot(user = reader, boardId = id) {
@@ -216,4 +216,132 @@ test('whole-board JSON, duplicate and version restoration preserve linked conten
   assert.equal(missing.status, 400);
   const cycle = await f.importObjects(source.map(object => object.id === parent.id ? { ...object, frameParentId: child.id } : object));
   assert.equal(cycle.status, 400);
+});
+
+function frameDrop(snapshot, objectId, patch) {
+  const object = byId(snapshot, objectId);
+  const old = guard(object);
+  const frames = [old.parentId, patch.frameParentId].filter(id => id !== null).map(id => {
+    const parent = byId(snapshot, id);
+    return { id, ...guard(parent), w: parent.w, h: parent.h, locked: Boolean(parent.locked) };
+  });
+  return { ...update(objectId, patch), expectedFrameLayout: { ...old, drop: {
+    observedRevision: snapshot.revision, w: object.w, h: object.h, rotation: object.rotation ?? 0, frames,
+  } } };
+}
+
+test('live frame drops move and change membership together with privacy and durable replay', { timeout: 16_000 }, async t => {
+  const note = leaf('note', { x: -220 });
+  const unrelated = leaf('unrelated', { x: -440 });
+  const left = frame('left');
+  const right = frame('right', { x: 700 });
+  const f = await fixture(t, [left, right, note, unrelated]);
+  const [host, editor, viewer] = await Promise.all([f.open(f.owner), f.open(f.editor), f.open(f.reader)]);
+  assert.equal(editor.initialSnapshot.frameObjectDrops, true);
+  const before = await f.snapshot();
+  const attach = frameDrop(before, note.id, { x: 120, y: 145, frameParentId: left.id });
+
+  sendOperation(viewer, attach);
+  assert.equal((await rejected(viewer, attach)).code, 'forbidden');
+  assert.deepEqual(await f.snapshot(), before);
+
+  const unrelatedUpdate = update(unrelated.id, { text: 'Autre note' });
+  sendOperation(host, unrelatedUpdate);
+  assert.equal((await applied(viewer, unrelatedUpdate)).revision, before.revision + 1);
+
+  async function commitDrop(operation, revision) {
+    sendOperation(editor, operation);
+    const delivered = await applied(viewer, operation);
+    assert.equal(delivered.revision, revision);
+    const { expectedFrameLayout: _guard, ...publicOperation } = operation;
+    assert.deepEqual(delivered.op, publicOperation);
+    const snapshot = await f.snapshot();
+    assert.equal(snapshot.revision, revision);
+    assert.deepEqual(byId(snapshot, note.id), { ...note, ...operation.patch });
+    return snapshot;
+  }
+
+  const attached = await commitDrop(attach, before.revision + 2);
+  assert.equal(byId(attached, unrelated.id).text, 'Autre note');
+  const transfer = frameDrop(attached, note.id, { x: 750, y: 130, frameParentId: right.id });
+  const transferred = await commitDrop(transfer, attached.revision + 1);
+  const inverse = frameDrop(transferred, note.id, { x: 120, y: 145, frameParentId: left.id });
+  const restored = await commitDrop(inverse, transferred.revision + 1);
+  const detach = frameDrop(restored, note.id, { x: note.x, y: note.y, frameParentId: null });
+  const detached = await commitDrop(detach, restored.revision + 1);
+
+  const db = new DatabaseSync(f.database.path, { readOnly: true });
+  try {
+    const stored = JSON.parse(db.prepare('SELECT payload FROM board_operations WHERE operation_id = ?').get(transfer.id).payload);
+    assert.match(stored.expectedFrameLayoutHash, /^[a-f0-9]{64}$/u);
+    assert.equal(Object.hasOwn(stored, 'expectedFrameLayout'), false);
+  } finally { db.close(); }
+  await f.restart();
+  assert.deepEqual(await f.snapshot(), detached);
+  const reopened = await f.open(f.editor);
+  for (const [operation, revision] of [[attach, attached.revision], [transfer, transferred.revision]]) {
+    sendOperation(reopened, operation);
+    const ack = await reopened.next(message => message.type === 'ack' && message.opId === operation.id);
+    assert.equal(ack.revision, revision);
+  }
+  assert.deepEqual(await f.snapshot(), detached);
+});
+
+test('live frame drops reject stale source and destination geometry or incarnations before changing the scene', { timeout: 16_000 }, async t => {
+  const left = frame('left');
+  const right = frame('right', { x: 700 });
+  const note = leaf('note', { frameParentId: left.id, rotation: 17 });
+  const f = await fixture(t, [left, right, note]);
+  const [host, peer] = await Promise.all([f.open(f.owner), f.open(f.editor)]);
+  const buildDrop = snapshot => frameDrop(snapshot, note.id, { x: 850, y: 120, frameParentId: right.id });
+  const deleteObject = objectId => ({ id: randomUUID(), kind: 'delete', objectId });
+  const createObject = object => ({ id: randomUUID(), kind: 'create', object });
+
+  async function commit(op) {
+    sendOperation(peer, op);
+    await applied(peer, op);
+  }
+
+  async function rejectsWithoutChange(operation, code, label) {
+    const before = await f.snapshot();
+    sendOperation(host, operation);
+    assert.equal((await rejected(host, operation)).code, code, label);
+    assert.deepEqual(await f.snapshot(), before, label);
+  }
+
+  let proposed = buildDrop(await f.snapshot());
+  proposed.expectedFrameLayout.drop.frames.shift();
+  await rejectsWithoutChange(proposed, 'invalid_request', 'the source parent must be in the guard');
+
+  for (const [label, change, error] of [
+    ['destination movement', update(right.id, { x: 725 }), 'frame_layout_changed'],
+    ['destination resizing', update(right.id, { w: 690 }), 'frame_layout_changed'],
+    ['source resizing', update(note.id, { w: 180 }), 'frame_layout_changed'],
+    ['source rotation', update(note.id, { rotation: 28 }), 'frame_layout_changed'],
+    ['source lock', update(note.id, { locked: true }), 'object_locked'],
+  ]) {
+    proposed = buildDrop(await f.snapshot());
+    await commit(change);
+    await rejectsWithoutChange(proposed, error, label);
+  }
+  await commit(update(note.id, { locked: false }));
+
+  let observed = await f.snapshot();
+  proposed = buildDrop(observed);
+  await commit(deleteObject(right.id));
+  await rejectsWithoutChange(proposed, 'frame_layout_changed', 'deleted destination');
+  await commit(createObject(byId(observed, right.id)));
+  await rejectsWithoutChange(buildDrop(observed), 'frame_layout_changed', 'replacement destination with identical geometry');
+
+  observed = await f.snapshot();
+  proposed = buildDrop(observed);
+  await commit(deleteObject(note.id));
+  await commit(createObject(byId(observed, note.id)));
+  await rejectsWithoutChange(proposed, 'object_replaced', 'replacement source with identical geometry');
+
+  const fresh = buildDrop(await f.snapshot());
+  sendOperation(host, fresh);
+  const success = await applied(host, fresh);
+  assert.deepEqual(success.op.patch, fresh.patch);
+  assert.equal(byId(await f.snapshot(), note.id).frameParentId, right.id);
 });
