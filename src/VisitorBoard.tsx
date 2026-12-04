@@ -436,7 +436,9 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   if (snapshot && canvasModule) {
     const { default: Canvas } = canvasModule;
     const shapeTool = tool === 'rect' || tool === 'ellipse' ? tool : undefined;
-    const canvasTool = (tool === 'text' && !notes.freeTextAvailable || shapeTool && !notes.basicShapesWritable) ? 'select' : tool;
+    const shapeSuspended = shapeTool && notes.basicShapesAvailable && !notes.basicShapesWritable;
+    const toolUnavailable = tool === 'text' && !notes.freeTextAvailable || shapeTool && !notes.basicShapesAvailable;
+    const canvasTool = shapeSuspended ? 'hand' : toolUnavailable ? 'select' : tool;
     const selectedObject = selectedIds.length === 1 ? findReadable(snapshot.objects, selectedIds[0]) : undefined;
     const selectedNote = tool === 'select' && selectedIds.length === 1 && snapshot.contribution
       ? notes.objects.find(object => object.id === selectedIds[0] && object.type === 'sticky' && !object.locked && !object.groupId)

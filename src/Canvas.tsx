@@ -3365,9 +3365,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const { handle, start, grip, spacing, object } = action;
       const dx = handle === 'n' || handle === 's' ? 0 : point.x - start.x;
       const dy = handle === 'w' || handle === 'e' ? 0 : point.y - start.y;
-      const sticky = object.type === 'sticky';
-      const end = sticky ? { x: grip.x + dx, y: grip.y + dy } : point;
-      action.end = (sticky || spacing) && Math.hypot(dx, dy) * viewport.current.zoom <= 3 ? grip
+      const anchoredToGrip = object.type === 'sticky' || Boolean(action.note?.objectType);
+      const end = anchoredToGrip ? { x: grip.x + dx, y: grip.y + dy } : point;
+      action.end = (anchoredToGrip || spacing) && Math.hypot(dx, dy) * viewport.current.zoom <= 3 ? grip
         : spacing ? snapGridPoint(end, spacing) : end;
     } else if (action.kind === 'move' && (action.snap || action.alignment)) {
       const zoom = viewport.current.zoom;
