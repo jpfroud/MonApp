@@ -1796,7 +1796,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       context.restore();
     }
     context.restore();
-    let toolbarAnchor: Box | undefined;
+    let toolbarAnchor: Box | null = null;
+    const showSelectionToolbar = selectionToolbar.current && !action && !editing.current && !touchGesture.current.navigating;
+    const screen = { x: 0, y: 0, width, height };
     const showStickyResizeHandles = canEdit && current.current.tool === 'select' && !current.current.prototypeLink
       && !current.current.notePlacement && Boolean(stickyResizeSelection());
     for (const id of selected) {
@@ -1807,12 +1809,15 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         const paintedBounds = { ...toScreen(box, camera), width: box.width * camera.zoom, height: box.height * camera.zoom };
         drawSelection(context, paintedBounds, showStickyResizeHandles
           || (canEdit && selected.size === 1 && canResizeSelection(object, current.current.notePermissions)));
-        if (selectionToolbar.current && selected.size === 1 && !action && !editing.current && !touchGesture.current.navigating) {
-          toolbarAnchor = paintedBounds;
+        if (showSelectionToolbar && intersects(paintedBounds, screen)) {
+          toolbarAnchor = selected.size === 1 ? paintedBounds : unionBoxes(toolbarAnchor, dragBox(
+            { x: Math.max(0, paintedBounds.x), y: Math.max(0, paintedBounds.y) },
+            { x: Math.min(width, paintedBounds.x + paintedBounds.width), y: Math.min(height, paintedBounds.y + paintedBounds.height) },
+          ));
         }
       }
     }
-    positionSelectionToolbar(toolbarAnchor);
+    positionSelectionToolbar(toolbarAnchor ?? undefined);
     if (action?.kind === 'prototype-link') {
       const start = toScreen(action.start, camera);
       const end = toScreen(action.end, camera);

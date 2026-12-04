@@ -37,6 +37,10 @@
   pointer-events: auto;
 }
 
+.monapp-canvas__selection-toolbar:has(> .selection-formatting--member) {
+  max-width: calc(100% - 16px);
+}
+
 .selection-formatting {
   display: flex;
   align-items: center;
@@ -47,6 +51,10 @@
   background: #fff;
   color: #233948;
   box-shadow: 0 5px 16px #28435424, 0 1px 3px #28435417;
+}
+
+.selection-formatting--member {
+  flex-wrap: wrap;
 }
 
 .selection-formatting__colors,
@@ -68,7 +76,7 @@
     flex-wrap: wrap;
     justify-content: center;
     width: max-content;
-    max-width: min(390px, calc(100vw - 24px));
+    max-width: min(390px, 100%);
     gap: 2px;
   }
 
@@ -100,6 +108,13 @@
   background: transparent;
   color: inherit;
   font: inherit;
+}
+
+@media (any-pointer: coarse) {
+  .selection-formatting .selection-formatting__menu {
+    width: 44px;
+    height: 44px;
+  }
 }
 
 .selection-formatting button:hover,

@@ -111,6 +111,8 @@ import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { nativeRichTextImportScene, normalizeNativeRichTextFormats } from '../server/board-native-rich-text.mjs';
 
 type PrototypeLinkSession = PrototypeCanvasLink & { connection: WebSocket; draftScope: string; role: Role };
+type BoardContext = CanvasContextRequest & { invalidated?: boolean } & ({ anchor?: undefined }
+  | { anchor: HTMLButtonElement; selectedIds: readonly string[]; scope?: string; frameId?: string });
 type CanvasModule = typeof import('./Canvas');
 type BoardOpening = Omit<Snapshot, 'members'> & { members?: Member[] };
 const boardOpeningQuery = '?metadata=1&members=0';
@@ -1655,26 +1657,27 @@ function swatchPatch(type: BoardObject['type'], value: string): Extract<BoardOpe
   return { color: value, fill: value };
 }
 
-function SelectionFormatting({ object, color, update, rememberColor, focusCanvas, noteActions }: {
-  object: BoardObject;
+function SelectionFormatting({ object, color, update, rememberColor, focusCanvas, noteActions, menuAction }: {
+  object?: BoardObject;
   color: string;
   update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean;
   rememberColor: (color: string) => void;
   focusCanvas: () => void;
   noteActions?: ReactNode;
+  menuAction: ReactNode;
 }) {
-  const activeColor = ((object.type === 'text' ? object.textColor : object.fill) ?? object.color ?? color).toLowerCase();
-  const bold = object.fontWeight === 'bold';
-  const italic = object.fontStyle === 'italic';
-  return <div className={`selection-formatting${noteActions ? ' selection-formatting--note' : ''}`} role="group"
-    aria-label={object.locked ? 'Actions de la note verrouillée' : 'Mise en forme de la sélection'} onKeyDown={event => {
+  const activeColor = ((object?.type === 'text' ? object.textColor : object?.fill) ?? object?.color ?? color).toLowerCase();
+  const bold = object?.fontWeight === 'bold';
+  const italic = object?.fontStyle === 'italic';
+  return <div className={`selection-formatting selection-formatting--member${noteActions ? ' selection-formatting--note' : ''}`} role="group"
+    aria-label={!object ? 'Commandes de la sélection' : object.locked ? 'Actions de la note verrouillée' : 'Mise en forme de la sélection'} onKeyDown={event => {
     if (!event.ctrlKey && !event.metaKey) event.stopPropagation();
     if (event.key === 'Escape') {
       event.preventDefault();
       focusCanvas();
     }
   }}>
-    {!object.locked && <><SelectionColorSwatches activeColor={activeColor} onChoose={value => {
+    {object && !object.locked && <><SelectionColorSwatches activeColor={activeColor} onChoose={value => {
       if (update(swatchPatch(object.type, value))) rememberColor(value);
     }}/>
     <div className="selection-formatting__text">
@@ -1684,6 +1687,7 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
         aria-pressed={italic} onClick={() => update({ fontStyle: italic ? 'normal' : 'italic' })}>I</button>
     </div></>}
     {noteActions && <div className="selection-formatting__note-actions">{noteActions}</div>}
+    {menuAction}
   </div>;
 }
 
@@ -2467,7 +2471,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const ChartFromGrid = chartModule?.ChartFromGrid;
   const CommentPreferences = commentPreferencesModule?.default;
   const [menu, setMenu] = useState(false);
-  const [boardContext, setBoardContext] = useState<(CanvasContextRequest & { anchor?: HTMLButtonElement }) | null>(null);
+  const [boardContext, setBoardContext] = useState<BoardContext | null>(null);
   const [placingNote, setPlacingNote] = useState<BoardObject | null>(null);
   const [quickDestination, setQuickDestination] = useState<{ id: string; scope: string } | null>(null);
   const quickDestinationInput = useRef<HTMLInputElement>(null);
@@ -3532,7 +3536,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       function commit(operation: BoardOperation, revision: number, fields?: TableFieldState, textFormat?: BoardLabelTextFormat | null) {
         if (revision > state.revision) {
           const objectId = operationObjectId(operation);
-          if (operation.kind === 'delete') setVisitorCommentObjectId(current => current === objectId ? undefined : current);
+          if (operation.kind === 'delete') {
+            setVisitorCommentObjectId(current => current === objectId ? undefined : current);
+            setBoardContext(current => current && (current.anchor ? current.selectedIds.includes(objectId) : current.objectId === objectId)
+              ? { ...current, invalidated: true } : current);
+          }
           const watch = tableFieldWatch.current;
           if (watch?.objectId === objectId) {
             watch.revision = revision;
@@ -7088,6 +7096,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const canPlaceNote = contextMenuEnabled && canEdit && sync.ready && sync.writeAllowed && !privateRoundActive && !navigationFrame;
   const notePlacement = placingNote && !boardContext && tool === 'select' && canPlaceNote && selected?.id === placingNote.id
     && sync.objects.get(placingNote.id) === placingNote && !sync.pendingByObject.has(placingNote.id) ? placingNote : undefined;
+  const selectionToolbarEnabled = contextMenuEnabled && tool === 'select' && selectedIds.length > 0
+    && !notePlacement && !menu && !addMenuAnchor && !(compactBoard && showBoardPanel);
+  const selectionContextValid = !boardContext || (!boardContext.invalidated && (boardContext.anchor
+    ? selectionToolbarEnabled && boardContext.scope === sync.draftScope && boardContext.frameId === navigationFrame?.id
+      && boardContext.selectedIds.length === selectedIds.length && boardContext.selectedIds.every((id, index) =>
+        id === selectedIds[index] && !mindMapView.hidden.has(id) && getProjectedObject(sync, id))
+    : !boardContext.objectId || (selectedIds.includes(boardContext.objectId) && !mindMapView.hidden.has(boardContext.objectId)
+      && Boolean(getProjectedObject(sync, boardContext.objectId)))));
   const addMenuEnabled = canEdit && !dialog && !presenting && !coverPicking && !prototypeLink;
   const closeAddMenu = useCallback((restoreFocus: boolean) => {
     setAddMenuAnchor(null);
@@ -7096,14 +7112,20 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const closeBoardContext = useCallback((restoreFocus: boolean) => {
     setBoardContext(null);
     if (restoreFocus) {
-      if (boardContext?.anchor?.isConnected) boardContext.anchor.focus({ preventScroll: true });
+      const anchor = boardContext?.anchor;
+      if (anchor?.isConnected && window.getComputedStyle(anchor).visibility === 'visible') anchor.focus({ preventScroll: true });
       else focusBoardSurface();
     }
   }, [boardContext?.anchor, focusBoardSurface]);
 
-  useEffect(() => {
-    if (!contextMenuEnabled || boardContext?.anchor && !canEdit) closeBoardContext(false);
-  }, [contextMenuEnabled, boardContext?.anchor, canEdit, closeBoardContext]);
+  useLayoutEffect(() => {
+    if (!boardContext) return;
+    if (!contextMenuEnabled) closeBoardContext(false);
+    else if (!selectionContextValid) {
+      closeBoardContext(false);
+      if (document.activeElement === document.body) focusBoardSurface();
+    }
+  }, [boardContext, contextMenuEnabled, selectionContextValid, closeBoardContext, focusBoardSurface]);
   const finishNotePlacement = useCallback((source: BoardObject) => {
     setPlacingNote(current => current === source ? null : current);
   }, []);
@@ -7273,17 +7295,27 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }
 
-  function openNoteMenu(note: BoardObject, anchor: HTMLButtonElement) {
+  function openSelectionMenu(anchor: HTMLButtonElement) {
     if (boardContext?.anchor === anchor) { closeBoardContext(true); return; }
+    const selection = getSelection().filter(object => !mindMapView.hidden.has(object.id));
+    const first = selection[0];
+    if (!first || selection.length !== selectedIds.length) return;
+    let left = first.x, top = first.y, right = first.x + first.w, bottom = first.y + first.h;
+    for (const object of selection) {
+      left = Math.min(left, object.x);
+      top = Math.min(top, object.y);
+      right = Math.max(right, object.x + object.w);
+      bottom = Math.max(bottom, object.y + object.h);
+    }
     setMenu(false);
     setAddMenuAnchor(null);
     const bounds = anchor.getBoundingClientRect();
-    setBoardContext({ objectId: note.id, point: { x: note.x + note.w / 2, y: note.y + note.h / 2 },
-      clientX: bounds.left, clientY: bounds.bottom, anchor });
+    setBoardContext({ objectId: first.id, point: { x: (left + right) / 2, y: (top + bottom) / 2 },
+      clientX: bounds.left, clientY: bounds.bottom, anchor, selectedIds, scope: sync.draftScope, frameId: navigationFrame?.id });
   }
 
   function contextActions(context: CanvasContextRequest): BoardContextAction[] {
-    const selection = context.objectId ? getSelection() : [];
+    const selection = context.objectId ? getSelection().filter(object => !mindMapView.hidden.has(object.id)) : [];
     if (context.objectId) {
       if (!selection.some(object => object.id === context.objectId)) return [];
       const single = selection.length === 1 ? selection[0] : undefined;
@@ -7340,8 +7372,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     return actions;
   }
 
-  const availableContextActions = boardContext && contextMenuEnabled ? contextActions(boardContext) : [];
-  const toolbarNote = selected?.type === 'sticky' ? selected : undefined;
+  const availableContextActions = boardContext && contextMenuEnabled && selectionContextValid ? contextActions(boardContext) : [];
+  const formattingTarget = selected && canEdit && !selectedSyncedCopy && (selected.type === 'sticky'
+    || !selected.locked && (selected.type === 'text' || isShape(selected))) ? selected : undefined;
+  const toolbarNote = formattingTarget?.type === 'sticky' ? formattingTarget : undefined;
   const toolbarNoteActions = toolbarNote && <>
     {!toolbarNote.locked && <>
       {([-2, 2] as const).map(step => {
@@ -7361,15 +7395,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     </>}
     <IconButton icon={toolbarNote.locked ? 'unlock' : 'lock'} label={toolbarNote.locked ? 'Déverrouiller la note' : 'Verrouiller la note'}
       disabled={sync.pendingByObject.has(toolbarNote.id)} onClick={() => void toggleNoteLock(toolbarNote)}/>
-    <button type="button" aria-label="Plus d’actions pour la note" title="Plus d’actions pour la note" aria-haspopup="menu"
-      aria-expanded={Boolean(boardContext?.anchor)} onClick={event => openNoteMenu(toolbarNote, event.currentTarget)}><Icon name="more" size={18}/></button>
   </>;
-  const selectionToolbar = selected && canEdit && (!selected.locked || toolbarNote) && !selectedSyncedCopy && tool === 'select'
-    && contextMenuEnabled && !notePlacement && (!boardContext || boardContext.anchor) && !menu && !addMenuAnchor
-    && !(compactBoard && showBoardPanel)
-    && (selected.type === 'sticky' || selected.type === 'text' || isShape(selected))
-    && <SelectionFormatting object={selected} color={color} update={updateObject}
-      rememberColor={setColor} focusCanvas={focusBoardSurface} noteActions={toolbarNoteActions}/>;
+  const selectionMenuLabel = toolbarNote ? 'Plus d’actions pour la note' : 'Plus d’actions pour la sélection';
+  const selectionToolbar = selectionToolbarEnabled && (!boardContext || boardContext.anchor)
+    && <SelectionFormatting object={formattingTarget} color={color} update={updateObject}
+      rememberColor={setColor} focusCanvas={focusBoardSurface} noteActions={toolbarNoteActions}
+      menuAction={<button type="button" className="selection-formatting__menu" aria-label={selectionMenuLabel} title={selectionMenuLabel}
+        aria-haspopup="menu" aria-expanded={Boolean(boardContext?.anchor && selectionContextValid)}
+        onClick={event => openSelectionMenu(event.currentTarget)}><Icon name="more" size={18}/></button>}/>;
 
   if (accessLost) return <main className="loading-page"><Mark large/><p role="alert">{renewingSession ? 'La connexion à ce tableau n’a pas pu reprendre.' : 'Vous n’avez plus accès à ce tableau.'}</p><button type="button" ref={lostAccessReturn} className="button button-primary" onClick={openLibrary}>Mes tableaux</button></main>;
 

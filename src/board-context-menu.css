@@ -30,6 +30,12 @@
   text-align: left;
 }
 
+@media (any-pointer: coarse) {
+  .board-context-menu button {
+    min-height: 44px;
+  }
+}
+
 .board-context-menu button:hover,
 .board-context-menu button:focus-visible {
   background: #edf4f7;
