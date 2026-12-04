@@ -30,6 +30,8 @@ Un double-clic sur un post-it autorisé ouvre son composeur. Le contributeur sé
 
 Le contributeur peut aussi choisir **Texte**, placer une zone de texte, la déplacer et appliquer une police, des marques ou une liste. Un double-clic sur le fond en mode **Sélection** crée toujours un post-it. Après une reconnexion, une lecture courante confirme les droits. Si la contribution au texte libre devient indisponible, le brouillon peut être copié avant fermeture. [Capture](../../.local/texte-libre-visiteur-a4ec6c0.png) · [Recette](../../.local/RECU-a4ec6c0.json)
 
+Dans **Formes**, un contributeur sans compte peut placer un rectangle ou une ellipse par clic ou glisser, les déplacer et les redimensionner par leurs coins. Le curseur indique le redimensionnement et l’aperçu suit la même géométrie que la confirmation. Le membre et le lecteur reçoivent l’état confirmé. Le réglage du remplissage et du contour fait partie du lot suivant. [Capture](../../.local/formes-visiteur-a05a20b.png) · [Recette](../../.local/RECU-a05a20b.json)
+
 La parité couvre encore les autres familles d’objets. La qualification d’atelier mesure les droits, la fluidité et la convergence sous une adresse d’ingress partagée. Les invitations aux activités gardent leur portée sur l’activité. [Spécification de contribution](../../specs/015-contribution-visiteur/spec.md) · [Tâches](../../specs/015-contribution-visiteur/tasks.md)
 
 ## Recette de parité
