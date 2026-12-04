@@ -122,7 +122,7 @@ test('native label archive reorders canonical receipts and binds valid rich text
     [{ ...formats[0], objectId: 'identifiant-absent' }],
     [{ objectId: control.id, format: format(control.text, { defaults: { underline: true } }) }],
     [{ ...formats[0], format: format('Texte périmé', { defaults: { underline: true } }) }],
-    [malformedLabel({ runs: [{ start: 0, end: 1, link: 'https://example.test/guide' }] })],
+    [malformedLabel({ runs: [{ start: 0, end: 1, link: 'https://user@example.test/guide' }] })],
     [malformedLabel({ list: [{ start: 0, kind: 'bullet', depth: 2 }] })],
   ]) await submit({ ...input, scene: { ...input.scene, textFormats: invalid } }, { status: 400 });
   await submit({ ...input, objects }, { status: 400 });

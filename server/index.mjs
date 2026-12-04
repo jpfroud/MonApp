@@ -1174,12 +1174,16 @@ export function createMonAppServer({
           throw invalid('La version demandée de l’archive native est inconnue.');
         }
         const version = versions?.[0] === '2' ? 2 : 1;
+        const links = request.headersDistinct['x-monapp-native-archive-links'];
+        if (links && (version !== 2 || links.length !== 1 || links[0] !== '1')) {
+          throw invalid('L’export des liens de sélection exige une archive native de version 2.');
+        }
         const pins = request.headersDistinct['x-monapp-account'];
         if ((version === 2 || pins) && (pins?.length !== 1 || pins[0] !== user.id)) {
           throw new RequestError(403, 'native_archive_account_changed', 'Rouvrez le tableau avec le compte actif.');
         }
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: version === 2 });
-        return json(response, 200, store.nativeArchiveScene(boardId, user.id, principal, version));
+        return json(response, 200, store.nativeArchiveScene(boardId, user.id, principal, version, { links: Boolean(links) }));
       }
       case 'object-lock': {
         if (!itemId || url.search || (method !== 'GET' && method !== 'PUT')) break;

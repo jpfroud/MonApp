@@ -5,7 +5,7 @@ import { connectedShapeBatchType, connectedShapeGuardInput } from './connected-s
 import { breakoutTypes, createBreakoutFrames } from './breakout-frames.mjs';
 import { createCursorChat, cursorChatInput } from './cursor-chat.mjs';
 import { createLiveSnapshotEncoder } from './live-snapshot.mjs';
-import { editableRichTextLabelTypes, withoutRichTextLists } from './board-rich-text.mjs';
+import { editableRichTextLabelTypes, projectEditableLabelFormat } from './board-rich-text.mjs';
 import { createSharedPresentations, sharedPresentationTypes } from './shared-presentation.mjs';
 import { canComment, canEdit } from './store.mjs';
 import { atomicLifecycleMessageLimit, atomicLifecycleOperations, atomicUpdateMessageLimit, atomicUpdateOperations,
@@ -131,8 +131,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorStepActions: true, diagramMoves: true, documentMerges: true,
       prototypeBranchAnd: true,
       boardNoteGrants: client.noteGrantsAvailable ? snapshot.boardNoteGrants : undefined,
-      ...(richText && { richText: { version: 1, labelTypes: editableRichTextLabelTypes, ...(client.richTextLists && { lists: true }) },
-        textFormats: store.boardTextFormatsForSnapshot(client.boardId, snapshot.objects, { lists: client.richTextLists }) }),
+      ...(richText && { richText: { version: 1, labelTypes: editableRichTextLabelTypes,
+        ...(client.richTextFeatures.lists && { lists: true }), ...(client.richTextFeatures.links && { links: true }) },
+      textFormats: store.boardTextFormatsForSnapshot(client.boardId, snapshot.objects, client.richTextFeatures) }),
       ...(client.presentationCommentPosting && client.presentationVeil && { presentationIdle: !client.room.sharedPresentation }),
       organizationProofRemainingMs: remaining }));
   }
@@ -687,12 +688,18 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       flushOperations(room);
       const applied = { type: 'op', ...publicCommit(commit) };
       const raw = JSON.stringify(applied);
-      const enriched = JSON.stringify({ ...applied, textFormat });
-      const styleFormat = withoutRichTextLists(textFormat);
-      const styled = styleFormat === textFormat ? enriched : JSON.stringify({ ...applied, textFormat: styleFormat });
+      const byCapability = new Map();
       for (const client of room.clients) {
         if (client.richTextSupported) {
-          if (hasPresentationSession(client) && workshopRights(client)) send(client, client.richTextLists ? enriched : styled);
+          if (!hasPresentationSession(client) || !workshopRights(client)) continue;
+          const features = client.richTextFeatures;
+          const key = Number(features.lists) + 2 * Number(features.links);
+          let projected = byCapability.get(key);
+          if (!projected) {
+            projected = JSON.stringify({ ...applied, textFormat: projectEditableLabelFormat(textFormat, features) });
+            byCapability.set(key, projected);
+          }
+          send(client, projected);
         } else if (canReceiveContribution(client)) send(client, raw);
       }
       if (affectsPresentation) refreshSharedPresentation(room, [commit]);
@@ -838,7 +845,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   function publishSingleOperation(client, operation, result) {
     if (result.duplicate) {
       flushOperations(client.room);
-      send(client, JSON.stringify({ type: 'ack', opId: operation.id, revision: result.revision }));
+      send(client, JSON.stringify({ type: 'ack', opId: operation.id, revision: result.revision,
+        ...(result.richTextTargetCurrent !== undefined && { richTextTargetCurrent: result.richTextTargetCurrent }) }));
     } else {
       commitOperation(client.room, { op: publicOperation(operation), revision: result.revision, userId: client.session.user.id,
         ...(result.tableFields && { tableFields: result.tableFields }) }, result.textFormat);
@@ -1040,7 +1048,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         const operation = richTextOperationInput(input.op);
         const { observedRevision, expectedTextFormat, textFormat, ...plain } = operation;
         return publishSingleOperation(client, plain, store.applyRichText(
-          client.boardId, client.session.user.id, operation, scope, client.session.hash, client.ssoPrincipal, { lists: client.richTextLists }));
+          client.boardId, client.session.user.id, operation, scope, client.session.hash, client.ssoPrincipal, client.richTextFeatures));
       }
       const scope = writeScope(client, input.draftScope);
       requireEditor(client);
@@ -1100,6 +1108,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const presentationCommentPosting = url.searchParams.getAll('presentationCommentPosting');
       const richText = url.searchParams.getAll('richText');
       const richTextLists = url.searchParams.getAll('richTextLists');
+      const richTextLinks = url.searchParams.getAll('richTextLinks');
       const richTextSupported = accounts.length === 1 && richText.length === 1 && richText[0] === '1';
       const commentsSupported = presentationComments.length === 1 && presentationComments[0] === '1';
       const client = {
@@ -1107,7 +1116,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         presentationVeil: presentationVeil.length === 1 && presentationVeil[0] === '1',
         presentationComments: commentsSupported,
         richTextSupported,
-        richTextLists: richTextSupported && richTextLists.length === 1 && richTextLists[0] === '1',
+        richTextFeatures: {
+          lists: richTextSupported && richTextLists.length === 1 && richTextLists[0] === '1',
+          links: richTextSupported && richTextLinks.length === 1 && richTextLinks[0] === '1',
+        },
         presentationCommentPosting: accounts.length === 1 && commentsSupported
           && presentationCommentPosting.length === 1 && presentationCommentPosting[0] === '1',
         callsEnabled: allowsCalls?.(request) === true,

@@ -155,17 +155,30 @@ export function normalizeBoardTextFormat(input, source) {
   return format;
 }
 
-export function normalizeEditableLabelFormat(input, text, { lists = false } = {}) {
+export function hasRichTextLinks(format) {
+  return Boolean(format?.label?.runs?.some(run => run.link !== undefined));
+}
+
+export function normalizeEditableLabelFormat(input, text, { lists = false, links = false } = {}) {
   if (text !== null && (typeof text !== 'string' || /\p{Cs}/u.test(text))) throw invalid('Texte invalide.');
   const format = normalizeBoardTextFormat(input, { kind: 'label', text: text ?? '' });
-  if ((!lists && format?.label.list) || format?.label.runs?.some(run => run.link !== undefined)) {
+  if ((!lists && format?.label.list) || (!links && hasRichTextLinks(format))) {
     throw invalid('Ce format n’est pas disponible avec cette version du texte enrichi.');
   }
   return format;
 }
 
-export function withoutRichTextLists(format) {
-  if (!format?.label?.list) return format;
-  const { basis, defaults, runs } = format.label;
-  return defaults || runs?.length ? { version: format.version, label: { basis, ...(defaults && { defaults }), ...(runs && { runs }) } } : null;
+export function projectEditableLabelFormat(format, { lists = true, links = true } = {}) {
+  if (!format) return null;
+  const { basis, defaults, runs, list } = format.label;
+  const stripList = !lists && Boolean(list);
+  const stripLinks = !links && hasRichTextLinks(format);
+  if (!stripList && !stripLinks) return format;
+  const projectedRuns = stripLinks ? runs.flatMap(({ link, ...run }) => Object.keys(run).length > 2 ? [run] : []) : runs;
+  const projectedList = stripList ? undefined : list;
+  if (!defaults && !projectedRuns?.length && !projectedList?.length) return null;
+  return normalizeBoardTextFormat({ version: format.version, label: {
+    basis, ...(defaults && { defaults }), ...(projectedRuns?.length && { runs: projectedRuns }),
+    ...(projectedList?.length && { list: projectedList }),
+  } }, { kind: 'label', text: basis });
 }

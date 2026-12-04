@@ -243,7 +243,7 @@ export function drawRichCanvasText(context: CanvasRenderingContext2D, object: Bo
       context.fillStyle = style.color;
       context.fillText(source.slice(start, end).replaceAll('\t', '    '), textLeft + x, baseline);
       const thickness = Math.max(.5, layout.size * .065);
-      if (style.underline) context.fillRect(textLeft + x, baseline + layout.size * .09, width, thickness);
+      if (style.underline || style.link) context.fillRect(textLeft + x, baseline + layout.size * .09, width, thickness);
       if (style.strikethrough) context.fillRect(textLeft + x, baseline - layout.size * .3, width, thickness);
     }
   }

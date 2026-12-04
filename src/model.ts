@@ -236,7 +236,7 @@ export type BoardRichTextOperation = {
 };
 
 type BoardRichTextSnapshot = {
-  richText: { version: 1; labelTypes: ('sticky' | 'text')[]; lists?: boolean };
+  richText: { version: 1; labelTypes: ('sticky' | 'text')[]; lists?: boolean; links?: boolean };
   textFormats: { objectId: string; format: BoardLabelTextFormat }[];
 };
 
@@ -317,7 +317,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent
   | { type: 'document-suggestions-changed'; objectId: string }
   | ({ type: 'op'; textFormat?: BoardLabelTextFormat | null } & CommittedOperation)
   | { type: 'ops'; operations: CommittedOperation[] }
-  | { type: 'ack'; opId: string; revision: number }
+  | { type: 'ack'; opId: string; revision: number; richTextTargetCurrent?: boolean }
   | { type: 'presence'; peers: Presence[] }
   | { type: 'cursor-chat-policy'; epoch: string | null }
   | { type: 'cursor-chat'; updates: CursorChatUpdate[]; removed: string[] }
@@ -375,6 +375,7 @@ export interface CanvasProps {
   objects: BoardObject[];
   richTextFormats?: ReadonlyMap<string, BoardLabelTextFormat>;
   richTextLists?: boolean;
+  richTextLinks?: boolean;
   submitRichText?: (objectId: string, expectedText: string | null, expectedFormat: BoardLabelTextFormat | null,
     text: string, format: BoardLabelTextFormat | null) => Promise<boolean>;
   beginRichText?: (objectId: string) => NonNullable<CanvasProps['submitRichText']>;

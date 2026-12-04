@@ -152,7 +152,9 @@ test('confirmed sticky and text formatting is private to compatible live project
   assert.deepEqual(normalizedFormats(recovered.snapshot), normalizedFormats({ textFormats: expected }));
   assert.deepEqual(recoveredLegacy.snapshot.objects, before.objects);
   send(recovered, textOp);
-  assert.equal((await acceptedReceipt(recovered, textOp)).revision, 2);
+  assert.deepEqual(await acceptedReceipt(recovered, textOp), {
+    type: 'ack', opId: textOp.id, revision: 2, richTextTargetCurrent: true,
+  });
   await refused(recovered, { ...textOp, textFormat: labelFormat(nextText, { defaults: { family: 'mono' } }) }, 'operation_id_conflict');
   assert.equal((await f.snapshot(board)).revision, 3);
 });
@@ -227,6 +229,10 @@ test('restoring an enriched deletion after restart binds the preserved format to
   assert.deepEqual(richPacket.textFormat, format);
   assert.equal(Object.hasOwn(await applied(older, restoredOperation), 'textFormat'), false);
   assert.deepEqual((await f.call(f.owner, history, 'POST', attempt)).data, restored.data);
+  send(current, style);
+  assert.deepEqual(await acceptedReceipt(current, style), {
+    type: 'ack', opId: style.id, revision: 1, richTextTargetCurrent: false,
+  });
   await refused(current, pending, 'object_replaced');
   const snapshot = (await f.open(board, f.owner)).snapshot;
   assert.equal(snapshot.revision, 3);

@@ -18,7 +18,7 @@ test('a downloaded rich board file imports through the library and restores styl
   const snapshot = {
     objects: [note, free], description: 'Une archive réimportée depuis la bibliothèque.',
     textFormats: [
-      { objectId: note.id, format: format(note.text, { start: 12, end: 16, family: 'serif', underline: true }, [
+      { objectId: note.id, format: format(note.text, { start: 12, end: 16, family: 'serif', underline: true, link: 'https://example.test/guide' }, [
         { start: 0, kind: 'ordered', depth: 1 }, { start: note.text.indexOf('\n') + 1, kind: 'ordered', depth: 2 },
       ]) },
       { objectId: free.id, format: format(free.text, { start: 7, end: 14, family: 'mono', strikethrough: true }) },
@@ -60,7 +60,8 @@ test('a downloaded rich board file imports through the library and restores styl
     page.waitForRequest(request => new URL(request.url()).pathname === `/api/boards/${original.id}/native-archive` && request.method() === 'GET'),
     button(page, 'Exporter le tableau (JSON)').click(),
   ]);
-  expect(await exportRequest.allHeaders()).toMatchObject({ 'x-monapp-account': user.id, 'x-monapp-native-archive-version': '2' });
+  expect(await exportRequest.allHeaders()).toMatchObject({ 'x-monapp-account': user.id, 'x-monapp-native-archive-version': '2',
+    'x-monapp-native-archive-links': '1' });
   const filename = download.suggestedFilename();
   expect(filename).toMatch(/\.monapp\.json$/u);
   const file = await readFile(await download.path());

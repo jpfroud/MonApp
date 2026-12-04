@@ -1,7 +1,9 @@
-import { Bold, Check, Italic, List, ListOrdered, Strikethrough, Underline } from 'lucide-react';
-import { useId, useState, type CSSProperties, type PointerEvent } from 'react';
+import { Bold, Check, Italic, Link2, List, ListOrdered, Strikethrough, Underline } from 'lucide-react';
+import { useId, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import type { BoardLabelTextFormat, BoardRichTextFamily } from '../server/board-rich-text.mjs';
-import { applyBoardRichTextSelectionStyle, type BoardRichTextSelectionPatch } from './board-rich-text-selection';
+import { maxObjectLinkLength, normalizeObjectLink } from '../server/object-link.mjs';
+import { boardRichTextLinks } from './board-rich-text-links';
+import { applyBoardRichTextSelectionLink, applyBoardRichTextSelectionStyle, type BoardRichTextSelectionPatch } from './board-rich-text-selection';
 import './board-rich-text-fonts.css';
 import './board-rich-text-editor.css';
 
@@ -9,6 +11,8 @@ type TextSelection = { start: number; end: number };
 type Marks = Pick<BoardRichTextSelectionPatch, 'bold' | 'italic' | 'underline' | 'strikethrough'>;
 type FormatControl = keyof Marks | 'family';
 type BaseMarks = { bold?: boolean; italic?: boolean };
+export type BoardRichTextLinkSelection = { text: string; format: BoardLabelTextFormat | null; selection: TextSelection };
+type LinkDraft = BoardRichTextLinkSelection & { address: string; removable: boolean };
 
 const markControls = [
   { key: 'bold', label: 'Gras', Icon: Bold },
@@ -72,7 +76,8 @@ function selectedListState(format: BoardLabelTextFormat | null, text: string, se
   return matched === selectedLines ? true : 'mixed';
 }
 
-export function BoardRichTextToolbar({ selection, text, format, disabled, style, baseMarks = {}, listEnabled, onListChange, onChange, onFinish }: {
+export function BoardRichTextToolbar({ selection, text, format, disabled, style, baseMarks = {}, listEnabled, onListChange,
+  onLinkChange, onChange, onFinish }: {
   selection?: TextSelection;
   text: string;
   format: BoardLabelTextFormat | null;
@@ -81,11 +86,16 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
   baseMarks?: BaseMarks;
   listEnabled?: boolean;
   onListChange?: (kind: ListKind) => void;
+  onLinkChange?: (previous: BoardRichTextLinkSelection, next: BoardLabelTextFormat | null) => boolean;
   onChange: (format: BoardLabelTextFormat | null) => void;
   onFinish: () => void;
 }) {
   const feedbackId = useId();
+  const linkFormId = useId();
+  const linkButton = useRef<HTMLButtonElement>(null);
   const [feedback, setFeedback] = useState('');
+  const [linkDraft, setLinkDraft] = useState<LinkDraft | null>(null);
+  const [linkError, setLinkError] = useState('');
   const available = !disabled && !!selection && selection.start < selection.end;
   const family = selectedValue(format, baseMarks, selection, 'family');
 
@@ -100,7 +110,40 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
     onChange(result.format);
   }
 
+  function closeLink() {
+    linkButton.current?.focus({ preventScroll: true });
+    setLinkDraft(null);
+    setLinkError('');
+  }
+
+  function toggleLink() {
+    if (linkDraft) { closeLink(); return; }
+    if (!available || !selection) return;
+    const links = boardRichTextLinks(text, format);
+    const existing = links.find(link => link.start <= selection.start && selection.end <= link.end);
+    setLinkError('');
+    setLinkDraft({ text, format, selection: { ...selection }, address: existing?.href ?? '',
+      removable: links.some(link => link.start < selection.end && link.end > selection.start) });
+  }
+
+  function saveLink(remove: boolean) {
+    if (!onLinkChange || disabled || !linkDraft) return;
+    const link = remove ? null : normalizeObjectLink(linkDraft.address.trim());
+    if (link === undefined) { setLinkError('Saisissez une adresse HTTP ou HTTPS complète.'); return; }
+    const result = applyBoardRichTextSelectionLink(linkDraft.text, linkDraft.format, linkDraft.selection, link);
+    if (!result.ok) {
+      setLinkError(result.reason === 'invalid-selection' ? 'Sélectionnez des caractères entiers.' : 'Ce lien dépasse les limites du texte.');
+      return;
+    }
+    if (!onLinkChange(linkDraft, result.format)) {
+      setLinkError('La sélection ou le texte a changé. Sélectionnez de nouveau le passage.');
+      return;
+    }
+    closeLink();
+  }
+
   return <div className="monapp-rich-text-toolbar" role="group" aria-label="Mise en forme du texte"
+    data-link-open={Boolean(onLinkChange && linkDraft) || undefined}
     style={style} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}
     aria-describedby={feedback ? feedbackId : undefined}>
     <select aria-label="Police" title="Police" disabled={!available}
@@ -124,11 +167,32 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
         aria-pressed={selectedListState(format, text, selection, kind)} disabled={disabled} onPointerDown={keepTextFocus}
         onClick={() => onListChange(kind)}><Icon aria-hidden="true" /></button>)}
     </div>}
+    {onLinkChange && <button ref={linkButton} type="button" title="Lien du texte" aria-label="Lien du texte" disabled={!available}
+      aria-controls={linkDraft ? linkFormId : undefined} aria-expanded={Boolean(linkDraft)} onPointerDown={keepTextFocus} onClick={toggleLink}>
+      <Link2 aria-hidden="true" />
+    </button>}
     <button className="monapp-rich-text-toolbar__finish" type="button" aria-label="Terminer" title="Terminer"
       disabled={disabled} onPointerDown={keepTextFocus} onClick={onFinish}>
       <Check aria-hidden="true" />
       <span>Terminer</span>
     </button>
+    {onLinkChange && linkDraft && <form className="monapp-rich-text-link-editor" id={linkFormId} aria-label="Modifier le lien du texte"
+      onSubmit={event => { event.preventDefault(); saveLink(false); }} onKeyDown={event => {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        closeLink();
+      }}>
+      <label>Adresse du lien<input autoFocus type="text" inputMode="url" autoComplete="off" spellCheck={false}
+        disabled={disabled} maxLength={maxObjectLinkLength} value={linkDraft.address}
+        onChange={event => { setLinkDraft({ ...linkDraft, address: event.target.value }); setLinkError(''); }}/></label>
+      {linkError && <p role="alert">{linkError}</p>}
+      <div className="monapp-rich-text-link-editor__actions">
+        <button type="submit" disabled={disabled || !linkDraft.address.trim()}>Appliquer le lien</button>
+        {linkDraft.removable && <button type="button" disabled={disabled} onClick={() => saveLink(true)}>Retirer le lien</button>}
+        <button type="button" onClick={closeLink}>Annuler</button>
+      </div>
+    </form>}
     <span className="sr-only" role="status" id={feedbackId}>{feedback}</span>
   </div>;
 }

@@ -29,7 +29,9 @@ import { stickyTagBadge, stickyTagBadgeStyle } from './sticky-tag-badge';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout';
 import { clearRichCanvasLayouts, drawRichCanvasText, preloadRichCanvasFonts } from './board-rich-text-canvas';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
+import BoardRichTextLinks from './BoardRichTextLinks';
 import { BoardRichTextToolbar } from './BoardRichTextToolbar';
+import { boardRichTextLinks } from './board-rich-text-links';
 import { rebaseBoardRichTextDraft } from './board-rich-text-draft';
 import { changeBoardRichTextListWithKey, pasteBoardRichTextList, toggleBoardRichTextList } from './board-rich-text-list-edit';
 import { shapeTextAreas, shapeVertices } from './shape-geometry';
@@ -1099,6 +1101,7 @@ type RichEdit = {
   format: BoardLabelTextFormat | null;
   selection?: TextSelection;
   saving?: boolean;
+  needsExplicitSave?: boolean;
   composing?: boolean;
   preview?: boolean;
   error?: string;
@@ -1380,9 +1383,19 @@ export default function Canvas(props: CanvasProps) {
   }, [props.layoutObjects]);
   const surface = useRef<HTMLCanvasElement>(null);
   const cursorSurface = useRef<HTMLCanvasElement>(null);
+  const selectedTextLinks = useMemo(() => {
+    if (!props.richTextLinks || props.selectedIds.length !== 1) return undefined;
+    const [id] = props.selectedIds;
+    const format = props.richTextFormats?.get(id);
+    if (!format || props.linkedCopyIds?.has(id)) return undefined;
+    const object = props.objects.find(candidate => candidate.id === id);
+    if (!object || (object.type !== 'sticky' && object.type !== 'text')) return undefined;
+    const links = boardRichTextLinks(object.text ?? '', format);
+    return links.length ? { id, links } : undefined;
+  }, [props.richTextLinks, props.richTextFormats, props.selectedIds, props.linkedCopyIds, props.objects]);
   const selectionToolbar = useRef<HTMLDivElement>(null);
   const selectionToolbarSize = useRef({ width: 0, height: 0, topInset: 0, bottomInset: 0 });
-  const hasSelectionToolbar = Boolean(props.selectionToolbar);
+  const hasSelectionToolbar = Boolean(props.selectionToolbar || selectedTextLinks);
   const setSelectionToolbar = useCallback((element: HTMLDivElement | null) => {
     if (!element && selectionToolbar.current?.contains(document.activeElement)) surface.current?.focus({ preventScroll: true });
     selectionToolbar.current = element;
@@ -2485,6 +2498,14 @@ export default function Canvas(props: CanvasProps) {
     return () => textarea.removeEventListener('beforeinput', rememberSelection);
   }, [edit?.object.id, edit?.rich?.session]);
 
+  useLayoutEffect(() => {
+    const toolbar = richToolbar.current?.firstElementChild;
+    if (!toolbar) return;
+    const observer = new ResizeObserver(() => requestDraw(false));
+    observer.observe(toolbar);
+    return () => observer.disconnect();
+  }, [edit?.rich?.session]);
+
   useLayoutEffect(() => () => {
     clearRichComposition();
     notifyRichDraftDirty(false);
@@ -2822,12 +2843,13 @@ export default function Canvas(props: CanvasProps) {
     return true;
   }
 
-  function stopEditing(save: boolean) {
+  function stopEditing(save: boolean, { explicit = false } = {}) {
     const active = editing.current;
     if (!active) return;
     const { object, value, rich } = active;
     const sameScope = !rich || current.current.richTextScope === rich.session.scope;
     if (save && rich && sameScope) {
+      if (rich.needsExplicitSave && !explicit) return;
       if (richComposition.current) {
         richComposition.current.saveOnEnd = true;
         return;
@@ -2840,7 +2862,7 @@ export default function Canvas(props: CanvasProps) {
         const settle = (accepted: boolean) => {
           if (editing.current?.rich?.session !== session || current.current.richTextScope !== session.scope) return;
           if (accepted) stopEditing(false);
-          else updateRichEdit({ saving: false, error: 'Le brouillon est conservé. Réessayez ou annulez la modification.' });
+          else updateRichEdit({ saving: false, needsExplicitSave: true, error: 'Le brouillon est conservé. Choisissez Terminer pour réessayer.' });
         };
         void Promise.resolve().then(() => session.submit(object.id, object.text ?? null, session.expectedFormat, value, format))
           .then(settle, () => settle(false));
@@ -3508,7 +3530,10 @@ export default function Canvas(props: CanvasProps) {
         onBlur={(event) => clearSpace(event.currentTarget)}
       />
       <canvas className="monapp-canvas__surface" aria-hidden="true" ref={cursorSurface} style={{ pointerEvents: 'none' }}/>
-      {props.selectionToolbar && <div className="monapp-canvas__selection-toolbar" ref={setSelectionToolbar}>{props.selectionToolbar}</div>}
+      {hasSelectionToolbar && <div className="monapp-canvas__selection-toolbar" ref={setSelectionToolbar}>
+        {props.selectionToolbar}
+        {selectedTextLinks && <BoardRichTextLinks key={selectedTextLinks.id} links={selectedTextLinks.links}/>}
+      </div>}
       {props.showShapeDimensions && <span className="monapp-canvas__dimensions" ref={shapeDimensionsLabel}
         data-testid="shape-dimensions" aria-hidden="true" hidden/>}
       {props.tool === 'eraser' && props.canEdit && <span ref={eraserCursor} aria-hidden="true" hidden style={{
@@ -3633,7 +3658,7 @@ export default function Canvas(props: CanvasProps) {
             }
             if (event.key === 'Escape' || (event.key === 'Enter' && (event.ctrlKey || event.metaKey || (lineObject(edit.object) && !event.shiftKey)))) {
               event.preventDefault();
-              stopEditing(event.key !== 'Escape');
+              stopEditing(event.key !== 'Escape', { explicit: true });
               surface.current?.focus({ preventScroll: true });
             }
           }}
@@ -3660,8 +3685,20 @@ export default function Canvas(props: CanvasProps) {
               const selection = active.rich.selection ?? textSelection(editor.current);
               applyListChange(toggleBoardRichTextList(active.value, active.rich.format, selection, kind));
             }}
+            onLinkChange={props.richTextLinks ? (previous, next) => {
+              const active = editing.current;
+              const textarea = editor.current;
+              const currentProps = current.current;
+              if (!active?.rich || !textarea || textarea.readOnly || active.rich.saving || richComposition.current
+                || !currentProps.richTextLinks || currentProps.richTextScope !== active.rich.session.scope
+                || active.value !== previous.text || active.rich.format !== previous.format) return false;
+              const selection = active.rich.selection ?? textSelection(textarea);
+              if (selection.start !== previous.selection.start || selection.end !== previous.selection.end) return false;
+              updateRichEdit({ format: next, preview: true, error: undefined });
+              return true;
+            } : undefined}
             onChange={format => updateRichEdit({ format, preview: true, error: undefined })}
-            onFinish={() => stopEditing(true)}/>
+            onFinish={() => stopEditing(true, { explicit: true })}/>
           {edit.rich.error && <span className="sr-only" role="status">{edit.rich.error}</span>}
         </div>}
       </>}

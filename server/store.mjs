@@ -6,7 +6,7 @@ import { setImmediate as yieldImportTurn } from 'node:timers/promises';
 import { atomicLifecycleMessageLimit, boardObjectInput, detachVideoAttachment, hasCardDates, hasCardFields, invalid, isFormattingUpdate, operationInput, RequestError, signature, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLineStyleTarget } from './validation.mjs';
 import { createVisitorLinks } from './visitor-links.mjs';
-import { editableRichTextLabelTypes as richTextLabelTypes, normalizeEditableLabelFormat, withoutRichTextLists } from './board-rich-text.mjs';
+import { editableRichTextLabelTypes as richTextLabelTypes, hasRichTextLinks, normalizeEditableLabelFormat, projectEditableLabelFormat } from './board-rich-text.mjs';
 import { boardRichTextSchema, createBoardRichTextStore } from './board-rich-text-store.mjs';
 import { normalizeNativeRichTextFormats } from './board-native-rich-text.mjs';
 import { connectedShapePair, isConnectedShapeSource } from './connected-shape.mjs';
@@ -119,6 +119,7 @@ const objectReplaced = () => new RequestError(409, 'object_replaced', 'L’objet
 const richTextChanged = () => new RequestError(409, 'rich_text_changed', 'Le texte ou sa mise en forme a changé. Relisez la version actuelle.');
 const richTextEditRequired = () => new RequestError(409, 'rich_text_edit_required', 'Ouvrez ce tableau dans une version de Canevif qui prend en charge le texte enrichi.');
 const richTextListRequired = () => new RequestError(409, 'rich_text_list_required', 'Ouvrez une version de Canevif qui prend en charge les listes pour modifier ce texte.');
+const richTextLinkRequired = () => new RequestError(409, 'rich_text_link_required', 'Ouvrez une version de Canevif qui prend en charge les liens de sélection pour modifier ce texte.');
 const frameStageProtected = () => new RequestError(409, 'frame_stage_protected', 'Révélez ou effacez la préparation avant de modifier la géométrie ou de supprimer ce cadre.');
 const frameLayoutChanged = () => new RequestError(409, 'frame_layout_changed', 'Un objet ou son rattachement a changé. Vérifiez la disposition avant de réessayer.');
 const prototypeTargetChanged = () => new RequestError(409, 'prototype_target_changed', 'L’écran de cette interaction a changé. Relisez le lien avant de réessayer.');
@@ -723,6 +724,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (code === 'text_changed') return textChanged();
     if (code === 'rich_text_changed') return richTextChanged();
     if (code === 'rich_text_list_required') return richTextListRequired();
+    if (code === 'rich_text_link_required') return richTextLinkRequired();
     if (code === 'table_fields_changed') return tableFieldsChanged();
     if (code === 'image_alt_changed') return imageAltChanged();
     if (code === 'object_replaced') return objectReplaced();
@@ -747,7 +749,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function isTerminalFailure(error) {
     return error instanceof RequestError && (terminalOperationErrors.has(error.code)
-      || error.code === 'rich_text_changed' || error.code === 'rich_text_list_required' || isCardDependencyRejection(error.code)
+      || error.code === 'rich_text_changed' || error.code === 'rich_text_list_required' || error.code === 'rich_text_link_required'
+      || isCardDependencyRejection(error.code)
       || isCardMirrorRejection(error.code) || isFrameHierarchyRejection(error.code));
   }
 
@@ -1853,13 +1856,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
   }
 
-  function boardTextFormatsForSnapshot(boardId, objects, { lists = true } = {}) {
+  function boardTextFormatsForSnapshot(boardId, objects, capabilities) {
     const formats = boardRichText.active(boardId);
     const visibleFormats = [];
     for (const { id, type, text } of objects) {
       const format = formats.get(id);
       if (richTextLabelTypes.includes(type) && format?.label?.basis === (text ?? '').replace(/\r\n?/gu, '\n')) {
-        const projection = lists ? format : withoutRichTextLists(format);
+        const projection = projectEditableLabelFormat(format, capabilities);
         if (projection) visibleFormats.push({ objectId: id, format: projection });
       }
     }
@@ -2053,16 +2056,20 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return result;
   }
 
-  function applyRichText(boardId, userId, operation, scope, sessionHash, principal, { lists = false } = {}) {
+  function applyRichText(boardId, userId, operation, scope, sessionHash, principal, { lists = false, links = false } = {}) {
     const result = transaction(() => {
       requireCurrentSession(userId, sessionHash, Date.now());
       const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
       const { observedRevision, expectedTextFormat, textFormat, ...plain } = operation;
-      const expected = normalizeEditableLabelFormat(expectedTextFormat, plain.expectedText, { lists });
-      const next = normalizeEditableLabelFormat(textFormat, plain.patch.text ?? plain.expectedText, { lists });
+      const expected = normalizeEditableLabelFormat(expectedTextFormat, plain.expectedText, { lists, links });
+      const next = normalizeEditableLabelFormat(textFormat, plain.patch.text ?? plain.expectedText, { lists, links });
       const richTextHash = createHash('sha256').update(signature([observedRevision, expected, next])).digest('hex');
       const { payload, previous } = operationEntry(boardId, userId, plain, scope, operationSignature({ ...plain, richTextHash }));
-      if (previous) return { duplicate: true, revision: previous.revision };
+      if (previous) {
+        const target = statement.objectById.get(boardId, plain.objectId);
+        const richTextTargetCurrent = Boolean(target && !target.deleted && target.created_revision <= observedRevision);
+        return { duplicate: true, revision: previous.revision, richTextTargetCurrent };
+      }
 
       const revision = board.revision + 1;
       const time = revisionTime();
@@ -2074,6 +2081,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (!richTextLabelTypes.includes(object.type)) throw invalid('Sélectionnez un post-it ou un objet texte.');
         const current = boardRichText.read(boardId, object.id, row.created_revision);
         if (!lists && current?.label?.list) throw richTextListRequired();
+        if (!links && hasRichTextLinks(current)) throw richTextLinkRequired();
         if ((object.text ?? null) !== plain.expectedText || signature(current) !== signature(expected)) throw richTextChanged();
 
         boardRichText.withPermit(boardId, object.id, () => {
@@ -2805,7 +2813,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return { text: object.text, etag };
       }, 'DEFERRED');
     },
-    nativeArchiveScene(boardId, userId, principal, version = 1) {
+    nativeArchiveScene(boardId, userId, principal, version = 1, { links = false } = {}) {
       return transaction(() => {
         if (version === 2) requireCurrentSession(userId, principal?.sessionHash, Date.now());
         const board = requireBoard(boardId, userId);
@@ -2816,10 +2824,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const objects = scene.map(object => detachVideoAttachment(stripCardAssignee(byId
           ? detachUnavailablePrototypeBranch(object, id => byId.get(id)) : object)));
         const layouts = tableFields.active(boardId);
+        const formats = version === 2 ? boardTextFormatsForSnapshot(boardId, objects) : undefined;
+        if (formats && !links && formats.some(({ format }) => hasRichTextLinks(format))) {
+          throw new RequestError(409, 'native_archive_links_required', 'Ouvrez une version de Canevif qui exporte les liens de sélection.');
+        }
         return { revision: board.revision, objects,
           ...portableTableFields(Array.from(layouts, ([objectId, layout]) => ({ objectId, ...layout }))),
-          ...(version === 2 && { archiveVersion: 2,
-            textFormats: normalizeNativeRichTextFormats(boardTextFormatsForSnapshot(boardId, objects), objects) }) };
+          ...(formats && { archiveVersion: 2, textFormats: normalizeNativeRichTextFormats(formats, objects) }) };
       }, 'DEFERRED');
     },
     organizationSsoActive: Boolean(organizationSsoGate),
