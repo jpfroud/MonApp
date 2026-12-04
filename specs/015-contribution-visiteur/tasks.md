@@ -32,11 +32,11 @@
         - [x] T008c.3d.1 Raccorder le champ attesté au serveur, la concurrence par propriété, le journal versionné, les reçus et l’instantané membre en cas de retrait de propriété.
         - [x] T008c.3d.2 Réutiliser la palette dans le canevas avec deux commandes et l’aperçu local. Vérifier le clavier, la reprise et la perte de capacité.
         - [x] T008c.3d.3 Vérifier les trois navigateurs, le retour de version, la sauvegarde et le paquet Linux exact.
-      - [ ] T008c.3e Ouvrir un fil de commentaires visiteurs sur un post-it autorisé depuis le menu contextuel. A16–A18.
+      - [ ] T008c.3e Ouvrir un fil de commentaires visiteurs sur un post-it autorisé depuis le menu contextuel. A16–A20.
         - [ ] T008c.3e.1 Faire relire le plan et le [contrat des commentaires visiteurs](contracts/contribution.md#commentaires-visiteurs) en ingénierie et en sécurité avant le code. Valider le choix de stockage, l’audience par lien, les gardes d’organisation et d’objet, la publication après commit, les bornes existantes, le cycle de vie des données et la bascule avec le binaire précédent.
         - [ ] T008c.3e.2 Ajouter l’option à l’émission, la lecture autorisée du fil et le reçu idempotent. Utiliser les points d’entrée de `server/index.mjs`, `server/visitor-links.mjs` et la persistance SQLite. Couvrir les droits, la concurrence, la génération, la perte de confirmation et l’isolation des commentaires internes dans les tests produit.
         - [ ] T008c.3e.3 Raccorder le dialogue de partage, le menu et le composeur visiteur dans `src/VisitorLinkControls.tsx` et `src/VisitorBoard.tsx` avec `Canvas.tsx` et `BoardContextMenu.tsx`. Raccorder la lecture membre dédiée. Vérifier le focus, la fraîcheur de la portée, le brouillon, le rattrapage du fil et le comportement des anciens onglets.
-        - [ ] T008c.3e.4 Exécuter le parcours HTTPS des trois moteurs avec contextes sans compte, la qualification Node des refus et rejeux et le témoin de redémarrage, sauvegarde, retour et restauration du paquet Linux exact. Conserver les preuves A16–A18.
+        - [ ] T008c.3e.4 Exécuter le parcours HTTPS des trois moteurs avec contextes sans compte, la qualification Node des refus et rejeux et le témoin de redémarrage, sauvegarde, retour et restauration du paquet Linux exact. Vérifier transfert, fermeture du lien, cycle de vie SQLite, cloisonnement des projections et rattrapage du fil. Conserver les preuves A16–A20. Distinguer les contrôles synthétiques de la qualification de l’effacement et de la politique des données réelles.
 
 ## I3 et I4 · Organisation et qualification
 
