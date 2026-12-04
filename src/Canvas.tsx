@@ -1549,6 +1549,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const lastShare = useRef(-Infinity);
   const initialViewEstablished = useRef(false);
   const editing = useRef<Edit | null>(null);
+  const stickyContinuation = useRef<AbortController | null>(null);
+  const stickyToOpen = useRef<string | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null);
   current.current = props;
 
@@ -2657,6 +2659,24 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }, [props.nodeToEdit, props.objects, props.canEdit]);
 
   useEffect(() => {
+    const id = stickyToOpen.current;
+    if (!id || props.selectedIds.length !== 1 || props.selectedIds[0] !== id) return;
+    const note = objectsById.current.get(id);
+    if (!note) return;
+    stickyToOpen.current = null;
+    if (!props.canEdit || !props.appendSticky || note.type !== 'sticky' || note.locked) return;
+    const ownerDocument = surface.current?.ownerDocument;
+    if (ownerDocument && ownerDocument.activeElement !== ownerDocument.body && ownerDocument.activeElement !== surface.current) return;
+    const { width, height } = dimensions.current;
+    const topLeft = toScreen(note, viewport.current);
+    const bottomRight = toScreen({ x: note.x + note.w, y: note.y + note.h }, viewport.current);
+    if (topLeft.x < 16 || topLeft.y < 16 || bottomRight.x > width - 16 || bottomRight.y > height - 16) centerObject(note);
+    beginEditing(note);
+  }, [props.appendSticky, props.canEdit, props.objects, props.selectedIds]);
+
+  useEffect(() => () => stickyContinuation.current?.abort(), []);
+
+  useEffect(() => {
     const request = props.richTextEditRequest;
     if (!request || richEditRequest.current === request || !props.richTextScope
       || (!props.beginRichText && !props.submitRichText) || !props.canEdit) return;
@@ -3092,9 +3112,53 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return target === null && toolbar?.firstElementChild?.hasAttribute('data-link-open') === true;
   }
 
+  async function saveAndContinueSticky() {
+    const active = editing.current;
+    const rich = active?.rich;
+    if (!current.current.appendSticky || !current.current.canEdit || active?.object.type !== 'sticky' || !rich
+      || rich.saving || rich.conflicted || rich.session.textReadOnly || richComposition.current
+      || stickyContinuation.current || !active.value.trim()) return;
+    const { object, value } = active;
+    const { session, format } = rich;
+    const task = new AbortController();
+    stickyContinuation.current = task;
+    const sameDraft = () => stickyContinuation.current === task && editing.current?.rich?.session === session;
+    editor.current?.focus({ preventScroll: true });
+    updateRichEdit({ saving: true, error: undefined });
+    let saved: Awaited<ReturnType<typeof session.submit>>;
+    try { saved = await session.submit(object.id, object.text ?? null, session.expectedFormat, value, format, task.signal); }
+    catch { saved = false; }
+    if (!sameDraft()) return;
+    if (saved !== true) {
+      stickyContinuation.current = null;
+      updateRichEdit(saved === 'conflict' ? { saving: false, conflicted: true, preview: false,
+        error: 'Le post-it a changé. Vous pouvez copier votre brouillon avant de le fermer.' }
+        : { saving: false, needsExplicitSave: true, error: 'Le brouillon est conservé. Réessayez pour confirmer la note.' });
+      return;
+    }
+    const next = !task.signal.aborted && current.current.appendSticky
+      ? await current.current.appendSticky(object.id, value, task.signal).catch(() => undefined) : undefined;
+    if (!sameDraft()) return;
+    const cancelled = task.signal.aborted;
+    stopEditing(false);
+    if (cancelled) return;
+    if (!next) {
+      surface.current?.focus({ preventScroll: true });
+      current.current.onInteractionError?.('Le post-it est enregistré. La note suivante n’a pas pu être confirmée.');
+      return;
+    }
+    stickyToOpen.current = next.id;
+    current.current.onSelection([next.id]);
+  }
+
   function stopEditing(save: boolean, { explicit = false } = {}) {
     const active = editing.current;
     if (!active) return;
+    if (stickyContinuation.current) {
+      stickyContinuation.current.abort();
+      if (save) return;
+      stickyContinuation.current = null;
+    }
     const { object, value, rich, connectorLabel: label } = active;
     if (label) {
       updateEdit(null);
@@ -3854,6 +3918,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     || props.notePermissions && activeRichPermission === undefined
     || props.objects.find(object => object.id === edit.object.id)?.locked));
   const richTextReadOnly = Boolean(edit?.rich && (edit.rich.session.textReadOnly || activeRichPermission === false));
+  const stickySequence = edit?.object.type === 'sticky' && Boolean(edit.rich && props.appendSticky && !richEditorBlocked
+    && !richTextReadOnly && !edit.rich.conflicted);
 
   return (
     <div className="monapp-canvas" style={props.background && props.background !== defaultBoardBackground ? { backgroundColor: boardBackgrounds[props.background].surface } : undefined}>
@@ -3934,9 +4000,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       {props.showMinimap && (props.navigationFrame || props.cameraCommand?.action !== 'focus') && <Minimap ref={minimap} objects={props.objects} onNavigate={navigateMinimap}/>}
       {edit && <>
         {isMindMapNode(edit.object) && <span className="sr-only" id="mind-map-editor-keys">Tab ajoute un enfant. Entrée ajoute un nœud frère ou valide le nœud racine. Maj et Entrée insèrent un saut de ligne. Maj et Tab quittent le champ.</span>}
+        {stickySequence && <span className="sr-only" id="sticky-editor-keys">Tab enregistre un post-it rempli et ouvre le suivant. Dans une liste, Tab change le niveau. Maj et Tab permettent de sortir du champ.</span>}
         <textarea
           aria-label={lineObject(edit.object) ? 'Libellé de la ligne' : 'Texte de l’objet'}
-          aria-describedby={isMindMapNode(edit.object) ? 'mind-map-editor-keys' : undefined}
+          aria-describedby={isMindMapNode(edit.object) ? 'mind-map-editor-keys' : stickySequence ? 'sticky-editor-keys' : undefined}
           className="monapp-canvas__editor"
           data-testid="canvas-text-editor"
           data-rich-preview={edit.rich?.preview || undefined}
@@ -4033,6 +4100,15 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
               if (result && key === 'Tab' && !shiftKey) {
                 const next = richToolbar.current?.querySelector<HTMLButtonElement>('.monapp-rich-text-toolbar__lists button:not(:disabled)');
                 if (next) { event.preventDefault(); next.focus({ preventScroll: true }); return; }
+                return;
+              }
+            }
+            if (key === 'Tab' && !shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
+              if (stickyContinuation.current) { event.preventDefault(); return; }
+              if (stickySequence && !event.currentTarget.readOnly && active?.value.trim()) {
+                event.preventDefault();
+                if (!event.repeat) void saveAndContinueSticky();
+                return;
               }
             }
             if (editing.current?.rich) {
@@ -4093,6 +4169,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
               return true;
             } : undefined}
             onChange={format => updateRichEdit({ format, preview: true, error: undefined })}
+            onContinue={stickySequence ? () => { void saveAndContinueSticky(); } : undefined}
+            continueDisabled={!edit.value.trim()}
             onFinish={() => stopEditing(true, { explicit: true })}/>
           {edit.rich.error && <span className="sr-only" role="status">{edit.rich.error}</span>}
         </div>}

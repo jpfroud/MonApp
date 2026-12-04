@@ -392,8 +392,9 @@ export interface CanvasProps {
   richTextLists?: boolean;
   richTextLinks?: boolean;
   submitRichText?: (objectId: string, expectedText: string | null, expectedFormat: BoardLabelTextFormat | null,
-    text: string, format: BoardLabelTextFormat | null) => Promise<CanvasRichTextResult>;
+    text: string, format: BoardLabelTextFormat | null, waitForCreation?: AbortSignal) => Promise<CanvasRichTextResult>;
   beginRichText?: (objectId: string) => NonNullable<CanvasProps['submitRichText']>;
+  appendSticky?: (sourceId: string, savedText: string, signal: AbortSignal) => Promise<BoardObject | undefined>;
   onRichTextDraftChange?: (dirty: boolean) => void;
   richTextScope?: string;
   richTextEditRequest?: { id: string };

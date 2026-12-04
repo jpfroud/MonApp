@@ -1941,6 +1941,33 @@ function finishPending(state: SyncState, opId: string, revision?: number, messag
   }
 }
 
+function waitForStickyCreation(state: SyncState, operationId: string, signal: AbortSignal) {
+  if (signal.aborted || state.pending.get(operationId)?.kind !== 'create' || state.batchByOperation.has(operationId)) {
+    return Promise.resolve(false);
+  }
+  return new Promise<boolean>(resolve => {
+    const previous = state.pendingCompletions.get(operationId);
+    const finish = (accepted: boolean) => {
+      window.clearTimeout(timeout);
+      signal.removeEventListener('abort', abort);
+      if (state.pendingCompletions.get(operationId) === waiting) {
+        if (previous) state.pendingCompletions.set(operationId, previous);
+        else state.pendingCompletions.delete(operationId);
+      }
+      resolve(accepted);
+    };
+    const abort = () => finish(false);
+    const waiting: PendingCompletion = {
+      notifyScopeLoss: true,
+      accept: revision => { previous?.accept?.(revision); finish(true); },
+      reject: (message, code) => { previous?.reject?.(message, code); finish(false); },
+    };
+    const timeout = window.setTimeout(abort, 8000);
+    signal.addEventListener('abort', abort, { once: true });
+    state.pendingCompletions.set(operationId, waiting);
+  });
+}
+
 function rejectBatch(state: SyncState, id: string, message?: string, code?: string) {
   const batch = state.pendingBatches.get(id);
   if (!batch) return;
@@ -2284,6 +2311,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [brushPresets, setBrushPresets] = useState(() => readBrushPresets(user.id));
   const [assistedDrawing, setAssistedDrawing] = useState(false);
   const [nodeToEdit, setNodeToEdit] = useState<string | null>(null);
+  const pendingStickyFollowers = useRef(new Map<string, string>());
   const laserOverlay = useRef<LaserOverlay>({ trails: [] });
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [styleClipboard, setStyleClipboard] = useState<{ style: BoardObjectStyle; scope: string; epoch: number } | null>(null);
@@ -5066,9 +5094,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const observed = scene.observedRevision ?? initialSnapshot.revision;
     const pendingCreation = Array.from(sync.pendingByObject.get(draftObjectId)?.values() ?? [])
       .find(operation => operation.kind === 'create');
-    return async (objectId, expectedText, expectedFormat, text, format) => {
+    return async (objectId, expectedText, expectedFormat, text, format, waitForCreation) => {
       const draftScope = sync.draftScope;
-      if (!view.scope || !draftScope || objectId !== draftObjectId) return false;
+      if (!view.scope || !draftScope || objectId !== draftObjectId || waitForCreation?.aborted) return false;
+      if (waitForCreation && pendingCreation && sync.pending.has(pendingCreation.id)) {
+        if (!await waitForStickyCreation(sync, pendingCreation.id, waitForCreation)
+          || waitForCreation.aborted || sync.draftScope !== draftScope || richTextView.current !== view) return false;
+      }
       const creation = sync.richTextLocalCreations.get(objectId);
       const observedRevision = pendingCreation ? (creation?.operationId === pendingCreation.id ? creation.revision : undefined) : observed;
       if (observedRevision === undefined) return false;
@@ -5078,7 +5110,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (!saved || richTextView.current !== view || richTextScopeKey(sync) !== view.scope) return false;
       if (typeof saved === 'string') {
         setNotice(`${richTextConflictNotice[saved]} Relisez la version actuelle.`);
-        return false;
+        return waitForCreation ? 'conflict' : false;
       }
       if (before.text === saved.text && sameRichTextFormat(before.format, saved.format)) return true;
       setRedoHistory([]);
@@ -5643,6 +5675,58 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   const getStickySizeForDoubleClick = useCallback(() => confirmedStickySize.current ?? readStickySize(user.id, initialBoard.id),
     [initialBoard.id, user.id]);
+
+  const appendSticky = useCallback<NonNullable<CanvasProps['appendSticky']>>(async (sourceId, savedText, signal) => {
+    const scope = richTextView.current;
+    const connection = socket.current;
+    const selection = selectionContext.current;
+    const writeContext = contextWriteSession.current;
+    const stillCurrent = () => !signal.aborted && connection?.readyState === WebSocket.OPEN && socket.current === connection
+      && richTextView.current === scope && Boolean(scope.scope && scope.scope === richTextScopeKey(sync))
+      && writeContext !== undefined && contextWriteSession.current === writeContext
+      && sync.ready && sync.writeAllowed && !sync.terminal && !cursorChatPrivate.current && !breakoutNavigation.current
+      && selectionContext.current === selection && selection.selectedIds.length === 1 && selection.selectedIds[0] === sourceId;
+    const source = sync.objects.get(sourceId);
+    if (!stillCurrent() || source?.type !== 'sticky' || source.locked || linkedCopyIds.has(sourceId)
+      || (source.text ?? '') !== savedText || sync.pendingByObject.has(sourceId)) return undefined;
+    const pending = pendingStickyFollowers.current;
+    const precedingOperation = pending.get(sourceId);
+    if (precedingOperation && sync.pending.has(precedingOperation)) return undefined;
+
+    const gap = 24;
+    let x = source.x + source.w + gap;
+    const neighbours = projectObjects(sync).filter(object => object.id !== sourceId && object.type !== 'frame'
+      && object.y < source.y + source.h && object.y + object.h > source.y && object.x + object.w + gap > x)
+      .sort((a, b) => a.x - b.x);
+    for (const neighbour of neighbours) {
+      if (neighbour.x >= x + source.w + gap) break;
+      x = Math.max(x, neighbour.x + neighbour.w + gap);
+    }
+    const parent = source.frameParentId ? sync.objects.get(source.frameParentId) : undefined;
+    const frameParentId = parent?.type === 'frame' && !parent.locked && x >= parent.x && source.y >= parent.y
+      && x + source.w <= parent.x + parent.w && source.y + source.h <= parent.y + parent.h ? parent.id : undefined;
+    const note: BoardObject = { ...canvasModule.createCanvasSticky({ x, y: source.y }, source.color ?? color),
+      w: source.w, h: source.h, fill: source.fill, stroke: source.stroke, textColor: source.textColor,
+      fontWeight: source.fontWeight, fontStyle: source.fontStyle, textAlign: source.textAlign, fontSize: source.fontSize,
+      ...(frameParentId && { frameParentId }) };
+    const operation = newOperation({ kind: 'create', object: note });
+    return new Promise<BoardObject | undefined>(resolve => {
+      const finish = (next?: BoardObject) => {
+        window.clearTimeout(timeout);
+        signal.removeEventListener('abort', abort);
+        resolve(next);
+      };
+      const abort = () => finish();
+      const release = () => { if (pending.get(sourceId) === operation.id) pending.delete(sourceId); };
+      const timeout = window.setTimeout(abort, 8000);
+      signal.addEventListener('abort', abort, { once: true });
+      pending.set(sourceId, operation.id);
+      if (!enqueueOperations([operation], true, undefined, { notifyScopeLoss: true,
+        accept: () => { release(); finish(stillCurrent() ? sync.objects.get(note.id) : undefined); },
+        reject: () => { release(); finish(); },
+      })) { release(); finish(); }
+    });
+  }, [canvasModule, color, enqueueOperations, linkedCopyIds, sync]);
 
   function updateKanbanCard(id: string, patch: CardUpdate) {
     const card = getProjectedObject(sync, id);
@@ -7642,6 +7726,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           richTextLists={sync.richTextLists}
           richTextLinks={sync.richTextLinks}
           submitRichText={richTextScope ? submitRichText : undefined} beginRichText={richTextScope ? beginRichText : undefined}
+          appendSticky={richTextScope && canEdit && status === 'live' && !dialog && !presenting ? appendSticky : undefined}
           richTextEditRequest={richTextScope ? richTextEditRequest : undefined}
           onRichTextDraftChange={onRichTextDraftChange}
           positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={syncedCopies} linkedCopyIds={linkedCopyIds} selectedIds={presenting ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} color={color} brushPresets={brushPresets} assistedDrawing={assistedDrawing} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={addMindMapBranch} onSelection={onSelection} onToolChange={setTool} onOperation={enqueueCanvasOperation} onOperations={enqueueAtomic} onEraseStrokes={eraseStrokes} onDeleteSelection={removeSelected} onImageRequest={chooseLocalImage}
