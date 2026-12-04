@@ -76,10 +76,11 @@ export function useVisitorLive(linkId: string | undefined, refresh: (full?: bool
       function send(message: object) {
         if (current() && peer.readyState === WebSocket.OPEN) peer.send(JSON.stringify(message));
       }
-      function renewBasis() {
+      function renewBasis(notify = false) {
         projected = false;
         stopTimer();
         pending = channel && previous ? { channel, scope: previous.scope, epoch } : undefined;
+        if (notify) send({ type: 'projection-refresh' });
       }
       function expectRevision(revision: number) {
         expectedRevision = Math.max(expectedRevision, revision);
@@ -87,14 +88,14 @@ export function useVisitorLive(linkId: string | undefined, refresh: (full?: bool
         if (!projected || watchdog !== undefined) return;
         watchdog = window.setTimeout(() => {
           if (!current()) return;
-          renewBasis();
+          renewBasis(true);
           refresh(true);
         }, catchupMs);
       }
       const controls: VisitorLiveReads = {
         begin(full) {
           if (!full) return undefined;
-          if (projected) renewBasis();
+          if (projected) renewBasis(true);
           return pending;
         },
         current: () => pending,
@@ -142,7 +143,7 @@ export function useVisitorLive(linkId: string | undefined, refresh: (full?: bool
         if (message?.type === 'projection-delta') {
           if (!projected || !previous) return;
           if (!visitorProjectionDelta(message) || message.fromRevision !== appliedRevision || !applyProjection(message, previous)) {
-            renewBasis();
+            renewBasis(true);
             refresh(true);
             return;
           }

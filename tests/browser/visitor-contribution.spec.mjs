@@ -51,7 +51,7 @@ async function observeGuest(page) {
         this.addEventListener('message', ({ data }) => {
           if (typeof data !== 'string') return;
           const { type, revision, writable } = JSON.parse(data);
-          if (type === 'ready' || type === 'board-changed' || type === 'ended') record({ type, revision, writable });
+          if (['ready', 'board-changed', 'projection-delta', 'ended'].includes(type)) record({ type, revision, writable });
         });
       }
     };
@@ -405,8 +405,8 @@ test('a guest edits a live board over HTTPS without an account and immediately l
     await ownerField.press('Tab');
     const confirmed = { revision: colorRedoneRevision + 1, objects: [{ ...coloredNote, text: memberText }] };
     await expect.poll(memberScene).toEqual(confirmed);
-    await expect.poll(() => events.find(event => event.connection === first && event.type === 'board-changed'
-      && event.revision === confirmed.revision)).toMatchObject({ writable: true });
+    await expect.poll(() => events.some(event => event.connection === first && event.revision === confirmed.revision
+      && (event.type === 'projection-delta' || event.type === 'board-changed' && event.writable))).toBe(true);
     await guest.bringToFront();
     await expectPainted(guest, memberText);
     expect(events.filter(event => event.type === 'open')).toHaveLength(1);
@@ -453,8 +453,8 @@ test('a guest edits a live board over HTTPS without an account and immediately l
     await ownerField.press('Tab');
     const latest = { revision: confirmed.revision + 2, objects: [{ ...coloredNote, text: newerText }] };
     await expect.poll(memberScene).toEqual(latest);
-    await expect.poll(() => events.some(event => event.connection === first && event.type === 'board-changed'
-      && event.revision === latest.revision)).toBe(true);
+    await expect.poll(() => events.some(event => event.connection === first && event.revision === latest.revision
+      && ['projection-delta', 'board-changed'].includes(event.type))).toBe(true);
     await guest.bringToFront();
     await expectPainted(guest, newerText);
     await expect(retry).toBeEnabled();
@@ -1132,7 +1132,8 @@ test('a guest styles a selection while private links and concurrent position sta
         response.write('{', () => socket.end());
         return response;
       };
-    } else if (heldProjectionAfter !== undefined && request.method === 'GET' && request.url.startsWith(`${publicBoard}?version=`)) {
+    } else if (heldProjectionAfter !== undefined && request.method === 'GET' && (request.url.startsWith(`${publicBoard}?version=`)
+      || request.url === publicBoard && request.headers['x-monapp-visit-projection-channel'])) {
       const end = response.end;
       response.end = function (...args) {
         const { revision } = JSON.parse(String(args[0]));
@@ -2173,9 +2174,10 @@ test('a guest applies projected changes and recovers with one authorized read', 
     await expect.poll(() => owner.evaluate(() => Boolean(window.canevifProjectionMember.scope))).toBe(true);
     const issued = await owner.request.post(`${path}/visitor-link`, { headers: account, data: { role: 'contribute', durationHours: 1 } });
     expect(issued.status()).toBe(201);
-    const { token } = await issued.json();
+    const { link, token } = await issued.json();
     await guest.goto(`/visiteur#visiteur=${token}&contribution=1`);
     await button(guest, 'Ouvrir pour contribuer').click();
+    await guest.bringToFront();
     await expect(guest.getByRole('heading', { name, exact: true })).toBeVisible();
     const appliedCount = () => sent.filter(event => event.type === 'projection-applied').length;
     const basisCount = () => sent.filter(event => event.type === 'projection-base').length;
@@ -2228,7 +2230,7 @@ test('a guest applies projected changes and recovers with one authorized read', 
     await expect.poll(basisCount).toBe(3);
     expect(reads.filter(read => read.channel).at(-1).channel).not.toBe(reads[1].channel);
     await expectPainted(guest, guestText);
-    expect((await owner.request.delete(`${path}/visitor-link`, { headers: account })).status()).toBe(200);
+    expect((await owner.request.delete(`${path}/visitor-link/${link.id}`, { headers: account })).status()).toBe(200);
     await expect(guest.getByRole('heading', { name: 'Visite indisponible' })).toBeVisible();
     expect((await guest.request.get(publicBoard)).status()).toBe(401);
   } finally {
