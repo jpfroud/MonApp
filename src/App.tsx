@@ -99,6 +99,7 @@ import { facilitatorLockV1, facilitatorLockV2, isFacilitatorLockTarget } from '.
 import { canBePrototypeHotspot, detachUnavailablePrototypeBranch } from '../server/prototype-targets.mjs';
 import { maximumClusterNotes } from '../server/note-cluster-layout.mjs';
 import type { BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, BoardOperation, BoardReaction, BoardStatus, BoardSummary, BoardVersion, BoardView, CameraCommand, CanvasContextRequest, Comment, CursorOverlay, InboxNotification, InboxPage, LineArrow, LinePattern, LineRoute, Member, Point, Presence, PrototypeCanvasLink, ReactionKind, Role, ScenePositionChanges, ServerMessage, ShapeKind, SharedPresentation, SharedPresentationOffer, Snapshot, Tool, User } from './model';
+import { applyBoardObjectPatch } from './model';
 
 type PrototypeLinkSession = PrototypeCanvasLink & { connection: WebSocket; draftScope: string; role: Role };
 type CanvasModule = typeof import('./Canvas');
@@ -1611,7 +1612,7 @@ function applyObjectOperation(existing: BoardObject | undefined, operation: Boar
   const patch = operation.expectedTableFields ? { text: operation.patch.text } : operation.patch;
   const changedKeys = Object.keys(patch) as Array<keyof BoardObject & keyof typeof patch>;
   return changedKeys.some(key => !Object.is(existing[key], patch[key]))
-    ? { ...existing, ...patch }
+    ? applyBoardObjectPatch(existing, patch)
     : existing;
 }
 
@@ -1960,7 +1961,7 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
     text: '', color: '#bde9e1', fill: isShape(previous) ? '#ffffff' : '#bde9e1', stroke: previous.color ?? '#8065e9',
     fontSize: defaultFontSize(previous), rotation: 0, layer: 0, groupId: null, locked: false, shape: shapeOf(previous), opacity: 1,
     strokeWidth: isShape(previous) ? 1.8 : 2.5, textColor: defaultTextColor(previous),
-    fontWeight: 'normal', fontStyle: 'normal', textAlign: 'left',
+    fontWeight: 'normal', fontStyle: 'normal', textAlign: previous.type === 'sticky' ? 'center' : 'left',
     linkUrl: null, cardAssigneeId: null, tags: [], frameParentId: null, prototypeTargetId: null, prototypeBranch: null,
     ...defaultCardFields,
     ...(isConnectionLine(previous) && connectionStyle(previous)),
@@ -1968,6 +1969,10 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
   };
   const patch = {} as Extract<BoardOperation, { kind: 'update' }>['patch'];
   for (const key of Object.keys(operation.patch) as Array<keyof BoardObject & keyof typeof patch>) {
+    if (key === 'fontSize' && previous.type === 'sticky') {
+      patch.fontSize = previous.fontSize ?? null;
+      continue;
+    }
     let value = previous[key] ?? defaults[key];
     if (key === 'text' && operation.expectedText !== undefined) value = operation.expectedText ?? '';
     if (key === 'imageAlt' && operation.expectedImageAlt !== undefined) value = operation.expectedImageAlt;
@@ -2017,6 +2022,7 @@ function confirmsSingleOperation(operation: BoardOperation, previous?: BoardObje
   if (operation.kind === 'delete') return isCardDependency(previous) || isCard(previous) || previous?.type === 'frame';
   return operation.patch.cardAssigneeId !== undefined || operation.expectedTags !== undefined || operation.expectedPrototypeBranch !== undefined
     || operation.expectedText !== undefined || operation.expectedImageAlt !== undefined || operation.expectedCardDates !== undefined || operation.expectedCardDetails !== undefined
+    || (previous?.type === 'sticky' && operation.patch.fontSize !== undefined)
     || isDiagramMove(operation)
     || (previous?.type === 'frame' && Object.keys(operation.patch).some(key => ['x', 'y', 'w', 'h', 'rotation', 'groupId'].includes(key)));
 }
@@ -7965,9 +7971,14 @@ function ObjectProperties({ object, members, selectionCount, canEdit, canReplica
         <StyleNumber label="Opacité (%)" value={Math.round((object.opacity ?? 1) * 100)} min={0} max={100} update={value => update({ opacity: value / 100 })}/>
       </div></fieldset>}
       {labelIsEditable && object.type !== 'video' && <fieldset disabled={!canChange}><legend>Format du texte</legend><div className="style-fields">
-        <StyleNumber label="Taille du texte" value={object.fontSize ?? defaultFontSize(object)} min={8} max={128} update={fontSize => update({ fontSize })}/>
+        {object.type === 'sticky' && <label>Mode de taille du texte<select value={object.fontSize === undefined ? 'auto' : 'manual'}
+          onChange={event => update({ fontSize: event.currentTarget.value === 'auto' ? null : defaultFontSize(object) })}>
+          <option value="auto">Automatique</option><option value="manual">Manuelle</option>
+        </select></label>}
+        {(object.type !== 'sticky' || object.fontSize !== undefined)
+          && <StyleNumber label="Taille du texte" value={object.fontSize ?? defaultFontSize(object)} min={8} max={128} update={fontSize => update({ fontSize })}/>}
         <label>Couleur du texte<input type="color" value={colorInput(object.textColor, colorInput(defaultTextColor(object), '#29263d'))} onChange={event => update({ textColor: event.target.value })}/></label>
-        {!lineStyle && <label>Alignement<select value={object.textAlign ?? 'left'} onChange={event => update({ textAlign: event.target.value as BoardObject['textAlign'] })}><option value="left">À gauche</option><option value="center">Centré</option><option value="right">À droite</option></select></label>}
+        {!lineStyle && <label>Alignement<select value={object.textAlign ?? (object.type === 'sticky' ? 'center' : 'left')} onChange={event => update({ textAlign: event.target.value as BoardObject['textAlign'] })}><option value="left">À gauche</option><option value="center">Centré</option><option value="right">À droite</option></select></label>}
         <div className="text-style-buttons"><button type="button" className="button button-secondary" aria-pressed={object.fontWeight === 'bold'} onClick={() => update({ fontWeight: object.fontWeight === 'bold' ? 'normal' : 'bold' })}>Gras</button><button type="button" className="button button-secondary" aria-pressed={object.fontStyle === 'italic'} onClick={() => update({ fontStyle: object.fontStyle === 'italic' ? 'normal' : 'italic' })}>Italique</button></div>
       </div></fieldset>}
       <fieldset disabled={!canChange}><legend>Position et taille</legend><div className="position-fields">{(['x', 'y', 'w', 'h'] as const).map((field, index) => <label key={field} title={['Position horizontale', 'Position verticale', 'Largeur', 'Hauteur'][index]}><span>{['X', 'Y', 'L', 'H'][index]}</span><input key={`${field}:${object[field]}`} aria-label={['Position horizontale', 'Position verticale', 'Largeur', 'Hauteur'][index]} type="number" defaultValue={Math.round(object[field] * 10) / 10} min={index >= 2 ? 1 : undefined} step="any" onBlur={event => { const value = event.target.valueAsNumber; if (canChange && Number.isFinite(value) && value !== Math.round(object[field] * 10) / 10 && (index < 2 || value > 0)) update({ [field]: value }); }}/></label>)}</div></fieldset>

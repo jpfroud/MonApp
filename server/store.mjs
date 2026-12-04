@@ -898,6 +898,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         statement.deleteObject.run(boardId, operation.objectId);
         librarySearch.removeObject(boardId, operation.objectId);
       } else {
+        const resetsFontSize = operation.patch.fontSize === null;
+        if (resetsFontSize && object.type !== 'sticky') throw invalid('La taille de texte automatique est réservée aux notes autocollantes.');
+        const changesNoteFontSize = object.type === 'sticky' && operation.patch.fontSize !== undefined;
         const updatesTableFields = Object.hasOwn(operation.patch, 'tableFields');
         if (updatesTableFields && (object.type !== 'table' || operation.expectedText === undefined || !operation.expectedTableFields ||
           !Object.hasOwn(operation.patch, 'text')
@@ -931,7 +934,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (chartTextPatch && !comparesText) throw invalid('Indiquez les données actuelles du graphique pour le modifier.');
         if (tableTextPatch && !comparesText) throw invalid('Indiquez les cellules actuelles du tableau pour les modifier.');
         if (object.locked && (requireUnlocked || cardPatch || tagPatch || imageAltPatch || lineStylePatch || comparesText || operation.expectedFrameLayout
-          || assignsFrame || linksPrototype || editsPrototypeControl || Object.hasOwn(operation.patch, 'linkUrl'))) {
+          || assignsFrame || linksPrototype || editsPrototypeControl || changesNoteFontSize || Object.hasOwn(operation.patch, 'linkUrl'))) {
           throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
         }
         checkFrameLayout(object, operation.expectedFrameLayout);
@@ -999,6 +1002,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           : assignment === undefined ? operation.patch : stripCardAssignee(operation.patch);
         if (assignment === undefined || Object.keys(storedPatch).length) {
           const next = { ...object, ...storedPatch };
+          if (resetsFontSize) delete next.fontSize;
           if (hasCardDates(storedPatch)) validateCardDateRange(next);
           if (editsPrototypeControl || linksPrototype) validatePrototypeControl(next);
           if (changesPrototypeBranch && next.prototypeBranch === null) delete next.prototypeBranch;

@@ -134,7 +134,7 @@ export function operationInput(input) {
           }
         } catch (cause) { throw invalid(cause.message); }
       } else {
-        fields = validateObjectFields(patch, currentTags);
+        fields = validateObjectFields(patch, currentTags, { allowFontSizeReset: true });
       }
       if (Object.hasOwn(fields, 'mindMapParentId')) throw invalid('Le parent d’un nœud de carte mentale ne peut pas être modifié.');
       if (Object.hasOwn(fields, 'cardDependency')) throw invalid('Une dépendance est définie à la création du connecteur.');
@@ -664,12 +664,13 @@ const fieldValidators = new Map([
   ['cardAssigneeId', cardAssignee],
 ]);
 
-function validateObjectFields(input, currentTags) {
+function validateObjectFields(input, currentTags, { allowFontSizeReset = false } = {}) {
   const fields = {};
   for (const [key, value] of Object.entries(requireRecord(input))) {
     const validate = fieldValidators.get(key);
     if (!validate) throw invalid('Propriété d’objet invalide.');
-    fields[key] = key === 'tags' && currentTags ? tagsInput(value, { existing: currentTags }) : validate(value);
+    if (allowFontSizeReset && value === null && key === 'fontSize') fields[key] = null;
+    else fields[key] = key === 'tags' && currentTags ? tagsInput(value, { existing: currentTags }) : validate(value);
   }
   return fields;
 }

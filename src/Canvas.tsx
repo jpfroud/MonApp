@@ -26,6 +26,7 @@ import { constrainFrameCamera, frameLockMinimumZoom } from './frame-camera-lock'
 import { snapGridMove, snapGridPoint, visibleGridSpacing, type GridStyle } from './grid-settings';
 import { deriveMindMapBranches, isMindMapNode } from './mind-map';
 import { stickyTagBadge, stickyTagBadgeStyle } from './sticky-tag-badge';
+import { stickyTextFont, stickyTextLayout } from './sticky-text-layout';
 import { shapeTextAreas, shapeVertices } from './shape-geometry';
 import { isCreationClick, shapeDimensionHint } from './shape-dimensions';
 import { recognizeSmartStroke } from './smart-stroke';
@@ -228,6 +229,27 @@ function drawWrappedText(context: CanvasRenderingContext2D, text: string, box: B
     context.fillText(line, x, y);
     y += lineHeight;
     if (y >= box.y + box.height) break;
+  }
+  context.restore();
+}
+
+function drawStickyLabel(context: CanvasRenderingContext2D, object: BoardObject, text: string, zoom: number) {
+  const layout = stickyTextLayout(object, text);
+  if (!layout.lines.length || layout.size * zoom < 4) return;
+  const left = object.x + layout.padding;
+  const top = object.y + layout.padding;
+  const x = left + (layout.align === 'center' ? layout.width / 2 : layout.align === 'right' ? layout.width : 0);
+  context.save();
+  context.beginPath();
+  context.rect(left, top, layout.width, layout.height);
+  context.clip();
+  context.font = `${layout.italic} ${layout.weight} ${layout.size}px ${stickyTextFont}`;
+  context.textAlign = layout.align;
+  context.textBaseline = 'alphabetic';
+  context.fillStyle = textStyle(object).textColor;
+  const baseline = top + layout.offset + layout.baseline;
+  for (const [index, line] of layout.lines.entries()) {
+    context.fillText(line.replaceAll('\t', '    '), x, baseline + index * layout.leading);
   }
   context.restore();
 }
@@ -844,7 +866,8 @@ function drawObject(
     const imageLabel = object.type === 'image' && (!object.url || !EMBEDDED_IMAGE.test(object.url)) ? 'Image non intégrée' : '';
     const text = object.type === 'table' ? '' : object.text || imageLabel;
     const tag = !editing && isSticky && stickyTagBadgeStyle.size * zoom >= 7 ? stickyTagBadge(object) : null;
-    if (!editing && text) {
+    if (!editing && text && isSticky) drawStickyLabel(context, object, text, zoom);
+    else if (!editing && text) {
       const { fontSize, padding, fontWeight, fontStyle, textColor, textAlign } = textStyle(object, !!bpmn);
       const onBoardSurface = object.type === 'text' || isFrame || (bpmn && bpmn.outline !== 'rounded-rectangle');
       const ink = renderedLabelColor(object, textColor, onBoardSurface ? surfaceInk : undefined);
@@ -860,7 +883,6 @@ function drawObject(
           labelBox.y = box.y - fontSize - 8;
           labelBox.height = fontSize + 4;
         }
-        if (tag) labelBox.height = tag.y - labelBox.y - 3;
         drawWrappedText(context, text, labelBox, fontSize * 1.35, textAlign);
       } else if (object.type === 'text') {
         const width = Math.min(box.width, text.length * fontSize * 0.45);
@@ -1096,7 +1118,25 @@ function selectionDamageBox(object: BoardObject, zoom: number, canEdit: boolean)
   return { x: object.x - padding, y: object.y - padding, width: object.w + 2 * padding, height: object.h + 2 * padding };
 }
 
-function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<string, BoardObject>, area: { width: number; height: number }): CSSProperties {
+function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<string, BoardObject>, area: { width: number; height: number },
+  draft = object.text ?? ''): CSSProperties {
+  if (object.type === 'sticky') {
+    const { zoom } = viewport;
+    const point = toScreen(object, viewport);
+    const layout = stickyTextLayout(object, draft);
+    const horizontal = layout.padding * zoom;
+    const top = (layout.padding + layout.offset) * zoom;
+    const bottom = (object.h - layout.padding - layout.height) * zoom;
+    return {
+      left: point.x, top: point.y,
+      width: Math.max(1, object.w * zoom), height: Math.max(1, object.h * zoom),
+      minWidth: 0, minHeight: 0, padding: `${top}px ${horizontal}px ${Math.max(0, bottom)}px`,
+      fontFamily: stickyTextFont, fontSize: Math.max(1, layout.size * zoom), fontWeight: layout.weight, fontStyle: layout.italic,
+      color: textStyle(object).textColor, textAlign: layout.align, lineHeight: `${Math.max(1, layout.leading * zoom)}px`,
+      overflowWrap: 'anywhere', scrollbarWidth: 'none', tabSize: 4,
+      backgroundColor: objectBodyFill(object), outlineColor: SELECTED,
+    };
+  }
   if (lineObject(object)) {
     const { start, end, labelCenter } = connectionGeometry(object, objects);
     const point = toScreen(labelCenter ?? connectionMidpoint(start, end), viewport);
@@ -1129,7 +1169,7 @@ function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<strin
     fontStyle,
     textAlign,
     color: textColor,
-    backgroundColor: object.type === 'sticky' ? object.fill ?? object.color ?? '#fff1a5' : '#fff',
+    backgroundColor: '#fff',
     outlineColor: SELECTED,
   };
 }
@@ -1610,13 +1650,14 @@ export default function Canvas(props: CanvasProps) {
     if (editor.current && editing.current) {
       const original = editing.current.object;
       const object = objects.get(original.id) ?? original;
-      const style = editorStyle(object, camera, objects, { width, height });
+      const style = editorStyle(object, camera, objects, { width, height }, editing.current.value);
       editor.current.style.left = `${style.left}px`;
       editor.current.style.top = `${style.top}px`;
       editor.current.style.width = `${style.width}px`;
       editor.current.style.height = `${style.height}px`;
-      editor.current.style.padding = `${style.padding}px`;
+      editor.current.style.padding = typeof style.padding === 'string' ? style.padding : `${style.padding}px`;
       editor.current.style.fontSize = `${style.fontSize}px`;
+      if (typeof style.lineHeight === 'string') editor.current.style.lineHeight = style.lineHeight;
     }
     if (damage) context.restore();
     return tiles;
@@ -3167,7 +3208,7 @@ export default function Canvas(props: CanvasProps) {
           data-testid="canvas-text-editor"
           maxLength={8192}
           ref={editor}
-          style={editorStyle(edit.object, viewport.current, objectsById.current, dimensions.current)}
+          style={editorStyle(edit.object, viewport.current, objectsById.current, dimensions.current, edit.value)}
           value={edit.value}
           onBlur={() => stopEditing(true)}
           onChange={(event) => {

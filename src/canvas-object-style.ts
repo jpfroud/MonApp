@@ -7,7 +7,7 @@ export function textStyle(object: BoardObject, bpmn = false) {
   const padding = object.type === 'text' ? 2 : object.type === 'frame' ? 8 : 15;
   const fontWeight = object.fontWeight === 'bold' ? 700 : object.type === 'frame' ? 650 : 550;
   const fontStyle = object.fontStyle ?? 'normal';
-  const textAlign = object.textAlign ?? (bpmn ? 'center' : 'left');
+  const textAlign = object.textAlign ?? (bpmn || object.type === 'sticky' ? 'center' : 'left');
   const textColor = object.textColor ?? (object.type === 'text' ? object.color ?? canvasInk : object.type === 'frame' ? '#676581' : canvasInk);
   return { fontSize, padding, fontWeight, fontStyle, textAlign, textColor };
 }

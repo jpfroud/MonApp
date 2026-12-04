@@ -1,0 +1,116 @@
+import { textStyle } from './canvas-object-style.ts';
+import type { BoardObject } from './model';
+import { stickyTagBadge } from './sticky-tag-badge.ts';
+
+export const stickyTextFont = '"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif';
+
+const lineHeightRatio = 1.24;
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+let measureContext: CanvasRenderingContext2D | null | undefined;
+
+type TextLayout = {
+  lines: string[];
+  padding: number;
+  width: number;
+  height: number;
+  size: number;
+  leading: number;
+  offset: number;
+  baseline: number;
+  weight: number;
+  italic: 'normal' | 'italic';
+  align: 'left' | 'center' | 'right';
+};
+
+type CacheEntry = { text: string; width: number; height: number; tag: boolean; size?: number;
+  weight: number; italic: TextLayout['italic']; align: TextLayout['align']; layout: TextLayout };
+const layouts = new Map<string, CacheEntry>();
+
+function wrapLines(paragraphs: string[][], width: number, limit: number, measure: (text: string) => number) {
+  const lines: string[] = [];
+  let complete = true;
+  for (const paragraph of paragraphs) {
+    if (lines.length === limit) return { lines, complete: false };
+    let line = '';
+    for (const token of paragraph) {
+      if (measure(line + token) <= width) {
+        line += token;
+        continue;
+      }
+      if (line.trimEnd()) {
+        lines.push(line.trimEnd());
+        if (lines.length === limit) return { lines, complete: false };
+        line = '';
+      }
+      if (!token.trim()) continue;
+      if (measure(token) <= width) {
+        line = token;
+        continue;
+      }
+      for (const { segment } of graphemes.segment(token)) {
+        if (line && measure(line + segment) > width) {
+          lines.push(line);
+          if (lines.length === limit) return { lines, complete: false };
+          line = '';
+        }
+        if (measure(segment) > width) complete = false;
+        line += segment;
+      }
+    }
+    if (lines.length === limit) return { lines, complete: false };
+    lines.push(line.trimEnd());
+  }
+  return { lines, complete };
+}
+
+export function stickyTextLayout(object: BoardObject, text = object.text ?? ''): TextLayout {
+  const { fontWeight: weight, fontStyle: italic, textAlign: align } = textStyle(object);
+  const tag = stickyTagBadge(object);
+  const last = layouts.get(object.id);
+  if (last && last.text === text && last.width === object.w && last.height === object.h && last.tag === !!tag
+    && last.size === object.fontSize && last.weight === weight && last.italic === italic && last.align === align) return last.layout;
+
+  const padding = Math.max(0, Math.min(15, object.w * 0.09, object.h * 0.09));
+  const width = Math.max(0, object.w - padding * 2);
+  const bottom = Math.min(object.h - padding, tag ? tag.y - object.y - 3 : object.h);
+  const height = Math.max(0, bottom - padding);
+  if (measureContext === undefined && typeof document !== 'undefined') measureContext = document.createElement('canvas').getContext('2d');
+  const context = measureContext;
+  const paragraphs = text.split(/\r\n?|\n/u).map(paragraph => paragraph.match(/[^ \t]+|[ \t]+/gu) ?? []);
+  const wrap = (size: number) => {
+    if (context) context.font = `${italic} ${weight} ${size}px ${stickyTextFont}`;
+    const leading = size * lineHeightRatio;
+    return wrapLines(paragraphs, width, Math.max(1, Math.floor(height / leading)), value =>
+      context?.measureText(value.replaceAll('\t', '    ')).width ?? [...value].length * size * 0.55);
+  };
+  const maxSize = Math.min(96, width * 0.56, height * 0.58);
+  let size = object.fontSize ?? Math.min(32, maxSize);
+  if (object.fontSize === undefined && text.trim() && maxSize > 4) {
+    let low = 16;
+    let high = Math.floor(maxSize * 4);
+    size = 4;
+    while (low <= high) {
+      const middle = Math.floor((low + high) / 2);
+      if (wrap(middle / 4).complete) {
+        size = middle / 4;
+        low = middle + 1;
+      } else high = middle - 1;
+    }
+  }
+  const leading = size * lineHeightRatio;
+  const { lines, complete } = size > 0 && width > 0 && height > 0 ? wrap(size) : { lines: [], complete: false };
+  const metrics = size > 0 ? context?.measureText('Égj') : undefined;
+  const ascent = metrics?.fontBoundingBoxAscent ?? size * 0.8;
+  const descent = metrics?.fontBoundingBoxDescent ?? size * 0.2;
+  const layout = { lines, padding, width, height, size, leading, weight, italic, align,
+    offset: complete ? Math.max(0, (height - lines.length * leading) / 2) : 0,
+    baseline: ascent + (leading - ascent - descent) / 2,
+  };
+  // Movement produces fresh object instances. Keep a bounded cache independent of position and zoom.
+  if (!last && layouts.size >= 1024) {
+    const oldest = layouts.keys().next().value;
+    if (oldest !== undefined) layouts.delete(oldest);
+  }
+  layouts.set(object.id, { text, width: object.w, height: object.h, tag: !!tag, size: object.fontSize, weight, italic, align, layout });
+  return layout;
+}

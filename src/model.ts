@@ -210,10 +210,13 @@ export interface InboxPage {
 
 export interface DiagramMoveGuard { frameId: string; observedRevision: number; x: number; y: number }
 
+type BoardObjectChanges = Partial<Omit<BoardObject, 'id' | 'type' | 'mindMapParentId' | 'attachmentId' | 'cardMirrorOf' | 'prototypeControl' | 'fontSize'>>;
+type BoardObjectPatch = BoardObjectChanges & ({ fontSize?: number } | { fontSize: null })
+  & { tableFields?: TableFieldLayout; tableRowLayout?: TableRowLayout | null };
+
 export type BoardOperation =
   | { id: string; kind: 'create'; object: BoardObject; prototypeBranchVersion?: 2 }
-  | { id: string; kind: 'update'; objectId: string; patch: Partial<Omit<BoardObject, 'id' | 'type' | 'mindMapParentId' | 'attachmentId' | 'cardMirrorOf' | 'prototypeControl'>>
-      & { tableFields?: TableFieldLayout; tableRowLayout?: TableRowLayout | null };
+  | { id: string; kind: 'update'; objectId: string; patch: BoardObjectPatch;
       expectedText?: string | null; expectedDocumentRevision?: number; expectedImageAlt?: string | null; expectedTags?: string[]; expectedCardDates?: CardDates; expectedCardDetails?: CardDetails;
       expectedFrameLayout?: { x: number; y: number; parentId: string | null }; expectedDiagramMove?: DiagramMoveGuard;
       expectedPrototypeTargetId?: string | null; expectedPrototypeBranch?: PrototypeBranch | null; expectedPrototypeRevision?: number;
@@ -406,6 +409,14 @@ export interface CanvasProps {
   showShapeDimensions?: boolean;
 }
 
+export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPatch): BoardObject {
+  if (patch.fontSize !== null) return { ...object, ...patch };
+  const { fontSize, ...fields } = patch;
+  const updated = { ...object, ...fields };
+  if (object.type === 'sticky') delete updated.fontSize;
+  return updated;
+}
+
 export function applyOperation(objects: BoardObject[], operation: BoardOperation): BoardObject[] {
   if (operation.kind === 'create') {
     return objects.some((object) => object.id === operation.object.id) ? objects : [...objects, operation.object];
@@ -413,7 +424,7 @@ export function applyOperation(objects: BoardObject[], operation: BoardOperation
   if (operation.kind === 'delete') {
     return objects.filter((object) => object.id !== operation.objectId);
   }
-  return objects.map((object) => object.id === operation.objectId ? { ...object, ...operation.patch } : object);
+  return objects.map((object) => object.id === operation.objectId ? applyBoardObjectPatch(object, operation.patch) : object);
 }
 
 export function getApiError(body: unknown, fallback: string): string {

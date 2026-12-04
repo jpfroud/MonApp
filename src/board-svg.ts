@@ -9,6 +9,7 @@ import { connectionGeometry, connectionLabelArea, connectionLabelBackground, con
 import { deriveMindMapBranches } from './mind-map';
 import { shapeTextAreas, shapeVertices } from './shape-geometry';
 import { stickyTagBadge, stickyTagBadgeStyle } from './sticky-tag-badge';
+import { stickyTextFont, stickyTextLayout } from './sticky-text-layout.ts';
 import { parseTableText } from './table';
 import { videoTileColors, videoTileLayout } from './board-video-tile';
 
@@ -168,8 +169,21 @@ function label(scene: Scene, object: BoardObject, text: string, box: Box, style:
   return `<text font-family="${fontFamily}" font-size="${n(style.size)}" font-weight="${style.weight}" font-style="${italic}" text-anchor="${anchor}" fill="${style.color}" clip-path="${scene.clip(box)}">${spans}</text>`;
 }
 
-function objectLabel(scene: Scene, object: BoardObject, text: string, tag?: ReturnType<typeof stickyTagBadge>, bpmnLabel?: Box) {
+function stickyLabel(scene: Scene, object: BoardObject, text: string) {
+  const layout = stickyTextLayout(object, text);
+  if (!layout.lines.length) return '';
+  const box = { x: object.x + layout.padding, y: object.y + layout.padding, w: layout.width, h: layout.height };
+  const anchor = layout.align === 'center' ? 'middle' : layout.align === 'right' ? 'end' : 'start';
+  const x = n(box.x + (anchor === 'middle' ? box.w / 2 : anchor === 'end' ? box.w : 0));
+  const baseline = box.y + layout.offset + layout.baseline;
+  const spans = layout.lines.map((line, index) =>
+    `<tspan x="${x}" y="${n(baseline + index * layout.leading)}">${xml(line.replaceAll('\t', '    '))}</tspan>`).join('');
+  return `<text xml:space="preserve" font-family="${xml(stickyTextFont)}" font-size="${n(layout.size)}" font-weight="${layout.weight}" font-style="${layout.italic}" text-anchor="${anchor}" fill="${paint(object.textColor, ink)}" clip-path="${scene.clip(box)}">${spans}</text>`;
+}
+
+function objectLabel(scene: Scene, object: BoardObject, text: string, bpmnLabel?: Box) {
   if (!text) return '';
+  if (object.type === 'sticky') return stickyLabel(scene, object, text);
   const frame = object.type === 'frame';
   const textOnly = object.type === 'text';
   const size = object.fontSize ?? (textOnly ? 23 : frame ? 14 : 17);
@@ -179,7 +193,6 @@ function objectLabel(scene: Scene, object: BoardObject, text: string, tag?: Retu
   const padding = textOnly ? 2 : frame ? 8 : 15;
   const inset = area || bpmnLabel ? Math.min(padding, box.w * 0.1, box.h * 0.1) : padding;
   const labelBox = { x: box.x + inset, y: frame ? y - size - 8 : box.y + inset, w: box.w - 2 * inset, h: frame ? size + 4 : box.h - 2 * inset };
-  if (tag) labelBox.h = tag.y - labelBox.y - 3;
   if (frame && size > 0 && labelBox.w > 0) scene.include(labelBox);
   return label(scene, object, text, labelBox, {
     size,
@@ -311,7 +324,7 @@ function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObj
       content += `<image ${rect(object)} clip-path="${scene.clip(object, 10)}" preserveAspectRatio="xMidYMid meet" xlink:href="${source}"${alternative}/>`;
     }
     content += type === 'table' ? table(scene, object, stroke, width)
-      : objectLabel(scene, object, object.text || (type === 'image' && !source ? 'Image non intégrée' : ''), tag, bpmn?.label);
+      : objectLabel(scene, object, object.text || (type === 'image' && !source ? 'Image non intégrée' : ''), bpmn?.label);
     if (tag) {
       const style = stickyTagBadgeStyle;
       const styleAttrs = `y="${n(tag.y + tag.h / 2)}" dominant-baseline="central" font-family="${fontFamily}" font-size="${style.size}" font-weight="650" fill="${style.ink}"`;

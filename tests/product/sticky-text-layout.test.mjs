@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { stickyTextLayout } from '../../src/sticky-text-layout.ts';
+
+const note = { id: 'note', type: 'sticky', text: 'C’est quand même pas mal', x: 45, y: 80, w: 188, h: 160 };
+const withoutWhitespace = text => text.replace(/\s/gu, '');
+
+test('automatic sticky typography sizes and centers all paragraphs, including a long word', () => {
+  const short = stickyTextLayout(note);
+  assert.ok(short.size > 17 && short.offset > 0);
+  assert.equal(short.align, 'center');
+  assert.equal(withoutWhitespace(short.lines.join('')), withoutWhitespace(note.text));
+  const text = 'Compte rendu : antidisestablishmentarianism\nRelire et compléter les étapes.\nValidation du groupe avant publication.';
+  const longer = stickyTextLayout(note, text);
+  assert.ok(longer.size < short.size);
+  assert.ok(longer.lines.length * longer.leading <= longer.height + 0.001);
+  assert.equal(withoutWhitespace(longer.lines.join('')), withoutWhitespace(text));
+  assert.ok(stickyTextLayout({ ...note, w: 110, h: 95 }).size < short.size);
+});
+
+test('sticky layout retains manual typography and allots room for tags independent of position', () => {
+  const manual = { ...note, tags: ['À revoir'], fontSize: 24, textAlign: 'right' };
+  const layout = stickyTextLayout(manual);
+  assert.equal(layout.size, 24);
+  assert.equal(layout.align, 'right');
+  assert.equal(stickyTextLayout({ ...manual, x: -256, y: 712 }), layout);
+  assert.ok(layout.height < stickyTextLayout({ ...manual, tags: [] }).height);
+  const short = stickyTextLayout(note);
+  const tagged = stickyTextLayout({ ...note, tags: ['À revoir'] });
+  assert.ok(tagged.size <= short.size);
+  assert.ok(tagged.lines.length * tagged.leading <= tagged.height + 0.001);
+});
