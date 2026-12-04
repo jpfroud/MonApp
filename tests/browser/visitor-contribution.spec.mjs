@@ -1881,16 +1881,17 @@ test('a guest changes shape colors independently and restores an absent fill', a
   }
   const tls = createServer({ key, cert }, (request, response) => {
     if (request.method === 'POST' && request.url === notesPath) {
-      if (dropNextWrite) {
-        dropNextWrite = false;
-        droppedWrites++;
-        response.writeHead(503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-        response.end('{"code":"fixture_unconfirmed_write"}');
-        return;
-      }
       if (holdNextWrite) {
         holdNextWrite = false;
-        heldWrite = () => { if (!response.destroyed) app.server.emit('request', request, response); };
+        heldWrite = () => {
+          if (response.destroyed) return;
+          if (dropNextWrite) {
+            dropNextWrite = false;
+            droppedWrites++;
+            response.writeHead(503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+            response.end('{"code":"fixture_unconfirmed_write"}');
+          } else app.server.emit('request', request, response);
+        };
         return;
       }
     }
@@ -2070,8 +2071,12 @@ test('a guest changes shape colors independently and restores an absent fill', a
       expected: { stroke: ellipse.stroke }, patch: { stroke: '#cbdcfa' } });
     expect(objectIn(await memberScene(), ellipse)).toEqual({ ...ellipse, stroke: '#cbdcfa' });
 
+    holdNextWrite = true;
     dropNextWrite = true;
-    await choose('stroke', 'Rose');
+    try {
+      await choose('stroke', 'Rose');
+      await expect.poll(() => typeof heldWrite).toBe('function');
+    } finally { releaseHeldWrite(); }
     const retry = button(guest, 'Réessayer l’enregistrement');
     await expect(retry).toBeVisible();
     expect(droppedWrites).toBe(1);
