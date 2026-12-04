@@ -9,7 +9,7 @@ Cette préversion privée sert à recetter le tableau collaboratif Canevif. Util
 3. Rendre le modèle par digest, vérifier l’admission, puis contrôler la Route HTTPS et le PVC. Jouer la recette à deux comptes, vérifier les gestes du tableau puis la persistance après redémarrage. [Déployer](#3-déployer-par-digest-avec-la-route-https-et-le-pvc) · [Recette](#4-faire-la-recette-à-deux-comptes)
 4. Consigner ce qui a été exécuté, les résultats observés et tout blocage. Garder les certificats publics locaux et les reçus utiles à la reprise. [Passage de relais](#passage-de-relais-à-un-autre-agent)
 
-Pour une recette de visite sans compte, choisir une image et un modèle qui exposent les paramètres `MONAPP_VISITOR_LINKS` et, pour l’édition, `MONAPP_VISITOR_CONTRIBUTION`. La recette ci-dessous est épinglée à `recette-canevif-603e7a5`. [Configuration et étapes de recette sans compte](README.md#recette-du-partage-dun-tableau-sans-compte)
+Les commandes ci-dessous sont épinglées à `recette-canevif-603e7a5`, dont le modèle ne dispose pas des paramètres de partage sans compte. Pour recetter ce parcours, prendre une image compatible et le modèle correspondant. Utiliser leurs propres identifiants de commit, d’archive et d’image lors des contrôles. Activer ensuite les liens visiteurs lors du rendu du modèle. [Configuration et étapes de recette sans compte](README.md#recette-du-partage-dun-tableau-sans-compte)
 
 ## 1. Vérifier le poste et récupérer le tag
 

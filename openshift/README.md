@@ -56,14 +56,21 @@ Conserver un seul processus MonApp utilisant cette base. `Recreate` arrête le P
 
 ## Recette du partage d’un tableau sans compte
 
-Utiliser l’image et le modèle issus du même candidat. Dans la commande `oc process --local`, ajouter `-p MONAPP_VISITOR_LINKS=1` pour la lecture seule. Ajouter aussi `-p MONAPP_VISITOR_CONTRIBUTION=1` pour permettre au propriétaire d’accorder la contribution. Pour un tableau d’organisation, activer le mode correspondant pour sa classification dans **Liens visiteurs de l’organisation**.
+Utiliser l’image et le modèle issus du même candidat. Sur un ancien checkout, lancer `oc process --local --parameters -f openshift/monapp-template.json` pour vérifier que le modèle contient les deux paramètres ci-dessous. Régénérer le manifeste à partir du candidat compatible, en conservant le digest, la Route et le stockage prévus pour ce candidat.
+
+| Parcours à recetter | Paramètres à ajouter à `oc process --local` |
+| --- | --- |
+| Consulter sans compte | `-p MONAPP_VISITOR_LINKS=1` |
+| Consulter ou contribuer sans compte | `-p MONAPP_VISITOR_LINKS=1 -p MONAPP_VISITOR_CONTRIBUTION=1` |
+
+Pour un tableau d’organisation, activer aussi le mode correspondant pour sa classification dans **Liens visiteurs de l’organisation**. La Route doit être accessible et son certificat accepté sur le poste de l’invité.
 
 1. Depuis le poste de l’invité, vérifier que le nom de la Route HTTPS est joignable et que le navigateur accepte son certificat. Le lien reprend exactement l’origine affichée sur le poste du propriétaire.
-2. Côté propriétaire, ouvrir **Partager → Lien visiteur sans compte**, choisir le droit, puis **Créer un lien visiteur → Copier le lien visiteur**.
+2. Côté propriétaire, ouvrir **Partager → Lien visiteur sans compte**, choisir **Lecture seule** ou **Peut contribuer**, puis **Créer un lien visiteur → Copier le lien visiteur**. Copier depuis cette section. Le bouton **Copier le lien** en haut de la fenêtre donne l’adresse privée du tableau.
 3. Sur l’autre poste, ouvrir le lien dans une fenêtre privée vierge. Ouvrir le tableau depuis la page de visite, sans fournir d’adresse e-mail ni créer de compte. En lecture seule, vérifier que les changements du propriétaire apparaissent. En contribution, ajouter un post-it et vérifier qu’il apparaît chez le propriétaire.
 4. Côté propriétaire, choisir **Retirer le lien visiteur**. Vérifier la fermeture de la visite en cours et le refus à la réouverture de la même URL.
 
-Les paramètres sont disponibles dans le modèle de ce candidat. Pour vérifier leur présence sur un ancien checkout, utiliser `oc process --local --parameters -f openshift/monapp-template.json`. [Exploitation et retour arrière](../docs/operations/runbook.md#contribution-visiteur-par-lien)
+[Exploitation et retour arrière](../docs/operations/runbook.md#contribution-visiteur-par-lien)
 
 ## Rendu opt-in des appels de groupe
 
