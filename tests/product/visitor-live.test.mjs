@@ -149,13 +149,14 @@ async function guestConnectorFixture(t, additionalScene = {}) {
   const board = await importBoard('Extrémités de recette visiteur',
     [from, to, spare, grouped, locked, frame, nested, control, ...(additionalScene.objects ?? [])], additionalScene.textFormats);
   const path = '/api/boards/' + board.id;
-  const memberCall = (suffix = '', options) => f.call(path + suffix, { ...ownerAccess, ...options });
-  async function member() {
-    const live = connectBoard(f.app.url, board.id, owner.cookie, [['account', owner.id]], headers);
+  const ownerCall = (path, options) => f.call(path, { ...ownerAccess, ...options });
+  const memberCall = (suffix = '', options) => ownerCall(path + suffix, options);
+  async function member(boardId = board.id) {
+    const live = connectBoard(f.app.url, boardId, owner.cookie, [['account', owner.id]], headers);
     f.sockets.add(live.socket);
     await live.open;
     const { draftScope } = await live.next(notice('snapshot'));
-    return { live, async write(operation) {
+    return { live, draftScope, async write(operation) {
       const op = { id: randomUUID(), ...operation };
       live.send({ type: 'op', draftScope, op });
       const reply = await live.next(message => message.op?.id === op.id || message.opId === op.id);
@@ -193,16 +194,28 @@ async function guestConnectorFixture(t, additionalScene = {}) {
   };
   const command = (from, to) => ({ id: randomUUID(), kind: 'connect', connectorId: randomUUID(), from, to });
   return { restart: f.restart, dbPath: f.dbPath, from, to, spare, grouped, locked, nested, control, board,
-    importBoard, memberCall, member, issue, connect, get, post, anchor, command };
+    importBoard, ownerCall, memberCall, member, issue, connect, get, post, anchor, command };
 }
 
 const removalCapability = { 'X-MonApp-Visitor-Note-Removal': '1' };
 
 test('guest note removal restores native rich text and fences stale commands and receipts', { timeout: 20_000 }, async t => {
   const richNote = note('post-it-enrichi-a-retirer', { text: 'Réserve', y: 170 });
+  const mirroredNote = note('post-it-replique-externe', { text: 'Réplique', y: 310 });
+  const discussedNote = note('post-it-discussion-membre', { text: 'Discussion', y: 450 });
   const format = { version: 1, label: { basis: richNote.text, runs: [{ start: 0, end: 7, bold: true }] } };
-  const f = await guestConnectorFixture(t, { objects: [richNote], textFormats: [{ objectId: richNote.id, format }] });
+  const f = await guestConnectorFixture(t, { objects: [richNote, mirroredNote, discussedNote], textFormats: [{ objectId: richNote.id, format }] });
   const member = await f.member();
+  const otherBoard = await f.importBoard('Tableau privé de la copie', []);
+  const otherPath = `/api/boards/${otherBoard.id}`;
+  const { draftScope } = await f.member(otherBoard.id);
+  const replicaId = randomUUID();
+  const copy = await f.ownerCall(otherPath + '/synced-copies', { method: 'POST', body: {
+    id: replicaId, sourceBoardId: f.board.id, sourceObjectId: mirroredNote.id, draftScope, x: 25, y: 30,
+  } });
+  assert.equal(copy.status, 201, copy.data?.message);
+  const comment = await f.memberCall('/comments', { method: 'POST', body: { objectId: discussedNote.id, text: 'Discussion conservée' } });
+  assert.equal(comment.status, 201, comment.data?.message);
   const guest = await f.issue('contribute');
   const active = await f.connect(guest);
   const snapshot = () => f.get(guest, removalCapability).then(response => response.data);
@@ -217,6 +230,10 @@ test('guest note removal restores native rich text and fences stale commands and
   assert.deepEqual(first.contribution.noteRemoval, { history: { undo: false, redo: false } });
   assert.equal((await submit(remove(first, richNote.id), {})).status, 400);
   assert.equal((await submit(remove(first, f.nested.id))).data.code, 'visitor_note_removal_unavailable');
+  assert.equal((await submit(remove(first, mirroredNote.id))).data.code, 'visitor_note_removal_unavailable');
+  assert.equal((await submit(remove(first, discussedNote.id))).data.code, 'visitor_note_removal_unavailable');
+  assert.ok((await f.ownerCall(otherPath)).data.objects.some(item => item.id === replicaId));
+  assert.ok((await snapshot()).objects.some(item => item.id === mirroredNote.id));
   const connector = { id: randomUUID(), type: 'connector', fromId: f.from.id, toId: f.to.id,
     x: -180, y: 25, w: 300, h: 55, points: [{ x: 0, y: 0 }, { x: 300, y: 55 }] };
   await member.write({ kind: 'create', object: connector });
