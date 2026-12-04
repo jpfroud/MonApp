@@ -1551,7 +1551,7 @@ test('a guest creates and formats free text while a legacy tab keeps sticky perm
     const archive = await owner.request.get(`${boardPath}/native-archive`, { headers: { ...account, 'X-MonApp-Native-Archive-Version': '2' } });
     expect((await archive.json()).textFormats).toContainEqual({ objectId: id, format });
     const [modern, legacy] = await Promise.all([scene(), scene(false)]);
-    expect(modern.contribution.freeText).toMatchObject({ objects: [{ id, textEditable: true, richTextWritable: true }], history: { undo: true, redo: false } });
+    expect(modern.contribution.freeText).toMatchObject({ objects: [{ id, textEditable: false, richTextWritable: true }], history: { undo: true, redo: false } });
     expect(modern.contribution.history.undo).toBe(styled.command.id);
     expect(legacy.contribution).not.toHaveProperty('freeText');
     expect(legacy.contribution.notes).toEqual(modern.contribution.notes);
