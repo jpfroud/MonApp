@@ -410,6 +410,26 @@ test('guest connectors recheck role, published anchors and incarnations before w
   assert.deepEqual(await read(), final);
 });
 
+test('a guest connector supports anchors at opposite coordinate limits with a bounded fallback', async t => {
+  const f = await guestConnectorFixture(t);
+  const member = await f.member();
+  await member.write({ kind: 'update', objectId: f.from.id, patch: { x: -100_000_000, y: -100_000_000 } });
+  await member.write({ kind: 'update', objectId: f.to.id, patch: { x: 100_000_000, y: 100_000_000 } });
+  const guest = await f.issue('contribute');
+  const { ready } = await f.connect(guest);
+  const { data: snapshot } = await f.get(guest);
+  const command = f.command(f.anchor(snapshot, f.from), f.anchor(snapshot, f.to));
+  const written = await f.post(guest, ready.scope, command);
+  assert.equal(written.status, 200, written.data?.code);
+  const { data: after } = await f.get(guest);
+  const arrow = after.objects.find(object => object.id === command.connectorId);
+  assert.equal(arrow.fromId, f.from.id);
+  assert.equal(arrow.toId, f.to.id);
+  assert.ok(arrow.w <= 1_000_000 && arrow.h <= 1_000_000);
+  assert.deepEqual(arrow.points.map(point => [arrow.x + point.x, arrow.y + point.y]),
+    [[-100_000_000 + f.from.w / 2, -100_000_000 + f.from.h / 2], [100_000_000, 100_000_000]]);
+});
+
 test('visitor and reader share the same link-free rich text projection across revisions', { timeout: 15_000 }, async t => {
   const f = await fixture(t);
   const owner = await f.account('Lou');
