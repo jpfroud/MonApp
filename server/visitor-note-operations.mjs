@@ -11,6 +11,7 @@ const minimumCreatedShapeDimension = 8;
 const noteResizeFields = ['x', 'y', 'w', 'h'];
 const minimumResizedNoteDimension = 16;
 const noteTextStyleFields = new Set(['fontSize', 'textAlign', 'fontWeight', 'fontStyle', 'textColor']);
+const connectorStyleFields = new Set(['text', 'lineRoute', 'linePattern', 'lineStartArrow', 'lineEndArrow', 'stroke', 'strokeWidth']);
 const createFields = ['id', 'type', 'x', 'y', 'w', 'h', 'text'];
 const updateFields = ['id', 'kind', 'objectId', 'expectedCreatedRevision', 'expected', 'patch'];
 const richFields = ['id', 'kind', 'objectId', 'expectedCreatedRevision', 'observedRevision', 'expectedText', 'text', 'textFormat'];
@@ -74,6 +75,17 @@ export function isVisitorConnectorAnchor(object) {
     && !object.url && !object.attachmentId);
 }
 
+export function isVisitorStyledConnector(object) {
+  return Boolean(object?.type === 'connector' && object.fromId && object.toId && object.fromId !== object.toId
+    && !object.groupId && !object.frameParentId && !object.locked && !object.cardDependency
+    && !object.prototypeTargetId && !object.prototypeBranch && !object.prototypeControl
+    && !object.linkUrl && !object.url && !object.attachmentId);
+}
+
+export function isVisitorConnectorStyleField(field) {
+  return connectorStyleFields.has(field);
+}
+
 function connectorAnchor(value) {
   const anchor = requireRecord(value);
   if (!exactFields(anchor, ['objectId', 'createdRevision']) || !Number.isSafeInteger(anchor.createdRevision)) {
@@ -97,8 +109,43 @@ function basicShape(input) {
   return { id, type, x, y, w, h, stroke, fill, ...(hasShape && { shape }) };
 }
 
-export function visitorNoteOperation(input, supportsFreeText = false, supportsBasicShapes = false, supportsShapeColors = false, supportsConnectors = false) {
+function connectorStyleValue(id, objectId, field, input, patch) {
+  if (input === null) return null;
+  if (field === 'text') noteText(input);
+  if (patch && field === 'stroke' && (typeof input !== 'string' || !noteColorHex.test(input))) {
+    throw invalid('Indiquez une couleur hexadécimale sur six chiffres.');
+  }
+  return operationInput({ id, kind: 'update', objectId, patch: { [field]: input } }).patch[field];
+}
+
+function connectorStyleOperation(operation, supported) {
+  const { connectorField: field, kind, objectType } = operation;
+  if (!supported || objectType !== 'connector' || !isVisitorConnectorStyleField(field)) {
+    throw invalid('Propriété de connecteur invalide.');
+  }
+  const id = operationId(operation.id);
+  if ((kind === 'undo' || kind === 'redo') && exactFields(operation, ['id', 'kind', 'objectType', 'connectorField', 'targetOperationId'])) {
+    return { id, kind, objectType, connectorField: field, targetOperationId: operationId(operation.targetOperationId) };
+  }
+  if (kind !== 'update' || !exactFields(operation, [...updateFields, 'objectType', 'connectorField', 'from', 'to'])
+    || !Number.isSafeInteger(operation.expectedCreatedRevision)) throw invalid('Modification de connecteur invalide.');
+  const from = connectorAnchor(operation.from);
+  const to = connectorAnchor(operation.to);
+  const objectId = identifier(operation.objectId);
+  const expected = requireRecord(operation.expected);
+  const patch = requireRecord(operation.patch);
+  if (from.objectId === to.objectId || !exactFields(expected, [field]) || !exactFields(patch, [field])) {
+    throw invalid('Indiquez deux extrémités distinctes et un seul champ du connecteur.');
+  }
+  return { id, kind, objectType, objectId, expectedCreatedRevision: operation.expectedCreatedRevision,
+    from, to, connectorField: field, expected: { [field]: connectorStyleValue(id, objectId, field, expected[field], false) },
+    patch: { [field]: connectorStyleValue(id, objectId, field, patch[field], true) } };
+}
+
+export function visitorNoteOperation(input, supportsFreeText = false, supportsBasicShapes = false, supportsShapeColors = false,
+  supportsConnectors = false, supportsConnectorStyles = false) {
   const operation = requireRecord(input);
+  if (Object.hasOwn(operation, 'connectorField')) return connectorStyleOperation(operation, supportsConnectors && supportsConnectorStyles);
   if (operation.kind === 'connect') {
     if (!supportsConnectors || !exactFields(operation, ['id', 'kind', 'connectorId', 'from', 'to'])) {
       throw invalid('Création de connecteur invalide.');

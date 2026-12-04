@@ -7,7 +7,8 @@ import { atomicLifecycleMessageLimit, boardObjectInput, detachVideoAttachment, h
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLineStyleTarget } from './validation.mjs';
 import { createVisitorLinks, visitorSchema } from './visitor-links.mjs';
 import { createVisitorComments } from './visitor-comments.mjs';
-import { isVisitorBasicShape, isVisitorBasicShapeType, isVisitorConnectorAnchor, isVisitorNoteTextStyleField, isVisitorShapeColorField, visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField } from './visitor-note-operations.mjs';
+import { isVisitorBasicShape, isVisitorBasicShapeType, isVisitorConnectorAnchor, isVisitorConnectorStyleField, isVisitorNoteTextStyleField,
+  isVisitorShapeColorField, isVisitorStyledConnector, visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField } from './visitor-note-operations.mjs';
 import { createOrganizationVisitorPolicy, organizationVisitorPolicySchema } from './organization-visitor-policy.mjs';
 import { editableRichTextLabelTypes as richTextLabelTypes, hasRichTextLinks, normalizeEditableLabelFormat, projectEditableLabelFormat,
   restoreEditableLabelLinks } from './board-rich-text.mjs';
@@ -956,7 +957,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const noteStyle = object.type === 'sticky' && (visitorStyleField === 'color' || visitorStyleField === 'fill'
             || isVisitorNoteTextStyleField(visitorStyleField));
           const shapeStyle = isVisitorShapeColorField(visitorStyleField) && isVisitorBasicShape(object);
-          if ((!noteStyle && !shapeStyle) || Object.keys(operation.patch).length !== 1 || !Object.hasOwn(operation.patch, visitorStyleField)) {
+          const connectorStyle = isVisitorConnectorStyleField(visitorStyleField) && isVisitorStyledConnector(object);
+          if ((!noteStyle && !shapeStyle && !connectorStyle) || Object.keys(operation.patch).length !== 1
+            || !Object.hasOwn(operation.patch, visitorStyleField)) {
             throw new TypeError('Invalid internal visitor style edit');
           }
         }
@@ -1147,8 +1150,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     readVisitorConnectorAnchor(boardId, anchors.to);
   }
 
-  function requireVisitorReceiptTarget(boardId, objectId, generation, kind, objectType, connectorAnchors = null) {
+  function readVisitorConnectorForStyle(boardId, objectId, generation, anchors) {
+    const object = readVisitorNoteTarget(boardId, objectId, generation, 'connector');
+    facilitatorLocks.requireMutable(boardId, objectId);
+    if (!isVisitorStyledConnector(object)) {
+      throw new RequestError(409, 'visitor_connector_unavailable', 'Ce connecteur ne peut plus être modifié.');
+    }
+    requireVisitorConnectorAnchors(boardId, anchors, object);
+    return object;
+  }
+
+  function requireVisitorReceiptTarget(boardId, objectId, generation, kind, objectType, connectorAnchors = null, connectorField = null) {
     if (kind === 'delete') return requireVisitorTombstone(boardId, objectId, generation);
+    if (connectorField) return readVisitorConnectorForStyle(boardId, objectId, generation, connectorAnchors);
     const object = readVisitorNoteTarget(boardId, objectId, generation, objectType);
     facilitatorLocks.requireMutable(boardId, objectId);
     if (object.locked) throw new RequestError(409, 'object_locked', 'Cette note est verrouillée.');
@@ -1208,7 +1222,18 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (statement.objectById.get(boardId, request.object.id)) throw objectReplaced();
       return commitVisitorScene(session, { id: request.id, kind: 'create', object: request.object }, session.revision + 1);
     }
-    const { id, objectId, expectedCreatedRevision, expected, patch, shapeColor } = request;
+    const { id, objectId, expectedCreatedRevision, expected, patch, shapeColor, connectorField } = request;
+    if (connectorField) {
+      const anchors = { from: request.from, to: request.to };
+      const connector = readVisitorConnectorForStyle(boardId, objectId, expectedCreatedRevision, anchors);
+      const before = connector[connectorField] ?? null;
+      if (before !== expected[connectorField]) {
+        throw new RequestError(409, 'visitor_note_changed', 'Ce réglage a changé depuis votre dernière lecture.');
+      }
+      const written = commitVisitorScene(session, { id, kind: 'update', objectId, patch },
+        expectedCreatedRevision, { [connectorField]: before }, connectorField);
+      return { ...written, connectorAnchors: anchors };
+    }
     const object = readVisitorNoteTarget(boardId, objectId, expectedCreatedRevision, request.objectType ?? 'sticky');
     if (request.kind === 'rich-text') {
       const canonical = boardRichText.read(boardId, objectId, expectedCreatedRevision);
@@ -1239,7 +1264,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function mutateVisitorNoteHistory(session, request, step) {
-    const { id, kind, shapeColor } = request;
+    const { id, kind, shapeColor, connectorField } = request;
     const { objectId, generation, operation: source, before } = step;
     const conflict = () => new RequestError(409, 'visitor_history_conflict', 'La note a changé depuis cette contribution.');
     if (source.kind === 'create' && kind === 'redo') {
@@ -1250,6 +1275,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (request.objectType === 'connector') requireVisitorConnectorAnchors(session.id, connectorAnchors, source.object);
       const restored = commitVisitorScene(session, { id, kind: 'create', object: source.object }, session.revision + 1);
       return connectorAnchors ? { ...restored, connectorAnchors } : restored;
+    }
+    if (connectorField) {
+      const connectorAnchors = source.visitorConnectorAnchors;
+      const connector = readVisitorConnectorForStyle(session.id, objectId, generation, connectorAnchors);
+      const expected = kind === 'undo' ? source.patch[connectorField] : before[connectorField];
+      if ((connector[connectorField] ?? null) !== expected) throw conflict();
+      const patch = kind === 'undo' ? before : source.patch;
+      const written = commitVisitorScene(session, { id, kind: 'update', objectId, patch }, generation, null, connectorField);
+      return { ...written, connectorAnchors };
     }
     const current = readVisitorNoteTarget(session.id, objectId, generation, request.objectType ?? 'sticky');
     if (source.kind === 'create') {

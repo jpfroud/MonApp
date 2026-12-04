@@ -222,12 +222,12 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       resetProjection(client, true);
       return null;
     }
-    const { objects, history, freeTextHistory, basicShapesHistory, shapeColorsHistory, connectorsHistory } = result.projection;
+    const { objects, history, freeTextHistory, basicShapesHistory, shapeColorsHistory, connectorsHistory, connectorStylesHistory } = result.projection;
     const ack = projectionToken();
     const message = JSON.stringify({ type: 'projection-delta', fromRevision: basis.revision, revision: result.basis.revision,
       version: result.basis.version, objects, history, ...(caps.freeText && { freeTextHistory }),
       ...(caps.basicShapes && { basicShapesHistory }), ...(caps.basicShapes && caps.shapeColors && { shapeColorsHistory }),
-      ...(caps.connectors && { connectorsHistory }), ack });
+      ...(caps.connectors && { connectorsHistory }), ...(caps.connectors && caps.connectorStyles && { connectorStylesHistory }), ack });
     if (!fits(client.socket, message)) {
       resetProjection(client, true);
       return null;
