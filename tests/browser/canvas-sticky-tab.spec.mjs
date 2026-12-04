@@ -65,6 +65,35 @@ async function expectNotes(page, fixture, texts) {
   return objects;
 }
 
+async function holdFirstStickyCreationReceipt(page, board) {
+  const outgoingCreations = [];
+  const replies = [];
+  let release;
+  await page.routeWebSocket(url => url.pathname === board.path + '/live', route => {
+    const server = route.connectToServer();
+    let holding = true;
+    release = () => {
+      holding = false;
+      for (const reply of replies.splice(0)) route.send(reply);
+    };
+    route.onMessage(wire => {
+      const { op, operations } = JSON.parse(String(wire));
+      outgoingCreations.push(...(operations ?? [op]).filter(item => item?.kind === 'create' && item.object.type === 'sticky'));
+      server.send(wire);
+    });
+    server.onMessage(wire => {
+      const frame = JSON.parse(String(wire));
+      const first = outgoingCreations[0];
+      const confirmsCreation = first && (frame.type === 'ack' && frame.opId === first.id
+        || frame.type === 'op' && frame.op?.id === first.id
+        || frame.type === 'ops' && frame.operations.some(({ op }) => op.id === first.id));
+      if (holding && confirmsCreation) replies.push(wire);
+      else route.send(wire);
+    });
+  });
+  return { outgoingCreations, received: () => replies.length > 0, release: () => release() };
+}
+
 test('Tab and the accessible next-note action write three individually edited sticky notes', async ({ page }) => {
   const board = await fixture(page);
   const canvas = await openBoard(page, board.boardId);
@@ -167,25 +196,7 @@ test('a pending sticky save cannot add a note when a member locks its source bef
 
 test('Tab waits for the very first sticky creation receipt and opens only one blank neighbor', async ({ page }) => {
   const board = await fixture(page, { empty: true });
-  const outgoingCreations = [];
-  let releaseCreation;
-  await page.routeWebSocket(url => url.pathname === board.path + '/live', route => {
-    const server = route.connectToServer();
-    route.onMessage(wire => {
-      const { op, operations } = JSON.parse(String(wire));
-      outgoingCreations.push(...(operations ?? [op]).filter(item => item?.kind === 'create' && item.object.type === 'sticky'));
-      server.send(wire);
-    });
-    server.onMessage(wire => {
-      const frame = JSON.parse(String(wire));
-      const first = outgoingCreations[0];
-      const confirmsCreation = first && (frame.type === 'ack' && frame.opId === first.id
-        || frame.type === 'op' && frame.op?.id === first.id
-        || frame.type === 'ops' && frame.operations.some(({ op }) => op.id === first.id));
-      if (!releaseCreation && confirmsCreation) releaseCreation = () => route.send(wire);
-      else route.send(wire);
-    });
-  });
+  const { outgoingCreations, received, release } = await holdFirstStickyCreationReceipt(page, board);
   const canvas = await openBoard(page, board.boardId);
   await canvas.dblclick({ position: { x: 290, y: 210 } });
   const field = editor(page);
@@ -193,7 +204,7 @@ test('Tab waits for the very first sticky creation receipt and opens only one bl
   await expect(field).toHaveValue('');
   const text = 'Note tapée avant le premier reçu';
   await field.fill(text);
-  await expect.poll(() => Boolean(releaseCreation)).toBe(true);
+  await expect.poll(received).toBe(true);
   expect(outgoingCreations).toHaveLength(1);
   const firstCreation = outgoingCreations[0].object;
   const before = await snapshot(page, board);
@@ -209,9 +220,49 @@ test('Tab waits for the very first sticky creation receipt and opens only one bl
   expect(await snapshot(page, board)).toEqual(before);
   expect(outgoingCreations).toHaveLength(1);
 
-  releaseCreation();
+  release();
   const [first, next] = await expectNotes(page, { ...board, note: firstCreation }, [text, '']);
   expect(outgoingCreations.map(({ object }) => object.id)).toEqual([first.id, next.id]);
   await expect(field).toBeFocused();
   await expect(field).toHaveValue('');
+});
+
+test('retrying after a late neighbor receipt reopens the existing sticky note without another create', async ({ page }) => {
+  const board = await fixture(page);
+  const { outgoingCreations, received, release } = await holdFirstStickyCreationReceipt(page, board);
+  const creationIds = () => [...new Set(outgoingCreations.map(({ object }) => object.id))];
+  const canvas = await openBoard(page, board.boardId);
+  const sourceText = 'Source confirmée avant le reçu tardif';
+  const field = await writeNote(page, canvas, board.note);
+  await field.fill(sourceText);
+  await field.press('Tab');
+  await expect.poll(received).toBe(true);
+  const [source, neighbor] = await expectNotes(page, board, [sourceText, '']);
+  const confirmed = await snapshot(page, board);
+  expect(creationIds()).toEqual([neighbor.id]);
+  await expect(field).toHaveValue(sourceText);
+
+  // The host committed both notes. Only the editor's receipt for the neighbor is held.
+  await expect(field).toHaveCount(0, { timeout: 12_000 });
+  await expect(canvas).toBeFocused();
+  expect(await snapshot(page, board)).toEqual(confirmed);
+  release();
+
+  await writeNote(page, canvas, source);
+  await field.press('Control+End');
+  const caret = await field.evaluate(input => [input.selectionStart, input.selectionEnd]);
+  expect(caret).toEqual([sourceText.length, sourceText.length]);
+  await button(page, 'Enregistrer et ajouter le suivant').click();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('');
+  expect(await snapshot(page, board)).toEqual(confirmed);
+  expect(creationIds()).toEqual([neighbor.id]);
+
+  const neighborText = 'Saisie dans le voisin déjà confirmé';
+  await field.fill(neighborText);
+  await field.press('Control+Enter');
+  await expect(field).toHaveCount(0);
+  const [savedSource, savedNeighbor] = await expectNotes(page, board, [sourceText, neighborText]);
+  expect([savedSource.id, savedNeighbor.id]).toEqual([source.id, neighbor.id]);
+  expect(creationIds()).toEqual([neighbor.id]);
 });
