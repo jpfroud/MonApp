@@ -135,6 +135,9 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const scopedContribution = Boolean(snapshot?.contribution?.history || snapshot?.contribution?.noteColor || snapshot?.contribution?.noteResize);
   const hasBoard = snapshot !== null;
   const hasReadable = useMemo(() => Boolean(snapshot?.objects.some(isReadable)), [snapshot]);
+  const textFormats = snapshot?.textFormats;
+  const richTextFormats = useMemo(() => textFormats?.length
+    ? new Map(textFormats.map(({ objectId, format }) => [objectId, format])) : undefined, [textFormats]);
   const openedObject = snapshot && readTarget && snapshot.board.id === readTarget.boardId && snapshot.linkId === readTarget.linkId
     ? findReadable(snapshot.objects, readTarget.id) : undefined;
 
@@ -395,6 +398,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
         <button type="button" className="button button-secondary" disabled={busy} onClick={() => void leave()}>Fermer la visite</button></header>
       <main aria-label={`Tableau ${snapshot.board.name}`} onKeyDown={onHistoryShortcut}>
         <Canvas objects={contributionLink ? notes.objects : snapshot.objects} background={snapshot.board.background}
+          richTextFormats={richTextFormats}
           selectedIds={selectedIds} peers={[]} canEdit={notes.writable} tool={tool}
           selectionToolbar={selectionToolbar} selectionToolbarBottomBoundary={navigationBar}
           notePermissions={contributionLink ? { canMove: notes.canMove, canEditText: notes.canEditText, generation: notes.generation,

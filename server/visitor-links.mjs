@@ -16,6 +16,9 @@ const durations = new Set([1, 24, 168]);
 const oneHour = 60 * 60 * 1000;
 const maximumSessionCount = 50;
 const snapshotByteLimit = 16 * 1024 * 1024;
+const snapshotProjectionVersion = 2;
+const textFormatsFieldBytes = Buffer.byteLength(',"textFormats":[]');
+const snapshotTooLarge = () => new RequestError(413, 'visitor_board_too_large', 'Ce tableau est trop volumineux pour la consultation par lien.');
 const notAvailable = () => new RequestError(404, 'visitor_link_unavailable', 'Ce lien visiteur est indisponible.');
 const accessUnavailable = () => new RequestError(401, 'visitor_access_unavailable', 'L’accès visiteur a expiré ou a été fermé.');
 export const visitorPassphraseRequired = () => new RequestError(401, 'visitor_passphrase_required', 'Saisissez la phrase secrète de ce lien.');
@@ -190,7 +193,7 @@ function portableObject(payload) {
 }
 
 export function createVisitorLinks(db, { transaction, requireOwner, accountActive, privateRound, readBackground, readStartView,
-  iterateObjects, mutateNote, mutateNoteHistory, requireReceiptTarget, organizationPolicy, requireCurrentSession,
+  iterateObjects, projectTextFormat, mutateNote, mutateNoteHistory, requireReceiptTarget, organizationPolicy, requireCurrentSession,
   contributionEnabled = false, now = Date.now }) {
   const activeBoard = `FROM board_visitor_links l JOIN boards b ON b.id = l.board_id AND b.owner_id = l.owner_id AND b.archived = 0
     LEFT JOIN organization_boards o ON o.board_id = b.id
@@ -365,29 +368,39 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         const startView = readStartView(id);
         const contribution = session.contribution ? { writable: !privateRound(id), noteColor: true, noteResize: true,
           history: noteHistory.state(id, readAuthor.get(sessionHash)?.author_id ?? null) } : null;
-        const version = hash('snapshot', JSON.stringify([linkId, id, name, revision, background, startView,
+        const version = hash('snapshot', JSON.stringify([snapshotProjectionVersion, linkId, id, name, revision, background, startView,
           ...(contribution ? [contributionScope(sessionHash), contribution] : [])]));
         const expiresAt = isoDate(expiry);
         const visit = { linkId, version, expiresAt, ...contributionRole(session) };
         if (version === cachedVersion) return { unchanged: true, ...visit };
 
         let bytes = 0;
+        function countBytes(value) {
+          bytes += value;
+          if (bytes > snapshotByteLimit) throw snapshotTooLarge();
+        }
         const objects = [];
         const notes = [];
+        const textFormats = [];
         for (const row of iterateObjects(id, Boolean(session.contribution))) {
-          const { payload } = row;
-          bytes += Buffer.byteLength(payload);
-          if (bytes > snapshotByteLimit) throw new RequestError(413, 'visitor_board_too_large', 'Ce tableau est trop volumineux pour la consultation par lien.');
+          const { payload, text_format: storedFormat } = row;
+          countBytes(Buffer.byteLength(payload));
           const object = portableObject(payload);
           objects.push(object);
           if (session.contribution && object.type === 'sticky' && !object.groupId && !object.locked && !row.facilitator_locked && !row.linked) {
-            const note = { id: object.id, createdRevision: row.created_revision, textEditable: !row.rich };
-            bytes += Buffer.byteLength(JSON.stringify(note)) + 1;
-            if (bytes > snapshotByteLimit) throw new RequestError(413, 'visitor_board_too_large', 'Ce tableau est trop volumineux pour la consultation par lien.');
+            const note = { id: object.id, createdRevision: row.created_revision, textEditable: storedFormat == null };
+            countBytes(Buffer.byteLength(JSON.stringify(note)) + 1);
             notes.push(note);
+          }
+          const format = storedFormat == null ? null : projectTextFormat(object, storedFormat);
+          if (format) {
+            const entry = { objectId: object.id, format };
+            countBytes(Buffer.byteLength(JSON.stringify(entry)) + (textFormats.length ? 1 : textFormatsFieldBytes));
+            textFormats.push(entry);
           }
         }
         return { ...visit, board: { id, name, background }, startView, revision, objects,
+          ...(textFormats.length > 0 && { textFormats }),
           ...(contribution && { contribution: { ...contribution, notes } }) };
       }, 'DEFERRED');
     },

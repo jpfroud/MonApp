@@ -132,7 +132,7 @@ test('pinned link clients keep two links, lists and the object link independent 
     const cookie = visitorCookie(guest.token, guest.maxAgeSeconds);
     const projection = publicStore.visitorLinks.snapshot(visitorSessionHash({ headers: { cookie } }), null, guest.linkId);
     assert.equal(projection.objects[0].text, object.text);
-    assert.equal(Object.hasOwn(projection, 'textFormats'), false);
+    assert.deepEqual(projection.textFormats, [{ objectId: object.id, format: listView }]);
     for (const url of [one, two, objectLink]) assert.equal(JSON.stringify(projection).includes(url), false);
   } finally { publicStore.close(); }
 

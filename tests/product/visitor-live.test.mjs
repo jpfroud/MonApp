@@ -125,6 +125,146 @@ const pin = (linkId, scope) => ({ 'X-MonApp-Visit': linkId, ...(scope && { 'X-Mo
 const note = (id, fields = {}) => ({ id, type: 'sticky', text: 'Note', x: 0, y: 0, w: 188, h: 160, ...fields });
 const notice = type => message => message.type === type;
 
+test('visitor and reader share the same link-free rich text projection across revisions', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  const owner = await f.account('Lou');
+  const accountPin = { 'X-MonApp-Account': owner.id };
+  const sticky = note('styled-sticky', { text: 'Note lisible\nLigne suivante', linkUrl: destination });
+  const label = note('styled-text', { type: 'text', text: 'Texte lisible' });
+  const linkOnly = note('destination-only');
+  const replaced = note('replaced-note', { text: 'Texte inchangé' });
+  const secondLine = sticky.text.indexOf('\n') + 1;
+  const rich = (object, fields) => ({ objectId: object.id, format: { version: 1, label: { basis: object.text, ...fields } } });
+  const list = [{ start: 0, kind: 'bullet', depth: 1 }, { start: secondLine, kind: 'bullet', depth: 2 }];
+  const defaults = { family: 'serif' };
+  const bold = { start: 0, end: 4, bold: true };
+  const stickyStored = rich(sticky, { defaults, runs: [{ ...bold, link: destination }], list });
+  const stickyVisible = rich(sticky, { defaults, runs: [bold], list });
+  const labelVisible = rich(label, { runs: [{ start: 0, end: 5, family: 'mono', italic: true }] });
+  const onlyLink = rich(linkOnly, { runs: [{ start: 0, end: 4, link: destination }] });
+  const created = await f.call('/api/boards/import', { cookie: owner.cookie, method: 'POST', extraHeaders: accountPin,
+    body: { format: 'canevif-board', version: 2, name: 'Typographie partagée',
+      scene: { objects: [sticky, label, linkOnly, replaced], textFormats: [stickyStored, labelVisible, onlyLink] } } });
+  assert.equal(created.status, 201);
+  const { id } = created.data.board;
+  const database = new DatabaseSync(f.dbPath);
+  try {
+    const row = database.prepare('SELECT created_revision FROM board_objects WHERE board_id = ? AND id = ?').get(id, replaced.id);
+    // A previous incarnation left the same note text, which alone cannot identify its formatting.
+    database.prepare('INSERT INTO board_rich_text (board_id, object_id, created_revision, format) VALUES (?, ?, ?, ?)')
+      .run(id, replaced.id, row.created_revision - 10, JSON.stringify(rich(replaced, { defaults }).format));
+  } finally { database.close(); }
+  const ownerPath = `/api/boards/${id}`;
+  const linkPath = ownerPath + '/visitor-link';
+  async function admit(role) {
+    const issued = await f.call(linkPath, { cookie: owner.cookie, method: 'POST', body: { durationHours: 1, role } });
+    assert.equal(issued.status, 201);
+    const { link, token } = issued.data;
+    const redeemed = await f.call('/api/visitors/redeem', { method: 'POST', body: { token } });
+    assert.equal(redeemed.status, 200);
+    return { link, cookie: redeemed.cookie };
+  }
+  async function read({ link, cookie }, version, expectedStatus = 200) {
+    const result = await f.call(snapshots + (version ? '?version=' + encodeURIComponent(version) : ''), { cookie, extraHeaders: pin(link.id) });
+    assert.equal(result.status, expectedStatus);
+    assert.equal(JSON.stringify(result.data).includes(destination), false);
+    return result.data;
+  }
+  function assertProjection(snapshot, format) {
+    assert.deepEqual(snapshot.textFormats, [format, labelVisible]);
+    assert.equal(snapshot.objects.find(object => object.id === sticky.id).linkUrl, undefined);
+  }
+  const reader = await admit('read');
+  const snapshot = await read(reader);
+  assertProjection(snapshot, stickyVisible);
+  assert.equal(snapshot.contribution, undefined);
+  const unchanged = await read(reader, snapshot.version);
+  assert.equal(unchanged.unchanged, true);
+  assert.equal(unchanged.textFormats, undefined);
+  const revoked = await f.call(linkPath + '/' + reader.link.id, { cookie: owner.cookie, method: 'DELETE' });
+  assert.equal(revoked.status, 200);
+  await read(reader, snapshot.version, 401);
+
+  const contributor = await admit('contribute');
+  const active = f.visitor(contributor.cookie);
+  await active.opened;
+  active.socket.send(JSON.stringify({ type: 'join', linkId: contributor.link.id }));
+  const ready = await active.next(notice('ready'));
+  const editable = await read(contributor);
+  assertProjection(editable, stickyVisible);
+  assert.equal(editable.contribution.notes.find(object => object.id === sticky.id).textEditable, false);
+  const hiddenFormat = editable.contribution.notes.find(object => object.id === linkOnly.id);
+  assert.equal(hiddenFormat.textEditable, false);
+  assert.equal(editable.contribution.notes.find(object => object.id === replaced.id).textEditable, true);
+  const write = await f.call('/api/visitors/notes', { cookie: contributor.cookie, method: 'POST', extraHeaders: pin(contributor.link.id, ready.scope),
+    body: { id: randomUUID(), kind: 'update', objectId: linkOnly.id, expectedCreatedRevision: hiddenFormat.createdRevision,
+      expected: { text: linkOnly.text }, patch: { text: 'Texte de remplacement' } } });
+  assert.equal(write.status, 409);
+  assert.equal(write.data.code, 'rich_text_edit_required');
+
+  const member = connectBoard(f.app.url, id, owner.cookie,
+    [['account', owner.id], ['richText', '1'], ['richTextLists', '1'], ['richTextLinks', '1']], headers);
+  f.sockets.add(member.socket);
+  await member.open;
+  const ownerSnapshot = await member.next(notice('snapshot'));
+  assert.deepEqual(ownerSnapshot.textFormats.find(entry => entry.objectId === sticky.id), stickyStored);
+  const italic = { ...bold, italic: true };
+  const revised = rich(sticky, { defaults, runs: [{ ...italic, link: destination }], list });
+  const op = { id: randomUUID(), kind: 'update', objectId: sticky.id, observedRevision: ownerSnapshot.revision,
+    expectedText: sticky.text, expectedTextFormat: stickyStored.format, patch: {}, textFormat: revised.format };
+  member.send({ type: 'op-rich-text', draftScope: ownerSnapshot.draftScope, op });
+  const persisted = await member.next(message => message.op?.id === op.id || message.opId === op.id);
+  assert.equal(persisted.type, 'op', persisted.code);
+  await active.next(message => message.type === 'board-changed' && message.revision === persisted.revision);
+  const refreshed = await read(contributor, editable.version);
+  assert.notEqual(refreshed.version, editable.version);
+  assert.equal(refreshed.objects.find(object => object.id === sticky.id).text, sticky.text);
+  assertProjection(refreshed, rich(sticky, { defaults, runs: [italic], list }));
+});
+
+test('visitor snapshot includes projected text formats in its byte limit', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  const owner = await f.account('Lou');
+  const created = await f.call('/api/boards', { cookie: owner.cookie, method: 'POST', body: { name: 'Recette du volume des formats' } });
+  assert.equal(created.status, 201);
+  const { id } = created.data.board;
+  const objectCount = 360;
+  const text = '界'.repeat(8_000);
+  const format = { version: 1, label: { basis: text, defaults: { family: 'serif' } } };
+  const encoded = JSON.stringify(format);
+  const database = new DatabaseSync(f.dbPath);
+  let objectBytes = 0;
+  let textFormatBytes = 0;
+  try {
+    database.exec('PRAGMA foreign_keys = ON; BEGIN IMMEDIATE;');
+    const insertObject = database.prepare('INSERT INTO board_objects (board_id, id, created_revision, payload) VALUES (?, ?, ?, ?)');
+    const insertFormat = database.prepare('INSERT INTO board_rich_text (board_id, object_id, created_revision, format) VALUES (?, ?, ?, ?)');
+    for (let index = 0; index < objectCount; index++) {
+      const object = note('note-' + index, { text });
+      const payload = JSON.stringify(object);
+      const generation = index - objectCount;
+      insertObject.run(id, object.id, generation, payload);
+      insertFormat.run(id, object.id, generation, encoded);
+      objectBytes += Buffer.byteLength(payload);
+      textFormatBytes += Buffer.byteLength(JSON.stringify({ objectId: object.id, format }));
+    }
+    database.exec('COMMIT;');
+  } finally { database.close(); }
+  assert.ok(objectBytes < 16 * 1024 * 1024);
+  assert.ok(objectBytes + textFormatBytes > 16 * 1024 * 1024);
+
+  const issued = await f.call(`/api/boards/${id}/visitor-link`, {
+    cookie: owner.cookie, method: 'POST', body: { durationHours: 1, role: 'read' },
+  });
+  assert.equal(issued.status, 201);
+  const { token, link } = issued.data;
+  const redeemed = await f.call('/api/visitors/redeem', { method: 'POST', body: { token } });
+  assert.equal(redeemed.status, 200);
+  const result = await f.call(snapshots, { cookie: redeemed.cookie, extraHeaders: pin(link.id) });
+  assert.equal(result.status, 413);
+  assert.equal(result.data.code, 'visitor_board_too_large');
+});
+
 test('visitor channel follows both ledgers with opaque scope, guarded note metadata and revocation', { timeout: 15_000 }, async t => {
   const f = await fixture(t);
   const owner = await f.account('Lou');

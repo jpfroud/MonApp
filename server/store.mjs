@@ -502,14 +502,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       LEFT JOIN organization_board_grants g ON g.board_id = m.board_id AND g.user_id = m.user_id
       WHERE m.board_id = ? ORDER BY m.role <> 'owner', u.name, u.id`,
     boardObjects: 'SELECT payload FROM board_objects WHERE board_id = ? AND deleted = 0 ORDER BY created_revision, id',
-    visitorContributionObjects: `SELECT object.payload, object.created_revision,
-      EXISTS (SELECT 1 FROM board_facilitator_locks lock
-        WHERE lock.board_id = object.board_id AND lock.object_id = object.id) AS facilitator_locked,
-      EXISTS (SELECT 1 FROM board_synced_copies copy
-        WHERE copy.board_id = object.board_id AND copy.id = object.id AND copy.revision = object.created_revision) AS linked,
-      EXISTS (SELECT 1 FROM board_rich_text format WHERE format.board_id = object.board_id AND format.object_id = object.id
-        AND format.created_revision = object.created_revision AND format.format IS NOT NULL) AS rich
-      FROM board_objects object WHERE object.board_id = ? AND object.deleted = 0 ORDER BY object.created_revision, object.id`,
+    visitorObjects: `SELECT object.payload, object.created_revision, rich.format AS text_format,
+      CASE WHEN :contribution = 1 THEN EXISTS (SELECT 1 FROM board_facilitator_locks lock
+        WHERE lock.board_id = object.board_id AND lock.object_id = object.id) ELSE 0 END AS facilitator_locked,
+      CASE WHEN :contribution = 1 THEN EXISTS (SELECT 1 FROM board_synced_copies copy
+        WHERE copy.board_id = object.board_id AND copy.id = object.id AND copy.revision = object.created_revision) ELSE 0 END AS linked
+      FROM board_objects object LEFT JOIN board_rich_text rich
+        ON rich.board_id = object.board_id AND rich.object_id = object.id AND rich.created_revision = object.created_revision
+      WHERE object.board_id = :boardId AND object.deleted = 0 ORDER BY object.created_revision, object.id`,
     objectById: 'SELECT payload, deleted, created_revision FROM board_objects WHERE board_id = ? AND id = ?',
     authorName: 'SELECT name FROM users WHERE id = ?',
     insertObject: 'INSERT INTO board_objects (board_id, id, payload, created_revision) VALUES (?, ?, ?, ?)',
@@ -1971,15 +1971,17 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
   }
 
+  function projectBoardTextFormat({ type, text }, format, capabilities) {
+    if (!richTextLabelTypes.includes(type) || format?.label?.basis !== (text ?? '').replace(/\r\n?/gu, '\n')) return null;
+    return projectEditableLabelFormat(format, capabilities);
+  }
+
   function boardTextFormatsForSnapshot(boardId, objects, capabilities) {
     const formats = boardRichText.active(boardId);
     const visibleFormats = [];
-    for (const { id, type, text } of objects) {
-      const format = formats.get(id);
-      if (richTextLabelTypes.includes(type) && format?.label?.basis === (text ?? '').replace(/\r\n?/gu, '\n')) {
-        const projection = projectEditableLabelFormat(format, capabilities);
-        if (projection) visibleFormats.push({ objectId: id, format: projection });
-      }
+    for (const object of objects) {
+      const projection = projectBoardTextFormat(object, formats.get(object.id), capabilities);
+      if (projection) visibleFormats.push({ objectId: object.id, format: projection });
     }
     return visibleFormats;
   }
@@ -2099,7 +2101,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     accountActive, privateRound: privateWorkshop.isActive,
     mutateNote: mutateVisitorNote, mutateNoteHistory: mutateVisitorNoteHistory, requireReceiptTarget: requireVisitorReceiptTarget,
     readBackground: boardAppearance.read, readStartView: startViews.read,
-    iterateObjects: (boardId, contribution) => (contribution ? statement.visitorContributionObjects : statement.boardObjects).iterate(boardId),
+    iterateObjects: (boardId, contribution) => statement.visitorObjects.iterate({ boardId, contribution: Number(contribution) }),
+    projectTextFormat: (object, format) => projectBoardTextFormat(object, JSON.parse(format), { lists: true, links: false }),
   });
   const scimDirectory = createScimDirectory(db, {
     transaction, eraseBoardLocalDataKeys: userId => statement.deleteBoardLocalDataKeys.run(userId),

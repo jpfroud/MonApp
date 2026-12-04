@@ -637,3 +637,209 @@ test('a guest edits a live board over HTTPS without an account and immediately l
     await database.close();
   }
 });
+
+async function observeRichLabel(page) {
+  await page.addInitScript(() => {
+    window.canevifVisitorRichLabel = [];
+    const context = CanvasRenderingContext2D.prototype;
+    const { clearRect, fillText } = context;
+    context.clearRect = function (...args) {
+      if (this.canvas.dataset?.testid === 'board-canvas') window.canevifVisitorRichLabel = [];
+      return Reflect.apply(clearRect, this, args);
+    };
+    context.fillText = function (text, ...args) {
+      if (this.canvas.dataset?.testid === 'board-canvas') window.canevifVisitorRichLabel.push({ text, font: this.font });
+      return Reflect.apply(fillText, this, [text, ...args]);
+    };
+  });
+  return family => page.evaluate(font => {
+    const draws = window.canevifVisitorRichLabel;
+    const textWithFont = family => draws.filter(draw => draw.font.includes(family)).map(draw => draw.text).join('');
+    return {
+      label: draws.some(draw => draw.text === 'Agenda'),
+      styled: textWithFont(font).includes('Agenda'),
+      freeTextStyled: textWithFont('Canevif Noto Sans Mono').includes('Légende'),
+      markers: draws.filter(draw => draw.text === '•').length,
+    };
+  }, family);
+}
+
+async function changeLabelFormatThroughMember(page, boardId, account, target, format) {
+  return page.evaluate(async ({ boardId, account, target, format }) => {
+    const url = new URL(`/api/boards/${boardId}/live`, location.href);
+    url.protocol = 'wss:';
+    url.search = new URLSearchParams({ account, richText: '1', richTextLists: '1', richTextLinks: '1' });
+    const socket = new WebSocket(url);
+    const id = crypto.randomUUID();
+    try {
+      return await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Member format change timed out')), 5000);
+        const finish = (error, revision) => {
+          clearTimeout(timer);
+          if (error) reject(error);
+          else resolve(revision);
+        };
+        socket.addEventListener('error', () => finish(new Error('Member format connection interrupted')), { once: true });
+        socket.addEventListener('message', ({ data }) => {
+          const entry = JSON.parse(data);
+          if (entry.type === 'snapshot') {
+            const previous = entry.textFormats?.find(item => item.objectId === target.id)?.format;
+            if (!previous) { finish(new Error('Expected the confirmed member text format')); return; }
+            socket.send(JSON.stringify({ type: 'op-rich-text', draftScope: entry.draftScope, op: {
+              id, kind: 'update', objectId: target.id, observedRevision: entry.revision,
+              expectedText: target.text, expectedTextFormat: previous, patch: {}, textFormat: format,
+            } }));
+          } else if (entry.type === 'error' && entry.opId === id) {
+            finish(new Error(`Member format change refused: ${entry.code}`));
+          } else if ((entry.type === 'op' && entry.op.id === id) || (entry.type === 'ack' && entry.opId === id)) {
+            finish(undefined, entry.revision);
+          }
+        });
+      });
+    } finally { socket.close(); }
+  }, { boardId, account, target, format });
+}
+
+test('rich visitor labels preserve lists and style without exposing link destinations', async ({ browser }, testInfo) => {
+  test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+  const [key, cert] = await Promise.all([readFile(join(certificates, 'server.key')), readFile(join(certificates, 'server.pem'))]);
+  const database = await temporaryDatabase();
+  let app;
+  const contexts = [];
+  const tls = createServer({ key, cert }, (request, response) => app.server.emit('request', request, response));
+  try {
+    const listening = once(tls, 'listening');
+    tls.listen(0, '127.0.0.1');
+    await listening;
+    const origin = `https://127.0.0.1:${tls.address().port}`;
+    app = makeVisitorApp(origin, database.path);
+    tls.on('upgrade', (request, socket, head) => app.server.emit('upgrade', request, socket, head));
+    async function openContext() {
+      const context = await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true,
+        reducedMotion: 'reduce', viewport: { width: 1100, height: 820 } });
+      contexts.push(context);
+      return context;
+    }
+    const owner = await (await openContext()).newPage();
+    await registerByApi(owner, 'Lou Recette lecture enrichie');
+    const { user } = await (await owner.request.get('/api/auth/me')).json();
+    const account = { 'X-MonApp-Account': user.id, Origin: origin };
+    const boardName = 'Lecture enrichie des visiteurs';
+    const secretDestination = 'https://private.example.test/visitor-concealed-destination';
+    const styled = { id: randomUUID(), type: 'sticky', text: 'Agenda\nDécisions', x: -340, y: -110, w: 360, h: 220 };
+    const freeText = { id: randomUUID(), type: 'text', text: 'Légende', x: -340, y: 145, w: 310, h: 95 };
+    const hiddenLink = { id: randomUUID(), type: 'sticky', text: 'Destination masquée', x: 90, y: -110, w: 290, h: 220,
+      linkUrl: secretDestination };
+    const list = [{ start: 0, kind: 'bullet', depth: 1 }, { start: 7, kind: 'bullet', depth: 1 }];
+    const displayFormat = family => ({ version: 1, label: { basis: styled.text, list, runs: [{ start: 0, end: 6, family, underline: true }] } });
+    const storedFormat = family => {
+      const format = displayFormat(family);
+      format.label.runs[0].link = secretDestination;
+      return format;
+    };
+    const freeFormat = { version: 1, label: { basis: freeText.text,
+      runs: [{ start: 0, end: freeText.text.length, family: 'mono' }] } };
+    const imported = await owner.request.post('/api/boards/import', { headers: account, data: {
+      format: 'canevif-board', version: 2, name: boardName, scene: { objects: [styled, freeText, hiddenLink], textFormats: [
+        { objectId: styled.id, format: storedFormat('serif') },
+        { objectId: freeText.id, format: freeFormat },
+        { objectId: hiddenLink.id, format: { version: 1, label: { basis: hiddenLink.text,
+          runs: [{ start: 0, end: hiddenLink.text.length, link: secretDestination }] } } },
+      ] },
+    } });
+    expect(imported.status()).toBe(201);
+    const { board } = await imported.json();
+    const path = `/api/boards/${board.id}`;
+    expect((await owner.request.put(`${path}/start-view`, { headers: account, data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+    await owner.goto(`/?board=${board.id}`);
+    await expect(owner.locator('#connection-status')).toContainText('En direct');
+
+    async function openVisitor(role) {
+      const issued = await owner.request.post(`${path}/visitor-link`, { headers: account, data: { role, durationHours: 1 } });
+      expect(issued.status()).toBe(201);
+      const { link, token } = await issued.json();
+      const page = await (await openContext()).newPage();
+      const readPaint = await observeRichLabel(page);
+      const events = role === 'contribute' ? await observeGuest(page) : [];
+      let destinationInFrame = false;
+      page.on('websocket', socket => {
+        if (new URL(socket.url()).pathname !== '/api/visitors/live') return;
+        socket.on('framereceived', ({ payload }) => { destinationInFrame ||= String(payload).includes(secretDestination); });
+      });
+      await page.goto(`/visiteur#visiteur=${token}${role === 'contribute' ? '&contribution=1' : ''}`);
+      await button(page, role === 'contribute' ? 'Ouvrir pour contribuer' : 'Ouvrir en lecture seule').click();
+      await expect(page.getByRole('heading', { name: boardName, exact: true })).toBeVisible();
+      await expect(canvas(page)).toBeVisible();
+      const read = async () => {
+        const response = await page.request.get(publicBoard, { headers: { 'X-MonApp-Visit': link.id } });
+        expect(response.status()).toBe(200);
+        const raw = await response.text();
+        expect(raw.includes(secretDestination)).toBe(false);
+        return JSON.parse(raw);
+      };
+      return { page, link, events, readPaint, read, destinationInFrame: () => destinationInFrame };
+    }
+
+    const painted = { label: true, styled: true, freeTextStyled: true, markers: 2 };
+    const serif = 'Canevif Noto Serif';
+    const mono = 'Canevif Noto Sans Mono';
+    function expectProjectedFormats(snapshot, family) {
+      expect(snapshot.textFormats).toHaveLength(2);
+      expect(snapshot.textFormats).toEqual(expect.arrayContaining([
+        { objectId: styled.id, format: displayFormat(family) },
+        { objectId: freeText.id, format: freeFormat },
+      ]));
+    }
+    const reader = await openVisitor('read');
+    await expect.poll(() => reader.readPaint(serif), { message: 'Le lecteur peint les deux polices choisies et les deux puces.' }).toEqual(painted);
+    const readOnly = await reader.read();
+    expectProjectedFormats(readOnly, 'serif');
+    expect(readOnly.contribution).toBeUndefined();
+    await reader.page.bringToFront();
+    const readerRevision = await changeLabelFormatThroughMember(owner, board.id, user.id, styled, storedFormat('mono'));
+    expect(readerRevision).toBe(readOnly.revision + 1);
+    await expect.poll(() => reader.readPaint(mono), { timeout: 15_000,
+      message: 'Le lecteur repeint le changement de police au prochain rafraîchissement, sans recharger la page.' }).toEqual(painted);
+    const readerUpdated = await reader.read();
+    expect(readerUpdated.revision).toBe(readerRevision);
+    expect(readerUpdated.objects).toEqual(readOnly.objects);
+    expectProjectedFormats(readerUpdated, 'mono');
+    expect((await owner.request.delete(`${path}/visitor-link/${reader.link.id}`, { headers: account })).status()).toBe(200);
+
+    const contributor = await openVisitor('contribute');
+    await expect(contributor.page.getByText('En direct', { exact: true })).toBeVisible();
+    await expect.poll(() => contributor.readPaint(mono)).toEqual(painted);
+    const before = await contributor.read();
+    expect(before.revision).toBe(readerRevision);
+    expectProjectedFormats(before, 'mono');
+    expect(before.contribution.notes.find(note => note.id === hiddenLink.id)).toMatchObject({ textEditable: false });
+    expect(before.objects.find(object => object.id === hiddenLink.id)).not.toHaveProperty('linkUrl');
+    const guestCanvas = canvas(contributor.page);
+    const bounds = await guestCanvas.boundingBox();
+    expect(bounds).toBeTruthy();
+    await guestCanvas.dblclick({ position: { x: bounds.width / 2 + hiddenLink.x + hiddenLink.w / 2,
+      y: bounds.height / 2 + hiddenLink.y + hiddenLink.h / 2 } });
+    await expect(contributor.page.getByTestId('canvas-text-editor')).toHaveCount(0);
+    await expect(button(contributor.page, 'Liens du texte')).toHaveCount(0);
+
+    const afterRevision = await changeLabelFormatThroughMember(owner, board.id, user.id, styled, storedFormat('serif'));
+    expect(afterRevision).toBe(before.revision + 1);
+    await expect.poll(() => contributor.events.some(event => event.type === 'board-changed' && event.revision === afterRevision)).toBe(true);
+    await expect.poll(() => contributor.readPaint(serif)).toEqual(painted);
+    expect(contributor.events.filter(event => event.type === 'open')).toHaveLength(1);
+    expect(contributor.destinationInFrame()).toBe(false);
+    const after = await contributor.read();
+    expect(after.revision).toBe(afterRevision);
+    expect(after.objects).toEqual(before.objects);
+    expectProjectedFormats(after, 'serif');
+    expect(after.contribution.notes.find(note => note.id === hiddenLink.id)).toMatchObject({ textEditable: false });
+    if (testInfo.project.name === 'chromium') {
+      await testInfo.attach('texte enrichi invité', { body: await contributor.page.screenshot(), contentType: 'image/png' });
+    }
+  } finally {
+    await Promise.all(contexts.map(context => context.close()));
+    tls.closeAllConnections();
+    await Promise.all([new Promise(resolve => tls.close(resolve)), app?.close()]);
+    await database.close();
+  }
+});

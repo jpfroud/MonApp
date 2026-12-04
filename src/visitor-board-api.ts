@@ -1,3 +1,4 @@
+import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import type { BoardBackground } from './board-background';
 import type { BoardObject, BoardView } from './model';
 
@@ -18,6 +19,7 @@ export interface VisitorSnapshot {
   startView: BoardView | null;
   revision: number;
   objects: BoardObject[];
+  textFormats?: { objectId: string; format: BoardLabelTextFormat }[];
   role?: 'contribute';
   contribution?: {
     writable: boolean;
