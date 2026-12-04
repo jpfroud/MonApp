@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 export interface VisitorLiveConnection {
   linkId: string;
@@ -26,6 +26,7 @@ function noticeMessage(input: unknown): input is VisitorLiveNotice {
 
 export function useVisitorLive(linkId: string | undefined, refresh: () => void, ended: () => void) {
   const [connection, setConnection] = useState<VisitorLiveConnection | null>(null);
+  const readyEpoch = useRef<symbol | undefined>(undefined);
 
   useEffect(() => {
     if (!linkId) return;
@@ -50,6 +51,7 @@ export function useVisitorLive(linkId: string | undefined, refresh: () => void, 
         if (message?.type === 'ended') {
           active = false;
           previous = null;
+          readyEpoch.current = undefined;
           setConnection(null);
           ended();
           peer.close();
@@ -58,6 +60,7 @@ export function useVisitorLive(linkId: string | undefined, refresh: () => void, 
         if (!noticeMessage(message) || (message.type !== 'ready' && !previous)) return;
         const scope = message.type === 'ready' ? message.scope : previous?.scope;
         if (!scope) return;
+        if (message.type === 'ready') readyEpoch.current = epoch;
         const next = { linkId: pinnedLink, scope, epoch, revision: message.revision, writable: message.writable, participants: message.participants };
         if (!previous || previous.revision !== next.revision || previous.writable !== next.writable) refresh();
         previous = next;
@@ -67,6 +70,7 @@ export function useVisitorLive(linkId: string | undefined, refresh: () => void, 
       peer.onclose = () => {
         if (!active || socket !== peer) return;
         previous = null;
+        readyEpoch.current = undefined;
         setConnection(null);
         refresh();
         retry = window.setTimeout(connect, delay);
@@ -77,10 +81,11 @@ export function useVisitorLive(linkId: string | undefined, refresh: () => void, 
     connect();
     return () => {
       active = false;
+      readyEpoch.current = undefined;
       window.clearTimeout(retry);
       socket?.close();
     };
   }, [linkId, refresh, ended]);
 
-  return connection?.linkId === linkId ? connection : null;
+  return { connection: connection?.linkId === linkId ? connection : null, readyEpoch };
 }

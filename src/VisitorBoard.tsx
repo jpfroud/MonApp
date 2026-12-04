@@ -160,7 +160,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const contributionBar = useRef<HTMLDivElement>(null);
   const toolsAtTop = useSyncExternalStore(watchVisitorControls, visitorToolsAtTop);
   const readSequence = useRef(0);
-  const readConnection = useRef<Pick<VisitorSnapshotRead, 'scope' | 'connectionEpoch'>>({ scope: undefined });
+  const readScope = useRef<string | undefined>(undefined);
   const refreshBoard = useRef<(full?: boolean) => number>(() => 0);
   const refresh = useCallback((full?: boolean) => refreshBoard.current(full), []);
   const closeVisit = useCallback(() => {
@@ -174,7 +174,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     setFailure('');
   }, []);
   const contributionLink = snapshot?.contribution ? snapshot.linkId : undefined;
-  const connection = useVisitorLive(contributionLink, refresh, closeVisit);
+  const { connection, readyEpoch } = useVisitorLive(contributionLink, refresh, closeVisit);
   const notes = useVisitorNotes(snapshot, connection, snapshotRead, refresh, closeVisit);
   const connectedScope = connection?.scope;
   const connectionEpoch = connection?.epoch;
@@ -226,9 +226,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     if (!notes.freeTextAvailable) setTool(current => current === 'text' ? 'select' : current);
   }, [notes.freeTextAvailable]);
 
-  useLayoutEffect(() => {
-    readConnection.current = { scope: connectedScope, connectionEpoch };
-  }, [connectedScope, connectionEpoch]);
+  useLayoutEffect(() => { readScope.current = connectedScope; }, [connectedScope]);
   useEffect(() => {
     if (connectedScope && scopedContribution) refresh(true);
   }, [connectedScope, freeTextEpoch, scopedContribution, refresh]);
@@ -241,12 +239,13 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     let queued = false;
     let fullSnapshot = false;
     let contributing = false;
+    let advertisedFreeText = false;
 
     async function load() {
       if (controller.signal.aborted || document.hidden) return;
       if (reading) { queued = true; return; }
       reading = true;
-      const read = { ...readConnection.current, sequence: ++readSequence.current };
+      const read = { scope: readScope.current, connectionEpoch: readyEpoch.current, sequence: ++readSequence.current };
       const requestFullSnapshot = fullSnapshot;
       fullSnapshot = false;
       try {
@@ -258,7 +257,14 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
         if (visit.current && visit.current !== data.linkId) throw new VisitorRequestError(401);
         pinVisit(data.linkId);
         if (!('unchanged' in data)) {
+          const currentEpoch = readyEpoch.current;
+          if (advertisedFreeText && !data.contribution?.freeText && (!currentEpoch || read.connectionEpoch !== currentEpoch)) {
+            // Only a read from the current socket can remove text editing and discard its queued writes.
+            if (currentEpoch) { fullSnapshot = true; queued = true; }
+            return;
+          }
           contributing = Boolean(data.contribution);
+          advertisedFreeText = Boolean(data.contribution?.freeText);
           if (before === null) {
             const view = data.startView;
             setCameraCommand(view ? { action: 'start', view, token: 0 } : { action: 'fit', token: 0 });
@@ -313,7 +319,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
       window.removeEventListener('focus', onVisible);
       window.removeEventListener('online', onVisible);
     };
-  }, [active, closeVisit]);
+  }, [active, closeVisit, readyEpoch]);
 
   useEffect(() => {
     if (!snapshot) return;
