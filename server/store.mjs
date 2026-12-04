@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { setImmediate as yieldImportTurn } from 'node:timers/promises';
 import { atomicLifecycleMessageLimit, boardObjectInput, detachVideoAttachment, hasCardDates, hasCardFields, invalid, isFormattingUpdate, operationInput, RequestError, signature, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLineStyleTarget } from './validation.mjs';
-import { createVisitorLinks } from './visitor-links.mjs';
+import { createVisitorLinks, visitorSchema } from './visitor-links.mjs';
 import { editableRichTextLabelTypes as richTextLabelTypes, hasRichTextLinks, normalizeEditableLabelFormat, projectEditableLabelFormat } from './board-rich-text.mjs';
 import { boardRichTextSchema, createBoardRichTextStore } from './board-rich-text-store.mjs';
 import { normalizeNativeRichTextFormats } from './board-native-rich-text.mjs';
@@ -363,7 +363,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       + accessRequestSchema + organizationSchema + commentFollowSchema + organizationAuditSchema + organizationDiscoverySchema
       + boardClassificationSchema + organizationDiscoveryScheduleSchema + organizationClassificationAutomationSchema + scimDirectorySchema + scimGroupsSchema
       + boardGroupGrantsSchema + spaceGroupGrantsSchema + boardSpaceMoveSchema + activityMaterializationsSchema + versionEmbedSchema + liveBoardEmbedSchema
-      + noteClusterSchema + backfillDraftScopes + boardReadGrantSchema + boardNoteGrantSchema);
+      + noteClusterSchema + backfillDraftScopes + boardReadGrantSchema + boardNoteGrantSchema + visitorSchema);
     transaction(() => initializeFacilitatorLocks(db));
     const hasAuthMethod = db.prepare("SELECT 1 FROM pragma_table_info('session_metadata') WHERE name = 'auth_method'");
     if (!hasAuthMethod.get()) transaction(() => {
@@ -816,7 +816,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return true;
   }
 
-  function writeOperation(boardId, userId, operation, payload, revision, time, {
+  function writeSceneOperation(boardId, userId, operation, revision, time, {
     requireUnlocked = false, validatedFrameBatch = false, verifiedRecovery = false, previousBoardRevision = revision - 1, richTextEdit = false,
   } = {}) {
     const writesPrototypeBranch = operation.kind === 'create' ? operation.object.prototypeBranch != null
@@ -1051,8 +1051,41 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         }
       }
     }
-    statement.insertOperation.run(boardId, revision, userId, operation.id, payload, time);
     if (fieldChange || notificationRecipients) return { tableFields: fieldChange, notificationRecipients };
+  }
+
+  function writeOperation(boardId, userId, operation, payload, revision, time, options) {
+    const changes = writeSceneOperation(boardId, userId, operation, revision, time, options);
+    statement.insertOperation.run(boardId, revision, userId, operation.id, payload, time);
+    return changes;
+  }
+
+  function mutateVisitorNote(session, request) {
+    const boardId = session.id;
+    const revision = session.revision + 1;
+    const time = revisionTime();
+    const objectId = request.kind === 'create' ? request.object.id : request.objectId;
+    const current = statement.objectById.get(boardId, objectId);
+    let operation;
+    let createdRevision;
+    if (request.kind === 'create') {
+      if (current) throw objectReplaced();
+      createdRevision = revision;
+      operation = { id: request.id, kind: 'create', object: request.object };
+    } else {
+      const object = current && !current.deleted ? JSON.parse(current.payload) : null;
+      if (object?.type !== 'sticky') throw new RequestError(404, 'visitor_note_unavailable', 'Cette note n’est pas disponible.');
+      createdRevision = current.created_revision;
+      if (createdRevision !== request.expectedCreatedRevision) throw objectReplaced();
+      if (boardSyncedCopies.isLinked(boardId, objectId, createdRevision)) throw syncedCopyReadOnly();
+      if (Object.entries(request.expected).some(([field, value]) => (object[field] ?? '') !== value)) {
+        throw new RequestError(409, 'visitor_note_changed', 'La note a changé depuis votre dernière lecture.');
+      }
+      operation = { id: request.id, kind: 'update', objectId, patch: request.patch };
+    }
+    writeSceneOperation(boardId, null, operation, revision, time, { requireUnlocked: true });
+    statement.updateRevision.run(revision, time, boardId);
+    return { operation, objectId, createdRevision, revision, time };
   }
 
   function writeVersionNoteText(board, userId, versionId, { operationId, draftScope, objectId, expectedText }, readSavedNote) {
@@ -1974,7 +2007,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const limitActivityExports = createActivityExportBudget();
   const visitorLinks = createVisitorLinks(db, {
     transaction, requireOwner: (boardId, userId) => requireBoard(boardId, userId, (role) => role === 'owner'),
-    contributionEnabled: visitorContributionEnabled,
+    contributionEnabled: visitorContributionEnabled, accountActive, privateRound: privateWorkshop.isActive, mutateNote: mutateVisitorNote,
     readBackground: boardAppearance.read, readStartView: startViews.read,
     iterateObjects: (boardId) => statement.boardObjects.iterate(boardId),
   });

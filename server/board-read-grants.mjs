@@ -189,7 +189,10 @@ export function createBoardReadGrants(db, {
         WHEN 'update' THEN json_extract(payload, '$.objectId')
         WHEN 'delete' THEN json_extract(payload, '$.objectId')
       END AS objectId
-    FROM board_operations WHERE board_id = ? AND revision > ? AND revision <= ?
+    FROM board_operations WHERE board_id = :boardId AND revision > :afterRevision AND revision <= :throughRevision
+    UNION ALL
+    SELECT revision, json_extract(payload, '$.kind') AS kind, object_id AS objectId
+    FROM board_visitor_operations WHERE board_id = :boardId AND revision > :afterRevision AND revision <= :throughRevision
     ORDER BY revision LIMIT ${pageSize + 1}`);
   const findItem = db.prepare(`${itemRows} AND id = :id`);
 
@@ -288,7 +291,7 @@ export function createBoardReadGrants(db, {
       return transaction(() => {
         const { board, grant } = authorize(digest, boardId);
         const { afterRevision, throughRevision } = changeWindow(grant, query, board.revision);
-        const rows = readChanges.all(boardId, afterRevision, throughRevision);
+        const rows = readChanges.all({ boardId, afterRevision, throughRevision });
         const page = rows.slice(0, pageSize);
         const changes = page.filter(row => row.objectId !== null).map(row =>
           ({ revision: row.revision, kind: row.kind, objectId: identifier(row.objectId) }));

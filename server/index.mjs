@@ -68,6 +68,7 @@ import { emailAddress, identifier, invalid, requiredText, RequestError, requireR
 import { versionEmbedBearer, versionEmbedId, versionEmbedOrigin } from './version-embeds.mjs';
 import { liveBoardEmbedOrigin } from './live-board-embeds.mjs';
 import { createVisitorRateLimits, visitorBoardVersion, visitorCookie, visitorLinkIssue, visitorLinkOrigin, visitorLinkPin, visitorLinkRedemption, visitorPassphraseRequired, visitorSessionHash } from './visitor-links.mjs';
+import { visitorNoteOperation } from './visitor-note-operations.mjs';
 import { createVisitorPasswordVerifier } from './visitor-passwords.mjs';
 import { liveWorkshopTimer, workshopAction } from './workshop.mjs';
 
@@ -693,6 +694,18 @@ export function createMonAppServer({
         limitVisitors('read', ingress.clientAddress(request));
         const snapshot = store.visitorLinks.snapshot(visitorSessionHash(request), visitorBoardVersion(url), visitorLinkPin(request));
         return json(response, 200, snapshot);
+      }
+      if (method === 'POST' && path === '/api/visitors/notes' && visitorContributionEnabled) {
+        requireCanonicalOrigin(request, visitorOrigin);
+        const linkPin = visitorLinkPin(request);
+        limitVisitors('write', ingress.clientAddress(request));
+        const operation = visitorNoteOperation(await readJson(request, false, 64 * 1024));
+        const { receipt, commit } = store.visitorLinks.writeNote(visitorSessionHash(request), linkPin, operation);
+        if (commit) {
+          const { boardId, ...applied } = commit;
+          live.publishContributionOperations(boardId, [applied]);
+        }
+        return json(response, 200, receipt);
       }
       if (method === 'DELETE' && path === '/api/visitors/session') {
         requireCanonicalOrigin(request, visitorOrigin);

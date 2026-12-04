@@ -512,3 +512,139 @@ test('a full visitor link preserves existing sessions and freeing one does not c
   assert.equal((await fixtureData.call(visitorBoard, currentBrowser)).status, 401);
   assert.equal((await fixtureData.call(visitorBoard, { cookie: refill.cookie })).data.board.id, first.id);
 });
+
+test('a contributor commits and replays bounded notes without acquiring a member identity', { timeout: 25_000 }, async t => {
+  const data = await fixture(t, true, true);
+  const { call } = data;
+  const owner = await data.account('Propriétaire de recette');
+  const locked = { id: randomUUID(), type: 'sticky', x: 0, y: 0, w: 188, h: 160, text: 'Note verrouillée', locked: true };
+  const foreign = { ...locked, id: randomUUID(), locked: false, text: 'Autre tableau' };
+  async function importBoard(name, object) {
+    const response = await call('/api/boards/import', { cookie: owner.cookie, method: 'POST', body: { name, objects: [object] } });
+    assert.equal(response.status, 201);
+    return response.data.board.id;
+  }
+  const boardId = await importBoard('Contributions de recette', locked);
+  const otherId = await importBoard('Tableau de lecture', foreign);
+  const issued = await call(linkPath(boardId), { cookie: owner.cookie, method: 'POST', body: { durationHours: 1, role: 'contribute' } });
+  assert.equal(issued.status, 201);
+  const pin = issued.data.link.id;
+  const guest = await redeem(data, issued.data.token);
+  assert.equal(guest.status, 200);
+  assert.equal(guest.data.role, 'contribute');
+  const ordinary = await issue(data, otherId, owner);
+  assert.equal(ordinary.status, 201);
+  const reader = await redeem(data, ordinary.data.token);
+  assert.equal(reader.status, 200);
+  const readerPin = ordinary.data.link.id;
+  const submit = (body, options) => call('/api/visitors/notes', { cookie: guest.cookie, visit: pin, method: 'POST', body, ...options });
+  async function scene(path, options) {
+    const response = await call(path, options);
+    assert.equal(response.status, 200);
+    const { revision, objects } = response.data;
+    return { revision, objects };
+  }
+  const memberScene = (id = boardId) => scene(`/api/boards/${id}`, { cookie: owner.cookie });
+  const guestScene = () => scene(visitorBoard, { cookie: guest.cookie, visit: pin });
+  const identities = () => {
+    const db = data.database();
+    try { return {
+      users: db.prepare('SELECT id FROM users ORDER BY id').all(),
+      members: db.prepare('SELECT user_id, role FROM board_members WHERE board_id = ? ORDER BY user_id').all(boardId),
+      memberOperations: db.prepare('SELECT user_id, operation_id FROM board_operations WHERE board_id = ? ORDER BY revision').all(boardId),
+    }; } finally { db.close(); }
+  };
+  const before = await memberScene();
+  const otherBefore = await memberScene(otherId);
+  const identityBefore = identities();
+  const note = { id: randomUUID(), type: 'sticky', x: 10, y: 20, w: 188, h: 160, text: 'Premier texte', color: '#ffdd88' };
+  const create = { id: randomUUID(), kind: 'create', object: note };
+  for (const options of [{ visit: undefined }, { visit: randomUUID() }, { visit: [pin, pin] }, { cookie: owner.cookie },
+    { cookie: reader.cookie }, { visit: readerPin }]) assert.equal((await submit(create, options)).status, 401);
+  assert.equal((await submit(create, { cookie: reader.cookie, visit: readerPin })).status, 403);
+  for (const requestOrigin of [null, 'https://other.example.test']) assert.equal((await submit(create, { requestOrigin })).status, 403);
+  for (const invalid of [{ ...create, draftScope: randomUUID() },
+    ...[{ locked: false }, { type: 'rect' }, { linkUrl: 'https://example.test/fiche' }].map(patch => ({ ...create, object: { ...note, ...patch } }))]) {
+    assert.equal((await submit(invalid)).status, 400);
+  }
+  assert.deepEqual(await memberScene(), before);
+
+  const created = await submit(create);
+  assert.equal(created.status, 200);
+  assert.equal(created.cache, 'no-store');
+  const generation = before.revision + 1;
+  const receipt = (op, revision, duplicate = false) => ({ operationId: op.id, objectId: note.id, createdRevision: generation, revision, duplicate });
+  assert.deepEqual(created.data, receipt(create, generation));
+  const reordered = { object: Object.fromEntries(Object.entries(note).reverse()), kind: 'create', id: create.id };
+  const replay = await submit(reordered);
+  assert.equal(replay.status, 200);
+  assert.deepEqual(replay.data, receipt(create, generation, true));
+  assert.equal((await submit({ ...create, object: { ...note, text: 'Autre demande' } })).status, 409);
+  assert.equal((await guestScene()).revision, generation);
+
+  const change = { id: randomUUID(), kind: 'update', objectId: note.id, expectedCreatedRevision: generation,
+    expected: { text: note.text }, patch: { text: 'Texte mis à jour' } };
+  const moved = { ...change, id: randomUUID(), expected: { x: note.x, y: note.y }, patch: { x: 35, y: 55 } };
+  for (const [index, op] of [change, moved].entries()) {
+    const updated = await submit(op);
+    assert.equal(updated.status, 200);
+    assert.deepEqual(updated.data, receipt(op, generation + index + 1));
+  }
+  const expectedBoard = { revision: generation + 2, objects: [locked, { ...note, ...change.patch, ...moved.patch }] };
+  assert.deepEqual(await memberScene(), expectedBoard);
+  assert.deepEqual(await guestScene(), expectedBoard);
+
+  const workshop = body => call(`/api/boards/${boardId}/private-workshop`, { cookie: owner.cookie, method: 'POST', body });
+  const started = await workshop({ action: 'start', anonymous: true, allowOthersToClose: false });
+  assert.equal(started.status, 200);
+  assert.equal((await submit(moved)).data.code, 'visitor_private_workshop');
+  const freshMove = { ...moved, id: randomUUID(), expected: moved.patch, patch: { x: 90, y: 120 } };
+  assert.equal((await submit(freshMove)).data.code, 'visitor_private_workshop');
+  assert.equal((await workshop({ action: 'close', roundId: started.data.round.id })).status, 200);
+
+  const ledger = data.database();
+  try {
+    const records = ledger.prepare('SELECT revision, author_id, payload FROM board_visitor_operations WHERE board_id = ? ORDER BY revision').all(boardId);
+    assert.deepEqual(records.map(row => row.revision), [generation, generation + 1, generation + 2]);
+    assert.equal(new Set(records.map(row => row.author_id)).size, 1);
+    assert.notEqual(records[0].author_id, owner.id);
+    assert.deepEqual(JSON.parse(records[2].payload), { id: moved.id, kind: 'update', objectId: note.id, patch: moved.patch });
+    ledger.exec(`CREATE TRIGGER reject_visitor_receipt BEFORE INSERT ON board_visitor_operations
+      BEGIN SELECT RAISE(ABORT, 'fixture receipt failure'); END`);
+    assert.equal((await submit(freshMove)).status, 500);
+    assert.deepEqual(await memberScene(), expectedBoard);
+  } finally {
+    ledger.exec('DROP TRIGGER IF EXISTS reject_visitor_receipt');
+    ledger.close();
+  }
+
+  const mutation = fields => ({ ...change, id: randomUUID(), ...fields });
+  assert.equal((await submit(mutation({ expectedCreatedRevision: generation + 1 }))).status, 409);
+  assert.equal((await submit(mutation({}))).status, 409);
+  for (const patch of [{ text: 'Autre texte', x: 0 }, { locked: false }]) assert.equal((await submit(mutation({ patch }))).status, 400);
+  assert.equal((await submit(mutation({ expected: { x: 35, y: 55 } }))).status, 400);
+  const db = data.database();
+  let lockedGeneration;
+  try { lockedGeneration = db.prepare('SELECT created_revision FROM board_objects WHERE board_id = ? AND id = ?').get(boardId, locked.id).created_revision; }
+  finally { db.close(); }
+  const blocked = await submit(mutation({ objectId: locked.id, expectedCreatedRevision: lockedGeneration, expected: { text: locked.text } }));
+  assert.ok([403, 409].includes(blocked.status), `locked note returned ${blocked.status}`);
+  const hidden = await submit(mutation({ objectId: foreign.id, expected: { text: foreign.text } }));
+  assert.ok([403, 404].includes(hidden.status), `other board note returned ${hidden.status}`);
+  assert.deepEqual(await memberScene(), expectedBoard);
+  assert.deepEqual(await memberScene(otherId), otherBefore);
+  assert.deepEqual(identities(), identityBefore);
+  assert.deepEqual((await call('/api/auth/me', { cookie: guest.cookie })).data, { user: null });
+
+  await data.restart();
+  assert.deepEqual(await guestScene(), expectedBoard);
+  const durable = await submit(moved);
+  assert.equal(durable.status, 200);
+  assert.deepEqual(durable.data, receipt(moved, generation + 2, true));
+  assert.equal((await call(`${linkPath(boardId)}/${pin}`, { cookie: owner.cookie, method: 'DELETE' })).status, 200);
+  assert.equal((await submit(create)).status, 401);
+  assert.equal((await submit(mutation({ expected: { text: change.patch.text } }))).status, 401);
+  assert.equal((await call(visitorBoard, { cookie: guest.cookie, visit: pin })).status, 401);
+  assert.deepEqual(await memberScene(), expectedBoard);
+  assert.deepEqual(identities(), identityBefore);
+});

@@ -21,7 +21,7 @@ const contributionSessionHash = token => `${contributionSessionPrefix}${hash('co
 const freshToken = () => randomBytes(32).toString('base64url');
 const isoDate = time => new Date(time).toISOString();
 
-const visitorSchema = `
+export const visitorSchema = `
   CREATE TABLE IF NOT EXISTS board_visitor_links (
     id TEXT PRIMARY KEY, board_id TEXT NOT NULL UNIQUE REFERENCES boards(id) ON DELETE CASCADE,
     owner_id TEXT NOT NULL REFERENCES users(id), token_hash TEXT NOT NULL UNIQUE,
@@ -42,6 +42,16 @@ const visitorSchema = `
     expires_at INTEGER NOT NULL
   ) STRICT, WITHOUT ROWID;
   CREATE INDEX IF NOT EXISTS board_visitor_sessions_link ON board_visitor_sessions(link_id);
+  CREATE TABLE IF NOT EXISTS board_visitor_contribution_authors (
+    session_hash TEXT PRIMARY KEY REFERENCES board_visitor_sessions(token_hash) ON DELETE CASCADE,
+    author_id TEXT NOT NULL UNIQUE
+  ) STRICT, WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS board_visitor_operations (
+    board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE, revision INTEGER NOT NULL,
+    author_id TEXT NOT NULL, operation_id TEXT NOT NULL, request_digest TEXT NOT NULL,
+    object_id TEXT NOT NULL, created_revision INTEGER NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL,
+    PRIMARY KEY (board_id, revision), UNIQUE (board_id, author_id, operation_id)
+  ) STRICT, WITHOUT ROWID;
 `;
 
 export function visitorLinkOrigin(env, secureCookies) {
@@ -110,7 +120,7 @@ export function visitorCookie(token, maxAgeSeconds) {
 export function createVisitorRateLimits({ now = Date.now } = {}) {
   const windowMs = 60_000;
   const buckets = new Map();
-  const limits = { issue: 12, redeem: 120, read: 400, 'password-ip': 20, 'password-link': 60 };
+  const limits = { issue: 12, redeem: 120, read: 400, write: 1800, 'password-ip': 20, 'password-link': 60 };
 
   function take(key, limit, time) {
     let bucket = buckets.get(key);
@@ -153,9 +163,8 @@ function portableObject(payload) {
   return object;
 }
 
-export function createVisitorLinks(db, { transaction, requireOwner, readBackground, readStartView, iterateObjects,
-  contributionEnabled = false, now = Date.now }) {
-  db.exec(visitorSchema);
+export function createVisitorLinks(db, { transaction, requireOwner, accountActive, privateRound, readBackground, readStartView,
+  iterateObjects, mutateNote, contributionEnabled = false, now = Date.now }) {
   const personalBoard = 'b.archived = 0 AND NOT EXISTS (SELECT 1 FROM organization_boards o WHERE o.board_id = b.id)';
   const activeBoard = `FROM board_visitor_links l JOIN boards b ON b.id = l.board_id AND b.owner_id = l.owner_id AND ${personalBoard}`;
   const contributionJoin = 'LEFT JOIN board_visitor_contribution_links c ON c.link_id = l.id';
@@ -165,7 +174,8 @@ export function createVisitorLinks(db, { transaction, requireOwner, readBackgrou
     WHERE l.board_id = ? AND l.expires_at > ?`);
   const byToken = db.prepare(`SELECT l.id, l.expires_at, l.token_hash, s.salt, s.digest, c.link_id IS NOT NULL AS contribution ${activeBoard}
     LEFT JOIN board_visitor_link_secrets s ON s.link_id = l.id ${contributionJoin} WHERE l.token_hash IN (?, ?, ?, ?) AND l.expires_at > ?`);
-  const guestSession = db.prepare(`SELECT l.id AS link_id, s.expires_at, b.id, b.name, b.revision, c.link_id IS NOT NULL AS contribution ${activeBoard}
+  const guestSession = db.prepare(`SELECT l.id AS link_id, s.expires_at, b.id, b.name, b.revision, b.owner_id,
+    c.link_id IS NOT NULL AS contribution ${activeBoard}
     JOIN board_visitor_sessions s ON s.link_id = l.id ${contributionJoin}
     WHERE s.token_hash = ? AND s.expires_at > ? AND l.expires_at > ?`);
   const insertLink = db.prepare('INSERT INTO board_visitor_links (id, board_id, owner_id, token_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)');
@@ -180,6 +190,13 @@ export function createVisitorLinks(db, { transaction, requireOwner, readBackgrou
   const deleteExpiredBoardLink = db.prepare('DELETE FROM board_visitor_links WHERE board_id = ? AND expires_at <= ?');
   const deleteExpiredLinks = db.prepare(`DELETE FROM board_visitor_links WHERE id IN (
     SELECT id FROM board_visitor_links WHERE expires_at <= ? ORDER BY expires_at, id LIMIT 50)`);
+  const readAuthor = db.prepare('SELECT author_id FROM board_visitor_contribution_authors WHERE session_hash = ?');
+  const insertAuthor = db.prepare('INSERT INTO board_visitor_contribution_authors (session_hash, author_id) VALUES (?, ?)');
+  const readReceipt = db.prepare(`SELECT request_digest, object_id, created_revision, revision FROM board_visitor_operations
+    WHERE board_id = ? AND author_id = ? AND operation_id = ?`);
+  const insertReceipt = db.prepare(`INSERT INTO board_visitor_operations
+    (board_id, revision, author_id, operation_id, request_digest, object_id, created_revision, payload, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
 
   function eligible(boardId) { return Boolean(boardEligible.get(boardId)); }
 
@@ -293,6 +310,33 @@ export function createVisitorLinks(db, { transaction, requireOwner, readBackgrou
         }
         return { ...visit, board: { id, name, background }, startView, revision, objects };
       }, 'DEFERRED');
+    },
+    writeNote(sessionHash, linkPin, request) {
+      return transaction(() => {
+        if (linkPin === null) throw accessUnavailable();
+        const session = authorizedSession(sessionHash, linkPin, now());
+        if (!accountActive(session.owner_id)) throw accessUnavailable();
+        if (!session.contribution) throw new RequestError(403, 'visitor_read_only', 'Ce lien ouvre le tableau en lecture seule.');
+        if (privateRound(session.id)) {
+          throw new RequestError(409, 'visitor_private_workshop', 'La contribution par lien reprend à la fin de l’atelier privé.');
+        }
+        const savedAuthor = readAuthor.get(sessionHash);
+        const author = savedAuthor?.author_id ?? randomUUID();
+        const digest = hash('note-operation', JSON.stringify(request));
+        const previous = readReceipt.get(session.id, author, request.id);
+        if (previous) {
+          if (previous.request_digest !== digest) {
+            throw new RequestError(409, 'visitor_operation_conflict', 'Cet identifiant désigne déjà une autre opération.');
+          }
+          return { receipt: { operationId: request.id, objectId: previous.object_id, createdRevision: previous.created_revision,
+            revision: previous.revision, duplicate: true } };
+        }
+        const { operation, objectId, createdRevision, revision, time } = mutateNote(session, request);
+        if (!savedAuthor) insertAuthor.run(sessionHash, author);
+        insertReceipt.run(session.id, revision, author, request.id, digest, objectId, createdRevision, JSON.stringify(operation), time);
+        return { receipt: { operationId: request.id, objectId, createdRevision, revision, duplicate: false },
+          commit: { boardId: session.id, op: operation, revision, userId: author } };
+      });
     },
     leave(sessionHash, linkPin = null) {
       return transaction(() => {
