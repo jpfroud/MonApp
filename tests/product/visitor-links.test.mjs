@@ -15,7 +15,7 @@ const environment = ['MONAPP_PUBLIC_ORIGIN', 'MONAPP_TRUSTED_PROXY_IPS', 'MONAPP
 const hour = 60 * 60 * 1000;
 const visitorBoard = '/api/visitors/board';
 
-function read(app, path, { cookie, account, method = 'GET', body, visit, scope, requestOrigin = origin, requestHost = host } = {}) {
+function read(app, path, { cookie, account, method = 'GET', body, visit, scope, linkCapacity, requestOrigin = origin, requestHost = host } = {}) {
   const json = body === undefined ? undefined : JSON.stringify(body);
   const headers = { Host: requestHost };
   if (requestOrigin !== null) headers.Origin = requestOrigin;
@@ -23,6 +23,7 @@ function read(app, path, { cookie, account, method = 'GET', body, visit, scope, 
   if (account) headers['X-MonApp-Account'] = account;
   if (visit !== undefined) headers['X-MonApp-Visit'] = visit;
   if (scope !== undefined) headers['X-MonApp-Visit-Scope'] = scope;
+  if (linkCapacity !== undefined) headers['X-MonApp-Visitor-Link-Capacity'] = linkCapacity;
   if (json !== undefined) Object.assign(headers, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(json) });
   return new Promise((resolve, reject) => {
     const request = httpRequest(`${app.url}${path}`, { method, headers, timeout: 5000 }, response => {
@@ -583,6 +584,137 @@ test('a full visitor link preserves existing sessions and freeing one does not c
   assert.equal(pinnedExit.setCookie, undefined);
   assert.equal((await fixtureData.call(visitorBoard, currentBrowser)).status, 401);
   assert.equal((await fixtureData.call(visitorBoard, { cookie: refill.cookie })).data.board.id, first.id);
+});
+
+test('visitor workshop capacity is an opt-in setting confirmed to the owner', async t => {
+  const f = await fixture(t);
+  const owner = await f.account('Propriétaire de recette');
+  const reader = await f.account('Lecteur de recette');
+  const workshop = await f.board(owner, 'Atelier de lecture');
+  const ordinary = await f.board(owner, 'Atelier de capacité historique');
+  const identity = { cookie: owner.cookie, account: owner.id };
+  await member(f, owner, workshop.id, reader);
+  const path = linkPath(workshop.id);
+  const offered = await f.call(path, { ...identity, linkCapacity: '1' });
+  assert.equal(offered.status, 200);
+  assert.deepEqual(offered.data, { link: null, largeWorkshopAvailable: true });
+
+  const body = { durationHours: 1, maxSessions: 120 };
+  const create = (options = {}) => f.call(path, { ...identity, method: 'POST', body, ...options });
+  assert.equal((await create({ cookie: reader.cookie, account: reader.id })).status, 403);
+  assert.equal((await create({ requestOrigin: null })).status, 403);
+  for (const maxSessions of [null, 49, 121, '120']) {
+    assert.equal((await create({ body: { ...body, maxSessions } })).status, 400);
+  }
+  const issued = await create();
+  assert.equal(issued.status, 201);
+  const { link, token } = issued.data;
+  assert.equal(link.maxSessions, 120);
+  assert.deepEqual((await f.call(path, identity)).data, { link });
+  assert.deepEqual((await f.call(path, { ...identity, linkCapacity: '1' })).data, { link, largeWorkshopAvailable: true });
+  const opened = await redeem(f, token);
+  assert.equal(opened.status, 200);
+  assert.deepEqual(opened.data, { linkId: link.id, expiresAt: link.expiresAt });
+  const view = await f.call(visitorBoard, { cookie: opened.cookie, visit: link.id });
+  assert.equal(view.status, 200);
+  assert.equal(view.data.contribution, undefined);
+  assert.equal(Object.hasOwn(view.data, 'maxSessions'), false);
+
+  const defaultIssue = await issue(f, ordinary.id, owner);
+  assert.equal(defaultIssue.status, 201);
+  assert.equal(Object.hasOwn(defaultIssue.data.link, 'maxSessions'), false);
+  const ordinaryPath = linkPath(ordinary.id);
+  assert.equal((await f.call(`${ordinaryPath}/${defaultIssue.data.link.id}`, { ...identity, method: 'DELETE' })).status, 200);
+  const explicitDefault = await f.call(ordinaryPath, { ...identity, method: 'POST', body: { durationHours: 1, maxSessions: 50 } });
+  assert.equal(explicitDefault.status, 201);
+  assert.equal(Object.hasOwn(explicitDefault.data.link, 'maxSessions'), false);
+  assert.deepEqual((await f.call(ordinaryPath, identity)).data, { link: explicitDefault.data.link });
+});
+
+test('a protected 120-seat workshop admits only one last visitor and retains existing sessions', { timeout: 15_000 }, async t => {
+  const f = await fixture(t, true, true);
+  const owner = await f.account('Propriétaire du grand atelier');
+  const workshop = await f.board(owner, 'Grand atelier protégé');
+  const other = await f.board(owner, 'Autre tableau');
+  const identity = { cookie: owner.cookie, account: owner.id };
+  const path = linkPath(workshop.id);
+  const passphrase = 'Phrase de recette du grand atelier';
+  const issued = await f.call(path, { ...identity, method: 'POST',
+    body: { durationHours: 1, role: 'contribute', passphrase, maxSessions: 120 } });
+  assert.equal(issued.status, 201);
+  const { link, token } = issued.data;
+  assert.equal(link.maxSessions, 120);
+  assert.equal(link.protected, true);
+  const { data: otherLink } = await issue(f, other.id, owner);
+  const reader = await redeem(f, otherLink.token);
+  assert.equal(reader.status, 200);
+  const existing = await redeem(f, token, undefined, passphrase);
+  assert.equal(existing.status, 200);
+  assert.deepEqual(existing.data, { linkId: link.id, expiresAt: link.expiresAt, role: 'contribute' });
+
+  const db = f.database();
+  try {
+    const storedCapacity = db.prepare('SELECT max_sessions AS capacity FROM board_visitor_link_capacities WHERE link_id = ?');
+    const countSessions = db.prepare('SELECT count(*) AS total FROM board_visitor_sessions WHERE link_id = ?');
+    assert.equal(storedCapacity.get(link.id).capacity, 120);
+    assert.equal(storedCapacity.get(otherLink.link.id), undefined);
+    const insert = db.prepare('INSERT INTO board_visitor_sessions (token_hash, link_id, expires_at) VALUES (?, ?, ?)');
+    db.exec('BEGIN');
+    for (let index = 0; index < 118; index++) {
+      const hash = createHash('sha256').update(`workshop-test-visitor-${index}`).digest('hex');
+      insert.run(`c1.${hash}`, link.id, Date.parse(link.expiresAt));
+    }
+    db.exec('COMMIT');
+    assert.equal(countSessions.get(link.id).total, 119);
+    const attempts = await Promise.all([redeem(f, token, undefined, passphrase), redeem(f, token, undefined, passphrase)]);
+    assert.deepEqual(attempts.map(result => result.status).sort(), [200, 429]);
+    const admitted = attempts.find(result => result.status === 200);
+    const denied = attempts.find(result => result.status === 429);
+    assert.ok(admitted.setCookie);
+    assert.equal(denied.data.code, 'visitor_session_limit');
+    assert.equal(denied.setCookie, undefined);
+    assert.equal(countSessions.get(link.id).total, 120);
+
+    for (const phrase of [undefined, 'Phrase incorrecte de recette']) {
+      const challenge = await redeem(f, token, undefined, phrase);
+      assert.equal(challenge.status, 401);
+      assert.equal(challenge.data.code, 'visitor_passphrase_required');
+      assert.equal(challenge.setCookie, undefined);
+    }
+    const refusedSwitch = await redeem(f, token, reader.cookie, passphrase);
+    assert.equal(refusedSwitch.status, 429);
+    assert.equal(refusedSwitch.data.code, 'visitor_session_limit');
+    assert.equal(refusedSwitch.setCookie, undefined);
+    const otherVisit = await f.call(visitorBoard, { cookie: reader.cookie, visit: otherLink.link.id });
+    assert.equal(otherVisit.data.board.id, other.id);
+    const readOnlyWrite = await f.call('/api/visitors/notes', { cookie: reader.cookie, visit: otherLink.link.id, method: 'POST',
+      body: { id: randomUUID(), kind: 'create', object: { id: randomUUID(), type: 'sticky', text: '', x: 0, y: 0, w: 200, h: 140 } } });
+    assert.equal(readOnlyWrite.status, 403);
+    assert.equal(readOnlyWrite.data.code, 'visitor_read_only');
+
+    await f.restart();
+    assert.equal((await f.call(path, identity)).data.link.maxSessions, 120);
+    const resumed = await redeem(f, token, existing.cookie);
+    assert.equal(resumed.status, 200);
+    assert.equal(resumed.setCookie, undefined);
+    const view = await f.call(visitorBoard, { cookie: admitted.cookie, visit: link.id });
+    assert.equal(view.status, 200);
+    assert.equal(view.data.contribution.writable, true);
+    assert.equal(Object.hasOwn(view.data, 'maxSessions'), false);
+    assert.equal(countSessions.get(link.id).total, 120);
+    const released = await f.call('/api/visitors/session', { cookie: admitted.cookie, visit: link.id, method: 'DELETE' });
+    assert.equal(released.status, 200);
+    assert.equal(countSessions.get(link.id).total, 119);
+    const refill = await redeem(f, token, undefined, passphrase);
+    assert.equal(refill.status, 200);
+    assert.equal(countSessions.get(link.id).total, 120);
+
+    assert.equal((await f.call(`${path}/${link.id}`, { ...identity, method: 'DELETE' })).status, 200);
+    assert.equal(storedCapacity.get(link.id), undefined);
+    assert.equal(countSessions.get(link.id).total, 0);
+    assert.equal((await f.call(visitorBoard, { cookie: refill.cookie, visit: link.id })).status, 401);
+    assert.equal((await redeem(f, token, undefined, passphrase)).status, 404);
+  } finally { db.close(); }
 });
 
 test('a contributor commits and replays bounded notes without acquiring a member identity', { timeout: 25_000 }, async t => {
