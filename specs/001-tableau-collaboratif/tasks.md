@@ -303,3 +303,9 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 - [x] Confirmer le déplacement et le rattachement dans un lot atomique de 200 objets au plus. Garder les groupes entiers, choisir le parent par unité, vérifier la capacité nette et conserver les parents avec **Ctrl** ou **⌘**.
 - [x] Qualifier le dépôt avec deux membres, le groupe à plusieurs parents, la sélection qui rejoint plusieurs cadres, la contenance partielle, le cadre plein, le conflit concurrent, le rejeu après coupure et l’annulation/rétablissement complète. [Critères](spec.md#déposer-des-groupes-et-des-sélections-dans-des-cadres-libres) · [Recette](../../.local/RECU-52b577b.json)
 - [ ] Étendre la recette des sélections aux familles d’objets exclues, aux gestes tactiles, aux modes d’atelier et aux parcours par lien de contribution.
+
+## Zones en grille
+
+- [ ] Qualifier la création d’une zone vide et la création depuis une sélection de post-it libres. Vérifier la répartition à deux largeurs, le redimensionnement au bord droit et au clavier, la contraction jusqu’à 80 et le rendu lecteur. [Critères](spec.md#créer-et-organiser-une-zone-en-grille)
+- [ ] Éprouver le dépôt entrant, la réorganisation et la sortie par glisser-déposer ainsi que les commandes clavier. Vérifier deux comptes, le verrou ou la modification concurrente, l’annulation du geste, le rejeu, la portée des droits et l’historique atomique.
+- [ ] Qualifier le rechargement, le rendu des archives V1 et V2, les écritures protégées pendant un retour à l’image précédente et la portabilité native rééditable ou son refus explicite sur une copie de qualification.
