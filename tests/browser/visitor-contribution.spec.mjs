@@ -2100,3 +2100,141 @@ test('a guest changes shape colors independently and restores an absent fill', a
     await database.close();
   }
 });
+
+test('a guest applies projected changes and recovers with one authorized read', async ({ browser }) => {
+  test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+  const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
+  const database = await temporaryDatabase();
+  const contexts = [];
+  const reads = [];
+  const received = [];
+  const sent = [];
+  let app;
+  let guestSocket;
+  let rateLimitNext = false;
+  const tls = createServer({ key, cert }, (request, response) => {
+    if (request.method === 'GET' && request.url.startsWith(publicBoard)) {
+      const channel = request.headers['x-monapp-visit-projection-channel'];
+      const rateLimited = Boolean(channel && rateLimitNext);
+      reads.push({ channel, rateLimited, time: performance.now(), conditional: request.url.includes('version=') });
+      if (rateLimited) {
+        rateLimitNext = false;
+        response.writeHead(429, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Retry-After': '1' });
+        response.end('{"code":"rate_limited"}');
+        return;
+      }
+    }
+    app.server.emit('request', request, response);
+  });
+  try {
+    const listening = once(tls, 'listening');
+    tls.listen(0, '127.0.0.1');
+    await listening;
+    const origin = `https://127.0.0.1:${tls.address().port}`;
+    app = makeVisitorApp(origin, database.path);
+    tls.on('upgrade', (request, socket, head) => {
+      if (request.url === '/api/visitors/live') guestSocket = socket;
+      app.server.emit('upgrade', request, socket, head);
+    });
+    const options = { baseURL: origin, ignoreHTTPSErrors: true, reducedMotion: 'reduce', viewport: { width: 1100, height: 820 } };
+    for (let index = 0; index < 2; index++) contexts.push(await browser.newContext(options));
+    const [owner, guest] = await Promise.all(contexts.map(context => context.newPage()));
+    await observeGuest(guest);
+    guest.on('websocket', socket => {
+      if (new URL(socket.url()).pathname !== '/api/visitors/live') return;
+      socket.on('framereceived', ({ payload }) => received.push(JSON.parse(payload.toString())));
+      socket.on('framesent', ({ payload }) => sent.push(JSON.parse(payload.toString())));
+    });
+
+    await registerByApi(owner, 'Lou Recette projection');
+    const { user } = await (await owner.request.get('/api/auth/me')).json();
+    const account = { 'X-MonApp-Account': user.id, Origin: origin };
+    const note = { id: randomUUID(), type: 'sticky', text: 'Note initiale', x: -110, y: -70, w: 200, h: 140 };
+    const name = 'Visite avec mises à jour';
+    const imported = await owner.request.post('/api/boards/import', { headers: account, data: { name, objects: [note] } });
+    expect(imported.status()).toBe(201);
+    const { board } = await imported.json();
+    const path = `/api/boards/${board.id}`;
+    const setView = data => owner.request.put(`${path}/start-view`, { headers: account, data });
+    expect((await setView({ x: 0, y: 0, zoom: 1 })).status()).toBe(200);
+    await owner.goto(`/?board=${board.id}`);
+    await expect(owner.locator('#connection-status')).toContainText('En direct');
+    await owner.evaluate(({ boardId, account }) => {
+      const url = new URL(`/api/boards/${boardId}/live`, location.href);
+      url.protocol = 'wss:';
+      url.searchParams.set('account', account);
+      const socket = new WebSocket(url);
+      window.canevifProjectionMember = { socket };
+      socket.addEventListener('message', ({ data }) => {
+        const message = JSON.parse(data);
+        if (message.type === 'snapshot') window.canevifProjectionMember.scope = message.draftScope;
+      });
+    }, { boardId: board.id, account: user.id });
+    await expect.poll(() => owner.evaluate(() => Boolean(window.canevifProjectionMember.scope))).toBe(true);
+    const issued = await owner.request.post(`${path}/visitor-link`, { headers: account, data: { role: 'contribute', durationHours: 1 } });
+    expect(issued.status()).toBe(201);
+    const { token } = await issued.json();
+    await guest.goto(`/visiteur#visiteur=${token}&contribution=1`);
+    await button(guest, 'Ouvrir pour contribuer').click();
+    await expect(guest.getByRole('heading', { name, exact: true })).toBeVisible();
+    const appliedCount = () => sent.filter(event => event.type === 'projection-applied').length;
+    const basisCount = () => sent.filter(event => event.type === 'projection-base').length;
+    await expect.poll(basisCount).toBe(1);
+    expect(reads.map(read => Boolean(read.channel))).toEqual([false, true]);
+
+    const memberText = 'Texte mis à jour par le membre';
+    await owner.evaluate(({ id, text }) => {
+      const { socket, scope } = window.canevifProjectionMember;
+      socket.send(JSON.stringify({ type: 'op', draftScope: scope, op: { id: crypto.randomUUID(), kind: 'update', objectId: id, patch: { text } } }));
+    }, { id: note.id, text: memberText });
+    await expectPainted(guest, memberText);
+    await expect.poll(appliedCount).toBe(1);
+    const surface = canvas(guest);
+    const bounds = await surface.boundingBox();
+    expect(bounds).toBeTruthy();
+    await surface.dblclick({ position: { x: bounds.width / 2 + note.x + note.w / 2, y: bounds.height / 2 + note.y + note.h / 2 } });
+    const field = guest.getByTestId('canvas-text-editor');
+    await expect(field).toBeFocused();
+    const guestText = 'Texte confirmé sans un nouveau GET';
+    const save = writeResponse(guest, command => command.kind === 'update' && command.patch?.text === guestText);
+    await field.fill(guestText);
+    await field.press('Control+Enter');
+    const response = await save;
+    expect(response.status()).toBe(200);
+    const receipt = await response.json();
+    await expect.poll(appliedCount).toBe(2);
+    await expect(button(guest.getByRole('toolbar', { name: 'Outils de contribution' }), 'Annuler')).toBeEnabled();
+    const deltas = received.filter(event => event.type === 'projection-delta');
+    expect(deltas[1]).toMatchObject({ fromRevision: deltas[0].revision, revision: receipt.revision, objects: [{ id: note.id, text: guestText }] });
+    expect(reads).toHaveLength(2);
+
+    rateLimitNext = true;
+    expect((await setView({ x: 20, y: 10, zoom: 0.9 })).status()).toBe(200);
+    await expect.poll(() => reads.filter(read => read.rateLimited).length).toBe(1);
+    await expect(guest.getByRole('alert')).toContainText('La synchronisation du tableau est en attente.');
+    await guest.evaluate(() => {
+      window.dispatchEvent(new Event('focus'));
+      window.dispatchEvent(new Event('online'));
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expect.poll(basisCount).toBe(2);
+    expect(reads).toHaveLength(4);
+    expect(reads[3]).toMatchObject({ channel: reads[1].channel, conditional: false });
+    expect(reads[3].time - reads[2].time).toBeGreaterThanOrEqual(950);
+    expect((await (await owner.request.get(path, { headers: account })).json()).revision).toBe(receipt.revision);
+    expect(received.filter(event => event.type === 'projection-refresh')).toHaveLength(1);
+
+    guestSocket.destroy();
+    await expect.poll(basisCount).toBe(3);
+    expect(reads.filter(read => read.channel).at(-1).channel).not.toBe(reads[1].channel);
+    await expectPainted(guest, guestText);
+    expect((await owner.request.delete(`${path}/visitor-link`, { headers: account })).status()).toBe(200);
+    await expect(guest.getByRole('heading', { name: 'Visite indisponible' })).toBeVisible();
+    expect((await guest.request.get(publicBoard)).status()).toBe(401);
+  } finally {
+    await Promise.all(contexts.map(context => context.close()));
+    tls.closeAllConnections();
+    await Promise.all([new Promise(resolve => tls.close(resolve)), app?.close()]);
+    await database.close();
+  }
+});

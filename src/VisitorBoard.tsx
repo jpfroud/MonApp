@@ -10,8 +10,9 @@ import SelectionColorSwatches from './SelectionColorSwatches';
 import VisitorNoteSize from './VisitorNoteSize';
 import VisitorNoteTextStyle from './VisitorNoteTextStyle';
 import VisitorShapeActions from './VisitorShapeActions';
-import { useVisitorLive } from './use-visitor-live';
+import { useVisitorLive, type VisitorLiveConnection } from './use-visitor-live';
 import { useVisitorNotes } from './use-visitor-notes';
+import { applyVisitorProjection, type VisitorProjectionDelta } from './visitor-projection';
 import { passphraseRequiredCode, VisitorRequestError, visitorRequest as request,
   type UnchangedVisitorSnapshot, type VisitorBasicShapeType, type VisitorNoteHistoryAction, type VisitorNoteTextStyleChange,
   type VisitorSnapshot, type VisitorSnapshotRead } from './visitor-board-api';
@@ -127,6 +128,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const [token, setToken] = useState(initialToken);
   const [active, setActive] = useState(!initialToken && !invalidLink);
   const [snapshot, setSnapshot] = useState<VisitorSnapshot | null>(null);
+  const currentSnapshot = useRef<VisitorSnapshot | null>(null);
   const [snapshotRead, setSnapshotRead] = useState<VisitorSnapshotRead>();
   const [canvasModule, setCanvasModule] = useState<CanvasModule>();
   const [state, setState] = useState<'checking' | 'ready' | 'closed' | 'retry'>(invalidLink ? 'closed' : 'checking');
@@ -170,14 +172,30 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     setActive(false);
     version.current = null;
     visit.current = undefined;
+    currentSnapshot.current = null;
     setSnapshot(null);
     setSnapshotRead(undefined);
     setState('closed');
     setFailure('');
   }, []);
+  const applyProjection = useCallback((delta: VisitorProjectionDelta, peer: VisitorLiveConnection) => {
+    const base = currentSnapshot.current;
+    if (!base || base.linkId !== peer.linkId) return false;
+    const next = applyVisitorProjection(base, delta);
+    if (!next) return false;
+    currentSnapshot.current = next;
+    version.current = next.version;
+    setSnapshot(next);
+    setFailure('');
+    return true;
+  }, []);
   const contributionLink = snapshot?.contribution ? snapshot.linkId : undefined;
-  const { connection, readyEpoch } = useVisitorLive(contributionLink, refresh, closeVisit);
-  const notes = useVisitorNotes(snapshot, connection, snapshotRead, readyEpoch, refresh, closeVisit);
+  const { connection, readyEpoch, reads } = useVisitorLive(contributionLink, refresh, closeVisit, applyProjection);
+  const confirmed = (revision: number) => {
+    if (reads.current) reads.current.expect(revision);
+    else refresh();
+  };
+  const notes = useVisitorNotes(snapshot, connection, snapshotRead, readyEpoch, refresh, confirmed, closeVisit);
   const connectedScope = connection?.scope;
   const connectionEpoch = connection?.epoch;
   const negotiatedEpoch = notes.freeTextAvailable || notes.basicShapesAvailable ? connectionEpoch : undefined;
@@ -232,8 +250,8 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
 
   useLayoutEffect(() => { readScope.current = connectedScope; }, [connectedScope]);
   useEffect(() => {
-    if (connectedScope && scopedContribution) refresh(true);
-  }, [connectedScope, negotiatedEpoch, scopedContribution, refresh]);
+    if (connectedScope && scopedContribution && reads.current?.shouldPoll() !== false && !reads.current?.current()) refresh(true);
+  }, [connectedScope, negotiatedEpoch, scopedContribution, reads, refresh]);
 
   useEffect(() => {
     if (!active) return;
@@ -242,6 +260,8 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     let reading = false;
     let queued = false;
     let fullSnapshot = false;
+    let retryAt = 0;
+    let retryTimer: number | undefined;
     let contributing = false;
     let advertisedFreeText = false;
     let advertisedBasicShapes = false;
@@ -250,16 +270,27 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     async function load() {
       if (controller.signal.aborted || document.hidden) return;
       if (reading) { queued = true; return; }
+      if (retryAt > Date.now()) {
+        if (retryTimer === undefined) retryTimer = window.setTimeout(() => {
+          retryTimer = undefined;
+          void load();
+        }, Math.min(2147483647, retryAt - Date.now()));
+        return;
+      }
       reading = true;
-      const read = { scope: readScope.current, connectionEpoch: readyEpoch.current, sequence: ++readSequence.current };
-      const requestFullSnapshot = fullSnapshot;
+      const requestFullSnapshot = fullSnapshot || Boolean(reads.current?.current());
+      const projectionRead = reads.current?.begin(requestFullSnapshot);
+      const read = { scope: projectionRead?.scope ?? readScope.current,
+        connectionEpoch: projectionRead?.epoch ?? readyEpoch.current, sequence: ++readSequence.current };
       fullSnapshot = false;
       try {
         const before = version.current;
         const query = before && !requestFullSnapshot ? `?version=${encodeURIComponent(before)}` : '';
         const data = await request<VisitorSnapshot | UnchangedVisitorSnapshot>(`/board${query}`, 'GET', undefined,
-          AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), visit.current);
+          AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), visit.current, undefined, projectionRead?.channel);
         if (controller.signal.aborted || epoch !== sessionEpoch.current) return;
+        if (projectionRead && reads.current?.current() !== projectionRead) return;
+        if (!projectionRead && (reads.current?.current() || reads.current?.shouldPoll() === false)) return;
         if (visit.current && visit.current !== data.linkId) throw new VisitorRequestError(401);
         pinVisit(data.linkId);
         if (!('unchanged' in data)) {
@@ -281,45 +312,66 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
             const view = data.startView;
             setCameraCommand(view ? { action: 'start', view, token: 0 } : { action: 'fit', token: 0 });
           }
-          setSnapshot(data);
+          const { projectionBasis, ...scene } = data;
+          currentSnapshot.current = scene;
+          version.current = scene.version;
+          setSnapshot(scene);
           setSnapshotRead(read);
           const current = new Set(data.objects.map(object => object.id));
           setSelectedIds(ids => ids.filter(id => current.has(id)));
+          if (projectionRead) reads.current?.installed(projectionRead, projectionBasis, scene.revision);
         }
         version.current = data.version;
         setState('ready');
         setFailure('');
       } catch (error) {
         if (controller.signal.aborted || epoch !== sessionEpoch.current) return;
+        if (projectionRead && reads.current?.current() !== projectionRead) return;
+        if (!projectionRead && (reads.current?.current() || reads.current?.shouldPoll() === false)) return;
+        if (projectionRead && error instanceof VisitorRequestError && error.code === 'visitor_projection_channel_unavailable') {
+          reads.current?.installed(projectionRead, undefined, currentSnapshot.current?.revision ?? -1);
+          fullSnapshot = true;
+          queued = true;
+          return;
+        }
         if (error instanceof VisitorRequestError && [401, 403, 404, 410].includes(error.status)) {
           closeVisit();
           return;
         }
         if (contributing) {
           fullSnapshot ||= requestFullSnapshot;
+          if (error instanceof VisitorRequestError && error.status === 429) {
+            retryAt = error.retryAt ?? Date.now() + 60000;
+            queued ||= retryAt > Date.now();
+          }
           setFailure('La synchronisation du tableau est en attente.');
           return;
         }
         version.current = null;
+        currentSnapshot.current = null;
         setSnapshot(null);
         setActive(false);
         setState('retry');
         setFailure('Le tableau est momentanément indisponible.');
       } finally {
         reading = false;
-        if (queued) { queued = false; void load(); }
+        if (queued) {
+          queued = false;
+          if (fullSnapshot || reads.current?.shouldPoll() !== false) void load();
+        }
       }
     }
 
     refreshBoard.current = full => {
       const next = readSequence.current + 1;
       fullSnapshot ||= full === true;
+      if (!full && reads.current?.shouldPoll() === false) return next;
       void load();
       return next;
     };
     void load();
-    const timer = window.setInterval(() => void load(), 10000);
-    function onVisible() { if (!document.hidden) void load(); }
+    function onVisible() { if (!document.hidden && reads.current?.shouldPoll() !== false) void load(); }
+    const timer = window.setInterval(onVisible, 10000);
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('focus', onVisible);
     window.addEventListener('online', onVisible);
@@ -327,18 +379,20 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
       controller.abort();
       refreshBoard.current = () => 0;
       window.clearInterval(timer);
+      window.clearTimeout(retryTimer);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', onVisible);
       window.removeEventListener('online', onVisible);
     };
-  }, [active, closeVisit, readyEpoch]);
+  }, [active, closeVisit, readyEpoch, reads]);
 
+  const expiresAt = snapshot?.expiresAt;
   useEffect(() => {
-    if (!snapshot) return;
-    const remaining = Math.max(0, Date.parse(snapshot.expiresAt) - Date.now());
+    if (!expiresAt) return;
+    const remaining = Math.max(0, Date.parse(expiresAt) - Date.now());
     const timer = window.setTimeout(closeVisit, remaining);
     return () => window.clearTimeout(timer);
-  }, [snapshot, closeVisit]);
+  }, [expiresAt, closeVisit]);
 
   useEffect(() => {
     if (!hasBoard || canvasModule) return;
@@ -348,6 +402,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
         if (!cancelled) {
           version.current = null;
           setActive(false);
+          currentSnapshot.current = null;
           setSnapshot(null);
           setState('retry');
           setFailure('Le canevas n’a pas pu être chargé. Rechargez cette page pour réessayer.');

@@ -1,0 +1,72 @@
+import type { BoardObject } from './model';
+import type { VisitorSnapshot, VisitorBasicShapeType, VisitorShapeColor } from './visitor-board-api';
+
+type History<Value> = { undo: Value; redo: Value };
+
+export interface VisitorProjectionDelta {
+  fromRevision: number;
+  revision: number;
+  version: string;
+  objects: BoardObject[];
+  history: History<string | null>;
+  freeTextHistory?: History<boolean>;
+  basicShapesHistory?: History<VisitorBasicShapeType | null>;
+  shapeColorsHistory?: History<VisitorShapeColor | null>;
+  ack: string;
+}
+
+export function projectionToken(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-f0-9]{64}$/u.test(value);
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function revision(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function pair(value: unknown, valid: (entry: unknown) => boolean) {
+  return record(value) && Object.keys(value).length === 2 && valid(value.undo) && valid(value.redo);
+}
+
+export function visitorProjectionDelta(input: unknown): input is VisitorProjectionDelta {
+  if (!record(input)) return false;
+  const { fromRevision, revision: to, version, objects, history, freeTextHistory, basicShapesHistory, shapeColorsHistory, ack } = input;
+  return revision(fromRevision) && revision(to) && to > fromRevision && to - fromRevision <= 128
+    && projectionToken(version) && projectionToken(ack) && Array.isArray(objects) && objects.length > 0 && objects.length <= 128
+    && objects.every(object => record(object) && typeof object.id === 'string' && ['sticky', 'text', 'rect', 'ellipse'].includes(String(object.type))
+      && [object.x, object.y, object.w, object.h].every(value => typeof value === 'number' && Number.isFinite(value)))
+    && pair(history, value => value === null || typeof value === 'string' && value.length > 0)
+    && (freeTextHistory === undefined || pair(freeTextHistory, value => typeof value === 'boolean'))
+    && (basicShapesHistory === undefined || pair(basicShapesHistory, value => value === null || value === 'rect' || value === 'ellipse'))
+    && (shapeColorsHistory === undefined || pair(shapeColorsHistory, value => value === null || value === 'fill' || value === 'stroke'));
+}
+
+export function applyVisitorProjection(snapshot: VisitorSnapshot, delta: VisitorProjectionDelta): VisitorSnapshot | undefined {
+  const { contribution } = snapshot;
+  if (snapshot.revision !== delta.fromRevision || !contribution
+    || Boolean(contribution.freeText) !== Boolean(delta.freeTextHistory)
+    || Boolean(contribution.basicShapes) !== Boolean(delta.basicShapesHistory)
+    || Boolean(contribution.shapeColors) !== Boolean(delta.shapeColorsHistory)) return;
+  const replacements = new Map(delta.objects.map(object => [object.id, object]));
+  if (replacements.size !== delta.objects.length) return;
+  let valid = true;
+  const objects = snapshot.objects.map(object => {
+    const replacement = replacements.get(object.id);
+    if (!replacement) return object;
+    replacements.delete(object.id);
+    if (replacement.type !== object.type) valid = false;
+    return replacement;
+  });
+  if (!valid || replacements.size) return;
+  const { freeText, basicShapes, shapeColors } = contribution;
+  return { ...snapshot, version: delta.version, revision: delta.revision, objects,
+    contribution: { ...contribution, history: delta.history,
+      ...(freeText && delta.freeTextHistory && { freeText: { ...freeText, history: delta.freeTextHistory } }),
+      ...(basicShapes && delta.basicShapesHistory && { basicShapes: { ...basicShapes, history: delta.basicShapesHistory } }),
+      ...(shapeColors && delta.shapeColorsHistory && { shapeColors: { history: delta.shapeColorsHistory } }),
+    },
+  };
+}

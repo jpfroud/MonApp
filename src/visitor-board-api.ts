@@ -23,6 +23,7 @@ export interface VisitorSnapshot {
   version: string;
   linkId: string;
   expiresAt: string;
+  projectionBasis?: string;
   board: { id: string; name: string; background?: BoardBackground };
   startView: BoardView | null;
   revision: number;
@@ -53,11 +54,17 @@ export interface UnchangedVisitorSnapshot { unchanged: true; version: string; ex
 export const passphraseRequiredCode = 'visitor_passphrase_required';
 
 export class VisitorRequestError extends Error {
-  constructor(readonly status: number, readonly code?: string) { super(`Visitor request ${status}`); }
+  constructor(readonly status: number, readonly code?: string, readonly retryAt?: number) { super(`Visitor request ${status}`); }
+}
+
+function retryAt(value: string | null) {
+  if (!value) return undefined;
+  const date = /^\d+$/u.test(value) ? Date.now() + Number(value) * 1000 : Date.parse(value);
+  return Number.isSafeInteger(date) ? date : undefined;
 }
 
 export async function visitorRequest<T>(path: string, method = 'GET', body?: object, signal?: AbortSignal,
-  linkId?: string, scope?: string): Promise<T> {
+  linkId?: string, scope?: string, projectionChannel?: string): Promise<T> {
   const negotiateEditing = method === 'POST' && path === '/notes'
     || method === 'GET' && (path === '/board' || path.startsWith('/board?'));
   const response = await fetch(`/api/visitors${path}`, {
@@ -66,6 +73,7 @@ export async function visitorRequest<T>(path: string, method = 'GET', body?: obj
       ...(body && { 'Content-Type': 'application/json' }),
       ...(linkId && { 'X-MonApp-Visit': linkId }),
       ...(scope && { 'X-MonApp-Visit-Scope': scope }),
+      ...(projectionChannel && { 'X-MonApp-Visit-Projection-Channel': projectionChannel }),
       ...(negotiateEditing && {
         'X-MonApp-Visitor-Free-Text': '1', 'X-MonApp-Visitor-Basic-Shapes': '1', 'X-MonApp-Visitor-Shape-Colors': '1',
       }),
@@ -74,7 +82,8 @@ export async function visitorRequest<T>(path: string, method = 'GET', body?: obj
   });
   if (!response.ok) {
     const error: { code?: unknown } | null = await response.json().catch(() => null);
-    throw new VisitorRequestError(response.status, typeof error?.code === 'string' ? error.code : undefined);
+    throw new VisitorRequestError(response.status, typeof error?.code === 'string' ? error.code : undefined,
+      response.status === 429 ? retryAt(response.headers.get('Retry-After')) : undefined);
   }
   return response.json() as Promise<T>;
 }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { projectionToken, visitorProjectionDelta, type VisitorProjectionDelta } from './visitor-projection';
 
 export interface VisitorLiveConnection {
   linkId: string;
@@ -15,7 +16,21 @@ interface VisitorLiveNotice {
   revision: number;
   writable: boolean;
   participants: number;
+  projection?: number;
+  projectionChannel?: string;
 }
+
+export interface VisitorProjectionRead { channel: string; scope: string; epoch: symbol }
+
+interface VisitorLiveReads {
+  begin(full: boolean): VisitorProjectionRead | undefined;
+  current(): VisitorProjectionRead | undefined;
+  installed(read: VisitorProjectionRead, basis: unknown, revision: number): void;
+  shouldPoll(): boolean;
+  expect(revision: number): void;
+}
+
+const catchupMs = 8000;
 
 function noticeMessage(input: unknown): input is VisitorLiveNotice {
   if (!input || typeof input !== 'object') return false;
@@ -24,9 +39,11 @@ function noticeMessage(input: unknown): input is VisitorLiveNotice {
     && Number.isSafeInteger(revision) && typeof writable === 'boolean' && Number.isSafeInteger(participants);
 }
 
-export function useVisitorLive(linkId: string | undefined, refresh: () => void, ended: () => void) {
+export function useVisitorLive(linkId: string | undefined, refresh: (full?: boolean) => number, ended: () => void,
+  applyProjection: (delta: VisitorProjectionDelta, connection: VisitorLiveConnection) => boolean) {
   const [connection, setConnection] = useState<VisitorLiveConnection | null>(null);
   const readyEpoch = useRef<symbol | undefined>(undefined);
+  const reads = useRef<VisitorLiveReads | null>(null);
 
   useEffect(() => {
     if (!linkId) return;
@@ -36,6 +53,7 @@ export function useVisitorLive(linkId: string | undefined, refresh: () => void, 
     let retry: number | undefined;
     let delay = 300;
     let previous: VisitorLiveConnection | null = null;
+    let stopWatchdog: (() => void) | undefined;
 
     function connect() {
       const url = new URL('/api/visitors/live', window.location.href);
@@ -43,33 +61,121 @@ export function useVisitorLive(linkId: string | undefined, refresh: () => void, 
       const peer = new WebSocket(url);
       const epoch = Symbol();
       socket = peer;
+      let channel: string | undefined;
+      let pending: VisitorProjectionRead | undefined;
+      let projected = false;
+      let appliedRevision = -1;
+      let expectedRevision = -1;
+      let watchdog: number | undefined;
+      const current = () => active && socket === peer;
+      function stopTimer() {
+        window.clearTimeout(watchdog);
+        watchdog = undefined;
+      }
+      stopWatchdog = stopTimer;
+      function send(message: object) {
+        if (current() && peer.readyState === WebSocket.OPEN) peer.send(JSON.stringify(message));
+      }
+      function renewBasis() {
+        projected = false;
+        stopTimer();
+        pending = channel && previous ? { channel, scope: previous.scope, epoch } : undefined;
+      }
+      function expectRevision(revision: number) {
+        expectedRevision = Math.max(expectedRevision, revision);
+        if (appliedRevision >= expectedRevision) { stopTimer(); return; }
+        if (!projected || watchdog !== undefined) return;
+        watchdog = window.setTimeout(() => {
+          if (!current()) return;
+          renewBasis();
+          refresh(true);
+        }, catchupMs);
+      }
+      const controls: VisitorLiveReads = {
+        begin(full) {
+          if (!full) return undefined;
+          if (projected) renewBasis();
+          return pending;
+        },
+        current: () => pending,
+        installed(read, basis, revision) {
+          if (!current() || pending !== read) return;
+          pending = undefined;
+          if (!projectionToken(basis)) {
+            channel = undefined;
+            if ((previous?.revision ?? -1) > revision) refresh();
+            return;
+          }
+          appliedRevision = revision;
+          projected = true;
+          send({ type: 'projection-base', basis });
+          expectRevision(previous?.revision ?? revision);
+        },
+        shouldPoll: () => !projected,
+        expect(revision) {
+          if (channel) expectRevision(revision);
+          else refresh();
+        },
+      };
+      reads.current = controls;
       peer.onopen = () => { if (active) peer.send(JSON.stringify({ type: 'join', linkId: pinnedLink })); };
       peer.onmessage = event => {
-        if (!active || socket !== peer || typeof event.data !== 'string') return;
+        if (!current() || typeof event.data !== 'string') return;
         let message;
         try { message = JSON.parse(event.data); } catch { peer.close(); return; }
         if (message?.type === 'ended') {
           active = false;
           previous = null;
+          reads.current = null;
+          stopTimer();
           readyEpoch.current = undefined;
           setConnection(null);
           ended();
           peer.close();
           return;
         }
+        if (message?.type === 'projection-refresh' && channel) {
+          renewBasis();
+          refresh(true);
+          return;
+        }
+        if (message?.type === 'projection-delta') {
+          if (!projected || !previous) return;
+          if (!visitorProjectionDelta(message) || message.fromRevision !== appliedRevision || !applyProjection(message, previous)) {
+            renewBasis();
+            refresh(true);
+            return;
+          }
+          appliedRevision = message.revision;
+          send({ type: 'projection-applied', ack: message.ack });
+          expectRevision(appliedRevision);
+          return;
+        }
         if (!noticeMessage(message) || (message.type !== 'ready' && !previous)) return;
         const scope = message.type === 'ready' ? message.scope : previous?.scope;
         if (!scope) return;
-        if (message.type === 'ready') readyEpoch.current = epoch;
+        const first = !previous;
+        if (message.type === 'ready') {
+          if (!first) { peer.close(); return; }
+          readyEpoch.current = epoch;
+          if (message.projection === 1 && projectionToken(message.projectionChannel)) channel = message.projectionChannel;
+        }
         const next = { linkId: pinnedLink, scope, epoch, revision: message.revision, writable: message.writable, participants: message.participants };
-        if (!previous || previous.revision !== next.revision || previous.writable !== next.writable) refresh();
+        const changed = first || previous?.revision !== next.revision || previous?.writable !== next.writable;
         previous = next;
         delay = 300;
         setConnection(next);
+        if (channel && first) {
+          renewBasis();
+          refresh(true);
+        } else if (channel) expectRevision(next.revision);
+        else if (changed) refresh();
       };
       peer.onclose = () => {
-        if (!active || socket !== peer) return;
+        if (!current()) return;
+        stopTimer();
         previous = null;
+        reads.current = null;
         readyEpoch.current = undefined;
         setConnection(null);
         refresh();
@@ -82,10 +188,12 @@ export function useVisitorLive(linkId: string | undefined, refresh: () => void, 
     return () => {
       active = false;
       readyEpoch.current = undefined;
+      reads.current = null;
+      stopWatchdog?.();
       window.clearTimeout(retry);
       socket?.close();
     };
-  }, [linkId, refresh, ended]);
+  }, [linkId, refresh, ended, applyProjection]);
 
-  return { connection: connection?.linkId === linkId ? connection : null, readyEpoch };
+  return { connection: connection?.linkId === linkId ? connection : null, readyEpoch, reads };
 }

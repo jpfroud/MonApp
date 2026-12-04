@@ -146,7 +146,7 @@ function noticeFor(error: VisitorRequestError, objectType?: VisitorObjectType) {
 
 export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: VisitorLiveConnection | null,
   snapshotRead: VisitorSnapshotRead | undefined, readyEpoch: Readonly<{ current: symbol | undefined }>,
-  refresh: (full?: boolean) => number, ended: () => void) {
+  refresh: (full?: boolean) => number, confirmed: (revision: number) => void, ended: () => void) {
   const [entries, setEntries] = useState<Pending[]>([]);
   const [retryable, setRetryable] = useState(false);
   const [notice, setNotice] = useState('');
@@ -503,7 +503,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       }
       reconcile();
       publish();
-      refresh();
+      confirmed(receipt.revision);
     } catch (error) {
       if (controller.signal.aborted || !state.entries.includes(entry)) return;
       if (error instanceof VisitorRequestError && error.status === 401) {
