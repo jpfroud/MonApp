@@ -27,6 +27,8 @@ Canevif ajoute un rôle de contribution temporaire au partage par lien. Node.js 
 
 Les tests produit couvrent l’autorité durable, les courses et la projection. Les tests navigateur font créer le lien dans le dialogue puis rejoignent le tableau depuis un second contexte sans connexion membre. Le scénario de retour emploie les deux exécutables et le même volume synthétique.
 
+Au raccord de la première écriture, extraire l’insertion au journal membre de la mutation de scène dans `writeOperation`. Réutiliser la primitive de scène pour les seules commandes dont le catalogue visiteur a validé chaque champ. La création refuse un identifiant déjà utilisé, et la mise à jour compare l’incarnation et les champs concernés. Le port de journal visiteur prend un pseudonyme créé pour la session. Le journal membre, les notifications et les routes de compte continuent de recevoir des identités membre. Tester le rejeu sous un même pseudonyme et le conflit depuis un second auteur.
+
 ## Propriétés du premier incrément
 
 Le canal temps réel visiteur ne transmet que la scène projetée et ses changements visibles, avec relecture de l’instantané si la révision ou la projection n’est plus continue. Aucune réutilisation de trame adhésion, commentaire, historique, document privé ou activité interne. Un flux d’invalidation borné et un instantané conditionnel peuvent amorcer la projection, puis les deltas évitent une scène entière à chaque mouvement. La recette mesure la convergence et la fluidité avant validation.
