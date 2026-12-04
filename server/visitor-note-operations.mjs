@@ -53,6 +53,10 @@ export function visitorNoteTextStyleField(patch) {
   return keys.length === 1 && isVisitorNoteTextStyleField(keys[0]) ? keys[0] : null;
 }
 
+export function isVisitorShapeColorField(field) {
+  return field === 'fill' || field === 'stroke';
+}
+
 export function isVisitorBasicShapeType(type) {
   return type === 'rect' || type === 'ellipse';
 }
@@ -78,17 +82,22 @@ function basicShape(input) {
   return { id, type, x, y, w, h, stroke, fill, ...(hasShape && { shape }) };
 }
 
-export function visitorNoteOperation(input, supportsFreeText = false, supportsBasicShapes = false) {
+export function visitorNoteOperation(input, supportsFreeText = false, supportsBasicShapes = false, supportsShapeColors = false) {
   const operation = requireRecord(input);
-  const { objectType } = operation;
+  const { objectType, shapeColor } = operation;
   const typed = Object.hasOwn(operation, 'objectType');
   const isText = objectType === 'text';
   const isShape = isVisitorBasicShapeType(objectType);
   if (typed && !((isText && supportsFreeText) || (isShape && supportsBasicShapes))) {
     throw invalid('Type de contribution invalide.');
   }
-  const type = typed ? { objectType } : {};
-  const matches = fields => exactFields(operation, typed ? [...fields, 'objectType'] : fields);
+  const changesColor = Object.hasOwn(operation, 'shapeColor');
+  if (changesColor && !(isShape && supportsBasicShapes && supportsShapeColors && isVisitorShapeColorField(shapeColor))) {
+    throw invalid('Propriété de couleur invalide.');
+  }
+  const type = { ...(typed && { objectType }), ...(changesColor && { shapeColor }) };
+  const markers = Object.keys(type);
+  const matches = fields => exactFields(operation, markers.length ? [...fields, ...markers] : fields);
   if ((operation.kind === 'undo' || operation.kind === 'redo') && matches(['id', 'kind', 'targetOperationId'])) {
     return { id: operationId(operation.id), kind: operation.kind, targetOperationId: operationId(operation.targetOperationId), ...type };
   }
@@ -128,6 +137,15 @@ export function visitorNoteOperation(input, supportsFreeText = false, supportsBa
   const objectId = identifier(operation.objectId);
   const expected = requireRecord(operation.expected);
   const patch = requireRecord(operation.patch);
+  if (changesColor) {
+    const next = patch[shapeColor];
+    if (!exactFields(expected, [shapeColor]) || !exactFields(patch, [shapeColor]) || typeof next !== 'string' || !noteColorHex.test(next)) {
+      throw invalid('Indiquez la couleur attendue et une nouvelle couleur hexadécimale pour cette propriété.');
+    }
+    const previous = expected[shapeColor] === null ? null
+      : operationInput({ id, kind: 'update', objectId, patch: { [shapeColor]: expected[shapeColor] } }).patch[shapeColor];
+    return { id, kind: 'update', objectId, expectedCreatedRevision, expected: { [shapeColor]: previous }, patch: { [shapeColor]: next }, ...type };
+  }
   if (!isShape && exactFields(expected, ['text']) && exactFields(patch, ['text'])) {
     const validated = operationInput({ id, kind: 'update', objectId, expectedText: noteText(expected.text), patch: { text: noteText(patch.text) } });
     return { id, kind: 'update', objectId, expectedCreatedRevision, expected: { text: validated.expectedText }, patch: { text: validated.patch.text }, ...type };

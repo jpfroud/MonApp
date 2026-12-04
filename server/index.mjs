@@ -68,7 +68,7 @@ import { normalizeTableFieldArchive } from './table-field-data.mjs';
 import { emailAddress, identifier, invalid, requiredText, RequestError, requireRecord } from './validation.mjs';
 import { versionEmbedBearer, versionEmbedId, versionEmbedOrigin } from './version-embeds.mjs';
 import { liveBoardEmbedOrigin } from './live-board-embeds.mjs';
-import { createVisitorRateLimits, visitorBasicShapesCapability, visitorBoardVersion, visitorCookie, visitorFreeTextCapability, visitorLinkIssue, visitorLinkOrigin, visitorLinkPin, visitorLinkRedemption, visitorPassphraseRequired, visitorScopePin, visitorSessionHash } from './visitor-links.mjs';
+import { createVisitorRateLimits, visitorBasicShapesCapability, visitorBoardVersion, visitorCookie, visitorFreeTextCapability, visitorLinkIssue, visitorLinkOrigin, visitorLinkPin, visitorLinkRedemption, visitorPassphraseRequired, visitorScopePin, visitorSessionHash, visitorShapeColorsCapability } from './visitor-links.mjs';
 import { createVisitorLive } from './visitor-live.mjs';
 import { visitorNoteOperation } from './visitor-note-operations.mjs';
 import { createVisitorPasswordVerifier } from './visitor-passwords.mjs';
@@ -707,7 +707,7 @@ export function createMonAppServer({
       if (method === 'GET' && path === '/api/visitors/board') {
         limitVisitors('read', ingress.clientAddress(request));
         const snapshot = store.visitorLinks.snapshot(visitorSessionHash(request), visitorBoardVersion(url), visitorLinkPin(request),
-          visitorFreeTextCapability(request), visitorBasicShapesCapability(request));
+          visitorFreeTextCapability(request), visitorBasicShapesCapability(request), visitorShapeColorsCapability(request));
         return json(response, 200, snapshot);
       }
       if (method === 'POST' && path === '/api/visitors/notes' && visitorContributionEnabled) {
@@ -716,12 +716,12 @@ export function createMonAppServer({
         const scopePin = visitorScopePin(request);
         limitVisitors('write', ingress.clientAddress(request));
         const operation = visitorNoteOperation(await readJson(request, false, 128 * 1024),
-          visitorFreeTextCapability(request), visitorBasicShapesCapability(request));
+          visitorFreeTextCapability(request), visitorBasicShapesCapability(request), visitorShapeColorsCapability(request));
         const { receipt, commit, textFormat } = store.visitorLinks.writeNote(visitorSessionHash(request), linkPin, operation, scopePin);
         if (commit) {
           const { boardId, ...applied } = commit;
           visitorLive.invalidate();
-          live.publishVisitorNoteOperation(boardId, applied, textFormat);
+          live.publishVisitorNoteOperation(boardId, applied, textFormat, operation.shapeColor);
         }
         return json(response, 200, receipt);
       }

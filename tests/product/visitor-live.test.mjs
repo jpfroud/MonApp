@@ -1394,6 +1394,177 @@ test('guest basic shape capability gates geometry, v7 history and durable scoped
   assert.equal((await write(redoEllipse, shapes, reader)).status, 403);
 });
 
+test('guest shape colors isolate fields, remove absent values and keep v8 receipts scoped', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  const owner = await f.account('Membre de recette couleurs des formes');
+  const ownerAccess = { cookie: owner.cookie, extraHeaders: { 'X-MonApp-Account': owner.id } };
+  const rect = note('shape-color-target', { type: 'rect', stroke: '#294c68a0' });
+  const ellipse = note('named-color-ellipse', { type: 'ellipse', fill: 'seagreen' });
+  const seeded = await f.call('/api/boards/import', { ...ownerAccess, method: 'POST',
+    body: { name: 'Couleurs de formes', objects: [rect, ellipse] } });
+  assert.equal(seeded.status, 201);
+  const boardId = seeded.data.board.id;
+  const path = '/api/boards/' + boardId;
+  const issued = await f.call(path + '/visitor-link', { ...ownerAccess, method: 'POST', body: { role: 'contribute', durationHours: 1 } });
+  assert.equal(issued.status, 201);
+  const { link, token } = issued.data;
+  async function connect(cookie) {
+    const live = f.visitor(cookie);
+    await live.opened;
+    live.socket.send(JSON.stringify({ type: 'join', linkId: link.id }));
+    return { cookie, live, scope: (await live.next(notice('ready'))).scope };
+  }
+  async function admit() {
+    const redeemed = await f.call('/api/visitors/redeem', { method: 'POST', body: { token } });
+    assert.equal(redeemed.status, 200);
+    return connect(redeemed.cookie);
+  }
+  async function member(...capabilities) {
+    const peer = connectBoard(f.app.url, boardId, owner.cookie, [['account', owner.id], ...capabilities], headers);
+    f.sockets.add(peer.socket);
+    await peer.open;
+    return { peer, draftScope: (await peer.next(notice('snapshot'))).draftScope };
+  }
+  let a = await admit();
+  const b = await admit();
+  const oldMember = await member();
+  const newerMember = await member(['noteStyleResets', '1'], ['noteTextStyleResets', '1']);
+  const shapes = { 'X-MonApp-Visitor-Basic-Shapes': '1' };
+  const colors = { 'X-MonApp-Visitor-Shape-Colors': '1' };
+  const both = { ...shapes, ...colors };
+  const read = async (capability = both, version) => {
+    const response = await f.call(snapshots + (version ? '?version=' + encodeURIComponent(version) : ''), {
+      cookie: a.cookie, extraHeaders: { ...pin(link.id), ...capability },
+    });
+    assert.equal(response.status, 200);
+    return response.data;
+  };
+  const write = (actor, body, capability = both, scope = actor.scope) => f.call('/api/visitors/notes', {
+    cookie: actor.cookie, method: 'POST', extraHeaders: { ...pin(link.id, scope), ...capability }, body,
+  });
+  async function commit(actor, body, capability) {
+    const response = await write(actor, body, capability);
+    assert.equal(response.status, 200, response.data?.code);
+    return response.data;
+  }
+  const project = (scene, object) => scene.objects.find(candidate => candidate.id === object.id);
+  const initial = await read();
+  const initialShapes = await read(shapes, initial.version);
+  assert.notEqual(initial.version, initialShapes.version);
+  assert.deepEqual(initial.contribution.shapeColors.history, { undo: null, redo: null });
+  assert.equal(Object.hasOwn(initialShapes.contribution, 'shapeColors'), false);
+  assert.equal(Object.hasOwn((await read(colors)).contribution, 'shapeColors'), false);
+  assert.equal(Object.hasOwn((await read({ ...shapes, 'X-MonApp-Visitor-Shape-Colors': ['1', '1'] })).contribution, 'shapeColors'), false);
+  assert.equal((await read(both, initial.version)).unchanged, true);
+  const generation = object => initial.contribution.basicShapes.objects.find(permission => permission.id === object.id).createdRevision;
+  const change = (object, shapeColor, before, after) => ({ id: randomUUID(), kind: 'update', objectType: object.type, shapeColor,
+    objectId: object.id, expectedCreatedRevision: generation(object), expected: { [shapeColor]: before }, patch: { [shapeColor]: after } });
+  const move = (object, x, y) => ({ id: randomUUID(), kind: 'update', objectType: object.type,
+    objectId: object.id, expectedCreatedRevision: generation(object), expected: { x: object.x, y: object.y }, patch: { x, y } });
+  const action = (kind, command, field = command.shapeColor) => ({ id: randomUUID(), kind,
+    objectType: command.objectType, targetOperationId: command.id, ...(field && { shapeColor: field }) });
+  const priorMove = move(ellipse, 25, 30);
+  await commit(a, priorMove, shapes);
+  const fill = change(rect, 'fill', null, '#001122');
+  assert.equal((await write(a, fill, colors)).status, 400);
+  assert.equal((await write(a, fill, shapes)).status, 400);
+  assert.equal((await write(a, fill, both, b.scope)).status, 401);
+  assert.equal((await write(a, { ...fill, objectType: 'ellipse' })).status, 404);
+  assert.equal((await write(a, { ...fill, expectedCreatedRevision: generation(rect) + 1 })).data.code, 'object_replaced');
+  for (const invalid of [{ patch: { fill: '#11223344' } }, { patch: { fill: null } }, { patch: { stroke: '#112233' } },
+    { patch: { fill: '#112233', x: 10 } }, { expected: { fill: '', stroke: null } }, { shapeColor: 'color' }]) {
+    assert.equal((await write(a, { ...fill, ...invalid })).status, 400);
+  }
+  assert.equal((await write(a, change(rect, 'fill', '#abcdef', '#001122'))).data.code, 'visitor_note_changed');
+  const stroke = change(rect, 'stroke', rect.stroke, '#335577');
+  const filled = await commit(a, fill);
+  await commit(b, stroke);
+  const positioned = move(rect, 40, 50);
+  await commit(b, positioned, shapes);
+  const namedFill = change(ellipse, 'fill', ellipse.fill, '#00ff88');
+  await commit(b, namedFill);
+  await commit(b, action('undo', namedFill));
+  const newStroke = change(ellipse, 'stroke', null, '#114477');
+  await commit(b, newStroke);
+  const clearedStroke = await commit(b, action('undo', newStroke));
+  for (const { peer } of [oldMember, newerMember]) {
+    const snapshot = await peer.next(message => message.type === 'snapshot' && message.revision === clearedStroke.revision);
+    const copy = project(snapshot, ellipse);
+    assert.equal(Object.hasOwn(copy, 'stroke'), false);
+    assert.equal(copy.fill, ellipse.fill);
+  }
+  for (const { peer } of [oldMember, newerMember]) {
+    const frame = await peer.next(message => message.type === 'op' && message.revision === filled.revision);
+    assert.deepEqual(frame.op, { id: fill.id, objectId: rect.id, kind: 'update', patch: fill.patch });
+  }
+  const styled = await read();
+  assert.deepEqual(styled.contribution.history, { undo: fill.id, redo: null });
+  assert.deepEqual(styled.contribution.basicShapes.history, { undo: 'rect', redo: null });
+  assert.deepEqual(styled.contribution.shapeColors.history, { undo: 'fill', redo: null });
+  const hidden = await read(shapes, styled.version);
+  assert.deepEqual(hidden.contribution.history, { undo: null, redo: null });
+  assert.deepEqual(hidden.contribution.basicShapes.history, { undo: null, redo: null });
+  assert.deepEqual(project(hidden, rect), { ...rect, ...fill.patch, ...stroke.patch, ...positioned.patch });
+  const undo = action('undo', fill);
+  assert.equal((await write(a, undo, shapes)).status, 400);
+  const { shapeColor, ...oldUndo } = undo;
+  assert.equal((await write(a, oldUndo, shapes)).data.code, 'visitor_history_unavailable');
+  assert.equal((await write(a, action('undo', priorMove), shapes)).data.code, 'visitor_history_unavailable');
+  assert.equal((await write(a, { ...undo, shapeColor: 'stroke' })).data.code, 'visitor_history_unavailable');
+  assert.equal((await write(a, { ...fill, patch: { fill: '#112233' } })).data.code, 'visitor_operation_conflict');
+  const undone = await commit(a, undo);
+  expectAbsent((await read()).objects);
+  function expectAbsent(objects) {
+    const current = objects.find(item => item.id === rect.id);
+    assert.equal(Object.hasOwn(current, 'fill'), false);
+    assert.deepEqual(current, { ...rect, ...stroke.patch, ...positioned.patch });
+  }
+  for (const { peer } of [oldMember, newerMember]) {
+    const frame = await peer.next(message => message.type === 'snapshot' && message.revision === undone.revision);
+    expectAbsent(frame.objects);
+  }
+  assert.deepEqual((await read()).contribution.shapeColors.history, { undo: null, redo: 'fill' });
+  assert.deepEqual((await read(shapes)).contribution.history, { undo: priorMove.id, redo: null });
+
+  const previousScope = a.scope;
+  await f.restart();
+  a = await connect(a.cookie);
+  assert.equal(a.scope, previousScope);
+  assert.equal((await write(a, undo, shapes)).status, 400);
+  assert.deepEqual(await commit(a, undo), { ...undone, duplicate: true });
+  expectAbsent((await read()).objects);
+  const redo = action('redo', fill);
+  const redone = await commit(a, redo);
+  assert.equal(project(await read(), rect).fill, fill.patch.fill);
+  await commit(b, change(rect, 'fill', '#001122', '#112233'));
+  const restoredByOther = await commit(b, change(rect, 'fill', '#112233', '#001122'));
+  assert.equal((await write(a, action('undo', fill))).data.code, 'visitor_history_conflict');
+  assert.deepEqual(await commit(a, redo), { ...redone, duplicate: true });
+  const final = await read();
+  assert.equal(final.revision, restoredByOther.revision);
+  assert.deepEqual(project(final, rect), { ...rect, ...fill.patch, ...stroke.patch, ...positioned.patch });
+
+  const memberAfterRestart = await member();
+  async function memberPatch(patch) {
+    const op = { id: randomUUID(), kind: 'update', objectId: ellipse.id, patch };
+    memberAfterRestart.peer.send({ type: 'op', op, draftScope: memberAfterRestart.draftScope });
+    const applied = await memberAfterRestart.peer.next(message => message.op?.id === op.id || message.opId === op.id);
+    assert.equal(applied.type, 'op', applied.code);
+    return applied.revision;
+  }
+  const guestStroke = change(ellipse, 'stroke', null, '#557799');
+  await commit(a, guestStroke);
+  await memberPatch({ stroke: '#665599' });
+  const memberRestored = await memberPatch({ stroke: '#557799' });
+  assert.equal((await write(a, action('undo', guestStroke))).data.code, 'visitor_history_conflict');
+  assert.equal((await read()).revision, memberRestored);
+  await memberPatch({ shape: 'diamond' });
+  assert.equal((await write(a, guestStroke)).data.code, 'visitor_shape_unavailable');
+  assert.equal((await f.call(path + '/visitor-link/' + link.id, { ...ownerAccess, method: 'DELETE' })).status, 200);
+  assert.deepEqual(await a.live.next(notice('ended')), { type: 'ended' });
+  assert.equal((await write(a, redo)).status, 401);
+});
+
 test('a session leave ends only that live visitor and expiry ends the remaining live visitor', { timeout: 12_000 }, async t => {
   const f = await fixture(t);
   const owner = await f.account('Nour');

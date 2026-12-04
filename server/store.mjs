@@ -6,7 +6,7 @@ import { setImmediate as yieldImportTurn } from 'node:timers/promises';
 import { atomicLifecycleMessageLimit, boardObjectInput, detachVideoAttachment, hasCardDates, hasCardFields, invalid, isFormattingUpdate, operationInput, RequestError, signature, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLineStyleTarget } from './validation.mjs';
 import { createVisitorLinks, visitorSchema } from './visitor-links.mjs';
-import { isVisitorBasicShape, isVisitorBasicShapeType, isVisitorNoteTextStyleField, visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField } from './visitor-note-operations.mjs';
+import { isVisitorBasicShape, isVisitorBasicShapeType, isVisitorNoteTextStyleField, isVisitorShapeColorField, visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField } from './visitor-note-operations.mjs';
 import { createOrganizationVisitorPolicy, organizationVisitorPolicySchema } from './organization-visitor-policy.mjs';
 import { editableRichTextLabelTypes as richTextLabelTypes, hasRichTextLinks, normalizeEditableLabelFormat, projectEditableLabelFormat,
   restoreEditableLabelLinks } from './board-rich-text.mjs';
@@ -937,10 +937,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         } else statement.deleteObject.run(boardId, operation.objectId);
         librarySearch.removeObject(boardId, operation.objectId);
       } else {
-        if (visitorStyleField !== null && (object.type !== 'sticky' || (visitorStyleField !== 'color' && visitorStyleField !== 'fill'
-          && !isVisitorNoteTextStyleField(visitorStyleField))
-          || Object.keys(operation.patch).length !== 1 || !Object.hasOwn(operation.patch, visitorStyleField))) {
-          throw new TypeError('Invalid internal visitor note style edit');
+        if (visitorStyleField !== null) {
+          const noteStyle = object.type === 'sticky' && (visitorStyleField === 'color' || visitorStyleField === 'fill'
+            || isVisitorNoteTextStyleField(visitorStyleField));
+          const shapeStyle = isVisitorShapeColorField(visitorStyleField) && isVisitorBasicShape(object);
+          if ((!noteStyle && !shapeStyle) || Object.keys(operation.patch).length !== 1 || !Object.hasOwn(operation.patch, visitorStyleField)) {
+            throw new TypeError('Invalid internal visitor style edit');
+          }
         }
         const resetsFontSize = operation.patch.fontSize === null;
         if (resetsFontSize && object.type !== 'sticky') throw invalid('La taille de texte automatique est réservée aux notes autocollantes.');
@@ -1161,7 +1164,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (statement.objectById.get(boardId, request.object.id)) throw objectReplaced();
       return commitVisitorScene(session, { id: request.id, kind: 'create', object: request.object }, session.revision + 1);
     }
-    const { id, objectId, expectedCreatedRevision, expected, patch } = request;
+    const { id, objectId, expectedCreatedRevision, expected, patch, shapeColor } = request;
     const object = readVisitorNoteTarget(boardId, objectId, expectedCreatedRevision, request.objectType ?? 'sticky');
     if (request.kind === 'rich-text') {
       const canonical = boardRichText.read(boardId, objectId, expectedCreatedRevision);
@@ -1171,8 +1174,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         text: request.text, format: request.textFormat,
       });
     }
-    if (!hasVisitorNoteValues(object, expected)) {
+    const matches = shapeColor ? (object[shapeColor] ?? null) === expected[shapeColor] : hasVisitorNoteValues(object, expected);
+    if (!matches) {
       throw new RequestError(409, 'visitor_note_changed', 'La note a changé depuis votre dernière lecture.');
+    }
+    if (shapeColor) {
+      return commitVisitorScene(session, { id, kind: 'update', objectId, patch }, expectedCreatedRevision, expected, shapeColor);
     }
     if (Object.hasOwn(expected, 'color')) {
       const field = expected.fill === null ? 'color' : 'fill';
@@ -1188,7 +1195,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function mutateVisitorNoteHistory(session, request, step) {
-    const { id, kind } = request;
+    const { id, kind, shapeColor } = request;
     const { objectId, generation, operation: source, before } = step;
     const conflict = () => new RequestError(409, 'visitor_history_conflict', 'La note a changé depuis cette contribution.');
     if (source.kind === 'create' && kind === 'redo') {
@@ -1208,6 +1215,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const expected = kind === 'undo' ? before.after : before.before;
       if (signature(actual) !== signature(expected)) throw conflict();
       return commitVisitorRichText(session, id, objectId, generation, canonical, actual, kind === 'undo' ? before.before : before.after);
+    }
+    if (shapeColor) {
+      const undo = kind === 'undo';
+      const expected = undo ? source.patch[shapeColor] : before[shapeColor];
+      if ((current[shapeColor] ?? null) !== expected) throw conflict();
+      const patch = { [shapeColor]: undo ? before[shapeColor] : source.patch[shapeColor] };
+      return commitVisitorScene(session, { id, kind: 'update', objectId, patch }, generation, null, shapeColor);
     }
     if (Object.hasOwn(before, 'color')) {
       const expected = kind === 'undo' ? { ...before, ...source.patch } : before;

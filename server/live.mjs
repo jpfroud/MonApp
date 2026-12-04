@@ -1260,7 +1260,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     publishContributionOperations(boardId, operations) {
       broadcastOperationBatch(rooms.get(boardId), operations, broadcastContribution);
     },
-    publishVisitorNoteOperation(boardId, commit, textFormat) {
+    publishVisitorNoteOperation(boardId, commit, textFormat, shapeColor) {
       const { op } = commit;
       const room = rooms.get(boardId);
       if (!room) return;
@@ -1269,6 +1269,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           return broadcastOperationBatch(room, [commit], (target, message) => broadcastNoteStyleReset(target, message, null));
         }
         return commitOperation(room, commit, textFormat);
+      }
+      if (shapeColor && op.kind === 'update' && op.patch[shapeColor] === null) {
+        return broadcastOperationBatch(room, [commit], (target, message) => broadcastNoteStyleReset(target, message, null));
       }
       const style = op.kind === 'update' ? visitorNoteTextStyleField(op.patch) : null;
       if (style && style !== 'fontSize' && op.patch[style] === null) {
