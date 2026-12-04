@@ -1,17 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { grantByApi, registerByApi } from './support.mjs';
 
 const editor = page => page.getByTestId('canvas-text-editor');
 const nextNote = page => page.getByRole('button', { name: 'Enregistrer et ajouter le suivant', exact: true });
 
-async function openSticky(page) {
+async function openSticky(page, appearance = {}) {
   await registerByApi(page, 'Anne Saisie de recette');
   const account = await page.request.get('/api/auth/me');
   expect(account.ok()).toBe(true);
   const { user } = await account.json();
   const headers = { 'X-MonApp-Account': user.id };
-  const note = { id: randomUUID(), type: 'sticky', text: 'Post-it de départ', x: 35, y: -50, w: 125, h: 100, fill: '#bde9e1' };
+  const note = { id: randomUUID(), type: 'sticky', text: 'Post-it de départ', x: 35, y: -50, w: 125, h: 100, fill: '#bde9e1', ...appearance };
   const imported = await page.request.post('/api/boards/import', { headers, data: {
     format: 'canevif-board', version: 2, name: 'Saisie de recette', scene: { objects: [note], textFormats: [] },
   } });
@@ -37,7 +37,7 @@ async function openSticky(page) {
     return { revision, objects: objects.sort((a, b) => a.x - b.x) };
   }
 
-  return { canvas, box, center, note, snapshot };
+  return { boardId: board.id, path, canvas, box, center, note, snapshot };
 }
 
 async function expectContinuation(page, fixture, text, revision) {
@@ -129,4 +129,75 @@ test('selected text keeps Tab available for navigation and IME blocks continuati
   await field.evaluate(input => input.setSelectionRange(input.value.length, input.value.length));
   await page.keyboard.press('Tab');
   await expectContinuation(page, fixture, 'Café préparé', before.revision);
+});
+
+test('a reader receives the note chain live and Tab on its empty note only moves focus', async ({ page, browser, baseURL }) => {
+  const appearance = { fontWeight: 'bold', fontSize: 24, textColor: '#123456' };
+  const fixture = await openSticky(page, appearance);
+  const initial = await fixture.snapshot();
+  const readerContext = await browser.newContext({ baseURL });
+  try {
+    const reader = await readerContext.newPage();
+    const email = await registerByApi(reader, 'Luc Lecture de recette');
+    await grantByApi(page, fixture.boardId, email, 'viewer');
+    const account = await reader.request.get('/api/auth/me');
+    expect(account.ok()).toBe(true);
+    const { user } = await account.json();
+    const headers = { 'X-MonApp-Account': user.id };
+    const commits = [];
+    await reader.exposeFunction('captureCanevifStickyCommit', commit => { commits.push(commit); });
+    await reader.addInitScript(path => {
+      const NativeWebSocket = window.WebSocket;
+      window.WebSocket = class extends NativeWebSocket {
+        constructor(...args) {
+          super(...args);
+          if (new URL(this.url).pathname !== path + '/live') return;
+          this.addEventListener('message', ({ data }) => {
+            if (typeof data !== 'string') return;
+            const frame = JSON.parse(data);
+            const operations = frame.type === 'ops' ? frame.operations : frame.type === 'op' ? [frame] : [];
+            for (const { revision, op } of operations) void window.captureCanevifStickyCommit({ revision, op });
+          });
+        }
+      };
+    }, fixture.path);
+    await reader.goto('/?board=' + fixture.boardId);
+    await expect(reader.locator('#connection-status')).toContainText('En direct');
+
+    await fixture.canvas.dblclick({ position: fixture.center });
+    const field = editor(page);
+    await expect(field).toBeFocused();
+    const first = 'Première idée partagée';
+    const second = 'Deuxième idée partagée';
+    await field.fill(first);
+    await field.press('Tab');
+    const following = await expectContinuation(page, fixture, first, initial.revision);
+    await field.fill(second);
+    await field.press('Tab');
+    const texts = [first, second, ''];
+    await expect.poll(async () => (await fixture.snapshot()).objects.map(note => note.text ?? '')).toEqual(texts);
+    const complete = await fixture.snapshot();
+    expect(complete.revision).toBe(initial.revision + 4);
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue('');
+
+    const [, , last] = complete.objects;
+    const styleAndGeometry = { ...appearance, type: 'sticky', y: fixture.note.y,
+      w: fixture.note.w, h: fixture.note.h, fill: fixture.note.fill };
+    await expect.poll(() => commits).toMatchObject([
+      { revision: initial.revision + 1, op: { kind: 'update', objectId: fixture.note.id, patch: { text: first } } },
+      { revision: initial.revision + 2, op: { kind: 'create', object: { ...styleAndGeometry, id: following.id, x: following.x } } },
+      { revision: initial.revision + 3, op: { kind: 'update', objectId: following.id, patch: { text: second } } },
+      { revision: initial.revision + 4, op: { kind: 'create', object: { ...styleAndGeometry, id: last.id, x: last.x } } },
+    ]);
+    const readerBoard = await reader.request.get(fixture.path, { headers });
+    expect(readerBoard.ok()).toBe(true);
+    const { revision, objects } = await readerBoard.json();
+    expect({ revision, objects: objects.sort((a, b) => a.x - b.x) }).toEqual(complete);
+
+    await field.press('Tab');
+    await expect(page.getByRole('button', { name: 'Liste à puces', exact: true })).toBeFocused();
+    await expect(field).toHaveValue('');
+    expect(await fixture.snapshot()).toEqual(complete);
+  } finally { await readerContext.close(); }
 });
