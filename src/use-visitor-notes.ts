@@ -608,8 +608,9 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     if (entry.kind === 'history') {
       state.entries = state.entries.filter(item => item !== entry);
       state.historyReadMinimum = refresh(true);
-      setNotice(error.code === 'visitor_private_workshop' ? noticeFor(error)
-        : 'L’historique a changé. Relisez le tableau avant de réessayer.');
+      const notice = entry.removeNote && error.code === 'visitor_note_removal_unavailable'
+        ? 'Ce post-it n’est plus disponible pour la restauration.' : 'L’historique a changé. Relisez le tableau avant de réessayer.';
+      setNotice(error.code === 'visitor_private_workshop' ? noticeFor(error) : notice);
       publish();
       return;
     }

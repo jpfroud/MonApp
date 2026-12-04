@@ -245,6 +245,17 @@ test('guest note removal restores native rich text and fences stale commands and
   const memberHistory = (await f.memberCall('/history')).data.history;
   assert.equal(memberHistory.find(item => item.revision === deleted.data.revision)?.restorable, true);
 
+  const projectionHeaders = { ...removalCapability, 'X-MonApp-Visit-Projection-Channel': active.ready.projectionChannel };
+  const projected = await f.get(guest, projectionHeaders);
+  assert.match(projected.data.projectionBasis, /^[a-f0-9]{64}$/u);
+  active.send({ type: 'projection-base', basis: projected.data.projectionBasis });
+  const movedAt = await member.write({ kind: 'update', objectId: f.from.id, patch: { x: 38, y: f.from.y } });
+  const delta = await active.next(message => message.type === 'projection-delta' && message.revision === movedAt);
+  assert.equal(delta.fromRevision, deleted.data.revision);
+  assert.deepEqual(delta.noteRemovalHistory, { undo: true, redo: false });
+  assert.equal(delta.history.undo, command.id);
+  active.send({ type: 'projection-applied', ack: delta.ack });
+
   const restored = await submit(history('undo', command.id));
   assert.equal(restored.status, 200, restored.data?.code);
   assert.equal(restored.data.createdRevision, restored.data.revision);
@@ -268,7 +279,9 @@ test('guest note removal restores native rich text and fences stale commands and
   } finally { database.close(); }
   const expired = await submit(history('undo', expiring.id));
   assert.equal(expired.data.code, 'visitor_note_removal_unavailable');
-  assert.equal((await snapshot()).objects.some(item => item.id === richNote.id), false);
+  const afterExpiry = await snapshot();
+  assert.equal(afterExpiry.objects.some(item => item.id === richNote.id), false);
+  assert.equal(afterExpiry.contribution.noteRemoval.history.undo, false);
 });
 
 test('guest note removal rebinds earlier creation and movement through the same history stack', { timeout: 20_000 }, async t => {

@@ -17,7 +17,7 @@ const button = (scope, name) => scope.getByRole('button', { name, exact: true })
 const canvas = page => page.getByTestId('board-canvas');
 const actions = page => page.getByRole('toolbar', { name: 'Outils de contribution', exact: true });
 
-test.use({ trace: 'off', screenshot: 'off' });
+test.use({ actionTimeout: 10_000, trace: 'off', screenshot: 'off' });
 
 function visitorApp(origin, dbPath) {
   const options = { MONAPP_PUBLIC_ORIGIN: origin, MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1',
@@ -194,7 +194,7 @@ function commandResponse(page, accepts) {
   return page.waitForResponse(response => {
     const request = response.request();
     return new URL(response.url()).pathname === commandsPath && request.method() === 'POST' && accepts(request.postDataJSON());
-  });
+  }, { timeout: 15_000 });
 }
 
 async function expectRemoval(response, target, generation, observedRevision) {
@@ -320,6 +320,7 @@ test('keyboard removal respects selection, protected notes and a concurrent edit
     expect(writes).toEqual([]);
     expect((await f.boardSnapshot()).revision).toBe(initial.revision);
 
+    await canvas(writer).press('Escape');
     await select(writer, f.second);
     await expect(button(writer, deleteLabel)).toBeVisible();
     await canvas(writer).press('Shift+F10');
@@ -340,6 +341,21 @@ test('keyboard removal respects selection, protected notes and a concurrent edit
     await canvas(writer).press('Backspace');
     await expectRemoval(await backspace, f.second, restored.createdRevision, restored.revision);
     await painted(writer, f.intact, f.second, false);
+
+    await select(writer, f.first);
+    const toolbarRemoval = button(writer, deleteLabel);
+    await toolbarRemoval.hover();
+    const pointerRevision = (await f.visitorSnapshot(writer, grant)).revision;
+    const pointerResponse = commandResponse(writer, command => command.kind === 'delete' && command.objectId === f.first.id);
+    await writer.mouse.down();
+    try {
+      const text = 'Retouché';
+      await f.memberEdit({ kind: 'update', objectId: f.first.id, patch: { text } });
+      await painted(writer, f.intact, { ...f.first, text });
+    } finally { await writer.mouse.up(); }
+    const pointerConflict = await pointerResponse;
+    expect(pointerConflict.request().postDataJSON().observedRevision).toBe(pointerRevision);
+    expect(pointerConflict.status()).toBe(409);
 
     let intercepted;
     let release;

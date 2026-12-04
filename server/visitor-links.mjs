@@ -753,6 +753,10 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
           objectType, shapeColor, connectorField, removeNote) : null;
         if (historyAction && !step) return { historyConflict: true };
         const written = step ? mutateNoteHistory(session, request, step) : mutateNote(session, request);
+        if (written === null && removeNote && historyAction === 'undo') {
+          noteHistory.discard(session.id, author, step.originalRevision);
+          return { noteRecoveryExpired: true };
+        }
         const { operation, objectId, createdRevision, revision, time, textFormat, connectorAnchors } = written;
         if (!savedAuthor) insertAuthor.run(sessionHash, author);
         const payload = { ...operation, ...(objectType !== 'sticky' && { visitorObjectType: objectType }),
@@ -769,6 +773,9 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
       });
       if (result.historyConflict) {
         throw new RequestError(409, 'visitor_history_conflict', 'La note a changé depuis cette contribution.');
+      }
+      if (result.noteRecoveryExpired) {
+        throw new RequestError(409, 'visitor_note_removal_unavailable', 'Ce post-it ne peut plus être récupéré.');
       }
       return result;
     },

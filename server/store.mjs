@@ -1252,7 +1252,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const deletionRevision = redoRevision ?? originalRevision;
     const cutoff = deletedObjects.now();
     const saved = deletedObjects.find(boardId, deletionRevision, cutoff);
-    if (saved?.object_id !== objectId) throw visitorNoteRemovalUnavailable();
+    if (!saved) return null;
+    if (saved.object_id !== objectId) throw visitorNoteRemovalUnavailable();
     const object = JSON.parse(saved.payload);
     const format = boardRichText.readDeleted(boardId, deletionRevision, cutoff);
     if (object.id !== objectId || !isVisitorRemovableNote(object) || hasRichTextLinks(format)

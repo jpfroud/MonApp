@@ -157,6 +157,7 @@ function prepareHistoryTable(db, table, competingWrites) {
       return (recorded.get(boardId, authorId).revision ?? null) === (revision ?? null);
     },
     reset(boardId, authorId) { reset.run(boardId, authorId); },
+    discard(boardId, authorId, originalRevision) { discard.run(boardId, authorId, originalRevision); },
     state(boardId, authorId) {
       const head = row => row ? { id: row.operation_id, type: row.object_type ?? 'sticky', color: row.shape_color,
         connectorField: row.connector_field, removeNote: row.note_removal === 1 } : null;
@@ -279,6 +280,9 @@ export function createVisitorNoteHistory(db) {
       const history = activeHistory(boardId, authorId);
       if (!history) throw conflict();
       return history.prepare(boardId, authorId, kind, targetOperationId, objectType, shapeColor, connectorField, removeNote);
+    },
+    discard(boardId, authorId, originalRevision) {
+      activeHistory(boardId, authorId)?.discard(boardId, authorId, originalRevision);
     },
     record(boardId, authorId, kind, step, result, objectType, shapeColor, connectorField = null, removeNote = false) {
       const history = prepareWrite(boardId, authorId, result.revision, objectType, shapeColor, connectorField, removeNote);
