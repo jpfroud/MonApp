@@ -52,6 +52,14 @@ Le contrat de travail ajoute à `ready` `projection: 1` et `projectionChannel`. 
 
 Employer la qualification locale de T011a pour décider si le flux peut passer au palier 120. Comparer à l’instantané exactement à la même révision et à la même visite. Compter séparément les GET initiaux, conditionnels, de contrôle, de secours et refusés, les lots, les octets et les raisons de repli. La fenêtre SQLite de 120 révisions rend 100 objets en 13 457 octets avec un p95 de 0,785 ms, contre 1 201 996 octets et 26,414 ms pour l’instantané complet dans le témoin local. La mesure exclut le transport, le calcul d’historique par visite et le rendu. Le résultat ne valide pas A06. [Témoin SQLite sur 2fb67e6](../../.local/015-t011-delta-sqlite-2fb67e6-pk.json)
 
+### T011b · Capacité d’un lien pour un grand atelier
+
+Réutiliser le dialogue **Partager** et l’API propriétaire. Le GET annonce le nouveau choix à l’onglet compatible. Le POST accepte uniquement les deux valeurs prévues, avec l’omission historique à 50. Une base existante gagne une table SQLite stricte associée au lien. L’écriture du plafond garde les contrôles d’émission et la transaction contenant le rôle, la phrase et la garde d’organisation. Le serveur lit le plafond et réserve la place dans la transaction d’admission avant d’envoyer un cookie. La reprise d’un cookie existant garde sa place. Les droits et quotas existants s’appliquent aux deux capacités.
+
+Le retour au binaire précédent préserve les sessions admises et limite les nouveaux accès. Sur le même volume, vérifier ce retour, une nouvelle émission historique, la restauration du plafond en revenant au candidat et les cascades de révocation. Restaurer une sauvegarde synthétique contenant le lien et ses sessions. Révoquer les liens à fermer avant sauvegarde ou retour.
+
+Porter le banc local à 120 sessions sans compte sur un lien, sous une terminaison TLS qui transmet les adresses de vrais pairs de test. Vérifier la dernière place concurrente et la capacité 120 après reprise. Exécuter un parcours protégé distinct par vagues qui respectent les limites actuelles et mesurer les chronologies d’ouverture, d’acquittement et de convergence. Mesurer aussi la phase de retrait et le nombre de lectures de secours. La fluidité en rendu à 120 et l’ingress partagé utilisent la qualification répartie de T011.
+
 ## Gestes sur un post-it partagé
 
 La palette du post-it sélectionné se place au-dessus de la note et reprend les mêmes nuances côté membre et invité. La prévisualisation suit la file locale. La confirmation, l’annulation et le rétablissement suivent la révision du tableau. Les deux champs possibles du fond et le texte enrichi conservent leurs propres invariants. [Personnalisation des post-it dans Mural](https://support.mural.co/s/article/Customize-sticky-notes)

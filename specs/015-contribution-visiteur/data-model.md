@@ -3,6 +3,7 @@
 | Entité | Données et invariants |
 |---|---|
 | Lien visiteur | Un tableau, émetteur propriétaire, empreinte du jeton, date d’expiration, protection facultative. Une entrée additive de contribution référence le lien et porte une version d’admission. L’absence d’entrée définit la lecture seule. Les identifiants de contribution se distinguent au niveau cryptographique des identifiants historiques. |
+| Capacité du lien | Une entrée additive `board_visitor_link_capacities` référence le lien avec suppression en cascade. Elle stocke seulement la capacité 120. Sans entrée, la limite vaut 50. La création du lien et de son éventuelle capacité partage la même transaction. |
 | Session de contribution | Identifiant opaque stable pendant l’admission, empreinte du cookie, lien, échéance et pseudonyme local au tableau. Le compte membre, l’e-mail et les menus de gestion restent hors de cette session. Retirer un lien supprime les accès qu’il porte. |
 | Écriture de scène | Un tableau, une révision, un identifiant d’opération, un auteur de session opaque et un résultat canonique. Le reçu compare aussi le contenu normalisé. L’attribution historique reste disponible après expiration du lien, dans la durée de conservation du tableau. |
 | Connexion par lien | Un objet natif portant ses deux identifiants d’extrémité. Le journal visiteur conserve séparément les deux générations attestées. La pile v9 suit les reçus de création, d’annulation et de rétablissement. Les deux générations privées restent hors de l’objet et de ses projections. |
