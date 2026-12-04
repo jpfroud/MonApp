@@ -84,6 +84,8 @@ Réutiliser les prises du canevas et le lot d’édition du tableau pour deux à
 
 Le lot compare position, dimensions, rattachement et incarnation avant la première écriture. L’annulation et le rétablissement utilisent la géométrie attendue de l’état qu’ils inversent. Une copie liée, une note tournée ou verrouillée et une sélection mixte sont exclues de ce geste. La forme historique du garde reste disponible. Un ancien serveur refuse la variante gardée au lieu de l’appliquer sans comparaison.
 
+Les commandes en attente restent dans l’onglet et peuvent reprendre sur une connexion compatible de même portée. L’onglet demande d’attendre la synchronisation avant de quitter. Une confirmation du serveur rend les dimensions durables au rechargement. Le journal de brouillons historique reste lisible par les versions précédentes.
+
 Vérifier le curseur, le rendu et l’ancrage aux bords et aux coins, le retour arrière, le refus atomique en cas de modification concurrente, le rechargement et la préférence de création individuelle. Rejouer le parcours depuis une seconde session sur les trois moteurs. Le test serveur doit aussi couvrir le rejeu et le remplacement d’une note au même identifiant.
 
 ## Ajustement direct des bornes d’une grille

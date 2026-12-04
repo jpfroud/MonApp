@@ -2069,10 +2069,6 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
         w: operation.patch.w ?? previous.w, h: operation.patch.h ?? previous.h,
         observedRevision: operation.expectedFrameLayout.stickyResize.observedRevision,
       } }),
-      ...(operation.expectedFrameLayout.stickyResize && { stickyResize: {
-        w: operation.patch.w ?? previous.w, h: operation.patch.h ?? previous.h,
-        observedRevision: operation.expectedFrameLayout.stickyResize.observedRevision,
-      } }),
     } } : {}),
     ...(operation.expectedPrototypeTargetId !== undefined ? { expectedPrototypeTargetId: operation.patch.prototypeTargetId ?? null } : {}),
     ...(operation.expectedPrototypeBranch !== undefined ? { expectedPrototypeBranch: operation.patch.prototypeBranch ?? null } : {}),
@@ -2978,9 +2974,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const batchId = state.batchByOperation.get(op.id);
       const atomic = batchId ? state.pendingBatches.get(batchId) : undefined;
       if (batchId && atomic && !state.stickyResizeBatches && atomic.operations.some(isStickyResize)) {
-        const message = 'Le redimensionnement en attente reprendra avec une version compatible du tableau.';
+        const message = 'Le redimensionnement en attente exige une version compatible du tableau.';
+        rejectBatch(state, batchId, message, 'sticky_resize_unavailable');
         setNotice(message);
-        break;
+        refresh();
+        continue;
       }
       if (!state.prototypeBranchAnd && (atomic ? atomic.operations.some(usesCompoundPrototype) : usesCompoundPrototype(op))) {
         const reason = 'Cette version du serveur ne prend pas en charge les conditions à deux cases.';
@@ -4069,7 +4067,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const enqueueOperations = useCallback((operations: BoardOperation[], track = true, atomic?: PendingCompletion & { styleBackground?: BoardBackground; connectedShape?: ConnectedShapeGuard; waitForCommit?: boolean }, single?: PendingCompletion) => {
     if (!canEdit || replication.current.renewingSession || !sync.writeAllowed || !operations.length
       || !checkOrganizationProof.current()) return false;
-    if (operations.some(isStickyResize) && (!atomic || !sync.stickyResizeBatches)) {
+    const stickyResize = operations.some(isStickyResize);
+    if (stickyResize && (!atomic || !sync.stickyResizeBatches)) {
       setNotice('Le redimensionnement de plusieurs post-it exige une version compatible du tableau.');
       return false;
     }
@@ -4128,8 +4127,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
     const undo: OperationBody[] = [];
     const redo: OperationBody[] = [];
-    // An older bundle could restore a saved batch without its source guard.
-    const outbox = connectedShape || diagramOperation || guardedDocument || guardedPrototype || compoundPrototype ? null : sync.outbox;
+    // Keep commands that need a newer decoder out of the outbox shared by historical clients.
+    const outbox = connectedShape || diagramOperation || guardedDocument || guardedPrototype || compoundPrototype || stickyResize ? null : sync.outbox;
     let confirmed = Boolean(single);
     for (const operation of operations) {
       const id = operationObjectId(operation);

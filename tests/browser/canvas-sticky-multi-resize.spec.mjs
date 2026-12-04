@@ -232,3 +232,50 @@ test('a west grip stops at the smallest note and preserves both opposite edges a
   await expectPeerGeometry(page, reopened, shrink(first));
   await expectPeerGeometry(page, reopened, shrink(second));
 });
+
+test('the first frame after release keeps both previews while the server response is pending', async ({ page }) => {
+  await registerByApi(page, 'Anne Aperçu');
+  const fill = '#76c7a2';
+  const first = sticky('Premier', -230, -145, 110, 92, { fill });
+  const second = sticky('Second', 55, -121, 165, 104, { fill });
+  const board = await importedBoard(page, [first, second]);
+  let releaseBatch;
+  await page.routeWebSocket(url => url.pathname === `/api/boards/${board}/live`, route => {
+    const server = route.connectToServer();
+    route.onMessage(message => {
+      const { type } = JSON.parse(String(message));
+      if (type === 'op-batch' && !releaseBatch) releaseBatch = () => server.send(message);
+      else server.send(message);
+    });
+  });
+  const canvas = await openBoard(page, board);
+  await selectPair(page, canvas, first, second);
+  const grip = await hoverGrip(page, canvas, second, false);
+  await expect(canvas).toHaveCSS('cursor', 'ew-resize');
+  await canvas.evaluate((surface, points) => {
+    const readInk = () => {
+      const box = surface.getBoundingClientRect();
+      const scale = surface.width / box.width;
+      const context = surface.getContext('2d');
+      return points.map(({ x, y }) => Array.from(context.getImageData(
+        Math.round((box.width / 2 + x) * scale), Math.round((box.height / 2 + y) * scale), 1, 1,
+      ).data).slice(0, 3));
+    };
+    window.__stickyResizeSample = readInk;
+    window.__stickyResizeReleased = new Promise(resolve => {
+      window.addEventListener('pointerup', () => requestAnimationFrame(() => resolve(readInk())), { once: true });
+    });
+  }, [first, second].map(note => ({ x: note.x + note.w + 25, y: note.y + 16 })));
+  const paper = [[118, 199, 162], [118, 199, 162]];
+  await page.mouse.down();
+  try {
+    await page.mouse.move(grip.x + 48, grip.y, { steps: 4 });
+    await expect.poll(() => page.evaluate(() => window.__stickyResizeSample())).toEqual(paper);
+  } finally { await page.mouse.up(); }
+  const released = await page.evaluate(() => window.__stickyResizeReleased);
+  await expect.poll(() => typeof releaseBatch).toBe('function');
+  await expectGeometry(page, board, first, second);
+  expect(released).toEqual(paper);
+  releaseBatch();
+  await expectGeometry(page, board, withDelta(first, 48, 0), withDelta(second, 48, 0));
+});

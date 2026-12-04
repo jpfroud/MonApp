@@ -1464,6 +1464,7 @@ type CanvasNotePermissions = {
 
 export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNotePermissions }) {
   const noteResizeTarget = props.notePermissions?.resize?.target;
+  const stickyResizeAvailable = props.stickyResizeRevision !== undefined;
   const freeTextAvailable = props.notePermissions?.freeTextAvailable;
   const noteScope = props.notePermissions?.scope;
   const basicShapesEpoch = props.notePermissions?.basicShapesEpoch;
@@ -1796,7 +1797,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     context.restore();
     let toolbarAnchor: Box | undefined;
-    const showStickyResizeHandles = canEdit && Boolean(stickyResizeSelection());
+    const showStickyResizeHandles = canEdit && current.current.tool === 'select' && !current.current.prototypeLink
+      && !current.current.notePlacement && Boolean(stickyResizeSelection());
     for (const id of selected) {
       const object = objects.get(id);
       if (!object) continue;
@@ -2428,7 +2430,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   useEffect(() => {
     requestDraw();
   }, [props.selectedIds, props.gridStyle, props.background, props.showMinimap, props.showShapeDimensions, props.canEdit, props.color, props.shape,
-    props.richTextFormats]);
+    props.richTextFormats, props.tool, props.prototypeLink, props.notePlacement, stickyResizeAvailable]);
 
   useEffect(() => {
     if (!document.fonts) return;
@@ -3680,6 +3682,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         current.current.onOperations?.(selection.objects.map(object => ({ id: crypto.randomUUID(), kind: 'update', objectId: object.id,
           patch: stickyResizePatch(object, delta), expectedFrameLayout: { ...frameLayoutGuard(object),
             stickyResize: { w: object.w, h: object.h, observedRevision: selection.observedRevision } } })));
+        current.current.onMoveFinished?.();
         return;
       }
       const object = objectsById.current.get(action.object.id);
