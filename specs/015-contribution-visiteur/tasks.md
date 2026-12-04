@@ -44,11 +44,11 @@
         - [x] T008c.3f.3 Raccorder le geste sur le canevas, la sélection au clavier, la reprise de portée, l’historique et l’aperçu natif. Vérifier côté membre et lecteur.
         - [x] T008c.3f.4 Vérifier les trois navigateurs, les deltas des gestes simples, les anciens clients, le retour au binaire précédent et la récupération sur sauvegarde. Conserver les preuves A21–A23.
 
-      - [ ] T008c.3g Modifier le libellé et l’apparence d’un connecteur pendant une visite sans compte. A24–A26.
+      - [x] T008c.3g Modifier le libellé et l’apparence d’un connecteur pendant une visite sans compte. A24–A26. [Recette](../../.local/RECU-748f60f.json)
         - [x] T008c.3g.1 Revoir les gardes des trois objets, les valeurs brutes, la diffusion des retraits, les conflits par champ, le journal v10 et l’expérience sur petit écran. [Contrat](contracts/contribution.md#apparence-des-connecteurs-visiteurs)
-        - [ ] T008c.3g.2 Raccorder négociation, commande gardée, projection, reçu et journal additif. Vérifier refus, rejeu, absence de propriété et concurrence sur une base SQLite de recette.
-        - [ ] T008c.3g.3 Raccorder l’éditeur de libellé et les réglages du trait à la sélection. Vérifier le brouillon, le focus, les trois moteurs et le rendu confirmé chez les autres participants.
-        - [ ] T008c.3g.4 Vérifier anciens onglets, ancien binaire, sauvegarde restaurée, paquet Linux et retour des droits. Conserver les preuves A24–A26.
+        - [x] T008c.3g.2 Raccorder négociation, commande gardée, projection, reçu et journal additif. Vérifier refus, rejeu, absence de propriété et concurrence sur une base SQLite de recette.
+        - [x] T008c.3g.3 Raccorder l’éditeur de libellé et les réglages du trait à la sélection. Vérifier le brouillon, le focus, les trois moteurs et le rendu confirmé chez les autres participants.
+        - [x] T008c.3g.4 Vérifier anciens onglets, ancien binaire, sauvegarde restaurée, paquet Linux et retour des droits. Conserver les preuves A24–A26.
 
 ## I3 et I4 · Organisation et qualification
 
@@ -60,5 +60,6 @@
     - [x] T011a.2 Raccorder base attestée, acquittement et repli dans `server/visitor-live.mjs` et `server/index.mjs`. Vérifier portée, droits et durée à chaque lot, révocation pendant l’envoi, fermeture, redémarrage et compatibilité des deux générations de client.
     - [x] T011a.3 Appliquer les changements dans `src/use-visitor-live.ts` et `src/VisitorBoard.tsx`. Raccorder les reçus de `src/use-visitor-notes.ts` à la révision effectivement appliquée. Éprouver ordre, perte d’un lot, restauration de la base, contexte périmé, contrôle de métadonnées et absence de GET par écriture.
     - [x] T011a.4 Exécuter les tests Node, le parcours fonctionnel HTTPS sur Chromium, Firefox et WebKit, puis le palier local 24 membres et huit invités. Comptabiliser l’application distante, les octets, les lectures et leurs motifs. T011 garde le passage d’endurance, le rendu des 120 éditeurs et l’ingress partagé. [Protocole à 120](../../.local/015-t011-delta-61a0d17-target.json)
+  - [ ] T011b Vérifier la capacité d’admission d’un atelier accessible sans compte au-delà du plafond actuel de 50 sessions par lien. Mesurer l’ouverture simultanée, le respect des quotas, la fluidité et la révocation sous charge. Le banc mixte avec 40 invités reste sous le plafond actuel. [Configuration et droits](../../docs/operations/runbook.md#contribution-visiteur-par-lien)
 
 T001 précède les commandes et la projection. T002 et le format du reçu précèdent T003 et T005. T004 peut avancer une fois la réponse d’émission définie. T006 vérifie le premier parcours complet. T007 et T008 s’appuient sur les mêmes modèles d’attribution et d’autorisation. T009 précède T010. T011 exige les preuves des incréments précédents.
