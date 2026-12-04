@@ -1,9 +1,17 @@
-import type { BoardObject, BoardOperation } from './model';
+import type { BoardObject, BoardOperation, Point } from './model';
+import { isConnectionLine } from './connection-line.ts';
+import { frameMoveSelection, frameTranslation } from './frame-layout.ts';
 
-export type Arrangement = 'group' | 'ungroup' | 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom' | 'spread-x' | 'spread-y' | 'front' | 'back';
+export type PackingArrangement = 'pack-row' | 'pack-column' | 'pack-grid' | 'pack-type';
+export type Arrangement = 'group' | 'ungroup' | 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom' | 'spread-x' | 'spread-y' | 'front' | 'back' | PackingArrangement;
 type Axis = 'x' | 'y';
 type Bounds = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;
-type ObjectPatch = Pick<Extract<BoardOperation, { kind: 'update' }>, 'objectId' | 'patch'>;
+type ObjectPatch = Pick<Extract<BoardOperation, { kind: 'update' }>, 'objectId' | 'patch' | 'expectedFrameLayout'>;
+type PackingUnit = { members: BoardObject[]; bounds: Bounds; type: BoardObject['type'] | 'mixed' };
+
+export function isPackingArrangement(action: Arrangement): action is PackingArrangement {
+  return action === 'pack-row' || action === 'pack-column' || action === 'pack-grid' || action === 'pack-type';
+}
 
 export function selectionWithGroups(objects: BoardObject[], selectedIds: string[]) {
   if (!selectedIds.length) return [];
@@ -32,7 +40,7 @@ export function arrangementUnitCount(selection: BoardObject[]) {
 }
 
 function positionBounds(object: BoardObject, indexed: Map<string, BoardObject>): Bounds {
-  if (!['line', 'arrow', 'connector'].includes(object.type)) return object;
+  if (!isConnectionLine(object)) return object;
   const from = object.fromId ? indexed.get(object.fromId) : undefined;
   const to = object.toId ? indexed.get(object.toId) : undefined;
   const [start, end] = object.points ?? [];
@@ -63,6 +71,118 @@ function unitsFor(selection: BoardObject[], indexed: Map<string, BoardObject>) {
       throw new Error('Groupez le connecteur et ses objets reliés avant de les aligner ou de les espacer.');
     }
     return { members, bounds: members.map(object => positionBounds(object, indexed)).reduce(mergeBounds) };
+  });
+}
+
+function packingUnits(objects: BoardObject[], selection: BoardObject[]): PackingUnit[] {
+  const layout = frameMoveSelection(objects, selection.map(object => object.id));
+  if (!layout.ok) throw new Error(layout.error.message);
+
+  const parents = new Map(layout.objects.map(object => [object.id, object.id]));
+  const groups = new Map<string, string>();
+  function root(id: string): string {
+    const parent = parents.get(id)!;
+    if (parent === id) return id;
+    const leader = root(parent);
+    parents.set(id, leader);
+    return leader;
+  }
+  for (const object of layout.objects) {
+    const frame = object.frameParentId;
+    if (frame && parents.has(frame)) parents.set(root(object.id), root(frame));
+    const group = object.groupId;
+    if (!group) continue;
+    const member = groups.get(group);
+    if (member) parents.set(root(object.id), root(member));
+    else groups.set(group, object.id);
+  }
+
+  const membersByUnit = new Map<string, BoardObject[]>();
+  for (const object of layout.objects) {
+    const id = root(object.id);
+    const members = membersByUnit.get(id);
+    if (members) members.push(object);
+    else membersByUnit.set(id, [object]);
+  }
+
+  const indexed = new Map(objects.map(object => [object.id, object]));
+  const units: PackingUnit[] = [];
+  for (const members of membersByUnit.values()) {
+    const [first] = members;
+    // A standalone two-ended connector follows its anchors without moving its stored coordinates.
+    if (members.length === 1 && !first.groupId && isConnectionLine(first)
+      && first.fromId && first.toId && indexed.has(first.fromId) && indexed.has(first.toId)) continue;
+    const ids = new Set(members.map(object => object.id));
+    if (members.some(object => isConnectionLine(object) && [object.fromId, object.toId].some(id => id && indexed.has(id) && !ids.has(id)))) {
+      throw new Error('Placez le connecteur et ses points d’ancrage dans le même groupe ou cadre avant de les ranger.');
+    }
+    const types = new Set(members.filter(object => !object.frameParentId || !ids.has(object.frameParentId)).map(object => object.type));
+    units.push({ members, bounds: members.map(object => positionBounds(object, indexed)).reduce(mergeBounds),
+      type: types.size === 1 ? types.values().next().value! : 'mixed' });
+  }
+  return units;
+}
+
+const packingGap = 24;
+type Placement = { unit: PackingUnit; at: Point };
+
+function packLine(units: PackingUnit[], origin: Point, axis: Axis): Placement[] {
+  const size = axis === 'x' ? 'w' : 'h';
+  let next = origin[axis];
+  return units.map(unit => {
+    const at = { ...origin, [axis]: next };
+    next += unit.bounds[size] + packingGap;
+    return { unit, at };
+  });
+}
+
+function packGrid(units: PackingUnit[], origin: Point): Placement[] {
+  const columns = Math.ceil(Math.sqrt(units.length));
+  const widths = Array<number>(columns).fill(0);
+  const heights = Array<number>(Math.ceil(units.length / columns)).fill(0);
+  units.forEach(({ bounds }, index) => {
+    const column = index % columns, row = Math.floor(index / columns);
+    widths[column] = Math.max(widths[column], bounds.w);
+    heights[row] = Math.max(heights[row], bounds.h);
+  });
+  const offsets = (sizes: number[], origin: number) => sizes.map(size => {
+    const start = origin;
+    origin += size + packingGap;
+    return start;
+  });
+  const xs = offsets(widths, origin.x), ys = offsets(heights, origin.y);
+  return units.map((unit, index) => ({ unit, at: { x: xs[index % columns], y: ys[Math.floor(index / columns)] } }));
+}
+
+function packByType(units: PackingUnit[], origin: Point): Placement[] {
+  const buckets = new Map<PackingUnit['type'], PackingUnit[]>();
+  for (const unit of units) {
+    const members = buckets.get(unit.type);
+    if (members) members.push(unit);
+    else buckets.set(unit.type, [unit]);
+  }
+  let y = origin.y;
+  return Array.from(buckets.values()).flatMap(members => {
+    const row = packLine(members, { x: origin.x, y }, 'x');
+    y += Math.max(...members.map(unit => unit.bounds.h)) + 2 * packingGap;
+    return row;
+  });
+}
+
+function pack(objects: BoardObject[], selection: BoardObject[], action: PackingArrangement): ObjectPatch[] {
+  const units = packingUnits(objects, selection);
+  if (units.length < 2) return [];
+  const axis = action === 'pack-row' ? 'x' : 'y';
+  const cross = axis === 'x' ? 'y' : 'x';
+  units.sort((first, second) => first.bounds[axis] - second.bounds[axis] || first.bounds[cross] - second.bounds[cross]);
+  const origin = units.map(unit => unit.bounds).reduce(mergeBounds);
+  const layout = action === 'pack-grid' ? packGrid(units, origin) : action === 'pack-type' ? packByType(units, origin) : packLine(units, origin, axis);
+  return layout.flatMap(({ unit, at }) => {
+    const delta = { x: at.x - unit.bounds.x, y: at.y - unit.bounds.y };
+    if (Math.abs(delta.x) < 1e-7 && Math.abs(delta.y) < 1e-7) return [];
+    const translation = frameTranslation(unit.members, delta);
+    if (!translation.ok) throw new Error(translation.error.message);
+    return translation.operations.map(({ objectId, patch, expectedFrameLayout }) => ({ objectId, patch, expectedFrameLayout }));
   });
 }
 
@@ -104,6 +224,7 @@ export function arrange(objects: BoardObject[], selection: BoardObject[], action
   }
   if (action === 'ungroup') return selection.filter(object => !!object.groupId).map(object => ({ objectId: object.id, patch: { groupId: null } }));
   if (action === 'front' || action === 'back') return layers(objects, selection, action);
+  if (isPackingArrangement(action)) return pack(objects, selection, action);
 
   const units = unitsFor(selection, new Map(objects.map(object => [object.id, object])));
   if (units.length < 2) return [];

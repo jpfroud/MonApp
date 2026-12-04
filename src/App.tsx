@@ -80,7 +80,7 @@ import { cardDates, defaultCardFields, hasCardDates, isCard, stripCardAssignee, 
 import { cardMirrorSource, isCardMirror, isPlanningCard, mirroredCardFields, resolveCardMirror } from './card-mirrors';
 import { BoardOutbox, clearBoardDrafts, forgetDraftKey, usesRowFormula, usesRowRelations, type DraftEntry } from './board-outbox';
 import { BoardLocalDataKeyError, requestBoardLocalDataKey, type ProtectedBoardLocalDataKey } from './board-local-data-key';
-import { arrange, arrangementUnitCount, selectionWithGroups, type Arrangement } from './arrange';
+import { arrange, arrangementUnitCount, isPackingArrangement, selectionWithGroups, type Arrangement, type PackingArrangement } from './arrange';
 import { copyObjects, detachExternalLinks, readSelection, writeSelection } from './clipboard';
 import { connectionLabelFontSize, connectionLanePair, connectionLineBounds, connectionStyle, isConnectionLine } from './connection-line';
 import { readGridPreferences, saveGridPreferences, visibleGridSpacing, type GridPreferences } from './grid-settings';
@@ -4938,9 +4938,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const selection = selectionWithGroups(boardObjects, selectedIds);
     if (selection.length > 200) { setNotice('Sélectionnez au maximum 200 objets pour les organiser.'); return; }
     if (selection.some(object => object.locked)) { setNotice('Déverrouillez tous les objets de la sélection pour les organiser.'); return; }
-    try { enqueueAtomic(arrange(boardObjects, selection, action).map(change => newOperation({ kind: 'update', ...change }))); }
-    catch (failure) { setNotice(errorText(failure)); }
-  }, [canEdit, enqueueAtomic, selectedIds, sync]);
+    try {
+      const operations = arrange(boardObjects, selection, action).map(change => newOperation({ kind: 'update', ...change }));
+      if (!isPackingArrangement(action)) { enqueueAtomic(operations); return; }
+      if (!operations.length) { setNotice('Aucun objet à déplacer pour ce rangement.'); return; }
+      enqueueOperations(operations, true, { waitForCommit: true, accept: () => setNotice('Sélection rangée.') });
+    } catch (failure) { setNotice(errorText(failure)); }
+  }, [canEdit, enqueueAtomic, enqueueOperations, selectedIds, sync]);
 
   const createObjects = useCallback((newObjects: BoardObject[]) => {
     if (!canEdit || sync.terminal || !newObjects.length) return false;
@@ -8197,6 +8201,11 @@ function ObjectProperties({ object, members, selectionCount, canEdit, canReplica
   </div>;
 }
 
+const packingCommands: ReadonlyArray<[PackingArrangement, string]> = [
+  ['pack-row', 'Ranger en rangée'], ['pack-column', 'Ranger en colonne'],
+  ['pack-grid', 'Ranger en grille'], ['pack-type', 'Ranger par type'],
+];
+
 function ArrangementControls({ selection, pending, run }: { selection: BoardObject[]; pending: boolean; run: (command: Arrangement) => void }) {
   const units = arrangementUnitCount(selection);
   const grouped = selection.some(object => !!object.groupId);
@@ -8214,6 +8223,8 @@ function ArrangementControls({ selection, pending, run }: { selection: BoardObje
       {units > 1 && <button type="button" className="button button-secondary" onClick={() => run('group')}>Grouper</button>}
       {grouped && <button type="button" className="button button-secondary" onClick={() => run('ungroup')}>Dissocier</button>}
     </div>}
+    {units > 1 && <div className="arrangement-buttons" role="group" aria-label="Ranger la sélection">{packingCommands.map(([command, label]) =>
+      <button key={command} type="button" className="button button-secondary" onClick={() => run(command)}>{label}</button>)}</div>}
     {units > 1 && <div className="arrangement-align" role="group" aria-label="Aligner la sélection">{alignments.map(([command, label]) => <button key={command} type="button" className="button button-secondary" onClick={() => run(command)}>{label}</button>)}</div>}
     {units > 2 && <div className="arrangement-buttons" role="group" aria-label="Répartir la sélection">
       <button type="button" className="button button-secondary" onClick={() => run('spread-x')}>Espacer horizontalement</button>

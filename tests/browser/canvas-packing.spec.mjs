@@ -1,0 +1,80 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { registerByApi } from './support.mjs';
+
+const button = (page, name) => page.getByRole('button', { name, exact: true });
+const note = (text, geometry) => ({ id: randomUUID(), type: 'sticky', text, w: 100, h: 50, ...geometry });
+
+async function openBoard(page, objects) {
+  const response = await page.request.post('/api/boards/import', { data: { name: 'Disposition de recette', objects } });
+  expect(response.status()).toBe(201);
+  const { id } = (await response.json()).board;
+  await page.goto(`/?board=${id}`);
+  await expect(page.locator('#connection-status')).toHaveText('En direct');
+  await page.getByTestId('board-canvas').press('Control+a');
+  return id;
+}
+
+async function snapshot(page, id) {
+  const response = await page.request.get(`/api/boards/${id}`);
+  expect(response.status()).toBe(200);
+  return response.json();
+}
+
+test('all four packing commands produce the expected layout and are undone as one action', async ({ page }) => {
+  await registerByApi(page, 'Anne Rangement');
+  const objects = [
+    note('A', { x: 120, y: 0 }),
+    note('B', { type: 'rect', x: 10, y: 60, w: 40, h: 70 }),
+    note('C', { x: 80, y: 45, w: 60, h: 40 }),
+    note('D', { type: 'rect', x: 220, y: 110, w: 110, h: 25 }),
+  ];
+  const board = await openBoard(page, objects);
+  const currentPositions = async () => {
+    const stored = new Map((await snapshot(page, board)).objects.map(object => [object.id, object]));
+    return objects.map(({ id }) => [stored.get(id).x, stored.get(id).y]);
+  };
+  const initial = objects.map(({ x, y }) => [x, y]);
+  const byType = [[10, 0], [10, 98], [134, 0], [74, 98]];
+  const actions = page.getByRole('group', { name: 'Ranger la sélection', exact: true });
+  for (const [label, expected] of [
+    ['Ranger en rangée', [[158, 0], [10, 0], [74, 0], [282, 0]]],
+    ['Ranger en colonne', [[10, 0], [10, 138], [10, 74], [10, 232]]],
+    ['Ranger en grille', [[10, 0], [10, 74], [134, 0], [134, 74]]],
+    ['Ranger par type', byType],
+  ]) {
+    await button(actions, label).press('Enter');
+    await expect.poll(currentPositions).toEqual(expected);
+    await expect(page.getByRole('status').filter({ hasText: 'Sélection rangée.' })).toBeVisible();
+    await button(page, 'Annuler (Ctrl+Z)').click();
+    await expect.poll(currentPositions).toEqual(initial);
+  }
+  await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
+  await expect.poll(currentPositions).toEqual(byType);
+  await expect(page.locator('#connection-status')).toHaveText('En direct');
+  await page.reload();
+  await expect(page.locator('#connection-status')).toHaveText('En direct');
+  expect(await currentPositions()).toEqual(byType);
+});
+
+test('packing moves a populated frame without detaching its contents or rewriting external connectors', async ({ page }) => {
+  await registerByApi(page, 'Camille Rangement');
+  const outside = note('À côté', { x: 0, y: 0 });
+  const frame = note('Cadre lié', { type: 'frame', x: 300, y: 80, w: 200, h: 160 });
+  const child = note('Dans le cadre', { x: 330, y: 100, frameParentId: frame.id });
+  const link = note('Trajet', { type: 'connector', x: 45, y: 25, fromId: outside.id, toId: child.id });
+  const board = await openBoard(page, [outside, frame, child, link]);
+  const before = await snapshot(page, board);
+  await button(page, 'Ranger en rangée').click();
+  const arranged = before.objects.map(object => [frame.id, child.id].includes(object.id)
+    ? { ...object, x: object.x - 176, y: object.y - 80 } : object);
+  await expect.poll(() => snapshot(page, board)).toMatchObject({ revision: before.revision + 2, objects: arranged });
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(() => snapshot(page, board)).toMatchObject({ revision: before.revision + 4, objects: before.objects });
+
+  const lockedBoard = await openBoard(page, [outside, frame, { ...child, locked: true }]);
+  const lockedBefore = await snapshot(page, lockedBoard);
+  const controls = page.getByRole('group', { name: 'Ranger la sélection', exact: true });
+  for (const control of await controls.getByRole('button').all()) await expect(control).toBeDisabled();
+  expect(await snapshot(page, lockedBoard)).toEqual(lockedBefore);
+});
