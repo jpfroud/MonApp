@@ -82,6 +82,28 @@ function writeResponse(page, accepts) {
   });
 }
 
+async function observeVisitorShapes(page) {
+  await page.addInitScript(() => {
+    const surface = context => context.canvas.dataset?.testid === 'board-canvas';
+    const prototype = CanvasRenderingContext2D.prototype;
+    const { clearRect, rect, ellipse } = prototype;
+    window.canevifVisitorShapes = [];
+    prototype.clearRect = function (...args) {
+      if (surface(this)) window.canevifVisitorShapes = [];
+      return Reflect.apply(clearRect, this, args);
+    };
+    prototype.rect = function (x, y, w, h) {
+      if (surface(this)) window.canevifVisitorShapes.push({ x, y, w, h, type: 'rect' });
+      return Reflect.apply(rect, this, [x, y, w, h]);
+    };
+    prototype.ellipse = function (x, y, rx, ry, ...args) {
+      if (surface(this)) window.canevifVisitorShapes.push({ x: x - rx, y: y - ry, w: rx * 2, h: ry * 2, type: 'ellipse' });
+      return Reflect.apply(ellipse, this, [x, y, rx, ry, ...args]);
+    };
+  });
+  return () => page.evaluate(() => window.canevifVisitorShapes);
+}
+
 async function replaceThroughMember(page, boardId, object) {
   return page.evaluate(async ({ boardId, object }) => {
     const url = new URL(`/api/boards/${boardId}/live`, location.href);
@@ -1603,6 +1625,228 @@ test('a guest creates and formats free text while a legacy tab keeps sticky perm
     expect((await scene(false)).revision).toBe(latest);
     await expect(button(actions, 'Post-it')).toBeEnabled();
   } finally {
+    releaseReads();
+    await Promise.all(contexts.map(context => context.close()));
+    tls.closeAllConnections();
+    await Promise.all([new Promise(resolve => tls.close(resolve)), app?.close()]);
+    await database.close();
+  }
+});
+
+test('a guest places, moves, and resizes shapes while a reader follows', async ({ browser }) => {
+  test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+  const [key, cert] = await Promise.all([readFile(join(certificates, 'server.key')), readFile(join(certificates, 'server.pem'))]);
+  const database = await temporaryDatabase();
+  const contexts = [];
+  const capability = 'X-MonApp-Visitor-Basic-Shapes';
+  let app;
+  let holdWrite = false;
+  let releaseWrite;
+  let holdRead = false;
+  let contributionSocket;
+  const heldReads = [];
+  function releaseHeldWrite() {
+    const forward = releaseWrite;
+    releaseWrite = undefined;
+    forward?.();
+  }
+  function releaseReads() {
+    holdRead = false;
+    for (const forward of heldReads.splice(0)) forward();
+  }
+  const tls = createServer({ key, cert }, (request, response) => {
+    const forward = () => { if (!response.destroyed) app.server.emit('request', request, response); };
+    if (holdWrite && request.method === 'POST' && request.url === notesPath) {
+      holdWrite = false;
+      releaseWrite = forward;
+    } else if (holdRead && request.method === 'GET' && request.url.startsWith(publicBoard)) {
+      heldReads.push(forward);
+    } else forward();
+  });
+  try {
+    const listening = once(tls, 'listening');
+    tls.listen(0, '127.0.0.1');
+    await listening;
+    const origin = `https://127.0.0.1:${tls.address().port}`;
+    app = makeVisitorApp(origin, database.path);
+    tls.on('upgrade', (request, socket, head) => {
+      if (request.url === '/api/visitors/live') contributionSocket = socket;
+      app.server.emit('upgrade', request, socket, head);
+    });
+    const options = { baseURL: origin, ignoreHTTPSErrors: true, reducedMotion: 'reduce', viewport: { width: 1100, height: 820 } };
+    for (let index = 0; index < 3; index++) contexts.push(await browser.newContext(options));
+    const [owner, guest, reader] = await Promise.all(contexts.map(context => context.newPage()));
+    const [ownerShapes, guestShapes, readerShapes, guestEvents] = await Promise.all([
+      observeVisitorShapes(owner), observeVisitorShapes(guest), observeVisitorShapes(reader), observeGuest(guest),
+    ]);
+    await registerByApi(owner, 'Lou Recette formes visiteur');
+    const { user } = await (await owner.request.get('/api/auth/me')).json();
+    const account = { 'X-MonApp-Account': user.id, Origin: origin };
+    const boardName = 'Deux formes à partager';
+    const boardId = await createBoardByApi(owner, boardName);
+    const boardPath = `/api/boards/${boardId}`;
+    expect((await owner.request.put(`${boardPath}/start-view`, { headers: account, data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+    async function issue(role) {
+      const response = await owner.request.post(`${boardPath}/visitor-link`, { headers: account, data: { role, durationHours: 1 } });
+      expect(response.status()).toBe(201);
+      return response.json();
+    }
+    await registerByApi(reader, 'Lou Recette lecture des formes');
+    const { user: readerUser } = await (await reader.request.get('/api/auth/me')).json();
+    const invitation = await owner.request.post(`${boardPath}/invite`, { headers: account, data: { role: 'viewer' } });
+    expect(invitation.status()).toBe(201);
+    const readerInvitation = await invitation.json();
+    const admitted = await reader.request.post('/api/invites/redeem', {
+      headers: { 'X-MonApp-Account': readerUser.id, Origin: origin }, data: { token: readerInvitation.token },
+    });
+    expect(admitted.status()).toBe(200);
+    await reader.goto(`/?board=${boardId}`);
+    await expect(reader.locator('#connection-status')).toContainText('En direct');
+    await expect(reader.getByRole('combobox', { name: 'Formes', exact: true })).toHaveCount(0);
+
+    await owner.goto(`/?board=${boardId}`);
+    await expect(owner.locator('#connection-status')).toContainText('En direct');
+    const writeLink = await issue('contribute');
+    await guest.goto(`/visiteur#visiteur=${writeLink.token}&contribution=1`);
+    await button(guest, 'Ouvrir pour contribuer').click();
+    await expect(guest.getByRole('heading', { name: boardName, exact: true })).toBeVisible();
+    const actions = guest.getByRole('toolbar', { name: 'Outils de contribution', exact: true });
+    const shapes = actions.getByRole('combobox', { name: 'Formes', exact: true });
+    await expect(shapes).toBeEnabled();
+    const surface = canvas(guest);
+    const view = await surface.boundingBox();
+    expect(view).toBeTruthy();
+
+    const geometry = ({ x, y, w, h }) => ({ x, y, w, h });
+    const painted = object => ({ ...geometry(object), type: object.type });
+    const visit = { 'X-MonApp-Visit': writeLink.link.id };
+    async function snapshot(modern = true) {
+      const response = await guest.request.get(publicBoard, { headers: { ...visit, ...(modern && { [capability]: '1' }) } });
+      expect(response.status()).toBe(200);
+      return response.json();
+    }
+    async function memberScene() {
+      const response = await owner.request.get(boardPath, { headers: account });
+      expect(response.status()).toBe(200);
+      return response.json();
+    }
+    async function confirm(responsePromise) {
+      const response = await responsePromise;
+      expect(response.status()).toBe(200);
+      const headers = await response.request().allHeaders();
+      expect(headers[capability.toLowerCase()]).toBe('1');
+      expect(headers['x-monapp-visit-scope']).toMatch(/^[a-f0-9]{64}$/u);
+      return { command: response.request().postDataJSON(), receipt: await response.json(), scope: headers['x-monapp-visit-scope'] };
+    }
+    async function drag(from, to, resizeCursor) {
+      await guest.mouse.move(view.x + from.x, view.y + from.y);
+      if (resizeCursor) await expect(surface).toHaveCSS('cursor', resizeCursor);
+      await guest.mouse.down();
+      await guest.mouse.move(view.x + to.x, view.y + to.y, { steps: 7 });
+      await guest.mouse.up();
+    }
+    async function historyAction(kind, target, type) {
+      const control = button(actions, kind === 'undo' ? 'Annuler' : 'Rétablir');
+      await expect(control).toBeEnabled();
+      const pending = writeResponse(guest, command => command.kind === kind && command.targetOperationId === target);
+      await control.click();
+      const { command, receipt } = await confirm(pending);
+      expect(command.objectType).toBe(type);
+      return receipt;
+    }
+
+    const rectangleAt = { x: 230, y: 240 };
+    await shapes.selectOption('rect');
+    const squareRequest = writeResponse(guest, command => command.kind === 'create' && command.object.type === 'rect');
+    await surface.click({ position: rectangleAt });
+    const { command: square, receipt: squareReceipt } = await confirm(squareRequest);
+    expect(square.object).toMatchObject({ type: 'rect', shape: 'rectangle', w: 180, h: 106 });
+    expect(square.object).not.toHaveProperty('text');
+    await expect(button(actions, 'Sélection')).toHaveAttribute('aria-pressed', 'true');
+
+    const ellipseAt = { x: 550, y: 266 };
+    const ellipseCorner = { x: 698, y: 378 };
+    await shapes.selectOption('ellipse');
+    const ellipseRequest = writeResponse(guest, command => command.kind === 'create' && command.object.type === 'ellipse');
+    await drag(ellipseAt, ellipseCorner);
+    const { command: oval, receipt: ovalReceipt } = await confirm(ellipseRequest);
+    expect(oval.object).toMatchObject({ type: 'ellipse', shape: 'ellipse', w: 148, h: 112 });
+    expect(oval.object).not.toHaveProperty('text');
+
+    await surface.click({ position: { x: rectangleAt.x + 65, y: rectangleAt.y + 44 } });
+    const beforeMove = { x: rectangleAt.x + 65, y: rectangleAt.y + 44 };
+    const afterMove = { x: beforeMove.x + 47, y: beforeMove.y + 26 };
+    const moveRequest = writeResponse(guest, command => command.kind === 'update' && command.objectId === square.object.id);
+    await drag(beforeMove, afterMove);
+    const moving = await confirm(moveRequest);
+    expect(moving.command).toMatchObject({ objectType: 'rect', expectedCreatedRevision: squareReceipt.createdRevision,
+      expected: { x: square.object.x, y: square.object.y }, patch: { x: square.object.x + 47, y: square.object.y + 26 } });
+    expect(moving.command.patch).not.toHaveProperty('w');
+    const movedRectangle = { ...square.object, ...moving.command.patch };
+
+    await surface.click({ position: { x: ellipseAt.x + 74, y: ellipseAt.y + 56 } });
+    const grip = { x: ellipseCorner.x + 5, y: ellipseCorner.y + 5 };
+    const grown = { ...oval.object, w: oval.object.w + 36, h: oval.object.h + 30 };
+    const resizeRequest = writeResponse(guest, command => command.kind === 'update' && command.objectId === oval.object.id);
+    holdWrite = true;
+    try {
+      await drag(grip, { x: grip.x + 36, y: grip.y + 30 }, 'nwse-resize');
+      await expect.poll(() => typeof releaseWrite).toBe('function');
+      await expect.poll(guestShapes).toContainEqual(painted(grown));
+      expect((await memberScene()).objects).toEqual([movedRectangle, oval.object]);
+    } finally { releaseHeldWrite(); }
+    const resized = await confirm(resizeRequest);
+    expect(resized.command).toMatchObject({ objectType: 'ellipse', expectedCreatedRevision: ovalReceipt.createdRevision,
+      expected: geometry(oval.object), patch: geometry(grown) });
+    await owner.bringToFront();
+    await expect.poll(ownerShapes).toEqual(expect.arrayContaining([painted(movedRectangle), painted(grown)]));
+    await reader.bringToFront();
+    await expect.poll(readerShapes).toEqual(expect.arrayContaining([painted(movedRectangle), painted(grown)]));
+    await guest.bringToFront();
+
+    const old = await snapshot(false);
+    expect(old.contribution).not.toHaveProperty('basicShapes');
+    expect(old.contribution.history.undo).toBeNull();
+    expect(old.objects).toEqual([movedRectangle, grown]);
+    const modern = await snapshot();
+    expect(modern.version).not.toBe(old.version);
+    expect(modern.contribution.basicShapes.history.undo).toBe('ellipse');
+    expect(modern.contribution.history.undo).toBe(resized.command.id);
+    const legacyAttempt = await guest.request.post(notesPath, {
+      headers: { ...visit, Origin: origin, 'X-MonApp-Visit-Scope': resized.scope },
+      data: { id: randomUUID(), kind: 'undo', targetOperationId: resized.command.id },
+    });
+    expect(legacyAttempt.ok()).toBe(false);
+    expect((await snapshot()).revision).toBe(resized.receipt.revision);
+
+    await historyAction('undo', resized.command.id, 'ellipse');
+    await expect.poll(async () => (await memberScene()).objects).toEqual([movedRectangle, oval.object]);
+    await historyAction('redo', resized.command.id, 'ellipse');
+    await guest.reload();
+    await expect(shapes).toBeEnabled();
+    await expect.poll(guestShapes).toEqual(expect.arrayContaining([painted(movedRectangle), painted(grown)]));
+
+    const readyCount = guestEvents.filter(event => event.type === 'ready').length;
+    holdRead = true;
+    expect(contributionSocket).toBeTruthy();
+    contributionSocket.destroy();
+    await expect.poll(() => guestEvents.filter(event => event.type === 'ready').length).toBe(readyCount + 1);
+    await expect.poll(() => heldReads.length).toBeGreaterThan(0);
+    await expect(button(actions, 'Post-it')).toBeEnabled();
+    await expect(shapes).toBeDisabled();
+    releaseReads();
+    await expect(shapes).toBeEnabled();
+
+    expect((await owner.request.delete(`${boardPath}/visitor-link/${writeLink.link.id}`, { headers: account })).status()).toBe(200);
+    await expect(surface).toHaveCount(0);
+    const readLink = await issue('read');
+    await guest.goto(`/visiteur#visiteur=${readLink.token}`);
+    await button(guest, 'Ouvrir en lecture seule').click();
+    await expect(guest.getByRole('heading', { name: boardName, exact: true })).toBeVisible();
+    await expect(shapes).toHaveCount(0);
+    await expect.poll(guestShapes).toEqual(expect.arrayContaining([painted(movedRectangle), painted(grown)]));
+  } finally {
+    releaseHeldWrite();
     releaseReads();
     await Promise.all(contexts.map(context => context.close()));
     tls.closeAllConnections();
