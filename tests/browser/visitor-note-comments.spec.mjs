@@ -289,6 +289,7 @@ test('visitors comment from the canvas and open threads catch up after a lost re
     const options = { baseURL: origin, ignoreHTTPSErrors: true, reducedMotion: 'reduce', viewport: { width: 1100, height: 820 } };
     for (let index = 0; index < 3; index++) contexts.push(await browser.newContext(options));
     const [owner, writer, reader] = await Promise.all(contexts.map(context => context.newPage()));
+    await reader.clock.install();
     async function controlNotices(page, url) {
       await page.routeWebSocket(url, socket => {
         const upstream = socket.connectToServer();
@@ -458,6 +459,11 @@ test('visitors comment from the canvas and open threads catch up after a lost re
     expect(bridgeRetries).toHaveLength(2);
     expect(bridgeRetries[1].at - releasedAt).toBeGreaterThanOrEqual(950);
     expect(readerPages.slice(0, 3).map(({ cursor }) => cursor)).toEqual([null, firstBridgeCursor, firstBridgeCursor]);
+    expect(boardReads).toBe(beforeBurstSceneReads);
+    const readsBeforeIdle = readerPages.length;
+    await reader.clock.fastForward(30_000);
+    await expect(readerThread.getByText(late, { exact: true })).toHaveCount(1);
+    expect(readerPages).toHaveLength(readsBeforeIdle);
     expect(boardReads).toBe(beforeBurstSceneReads);
 
     const movedX = note.x + 37;
