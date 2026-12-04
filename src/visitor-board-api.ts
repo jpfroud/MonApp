@@ -11,6 +11,7 @@ export interface VisitorNotePermission {
 
 export type VisitorNoteHistoryAction = 'undo' | 'redo';
 export type VisitorBasicShapeType = 'rect' | 'ellipse';
+export type VisitorShapeColor = 'fill' | 'stroke';
 export type VisitorObjectType = 'text' | VisitorBasicShapeType;
 export type VisitorNoteTextStyleChange = {
   [Field in keyof BoardNoteTextStyle]-?: { field: Field; before: NonNullable<BoardNoteTextStyle[Field]> | null;
@@ -44,6 +45,7 @@ export interface VisitorSnapshot {
       objects: { id: string; type: VisitorBasicShapeType; createdRevision: number }[];
       history: Record<VisitorNoteHistoryAction, VisitorBasicShapeType | null>;
     };
+    shapeColors?: { history: Record<VisitorNoteHistoryAction, VisitorShapeColor | null> };
   };
 }
 
@@ -64,7 +66,9 @@ export async function visitorRequest<T>(path: string, method = 'GET', body?: obj
       ...(body && { 'Content-Type': 'application/json' }),
       ...(linkId && { 'X-MonApp-Visit': linkId }),
       ...(scope && { 'X-MonApp-Visit-Scope': scope }),
-      ...(negotiateEditing && { 'X-MonApp-Visitor-Free-Text': '1', 'X-MonApp-Visitor-Basic-Shapes': '1' }),
+      ...(negotiateEditing && {
+        'X-MonApp-Visitor-Free-Text': '1', 'X-MonApp-Visitor-Basic-Shapes': '1', 'X-MonApp-Visitor-Shape-Colors': '1',
+      }),
     },
     ...(body && { body: JSON.stringify(body) }),
   });

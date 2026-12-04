@@ -9,6 +9,7 @@ import type { BoardObject, CameraCommand } from './model';
 import SelectionColorSwatches from './SelectionColorSwatches';
 import VisitorNoteSize from './VisitorNoteSize';
 import VisitorNoteTextStyle from './VisitorNoteTextStyle';
+import VisitorShapeActions from './VisitorShapeActions';
 import { useVisitorLive } from './use-visitor-live';
 import { useVisitorNotes } from './use-visitor-notes';
 import { passphraseRequiredCode, VisitorRequestError, visitorRequest as request,
@@ -138,16 +139,17 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const [minimap, setMinimap] = useState(false);
   const [cameraCommand, setCameraCommand] = useState<CameraCommand>();
   const readOrigin = useRef<HTMLElement | null>(null);
-  const noteActionsGroup = useRef<HTMLDivElement>(null);
-  const noteActionsFocus = useRef<HTMLButtonElement | null>(null);
-  const setNoteActionsGroup = useCallback((element: HTMLDivElement | null) => {
-    const previous = noteActionsGroup.current;
-    if (!element) noteActionsFocus.current = null;
+  const selectionActionsGroup = useRef<HTMLDivElement>(null);
+  const selectionActionsFocus = useRef<HTMLButtonElement | null>(null);
+  const setSelectionActionsGroup = useCallback((element: HTMLDivElement | null) => {
+    const previous = selectionActionsGroup.current;
+    if (!element) selectionActionsFocus.current = null;
     if (!element && previous?.contains(previous.ownerDocument.activeElement)) {
       previous.closest('.monapp-canvas')?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true });
     }
-    noteActionsGroup.current = element;
+    selectionActionsGroup.current = element;
   }, []);
+  const requestSelectionFocus = useCallback((button: HTMLButtonElement) => { selectionActionsFocus.current = button; }, []);
   const version = useRef<string | null>(null);
   const sessionEpoch = useRef(0);
   const savedLink = window.history.state?.canevifVisitorLink;
@@ -243,6 +245,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     let contributing = false;
     let advertisedFreeText = false;
     let advertisedBasicShapes = false;
+    let advertisedShapeColors = false;
 
     async function load() {
       if (controller.signal.aborted || document.hidden) return;
@@ -261,8 +264,10 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
         pinVisit(data.linkId);
         if (!('unchanged' in data)) {
           const currentEpoch = readyEpoch.current;
+          const shapeColors = Boolean(data.contribution?.shapeColors && data.contribution.basicShapes);
           const removesNegotiatedCapability = advertisedFreeText && !data.contribution?.freeText
-            || advertisedBasicShapes && !data.contribution?.basicShapes;
+            || advertisedBasicShapes && !data.contribution?.basicShapes
+            || advertisedShapeColors && !shapeColors;
           if (removesNegotiatedCapability && (!currentEpoch || read.connectionEpoch !== currentEpoch)) {
             // Only a read from the current socket can remove an advertised editing capability.
             if (currentEpoch) { fullSnapshot = true; queued = true; }
@@ -271,6 +276,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
           contributing = Boolean(data.contribution);
           advertisedFreeText = Boolean(data.contribution?.freeText);
           advertisedBasicShapes = Boolean(data.contribution?.basicShapes);
+          advertisedShapeColors = shapeColors;
           if (before === null) {
             const view = data.startView;
             setCameraCommand(view ? { action: 'start', view, token: 0 } : { action: 'fit', token: 0 });
@@ -448,10 +454,18 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     const geometryTarget = resizeTarget || (selectedIds.length === 1 && notes.shapeResizeTarget(selectedIds[0]));
     const textTarget = selectedNote && notes.noteStyleTarget(selectedNote.id, 'noteTextStyle');
     const noteTarget = resizeTarget ?? colorTarget ?? textTarget;
-    const selectionToolbar = selectedNote && noteTarget && <VisitorNoteActions group={setNoteActionsGroup} note={selectedNote} disabled={!notes.writable}
+    const shapePermission = tool === 'select' && selectedIds.length === 1 && notes.shapeColorsAvailable
+      ? snapshot.contribution?.basicShapes?.objects.find(shape => shape.id === selectedIds[0]) : undefined;
+    const selectedShape = shapePermission && notes.objects.find(object => object.id === shapePermission.id && object.type === shapePermission.type);
+    const shapeTarget = selectedShape && notes.shapeColorTarget(selectedShape.id);
+    const selectionToolbar = selectedShape && shapePermission
+      ? <VisitorShapeActions key={JSON.stringify([shapePermission.id, shapePermission.type, shapePermission.createdRevision])}
+        shape={selectedShape} target={shapeTarget} disabled={!shapeTarget || !notes.writable} group={setSelectionActionsGroup}
+        chooseColor={notes.chooseShapeColor} requestFocus={requestSelectionFocus}/>
+      : selectedNote && noteTarget && <VisitorNoteActions group={setSelectionActionsGroup} note={selectedNote} disabled={!notes.writable}
       key={JSON.stringify([noteTarget.id, noteTarget.scope, noteTarget.generation])}
       format={richTextFormats?.get(selectedNote.id)}
-      restoreFocus={button => { noteActionsFocus.current = button; }}
+      restoreFocus={requestSelectionFocus}
       chooseColor={colorTarget ? color => notes.chooseColor(colorTarget, color) : undefined}
       resize={resizeTarget ? (before, after) => notes.resize({ ...resizeTarget, geometry: before }, after) : undefined}
       changeTextStyle={textTarget ? change => notes.changeTextStyle(textTarget, change) : undefined}/>;
@@ -467,7 +481,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
           richTextFormats={richTextFormats} richTextScope={richTextScope} richTextLists={Boolean(richTextScope)}
           beginRichText={notes.beginRichText}
           selectedIds={selectedIds} peers={[]} canEdit={notes.writable} tool={canvasTool}
-          selectionToolbar={selectionToolbar} selectionToolbarFocus={noteActionsFocus} selectionToolbarTopBoundary={toolsAtTop ? contributionBar : undefined}
+          selectionToolbar={selectionToolbar} selectionToolbarFocus={selectionActionsFocus} selectionToolbarTopBoundary={toolsAtTop ? contributionBar : undefined}
           selectionToolbarBottomBoundary={navigationBar}
           notePermissions={contributionLink ? { canMove: notes.canMove, canEditText: notes.canEditText, generation: notes.generation,
             richTextWritable: notes.richTextWritable, freeTextAvailable: notes.freeTextAvailable, freeTextWritable: notes.freeTextWritable,

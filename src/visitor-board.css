@@ -28,6 +28,25 @@
 .visitor-error p { margin: 0; }
 .visitor-error label { display: grid; gap: 4px; }
 .visitor-error textarea { width: 100%; }
+.selection-formatting.visitor-shape-actions {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+}
+.selection-formatting .visitor-shape-actions__trigger {
+  display: inline-flex;
+  align-items: center;
+  width: auto;
+  padding-inline: 8px;
+  gap: 6px;
+  font-size: .78rem;
+  font-weight: 650;
+}
+.visitor-shape-actions__trigger[aria-expanded='true'] { background: #e8f4f3; }
+.visitor-shape-actions__trigger:disabled { opacity: .48; }
+.visitor-shape-actions__color { width: 13px; height: 13px; border: 2px solid #879aad; border-radius: 4px; }
+.visitor-shape-actions__palette { grid-column: 1 / -1; padding: 3px; border-top: 1px solid #e3eaf0; }
+.visitor-shape-actions__palette .selection-formatting__colors { justify-content: center; }
+.visitor-shape-actions__palette .form-error { max-width: 190px; margin: 3px 0; font-size: .75rem; }
 @media (max-width: 980px) {
   .visitor-contribution-tools { top: 8px; bottom: auto; }
   .visitor-contribution-tools ~ .visitor-error { top: 58px; }

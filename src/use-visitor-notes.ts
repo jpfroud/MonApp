@@ -4,21 +4,25 @@ import type { CanvasNoteGeneration, CanvasNoteGeometry, CanvasNoteObservation, C
 import { objectBodyFill } from './canvas-object-style';
 import { applyOperation, type BoardNoteTextStylePatch, type BoardObject, type BoardOperation, type CanvasProps,
   type CanvasRichTextResult } from './model';
+import { boardColorSwatches } from './SelectionColorSwatches';
 import { VisitorRequestError, visitorRequest, type VisitorNoteHistoryAction, type VisitorNoteTextStyleChange,
-  type VisitorBasicShapeType, type VisitorObjectType, type VisitorSnapshot, type VisitorSnapshotRead } from './visitor-board-api';
+  type VisitorBasicShapeType, type VisitorObjectType, type VisitorShapeColor, type VisitorSnapshot, type VisitorSnapshotRead } from './visitor-board-api';
 import type { VisitorLiveConnection } from './use-visitor-live';
 
 type NoteFields = { text: string } | { x: number; y: number };
 type ColorFields = { color: string | null; fill: string | null };
-type NoteExpected = NoteFields | ColorFields | CanvasNoteGeometry | BoardNoteTextStylePatch;
-type NotePatch = NoteFields | { color: string } | { fill: string } | CanvasNoteGeometry | BoardNoteTextStylePatch;
+type ShapeColorExpected = { fill: string | null } | { stroke: string | null };
+type NoteExpected = NoteFields | ColorFields | ShapeColorExpected | CanvasNoteGeometry | BoardNoteTextStylePatch;
+type NotePatch = NoteFields | { color: string } | { fill: string } | { stroke: string } | CanvasNoteGeometry | BoardNoteTextStylePatch;
 type NoteStyleCapability = 'noteColor' | 'noteTextStyle';
 type NoteStyleTarget = { id: string; scope: string; generation: CanvasNoteGeneration };
+export type VisitorShapeTarget = CanvasNoteResizeTarget & { objectType: VisitorBasicShapeType; connectionEpoch: symbol };
 type ConfirmedStickySize = { boardId: string; scope: string; size: Pick<BoardObject, 'w' | 'h'> };
 type VisitorCreation = Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h'> &
   (({ text: string } & ({ type: 'sticky'; color?: string } | { type: 'text' }))
     | { type: VisitorBasicShapeType; stroke: string; fill: string; shape?: BoardObject['shape'] });
-type VisitorCommandTarget = { objectType?: VisitorObjectType };
+type VisitorCommandTarget = { objectType?: VisitorObjectType; shapeColor?: VisitorShapeColor };
+type NegotiatedCapability = 'freeText' | 'basicShapes' | 'shapeColors';
 type NoteCommand = { id: string; kind: 'create'; object: VisitorCreation }
   | ({ id: string; kind: 'update'; objectId: string; expectedCreatedRevision: number; expected: NoteExpected; patch: NotePatch } & VisitorCommandTarget);
 type RichTextCommand = { id: string; kind: 'rich-text'; objectId: string; expectedCreatedRevision: number;
@@ -51,9 +55,14 @@ type Pending = PendingNote | PendingHistory | PendingRichText;
 
 const emptyObjects: BoardObject[] = [];
 
+function hasCapability(snapshot: VisitorSnapshot | null, capability: NegotiatedCapability) {
+  const contribution = snapshot?.contribution;
+  return Boolean(contribution?.[capability] && (capability !== 'shapeColors' || contribution.basicShapes));
+}
+
 function freshCapability(snapshot: VisitorSnapshot | null, connection: VisitorLiveConnection | null,
-  read: VisitorSnapshotRead | undefined, capability: 'freeText' | 'basicShapes') {
-  return Boolean(snapshot?.contribution?.[capability] && connection && read?.scope === connection.scope
+  read: VisitorSnapshotRead | undefined, capability: NegotiatedCapability) {
+  return Boolean(hasCapability(snapshot, capability) && connection && read?.scope === connection.scope
     && read.connectionEpoch === connection.epoch);
 }
 
@@ -61,8 +70,16 @@ function objectCapability(objectType: VisitorObjectType) {
   return objectType === 'text' ? 'freeText' : 'basicShapes';
 }
 
-function historyObjectType(snapshot: VisitorSnapshot | null, kind: VisitorNoteHistoryAction): VisitorObjectType | undefined {
-  return snapshot?.contribution?.basicShapes?.history[kind] ?? (snapshot?.contribution?.freeText?.history[kind] ? 'text' : undefined);
+function commandCapability({ objectType, shapeColor }: VisitorCommandTarget): NegotiatedCapability | undefined {
+  return shapeColor ? 'shapeColors' : objectType && objectCapability(objectType);
+}
+
+function historyTarget(snapshot: VisitorSnapshot | null, kind: VisitorNoteHistoryAction): VisitorCommandTarget {
+  const contribution = snapshot?.contribution;
+  return {
+    objectType: contribution?.basicShapes?.history[kind] ?? (contribution?.freeText?.history[kind] ? 'text' : undefined),
+    shapeColor: contribution?.shapeColors?.history[kind] ?? undefined,
+  };
 }
 
 function noteGeometry({ x, y, w, h }: CanvasNoteGeometry): CanvasNoteGeometry {
@@ -79,7 +96,8 @@ function projections(snapshot: VisitorSnapshot | null, entries: Pending[], resol
   const local = new Map<string, LocalCreation>();
   for (const entry of entries) {
     if (entry.uncertain) break;
-    if (entry.kind !== 'note' || (entry.objectType && !snapshot?.contribution?.[objectCapability(entry.objectType)])) continue;
+    const capability = commandCapability(entry);
+    if (entry.kind !== 'note' || (capability && !hasCapability(snapshot, capability))) continue;
     const current = objects.find(object => object.id === entry.objectId);
     if (entry.creation) {
       if (current) continue;
@@ -90,7 +108,7 @@ function projections(snapshot: VisitorSnapshot | null, entries: Pending[], resol
       const sameIncarnation = resolvedGeneration !== undefined && resolvedGeneration === permissions.get(entry.objectId)
         || generation === local.get(entry.objectId);
       if (!sameIncarnation || Object.entries(values).some(([field, value]) => {
-        const key = field as 'text' | keyof CanvasNoteGeometry | keyof BoardNoteTextStylePatch | 'color' | 'fill';
+        const key = field as 'text' | keyof CanvasNoteGeometry | keyof BoardNoteTextStylePatch | 'color' | 'fill' | 'stroke';
         return (current[key] ?? (key === 'text' ? '' : null)) !== value;
       })) continue;
     } else continue;
@@ -144,6 +162,8 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
   const freeTextWritable = freshCapability(snapshot, connection, snapshotRead, 'freeText');
   const basicShapesAvailable = Boolean(snapshot?.contribution?.basicShapes);
   const basicShapesWritable = freshCapability(snapshot, connection, snapshotRead, 'basicShapes');
+  const shapeColorsAvailable = hasCapability(snapshot, 'shapeColors');
+  const shapeColorsWritable = freshCapability(snapshot, connection, snapshotRead, 'shapeColors');
 
   function publish() { setEntries([...runtime.current.entries]); }
 
@@ -198,11 +218,13 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     return peer.scope;
   }
 
-  function canWriteObject(objectType: VisitorObjectType) {
+  function canWriteCapability(capability: NegotiatedCapability) {
     const state = runtime.current;
     return state.connection?.epoch === readyEpoch.current
-      && freshCapability(state.snapshot, state.connection, state.snapshotRead, objectCapability(objectType));
+      && freshCapability(state.snapshot, state.connection, state.snapshotRead, capability);
   }
+
+  function canWriteObject(objectType: VisitorObjectType) { return canWriteCapability(objectCapability(objectType)); }
 
   function enqueue(pending: PendingNote | PendingRichText) {
     runtime.current.entries.push(pending);
@@ -320,10 +342,30 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     if (observed !== undefined) return { id, scope: connection.scope, generation: observed };
   }
 
-  function shapeResizeTarget(id: string): CanvasNoteResizeTarget | undefined {
+  function shapeResizeTarget(id: string): VisitorShapeTarget | undefined {
     if (!basicShapesWritable || !connection) return;
     const object = snapshot?.contribution?.basicShapes?.objects.find(shape => shape.id === id);
     if (object) return { id, scope: connection.scope, generation: object.createdRevision, objectType: object.type, connectionEpoch: connection.epoch };
+  }
+
+  function shapeColorTarget(id: string) {
+    if (shapeColorsWritable) return shapeResizeTarget(id);
+  }
+
+  function chooseShapeColor(target: VisitorShapeTarget, field: VisitorShapeColor, before: string | null, color: string) {
+    const state = runtime.current;
+    if (writeScope() !== target.scope || target.connectionEpoch !== state.connection?.epoch || !canWriteCapability('shapeColors')
+      || !boardColorSwatches.some(swatch => swatch.value === color)) return false;
+    const permitted = state.snapshot?.contribution?.basicShapes?.objects.find(item => item.id === target.id);
+    if (permitted?.type !== target.objectType || permitted.createdRevision !== target.generation) return false;
+    const current = projections(state.snapshot, state.entries, resolvedCreations.current).find(object => object.id === target.id);
+    if (current?.type !== target.objectType || (current[field] ?? null) !== before) return false;
+    if (before === color) return true;
+    const expected = field === 'fill' ? { fill: before } : { stroke: before };
+    const patch = field === 'fill' ? { fill: color } : { stroke: color };
+    const operation = { id: crypto.randomUUID(), kind: 'update' as const, objectId: target.id, patch };
+    return enqueue({ kind: 'note', operation, objectId: target.id, scope: target.scope, objectType: target.objectType, shapeColor: field,
+      original: { generation: target.generation, values: expected, patch } });
   }
 
   function resize(observed: CanvasNoteResizeObservation, geometry: CanvasNoteGeometry) {
@@ -364,9 +406,10 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       || live.revision < peer.revision) return false;
     const targetOperationId = live.contribution.history?.[kind];
     if (!targetOperationId) return false;
-    const objectType = historyObjectType(live, kind);
-    if (objectType && !canWriteObject(objectType)) return false;
-    state.entries.push({ kind: 'history', command: { id: crypto.randomUUID(), kind, targetOperationId, objectType }, scope: peer.scope, objectType });
+    const target = historyTarget(live, kind);
+    const capability = commandCapability(target);
+    if (capability && !canWriteCapability(capability)) return false;
+    state.entries.push({ kind: 'history', command: { id: crypto.randomUUID(), kind, targetOperationId, ...target }, scope: peer.scope, ...target });
     setNotice('');
     publish();
     void drain();
@@ -383,7 +426,10 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       publish();
       return;
     }
-    const rejected = state.entries.filter(item => item.kind !== 'history' && item.objectId === entry.objectId && !item.receipt);
+    const shapeValueConflict = (entry.objectType === 'rect' || entry.objectType === 'ellipse')
+      && error.status === 409 && error.code === 'visitor_note_changed';
+    const rejected = state.entries.filter(item => item.kind !== 'history' && item.objectId === entry.objectId && !item.receipt
+      && (!shapeValueConflict || (item.objectType === entry.objectType && item.shapeColor === entry.shapeColor)));
     const text = latestPendingText(rejected.filter(item => item.kind === 'note'));
     if (text !== undefined) setDraft(text);
     state.entries = state.entries.filter(item => !rejected.includes(item));
@@ -403,15 +449,16 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     const resize = entry.kind === 'note' && entry.original && 'w' in entry.original.patch ? entry.original : undefined;
     const textStyle = entry.kind === 'note' && entry.textStyle;
     const richText = entry.kind === 'rich-text';
-    const { objectType } = entry;
+    const { objectType, shapeColor } = entry;
+    const capability = commandCapability(entry);
     if ((resize || textStyle || richText || objectType) && state.snapshotRead?.scope !== peer.scope) return;
     if ((!objectType && resize && live.contribution.noteResize !== true) || (textStyle && live.contribution.noteTextStyle !== true)
-      || (objectType && !live.contribution[objectCapability(objectType)]) || (richText && !objectType && live.contribution.noteRichText !== true)) {
+      || (capability && !hasCapability(live, capability)) || (richText && !objectType && live.contribution.noteRichText !== true)) {
       rejects(entry, new VisitorRequestError(403));
       void drain();
       return;
     }
-    if (objectType && !canWriteObject(objectType)) return;
+    if (capability && !canWriteCapability(capability)) return;
     if (entry.kind === 'note' && !entry.command && entry.original) {
       const observedGeneration = entry.original.generation;
       const generation = typeof observedGeneration === 'number' ? observedGeneration : resolvedCreations.current.get(observedGeneration);
@@ -421,7 +468,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
         return;
       }
       entry.command = { id: entry.operation.id, kind: 'update', objectId: entry.objectId,
-        expectedCreatedRevision: generation, expected: entry.original.values, patch: entry.original.patch, objectType: entry.objectType };
+        expectedCreatedRevision: generation, expected: entry.original.values, patch: entry.original.patch, objectType, shapeColor };
     }
     if (entry.kind === 'rich-text' && !entry.command) {
       const observed = entry.generation;
@@ -492,7 +539,8 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
   function discardUnavailableWrites() {
     const state = runtime.current;
     function unavailable(entry: Pending) {
-      return entry.objectType && !entry.receipt && !state.snapshot?.contribution?.[objectCapability(entry.objectType)];
+      const capability = commandCapability(entry);
+      return capability && !entry.receipt && !hasCapability(state.snapshot, capability);
     }
     const discarded = state.entries.filter(unavailable);
     if (!discarded.length) return;
@@ -510,7 +558,9 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     if (text !== undefined) setDraft(text);
     for (const entry of discarded) if (entry.kind === 'rich-text') entry.complete('conflict');
     setNotice(discarded.some(entry => entry.objectType === 'text')
-      ? 'La contribution au texte libre est indisponible.' : 'La contribution aux formes est indisponible.');
+      ? 'La contribution au texte libre est indisponible.'
+      : discarded.every(entry => entry.shapeColor) && hasCapability(state.snapshot, 'basicShapes')
+        ? 'La modification des couleurs est indisponible.' : 'La contribution aux formes est indisponible.');
   }
 
   const linkId = snapshot?.contribution ? snapshot.linkId : undefined;
@@ -555,15 +605,16 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     }
     if (connection) state.scope = connection.scope;
     const length = state.entries.length;
-    if (!snapshot?.contribution?.freeText || !snapshot?.contribution?.basicShapes) discardUnavailableWrites();
+    if (!snapshot?.contribution?.freeText || !snapshot?.contribution?.basicShapes || !snapshot.contribution.shapeColors) discardUnavailableWrites();
     reconcile();
     if (length !== state.entries.length || !state.entries.length && entries.length) publish();
     void drain();
   }, [connection, linkId, snapshot, snapshotRead]);
 
   function retry() {
-    const objectType = runtime.current.entries.find(entry => !entry.receipt)?.objectType;
-    if (objectType && !canWriteObject(objectType)) return;
+    const entry = runtime.current.entries.find(item => !item.receipt);
+    const capability = entry && commandCapability(entry);
+    if (capability && !canWriteCapability(capability)) return;
     runtime.current.blocked = false;
     setRetryable(false);
     setNotice('');
@@ -581,14 +632,17 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     && snapshotRead?.scope === connection.scope && snapshotRead.sequence >= runtime.current.historyReadMinimum
     && snapshot.revision >= connection.revision);
   const changingHistory = entries.some(entry => entry.kind === 'history');
-  function objectReady(objectType: VisitorObjectType | undefined) {
-    return !objectType || (objectType === 'text' ? freeTextWritable : basicShapesWritable);
+  function targetReady(target: VisitorCommandTarget = {}) {
+    const capability = commandCapability(target);
+    if (capability === 'shapeColors') return shapeColorsWritable;
+    if (capability === 'basicShapes') return basicShapesWritable;
+    return capability !== 'freeText' || freeTextWritable;
   }
-  const retryNeedsFreshProjection = !objectReady(entries.find(entry => !entry.receipt)?.objectType);
+  const retryNeedsFreshProjection = !targetReady(entries.find(entry => !entry.receipt));
   return { objects, writable: writable && !retryable && !changingHistory, send, canMove, canEditText, generation, retry, retryable, notice, draft,
-    freeTextAvailable, freeTextWritable, basicShapesAvailable, basicShapesWritable, retryNeedsFreshProjection, richTextWritable, beginRichText,
-    history, historyAction, canUndo: canUseHistory && Boolean(history?.undo) && objectReady(historyObjectType(snapshot, 'undo')),
-    canRedo: canUseHistory && Boolean(history?.redo) && objectReady(historyObjectType(snapshot, 'redo')),
+    freeTextAvailable, freeTextWritable, basicShapesAvailable, basicShapesWritable, shapeColorsAvailable, retryNeedsFreshProjection, richTextWritable, beginRichText,
+    history, historyAction, canUndo: canUseHistory && Boolean(history?.undo) && targetReady(historyTarget(snapshot, 'undo')),
+    canRedo: canUseHistory && Boolean(history?.redo) && targetReady(historyTarget(snapshot, 'redo')),
     noteStyleTarget, chooseColor, changeTextStyle,
-    resizeTarget, shapeResizeTarget, resize, stickyCreationSize, preserveDraft, clearDraft: () => setDraft(null) };
+    resizeTarget, shapeResizeTarget, shapeColorTarget, chooseShapeColor, resize, stickyCreationSize, preserveDraft, clearDraft: () => setDraft(null) };
 }
