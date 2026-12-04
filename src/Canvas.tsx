@@ -1393,6 +1393,7 @@ type CanvasNotePermissions = {
   canMove: (id: string) => boolean;
   canEditText: (id: string) => boolean;
   freeTextAvailable: boolean;
+  freeTextWritable: boolean;
   scope?: string;
   richTextWritable?: (id: string) => boolean | undefined;
   generation: (id: string) => CanvasNoteGeneration | undefined;
@@ -2852,6 +2853,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       && (!notePermissions || noteRichPermission !== undefined) ? richTextScope : undefined;
     if (!canEdit || object.locked || notePermissions && !richScope && !notePermissions.canEditText(object.id)) return;
     if (notePermissions && generation === undefined) return;
+    if (object.type === 'text' && notePermissions && !notePermissions.freeTextWritable) return;
     if (object.type === 'image') {
       current.current.onImageRequest?.(object);
       return;
@@ -2958,6 +2960,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (explicit) stopEditing(false);
       return;
     }
+    const permissions = current.current.notePermissions;
+    if (save && object.type === 'text' && permissions && !permissions.freeTextWritable) return;
     if (save && rich && sameScope) {
       if (rich.needsExplicitSave && !explicit) return;
       if (richComposition.current) {

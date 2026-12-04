@@ -14,7 +14,7 @@ export type VisitorNoteTextStyleChange = {
   [Field in keyof BoardNoteTextStyle]-?: { field: Field; before: NonNullable<BoardNoteTextStyle[Field]> | null;
     after: NonNullable<BoardNoteTextStyle[Field]> | (Field extends 'fontSize' ? null : never) };
 }[keyof BoardNoteTextStyle];
-export type VisitorSnapshotRead = { scope: string | undefined; sequence: number };
+export type VisitorSnapshotRead = { scope: string | undefined; connectionEpoch?: symbol; sequence: number };
 
 export interface VisitorSnapshot {
   version: string;

@@ -160,7 +160,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const contributionBar = useRef<HTMLDivElement>(null);
   const toolsAtTop = useSyncExternalStore(watchVisitorControls, visitorToolsAtTop);
   const readSequence = useRef(0);
-  const readScope = useRef<string | undefined>(undefined);
+  const readConnection = useRef<Pick<VisitorSnapshotRead, 'scope' | 'connectionEpoch'>>({ scope: undefined });
   const refreshBoard = useRef<(full?: boolean) => number>(() => 0);
   const refresh = useCallback((full?: boolean) => refreshBoard.current(full), []);
   const closeVisit = useCallback(() => {
@@ -177,6 +177,8 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const connection = useVisitorLive(contributionLink, refresh, closeVisit);
   const notes = useVisitorNotes(snapshot, connection, snapshotRead, refresh, closeVisit);
   const connectedScope = connection?.scope;
+  const connectionEpoch = connection?.epoch;
+  const freeTextEpoch = notes.freeTextAvailable ? connectionEpoch : undefined;
   const scopedContribution = Boolean(snapshot?.contribution?.history || snapshot?.contribution?.noteColor
     || snapshot?.contribution?.noteResize || snapshot?.contribution?.noteTextStyle || snapshot?.contribution?.noteRichText || notes.freeTextAvailable);
   const richTextScope = snapshot?.contribution?.noteRichText || notes.freeTextAvailable ? connectedScope ?? snapshotRead?.scope : undefined;
@@ -224,10 +226,12 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     if (!notes.freeTextAvailable) setTool(current => current === 'text' ? 'select' : current);
   }, [notes.freeTextAvailable]);
 
-  useLayoutEffect(() => { readScope.current = connectedScope; }, [connectedScope]);
+  useLayoutEffect(() => {
+    readConnection.current = { scope: connectedScope, connectionEpoch };
+  }, [connectedScope, connectionEpoch]);
   useEffect(() => {
     if (connectedScope && scopedContribution) refresh(true);
-  }, [connectedScope, scopedContribution, refresh]);
+  }, [connectedScope, freeTextEpoch, scopedContribution, refresh]);
 
   useEffect(() => {
     if (!active) return;
@@ -242,7 +246,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
       if (controller.signal.aborted || document.hidden) return;
       if (reading) { queued = true; return; }
       reading = true;
-      const read = { scope: readScope.current, sequence: ++readSequence.current };
+      const read = { ...readConnection.current, sequence: ++readSequence.current };
       const requestFullSnapshot = fullSnapshot;
       fullSnapshot = false;
       try {
@@ -449,7 +453,8 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
           selectionToolbar={selectionToolbar} selectionToolbarFocus={noteActionsFocus} selectionToolbarTopBoundary={toolsAtTop ? contributionBar : undefined}
           selectionToolbarBottomBoundary={navigationBar}
           notePermissions={contributionLink ? { canMove: notes.canMove, canEditText: notes.canEditText, generation: notes.generation,
-            richTextWritable: notes.richTextWritable, freeTextAvailable: notes.freeTextAvailable, scope: connectedScope ?? snapshotRead?.scope,
+            richTextWritable: notes.richTextWritable, freeTextAvailable: notes.freeTextAvailable, freeTextWritable: notes.freeTextWritable,
+            scope: connectedScope ?? snapshotRead?.scope,
             commit: notes.send, preserveDraft: notes.preserveDraft, resize: resizeTarget ? { target: resizeTarget, commit: notes.resize } : undefined } : undefined}
           getStickySizeForDoubleClick={notes.stickyCreationSize}
           color="#8065e9" brushPresets={defaultBrushPresets} cameraCommand={cameraCommand} showCursors={false} showMinimap={minimap}
@@ -489,7 +494,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
           trigger={readOrigin.current} close={closeReader}/>}
         {(failure || notes.notice || notes.draft !== null) && <div className="visitor-error">
           {(failure || notes.notice) && <p role="alert">{failure || notes.notice}</p>}
-          {notes.retryable && <button type="button" className="button button-secondary" disabled={!connection?.writable}
+          {notes.retryable && <button type="button" className="button button-secondary" disabled={!connection?.writable || notes.retryNeedsFreshFreeText}
             onClick={notes.retry}>Réessayer l’enregistrement</button>}
           {notes.draft !== null && <><label>Texte non enregistré<textarea readOnly value={notes.draft}
             onFocus={event => event.currentTarget.select()}/></label>

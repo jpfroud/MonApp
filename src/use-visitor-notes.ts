@@ -50,6 +50,12 @@ type Pending = PendingNote | PendingHistory | PendingRichText;
 
 const emptyObjects: BoardObject[] = [];
 
+function freshFreeText(snapshot: VisitorSnapshot | null, connection: VisitorLiveConnection | null,
+  read: VisitorSnapshotRead | undefined) {
+  return Boolean(snapshot?.contribution?.freeText && connection && read?.scope === connection.scope
+    && read.connectionEpoch === connection.epoch);
+}
+
 function noteGeometry({ x, y, w, h }: CanvasNoteGeometry): CanvasNoteGeometry {
   return { x, y, w, h };
 }
@@ -119,7 +125,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
   const writable = Boolean(snapshot?.contribution?.writable && connection?.writable
     && (!snapshot.contribution.history || snapshotRead?.scope === connection.scope));
   const freeTextAvailable = Boolean(snapshot?.contribution?.freeText);
-  const freeTextWritable = Boolean(freeTextAvailable && connection && snapshotRead?.scope === connection.scope);
+  const freeTextWritable = freshFreeText(snapshot, connection, snapshotRead);
 
   function publish() { setEntries([...runtime.current.entries]); }
 
@@ -135,19 +141,30 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     if (text) return { permission: text, objectType: 'text' as const };
   }
 
-  function canMove(id: string) { return Boolean(localCreation(id) || objectPermission(id)); }
-  function canEditText(id: string) { return Boolean(localCreation(id) || objectPermission(id)?.permission.textEditable); }
-  function generation(id: string) { return objectPermission(id)?.permission.createdRevision ?? localCreation(id)?.creation; }
-  function richTextPermission(id: string, viewed: VisitorSnapshot | null, pending: Pending[]) {
-    const granted = objectPermission(id, viewed);
-    if (granted) return granted.objectType === 'text' || viewed?.contribution?.noteRichText
-      ? granted.permission.richTextWritable : undefined;
-    if (!viewed || viewed.objects.some(object => object.id === id)) return;
-    const created = localCreation(id, pending);
-    if (created && (created.objectType === 'text' ? viewed.contribution?.freeText : viewed.contribution?.noteRichText)) return true;
+  function gesturePermission(id: string) {
+    const granted = objectPermission(id);
+    if (granted) return granted.objectType === 'text' && !canWriteFreeText() ? undefined : granted.permission;
+    const created = localCreation(id);
+    if (created && (created.objectType !== 'text' || canWriteFreeText())) return { textEditable: true };
   }
 
-  function richTextWritable(id: string) { return richTextPermission(id, snapshot, entries); }
+  function canMove(id: string) { return Boolean(gesturePermission(id)); }
+  function canEditText(id: string) { return Boolean(gesturePermission(id)?.textEditable); }
+  function generation(id: string) { return objectPermission(id)?.permission.createdRevision ?? localCreation(id)?.creation; }
+  function richTextPermission(id: string, viewed: VisitorSnapshot | null, pending: Pending[], freeTextReady: boolean) {
+    const granted = objectPermission(id, viewed);
+    if (granted) {
+      if (granted.objectType === 'text' ? freeTextReady : viewed?.contribution?.noteRichText) {
+        return granted.permission.richTextWritable;
+      }
+      return;
+    }
+    if (!viewed || viewed.objects.some(object => object.id === id)) return;
+    const created = localCreation(id, pending);
+    if (created && (created.objectType === 'text' ? freeTextReady : viewed.contribution?.noteRichText)) return true;
+  }
+
+  function richTextWritable(id: string) { return richTextPermission(id, snapshot, entries, freeTextWritable); }
 
   function writeScope() {
     const state = runtime.current;
@@ -160,7 +177,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
 
   function canWriteFreeText() {
     const state = runtime.current;
-    return Boolean(state.snapshot?.contribution?.freeText && state.connection && state.snapshotRead?.scope === state.connection.scope);
+    return freshFreeText(state.snapshot, state.connection, state.snapshotRead);
   }
 
   function enqueue(pending: PendingNote | PendingRichText) {
@@ -177,12 +194,12 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     const scope = writeScope();
     const observed = generation(id);
     const objectType = objectPermission(id)?.objectType ?? localCreation(id)?.objectType;
-    const writable = richTextPermission(id, opened.snapshot, opened.entries);
+    const writable = richTextPermission(id, opened.snapshot, opened.entries, canWriteFreeText());
     return (objectId, expectedText, _expectedFormat, text, textFormat) => {
       const state = runtime.current;
       const current = generation(id);
       const confirmedCreation = typeof observed === 'object' ? resolvedCreations.current.get(observed) : undefined;
-      const currentWritable = richTextPermission(id, state.snapshot, state.entries);
+      const currentWritable = richTextPermission(id, state.snapshot, state.entries, canWriteFreeText());
       const next = text === '' && expectedText === null ? null : text;
       if (objectId !== id || !scope || writeScope() !== scope || revision === undefined || observed === undefined
         || writable === undefined || (objectType === 'text' && !canWriteFreeText())) return Promise.resolve(false);
@@ -304,6 +321,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     const targetOperationId = live.contribution.history?.[kind];
     if (!targetOperationId) return false;
     const objectType = live.contribution.freeText?.history[kind] ? 'text' : undefined;
+    if (objectType === 'text' && !canWriteFreeText()) return false;
     state.entries.push({ kind: 'history', command: { id: crypto.randomUUID(), kind, targetOperationId, objectType }, scope: peer.scope, objectType });
     setNotice('');
     publish();
@@ -349,6 +367,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       void drain();
       return;
     }
+    if (freeText && !canWriteFreeText()) return;
     if (entry.kind === 'note' && !entry.command && entry.original) {
       const observedGeneration = entry.original.generation;
       const generation = typeof observedGeneration === 'number' ? observedGeneration : resolvedCreations.current.get(observedGeneration);
@@ -495,6 +514,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
   }, [connection, linkId, snapshot, snapshotRead]);
 
   function retry() {
+    if (runtime.current.entries.find(entry => !entry.receipt)?.objectType === 'text' && !canWriteFreeText()) return;
     runtime.current.blocked = false;
     setRetryable(false);
     setNotice('');
@@ -512,9 +532,12 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     && snapshotRead?.scope === connection.scope && snapshotRead.sequence >= runtime.current.historyReadMinimum
     && snapshot.revision >= connection.revision);
   const changingHistory = entries.some(entry => entry.kind === 'history');
+  const textHistory = snapshot?.contribution?.freeText?.history;
+  const retryNeedsFreshFreeText = !freeTextWritable && entries.find(entry => !entry.receipt)?.objectType === 'text';
   return { objects, writable: writable && !retryable && !changingHistory, send, canMove, canEditText, generation, retry, retryable, notice, draft,
-    freeTextAvailable, freeTextWritable, richTextWritable, beginRichText,
-    history, historyAction, canUndo: canUseHistory && Boolean(history?.undo), canRedo: canUseHistory && Boolean(history?.redo),
+    freeTextAvailable, freeTextWritable, retryNeedsFreshFreeText, richTextWritable, beginRichText,
+    history, historyAction, canUndo: canUseHistory && Boolean(history?.undo) && (!textHistory?.undo || freeTextWritable),
+    canRedo: canUseHistory && Boolean(history?.redo) && (!textHistory?.redo || freeTextWritable),
     noteStyleTarget, chooseColor, changeTextStyle,
     resizeTarget, resize, stickyCreationSize, preserveDraft, clearDraft: () => setDraft(null) };
 }

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 export interface VisitorLiveConnection {
   linkId: string;
   scope: string;
+  epoch: symbol;
   revision: number;
   writable: boolean;
   participants: number;
@@ -39,6 +40,7 @@ export function useVisitorLive(linkId: string | undefined, refresh: () => void, 
       const url = new URL('/api/visitors/live', window.location.href);
       url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
       const peer = new WebSocket(url);
+      const epoch = Symbol();
       socket = peer;
       peer.onopen = () => { if (active) peer.send(JSON.stringify({ type: 'join', linkId: pinnedLink })); };
       peer.onmessage = event => {
@@ -56,7 +58,7 @@ export function useVisitorLive(linkId: string | undefined, refresh: () => void, 
         if (!noticeMessage(message) || (message.type !== 'ready' && !previous)) return;
         const scope = message.type === 'ready' ? message.scope : previous?.scope;
         if (!scope) return;
-        const next = { linkId: pinnedLink, scope, revision: message.revision, writable: message.writable, participants: message.participants };
+        const next = { linkId: pinnedLink, scope, epoch, revision: message.revision, writable: message.writable, participants: message.participants };
         if (!previous || previous.revision !== next.revision || previous.writable !== next.writable) refresh();
         previous = next;
         delay = 300;
