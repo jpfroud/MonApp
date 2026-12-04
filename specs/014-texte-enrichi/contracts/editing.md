@@ -24,4 +24,6 @@ Les anciennes projections de visite et d’intégration peuvent propager des pro
 
 Un déclencheur protège le texte, l’état de suppression et la révision de création des objets enrichis par leur génération. La réécriture, la suppression ou la restauration exige un permis de portée objet retiré avant le commit. Les positions et les objets simples restent modifiables. La primitive SQLite est disponible dans le prédécesseur. Exercer le motif réellement observable et l’état durable sur les deux images.
 
+Sur le serveur candidat, les parcours existants de suppression et de récupération appliquent ce permis. Ils gardent les marques dans le préimage pendant sa durée normale, y compris si la demande provient d’un navigateur ancien. Le navigateur ancien relit alors le texte simple. L’ancien serveur n’ayant pas cette voie de récupération du format, le déclencheur refuse sa suppression directe sur le même volume.
+
 Le remplacement groupé, la restauration de texte et les jetons d’écriture appliquent une transformation validée ou refusent la mutation en cause. Le candidat restitue un objet enrichi depuis la version ou le préimage autorisé. L’ancien import enrichi échoue sans création partielle. Une sortie produite par l’ancien moteur peut rester en texte simple. Vérifier séparément l’intégrité du volume et la fidélité des formats générés.

@@ -207,6 +207,24 @@ export function documentMergeOperationInput(input) {
   return { ...operationInput(operation), expectedDocumentRevision };
 }
 
+export function richTextOperationInput(input) {
+  const keys = ['id', 'kind', 'objectId', 'observedRevision', 'expectedText', 'expectedTextFormat', 'patch', 'textFormat'];
+  const operation = requireRecord(input);
+  const patch = requireRecord(operation.patch);
+  const { id, kind, objectId, observedRevision, expectedText, expectedTextFormat, textFormat } = operation;
+  const changesText = Object.hasOwn(patch, 'text');
+  if (Object.keys(operation).length !== keys.length || !keys.every(key => Object.hasOwn(operation, key))
+    || kind !== 'update' || Object.keys(patch).length !== Number(changesText)
+    || !Number.isSafeInteger(observedRevision) || observedRevision < 0) {
+    throw invalid('Modification du texte enrichi invalide.');
+  }
+  return {
+    id: identifier(id), kind, objectId: identifier(objectId), observedRevision,
+    expectedText: expectedText === null ? null : boundedString(expectedText, 8192), expectedTextFormat,
+    patch: changesText ? { text: boundedString(patch.text, 8192) } : {}, textFormat,
+  };
+}
+
 function frameLayoutComparison(input) {
   const guard = requireRecord(input);
   if (Object.keys(guard).length !== 3 || !['x', 'y', 'parentId'].every(key => Object.hasOwn(guard, key))) {

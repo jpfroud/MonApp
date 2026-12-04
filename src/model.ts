@@ -12,6 +12,7 @@ import type { GridStyle } from './grid-settings';
 import type { CanvasWheelMode } from './canvas-navigation-settings';
 import type { BpmnShapeKind } from './bpmn-shape';
 import type { BreakoutSession } from './BreakoutFrames';
+import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import type { TableRowLayout } from '../server/table-row-layout.mjs';
 import type { TableFieldLayout, TableFieldState } from '../server/table-field-data.mjs';
 
@@ -223,6 +224,22 @@ export type BoardOperation =
       prototypeBranchVersion?: 2; expectedTableFields?: TableFieldState }
   | { id: string; kind: 'delete'; objectId: string; expectedCreatedRevision?: number };
 
+export type BoardRichTextOperation = {
+  id: string;
+  kind: 'update';
+  objectId: string;
+  observedRevision: number;
+  expectedText: string | null;
+  expectedTextFormat: BoardLabelTextFormat | null;
+  patch: { text?: string };
+  textFormat: BoardLabelTextFormat | null;
+};
+
+type BoardRichTextSnapshot = {
+  richText: { version: 1; labelTypes: ('sticky' | 'text')[] };
+  textFormats: { objectId: string; format: BoardLabelTextFormat }[];
+};
+
 export interface WorkshopTimerState {
   endsAt: number | null;
   durationSeconds: number;
@@ -289,7 +306,7 @@ export type BoardCallAction = OutgoingCallSignal
 type CommittedOperation = { op: BoardOperation; revision: number; userId: string; tableFields?: TableFieldState; tableRowLayout?: TableRowLayout };
 
 export type ServerMessage = BoardCallStatus | BoardCallEvent
-  | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean } & Snapshot)
+  | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean } & Snapshot & Partial<BoardRichTextSnapshot>)
   | ({ type: 'board-details' } & Pick<BoardSummary, 'name' | 'description' | 'status' | 'updatedAt'>)
   | { type: 'board-background'; background: BoardBackground }
   | { type: 'board-cover-changed'; tag: string | null }
@@ -298,7 +315,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent
   | { type: 'synced-copies-added' | 'synced-copies-invalidated' }
   | { type: 'presentation-sequence-changed' }
   | { type: 'document-suggestions-changed'; objectId: string }
-  | ({ type: 'op' } & CommittedOperation)
+  | ({ type: 'op'; textFormat?: BoardLabelTextFormat | null } & CommittedOperation)
   | { type: 'ops'; operations: CommittedOperation[] }
   | { type: 'ack'; opId: string; revision: number }
   | { type: 'presence'; peers: Presence[] }

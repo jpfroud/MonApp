@@ -8,7 +8,8 @@ import { createLiveSnapshotEncoder } from './live-snapshot.mjs';
 import { createSharedPresentations, sharedPresentationTypes } from './shared-presentation.mjs';
 import { canComment, canEdit } from './store.mjs';
 import { atomicLifecycleMessageLimit, atomicLifecycleOperations, atomicUpdateMessageLimit, atomicUpdateOperations,
-  coordinate, diagramMoveOperationInput, documentMergeOperationInput, identifier, invalid, operationInput, RequestError, requireRecord, requiredText } from './validation.mjs';
+  coordinate, diagramMoveOperationInput, documentMergeOperationInput, identifier, invalid, operationInput, RequestError, requireRecord, requiredText,
+  richTextOperationInput } from './validation.mjs';
 import { startAutomaticVersions } from './versions.mjs';
 
 const presenceInterval = 100;
@@ -28,6 +29,7 @@ const laserBurst = 2;
 const operationInterval = 12;
 const operationBatchLimit = 128 * 1024;
 const documentMergeMessageLimit = 64 * 1024;
+const richTextMessageLimit = 128 * 1024;
 const atomicOperationLimit = 400;
 const lifecycleBatchKinds = new Map([['op-batch-create', 'create'], ['op-batch-delete', 'delete']]);
 const heartbeatInterval = 25_000;
@@ -122,10 +124,14 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   function sendSnapshot(client, snapshot) {
     const remaining = client.ssoLease ? Math.floor(client.ssoLease.validUntil - organizationSsoNow()) : undefined;
     if (remaining !== undefined && remaining <= 0) return closeExpiredSso(client);
+    const richText = client.richTextSupported;
+    if (richText && (!hasPresentationSession(client) || !workshopRights(client))) return disconnect(client, 'Board access ended');
     send(client, encodeSnapshot({ type: 'snapshot', ...snapshot, tableFieldEdits: true, tableRowFormulas: true, tableRowRelations: true,
       nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorStepActions: true, diagramMoves: true, documentMerges: true,
       prototypeBranchAnd: true,
       boardNoteGrants: client.noteGrantsAvailable ? snapshot.boardNoteGrants : undefined,
+      ...(richText && { richText: { version: 1, labelTypes: ['sticky', 'text'] },
+        textFormats: store.boardTextFormatsForSnapshot(client.boardId, snapshot.objects) }),
       ...(client.presentationCommentPosting && client.presentationVeil && { presentationIdle: !client.room.sharedPresentation }),
       organizationProofRemainingMs: remaining }));
   }
@@ -673,9 +679,23 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     }
   }
 
-  function commitOperation(room, commit) {
+  function commitOperation(room, commit, textFormat) {
     const affectsPresentation = room.sharedPresentation && presentations.affects(room, commit.op);
     const affectsBreakout = room.breakoutSession && breakouts.affects(room, commit.op);
+    if (textFormat !== undefined) {
+      flushOperations(room);
+      const applied = { type: 'op', ...publicCommit(commit) };
+      const raw = JSON.stringify(applied);
+      const enriched = JSON.stringify({ ...applied, textFormat });
+      for (const client of room.clients) {
+        if (client.richTextSupported) {
+          if (hasPresentationSession(client) && workshopRights(client)) send(client, enriched);
+        } else if (canReceiveContribution(client)) send(client, raw);
+      }
+      if (affectsPresentation) refreshSharedPresentation(room, [commit]);
+      if (affectsBreakout) refreshBreakouts(room, [commit]);
+      return;
+    }
     if (room.clients.size < 24 || affectsPresentation || affectsBreakout) {
       flushOperations(room);
       broadcast(room, { type: 'op', ...publicCommit(commit) });
@@ -818,7 +838,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       send(client, JSON.stringify({ type: 'ack', opId: operation.id, revision: result.revision }));
     } else {
       commitOperation(client.room, { op: publicOperation(operation), revision: result.revision, userId: client.session.user.id,
-        ...(result.tableFields && { tableFields: result.tableFields }) });
+        ...(result.tableFields && { tableFields: result.tableFields }) }, result.textFormat);
       publishNotifications(result.notificationRecipients, client.boardId);
     }
   }
@@ -981,7 +1001,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       }
       const diagramMove = input.type === 'op-diagram-move';
       const documentMerge = input.type === 'op-document-merge';
-      if (input.type !== 'op' && !diagramMove && !documentMerge) {
+      const richText = input.type === 'op-rich-text';
+      if (input.type !== 'op' && !diagramMove && !documentMerge && !richText) {
         flushCanvasWrites();
         if (breakoutTypes.has(input.type)) return breakouts.handle(client, input, raw.length, time);
         if (sharedPresentationTypes.has(input.type)) return presentations.handle(client, input, raw.length, time);
@@ -1004,6 +1025,18 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         }
         const operation = documentMergeOperationInput(input.op);
         return publishSingleOperation(client, operation, store.applyDocumentMerge(
+          client.boardId, client.session.user.id, operation, scope, client.session.hash, client.ssoPrincipal));
+      }
+      if (richText) {
+        requireEditor(client);
+        const scope = writeScope(client, identifier(input.draftScope));
+        if (!client.richTextSupported || raw.length > richTextMessageLimit || Object.keys(input).length !== 3) {
+          throw invalid('Modification du texte enrichi invalide.');
+        }
+        flushCanvasWrites();
+        const operation = richTextOperationInput(input.op);
+        const { observedRevision, expectedTextFormat, textFormat, ...plain } = operation;
+        return publishSingleOperation(client, plain, store.applyRichText(
           client.boardId, client.session.user.id, operation, scope, client.session.hash, client.ssoPrincipal));
       }
       const scope = writeScope(client, input.draftScope);
@@ -1062,11 +1095,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const presentationVeil = url.searchParams.getAll('presentationVeil');
       const presentationComments = url.searchParams.getAll('presentationComments');
       const presentationCommentPosting = url.searchParams.getAll('presentationCommentPosting');
+      const richText = url.searchParams.getAll('richText');
       const commentsSupported = presentationComments.length === 1 && presentationComments[0] === '1';
       const client = {
         socket: websocket, room, boardId, session, role: snapshot.board.role, draftScope: snapshot.draftScope, ssoPrincipal,
         presentationVeil: presentationVeil.length === 1 && presentationVeil[0] === '1',
         presentationComments: commentsSupported,
+        richTextSupported: accounts.length === 1 && richText.length === 1 && richText[0] === '1',
         presentationCommentPosting: accounts.length === 1 && commentsSupported
           && presentationCommentPosting.length === 1 && presentationCommentPosting[0] === '1',
         callsEnabled: allowsCalls?.(request) === true,
@@ -1172,9 +1207,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     },
     broadcast(boardId, message) { broadcast(rooms.get(boardId), message); },
     broadcastContribution(boardId, message) { broadcastContribution(rooms.get(boardId), message); },
-    publishOperation(boardId, commit) {
+    publishOperation(boardId, commit, textFormat) {
       const room = rooms.get(boardId);
-      if (room) commitOperation(room, commit);
+      if (room) commitOperation(room, commit, textFormat);
     },
     publishOperations(boardId, operations) { broadcastOperationBatch(rooms.get(boardId), operations); },
     publishContributionOperations(boardId, operations) {

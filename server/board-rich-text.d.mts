@@ -1,0 +1,20 @@
+export type BoardRichTextFamily = 'sans' | 'serif' | 'mono';
+export type BoardRichTextDefaults = { family?: BoardRichTextFamily; underline?: boolean; strikethrough?: boolean };
+export type BoardRichTextRun = BoardRichTextDefaults & {
+  start: number; end: number; bold?: boolean; italic?: boolean; color?: string; link?: string;
+};
+export type BoardRichTextListLine = { start: number; kind: 'bullet' | 'ordered'; depth: 1 | 2 | 3; continuation?: true };
+export type BoardRichTextLabel = { basis: string; defaults?: BoardRichTextDefaults; runs?: BoardRichTextRun[]; list?: BoardRichTextListLine[] };
+export type BoardRichTextCell = { rowId: string; columnId: string; format: BoardRichTextLabel };
+export type BoardLabelTextFormat = { version: 1; label: BoardRichTextLabel };
+export type BoardCellTextFormat = { version: 1; cells: BoardRichTextCell[] };
+export type BoardTextFormat = BoardLabelTextFormat | BoardCellTextFormat;
+export type BoardTextFormatSource = { kind: 'label'; text: string } | { kind: 'cells'; cells: ReadonlyMap<string, ReadonlyMap<string, string>> };
+
+export const boardRichTextLimits: Readonly<{
+  text: 8192; encodedBytes: 32768; runs: 128; links: 32; linkLength: 2048; list: 64; listDepth: 3; cells: 128;
+}>;
+export const boardRichTextFamilies: readonly ['sans', 'serif', 'mono'];
+export function normalizeBoardTextFormat(input: unknown, source: Extract<BoardTextFormatSource, { kind: 'label' }>): BoardLabelTextFormat | null;
+export function normalizeBoardTextFormat(input: unknown, source: Extract<BoardTextFormatSource, { kind: 'cells' }>): BoardCellTextFormat | null;
+export function normalizeBoardTextFormat(input: unknown, source: BoardTextFormatSource): BoardTextFormat | null;

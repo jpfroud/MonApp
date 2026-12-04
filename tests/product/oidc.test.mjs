@@ -2631,6 +2631,35 @@ async function workshopFrames(connection, names) {
   return frames;
 }
 
+test('a rich-text commit does not send its plain or enriched payload after receiving proof is withdrawn', { timeout: 20_000 }, async t => {
+  const h = await protectedSharingFixture(t);
+  const viewer = await activityParticipant(h, 'viewer');
+  const legacy = await contributionSocket(h, viewer);
+  const richQuery = [['richText', '1']];
+  const recipient = await contributionSocket(h, viewer, richQuery);
+  const sender = await contributionSocket(h, h.owner, richQuery);
+  const draftScope = sender.snapshot.draftScope;
+  assert.equal(recipient.snapshot.richText.version, 1);
+
+  const object = { id: randomUUID(), type: 'sticky', x: 0, y: 0, w: 200, h: 160, text: 'Texte partagé' };
+  const create = { id: randomUUID(), kind: 'create', object };
+  sender.socket.send(JSON.stringify({ type: 'op', draftScope, op: create }));
+  const { revision: observedRevision } = await sender.waitForFrame(frame => frame.op?.id === create.id);
+  await Promise.all([legacy, recipient].map(client => client.waitForFrame(frame => frame.op?.id === create.id)));
+
+  const legacyClosed = once(legacy.socket, 'close', { signal: AbortSignal.timeout(4000) });
+  const closed = withdrawWorkshopProof(h, viewer, recipient);
+  const text = 'Texte enrichi confirmé';
+  const textFormat = { version: 1, label: { basis: text, defaults: { underline: true } } };
+  const op = { id: randomUUID(), kind: 'update', objectId: object.id, observedRevision, expectedText: object.text,
+    expectedTextFormat: null, patch: { text }, textFormat };
+  sender.socket.send(JSON.stringify({ type: 'op-rich-text', draftScope, op }));
+  const confirmed = await sender.waitForFrame(frame => frame.op?.id === op.id);
+  assert.deepEqual(confirmed.textFormat, textFormat);
+  await Promise.all([legacyClosed, closed].map(expectWorkshopProofClose));
+  for (const client of [legacy, recipient]) assert.ok(!client.frames.some(frame => frame.op?.id === op.id));
+});
+
 function withdrawWorkshopProof(h, actor, connection) {
   const closed = once(connection.socket, 'close', { signal: AbortSignal.timeout(4000) });
   h.f.executeFixtureSql('DELETE FROM session_oidc_proofs WHERE token_hash = ?', h.f.fixtureSessionHash(actor.cookie));

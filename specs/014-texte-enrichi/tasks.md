@@ -4,9 +4,9 @@ Les codes A01–A10 renvoient à la [recette](acceptance.md). Le [modèle](data-
 
 ## Fondations
 
-- [ ] T001 Préparer des fixtures de texte canonique, graphèmes, plages mixtes, longueurs limites et données historiques dans `tests/product/board-rich-text.test.mjs`. Figer le [modèle](data-model.md#texte-et-représentation-de-format) et le refus intégral avant le rendu. A01, A06, A10.
-- [ ] T002 [P] Sélectionner les trois familles distribuées et leurs variantes servies localement. Épingler inventaire, licences et métriques des formats de fonte dans `public/fonts/`, `public/licenses/` et les vérifications de construction existantes. A01, A08.
-- [ ] T003 Mettre en place le codec partagé, la garde de portée/incarnation et les états de reçu dans `server/board-rich-text.mjs`, `server/validation.mjs`, `server/store.mjs`, `server/live.mjs` et `src/model.ts`, suivant le [contrat](contracts/editing.md#autorisation-et-comparative). Couvrir droit concurrent, écriture ancienne non marquée, rejeu identique et borne UTF-8 dans `tests/product/board-rich-text-runtime.test.mjs`. A05, A09, A10.
+- [x] T001 Préparer des fixtures de texte canonique, graphèmes, plages mixtes, longueurs limites et données historiques dans `tests/product/board-rich-text.test.mjs`. Figer le [modèle](data-model.md#texte-et-représentation-de-format) et le refus intégral avant le rendu. A01, A06, A10.
+- [x] T002 [P] Sélectionner les trois familles distribuées et leurs variantes servies localement. Épingler inventaire, licences et métriques des formats de fonte dans `public/fonts/`, `public/licenses/` et les vérifications de construction existantes. A01, A08.
+- [x] T003 Mettre en place le codec partagé, la garde de portée/incarnation et les états de reçu dans `server/board-rich-text.mjs`, `server/validation.mjs`, `server/store.mjs`, `server/live.mjs` et `src/model.ts`, suivant le [contrat](contracts/editing.md#autorisation-et-comparative). Couvrir droit concurrent, écriture ancienne non marquée, rejeu identique et borne UTF-8 dans `tests/product/board-rich-text-runtime.test.mjs`. A05, A09, A10.
 - [ ] T004 Mettre les formats hors du JSON historique via les [tables additives](data-model.md#persistance-et-transport) et protéger les écritures anciennes via la [garde SQLite](contracts/editing.md#compatibilité-du-volume). Éprouver suppression, restauration, remplacement, jetons, import et projection publique dans `server/store.mjs` et `tests/product/board-rich-text-runtime.test.mjs`. La qualification Linux réelle reste T018. A05, A09.
 
 ## US1 · Mettre en forme une sélection
@@ -19,7 +19,7 @@ Les codes A01–A10 renvoient à la [recette](acceptance.md). Le [modèle](data-
 ## US2 · Structurer des listes
 
 - [ ] T009 [US2] Gérer la projection des compteurs, ruptures, retraits et continuations dans `src/board-rich-text-layout.ts` et le validateur partagé, avec refus des références hors [modèle de liste](data-model.md#texte-et-représentation-de-format). Couvrir les transformations en tests Node. A03, A10.
-- [ ] T010 [US2] Raccorder les commandes clavier et le collage externe borné de listes à l’éditeur dans `src/Canvas.tsx` et `src/clipboard.ts`. Ajouter la recette des deux types, trois niveaux, continuation, composition et sortie de focus à `tests/browser/canvas-rich-text.spec.mjs`. A02, A03, A06, A07.
+- [ ] T010 [US2] Raccorder les commandes clavier et le collage externe borné de listes à l’éditeur dans `src/Canvas.tsx` et `src/clipboard.ts`. Ajouter la recette des deux types, trois niveaux, continuation, composition et sortie de focus à `tests/browser/canvas-rich-text.spec.mjs`. Exercer les marqueurs de saisie documentés et un collage Markdown pour les styles déjà pris en charge. A02, A03, A06, A07. [Saisie des listes](https://support.mural.co/s/article/Update-text-formatting) · [Collage dans les zones de texte](https://support.mural.co/s/article/add-text-to-your-canvas)
 
 ## US3 · Poser un lien sur des mots
 

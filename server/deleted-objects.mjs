@@ -89,8 +89,8 @@ export function createDeletedObjectRecovery(db, transaction, { now = Date.now, l
 
   return {
     now,
-    capture(boardId, objectId, deleteRevision, payload) {
-      const bytes = Buffer.byteLength(payload);
+    capture(boardId, objectId, deleteRevision, payload, extraBytes = 0) {
+      const bytes = Buffer.byteLength(payload) + extraBytes;
       if (bytes > Math.min(maxItemBytes, limits.boardBytes, limits.totalBytes)) return;
       const forBoard = evictionBoundary(boardUsage.get(boardId), bytes, limits.boardCount, limits.boardBytes, () => boardOldest.iterate(boardId));
       if (forBoard !== undefined) trimBoard.run(boardId, forBoard);
@@ -98,7 +98,7 @@ export function createDeletedObjectRecovery(db, transaction, { now = Date.now, l
       if (forGlobal !== undefined) trimGlobal.run(forGlobal);
       insert.run(boardId, objectId, deleteRevision, now() + recoverableForMs, bytes, payload);
     },
-    find(boardId, deleteRevision) { return find.get(boardId, deleteRevision, now()); },
+    find(boardId, deleteRevision, cutoff = now()) { return find.get(boardId, deleteRevision, cutoff); },
     latestRevision(boardId, objectId) { return latest.get(boardId, objectId, now())?.delete_revision; },
     clearObject(boardId, objectId) { clearObject.run(boardId, objectId); },
     clearBoard(boardId) { clearBoard.run(boardId); },

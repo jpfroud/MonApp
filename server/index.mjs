@@ -1516,8 +1516,8 @@ export function createMonAppServer({
         if (method === 'POST' && itemId) {
           const input = deletedObjectRestoreInput(segment(itemId), await readJson(request, false, 2048));
           auth.requireSession(request);
-          const { duplicate, ...commit } = store.restoreDeletedObject(boardId, user.id, input, organizationMemberPrincipal(request, user, hash));
-          if (!duplicate) live.publishOperation(boardId, commit);
+          const { duplicate, textFormat, ...commit } = store.restoreDeletedObject(boardId, user.id, input, organizationMemberPrincipal(request, user, hash));
+          if (!duplicate) live.publishOperation(boardId, commit, textFormat);
           return json(response, 200, commit);
         }
         break;

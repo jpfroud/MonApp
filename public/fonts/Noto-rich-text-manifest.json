@@ -1,0 +1,185 @@
+{
+  "format": 1,
+  "license": "OFL-1.1",
+  "licensePath": "/licenses/Noto-Sans-OFL.txt",
+  "licenseSource": "https://raw.githubusercontent.com/google/fonts/ea38d571f5afd617cab890d5e86377c75ced3e99/ofl/notosans/OFL.txt",
+  "licenseSha256": "cee9892f9f0cc8fe882c9e9537ee6a89621d86ee7ceaf70b02e2b2b1c25c061a",
+  "queryCodePoints": [
+    [
+      "U+0020",
+      "U+007E"
+    ],
+    [
+      "U+00A0",
+      "U+024F"
+    ],
+    [
+      "U+0300",
+      "U+036F"
+    ]
+  ],
+  "queryExtraCodePoints": [
+    "U+2010",
+    "U+2011",
+    "U+2013",
+    "U+2014",
+    "U+2018",
+    "U+2019",
+    "U+201C",
+    "U+201D",
+    "U+2020",
+    "U+2021",
+    "U+2022",
+    "U+2026",
+    "U+2030",
+    "U+2032",
+    "U+2033",
+    "U+2039",
+    "U+203A",
+    "U+2044",
+    "U+20AC",
+    "U+2116",
+    "U+2212",
+    "U+2190",
+    "U+2191",
+    "U+2192",
+    "U+2193",
+    "U+2713",
+    "U+25A0",
+    "U+25CF"
+  ],
+  "fonts": [
+    {
+      "family": "sans",
+      "style": "normal",
+      "file": "NotoSans-VF.woff2",
+      "format": "woff2",
+      "source": "https://fonts.gstatic.com/l/font?kit=o-0bIpQlx3QUlC5A4PNB6Ryti20_6n1iPHjc1azPTVqDFg9erwUTZ9d043ze4E12_oKcxa-gWiFb0b7TJ4yYz97GqD45I8gY2OCGmIaMg59wceU0k5rdnFPAZl8S_1lqoDPR8WDIkepIW6x0c9mLv1ath_5H0Xp_bXD7rE3qXVT4_KNEF5kXy4vPP2nkjanATyJvbdunFxveuDGsuO3gKzI1gFLv1F-xd-KrepCfxiQhi3GgyAMAgFl5Jw05jv33McieUcORXnGscCuadl6ZP0MLg_KGnfIsEQqdfLG46mNe8YTuNZoQ0lqynAKoGThGFutiR7xlClZR1-B1fOS7SUj9gx3lfcobmfT9sQpKiF9Sbz5AYZjoQzS_wrNgPd_kOmIrFplbO2_YUBj9QDCw2exiElERy-acnmRL6kkI5i9JIt8vDTN-UoqyiaMECutBXuQXAN--xg59D79NDtpy6fJhap_4NE2zLADNmWaAWpteyrqtp7vOt1laffmzjeYBzM_xVYwgZpOBRTty2SUs6DbI-fSUw1T6Cy5V6HW7h7HXmKKhtMOXAtkdtk_14UVbNxExOOG5IIGc-QvqgdfzPCIlJnmicW5Cti1AScEh8AzAXTKEF1OHN4spKuf0XuOXK1BdUSZLLRy59m_gGX8J9TzuSTF7wrkQnE9ZO5PaZoUSUesSXdjk1PGCDLOX8al2MStCTi5F3yB6QdewuFXWnvKUqXgBPr61U9qRGymsCloG8-qbJs0aPOwCvbzMM5kPYyxZBSZZ8oXUNQUnDWoTdAVnjo4iLtqdl6s6fgQgWmsIydHLp7-uPL4BSeyw-fCNh6MB9FpFrj7Rc57YsMhpH3SO4SIov1hqdre4Tat3MNiZnfRI0FjPCNYHmMWcevlvTQ1WN-EUer4o7uU8dAwF6sZR43d6h6titv5SmQxHtGcHSCBGL8PH9kxmlhSNihfhlmLg6yq1-1dMxVwFmJy6_otmbO9XliebZjlc88y99hBJjFReK8sgAVoSeIXeWv39zNXUayNkWE9MqBfZ3ZsE14xjscwef6bVqJHY7ySOCg5rbu_3FO8_ktaKxV8qpORAgod4iA6jUz3vZvy90mhiZt6J7pf6FCZovFTslkFyLIpqJGNgqwLV8aB7wrPEflHvOrPDfJXg3XwzKnMWnKTVQt-o_0Ua-dr9HI1CYoKvB8_ag4EwfQidau4C89NWIuvGonQ2bds0I6ekBtJ9k9HyVtDK_Sl2w3gEzJw0ACAxSS_2hmytBVL2QZmgmQDXm5K20MYq_jXZzL87PkYGn8rcFwpb1UP8ih9WfzJHL1Cx1qmff6ZSOVZ7UCRF-ZRPoEOZwGtdJ2ZR0ugpqMt_AVf7QLnpFnXbovGKC0bReawWhrB6SQUMcXSwrpu6bGD0sZ-fIqNMjrZqK99KrX_qLlshWIMiIRDUYijkwtnEOj7j2XaFz-5elq-tfGsRSHo2EIyzLTCpcC4cggOmj_1GP5ew73FmIxCQd8C-JlHxCApFqD8rxm3mOk6vmWnlrjMQEHIqTp8TjIlYgMsHXqqvJfM8ps5QkUKvQtyNJRAdFq28YvW-UGivno-fBrPeW8Je0X4kylbTeqbQTjoG48gzHzjKSzF3T0-lCi4iHegbx8pvzmkvY1jakxjAkii-xZD7fMFfItOIW_KJvmNMAmWHgfDMi7-aRckVEbJFx6S2Z8Gz6Ht819IJVU-CnFpBZgSwQHJ_V97g&skey=2b960fe17823056f&v=v42",
+      "sourceVersion": "v42",
+      "fontVersion": "Version 2.015",
+      "fontFamily": "Noto Sans",
+      "sha256": "86bfbcfadc5f79e2aabdbe420180d6bb1bba949da585fe57478024e1f3e9a84c",
+      "bytes": 90940,
+      "unicodeRange": "U+20-7E, U+A0-24F, U+300-36F, U+2010-2011, U+2013-2014, U+2018-2019, U+201C-201D, U+2020-2022, U+2026, U+2030, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2116, U+2212, U+FE00",
+      "codePoints": 661,
+      "axes": {
+        "wght": [
+          100,
+          400,
+          900
+        ]
+      },
+      "unitsPerEm": 1000,
+      "ascent": 1069,
+      "descent": -293,
+      "lineGap": 0,
+      "sourceUnicodeRange": "U+20-7e, U+a0-24f, U+300-36f, U+2010-2011, U+2013-2014, U+2018-2019, U+201c-201d, U+2020-2022, U+2026, U+2030, U+2032-2033, U+2039-203a, U+2044, U+20ac, U+2116, U+2190-2193, U+2212, U+25a0, U+25cf, U+2713"
+    },
+    {
+      "family": "sans",
+      "style": "italic",
+      "file": "NotoSans-Italic-VF.woff2",
+      "format": "woff2",
+      "source": "https://fonts.gstatic.com/l/font?kit=o-0ZIpQlx3QUlC5A4PNr4C5OaxRsfNNlKbCePevdu2FQPg1cqQMRZdl64X7Y5k904Jyex6mmWCNV37zRIYqazaC4qjw_Jcoa1u6EmoCKgZ1ub-c2lZzfnl3OZF0U-Vtong3T82bOk-hGVa52dd-JvUizhfxB13h9Y375rkvsX-sm_KJEFJkWy4zPPmnnjajAQCJubdinFhvZuDCsu-3hKy01gVLs1F6xcOKqepOfxyQui3CgywMBgF55Jg06jvz2DsifUcCRX3GrcCqadV6YP0wLgvKFnfMsFgqcfLK462NB8YXuNpoR0l2ynQKrGTlGGetjR79lC1ZW1-F1f-S6SXf9gh3mfcsbnvT8sQlKiV9dbz9AYpjpQzO_w7NjPd7kJWIqFppbOm_fUBn9QzCx2eNiE1ESy-ecmWRK6koI5yh2It4vDjN_Uo2yiKMHCupBUeQWANy-xw56D75NDdpz6e1ha5_7NEyzKwDMmWWAW5tRyrutpLvPt15afPmwjecB88_wVY8gZ5OGRTpy2iUt6DnI-PSXw1X6DC5U6Ha7hrHImKOht8OWAt4dt0_24URbOBEwOOK5IYGb-QrqgtfyPR0lJ3mhcW9CsS1BScIh8QzPXTOEFFOGN4wpK-f3XuKXNFBcUSVLLBy-9m7gGn8I9TPuSDF4wrgQm09YO5DaZ4UtUeoSXtjl1PaCDbOU8ah2PitDTi1F3iB9Qdawu1XXnu2UqHgCPr-1VNqQGyqsC1oJ8-ubJc0bPOsCvLzPM5gMXCxYBSVZ84XTNQQnDmoSdApnj44hLtudkKs7fgcgW2sXydDLpL-vPLkBSOyz-fGNiKMA9FlFrz7Wc5_Ys8hoH0uO4CIrv1lqcbe5Tah3MdiWnfVI01jOCNEHmcWfevhvUg1XN-IUe74v7uQ8dwwE6slR4nd5h6pisf5TmQ9HtWY4SCFGLMPG9ktmlxSOihbhmWLh6ym1-ldLxV0Fm5y7_pRmbe9UliabYTld88-99xBGjFVeKMshAV0SeYXdWvz989XVayBkWU9LqBbZ3psF14NjsMwdf6fVr5HZ7yeOCw50bu73F-8-ktGKxF8ppOVAjYd5iA2jUj3oZv290WhjaeGJ75f5FCdou1TtlkJyLYplJGJgqALU8ad7w7PHflDvJbPCfJbg3Hw0KnIWn6TUQtCo_kUZ-dv9G41DYoGvBs_lg4AwfgicaukC8tNVIurGrXQ3bdg0IqejBtN9kNHzVs_K_Cl1w3kEy5w1ACMxSC_5hm2tBlL3QZ6gmADUm5O378Yr_jbZzb88PkcGnMrdFwVb1EP_ih5WeDJGL1Ox16yQf6dSOlZ6UCNF-JRMoEKZz2tcJ2VR0-guqMp_Alf6QKbpF3XYovCKDEbQea8Wh7B1SQQMcnSxrpy6bWD3sZ6fHaNNjrVqKt9NrX7qLVsgWIwiIBDXYinkxdnFOj3j2Haaz-9ela-sfGwRSXo1EI2zIjCocC0cgwOhj_xGPJex7k5mIhCTd8G-IVHwCAlFqT8kxmzmOU6umW7lrzMTEHMqUZ8SjIpYgcsAXquvJvM9psFQkEKsQt2NIhAcFq68Y_WBUGmvnY-eBrTeWsJd0X8kxVbSeqXQTzoB48kzHDjLZB4FLV_WaD9Tf_ttpd4VrHFUAUGk8QS_8DX8p7C4HuAfQPHMOdTb3FMcYFfW48OX6YbCJ_JzcrQLp4zCAdHBjG0Ps8V5MVvz-EExDADyNEUSIs2RiZ8&skey=10db4434b0359efc&v=v42",
+      "sourceVersion": "v42",
+      "fontVersion": "Version 2.015",
+      "fontFamily": "Noto Sans",
+      "sha256": "0de07eac13404d54950156f0fc36f8bcd784259adeb5c2a304658d78c332a9ed",
+      "bytes": 104288,
+      "unicodeRange": "U+20-7E, U+A0-24F, U+300-36F, U+2010-2011, U+2013-2014, U+2018-2019, U+201C-201D, U+2020-2022, U+2026, U+2030, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2116, U+2212, U+FE00",
+      "codePoints": 661,
+      "axes": {
+        "wght": [
+          100,
+          400,
+          900
+        ]
+      },
+      "unitsPerEm": 1000,
+      "ascent": 1069,
+      "descent": -293,
+      "lineGap": 0,
+      "sourceUnicodeRange": "U+20-7e, U+a0-24f, U+300-36f, U+2010-2011, U+2013-2014, U+2018-2019, U+201c-201d, U+2020-2022, U+2026, U+2030, U+2032-2033, U+2039-203a, U+2044, U+20ac, U+2116, U+2190-2193, U+2212, U+25a0, U+25cf, U+2713"
+    },
+    {
+      "family": "serif",
+      "style": "normal",
+      "file": "NotoSerif-VF.woff2",
+      "format": "woff2",
+      "source": "https://fonts.gstatic.com/l/font?kit=ga6daw1J5X9T9RW6j9bNVls-hfgvz8JcMofYTbf4HYv1kvhloix8RjSr6c0kooPk4Q0SP5KcZ_pW4DLec4aIfHSB7Rvnr_JTSH4pnQ5dNk_JAsorrK_H3TEVEiJisgt458FQ8XuaxmpQMlZd0qyboo7z_V-sINiWCCKxRkF6bDm5vFDy_xyhW8wdBkukZss-hNVMI-EG2avHMgQYeMRmSx8dEHNLwxnLz5wbr-6sUct3k_ztru-pQOcbRrOqK72Wp61D1YpB_2pTipy_Qn1F4epMEqiTx4sTsTGRChFq0MtgPgWuq5yBEiS1oSnEPUopfYM8S8q3q8ni5XuXwA3oYqC6_AHMgoGfktdPeDBIolY8-YecF5_z5eJQhJAay8t6f-KKL-1lO1zQBQ9S4vCPJtr_17C25k9DKfVPpRT2SbTUMCUPLv7dS8LFNEGr4NWFC60094SThG0XeDLVsE2KZPYCZKaA2NGgj0Wl-NZtx0-LOQ1lPHH_w5iXr5tZGhZvjiygKmLwL9EN80HFcUBkfoWMuWxrfa9nVdnfUQtvCuW6QnHY2Gjhc4i1awmw_digQSmtvzdJlyS1tvuJdiPkJJNmfqZvHkcAzx2oj5dVKeuY2iOg1_ROu61OaEl-JTfsTOk11NNvNXLn7XFDYSGC673npUvDFao8EkGOLWn9OsaExQ92DfondTOeCYu261bHBNxreWt51s-NIv56nGraTaCQy3ftez_wlxdRdtGJRyy5LTx5VyztezdoA74gnY62PLjoCdv6989J7lioNF35dqClz_OQG9vkf3OUniGoANdX0AeErYB-EiKEHsLqRMpM4l4Z96gUfWa6WRYESIDLO4EBuqwt5YNz2tKBSAcNZ7qkgMKwuE7vsWoof7nOhxusz_-WDH3fN51NdxCcFFoOG9hxqZcfC4GhEA1KMOoDtj0-r7jySMFBMifOxcAzg-BMWb6c7OROgcV9BLjWBfpnomN36HSv-DOd-ju6jdiJOiGVZ5-HPwduilQIWSIopak0eZaTT-oFMochODZii3xql7UbL60WgspIwBVculGk7G-AaS_dOd6FmdOIEfxhc-44BD152cSbldpIXCfipES5uFJQtvE32rYKA_ntBiOL7zGp7DmyK83szgZMOwUKIue_UpmtwC81j1efX8neHP4Pt-YD_5IgF7vZ4T1lk1N5ZvCTJEJ1fu0VY9FSS0_3QPCQU2z4-tlC3uoJrVtcVmw5wAywtChJ_SLMOuMG68YRZL5OTH9wg4v4IhZwkPKEkF-WZdNd1_gihvALAUQk9n27nt6dwoAjqMWEmlhlXDpS49GQQqPgF4fxSo1thzGu6qDNcwlWHYdvlMmp3_YWQzzijRkzxRK1GArq5McVzelKnQ7wzV74pTqEp5qT_EEs39TnEkpGFW0oQ4dLVfrq_b8RS2g73C1D-AOpqfWWskE6BmdXt4GKEHCzpHi01A6Rmq6uru3eqGXAxL5nhSvuhyn-TVf7LydjwLaQnyAg0-FfAbMrDn20Os9gud69Qo5jf4SApsPTl4EAid8VW12PnOUQLlPX7hjbfnXISKE7TwPpssi7SvdiO2Zg3ZSie5UnxKa7MR8pHh-DI-FjoIgF9QE-dQs-m9mRXc35bz6CxfHhvzmff8hCVw3z0WwfQapfmlFxmmN-tjvpBQHkeWcsQgGrjYwHUKgxHFs5OjA4ZAX_uw88476tu_RrbjEkPNRuz8vMND9nZA&skey=ff3f102bd67fc93c&v=v33",
+      "sourceVersion": "v33",
+      "fontVersion": "Version 2.015",
+      "fontFamily": "Noto Serif",
+      "sha256": "a04b3b70be555a79c179e0329d4a67600aab48d97cbdd4b698d0466b6eca6133",
+      "bytes": 93692,
+      "unicodeRange": "U+20-7E, U+A0-24F, U+300-36F, U+2010-2011, U+2013-2014, U+2018-2019, U+201C-201D, U+2020-2022, U+2026, U+2030, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2116, U+2212, U+FE00",
+      "codePoints": 661,
+      "axes": {
+        "wght": [
+          100,
+          400,
+          900
+        ]
+      },
+      "unitsPerEm": 1000,
+      "ascent": 1069,
+      "descent": -293,
+      "lineGap": 0,
+      "sourceUnicodeRange": "U+20-7e, U+a0-24f, U+300-36f, U+2010-2011, U+2013-2014, U+2018-2019, U+201c-201d, U+2020-2022, U+2026, U+2030, U+2032-2033, U+2039-203a, U+2044, U+20ac, U+2116, U+2190-2193, U+2212, U+25a0, U+25cf, U+2713"
+    },
+    {
+      "family": "serif",
+      "style": "italic",
+      "file": "NotoSerif-Italic-VF.woff2",
+      "format": "woff2",
+      "source": "https://fonts.gstatic.com/l/font?kit=ga6faw1J5X9T9RW6j9bNfFIMZhhWnFTyNZIQD1-_D33OQdBnoCp6RDal588mpIXm4xMMPZCaYfhU7jzccYCOfnb_kxnlqfRRSnAnnwxbME3LHNQprqnB3zMbHCBgtA165f9u83mcwGhSPFhf0KqdoIzt412uJt6UCiy_REN8ajsGYlDz_x-hWswaBkqkZcs_hNpMIuEF2arHNQQZeMdmSh8CEHJLwBnKz5sbru6vUcp3nPzsruypQeccRrKqKL2XppJD1IpC_2tTjZy-Qn5F4OpDEqmTxIsSsTaRCxFp0MpgIQWvq5-BEySyoSjEPkoofYw8Ssq0q8ji4nuWwA7oY6CF_ADMgYGektBPeTBLolc89oedF5zz5OJXhJEayMt7f_2KLu1mO13QAg9T4vOPJ9rw17G25U9CKfJPpBT1SbXTDyUOLv3dSsLCNECr49WEC6I09oSQhGwXfzLUsE6KZfYdZKeA29Ghj0Kl-dZux06LNg1kPHL_wpiQr5pZGRZujhOgK2LzL9AN9EHEcUNkf4WDuW1rfq9mVd7fUAtsCuS6XXHZ2Gvhcoiyawiw_tihQSatvjdKlyW1sfuIdiDkJZJZfqdvHUcBzxqojpdWKeqY1SOh1_dOuq1JaEh-JjftTPY11dNsNXPn6nFCYSKC6r3opUrDFqo9EkaOLGn-OseE-g93DfkndDOZCYq26FbGBNNreGt61s6NJf57nGnaTKCPy3bteD_xlxBRd9GKRy25Ijx4Vy_tejdvA78gno63P4foCNv5985J6VipNF75d6Cqz_KQGNvlf3SUnyGrANZXzweFrYN-EyKDHsPqR8pN4lEZ9qgXfWe6XhYFSIPLOoE-uq0t5oNy2tWBSQcOZ7ukj8KxuE3vsGovf7jOhButz-CWDX3cN5xNcBCdFFkOGth-qZYfCIGgEApKMeoAtjw_kLjzSMJBMyfJxcEzgOBNWbGc7eRNgcR9A7jXBflno2No6HWv-zOc-jy6jNiKOiCVaJ-GPwRui1QPWSMopqk1eamTTuoGMoYhPzZji39qlrUUL6wWgcpJwBJcu1Gn7G6Adi_cOd2FmNOPEf1hcO45BDJ52MSYldtIWyfjpEe5uV1vtvA32bYLA_7tByOI7zCp4zmzK87szwZLOwQKIee-UoatwS82j1afWMnfHP0PtuYM_5MgFLvY4TplklN6ZvGTG0J0fu4VYtFVS073Q_CRU2P4-9lB3usJqltdVm85wQyvtClJ_iLNOuQG6sYSZL9OQ39xg4j4IxZ3kPOEk1-XZOxd1vghhvELBkQl9n67n96SwoEjq8WFml9lXTpR49CVTaPhF4TxS41qhzCu6aDMcwZWHIdslMip2PYXQz_ijBksxRO1Gwrr5MAVzOlJnQ_wwl75pTmEppqU_EAs3NTmEnVGFG0rQ4ZLUvrr_bwRSmg03CxD-wOoqfKWs0E5BmZXqIGLEHOzpXiz1A-Rma6vruLeqWXDxL9ngivvhyr-TFbELyZjw7aRnycg0uFcAbIrAX21OsxguN66Qo9jfISBptzTloEDid4VXF2OnOYQL1PY7hnbfXXJSKY7TgPqssm7dfdjO2Vg3JSle5Qnx6a6MRApHx-AI-Bjp4gE9QI-dCQR6buBLq_oHlyRs5P1xVuHBKpbKW_vrg4CA8h_2TNQ2gFc8lnPV2PUKQUeE2OY1u4-CMoKejg_dFAQEGPvyWsqkNq6y5B_H1U_TL5qjb_7WUp0Fe6V&skey=39fc6d597fb39b7e&v=v33",
+      "sourceVersion": "v33",
+      "fontVersion": "Version 2.013",
+      "fontFamily": "Noto Serif",
+      "sha256": "d00d86798ec096352d7c75d0853c3902f3d3bebba6c460bd9162515aa9be2796",
+      "bytes": 119384,
+      "unicodeRange": "U+20-7E, U+A0-24F, U+300-36F, U+2010-2011, U+2013-2014, U+2018-2019, U+201C-201D, U+2020-2022, U+2026, U+2030, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2116, U+2212, U+FE00",
+      "codePoints": 661,
+      "axes": {
+        "wght": [
+          100,
+          400,
+          900
+        ]
+      },
+      "unitsPerEm": 1000,
+      "ascent": 1069,
+      "descent": -293,
+      "lineGap": 0,
+      "sourceUnicodeRange": "U+20-7e, U+a0-24f, U+300-36f, U+2010-2011, U+2013-2014, U+2018-2019, U+201c-201d, U+2020-2022, U+2026, U+2030, U+2032-2033, U+2039-203a, U+2044, U+20ac, U+2116, U+2190-2193, U+2212, U+25a0, U+25cf, U+2713"
+    },
+    {
+      "family": "mono",
+      "style": "normal",
+      "file": "NotoSansMono-VF.woff2",
+      "format": "woff2",
+      "source": "https://fonts.gstatic.com/l/font?kit=BngcUXNETWXI6LwhGYvaxZikqZqK6fBq6kPvUce2oAZGeOJV3PaCV3ga2b0t6_PXe2A8GegdAMs5G6r4uUmnQqRAl-027v38-_xC0i0TbBbZ4HwUmcsx0SBLnNdsHZ1CxLLLOpykzwNMfL7XkV-pokmVQbTjXeMlSdAdUqINz16j-hflwuHaTm3h-67HsSTiOIAO-bkVD0XyT7N0H6wdCW5BX5V9S6DKwL9m8HNYZqrAgAzPf_wFH_4_ULBadUcpMRHpNzmf7GVtpVv10XQ0YX_5Dn7xH___BnGOmzRYvE4OLBDn01WltheylepbH0nCBqFwjqBJKVjU4eLGVkkoDpCxMWmqvD5t6Qtbqf87QxWgaz9mhvF0WdQqSVHNXYgGkictPn4-0T9_9rVxV4Eru4PbOiTJgMI3CmR77vRnWv6i5owxN4tft8lQVm3LUXUpgl3WBAytwKKtMNZzSPH642fBcrSOnunwNa7jbLcaVng6BGcSMAMjC_P3MSP_0etg-Y2CnX7G4BZJhZudm-9UEZhEXpUDVgDGm-rFej5NeoUksQPG8EKQwn2PT2QjNUNhEbjAssY35519pTqR5-BBUx6mUs80yjw7RUD6NT-yPoylb_9XpMRtsYGBaJW90cGLnfCVcA4I-tY_nv6vnhlsznMq5pn2O6BpTjjJ9t5INS4e7NnWlIp0rYyWwshDlMoenJktcIziLsdpT0l4IiL627-5SJ_7CAnI2Z-P3ijD0OLh9x9o6WkldGEZ-i_mcIk5XvrubiLsuRLeimYJR6Q_MWX4UlKhSTfwjupSwomwK-8L5sC3NPQeBGURr4clHYzovBAYBGVHYEzmrBLpq1KnCG9U-ZqikPu7G-R62WktLhVkDjQ9A74tgv22Og0ednHRbJvij3G3pqZVkhU0OvDFjr7E8nYI6bxiQc98mWdg_FyX41pNJfAS3G0RZeFQSaHoOLASSnqUJucWdFadKLXfsCWXGYBzIxxBBwbtdT3zLZlc4zPQXZyVVIywEplpR8LDNaT-OWor-zdb3o0dTiNOhbn4PFSRwf-KEJywpWvC-psGeylsA9wxs075nec7AP-Fz0KanZp7cPiGkwC1JAN90AYTclhOeQe6lZY5xEs4EC5WqebvjdoD7vpsnVTdptqLyiZ52S7wF8A5tfVjo47BN0p1bN4aSJ89Ej24LDCGzNPdVtli1gz5IgRNLXECnIX-Oira5sUQQjjkAa02ykGo3NnLVeU1TAwvqo4CHFa-_v1LpR5P4wE2QaDzweBA8Wp5IavaMGGk4blEsxDKEOxswW_HkipmY5tBB0MVKcvsYrkk8W2zU_UVfbn4ztFNCb1wxh6OQkC54xL4e7Xi5EAw0KEF3F_PAw7N8jPLmaSaw6Gsmi8ACdwPJD_pabHUhzYMzAMwUeoc3hFQgUiM21nhTi-4wIfY_2PQE3Lvx4hlB-xBdtvLwrDCkFOkT5wCasdPFI6tMjIpoc7ZceCrvIQhE4iw1I_4beD_Kkcb43UqvcfdnJQV3WClDnNyHQQZ9rIX8--E1ha_vNLl9cj-6eIt1uODloWq0GGy0aWFykDixIJ-EJDSgfp2ERr8_bq6Cot4XUkWMcArRH6Pba6kkiCHNmrtu1ImCM4wzEGlLuhVBIKC39QhvP_41ddbAJZ8E1NDrEBwSAQGi5fmSO64qWy7Ds6Lol2NsgGxKDlXjf9nsmTZhBDjYjkCdq64sQhwtiDzyu3hikL2KPU&skey=41eaca710d6906c9&v=v37",
+      "sourceVersion": "v37",
+      "fontVersion": "Version 2.014",
+      "fontFamily": "Noto Sans Mono",
+      "sha256": "e70033ba5ef782a13dec84951283f8d9eb5ab9d667b60caefd6aba1093864da5",
+      "bytes": 81028,
+      "unicodeRange": "U+20-7E, U+A0-AC, U+AE-24F, U+300-36F, U+2010-2011, U+2013-2014, U+2018-2019, U+201C-201D, U+2020-2022, U+2026, U+2030, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2116, U+2190-2193, U+2212, U+25A0, U+25CF, U+FE00",
+      "codePoints": 666,
+      "axes": {
+        "wght": [
+          100,
+          400,
+          900
+        ]
+      },
+      "unitsPerEm": 1000,
+      "ascent": 1069,
+      "descent": -293,
+      "lineGap": 0,
+      "sourceUnicodeRange": "U+20-7e, U+a0-24f, U+300-36f, U+2010-2011, U+2013-2014, U+2018-2019, U+201c-201d, U+2020-2022, U+2026, U+2030, U+2032-2033, U+2039-203a, U+2044, U+20ac, U+2116, U+2190-2193, U+2212, U+25a0, U+25cf, U+2713"
+    }
+  ],
+  "licenseNewlines": "LF",
+  "noticePath": "/licenses/Noto-Rich-Text-NOTICE.txt"
+}

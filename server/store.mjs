@@ -6,6 +6,8 @@ import { setImmediate as yieldImportTurn } from 'node:timers/promises';
 import { atomicLifecycleMessageLimit, boardObjectInput, detachVideoAttachment, hasCardDates, hasCardFields, invalid, isFormattingUpdate, operationInput, RequestError, signature, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLineStyleTarget } from './validation.mjs';
 import { createVisitorLinks } from './visitor-links.mjs';
+import { normalizeBoardTextFormat } from './board-rich-text.mjs';
+import { boardRichTextSchema, createBoardRichTextStore } from './board-rich-text-store.mjs';
 import { connectedShapePair, isConnectedShapeSource } from './connected-shape.mjs';
 import { connectorStepAnchor, connectorStepEndpointAnchor, connectorStepPlan, connectorStepReason } from './connector-step-layout.mjs';
 import { connectorStepConflict, connectorStepDigest, connectorStepReceiptSchema, createConnectorStepReceipts } from './connector-step-receipts.mjs';
@@ -113,6 +115,18 @@ const cardDetailsChanged = () => new RequestError(409, 'card_details_changed', '
 const connectedShapePrivateWorkshop = () => new RequestError(409, 'connected_shape_private_workshop', 'Terminez l’atelier privé avant d’ajouter une forme connectée.');
 const diagramMovePrivateWorkshop = () => new RequestError(409, 'diagram_move_private_workshop', 'Terminez l’atelier privé avant de déplacer une forme dans le diagramme.');
 const objectReplaced = () => new RequestError(409, 'object_replaced', 'L’objet récupéré n’est plus présent dans sa version d’origine.');
+const richTextChanged = () => new RequestError(409, 'rich_text_changed', 'Le texte ou sa mise en forme a changé. Relisez la version actuelle.');
+const richTextEditRequired = () => new RequestError(409, 'rich_text_edit_required', 'Ouvrez ce tableau dans une version de Canevif qui prend en charge le texte enrichi.');
+const richTextLabelTypes = ['sticky', 'text'];
+
+function normalizeEditableLabelFormat(input, text) {
+  if (text !== null && !text.isWellFormed()) throw invalid('Texte invalide.');
+  const format = normalizeBoardTextFormat(input, { kind: 'label', text: text ?? '' });
+  if (format?.label.list || format?.label.runs?.some(run => run.link !== undefined)) {
+    throw invalid('Les listes et les liens ne sont pas disponibles avec cette version du texte enrichi.');
+  }
+  return format;
+}
 const frameStageProtected = () => new RequestError(409, 'frame_stage_protected', 'Révélez ou effacez la préparation avant de modifier la géométrie ou de supprimer ce cadre.');
 const frameLayoutChanged = () => new RequestError(409, 'frame_layout_changed', 'Un objet ou son rattachement a changé. Vérifiez la disposition avant de réessayer.');
 const prototypeTargetChanged = () => new RequestError(409, 'prototype_target_changed', 'L’écran de cette interaction a changé. Relisez le lien avant de réessayer.');
@@ -337,6 +351,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   let librarySearch;
   let importStaging;
   let tableFields;
+  let boardRichText;
   let ssoRegistry;
   let readGrantSsoPolicies;
   let flushCanvasWritesBeforeTransaction;
@@ -396,6 +411,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     librarySearch.initialize();
     importStaging = createBoardBatchImportStaging(db, batchImportStageOptions);
     tableFields = createBoardTableFields(db);
+    transaction(() => db.exec(boardRichTextSchema));
+    boardRichText = createBoardRichTextStore(db);
   } catch (error) {
     db.close();
     throw error;
@@ -712,6 +729,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function previousRejection(code) {
     if (code === 'text_changed') return textChanged();
+    if (code === 'rich_text_changed') return richTextChanged();
     if (code === 'table_fields_changed') return tableFieldsChanged();
     if (code === 'image_alt_changed') return imageAltChanged();
     if (code === 'object_replaced') return objectReplaced();
@@ -735,12 +753,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function isTerminalFailure(error) {
-    return error instanceof RequestError && (terminalOperationErrors.has(error.code) || isCardDependencyRejection(error.code)
+    return error instanceof RequestError && (terminalOperationErrors.has(error.code) || error.code === 'rich_text_changed' || isCardDependencyRejection(error.code)
       || isCardMirrorRejection(error.code) || isFrameHierarchyRejection(error.code));
   }
 
-  function operationEntry(boardId, userId, operation, scope) {
-    const payload = operationSignature(operation);
+  function operationEntry(boardId, userId, operation, scope, payload = operationSignature(operation)) {
     const previous = statement.operationById.get(boardId, userId, operation.id, scope, operation.id);
     if (previous?.code) throw previousRejection(previous.code);
     if (previous && previous.payload !== payload) {
@@ -802,7 +819,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function writeOperation(boardId, userId, operation, payload, revision, time, {
-    requireUnlocked = false, validatedFrameBatch = false, verifiedRecovery = false, previousBoardRevision = revision - 1,
+    requireUnlocked = false, validatedFrameBatch = false, verifiedRecovery = false, previousBoardRevision = revision - 1, richTextEdit = false,
   } = {}) {
     const writesPrototypeBranch = operation.kind === 'create' ? operation.object.prototypeBranch != null
       : operation.kind === 'update' && Object.hasOwn(operation.patch, 'prototypeBranch');
@@ -894,8 +911,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const recipients = notifications.discardCardAssignments(boardId, object.id);
           if (recipients.length) notificationRecipients = recipients;
         }
-        deletedObjects.capture(boardId, operation.objectId, revision, current.payload);
-        statement.deleteObject.run(boardId, operation.objectId);
+        const format = boardRichText.read(boardId, object.id, current.created_revision);
+        deletedObjects.capture(boardId, operation.objectId, revision, current.payload, format ? Buffer.byteLength(JSON.stringify(format)) : 0);
+        if (format) {
+          boardRichText.withPermit(boardId, object.id, () => {
+            boardRichText.captureDeleted(boardId, object.id, current.created_revision, revision);
+            statement.deleteObject.run(boardId, operation.objectId);
+          });
+        } else statement.deleteObject.run(boardId, operation.objectId);
         librarySearch.removeObject(boardId, operation.objectId);
       } else {
         const resetsFontSize = operation.patch.fontSize === null;
@@ -920,6 +943,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (requireUnlocked) validateGroupedFormattingTarget(object, operation.patch);
         const comparesText = operation.expectedText !== undefined;
         const textPatch = Object.hasOwn(operation.patch, 'text');
+        if (!richTextEdit && textPatch && operation.patch.text !== object.text
+          && boardRichText.read(boardId, object.id, current.created_revision)) throw richTextEditRequired();
         const editsPrototypeControl = object.prototypeControl !== undefined && (textPatch || Object.hasOwn(operation.patch, 'shape'));
         const documentTextPatch = object.type === 'document' && textPatch;
         const chartTextPatch = object.type === 'chart' && textPatch;
@@ -2014,6 +2039,44 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       requireCurrentSession(userId, sessionHash, Date.now());
       const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
       return applyOperationWithinTransaction(board, userId, operation, scope);
+    });
+    if (result.rejection) throw result.rejection;
+    return result;
+  }
+
+  function applyRichText(boardId, userId, operation, scope, sessionHash, principal) {
+    const result = transaction(() => {
+      requireCurrentSession(userId, sessionHash, Date.now());
+      const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
+      const { observedRevision, expectedTextFormat, textFormat, ...plain } = operation;
+      const expected = normalizeEditableLabelFormat(expectedTextFormat, plain.expectedText);
+      const next = normalizeEditableLabelFormat(textFormat, plain.patch.text ?? plain.expectedText);
+      const richTextHash = createHash('sha256').update(signature([observedRevision, expected, next])).digest('hex');
+      const { payload, previous } = operationEntry(boardId, userId, plain, scope, operationSignature({ ...plain, richTextHash }));
+      if (previous) return { duplicate: true, revision: previous.revision };
+
+      const revision = board.revision + 1;
+      const time = revisionTime();
+      try {
+        const row = statement.objectById.get(boardId, plain.objectId);
+        if (!row || row.deleted) throw missingObject();
+        if (row.created_revision > observedRevision || observedRevision > board.revision) throw objectReplaced();
+        const object = JSON.parse(row.payload);
+        if (!richTextLabelTypes.includes(object.type)) throw invalid('Sélectionnez un post-it ou un objet texte.');
+        const current = boardRichText.read(boardId, object.id, row.created_revision);
+        if ((object.text ?? null) !== plain.expectedText || signature(current) !== signature(expected)) throw richTextChanged();
+
+        boardRichText.withPermit(boardId, object.id, () => {
+          writeOperation(boardId, userId, plain, payload, revision, time, { requireUnlocked: true, richTextEdit: true });
+          boardRichText.write(boardId, object.id, row.created_revision, next);
+        });
+      } catch (error) {
+        if (!isTerminalFailure(error)) throw error;
+        statement.rememberRejection.run(scope, 'op', plain.id, error.code);
+        return { rejection: error };
+      }
+      statement.updateRevision.run(revision, time, boardId);
+      return { duplicate: false, revision, textFormat: next };
     });
     if (result.rejection) throw result.rejection;
     return result;
@@ -3317,6 +3380,18 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     },
     applyDiagramMove: applyCurrentSessionOperation,
     applyDocumentMerge: applyCurrentSessionOperation,
+    applyRichText,
+    boardTextFormatsForSnapshot(boardId, objects) {
+      const formats = boardRichText.active(boardId);
+      const visibleFormats = [];
+      for (const { id, type, text } of objects) {
+        const format = formats.get(id);
+        if (richTextLabelTypes.includes(type) && format?.label?.basis === (text ?? '').replace(/\r\n?/gu, '\n')) {
+          visibleFormats.push({ objectId: id, format });
+        }
+      }
+      return visibleFormats;
+    },
     applyOperationBatch(boardId, userId, operations, id, scope, principal) {
       const result = transaction(() => {
         const board = requireWriteBoard(boardId, userId, scope);
@@ -3550,7 +3625,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           }
           return { op, revision: previous.revision, userId, duplicate: true };
         }
-        const saved = deletedObjects.find(boardId, deletionRevision);
+        const cutoff = deletedObjects.now();
+        const saved = deletedObjects.find(boardId, deletionRevision, cutoff);
         if (!saved) throw new RequestError(404, 'object_restore_unavailable', 'Cette suppression ne peut plus être récupérée.');
         const recovered = detachUnavailablePrototypeBranch(JSON.parse(saved.payload), id => prototypeTarget(boardId, id));
         const object = stripCardAssignee(boardObjectInput(recovered));
@@ -3570,8 +3646,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const op = { id: operationId, kind: 'create', object };
         const revision = board.revision + 1;
         const time = revisionTime();
+        const textFormat = boardRichText.readDeleted(boardId, deletionRevision, cutoff);
         try {
-          writeOperation(boardId, userId, op, signature({ ...op, restoredFromRevision: deletionRevision }), revision, time, { verifiedRecovery: true });
+          boardRichText.withPermit(boardId, object.id, () => {
+            writeOperation(boardId, userId, op, signature({ ...op, restoredFromRevision: deletionRevision }), revision, time, { verifiedRecovery: true });
+            boardRichText.write(boardId, object.id, revision, textFormat);
+          });
         } catch (error) {
           if (error instanceof RequestError && error.code === 'object_not_found') {
             throw new RequestError(409, 'restore_dependency_missing', 'Récupérez d’abord le nœud parent de la carte mentale.');
@@ -3579,7 +3659,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           throw error;
         }
         statement.updateRevision.run(revision, time, boardId);
-        return { op, revision, userId, duplicate: false };
+        return { op, revision, userId, duplicate: false, ...(textFormat && { textFormat }) };
       });
     },
     pruneDeletedObjects: deletedObjects.prune,

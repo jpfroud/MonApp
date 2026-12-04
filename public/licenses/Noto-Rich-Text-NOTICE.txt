@@ -1,0 +1,19 @@
+Noto fonts distributed for Canevif rich text
+
+Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)
+SIL Open Font License 1.1. The accompanying license is Noto-Sans-OFL.txt.
+The upstream license is byte-identical across the Noto Sans, Noto Serif and
+Noto Sans Mono notices at Google Fonts commit ea38d571f5afd617cab890d5e86377c75ced3e99.
+
+The WOFF2 assets are unmodified files from the Google Fonts CSS2 service.
+They contain its Latin subsets requested for the specified Unicode ranges.
+The local manifest records the requested ranges, actual cmap coverage, family,
+style, font version, Google Fonts version, SHA-256 and exact source for each file.
+
+Sources and release artifacts:
+https://github.com/notofonts/latin-greek-cyrillic/releases/tag/NotoSans-v2.015
+https://github.com/notofonts/latin-greek-cyrillic/releases/tag/NotoSerif-v2.015
+https://github.com/notofonts/latin-greek-cyrillic/releases/tag/NotoSansMono-v2.014
+
+The version name embedded in the served italic Noto Serif file is 2.013.
+Noto Sans Mono is distributed in its upright variable face.
