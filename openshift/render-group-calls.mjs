@@ -70,10 +70,13 @@ function validateBase(resources) {
     && !appSecurity.capabilities.add?.length && appSecurity.seLinuxOptions === undefined
     && !Object.hasOwn(appSecurity, 'runAsUser') && !Object.hasOwn(appSecurity, 'runAsGroup'),
     'Conteneur MonApp épinglé et protections du modèle requises.');
+  const visitorLinks = Array.isArray(app.env) && app.env.find(entry => entry?.name === 'MONAPP_VISITOR_LINKS');
   const expectedEnv = {
     ...baseEnv, MONAPP_PUBLIC_ORIGIN: 'https://' + route.host, MONAPP_TRUSTED_PROXY_IPS: undefined,
+    ...(visitorLinks && { MONAPP_VISITOR_LINKS: undefined }),
   };
   requireShape(Array.isArray(app.env) && app.env.length === Object.keys(expectedEnv).length
+    && (!visitorLinks || ['0', '1'].includes(visitorLinks.value))
     && new Set(app.env.map(entry => entry?.name)).size === app.env.length
     && app.env.every(entry => entry && Object.hasOwn(expectedEnv, entry.name) && typeof entry.value === 'string'
       && entry.valueFrom === undefined && (expectedEnv[entry.name] === undefined || entry.value === expectedEnv[entry.name])),

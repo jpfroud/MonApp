@@ -24,6 +24,11 @@
       "required": true
     },
     {
+      "name": "MONAPP_VISITOR_LINKS",
+      "description": "Mettre 1 pour autoriser les liens de lecture sans compte sur les tableaux personnels. La valeur par défaut 0 les désactive.",
+      "value": "0"
+    },
+    {
       "name": "STORAGE_CLASS",
       "description": "Classe de stockage bloc qui fournit un système de fichiers POSIX compatible avec SQLite WAL et le fsGroup du projet.",
       "required": true
@@ -158,6 +163,10 @@
                   {
                     "name": "MONAPP_PUBLIC_ORIGIN",
                     "value": "https://${ROUTE_HOST}"
+                  },
+                  {
+                    "name": "MONAPP_VISITOR_LINKS",
+                    "value": "${MONAPP_VISITOR_LINKS}"
                   },
                   {
                     "name": "MONAPP_TRUSTED_PROXY_IPS",

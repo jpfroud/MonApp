@@ -9029,6 +9029,9 @@ function ShareDialog({ board, accountId, members, memberReadFailed, canShare, al
       <button type="button" className="button button-secondary" aria-describedby={linkDescription} onClick={() => void copyLink()}><Icon name={copied ? 'check' : 'link'} size={16}/><span aria-live="polite">{copied ? 'Lien copié' : 'Copier le lien'}</span></button>
       {linkError && <p className="form-error" role="alert">{linkError}</p>}
     </section>
+    {canShare && allowVisitorLinks && (VisitorLinkControls ? <VisitorLinkControls boardId={board.id} request={request}/>
+      : visitorLoadError ? <p className="form-error" role="alert">Les réglages du lien visiteur n’ont pas pu être chargés.</p>
+        : <p className="field-hint" role="status">Chargement des réglages du lien visiteur…</p>)}
     {!canShare && <p className="share-active-role">Votre rôle <strong>{roles[board.role]}</strong></p>}
     {(board.role === 'viewer' || board.role === 'commenter') && <RequestBoardAccess boardId={board.id} accountId={accountId} currentRole={board.role}/>}
     {canShare && directGrants && <section className="share-grant-section" aria-labelledby={grantHeading}>
@@ -9063,9 +9066,6 @@ function ShareDialog({ board, accountId, members, memberReadFailed, canShare, al
             </div>
             {invitation && <div className="invitation-output"><label>Invitation · {roles[invitation.role]}<input ref={invitationInput} readOnly data-testid="invite-link-output" value={invitation.url} onFocus={event => event.target.select()}/></label><button type="button" className="button button-primary" onClick={() => void copyInvitation()}><Icon name={invitationCopied ? 'check' : 'copy'} size={15}/>{invitationCopied ? 'Invitation copiée' : 'Copier l’invitation'}</button></div>}
           </div>
-          {allowVisitorLinks && (VisitorLinkControls ? <VisitorLinkControls boardId={board.id} request={request}/>
-            : visitorLoadError ? <p className="form-error" role="alert">Les réglages du lien visiteur n’ont pas pu être chargés.</p>
-              : <p className="field-hint" role="status">Chargement des réglages du lien visiteur…</p>)}
           {canManageGroups && (BoardGroupGrants ? <BoardGroupGrants boardId={board.id} accountId={accountId}/>
             : groupLoadError ? <p className="form-error" role="alert">Les accès par groupe n’ont pas pu être chargés.</p>
               : <p className="field-hint" role="status">Chargement des accès par groupe…</p>)}

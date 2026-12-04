@@ -317,6 +317,12 @@ Le propriétaire d’un tableau et de son organisation peut choisir un groupe de
 
 Le propriétaire de l’organisation peut donner un rôle sur un espace privé à un groupe de l’annuaire actif. Le groupe donne aux membres actuels de l’organisation accès à l’espace et à ses tableaux. Les droits directs et de groupe s’additionnent selon le rôle le plus fort. Un membre qui reçoit l’édition peut créer un tableau dans l’espace et en devient propriétaire. Le retrait de son accès à l’espace conserve cette propriété. Les changements d’annuaire qui touchent plusieurs tableaux recalculent leurs droits dans la même transaction. Les copies et la restauration d’un tableau archivé restent privées.
 
+### Rejoindre un tableau par un lien visiteur sans compte
+
+Sur une instance HTTPS qui autorise les liens visiteurs, le propriétaire d’un tableau personnel peut créer et copier un lien depuis la fenêtre **Partager**, sans ouvrir ses options avancées. Dans une session de navigateur neuve, le destinataire confirme l’ouverture et consulte le tableau sans saisir d’adresse e-mail ni créer de compte. Le lien peut être réutilisé jusqu’à son expiration ou son retrait, dans la limite de sessions prévue. Le tableau indique clairement le rôle de lecture. Les autres tableaux et les actions réservées aux membres restent hors de cette session.
+
+La contribution sans compte fait partie de la cible de parité. Elle demande une autorisation explicite, une portée d’écriture sur un tableau et une recette de révocation en direct. [Critères de parité](../../docs/project/parite-usage-mural.md#parcours-prioritaire--rejoindre-un-tableau-sans-compte)
+
 ### Protéger un lien visiteur
 
 Le propriétaire peut choisir une phrase secrète au moment de créer un lien visiteur. Il partage le lien et la phrase séparément. Le visiteur peut saisir la phrase dans un champ masqué et ouvrir le tableau en lecture seule. Une phrase absente ou erronée garde la demande ouverte et conserve une visite valide d’un autre tableau. Retirer le lien ferme les visites correspondantes. Pour changer la phrase, le propriétaire crée un nouveau lien après le retrait. La sauvegarde conserve le sel et le vérificateur. Un paquet antérieur ne reconnaît pas les jetons des liens protégés. [Protection des liens publics de référence](https://help.miro.com/hc/en-us/articles/360014617239-Password-protection-for-public-boards)

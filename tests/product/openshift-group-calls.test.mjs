@@ -22,10 +22,10 @@ const commonFlags = [
 const flags = [...commonFlags, '--app-secret', options.appSecret];
 const recoveryOptions = { ...options, appSecret: undefined, relayRecovery: true };
 
-function base() {
+function base(visitorLinks = '0') {
   const [IMAGE_REPOSITORY, IMAGE_SHA256] = appImage.split('@sha256:');
   const parameters = { IMAGE_REPOSITORY, IMAGE_SHA256, ROUTE_HOST: 'monapp.example.test',
-    STORAGE_CLASS: 'qualification-local', TRUSTED_PROXY_IPS: '', DATA_SIZE: '10Gi' };
+    STORAGE_CLASS: 'qualification-local', TRUSTED_PROXY_IPS: '', DATA_SIZE: '10Gi', MONAPP_VISITOR_LINKS: visitorLinks };
   const { objects } = JSON.parse(template.replace(/\$\{([A-Z_0-9]+)\}/gu, (_, name) => {
     assert(Object.hasOwn(parameters, name));
     return parameters[name];
@@ -35,6 +35,19 @@ function base() {
 
 const resource = (input, kind) => input.items.find(item => item.kind === kind);
 const pod = input => resource(input, 'Deployment').spec.template.spec;
+
+test('the group-call renderer preserves the visitor opt-in and accepts a legacy rendered template', () => {
+  for (const value of ['0', '1']) {
+    const env = pod(renderGroupCalls(base(value), options)).containers[0].env;
+    assert.deepEqual(env.filter(entry => entry.name === 'MONAPP_VISITOR_LINKS'), [{ name: 'MONAPP_VISITOR_LINKS', value }]);
+  }
+  const legacy = base();
+  const app = pod(legacy).containers[0];
+  app.env = app.env.filter(entry => entry.name !== 'MONAPP_VISITOR_LINKS');
+  const env = pod(renderGroupCalls(legacy, options)).containers[0].env;
+  assert.equal(env.some(entry => entry.name === 'MONAPP_VISITOR_LINKS'), false);
+  assert.throws(() => renderGroupCalls(base('enabled'), options), /Configuration MonApp/u);
+});
 
 test('the opt-in preserves app routing and storage and renders a private group-call pod', () => {
   const original = base();

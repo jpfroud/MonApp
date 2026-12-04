@@ -25,6 +25,7 @@ export default function VisitorLinkControls({ boardId, request }: { boardId: str
   const [refresh, setRefresh] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const passphraseInput = useRef<HTMLInputElement>(null);
+  const heading = useId();
   const passphraseHint = useId();
   const controller = useRef<AbortController | null>(null);
   const pending = useRef(false);
@@ -115,9 +116,9 @@ export default function VisitorLinkControls({ boardId, request }: { boardId: str
     catch { input.current?.focus(); input.current?.select(); }
   }
 
-  return <section className="visitor-link-controls" aria-label="Lien visiteur">
-    <h3>Lien visiteur</h3>
-    {!link?.protected && <p className="field-hint">Les personnes qui disposent du lien peuvent ouvrir le tableau en lecture seule.</p>}
+  return <section className="visitor-link-controls" aria-labelledby={heading}>
+    <h3 id={heading}>Lien visiteur sans compte</h3>
+    <p className="field-hint">Les personnes qui disposent du lien peuvent ouvrir ce tableau en lecture seule, sans se connecter.</p>
     {loading && <p className="field-hint" role="status">Chargement du lien visiteur…</p>}
     {failure && <p className="form-error" role="alert">{failure}</p>}
     {!loading && link === undefined && <button type="button" className="text-button" onClick={() => setRefresh(value => value + 1)}>Actualiser le lien visiteur</button>}
@@ -144,6 +145,7 @@ export default function VisitorLinkControls({ boardId, request }: { boardId: str
         <button type="button" className="button button-danger" disabled={busy} onClick={() => void change()}>Retirer le lien visiteur</button></div>
       {url && <div className="invitation-output"><label>Lien de lecture seule<input ref={input} readOnly value={url} onFocus={event => event.currentTarget.select()}/></label>
         <button type="button" className="button button-primary" onClick={() => void copy()}>Copier le lien visiteur</button></div>}
+      {!url && <p className="field-hint">Utilisez l’adresse copiée lors de la création, ou retirez ce lien pour en créer un nouveau.</p>}
     </>}
     {notice && <p className="field-hint" role="status">{notice}</p>}
   </section>;
