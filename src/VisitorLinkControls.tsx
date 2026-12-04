@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ApiRequest } from './model';
 
-interface VisitorLink { id: string; createdAt: string; expiresAt: string; protected?: true }
+type VisitorRole = 'read' | 'contribute';
+interface VisitorLink { id: string; createdAt: string; expiresAt: string; protected?: true; role?: VisitorRole }
 const dateFormat = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
 
 function errorText(error: unknown) {
@@ -12,11 +13,12 @@ function clearPassphrase(input: HTMLInputElement | null) {
   if (input) input.value = '';
 }
 
-export default function VisitorLinkControls({ boardId, request }: { boardId: string; request: ApiRequest }) {
+export default function VisitorLinkControls({ boardId, request, canContribute }: { boardId: string; request: ApiRequest; canContribute: boolean }) {
   const path = `/boards/${encodeURIComponent(boardId)}/visitor-link`;
   const [link, setLink] = useState<VisitorLink | null>();
   const [url, setUrl] = useState('');
   const [durationHours, setDurationHours] = useState<1 | 24 | 168>(24);
+  const [role, setRole] = useState<VisitorRole>('read');
   const [protect, setProtect] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -26,10 +28,13 @@ export default function VisitorLinkControls({ boardId, request }: { boardId: str
   const input = useRef<HTMLInputElement>(null);
   const passphraseInput = useRef<HTMLInputElement>(null);
   const heading = useId();
+  const roleHint = useId();
   const passphraseHint = useId();
   const controller = useRef<AbortController | null>(null);
   const pending = useRef(false);
   const expiryChecked = useRef<string | null>(null);
+  const contributionLink = link?.role === 'contribute';
+  const copyableUrl = contributionLink && !canContribute ? '' : url;
 
   useEffect(() => {
     const lifecycle = new AbortController();
@@ -39,6 +44,7 @@ export default function VisitorLinkControls({ boardId, request }: { boardId: str
     setFailure('');
     setUrl('');
     setProtect(false);
+    setRole('read');
     pending.current = false;
     void request<{ link: VisitorLink | null }>(path, 'GET', undefined, AbortSignal.any([lifecycle.signal, AbortSignal.timeout(8000)]))
       .then(result => {
@@ -52,6 +58,10 @@ export default function VisitorLinkControls({ boardId, request }: { boardId: str
       clearPassphrase(passphraseInput.current);
     };
   }, [path, refresh, request]);
+
+  useEffect(() => {
+    if (!canContribute) setRole('read');
+  }, [canContribute]);
 
   useEffect(() => {
     const field = passphraseInput.current;
@@ -75,7 +85,9 @@ export default function VisitorLinkControls({ boardId, request }: { boardId: str
     setBusy(true);
     setFailure('');
     setNotice('');
-    const body = !link && protect ? { durationHours, passphrase: passphraseInput.current?.value ?? '' } : { durationHours };
+    const requestedRole = canContribute ? role : 'read';
+    const body = { durationHours, ...(canContribute && { role: requestedRole }),
+      ...(!link && protect && { passphrase: passphraseInput.current?.value ?? '' }) };
     clearPassphrase(passphraseInput.current);
     try {
       const signal = AbortSignal.any([lifecycle.signal, AbortSignal.timeout(8000)]);
@@ -89,10 +101,16 @@ export default function VisitorLinkControls({ boardId, request }: { boardId: str
       } else {
         const result = await request<{ link: VisitorLink; token: string }>(path, 'POST', body, signal);
         if (lifecycle.signal.aborted) return;
-        const destination = new URL('/visiteur', window.location.origin);
-        destination.hash = `visiteur=${result.token}`;
         setProtect(false);
         setLink(result.link);
+        const confirmedRole = result.link.role ?? 'read';
+        if (confirmedRole !== requestedRole) {
+          setFailure('Le droit du lien ne correspond pas au choix. Retirez le lien et créez-en un nouveau.');
+          return;
+        }
+        const destination = new URL('/visiteur', window.location.origin);
+        destination.hash = new URLSearchParams({ visiteur: result.token,
+          ...(confirmedRole === 'contribute' && { contribution: '1' }) }).toString();
         setUrl(destination.href);
       }
     } catch (error) {
@@ -111,18 +129,29 @@ export default function VisitorLinkControls({ boardId, request }: { boardId: str
   }
 
   async function copy() {
-    if (!url) return;
-    try { await navigator.clipboard.writeText(url); setNotice('Lien visiteur copié.'); }
+    if (!copyableUrl) return;
+    try { await navigator.clipboard.writeText(copyableUrl); setNotice('Lien visiteur copié.'); }
     catch { input.current?.focus(); input.current?.select(); }
   }
 
   return <section className="visitor-link-controls" aria-labelledby={heading}>
     <h3 id={heading}>Lien visiteur sans compte</h3>
-    <p className="field-hint">Les personnes qui disposent du lien peuvent ouvrir ce tableau en lecture seule, sans se connecter.</p>
+    <p className="field-hint">{canContribute || contributionLink
+      ? 'Les personnes qui disposent du lien peuvent ouvrir ce tableau sans se connecter.'
+      : 'Les personnes qui disposent du lien peuvent ouvrir ce tableau en lecture seule, sans se connecter.'}</p>
     {loading && <p className="field-hint" role="status">Chargement du lien visiteur…</p>}
     {failure && <p className="form-error" role="alert">{failure}</p>}
     {!loading && link === undefined && <button type="button" className="text-button" onClick={() => setRefresh(value => value + 1)}>Actualiser le lien visiteur</button>}
     {!loading && link === null && <form className="visitor-link-setup" onSubmit={event => { event.preventDefault(); void change(); }}>
+      {canContribute && <>
+        <div className="visitor-link-actions"><label>Droit du lien visiteur
+          <select value={role} aria-describedby={roleHint} disabled={busy}
+            onChange={event => setRole(event.currentTarget.value === 'contribute' ? 'contribute' : 'read')}>
+            <option value="read">Lecture seule</option><option value="contribute">Peut contribuer</option>
+          </select>
+        </label></div>
+        <p id={roleHint} className="field-hint">Avec « Peut contribuer », les visiteurs peuvent créer, modifier et déplacer des post-it.</p>
+      </>}
       <label className="checkbox-field"><input type="checkbox" checked={protect} disabled={busy} onChange={event => {
         clearPassphrase(passphraseInput.current);
         setProtect(event.currentTarget.checked);
@@ -140,12 +169,14 @@ export default function VisitorLinkControls({ boardId, request }: { boardId: str
       </div>
     </form>}
     {!loading && link && <>
+      {(canContribute || contributionLink) && <p className="field-hint">Accès du lien <strong>{contributionLink ? 'Peut contribuer' : 'Lecture seule'}</strong></p>}
+      {contributionLink && !canContribute && <p className="field-hint">La contribution est indisponible sur ce tableau.</p>}
       {link.protected && <p className="field-hint">Lien protégé par une phrase secrète. Pour changer de phrase, retirez ce lien puis créez-en un nouveau.</p>}
       <div className="visitor-link-actions"><p className="field-hint">Expire le {dateFormat.format(new Date(link.expiresAt))}.</p>
         <button type="button" className="button button-danger" disabled={busy} onClick={() => void change()}>Retirer le lien visiteur</button></div>
-      {url && <div className="invitation-output"><label>Lien de lecture seule<input ref={input} readOnly value={url} onFocus={event => event.currentTarget.select()}/></label>
+      {copyableUrl && <div className="invitation-output"><label>{contributionLink ? 'Lien de contribution' : 'Lien de lecture seule'}<input ref={input} readOnly value={copyableUrl} onFocus={event => event.currentTarget.select()}/></label>
         <button type="button" className="button button-primary" onClick={() => void copy()}>Copier le lien visiteur</button></div>}
-      {!url && <p className="field-hint">Utilisez l’adresse copiée lors de la création, ou retirez ce lien pour en créer un nouveau.</p>}
+      {!copyableUrl && !failure && (!contributionLink || canContribute) && <p className="field-hint">Utilisez l’adresse copiée lors de la création, ou retirez ce lien pour en créer un nouveau.</p>}
     </>}
     {notice && <p className="field-hint" role="status">{notice}</p>}
   </section>;

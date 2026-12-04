@@ -2349,6 +2349,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const milestoneReadEpoch = useRef(0);
   const knownMilestones = useRef<TimelineMilestoneState | undefined>(undefined);
   const [allowVisitorLinks, setAllowVisitorLinks] = useState(Boolean(initialSnapshot.visitorLinks));
+  const [allowVisitorContribution, setAllowVisitorContribution] = useState(initialSnapshot.visitorContribution === true);
   const [allowLiveBoardEmbeds, setAllowLiveBoardEmbeds] = useState(Boolean(initialSnapshot.liveBoardEmbeds));
   const [allowBoardNoteGrants, setAllowBoardNoteGrants] = useState(Boolean(initialSnapshot.boardNoteGrants));
   const [allowActivityAudience, setAllowActivityAudience] = useState(Boolean(initialSnapshot.activityAudience));
@@ -3664,6 +3665,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               discardPresentationCommentAttempt();
             }
             setAllowVisitorLinks(Boolean(data.visitorLinks));
+            setAllowVisitorContribution(data.visitorContribution === true);
             setAllowLiveBoardEmbeds(Boolean(data.liveBoardEmbeds));
             setAllowBoardNoteGrants(Boolean(data.boardNoteGrants));
             setAllowActivityAudience(Boolean(data.activityAudience));
@@ -7748,7 +7750,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         aria-disabled={status !== 'live' || privateRoundActive || !canReplicateContent}
         onClick={() => void writeConnectorStep(pendingConnectorStep)}>Confirmer la commande</button>
     </div> : (notice || exportingPptx) && <div className="toast" role="status">{notice || 'Préparation de la présentation PowerPoint…'}</div>}
-    {dialog === 'share' && <ShareDialog board={board} accountId={user.id} members={memberList} memberReadFailed={memberReadFailed} canShare={board.role === 'owner'} allowVisitorLinks={allowVisitorLinks && !board.organizationId} directGrants={initialSnapshot.directGrants ?? true} accessRequestRevision={accessRequestRevision} close={() => setDialog(null)} onMembers={setMembers} onBoard={next => {
+    {dialog === 'share' && <ShareDialog board={board} accountId={user.id} members={memberList} memberReadFailed={memberReadFailed} canShare={board.role === 'owner'} allowVisitorLinks={allowVisitorLinks && !board.organizationId}
+      allowVisitorContribution={allowVisitorContribution && !board.organizationId} directGrants={initialSnapshot.directGrants ?? true} accessRequestRevision={accessRequestRevision} close={() => setDialog(null)} onMembers={setMembers} onBoard={next => {
       updateReplicationAccess({ role: next.role, restricted: Boolean(next.classification?.restrictReplication) });
       setBoard(next);
     }} notify={setNotice}/>}
@@ -8928,7 +8931,12 @@ function CommentsPanel({ boardId, userId, comments, hiddenObjectIds, members, li
   </div>;
 }
 
-function ShareDialog({ board, accountId, members, memberReadFailed, canShare, allowVisitorLinks, directGrants, accessRequestRevision, close, onMembers, onBoard, notify }: { board: BoardSummary; accountId: string; members?: Member[]; memberReadFailed: boolean; canShare: boolean; allowVisitorLinks: boolean; directGrants: boolean; accessRequestRevision: number; close: () => void; onMembers: (members: Member[]) => void; onBoard: (board: BoardSummary) => void; notify: (message: string) => void }) {
+function ShareDialog({ board, accountId, members, memberReadFailed, canShare, allowVisitorLinks, allowVisitorContribution,
+  directGrants, accessRequestRevision, close, onMembers, onBoard, notify }: {
+  board: BoardSummary; accountId: string; members?: Member[]; memberReadFailed: boolean; canShare: boolean;
+  allowVisitorLinks: boolean; allowVisitorContribution: boolean; directGrants: boolean; accessRequestRevision: number;
+  close: () => void; onMembers: (members: Member[]) => void; onBoard: (board: BoardSummary) => void; notify: (message: string) => void;
+}) {
   const linkHeading = useId();
   const linkDescription = useId();
   const grantHeading = useId();
@@ -9029,7 +9037,7 @@ function ShareDialog({ board, accountId, members, memberReadFailed, canShare, al
       <button type="button" className="button button-secondary" aria-describedby={linkDescription} onClick={() => void copyLink()}><Icon name={copied ? 'check' : 'link'} size={16}/><span aria-live="polite">{copied ? 'Lien copié' : 'Copier le lien'}</span></button>
       {linkError && <p className="form-error" role="alert">{linkError}</p>}
     </section>
-    {canShare && allowVisitorLinks && (VisitorLinkControls ? <VisitorLinkControls boardId={board.id} request={request}/>
+    {canShare && allowVisitorLinks && (VisitorLinkControls ? <VisitorLinkControls boardId={board.id} request={request} canContribute={allowVisitorContribution}/>
       : visitorLoadError ? <p className="form-error" role="alert">Les réglages du lien visiteur n’ont pas pu être chargés.</p>
         : <p className="field-hint" role="status">Chargement des réglages du lien visiteur…</p>)}
     {!canShare && <p className="share-active-role">Votre rôle <strong>{roles[board.role]}</strong></p>}

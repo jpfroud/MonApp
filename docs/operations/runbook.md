@@ -42,6 +42,14 @@ Servir `/sw.js`, `/offline.html`, `/manifest.webmanifest` et les icônes depuis 
 
 Avant un retour à un paquet antérieur aux copies de cadres de groupe, laisser les onglets synchroniser leurs actions groupées. Les brouillons chiffrés de création et de suppression groupées utilisent les messages `op-batch-create` et `op-batch-delete` et demandent un paquet compatible pour être rejoués. Les copies déjà confirmées utilisent le stockage d’objets du tableau. [Rejeu des copies](../quality/product-recipe.md#copies-du-contenu-dun-cadre-pour-les-groupes)
 
+## Contribution visiteur par lien
+
+Sur un projet de recette, ajouter `MONAPP_VISITOR_CONTRIBUTION=1` à la configuration HTTPS des liens visiteurs. Dans le modèle OpenShift, passer `-p MONAPP_VISITOR_LINKS=1 -p MONAPP_VISITOR_CONTRIBUTION=1` à `oc process --local`. Les deux paramètres valent `0` par défaut. Le rendu géré des appels de groupe refuse la contribution lorsque les liens visiteurs sont désactivés.
+
+Le propriétaire choisit **Peut contribuer** en créant le lien depuis **Partager**. Le mode expérimental permet de créer, modifier et déplacer des post-it hors groupe, non liés et non verrouillés sur un tableau personnel. Les écritures sont suspendues pendant un atelier privé. Un lien admet au plus 50 sessions visiteur actives. En recette, vérifier dans un navigateur sans compte la convergence avec un membre, la reprise après redémarrage du Pod et le retrait des accès par le propriétaire. La recette OpenShift partagée reste à réaliser. [Parcours de vérification](../../specs/015-contribution-visiteur/quickstart.md)
+
+Avant un retour d’image, sauvegarder la base et retirer les liens contributeurs à fermer durablement depuis le candidat qui les gère. Vérifier qu’une session visiteur ouverte perd son accès et que les post-it confirmés sont toujours présents. Régénérer le modèle avec `MONAPP_VISITOR_CONTRIBUTION=0` pour suspendre cette fonction. Une suspension conserve les liens contributeurs encore valides. Une réactivation peut rouvrir leur accès, d’où le retrait préalable des liens concernés. [Contrat de contribution](../../specs/015-contribution-visiteur/contracts/contribution.md)
+
 ## Sauvegarde et restauration
 
 ```powershell

@@ -15,12 +15,13 @@ const environment = ['MONAPP_PUBLIC_ORIGIN', 'MONAPP_TRUSTED_PROXY_IPS', 'MONAPP
 const hour = 60 * 60 * 1000;
 const visitorBoard = '/api/visitors/board';
 
-function read(app, path, { cookie, method = 'GET', body, visit, requestOrigin = origin, requestHost = host } = {}) {
+function read(app, path, { cookie, method = 'GET', body, visit, scope, requestOrigin = origin, requestHost = host } = {}) {
   const json = body === undefined ? undefined : JSON.stringify(body);
   const headers = { Host: requestHost };
   if (requestOrigin !== null) headers.Origin = requestOrigin;
   if (cookie) headers.Cookie = cookie;
   if (visit !== undefined) headers['X-MonApp-Visit'] = visit;
+  if (scope !== undefined) headers['X-MonApp-Visit-Scope'] = scope;
   if (json !== undefined) Object.assign(headers, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(json) });
   return new Promise((resolve, reject) => {
     const request = httpRequest(`${app.url}${path}`, { method, headers, timeout: 5000 }, response => {
@@ -62,6 +63,30 @@ function upgrade(app, boardId, cookie, readSnapshot) {
   });
 }
 
+function contributionScope(app, cookie, linkId) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(app.url.replace(/^http/u, 'ws') + '/api/visitors/live', {
+      headers: { Host: host, Origin: origin, Cookie: cookie }, handshakeTimeout: 4000,
+    });
+    const deadline = setTimeout(() => {
+      ws.terminate();
+      reject(new Error('Visitor scope was not received'));
+    }, 5000).unref();
+    ws.once('error', reject);
+    ws.once('close', () => clearTimeout(deadline));
+    ws.once('open', () => ws.send(JSON.stringify({ type: 'join', linkId })));
+    ws.once('message', raw => {
+      try {
+        const { type, scope } = JSON.parse(raw.toString());
+        assert.equal(type, 'ready');
+        assert.match(scope, /^[a-f0-9]{64}$/u);
+        resolve(scope);
+      } catch (error) { reject(error); }
+      finally { ws.close(); }
+    });
+  });
+}
+
 async function fixture(t, enabled = true, contribution = false) {
   const database = await temporaryDatabase();
   let app;
@@ -88,6 +113,7 @@ async function fixture(t, enabled = true, contribution = false) {
   return {
     call, database: () => new DatabaseSync(database.path),
     upgrade: (boardId, cookie, readSnapshot = false) => upgrade(app, boardId, cookie, readSnapshot),
+    contributionScope: (cookie, linkId) => contributionScope(app, cookie, linkId),
     async restart(allowContribution = contribution) { await app.close(); app = await start(allowContribution); },
     async account(name) {
       const response = await call('/api/auth/register', { method: 'POST', body: { name, email: `${randomUUID()}@visitors.example.test`, password: randomUUID() } });
@@ -537,7 +563,8 @@ test('a contributor commits and replays bounded notes without acquiring a member
   const reader = await redeem(data, ordinary.data.token);
   assert.equal(reader.status, 200);
   const readerPin = ordinary.data.link.id;
-  const submit = (body, options) => call('/api/visitors/notes', { cookie: guest.cookie, visit: pin, method: 'POST', body, ...options });
+  const scope = await data.contributionScope(guest.cookie, pin);
+  const submit = (body, options) => call('/api/visitors/notes', { cookie: guest.cookie, visit: pin, scope, method: 'POST', body, ...options });
   async function scene(path, options) {
     const response = await call(path, options);
     assert.equal(response.status, 200);
@@ -559,9 +586,11 @@ test('a contributor commits and replays bounded notes without acquiring a member
   const identityBefore = identities();
   const note = { id: randomUUID(), type: 'sticky', x: 10, y: 20, w: 188, h: 160, text: 'Premier texte', color: '#ffdd88' };
   const create = { id: randomUUID(), kind: 'create', object: note };
-  for (const options of [{ visit: undefined }, { visit: randomUUID() }, { visit: [pin, pin] }, { cookie: owner.cookie },
+  const wrongScope = (scope[0] === 'a' ? 'b' : 'a') + scope.slice(1);
+  for (const options of [{ visit: undefined }, { visit: randomUUID() }, { visit: [pin, pin] },
+    { scope: undefined }, { scope: wrongScope }, { scope: [scope, scope] }, { cookie: owner.cookie },
     { cookie: reader.cookie }, { visit: readerPin }]) assert.equal((await submit(create, options)).status, 401);
-  assert.equal((await submit(create, { cookie: reader.cookie, visit: readerPin })).status, 403);
+  assert.equal((await submit(create, { cookie: reader.cookie, visit: readerPin, scope: undefined })).status, 403);
   for (const requestOrigin of [null, 'https://other.example.test']) assert.equal((await submit(create, { requestOrigin })).status, 403);
   for (const invalid of [{ ...create, draftScope: randomUUID() },
     ...[{ locked: false }, { type: 'rect' }, { linkUrl: 'https://example.test/fiche' }].map(patch => ({ ...create, object: { ...note, ...patch } }))]) {
@@ -637,6 +666,7 @@ test('a contributor commits and replays bounded notes without acquiring a member
   assert.deepEqual((await call('/api/auth/me', { cookie: guest.cookie })).data, { user: null });
 
   await data.restart();
+  assert.equal(await data.contributionScope(guest.cookie, pin), scope);
   assert.deepEqual(await guestScene(), expectedBoard);
   const durable = await submit(moved);
   assert.equal(durable.status, 200);

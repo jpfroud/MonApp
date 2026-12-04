@@ -67,7 +67,8 @@ import { normalizeTableFieldArchive } from './table-field-data.mjs';
 import { emailAddress, identifier, invalid, requiredText, RequestError, requireRecord } from './validation.mjs';
 import { versionEmbedBearer, versionEmbedId, versionEmbedOrigin } from './version-embeds.mjs';
 import { liveBoardEmbedOrigin } from './live-board-embeds.mjs';
-import { createVisitorRateLimits, visitorBoardVersion, visitorCookie, visitorLinkIssue, visitorLinkOrigin, visitorLinkPin, visitorLinkRedemption, visitorPassphraseRequired, visitorSessionHash } from './visitor-links.mjs';
+import { createVisitorRateLimits, visitorBoardVersion, visitorCookie, visitorLinkIssue, visitorLinkOrigin, visitorLinkPin, visitorLinkRedemption, visitorPassphraseRequired, visitorScopePin, visitorSessionHash } from './visitor-links.mjs';
+import { createVisitorLive } from './visitor-live.mjs';
 import { visitorNoteOperation } from './visitor-note-operations.mjs';
 import { createVisitorPasswordVerifier } from './visitor-passwords.mjs';
 import { liveWorkshopTimer, workshopAction } from './workshop.mjs';
@@ -348,6 +349,11 @@ export function createMonAppServer({
   }, 1000).unref();
   const staticRoot = staticDir ? resolve(staticDir) : null;
   const limitVisitors = visitorOrigin ? createVisitorRateLimits() : null;
+  const visitorLive = visitorContributionEnabled ? createVisitorLive({
+    origin: visitorOrigin, allowsHost: ingress.allowsHost,
+    limit: request => limitVisitors('live', ingress.clientAddress(request)),
+    readStates: store.visitorLinks.liveStates,
+  }) : null;
   const limitEmbeds = versionEmbedsOrigin ? createVisitorRateLimits() : null;
   const limitLiveEmbeds = liveBoardEmbedsOrigin ? createVisitorRateLimits() : null;
   const reserveLiveEmbedTransfer = liveBoardEmbedsOrigin ? createAttachmentTransfers() : null;
@@ -687,6 +693,7 @@ export function createMonAppServer({
         }
         const result = store.visitorLinks.redeem(token, previous, challenge);
         if (result.token) response.setHeader('Set-Cookie', visitorCookie(result.token, result.maxAgeSeconds));
+        if (result.token && previous) visitorLive?.invalidate();
         const { linkId, expiresAt, role } = result;
         return json(response, 200, { linkId, expiresAt, ...(role && { role }) });
       }
@@ -698,11 +705,13 @@ export function createMonAppServer({
       if (method === 'POST' && path === '/api/visitors/notes' && visitorContributionEnabled) {
         requireCanonicalOrigin(request, visitorOrigin);
         const linkPin = visitorLinkPin(request);
+        const scopePin = visitorScopePin(request);
         limitVisitors('write', ingress.clientAddress(request));
         const operation = visitorNoteOperation(await readJson(request, false, 64 * 1024));
-        const { receipt, commit } = store.visitorLinks.writeNote(visitorSessionHash(request), linkPin, operation);
+        const { receipt, commit } = store.visitorLinks.writeNote(visitorSessionHash(request), linkPin, operation, scopePin);
         if (commit) {
           const { boardId, ...applied } = commit;
+          visitorLive.invalidate();
           live.publishContributionOperations(boardId, [applied]);
         }
         return json(response, 200, receipt);
@@ -710,7 +719,7 @@ export function createMonAppServer({
       if (method === 'DELETE' && path === '/api/visitors/session') {
         requireCanonicalOrigin(request, visitorOrigin);
         const linkPin = visitorLinkPin(request);
-        store.visitorLinks.leave(visitorSessionHash(request), linkPin);
+        if (store.visitorLinks.leave(visitorSessionHash(request), linkPin)) visitorLive?.invalidate();
         if (linkPin === null) response.setHeader('Set-Cookie', visitorCookie('', 0));
         return json(response, 200, { ok: true });
       }
@@ -1449,7 +1458,7 @@ export function createMonAppServer({
         }
         if (method === 'DELETE' && itemId) {
           requireCanonicalOrigin(request, visitorOrigin);
-          store.visitorLinks.revoke(boardId, user.id, identifier(segment(itemId)));
+          if (store.visitorLinks.revoke(boardId, user.id, identifier(segment(itemId)))) visitorLive?.invalidate();
           return json(response, 200, { ok: true });
         }
         break;
@@ -2195,7 +2204,11 @@ export function createMonAppServer({
       void groupSignals.upgrade(request, socket, head).catch(() => socket.destroy());
       return;
     }
-    try { live.upgrade(request, socket, head, requestUrl(request)); } catch (error) {
+    try {
+      const url = requestUrl(request);
+      if (visitorLive && url.pathname === '/api/visitors/live') visitorLive.upgrade(request, socket, head, url);
+      else live.upgrade(request, socket, head, url);
+    } catch (error) {
       console.error('MonApp WebSocket:', error.code ?? error.name);
       socket.destroy();
     }
@@ -2218,6 +2231,7 @@ export function createMonAppServer({
       chatHints.close();
       const groupShutdown = groupCallRuntime?.close();
       groupSignals?.close();
+      visitorLive?.close();
       live.close();
       const discoveryShutdown = scheduledDiscovery.close();
       const versionCaptureShutdown = versionCapture?.close();

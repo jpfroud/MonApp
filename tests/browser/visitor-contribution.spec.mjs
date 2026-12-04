@@ -1,0 +1,387 @@
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:https';
+import { join } from 'node:path';
+import { expect, test } from '@playwright/test';
+import { createMonAppServer } from '../../server/index.mjs';
+import { temporaryDatabase } from '../product/support.mjs';
+import { createBoardByApi, registerByApi } from './support.mjs';
+
+const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
+const visitorCookie = '__Host-monapp_visitor';
+const publicBoard = '/api/visitors/board';
+const notesPath = '/api/visitors/notes';
+const redeemPath = '/api/visitors/redeem';
+const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+const canvas = page => page.getByTestId('board-canvas');
+
+test.use({ trace: 'off', screenshot: 'off' });
+
+function makeVisitorApp(origin, dbPath) {
+  const settings = { MONAPP_PUBLIC_ORIGIN: origin, MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1',
+    MONAPP_TRUSTED_PROXY_IPS: undefined, MONAPP_OIDC_ISSUER: undefined, MONAPP_OIDC_CLIENT_ID: undefined, MONAPP_OIDC_CLIENT_SECRET: undefined };
+  const before = Object.fromEntries(Object.keys(settings).map(name => [name, process.env[name]]));
+  function apply(values) {
+    for (const [name, value] of Object.entries(values)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+  try {
+    apply(settings);
+    return createMonAppServer({ dbPath, secureCookies: true, authRateLimit: false });
+  } finally { apply(before); }
+}
+
+async function observeGuest(page) {
+  const events = [];
+  await page.exposeFunction('captureCanevifVisitorContribution', event => { events.push(event); });
+  await page.addInitScript(() => {
+    const NativeWebSocket = window.WebSocket;
+    window.WebSocket = class extends NativeWebSocket {
+      constructor(...args) {
+        super(...args);
+        const url = new URL(this.url);
+        if (url.pathname !== '/api/visitors/live') return;
+        const connection = crypto.randomUUID();
+        const record = value => { void window.captureCanevifVisitorContribution({ connection, ...value }); };
+        this.addEventListener('open', () => record({ type: 'open', cleanUrl: !url.search && !url.hash && url.protocol === 'wss:' }));
+        this.addEventListener('close', ({ code }) => record({ type: 'close', code }));
+        this.addEventListener('message', ({ data }) => {
+          if (typeof data !== 'string') return;
+          const { type, revision, writable } = JSON.parse(data);
+          if (type === 'ready' || type === 'board-changed' || type === 'ended') record({ type, revision, writable });
+        });
+      }
+    };
+    window.canevifVisitorContributionDraws = [];
+    const context = CanvasRenderingContext2D.prototype;
+    const { clearRect, fillText } = context;
+    context.clearRect = function (...args) {
+      if (this.canvas.dataset?.testid === 'board-canvas') window.canevifVisitorContributionDraws = [];
+      return Reflect.apply(clearRect, this, args);
+    };
+    context.fillText = function (text, ...args) {
+      if (this.canvas.dataset?.testid === 'board-canvas') window.canevifVisitorContributionDraws.push(text);
+      return Reflect.apply(fillText, this, [text, ...args]);
+    };
+  });
+  return events;
+}
+
+function expectPainted(page, text) {
+  return expect.poll(() => page.evaluate(() => window.canevifVisitorContributionDraws.join('').replace(/\s/gu, '')))
+    .toContain(text.replace(/\s/gu, ''));
+}
+
+function writeResponse(page, accepts) {
+  return page.waitForResponse(response => {
+    const request = response.request();
+    return new URL(response.url()).pathname === notesPath && request.method() === 'POST' && accepts(request.postDataJSON());
+  });
+}
+
+async function replaceThroughMember(page, boardId, object) {
+  return page.evaluate(async ({ boardId, object }) => {
+    const url = new URL(`/api/boards/${boardId}/live`, location.href);
+    url.protocol = 'wss:';
+    const socket = new WebSocket(url);
+    const remove = { id: crypto.randomUUID(), kind: 'delete', objectId: object.id };
+    const insert = { id: crypto.randomUUID(), kind: 'create', object };
+    try {
+      return await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Member replacement timed out')), 5000);
+        const finish = (error, revision) => {
+          clearTimeout(timer);
+          if (error) reject(error);
+          else resolve(revision);
+        };
+        let draftScope;
+        const send = op => socket.send(JSON.stringify({ type: 'op', draftScope, op }));
+        socket.addEventListener('error', () => finish(new Error('Member connection interrupted')), { once: true });
+        socket.addEventListener('message', ({ data }) => {
+          const entry = JSON.parse(data);
+          if (entry.type === 'snapshot') { draftScope = entry.draftScope; send(remove); return; }
+          if (entry.type === 'error' && [remove.id, insert.id].includes(entry.opId)) {
+            finish(new Error(`Member replacement refused: ${entry.code}`));
+            return;
+          }
+          const operations = entry.type === 'ops' ? entry.operations : entry.type === 'op' ? [entry] : [];
+          for (const { op, revision } of operations) {
+            if (op.id === remove.id) send(insert);
+            if (op.id === insert.id) finish(undefined, revision);
+          }
+        });
+      });
+    } finally { socket.close(); }
+  }, { boardId, object });
+}
+
+test('a guest edits a live board over HTTPS without an account and immediately loses write access on revocation', async ({ browser }, testInfo) => {
+  test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+  const [key, cert] = await Promise.all([readFile(join(certificates, 'server.key')), readFile(join(certificates, 'server.pem'))]);
+  const database = await temporaryDatabase();
+  let app;
+  let ownerContext;
+  let guestContext;
+  let dropNextNoteResponse = false;
+  let lostReceipt;
+  const tls = createServer({ key, cert }, (request, response) => {
+    if (dropNextNoteResponse && request.method === 'POST' && request.url === notesPath) {
+      dropNextNoteResponse = false;
+      response.end = function (body) {
+        // The application has committed the note before producing its normal JSON response.
+        lostReceipt = { status: response.statusCode, data: JSON.parse(String(body)) };
+        const socket = response.socket;
+        // Let the browser receive the start of the response, then close before the JSON is complete.
+        response.write('{', () => socket.end());
+        return response;
+      };
+    }
+    app.server.emit('request', request, response);
+  });
+  try {
+    const listening = once(tls, 'listening');
+    tls.listen(0, '127.0.0.1');
+    await listening;
+    const origin = `https://127.0.0.1:${tls.address().port}`;
+    app = makeVisitorApp(origin, database.path);
+    tls.on('upgrade', (request, socket, head) => app.server.emit('upgrade', request, socket, head));
+    const options = { baseURL: origin, ignoreHTTPSErrors: true, reducedMotion: 'reduce', viewport: { width: 1100, height: 820 } };
+    ownerContext = await browser.newContext(options);
+    guestContext = await browser.newContext(options);
+    const [owner, guest] = await Promise.all([ownerContext.newPage(), guestContext.newPage()]);
+    const events = await observeGuest(guest);
+
+    await registerByApi(owner, 'Lou Recette collaboration');
+    const boardName = 'Tableau de contribution';
+    const boardId = await createBoardByApi(owner, boardName);
+    const boardPath = `/api/boards/${boardId}`;
+    expect((await owner.request.put(`${boardPath}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+    const memberScene = async () => {
+      const response = await owner.request.get(boardPath);
+      expect(response.status()).toBe(200);
+      const { revision, objects } = await response.json();
+      return { revision, objects };
+    };
+    const before = await memberScene();
+    expect(before.objects).toEqual([]);
+    await owner.goto(`/?board=${boardId}`);
+    await expect(owner.locator('#connection-status')).toContainText('En direct');
+    const share = owner.getByRole('dialog', { name: 'Partager le tableau', exact: true });
+    const links = share.getByRole('region', { name: 'Lien visiteur sans compte', exact: true });
+    await owner.locator('#share-board').click();
+    const access = links.getByRole('combobox', { name: 'Droit du lien visiteur', exact: true });
+    await expect(access).toHaveValue('read');
+    await access.selectOption({ label: 'Peut contribuer' });
+    await button(links, 'Créer un lien visiteur').click();
+    const link = links.getByRole('textbox', { name: 'Lien de contribution', exact: true });
+    await expect(link).toBeVisible();
+    await expect(link).not.toBeEditable();
+    const destination = new URL(await link.inputValue());
+    expect(destination.origin).toBe(origin);
+    expect(destination.pathname).toBe('/visiteur');
+    expect(destination.search).toBe('');
+    expect(/^#visiteur=[\w-]{43}&contribution=1$/u.test(destination.hash)).toBe(true);
+    await owner.keyboard.press('Escape');
+    await expect(share).toHaveCount(0);
+
+    expect(await guestContext.cookies(origin)).toEqual([]);
+    await guest.goto(destination.href);
+    const open = button(guest, 'Ouvrir pour contribuer');
+    await expect(open).toBeVisible();
+    await expect(guest).toHaveURL(`${origin}/visiteur`);
+    expect((await guest.request.get(publicBoard)).status()).toBe(401);
+    const [redeemed] = await Promise.all([guest.waitForResponse(response => new URL(response.url()).pathname === redeemPath
+      && response.request().method() === 'POST'), open.click()]);
+    expect(redeemed.status()).toBe(200);
+    const { linkId, role } = await redeemed.json();
+    expect(role).toBe('contribute');
+    const visit = { 'X-MonApp-Visit': linkId };
+    const cookies = await guestContext.cookies(origin);
+    const credential = cookies.find(cookie => cookie.name === visitorCookie);
+    expect({ secure: credential?.secure, httpOnly: credential?.httpOnly, path: credential?.path })
+      .toEqual({ secure: true, httpOnly: true, path: '/' });
+    const issuedCookies = (await redeemed.headerValues('set-cookie')).filter(value => value.startsWith(`${visitorCookie}=`));
+    expect(issuedCookies.length).toBe(1);
+    const attributes = issuedCookies[0].split(';').slice(1).map(value => value.trim().toLowerCase());
+    expect(attributes.filter(value => value.startsWith('samesite='))).toEqual(['samesite=strict']);
+    expect(cookies.some(cookie => cookie.name === 'monapp_session' || cookie.name === '__Host-monapp_session')).toBe(false);
+    expect(await (await guest.request.get('/api/auth/me')).json()).toEqual({ user: null });
+    expect((await guest.request.get(boardPath)).status()).toBe(401);
+
+    const tools = guest.getByRole('toolbar', { name: 'Outils de contribution', exact: true });
+    await expect(guest.getByRole('heading', { name: boardName, exact: true })).toBeVisible();
+    await expect(guest.getByText('Contribution au tableau', { exact: true })).toBeVisible();
+    await expect(guest.getByText('En direct', { exact: true })).toBeVisible();
+    await expect(tools).toBeVisible();
+    await expect.poll(() => events.find(event => event.type === 'ready')).toMatchObject({ revision: before.revision, writable: true });
+    const first = events.find(event => event.type === 'ready').connection;
+    expect(events.filter(event => event.type === 'open')).toEqual([{ connection: first, type: 'open', cleanUrl: true }]);
+    await button(tools, 'Sélection').click();
+
+    const guestCanvas = canvas(guest);
+    const field = guest.getByTestId('canvas-text-editor');
+    const bounds = await guestCanvas.boundingBox();
+    expect(bounds).toBeTruthy();
+    const createdResponse = writeResponse(guest, command => command.kind === 'create');
+    const guestText = 'Note rédigée sans compte';
+    const savedResponse = writeResponse(guest, command => command.kind === 'update' && typeof command.patch?.text === 'string');
+    await guestCanvas.dblclick({ position: { x: bounds.width / 2 - 180, y: bounds.height / 2 - 90 } });
+    await expect(field).toBeFocused();
+    await field.fill(guestText);
+    await field.press('Control+Enter');
+    const [created, saved] = await Promise.all([createdResponse, savedResponse]);
+    expect(created.status()).toBe(200);
+    expect(saved.status()).toBe(200);
+    const { objectId, createdRevision, revision: firstRevision } = await created.json();
+    const { revision: savedRevision } = await saved.json();
+    expect(firstRevision).toBe(before.revision + 1);
+    expect(savedRevision).toBe(firstRevision + 1);
+    await expect(field).toHaveCount(0);
+    const outline = owner.locator('.outline-list');
+    const newNote = outline.getByRole('button', { name: `${guestText} Note`, exact: true });
+    await expect(newNote).toBeVisible();
+    const initial = (await memberScene()).objects[0];
+    expect(initial).toMatchObject({ id: objectId, type: 'sticky', text: guestText });
+
+    const start = { x: bounds.x + bounds.width / 2 + initial.x + initial.w / 2, y: bounds.y + bounds.height / 2 + initial.y + initial.h / 2 };
+    const delta = { x: 122, y: 86 };
+    const movedResponse = writeResponse(guest, command => command.objectId === objectId && typeof command.patch?.x === 'number');
+    await guest.mouse.move(start.x, start.y);
+    await guest.mouse.down();
+    await guest.mouse.move(start.x + delta.x, start.y + delta.y, { steps: 6 });
+    await guest.mouse.up();
+    const moved = await movedResponse;
+    expect(moved.status()).toBe(200);
+    const { revision: movedRevision } = await moved.json();
+    expect(movedRevision).toBe(savedRevision + 1);
+    const relocated = { ...initial, x: initial.x + delta.x, y: initial.y + delta.y };
+    expect((await memberScene()).objects[0]).toMatchObject(relocated);
+    await newNote.click();
+    const properties = owner.getByRole('complementary', { name: 'Propriétés', exact: true });
+    await expect(properties.getByRole('spinbutton', { name: 'Position horizontale', exact: true })).toHaveValue(String(relocated.x));
+    await expect(properties.getByRole('spinbutton', { name: 'Position verticale', exact: true })).toHaveValue(String(relocated.y));
+
+    const memberText = 'Note actualisée par le membre';
+    const ownerField = properties.getByRole('textbox', { name: 'Texte', exact: true });
+    await ownerField.fill(memberText);
+    await ownerField.press('Tab');
+    const confirmed = { revision: movedRevision + 1, objects: [{ ...relocated, text: memberText }] };
+    await expect.poll(memberScene).toEqual(confirmed);
+    await expect.poll(() => events.find(event => event.connection === first && event.type === 'board-changed'
+      && event.revision === confirmed.revision)).toMatchObject({ writable: true });
+    await guest.bringToFront();
+    await expectPainted(guest, memberText);
+    expect(events.filter(event => event.type === 'open')).toHaveLength(1);
+
+    async function guestScene() {
+      const response = await guest.request.get(publicBoard, { headers: visit });
+      expect(response.status()).toBe(200);
+      const { board, revision, objects } = await response.json();
+      expect(board.id).toBe(boardId);
+      return { revision, objects };
+    }
+    expect(await guestScene()).toEqual(confirmed);
+
+    const guestPoint = {
+      x: bounds.width / 2 + relocated.x + relocated.w / 2,
+      y: bounds.height / 2 + relocated.y + relocated.h / 2,
+    };
+    const interruptedText = 'Guest edit with a lost receipt';
+    const attempts = [];
+    guest.on('request', request => {
+      if (request.method() !== 'POST' || new URL(request.url()).pathname !== notesPath) return;
+      const command = request.postDataJSON();
+      if (command.patch?.text === interruptedText) attempts.push(command);
+    });
+    await guestCanvas.dblclick({ position: guestPoint });
+    await expect(field).toHaveValue(memberText);
+    await field.fill(interruptedText);
+    dropNextNoteResponse = true;
+    await field.press('Control+Enter');
+    await expect.poll(() => lostReceipt).toMatchObject({ status: 200, data: { objectId, revision: confirmed.revision + 1, duplicate: false } });
+    const retry = button(guest, 'Réessayer l’enregistrement');
+    await expect(retry).toBeEnabled({ timeout: 12_000 });
+    await expect(ownerField).toHaveValue(interruptedText);
+
+    const newerText = 'Texte membre après le reçu perdu';
+    await ownerField.fill(newerText);
+    await ownerField.press('Tab');
+    const latest = { revision: confirmed.revision + 2, objects: [{ ...relocated, text: newerText }] };
+    await expect.poll(memberScene).toEqual(latest);
+    await expect.poll(() => events.some(event => event.connection === first && event.type === 'board-changed'
+      && event.revision === latest.revision)).toBe(true);
+    await guest.bringToFront();
+    await expectPainted(guest, newerText);
+    await expect(retry).toBeEnabled();
+    expect(attempts).toHaveLength(1);
+    const duplicateResponse = writeResponse(guest, command => command.patch?.text === interruptedText);
+    await retry.click();
+    const duplicate = await duplicateResponse;
+    expect(duplicate.status()).toBe(200);
+    expect(await duplicate.json()).toEqual({ ...lostReceipt.data, duplicate: true });
+    expect(attempts).toEqual([attempts[0], attempts[0]]);
+    expect(await memberScene()).toEqual(latest);
+    await expectPainted(guest, newerText);
+    if (process.env.CANEVIF_VISITOR_CAPTURE === '1' && testInfo.project.name === 'chromium') {
+      await guest.screenshot({ path: testInfo.outputPath('contribution-visiteur.png') });
+    }
+
+    // Keep the guest editor focused while a second real member socket replaces its target.
+    await guestCanvas.dblclick({ position: guestPoint });
+    await expect(field).toHaveValue(newerText);
+    const staleDraft = 'Draft from the previous note';
+    await field.fill(staleDraft);
+    const editorLeft = await field.evaluate(input => parseFloat(input.style.left));
+    const replacement = { ...latest.objects[0], x: relocated.x + 52 };
+    const replacementRevision = await replaceThroughMember(owner, boardId, replacement);
+    expect(replacementRevision).toBe(latest.revision + 2);
+    const finalScene = { revision: replacementRevision, objects: [replacement] };
+    await expect.poll(memberScene).toEqual(finalScene);
+    await expect.poll(() => events.some(event => event.connection === first && event.type === 'board-changed'
+      && event.revision === finalScene.revision)).toBe(true);
+    await expect(field).toHaveValue(staleDraft);
+    // The existing editor follows the confirmed geometry, so the client has already seen the replacement.
+    await expect.poll(() => field.evaluate(input => parseFloat(input.style.left))).toBeCloseTo(editorLeft + 52, 0);
+    const staleResponse = writeResponse(guest, command => command.patch?.text === staleDraft);
+    await field.press('Control+Enter');
+    const rejected = await staleResponse;
+    expect(rejected.status()).toBe(409);
+    expect(await rejected.json()).toMatchObject({ code: 'object_replaced' });
+    expect(rejected.request().postDataJSON()).toMatchObject({ objectId, expectedCreatedRevision: createdRevision });
+    await expect(guest.getByRole('textbox', { name: 'Texte non enregistré', exact: true })).toHaveValue(staleDraft);
+    await button(guest, 'Fermer le brouillon').click();
+    await expectPainted(guest, newerText);
+    expect(await memberScene()).toEqual(finalScene);
+
+    await guest.reload();
+    await expect(guest.getByText('En direct', { exact: true })).toBeVisible();
+    await expect.poll(() => events.find(event => event.connection !== first && event.type === 'ready'))
+      .toMatchObject({ revision: finalScene.revision, writable: true });
+    const active = events.find(event => event.connection !== first && event.type === 'ready').connection;
+    await expectPainted(guest, newerText);
+    expect(await guestScene()).toEqual(finalScene);
+
+    await owner.locator('#share-board').click();
+    await button(links, 'Retirer le lien visiteur').click();
+    await expect(links.getByText('Lien retiré.', { exact: true })).toBeVisible();
+    await expect.poll(() => events.some(event => event.connection === active && event.type === 'ended')).toBe(true);
+    await expect.poll(() => events.some(event => event.connection === active && event.type === 'close')).toBe(true);
+    await expect(guest.getByRole('heading', { name: 'Visite indisponible', exact: true })).toBeVisible();
+    await expect(guestCanvas).toHaveCount(0);
+
+    const refused = await guest.request.post(notesPath, { headers: { ...visit, Origin: origin,
+      Cookie: `${visitorCookie}=${credential.value}` }, data: { id: randomUUID(), kind: 'update', objectId,
+      expectedCreatedRevision: replacementRevision, expected: { text: newerText }, patch: { text: 'Tentative après retrait' } } });
+    expect(refused.status()).toBe(401);
+    expect((await guest.request.get(publicBoard, { headers: visit })).status()).toBe(401);
+    expect(await memberScene()).toEqual(finalScene);
+  } finally {
+    await Promise.all([ownerContext?.close(), guestContext?.close()]);
+    tls.closeAllConnections();
+    await Promise.all([new Promise(resolve => tls.close(resolve)), app?.close()]);
+    await database.close();
+  }
+});

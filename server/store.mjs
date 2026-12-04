@@ -500,6 +500,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       LEFT JOIN organization_board_grants g ON g.board_id = m.board_id AND g.user_id = m.user_id
       WHERE m.board_id = ? ORDER BY m.role <> 'owner', u.name, u.id`,
     boardObjects: 'SELECT payload FROM board_objects WHERE board_id = ? AND deleted = 0 ORDER BY created_revision, id',
+    visitorContributionObjects: `SELECT object.payload, object.created_revision,
+      EXISTS (SELECT 1 FROM board_facilitator_locks lock
+        WHERE lock.board_id = object.board_id AND lock.object_id = object.id) AS facilitator_locked,
+      EXISTS (SELECT 1 FROM board_synced_copies copy
+        WHERE copy.board_id = object.board_id AND copy.id = object.id AND copy.revision = object.created_revision) AS linked,
+      EXISTS (SELECT 1 FROM board_rich_text format WHERE format.board_id = object.board_id AND format.object_id = object.id
+        AND format.created_revision = object.created_revision AND format.format IS NOT NULL) AS rich
+      FROM board_objects object WHERE object.board_id = ? AND object.deleted = 0 ORDER BY object.created_revision, object.id`,
     objectById: 'SELECT payload, deleted, created_revision FROM board_objects WHERE board_id = ? AND id = ?',
     authorName: 'SELECT name FROM users WHERE id = ?',
     insertObject: 'INSERT INTO board_objects (board_id, id, payload, created_revision) VALUES (?, ?, ?, ?)',
@@ -1060,24 +1068,38 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return changes;
   }
 
+  function readVisitorNoteTarget(boardId, objectId, generation) {
+    const current = statement.objectById.get(boardId, objectId);
+    const object = current && !current.deleted ? JSON.parse(current.payload) : null;
+    if (object?.type !== 'sticky') throw new RequestError(404, 'visitor_note_unavailable', 'Cette note n’est pas disponible.');
+    if (current.created_revision !== generation) throw objectReplaced();
+    if (object.groupId) {
+      throw new RequestError(409, 'visitor_note_grouped', 'La contribution par lien ne modifie que les notes hors groupe.');
+    }
+    if (boardSyncedCopies.isLinked(boardId, objectId, generation)) throw syncedCopyReadOnly();
+    return object;
+  }
+
+  function requireVisitorReceiptTarget(boardId, objectId, generation) {
+    const object = readVisitorNoteTarget(boardId, objectId, generation);
+    facilitatorLocks.requireMutable(boardId, objectId);
+    if (object.locked) throw new RequestError(409, 'object_locked', 'Cette note est verrouillée.');
+  }
+
   function mutateVisitorNote(session, request) {
     const boardId = session.id;
     const revision = session.revision + 1;
     const time = revisionTime();
     const objectId = request.kind === 'create' ? request.object.id : request.objectId;
-    const current = statement.objectById.get(boardId, objectId);
     let operation;
     let createdRevision;
     if (request.kind === 'create') {
-      if (current) throw objectReplaced();
+      if (statement.objectById.get(boardId, objectId)) throw objectReplaced();
       createdRevision = revision;
       operation = { id: request.id, kind: 'create', object: request.object };
     } else {
-      const object = current && !current.deleted ? JSON.parse(current.payload) : null;
-      if (object?.type !== 'sticky') throw new RequestError(404, 'visitor_note_unavailable', 'Cette note n’est pas disponible.');
-      createdRevision = current.created_revision;
-      if (createdRevision !== request.expectedCreatedRevision) throw objectReplaced();
-      if (boardSyncedCopies.isLinked(boardId, objectId, createdRevision)) throw syncedCopyReadOnly();
+      createdRevision = request.expectedCreatedRevision;
+      const object = readVisitorNoteTarget(boardId, objectId, createdRevision);
       if (Object.entries(request.expected).some(([field, value]) => (object[field] ?? '') !== value)) {
         throw new RequestError(409, 'visitor_note_changed', 'La note a changé depuis votre dernière lecture.');
       }
@@ -2007,9 +2029,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const limitActivityExports = createActivityExportBudget();
   const visitorLinks = createVisitorLinks(db, {
     transaction, requireOwner: (boardId, userId) => requireBoard(boardId, userId, (role) => role === 'owner'),
-    contributionEnabled: visitorContributionEnabled, accountActive, privateRound: privateWorkshop.isActive, mutateNote: mutateVisitorNote,
+    contributionEnabled: visitorContributionEnabled, accountActive, privateRound: privateWorkshop.isActive,
+    mutateNote: mutateVisitorNote, requireReceiptTarget: requireVisitorReceiptTarget,
     readBackground: boardAppearance.read, readStartView: startViews.read,
-    iterateObjects: (boardId) => statement.boardObjects.iterate(boardId),
+    iterateObjects: (boardId, contribution) => (contribution ? statement.visitorContributionObjects : statement.boardObjects).iterate(boardId),
   });
   const scimDirectory = createScimDirectory(db, {
     transaction, eraseBoardLocalDataKeys: userId => statement.deleteBoardLocalDataKeys.run(userId),
@@ -2217,10 +2240,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function readSnapshot(boardId, userId, board, { metadataOnly = false, includeMembers = true, includeWorkshopTimer = false } = {}) {
+    const visitorOwner = visitorLinksEnabled && board.role === 'owner' && visitorLinks.eligible(boardId);
     return {
       board: { ...boardSummary(board), ...(boardSyncedCopies.has(boardId) && { hasSyncedCopies: true }) }, revision: board.revision,
       ...(canEdit(board.role) && board.draft_scope ? { draftScope: board.draft_scope } : {}),
-      ...(visitorLinksEnabled && board.role === 'owner' && visitorLinks.eligible(boardId) ? { visitorLinks: true } : {}),
+      ...(visitorOwner && { visitorLinks: true, ...(visitorContributionEnabled && { visitorContribution: true }) }),
       ...(board.role === 'owner' && versionEmbeds.eligible(boardId) ? { versionEmbeds: true } : {}),
       ...(board.role === 'owner' && liveBoardEmbeds.eligible(boardId) ? { liveBoardEmbeds: true } : {}),
       ...(boardNoteGrants && board.role === 'owner' && !board.organization_id ? { boardNoteGrants: true } : {}),

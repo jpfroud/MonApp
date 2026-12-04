@@ -29,6 +29,11 @@
       "value": "0"
     },
     {
+      "name": "MONAPP_VISITOR_CONTRIBUTION",
+      "description": "Sur un projet de recette, mettre 1 avec MONAPP_VISITOR_LINKS=1 pour autoriser la contribution par lien sur des post-it de tableaux personnels. La valeur par défaut 0 la désactive.",
+      "value": "0"
+    },
+    {
       "name": "STORAGE_CLASS",
       "description": "Classe de stockage bloc qui fournit un système de fichiers POSIX compatible avec SQLite WAL et le fsGroup du projet.",
       "required": true
@@ -167,6 +172,10 @@
                   {
                     "name": "MONAPP_VISITOR_LINKS",
                     "value": "${MONAPP_VISITOR_LINKS}"
+                  },
+                  {
+                    "name": "MONAPP_VISITOR_CONTRIBUTION",
+                    "value": "${MONAPP_VISITOR_CONTRIBUTION}"
                   },
                   {
                     "name": "MONAPP_TRUSTED_PROXY_IPS",

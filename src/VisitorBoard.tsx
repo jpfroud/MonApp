@@ -1,21 +1,13 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import CodeBlockEditor from './CodeBlockEditor';
-import type { BoardBackground } from './board-background';
 import { defaultBrushPresets } from './brush-settings';
-import type { BoardObject, BoardView, CameraCommand } from './model';
+import type { BoardObject, CameraCommand } from './model';
+import { useVisitorLive } from './use-visitor-live';
+import { useVisitorNotes } from './use-visitor-notes';
+import { passphraseRequiredCode, VisitorRequestError, visitorRequest as request,
+  type UnchangedVisitorSnapshot, type VisitorSnapshot } from './visitor-board-api';
 import './visitor-board.css';
 
-interface VisitorSnapshot {
-  version: string;
-  linkId: string;
-  expiresAt: string;
-  board: { id: string; name: string; background?: BoardBackground };
-  startView: BoardView | null;
-  revision: number;
-  objects: BoardObject[];
-}
-
-interface UnchangedSnapshot { unchanged: true; version: string; expiresAt: string; linkId: string }
 interface ReadTarget { id: string; boardId: string; linkId: string }
 type VisitorTextObject = BoardObject & { type: 'code' | 'document' | 'chart' };
 type CanvasModule = typeof import('./Canvas');
@@ -23,7 +15,7 @@ type DocumentModule = typeof import('./BoardDocumentEditor');
 type ChartModule = typeof import('./BoardChartPanel');
 const noAction = () => {};
 const noSave = () => false;
-const passphraseRequiredCode = 'visitor_passphrase_required';
+const visitorLinkIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
 const readingLabels = {
   code: { title: 'Bloc de code', open: 'Lire le code', close: 'Fermer le bloc de code' },
   document: { title: 'Document', open: 'Lire le document', close: 'Fermer le document' },
@@ -36,25 +28,6 @@ function isReadable(object: BoardObject): object is VisitorTextObject {
 
 function findReadable(objects: BoardObject[], id: string) {
   return objects.find((object): object is VisitorTextObject => object.id === id && isReadable(object));
-}
-
-class VisitorRequestError extends Error {
-  constructor(readonly status: number, readonly code?: string) { super(`Visitor request ${status}`); }
-}
-
-async function request<T>(path: string, method = 'GET', body?: object, signal?: AbortSignal, linkId?: string): Promise<T> {
-  const redemption = path === '/redeem';
-  const response = await fetch(`/api/visitors${path}`, { method, signal, credentials: 'same-origin', cache: 'no-store',
-    ...(redemption ? { redirect: 'error' } as const : {}),
-    headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(linkId ? { 'X-MonApp-Visit': linkId } : {}) },
-    ...(body ? { body: JSON.stringify(body) } : {}) });
-  if (!response.ok) {
-    const error: { code?: unknown } | null = redemption && response.status === 401
-      ? await response.json().catch(() => null) : null;
-    const code = error?.code === passphraseRequiredCode ? passphraseRequiredCode : undefined;
-    throw new VisitorRequestError(response.status, code);
-  }
-  return response.json() as Promise<T>;
 }
 
 function VisitorStructuredReader({ kind, text, close }: { kind: 'document' | 'chart'; text: string; close: () => void }) {
@@ -103,7 +76,8 @@ function VisitorReadingDialog({ object, trigger, close }: { object: VisitorTextO
   </dialog>;
 }
 
-export default function VisitorBoard({ initialToken, invalidLink }: { initialToken: string | null; invalidLink: boolean }) {
+export default function VisitorBoard({ initialToken, invalidLink, contributionHint = false }:
+  { initialToken: string | null; invalidLink: boolean; contributionHint?: boolean }) {
   const [token, setToken] = useState(initialToken);
   const [active, setActive] = useState(!initialToken && !invalidLink);
   const [snapshot, setSnapshot] = useState<VisitorSnapshot | null>(null);
@@ -114,20 +88,43 @@ export default function VisitorBoard({ initialToken, invalidLink }: { initialTok
   const [needsPassphrase, setNeedsPassphrase] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [readTarget, setReadTarget] = useState<ReadTarget | null>(null);
-  const [tool, setTool] = useState<'hand' | 'select'>('hand');
+  const [tool, setTool] = useState<'hand' | 'select' | 'sticky'>('hand');
   const [minimap, setMinimap] = useState(false);
   const [cameraCommand, setCameraCommand] = useState<CameraCommand>();
   const readOrigin = useRef<HTMLElement | null>(null);
   const version = useRef<string | null>(null);
   const sessionEpoch = useRef(0);
-  const visit = useRef<string | undefined>(undefined);
+  const savedLink = window.history.state?.canevifVisitorLink;
+  const visit = useRef<string | undefined>(!initialToken && !invalidLink && typeof savedLink === 'string'
+    && visitorLinkIdPattern.test(savedLink) ? savedLink : undefined);
   const submitting = useRef(false);
   const redemption = useRef<AbortController | null>(null);
   const passphraseField = useRef<HTMLInputElement>(null);
+  const refreshBoard = useRef<() => void>(noAction);
+  const refresh = useCallback(() => refreshBoard.current(), []);
+  const closeVisit = useCallback(() => {
+    sessionEpoch.current++;
+    setActive(false);
+    version.current = null;
+    visit.current = undefined;
+    setSnapshot(null);
+    setState('closed');
+    setFailure('');
+  }, []);
+  const contributionLink = snapshot?.contribution ? snapshot.linkId : undefined;
+  const connection = useVisitorLive(contributionLink, refresh, closeVisit);
+  const notes = useVisitorNotes(snapshot, connection, refresh, closeVisit);
   const hasBoard = snapshot !== null;
   const hasReadable = useMemo(() => Boolean(snapshot?.objects.some(isReadable)), [snapshot]);
   const openedObject = snapshot && readTarget && snapshot.board.id === readTarget.boardId && snapshot.linkId === readTarget.linkId
     ? findReadable(snapshot.objects, readTarget.id) : undefined;
+
+  function pinVisit(linkId: string) {
+    visit.current = linkId;
+    if (window.history.state?.canevifVisitorLink !== linkId) {
+      window.history.replaceState({ ...window.history.state, canevifVisitorLink: linkId }, '');
+    }
+  }
 
   useLayoutEffect(() => {
     if (needsPassphrase && !busy) passphraseField.current?.focus();
@@ -151,23 +148,31 @@ export default function VisitorBoard({ initialToken, invalidLink }: { initialTok
   }, [readTarget, openedObject]);
 
   useEffect(() => {
+    if (contributionLink) setTool('select');
+  }, [contributionLink]);
+
+  useEffect(() => {
     if (!active) return;
     const controller = new AbortController();
     const epoch = sessionEpoch.current;
     let reading = false;
+    let queued = false;
+    let contributing = false;
 
     async function load() {
-      if (reading || controller.signal.aborted || document.hidden) return;
+      if (controller.signal.aborted || document.hidden) return;
+      if (reading) { queued = true; return; }
       reading = true;
       try {
         const before = version.current;
         const query = before ? `?version=${encodeURIComponent(before)}` : '';
-        const data = await request<VisitorSnapshot | UnchangedSnapshot>(`/board${query}`, 'GET', undefined,
+        const data = await request<VisitorSnapshot | UnchangedVisitorSnapshot>(`/board${query}`, 'GET', undefined,
           AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), visit.current);
         if (controller.signal.aborted || epoch !== sessionEpoch.current) return;
         if (visit.current && visit.current !== data.linkId) throw new VisitorRequestError(401);
-        visit.current = data.linkId;
+        pinVisit(data.linkId);
         if (!('unchanged' in data)) {
+          contributing = Boolean(data.contribution);
           if (before === null) {
             const view = data.startView;
             setCameraCommand(view ? { action: 'start', view, token: 0 } : { action: 'fit', token: 0 });
@@ -181,17 +186,26 @@ export default function VisitorBoard({ initialToken, invalidLink }: { initialTok
         setFailure('');
       } catch (error) {
         if (controller.signal.aborted || epoch !== sessionEpoch.current) return;
+        if (error instanceof VisitorRequestError && [401, 403, 404, 410].includes(error.status)) {
+          closeVisit();
+          return;
+        }
+        if (contributing) {
+          setFailure('La synchronisation du tableau est en attente.');
+          return;
+        }
         version.current = null;
         setSnapshot(null);
         setActive(false);
-        if (error instanceof VisitorRequestError && [401, 403, 404, 410].includes(error.status)) setState('closed');
-        else {
-          setState('retry');
-          setFailure('Le tableau est momentanément indisponible.');
-        }
-      } finally { reading = false; }
+        setState('retry');
+        setFailure('Le tableau est momentanément indisponible.');
+      } finally {
+        reading = false;
+        if (queued) { queued = false; void load(); }
+      }
     }
 
+    refreshBoard.current = () => void load();
     void load();
     const timer = window.setInterval(() => void load(), 10000);
     function onVisible() { if (!document.hidden) void load(); }
@@ -200,25 +214,20 @@ export default function VisitorBoard({ initialToken, invalidLink }: { initialTok
     window.addEventListener('online', onVisible);
     return () => {
       controller.abort();
+      refreshBoard.current = noAction;
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', onVisible);
       window.removeEventListener('online', onVisible);
     };
-  }, [active]);
+  }, [active, closeVisit]);
 
   useEffect(() => {
     if (!snapshot) return;
     const remaining = Math.max(0, Date.parse(snapshot.expiresAt) - Date.now());
-    const timer = window.setTimeout(() => {
-      sessionEpoch.current++;
-      version.current = null;
-      setActive(false);
-      setSnapshot(null);
-      setState('closed');
-    }, remaining);
+    const timer = window.setTimeout(closeVisit, remaining);
     return () => window.clearTimeout(timer);
-  }, [snapshot]);
+  }, [snapshot, closeVisit]);
 
   useEffect(() => {
     if (!hasBoard || canvasModule) return;
@@ -252,7 +261,7 @@ export default function VisitorBoard({ initialToken, invalidLink }: { initialTok
       const result = await request<{ linkId: string }>('/redeem', 'POST', body,
         AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]));
       if (controller.signal.aborted) return;
-      visit.current = result.linkId;
+      pinVisit(result.linkId);
       sessionEpoch.current++;
       setToken(null);
       setNeedsPassphrase(false);
@@ -297,14 +306,6 @@ export default function VisitorBoard({ initialToken, invalidLink }: { initialTok
     setCameraCommand(previous => ({ action, token: (previous?.token ?? 0) + 1 }));
   }
 
-  function closeVisit() {
-    sessionEpoch.current++;
-    setActive(false);
-    version.current = null;
-    setSnapshot(null);
-    setState('closed');
-  }
-
   function readObject(object: BoardObject, trigger: HTMLElement | null) {
     if (!snapshot || !isReadable(object)) return;
     readOrigin.current = trigger;
@@ -320,15 +321,28 @@ export default function VisitorBoard({ initialToken, invalidLink }: { initialTok
     const { default: Canvas } = canvasModule;
     const selectedObject = selectedIds.length === 1 ? findReadable(snapshot.objects, selectedIds[0]) : undefined;
     return <div className="visitor-board">
-      <header><div><h1>{snapshot.board.name}</h1><span>Lecture seule</span></div><a href="/" className="button button-secondary">Mes tableaux</a>
+      <header><div><h1>{snapshot.board.name}</h1><span>{contributionLink ? 'Contribution au tableau' : 'Lecture seule'}</span>
+        {contributionLink && <span className="visitor-live-status" role="status">{connection ? 'En direct' : 'Reconnexion…'}</span>}
+        {connection && !connection.writable && <span className="visitor-live-status">Contribution en pause</span>}
+        {connection && connection.participants > 1 && <span className="visitor-live-status">{connection.participants} visiteurs</span>}
+        </div><a href="/" className="button button-secondary">Mes tableaux</a>
         <button type="button" className="button button-secondary" disabled={busy} onClick={() => void leave()}>Fermer la visite</button></header>
       <main aria-label={`Tableau ${snapshot.board.name}`}>
-        <Canvas objects={snapshot.objects} background={snapshot.board.background} selectedIds={selectedIds} peers={[]} canEdit={false} tool={tool}
+        <Canvas objects={contributionLink ? notes.objects : snapshot.objects} background={snapshot.board.background}
+          selectedIds={selectedIds} peers={[]} canEdit={notes.writable} tool={tool}
+          notePermissions={contributionLink ? { canMove: notes.canMove, canEditText: notes.canEditText, generation: notes.generation,
+            commit: notes.send, preserveDraft: notes.preserveDraft } : undefined}
           color="#8065e9" brushPresets={defaultBrushPresets} cameraCommand={cameraCommand} showCursors={false} showMinimap={minimap}
-          onSelection={setSelectedIds} onToolChange={next => { if (next === 'hand' || next === 'select') setTool(next); }}
-          onOperation={noAction} onPresence={noAction} onCodeRequest={readObject} onDocumentRequest={readObject} onChartRequest={readObject}/>
+          onSelection={setSelectedIds} onToolChange={next => { if (next === 'hand' || next === 'select' || next === 'sticky' && notes.writable) setTool(next); }}
+          onOperation={operation => notes.send(operation)} onPresence={noAction} onCodeRequest={readObject} onDocumentRequest={readObject} onChartRequest={readObject}/>
+        {contributionLink && <div className="visitor-contribution-tools" role="toolbar" aria-label="Outils de contribution">
+          <button type="button" className="button button-secondary" aria-pressed={tool === 'select'} onClick={() => setTool('select')}>Sélection</button>
+          <button type="button" className="button button-secondary" aria-pressed={tool === 'hand'} onClick={() => setTool('hand')}>Main</button>
+          <button type="button" className="button button-secondary" aria-pressed={tool === 'sticky'} disabled={!notes.writable}
+            onClick={() => setTool('sticky')}>Post-it</button>
+        </div>}
         <div className="visitor-navigation" role="toolbar" aria-label="Navigation du tableau">
-          {hasReadable && <button type="button" className="button button-secondary" aria-pressed={tool === 'select'}
+          {hasReadable && !contributionLink && <button type="button" className="button button-secondary" aria-pressed={tool === 'select'}
             onClick={() => setTool(current => current === 'select' ? 'hand' : 'select')}>Sélection</button>}
           {selectedObject && <button type="button" className="button button-secondary" onClick={event => readObject(selectedObject, event.currentTarget)}>{readingLabels[selectedObject.type].open}</button>}
           <button type="button" className="button button-secondary" aria-label="Vue d’ensemble" aria-pressed={minimap} onClick={() => setMinimap(value => !value)}>Plan</button>
@@ -338,20 +352,27 @@ export default function VisitorBoard({ initialToken, invalidLink }: { initialTok
         </div>
         {openedObject && <VisitorReadingDialog key={`${openedObject.type}:${openedObject.id}`} object={openedObject}
           trigger={readOrigin.current} close={closeReader}/>}
-        {failure && <p className="visitor-error" role="alert">{failure}</p>}
+        {(failure || notes.notice || notes.draft !== null) && <div className="visitor-error">
+          {(failure || notes.notice) && <p role="alert">{failure || notes.notice}</p>}
+          {notes.retryable && <button type="button" className="button button-secondary" disabled={!connection?.writable}
+            onClick={notes.retry}>Réessayer l’enregistrement</button>}
+          {notes.draft !== null && <><label>Texte non enregistré<textarea readOnly value={notes.draft}
+            onFocus={event => event.currentTarget.select()}/></label>
+          <button type="button" className="text-button" onClick={notes.clearDraft}>Fermer le brouillon</button></>}
+        </div>}
       </main>
     </div>;
   }
 
   return <main className="visitor-landing"><div className="visitor-card">
     <div className="visitor-wordmark">Canevif</div>
-    {token ? <><h1>Ouvrir un tableau partagé</h1><p>Accès en lecture seule par lien visiteur.</p>
+    {token ? <><h1>Ouvrir un tableau partagé</h1><p>{contributionHint ? 'Contribuez aux post-it sans créer de compte.' : 'Accès en lecture seule par lien visiteur.'}</p>
       <form className="visitor-redeem" autoComplete="off" onSubmit={event => { event.preventDefault(); void redeem(); }}>
         {needsPassphrase && <label>Phrase secrète du lien
           <input ref={passphraseField} type="password" autoComplete="off" autoCapitalize="none" spellCheck={false}
             aria-describedby={failure ? 'visitor-landing-feedback' : undefined} required disabled={busy}/>
         </label>}
-        <button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Ouverture…' : 'Ouvrir en lecture seule'}</button>
+        <button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Ouverture…' : contributionHint ? 'Ouvrir pour contribuer' : 'Ouvrir en lecture seule'}</button>
       </form></>
       : state === 'closed' ? <><h1>Visite indisponible</h1><p>Ce lien a expiré ou a été retiré.</p></>
         : state === 'retry' ? <><h1>Ouverture du tableau</h1><button type="button" className="button button-secondary" onClick={() => { setFailure(''); setState('checking'); setActive(true); }}>Réessayer</button></>

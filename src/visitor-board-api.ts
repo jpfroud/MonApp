@@ -1,0 +1,45 @@
+import type { BoardBackground } from './board-background';
+import type { BoardObject, BoardView } from './model';
+
+export interface VisitorNotePermission {
+  id: string;
+  createdRevision: number;
+  textEditable: boolean;
+}
+
+export interface VisitorSnapshot {
+  version: string;
+  linkId: string;
+  expiresAt: string;
+  board: { id: string; name: string; background?: BoardBackground };
+  startView: BoardView | null;
+  revision: number;
+  objects: BoardObject[];
+  role?: 'contribute';
+  contribution?: { writable: boolean; notes: VisitorNotePermission[] };
+}
+
+export interface UnchangedVisitorSnapshot { unchanged: true; version: string; expiresAt: string; linkId: string }
+export const passphraseRequiredCode = 'visitor_passphrase_required';
+
+export class VisitorRequestError extends Error {
+  constructor(readonly status: number, readonly code?: string) { super(`Visitor request ${status}`); }
+}
+
+export async function visitorRequest<T>(path: string, method = 'GET', body?: object, signal?: AbortSignal,
+  linkId?: string, scope?: string): Promise<T> {
+  const response = await fetch(`/api/visitors${path}`, {
+    method, signal, credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+    headers: {
+      ...(body && { 'Content-Type': 'application/json' }),
+      ...(linkId && { 'X-MonApp-Visit': linkId }),
+      ...(scope && { 'X-MonApp-Visit-Scope': scope }),
+    },
+    ...(body && { body: JSON.stringify(body) }),
+  });
+  if (!response.ok) {
+    const error: { code?: unknown } | null = await response.json().catch(() => null);
+    throw new VisitorRequestError(response.status, typeof error?.code === 'string' ? error.code : undefined);
+  }
+  return response.json() as Promise<T>;
+}

@@ -1063,6 +1063,7 @@ type Interaction =
   | { kind: 'prototype-link'; link: PrototypeCanvasLink; frames: BoardObject[]; start: Vector; end: Vector }
   | { kind: 'move'; start: Vector; end: Vector; ids: string[]; snap?: { origin: Vector; spacing: number };
       frameLayout?: ReturnType<typeof frameMoveSelection>; nestingFrame?: BoardObject; notePlacement?: BoardObject;
+      observations?: Map<string, CanvasNoteObservation>;
       alignment?: { box: GuideBox; targets: AlignmentTargets; guides: AlignmentGuide[] } }
   | (ResizeTarget & { kind: 'resize'; start: Vector; end: Vector; spacing: number })
   | { kind: 'erase'; start: Vector; end: Vector; candidates: string[]; hits: Map<string, BoardObject>; dragged: boolean; toggle: boolean }
@@ -1106,7 +1107,7 @@ type RichEdit = {
   preview?: boolean;
   error?: string;
 };
-type Edit = { object: BoardObject; value: string; rich?: RichEdit };
+type Edit = { object: BoardObject; value: string; rich?: RichEdit; noteObservation?: CanvasNoteObservation };
 type RichComposition = { draft: Edit; before: TextSelection; saveOnEnd: boolean; timer?: number };
 
 function textSelection(editor: HTMLTextAreaElement): TextSelection {
@@ -1373,7 +1374,17 @@ export function renderBoardPage(objects: BoardObject[], area?: FrameBounds,
   return renderBoardRaster(objects, 'image/jpeg', 2_048, area, referenceScene, formats);
 }
 
-export default function Canvas(props: CanvasProps) {
+export type CanvasNoteGeneration = number | { readonly operationId: string };
+export type CanvasNoteObservation = { generation: CanvasNoteGeneration; position?: Point };
+type CanvasNotePermissions = {
+  canMove: (id: string) => boolean;
+  canEditText: (id: string) => boolean;
+  generation: (id: string) => CanvasNoteGeneration | undefined;
+  commit: (operation: BoardOperation, observed?: CanvasNoteObservation) => boolean;
+  preserveDraft: (text: string) => void;
+};
+
+export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNotePermissions }) {
   const layoutLockedGroups = useMemo(() => {
     const groups = new Set<string>();
     for (const object of props.layoutObjects ?? []) {
@@ -1689,7 +1700,7 @@ export default function Canvas(props: CanvasProps) {
       const box = objectBounds(object, objects, camera.zoom);
       if (intersects(box, view)) {
         const paintedBounds = { ...toScreen(box, camera), width: box.width * camera.zoom, height: box.height * camera.zoom };
-        drawSelection(context, paintedBounds, canEdit && selected.size === 1 && canResize(object));
+        drawSelection(context, paintedBounds, canEdit && !current.current.notePermissions && selected.size === 1 && canResize(object));
         if (selectionToolbar.current && selected.size === 1 && !action && !editing.current && !touchGesture.current.navigating) {
           toolbarAnchor = paintedBounds;
         }
@@ -2111,8 +2122,8 @@ export default function Canvas(props: CanvasProps) {
             && !object.groupId && !object.frameParentId && !object.linkUrl && !props.linkedCopyIds?.has(object.id)) {
             const { zoom } = viewport.current;
             // The selection is painted in screen space and can extend beyond the object's tile.
-            const oldOutline = selectionDamageBox(before, zoom, props.canEdit);
-            const newOutline = selectionDamageBox(object, zoom, props.canEdit);
+            const oldOutline = selectionDamageBox(before, zoom, props.canEdit && !props.notePermissions);
+            const newOutline = selectionDamageBox(object, zoom, props.canEdit && !props.notePermissions);
             const oldVisible = intersects(oldOutline, view);
             const newVisible = intersects(newOutline, view);
             if (oldVisible) tileDamage = unionBoxes(tileDamage, oldOutline);
@@ -2351,7 +2362,7 @@ export default function Canvas(props: CanvasProps) {
       interaction.current = null;
       requestDraw();
     }
-    if (!props.canEdit && editing.current && !editing.current.rich) stopEditing(false);
+    if (!props.canEdit && editing.current && !editing.current.rich) stopEditing(Boolean(props.notePermissions));
   }, [props.tool, props.canEdit]);
 
   useLayoutEffect(() => {
@@ -2581,6 +2592,8 @@ export default function Canvas(props: CanvasProps) {
 
   function canMove(object: BoardObject) {
     if (object.locked) return false;
+    const notePermissions = current.current.notePermissions;
+    if (notePermissions) return object.type === 'sticky' && !object.groupId && notePermissions.canMove(object.id);
     return !object.groupId || (!layoutLockedGroups.has(object.groupId) && !objectGroups.current.get(object.groupId)?.lockedMembers);
   }
 
@@ -2678,9 +2691,10 @@ export default function Canvas(props: CanvasProps) {
     return parent?.id ?? null;
   }
 
-  function moveSelection(ids: string[], dx: number, dy: number, prepared?: ReturnType<typeof frameMoveSelection>, nesting?: { frame: BoardObject; parentId: string | null }) {
-    const { onOperation, onOperations, layoutObjects } = current.current;
-    const layout = prepared ?? prepareFrameMove(ids);
+  function moveSelection(ids: string[], dx: number, dy: number, prepared?: ReturnType<typeof frameMoveSelection>,
+    nesting?: { frame: BoardObject; parentId: string | null }, observations?: Map<string, CanvasNoteObservation>) {
+    const { onOperation, onOperations, layoutObjects, notePermissions } = current.current;
+    const layout = notePermissions ? undefined : prepared ?? prepareFrameMove(ids);
     if (layout) {
       if (!layout.ok) return current.current.onInteractionError?.(layout.error.message);
       const translation = frameTranslation(layout.objects, { x: dx, y: dy });
@@ -2703,6 +2717,15 @@ export default function Canvas(props: CanvasProps) {
     const hidden = layoutObjects ? hiddenMembersOfSelectedGroups(layoutObjects, previousObjects.current, ids) : [];
     for (const object of [...visible, ...hidden]) {
       if (!canMove(object)) continue;
+      if (notePermissions) {
+        const observed = observations ? observations.get(object.id) : observeNotePosition(object);
+        if (observed?.position) {
+          const { x, y } = observed.position;
+          notePermissions.commit({ id: crypto.randomUUID(), kind: 'update', objectId: object.id,
+            patch: { x: x + dx, y: y + dy } }, observed);
+        }
+        continue;
+      }
       const operation: BoardOperation = { id: crypto.randomUUID(), kind: 'update', objectId: object.id, patch: { x: object.x + dx, y: object.y + dy } };
       changes.push({ operation, groupId: object.groupId });
       if (onOperations && object.groupId) {
@@ -2729,6 +2752,11 @@ export default function Canvas(props: CanvasProps) {
     }
   }
 
+  function observeNotePosition(object: BoardObject): CanvasNoteObservation | undefined {
+    const generation = current.current.notePermissions?.generation(object.id);
+    if (generation !== undefined) return { generation, position: { x: object.x, y: object.y } };
+  }
+
   function beginEditing(object: BoardObject) {
     if (editing.current?.rich) {
       if (editing.current.object.id === object.id) editor.current?.focus({ preventScroll: true });
@@ -2751,7 +2779,10 @@ export default function Canvas(props: CanvasProps) {
       current.current.onCodeRequest?.(object, surface.current);
       return;
     }
-    if (!current.current.canEdit || object.locked) return;
+    const { canEdit, notePermissions } = current.current;
+    if (!canEdit || object.locked || notePermissions && !notePermissions.canEditText(object.id)) return;
+    const generation = notePermissions?.generation(object.id);
+    if (notePermissions && generation === undefined) return;
     if (object.type === 'image') {
       current.current.onImageRequest?.(object);
       return;
@@ -2769,7 +2800,7 @@ export default function Canvas(props: CanvasProps) {
       const submit = beginRichText?.(object.id) ?? submitRichText;
       rich = { session: { scope: richTextScope, submit, expectedFormat: format }, format };
     }
-    updateEdit({ object, value: object.text ?? '', rich });
+    updateEdit({ object, value: object.text ?? '', rich, ...(generation !== undefined && { noteObservation: { generation } }) });
   }
 
   function hasEditableTextTarget(original: BoardObject) {
@@ -2881,13 +2912,17 @@ export default function Canvas(props: CanvasProps) {
     listSelection.current = null;
     updateEdit(null);
     requestDraw();
-    if (!sameScope || !save || !current.current.canEdit || (object.text ?? '') === value) return;
+    if (!sameScope || !save || (object.text ?? '') === value) return;
+    const { canEdit, notePermissions } = current.current;
+    if (!canEdit) { notePermissions?.preserveDraft(value); return; }
     const guarded = lineObject(object) || object.type === 'card';
     if (guarded && !hasEditableTextTarget(object)) return;
     const patch = { text: value };
-    current.current.onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: object.id, patch,
-      ...(guarded ? { expectedText: object.text ?? null } : {}),
-    });
+    const operation: BoardOperation = { id: crypto.randomUUID(), kind: 'update', objectId: object.id, patch,
+      ...(guarded || notePermissions ? { expectedText: object.text ?? null } : {}),
+    };
+    const accepted = notePermissions ? notePermissions.commit(operation, active.noteObservation) : current.current.onOperation(operation);
+    if (accepted === false) notePermissions?.preserveDraft(value);
   }
 
   function clearLocalLaser() {
@@ -2931,7 +2966,7 @@ export default function Canvas(props: CanvasProps) {
 
   function selectedResizeTarget(point: Vector, shift: boolean, stickyOnly = false): ResizeTarget | undefined {
     const { canEdit, tool, prototypeLink, notePlacement, selectedIds } = current.current;
-    if (!canEdit || tool !== 'select' || prototypeLink || notePlacement || shift || selectedIds.length !== 1) return;
+    if (!canEdit || current.current.notePermissions || tool !== 'select' || prototypeLink || notePlacement || shift || selectedIds.length !== 1) return;
     const object = objectsById.current.get(selectedIds[0]);
     if (!object || (stickyOnly && object.type !== 'sticky') || !canResize(object)) return;
     const handles = corners(bounds(object));
@@ -3130,9 +3165,20 @@ export default function Canvas(props: CanvasProps) {
       else onSelection(ids);
       if (canEdit && ids.includes(target.id) && canMove(target)) {
         const nestingFrame = target.type === 'frame' && ids.length === 1 ? target : undefined;
-        const frameLayout = prepareFrameMove(ids, nestingFrame);
-        const movingIds = frameLayout ? frameLayout.ok ? frameLayout.objects.map(object => object.id) : [] : ids;
-        interaction.current = { kind: 'move', start, end: start, ids: movingIds, frameLayout, nestingFrame,
+        const frameLayout = current.current.notePermissions ? undefined : prepareFrameMove(ids, nestingFrame);
+        let movingIds = frameLayout ? frameLayout.ok ? frameLayout.objects.map(object => object.id) : [] : ids;
+        let observations;
+        if (current.current.notePermissions) {
+          observations = new Map<string, CanvasNoteObservation>();
+          for (const id of movingIds) {
+            const object = objectsById.current.get(id);
+            if (!object || !canMove(object)) continue;
+            const observed = observeNotePosition(object);
+            if (observed) observations.set(id, observed);
+          }
+          movingIds = [...observations.keys()];
+        }
+        interaction.current = { kind: 'move', start, end: start, ids: movingIds, frameLayout, nestingFrame, observations,
           snap: spacing ? { origin: { x: target.x, y: target.y }, spacing } : undefined,
           alignment: alignObjects && movingIds.length ? alignmentForSelection(movingIds) : undefined };
       }
@@ -3340,7 +3386,7 @@ export default function Canvas(props: CanvasProps) {
       if (Math.hypot(dx, dy) * viewport.current.zoom <= 3) return;
       const frame = action.nestingFrame;
       const nesting = frame && !event.ctrlKey && !event.metaKey ? { frame, parentId: frameAtDrop(frame, dx, dy) } : undefined;
-      moveSelection(action.ids, dx, dy, action.frameLayout, nesting);
+      moveSelection(action.ids, dx, dy, action.frameLayout, nesting, action.observations);
       current.current.onMoveFinished?.();
     } else if (action.kind === 'resize') {
       const object = objectsById.current.get(action.object.id);
@@ -3374,7 +3420,8 @@ export default function Canvas(props: CanvasProps) {
         if (to && to.id !== from?.id) object.toId = to.id;
         if (isBpmnShape(from?.shape) || isBpmnShape(to?.shape)) object.lineAnchors = 'outline';
       }
-      onOperation({ id: crypto.randomUUID(), kind: 'create', object });
+      const accepted = onOperation({ id: crypto.randomUUID(), kind: 'create', object });
+      if (accepted === false && current.current.notePermissions) return;
       onSelection([object.id]);
       if (object.type !== 'pen' && !recognized) onToolChange('select');
       if (action.type === 'sticky' || action.type === 'text' || action.type === 'image' || action.type === 'code' || action.type === 'document' || action.type === 'chart') beginEditing(object);
@@ -3439,7 +3486,7 @@ export default function Canvas(props: CanvasProps) {
         beginEditing(object);
       }
     } else if (event.key === 'Delete' || event.key === 'Backspace') {
-      if (!canEdit || !selectedIds.length) return;
+      if (!canEdit || current.current.notePermissions || !selectedIds.length) return;
       event.preventDefault();
       if (onDeleteSelection) {
         onDeleteSelection();

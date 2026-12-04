@@ -97,6 +97,13 @@ export function visitorLinkPin(request) {
   return pins[0];
 }
 
+export function visitorScopePin(request) {
+  const pins = request.headersDistinct['x-monapp-visit-scope'];
+  return pins?.length === 1 && versionPattern.test(pins[0]) ? pins[0] : null;
+}
+
+const contributionScope = sessionHash => hash('contribution-continuity', sessionHash);
+
 export function visitorSessionHash(request) {
   const cookies = request.headers.cookie?.split(';').map(part => part.trim()) ?? [];
   const scoped = cookies.filter(part => part.startsWith(`${cookieName}=`));
@@ -120,7 +127,7 @@ export function visitorCookie(token, maxAgeSeconds) {
 export function createVisitorRateLimits({ now = Date.now } = {}) {
   const windowMs = 60_000;
   const buckets = new Map();
-  const limits = { issue: 12, redeem: 120, read: 400, write: 1800, 'password-ip': 20, 'password-link': 60 };
+  const limits = { issue: 12, redeem: 120, read: 400, write: 1800, live: 120, 'password-ip': 20, 'password-link': 60 };
 
   function take(key, limit, time) {
     let bucket = buckets.get(key);
@@ -164,7 +171,7 @@ function portableObject(payload) {
 }
 
 export function createVisitorLinks(db, { transaction, requireOwner, accountActive, privateRound, readBackground, readStartView,
-  iterateObjects, mutateNote, contributionEnabled = false, now = Date.now }) {
+  iterateObjects, mutateNote, requireReceiptTarget, contributionEnabled = false, now = Date.now }) {
   const personalBoard = 'b.archived = 0 AND NOT EXISTS (SELECT 1 FROM organization_boards o WHERE o.board_id = b.id)';
   const activeBoard = `FROM board_visitor_links l JOIN boards b ON b.id = l.board_id AND b.owner_id = l.owner_id AND ${personalBoard}`;
   const contributionJoin = 'LEFT JOIN board_visitor_contribution_links c ON c.link_id = l.id';
@@ -174,7 +181,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     WHERE l.board_id = ? AND l.expires_at > ?`);
   const byToken = db.prepare(`SELECT l.id, l.expires_at, l.token_hash, s.salt, s.digest, c.link_id IS NOT NULL AS contribution ${activeBoard}
     LEFT JOIN board_visitor_link_secrets s ON s.link_id = l.id ${contributionJoin} WHERE l.token_hash IN (?, ?, ?, ?) AND l.expires_at > ?`);
-  const guestSession = db.prepare(`SELECT l.id AS link_id, s.expires_at, b.id, b.name, b.revision, b.owner_id,
+  const guestSession = db.prepare(`SELECT l.id AS link_id, MIN(s.expires_at, l.expires_at) AS expires_at, b.id, b.name, b.revision, b.owner_id,
     c.link_id IS NOT NULL AS contribution ${activeBoard}
     JOIN board_visitor_sessions s ON s.link_id = l.id ${contributionJoin}
     WHERE s.token_hash = ? AND s.expires_at > ? AND l.expires_at > ?`);
@@ -211,11 +218,17 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     if (boardLink.get(boardId, time)) throw new RequestError(409, 'visitor_link_exists', 'Ce tableau a déjà un lien visiteur actif.');
   }
 
-  function authorizedSession(sessionHash, linkPin, time) {
+  function activeSession(sessionHash, linkPin, time) {
     const session = sessionHash ? guestSession.get(sessionHash, time, time) : null;
     const contribution = sessionHash?.startsWith(contributionSessionPrefix) === true;
     if (!session || Boolean(session.contribution) !== contribution || (contribution && !contributionEnabled)
-      || (linkPin !== null && session.link_id !== linkPin)) throw accessUnavailable();
+      || (linkPin !== null && session.link_id !== linkPin) || (contribution && !accountActive(session.owner_id))) return null;
+    return session;
+  }
+
+  function authorizedSession(sessionHash, linkPin, time) {
+    const session = activeSession(sessionHash, linkPin, time);
+    if (!session) throw accessUnavailable();
     return session;
   }
 
@@ -296,27 +309,56 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         const { id, name, revision, link_id: linkId, expires_at: expiry } = session;
         const background = readBackground(id);
         const startView = readStartView(id);
-        const version = hash('snapshot', JSON.stringify([linkId, id, name, revision, background, startView]));
+        const writable = session.contribution ? !privateRound(id) : undefined;
+        const version = hash('snapshot', JSON.stringify([linkId, id, name, revision, background, startView,
+          ...(session.contribution ? [writable] : [])]));
         const expiresAt = isoDate(expiry);
         const visit = { linkId, version, expiresAt, ...contributionRole(session) };
         if (version === cachedVersion) return { unchanged: true, ...visit };
 
         let bytes = 0;
         const objects = [];
-        for (const { payload } of iterateObjects(id)) {
+        const notes = [];
+        for (const row of iterateObjects(id, Boolean(session.contribution))) {
+          const { payload } = row;
           bytes += Buffer.byteLength(payload);
           if (bytes > snapshotByteLimit) throw new RequestError(413, 'visitor_board_too_large', 'Ce tableau est trop volumineux pour la consultation par lien.');
-          objects.push(portableObject(payload));
+          const object = portableObject(payload);
+          objects.push(object);
+          if (session.contribution && object.type === 'sticky' && !object.groupId && !object.locked && !row.facilitator_locked && !row.linked) {
+            const note = { id: object.id, createdRevision: row.created_revision, textEditable: !row.rich };
+            bytes += Buffer.byteLength(JSON.stringify(note)) + 1;
+            if (bytes > snapshotByteLimit) throw new RequestError(413, 'visitor_board_too_large', 'Ce tableau est trop volumineux pour la consultation par lien.');
+            notes.push(note);
+          }
         }
-        return { ...visit, board: { id, name, background }, startView, revision, objects };
+        return { ...visit, board: { id, name, background }, startView, revision, objects,
+          ...(session.contribution && { contribution: { writable, notes } }) };
       }, 'DEFERRED');
     },
-    writeNote(sessionHash, linkPin, request) {
+    liveStates(connections) {
+      return transaction(() => {
+        const time = now();
+        const boards = new Map();
+        return connections.map(({ sessionHash, linkId }) => {
+          const session = activeSession(sessionHash, linkId, time);
+          if (!session?.contribution) return null;
+          let state = boards.get(session.id);
+          if (!state) {
+            state = { boardId: session.id, revision: session.revision, writable: !privateRound(session.id) };
+            boards.set(session.id, state);
+          }
+          return { ...state, expiresAt: session.expires_at, scope: contributionScope(sessionHash) };
+        });
+      }, 'DEFERRED');
+    },
+    writeNote(sessionHash, linkPin, request, scopePin = null) {
       return transaction(() => {
         if (linkPin === null) throw accessUnavailable();
         const session = authorizedSession(sessionHash, linkPin, now());
-        if (!accountActive(session.owner_id)) throw accessUnavailable();
+        if (!session.contribution && !accountActive(session.owner_id)) throw accessUnavailable();
         if (!session.contribution) throw new RequestError(403, 'visitor_read_only', 'Ce lien ouvre le tableau en lecture seule.');
+        if (scopePin !== contributionScope(sessionHash)) throw accessUnavailable();
         if (privateRound(session.id)) {
           throw new RequestError(409, 'visitor_private_workshop', 'La contribution par lien reprend à la fin de l’atelier privé.');
         }
@@ -328,6 +370,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
           if (previous.request_digest !== digest) {
             throw new RequestError(409, 'visitor_operation_conflict', 'Cet identifiant désigne déjà une autre opération.');
           }
+          requireReceiptTarget(session.id, previous.object_id, previous.created_revision);
           return { receipt: { operationId: request.id, objectId: previous.object_id, createdRevision: previous.created_revision,
             revision: previous.revision, duplicate: true } };
         }
