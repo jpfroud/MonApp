@@ -282,6 +282,6 @@ Le typage, le build et les sept tests Node de chronologie passent. Les 36 cas na
 
 ## Redimensionnement de plusieurs post-it
 
-- [ ] Afficher les prises et le curseur sur la sélection homogène. Borne commune, ancrages opposés, aperçu et préférence individuelle.
-- [ ] Confirmer position, taille, accès et incarnation du lot en une transaction. Vérifier ancien protocole, rejeu, verrouillage et refus concurrent sans sous-ensemble.
-- [ ] Vérifier annulation et rétablissement, propagation à un second navigateur et rechargement. Conserver les preuves Chromium, Firefox et WebKit.
+- [x] Afficher les prises et le curseur sur la sélection homogène. Borne commune, ancrages opposés, aperçu et préférence individuelle.
+- [x] Confirmer position, taille, accès et incarnation du lot en une transaction. Vérifier ancien protocole, rejeu, verrouillage et refus concurrent sans sous-ensemble.
+- [x] Vérifier annulation et rétablissement, propagation à un second navigateur et rechargement. [Preuves Chromium, Firefox et WebKit](../../.local/RECU-918a1d4.json)
