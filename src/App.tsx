@@ -1433,21 +1433,26 @@ const sameRichTextValue = (a: RichTextValue, b: RichTextValue) => a.text === b.t
 const hasRichTextLink = (format: BoardLabelTextFormat | null) => format?.label.runs?.some(run => run.link !== undefined) === true;
 
 function selectionWithTextFormats(objects: BoardObject[], state: SyncState): ClipboardScene {
+  if (objects.some(richTextLabel) && (!state.richTextLists || !state.richTextLinks)) {
+    throw new Error('Rouvrez le tableau avec une version compatible pour vérifier la mise en forme de la sélection.');
+  }
   const textFormats = objects.flatMap(object => {
     const format = state.richTextFormats.get(object.id);
     return format ? [{ objectId: object.id, format }] : [];
   });
   if (objects.some(object => state.richTextWrite?.attempt.op.objectId === object.id)
-    || textFormats.length && (!state.ready || !state.richTextLists || !state.richTextLinks
-      || objects.some(object => state.pendingByObject.has(object.id)))) {
+    || textFormats.length && (!state.ready || objects.some(object => state.pendingByObject.has(object.id)))) {
     throw new Error('Attendez la synchronisation avant de copier la mise en forme de la sélection.');
   }
   return { objects, textFormats };
 }
 
+function richSelectionDeletionOrder(objects: BoardObject[]) {
+  return [...objects].reverse().sort((left, right) => Number(isCardMirror(right)) - Number(isCardMirror(left)));
+}
+
 function richSelectionDeleteOperations(objects: BoardObject[]) {
-  return [...objects].reverse().sort((left, right) => Number(isCardMirror(right)) - Number(isCardMirror(left)))
-    .map(object => newOperation({ kind: 'delete', objectId: object.id }));
+  return richSelectionDeletionOrder(objects).map(object => newOperation({ kind: 'delete', objectId: object.id }));
 }
 
 interface PendingCompletion {
@@ -1470,7 +1475,7 @@ function samePeerRoster(before: readonly BoardPeer[], next: readonly Presence[])
   });
 }
 type TimedReaction = BoardReaction & { expiresAt: number };
-type RichSelectionBatch = { kind: 'create'; scene: ClipboardScene }
+type RichSelectionBatch = { kind: 'create'; scene: ClipboardScene; expectedDeletions?: { objectId: string; revision: number }[] }
   | { kind: 'delete'; scene: ClipboardScene; observedRevision: number };
 interface PendingBatch extends PendingCompletion {
   operations: BoardOperation[];
@@ -1483,7 +1488,8 @@ interface PendingBatch extends PendingCompletion {
 function atomicBatchMessage(id: string, operations: BoardOperation[], draftScope?: string, connectedShape?: ConnectedShapeGuard,
   richSelection?: RichSelectionBatch) {
   if (richSelection?.kind === 'create') return JSON.stringify({ type: 'op-batch-create-rich-text', id, draftScope, operations,
-    textFormats: richSelection.scene.textFormats });
+    textFormats: richSelection.scene.textFormats,
+    ...(richSelection.expectedDeletions && { expectedDeletions: richSelection.expectedDeletions }) });
   if (richSelection?.kind === 'delete') return JSON.stringify({ type: 'op-batch-delete-rich-text', id, draftScope, operations,
     expectedScene: { ...richSelection.scene, observedRevision: richSelection.observedRevision } });
   if (connectedShape) return JSON.stringify({ type: connectedShapeBatchType, id, operations, draftScope, connectedShape });
@@ -5066,7 +5072,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   const changeRichSelectionHistory = useCallback((entry: HistoryEntry, direction: 'undo' | 'redo') => {
     const selection = entry.richSelection;
-    if (!selection || entry.afterRevision === undefined || sync.draftScope !== selection.scope || sync.revision < entry.afterRevision) {
+    const observedRevision = entry.afterRevision;
+    if (!selection || observedRevision === undefined || sync.draftScope !== selection.scope || sync.revision < observedRevision) {
       setNotice('Rouvrez le tableau dans le même contexte pour reprendre cette commande.');
       return;
     }
@@ -5081,8 +5088,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
       const operations = creating ? scene.objects.map(object => newOperation({ kind: 'create', object }))
         : richSelectionDeleteOperations(scene.objects);
-      const richSelection: RichSelectionBatch = creating ? { kind: 'create', scene }
-        : { kind: 'delete', scene, observedRevision: entry.afterRevision };
+      const expectedDeletions = creating && selection.kind === 'delete' ? richSelectionDeletionOrder(scene.objects)
+        .map(({ id }, index) => ({ objectId: id, revision: observedRevision - scene.objects.length + index + 1 })) : undefined;
+      const richSelection: RichSelectionBatch = creating ? { kind: 'create', scene, expectedDeletions }
+        : { kind: 'delete', scene, observedRevision };
       const order = direction === 'redo' ? ++sync.historyOrder : sync.historyOrder;
       const from = direction === 'redo' ? setRedoHistory : setUndoHistory;
       const to = direction === 'redo' ? setUndoHistory : setRedoHistory;
@@ -5864,6 +5873,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [canEdit, enqueueOperations, sync]);
 
   const writeBoardSelection = useCallback((data: DataTransfer, selection: BoardObject[]) => {
+    if (!replication.current.allowed || !checkOrganizationProof.current()) {
+      throw new Error('Vérifiez votre accès au tableau avant de copier la sélection.');
+    }
     const content = selection.some(object => object.type === 'frame')
       ? frameContentSelection(projectObjects(sync), selection.map(object => object.id)) : selection;
     writeClipboardScene(data, selectionWithTextFormats(detachExternalLinks(content, id => getProjectedObject(sync, id)), sync));
