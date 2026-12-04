@@ -50,6 +50,12 @@
         - [x] T008c.3g.3 Raccorder l’éditeur de libellé et les réglages du trait à la sélection. Vérifier le brouillon, le focus, les trois moteurs et le rendu confirmé chez les autres participants.
         - [x] T008c.3g.4 Vérifier anciens onglets, ancien binaire, sauvegarde restaurée, paquet Linux et retour des droits. Conserver les preuves A24–A26.
 
+      - [ ] T008c.3h Supprimer et restaurer un post-it autonome pendant une visite de contribution. A30–A32.
+        - [x] T008c.3h.1 Revoir les gardes, la récupération native, la concurrence et les gestes de sélection. [Contrat](contracts/contribution.md#suppression-de-post-it)
+        - [ ] T008c.3h.2 Câbler négociation, suppression publique, gardes privées, reçu et pile v11. Vérifier les modifications concurrentes, les liens, le rejeu, la restauration exacte et le journal membre.
+        - [ ] T008c.3h.3 Raccorder le menu, la sélection et les raccourcis à la commande unique. Vérifier la convergence, le focus et la coexistence des commentaires sur les trois moteurs.
+        - [ ] T008c.3h.4 Vérifier les anciens clients, le retour SQLite, la sauvegarde, le paquet Linux et le maintien des changements simples projetés. Conserver les preuves A30–A32.
+
 ## I3 et I4 · Organisation et qualification
 
 - [x] T009 [US3] Raccorder l’activation dédiée à l’organisation. L’administration, les classifications autorisées, la lecture, la contribution et la révocation sont vérifiées côté serveur et sur les trois moteurs. Le témoin HTTPS et WSS de l’image Linux confirme la persistance du reçu et le retrait. A03–A05. [Produit](../../tests/product/organization-visitor-policy.test.mjs) · [Navigateurs](../../tests/browser/organization-visitor-policy.spec.mjs) · [Conteneur](../../.local/015-t009-conteneur-organisation-3ec22886-3324-4c97-9c11-2471677af892.json)

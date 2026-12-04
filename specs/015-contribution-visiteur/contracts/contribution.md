@@ -14,6 +14,14 @@ Les mutations desservies sous `/api/visitors/` exigent l’origine canonique, le
 
 La première trame après ouverture du canal de contribution identifie le lien. Le message `ready` donne un repère de continuité opaque pour cette session seulement. Le client l’épingle dans `X-MonApp-Visit-Scope` pour ses écritures. En cas de changement de repère, il écarte les intentions de la session précédente. L’onglet garde l’identifiant du lien en mémoire d’historique pour que le rechargement relise le même tableau.
 
+## Suppression de post-it
+
+L’en-tête `X-MonApp-Visitor-Note-Removal: 1` négocie cette capacité sur le GET et les commandes. Une lecture compatible expose `contribution.noteRemoval.history` avec deux booléens par tête et ajoute `removable: true` aux entrées de `contribution.notes` admissibles d’après la scène. Les changements projetés simples préservent ces autorisations et transportent `noteRemovalHistory` pour ces clients. Une suppression, un rétablissement ou un changement hors projection déclenche la lecture autorisée coalescée. Les gardes dépendant de données privées ou d’une autre scène restent côté serveur.
+
+Une suppression prend `{id, kind:"delete", objectId, expectedCreatedRevision, observedRevision}`. Les commandes d’historique prennent `{id, kind:"undo"|"redo", targetOperationId, removeNote:true}`. Le serveur lit l’objet canonique et les journaux dans la transaction. Il stocke le pointeur et l’empreinte de la préimage et utilise la récupération native pour le contenu et la mise en forme. Un reçu de suppression reste rejouable sur la pierre tombale exacte. Un reçu de rétablissement vise la nouvelle incarnation. Les opérations publiées restent des créations ou suppressions natives et ne portent aucune préimage ni marqueur privé.
+
+L’historique v11 ne présente ses actions de suppression qu’à un client compatible. Les étapes ordinaires de la même pile gardent leur visibilité. L’annulation rattache les étapes antérieures de cette visite concernant la même incarnation à la note recréée. La suppression confirmée reste récupérable par le membre éditeur via le journal natif pendant sa fenêtre et ses budgets, même après retrait du lien. Le retour au binaire v10 garde la scène et les lignes de récupération. Le candidat reprend la tête si une autre action du binaire précédent ne l’a pas remplacée.
+
 ## Politique d’organisation
 
 Les réglages **Liens visiteurs de l’organisation** apparaissent pour le propriétaire de l’organisation. Le mode **Fermé** est initial. Il peut ouvrir la **Lecture seule** ou la **Lecture et contribution** aux classifications publiées qu’il sélectionne. Seuls les niveaux qui permettent la réplication sont proposés. Un plancher automatique restrictif, une obligation SSO ou un compte émetteur suspendu bloquent l’accès.

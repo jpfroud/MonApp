@@ -44,6 +44,12 @@
 3. Vérifier la révision unique d’un envoi répété, l’annulation de la liaison et le rétablissement. Ouvrir un ancien client et vérifier l’absence de nouvelle commande. Observer le rattrapage coalescé de la connexion créée ou supprimée, puis un déplacement simple par delta avec historique toujours utilisable. Inspecter le JSON portable pour vérifier l’absence des générations privées.
 4. Sauvegarder une base de recette qui contient une liaison publiée et une création annulée. Démarrer le binaire précédent sur cette base puis revenir au candidat. Vérifier la scène conservée, le refus du nouveau rétablissement à l’ancienne version, une écriture compatible et la reprise de son historique. Restaurer la sauvegarde séparément et vérifier le reçu et les gardes des extrémités.
 
+## T008c.3h · Supprimer un post-it pendant une visite
+
+1. Inviter un contributeur sans compte sur un tableau HTTPS. Sélectionner une note autonome et utiliser **Supprimer le post-it** au clic droit, avec **Maj+F10**, au clavier sur le canevas et depuis le bouton de la sélection. Vérifier le retour du focus, l’absence d’action destructrice en sélection multiple et le maintien des commentaires permis. Vérifier le rejet du lecteur et d’une note verrouillée, liée ou modifiée entre lecture et commande.
+2. Depuis une autre visite et un membre, vérifier que les suppressions sont synchronisées. Annuler une suppression dans sa fenêtre de récupération. Vérifier les coordonnées, le texte enrichi, le même identifiant et la nouvelle incarnation. Vérifier la concurrence sur un autre champ, la récupération par le membre et le refus d’un reçu lorsque l’incarnation a changé.
+3. Servir une visite avec les capacités historiques et relire le volume avec le binaire précédent. Vérifier l’absence du nouveau geste et le maintien de la scène, puis reprendre la pile v11 sur le candidat et sur la sauvegarde. Vérifier le retour dans la fenêtre et le refus hors fenêtre sur une base temporelle synthétique.
+
 ## T011b · Ouvrir un atelier de 120 invités
 
 1. Sur une instance HTTPS de recette, ouvrir **Partager → Lien visiteur sans compte**. Vérifier la capacité initiale de 50. Choisir 120 et créer le lien. Confirmer le plafond après rechargement du dialogue. Sur un ancien serveur, vérifier que le choix de 120 est absent et que l’émission ordinaire fonctionne.

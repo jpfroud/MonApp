@@ -14,3 +14,4 @@
 - [x] C12 · La liaison précise les gestes à la souris et au clavier, le rendu partagé, les deux générations et leurs conditions d’accès, les reçus et l’ancien binaire. A21–A23.
 - [x] C13 · Les réglages précisent leurs commandes natives, les trois générations, les préimages et la concurrence par champ, le focus, le brouillon et le retour v9. A24–A26.
 - [x] C14 · La capacité distingue le choix du propriétaire, les places déjà admises, le retour de version, les quotas et la qualification à 120 invités. A27–A29.
+- [x] C15 · La suppression distingue l’éligibilité, les changements concurrents, le rétablissement par incarnation, la fenêtre de récupération et les versions antérieures. A30–A32.
