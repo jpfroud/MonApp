@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { mergeVisitorCommentHead, mergeVisitorCommentOlder, type VisitorNoteCommentPage } from './visitor-board-api';
+import type { VisitorNoteCommentPage } from './visitor-board-api';
+import { visitorCommentPages } from './visitor-comment-pages';
 import './room-chat.css';
 
 const dateFormat = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
@@ -15,6 +16,7 @@ export default function MemberVisitorNoteComments({ boardId, accountId, objectId
   const next = useRef<() => void>(() => {});
   const firstSocket = useRef<WebSocket | null>(null);
   const pinnedGeneration = useRef<number | undefined>(undefined);
+  const retryUntil = useRef(0);
 
   useEffect(() => {
     setPage(undefined);
@@ -32,11 +34,9 @@ export default function MemberVisitorNoteComments({ boardId, accountId, objectId
     const watchId = crypto.randomUUID();
     let active = true;
     let createdRevision = pinnedGeneration.current;
-    let cursor: string | null = null;
-    let currentPage: VisitorNoteCommentPage | null = null;
+    const pages = visitorCommentPages();
     let ready = false;
     let reading = false;
-    let refreshPending = false;
     let retryTimer: number | undefined;
     let awaitingWatch: number | undefined;
 
@@ -60,16 +60,26 @@ export default function MemberVisitorNoteComments({ boardId, accountId, objectId
       awaitingWatch = window.setTimeout(() => clear('La connexion du fil est indisponible.'), 8000);
     }
 
-    async function read(older = false) {
-      if (!active || retryTimer !== undefined || (createdRevision !== undefined && !ready)) return;
-      if (reading) { if (!older) refreshPending = true; return; }
-      if (older && !cursor) return;
+    function scheduleRetry() {
+      if (retryTimer !== undefined) return;
+      retryTimer = window.setTimeout(() => {
+        retryTimer = undefined;
+        if (active) void read();
+      }, Math.max(1, Math.min(2147483647, retryUntil.current - Date.now())));
+    }
+
+    async function read() {
+      if (!active || reading || retryTimer !== undefined || (createdRevision !== undefined && !ready)) return;
+      const step = createdRevision === undefined ? undefined : pages.next();
+      if (createdRevision !== undefined && !step) return;
+      if (retryUntil.current > Date.now()) { scheduleRetry(); return; }
       const query = new URLSearchParams({ objectId });
       if (createdRevision !== undefined) query.set('createdRevision', String(createdRevision));
-      if (older && cursor) query.set('cursor', cursor);
+      if (step?.cursor) query.set('cursor', step.cursor);
       reading = true;
       setLoading(true);
       setFailure('');
+      let completed = false;
       try {
         const response = await fetch(`/api/boards/${encodeURIComponent(boardId)}/visitor-comments?${query}`, {
           credentials: 'same-origin', cache: 'no-store', headers: { 'X-MonApp-Account': accountId },
@@ -80,41 +90,36 @@ export default function MemberVisitorNoteComments({ boardId, accountId, objectId
         if (response.status === 429) {
           const value = response.headers.get('Retry-After');
           const date = value && /^\d+$/u.test(value) ? Date.now() + Number(value) * 1000 : Date.parse(value ?? '');
-          const delay = Number.isFinite(date) ? Math.min(2147483647, Math.max(0, date - Date.now())) : 60000;
+          retryUntil.current = Number.isFinite(date) ? date : Date.now() + 60000;
           setFailure('La lecture du fil reprendra dans un instant.');
-          retryTimer = window.setTimeout(() => {
-            retryTimer = undefined;
-            const resumeOlder = older && !refreshPending;
-            refreshPending = false;
-            void read(resumeOlder);
-          }, delay);
+          scheduleRetry();
           return;
         }
         if (!response.ok) throw new Error('Comment page unavailable');
         const result = await response.json() as VisitorNoteCommentPage;
         if (!active) return;
         if (!Number.isSafeInteger(result.createdRevision) || !Array.isArray(result.comments)
-          || (createdRevision !== undefined && result.createdRevision !== createdRevision)) { clear(unavailable); return; }
-        if (createdRevision === undefined) {
+          || (createdRevision !== undefined && result.createdRevision !== createdRevision)
+          || (result.nextCursor !== null && (typeof result.nextCursor !== 'string' || result.nextCursor.length === 0))) {
+          clear(unavailable);
+          return;
+        }
+        if (!step) {
           // Resolve the current incarnation once, then read the page after the exact watch is acknowledged.
           createdRevision = result.createdRevision;
           pinnedGeneration.current = createdRevision;
           subscribe(createdRevision);
           return;
         }
-        const merged = older ? mergeVisitorCommentOlder(currentPage, result) : mergeVisitorCommentHead(currentPage, result);
-        currentPage = merged;
-        cursor = merged.nextCursor;
-        setPage({ connection: socket, page: merged });
+        const merged = pages.complete(step, result);
+        if (merged) setPage({ connection: socket, page: merged });
+        completed = true;
       } catch {
         if (active) setFailure('Le fil n’a pas pu être chargé.');
       } finally {
         reading = false;
         if (active && (ready || createdRevision === undefined)) setLoading(false);
-        if (active && refreshPending && retryTimer === undefined) {
-          refreshPending = false;
-          void read();
-        }
+        if (active && completed) void read();
       }
     }
 
@@ -127,14 +132,15 @@ export default function MemberVisitorNoteComments({ boardId, accountId, objectId
       if (message.type === 'visitor-comments-ready' && !ready && createdRevision !== undefined) {
         window.clearTimeout(awaitingWatch);
         ready = true;
+        pages.refresh();
         void read();
       } else if (message.type === 'visitor-comments-changed' && ready) {
-        if (retryTimer !== undefined) refreshPending = true;
-        else void read();
+        pages.refresh();
+        void read();
       }
     }
 
-    next.current = () => void read(true);
+    next.current = () => { pages.older(); void read(); };
     socket.addEventListener('message', receive);
     if (createdRevision === undefined) void read();
     else subscribe(createdRevision);

@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
-import { mergeVisitorCommentHead, mergeVisitorCommentOlder, VisitorRequestError, visitorRequest,
+import { VisitorRequestError, visitorRequest,
   type VisitorNoteComment, type VisitorNoteCommentPage } from './visitor-board-api';
+import { visitorCommentPages } from './visitor-comment-pages';
 import type { VisitorCommentAnchor, WatchVisitorComments } from './use-visitor-live';
 import './visitor-note-comments.css';
 
@@ -30,12 +31,13 @@ interface ThreadRun {
   current: () => boolean;
   ready: boolean;
   reading: boolean;
-  queued: boolean;
   publishing: boolean;
-  published: number;
   retryAt: number;
   retryTimer?: number;
-  reload: (cursor?: string | null) => Promise<void>;
+  refresh: () => void;
+  loadOlder: () => void;
+  retryRead: () => void;
+  confirm: (commentId: string) => void;
   pause: (error: VisitorRequestError) => void;
   retire: () => void;
 }
@@ -86,6 +88,7 @@ export default function VisitorNoteComments({ target, draft, changeDraft, epoch,
     if (!epoch) return;
     const controller = new AbortController();
     const current = () => !controller.signal.aborted && readyEpoch.current === epoch && isAuthorized(target, epoch);
+    const pages = visitorCommentPages();
     let acknowledgementTimeout: number | undefined;
 
     function scheduleRetry() {
@@ -95,49 +98,42 @@ export default function VisitorNoteComments({ target, draft, changeDraft, epoch,
         if (!current()) return;
         if (session.retryAt > Date.now()) { scheduleRetry(); return; }
         setLimited(false);
-        if (session.queued) void reload();
-      }, Math.max(0, Math.min(2147483647, session.retryAt - Date.now())));
+        void read();
+      }, Math.max(1, Math.min(2147483647, session.retryAt - Date.now())));
     }
 
     function pause(error: VisitorRequestError) {
       const deadline = error.retryAt ?? Date.now() + quotaWindow;
       session.retryAt = Math.max(session.retryAt, deadline);
       retryUntil.current = session.retryAt;
-      if (session.retryAt <= Date.now()) return;
       setLimited(true);
       scheduleRetry();
     }
 
-    async function reload(cursor: string | null = null) {
-      if (!current() || !session.ready) return;
-      if (session.reading || session.retryAt > Date.now()) {
-        if (!cursor) session.queued = true;
-        return;
-      }
+    async function read() {
+      if (!current() || !session.ready || session.reading || session.retryTimer !== undefined || session.retryAt > Date.now()) return;
+      const step = pages.next();
+      if (!step) return;
       session.reading = true;
-      if (!cursor) session.queued = false;
       setReading(true);
       setReadError('');
-      const posted = session.published;
+      let completed = false;
       const query = new URLSearchParams({ objectId: target.objectId, createdRevision: String(target.createdRevision) });
-      if (cursor) query.set('cursor', cursor);
+      if (step.cursor !== null) query.set('cursor', step.cursor);
       try {
         const data = await visitorRequest<VisitorNoteCommentPage>(`/comments?${query}`, 'GET', undefined,
           AbortSignal.any([controller.signal, AbortSignal.timeout(requestTimeout)]), target.linkId, target.scope);
         if (!current()) return;
         if (data.createdRevision !== target.createdRevision || !Array.isArray(data.comments)
           || !data.comments.every(comment => isComment(comment, target))
-          || (data.nextCursor !== null && typeof data.nextCursor !== 'string')) throw new Error('Invalid comment page');
-        if (!cursor && posted !== session.published) {
-          session.queued = true;
-          return;
-        }
-        setPage(previous => cursor ? mergeVisitorCommentOlder(previous, data) : mergeVisitorCommentHead(previous, data));
+          || (data.nextCursor !== null && (typeof data.nextCursor !== 'string' || data.nextCursor.length === 0))) throw new Error('Invalid comment page');
+        const merged = pages.complete(step, data);
+        if (merged) setPage(merged);
+        completed = true;
       } catch (error) {
         if (!current()) return;
         if (error instanceof VisitorRequestError && error.status === 429) {
           pause(error);
-          if (!cursor) session.queued = session.retryAt > Date.now();
           setReadError('La lecture des commentaires est temporairement limitée.');
         } else if (error instanceof VisitorRequestError && [401, 403, 404, 409, 410].includes(error.status)) {
           retire();
@@ -148,7 +144,7 @@ export default function VisitorNoteComments({ target, draft, changeDraft, epoch,
         session.reading = false;
         if (current()) {
           setReading(false);
-          if (session.queued && session.retryAt <= Date.now() && !session.retryTimer) void reload();
+          if (completed) void read();
         }
       }
     }
@@ -158,8 +154,12 @@ export default function VisitorNoteComments({ target, draft, changeDraft, epoch,
       unavailable();
     }
 
-    const session: ThreadRun = { signal: controller.signal, current, ready: false, reading: false, queued: false,
-      publishing: false, published: 0, retryAt: retryUntil.current, reload, pause, retire };
+    const refresh = () => { pages.refresh(); void read(); };
+    const session: ThreadRun = { signal: controller.signal, current, ready: false, reading: false,
+      publishing: false, retryAt: retryUntil.current, refresh, retryRead: () => void read(), pause, retire,
+      loadOlder: () => { pages.older(); void read(); },
+      confirm(commentId) { if (!pages.contains(commentId)) refresh(); },
+    };
     run.current = session;
     const unwatch = watch.current?.(epoch, { objectId: target.objectId, createdRevision: target.createdRevision }, notice => {
       if (!current()) return;
@@ -178,7 +178,7 @@ export default function VisitorNoteComments({ target, draft, changeDraft, epoch,
           setLimited(false);
         }
       }
-      void reload();
+      session.refresh();
     });
     if (unwatch) acknowledgementTimeout = window.setTimeout(() => {
       if (current() && !session.ready) setReadError('Le fil de commentaires ne répond pas.');
@@ -211,14 +211,9 @@ export default function VisitorNoteComments({ target, draft, changeDraft, epoch,
       if (!session.current()) return;
       const { comment, duplicate } = received;
       if (typeof duplicate !== 'boolean' || !isComment(comment, target) || comment.text !== command.text) throw new Error('Invalid comment receipt');
-      session.published++;
-      setPage(previous => {
-        if (!previous || duplicate || previous.comments.some(item => item.id === comment.id)) return previous;
-        return { ...previous, comments: [comment, ...previous.comments] };
-      });
       changeDraft(undefined);
       setWriteMessage('Commentaire publié.');
-      if (duplicate) void session.reload();
+      session.confirm(comment.id);
     } catch (error) {
       if (!session.current()) return;
       if (error instanceof VisitorRequestError && [401, 403, 404, 409, 410].includes(error.status)) {
@@ -250,11 +245,11 @@ export default function VisitorNoteComments({ target, draft, changeDraft, epoch,
         </li>)}
       </ul> : shown && <p>Aucun commentaire.</p>}
       {shown?.nextCursor && <button type="button" className="text-button" disabled={reading || limited}
-        onClick={() => void run.current?.reload(shown.nextCursor)}>Voir les commentaires précédents</button>}
+        onClick={() => run.current?.loadOlder()}>Voir les commentaires précédents</button>}
       {(!shown || reading) && !readError && <p role="status">{epoch ? 'Chargement des commentaires…' : 'Reconnexion au fil…'}</p>}
       {readError && <p role="alert">{readError}</p>}
       {readError && epoch && !limited && <button type="button" className="text-button" disabled={reading}
-        onClick={() => subscribed ? void run.current?.reload() : setWatchAttempt(value => value + 1)}>Réessayer la lecture</button>}
+        onClick={() => subscribed ? run.current?.retryRead() : setWatchAttempt(value => value + 1)}>Réessayer la lecture</button>}
       <form className="visitor-note-comment-form" onSubmit={submit}>
         <label>Votre commentaire<textarea ref={input} value={text} maxLength={commentLimit} rows={3}
           readOnly={publishing || Boolean(draft?.command)}
