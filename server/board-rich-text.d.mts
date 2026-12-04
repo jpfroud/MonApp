@@ -15,6 +15,8 @@ export const boardRichTextLimits: Readonly<{
   text: 8192; encodedBytes: 32768; runs: 128; links: 32; linkLength: 2048; list: 64; listDepth: 3; cells: 128;
 }>;
 export const boardRichTextFamilies: readonly ['sans', 'serif', 'mono'];
+export const editableRichTextLabelTypes: readonly ['sticky', 'text'];
+export function normalizeEditableLabelFormat(input: unknown, text: string | null): BoardLabelTextFormat | null;
 export function normalizeBoardTextFormat(input: unknown, source: Extract<BoardTextFormatSource, { kind: 'label' }>): BoardLabelTextFormat | null;
 export function normalizeBoardTextFormat(input: unknown, source: Extract<BoardTextFormatSource, { kind: 'cells' }>): BoardCellTextFormat | null;
 export function normalizeBoardTextFormat(input: unknown, source: BoardTextFormatSource): BoardTextFormat | null;

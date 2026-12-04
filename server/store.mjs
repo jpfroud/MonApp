@@ -6,8 +6,9 @@ import { setImmediate as yieldImportTurn } from 'node:timers/promises';
 import { atomicLifecycleMessageLimit, boardObjectInput, detachVideoAttachment, hasCardDates, hasCardFields, invalid, isFormattingUpdate, operationInput, RequestError, signature, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLineStyleTarget } from './validation.mjs';
 import { createVisitorLinks } from './visitor-links.mjs';
-import { normalizeBoardTextFormat } from './board-rich-text.mjs';
+import { editableRichTextLabelTypes as richTextLabelTypes, normalizeEditableLabelFormat } from './board-rich-text.mjs';
 import { boardRichTextSchema, createBoardRichTextStore } from './board-rich-text-store.mjs';
+import { normalizeNativeRichTextFormats } from './board-native-rich-text.mjs';
 import { connectedShapePair, isConnectedShapeSource } from './connected-shape.mjs';
 import { connectorStepAnchor, connectorStepEndpointAnchor, connectorStepPlan, connectorStepReason } from './connector-step-layout.mjs';
 import { connectorStepConflict, connectorStepDigest, connectorStepReceiptSchema, createConnectorStepReceipts } from './connector-step-receipts.mjs';
@@ -117,16 +118,6 @@ const diagramMovePrivateWorkshop = () => new RequestError(409, 'diagram_move_pri
 const objectReplaced = () => new RequestError(409, 'object_replaced', 'L’objet récupéré n’est plus présent dans sa version d’origine.');
 const richTextChanged = () => new RequestError(409, 'rich_text_changed', 'Le texte ou sa mise en forme a changé. Relisez la version actuelle.');
 const richTextEditRequired = () => new RequestError(409, 'rich_text_edit_required', 'Ouvrez ce tableau dans une version de Canevif qui prend en charge le texte enrichi.');
-const richTextLabelTypes = ['sticky', 'text'];
-
-function normalizeEditableLabelFormat(input, text) {
-  if (text !== null && !text.isWellFormed()) throw invalid('Texte invalide.');
-  const format = normalizeBoardTextFormat(input, { kind: 'label', text: text ?? '' });
-  if (format?.label.list || format?.label.runs?.some(run => run.link !== undefined)) {
-    throw invalid('Les listes et les liens ne sont pas disponibles avec cette version du texte enrichi.');
-  }
-  return format;
-}
 const frameStageProtected = () => new RequestError(409, 'frame_stage_protected', 'Révélez ou effacez la préparation avant de modifier la géométrie ou de supprimer ce cadre.');
 const frameLayoutChanged = () => new RequestError(409, 'frame_layout_changed', 'Un objet ou son rattachement a changé. Vérifiez la disposition avant de réessayer.');
 const prototypeTargetChanged = () => new RequestError(409, 'prototype_target_changed', 'L’écran de cette interaction a changé. Relisez le lien avant de réessayer.');
@@ -1288,7 +1279,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const searchableImportedObject = object => object.text || object.tags?.length || object.cardDescription || object.imageAlt;
 
   function boardWithObjects(userId, name, payloads, { thumbnailColor, organizationId, placement = organizationId && { organizationId }, auditType, details, presentationSequence, background,
-    copyAttachmentsFrom, classificationSourceId, bulkSearchIndex = false, columnLayouts, allowMissingBranches = true } = {}) {
+    copyAttachmentsFrom, classificationSourceId, bulkSearchIndex = false, columnLayouts, richTextFormats, allowMissingBranches = true } = {}) {
     const objects = payloads.map(payload => JSON.parse(payload));
     validateArchiveObjects(objects, { allowMissingBranches });
     const sourceClassification = organizationId && classificationSourceId
@@ -1309,6 +1300,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       statement.insertObject.run(board.id, object.id, object === source ? payloads[index] : JSON.stringify(object), generation);
       const layout = columnLayouts?.get(object.id);
       if (layout) tableFields.write(board.id, object.id, generation, object.text, layout.fields, layout.rowLayout);
+      const format = richTextFormats?.get(object.id);
+      if (format) boardRichText.write(board.id, object.id, generation, format);
       if (searchableImportedObject(object)) {
         if (searchObjects) searchObjects.push(object);
         else librarySearch.setObject(board.id, object);
@@ -1855,6 +1848,18 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (replicationRestricted(board)) {
       throw new RequestError(403, 'board_replication_restricted', 'La classification réserve l’accès aux fichiers au propriétaire du tableau.');
     }
+  }
+
+  function boardTextFormatsForSnapshot(boardId, objects) {
+    const formats = boardRichText.active(boardId);
+    const visibleFormats = [];
+    for (const { id, type, text } of objects) {
+      const format = formats.get(id);
+      if (richTextLabelTypes.includes(type) && format?.label?.basis === (text ?? '').replace(/\r\n?/gu, '\n')) {
+        visibleFormats.push({ objectId: id, format });
+      }
+    }
+    return visibleFormats;
   }
 
   function syncedCopySso(userId, principal) {
@@ -2639,8 +2644,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       return boardSummary(board);
     }),
     importBoard(userId, name, objects, options, requestId, principal) {
-      const digest = requestId && createHash('sha256').update(signature({ name, objects, ...options })).digest('hex');
+      const textFormats = options?.textFormats === undefined ? undefined : normalizeNativeRichTextFormats(options.textFormats, objects);
+      const digest = requestId && createHash('sha256').update(signature({
+        name, objects, ...options, ...(textFormats && { textFormats }),
+      })).digest('hex');
       return transaction(() => {
+        if (textFormats) requireCurrentSession(userId, principal?.sessionHash, Date.now());
         if (requestId) {
           const previous = statement.readBoardImport.get(userId, requestId);
           if (previous) {
@@ -2654,7 +2663,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         }
         const payloads = normalizeMindMapArchive(objects).map(object => JSON.stringify(object));
         const columnLayouts = options?.tableFields && new Map(options.tableFields.map(({ objectId, ...layout }) => [objectId, layout]));
-        const board = boardWithObjects(userId, name, payloads, { ...options, columnLayouts, allowMissingBranches: false });
+        const richTextFormats = textFormats?.length ? new Map(textFormats.map(({ objectId, format }) => [objectId, format])) : undefined;
+        const board = boardWithObjects(userId, name, payloads, { ...options, columnLayouts, richTextFormats, allowMissingBranches: false });
         if (options?.timelineMilestones !== undefined) {
           timelineMilestones.restoreSnapshot(board.id, JSON.stringify(options.timelineMilestones));
         }
@@ -2790,8 +2800,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return { text: object.text, etag };
       }, 'DEFERRED');
     },
-    nativeArchiveScene(boardId, userId, principal) {
+    nativeArchiveScene(boardId, userId, principal, version = 1) {
       return transaction(() => {
+        if (version === 2) requireCurrentSession(userId, principal?.sessionHash, Date.now());
         const board = requireBoard(boardId, userId);
         requireOrganizationSso(board.organization_id, userId, principal);
         requireReplication(board);
@@ -2801,7 +2812,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           ? detachUnavailablePrototypeBranch(object, id => byId.get(id)) : object)));
         const layouts = tableFields.active(boardId);
         return { revision: board.revision, objects,
-          ...portableTableFields(Array.from(layouts, ([objectId, layout]) => ({ objectId, ...layout }))) };
+          ...portableTableFields(Array.from(layouts, ([objectId, layout]) => ({ objectId, ...layout }))),
+          ...(version === 2 && { archiveVersion: 2,
+            textFormats: normalizeNativeRichTextFormats(boardTextFormatsForSnapshot(boardId, objects), objects) }) };
       }, 'DEFERRED');
     },
     organizationSsoActive: Boolean(organizationSsoGate),
@@ -3381,17 +3394,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     applyDiagramMove: applyCurrentSessionOperation,
     applyDocumentMerge: applyCurrentSessionOperation,
     applyRichText,
-    boardTextFormatsForSnapshot(boardId, objects) {
-      const formats = boardRichText.active(boardId);
-      const visibleFormats = [];
-      for (const { id, type, text } of objects) {
-        const format = formats.get(id);
-        if (richTextLabelTypes.includes(type) && format?.label?.basis === (text ?? '').replace(/\r\n?/gu, '\n')) {
-          visibleFormats.push({ objectId: id, format });
-        }
-      }
-      return visibleFormats;
-    },
+    boardTextFormatsForSnapshot,
     applyOperationBatch(boardId, userId, operations, id, scope, principal) {
       const result = transaction(() => {
         const board = requireWriteBoard(boardId, userId, scope);

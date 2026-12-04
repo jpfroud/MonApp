@@ -4,6 +4,7 @@ import { invalid, isRecord } from './validation.mjs';
 export const boardRichTextLimits = Object.freeze({ text: 8_192, encodedBytes: 32 * 1024,
   runs: 128, links: 32, linkLength: maxObjectLinkLength, list: 64, listDepth: 3, cells: 128 });
 export const boardRichTextFamilies = Object.freeze(['sans', 'serif', 'mono']);
+export const editableRichTextLabelTypes = Object.freeze(['sticky', 'text']);
 
 const defaultsKeys = ['family', 'underline', 'strikethrough'];
 const runStyleKeys = ['family', 'bold', 'italic', 'underline', 'strikethrough', 'color', 'link'];
@@ -151,5 +152,14 @@ export function normalizeBoardTextFormat(input, source) {
     ? { version: 1, label: normalizeLabel(input.label, source.text, links) }
     : { version: 1, cells: normalizeCells(input.cells, source.cells, links) };
   checkSize(encoder.encode(JSON.stringify(format)).byteLength);
+  return format;
+}
+
+export function normalizeEditableLabelFormat(input, text) {
+  if (text !== null && (typeof text !== 'string' || /\p{Cs}/u.test(text))) throw invalid('Texte invalide.');
+  const format = normalizeBoardTextFormat(input, { kind: 'label', text: text ?? '' });
+  if (format?.label.list || format?.label.runs?.some(run => run.link !== undefined)) {
+    throw invalid('Les listes et les liens ne sont pas disponibles avec cette version du texte enrichi.');
+  }
   return format;
 }

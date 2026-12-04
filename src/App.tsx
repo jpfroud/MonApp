@@ -105,6 +105,7 @@ import type { BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, Boa
 import { applyBoardObjectPatch } from './model';
 import type { BoardRichTextOperation, CanvasProps } from './model';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
+import { nativeRichTextImportScene, normalizeNativeRichTextFormats } from '../server/board-native-rich-text.mjs';
 
 type PrototypeLinkSession = PrototypeCanvasLink & { connection: WebSocket; draftScope: string; role: Role };
 type CanvasModule = typeof import('./Canvas');
@@ -1262,31 +1263,39 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
+const nativeBoardFileLimit = 15 * 1024 * 1024;
+const nativeBoardFormat = 'canevif-board';
+
 function readBoardImport(input: unknown) {
-  if (!isRecord(input) || typeof input.name !== 'string' || !Array.isArray(input.objects)) {
+  if (!isRecord(input) || typeof input.name !== 'string') {
+    throw new Error('Sélectionnez un export JSON de Canevif contenant le nom et les objets du tableau.');
+  }
+  const richScene = nativeRichTextImportScene(input);
+  const scene = richScene ?? input;
+  if (!Array.isArray(scene.objects)) {
     throw new Error('Sélectionnez un export JSON de Canevif contenant le nom et les objets du tableau.');
   }
   const name = input.name.trim();
   if (!name || name.length > 120) throw new Error('Le nom du tableau doit contenir entre 1 et 120 caractères.');
-  if (input.objects.length > 10_000) throw new Error('Le fichier contient plus de 10 000 objets.');
-  const description = input.description;
+  if (scene.objects.length > 10_000) throw new Error('Le fichier contient plus de 10 000 objets.');
+  const description = scene.description;
   if (description != null && (typeof description !== 'string' || description.trim().length > 2000)) throw new Error('La description du tableau doit contenir au plus 2 000 caractères.');
-  const boardStatus = input.status;
+  const boardStatus = scene.status;
   if (boardStatus != null && !isBoardStatus(boardStatus)) throw new Error('Le statut du tableau est invalide.');
-  const background = input.background;
+  const background = scene.background;
   if (background !== undefined && !isBoardBackground(background)) throw new Error('Le fond du tableau est invalide.');
-  const presentationSequence = input.presentationSequence;
+  const presentationSequence = scene.presentationSequence;
   if (presentationSequence !== undefined && (!Array.isArray(presentationSequence) || presentationSequence.length > 10_000)) {
     throw new Error('L’ordre de présentation est invalide.');
   }
-  const timelineMilestones = input.timelineMilestones;
+  const timelineMilestones = scene.timelineMilestones;
   if (timelineMilestones !== undefined && (!Array.isArray(timelineMilestones) || timelineMilestones.length > timelineMilestoneLimit
     || timelineMilestones.some(entry => !isRecord(entry) || !['id', 'date', 'title', 'color'].every(key => typeof entry[key] === 'string')))) {
     throw new Error('La liste des jalons est invalide.');
   }
 
   const identifiers = new Set<string>();
-  for (const [index, object] of (input.objects as unknown[]).entries()) {
+  for (const [index, object] of (scene.objects as unknown[]).entries()) {
     if (!isRecord(object) || typeof object.id !== 'string' || !object.id ||
         typeof object.type !== 'string' || !Object.hasOwn(objectLabels, object.type) ||
         !['x', 'y', 'w', 'h'].every(key => typeof object[key] === 'number' && Number.isFinite(object[key]))) {
@@ -1295,11 +1304,15 @@ function readBoardImport(input: unknown) {
     if (identifiers.has(object.id)) throw new Error(`L’objet ${index + 1} réutilise un identifiant du tableau.`);
     identifiers.add(object.id);
   }
-  const objects = input.objects as BoardObject[];
-  const tableFields = normalizeTableFieldArchive(input.tableFields, objects, input.tableFormulas, input.tableRowLayouts);
-  return { name, objects, ...(tableFields && portableTableFields(tableFields)), ...(description !== undefined ? { description } : {}), ...(background !== undefined ? { background } : {}),
+  const objects = scene.objects as BoardObject[];
+  const tableFields = normalizeTableFieldArchive(scene.tableFields, objects, scene.tableFormulas, scene.tableRowLayouts);
+  const contents = { objects, ...(tableFields && portableTableFields(tableFields)), ...(description !== undefined ? { description } : {}), ...(background !== undefined ? { background } : {}),
     ...(boardStatus !== undefined ? { status: boardStatus } : {}), ...(presentationSequence !== undefined ? { presentationSequence } : {}),
     ...(timelineMilestones !== undefined ? { timelineMilestones } : {}) };
+  if (!richScene) return { name, ...contents };
+  const textFormats = normalizeNativeRichTextFormats(richScene.textFormats, objects);
+  return { format: nativeBoardFormat, version: 2 as const, name,
+    scene: { ...contents, textFormats, ...(richScene.revision !== undefined && { revision: richScene.revision }) } };
 }
 
 function BoardImportDialog({ accountId, close, openBoard, restoreFocus }: {
@@ -1316,7 +1329,7 @@ function BoardImportDialog({ accountId, close, openBoard, restoreFocus }: {
     const file = new FormData(event.currentTarget).get('file');
     setError('');
     if (!(file instanceof File) || !file.size) { setError('Sélectionnez un fichier JSON à importer.'); return; }
-    if (file.size > 15 * 1024 * 1024) { setError('Le fichier dépasse la limite de 15 Mo.'); return; }
+    if (file.size > nativeBoardFileLimit) { setError('Le fichier dépasse la limite de 15 Mo.'); return; }
 
     setPhase('reading');
     try {
@@ -5996,28 +6009,49 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setMenu(false);
     try {
       const epoch = requireExportAccess();
+      const online = status === 'live' && sync.ready;
+      const observedRevision = sync.revision;
+      const knownRichText = Boolean(sync.richTextFormats.size || scene.richTextFormats?.size || sync.richTextWrite);
+      if (!online && knownRichText) throw new Error('Reconnectez-vous pour exporter la mise en forme confirmée du tableau.');
+      const richArchive = online && (sync.richTextTypes.length > 0 || knownRichText);
       const signal = AbortSignal.timeout(5000);
-      const [current, calendar, scene] = await Promise.all([
-        hasFrames && status === 'live' ? refreshSequence(signal) : presentationSequence,
-        status === 'live' ? readMilestones(signal) : knownMilestones.current,
-        status === 'live' && sync.nativeTableFieldArchive
-          ? request<{ revision: number; objects: BoardObject[] } & PortableTableFieldArchive>(
-            `/boards/${board.id}/native-archive`, 'GET', undefined, signal, { 'X-MonApp-Account': user.id })
+      const [current, calendar, archiveScene] = await Promise.all([
+        hasFrames && online ? refreshSequence(signal) : presentationSequence,
+        online ? readMilestones(signal) : knownMilestones.current,
+        online && (richArchive || sync.nativeTableFieldArchive)
+          ? request<{ revision: number; objects: BoardObject[]; archiveVersion?: unknown; textFormats?: unknown } & PortableTableFieldArchive>(
+            `/boards/${encodeURIComponent(board.id)}/native-archive`, 'GET', undefined, signal,
+            { 'X-MonApp-Account': user.id, ...(richArchive && { 'X-MonApp-Native-Archive-Version': '2' }) })
           : undefined,
       ]);
-      const frames = scene?.objects.filter(object => object.type === 'frame') ?? presentationFrames;
+      requireExportAccess(epoch);
+      let textFormats: ReturnType<typeof normalizeNativeRichTextFormats> = [];
+      if (richArchive || archiveScene?.archiveVersion !== undefined || archiveScene?.textFormats !== undefined) {
+        if (archiveScene?.archiveVersion !== 2 || !Number.isSafeInteger(archiveScene.revision) || archiveScene.revision < observedRevision
+          || !Array.isArray(archiveScene.objects) || archiveScene.objects.length > 10_000) {
+          throw new Error('Le serveur n’a pas confirmé une archive enrichie valide. Relancez l’export après reconnexion.');
+        }
+        textFormats = normalizeNativeRichTextFormats(archiveScene.textFormats, archiveScene.objects);
+      } else if (sync.richTextFormats.size || sync.richTextWrite) {
+        throw new Error('Reconnectez-vous pour exporter la mise en forme confirmée du tableau.');
+      }
+      const frames = archiveScene?.objects.filter(object => object.type === 'frame') ?? presentationFrames;
       const order = projectPresentationFrames(frames, current).map(({ frame, omitted }) => ({ id: frame.id, omitted }));
       const customized = order.some((entry, index) => entry.omitted || entry.id !== frames[index].id);
-      const localObjectsById = !scene && objects.some(object => object.prototypeBranch != null)
+      const localObjectsById = !archiveScene && objects.some(object => object.prototypeBranch != null)
         ? new Map(objects.map(object => [object.id, object])) : undefined;
-      const archiveObjects = scene?.objects ?? objects.map(object => detachVideoAttachment(stripCardAssignee(localObjectsById
+      const archiveObjects = archiveScene?.objects ?? objects.map(object => detachVideoAttachment(stripCardAssignee(localObjectsById
         ? detachUnavailablePrototypeBranch(object, id => localObjectsById.get(id)) : object)));
-      const data = new Blob([JSON.stringify({ name: board.name, ...(board.description && { description: board.description }), ...(board.status && { status: board.status }),
+      const archiveContents = { ...(board.description && { description: board.description }), ...(board.status && { status: board.status }),
         ...(board.background && board.background !== defaultBoardBackground && { background: board.background }),
-        revision: scene?.revision ?? revision, objects: archiveObjects,
-        ...(scene?.tableFields?.length && { tableFields: scene.tableFields }), ...(scene?.tableFormulas?.length && { tableFormulas: scene.tableFormulas }),
-        ...(scene?.tableRowLayouts?.length && { tableRowLayouts: scene.tableRowLayouts }), ...(customized && { presentationSequence: order }),
-        ...(calendar?.milestones.length && { timelineMilestones: calendar.milestones }) }, null, 2)], { type: 'application/json' });
+        revision: archiveScene?.revision ?? revision, objects: archiveObjects,
+        ...(archiveScene?.tableFields?.length && { tableFields: archiveScene.tableFields }), ...(archiveScene?.tableFormulas?.length && { tableFormulas: archiveScene.tableFormulas }),
+        ...(archiveScene?.tableRowLayouts?.length && { tableRowLayouts: archiveScene.tableRowLayouts }), ...(customized && { presentationSequence: order }),
+        ...(calendar?.milestones.length && { timelineMilestones: calendar.milestones }) };
+      const archive = textFormats.length ? { format: nativeBoardFormat, version: 2, name: board.name, scene: { ...archiveContents, textFormats } }
+        : { name: board.name, ...archiveContents };
+      const data = new Blob([JSON.stringify(archive, null, 2)], { type: 'application/json' });
+      if (textFormats.length && data.size > nativeBoardFileLimit) throw new Error('L’archive enrichie dépasse la limite de 15 Mo.');
       downloadBoardContent(epoch, data, `${board.name}.monapp.json`);
     } catch (error) { setNotice(errorText(error)); }
   }

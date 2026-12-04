@@ -6,15 +6,25 @@ const canvas = page => page.getByTestId('board-canvas');
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const live = page => expect(page.locator('#connection-status')).toContainText('En direct');
 
-function receiveRichText(page, boardId) {
+async function receiveRichText(page, boardId) {
   const messages = [];
-  page.on('websocket', socket => {
-    if (new URL(socket.url()).pathname !== `/api/boards/${boardId}/live`) return;
-    socket.on('framereceived', ({ payload }) => {
-      const message = JSON.parse(String(payload));
-      if (message.type === 'snapshot' || (message.type === 'op' && Object.hasOwn(message, 'textFormat'))) messages.push(message);
-    });
-  });
+  await page.exposeFunction('captureCanevifRichTextFrame', message => { messages.push(message); });
+  await page.addInitScript(id => {
+    const NativeWebSocket = window.WebSocket;
+    window.WebSocket = class extends NativeWebSocket {
+      constructor(...args) {
+        super(...args);
+        if (new URL(this.url).pathname !== `/api/boards/${id}/live`) return;
+        this.addEventListener('message', ({ data }) => {
+          if (typeof data !== 'string') return;
+          const message = JSON.parse(data);
+          if (message.type === 'snapshot' || (message.type === 'op' && Object.hasOwn(message, 'textFormat'))) {
+            void window.captureCanevifRichTextFrame(message);
+          }
+        });
+      }
+    };
+  }, boardId);
   return messages;
 }
 
@@ -68,7 +78,7 @@ test('a sticky and a text selection keep their rich styles in the live reader an
     const email = await registerByApi(reader, 'Camille Lecture enrichie');
     const boardId = await createBoardByApi(page, 'Post-it et texte enrichis');
     await grantByApi(page, boardId, email, 'viewer');
-    const messages = receiveRichText(reader, boardId);
+    const messages = await receiveRichText(reader, boardId);
     await reader.addInitScript(observeCanvasText);
     await Promise.all([page.goto(`/?board=${boardId}`), reader.goto(`/?board=${boardId}`)]);
     await Promise.all([live(page), live(reader)]);
@@ -142,9 +152,10 @@ test('a concurrent plain edit keeps the formatted draft local until its author d
     await editor(page).press('Control+Enter');
     const note = await publishedObject(page, boardId, 'sticky', original);
 
-    const collaboratorState = receiveRichText(collaborator, boardId);
+    const collaboratorState = await receiveRichText(collaborator, boardId);
     await collaborator.goto(`/?board=${boardId}`);
     await live(collaborator);
+    await expect.poll(() => collaboratorState.some(message => message.type === 'snapshot')).toBe(true);
     const snapshot = collaboratorState.find(message => message.type === 'snapshot');
     expect(snapshot?.draftScope).toBeTruthy();
     const account = snapshot.members.find(member => member.role === 'editor')?.userId;

@@ -23,6 +23,7 @@ import { createTranscriber, transcriptionConfig } from './attachment-transcripti
 import { attachmentTranscriptInput, attachmentTranscriptRemoval, transcriptBodyLimit } from './attachment-transcripts.mjs';
 import { createBoardBatchImportExecutor } from './board-batch-import-executor.mjs';
 import { boardBatchImportBodyLimit, normalizeImportedObjects } from './board-batch-import-plan.mjs';
+import { nativeRichTextImportScene } from './board-native-rich-text.mjs';
 import { boardDetailsInput, boardUpdateInput } from './board-details.mjs';
 import { boardReadChangesQuery, boardReadGrantInput, boardReadPageQuery, delegatedBoardBearer } from './board-read-grants.mjs';
 import { boardNoteGrantInput, delegatedNoteBearer, delegatedNoteChange, delegatedNoteInput } from './board-note-grants.mjs';
@@ -1069,21 +1070,25 @@ export function createMonAppServer({
     }
     if (path === '/api/boards/import' && method === 'POST') {
       const input = await readJson(request, false, 16 * 1024 * 1024);
-      const { name, objects, presentationSequence, background, timelineMilestones, importId } = input;
       auth.requireSession(request);
+      const richScene = nativeRichTextImportScene(input);
+      const scene = richScene ?? input;
+      const { name, importId } = input;
+      const { objects, presentationSequence, background, timelineMilestones } = scene;
       const requestId = importId === undefined ? undefined : identifier(importId);
-      if (requestId) requireImportAccount(request, user.id);
-      const details = boardDetailsInput(input);
+      if (requestId || richScene) requireImportAccount(request, user.id);
+      const details = boardDetailsInput(scene);
       const normalized = normalizeImportedObjects(objects);
       let tableFields;
-      try { tableFields = normalizeTableFieldArchive(input.tableFields, normalized, input.tableFormulas, input.tableRowLayouts); }
+      try { tableFields = normalizeTableFieldArchive(scene.tableFields, normalized, scene.tableFormulas, scene.tableRowLayouts); }
       catch (error) { throw invalid(error.message); }
       const frames = presentationSequence === undefined ? undefined : presentationFramesInput(presentationSequence);
       const board = store.importBoard(user.id, requiredText(name, 'Le nom du tableau', 120), normalized, {
         details, presentationSequence: frames, background: background === undefined ? undefined : boardBackgroundInput(background),
         ...(timelineMilestones !== undefined && { timelineMilestones: timelineMilestoneList(timelineMilestones) }),
         ...(tableFields && { tableFields }),
-      }, requestId, organizationMemberPrincipal(request, user, hash));
+        ...(richScene && { textFormats: richScene.textFormats }),
+      }, requestId, organizationMemberPrincipal(request, user, hash, { requireAccountPin: Boolean(richScene) }));
       return json(response, 201, { board });
     }
     if (path === '/api/boards/import-batch' && method === 'DELETE') {
@@ -1164,11 +1169,17 @@ export function createMonAppServer({
       }
       case 'native-archive': {
         if (method !== 'GET' || itemId || url.search) break;
+        const versions = request.headersDistinct['x-monapp-native-archive-version'];
+        if (versions && (versions.length !== 1 || !['1', '2'].includes(versions[0]))) {
+          throw invalid('La version demandée de l’archive native est inconnue.');
+        }
+        const version = versions?.[0] === '2' ? 2 : 1;
         const pins = request.headersDistinct['x-monapp-account'];
-        if (pins && (pins.length !== 1 || pins[0] !== user.id)) {
+        if ((version === 2 || pins) && (pins?.length !== 1 || pins[0] !== user.id)) {
           throw new RequestError(403, 'native_archive_account_changed', 'Rouvrez le tableau avec le compte actif.');
         }
-        return json(response, 200, store.nativeArchiveScene(boardId, user.id, organizationMemberPrincipal(request, user, hash)));
+        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: version === 2 });
+        return json(response, 200, store.nativeArchiveScene(boardId, user.id, principal, version));
       }
       case 'object-lock': {
         if (!itemId || url.search || (method !== 'GET' && method !== 'PUT')) break;
