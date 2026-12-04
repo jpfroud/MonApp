@@ -303,7 +303,13 @@ test('a guest retries a full workshop link after a visitor frees a place', async
   const database = await temporaryDatabase();
   const contexts = [];
   let app;
-  const tls = createServer({ key, cert }, (request, response) => app.server.emit('request', request, response));
+  let legacyNegotiationPath;
+  const tls = createServer({ key, cert }, (request, response) => {
+    if (request.method === 'GET' && request.url === legacyNegotiationPath) {
+      delete request.headersDistinct['x-monapp-visitor-link-capacity'];
+    }
+    app.server.emit('request', request, response);
+  });
   try {
     const listening = once(tls, 'listening');
     tls.listen(0, '127.0.0.1');
@@ -387,15 +393,12 @@ test('a guest retries a full workshop link after a visitor frees a place', async
     await expect(links.getByText('Lien retiré.', { exact: true })).toBeVisible();
     await expect(waiting.getByRole('heading', { name: 'Visite indisponible', exact: true })).toBeVisible({ timeout: 13_000 });
 
-    await owner.route(`**${linkPath}`, async route => {
-      if (route.request().method() !== 'GET') return route.continue();
-      const response = await route.fetch();
-      const { largeWorkshopAvailable, ...legacy } = await response.json();
-      expect(largeWorkshopAvailable).toBe(true);
-      await route.fulfill({ response, json: legacy });
-    });
+    legacyNegotiationPath = linkPath;
     await owner.reload();
+    const legacyRead = owner.waitForResponse(response => new URL(response.url()).pathname === linkPath
+      && response.request().method() === 'GET' && response.ok());
     await share();
+    expect(await (await legacyRead).json()).not.toHaveProperty('largeWorkshopAvailable');
     await expect(issue).toBeEnabled();
     await expect(capacity).toHaveCount(0);
     const legacyIssue = owner.waitForResponse(response => new URL(response.url()).pathname === linkPath
