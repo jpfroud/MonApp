@@ -139,7 +139,7 @@ async function guestConnectorFixture(t) {
   const locked = note('ancre-verrouillee', { locked: true });
   const frame = { id: 'cadre-ancre', type: 'frame', x: -240, y: -230, w: 410, h: 210 };
   const nested = note('ancre-imbriquee', { frameParentId: frame.id, y: -100 });
-  const control = { ...to, id: 'ancre-interactive', x: 350, prototypeControl: 'checkbox' };
+  const control = { ...to, id: 'ancre-interactive', x: 350, text: 'Condition de recette', prototypeControl: 'checkbox' };
   async function importBoard(name, objects) {
     const response = await f.call('/api/boards/import', { ...ownerAccess, method: 'POST', body: { name, objects } });
     assert.equal(response.status, 201, response.data?.code);
