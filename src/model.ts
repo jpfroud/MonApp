@@ -168,6 +168,11 @@ export interface Presence extends Point {
   active?: boolean;
 }
 
+export interface CursorOverlay {
+  peers: readonly Presence[];
+  repaint?: () => void;
+}
+
 export interface Comment {
   id: string;
   boardId: string;
@@ -355,7 +360,8 @@ export interface CanvasProps {
   selectionToolbarBottomBoundary?: RefObject<HTMLDivElement | null>;
   tool: Tool;
   shape?: ShapeKind;
-  peers: Presence[];
+  peers?: readonly Presence[];
+  cursorOverlay?: CursorOverlay;
   canEdit: boolean;
   color: string;
   brushPresets: BrushPresets;

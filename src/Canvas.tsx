@@ -75,6 +75,7 @@ const OVERVIEW_TILE_PIXELS = 256;
 const gridPatterns = new WeakMap<CanvasRenderingContext2D, { style: GridStyle; color: string; pattern: CanvasPattern }>();
 const tableLayouts = new WeakMap<BoardObject, TableRows>();
 const strokeExtents = new WeakMap<BoardObject, Box>();
+const noPeers: readonly Presence[] = [];
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
@@ -1379,7 +1380,7 @@ export default function Canvas(props: CanvasProps) {
     return positions;
   }
 
-  function drawPeers(context: CanvasRenderingContext2D, camera: Viewport, width: number, height: number, ratio: number, peers: Presence[]) {
+  function drawPeers(context: CanvasRenderingContext2D, camera: Viewport, width: number, height: number, ratio: number, peers: readonly Presence[]) {
     const visibleIds = new Set<string>();
     const occupied = peers.length >= 32 ? new Set<number>() : null;
     const stackWidth = Math.ceil((width + 180) / 15) + 1;
@@ -1730,7 +1731,8 @@ export default function Canvas(props: CanvasProps) {
         }
       }
     }
-    const { peers, showCursors, laserOverlay } = current.current;
+    const { cursorOverlay, peers: staticPeers, showCursors, laserOverlay } = current.current;
+    const peers = cursorOverlay?.peers ?? staticPeers ?? noPeers;
     const paintCursors = showCursors !== false && peers.some(peer => peer.active !== false);
     if (laserOverlay?.trails.length) laserOverlay.trails = pruneLaserTrails(laserOverlay.trails, now);
     if (localLaser.current.length) localLaser.current = pruneLaserTrails(localLaser.current, now);
@@ -2211,6 +2213,17 @@ export default function Canvas(props: CanvasProps) {
   useEffect(() => {
     requestDraw(false);
   }, [props.peers, props.showCursors]);
+
+  useEffect(() => {
+    const overlay = props.cursorOverlay;
+    if (!overlay) return;
+    const repaint = () => requestDraw(false);
+    overlay.repaint = repaint;
+    repaint();
+    return () => {
+      if (overlay.repaint === repaint) overlay.repaint = undefined;
+    };
+  }, [props.cursorOverlay]);
 
   useEffect(() => {
     const overlay = props.laserOverlay;

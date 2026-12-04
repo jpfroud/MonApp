@@ -98,7 +98,7 @@ import { atomicLifecycleMessageLimit, atomicUpdateMessageLimit, detachVideoAttac
 import { facilitatorLockV1, facilitatorLockV2, isFacilitatorLockTarget } from '../server/facilitator-lock-contract.mjs';
 import { canBePrototypeHotspot, detachUnavailablePrototypeBranch } from '../server/prototype-targets.mjs';
 import { maximumClusterNotes } from '../server/note-cluster-layout.mjs';
-import type { BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, BoardOperation, BoardReaction, BoardStatus, BoardSummary, BoardVersion, BoardView, CameraCommand, CanvasContextRequest, Comment, InboxNotification, InboxPage, LineArrow, LinePattern, LineRoute, Member, Point, Presence, PrototypeCanvasLink, ReactionKind, Role, ScenePositionChanges, ServerMessage, ShapeKind, SharedPresentation, SharedPresentationOffer, Snapshot, Tool, User } from './model';
+import type { BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, BoardOperation, BoardReaction, BoardStatus, BoardSummary, BoardVersion, BoardView, CameraCommand, CanvasContextRequest, Comment, CursorOverlay, InboxNotification, InboxPage, LineArrow, LinePattern, LineRoute, Member, Point, Presence, PrototypeCanvasLink, ReactionKind, Role, ScenePositionChanges, ServerMessage, ShapeKind, SharedPresentation, SharedPresentationOffer, Snapshot, Tool, User } from './model';
 
 type PrototypeLinkSession = PrototypeCanvasLink & { connection: WebSocket; draftScope: string; role: Role };
 type CanvasModule = typeof import('./Canvas');
@@ -1395,6 +1395,15 @@ const connectedShapeDirections = [
   ['right', 'À droite'], ['down', 'En dessous'], ['left', 'À gauche'], ['up', 'Au-dessus'],
 ] as const satisfies readonly (readonly [ConnectedShapeDirection, string])[];
 type BoardParticipant = Pick<Presence, 'userId' | 'name'>;
+type BoardPeer = BoardParticipant & Pick<Presence, 'color'>;
+const emptyPeerRoster: readonly BoardPeer[] = [];
+
+function samePeerRoster(before: readonly BoardPeer[], next: readonly Presence[]) {
+  return before.length === next.length && before.every((peer, index) => {
+    const current = next[index];
+    return peer.userId === current.userId && peer.name === current.name && peer.color === current.color;
+  });
+}
 type TimedReaction = BoardReaction & { expiresAt: number };
 interface PendingBatch extends PendingCompletion {
   operations: BoardOperation[];
@@ -1444,7 +1453,7 @@ interface SyncState {
   tableRowFormulas: boolean;
   tableRowRelations: boolean;
   nativeTableFieldArchive: boolean;
-  peers: Presence[];
+  peers: readonly BoardPeer[];
   ready: boolean;
   readyPublished: boolean;
   terminal: boolean;
@@ -2063,7 +2072,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [sequenceRefresh, setSequenceRefresh] = useState(0);
   const [sequenceError, setSequenceError] = useState('');
   const sequenceRead = useRef(0);
-  const [peers, setPeers] = useState<Presence[]>([]);
+  const [peers, setPeers] = useState(emptyPeerRoster);
+  const cursorOverlay = useRef<CursorOverlay>({ peers: [] });
   const [following, setFollowing] = useState<BoardParticipant | null>(null);
   const [focusOffer, setFocusOffer] = useState<BoardParticipant | null>(null);
   const [reactions, setReactions] = useState<TimedReaction[]>([]);
@@ -2494,7 +2504,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), historyOrder: 0,
     sent: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
     tableFieldEdits: false, tableRowFormulas: false, tableRowRelations: false, nativeTableFieldArchive: false,
-    peers: [], ready: false, readyPublished: false, terminal: false,
+    peers: emptyPeerRoster, ready: false, readyPublished: false, terminal: false,
   }));
 
   const confirmRecovery = useCallback((operation: BoardOperation, afterRevision: number) => {
@@ -2942,7 +2952,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       invalidateProjection(state);
     }
 
+    function clearPresence() {
+      state.peers = emptyPeerRoster;
+      const overlay = cursorOverlay.current;
+      overlay.peers = [];
+      overlay.repaint?.();
+    }
+
     function loseAccess(revoked: boolean) {
+      clearPresence();
+      setPeers(emptyPeerRoster);
       closeDiagram();
       livePresentationCanComment.current = false;
       discardPresentationCommentContext();
@@ -3235,7 +3254,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           setNotice(prototypeWriteInterrupted);
         }
         state.sent.clear();
-        state.peers = [];
+        clearPresence();
         changeFollowing(null);
         setFocusOffer(null);
         setReactions([]);
@@ -3515,7 +3534,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             finishPending(state, data.opId, data.revision);
             break;
           }
-          case 'presence': state.peers = data.peers.filter(peer => peer.userId !== user.id); break;
+          case 'presence': {
+            const present = data.peers.filter(peer => peer.userId !== user.id);
+            const overlay = cursorOverlay.current;
+            overlay.peers = present;
+            overlay.repaint?.();
+            if (samePeerRoster(state.peers, present)) return;
+            state.peers = present.map(({ userId, name, color }) => ({ userId, name, color }));
+            break;
+          }
           case 'follow-view':
             if (followingRef.current?.userId === data.userId) {
               setCameraCommand(current => ({ action: 'follow', view: data.view, token: (current?.token ?? 0) + 1 }));
@@ -3747,9 +3774,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     window.addEventListener('online', scheduleProofCheck);
     document.addEventListener('visibilitychange', scheduleProofCheck);
     scheduleProofCheck();
+    setPeers(state.peers);
     connect();
     return () => {
       alive = false;
+      clearPresence();
       window.removeEventListener('focus', scheduleProofCheck);
       window.removeEventListener('pageshow', scheduleProofCheck);
       window.removeEventListener('online', scheduleProofCheck);
@@ -6775,7 +6804,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     <main className="work-area" aria-label={presenting ? `Présentation de ${board.name}` : `Tableau ${board.name}`}>
       <div className="canvas-area" ref={canvasArea} data-dark={'ink' in boardBackgrounds[background]} data-projection-veiled={projectionVeiled || undefined}>
         <Canvas objects={canvasObjects} layoutObjects={canvasObjects === objects ? undefined : objects}
-          positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={syncedCopies} linkedCopyIds={linkedCopyIds} selectedIds={presenting ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} peers={peers} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} color={color} brushPresets={brushPresets} assistedDrawing={assistedDrawing} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={addMindMapBranch} onSelection={onSelection} onToolChange={setTool} onOperation={enqueueCanvasOperation} onOperations={enqueueAtomic} onEraseStrokes={eraseStrokes} onDeleteSelection={removeSelected} onImageRequest={chooseLocalImage}
+          positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={syncedCopies} linkedCopyIds={linkedCopyIds} selectedIds={presenting ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} color={color} brushPresets={brushPresets} assistedDrawing={assistedDrawing} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={addMindMapBranch} onSelection={onSelection} onToolChange={setTool} onOperation={enqueueCanvasOperation} onOperations={enqueueAtomic} onEraseStrokes={eraseStrokes} onDeleteSelection={removeSelected} onImageRequest={chooseLocalImage}
           prototypeLink={prototypeLink ?? undefined} onPrototypeLinkFinish={finishPrototypeLink} onMoveFinished={finishCanvasMove}
           onCodeRequest={presenting ? undefined : openTextFormat} onDocumentRequest={presenting ? undefined : openTextFormat}
           onChartRequest={presenting ? undefined : openTextFormat} onVideoRequest={presenting ? undefined : openVideo} onInteractionError={setNotice}
@@ -7595,7 +7624,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 }
 
 function ParticipantsDialog({ peers, following, canGather, close, gather, follow }: {
-  peers: Presence[]; following?: string; canGather: boolean; close: () => void;
+  peers: readonly BoardPeer[]; following?: string; canGather: boolean; close: () => void;
   gather: (person?: BoardParticipant) => void; follow: (person: BoardParticipant | null) => void;
 }) {
   const [query, setQuery] = useState('');
