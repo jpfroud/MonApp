@@ -855,7 +855,9 @@ test('a guest confirms and undoes sticky typography without editing the rich lab
       const box = await panel.boundingBox();
       return box && box.y >= top.y + top.height && box.y + box.height <= bottom.y;
     }).toBe(true);
-    await mode.press('Escape');
+    await mode.focus();
+    await expect(mode).toBeFocused();
+    await guest.keyboard.press('Escape');
     await expect(panel).toHaveCount(0);
     await expect(formatButton).toBeFocused();
   } finally {

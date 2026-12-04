@@ -20,19 +20,30 @@ export default function VisitorNoteTextStyle({ note, format, disabled, open, onO
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const mode = useRef<HTMLSelectElement>(null);
+  const returnFocus = useRef(false);
   const [sizeDraft, setSizeDraft] = useState<{ value: string; before: number }>();
   const [message, setMessage] = useState('');
 
   useLayoutEffect(() => {
-    if (open) mode.current?.focus({ preventScroll: true });
+    if (open) {
+      mode.current?.focus({ preventScroll: true });
+      return;
+    }
+    if (!returnFocus.current) return;
+    returnFocus.current = false;
+    const frame = requestAnimationFrame(() => {
+      const button = trigger.current;
+      if (!button) return;
+      const next = button.disabled || getComputedStyle(button).visibility !== 'visible'
+        ? button.closest('.monapp-canvas')?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]') : button;
+      next?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
   }, [open]);
 
   function close() {
+    returnFocus.current = true;
     onOpen(false);
-    const button = trigger.current;
-    const nextFocus = button?.disabled
-      ? button.closest('.monapp-canvas')?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]') : button;
-    nextFocus?.focus({ preventScroll: true });
   }
 
   function apply(change: VisitorNoteTextStyleChange) {
