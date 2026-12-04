@@ -15,11 +15,12 @@ const environment = ['MONAPP_PUBLIC_ORIGIN', 'MONAPP_TRUSTED_PROXY_IPS', 'MONAPP
 const hour = 60 * 60 * 1000;
 const visitorBoard = '/api/visitors/board';
 
-function read(app, path, { cookie, method = 'GET', body, visit, scope, requestOrigin = origin, requestHost = host } = {}) {
+function read(app, path, { cookie, account, method = 'GET', body, visit, scope, requestOrigin = origin, requestHost = host } = {}) {
   const json = body === undefined ? undefined : JSON.stringify(body);
   const headers = { Host: requestHost };
   if (requestOrigin !== null) headers.Origin = requestOrigin;
   if (cookie) headers.Cookie = cookie;
+  if (account) headers['X-MonApp-Account'] = account;
   if (visit !== undefined) headers['X-MonApp-Visit'] = visit;
   if (scope !== undefined) headers['X-MonApp-Visit-Scope'] = scope;
   if (json !== undefined) Object.assign(headers, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(json) });
@@ -141,6 +142,51 @@ async function member({ call }, owner, boardId, invitee) {
   const joined = await call('/api/invites/redeem', { cookie: invitee.cookie, method: 'POST', body: { token: invited.data.token } });
   assert.equal(joined.data.board.role, 'viewer');
 }
+
+test('concurrent identical visitor comment requests publish one comment and one receipt', async t => {
+  const f = await fixture(t, true, true);
+  const owner = await f.account('Membre de recette commentaires');
+  const identity = { account: owner.id, cookie: owner.cookie };
+  const note = { id: randomUUID(), type: 'sticky', text: 'Post-it de recette', x: 0, y: 0, w: 200, h: 140 };
+  const imported = await f.call('/api/boards/import', {
+    ...identity, method: 'POST', body: { name: 'Publication concurrente', objects: [note] },
+  });
+  assert.equal(imported.status, 201);
+  const boardId = imported.data.board.id;
+  const issued = await f.call(linkPath(boardId), {
+    ...identity, method: 'POST', body: { durationHours: 1, role: 'contribute', noteComments: true },
+  });
+  assert.equal(issued.status, 201);
+  const { link, token } = issued.data;
+  const admission = await redeem(f, token);
+  assert.equal(admission.status, 200);
+  const visitor = { cookie: admission.cookie, visit: link.id, scope: await f.contributionScope(admission.cookie, link.id) };
+  const initial = await f.call(visitorBoard, visitor);
+  const { createdRevision } = initial.data.contribution.notes.find(item => item.id === note.id);
+  const body = { id: randomUUID(), objectId: note.id, expectedCreatedRevision: createdRevision, text: 'Commentaire concurrent' };
+  const comments = '/api/visitors/comments';
+  const post = data => f.call(comments, { ...visitor, method: 'POST', body: data });
+
+  const replies = await Promise.all([post(body), post(body)]);
+  assert.deepEqual(replies.map(response => response.status).sort(), [200, 201]);
+  const published = replies.find(response => response.status === 201).data;
+  assert.equal(published.duplicate, false);
+  assert.deepEqual(replies.find(response => response.status === 200).data, { comment: published.comment, duplicate: true });
+  assert.equal((await post({ ...body, text: 'Autre contenu' })).status, 409);
+
+  const query = new URLSearchParams({ objectId: note.id, createdRevision: String(createdRevision) });
+  const page = await f.call(`${comments}?${query}`, visitor);
+  assert.equal(page.status, 200);
+  assert.deepEqual(page.data, { comments: [published.comment], createdRevision, nextCursor: null });
+  const after = await f.call(visitorBoard, visitor);
+  assert.equal(after.data.revision, initial.data.revision);
+  assert.equal(after.data.version, initial.data.version);
+  const db = f.database();
+  try {
+    assert.equal(db.prepare('SELECT count(*) AS total FROM board_visitor_comments WHERE board_id = ?').get(boardId).total, 1);
+    assert.equal(db.prepare('SELECT count(*) AS total FROM board_visitor_comment_receipts WHERE board_id = ?').get(boardId).total, 1);
+  } finally { db.close(); }
+});
 
 test('visitor links require explicit secure ingress and enforce a separate bounded rate window', () => {
   assert.equal(visitorLinkOrigin({ MONAPP_PUBLIC_ORIGIN: origin }, true), null);
