@@ -1567,8 +1567,7 @@ test('a guest creates and formats free text while a legacy tab keeps sticky perm
     await historyAction('redo', styled.command.id);
     await guest.reload();
     await expect(textTool).toBeEnabled();
-    await expectPainted(guest, text);
-    await expectPainted(guest, '•');
+    await expectPainted(guest, '•Plan•Équipe');
 
     const extra = await place({ x: 751, y: 247 });
     await field.press('Escape');
