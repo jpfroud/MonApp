@@ -84,6 +84,7 @@ import { copyObjects, detachExternalLinks, readSelection, writeSelection } from 
 import { connectionLabelFontSize, connectionLanePair, connectionLineBounds, connectionStyle, isConnectionLine } from './connection-line';
 import { readGridPreferences, saveGridPreferences, visibleGridSpacing, type GridPreferences } from './grid-settings';
 import { readCanvasWheelMode, saveCanvasWheelMode } from './canvas-navigation-settings';
+import { readStickySize, saveStickySize } from './sticky-size-preference';
 import { frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation } from './frame-layout';
 import { clearLaserTrails, updateLaserTrails, type LaserOverlay } from './laser-trail';
 import { connectedShapeBatchType, connectedShapePair, isConnectedShapeSource,
@@ -2062,6 +2063,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   onOrganizationVerificationRequired: (boardId: string, accountId: string) => void }) {
   const { default: Canvas, renderBoardImage } = canvasModule;
   const { board: initialBoard } = initialSnapshot;
+  const confirmedStickySize = useRef<Pick<BoardObject, 'w' | 'h'>>(undefined);
   const [board, setBoard] = useState(initialBoard);
   const [memberList, setMembers] = useState(initialSnapshot.members);
   const members = memberList ?? emptyMembers;
@@ -5110,7 +5112,19 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       w: current.w, h: current.h }])) selectAndCenter(id);
   }
 
-  const enqueueCanvasOperation = useCallback((operation: BoardOperation) => {
+  const enqueueCanvasOperation = useCallback((operation: BoardOperation, localIntent?: 'sticky-resize') => {
+    if (localIntent === 'sticky-resize' && operation.kind === 'update') {
+      const note = getProjectedObject(sync, operation.objectId);
+      if (note?.type !== 'sticky' || note.locked || linkedCopyIds.has(note.id)) return false;
+      return enqueueOperations([operation], true, undefined, { accept: () => {
+        const committed = sync.objects.get(operation.objectId);
+        if (committed?.type !== 'sticky') return;
+        const { w = committed.w, h = committed.h } = operation.patch;
+        if (w <= 0 || h <= 0) return;
+        confirmedStickySize.current = { w, h };
+        saveStickySize(user.id, initialBoard.id, { w, h });
+      } });
+    }
     if (operation.kind === 'update' && operation.patch.text !== undefined) {
       if (linkedCopyIds.has(operation.objectId)) return false;
       const mirror = cardLookup.get(operation.objectId);
@@ -5121,7 +5135,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
     }
     return enqueue(operation);
-  }, [cardLookup, enqueue, linkedCopyIds]);
+  }, [cardLookup, enqueue, enqueueOperations, initialBoard.id, linkedCopyIds, sync, user.id]);
+
+  const getStickySizeForDoubleClick = useCallback(() => confirmedStickySize.current ?? readStickySize(user.id, initialBoard.id),
+    [initialBoard.id, user.id]);
 
   function updateKanbanCard(id: string, patch: CardUpdate) {
     const card = getProjectedObject(sync, id);
@@ -6852,6 +6869,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         <Canvas objects={canvasObjects} layoutObjects={canvasObjects === objects ? undefined : objects}
           positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={syncedCopies} linkedCopyIds={linkedCopyIds} selectedIds={presenting ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} color={color} brushPresets={brushPresets} assistedDrawing={assistedDrawing} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={addMindMapBranch} onSelection={onSelection} onToolChange={setTool} onOperation={enqueueCanvasOperation} onOperations={enqueueAtomic} onEraseStrokes={eraseStrokes} onDeleteSelection={removeSelected} onImageRequest={chooseLocalImage}
           prototypeLink={prototypeLink ?? undefined} onPrototypeLinkFinish={finishPrototypeLink} onMoveFinished={finishCanvasMove}
+          getStickySizeForDoubleClick={getStickySizeForDoubleClick}
           onCodeRequest={presenting ? undefined : openTextFormat} onDocumentRequest={presenting ? undefined : openTextFormat}
           onChartRequest={presenting ? undefined : openTextFormat} onVideoRequest={presenting ? undefined : openVideo} onInteractionError={setNotice}
           onPresence={presenting ? ignorePresence : handlePresence} onViewCenter={rememberViewCenter} onManualNavigate={resumeNavigation} onZoomChange={displayZoom} cameraCommand={cameraCommand} navigationFrame={navigationFrame}

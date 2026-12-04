@@ -375,7 +375,8 @@ export interface CanvasProps {
   onSelection: (ids: string[]) => void;
   onContextMenu?: (request: CanvasContextRequest) => void;
   onToolChange: (tool: Tool) => void;
-  onOperation: (operation: BoardOperation) => boolean | void;
+  onOperation: (operation: BoardOperation, localIntent?: 'sticky-resize') => boolean | void;
+  getStickySizeForDoubleClick?: () => Pick<BoardObject, 'w' | 'h'> | undefined;
   onInteractionError?: (message: string) => void;
   onOperations?: (operations: BoardOperation[]) => void;
   onMoveFinished?: () => void;

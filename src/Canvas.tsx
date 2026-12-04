@@ -1032,6 +1032,13 @@ export function createCanvasSticky(point: Point, color: string, spacing = 0): Bo
 }
 
 type Corner = 'nw' | 'ne' | 'sw' | 'se';
+type ResizeHandle = Corner | 'n' | 's' | 'w' | 'e';
+type ResizeTarget = { object: BoardObject; handle: ResizeHandle; anchor: Vector; grip: Vector };
+const resizeCursor: Record<ResizeHandle, string> = {
+  nw: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', se: 'nwse-resize',
+  n: 'ns-resize', s: 'ns-resize', w: 'ew-resize', e: 'ew-resize',
+};
+const oppositeCorner: Record<Corner, Corner> = { nw: 'se', ne: 'sw', sw: 'ne', se: 'nw' };
 type Interaction =
   | { kind: 'pan'; screen: Vector; origin: Viewport; secondary?: true }
   | { kind: 'context-menu'; screen: Vector }
@@ -1040,7 +1047,7 @@ type Interaction =
   | { kind: 'move'; start: Vector; end: Vector; ids: string[]; snap?: { origin: Vector; spacing: number };
       frameLayout?: ReturnType<typeof frameMoveSelection>; nestingFrame?: BoardObject;
       alignment?: { box: GuideBox; targets: AlignmentTargets; guides: AlignmentGuide[] } }
-  | { kind: 'resize'; id: string; anchor: Vector; end: Vector; snap?: { pointer: Vector; handle: Vector; spacing: number } }
+  | (ResizeTarget & { kind: 'resize'; start: Vector; end: Vector; spacing: number })
   | { kind: 'erase'; start: Vector; end: Vector; candidates: string[]; hits: Map<string, BoardObject>; dragged: boolean; toggle: boolean }
   | { kind: 'laser'; last: Vector; points: Vector[]; lastSent: number; dirty: boolean }
   | { kind: 'create'; id: string; type: DrawableObjectType | 'highlight'; start: Vector; end: Vector; path: Vector[]; strokeStyle?: StrokeStyle;
@@ -1090,8 +1097,10 @@ function canType(object: BoardObject) {
   return object.type !== 'pen' && object.type !== 'table' && !object.locked;
 }
 
-function resized(interaction: Extract<Interaction, { kind: 'resize' }>) {
-  const box = dragBox(interaction.anchor, interaction.end);
+function resized({ anchor, end, handle }: Extract<Interaction, { kind: 'resize' }>): Partial<FrameBounds> {
+  const box = dragBox(anchor, end);
+  if (handle === 'w' || handle === 'e') return { x: box.x, w: Math.max(16, box.width) };
+  if (handle === 'n' || handle === 's') return { y: box.y, h: Math.max(16, box.height) };
   return { x: box.x, y: box.y, w: Math.max(16, box.width), h: Math.max(16, box.height) };
 }
 
@@ -1340,6 +1349,7 @@ export default function Canvas(props: CanvasProps) {
   const minimap = useRef<MinimapHandle>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
   const shapeDimensionsLabel = useRef<HTMLSpanElement>(null);
+  const hoverResize = useRef<{ screen: Vector; shift: boolean } | null>(null);
   const current = useRef(props);
   const viewport = useRef<Viewport>({ x: 0, y: 0, zoom: 1 });
   const reportedCenter = useRef<Viewport | null>(null);
@@ -1414,8 +1424,8 @@ export default function Canvas(props: CanvasProps) {
         }
       }
     } else {
-      const object = positions.get(action.id);
-      if (object) positions.set(action.id, { ...object, ...resized(action) });
+      const object = positions.get(action.object.id);
+      if (object) positions.set(object.id, { ...object, ...resized(action) });
     }
     return positions;
   }
@@ -1564,7 +1574,7 @@ export default function Canvas(props: CanvasProps) {
       context.globalAlpha = 0.72;
       drawObject(context, preview, objects, false, makeImage);
     } else if (dimensionsLabel && action?.kind === 'resize') {
-      measuredShape = objects.get(action.id);
+      measuredShape = objects.get(action.object.id);
     }
     if (dimensionsLabel) {
       const hint = canEdit && measuredShape && (measuredShape.type === 'rect' || measuredShape.type === 'ellipse')
@@ -1744,6 +1754,7 @@ export default function Canvas(props: CanvasProps) {
         y: motion.from.y + (motion.to.y - motion.from.y) * eased,
         zoom: motion.from.zoom + (motion.to.zoom - motion.from.zoom) * eased,
       });
+      if (hoverResize.current && surface.current) refreshResizeCursor(surface.current);
       if (progress === 1) cameraMotion.current = null;
       else requestDraw(false);
     }
@@ -1866,6 +1877,7 @@ export default function Canvas(props: CanvasProps) {
     } else {
       cameraMotion.current = null;
       viewport.current = next;
+      if (hoverResize.current && surface.current) refreshResizeCursor(surface.current);
     }
     if ((!animate || kind !== 'wheel') && (!kind || kind === 'command' || previousZoom !== next.zoom)) {
       current.current.onZoomChange?.(next.zoom);
@@ -2250,6 +2262,10 @@ export default function Canvas(props: CanvasProps) {
     if (surface.current) resetCameraGesture(surface.current);
     requestDraw();
   }, [props.canEdit, props.prototypeLink]);
+
+  useLayoutEffect(() => {
+    if (surface.current) refreshResizeCursor(surface.current);
+  }, [props.canEdit, props.tool, props.prototypeLink, props.selectedIds, props.objects]);
 
   useEffect(() => {
     requestDraw(false);
@@ -2668,6 +2684,37 @@ export default function Canvas(props: CanvasProps) {
     };
   }
 
+  function selectedResizeTarget(point: Vector, shift: boolean, stickyOnly = false): ResizeTarget | undefined {
+    const { canEdit, tool, prototypeLink, selectedIds } = current.current;
+    if (!canEdit || tool !== 'select' || prototypeLink || shift || selectedIds.length !== 1) return;
+    const object = objectsById.current.get(selectedIds[0]);
+    if (!object || (stickyOnly && object.type !== 'sticky') || !canResize(object)) return;
+    const handles = corners(bounds(object));
+    const zoom = viewport.current.zoom;
+    const corner = (Object.keys(handles) as Corner[]).find(handle => distance(handles[handle], point) <= 10 / zoom);
+    if (corner) return { object, handle: corner, anchor: handles[oppositeCorner[corner]], grip: handles[corner] };
+    if (object.type !== 'sticky') return;
+
+    const { nw, se } = handles;
+    const tolerance = (selectionOutlinePadding + 2) / zoom;
+    if (point.y >= nw.y && point.y <= se.y) {
+      if (Math.abs(point.x - nw.x) <= tolerance) return { object, handle: 'w', anchor: se, grip: nw };
+      if (Math.abs(point.x - se.x) <= tolerance) return { object, handle: 'e', anchor: nw, grip: se };
+    }
+    if (point.x >= nw.x && point.x <= se.x) {
+      if (Math.abs(point.y - nw.y) <= tolerance) return { object, handle: 'n', anchor: se, grip: nw };
+      if (Math.abs(point.y - se.y) <= tolerance) return { object, handle: 's', anchor: nw, grip: se };
+    }
+  }
+
+  function refreshResizeCursor(canvas: HTMLCanvasElement) {
+    if (activePointer.current !== null || touchGesture.current.navigating) return;
+    const hover = hoverResize.current;
+    const target = !space.current && hover && selectedResizeTarget(toWorld(hover.screen, viewport.current), hover.shift, true);
+    const cursor = space.current ? 'grab' : target ? resizeCursor[target.handle] : toolCursor(current.current);
+    if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
+  }
+
   function resetCameraGesture(canvas: HTMLCanvasElement) {
     const touch = touchGesture.current;
     if (touch.navigating) {
@@ -2683,7 +2730,7 @@ export default function Canvas(props: CanvasProps) {
     touch.points.delete(pointer);
     touch.selection = null;
     placeEraserCursor();
-    canvas.style.cursor = space.current ? 'grab' : toolCursor(current.current);
+    refreshResizeCursor(canvas);
     if (canvas.hasPointerCapture(pointer)) canvas.releasePointerCapture(pointer);
     if (action?.kind === 'prototype-link') current.current.onPrototypeLinkFinish?.(action.link);
   }
@@ -2812,21 +2859,11 @@ export default function Canvas(props: CanvasProps) {
       requestDraw();
       return;
     }
-    if (selectedIds.length === 1 && canEdit && !event.shiftKey) {
-      const selected = objectsById.current.get(selectedIds[0]);
-      if (selected && canResize(selected)) {
-        const box = bounds(selected);
-        const hitRadius = 10 / viewport.current.zoom;
-        const handles = corners(box);
-        const corner = (Object.keys(handles) as Corner[]).find((key) => distance(handles[key], start) <= hitRadius);
-        if (corner) {
-          const opposite: Record<Corner, Corner> = { nw: 'se', ne: 'sw', sw: 'ne', se: 'nw' };
-          interaction.current = { kind: 'resize', id: selected.id, anchor: handles[opposite[corner]], end: handles[corner],
-            snap: spacing ? { pointer: start, handle: handles[corner], spacing } : undefined };
-          canvas.style.cursor = corner === 'nw' || corner === 'se' ? 'nwse-resize' : 'nesw-resize';
-          return;
-        }
-      }
+    const resizeTarget = selectedResizeTarget(start, event.shiftKey);
+    if (resizeTarget) {
+      interaction.current = { kind: 'resize', ...resizeTarget, start, end: resizeTarget.grip, spacing };
+      canvas.style.cursor = resizeCursor[resizeTarget.handle];
+      return;
     }
     const target = hitTest(start);
     if (target) {
@@ -2880,6 +2917,10 @@ export default function Canvas(props: CanvasProps) {
     if (action?.kind === 'pan') {
       viewport.current = limitNavigation({ ...action.origin, x: action.origin.x + screen.x - action.screen.x, y: action.origin.y + screen.y - action.screen.y });
     }
+    if (event.pointerType === 'mouse') {
+      hoverResize.current = { screen, shift: event.shiftKey };
+      if (!action) refreshResizeCursor(event.currentTarget);
+    }
     const point = toWorld(screen, viewport.current);
     if (action?.kind === 'laser') {
       if (current.current.canLaser && Math.abs(point.x) <= 1e8 && Math.abs(point.y) <= 1e8
@@ -2909,8 +2950,14 @@ export default function Canvas(props: CanvasProps) {
     if (action.kind === 'create' && action.snap) {
       action.snap.rawEnd = point;
       action.end = snapGridPoint(point, action.snap.spacing);
-    } else if (action.kind === 'resize' && action.snap) {
-      action.end = distance(action.snap.pointer, point) * viewport.current.zoom > 3 ? snapGridPoint(point, action.snap.spacing) : action.snap.handle;
+    } else if (action.kind === 'resize') {
+      const { handle, start, grip, spacing, object } = action;
+      const dx = handle === 'n' || handle === 's' ? 0 : point.x - start.x;
+      const dy = handle === 'w' || handle === 'e' ? 0 : point.y - start.y;
+      const sticky = object.type === 'sticky';
+      const end = sticky ? { x: grip.x + dx, y: grip.y + dy } : point;
+      action.end = (sticky || spacing) && Math.hypot(dx, dy) * viewport.current.zoom <= 3 ? grip
+        : spacing ? snapGridPoint(end, spacing) : end;
     } else if (action.kind === 'move' && (action.snap || action.alignment)) {
       const zoom = viewport.current.zoom;
       const dragging = distance(action.start, point) * zoom > 3;
@@ -2969,7 +3016,7 @@ export default function Canvas(props: CanvasProps) {
       }
     }
     if (!save || touching) placeEraserCursor();
-    canvas.style.cursor = space.current ? 'grab' : toolCursor(current.current);
+    refreshResizeCursor(canvas);
     if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
     if (action?.kind === 'context-menu') {
       const { width, height } = dimensions.current;
@@ -3031,8 +3078,15 @@ export default function Canvas(props: CanvasProps) {
       moveSelection(action.ids, dx, dy, action.frameLayout, nesting);
       current.current.onMoveFinished?.();
     } else if (action.kind === 'resize') {
-      if (action.snap && action.end === action.snap.handle) return;
-      onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: action.id, patch: resized(action) });
+      const object = objectsById.current.get(action.object.id);
+      if (!object || !canResize(object) || action.end === action.grip) return;
+      const patch = resized(action);
+      const { x = object.x, y = object.y, w = object.w, h = object.h } = patch;
+      const sizeChanged = object.w !== w || object.h !== h;
+      if (!sizeChanged && object.x === x && object.y === y) return;
+      const rememberSize = object.type === 'sticky' && action.object.type === 'sticky'
+        && !current.current.linkedCopyIds?.has(object.id) && sizeChanged;
+      onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: object.id, patch }, rememberSize ? 'sticky-resize' : undefined);
     } else {
       const click = isCreationClick(action, viewport.current.zoom);
       const recognized = action.assistedDrawing && action.path.length < drawingPointLimit
@@ -3064,6 +3118,10 @@ export default function Canvas(props: CanvasProps) {
 
   function onKeyboard(event: ReactKeyboardEvent<HTMLCanvasElement>) {
     const { canEdit, selectedIds, onOperation, onSelection, onToolChange, onDeleteSelection, prototypeLink } = current.current;
+    if (event.key === 'Shift' && hoverResize.current) {
+      hoverResize.current.shift = true;
+      refreshResizeCursor(event.currentTarget);
+    }
     if (current.current.onContextMenu && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
       event.preventDefault();
       event.stopPropagation();
@@ -3093,7 +3151,8 @@ export default function Canvas(props: CanvasProps) {
       event.currentTarget.style.cursor = 'grab';
     } else if (event.key === 'Escape') {
       event.preventDefault();
-      interaction.current = null;
+      if (interaction.current?.kind === 'resize') resetCameraGesture(event.currentTarget);
+      else interaction.current = null;
       onSelection([]);
       onToolChange('select');
       requestDraw();
@@ -3132,7 +3191,7 @@ export default function Canvas(props: CanvasProps) {
 
   function clearSpace(canvas: HTMLCanvasElement) {
     space.current = false;
-    canvas.style.cursor = toolCursor(current.current);
+    refreshResizeCursor(canvas);
   }
 
   return (
@@ -3153,6 +3212,8 @@ export default function Canvas(props: CanvasProps) {
           if (isSecondaryGesture(interaction.current) && !event.currentTarget.hasPointerCapture(event.pointerId)) {
             finishPointer(event, false);
           }
+          hoverResize.current = null;
+          refreshResizeCursor(event.currentTarget);
           placeEraserCursor();
           lastShare.current = -Infinity;
           current.current.onPresence(null);
@@ -3168,7 +3229,7 @@ export default function Canvas(props: CanvasProps) {
           // Both clicks must be available to select the background. The first can place an object and switch tools.
           const clickedBackgroundTwice = doubleClickStartedOnBackground.current && backgroundClick.current;
           doubleClickStartedOnBackground.current = false;
-          const { tool, canEdit, color, snapToGrid, gridStyle, prototypeLink, onOperation, onSelection } = current.current;
+          const { tool, canEdit, color, snapToGrid, gridStyle, prototypeLink, onOperation, onSelection, getStickySizeForDoubleClick } = current.current;
           if (touchGesture.current.suppressDoubleClick || prototypeLink || tool === 'laser' || (tool === 'eraser' && canEdit)) return;
           const point = toWorld(localPoint(event, event.currentTarget), viewport.current);
           const object = hitTest(point);
@@ -3181,13 +3242,21 @@ export default function Canvas(props: CanvasProps) {
             || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
           const spacing = snapToGrid && gridStyle !== 'none' ? visibleGridSpacing(viewport.current.zoom) : 0;
           const note = createCanvasSticky(point, color, spacing);
+          const size = getStickySizeForDoubleClick?.();
+          if (size) Object.assign(note, size);
           if (onOperation({ id: crypto.randomUUID(), kind: 'create', object: note }) === false) return;
           initialViewEstablished.current = true;
           onSelection([note.id]);
           beginEditing(note);
         }}
         onKeyDown={onKeyboard}
-        onKeyUp={(event) => { if (event.code === 'Space') clearSpace(event.currentTarget); }}
+        onKeyUp={(event) => {
+          if (event.code === 'Space') clearSpace(event.currentTarget);
+          if (event.key === 'Shift' && hoverResize.current) {
+            hoverResize.current.shift = false;
+            refreshResizeCursor(event.currentTarget);
+          }
+        }}
         onBlur={(event) => clearSpace(event.currentTarget)}
       />
       <canvas className="monapp-canvas__surface" aria-hidden="true" ref={cursorSurface} style={{ pointerEvents: 'none' }}/>

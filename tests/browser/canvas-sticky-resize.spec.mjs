@@ -1,0 +1,147 @@
+import { expect, test } from '@playwright/test';
+import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+
+const defaultSize = { w: 188, h: 160 };
+const firstPoint = { x: 290, y: 210 };
+const secondPoint = { x: 720, y: 455 };
+
+async function openBoard(page, board) {
+  await page.goto(`/?board=${board}`);
+  await expect(page.locator('#connection-status')).toHaveText('En direct');
+  return page.getByTestId('board-canvas');
+}
+
+async function findObject(page, board, name) {
+  const response = await page.request.get(`/api/boards/${board}`);
+  expect(response.ok()).toBe(true);
+  return (await response.json()).objects.find(object => object.text === name);
+}
+
+async function addSticky(page, canvas, board, position, name, size) {
+  await canvas.dblclick({ position });
+  const editor = page.getByTestId('canvas-text-editor');
+  await expect(editor).toBeFocused();
+  await editor.fill(name);
+  await editor.press('Control+Enter');
+  await expect.poll(() => findObject(page, board, name)).toMatchObject({ type: 'sticky', ...size });
+  return findObject(page, board, name);
+}
+
+async function beginDrag(page, canvas, start, delta) {
+  const bounds = await canvas.boundingBox();
+  expect(bounds).toBeTruthy();
+  const { x, y } = { x: bounds.x + start.x, y: bounds.y + start.y };
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + delta.x, y + delta.y, { steps: 4 });
+}
+
+test('sticky resize cursors match the grips and only a finished resize sets the double-click size', async ({ page }) => {
+  await registerByApi(page, 'Anne Dimensions');
+  const board = await createBoardByApi(page, 'Prises du post-it');
+  const canvas = await openBoard(page, board);
+  const original = await addSticky(page, canvas, board, firstPoint, 'Post-it repère', defaultSize);
+  const x = firstPoint.x, y = firstPoint.y, w = original.w, h = original.h;
+  const east = { x: x + w + 5, y: y + h / 2 };
+  const southEast = { x: x + w + 5, y: y + h + 5 };
+  await canvas.click({ position: { x: x + 36, y: y + 32 } });
+  for (const [position, cursor] of [
+    [{ x: x - 5, y: y - 5 }, 'nwse-resize'],
+    [{ x: x + w + 5, y: y - 5 }, 'nesw-resize'],
+    [{ x: x - 5, y: y + h + 5 }, 'nesw-resize'],
+    [southEast, 'nwse-resize'],
+    [{ x: x + w / 2, y: y - 5 }, 'ns-resize'],
+    [{ x: x + w / 2, y: y + h + 5 }, 'ns-resize'],
+    [{ x: x - 5, y: y + h / 2 }, 'ew-resize'],
+    [east, 'ew-resize'],
+    [{ x: x + w / 2, y: y + h / 2 }, 'default'],
+  ]) {
+    await canvas.hover({ position });
+    await expect(canvas).toHaveCSS('cursor', cursor);
+  }
+  await canvas.hover({ position: east });
+  await page.keyboard.down('Shift');
+  await expect(canvas).toHaveCSS('cursor', 'default');
+  await page.keyboard.up('Shift');
+  await expect(canvas).toHaveCSS('cursor', 'ew-resize');
+  await page.keyboard.down('Space');
+  await expect(canvas).toHaveCSS('cursor', 'grab');
+  await page.keyboard.up('Space');
+  await expect(canvas).toHaveCSS('cursor', 'ew-resize');
+
+  const remembered = { w: w + 52, h };
+  await beginDrag(page, canvas, east, { x: 52, y: 21 });
+  await expect(canvas).toHaveCSS('cursor', 'ew-resize');
+  await page.mouse.up();
+  await expect.poll(() => findObject(page, board, 'Post-it repère')).toMatchObject({ x: original.x, y: original.y, ...remembered });
+
+  await beginDrag(page, canvas, { x: southEast.x + 52, y: southEast.y }, { x: 55, y: 38 });
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  expect(await findObject(page, board, 'Post-it repère')).toMatchObject(remembered);
+
+  const interior = { x: x + 38, y: y + 36 };
+  await beginDrag(page, canvas, interior, { x: 14, y: 20 });
+  await page.mouse.up();
+  await expect.poll(() => findObject(page, board, 'Post-it repère'))
+    .toMatchObject({ x: original.x + 14, y: original.y + 20, ...remembered });
+
+  await page.getByRole('button', { name: 'Rectangle (R)', exact: true }).click();
+  const rect = { x: 728, y: 210 };
+  await canvas.click({ position: rect });
+  await beginDrag(page, canvas, { x: rect.x + 180, y: rect.y + 106 }, { x: 41, y: 35 });
+  await page.mouse.up();
+  await expect.poll(async () => {
+    const response = await page.request.get(`/api/boards/${board}`);
+    return (await response.json()).objects.find(object => object.type === 'rect')?.w;
+  }).toBe(221);
+
+  await addSticky(page, canvas, board, secondPoint, 'Taille réutilisée', remembered);
+  await openBoard(page, board);
+  await addSticky(page, canvas, board, { x: 90, y: 465 }, 'Taille après réouverture', remembered);
+});
+
+test('a pending resize does not set the size and the confirmed size is local to the account and board', async ({ page, browser, baseURL }) => {
+  await registerByApi(page, 'Alice Dimensions');
+  const board = await createBoardByApi(page, 'Préférence du tableau');
+  const otherBoard = await createBoardByApi(page, 'Autre tableau');
+  let releaseResize;
+  await page.routeWebSocket(url => url.pathname === `/api/boards/${board}/live`, route => {
+    const server = route.connectToServer();
+    route.onMessage(message => {
+      const { type, op } = JSON.parse(String(message));
+      if (!releaseResize && type === 'op' && op.kind === 'update' && op.patch.w !== undefined) {
+        releaseResize = () => server.send(message);
+      } else server.send(message);
+    });
+  });
+  const canvas = await openBoard(page, board);
+  const note = await addSticky(page, canvas, board, firstPoint, 'Premier post-it', defaultSize);
+  const dx = 36, dy = 27;
+  await beginDrag(page, canvas, { x: firstPoint.x + note.w, y: firstPoint.y + note.h }, { x: dx, y: dy });
+  await page.mouse.up();
+  await expect.poll(() => typeof releaseResize).toBe('function');
+  await addSticky(page, canvas, board, secondPoint, 'Avant confirmation', defaultSize);
+  releaseResize();
+  const remembered = { w: defaultSize.w + dx, h: defaultSize.h + dy };
+  await expect.poll(() => findObject(page, board, 'Premier post-it')).toMatchObject(remembered);
+  await addSticky(page, canvas, board, { x: 86, y: 430 }, 'Après confirmation', remembered);
+
+  const otherCanvas = await openBoard(page, otherBoard);
+  await addSticky(page, otherCanvas, otherBoard, firstPoint, 'Taille de cet autre tableau', defaultSize);
+
+  const otherContext = await browser.newContext({ baseURL });
+  try {
+    const otherPage = await otherContext.newPage();
+    const email = await registerByApi(otherPage, 'Benoît Dimensions');
+    await grantByApi(page, board, email, 'editor');
+    const accountCookies = await otherContext.cookies();
+    // Keep the first account’s browser storage while switching authenticated accounts.
+    await page.context().clearCookies();
+    await page.context().addCookies(accountCookies);
+    const collaboratorCanvas = await openBoard(page, board);
+    await addSticky(page, collaboratorCanvas, board, { x: 758, y: 192 }, 'Taille de Benoît', defaultSize);
+  } finally {
+    await otherContext.close();
+  }
+});
