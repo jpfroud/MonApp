@@ -16,8 +16,8 @@
 
 ## I3 et I4 · Organisation et qualification
 
-- [ ] T009 [US3] Raccorder l’activation dédiée à l’organisation. Vérifier la combinaison propriétaire, classification effective, posture SSO, durée et placement dans les transactions et pour les connexions ouvertes. A03–A05.
-- [ ] T010 [US3] Vérifier la coupure de la politique, le changement de placement et de classification sur le volume sauvegardé et dans les deux versions de l’application. A01, A04, A05.
+- [x] T009 [US3] Raccorder l’activation dédiée à l’organisation. L’administration, les classifications autorisées, la lecture, la contribution et la révocation sont vérifiées côté serveur et sur les trois moteurs. Le témoin HTTPS et WSS de l’image Linux confirme la persistance du reçu et le retrait. A03–A05. [Produit](../../tests/product/organization-visitor-policy.test.mjs) · [Navigateurs](../../tests/browser/organization-visitor-policy.spec.mjs) · [Conteneur](../../.local/015-t009-conteneur-organisation-3ec22886-3324-4c97-9c11-2471677af892.json)
+- [x] T010 [US3] Vérifier la coupure de la politique, le changement de placement et de classification sur le volume sauvegardé et dans les deux versions de l’application. Le retour à `caf7274` refuse les accès d’organisation et conserve la scène. Les changements effectués sur ce volume restent opposables après restauration. A01, A04, A05. [Retour et sauvegarde](../../.local/015-t009-retour-sauvegarde.log)
 - [ ] T011 [US2] Porter la qualification d’atelier mixte au seuil du projet à 120 éditeurs en vérifiant capacité, fluidité, isolation et convergence. Mesurer un accès derrière ingress partagé, éviter une lecture complète par révision et éprouver les changements projetés et le rattrapage. Documenter et qualifier le déploiement OpenShift partagé. A02 et A06.
 
 T001 précède les commandes et la projection. T002 et le format du reçu précèdent T003 et T005. T004 peut avancer une fois la réponse d’émission définie. T006 vérifie le premier parcours complet. T007 et T008 s’appuient sur les mêmes modèles d’attribution et d’autorisation. T009 précède T010. T011 exige les preuves des incréments précédents.
