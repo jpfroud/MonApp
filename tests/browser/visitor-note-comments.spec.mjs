@@ -89,6 +89,11 @@ test('visitors comment from the canvas and an open thread catches up once after 
     const { board } = await imported.json();
     const path = `/api/boards/${board.id}`;
     expect((await owner.request.put(`${path}/start-view`, { headers: account, data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+    expect((await owner.request.get(`${path}/visitor-link`, { headers: { 'X-MonApp-Visitor-Note-Comments': '1' } })).status()).toBe(403);
+    expect((await owner.request.post(`${path}/visitor-link`, {
+      headers: { ...account, 'X-MonApp-Account': randomUUID() }, data: { durationHours: 1, role: 'contribute', noteComments: true },
+    })).status()).toBe(403);
+    expect((await owner.request.get(`${path}/visitor-comments?objectId=${note.id}`)).status()).toBe(403);
     await owner.goto(`/?board=${board.id}`);
     await expect(owner.locator('#connection-status')).toContainText('En direct');
     await owner.locator('#share-board').click();
@@ -113,14 +118,18 @@ test('visitors comment from the canvas and an open thread catches up once after 
       expect(await (await page.request.get('/api/auth/me')).json()).toEqual({ user: null });
     }
 
-    async function openThread(page, member = false, horizontal = note.x) {
+    async function openNoteMenu(page, horizontal = note.x) {
       await page.bringToFront();
       const canvas = page.getByTestId('board-canvas');
       const bounds = await canvas.boundingBox();
       expect(bounds).toBeTruthy();
       await canvas.click({ button: 'right', position: { x: bounds.width / 2 + horizontal + note.w / 2,
         y: bounds.height / 2 + note.y + note.h / 2 } });
-      const menu = page.getByRole('menu');
+      return page.getByRole('menu');
+    }
+
+    async function openThread(page, member = false, horizontal = note.x) {
+      const menu = await openNoteMenu(page, horizontal);
       await menu.getByRole('menuitem', { name: member ? 'Commentaires des invités' : 'Commenter la note', exact: true }).click();
       const thread = page.getByRole('dialog', { name: member ? 'Commentaires des invités' : 'Commentaires de la note', exact: true });
       await expect(thread).toBeVisible();
@@ -148,7 +157,8 @@ test('visitors comment from the canvas and an open thread catches up once after 
     await composer.fill(text);
     await button(writerThread, 'Publier').click();
     const retry = button(writerThread, 'Réessayer l’envoi');
-    await expect(retry).toBeVisible();
+    await expect(retry).toBeEnabled();
+    await expect.poll(() => committedComment?.objectId).toBe(note.id);
     const authorName = committedComment.authorName;
     expect(authorName).toMatch(/^Visiteur/u);
     expect(committedComment).toMatchObject({ objectId: note.id, text, createdRevision: expect.any(Number) });
@@ -176,21 +186,14 @@ test('visitors comment from the canvas and an open thread catches up once after 
     await expect(writerThread.getByText(text, { exact: true })).toBeVisible();
 
     const movedX = note.x + 37;
-    await owner.evaluate(({ boardId, account, objectId, x }) => new Promise((resolve, reject) => {
-      const suffix = new URLSearchParams({ account });
-      const url = new URL(`/api/boards/${boardId}/live?${suffix}`, location.href);
-      url.protocol = 'wss:';
-      const socket = new WebSocket(url);
-      const id = crypto.randomUUID();
-      socket.addEventListener('error', () => reject(new Error('Connexion membre indisponible.')), { once: true });
-      socket.addEventListener('message', ({ data }) => {
-        const frame = JSON.parse(data);
-        if (frame.type === 'snapshot') socket.send(JSON.stringify({ type: 'op', draftScope: frame.draftScope,
-          op: { id, kind: 'update', objectId, patch: { x } } }));
-        if (frame.type === 'ack' && frame.opId === id) { socket.close(); resolve(true); }
-      });
-    }), { boardId: board.id, account: user.id, objectId: note.id, x: movedX });
+    await button(ownerThread, 'Fermer').click();
+    await (await openNoteMenu(owner)).getByRole('menuitem', { name: 'Propriétés', exact: true }).click();
+    const position = owner.getByRole('complementary', { name: 'Propriétés', exact: true })
+      .getByRole('spinbutton', { name: 'Position horizontale', exact: true });
+    await position.fill(String(movedX));
+    await position.press('Tab');
     await expect.poll(async () => (await (await owner.request.get(path, { headers: account })).json()).objects[0].x).toBe(movedX);
+    await openThread(owner, true, movedX);
     await writer.reload();
     await expect(button(writer, 'Post-it')).toBeEnabled();
     const afterReload = await openThread(writer, false, movedX);

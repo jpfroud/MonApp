@@ -24,6 +24,21 @@ export interface VisitorNoteCommentPage {
   nextCursor: string | null;
 }
 
+export function mergeVisitorCommentOlder(page: VisitorNoteCommentPage | null, older: VisitorNoteCommentPage): VisitorNoteCommentPage {
+  if (!page) return older;
+  const ids = new Set(page.comments.map(comment => comment.id));
+  return { ...older, comments: [...page.comments, ...older.comments.filter(comment => !ids.has(comment.id))] };
+}
+
+export function mergeVisitorCommentHead(page: VisitorNoteCommentPage | null, head: VisitorNoteCommentPage): VisitorNoteCommentPage {
+  const last = head.comments.at(-1);
+  if (!page || !last) return head;
+  const overlap = page.comments.findIndex(comment => comment.id === last.id);
+  if (overlap < 0 || !head.nextCursor) return head;
+  const tail = page.comments.slice(overlap + 1);
+  return tail.length ? mergeVisitorCommentOlder(head, { ...page, comments: tail }) : head;
+}
+
 export type VisitorNoteHistoryAction = 'undo' | 'redo';
 export type VisitorBasicShapeType = 'rect' | 'ellipse';
 export type VisitorShapeColor = 'fill' | 'stroke';

@@ -3466,6 +3466,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       function commit(operation: BoardOperation, revision: number, fields?: TableFieldState, textFormat?: BoardLabelTextFormat | null) {
         if (revision > state.revision) {
           const objectId = operationObjectId(operation);
+          if (operation.kind === 'delete') setVisitorCommentObjectId(current => current === objectId ? undefined : current);
           const watch = tableFieldWatch.current;
           if (watch?.objectId === objectId) {
             watch.revision = revision;
@@ -3644,6 +3645,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               for (const object of data.objects) if (object.cardAssigneeId) assignments.set(object.id, object.cardAssigneeId);
               applyCardAssignees(state, assignments);
             }
+            setVisitorCommentObjectId(current => current && state.objects.get(current)?.type === 'sticky' ? current : undefined);
             backgroundChanges.current++;
             if (data.board.organizationId) {
               classificationChanges.current++;
@@ -3682,10 +3684,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             break;
           }
           case 'op':
-            if (data.op.kind === 'delete') {
-              const { objectId } = data.op;
-              setVisitorCommentObjectId(current => current === objectId ? undefined : current);
-            }
             commit(data.op, data.revision, data.tableFields && { ...data.tableFields,
               ...(data.tableRowLayout && { rowLayout: data.tableRowLayout }) }, data.textFormat);
             if (data.userId === user.id) {
@@ -3702,10 +3700,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             break;
           case 'ops':
             for (const entry of data.operations) {
-              if (entry.op.kind === 'delete') {
-                const { objectId } = entry.op;
-                setVisitorCommentObjectId(current => current === objectId ? undefined : current);
-              }
               commit(entry.op, entry.revision, entry.tableFields && { ...entry.tableFields,
                 ...(entry.tableRowLayout && { rowLayout: entry.tableRowLayout }) });
               if (entry.userId === user.id) {
@@ -8059,11 +8053,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         <div className="dialog-actions"><button type="button" className="button button-primary" onClick={() => setDialog(null)}>Terminé</button></div>
       </div>
     </Dialog>}
-    {visitorCommentObjectId && allowVisitorNoteComments && !accessLost && !loggingOut && <Dialog title="Commentaires des invités" icon="comment" onClose={() => {
+    {visitorCommentObjectId && sync.objects.get(visitorCommentObjectId)?.type === 'sticky'
+      && allowVisitorNoteComments && !accessLost && !loggingOut && <Dialog title="Commentaires des invités" icon="comment" onClose={() => {
       setVisitorCommentObjectId(undefined);
       requestAnimationFrame(focusBoardSurface);
     }}>
-      <MemberVisitorNoteComments boardId={board.id} accountId={user.id} objectId={visitorCommentObjectId}
+      <MemberVisitorNoteComments key={visitorCommentObjectId} boardId={board.id} accountId={user.id} objectId={visitorCommentObjectId}
         connection={status === 'live' && sync.ready && socket.current?.readyState === WebSocket.OPEN ? socket.current : null}/>
     </Dialog>}
     {dialog === 'comment-preferences' && !loggingOut && <Dialog title="Notifications du tableau" icon="bell" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>

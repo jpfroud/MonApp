@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
-import { VisitorRequestError, visitorRequest, type VisitorNoteComment, type VisitorNoteCommentPage } from './visitor-board-api';
+import { mergeVisitorCommentHead, mergeVisitorCommentOlder, VisitorRequestError, visitorRequest,
+  type VisitorNoteComment, type VisitorNoteCommentPage } from './visitor-board-api';
 import type { VisitorCommentAnchor, WatchVisitorComments } from './use-visitor-live';
 import './visitor-note-comments.css';
 
@@ -22,21 +23,6 @@ function isComment(comment: VisitorNoteComment, target: VisitorCommentTarget) {
   return Boolean(comment && typeof comment.id === 'string' && comment.objectId === target.objectId
     && comment.createdRevision === target.createdRevision && typeof comment.authorName === 'string'
     && typeof comment.text === 'string' && Number.isFinite(Date.parse(comment.createdAt)));
-}
-
-function mergeOlder(page: VisitorNoteCommentPage | null, older: VisitorNoteCommentPage): VisitorNoteCommentPage {
-  if (!page) return older;
-  const ids = new Set(page.comments.map(comment => comment.id));
-  return { ...older, comments: [...page.comments, ...older.comments.filter(comment => !ids.has(comment.id))] };
-}
-
-function mergeHead(page: VisitorNoteCommentPage | null, head: VisitorNoteCommentPage): VisitorNoteCommentPage {
-  const last = head.comments.at(-1);
-  if (!page || !last) return head;
-  const overlap = page.comments.findIndex(comment => comment.id === last.id);
-  if (overlap < 0 || !head.nextCursor) return head;
-  const tail = page.comments.slice(overlap + 1);
-  return tail.length ? mergeOlder(head, { ...page, comments: tail }) : head;
 }
 
 interface ThreadRun {
@@ -146,7 +132,7 @@ export default function VisitorNoteComments({ target, draft, changeDraft, epoch,
           session.queued = true;
           return;
         }
-        setPage(previous => cursor ? mergeOlder(previous, data) : mergeHead(previous, data));
+        setPage(previous => cursor ? mergeVisitorCommentOlder(previous, data) : mergeVisitorCommentHead(previous, data));
       } catch (error) {
         if (!current()) return;
         if (error instanceof VisitorRequestError && error.status === 429) {
@@ -275,7 +261,7 @@ export default function VisitorNoteComments({ target, draft, changeDraft, epoch,
           onChange={event => changeDraft({ target, text: event.currentTarget.value })}/></label>
         <div className="visitor-note-comment-controls">
           <button type="submit" className="button button-primary" disabled={!ready || publishing || !text.trim()}>
-            {draft?.command ? 'Réessayer l’envoi' : 'Publier'}
+            {publishing ? 'Envoi…' : draft?.command ? 'Réessayer l’envoi' : 'Publier'}
           </button>
           {draft?.command && !publishing && <button type="button" className="text-button" onClick={() => {
             changeDraft({ target, text });

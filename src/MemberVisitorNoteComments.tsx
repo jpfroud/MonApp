@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { VisitorNoteCommentPage } from './visitor-board-api';
+import { mergeVisitorCommentHead, mergeVisitorCommentOlder, type VisitorNoteCommentPage } from './visitor-board-api';
 import './room-chat.css';
 
 const dateFormat = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
@@ -8,21 +8,32 @@ const unavailable = 'Le fil de cette note n’est plus disponible.';
 export default function MemberVisitorNoteComments({ boardId, accountId, objectId, connection }: {
   boardId: string; accountId: string; objectId: string; connection: WebSocket | null;
 }) {
-  const [page, setPage] = useState<VisitorNoteCommentPage>();
+  const [pageByConnection, setPage] = useState<{ connection: WebSocket; page: VisitorNoteCommentPage }>();
+  const page = pageByConnection?.connection === connection ? pageByConnection?.page : undefined;
   const [loading, setLoading] = useState(true);
   const [failure, setFailure] = useState('');
   const next = useRef<() => void>(() => {});
+  const firstSocket = useRef<WebSocket | null>(null);
+  const pinnedGeneration = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     setPage(undefined);
     setFailure('');
     setLoading(true);
     if (!connection) return;
+    const socket = connection;
+    if (firstSocket.current && firstSocket.current !== connection && pinnedGeneration.current === undefined) {
+      setLoading(false);
+      setFailure(unavailable);
+      return;
+    }
+    firstSocket.current = connection;
     const lifetime = new AbortController();
     const watchId = crypto.randomUUID();
     let active = true;
-    let createdRevision: number | undefined;
+    let createdRevision = pinnedGeneration.current;
     let cursor: string | null = null;
+    let currentPage: VisitorNoteCommentPage | null = null;
     let ready = false;
     let reading = false;
     let refreshPending = false;
@@ -30,7 +41,7 @@ export default function MemberVisitorNoteComments({ boardId, accountId, objectId
     let awaitingWatch: number | undefined;
 
     function send(message: object) {
-      if (connection?.readyState === WebSocket.OPEN) connection.send(JSON.stringify(message));
+      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
     }
 
     function clear(message: string) {
@@ -41,6 +52,12 @@ export default function MemberVisitorNoteComments({ boardId, accountId, objectId
       setPage(undefined);
       setFailure(message);
       setLoading(false);
+    }
+
+    function subscribe(revision: number) {
+      if (socket.readyState !== WebSocket.OPEN) return;
+      send({ type: 'visitor-comments-watch', watchId, objectId, createdRevision: revision });
+      awaitingWatch = window.setTimeout(() => clear('La connexion du fil est indisponible.'), 8000);
     }
 
     async function read(older = false) {
@@ -81,12 +98,14 @@ export default function MemberVisitorNoteComments({ boardId, accountId, objectId
         if (createdRevision === undefined) {
           // Resolve the current incarnation once, then read the page after the exact watch is acknowledged.
           createdRevision = result.createdRevision;
-          send({ type: 'visitor-comments-watch', watchId, objectId, createdRevision });
-          awaitingWatch = window.setTimeout(() => clear('La connexion du fil est indisponible.'), 8000);
+          pinnedGeneration.current = createdRevision;
+          subscribe(createdRevision);
           return;
         }
-        cursor = result.nextCursor;
-        setPage(previous => older && previous ? { ...result, comments: [...previous.comments, ...result.comments] } : result);
+        const merged = older ? mergeVisitorCommentOlder(currentPage, result) : mergeVisitorCommentHead(currentPage, result);
+        currentPage = merged;
+        cursor = merged.nextCursor;
+        setPage({ connection: socket, page: merged });
       } catch {
         if (active) setFailure('Le fil n’a pas pu être chargé.');
       } finally {
@@ -116,15 +135,16 @@ export default function MemberVisitorNoteComments({ boardId, accountId, objectId
     }
 
     next.current = () => void read(true);
-    connection.addEventListener('message', receive);
-    void read();
+    socket.addEventListener('message', receive);
+    if (createdRevision === undefined) void read();
+    else subscribe(createdRevision);
     return () => {
       active = false;
       lifetime.abort();
       window.clearTimeout(retryTimer);
       window.clearTimeout(awaitingWatch);
       if (createdRevision !== undefined) send({ type: 'visitor-comments-unwatch', watchId });
-      connection.removeEventListener('message', receive);
+      socket.removeEventListener('message', receive);
       next.current = () => {};
     };
   }, [accountId, boardId, connection, objectId]);

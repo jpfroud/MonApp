@@ -114,6 +114,13 @@ function notificationPrincipal(request, user, sessionHash) {
   return principal;
 }
 
+function requireVisitorCommentAccount(request, userId) {
+  const pins = request.headersDistinct['x-monapp-account'];
+  if (pins?.length !== 1 || pins[0] !== userId) {
+    throw new RequestError(403, 'visitor_comment_account_changed', 'Rouvrez le tableau avec le compte actif.');
+  }
+}
+
 function failNotFound() {
   throw new RequestError(404, 'not_found', 'Ressource introuvable.');
 }
@@ -1511,12 +1518,15 @@ export function createMonAppServer({
           if (commentCapabilities && (commentCapabilities.length !== 1 || commentCapabilities[0] !== '1')) {
             throw invalid('Capacité de commentaire invalide.');
           }
-          return json(response, 200, { link: store.visitorLinks.current(boardId, user.id, principal),
-            ...(visitorContributionEnabled && commentCapabilities && { noteCommentsAvailable: true }) });
+          if (commentCapabilities) requireVisitorCommentAccount(request, user.id);
+          const link = store.visitorLinks.current(boardId, user.id, principal);
+          const commentAvailable = commentCapabilities && visitorContributionEnabled && store.visitorLinks.eligible(boardId, user.id, 'contribute');
+          return json(response, 200, { link, ...(commentAvailable && { noteCommentsAvailable: true }) });
         }
         if (method === 'POST' && !itemId) {
           requireCanonicalOrigin(request, visitorOrigin);
           const { lifetime, passphrase, role, noteComments } = visitorLinkIssue(await readJson(request, false, 1_024));
+          if (noteComments) requireVisitorCommentAccount(request, user.id);
           requirePrincipalSession(request, principal);
           limitVisitors('issue', user.id);
           let secret = null;
@@ -1562,6 +1572,7 @@ export function createMonAppServer({
       }
       case 'visitor-comments': {
         if (method !== 'GET' || itemId) break;
+        requireVisitorCommentAccount(request, user.id);
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
         requirePrincipalSession(request, principal);
         return json(response, 200, store.readMemberVisitorComments(boardId, user.id, principal,
