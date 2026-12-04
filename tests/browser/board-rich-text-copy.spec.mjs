@@ -134,9 +134,19 @@ test('contextual and keyboard duplication preserve native rich labels through un
     const email = await registerByApi(peer, 'Lou Copie enrichie');
     await grantByApi(page, boardId, email, 'editor');
     for (const view of [peer, page]) {
-      const { snapshot } = await openBoard(view, boardId);
-      expect(snapshot.objects).toEqual(expect.arrayContaining(all.map(({ object }) => object)));
-      expect(marksById(snapshot.textFormats)).toEqual(allMarks);
+      const { canvas: peerCanvas, snapshot } = await openBoard(view, boardId);
+      // Firefox's frame observer may present UTF-8 bytes as code units. Check the visible editor for decoded text.
+      const objectFields = ({ text: _text, ...fields }) => fields;
+      const formatFields = ({ objectId, format: { label: { basis: _basis, ...label }, ...format } }) => ({ objectId, format: { ...format, label } });
+      expect(snapshot.objects.map(objectFields)).toEqual(expect.arrayContaining(all.map(({ object }) => objectFields(object))));
+      expect(marksById(snapshot.textFormats).map(formatFields)).toEqual(allMarks.map(formatFields));
+      for (const { object } of [stickyCopy, redoneCopy]) {
+        await at(peerCanvas, { x: object.x + object.w - 14, y: object.y + object.h - 14 }, { clickCount: 2 });
+        const editor = view.getByTestId('canvas-text-editor');
+        await expect(editor).toHaveValue(object.text);
+        await editor.press('Escape');
+        await expect(editor).toHaveCount(0);
+      }
     }
   } finally { await peerContext.close(); }
 });
@@ -210,10 +220,16 @@ test('undo of a contextual cut restores the original rich label', async ({ page,
   expect((await archive(page, boardId, headers)).textFormats).toEqual([mark(text)]);
   await button(page, 'Annuler (Ctrl+Z)').click();
   const byId = (a, b) => a.id.localeCompare(b.id);
-  await expect.poll(async () => {
+  const contents = async () => {
     const state = await archive(page, boardId, headers);
     return { objects: [...state.objects].sort(byId), marks: marksById(state.textFormats) };
-  }).toEqual({ objects: [...original.objects].sort(byId), marks: marksById(labels.map(mark)) });
+  };
+  const restored = { objects: [...original.objects].sort(byId), marks: marksById(labels.map(mark)) };
+  await expect.poll(contents).toEqual(restored);
+  await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
+  await expect.poll(contents).toEqual({ objects: original.objects.filter(object => object.id === text.object.id), marks: [mark(text)] });
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(contents).toEqual(restored);
 });
 
 test('a concurrent rich format edit leaves a pending contextual cut as a clipboard copy', async ({ page, context, browser, browserName, baseURL }) => {
