@@ -410,6 +410,199 @@ test('guest connectors recheck role, published anchors and incarnations before w
   assert.deepEqual(await read(), final);
 });
 
+const connectorStylesCapabilities = { ...connectorSnapshotCapabilities, 'X-MonApp-Visitor-Connector-Styles': '1' };
+
+async function guestConnectorStyleFixture(t) {
+  const f = await guestConnectorFixture(t);
+  const member = await f.member();
+  const connector = { id: randomUUID(), type: 'connector', fromId: f.from.id, toId: f.to.id, x: -40, y: 80, w: 230, h: 45 };
+  const generation = await member.write({ kind: 'create', object: connector });
+  const guest = await f.issue('contribute');
+  const live = await f.connect(guest);
+  const send = (body, caps = connectorStylesCapabilities, scope = live.ready.scope) => f.post(guest, scope, body, caps);
+  const get = async (caps = connectorStylesCapabilities) => {
+    const response = await f.get(guest, caps);
+    assert.equal(response.status, 200);
+    return response.data;
+  };
+  const initial = await get();
+  const from = f.anchor(initial, f.from);
+  const to = f.anchor(initial, f.to);
+  const edit = (field, before, after, anchors = {}) => ({ id: randomUUID(), kind: 'update', objectType: 'connector',
+    objectId: connector.id, expectedCreatedRevision: generation, from, to, ...anchors,
+    connectorField: field, expected: { [field]: before }, patch: { [field]: after } });
+  const history = (kind, target) => ({ id: randomUUID(), kind, targetOperationId: target.id,
+    objectType: 'connector', connectorField: target.connectorField });
+  async function commit(command) {
+    const response = await send(command);
+    assert.equal(response.status, 200, response.data?.code);
+    assert.equal(response.data.duplicate, false);
+    assert.equal(response.data.createdRevision, generation);
+    return response.data;
+  }
+  async function memberScene() {
+    const response = await f.memberCall();
+    assert.equal(response.status, 200);
+    return { revision: response.data.revision, object: response.data.objects.find(object => object.id === connector.id) };
+  }
+  return { ...f, connector, generation, member, guest, live, initial, from, to, edit, history, send, get, commit, memberScene };
+}
+
+test('guest connector styles preserve exact optional fields and scoped v10 receipts through live convergence', { timeout: 20_000 }, async t => {
+  const f = await guestConnectorStyleFixture(t);
+  assert.deepEqual(f.initial.contribution.connectorStyles, { objects: [{ id: f.connector.id, createdRevision: f.generation }],
+    history: { undo: null, redo: null } });
+  const legacy = await f.connect(f.guest);
+  const earlier = f.command(f.from, f.anchor(f.initial, { id: 'ancre-ellipse' }));
+  const added = await f.send(earlier, connectorSnapshotCapabilities);
+  assert.equal(added.status, 200, added.data?.code);
+  assert.equal((await f.get(connectorSnapshotCapabilities)).contribution.history.undo, earlier.id);
+
+  const projectionHeaders = { ...connectorStylesCapabilities, 'X-MonApp-Visit-Projection-Channel': f.live.ready.projectionChannel };
+  async function attest() {
+    const offered = await f.get(projectionHeaders);
+    assert.match(offered.projectionBasis, /^[a-f0-9]{64}$/u);
+    f.live.send({ type: 'projection-base', basis: offered.projectionBasis });
+    return offered;
+  }
+  const basis = await attest();
+  const label = f.edit('text', null, 'Contrôle qualité');
+  const labeled = await f.commit(label);
+  assert.equal(labeled.revision, basis.revision + 1);
+  const memberLabel = await f.member.live.next(message => message.type === 'op' && message.op.id === label.id);
+  assert.deepEqual(memberLabel.op, { id: label.id, kind: 'update', objectId: f.connector.id, patch: { text: 'Contrôle qualité' } });
+  assert.equal(memberLabel.revision, labeled.revision);
+  await f.live.next(notice('projection-refresh'));
+  await legacy.next(message => message.type === 'board-changed' && message.revision === labeled.revision);
+  const old = await f.get(connectorSnapshotCapabilities);
+  assert.equal(old.contribution.connectorStyles, undefined);
+  assert.equal(old.contribution.history.undo, null);
+  assert.equal(old.objects.find(object => object.id === f.connector.id).text, 'Contrôle qualité');
+  const current = await f.get();
+  assert.equal(current.contribution.history.undo, label.id);
+  assert.deepEqual(current.contribution.connectorStyles.history, { undo: 'text', redo: null });
+  assert.equal((await f.send(label, connectorSnapshotCapabilities)).status, 400);
+  assert.equal((await f.send(f.history('undo', label), connectorSnapshotCapabilities)).status, 400);
+  assert.equal((await f.send({ ...label, patch: { text: 'Autre libellé' } })).status, 409);
+
+  const moved = await f.member.write({ kind: 'update', objectId: f.connector.id, patch: { lineRoute: 'curve' } });
+  const removed = await f.commit(f.history('undo', label));
+  assert.equal(removed.revision, moved + 1);
+  const memberReset = await f.member.live.next(message => message.type === 'snapshot' && message.revision === removed.revision);
+  const reset = memberReset.objects.find(object => object.id === f.connector.id);
+  assert.equal(Object.hasOwn(reset, 'text'), false);
+  assert.equal(reset.lineRoute, 'curve');
+  assert.deepEqual(await f.memberScene(), { revision: removed.revision, object: reset });
+  const relabeled = f.history('redo', label);
+  const redone = await f.commit(relabeled);
+
+  const stroke = f.edit('stroke', null, '#123456');
+  await f.commit(stroke);
+  const uncolored = await f.commit(f.history('undo', stroke));
+  const uncoloredScene = await f.memberScene();
+  assert.equal(uncoloredScene.revision, uncolored.revision);
+  assert.equal(Object.hasOwn(uncoloredScene.object, 'stroke'), false);
+  assert.equal(uncoloredScene.object.text, label.patch.text);
+  assert.equal(uncoloredScene.object.lineRoute, 'curve');
+  const refreshed = await attest();
+  assert.ok(refreshed.revision > redone.revision);
+  assert.deepEqual(refreshed.contribution.connectorStyles.history, { undo: 'text', redo: 'stroke' });
+  const geometryRevision = await f.member.write({ kind: 'update', objectId: f.to.objectId, patch: { x: 180, y: 75 } });
+  const delta = await f.live.next(message => message.type === 'projection-delta' && message.revision === geometryRevision);
+  assert.equal(delta.fromRevision, refreshed.revision);
+  assert.deepEqual(delta.connectorStylesHistory, { undo: 'text', redo: 'stroke' });
+  assert.deepEqual(delta.objects.map(object => [object.id, object.x, object.y]), [[f.to.objectId, 180, 75]]);
+  f.live.send({ type: 'projection-applied', ack: delta.ack });
+
+  const db = new DatabaseSync(f.dbPath, { readOnly: true });
+  try {
+    assert.ok(db.prepare('SELECT 1 FROM board_visitor_note_history_v10 WHERE board_id = ? AND original_revision = ?')
+      .get(f.board.id, labeled.revision));
+    assert.equal(db.prepare('SELECT 1 FROM board_visitor_note_history_v9 WHERE board_id = ? AND original_revision = ?')
+      .get(f.board.id, labeled.revision), undefined);
+  } finally { db.close(); }
+  await f.restart();
+  const replayed = await f.send(relabeled);
+  assert.equal(replayed.status, 200, replayed.data?.code);
+  assert.deepEqual(replayed.data, { ...redone, duplicate: true });
+  assert.equal((await f.memberScene()).revision, geometryRevision);
+});
+
+test('guest connector styles reject stale fields, anchors and connector identity without rewriting receipts', { timeout: 20_000 }, async t => {
+  const f = await guestConnectorStyleFixture(t);
+  const width = f.edit('strokeWidth', null, 4.5);
+  const widthReceipt = await f.commit(width);
+  async function reject(command, status, caps, scope) {
+    const response = await f.send(command, caps, scope);
+    assert.ok([status].flat().includes(response.status), `Expected refusal, got HTTP ${response.status} (${response.data?.code})`);
+    assert.equal(response.data.operationId, undefined);
+  }
+  const before = await f.memberScene();
+  await reject(f.edit('strokeWidth', null, 9), 409);
+  await reject(f.edit('lineRoute', null, 'invalid'), 400);
+  await reject(f.edit('strokeWidth', 4.5, 33), 400);
+  await reject(f.edit('stroke', null, 'transparent'), 400);
+  await reject(f.edit('linePattern', null, 'dotted'), 400, { 'X-MonApp-Visitor-Connector-Styles': '1' });
+  await reject(f.edit('linePattern', null, 'dotted'), 401, undefined, null);
+  await reject(f.edit('linePattern', null, 'dotted'), 401, undefined, 'f'.repeat(64));
+  await reject(f.edit('linePattern', null, 'dotted'), 403, { ...connectorStylesCapabilities, Origin: 'https://other.example.test' });
+  assert.deepEqual(await f.memberScene(), before);
+
+  await f.member.write({ kind: 'update', objectId: f.connector.id, patch: { strokeWidth: 6 } });
+  await f.member.write({ kind: 'update', objectId: f.connector.id, patch: { strokeWidth: 4.5 } });
+  const afterAba = await f.memberScene();
+  assert.equal(afterAba.revision, widthReceipt.revision + 2);
+  await reject(f.history('undo', width), 409);
+  assert.deepEqual(await f.memberScene(), afterAba);
+
+  await f.member.write({ kind: 'update', objectId: f.connector.id, patch: { lineEndArrow: 'arrow' } });
+  const arrow = f.edit('lineEndArrow', 'arrow', 'none');
+  await f.commit(arrow);
+  await f.commit(f.history('undo', arrow));
+  await f.member.write({ kind: 'update', objectId: f.connector.id, patch: { lineEndArrow: 'none' } });
+  await f.member.write({ kind: 'update', objectId: f.connector.id, patch: { lineEndArrow: 'arrow' } });
+  const afterRedoAba = await f.memberScene();
+  await reject(f.history('redo', arrow), 409);
+  assert.deepEqual(await f.memberScene(), afterRedoAba);
+
+  const start = await f.memberCall('/private-workshop', { method: 'POST', body: { action: 'start', anonymous: true, allowOthersToClose: false } });
+  assert.equal(start.status, 200, start.data?.code);
+  await reject(width, 409);
+  await reject(f.edit('linePattern', null, 'dashed'), 409);
+  const close = await f.memberCall('/private-workshop', { method: 'POST', body: { action: 'close', roundId: start.data.round.id } });
+  assert.equal(close.status, 200, close.data?.code);
+  await f.member.write({ kind: 'update', objectId: f.to.objectId, patch: { locked: true } });
+  const locked = await f.memberScene();
+  await reject(width, [403, 404, 409]);
+  assert.deepEqual(await f.memberScene(), locked);
+  await f.member.write({ kind: 'delete', objectId: f.to.objectId });
+  const newAnchor = await f.member.write({ kind: 'create', object: f.to });
+  const afterAnchor = await f.memberScene();
+  await reject(width, [403, 404, 409]);
+  await reject(f.edit('lineRoute', null, 'elbow'), [403, 404, 409]);
+  assert.deepEqual(await f.memberScene(), afterAnchor);
+
+  const currentAnchor = { to: { ...f.to, createdRevision: newAnchor } };
+  const fresh = f.edit('lineRoute', null, 'elbow', currentAnchor);
+  await f.commit(fresh);
+  const latest = (await f.memberScene()).object;
+  await f.member.write({ kind: 'delete', objectId: f.connector.id });
+  await f.member.write({ kind: 'create', object: latest });
+  const afterConnector = await f.memberScene();
+  await reject(fresh, [403, 404, 409]);
+  await reject(f.edit('linePattern', null, 'dashed', currentAnchor), [403, 404, 409]);
+
+  const revoke = await f.memberCall('/visitor-link/' + f.guest.link.id, { method: 'DELETE' });
+  assert.equal(revoke.status, 200);
+  await reject(fresh, 401);
+  const reader = await f.issue('read');
+  const readerScene = await f.get(reader, connectorStylesCapabilities);
+  assert.equal(readerScene.contribution, undefined);
+  assert.equal(readerScene.objects.find(object => object.id === f.connector.id).lineRoute, 'elbow');
+  assert.equal((await f.post(reader, f.live.ready.scope, fresh, connectorStylesCapabilities)).status, 403);
+  assert.deepEqual(await f.memberScene(), afterConnector);
+});
+
 test('a guest connector supports anchors at opposite coordinate limits with a bounded fallback', async t => {
   const f = await guestConnectorFixture(t);
   const member = await f.member();
