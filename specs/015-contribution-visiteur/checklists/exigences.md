@@ -6,3 +6,6 @@
 - [x] C04 · L’expiration, le retrait, la révision et la conservation des écritures confirmées sont définis. US3 et A03.
 - [x] C05 · La décision de politique d’organisation, de classification et de SSO est explicite. US3 et A05.
 - [x] C06 · Le retour de version, la persistance et la preuve de capacité ont chacun une recette. A01 et A06.
+- [x] C07 · Le texte libre définit le geste, les changements confirmés et le comportement de création de post-it à préserver. US2 et A10.
+- [x] C08 · Les exigences précisent l’étendue des commandes, les permissions des anciens onglets et le comportement après perte de capacité. A03–A05 et A10.
+- [x] C09 · Le retour de version couvre une création annulée, le rétablissement et la conservation des zones déjà confirmées. A01 et A10.

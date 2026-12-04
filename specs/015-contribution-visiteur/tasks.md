@@ -21,6 +21,9 @@
     - [ ] T008c.3 Raccorder le style de sélection, les objets éligibles et les droits distincts des commentaires et de l’atelier.
       - [x] T008c.3a Mettre en forme une sélection de texte d’un post-it autorisé. Vérifier la conservation des liens masqués, les conflits de texte et de style, la confirmation après réessai, l’annulation par visite et le retour de version. A09. [Recette](../../.local/RECU-f6a99ee.json)
       - [ ] T008c.3b Donner accès aux gestes de création, de déplacement et de format du texte libre dans une capacité dédiée. Préserver les droits des anciens onglets et l’historique pendant un retour de version.
+        - [ ] T008c.3b.1 Ajouter au serveur la sélection de capacité, les commandes bornées de texte libre et la pile compatible. Cibler `server/visitor-note-operations.mjs`, `server/visitor-note-history.mjs`, `server/store.mjs` et la lecture HTTP visiteur. Vérifier A03–A05 et A10 dans `tests/product/visitor-live.test.mjs`.
+        - [ ] T008c.3b.2 Réutiliser le placement de l’outil **Texte** et le composeur dans `src/VisitorBoard.tsx`, `src/use-visitor-notes.ts` et `src/Canvas.tsx`. Vérifier les droits de la vue et la perte de capacité pendant une file de saisie.
+        - [ ] T008c.3b.3 Passer le parcours HTTPS des trois moteurs dans `tests/browser/visitor-contribution.spec.mjs` et le retour sur le volume synthétique avec une création annulée. Conserver les preuves d’image et de restauration A01 et A10.
 
 ## I3 et I4 · Organisation et qualification
 
