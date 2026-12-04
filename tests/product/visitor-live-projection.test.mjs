@@ -25,6 +25,7 @@ async function fixture(t) {
   let text = 'Un post-it';
   let expiresAt = Date.now() + 60_000;
   let budget = 100;
+  let revokeAtProjection;
   const makeBasis = actor => ({ boardId, scope: actor.scope, revision, version: revision.toString(16).padStart(64, '0'),
     metadataVersion, budget, writable: true });
   const objects = () => [{ id: 'public-note', type: 'sticky', text, x: revision, y: 0, w: 200, h: 160 }];
@@ -47,6 +48,10 @@ async function fixture(t) {
       return { snapshot, basis };
     },
     projectionDelta(sessionHash, pin, caps, basis) {
+      if (revokeAtProjection === sessionHash && revision > basis.revision) {
+        revokeAtProjection = undefined;
+        sessions.delete(sessionHash);
+      }
       const actor = authorized(sessionHash, pin);
       if (!actor) return { kind: 'ended' };
       deltaReads.push({ scope: actor.scope, from: basis.revision, to: revision, caps });
@@ -121,6 +126,7 @@ async function fixture(t) {
     metadataChanged() { metadataVersion = token(); live.invalidate(); },
     setBudget(next) { budget = next; },
     revoke(actor) { sessions.delete(actor.sessionHash); live.invalidate(); },
+    revokeBeforeProjection(actor) { revokeAtProjection = actor.sessionHash; },
     expire() { expiresAt = Date.now() - 1; live.invalidate(); },
   };
 }
@@ -213,6 +219,17 @@ test('visitor projection refreshes unchanged revisions on metadata changes and r
   assert.equal(reader.frames.some(atRevision('projection-delta', revision)), false);
   f.expire();
   assert.deepEqual(await reader.next(isType('ended')), { type: 'ended' });
+  assert.equal((await f.base(reader)).status, 409);
+});
+
+test('visitor projection ends without sending a batch if authorization changes after the review', async t => {
+  const f = await fixture(t);
+  const reader = await f.connect();
+  reader.send(baseAck((await f.attest(reader)).projectionBasis));
+  f.revokeBeforeProjection(reader.actor);
+  f.advance();
+  assert.deepEqual(await reader.next(isType('ended')), { type: 'ended' });
+  assert.equal(reader.frames.some(isType('projection-delta')), false);
   assert.equal((await f.base(reader)).status, 409);
 });
 
