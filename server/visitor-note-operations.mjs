@@ -48,12 +48,16 @@ export function visitorNoteTextStyleField(patch) {
   return keys.length === 1 && isVisitorNoteTextStyleField(keys[0]) ? keys[0] : null;
 }
 
-export function visitorNoteOperation(input) {
+export function visitorNoteOperation(input, supportsFreeText = false) {
   const operation = requireRecord(input);
-  if ((operation.kind === 'undo' || operation.kind === 'redo') && exactFields(operation, ['id', 'kind', 'targetOperationId'])) {
-    return { id: operationId(operation.id), kind: operation.kind, targetOperationId: operationId(operation.targetOperationId) };
+  const isText = Object.hasOwn(operation, 'objectType');
+  if (isText && (!supportsFreeText || operation.objectType !== 'text')) throw invalid('Type de contribution invalide.');
+  const type = isText ? { objectType: 'text' } : {};
+  const matches = fields => exactFields(operation, isText ? [...fields, 'objectType'] : fields);
+  if ((operation.kind === 'undo' || operation.kind === 'redo') && matches(['id', 'kind', 'targetOperationId'])) {
+    return { id: operationId(operation.id), kind: operation.kind, targetOperationId: operationId(operation.targetOperationId), ...type };
   }
-  if (operation.kind === 'rich-text' && exactFields(operation, richFields)) {
+  if (operation.kind === 'rich-text' && matches(richFields)) {
     const { expectedCreatedRevision, observedRevision } = operation;
     if (!Number.isSafeInteger(expectedCreatedRevision) || !Number.isSafeInteger(observedRevision) || observedRevision < 0) {
       throw invalid('La révision observée de la note est invalide.');
@@ -62,12 +66,13 @@ export function visitorNoteOperation(input) {
     const text = richTextValue(operation.text);
     const textFormat = normalizeEditableLabelFormat(operation.textFormat, text, { lists: true, links: false });
     return { id: operationId(operation.id), kind: 'rich-text', objectId: identifier(operation.objectId),
-      expectedCreatedRevision, observedRevision, expectedText, text, textFormat };
+      expectedCreatedRevision, observedRevision, expectedText, text, textFormat, ...type };
   }
   if (operation.kind === 'create' && exactFields(operation, ['id', 'kind', 'object'])) {
     const object = requireRecord(operation.object);
     const hasColor = Object.hasOwn(object, 'color');
-    if (object.type !== 'sticky' || !exactFields(object, hasColor ? [...createFields, 'color'] : createFields)) {
+    const allowed = object.type === 'sticky' || (object.type === 'text' && supportsFreeText && !hasColor);
+    if (!allowed || !exactFields(object, hasColor ? [...createFields, 'color'] : createFields)) {
       throw invalid('Création de note invalide.');
     }
     const id = operationId(operation.id);
@@ -76,7 +81,7 @@ export function visitorNoteOperation(input) {
     return { id, kind: 'create', object: { id: objectId, type, x, y, w, h, text, ...(hasColor && { color }) } };
   }
 
-  if (operation.kind !== 'update' || !exactFields(operation, updateFields)) throw invalid('Opération de note invalide.');
+  if (operation.kind !== 'update' || !matches(updateFields)) throw invalid('Opération de note invalide.');
   const { expectedCreatedRevision } = operation;
   if (!Number.isSafeInteger(expectedCreatedRevision)) {
     throw invalid('La révision de création de la note est invalide.');
@@ -87,12 +92,13 @@ export function visitorNoteOperation(input) {
   const patch = requireRecord(operation.patch);
   if (exactFields(expected, ['text']) && exactFields(patch, ['text'])) {
     const validated = operationInput({ id, kind: 'update', objectId, expectedText: noteText(expected.text), patch: { text: noteText(patch.text) } });
-    return { id, kind: 'update', objectId, expectedCreatedRevision, expected: { text: validated.expectedText }, patch: { text: validated.patch.text } };
+    return { id, kind: 'update', objectId, expectedCreatedRevision, expected: { text: validated.expectedText }, patch: { text: validated.patch.text }, ...type };
   }
   if (exactFields(expected, ['x', 'y']) && exactFields(patch, ['x', 'y'])) {
     return { id, kind: 'update', objectId, expectedCreatedRevision,
-      expected: { x: coordinate(expected.x), y: coordinate(expected.y) }, patch: { x: coordinate(patch.x), y: coordinate(patch.y) } };
+      expected: { x: coordinate(expected.x), y: coordinate(expected.y) }, patch: { x: coordinate(patch.x), y: coordinate(patch.y) }, ...type };
   }
+  if (isText) throw invalid('Seuls le texte ou la position de cette zone peuvent être modifiés.');
   if (exactFields(expected, noteResizeFields) && exactFields(patch, noteResizeFields)) {
     const normalize = value => operationInput({ id, kind: 'update', objectId, patch: visitorNoteBounds(value) }).patch;
     const previous = normalize(expected);

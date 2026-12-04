@@ -2,7 +2,7 @@ import { RequestError } from './validation.mjs';
 import { isVisitorNoteTextStyleField, visitorNoteBounds, visitorNoteTextStyleField } from './visitor-note-operations.mjs';
 
 const historyLimit = 100;
-const historyTables = ['board_visitor_note_history_v5', 'board_visitor_note_history_v4', 'board_visitor_note_history_v3',
+const historyTables = ['board_visitor_note_history_v6', 'board_visitor_note_history_v5', 'board_visitor_note_history_v4', 'board_visitor_note_history_v3',
   'board_visitor_note_history_v2', 'board_visitor_note_history'];
 const historyColumns = 'board_id, author_id, original_revision, object_id, generation, before, undo_revision, redo_revision, discarded';
 const unavailable = () => new RequestError(409, 'visitor_history_unavailable', 'Cette action ne correspond plus à votre historique.');
@@ -89,7 +89,7 @@ function prepareCompetingWrites(db) {
 
 function prepareHistoryTable(db, table, competingWrites) {
   const top = `SELECT h.original_revision, h.object_id, h.generation, h.before, h.undo_revision, h.redo_revision,
-      o.operation_id, o.payload FROM ${table} h
+      o.operation_id, o.payload, json_extract(o.payload, '$.visitorObjectType') AS object_type FROM ${table} h
     JOIN board_visitor_operations o ON o.board_id = h.board_id AND o.revision = h.original_revision AND o.author_id = h.author_id
     WHERE h.board_id = ? AND h.author_id = ? AND h.discarded = 0`;
   const nextUndo = db.prepare(top + ' AND h.undo_revision IS NULL ORDER BY h.original_revision DESC LIMIT 1');
@@ -127,9 +127,8 @@ function prepareHistoryTable(db, table, competingWrites) {
     },
     reset(boardId, authorId) { reset.run(boardId, authorId); },
     state(boardId, authorId) {
-      const undo = nextUndo.get(boardId, authorId)?.operation_id ?? null;
-      const redo = nextRedo.get(boardId, authorId)?.operation_id ?? null;
-      return { undo, redo };
+      const head = row => row ? { id: row.operation_id, text: row.object_type === 'text' } : null;
+      return { undo: head(nextUndo.get(boardId, authorId)), redo: head(nextRedo.get(boardId, authorId)) };
     },
     remember(boardId, authorId, request, result) {
       const { operation, revision, objectId, createdRevision } = result;
@@ -141,10 +140,10 @@ function prepareHistoryTable(db, table, competingWrites) {
       }
       trim.run({ boardId, authorId, offset: historyLimit - 1 });
     },
-    prepare(boardId, authorId, kind, targetOperationId) {
+    prepare(boardId, authorId, kind, targetOperationId, objectType) {
       const next = kind === 'undo' ? nextUndo : kind === 'redo' ? nextRedo : null;
       const step = next?.get(boardId, authorId);
-      if (!step || step.operation_id !== targetOperationId) throw unavailable();
+      if (!step || step.operation_id !== targetOperationId || (step.object_type ?? 'sticky') !== objectType) throw unavailable();
       const operation = JSON.parse(step.payload);
       const { object_id: objectId, original_revision: originalRevision, generation, undo_revision: undoRevision, redo_revision: redoRevision } = step;
       const params = { boardId, revision: originalRevision, objectId, field: affectedField(operation) };
@@ -172,48 +171,55 @@ function prepareHistoryTable(db, table, competingWrites) {
 export function createVisitorNoteHistory(db) {
   const competingWrites = prepareCompetingWrites(db);
   const histories = historyTables.map(table => prepareHistoryTable(db, table, competingWrites));
-  const [current, ...oldHistories] = histories;
-  const [currentTable, ...oldTables] = historyTables;
+  const [textHistory, stickyHistory] = histories;
   const latest = db.prepare(`SELECT revision FROM board_visitor_operations
     WHERE board_id = ? AND author_id = ? ORDER BY revision DESC LIMIT 1`);
   const previous = db.prepare(`SELECT revision FROM board_visitor_operations
     WHERE board_id = ? AND author_id = ? AND revision < ? ORDER BY revision DESC LIMIT 1`);
-  const importHistory = new Map(oldHistories.map((history, index) => [history, db.prepare(`INSERT INTO ${currentTable} (${historyColumns})
-    SELECT ${historyColumns} FROM ${oldTables[index]} WHERE board_id = ? AND author_id = ?`)]));
+  const imports = new Map([textHistory, stickyHistory].map((target, targetIndex) => [target,
+    new Map(histories.slice(targetIndex + 1).map((source, offset) => [source,
+      db.prepare(`INSERT INTO ${historyTables[targetIndex]} (${historyColumns})
+        SELECT ${historyColumns} FROM ${historyTables[targetIndex + offset + 1]} WHERE board_id = ? AND author_id = ?`)]))]));
 
   function activeHistory(boardId, authorId) {
     const revision = latest.get(boardId, authorId)?.revision;
     return histories.find(history => history.isCurrent(boardId, authorId, revision));
   }
 
-  function prepareWrite(boardId, authorId, revision) {
+  function prepareWrite(boardId, authorId, revision, objectType) {
     const priorRevision = previous.get(boardId, authorId, revision)?.revision;
-    if (current.isCurrent(boardId, authorId, priorRevision)) return;
-    // Releases share the receipt journal. Import only the stack that describes the preceding receipt.
-    current.reset(boardId, authorId);
-    const source = oldHistories.find(history => history.isCurrent(boardId, authorId, priorRevision));
-    importHistory.get(source)?.run(boardId, authorId);
+    const source = priorRevision === undefined ? undefined : histories.find(history => history.isCurrent(boardId, authorId, priorRevision));
+    // Keep sticky-only stacks readable by the previous release. A mixed stack never flows back into v5.
+    const target = objectType === 'text' || source === textHistory ? textHistory : stickyHistory;
+    if (source !== target) {
+      target.reset(boardId, authorId);
+      imports.get(target).get(source)?.run(boardId, authorId);
+    }
+    return target;
   }
 
   return {
     textChangedSince(boardId, objectId, revision) {
       return Boolean(competingWrites({ boardId, objectId, revision, field: 'text' }, null));
     },
-    state(boardId, authorId) {
-      return (authorId && activeHistory(boardId, authorId)?.state(boardId, authorId)) || { undo: null, redo: null };
+    state(boardId, authorId, supportsFreeText) {
+      const { undo, redo } = (authorId && activeHistory(boardId, authorId)?.state(boardId, authorId)) || {};
+      const visible = head => head && (supportsFreeText || !head.text) ? head.id : null;
+      return { heads: { undo: visible(undo), redo: visible(redo) },
+        ...(supportsFreeText && { text: { undo: undo?.text === true, redo: redo?.text === true } }) };
     },
-    remember(boardId, authorId, request, result) {
-      prepareWrite(boardId, authorId, result.revision);
-      current.remember(boardId, authorId, request, result);
+    remember(boardId, authorId, request, result, objectType) {
+      const history = prepareWrite(boardId, authorId, result.revision, objectType);
+      history.remember(boardId, authorId, request, result);
     },
-    prepare(boardId, authorId, kind, targetOperationId) {
+    prepare(boardId, authorId, kind, targetOperationId, objectType) {
       const history = activeHistory(boardId, authorId);
       if (!history) throw conflict();
-      return history.prepare(boardId, authorId, kind, targetOperationId);
+      return history.prepare(boardId, authorId, kind, targetOperationId, objectType);
     },
-    record(boardId, authorId, kind, step, result) {
-      prepareWrite(boardId, authorId, result.revision);
-      current.record(boardId, authorId, kind, step, result);
+    record(boardId, authorId, kind, step, result, objectType) {
+      const history = prepareWrite(boardId, authorId, result.revision, objectType);
+      history.record(boardId, authorId, kind, step, result);
     },
   };
 }

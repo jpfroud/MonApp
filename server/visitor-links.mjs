@@ -115,6 +115,11 @@ export function visitorScopePin(request) {
   return pins?.length === 1 && versionPattern.test(pins[0]) ? pins[0] : null;
 }
 
+export function visitorFreeTextCapability(request) {
+  const values = request.headersDistinct['x-monapp-visitor-free-text'];
+  return values?.length === 1 && values[0] === '1';
+}
+
 const contributionScope = sessionHash => hash('contribution-continuity', sessionHash);
 
 export function visitorSessionHash(request) {
@@ -226,7 +231,9 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     SELECT id FROM board_visitor_links WHERE expires_at <= ? ORDER BY expires_at, id LIMIT 50)`);
   const readAuthor = db.prepare('SELECT author_id FROM board_visitor_contribution_authors WHERE session_hash = ?');
   const insertAuthor = db.prepare('INSERT INTO board_visitor_contribution_authors (session_hash, author_id) VALUES (?, ?)');
-  const readReceipt = db.prepare(`SELECT request_digest, object_id, created_revision, revision, json_extract(payload, '$.kind') AS kind FROM board_visitor_operations
+  const readReceipt = db.prepare(`SELECT request_digest, object_id, created_revision, revision,
+    json_extract(payload, '$.kind') AS kind, json_extract(payload, '$.visitorObjectType') AS object_type
+    FROM board_visitor_operations
     WHERE board_id = ? AND author_id = ? AND operation_id = ?`);
   const insertReceipt = db.prepare(`INSERT INTO board_visitor_operations
     (board_id, revision, author_id, operation_id, request_digest, object_id, created_revision, payload, created_at)
@@ -361,16 +368,18 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         return { ...admission, token: `${prefix}${session}`, maxAgeSeconds };
       });
     },
-    snapshot(sessionHash, cachedVersion, linkPin = null) {
+    snapshot(sessionHash, cachedVersion, linkPin = null, supportsFreeText = false) {
       return transaction(() => {
         const session = authorizedSession(sessionHash, linkPin, now());
         const { id, name, revision, link_id: linkId, expires_at: expiry } = session;
         const background = readBackground(id);
         const startView = readStartView(id);
-        const contribution = session.contribution ? { writable: !privateRound(id), noteColor: true, noteResize: true, noteTextStyle: true, noteRichText: true,
-          history: noteHistory.state(id, readAuthor.get(sessionHash)?.author_id ?? null) } : null;
+        const history = session.contribution ? noteHistory.state(id, readAuthor.get(sessionHash)?.author_id ?? null, supportsFreeText) : null;
+        const contribution = history ? { writable: !privateRound(id), noteColor: true, noteResize: true, noteTextStyle: true, noteRichText: true,
+          history: history.heads } : null;
+        const freeText = history?.text ? { objects: [], history: history.text } : null;
         const version = hash('snapshot', JSON.stringify([snapshotProjectionVersion, linkId, id, name, revision, background, startView,
-          ...(contribution ? [contributionScope(sessionHash), contribution] : [])]));
+          ...(contribution ? [contributionScope(sessionHash), contribution] : []), ...(freeText ? [freeText.history] : [])]));
         const expiresAt = isoDate(expiry);
         const visit = { linkId, version, expiresAt, ...contributionRole(session) };
         if (version === cachedVersion) return { unchanged: true, ...visit };
@@ -383,17 +392,19 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         const objects = [];
         const notes = [];
         const textFormats = [];
+        if (freeText) countBytes(Buffer.byteLength(JSON.stringify({ freeText })));
         for (const row of iterateObjects(id, Boolean(session.contribution))) {
           const { payload, text_format: rawFormat } = row;
           countBytes(Buffer.byteLength(payload));
           const object = portableObject(payload);
           const storedFormat = rawFormat == null ? null : JSON.parse(rawFormat);
           objects.push(object);
-          if (session.contribution && object.type === 'sticky' && !object.groupId && !object.locked && !row.facilitator_locked && !row.linked) {
-            const note = { id: object.id, createdRevision: row.created_revision, textEditable: storedFormat === null,
+          const permissions = object.type === 'sticky' ? notes : object.type === 'text' ? freeText?.objects : null;
+          if (contribution && permissions && !object.groupId && !object.locked && !row.facilitator_locked && !row.linked) {
+            const access = { id: object.id, createdRevision: row.created_revision, textEditable: storedFormat === null,
               richTextWritable: !hasRichTextLinks(storedFormat) };
-            countBytes(Buffer.byteLength(JSON.stringify(note)) + 1);
-            notes.push(note);
+            countBytes(Buffer.byteLength(JSON.stringify(access)) + 1);
+            permissions.push(access);
           }
           const format = storedFormat === null ? null : projectTextFormat(object, storedFormat);
           if (format) {
@@ -404,7 +415,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         }
         return { ...visit, board: { id, name, background }, startView, revision, objects,
           ...(textFormats.length > 0 && { textFormats }),
-          ...(contribution && { contribution: { ...contribution, notes } }) };
+          ...(contribution && { contribution: { ...contribution, notes, ...(freeText && { freeText }) } }) };
       }, 'DEFERRED');
     },
     liveStates(connections) {
@@ -435,34 +446,36 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         }
         const savedAuthor = readAuthor.get(sessionHash);
         const author = savedAuthor?.author_id ?? randomUUID();
+        const objectType = request.kind === 'create' ? request.object.type : request.objectType ?? 'sticky';
         const digest = hash('note-operation', JSON.stringify(request));
         const previous = readReceipt.get(session.id, author, request.id);
         if (previous) {
-          if (previous.request_digest !== digest) {
+          if (previous.request_digest !== digest || (previous.object_type ?? 'sticky') !== objectType) {
             throw new RequestError(409, 'visitor_operation_conflict', 'Cet identifiant désigne déjà une autre opération.');
           }
-          requireReceiptTarget(session.id, previous.object_id, previous.created_revision, previous.kind);
+          requireReceiptTarget(session.id, previous.object_id, previous.created_revision, previous.kind, objectType);
           return { receipt: { operationId: request.id, objectId: previous.object_id, createdRevision: previous.created_revision,
             revision: previous.revision, duplicate: true } };
         }
         if (request.kind === 'rich-text') {
-          requireReceiptTarget(session.id, request.objectId, request.expectedCreatedRevision, 'update');
+          requireReceiptTarget(session.id, request.objectId, request.expectedCreatedRevision, 'update', objectType);
           if (request.observedRevision > session.revision || request.observedRevision < request.expectedCreatedRevision
             || noteHistory.textChangedSince(session.id, request.objectId, request.observedRevision)) {
             throw new RequestError(409, 'rich_text_changed', 'Le texte ou sa mise en forme a changé. Relisez la version actuelle.');
           }
         }
         const historyAction = request.kind === 'undo' || request.kind === 'redo' ? request.kind : null;
-        const step = historyAction ? noteHistory.prepare(session.id, author, historyAction, request.targetOperationId) : null;
+        const step = historyAction ? noteHistory.prepare(session.id, author, historyAction, request.targetOperationId, objectType) : null;
         if (historyAction && !step) return { historyConflict: true };
         const written = step ? mutateNoteHistory(session, request, step) : mutateNote(session, request);
         const { operation, objectId, createdRevision, revision, time, textFormat } = written;
         if (!savedAuthor) insertAuthor.run(sessionHash, author);
-        const payload = { ...operation, ...(historyAction && { visitorHistoryAction: historyAction }),
+        const payload = { ...operation, ...(objectType === 'text' && { visitorObjectType: objectType }),
+          ...(historyAction && { visitorHistoryAction: historyAction }),
           ...(textFormat !== undefined && { visitorRichText: true }) };
         insertReceipt.run(session.id, revision, author, request.id, digest, objectId, createdRevision, JSON.stringify(payload), time);
-        if (step) noteHistory.record(session.id, author, historyAction, step, written);
-        else noteHistory.remember(session.id, author, request, written);
+        if (step) noteHistory.record(session.id, author, historyAction, step, written, objectType);
+        else noteHistory.remember(session.id, author, request, written, objectType);
         return { receipt: { operationId: request.id, objectId, createdRevision, revision, duplicate: false },
           commit: { boardId: session.id, op: operation, revision, userId: author }, textFormat };
       });

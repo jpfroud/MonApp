@@ -265,6 +265,50 @@ test('visitor snapshot includes projected text formats in its byte limit', { tim
   assert.equal(result.data.code, 'visitor_board_too_large');
 });
 
+test('guest free-text permissions count toward the snapshot byte limit', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  const owner = await f.account('Membre de recette texte volumineux');
+  const created = await f.call('/api/boards', { cookie: owner.cookie, method: 'POST', body: { name: 'Budget des permissions du texte' } });
+  assert.equal(created.status, 201);
+  const { id } = created.data.board;
+  const objectCount = 350;
+  const limit = 16 * 1024 * 1024;
+  const sample = (index, text) => note('zone-' + index, { type: 'text', text });
+  const format = basis => ({ version: 1, label: { basis, defaults: { family: 'serif' } } });
+  const emptyBytes = Array.from({ length: objectCount }, (_, index) => {
+    const object = sample(index, '');
+    return Buffer.byteLength(JSON.stringify(object))
+      + Buffer.byteLength(JSON.stringify({ objectId: object.id, format: format('') })) + 1;
+  }).reduce((total, size) => total + size, 0);
+  const text = '界'.repeat(Math.floor((limit - 4_096 - emptyBytes) / (6 * objectCount)));
+  const database = new DatabaseSync(f.dbPath);
+  try {
+    database.exec('PRAGMA foreign_keys = ON; BEGIN IMMEDIATE;');
+    const insertObject = database.prepare('INSERT INTO board_objects (board_id, id, created_revision, payload) VALUES (?, ?, ?, ?)');
+    const insertFormat = database.prepare('INSERT INTO board_rich_text (board_id, object_id, created_revision, format) VALUES (?, ?, ?, ?)');
+    const encoded = JSON.stringify(format(text));
+    for (let index = 0; index < objectCount; index++) {
+      const object = sample(index, text);
+      const generation = index - objectCount;
+      insertObject.run(id, object.id, generation, JSON.stringify(object));
+      insertFormat.run(id, object.id, generation, encoded);
+    }
+    database.exec('COMMIT;');
+  } finally { database.close(); }
+  const issued = await f.call('/api/boards/' + id + '/visitor-link', { cookie: owner.cookie, method: 'POST', body: { role: 'contribute', durationHours: 1 } });
+  assert.equal(issued.status, 201);
+  const { token, link } = issued.data;
+  const admitted = await f.call('/api/visitors/redeem', { method: 'POST', body: { token } });
+  assert.equal(admitted.status, 200);
+  const ordinary = await f.call(snapshots, { cookie: admitted.cookie, extraHeaders: pin(link.id) });
+  assert.equal(ordinary.status, 200);
+  assert.equal(ordinary.data.objects.length, objectCount);
+  const optIn = await f.call(snapshots, { cookie: admitted.cookie,
+    extraHeaders: { ...pin(link.id), 'X-MonApp-Visitor-Free-Text': '1' } });
+  assert.equal(optIn.status, 413);
+  assert.equal(optIn.data.code, 'visitor_board_too_large');
+});
+
 test('visitor channel follows both ledgers with opaque scope, guarded note metadata and revocation', { timeout: 15_000 }, async t => {
   const f = await fixture(t);
   const owner = await f.account('Lou');
@@ -915,6 +959,157 @@ test('a guest rich draft keeps canonical links while formatting a selection and 
   const memberReload = await member.next(message => message.type === 'snapshot' && message.revision === removedText.data.revision);
   assert.equal(Object.hasOwn(memberReload.objects.find(item => item.id === plain.id), 'text'), false);
   assert.equal(Object.hasOwn((await read()).objects.find(item => item.id === plain.id), 'text'), false);
+});
+
+test('guest free-text capability gates typed writes, scoped receipts and both history heads', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  const owner = await f.account('Membre de recette texte');
+  const ownerAccess = { cookie: owner.cookie, extraHeaders: { 'X-MonApp-Account': owner.id } };
+  const sticky = note('free-text-sticky');
+  const linkedText = note('free-text-linked', { type: 'text', text: 'Alpha Bravo' });
+  const locked = note('free-text-locked', { type: 'text', locked: true });
+  const grouped = note('free-text-grouped', { type: 'text', groupId: 'mixed-group' });
+  const hidden = 'https://other.example.test/second';
+  const format = (basis, runs) => ({ version: 1, label: { basis, runs } });
+  const canonical = format(linkedText.text, [{ start: 0, end: 5, link: destination }, { start: 6, end: 11, link: hidden }]);
+  const imported = await f.call('/api/boards/import', { ...ownerAccess, method: 'POST',
+    body: { format: 'canevif-board', version: 2, name: 'Texte libre invité',
+      scene: { objects: [sticky, linkedText, locked, grouped], textFormats: [{ objectId: linkedText.id, format: canonical }] } } });
+  assert.equal(imported.status, 201);
+  const boardId = imported.data.board.id;
+  const path = '/api/boards/' + boardId;
+  const issued = await f.call(path + '/visitor-link', { ...ownerAccess, method: 'POST', body: { role: 'contribute', durationHours: 1 } });
+  assert.equal(issued.status, 201);
+  const { link, token } = issued.data;
+  const admitted = await f.call('/api/visitors/redeem', { method: 'POST', body: { token } });
+  assert.equal(admitted.status, 200);
+  const cookie = admitted.cookie;
+  async function connect() {
+    const live = f.visitor(cookie);
+    await live.opened;
+    live.socket.send(JSON.stringify({ type: 'join', linkId: link.id }));
+    return (await live.next(notice('ready'))).scope;
+  }
+  const scope = await connect();
+  const freeTextHeader = { 'X-MonApp-Visitor-Free-Text': '1' };
+  const read = async (enable = true, version, customHeaders) => {
+    const response = await f.call(snapshots + (version ? '?version=' + encodeURIComponent(version) : ''), {
+      cookie, extraHeaders: { ...pin(link.id), ...(enable && freeTextHeader), ...customHeaders },
+    });
+    assert.equal(response.status, 200);
+    for (const url of [destination, hidden]) assert.equal(JSON.stringify(response.data).includes(url), false);
+    return response.data;
+  };
+  const submit = (body, enable = true, options) => f.call('/api/visitors/notes', {
+    cookie, method: 'POST', extraHeaders: { ...pin(link.id, scope), ...(enable && freeTextHeader), ...options }, body,
+  });
+  const confirm = async body => {
+    const response = await submit(body);
+    assert.equal(response.status, 200, response.data?.code);
+    return response.data;
+  };
+  const initial = await read();
+  const legacy = await read(false, initial.version);
+  assert.notEqual(legacy.version, initial.version);
+  assert.equal((await read(true, initial.version)).unchanged, true);
+  assert.equal((await read(true, legacy.version)).unchanged, undefined);
+  assert.deepEqual(initial.contribution.notes, legacy.contribution.notes);
+  assert.equal(Object.hasOwn(legacy.contribution, 'freeText'), false);
+  assert.equal(Object.hasOwn((await read(false, undefined, { 'X-MonApp-Visitor-Free-Text': ['1', '1'] })).contribution, 'freeText'), false);
+  assert.deepEqual(initial.contribution.freeText.history, { undo: false, redo: false });
+  const [permission] = initial.contribution.freeText.objects;
+  assert.deepEqual(initial.contribution.freeText.objects.map(object => object.id), [linkedText.id]);
+  assert.equal(permission.richTextWritable, false);
+  assert.equal(permission.textEditable, false);
+
+  const firstSticky = { id: randomUUID(), kind: 'create', object: note(randomUUID()) };
+  await confirm(firstSticky);
+  const object = note(randomUUID(), { type: 'text', text: 'Texte libre' });
+  const create = { id: randomUUID(), kind: 'create', object };
+  assert.equal((await submit(create, false)).status, 400);
+  assert.equal((await submit(create, false, { 'X-MonApp-Visitor-Free-Text': ['1', '1'] })).status, 400);
+  assert.equal((await submit({ ...create, object: { ...object, color: '#ffeeee' } })).status, 400);
+  const creation = await confirm(create);
+  assert.deepEqual((await read()).contribution.history, { undo: create.id, redo: null });
+  assert.deepEqual((await read(false)).contribution.history, { undo: null, redo: null });
+  assert.deepEqual((await read()).contribution.freeText.history, { undo: true, redo: false });
+  assert.equal((await submit(create, false)).status, 400);
+  assert.deepEqual((await confirm(create)), { ...creation, duplicate: true });
+  assert.equal((await submit(create, true, { 'X-MonApp-Visit-Scope': 'f'.repeat(64) })).status, 401);
+
+  const move = { id: randomUUID(), kind: 'update', objectType: 'text', objectId: object.id, expectedCreatedRevision: creation.createdRevision,
+    expected: { x: 0, y: 0 }, patch: { x: 30, y: 50 } };
+  assert.equal((await submit(move, false)).status, 400);
+  const { objectType, ...untyped } = move;
+  assert.equal((await submit(untyped)).status, 404);
+  assert.equal((await submit({ ...move, objectId: firstSticky.object.id })).status, 404);
+  assert.equal((await submit({ ...move, expectedCreatedRevision: creation.createdRevision + 1 })).data.code, 'object_replaced');
+  assert.equal((await submit({ ...move, expected: { x: 0, y: 0, w: 188, h: 160 }, patch: { x: 0, y: 0, w: 300, h: 160 } })).status, 400);
+  const guards = new DatabaseSync(f.dbPath, { readOnly: true });
+  let lockedGeneration;
+  let groupedGeneration;
+  try {
+    const generation = guards.prepare('SELECT created_revision FROM board_objects WHERE board_id = ? AND id = ?');
+    lockedGeneration = generation.get(boardId, locked.id).created_revision;
+    groupedGeneration = generation.get(boardId, grouped.id).created_revision;
+  } finally { guards.close(); }
+  assert.equal((await submit({ ...move, objectId: locked.id, expectedCreatedRevision: lockedGeneration })).data.code, 'object_locked');
+  assert.equal((await submit({ ...move, objectId: grouped.id, expectedCreatedRevision: groupedGeneration })).data.code, 'visitor_note_grouped');
+  const moved = await confirm(move);
+  assert.equal(moved.revision, creation.revision + 1);
+  assert.equal((await submit({ ...move, patch: { x: 31, y: 50 } })).data.code, 'visitor_operation_conflict');
+  assert.equal((await submit({ ...move, id: randomUUID() })).data.code, 'visitor_note_changed');
+  const revisedText = 'Texte confirmé';
+  const text = { ...move, id: randomUUID(), expected: { text: object.text }, patch: { text: revisedText } };
+  const written = await confirm(text);
+
+  const styled = format(linkedText.text, [{ start: 0, end: 11, bold: true }]);
+  const rich = { id: randomUUID(), kind: 'rich-text', objectType, objectId: linkedText.id,
+    expectedCreatedRevision: permission.createdRevision, observedRevision: written.revision,
+    expectedText: linkedText.text, text: linkedText.text, textFormat: styled };
+  assert.equal((await submit(rich, false)).status, 400);
+  assert.equal((await submit({ ...rich, text: 'Remplacement', textFormat: null })).data.code, 'visitor_rich_text_read_only');
+  assert.equal((await submit({ ...rich, textFormat: canonical })).status, 400);
+  const confirmed = await confirm(rich);
+  assert.equal((await submit({ ...rich, id: randomUUID(), textFormat: null })).data.code, 'rich_text_changed');
+  assert.deepEqual((await read()).textFormats, [{ objectId: linkedText.id, format: styled }]);
+  const archive = await f.call(path + '/native-archive', { ...ownerAccess, extraHeaders: { ...ownerAccess.extraHeaders,
+    'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Links': '1' } });
+  assert.equal(archive.status, 200);
+  assert.deepEqual(archive.data.textFormats, [{ objectId: linkedText.id, format: format(linkedText.text, [
+    { start: 0, end: 5, bold: true, link: destination }, { start: 5, end: 6, bold: true }, { start: 6, end: 11, bold: true, link: hidden },
+  ]) }]);
+  const action = (kind, targetOperationId) => ({ id: randomUUID(), kind, targetOperationId, objectType });
+  const undoStyle = action('undo', rich.id);
+  assert.equal((await submit(undoStyle, false)).status, 400);
+  assert.equal((await submit({ id: randomUUID(), kind: 'undo', targetOperationId: rich.id }, false)).data.code, 'visitor_history_unavailable');
+  assert.equal((await submit({ id: randomUUID(), kind: 'undo', targetOperationId: firstSticky.id }, false)).data.code, 'visitor_history_unavailable');
+  assert.equal((await read()).revision, confirmed.revision);
+  await confirm(undoStyle);
+  await confirm(action('undo', text.id));
+  await confirm(action('undo', move.id));
+  const undoCreate = action('undo', create.id);
+  const tombstone = await confirm(undoCreate);
+  assert.equal((await read()).objects.some(item => item.id === object.id), false);
+  assert.deepEqual((await read()).contribution.freeText.history, { undo: false, redo: true });
+  assert.deepEqual((await read(false)).contribution.history, { undo: firstSticky.id, redo: null });
+
+  await f.restart();
+  assert.equal(await connect(), scope);
+  assert.deepEqual((await confirm(undoCreate)), { ...tombstone, duplicate: true });
+  const redo = action('redo', create.id);
+  assert.equal((await submit(redo, false)).status, 400);
+  assert.equal((await submit({ id: randomUUID(), kind: 'redo', targetOperationId: create.id })).data.code, 'visitor_history_unavailable');
+  const recreated = await confirm(redo);
+  assert.equal(recreated.createdRevision, recreated.revision);
+  assert.ok(recreated.createdRevision > creation.createdRevision);
+  assert.deepEqual((await read()).objects.find(item => item.id === object.id), object);
+  assert.equal((await submit(move)).data.code, 'object_replaced');
+  await confirm(action('redo', move.id));
+  assert.deepEqual((await read()).objects.find(item => item.id === object.id), { ...object, ...move.patch });
+
+  assert.equal((await f.call(path + '/visitor-link/' + link.id, { ...ownerAccess, method: 'DELETE' })).status, 200);
+  assert.equal((await submit(redo)).status, 401);
 });
 
 test('a session leave ends only that live visitor and expiry ends the remaining live visitor', { timeout: 12_000 }, async t => {

@@ -1085,10 +1085,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return changes;
   }
 
-  function readVisitorNoteTarget(boardId, objectId, generation) {
+  function readVisitorNoteTarget(boardId, objectId, generation, objectType) {
     const current = statement.objectById.get(boardId, objectId);
     const object = current && !current.deleted ? JSON.parse(current.payload) : null;
-    if (object?.type !== 'sticky') throw new RequestError(404, 'visitor_note_unavailable', 'Cette note n’est pas disponible.');
+    if (object?.type !== objectType) throw new RequestError(404, 'visitor_note_unavailable', 'Cette note n’est pas disponible.');
     if (current.created_revision !== generation) throw objectReplaced();
     if (object.groupId) {
       throw new RequestError(409, 'visitor_note_grouped', 'La contribution par lien ne modifie que les notes hors groupe.');
@@ -1102,9 +1102,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (!row?.deleted || row.created_revision !== generation) throw objectReplaced();
   }
 
-  function requireVisitorReceiptTarget(boardId, objectId, generation, kind) {
+  function requireVisitorReceiptTarget(boardId, objectId, generation, kind, objectType) {
     if (kind === 'delete') return requireVisitorTombstone(boardId, objectId, generation);
-    const object = readVisitorNoteTarget(boardId, objectId, generation);
+    const object = readVisitorNoteTarget(boardId, objectId, generation, objectType);
     facilitatorLocks.requireMutable(boardId, objectId);
     if (object.locked) throw new RequestError(409, 'object_locked', 'Cette note est verrouillée.');
   }
@@ -1157,7 +1157,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       return commitVisitorScene(session, { id: request.id, kind: 'create', object: request.object }, session.revision + 1);
     }
     const { id, objectId, expectedCreatedRevision, expected, patch } = request;
-    const object = readVisitorNoteTarget(boardId, objectId, expectedCreatedRevision);
+    const object = readVisitorNoteTarget(boardId, objectId, expectedCreatedRevision, request.objectType ?? 'sticky');
     if (request.kind === 'rich-text') {
       const canonical = boardRichText.read(boardId, objectId, expectedCreatedRevision);
       const before = visitorRichTextState(object, canonical);
@@ -1190,7 +1190,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       requireVisitorTombstone(session.id, objectId, generation);
       return commitVisitorScene(session, { id, kind: 'create', object: source.object }, session.revision + 1);
     }
-    const current = readVisitorNoteTarget(session.id, objectId, generation);
+    const current = readVisitorNoteTarget(session.id, objectId, generation, request.objectType ?? 'sticky');
     if (source.kind === 'create') {
       if (signature(current) !== signature(source.object) || clusterObjectsReferenced(session.id, [objectId])) throw conflict();
       return commitVisitorScene(session, { id, kind: 'delete', objectId, expectedCreatedRevision: generation }, generation);
