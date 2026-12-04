@@ -502,3 +502,93 @@ test('a group drops into the larger available frame when an overlapping smaller 
   const after = await scene(page, board);
   for (const item of [witness, full, roomy, ...occupants]) expect(after.objects.get(item.id)).toEqual(before.objects.get(item.id));
 });
+
+test('a partially confirmed frame drop replays the whole lot once and adds a single undo', async ({ page }) => {
+  await registerByApi(page, 'Anne Rejeu du groupe');
+  const frame = object('frame', 'Cadre de tri', 320, 80, 360, 270);
+  const groupId = randomUUID();
+  const note = object('sticky', 'Post-it groupé', 72, 160, 90, 62, { groupId });
+  const rectangle = object('rect', 'Rectangle groupé', 183, 197, 100, 58, { shape: 'rectangle', groupId });
+  const board = await importBoard(page, [note, rectangle, frame]);
+  const members = [note, rectangle];
+  const before = await scene(page, board);
+  const sends = [];
+  const snapshots = [];
+  const replayAcks = [];
+  let sockets = 0;
+  let disconnect;
+  let partial;
+  let releaseLastAck;
+
+  await page.routeWebSocket(url => url.pathname === `/api/boards/${board}/live`, route => {
+    const server = route.connectToServer();
+    const connection = ++sockets;
+    route.onMessage(wire => {
+      const message = JSON.parse(String(wire));
+      if (message.type === 'op-batch-frame-drop') sends.push({ connection, message });
+      server.send(wire);
+    });
+    server.onMessage(wire => {
+      const message = JSON.parse(String(wire));
+      const firstBatch = sends[0]?.message;
+      if (message.type === 'snapshot') snapshots.push({ connection, scope: message.draftScope });
+      if (firstBatch && connection === 1 && message.type === 'ops'
+        && message.operations.some(({ op }) => op.id === firstBatch.operations[0].id)) {
+        const [first] = message.operations;
+        route.send(JSON.stringify({ ...message, operations: [first] }));
+        partial = message.operations.map(({ op, revision }) => ({ id: op.id, revision }));
+        disconnect = () => route.close({ code: 1012, reason: 'Reconnect test' });
+        return;
+      }
+      if (firstBatch && connection === 2 && message.type === 'ack'
+        && firstBatch.operations.some(({ id }) => id === message.opId)) {
+        replayAcks.push({ id: message.opId, revision: message.revision });
+        if (message.opId === firstBatch.operations.at(-1).id) {
+          releaseLastAck = () => route.send(wire);
+          return;
+        }
+      }
+      route.send(wire);
+    });
+  });
+
+  const canvas = await openBoard(page, board);
+  const undo = page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true });
+  const redo = page.getByRole('button', { name: 'Rétablir (Ctrl+Maj+Z)', exact: true });
+  await expect(undo).toBeDisabled();
+  const start = centre(note);
+  await drag(page, canvas, start, { x: start.x + 260, y: start.y });
+  await expect.poll(() => partial?.length).toBe(2);
+  const original = sends[0].message;
+  const ids = original.operations.map(({ id }) => id);
+  expect(partial).toEqual(ids.map((id, index) => ({ id, revision: before.revision + index + 1 })));
+  const attached = await expectTranslation(page, board, members, 260, 0);
+  expect(attached.map(item => item.frameParentId)).toEqual([frame.id, frame.id]);
+  expect((await scene(page, board)).revision).toBe(before.revision + 2);
+  await expect(undo).toBeDisabled();
+  await disconnect();
+
+  await expect.poll(() => sends.length).toBe(2);
+  expect(sends.map(({ connection }) => connection)).toEqual([1, 2]);
+  expect(sends[1].message).toEqual(original);
+  expect(snapshots.slice(0, 2)).toEqual([1, 2].map(connection => ({ connection, scope: original.draftScope })));
+  expect(typeof original.draftScope).toBe('string');
+  await expect.poll(() => replayAcks.length).toBe(2);
+  expect(replayAcks).toEqual(partial);
+  await expect(undo).toBeDisabled();
+  expect((await scene(page, board)).revision).toBe(before.revision + 2);
+
+  releaseLastAck();
+  await expect(undo).toBeEnabled();
+  await undo.click();
+  await expect.poll(async () => {
+    const { objects, revision } = await scene(page, board);
+    return { members: members.map(({ id }) => objects.get(id)), revision };
+  }).toEqual({ members: members.map(({ id }) => ({ ...before.objects.get(id), frameParentId: null })), revision: before.revision + 4 });
+  await expect(undo).toBeDisabled();
+  await expect(redo).toBeEnabled();
+  expect(sends).toHaveLength(3);
+  expect(sends[2].connection).toBe(2);
+  expect(sends[2].message.operations).toHaveLength(2);
+  expect(sends[2].message.operations.every(({ id }) => !ids.includes(id))).toBe(true);
+});
