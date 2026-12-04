@@ -1593,6 +1593,7 @@ test('a guest creates and formats free text while a legacy tab keeps sticky perm
     visitorSocket.destroy();
     await expect.poll(() => liveEvents.filter(event => event.type === 'ready').length).toBe(readyCount + 1);
     await expect.poll(() => heldReads.length).toBeGreaterThan(0);
+    await expect(button(actions, 'Post-it')).toBeEnabled();
     await expect(textTool).toBeDisabled();
     downgrade = true;
     releaseReads();
