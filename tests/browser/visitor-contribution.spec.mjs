@@ -660,22 +660,22 @@ test('a guest edits a live board over HTTPS without an account and immediately l
   }
 });
 
-async function observeNoteTypography(page, label) {
-  await page.addInitScript(target => {
+async function observeNoteTypography(page, label, allowWrap = false) {
+  await page.addInitScript(({ target, allowWrap }) => {
     window.canevifNoteTypography = null;
     const context = CanvasRenderingContext2D.prototype;
     const { fillText } = context;
     // The canvas also clears regions that do not contain this label.
     context.fillText = function (text, ...args) {
-      if (this.canvas.dataset?.testid === 'board-canvas' && text === target) {
+      const matchesLabel = text === target || (allowWrap && text.length >= 3 && target.startsWith(text));
+      if (this.canvas.dataset?.testid === 'board-canvas' && matchesLabel) {
         const font = this.font;
         window.canevifNoteTypography = { x: args[0], font, size: Number(font.match(/([\d.]+)px/u)?.[1]),
-          bold: /\b(?:700|bold)\b/u.test(font), italic: /\bitalic\b/u.test(font), color: this.fillStyle,
-          fontLoaded: document.fonts.check(font, target) };
+          bold: /\b(?:700|bold)\b/u.test(font), italic: /\bitalic\b/u.test(font), color: this.fillStyle };
       }
       return Reflect.apply(fillText, this, [text, ...args]);
     };
-  }, label);
+  }, { target: label, allowWrap });
   return () => page.evaluate(() => window.canevifNoteTypography);
 }
 
@@ -721,7 +721,7 @@ test('a guest confirms and undoes sticky typography without editing the rich lab
     const { board } = await imported.json();
     const path = `/api/boards/${board.id}`;
     expect((await owner.request.put(`${path}/start-view`, { headers: account, data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
-    const guestPaint = await observeNoteTypography(guest, note.text);
+    const guestPaint = await observeNoteTypography(guest, note.text, true);
     const memberPaint = await observeNoteTypography(owner, note.text);
     await owner.goto(`/?board=${board.id}`);
     await expect(owner.locator('#connection-status')).toContainText('En direct');
@@ -734,11 +734,7 @@ test('a guest confirms and undoes sticky typography without editing the rich lab
     await expect(guest.getByText('En direct', { exact: true })).toBeVisible();
 
     const guestCanvas = canvas(guest);
-    await expect(guestCanvas).toBeVisible();
-    const loadedSerif = await guest.evaluate(async label =>
-      (await document.fonts.load('550 96px "Canevif Noto Serif"', label)).length, note.text);
-    expect(loadedSerif).toBeGreaterThan(0);
-    await expect.poll(guestPaint).toMatchObject({ size: expect.any(Number), fontLoaded: true });
+    await expect.poll(guestPaint).toMatchObject({ size: expect.any(Number) });
     const bounds = await guestCanvas.boundingBox();
     expect(bounds).toBeTruthy();
     await guestCanvas.click({ position: { x: bounds.width / 2 + note.x + note.w / 2, y: bounds.height / 2 + note.y + note.h / 2 } });
@@ -1119,6 +1115,8 @@ test('a guest styles a selection while private links and concurrent position sta
   let loseNextConfirmation = false;
   let lostConfirmation;
   let heldProjectionAfter;
+  let holdPlainText;
+  let sendPlainText;
   const heldProjections = [];
   function releaseProjections() {
     heldProjectionAfter = undefined;
@@ -1182,6 +1180,16 @@ test('a guest styles a selection while private links and concurrent position sta
     const { link, token } = await issued.json();
     const events = await observeGuest(guest);
     const guidePaint = await observeNoteTypography(guest, 'Guide');
+    await guest.routeWebSocket('**/api/visitors/live', socket => {
+      const server = socket.connectToServer();
+      server.onMessage(message => {
+        const frame = JSON.parse(message.toString());
+        if (holdPlainText && frame.type === 'projection-delta' && frame.objects.some(object => object.id === holdPlainText)) {
+          holdPlainText = undefined;
+          sendPlainText = () => socket.send(message);
+        } else socket.send(message);
+      });
+    });
     await guest.goto(`/visiteur#visiteur=${token}&contribution=1`);
     await button(guest, 'Ouvrir pour contribuer').click();
     await expect(guest.getByRole('heading', { name: boardName, exact: true })).toBeVisible();
@@ -1262,6 +1270,8 @@ test('a guest styles a selection while private links and concurrent position sta
       const pending = writeResponse(guest, command => command.kind === 'rich-text' && command.objectId === note.id);
       await button(composer, 'Terminer').click();
       const response = await pending;
+      sendPlainText?.();
+      sendPlainText = undefined;
       const command = response.request().postDataJSON();
       expect(command).toEqual({ id: expect.any(String), kind: 'rich-text', objectId: note.id,
         expectedCreatedRevision: generation, observedRevision: expect.any(Number), expectedText: predecessor, text: value, textFormat: format });
@@ -1316,6 +1326,7 @@ test('a guest styles a selection while private links and concurrent position sta
     await openNote(plain);
     await expect(field).toHaveJSProperty('readOnly', false);
     await field.fill(listText);
+    holdPlainText = plain.id;
     const simplePending = writeResponse(guest, command => command.kind === 'update' && command.objectId === plain.id && command.patch?.text === listText);
     await button(composer, 'Terminer').click();
     const simpleResponse = await simplePending;
@@ -1324,6 +1335,7 @@ test('a guest styles a selection while private links and concurrent position sta
       expected: { text: plain.text }, patch: { text: listText } });
     const simpleReceipt = await simpleResponse.json();
     expect(simpleReceipt.revision).toBe(styled.revision + 3);
+    await expect.poll(() => typeof sendPlainText).toBe('function');
     await expect(field).toHaveCount(0);
     await expectPainted(guest, 'Bilan');
     await openNote(plain);

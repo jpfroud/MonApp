@@ -47,6 +47,7 @@ type PendingRichText = PendingOperation & {
   kind: 'rich-text';
   objectId: string;
   generation: CanvasNoteGeneration;
+  precedingText?: PendingNote;
   request: Omit<RichTextCommand, 'expectedCreatedRevision'>;
   command?: RichTextCommand;
   complete: (result: CanvasRichTextResult) => void;
@@ -241,7 +242,9 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     const observed = generation(id);
     const objectType = (objectPermission(id)?.objectType ?? localCreation(id)?.objectType) === 'text' ? 'text' : undefined;
     const writable = richTextPermission(id, opened.snapshot, opened.entries, canWriteObject('text'));
-    return (objectId, expectedText, _expectedFormat, text, textFormat) => {
+    const precedingText = opened.entries.slice().reverse().find((entry): entry is PendingNote => entry.kind === 'note'
+      && entry.objectId === id && entry.scope === scope && entry.operation.kind === 'update' && Object.hasOwn(entry.operation.patch, 'text'));
+    return (objectId, expectedText, expectedFormat, text, textFormat) => {
       const state = runtime.current;
       const current = generation(id);
       const confirmedCreation = typeof observed === 'object' ? resolvedCreations.current.get(observed) : undefined;
@@ -255,7 +258,10 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
           : 'Le post-it a changé. Vous pouvez copier votre brouillon avant de le fermer.');
         return Promise.resolve('conflict');
       }
+      const patch = precedingText?.operation.kind === 'update' ? precedingText.operation.patch : undefined;
+      const predecessor = !expectedFormat && patch?.text === expectedText ? precedingText : undefined;
       return new Promise(complete => enqueue({ kind: 'rich-text', scope, objectId: id, generation: observed, complete, objectType,
+        precedingText: predecessor,
         request: { kind: 'rich-text', id: crypto.randomUUID(), objectId: id, observedRevision: revision, expectedText, text: next, textFormat, objectType } }));
     };
   }
@@ -478,7 +484,12 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
         void drain();
         return;
       }
-      const observedRevision = typeof observed === 'number' ? entry.request.observedRevision : Math.max(entry.request.observedRevision, incarnation);
+      let observedRevision = typeof observed === 'number' ? entry.request.observedRevision : Math.max(entry.request.observedRevision, incarnation);
+      const precedingReceipt = entry.precedingText?.receipt;
+      // The editor saw this plain-text change optimistically. An adjacent receipt proves which change it saw.
+      if (precedingReceipt?.createdRevision === incarnation && precedingReceipt.revision === observedRevision + 1) {
+        observedRevision = precedingReceipt.revision;
+      }
       entry.command = { ...entry.request, expectedCreatedRevision: incarnation, observedRevision };
     }
     if (!entry.command) return;
