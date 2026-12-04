@@ -1,0 +1,146 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { grantByApi, registerByApi } from './support.mjs';
+
+const startView = { x: 360, y: 240, zoom: 1 };
+const horizontal = page => page.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
+const object = (type, text, x, y, w, h, fields = {}) => ({ id: randomUUID(), type, text, x, y, w, h, ...fields });
+
+async function importBoard(page, objects) {
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Dépôt dans les cadres', objects } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  const view = await page.request.put(`/api/boards/${board.id}/start-view`, { data: startView });
+  expect(view.status()).toBe(200);
+  return board.id;
+}
+
+async function openBoard(page, board) {
+  let view;
+  const observeView = socket => {
+    if (new URL(socket.url()).pathname !== `/api/boards/${board}/live`) return;
+    socket.on('framesent', ({ payload }) => {
+      const message = JSON.parse(String(payload));
+      if (message.type === 'view') view = message.view;
+    });
+  };
+  page.on('websocket', observeView);
+  try {
+    await page.goto(`/?board=${board}`);
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    await expect.poll(() => view).toEqual(startView);
+  } finally { page.off('websocket', observeView); }
+  return page.getByTestId('board-canvas');
+}
+
+async function scene(page, board) {
+  const response = await page.request.get(`/api/boards/${board}`);
+  expect(response.status()).toBe(200);
+  const { objects, revision } = await response.json();
+  return { revision, objects: new Map(objects.map(entry => [entry.id, entry])) };
+}
+
+function centre(note) {
+  return { x: note.x + note.w / 2, y: note.y + note.h / 2 };
+}
+
+async function drag(page, canvas, from, to) {
+  const box = await canvas.boundingBox();
+  expect(box).toBeTruthy();
+  const screen = ({ x, y }) => ({ x: box.x + box.width / 2 + x - startView.x, y: box.y + box.height / 2 + y - startView.y });
+  const start = screen(from);
+  const end = screen(to);
+  expect(await canvas.evaluate((surface, point) => document.elementFromPoint(point.x, point.y) === surface, start)).toBe(true);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  try {
+    if (start.x !== end.x || start.y !== end.y) await page.mouse.move(end.x, end.y, { steps: 6 });
+  } finally { await page.mouse.up(); }
+}
+
+async function expectPosition(page, board, id, x, y) {
+  await expect.poll(async () => {
+    const item = (await scene(page, board)).objects.get(id);
+    return item && Math.max(Math.abs(item.x - x), Math.abs(item.y - y));
+  }, { message: 'Le geste doit enregistrer les coordonnées de l’objet' }).toBeLessThanOrEqual(1);
+  return (await scene(page, board)).objects.get(id);
+}
+
+test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+
+test('a sticky joins a frame on drop, travels with it, then detaches and can be restored by undo', async ({ page, browser, baseURL }) => {
+  const readerContext = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  try {
+    const reader = await readerContext.newPage();
+    const [, readerEmail] = await Promise.all([registerByApi(page, 'Anne Cadres'), registerByApi(reader, 'Camille Lecture')]);
+    const frame = object('frame', 'Cadre de tri', 300, 80, 360, 270);
+    const note = object('sticky', 'Post-it à ranger', 72, 160, 112, 80);
+    const overlay = object('sticky', 'Post-it superposé', 500, 101, 80, 54);
+    const board = await importBoard(page, [note, overlay, frame]);
+    await grantByApi(page, board, readerEmail, 'viewer');
+    await reader.goto(`/?board=${board}#object=${note.id}`);
+    await expect(reader.locator('#connection-status')).toContainText('En direct');
+    await expect(horizontal(reader)).toHaveValue(String(note.x));
+    await expect(horizontal(reader)).toBeDisabled();
+
+    let canvas = await openBoard(page, board);
+    const original = await scene(reader, board);
+    await drag(page, canvas, centre(overlay), centre(overlay));
+    expect(await scene(reader, board)).toEqual(original);
+    expect(original.objects.get(overlay.id).frameParentId ?? null).toBeNull();
+
+    const destination = { ...note, x: 397, y: 168 };
+    await drag(page, canvas, centre(note), centre(destination));
+    const attached = await expectPosition(reader, board, note.id, destination.x, destination.y);
+    expect(attached.frameParentId, 'Le dépôt entièrement dans le cadre doit enregistrer son identifiant parent').toBe(frame.id);
+    await expect(horizontal(reader)).toHaveValue(String(Math.round(attached.x * 10) / 10));
+
+    canvas = await openBoard(page, board);
+    expect((await scene(page, board)).objects.get(note.id)).toEqual(attached);
+    await reader.reload();
+    await expect(reader.locator('#connection-status')).toContainText('En direct');
+    expect((await scene(reader, board)).objects.get(note.id)).toEqual(attached);
+
+    const header = { x: frame.x + frame.w / 2, y: frame.y + 2 };
+    await drag(page, canvas, header, { x: header.x + 55, y: header.y + 38 });
+    const movedFrame = await expectPosition(reader, board, frame.id, frame.x + 55, frame.y + 38);
+    const carried = await expectPosition(reader, board, note.id, attached.x + movedFrame.x - frame.x, attached.y + movedFrame.y - frame.y);
+    expect(carried.frameParentId).toBe(frame.id);
+    expect((await scene(reader, board)).objects.get(overlay.id)).toEqual(original.objects.get(overlay.id));
+    await expect(horizontal(reader)).toHaveValue(String(Math.round(carried.x * 10) / 10));
+
+    await drag(page, canvas, centre(carried), centre(note));
+    const detached = await expectPosition(reader, board, note.id, note.x, note.y);
+    expect(detached.frameParentId ?? null).toBeNull();
+    await expect(horizontal(reader)).toHaveValue(String(Math.round(detached.x * 10) / 10));
+
+    await expect(page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true })).toBeEnabled();
+    await canvas.press('Control+z');
+    await expect.poll(async () => (await scene(reader, board)).objects.get(note.id)).toEqual(carried);
+    await expect(horizontal(reader)).toHaveValue(String(Math.round(carried.x * 10) / 10));
+  } finally { await readerContext.close(); }
+});
+
+test('a sticky stays free over a locked frame and joins the innermost fully containing frame', async ({ page }) => {
+  await registerByApi(page, 'Anne Cadres imbriqués');
+  const outer = object('frame', 'Cadre extérieur', 300, 80, 360, 270);
+  const inner = object('frame', 'Cadre intérieur', 415, 150, 155, 140, { frameParentId: outer.id });
+  const locked = object('frame', 'Cadre verrouillé', -150, 95, 190, 195, { locked: true });
+  const note = object('sticky', 'Post-it de passage', 72, 160, 90, 62);
+  const board = await importBoard(page, [note, inner, outer, locked]);
+  const canvas = await openBoard(page, board);
+  const before = await scene(page, board);
+  expect(before.objects.get(locked.id).locked).toBe(true);
+  expect(before.objects.get(inner.id).frameParentId).toBe(outer.id);
+
+  const overLocked = { ...note, x: -88, y: 170 };
+  await drag(page, canvas, centre(note), centre(overLocked));
+  const free = await expectPosition(page, board, note.id, overLocked.x, overLocked.y);
+  expect(free.frameParentId ?? null).toBeNull();
+  expect((await scene(page, board)).objects.get(locked.id)).toEqual(before.objects.get(locked.id));
+
+  const nested = { ...note, x: 445, y: 177 };
+  await drag(page, canvas, centre(free), centre(nested));
+  const attached = await expectPosition(page, board, note.id, nested.x, nested.y);
+  expect(attached.frameParentId).toBe(inner.id);
+});
