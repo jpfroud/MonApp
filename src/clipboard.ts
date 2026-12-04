@@ -1,3 +1,5 @@
+import { normalizeNativeRichTextFormats } from '../server/board-native-rich-text.mjs';
+import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { boardObjectInput, detachVideoAttachment, isPrototypeBranch, stripCardAssignee } from '../server/validation.mjs';
 import { normalizeMindMapArchive } from '../server/mind-map.mjs';
 import { validateFrameHierarchyArchive } from '../server/frame-hierarchy.mjs';
@@ -11,6 +13,8 @@ const prefix = 'MonApp/1\n';
 const windowsPrefix = 'MonApp/1\r\n';
 const lengthLimit = 8 * 1024 * 1024;
 const objectLimit = 200;
+
+export type ClipboardScene = { objects: BoardObject[]; textFormats: { objectId: string; format: BoardLabelTextFormat }[] };
 
 function objectCenter(object: BoardObject): Point {
   return { x: object.x + object.w / 2, y: object.y + object.h / 2 };
@@ -102,32 +106,82 @@ function orderClipboardParents(objects: BoardObject[]): BoardObject[] {
   return ordered;
 }
 
-export function writeSelection(data: DataTransfer, selection: BoardObject[]) {
-  withinObjectLimit(selection.length);
-  const objects = normalizeSelectionLinks(selection.map(object => detachVideoAttachment(boardObjectInput(stripCardAssignee(object)))));
-  const encoded = prefix + JSON.stringify(objects);
+function portableSelectionObjects(input: unknown[]) {
+  withinObjectLimit(input.length);
+  return normalizeSelectionLinks(input.map(object => detachVideoAttachment(boardObjectInput(stripCardAssignee(object)))));
+}
+
+function writeSelectionPayload(data: DataTransfer, payload: BoardObject[] | (ClipboardScene & { version: 2 })) {
+  const encoded = prefix + JSON.stringify(payload);
   if (encoded.length > lengthLimit) throw new Error('La sélection dépasse la taille disponible dans le presse-papiers.');
   // The text representation allows browser engines to pass the selection between tabs.
   data.setData('text/plain', encoded);
   data.setData(format, encoded);
 }
 
-export function readSelection(data: DataTransfer, text: string): BoardObject[] | undefined {
-  const encoded = data.getData(format) || text;
+export function writeSelection(data: DataTransfer, selection: BoardObject[]) {
+  writeSelectionPayload(data, portableSelectionObjects(selection));
+}
+
+export function writeClipboardScene(data: DataTransfer, scene: ClipboardScene) {
+  const objects = portableSelectionObjects(scene.objects);
+  const textFormats = normalizeNativeRichTextFormats(scene.textFormats, objects);
+  // The legacy reader recognizes the header and rejects an object payload before its plain-text fallback.
+  writeSelectionPayload(data, textFormats.length ? { version: 2, objects, textFormats } : objects);
+}
+
+function readSelectionPayload(encoded: string): unknown {
   const header = encoded.startsWith(windowsPrefix) ? windowsPrefix : prefix;
   if (!encoded.startsWith(header)) return undefined;
   if (encoded.length > lengthLimit) throw new Error('Le contenu du presse-papiers est trop volumineux.');
-  let input: unknown;
-  try { input = JSON.parse(encoded.slice(header.length)); }
+  try { return JSON.parse(encoded.slice(header.length)); }
   catch { throw new Error('Sélection Canevif illisible.'); }
-  if (!Array.isArray(input) || !input.length) throw new Error('Sélection Canevif vide ou invalide.');
-  withinObjectLimit(input.length);
-  return normalizeSelectionLinks(input.map(object => detachVideoAttachment(boardObjectInput(stripCardAssignee(object)))));
 }
 
-export function copyObjects(selection: BoardObject[], point?: Point, { restoreExternalFrameParents = false } = {}): BoardObject[] {
+function readPortableObjects(input: unknown) {
+  if (!Array.isArray(input) || !input.length) throw new Error('Sélection Canevif vide ou invalide.');
+  return portableSelectionObjects(input);
+}
+
+export function readSelection(data: DataTransfer, text: string): BoardObject[] | undefined {
+  const input = readSelectionPayload(data.getData(format) || text);
+  return input === undefined ? undefined : readPortableObjects(input);
+}
+
+export function readClipboardScene(data: DataTransfer, text: string): ClipboardScene | undefined {
+  const selection = data.getData(format);
+  const input = readSelectionPayload(selection || text);
+  if (input === undefined) {
+    if (selection) throw new Error('Sélection Canevif illisible.');
+    return undefined;
+  }
+  if (Array.isArray(input)) return { objects: readPortableObjects(input), textFormats: [] };
+  if (!input || typeof input !== 'object' || !('version' in input) || input.version !== 2
+    || !('objects' in input) || !('textFormats' in input) || Object.keys(input).length !== 3) {
+    throw new Error('Sélection Canevif enrichie invalide.');
+  }
+  const objects = readPortableObjects(input.objects);
+  const textFormats = normalizeNativeRichTextFormats(input.textFormats, objects);
+  if (!textFormats.length) throw new Error('La sélection enrichie ne contient aucune mise en forme.');
+  return { objects, textFormats };
+}
+
+type CopyOptions = { restoreExternalFrameParents?: boolean };
+
+export function copyObjects(selection: BoardObject[], point?: Point, options?: CopyOptions): BoardObject[] {
   withinObjectLimit(selection.length);
-  if (!selection.length) return [];
+  return copySelectionObjects(selection, point, options).objects;
+}
+
+export function copyClipboardScene(scene: ClipboardScene, point?: Point, options?: CopyOptions): ClipboardScene {
+  withinObjectLimit(scene.objects.length);
+  const textFormats = normalizeNativeRichTextFormats(scene.textFormats, scene.objects);
+  const { objects, ids } = copySelectionObjects(scene.objects, point, options);
+  return { objects, textFormats: textFormats.map(({ objectId, format }) => ({ objectId: ids.get(objectId)!, format })) };
+}
+
+function copySelectionObjects(selection: BoardObject[], point?: Point, { restoreExternalFrameParents = false }: CopyOptions = {}) {
+  if (!selection.length) return { objects: [], ids: new Map<string, string>() };
   const ranked = [...normalizeMindMapArchive(normalizeSelectionLinks(selection), { parentsFirst: true })]
     .sort((left, right) => Number(Boolean(left.cardDependency)) - Number(Boolean(right.cardDependency)));
   const ordered = orderClipboardParents(ranked);
@@ -167,5 +221,5 @@ export function copyObjects(selection: BoardObject[], point?: Point, { restoreEx
     });
   });
   validateCardDependencyArchive(copies);
-  return copies;
+  return { objects: copies, ids };
 }
