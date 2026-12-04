@@ -59,7 +59,7 @@ export function coordinate(value, limit = 1e8) {
   return value;
 }
 
-export function operationInput(input) {
+export function operationInput(input, allowStickyResize = false) {
   const { id: operationId, kind, object, objectId, patch, expectedText, expectedImageAlt, expectedTags, expectedCardDates,
     expectedCardDetails, expectedCreatedRevision, expectedFrameLayout, expectedPrototypeTargetId, expectedPrototypeBranch, expectedPrototypeRevision,
     expectedTableFields, prototypeBranchVersion } = requireRecord(input);
@@ -154,7 +154,8 @@ export function operationInput(input) {
         throw invalid('Une interaction utilise un lien direct ou une condition.');
       }
       if (assignsFrame && !comparesFrameLayout) throw invalid('Indiquez le cadre et la position actuels avant de modifier le rattachement.');
-      if (comparesFrameLayout && !assignsFrame && !Object.hasOwn(fields, 'x') && !Object.hasOwn(fields, 'y')) {
+      const frameLayout = comparesFrameLayout ? frameLayoutComparison(expectedFrameLayout, allowStickyResize) : undefined;
+      if (frameLayout && !frameLayout.stickyResize && !assignsFrame && !Object.hasOwn(fields, 'x') && !Object.hasOwn(fields, 'y')) {
         throw invalid('La position attendue doit accompagner un déplacement ou un rattachement.');
       }
       return { id, kind, objectId: identifier(objectId), patch: fields,
@@ -163,7 +164,7 @@ export function operationInput(input) {
         ...(currentTags ? { expectedTags: currentTags } : {}),
         ...(comparesCardDates ? { expectedCardDates: cardDateComparison(expectedCardDates) } : {}),
         ...(comparesCardDetails ? { expectedCardDetails: cardDetailComparison(fields, expectedCardDetails) } : {}),
-        ...(comparesFrameLayout ? { expectedFrameLayout: frameLayoutComparison(expectedFrameLayout) } : {}),
+        ...(frameLayout && { expectedFrameLayout: frameLayout }),
         ...(comparesPrototype ? { expectedPrototypeTargetId: expectedPrototypeTargetId === null ? null : identifier(expectedPrototypeTargetId) } : {}),
         ...(comparesPrototypeBranch ? { expectedPrototypeBranch: prototypeBranchInput(expectedPrototypeBranch), expectedPrototypeRevision } : {}),
         ...(declaresPrototypeBranchVersion ? { prototypeBranchVersion } : {}),
@@ -225,12 +226,22 @@ export function richTextOperationInput(input) {
   };
 }
 
-function frameLayoutComparison(input) {
+function frameLayoutComparison(input, allowStickyResize) {
   const guard = requireRecord(input);
-  if (Object.keys(guard).length !== 3 || !['x', 'y', 'parentId'].every(key => Object.hasOwn(guard, key))) {
+  const resizing = Object.hasOwn(guard, 'stickyResize');
+  if ((resizing && allowStickyResize !== true)
+    || Object.keys(guard).length !== (resizing ? 4 : 3) || !['x', 'y', 'parentId'].every(key => Object.hasOwn(guard, key))) {
     throw invalid('Position de cadre attendue invalide.');
   }
-  return { x: coordinate(guard.x), y: coordinate(guard.y), parentId: guard.parentId === null ? null : identifier(guard.parentId) };
+  const layout = { x: coordinate(guard.x), y: coordinate(guard.y), parentId: guard.parentId === null ? null : identifier(guard.parentId) };
+  if (!resizing) return layout;
+  const stickyResize = requireRecord(guard.stickyResize);
+  const { w, h, observedRevision } = stickyResize;
+  if (Object.keys(stickyResize).length !== 3 || !['w', 'h', 'observedRevision'].every(key => Object.hasOwn(stickyResize, key))
+    || !Number.isSafeInteger(observedRevision) || observedRevision < 0) {
+    throw invalid('Dimensions ou révision observée du post-it invalides.');
+  }
+  return { ...layout, stickyResize: { w: dimension(w), h: dimension(h), observedRevision } };
 }
 
 export function boardObjectInput(input) {
@@ -387,7 +398,8 @@ export function detachVideoAttachment(input) {
   return { ...input, attachmentId: null };
 }
 
-const arrangementFields = new Set(['x', 'y', 'w', 'h', 'layer', 'groupId']);
+const geometryFields = new Set(['x', 'y', 'w', 'h']);
+const arrangementFields = new Set([...geometryFields, 'layer', 'groupId']);
 const shapeFormattingFields = new Set(['fill', 'stroke', 'strokeWidth']);
 const formattingFields = new Set(['textColor', 'fontWeight', 'fontStyle', 'textAlign', 'fontSize', 'opacity', ...shapeFormattingFields]);
 export const atomicUpdateMessageLimit = 128 * 1024;
@@ -409,19 +421,36 @@ export function validateGroupedFormattingTarget(object, patch) {
   }
 }
 
+export function stickyResizeBatchRevision(operations) {
+  const resize = operations.find(operation => operation.expectedFrameLayout?.stickyResize !== undefined)?.expectedFrameLayout.stickyResize;
+  if (resize === undefined) return undefined;
+  const observedRevision = resize?.observedRevision;
+  if (operations.length < 2 || operations.length > 200 || !Number.isSafeInteger(observedRevision) || observedRevision < 0
+    || new Set(operations.map(operation => operation.objectId)).size !== operations.length
+    || operations.some(operation => {
+      if (operation.kind !== 'update' || operation.expectedFrameLayout?.stickyResize?.observedRevision !== observedRevision) return true;
+      const fields = Object.keys(operation.patch);
+      return !fields.length || fields.some(field => !geometryFields.has(field));
+    })) {
+    throw invalid('Redimensionnez ensemble au moins deux post-it distincts depuis la même révision.');
+  }
+  return observedRevision;
+}
+
 export function atomicUpdateOperations(input) {
   if (!Array.isArray(input) || input.length < 1 || input.length > 200) {
     throw invalid('Une action groupée accepte de 1 à 200 objets.');
   }
   const operations = input.map(item => {
     if (requireRecord(item).kind !== 'update') throw invalid('Seules les modifications d’objets sont autorisées dans une action groupée.');
-    const operation = operationInput(item);
+    const operation = operationInput(item, true);
     if (operation.expectedImageAlt !== undefined) throw invalid('Une modification de texte alternatif porte sur une seule image à la fois.');
     if (operation.expectedTags !== undefined) throw invalid('Une modification d’étiquettes porte sur une seule note à la fois.');
     if (operation.expectedCardDates !== undefined) throw invalid('Une modification de dates porte sur une seule carte à la fois.');
     if (operation.expectedCardDetails !== undefined) throw invalid('Une modification de description ou d’estimation porte sur une seule carte à la fois.');
     return operation;
   });
+  stickyResizeBatchRevision(operations);
   const comparesText = operations[0].expectedText !== undefined;
   const formatting = isFormattingPatch(operations[0].patch);
   const guardedFrameMove = operations.some(operation => operation.expectedFrameLayout !== undefined);

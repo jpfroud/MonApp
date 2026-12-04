@@ -1,0 +1,214 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { atomicUpdateOperations, operationInput } from '../../server/validation.mjs';
+import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
+
+const note = (id, fields = {}) => ({ id, type: 'sticky', text: id, x: 30, y: 40, w: 150, h: 90, ...fields });
+const frame = { id: 'cadre', type: 'frame', text: 'Cadre', x: 0, y: 0, w: 400, h: 300 };
+const first = note('premiere', { frameParentId: frame.id });
+const second = note('seconde', { x: 450, y: 200, w: 60, h: 80 });
+const textFormats = [{ objectId: first.id, format: { version: 1, label: { basis: first.text,
+  runs: [{ start: 0, end: 3, family: 'serif', underline: true }] } } }];
+const shape = { ...note('rectangle'), type: 'rect' };
+const rotated = note('tournee', { rotation: 20 });
+const grouped = note('groupee', { groupId: 'regroupement' });
+const invalid = { status: 400, code: 'invalid_request' };
+
+const update = (objectId, patch) => ({ id: randomUUID(), kind: 'update', objectId, patch });
+const resize = (object, patch, observedRevision) => ({ ...update(object.id, patch),
+  expectedFrameLayout: { x: object.x, y: object.y, parentId: object.frameParentId ?? null,
+    stickyResize: { w: object.w, h: object.h, observedRevision } } });
+const batch = operations => ({ type: 'op-batch', id: randomUUID(), operations });
+const byId = (snapshot, id) => snapshot.objects.find(object => object.id === id);
+
+test('sticky resize accepts only a distinct homogeneous batch with one observed revision', () => {
+  const firstOp = resize(first, { x: 20, w: 160 }, 0);
+  const secondOp = resize(second, { x: 440, w: 70 }, 0);
+  assert.deepEqual(atomicUpdateOperations([firstOp, secondOp]), [firstOp, secondOp]);
+  assert.throws(() => operationInput(firstOp), invalid);
+  assert.throws(() => atomicUpdateOperations([firstOp]), invalid);
+  assert.throws(() => atomicUpdateOperations([firstOp, resize(first, { h: 95 }, 0)]), invalid);
+  assert.throws(() => atomicUpdateOperations([firstOp, resize(second, { h: 95 }, 1)]), invalid);
+  assert.throws(() => atomicUpdateOperations([firstOp, update(second.id, { w: 70 })]), invalid);
+  assert.throws(() => atomicUpdateOperations([update(second.id, { w: 70 }), firstOp]), invalid);
+  assert.throws(() => atomicUpdateOperations([firstOp, resize(second, { w: 70, frameParentId: frame.id }, 0)]), invalid);
+  assert.throws(() => atomicUpdateOperations([firstOp, resize(second, { w: 70, layer: 1 }, 0)]), invalid);
+  assert.throws(() => atomicUpdateOperations([firstOp, resize(second, { w: 70 }, -1)]), invalid);
+  assert.throws(() => atomicUpdateOperations([firstOp, { ...secondOp,
+    expectedFrameLayout: { ...secondOp.expectedFrameLayout, stickyResize: { w: 60, h: 80, observedRevision: 0, unknown: true } } }]), invalid);
+  const maximum = Array.from({ length: 200 }, (_, index) => resize(note('post-it-' + index), { w: 160 }, 0));
+  assert.equal(atomicUpdateOperations(maximum).length, 200);
+  assert.throws(() => atomicUpdateOperations([...maximum, resize(note('post-it-200'), { w: 160 }, 0)]), invalid);
+  const legacy = { ...update(first.id, { x: 25 }), expectedFrameLayout: { x: first.x, y: first.y, parentId: frame.id } };
+  assert.deepEqual(operationInput(legacy), legacy);
+  assert.deepEqual(atomicUpdateOperations([legacy]), [legacy]);
+});
+
+async function fixture(t) {
+  const database = await temporaryDatabase();
+  let app = await startServer(database.path);
+  t.after(async () => {
+    try { await app?.close(); } finally { await database.close(); }
+  });
+  const [owner, editor, viewer] = await Promise.all(['Lou', 'Iris', 'Alix'].map(name => account(app.url, name)));
+  const call = (user, path, method = 'GET', body, headers) => request(app.url, path, { cookie: user.cookie, method, body, headers });
+  const result = await call(owner, '/api/boards/import', 'POST', {
+    format: 'canevif-board', version: 2, name: 'Taille de la sélection',
+    scene: { objects: [frame, first, second, shape, rotated, grouped], textFormats },
+  }, { 'X-MonApp-Account': owner.id });
+  assert.equal(result.status, 201);
+  const { id } = result.data.board;
+  const path = '/api/boards/' + id;
+  for (const [member, role] of [[editor, 'editor'], [viewer, 'viewer']]) {
+    assert.equal((await call(owner, path + '/share', 'POST', { email: member.email, role })).status, 200);
+  }
+  async function snapshot() {
+    const response = await call(viewer, path);
+    assert.equal(response.status, 200);
+    return response.data;
+  }
+  async function open(user) {
+    const socket = connectBoard(app.url, id, user.cookie);
+    await socket.open;
+    const initial = await socket.next(message => message.type === 'snapshot');
+    assert.equal(initial.stickyResizeBatches, true);
+    return { socket, draftScope: initial.draftScope };
+  }
+  async function archive() {
+    const response = await call(owner, path + '/native-archive', 'GET', undefined,
+      { 'X-MonApp-Account': owner.id, 'X-MonApp-Native-Archive-Version': '2' });
+    assert.equal(response.status, 200);
+    assert.equal(response.data.archiveVersion, 2);
+    return response.data;
+  }
+  async function restart() {
+    await app.close();
+    app = await startServer(database.path);
+  }
+  return { owner, editor, viewer, open, snapshot, archive, restart, database };
+}
+
+const sendBatch = (client, value) => client.socket.send({ ...value, draftScope: client.draftScope });
+const batchError = (client, value) => client.socket.next(message => message.type === 'batch-error' && message.id === value.id);
+async function delivered(client, value) {
+  const message = await client.socket.next(message => message.type === 'op' && message.op.id === value.operations[0].id
+    || message.type === 'batch-error' && message.id === value.id);
+  assert.equal(message.type, 'op', message.message);
+  return message;
+}
+
+async function memberOperation(client, op) {
+  client.socket.send({ type: 'op', draftScope: client.draftScope, op });
+  await client.socket.next(message => (message.type === 'op' || message.type === 'ops') && (message.op?.id === op.id
+    || message.operations?.some(({ op: operation }) => operation.id === op.id)));
+}
+
+test('a live sticky resize publishes one batch and replays its exact receipt after restart', { timeout: 16_000 }, async t => {
+  const f = await fixture(t);
+  const member = await f.open(f.editor);
+  const reader = await f.open(f.viewer);
+  const initial = await f.snapshot();
+  assert.deepEqual((await f.archive()).textFormats, textFormats);
+  const baseline = initial.revision;
+  const initialFirst = byId(initial, first.id);
+  const initialSecond = byId(initial, second.id);
+  const forward = batch([resize(initialFirst, { x: first.x - 12, w: first.w + 12 }, baseline),
+    resize(initialSecond, { x: second.x - 12, w: second.w + 12 }, baseline)]);
+  const frames = [];
+  reader.socket.socket.on('message', raw => frames.push(JSON.parse(raw.toString())));
+
+  const denied = batch(forward.operations);
+  sendBatch(reader, denied);
+  assert.equal((await batchError(reader, denied)).code, 'forbidden');
+  assert.deepEqual(await f.snapshot(), initial);
+  sendBatch(member, forward);
+  await delivered(member, forward);
+  await delivered(reader, forward);
+  const broadcasts = frames.filter(message => message.type === 'ops');
+  assert.equal(broadcasts.length, 1);
+  assert.deepEqual(broadcasts[0].operations.map(({ op, revision }) => [op.id, revision]),
+    forward.operations.map((op, index) => [op.id, baseline + index + 1]));
+  assert.ok(broadcasts[0].operations.every(({ op }) => !Object.hasOwn(op, 'expectedFrameLayout')));
+  const resized = await f.snapshot();
+  assert.deepEqual((await f.archive()).textFormats, textFormats);
+  assert.deepEqual(byId(resized, frame.id), frame);
+  assert.deepEqual(byId(resized, first.id), { ...initialFirst, x: first.x - 12, w: first.w + 12 });
+
+  await f.restart();
+  const reopened = await f.open(f.editor);
+  sendBatch(reopened, forward);
+  const acks = await Promise.all(forward.operations.map(op => reopened.socket.next(message => message.type === 'ack' && message.opId === op.id)));
+  assert.deepEqual(acks.map(({ revision }) => revision), [baseline + 1, baseline + 2]);
+  assert.deepEqual(await f.snapshot(), resized);
+  const changedGuard = { ...forward, operations: forward.operations.map((op, index) => index ? op : {
+    ...op, expectedFrameLayout: { ...op.expectedFrameLayout, stickyResize: { ...op.expectedFrameLayout.stickyResize, w: first.w - 1 } },
+  }) };
+  sendBatch(reopened, changedGuard);
+  assert.equal((await batchError(reopened, changedGuard)).code, 'operation_id_conflict');
+  assert.deepEqual(await f.snapshot(), resized);
+
+  const undo = batch([resize(byId(resized, first.id), { x: first.x, w: first.w }, baseline),
+    resize(byId(resized, second.id), { x: second.x, w: second.w }, baseline)]);
+  sendBatch(reopened, undo);
+  await delivered(reopened, undo);
+  const undone = await f.snapshot();
+  assert.deepEqual(undone.objects, initial.objects);
+  assert.deepEqual((await f.archive()).textFormats, textFormats);
+  const redo = batch(forward.operations.map(op => ({ ...op, id: randomUUID() })));
+  sendBatch(reopened, redo);
+  await delivered(reopened, redo);
+  assert.deepEqual((await f.snapshot()).objects, resized.objects);
+
+  const db = new DatabaseSync(f.database.path, { readOnly: true });
+  try {
+    const stored = JSON.parse(db.prepare('SELECT payload FROM board_operations WHERE operation_id = ?').get(forward.operations[0].id).payload);
+    assert.match(stored.expectedFrameLayoutHash, /^[a-f0-9]{64}$/u);
+    assert.equal(Object.hasOwn(stored, 'expectedFrameLayout'), false);
+  } finally { db.close(); }
+});
+
+test('a guard failure on the second target rolls back the entire live batch', { timeout: 16_000 }, async t => {
+  const f = await fixture(t);
+  const [a, b] = await Promise.all([f.open(f.owner), f.open(f.editor)]);
+  async function refused(value, code) {
+    const before = await f.snapshot();
+    sendBatch(a, value);
+    const rejection = await batchError(a, value);
+    assert.equal(rejection.code, code, rejection.message);
+    assert.deepEqual(await f.snapshot(), before);
+  }
+  function resizeBoth(state, otherId = second.id, observedRevision = state.revision) {
+    return batch([resize(byId(state, first.id), { w: 190 }, observedRevision), resize(byId(state, otherId), { w: 100 }, observedRevision)]);
+  }
+  const initial = await f.snapshot();
+  const single = resize(first, { w: 180 }, initial.revision);
+  a.socket.send({ type: 'op', draftScope: a.draftScope, op: single });
+  assert.equal((await a.socket.next(message => message.type === 'error' && message.opId === single.id)).code, 'invalid_request');
+  assert.deepEqual(await f.snapshot(), initial);
+
+  const stale = resizeBoth(initial);
+  await memberOperation(b, update(second.id, { h: second.h + 10 }));
+  await refused(stale, 'frame_layout_changed');
+  await memberOperation(b, update(second.id, { h: second.h }));
+
+  const forLock = resizeBoth(await f.snapshot());
+  await memberOperation(b, update(second.id, { locked: true }));
+  await refused(forLock, 'object_locked');
+  await memberOperation(b, update(second.id, { locked: false }));
+  const forReplaced = resizeBoth(await f.snapshot());
+  await memberOperation(b, { id: randomUUID(), kind: 'delete', objectId: second.id });
+  await refused(forReplaced, 'object_not_found');
+  await memberOperation(b, { id: randomUUID(), kind: 'create', object: second });
+  await refused(batch(forReplaced.operations.map(op => ({ ...op, id: randomUUID() }))), 'object_replaced');
+
+  const current = await f.snapshot();
+  await refused(resizeBoth(current, second.id, current.revision + 1), 'object_replaced');
+  for (const object of [shape, rotated, grouped]) await refused(resizeBoth(current, object.id), 'frame_layout_changed');
+  const unrelated = resizeBoth(current);
+  await memberOperation(b, update(second.id, { text: 'Texte concurrent conservé' }));
+  sendBatch(a, unrelated);
+  await delivered(a, unrelated);
+  assert.equal(byId(await f.snapshot(), second.id).text, 'Texte concurrent conservé');
+});

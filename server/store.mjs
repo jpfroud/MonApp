@@ -3,7 +3,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setImmediate as yieldImportTurn } from 'node:timers/promises';
-import { atomicLifecycleMessageLimit, boardObjectInput, detachVideoAttachment, hasCardDates, hasCardFields, invalid, isFormattingUpdate, operationInput, RequestError, signature, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
+import { atomicLifecycleMessageLimit, boardObjectInput, detachVideoAttachment, hasCardDates, hasCardFields, invalid, isFormattingUpdate, operationInput, RequestError, signature, stickyResizeBatchRevision, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLineStyleTarget } from './validation.mjs';
 import { createVisitorLinks, visitorSchema } from './visitor-links.mjs';
 import { createVisitorComments } from './visitor-comments.mjs';
@@ -839,8 +839,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return row && !row.deleted ? JSON.parse(row.payload) : undefined;
   }
 
-  function checkFrameBatch(boardId, operations) {
+  function checkFrameBatch(board, operations) {
     if (!operations.some(operation => operation.expectedFrameLayout)) return false;
+    const boardId = board.id;
+    const observedRevision = stickyResizeBatchRevision(operations);
+    if (observedRevision !== undefined && observedRevision > board.revision) throw objectReplaced();
     const updates = operations.filter(operation => operation.kind === 'update');
     const batch = new Map(updates.map(operation => [operation.objectId, operation]));
     if (batch.size !== updates.length) throw invalid('Un déplacement de cadre exige des objets distincts.');
@@ -848,6 +851,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const current = statement.objectById.get(boardId, operation.objectId);
       if (!current || current.deleted) throw missingObject();
       const object = JSON.parse(current.payload);
+      if (observedRevision !== undefined) {
+        if (current.created_revision > observedRevision) throw objectReplaced();
+        if (object.type !== 'sticky' || object.groupId != null || (object.rotation ?? 0) !== 0) throw frameLayoutChanged();
+        if (boardSyncedCopies.isLinked(boardId, operation.objectId, current.created_revision)) throw syncedCopyReadOnly();
+        const { w, h } = operation.expectedFrameLayout.stickyResize;
+        if (object.w !== w || object.h !== h) throw frameLayoutChanged();
+      }
       checkFrameLayout(object, operation.expectedFrameLayout);
       if (object.type === 'frame') frameHierarchy.validateTranslation(boardId, object, operation.patch, batch);
     }
@@ -1010,6 +1020,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (object.locked && (requireUnlocked || cardPatch || tagPatch || imageAltPatch || lineStylePatch || comparesText || operation.expectedFrameLayout
           || assignsFrame || linksPrototype || editsPrototypeControl || changesNoteFontSize || Object.hasOwn(operation.patch, 'linkUrl'))) {
           throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
+        }
+        if (operation.expectedFrameLayout?.stickyResize && !validatedFrameBatch) {
+          throw invalid('Le redimensionnement de plusieurs post-it doit être envoyé dans un lot.');
         }
         checkFrameLayout(object, operation.expectedFrameLayout);
         if (linksPrototype) {
@@ -2486,7 +2499,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         }
       }
       if (isFormattingUpdate(operations[0]) && replicationRestricted(board)) throw formattingRestricted();
-      const validatedFrameBatch = checkFrameBatch(boardId, operations);
+      const validatedFrameBatch = checkFrameBatch(board, operations);
       const time = revisionTime();
       let fieldChanges;
       let notificationRecipients;
@@ -2540,6 +2553,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       ...(canEdit(board.role) && board.draft_scope ? { draftScope: board.draft_scope } : {}),
       ...(visitorOwner && { visitorLinks: true, ...(visitorLinks.eligible(boardId, userId, 'contribute') && { visitorContribution: true }) }),
       visitorNoteComments: true,
+      stickyResizeBatches: true,
       ...(board.role === 'owner' && versionEmbeds.eligible(boardId) ? { versionEmbeds: true } : {}),
       ...(board.role === 'owner' && liveBoardEmbeds.eligible(boardId) ? { liveBoardEmbeds: true } : {}),
       ...(boardNoteGrants && board.role === 'owner' && !board.organization_id ? { boardNoteGrants: true } : {}),
