@@ -16,6 +16,9 @@
   - [x] T008a Appliquer la couleur du fond depuis la sélection du post-it, avec la palette partagée, le clavier, les révisions d’annulation et les clients membres antérieurs. [Recette HTTPS](../../tests/browser/visitor-contribution.spec.mjs) · [Droits, concurrence et compatibilité](../../tests/product/visitor-live.test.mjs)
   - [x] T008b Agrandir ou réduire un post-it autorisé depuis ses prises ou le réglage clavier. Réutiliser les dernières dimensions confirmées au prochain double-clic dans la même session visiteur. [Recette HTTPS](../../tests/browser/visitor-contribution.spec.mjs) · [Droits, concurrence et rejeu](../../tests/product/visitor-live.test.mjs)
   - [ ] T008c Ajouter les autres actions de mise en forme et les objets prévus par la politique, puis qualifier les surfaces de commentaires et d’atelier avec leurs droits propres.
+    - [x] T008c.1 Afficher les styles, les polices et les listes des post-it et textes publiés pour les deux rôles visiteurs. Vérifier la révision de format, le filtrage des destinations, le budget de projection et le retour de version. A07. [Navigateur](../../tests/browser/visitor-contribution.spec.mjs) · [Serveur](../../tests/product/visitor-live.test.mjs) · [Recette](../../.local/RECU-d385733.json)
+    - [ ] T008c.2 Modifier le style du post-it entier depuis sa barre d’actions. Vérifier le réglage de taille, l’alignement, le gras, l’italique et la couleur, la concurrence par champ, l’annulation et les anciens onglets.
+    - [ ] T008c.3 Raccorder le style de sélection, les objets éligibles et les droits distincts des commentaires et de l’atelier.
 
 ## I3 et I4 · Organisation et qualification
 
