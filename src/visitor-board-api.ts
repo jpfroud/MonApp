@@ -7,6 +7,9 @@ export interface VisitorNotePermission {
   textEditable: boolean;
 }
 
+export type VisitorNoteHistoryAction = 'undo' | 'redo';
+export type VisitorSnapshotRead = { scope: string | undefined; sequence: number };
+
 export interface VisitorSnapshot {
   version: string;
   linkId: string;
@@ -16,7 +19,7 @@ export interface VisitorSnapshot {
   revision: number;
   objects: BoardObject[];
   role?: 'contribute';
-  contribution?: { writable: boolean; notes: VisitorNotePermission[] };
+  contribution?: { writable: boolean; notes: VisitorNotePermission[]; history?: Record<VisitorNoteHistoryAction, string | null> };
 }
 
 export interface UnchangedVisitorSnapshot { unchanged: true; version: string; expiresAt: string; linkId: string }

@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { detachVideoAttachment, invalid, requireRecord, RequestError } from './validation.mjs';
 import { visitorPassword } from './visitor-passwords.mjs';
+import { createVisitorNoteHistory, visitorNoteHistorySchema } from './visitor-note-history.mjs';
 
 const cookieName = '__Host-monapp_visitor';
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/u;
@@ -57,7 +58,7 @@ export const visitorSchema = `
     BEGIN
       DELETE FROM board_visitor_links WHERE board_id = NEW.board_id;
     END;
-`;
+` + visitorNoteHistorySchema;
 
 export function visitorLinkOrigin(env, secureCookies) {
   if (env.MONAPP_VISITOR_LINKS !== '1') return null;
@@ -176,7 +177,7 @@ function portableObject(payload) {
 }
 
 export function createVisitorLinks(db, { transaction, requireOwner, accountActive, privateRound, readBackground, readStartView,
-  iterateObjects, mutateNote, requireReceiptTarget, contributionEnabled = false, now = Date.now }) {
+  iterateObjects, mutateNote, mutateNoteHistory, requireReceiptTarget, contributionEnabled = false, now = Date.now }) {
   const personalBoard = 'b.archived = 0 AND NOT EXISTS (SELECT 1 FROM organization_boards o WHERE o.board_id = b.id)';
   const activeBoard = `FROM board_visitor_links l JOIN boards b ON b.id = l.board_id AND b.owner_id = l.owner_id AND ${personalBoard}`;
   const contributionJoin = 'LEFT JOIN board_visitor_contribution_links c ON c.link_id = l.id';
@@ -204,11 +205,12 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     SELECT id FROM board_visitor_links WHERE expires_at <= ? ORDER BY expires_at, id LIMIT 50)`);
   const readAuthor = db.prepare('SELECT author_id FROM board_visitor_contribution_authors WHERE session_hash = ?');
   const insertAuthor = db.prepare('INSERT INTO board_visitor_contribution_authors (session_hash, author_id) VALUES (?, ?)');
-  const readReceipt = db.prepare(`SELECT request_digest, object_id, created_revision, revision FROM board_visitor_operations
+  const readReceipt = db.prepare(`SELECT request_digest, object_id, created_revision, revision, json_extract(payload, '$.kind') AS kind FROM board_visitor_operations
     WHERE board_id = ? AND author_id = ? AND operation_id = ?`);
   const insertReceipt = db.prepare(`INSERT INTO board_visitor_operations
     (board_id, revision, author_id, operation_id, request_digest, object_id, created_revision, payload, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const noteHistory = createVisitorNoteHistory(db);
 
   function eligible(boardId) { return Boolean(boardEligible.get(boardId)); }
 
@@ -315,8 +317,9 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         const background = readBackground(id);
         const startView = readStartView(id);
         const writable = session.contribution ? !privateRound(id) : undefined;
+        const history = session.contribution ? noteHistory.state(id, readAuthor.get(sessionHash)?.author_id ?? null) : undefined;
         const version = hash('snapshot', JSON.stringify([linkId, id, name, revision, background, startView,
-          ...(session.contribution ? [writable] : [])]));
+          ...(session.contribution ? [writable, contributionScope(sessionHash), history] : [])]));
         const expiresAt = isoDate(expiry);
         const visit = { linkId, version, expiresAt, ...contributionRole(session) };
         if (version === cachedVersion) return { unchanged: true, ...visit };
@@ -338,7 +341,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
           }
         }
         return { ...visit, board: { id, name, background }, startView, revision, objects,
-          ...(session.contribution && { contribution: { writable, notes } }) };
+          ...(session.contribution && { contribution: { writable, notes, history } }) };
       }, 'DEFERRED');
     },
     liveStates(connections) {
@@ -358,7 +361,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
       }, 'DEFERRED');
     },
     writeNote(sessionHash, linkPin, request, scopePin = null) {
-      return transaction(() => {
+      const result = transaction(() => {
         if (linkPin === null) throw accessUnavailable();
         const session = authorizedSession(sessionHash, linkPin, now());
         if (!session.contribution && !accountActive(session.owner_id)) throw accessUnavailable();
@@ -375,16 +378,27 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
           if (previous.request_digest !== digest) {
             throw new RequestError(409, 'visitor_operation_conflict', 'Cet identifiant désigne déjà une autre opération.');
           }
-          requireReceiptTarget(session.id, previous.object_id, previous.created_revision);
+          requireReceiptTarget(session.id, previous.object_id, previous.created_revision, previous.kind);
           return { receipt: { operationId: request.id, objectId: previous.object_id, createdRevision: previous.created_revision,
             revision: previous.revision, duplicate: true } };
         }
-        const { operation, objectId, createdRevision, revision, time } = mutateNote(session, request);
+        const historyAction = request.kind === 'undo' || request.kind === 'redo' ? request.kind : null;
+        const step = historyAction ? noteHistory.prepare(session.id, author, historyAction, request.targetOperationId) : null;
+        if (historyAction && !step) return { historyConflict: true };
+        const written = step ? mutateNoteHistory(session, request, step) : mutateNote(session, request);
+        const { operation, objectId, createdRevision, revision, time } = written;
         if (!savedAuthor) insertAuthor.run(sessionHash, author);
-        insertReceipt.run(session.id, revision, author, request.id, digest, objectId, createdRevision, JSON.stringify(operation), time);
+        const payload = historyAction ? { ...operation, visitorHistoryAction: historyAction } : operation;
+        insertReceipt.run(session.id, revision, author, request.id, digest, objectId, createdRevision, JSON.stringify(payload), time);
+        if (step) noteHistory.record(session.id, author, historyAction, step, written);
+        else noteHistory.remember(session.id, author, request, written);
         return { receipt: { operationId: request.id, objectId, createdRevision, revision, duplicate: false },
           commit: { boardId: session.id, op: operation, revision, userId: author } };
       });
+      if (result.historyConflict) {
+        throw new RequestError(409, 'visitor_history_conflict', 'La note a changé depuis cette contribution.');
+      }
+      return result;
     },
     leave(sessionHash, linkPin = null) {
       return transaction(() => {

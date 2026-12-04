@@ -212,6 +212,12 @@ test('a guest edits a live board over HTTPS without an account and immediately l
     expect((await guest.request.get(boardPath)).status()).toBe(401);
 
     const tools = guest.getByRole('toolbar', { name: 'Outils de contribution', exact: true });
+    const historyAttempts = [];
+    guest.on('request', request => {
+      if (request.method() !== 'POST' || new URL(request.url()).pathname !== notesPath) return;
+      const { kind } = request.postDataJSON();
+      if (kind === 'undo' || kind === 'redo') historyAttempts.push(kind);
+    });
     await expect(guest.getByRole('heading', { name: boardName, exact: true })).toBeVisible();
     await expect(guest.getByText('Contribution au tableau', { exact: true })).toBeVisible();
     await expect(guest.getByText('En direct', { exact: true })).toBeVisible();
@@ -255,20 +261,67 @@ test('a guest edits a live board over HTTPS without an account and immediately l
     await guest.mouse.up();
     const moved = await movedResponse;
     expect(moved.status()).toBe(200);
-    const { revision: movedRevision } = await moved.json();
+    const { operationId: moveId, revision: movedRevision } = await moved.json();
     expect(movedRevision).toBe(savedRevision + 1);
     const relocated = { ...initial, x: initial.x + delta.x, y: initial.y + delta.y };
     expect((await memberScene()).objects[0]).toMatchObject(relocated);
     await newNote.click();
     const properties = owner.getByRole('complementary', { name: 'Propriétés', exact: true });
-    await expect(properties.getByRole('spinbutton', { name: 'Position horizontale', exact: true })).toHaveValue(String(relocated.x));
-    await expect(properties.getByRole('spinbutton', { name: 'Position verticale', exact: true })).toHaveValue(String(relocated.y));
+    async function expectMemberPosition({ x, y }) {
+      await expect(properties.getByRole('spinbutton', { name: 'Position horizontale', exact: true })).toHaveValue(String(x));
+      await expect(properties.getByRole('spinbutton', { name: 'Position verticale', exact: true })).toHaveValue(String(y));
+    }
+    await expectMemberPosition(relocated);
+
+    const undo = button(tools, 'Annuler');
+    const redo = button(tools, 'Rétablir');
+    await guest.bringToFront();
+    await expect(undo).toBeEnabled();
+    await expect(redo).toBeDisabled();
+    const undoResponse = writeResponse(guest, command => command.kind === 'undo');
+    await guestCanvas.press('Control+z');
+    const undone = await undoResponse;
+    expect(undone.status()).toBe(200);
+    const undoCommand = undone.request().postDataJSON();
+    expect(undoCommand).toMatchObject({ kind: 'undo', targetOperationId: moveId });
+    const undoneRevision = movedRevision + 1;
+    expect(await undone.json()).toEqual({ operationId: undoCommand.id, objectId, createdRevision, revision: undoneRevision, duplicate: false });
+    await expectMemberPosition(initial);
+    await expect.poll(memberScene).toEqual({ revision: undoneRevision, objects: [initial] });
+
+    await expect(redo).toBeEnabled();
+    const redoResponse = writeResponse(guest, command => command.kind === 'redo');
+    await redo.click();
+    const redone = await redoResponse;
+    expect(redone.status()).toBe(200);
+    const redoCommand = redone.request().postDataJSON();
+    expect(redoCommand).toMatchObject({ kind: 'redo', targetOperationId: moveId });
+    expect(redoCommand.id).not.toBe(undoCommand.id);
+    const redoneRevision = undoneRevision + 1;
+    expect(await redone.json()).toEqual({ operationId: redoCommand.id, objectId, createdRevision, revision: redoneRevision, duplicate: false });
+    await expectMemberPosition(relocated);
+    await expect.poll(memberScene).toEqual({ revision: redoneRevision, objects: [relocated] });
+    await expect(undo).toBeEnabled();
+    await expect(redo).toBeDisabled();
+
+    const views = owner.getByRole('group', { name: 'Vues du tableau', exact: true });
+    await button(views, 'Historique').click();
+    const history = owner.getByRole('complementary', { name: 'Historique', exact: true });
+    const undoneEntry = history.getByRole('listitem').filter({ hasText: 'Contribution annulée' });
+    const redoneEntry = history.getByRole('listitem').filter({ hasText: 'Contribution rétablie' });
+    await expect(undoneEntry.getByText(`#${undoneRevision}`, { exact: true })).toBeVisible();
+    await expect(redoneEntry.getByText(`#${redoneRevision}`, { exact: true })).toBeVisible();
+    const [visitorName] = (await undoneEntry.locator('small').innerText()).split(' · ');
+    expect(visitorName).toMatch(/^Visiteur \S+$/u);
+    await expect(redoneEntry.locator('small')).toContainText(`${visitorName} · `);
+    await button(views, 'Propriétés').click();
+    await expectMemberPosition(relocated);
 
     const memberText = 'Note actualisée par le membre';
     const ownerField = properties.getByRole('textbox', { name: 'Texte', exact: true });
     await ownerField.fill(memberText);
     await ownerField.press('Tab');
-    const confirmed = { revision: movedRevision + 1, objects: [{ ...relocated, text: memberText }] };
+    const confirmed = { revision: redoneRevision + 1, objects: [{ ...relocated, text: memberText }] };
     await expect.poll(memberScene).toEqual(confirmed);
     await expect.poll(() => events.find(event => event.connection === first && event.type === 'board-changed'
       && event.revision === confirmed.revision)).toMatchObject({ writable: true });
@@ -298,6 +351,13 @@ test('a guest edits a live board over HTTPS without an account and immediately l
     });
     await guestCanvas.dblclick({ position: guestPoint });
     await expect(field).toHaveValue(memberText);
+    await field.press('End');
+    await field.press('x');
+    await expect(field).toHaveValue(`${memberText}x`);
+    await field.press('Control+z');
+    await expect(field).toHaveValue(memberText);
+    expect(historyAttempts).toEqual(['undo', 'redo']);
+    expect(await memberScene()).toEqual(confirmed);
     await field.fill(interruptedText);
     dropNextNoteResponse = true;
     await field.press('Control+Enter');
@@ -378,6 +438,7 @@ test('a guest edits a live board over HTTPS without an account and immediately l
     expect(refused.status()).toBe(401);
     expect((await guest.request.get(publicBoard, { headers: visit })).status()).toBe(401);
     expect(await memberScene()).toEqual(finalScene);
+    expect(historyAttempts).toEqual(['undo', 'redo']);
   } finally {
     await Promise.all([ownerContext?.close(), guestContext?.close()]);
     tls.closeAllConnections();

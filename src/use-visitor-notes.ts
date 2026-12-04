@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CanvasNoteGeneration, CanvasNoteObservation } from './Canvas';
 import { applyOperation, type BoardObject, type BoardOperation } from './model';
-import { VisitorRequestError, visitorRequest, type VisitorSnapshot } from './visitor-board-api';
+import { VisitorRequestError, visitorRequest, type VisitorNoteHistoryAction, type VisitorSnapshot, type VisitorSnapshotRead } from './visitor-board-api';
 import type { VisitorLiveConnection } from './use-visitor-live';
 
 type NoteFields = { text: string } | { x: number; y: number };
@@ -10,26 +10,31 @@ type NoteCommand = { id: string; kind: 'create'; object: Note }
   | { id: string; kind: 'update'; objectId: string; expectedCreatedRevision: number; expected: NoteFields; patch: NoteFields };
 type NoteReceipt = { operationId: string; objectId: string; createdRevision: number; revision: number };
 type LocalCreation = Exclude<CanvasNoteGeneration, number>;
-type PendingNote = {
+type PendingOperation = { scope: string; receipt?: NoteReceipt; uncertain?: true };
+type PendingHistory = PendingOperation & {
+  kind: 'history';
+  command: { id: string; kind: VisitorNoteHistoryAction; targetOperationId: string };
+};
+type PendingNote = PendingOperation & {
+  kind: 'note';
   operation: Exclude<BoardOperation, { kind: 'delete' }>;
   objectId: string;
-  scope: string;
   original?: { values: NoteFields; patch: NoteFields; generation: CanvasNoteGeneration };
   creation?: LocalCreation;
   command?: NoteCommand;
-  receipt?: NoteReceipt;
-  uncertain?: true;
 };
+type Pending = PendingNote | PendingHistory;
 
 const emptyObjects: BoardObject[] = [];
 
-function projections(snapshot: VisitorSnapshot | null, entries: PendingNote[], resolved: WeakMap<LocalCreation, number>) {
+function projections(snapshot: VisitorSnapshot | null, entries: Pending[], resolved: WeakMap<LocalCreation, number>) {
   let objects = snapshot?.objects ?? emptyObjects;
   if (!entries.length) return objects;
   const permissions = new Map(snapshot?.contribution?.notes.map(note => [note.id, note.createdRevision]));
   const local = new Map<string, LocalCreation>();
   for (const entry of entries) {
     if (entry.uncertain) break;
+    if (entry.kind === 'history') continue;
     const current = objects.find(object => object.id === entry.objectId);
     if (entry.creation) {
       if (current) continue;
@@ -49,6 +54,14 @@ function projections(snapshot: VisitorSnapshot | null, entries: PendingNote[], r
   return objects;
 }
 
+function latestPendingText(entries: Pending[]) {
+  for (let index = entries.length - 1; index >= 0; index--) {
+    const entry = entries[index];
+    if (entry.kind === 'note' && !entry.receipt && entry.original && 'text' in entry.original.patch) return entry.original.patch.text;
+  }
+  return undefined;
+}
+
 function noticeFor(error: VisitorRequestError) {
   if (error.code === 'visitor_private_workshop') return 'La contribution reprend à la fin de l’atelier privé.';
   if (error.code === 'object_locked') return 'Ce post-it est verrouillé.';
@@ -57,21 +70,22 @@ function noticeFor(error: VisitorRequestError) {
 }
 
 export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: VisitorLiveConnection | null,
-  refresh: () => void, ended: () => void) {
-  const [entries, setEntries] = useState<PendingNote[]>([]);
+  snapshotRead: VisitorSnapshotRead | undefined, refresh: (full?: boolean) => number, ended: () => void) {
+  const [entries, setEntries] = useState<Pending[]>([]);
   const [retryable, setRetryable] = useState(false);
   const [notice, setNotice] = useState('');
   const [draft, setDraft] = useState<string | null>(null);
-  const runtime = useRef({ snapshot, connection, entries: [] as PendingNote[], busy: false, blocked: false,
-    scope: undefined as string | undefined, controller: new AbortController() });
+  const runtime = useRef({ snapshot, connection, snapshotRead, entries: [] as Pending[], busy: false, blocked: false,
+    historyReadMinimum: 0, scope: undefined as string | undefined, controller: new AbortController() });
   const resolvedCreations = useRef(new WeakMap<LocalCreation, number>());
   const objects = useMemo(() => projections(snapshot, entries, resolvedCreations.current), [entries, snapshot]);
-  const writable = Boolean(snapshot?.contribution?.writable && connection?.writable);
+  const writable = Boolean(snapshot?.contribution?.writable && connection?.writable
+    && (!snapshot.contribution.history || snapshotRead?.scope === connection.scope));
 
   function publish() { setEntries([...runtime.current.entries]); }
 
   function localCreation(id: string) {
-    return runtime.current.entries.find(entry => entry.objectId === id && entry.operation.kind === 'create');
+    return runtime.current.entries.find((entry): entry is PendingNote => entry.kind === 'note' && entry.objectId === id && entry.operation.kind === 'create');
   }
 
   function notePermission(id: string) {
@@ -85,10 +99,12 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
   function send(operation: BoardOperation, observed?: CanvasNoteObservation) {
     const state = runtime.current;
     const { snapshot: live, connection: peer } = state;
-    if (!live?.contribution?.writable || !peer?.writable || state.blocked) return false;
+    if (!live?.contribution?.writable || !peer?.writable
+      || (live.contribution.history && state.snapshotRead?.scope !== peer.scope)
+      || state.blocked || state.entries.some(entry => entry.kind === 'history')) return false;
     if (operation.kind === 'delete') return false;
     const objectId = operation.kind === 'create' ? operation.object.id : operation.objectId;
-    const pending: PendingNote = { operation, objectId, scope: peer.scope };
+    const pending: PendingNote = { kind: 'note', operation, objectId, scope: peer.scope };
     if (operation.kind === 'create') {
       const { id, type, x, y, w, h, text, color } = operation.object;
       if (type !== 'sticky') return false;
@@ -113,11 +129,34 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     return true;
   }
 
-  function rejects(entry: PendingNote, error: VisitorRequestError) {
+  function historyAction(kind: VisitorNoteHistoryAction) {
     const state = runtime.current;
-    const rejected = state.entries.filter(item => item.objectId === entry.objectId && !item.receipt);
-    const text = rejected.slice().reverse().find(item => item.original && 'text' in item.original.patch)?.original?.patch;
-    if (text && 'text' in text) setDraft(text.text);
+    const { snapshot: live, connection: peer } = state;
+    if (state.busy || state.blocked || state.entries.length || !live?.contribution?.writable || !peer?.writable
+      || state.snapshotRead?.scope !== peer.scope || state.snapshotRead.sequence < state.historyReadMinimum
+      || live.revision < peer.revision) return false;
+    const targetOperationId = live.contribution.history?.[kind];
+    if (!targetOperationId) return false;
+    state.entries.push({ kind: 'history', command: { id: crypto.randomUUID(), kind, targetOperationId }, scope: peer.scope });
+    setNotice('');
+    publish();
+    void drain();
+    return true;
+  }
+
+  function rejects(entry: Pending, error: VisitorRequestError) {
+    const state = runtime.current;
+    if (entry.kind === 'history') {
+      state.entries = state.entries.filter(item => item !== entry);
+      state.historyReadMinimum = refresh(true);
+      setNotice(error.code === 'visitor_private_workshop' ? noticeFor(error)
+        : 'L’historique ou le post-it a changé. Relisez le tableau avant de réessayer.');
+      publish();
+      return;
+    }
+    const rejected = state.entries.filter(item => item.kind === 'note' && item.objectId === entry.objectId && !item.receipt);
+    const text = latestPendingText(rejected);
+    if (text !== undefined) setDraft(text);
     state.entries = state.entries.filter(item => !rejected.includes(item));
     setNotice(noticeFor(error));
     publish();
@@ -130,7 +169,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     if (state.busy || state.blocked || controller.signal.aborted || !live?.contribution?.writable || !peer?.writable) return;
     const entry = state.entries.find(item => !item.receipt);
     if (!entry || entry.scope !== peer.scope) return;
-    if (!entry.command && entry.original) {
+    if (entry.kind === 'note' && !entry.command && entry.original) {
       const observedGeneration = entry.original.generation;
       const generation = typeof observedGeneration === 'number' ? observedGeneration : resolvedCreations.current.get(observedGeneration);
       if (generation === undefined) {
@@ -147,11 +186,12 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       const receipt = await visitorRequest<NoteReceipt>('/notes', 'POST', entry.command,
         AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), live.linkId, entry.scope);
       if (controller.signal.aborted || !state.entries.includes(entry)) return;
-      if (receipt.operationId !== entry.operation.id || receipt.objectId !== entry.objectId
+      if (receipt.operationId !== entry.command.id || typeof receipt.objectId !== 'string'
+        || (entry.kind === 'note' && receipt.objectId !== entry.objectId)
         || !Number.isSafeInteger(receipt.revision) || !Number.isSafeInteger(receipt.createdRevision)) throw new Error('Invalid note receipt');
       entry.receipt = receipt;
       delete entry.uncertain;
-      if (entry.creation) resolvedCreations.current.set(entry.creation, receipt.createdRevision);
+      if (entry.kind === 'note' && entry.creation) resolvedCreations.current.set(entry.creation, receipt.createdRevision);
       reconcile();
       publish();
       refresh();
@@ -194,6 +234,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       state.scope = undefined;
       state.busy = false;
       state.blocked = false;
+      state.historyReadMinimum = 0;
     };
   }, [linkId]);
 
@@ -201,6 +242,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     const state = runtime.current;
     state.snapshot = snapshot;
     state.connection = connection;
+    state.snapshotRead = snapshotRead;
     const scopeReplaced = Boolean(connection && state.scope && state.scope !== connection.scope);
     if (scopeReplaced) {
       state.controller.abort();
@@ -208,18 +250,21 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       state.busy = false;
     }
     if (!linkId || scopeReplaced) {
+      const text = scopeReplaced ? latestPendingText(state.entries) : undefined;
       state.entries = [];
       state.blocked = false;
+      state.historyReadMinimum = 0;
       setRetryable(false);
-      setNotice('');
-      setDraft(null);
+      setNotice(text === undefined ? '' : 'Votre texte n’a pas été enregistré.');
+      if (!linkId) setDraft(null);
+      else if (text !== undefined) setDraft(current => current ?? text);
     }
     if (connection) state.scope = connection.scope;
     const length = state.entries.length;
     reconcile();
     if (length !== state.entries.length || !state.entries.length && entries.length) publish();
     void drain();
-  }, [connection, linkId, snapshot]);
+  }, [connection, linkId, snapshot, snapshotRead]);
 
   function retry() {
     runtime.current.blocked = false;
@@ -234,6 +279,12 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     setNotice('Votre texte n’a pas été enregistré.');
   }
 
-  return { objects, writable: writable && !retryable, send, canMove, canEditText, generation, retry, retryable, notice, draft,
+  const history = snapshot?.contribution?.history;
+  const canUseHistory = Boolean(writable && !retryable && !entries.length && snapshot && connection
+    && snapshotRead?.scope === connection.scope && snapshotRead.sequence >= runtime.current.historyReadMinimum
+    && snapshot.revision >= connection.revision);
+  const changingHistory = entries.some(entry => entry.kind === 'history');
+  return { objects, writable: writable && !retryable && !changingHistory, send, canMove, canEditText, generation, retry, retryable, notice, draft,
+    history, historyAction, canUndo: canUseHistory && Boolean(history?.undo), canRedo: canUseHistory && Boolean(history?.redo),
     preserveDraft, clearDraft: () => setDraft(null) };
 }

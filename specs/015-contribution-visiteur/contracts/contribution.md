@@ -18,6 +18,14 @@ Le snapshot de contribution indique la génération des post-it autonomes éligi
 
 Dans la transaction, revérifier la session, l’échéance, le lien, le droit, la portée, la politique et les invariants de l’objet avant de lire un reçu ou de muter la scène. L’objet, la révision, le reçu et l’attribution se confirment ensemble. Un rejeu identique valide retourne la révision initiale et ne génère ni révision ni diffusion supplémentaire. Un contenu différent sous le même identifiant et une perte d’accès sont refusés. Les notifications sortent après le commit et les projections ne contiennent que les changements visibles par leur audience.
 
+## Historique et annulation
+
+Le propriétaire et les membres autorisés voient les 100 dernières entrées du tableau dans l’ordre inverse des révisions, y compris les contributions des visiteurs. Un pseudonyme de session identifie leur auteur. Les annulations et rétablissements apparaissent comme de nouvelles révisions et ne sont pas proposés parmi les suppressions à restaurer par un membre.
+
+L’instantané de contribution réserve `contribution.history` à la session en cours. Les champs `undo` et `redo` exposent chacun l’identifiant de la prochaine commande d’origine ou `null`. Les commandes `undo` et `redo` acceptent un nouvel `id` idempotent et le `targetOperationId` annoncé. Elles respectent la portée en cours et les mêmes règles d’admission que la création. L’historique privé couvre au plus 100 contributions confirmées de cette session et disparaît avec elle.
+
+Le serveur vérifie l’incarnation de la note et les changements du champ entre les révisions. Une intervention confirmée d’un tiers sur le texte ou sur l’une des coordonnées écarte l’action conflictuelle de la pile active sans avancer la révision. L’annulation d’une création refuse également de retirer une note encore reliée ou commentée. Le rétablissement d’une création réutilise l’identifiant de la note avec une nouvelle incarnation. Au retour d’une ancienne version qui a écrit sous la même session, la pile devenue obsolète reste fermée et repart à la prochaine contribution confirmée.
+
 ## Reconnexion et retrait
 
 Le navigateur reprend à partir d’un instantané autorisé en cas de perte de révision. Une commande non confirmée n’est jamais renvoyée depuis une autre session ou après révocation. Le serveur retire les connexions affectées lors des changements de droit et refuse immédiatement leurs nouvelles demandes. L’ouverture du canal après fermeture n’obtient aucun état. Une échéance affichée localement ne sert pas de preuve du droit.

@@ -20,6 +20,9 @@ function noteText(value) {
 
 export function visitorNoteOperation(input) {
   const operation = requireRecord(input);
+  if ((operation.kind === 'undo' || operation.kind === 'redo') && exactFields(operation, ['id', 'kind', 'targetOperationId'])) {
+    return { id: operationId(operation.id), kind: operation.kind, targetOperationId: operationId(operation.targetOperationId) };
+  }
   if (operation.kind === 'create' && exactFields(operation, ['id', 'kind', 'object'])) {
     const object = requireRecord(operation.object);
     const hasColor = Object.hasOwn(object, 'color');

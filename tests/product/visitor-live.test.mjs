@@ -24,21 +24,29 @@ async function fixture(t) {
   });
   const env = { MONAPP_PUBLIC_ORIGIN: origin, MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1',
     MONAPP_OIDC_ISSUER: undefined, MONAPP_OIDC_CLIENT_ID: undefined, MONAPP_OIDC_CLIENT_SECRET: undefined };
-  const previous = new Map(Object.keys(env).map(key => [key, process.env[key]]));
-  let starting;
-  try {
-    for (const [key, value] of Object.entries(env)) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-    starting = startServer(database.path, { staticDir: null, secureCookies: true });
-  } finally {
-    for (const [key, value] of previous) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
+  function start() {
+    const previous = new Map(Object.keys(env).map(key => [key, process.env[key]]));
+    try {
+      for (const [key, value] of Object.entries(env)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      return startServer(database.path, { staticDir: null, secureCookies: true });
+    } finally {
+      for (const [key, value] of previous) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
     }
   }
-  app = await starting;
+  app = await start();
+  async function restart() {
+    for (const socket of sockets) socket.terminate();
+    sockets.clear();
+    await app.close();
+    app = undefined;
+    app = await start();
+  }
   function call(path, { method = 'GET', body, cookie, extraHeaders } = {}) {
     const data = body === undefined ? undefined : JSON.stringify(body);
     return new Promise((resolve, reject) => {
@@ -63,9 +71,9 @@ async function fixture(t) {
     assert.equal(result.status, 201);
     return { ...result.data.user, cookie: result.cookie };
   }
-  const liveAddress = app.url.replace(/^http/u, 'ws') + livePath;
+  const liveAddress = () => app.url.replace(/^http/u, 'ws') + livePath;
   function visitor(cookie) {
-    const socket = new WebSocket(liveAddress, { headers: { ...headers, Cookie: cookie } });
+    const socket = new WebSocket(liveAddress(), { headers: { ...headers, Cookie: cookie } });
     sockets.add(socket);
     const inbox = [];
     const queue = new EventEmitter();
@@ -97,7 +105,7 @@ async function fixture(t) {
   }
   function deniedUpgrade(cookie, requestOrigin, query = '') {
     return new Promise((resolve, reject) => {
-      const socket = new WebSocket(liveAddress + query, {
+      const socket = new WebSocket(liveAddress() + query, {
         headers: { ...headers, Origin: requestOrigin, Cookie: cookie }, handshakeTimeout: 2000,
       });
       sockets.add(socket);
@@ -110,7 +118,7 @@ async function fixture(t) {
       });
     });
   }
-  return { app, dbPath: database.path, sockets, call, account, visitor, deniedUpgrade };
+  return { get app() { return app; }, restart, dbPath: database.path, sockets, call, account, visitor, deniedUpgrade };
 }
 
 const pin = (linkId, scope) => ({ 'X-MonApp-Visit': linkId, ...(scope && { 'X-MonApp-Visit-Scope': scope }) });
@@ -177,7 +185,7 @@ test('visitor channel follows both ledgers with opaque scope, guarded note metad
   const pull = (suffix = '') => f.call(snapshots + suffix, { cookie: a.cookie, extraHeaders: pin(link.id) });
   const before = await pull();
   assert.equal(before.status, 200);
-  assert.deepEqual(before.data.contribution, { writable: true, notes: [
+  assert.deepEqual(before.data.contribution, { writable: true, history: { undo: null, redo: null }, notes: [
     { id: 'plain-import', createdRevision: -5, textEditable: true },
     { id: 'rich-import', createdRevision: -4, textEditable: false },
   ] });
@@ -349,4 +357,217 @@ test('an organization placement permanently revokes a personal contribution link
   const replacement = await issueLink();
   assert.equal(replacement.status, 201);
   assert.notEqual(replacement.data.link.id, link.id);
+});
+
+test('visitor history is private, durable and compensates only the visitor’s own current note operation', { timeout: 25_000 }, async t => {
+  const f = await fixture(t);
+  const owner = await f.account('Membre de recette');
+  const created = await f.call('/api/boards', { cookie: owner.cookie, method: 'POST', body: { name: 'Historique des contributions' } });
+  assert.equal(created.status, 201);
+  const path = `/api/boards/${created.data.board.id}`;
+  const issued = await f.call(path + '/visitor-link', { cookie: owner.cookie, method: 'POST', body: { role: 'contribute', durationHours: 1 } });
+  assert.equal(issued.status, 201);
+  const { link, token } = issued.data;
+  async function connectVisitor(cookie) {
+    const live = f.visitor(cookie);
+    await live.opened;
+    live.socket.send(JSON.stringify({ type: 'join', linkId: link.id }));
+    return { cookie, live, scope: (await live.next(notice('ready'))).scope };
+  }
+  async function admit() {
+    const redeemed = await f.call('/api/visitors/redeem', { method: 'POST', body: { token } });
+    assert.equal(redeemed.status, 200);
+    return connectVisitor(redeemed.cookie);
+  }
+  async function connectMember() {
+    const live = connectBoard(f.app.url, created.data.board.id, owner.cookie, [['account', owner.id]], headers);
+    f.sockets.add(live.socket);
+    await live.open;
+    return { live, draftScope: (await live.next(notice('snapshot'))).draftScope };
+  }
+  let a = await admit();
+  const b = await admit();
+  let member = await connectMember();
+  assert.notEqual(a.scope, b.scope);
+
+  let revision = 0;
+  const command = (kind, targetOperationId) => ({ id: randomUUID(), kind, targetOperationId });
+  const snapshot = async actor => {
+    const response = await f.call(snapshots, { cookie: actor.cookie, extraHeaders: pin(link.id) });
+    assert.equal(response.status, 200);
+    assert.equal(response.data.revision, revision);
+    return response.data;
+  };
+  const submit = (actor, body, scope = actor.scope) => f.call('/api/visitors/notes', {
+    cookie: actor.cookie, method: 'POST', extraHeaders: pin(link.id, scope), body,
+  });
+  async function accepted(actor, body, objectId, createdRevision) {
+    const response = await submit(actor, body);
+    assert.equal(response.status, 200, response.data?.code);
+    assert.deepEqual(response.data, { operationId: body.id, objectId, createdRevision, revision: ++revision, duplicate: false });
+    await member.live.next(message => message.type === 'op' && message.revision === revision);
+    return response.data;
+  }
+  async function duplicate(actor, body, receipt) {
+    const response = await submit(actor, body);
+    assert.equal(response.status, 200, response.data?.code);
+    assert.deepEqual(response.data, { ...receipt, duplicate: true });
+    await snapshot(actor);
+  }
+  async function writeMember(body) {
+    const op = { id: randomUUID(), ...body };
+    member.live.send({ type: 'op', op, draftScope: member.draftScope });
+    const commit = await member.live.next(message => (message.type === 'op' && message.op.id === op.id)
+      || (message.type === 'error' && message.opId === op.id));
+    assert.equal(commit.type, 'op', commit.message);
+    assert.equal(commit.revision, ++revision);
+    return revision;
+  }
+  async function history(query = '') {
+    const response = await f.call(path + '/history' + query, { cookie: owner.cookie });
+    assert.equal(response.status, 200);
+    return response.data.history;
+  }
+  const stack = async (actor, undo, redo) => assert.deepEqual((await snapshot(actor)).contribution.history, { undo, redo });
+  const target = note(randomUUID(), { text: 'Original' });
+  const generation = await writeMember({ kind: 'create', object: target });
+  const edit = (patch, expected) => ({ id: randomUUID(), kind: 'update', objectId: target.id,
+    expectedCreatedRevision: generation, patch, expected });
+  const text = edit({ text: 'Contribution A' }, { text: 'Original' });
+  const textReceipt = await accepted(a, text, target.id, generation);
+  const otherNote = note(randomUUID(), { text: 'Contribution B' });
+  const createB = { id: randomUUID(), kind: 'create', object: otherNote };
+  const otherReceipt = await accepted(b, createB, otherNote.id, revision + 1);
+  const recoverable = note(randomUUID(), { text: 'Note supprimée par le membre' });
+  await writeMember({ kind: 'create', object: recoverable });
+  const move = edit({ x: 90, y: 40 }, { x: 0, y: 0 });
+  const moveReceipt = await accepted(a, move, target.id, generation);
+  await stack(a, move.id, null);
+  await stack(b, createB.id, null);
+
+  const unchanged = await history();
+  assert.deepEqual(unchanged.map(entry => entry.revision), [5, 4, 3, 2, 1]);
+  assert.equal(unchanged.at(-1).userId, owner.id);
+  assert.equal(unchanged.at(-1).authorName, owner.name);
+  function visitorEntry(entries, expectedRevision, action) {
+    const entry = entries.find(candidate => candidate.revision === expectedRevision);
+    assert.ok(entry);
+    assert.equal(entry.authorKind, 'visitor');
+    assert.equal(entry.userId, null);
+    assert.match(entry.authorName, /^Visiteur \S+$/u);
+    assert.equal(entry.visitorHistoryAction, action);
+    return entry;
+  }
+  const nameA = visitorEntry(unchanged, textReceipt.revision).authorName;
+  const nameB = visitorEntry(unchanged, otherReceipt.revision).authorName;
+  assert.notEqual(nameA, nameB);
+  assert.equal(visitorEntry(unchanged, moveReceipt.revision).authorName, nameA);
+  assert.ok([401, 403, 404].includes((await f.call(path + '/history', { cookie: a.cookie })).status));
+  assert.ok([403, 404, 409].includes((await submit(b, command('undo', move.id))).status));
+  assert.ok([404, 409].includes((await submit(a, command('undo', text.id))).status));
+  assert.deepEqual(await history(), unchanged);
+  await stack(a, move.id, null);
+  await stack(b, createB.id, null);
+
+  const undoMove = command('undo', move.id);
+  const undoneMove = await accepted(a, undoMove, target.id, generation);
+  await duplicate(a, undoMove, undoneMove);
+  assert.equal((await submit(a, undoMove, b.scope)).status, 401);
+  await stack(a, text.id, move.id);
+  assert.deepEqual((await snapshot(a)).objects.find(object => object.id === target.id), { ...target, text: text.patch.text });
+  const undoneText = await accepted(a, command('undo', text.id), target.id, generation);
+  await stack(a, null, text.id);
+  assert.deepEqual((await snapshot(a)).objects.find(object => object.id === target.id), target);
+
+  const scope = a.scope;
+  await f.restart();
+  a = await connectVisitor(a.cookie);
+  member = await connectMember();
+  assert.equal(a.scope, scope);
+  await stack(a, null, text.id);
+  await stack(b, createB.id, null);
+  assert.deepEqual((await snapshot(a)).objects.find(object => object.id === target.id), target);
+  await duplicate(a, undoMove, undoneMove);
+  const redoText = command('redo', text.id);
+  const redoneText = await accepted(a, redoText, target.id, generation);
+  await stack(a, text.id, move.id);
+  await duplicate(a, redoText, redoneText);
+  const redoneMove = await accepted(a, command('redo', move.id), target.id, generation);
+  await stack(a, move.id, null);
+  assert.deepEqual((await snapshot(a)).objects.find(object => object.id === target.id), { ...target, ...text.patch, ...move.patch });
+
+  const aba = edit({ text: 'Texte avant concurrence' }, text.patch);
+  await accepted(a, aba, target.id, generation);
+  await writeMember({ kind: 'update', objectId: target.id, patch: { text: 'Entre les deux' } });
+  await writeMember({ kind: 'update', objectId: target.id, patch: aba.patch });
+  const beforeAba = await history();
+  assert.equal((await submit(a, command('undo', aba.id))).status, 409);
+  assert.deepEqual(await history(), beforeAba);
+  assert.equal((await snapshot(a)).objects.find(object => object.id === target.id).text, aba.patch.text);
+  await stack(a, move.id, null);
+  assert.equal((await submit(a, command('undo', aba.id))).data.code, 'visitor_history_unavailable');
+  await accepted(a, command('undo', move.id), target.id, generation);
+  assert.deepEqual((await snapshot(a)).objects.find(object => object.id === target.id), { ...target, text: aba.patch.text });
+  await accepted(a, command('redo', move.id), target.id, generation);
+
+  const newNote = note(randomUUID(), { text: 'Création à annuler' });
+  const createA = { id: randomUUID(), kind: 'create', object: newNote };
+  const createdA = await accepted(a, createA, newNote.id, revision + 1);
+  const undoCreate = command('undo', createA.id);
+  const commentPath = path + '/comments';
+  const commentResponse = await f.call(commentPath, { cookie: owner.cookie, method: 'POST',
+    body: { objectId: newNote.id, text: 'Observation du membre' } });
+  assert.equal(commentResponse.status, 201);
+  const comment = commentResponse.data.comment;
+  let blockedUndo = await submit(a, undoCreate);
+  assert.equal(blockedUndo.status, 409);
+  assert.equal(blockedUndo.data.code, 'visitor_history_conflict');
+  assert.deepEqual((await snapshot(a)).objects.find(object => object.id === newNote.id), newNote);
+  assert.equal((await f.call(`${commentPath}/${comment.id}?expectedVersion=0`, { cookie: owner.cookie, method: 'DELETE' })).status, 200);
+
+  const connector = { id: randomUUID(), type: 'connector', x: 0, y: 0, w: 0, h: 0, fromId: newNote.id, toId: target.id };
+  await writeMember({ kind: 'create', object: connector });
+  blockedUndo = await submit(a, undoCreate);
+  assert.equal(blockedUndo.status, 409);
+  assert.equal(blockedUndo.data.code, 'visitor_history_conflict');
+  assert.deepEqual((await snapshot(a)).objects.find(object => object.id === newNote.id), newNote);
+  await writeMember({ kind: 'delete', objectId: connector.id });
+
+  const undoneCreate = await accepted(a, undoCreate, newNote.id, createdA.createdRevision);
+  await duplicate(a, undoCreate, undoneCreate);
+  assert.equal((await snapshot(a)).objects.some(object => object.id === newNote.id), false);
+  const deletions = await history('?kind=deleted');
+  assert.deepEqual(deletions.map(entry => entry.revision), [undoneCreate.revision - 1]);
+  const recoveryDb = new DatabaseSync(f.dbPath, { readOnly: true });
+  try {
+    assert.equal(recoveryDb.prepare('SELECT 1 FROM board_object_preimages WHERE board_id = ? AND object_id = ?')
+      .get(created.data.board.id, newNote.id), undefined);
+  } finally { recoveryDb.close(); }
+  const redoCreate = command('redo', createA.id);
+  const redoneCreate = await accepted(a, redoCreate, newNote.id, revision + 1);
+  assert.ok(redoneCreate.createdRevision > createdA.createdRevision);
+  await duplicate(a, redoCreate, redoneCreate);
+  assert.deepEqual((await snapshot(a)).objects.find(object => object.id === newNote.id), newNote);
+  assert.equal((await submit(a, { id: randomUUID(), kind: 'update', objectId: newNote.id,
+    expectedCreatedRevision: createdA.createdRevision, expected: { text: newNote.text }, patch: { text: 'Ancienne incarnation' } })).status, 409);
+
+  const deletedByMember = await writeMember({ kind: 'delete', objectId: recoverable.id });
+  assert.deepEqual((await history('?kind=deleted')).map(entry => entry.revision), [deletedByMember, undoneCreate.revision - 1]);
+  const finalHistory = await history();
+  for (const result of [undoneMove, undoneText, undoneCreate]) {
+    assert.equal(visitorEntry(finalHistory, result.revision, 'undo').authorName, nameA);
+  }
+  for (const result of [redoneText, redoneMove, redoneCreate]) {
+    assert.equal(visitorEntry(finalHistory, result.revision, 'redo').authorName, nameA);
+  }
+  assert.equal(visitorEntry(finalHistory, otherReceipt.revision).authorName, nameB);
+  assert.deepEqual(finalHistory.map(entry => entry.revision), Array.from({ length: revision }, (_, index) => revision - index));
+
+  assert.equal((await f.call(path + '/visitor-link/' + link.id, { cookie: owner.cookie, method: 'DELETE' })).status, 200);
+  await a.live.next(notice('ended'));
+  await a.live.closed;
+  assert.equal((await submit(a, redoCreate)).status, 401);
+  assert.equal((await submit(a, command('undo', createA.id))).status, 401);
+  assert.equal((await f.call(snapshots, { cookie: a.cookie, extraHeaders: pin(link.id) })).status, 401);
+  assert.deepEqual(await history(), finalHistory);
 });

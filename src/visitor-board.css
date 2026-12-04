@@ -14,9 +14,11 @@
 .visitor-board header span { font-size: .75rem; }
 .visitor-live-status { margin-inline-start: 10px; }
 .visitor-board main { position: relative; min-width: 0; min-height: 0; }
-.visitor-contribution-tools { position: absolute; bottom: 12px; left: 12px; display: flex; gap: 5px; padding: 4px; border: 1px solid #dde8f2; border-radius: 9px; background: #f9fcff; }
+.visitor-contribution-tools { position: absolute; bottom: 12px; left: 12px; display: flex; flex-wrap: wrap; gap: 5px; max-width: calc(100% - 24px); padding: 4px; border: 1px solid #dde8f2; border-radius: 9px; background: #f9fcff; }
 .visitor-contribution-tools button { min-height: 32px; }
 .visitor-contribution-tools [aria-pressed='true'] { color: #155757; background: #e2f5f2; border-color: #9cbfbd; }
+.visitor-contribution-history { display: flex; gap: 5px; padding-inline-start: 5px; border-inline-start: 1px solid #dde8f2; }
+.visitor-contribution-history button { gap: 4px; }
 .visitor-navigation { position: absolute; right: 12px; bottom: 12px; display: flex; flex-wrap: wrap; gap: 5px; padding: 4px; border: 1px solid #dde8f2; border-radius: 9px; background: #f9fcff; }
 .visitor-navigation button { min-height: 32px; }
 .visitor-error { position: absolute; top: 8px; right: 12px; display: grid; gap: 7px; max-width: min(320px, calc(100% - 24px)); padding: 7px 9px; border-radius: 7px; background: #fff1e8; color: #853e2e; }
@@ -26,4 +28,6 @@
 @media (max-width: 525px) {
   .visitor-contribution-tools { top: 8px; bottom: auto; }
   .visitor-contribution-tools ~ .visitor-error { top: 58px; }
+  .visitor-contribution-history button { min-width: 32px; padding-inline: 5px; }
+  .visitor-contribution-history button span { display: none; }
 }

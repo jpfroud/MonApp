@@ -534,11 +534,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     updateRevision: 'UPDATE boards SET revision = ?, updated_at = ? WHERE id = ?',
     markAnonymousOperation: 'INSERT INTO private_workshop_anonymous_operations (board_id, revision) VALUES (?, ?)',
     boardHistory: `SELECT o.revision, o.payload, o.created_at, u.id AS user_id, u.name AS author_name,
-        a.revision IS NOT NULL AS anonymous, r.ordinal IS NOT NULL AS restorable
+        a.revision IS NOT NULL AS anonymous, r.ordinal IS NOT NULL AS restorable, 0 AS visitor
       FROM board_operations o JOIN users u ON u.id = o.user_id
       LEFT JOIN private_workshop_anonymous_operations a ON a.board_id = o.board_id AND a.revision = o.revision
-      LEFT JOIN board_object_preimages r ON r.board_id = o.board_id AND r.delete_revision = o.revision AND r.expires_at > ?
-      WHERE o.board_id = ? ORDER BY o.revision DESC LIMIT 100`,
+      LEFT JOIN board_object_preimages r ON r.board_id = o.board_id AND r.delete_revision = o.revision AND r.expires_at > :time
+      WHERE o.board_id = :boardId
+      UNION ALL
+      SELECT revision, payload, created_at, NULL, 'Visiteur ' || upper(substr(author_id, 1, 8)), 0, 0, 1
+      FROM board_visitor_operations WHERE board_id = :boardId
+      ORDER BY revision DESC LIMIT 100`,
     deletedHistory: `SELECT o.revision, o.payload, o.created_at, u.id AS user_id, u.name AS author_name, 1 AS restorable
       FROM board_object_preimages r JOIN board_operations o ON o.board_id = r.board_id AND o.revision = r.delete_revision
       JOIN users u ON u.id = o.user_id
@@ -825,7 +829,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function writeSceneOperation(boardId, userId, operation, revision, time, {
-    requireUnlocked = false, validatedFrameBatch = false, verifiedRecovery = false, previousBoardRevision = revision - 1, richTextEdit = false,
+    requireUnlocked = false, validatedFrameBatch = false, verifiedRecovery = false, previousBoardRevision = revision - 1,
+    richTextEdit = false, captureForRecovery = true,
   } = {}) {
     const writesPrototypeBranch = operation.kind === 'create' ? operation.object.prototypeBranch != null
       : operation.kind === 'update' && Object.hasOwn(operation.patch, 'prototypeBranch');
@@ -918,10 +923,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (recipients.length) notificationRecipients = recipients;
         }
         const format = boardRichText.read(boardId, object.id, current.created_revision);
-        deletedObjects.capture(boardId, operation.objectId, revision, current.payload, format ? Buffer.byteLength(JSON.stringify(format)) : 0);
+        if (captureForRecovery) {
+          deletedObjects.capture(boardId, operation.objectId, revision, current.payload, format ? Buffer.byteLength(JSON.stringify(format)) : 0);
+        }
         if (format) {
           boardRichText.withPermit(boardId, object.id, () => {
-            boardRichText.captureDeleted(boardId, object.id, current.created_revision, revision);
+            if (captureForRecovery) boardRichText.captureDeleted(boardId, object.id, current.created_revision, revision);
             statement.deleteObject.run(boardId, operation.objectId);
           });
         } else statement.deleteObject.run(boardId, operation.objectId);
@@ -1080,34 +1087,63 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return object;
   }
 
-  function requireVisitorReceiptTarget(boardId, objectId, generation) {
+  function requireVisitorTombstone(boardId, objectId, generation) {
+    const row = statement.objectById.get(boardId, objectId);
+    if (!row?.deleted || row.created_revision !== generation) throw objectReplaced();
+  }
+
+  function requireVisitorReceiptTarget(boardId, objectId, generation, kind) {
+    if (kind === 'delete') return requireVisitorTombstone(boardId, objectId, generation);
     const object = readVisitorNoteTarget(boardId, objectId, generation);
     facilitatorLocks.requireMutable(boardId, objectId);
     if (object.locked) throw new RequestError(409, 'object_locked', 'Cette note est verrouillée.');
   }
 
-  function mutateVisitorNote(session, request) {
-    const boardId = session.id;
+  function commitVisitorScene(session, operation, createdRevision, before = null) {
     const revision = session.revision + 1;
     const time = revisionTime();
-    const objectId = request.kind === 'create' ? request.object.id : request.objectId;
-    let operation;
-    let createdRevision;
+    const objectId = operation.objectId ?? operation.object.id;
+    writeSceneOperation(session.id, null, operation, revision, time, { requireUnlocked: true, captureForRecovery: false });
+    statement.updateRevision.run(revision, time, session.id);
+    const { expectedCreatedRevision, ...published } = operation;
+    return { operation: published, objectId, createdRevision, revision, time, before };
+  }
+
+  function hasVisitorNoteValues(object, expected) {
+    return Object.entries(expected).every(([field, value]) => (object[field] ?? '') === (value ?? ''));
+  }
+
+  function mutateVisitorNote(session, request) {
+    const boardId = session.id;
     if (request.kind === 'create') {
-      if (statement.objectById.get(boardId, objectId)) throw objectReplaced();
-      createdRevision = revision;
-      operation = { id: request.id, kind: 'create', object: request.object };
-    } else {
-      createdRevision = request.expectedCreatedRevision;
-      const object = readVisitorNoteTarget(boardId, objectId, createdRevision);
-      if (Object.entries(request.expected).some(([field, value]) => (object[field] ?? '') !== value)) {
-        throw new RequestError(409, 'visitor_note_changed', 'La note a changé depuis votre dernière lecture.');
-      }
-      operation = { id: request.id, kind: 'update', objectId, patch: request.patch };
+      if (statement.objectById.get(boardId, request.object.id)) throw objectReplaced();
+      return commitVisitorScene(session, { id: request.id, kind: 'create', object: request.object }, session.revision + 1);
     }
-    writeSceneOperation(boardId, null, operation, revision, time, { requireUnlocked: true });
-    statement.updateRevision.run(revision, time, boardId);
-    return { operation, objectId, createdRevision, revision, time };
+    const { id, objectId, expectedCreatedRevision, expected, patch } = request;
+    const object = readVisitorNoteTarget(boardId, objectId, expectedCreatedRevision);
+    if (!hasVisitorNoteValues(object, expected)) {
+      throw new RequestError(409, 'visitor_note_changed', 'La note a changé depuis votre dernière lecture.');
+    }
+    const before = Object.hasOwn(patch, 'text') ? { text: object.text ?? null } : { x: object.x, y: object.y };
+    return commitVisitorScene(session, { id, kind: 'update', objectId, patch }, expectedCreatedRevision, before);
+  }
+
+  function mutateVisitorNoteHistory(session, request, step) {
+    const { id, kind } = request;
+    const { objectId, generation, operation: source, before } = step;
+    const conflict = () => new RequestError(409, 'visitor_history_conflict', 'La note a changé depuis cette contribution.');
+    if (source.kind === 'create' && kind === 'redo') {
+      requireVisitorTombstone(session.id, objectId, generation);
+      return commitVisitorScene(session, { id, kind: 'create', object: source.object }, session.revision + 1);
+    }
+    const current = readVisitorNoteTarget(session.id, objectId, generation);
+    if (source.kind === 'create') {
+      if (signature(current) !== signature(source.object) || clusterObjectsReferenced(session.id, [objectId])) throw conflict();
+      return commitVisitorScene(session, { id, kind: 'delete', objectId, expectedCreatedRevision: generation }, generation);
+    }
+    if (!hasVisitorNoteValues(current, kind === 'undo' ? source.patch : before)) throw conflict();
+    const patch = kind === 'redo' ? source.patch : (Object.hasOwn(before, 'text') ? { text: before.text ?? '' } : before);
+    return commitVisitorScene(session, { id, kind: 'update', objectId, patch }, generation);
   }
 
   function writeVersionNoteText(board, userId, versionId, { operationId, draftScope, objectId, expectedText }, readSavedNote) {
@@ -2030,7 +2066,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const visitorLinks = createVisitorLinks(db, {
     transaction, requireOwner: (boardId, userId) => requireBoard(boardId, userId, (role) => role === 'owner'),
     contributionEnabled: visitorContributionEnabled, accountActive, privateRound: privateWorkshop.isActive,
-    mutateNote: mutateVisitorNote, requireReceiptTarget: requireVisitorReceiptTarget,
+    mutateNote: mutateVisitorNote, mutateNoteHistory: mutateVisitorNoteHistory, requireReceiptTarget: requireVisitorReceiptTarget,
     readBackground: boardAppearance.read, readStartView: startViews.read,
     iterateObjects: (boardId, contribution) => (contribution ? statement.visitorContributionObjects : statement.boardObjects).iterate(boardId),
   });
@@ -3678,12 +3714,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       return transaction(() => {
         const board = requireBoardWithSso(boardId, userId, deletedOnly ? canEdit : undefined, principal);
         const time = deletedObjects.now();
-        const rows = deletedOnly ? statement.deletedHistory.all(boardId, time) : statement.boardHistory.all(time, boardId);
-        return rows.map(({ revision, payload, created_at, user_id, author_name, anonymous, restorable }) => {
+        const rows = deletedOnly ? statement.deletedHistory.all(boardId, time) : statement.boardHistory.all({ time, boardId });
+        return rows.map(({ revision, payload, created_at, user_id, author_name, anonymous, restorable, visitor }) => {
           const operation = JSON.parse(payload);
           const identity = anonymous ? anonymousWorkshopIdentity : { userId: user_id, authorName: author_name };
+          const visitorHistoryAction = visitor && operation.visitorHistoryAction;
           return { revision, kind: operation.kind, objectId: operation.objectId ?? operation.object.id,
             ...identity, createdAt: created_at,
+            ...(visitor ? { authorKind: 'visitor' } : {}),
+            ...(visitorHistoryAction === 'undo' || visitorHistoryAction === 'redo' ? { visitorHistoryAction } : {}),
             ...(canEdit(board.role) && restorable ? { restorable: true } : {}),
             ...(operation.restoredFromRevision === undefined ? {} : { restoredFromRevision: operation.restoredFromRevision }),
           };

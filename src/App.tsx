@@ -9229,8 +9229,24 @@ function StartViewDialog({ boardId, saved, currentView, close, onSave }: { board
   </Dialog>;
 }
 
-interface HistoryRevision { revision: number; kind: BoardOperation['kind']; objectId: string; authorName: string; userId: string; createdAt: string; restorable?: boolean; restoredFromRevision?: number }
+interface HistoryRevision {
+  revision: number;
+  kind: BoardOperation['kind'];
+  objectId: string;
+  authorName: string;
+  userId: string | null;
+  createdAt: string;
+  restorable?: boolean;
+  restoredFromRevision?: number;
+  visitorHistoryAction?: 'undo' | 'redo';
+}
 const historyLabels: Record<HistoryRevision['kind'], string> = { create: 'Objet ajouté', update: 'Objet modifié', delete: 'Objet supprimé' };
+const visitorHistoryLabels = { undo: 'Contribution annulée', redo: 'Contribution rétablie' };
+
+function historyLabel(entry: HistoryRevision) {
+  if (entry.visitorHistoryAction) return visitorHistoryLabels[entry.visitorHistoryAction];
+  return entry.restoredFromRevision === undefined ? historyLabels[entry.kind] : 'Objet récupéré';
+}
 
 function HistoryPanel({ boardId, revision, objects, canRecover, openObject, recoverObject, canManageVersions, versionListRevision, onSaveVersion, onPreviewVersion, onRestoreVersion }: { boardId: string; revision: number; objects: BoardObject[]; canRecover: boolean; openObject: (id: string) => boolean; recoverObject: (entry: HistoryRevision, operationId: string) => Promise<void>; canManageVersions: boolean; versionListRevision: number; onSaveVersion: () => void; onPreviewVersion: (version: BoardVersion, trigger: HTMLButtonElement) => void; onRestoreVersion: (version: BoardVersion) => void }) {
   const [entries, setEntries] = useState<HistoryRevision[] | null>(null);
@@ -9285,7 +9301,7 @@ function HistoryPanel({ boardId, revision, objects, canRecover, openObject, reco
     {!entries && !error && <p className="panel-empty" role="status">Chargement de l’historique…</p>}
     {entries?.length === 0 && <p className="panel-empty">{deletedOnly ? 'Aucune suppression récupérable.' : 'Les modifications du tableau apparaîtront ici.'}</p>}
     {entries && <ul className="history-list">{entries.map(entry => <li key={entry.revision}>
-      <Icon name="history" size={15}/><span><strong>{entry.restoredFromRevision === undefined ? historyLabels[entry.kind] : 'Objet récupéré'}</strong><small>{entry.authorName} · {formatDate(entry.createdAt)}</small></span>
+      <Icon name="history" size={15}/><span><strong>{historyLabel(entry)}</strong><small>{entry.authorName} · {formatDate(entry.createdAt)}</small></span>
       <div className="history-actions"><span className="history-number">#{entry.revision}</span>
         {entry.kind !== 'delete' && lookup.has(entry.objectId) && <button className="text-button" type="button" aria-label={`Voir l’objet de la révision ${entry.revision}`} onClick={() => openObject(entry.objectId)}>Voir</button>}
         {entry.restorable && canRecover && <button className="text-button" type="button" disabled={recovering} aria-label={`Récupérer l’objet de la révision ${entry.revision}`} onClick={() => void recover(entry)}>Récupérer</button>}

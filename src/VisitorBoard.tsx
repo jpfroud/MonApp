@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Redo2, Undo2 } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import CodeBlockEditor from './CodeBlockEditor';
 import { defaultBrushPresets } from './brush-settings';
 import type { BoardObject, CameraCommand } from './model';
 import { useVisitorLive } from './use-visitor-live';
 import { useVisitorNotes } from './use-visitor-notes';
 import { passphraseRequiredCode, VisitorRequestError, visitorRequest as request,
-  type UnchangedVisitorSnapshot, type VisitorSnapshot } from './visitor-board-api';
+  type UnchangedVisitorSnapshot, type VisitorNoteHistoryAction, type VisitorSnapshot, type VisitorSnapshotRead } from './visitor-board-api';
 import './visitor-board.css';
 
 interface ReadTarget { id: string; boardId: string; linkId: string }
@@ -81,6 +82,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const [token, setToken] = useState(initialToken);
   const [active, setActive] = useState(!initialToken && !invalidLink);
   const [snapshot, setSnapshot] = useState<VisitorSnapshot | null>(null);
+  const [snapshotRead, setSnapshotRead] = useState<VisitorSnapshotRead>();
   const [canvasModule, setCanvasModule] = useState<CanvasModule>();
   const [state, setState] = useState<'checking' | 'ready' | 'closed' | 'retry'>(invalidLink ? 'closed' : 'checking');
   const [busy, setBusy] = useState(false);
@@ -100,20 +102,25 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const submitting = useRef(false);
   const redemption = useRef<AbortController | null>(null);
   const passphraseField = useRef<HTMLInputElement>(null);
-  const refreshBoard = useRef<() => void>(noAction);
-  const refresh = useCallback(() => refreshBoard.current(), []);
+  const readSequence = useRef(0);
+  const readScope = useRef<string | undefined>(undefined);
+  const refreshBoard = useRef<(full?: boolean) => number>(() => 0);
+  const refresh = useCallback((full?: boolean) => refreshBoard.current(full), []);
   const closeVisit = useCallback(() => {
     sessionEpoch.current++;
     setActive(false);
     version.current = null;
     visit.current = undefined;
     setSnapshot(null);
+    setSnapshotRead(undefined);
     setState('closed');
     setFailure('');
   }, []);
   const contributionLink = snapshot?.contribution ? snapshot.linkId : undefined;
   const connection = useVisitorLive(contributionLink, refresh, closeVisit);
-  const notes = useVisitorNotes(snapshot, connection, refresh, closeVisit);
+  const notes = useVisitorNotes(snapshot, connection, snapshotRead, refresh, closeVisit);
+  const connectedScope = connection?.scope;
+  const historyAdvertised = Boolean(snapshot?.contribution?.history);
   const hasBoard = snapshot !== null;
   const hasReadable = useMemo(() => Boolean(snapshot?.objects.some(isReadable)), [snapshot]);
   const openedObject = snapshot && readTarget && snapshot.board.id === readTarget.boardId && snapshot.linkId === readTarget.linkId
@@ -151,21 +158,30 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     if (contributionLink) setTool('select');
   }, [contributionLink]);
 
+  useLayoutEffect(() => { readScope.current = connectedScope; }, [connectedScope]);
+  useEffect(() => {
+    if (connectedScope && historyAdvertised) refresh(true);
+  }, [connectedScope, historyAdvertised, refresh]);
+
   useEffect(() => {
     if (!active) return;
     const controller = new AbortController();
     const epoch = sessionEpoch.current;
     let reading = false;
     let queued = false;
+    let fullSnapshot = false;
     let contributing = false;
 
     async function load() {
       if (controller.signal.aborted || document.hidden) return;
       if (reading) { queued = true; return; }
       reading = true;
+      const read = { scope: readScope.current, sequence: ++readSequence.current };
+      const requestFullSnapshot = fullSnapshot;
+      fullSnapshot = false;
       try {
         const before = version.current;
-        const query = before ? `?version=${encodeURIComponent(before)}` : '';
+        const query = before && !requestFullSnapshot ? `?version=${encodeURIComponent(before)}` : '';
         const data = await request<VisitorSnapshot | UnchangedVisitorSnapshot>(`/board${query}`, 'GET', undefined,
           AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), visit.current);
         if (controller.signal.aborted || epoch !== sessionEpoch.current) return;
@@ -178,6 +194,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
             setCameraCommand(view ? { action: 'start', view, token: 0 } : { action: 'fit', token: 0 });
           }
           setSnapshot(data);
+          setSnapshotRead(read);
           const current = new Set(data.objects.map(object => object.id));
           setSelectedIds(ids => ids.filter(id => current.has(id)));
         }
@@ -191,6 +208,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
           return;
         }
         if (contributing) {
+          fullSnapshot ||= requestFullSnapshot;
           setFailure('La synchronisation du tableau est en attente.');
           return;
         }
@@ -205,7 +223,12 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
       }
     }
 
-    refreshBoard.current = () => void load();
+    refreshBoard.current = full => {
+      const next = readSequence.current + 1;
+      fullSnapshot ||= full === true;
+      void load();
+      return next;
+    };
     void load();
     const timer = window.setInterval(() => void load(), 10000);
     function onVisible() { if (!document.hidden) void load(); }
@@ -214,7 +237,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     window.addEventListener('online', onVisible);
     return () => {
       controller.abort();
-      refreshBoard.current = noAction;
+      refreshBoard.current = () => 0;
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', onVisible);
@@ -317,6 +340,17 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     setReadTarget(null);
   }
 
+  function onHistoryShortcut(event: KeyboardEvent<HTMLElement>) {
+    if (!contributionLink || openedObject || event.defaultPrevented || event.nativeEvent.isComposing || event.repeat || event.altKey
+      || !(event.target instanceof HTMLCanvasElement) || !event.target.classList.contains('monapp-canvas__surface')
+      || (!event.ctrlKey && !event.metaKey)) return;
+    const key = event.key.toLowerCase();
+    let kind: VisitorNoteHistoryAction | undefined;
+    if (key === 'z') kind = event.shiftKey ? 'redo' : 'undo';
+    else if (key === 'y' && event.ctrlKey && !event.metaKey && !event.shiftKey) kind = 'redo';
+    if (kind && notes.historyAction(kind)) event.preventDefault();
+  }
+
   if (snapshot && canvasModule) {
     const { default: Canvas } = canvasModule;
     const selectedObject = selectedIds.length === 1 ? findReadable(snapshot.objects, selectedIds[0]) : undefined;
@@ -327,7 +361,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
         {connection && connection.participants > 1 && <span className="visitor-live-status">{connection.participants} visiteurs</span>}
         </div><a href="/" className="button button-secondary">Mes tableaux</a>
         <button type="button" className="button button-secondary" disabled={busy} onClick={() => void leave()}>Fermer la visite</button></header>
-      <main aria-label={`Tableau ${snapshot.board.name}`}>
+      <main aria-label={`Tableau ${snapshot.board.name}`} onKeyDown={onHistoryShortcut}>
         <Canvas objects={contributionLink ? notes.objects : snapshot.objects} background={snapshot.board.background}
           selectedIds={selectedIds} peers={[]} canEdit={notes.writable} tool={tool}
           notePermissions={contributionLink ? { canMove: notes.canMove, canEditText: notes.canEditText, generation: notes.generation,
@@ -340,6 +374,16 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
           <button type="button" className="button button-secondary" aria-pressed={tool === 'hand'} onClick={() => setTool('hand')}>Main</button>
           <button type="button" className="button button-secondary" aria-pressed={tool === 'sticky'} disabled={!notes.writable}
             onClick={() => setTool('sticky')}>Post-it</button>
+          {notes.history && <div className="visitor-contribution-history">
+            <button type="button" className="button button-secondary" aria-label="Annuler" aria-keyshortcuts="Control+Z Meta+Z"
+              title="Annuler (Ctrl ou ⌘ + Z)" disabled={!notes.canUndo} onClick={() => notes.historyAction('undo')}>
+              <Undo2 aria-hidden="true" size={15}/><span>Annuler</span>
+            </button>
+            <button type="button" className="button button-secondary" aria-label="Rétablir" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y"
+              title="Rétablir (Ctrl ou ⌘ + Maj + Z)" disabled={!notes.canRedo} onClick={() => notes.historyAction('redo')}>
+              <Redo2 aria-hidden="true" size={15}/><span>Rétablir</span>
+            </button>
+          </div>}
         </div>}
         <div className="visitor-navigation" role="toolbar" aria-label="Navigation du tableau">
           {hasReadable && !contributionLink && <button type="button" className="button button-secondary" aria-pressed={tool === 'select'}
