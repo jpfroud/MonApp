@@ -155,11 +155,12 @@ test('a sticky and rectangle in one group join and leave a frame together with u
 test('a mixed selection moves the group as one unit and preserves every parent with Ctrl or Cmd', async ({ page }) => {
   await registerByApi(page, 'Anne Sélection groupée');
   const frame = object('frame', 'Cadre de tri', 320, 80, 360, 270);
+  const secondFrame = object('frame', 'Cadre individuel', 160, 248, 135, 90);
   const groupId = randomUUID();
   const note = object('sticky', 'Post-it groupé', 72, 160, 90, 62, { groupId });
   const rectangle = object('rect', 'Rectangle groupé', 183, 195, 100, 58, { shape: 'rectangle', groupId });
   const independent = object('sticky', 'Post-it indépendant', -75, 265, 85, 55);
-  const board = await importBoard(page, [note, rectangle, independent, frame]);
+  const board = await importBoard(page, [note, rectangle, independent, frame, secondFrame]);
   const canvas = await openBoard(page, board);
   const selected = [note, rectangle, independent];
   await drag(page, canvas, { x: -108, y: 120 }, { x: 293, y: 341 });
@@ -171,7 +172,7 @@ test('a mixed selection moves the group as one unit and preserves every parent w
   const inside = { x: original.x + 260, y: original.y };
   await drag(page, canvas, original, inside);
   let attached = await expectTranslation(page, board, selected, 260, 0);
-  const expectedParents = [[groupId, frame.id], [groupId, frame.id], [null, null]];
+  const expectedParents = [[groupId, frame.id], [groupId, frame.id], [null, secondFrame.id]];
   expect(parents(attached)).toEqual(expectedParents);
   for (const modifier of ['Control', 'Meta']) {
     await drag(page, canvas, centre(attached[0]), original, modifier);
@@ -183,6 +184,44 @@ test('a mixed selection moves the group as one unit and preserves every parent w
       expect(parents(attached)).toEqual(expectedParents);
     }
   }
+});
+
+test('a group across two source frames joins one destination and undo restores its individual parents', async ({ page }) => {
+  await registerByApi(page, 'Anne Plusieurs cadres');
+  const left = object('frame', 'Origine gauche', 35, 95, 125, 130);
+  const right = object('frame', 'Origine droite', 174, 100, 135, 155);
+  const target = object('frame', 'Cadre commun', 340, 85, 350, 275);
+  const groupId = randomUUID();
+  const note = object('sticky', 'Post-it lié', 55, 150, 70, 52, { groupId, frameParentId: left.id });
+  const rectangle = object('rect', 'Rectangle lié', 195, 165, 85, 55, { groupId, frameParentId: right.id });
+  const board = await importBoard(page, [note, rectangle, left, right, target]);
+  const canvas = await openBoard(page, board);
+  const members = [note, rectangle];
+  const before = await scene(page, board);
+  const readMembers = async () => {
+    const { objects } = await scene(page, board);
+    return members.map(item => objects.get(item.id));
+  };
+  const parents = items => items.map(item => item.frameParentId ?? null);
+  const start = centre(note);
+  await drag(page, canvas, start, { ...start, x: start.x + 315 });
+  const joined = await expectTranslation(page, board, members, 315, 0);
+  expect(parents(joined)).toEqual([target.id, target.id]);
+
+  const joinedCentre = centre(joined[0]);
+  await drag(page, canvas, joinedCentre, { ...joinedCentre, x: joinedCentre.x - 120 });
+  const outside = await expectTranslation(page, board, joined, -120, 0);
+  expect(outside[0].x).toBeLessThan(target.x);
+  expect(outside[1].x).toBeGreaterThan(target.x);
+  expect(parents(outside)).toEqual([null, null]);
+  expect(outside.map(item => item.groupId)).toEqual([groupId, groupId]);
+
+  const undo = page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true });
+  await undo.click();
+  await expect.poll(readMembers).toEqual(joined);
+  await undo.click();
+  await expect.poll(readMembers).toEqual(members.map(item => before.objects.get(item.id)));
+  expect((await scene(page, board)).revision).toBe(before.revision + 8);
 });
 
 test('a sticky joins a frame on drop, travels with it, then detaches and can be restored by undo', async ({ page, browser, baseURL }) => {

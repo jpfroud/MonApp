@@ -3164,8 +3164,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (batchId && atomic) {
         connection.send(atomicBatchMessage(batchId, atomic.operations, state.draftScope, atomic.connectedShape, atomic.richSelection));
         for (const operation of atomic.operations) {
-          if (state.pending.has(operation.id)) state.sent.add(operation.id);
-          if (frameDrop) state.frameDropsSent.add(operation.id);
+          if (state.pending.has(operation.id)) {
+            state.sent.add(operation.id);
+            if (frameDrop) state.frameDropsSent.add(operation.id);
+          }
         }
       } else {
         const type = diagramMove ? 'op-diagram-move' : documentMerge ? 'op-document-merge' : 'op';
@@ -4295,7 +4297,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       || socket.current?.readyState !== WebSocket.OPEN || sync.pendingByObject.has(operationObjectId(operations[0]))
       || cursorChatPrivate.current || breakoutNavigation.current || presentationOpen || sharedPresentation || presentationOffer)) return false;
     const kind = operations[0].kind;
-    const batchId = atomic ? (richSelection ? operations[0].id : crypto.randomUUID()) : null;
+    const batchId = atomic ? (richSelection || frameDrop ? operations[0].id : crypto.randomUUID()) : null;
     if (batchId) {
       if (operations.length > 200 || operations.some(operation => operation.kind !== kind
         || operation.kind === 'delete' && operation.expectedCreatedRevision === undefined && richSelection?.kind !== 'delete')) {
