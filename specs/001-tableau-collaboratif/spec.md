@@ -22,6 +22,8 @@ Pendant un zoom animé, le pourcentage suit la vue affichée. Un nouveau cran pa
 
 Un clic droit court propose les actions de l’objet visé ou celles du tableau sur le fond. Un glisser au bouton droit déplace la vue, sans modifier ni sélectionner les objets franchis. Le menu s’ouvre aussi au clavier et rend le focus au canevas à la fermeture avec Échap. Sur un fond libre, la note créée depuis le menu ouvre la saisie au point demandé. Dupliquer, coller et supprimer utilisent les mêmes opérations qu’au clavier et suivent les droits et les protections du tableau.
 
+Au toucher, un membre sélectionne un objet par un appui ou plusieurs objets par un glisser sur le fond en mode **Sélection**. Un appui bref sur **Actions de la sélection** ouvre le même menu que le clic droit pour les objets sélectionnés. Un lecteur accède aux actions autorisées par son rôle. Fermer le menu rend le focus au bouton qui l’a ouvert, ou au canevas si la sélection a disparu. La sélection seule et l’ouverture ou la fermeture du menu conservent la révision du tableau. [Menu tactile de référence](https://support.mural.co/s/article/using-mural-on-an-interactive-display)
+
 ### Trouver les commandes pendant le travail
 
 Les options du tableau présentent l’historique, la navigation et la palette de commandes au premier niveau. Les opérations spécialisées sont regroupées par usage, notamment la gestion, l’affichage, l’import, la présentation, les accès et l’export. Ouvrir un groupe affiche ses actions dans le même panneau. Retour et Échap ramènent au niveau précédent et rendent le focus à la commande qui l’a ouvert. Les résultats restent accessibles à la souris et au clavier à une largeur de 390 pixels.
