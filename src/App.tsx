@@ -39,6 +39,7 @@ import LinkedCopyNavigation from './LinkedCopyNavigation';
 import type { NoteClusterInput, NoteClusterPreview, NoteColorClusterInput, NoteColorClusterPreview, NoteTagClusterInput,
   NoteTagClusterPreview, NoteAuthorClusterInput, NoteAuthorClusterPreview, NoteKeywordClusterInput, NoteKeywordClusterPreview } from './NoteClusterDialog';
 import ObjectDestination, { ObjectDestinationLink } from './ObjectDestination';
+import { normalizeObjectLink } from '../server/object-link.mjs';
 import PrototypeLinkControl, { prototypeLinkDefinition, type PrototypeLinkDefinition, type PrototypeLinkSource } from './PrototypeLinkControl';
 import Presentation from './Presentation';
 import PresenterNotes, { type PresenterNoteDrafts } from './PresenterNotes';
@@ -85,6 +86,7 @@ import { connectionLabelFontSize, connectionLanePair, connectionLineBounds, conn
 import { readGridPreferences, saveGridPreferences, visibleGridSpacing, type GridPreferences } from './grid-settings';
 import { readCanvasWheelMode, saveCanvasWheelMode } from './canvas-navigation-settings';
 import { readStickySize, saveStickySize } from './sticky-size-preference';
+import { stickyTextLayout } from './sticky-text-layout';
 import { frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation } from './frame-layout';
 import { clearLaserTrails, updateLaserTrails, type LaserOverlay } from './laser-trail';
 import { connectedShapeBatchType, connectedShapePair, isConnectedShapeSource,
@@ -160,9 +162,12 @@ function useBoardModule<T>(open: boolean, load: () => Promise<T>) {
   return [module, failed] as const;
 }
 
-type IconName = 'boards' | 'chevron' | 'chevrons' | 'plus' | 'minus' | 'close' | 'undo' | 'redo' | 'share' | 'more' | 'select' | 'hand' | 'note' | 'text' | 'rectangle' | 'ellipse' | 'connector' | 'pen' | 'comment' | 'discussion' | 'frame' | 'layers' | 'settings' | 'history' | 'search' | 'expand' | 'keyboard' | 'arrow' | 'link' | 'logout' | 'check' | 'trash' | 'download' | 'upload' | 'copy' | 'edit' | 'people' | 'spark' | 'panel' | 'play' | 'star' | 'map' | 'bell' | 'marker' | 'eraser' | 'laser' | 'code' | 'document' | 'chart' | 'video' | 'ruler';
+type IconName = 'boards' | 'chevron' | 'chevrons' | 'plus' | 'minus' | 'close' | 'undo' | 'redo' | 'share' | 'more' | 'select' | 'hand' | 'note' | 'text' | 'rectangle' | 'ellipse' | 'connector' | 'pen' | 'comment' | 'discussion' | 'frame' | 'layers' | 'settings' | 'history' | 'search' | 'expand' | 'keyboard' | 'arrow' | 'link' | 'logout' | 'check' | 'trash' | 'download' | 'upload' | 'copy' | 'edit' | 'people' | 'spark' | 'panel' | 'play' | 'star' | 'map' | 'bell' | 'marker' | 'eraser' | 'laser' | 'code' | 'document' | 'chart' | 'video' | 'ruler' | 'move' | 'lock' | 'unlock';
 
 const iconPaths: Record<IconName, ReactNode> = {
+  move: <path d="M12 3v18M3 12h18M9 6l3-3 3 3m-6 12 3 3 3-3M6 9l-3 3 3 3m12-6 3 3-3 3"/>,
+  lock: <><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v2"/></>,
+  unlock: <><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 7.5-2m-3.5 9v2"/></>,
   code: <path d="m7 7-5 5 5 5m10-10 5 5-5 5m-3-13-4 16"/>,
   document: <path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h4"/>,
   chart: <path d="M4 4v16h16M8 16v-4m5 4V8m5 8V5"/>,
@@ -1347,7 +1352,7 @@ function BoardImportDialog({ accountId, close, openBoard, restoreFocus }: {
 type LocaleStatus = 'connecting' | 'live' | 'offline';
 type Panel = 'outline' | 'properties' | 'comments' | 'discussion' | 'history' | 'workshop';
 type OutlineFocus = 'heading' | 'search';
-type DialogMode = 'share' | 'rename' | 'details' | 'appearance' | 'canvas-navigation' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'object-link' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'shapes' | 'wireframe' | 'brushes' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-handoff' | 'frame-stage' | 'people' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
+type DialogMode = 'share' | 'rename' | 'details' | 'appearance' | 'canvas-navigation' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'object-link' | 'quick-destination' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'shapes' | 'wireframe' | 'brushes' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-handoff' | 'frame-stage' | 'people' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
 type OperationBody = BoardOperation extends infer Operation ? Operation extends BoardOperation ? Omit<Operation, 'id'> : never : never;
 
 type NoteClusterReceipt = { requestId: string; frameId: string; firstRevision: number; lastRevision: number };
@@ -1553,24 +1558,26 @@ function swatchPatch(type: BoardObject['type'], value: string): Extract<BoardOpe
   return { color: value, fill: value };
 }
 
-function SelectionFormatting({ object, color, update, rememberColor, focusCanvas }: {
+function SelectionFormatting({ object, color, update, rememberColor, focusCanvas, noteActions }: {
   object: BoardObject;
   color: string;
   update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean;
   rememberColor: (color: string) => void;
   focusCanvas: () => void;
+  noteActions?: ReactNode;
 }) {
   const activeColor = ((object.type === 'text' ? object.textColor : object.fill) ?? object.color ?? color).toLowerCase();
   const bold = object.fontWeight === 'bold';
   const italic = object.fontStyle === 'italic';
-  return <div className="selection-formatting" role="group" aria-label="Mise en forme de la sélection" onKeyDown={event => {
+  return <div className={`selection-formatting${noteActions ? ' selection-formatting--note' : ''}`} role="group"
+    aria-label={object.locked ? 'Actions de la note verrouillée' : 'Mise en forme de la sélection'} onKeyDown={event => {
     if (!event.ctrlKey && !event.metaKey) event.stopPropagation();
     if (event.key === 'Escape') {
       event.preventDefault();
       focusCanvas();
     }
   }}>
-    <div className="selection-formatting__colors">
+    {!object.locked && <><div className="selection-formatting__colors">
       {swatches.map(swatch => <button key={swatch.value} type="button" className="selection-formatting__color"
         title={swatch.label} aria-label={`Appliquer la couleur ${swatch.label}`} aria-pressed={activeColor === swatch.value}
         style={{ '--selection-swatch': swatch.value } as CSSProperties}
@@ -1581,7 +1588,8 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
         aria-pressed={bold} onClick={() => update({ fontWeight: bold ? 'normal' : 'bold' })}>G</button>
       <button type="button" className="selection-formatting__italic" title="Italique" aria-label="Mettre la sélection en italique"
         aria-pressed={italic} onClick={() => update({ fontStyle: italic ? 'normal' : 'italic' })}>I</button>
-    </div>
+    </div></>}
+    {noteActions && <div className="selection-formatting__note-actions">{noteActions}</div>}
   </div>;
 }
 
@@ -2346,7 +2354,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const ChartFromGrid = chartModule?.ChartFromGrid;
   const CommentPreferences = commentPreferencesModule?.default;
   const [menu, setMenu] = useState(false);
-  const [boardContext, setBoardContext] = useState<CanvasContextRequest | null>(null);
+  const [boardContext, setBoardContext] = useState<(CanvasContextRequest & { anchor?: HTMLButtonElement }) | null>(null);
+  const [placingNote, setPlacingNote] = useState<BoardObject | null>(null);
+  const [quickDestination, setQuickDestination] = useState<{ id: string; scope: string } | null>(null);
+  const quickDestinationInput = useRef<HTMLInputElement>(null);
+  const noteLockRequest = useRef<AbortController | null>(null);
+  const [commentComposeRequest, setCommentComposeRequest] = useState<{ objectId: string } | null>(null);
+  const clearCommentComposeRequest = useCallback(() => setCommentComposeRequest(null), []);
   const [grid, setGrid] = useState(() => readGridPreferences(user.id));
   const [canvasWheelMode, setCanvasWheelMode] = useState(() => readCanvasWheelMode(user.id));
   const lastVisibleGrid = useRef<Exclude<GridPreferences['style'], 'none'>>(grid.style === 'lines' ? 'lines' : 'dots');
@@ -6109,7 +6123,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       });
     } catch (error) { setNotice(errorText(error)); }
   }
-  const facilitatorTargetId = panel === 'properties' && canEdit && board.role === 'owner' && status === 'live'
+  const facilitatorTargetId = (panel === 'properties' || selected?.type === 'sticky' && selected.locked)
+    && canEdit && board.role === 'owner' && status === 'live'
     && !presenting && !privateRoundActive && !navigationFrame && isRootFacilitatorLockTarget(selected, sync.facilitatorLockShapes)
     && !sync.pendingByObject.has(selected.id) ? selected.id : undefined;
   const facilitatorScope = sync.draftScope;
@@ -6169,7 +6184,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [board.id, facilitatorTargetId, facilitatorProof, facilitatorReady, facilitatorScope, facilitatorSocket, user.id]);
   activeFacilitatorTransport.current = facilitatorTransport;
   const editorLockObject = board.role === 'editor' && isRootFacilitatorLockTarget(selected, sync.facilitatorLockShapes) && selected.locked ? selected : undefined;
-  const confirmedEditorLock = editorLockObject && panel === 'properties' && canEdit && status === 'live'
+  const confirmedEditorLock = editorLockObject && (panel === 'properties' || editorLockObject.type === 'sticky') && canEdit && status === 'live'
     && !presenting && !privateRoundActive && !navigationFrame ? sync.objects.get(editorLockObject.id) : undefined;
   const activeEditorUnlockTransport = useRef<EditorUnlockTransport | undefined>(undefined);
   const editorUnlockTransport = useMemo<EditorUnlockTransport | undefined>(() => {
@@ -6548,7 +6563,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     else focusBoardSurface();
   }, [accessLost, closeDiagram, diagramProjection, diagramSession, dialog, focusBoardSurface]);
 
+  const destinationObject = canEdit && !accessLost && !loggingOut && !presenting && !sharedCanvas && dialog === 'quick-destination'
+    && quickDestination && quickDestination.scope === sync.draftScope && selected?.id === quickDestination.id && !selected.locked ? selected : undefined;
   const contextMenuEnabled = contentReady && !accessLost && !loggingOut && !dialog && !presenting && !sharedCanvas && !coverPicking && !prototypeLink;
+  const canPlaceNote = contextMenuEnabled && canEdit && sync.ready && sync.writeAllowed && !privateRoundActive && !navigationFrame;
+  const notePlacement = placingNote && !boardContext && tool === 'select' && canPlaceNote && selected?.id === placingNote.id
+    && sync.objects.get(placingNote.id) === placingNote && !sync.pendingByObject.has(placingNote.id) ? placingNote : undefined;
   const contextWriteSession = useRef<symbol | undefined>(undefined);
   const addMenuEnabled = canEdit && !dialog && !presenting && !coverPicking && !prototypeLink;
   const closeAddMenu = useCallback((restoreFocus: boolean) => {
@@ -6557,12 +6577,28 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [addMenuAnchor]);
   const closeBoardContext = useCallback((restoreFocus: boolean) => {
     setBoardContext(null);
-    if (restoreFocus) canvasArea.current?.querySelector<HTMLCanvasElement>('[data-testid="board-canvas"]')?.focus({ preventScroll: true });
-  }, []);
+    if (restoreFocus) {
+      if (boardContext?.anchor?.isConnected) boardContext.anchor.focus({ preventScroll: true });
+      else focusBoardSurface();
+    }
+  }, [boardContext?.anchor, focusBoardSurface]);
 
   useEffect(() => {
-    if (!contextMenuEnabled) closeBoardContext(false);
-  }, [contextMenuEnabled, closeBoardContext]);
+    if (!contextMenuEnabled || boardContext?.anchor && !canEdit) closeBoardContext(false);
+  }, [contextMenuEnabled, boardContext?.anchor, canEdit, closeBoardContext]);
+  const finishNotePlacement = useCallback((source: BoardObject) => {
+    setPlacingNote(current => current === source ? null : current);
+  }, []);
+  useLayoutEffect(() => {
+    if (placingNote && !notePlacement) finishNotePlacement(placingNote);
+  }, [finishNotePlacement, notePlacement, placingNote]);
+  useEffect(() => {
+    if (quickDestination && !destinationObject) {
+      setQuickDestination(null);
+      setDialog(current => current === 'quick-destination' ? null : current);
+    }
+  }, [destinationObject, quickDestination]);
+  useEffect(() => () => noteLockRequest.current?.abort(), []);
   useEffect(() => {
     if (!addMenuEnabled) setAddMenuAnchor(null);
   }, [addMenuEnabled]);
@@ -6590,13 +6626,25 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setDialog('wireframe');
   }
 
-  async function copyBoardContext() {
+  async function copyBoardContext(cut = false) {
     const selection = getSelection();
     if (!selection.length || !replication.current.allowed) return;
+    const activeSession = contextWriteSession.current;
+    const forCut = selection[0];
+    if (cut && (!activeSession || selection.length !== 1 || forCut.type !== 'sticky' || forCut.locked || forCut.groupId)) return;
     try {
       const data = new DataTransfer();
       writeBoardSelection(data, selection);
       await navigator.clipboard.writeText(data.getData('text/plain'));
+      if (cut) {
+        if (contextWriteSession.current !== activeSession || !sync.writeAllowed || !replication.current.allowed
+          || getProjectedObject(sync, forCut.id) !== forCut || !checkOrganizationProof.current()) return;
+        if (enqueue(newOperation({ kind: 'delete', objectId: forCut.id }))) {
+          setSelectedIds(ids => ids.filter(id => id !== forCut.id));
+          setNotice('Note coupée.');
+        }
+        return;
+      }
       setNotice('Sélection copiée.');
     } catch (error) {
       setNotice(errorText(error));
@@ -6647,19 +6695,108 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }
 
+  function startNotePlacement(note: BoardObject) {
+    if (!canPlaceNote || note.locked || note.groupId || sync.objects.get(note.id) !== note || sync.pendingByObject.has(note.id)) return;
+    setTool('select');
+    setPlacingNote(note);
+    focusBoardSurface();
+  }
+
+  function openQuickDestination(object: BoardObject) {
+    if (!canEdit || object.locked || !sync.draftScope || selected?.id !== object.id || selectedSyncedCopy) return;
+    setQuickDestination({ id: object.id, scope: sync.draftScope });
+    setDialog('quick-destination');
+  }
+
+  function closeQuickDestination() {
+    setQuickDestination(null);
+    setDialog(null);
+    requestAnimationFrame(focusBoardSurface);
+  }
+
+  function openObjectComments(object: BoardObject) {
+    if (!canComment) return;
+    setCommentsOnlySelection(true);
+    setCommentComposeRequest({ objectId: object.id });
+    setPanel('comments');
+  }
+
+  async function toggleNoteLock(note: BoardObject) {
+    if (!canEdit || !sync.ready || !sync.writeAllowed || sync.objects.get(note.id) !== note || sync.pendingByObject.has(note.id)) return;
+    if (!note.locked || !isRootFacilitatorLockTarget(note, sync.facilitatorLockShapes)) {
+      updateObject({ locked: !note.locked });
+      return;
+    }
+    if (noteLockRequest.current) return;
+    const transport = board.role === 'owner' ? facilitatorTransport : editorUnlockTransport;
+    if (!transport) { setNotice('Reconnectez-vous pour vérifier le verrou de la note.'); return; }
+    const controller = new AbortController();
+    noteLockRequest.current = controller;
+    const isCurrent = () => !controller.signal.aborted && sync.objects.get(note.id) === note
+      && !sync.pendingByObject.has(note.id) && sync.writeAllowed && (board.role === 'owner'
+        ? activeFacilitatorTransport.current === transport : editorUnlockTransport?.current());
+    try {
+      const observed = await transport.read(controller.signal);
+      if (!isCurrent()) return;
+      const ordinary = observed === true || observed === undefined
+        || (typeof observed === 'object' && observed !== null && 'mode' in observed && observed.mode === 'ordinary');
+      if (ordinary) updateObject({ locked: false });
+      else {
+        setNotice('Le verrou d’animation se gère dans les propriétés.');
+        setPanel('properties');
+      }
+    } catch (error) {
+      if (isCurrent()) setNotice(errorText(error));
+    } finally {
+      if (noteLockRequest.current === controller) noteLockRequest.current = null;
+    }
+  }
+
+  function openNoteMenu(note: BoardObject, anchor: HTMLButtonElement) {
+    if (boardContext?.anchor === anchor) { closeBoardContext(true); return; }
+    setMenu(false);
+    setAddMenuAnchor(null);
+    const bounds = anchor.getBoundingClientRect();
+    setBoardContext({ objectId: note.id, point: { x: note.x + note.w / 2, y: note.y + note.h / 2 },
+      clientX: bounds.left, clientY: bounds.bottom, anchor });
+  }
+
   function contextActions(context: CanvasContextRequest): BoardContextAction[] {
     const selection = context.objectId ? getSelection() : [];
     if (context.objectId) {
       if (!selection.some(object => object.id === context.objectId)) return [];
       const single = selection.length === 1 ? selection[0] : undefined;
-      const actions: BoardContextAction[] = [
-        { label: 'Propriétés', icon: <Icon name="settings" size={16}/>, run: () => setPanel('properties') },
-      ];
-      if (canReplicateContent) actions.push({ label: 'Copier', icon: <Icon name="copy" size={16}/>, run: () => void copyBoardContext() });
-      if (canEdit) actions.push({ label: 'Dupliquer', icon: <Icon name="layers" size={16}/>, run: duplicateSelection });
-      if (single) actions.push({ label: 'Copier le lien', icon: <Icon name="link" size={16}/>, run: () => void copyContextObjectLink(single.id) });
+      const actions: BoardContextAction[] = [];
+      const add = (group: string, label: string, name: IconName, run: () => void, danger?: boolean) => {
+        actions.push({ group, label, icon: <Icon name={name} size={16}/>, run, danger });
+      };
+      const sticky = single?.type === 'sticky' ? single : undefined;
+      const writable = canEdit && !selectedSyncedCopy && single && !single.locked;
+      const noteCommands = canEdit && sticky && !selectedSyncedCopy && !sync.pendingByObject.has(sticky.id);
+      add('Objet', 'Propriétés', 'settings', () => setPanel('properties'));
+      if (noteCommands) {
+        if (!sticky.locked && !sticky.groupId && canPlaceNote) add('Objet', 'Déplacer la note', 'move', () => startNotePlacement(sticky));
+        add('Objet', sticky.locked ? 'Déverrouiller la note' : 'Verrouiller la note', sticky.locked ? 'unlock' : 'lock', () => void toggleNoteLock(sticky));
+      }
+      if (canEdit && selection.every(object => !object.locked)) {
+        add('Ordre', 'Mettre au premier plan', 'layers', () => executeArrangement('front'));
+        add('Ordre', 'Mettre à l’arrière-plan', 'layers', () => executeArrangement('back'));
+      }
+      if (single) {
+        if (canComment) add('Échanges', sticky ? 'Commenter la note' : 'Commenter l’objet', 'comment', () => openObjectComments(single));
+        if (writable) add('Échanges', single.linkUrl ? 'Modifier le lien associé' : 'Ajouter un lien associé', 'link', () => openQuickDestination(single));
+        const url = normalizeObjectLink(single.linkUrl);
+        if (url) add('Échanges', 'Ouvrir le lien associé', 'link', () => { window.open(url, '_blank', 'noopener,noreferrer'); });
+      }
+      if (canReplicateContent) add('Presse-papiers', 'Copier', 'copy', () => void copyBoardContext());
+      if (writable && sticky && !sticky.groupId && canReplicateContent) add('Presse-papiers', 'Couper', 'edit', () => void copyBoardContext(true));
+      if (canEdit) {
+        add('Presse-papiers', 'Coller ici', 'copy', () => void pasteBoardContext(context.point));
+        add('Presse-papiers', 'Dupliquer', 'layers', duplicateSelection);
+      }
+      if (single) add('Presse-papiers', 'Copier le lien', 'link', () => void copyContextObjectLink(single.id));
       if (canEdit && selection.some(object => !object.locked)) {
-        actions.push({ label: 'Supprimer', icon: <Icon name="trash" size={16}/>, run: removeSelected, danger: true });
+        add('Suppression', 'Supprimer', 'trash', removeSelected, true);
       }
       return actions;
     }
@@ -6678,12 +6815,35 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }
 
   const availableContextActions = boardContext && contextMenuEnabled ? contextActions(boardContext) : [];
-  const selectionToolbar = selected && canEdit && !selected.locked && !selectedSyncedCopy && tool === 'select'
-    && contextMenuEnabled && !boardContext && !menu && !addMenuAnchor
+  const toolbarNote = selected?.type === 'sticky' ? selected : undefined;
+  const toolbarNoteActions = toolbarNote && <>
+    {!toolbarNote.locked && <>
+      {([-2, 2] as const).map(step => {
+        const label = step > 0 ? 'Augmenter la taille du texte' : 'Réduire la taille du texte';
+        const original = toolbarNote.fontSize ?? Math.round(stickyTextLayout(toolbarNote).size);
+        const next = Math.max(8, Math.min(128, original + step));
+        return <button key={step} type="button" aria-label={label} title={label} disabled={original === next}
+          onClick={() => updateObject({ fontSize: next })}>A{step > 0 ? '+' : '−'}</button>;
+      })}
+      <button type="button" aria-label="Ajuster automatiquement la taille du texte" title="Ajuster automatiquement la taille du texte"
+        aria-pressed={toolbarNote.fontSize === undefined} onClick={() => {
+          if (toolbarNote.fontSize !== undefined) updateObject({ fontSize: null });
+        }}>Auto</button>
+      {canPlaceNote && !toolbarNote.groupId && <IconButton icon="move" label="Déplacer la note"
+        disabled={sync.pendingByObject.has(toolbarNote.id)} onClick={() => startNotePlacement(toolbarNote)}/>}
+      <IconButton icon="link" label={toolbarNote.linkUrl ? 'Modifier le lien associé' : 'Ajouter un lien associé'} onClick={() => openQuickDestination(toolbarNote)}/>
+    </>}
+    <IconButton icon={toolbarNote.locked ? 'unlock' : 'lock'} label={toolbarNote.locked ? 'Déverrouiller la note' : 'Verrouiller la note'}
+      disabled={sync.pendingByObject.has(toolbarNote.id)} onClick={() => void toggleNoteLock(toolbarNote)}/>
+    <button type="button" aria-label="Plus d’actions pour la note" title="Plus d’actions pour la note" aria-haspopup="menu"
+      aria-expanded={Boolean(boardContext?.anchor)} onClick={event => openNoteMenu(toolbarNote, event.currentTarget)}><Icon name="more" size={18}/></button>
+  </>;
+  const selectionToolbar = selected && canEdit && (!selected.locked || toolbarNote) && !selectedSyncedCopy && tool === 'select'
+    && contextMenuEnabled && !notePlacement && (!boardContext || boardContext.anchor) && !menu && !addMenuAnchor
     && !(compactBoard && showBoardPanel)
     && (selected.type === 'sticky' || selected.type === 'text' || isShape(selected))
     && <SelectionFormatting object={selected} color={color} update={updateObject}
-      rememberColor={setColor} focusCanvas={focusBoardSurface}/>;
+      rememberColor={setColor} focusCanvas={focusBoardSurface} noteActions={toolbarNoteActions}/>;
 
   if (accessLost) return <main className="loading-page"><Mark large/><p role="alert">{renewingSession ? 'La connexion à ce tableau n’a pas pu reprendre.' : 'Vous n’avez plus accès à ce tableau.'}</p><button type="button" ref={lostAccessReturn} className="button button-primary" onClick={openLibrary}>Mes tableaux</button></main>;
 
@@ -6870,9 +7030,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={syncedCopies} linkedCopyIds={linkedCopyIds} selectedIds={presenting ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} color={color} brushPresets={brushPresets} assistedDrawing={assistedDrawing} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={addMindMapBranch} onSelection={onSelection} onToolChange={setTool} onOperation={enqueueCanvasOperation} onOperations={enqueueAtomic} onEraseStrokes={eraseStrokes} onDeleteSelection={removeSelected} onImageRequest={chooseLocalImage}
           prototypeLink={prototypeLink ?? undefined} onPrototypeLinkFinish={finishPrototypeLink} onMoveFinished={finishCanvasMove}
           getStickySizeForDoubleClick={getStickySizeForDoubleClick}
+          notePlacement={notePlacement} onNotePlacementDone={finishNotePlacement}
           onCodeRequest={presenting ? undefined : openTextFormat} onDocumentRequest={presenting ? undefined : openTextFormat}
           onChartRequest={presenting ? undefined : openTextFormat} onVideoRequest={presenting ? undefined : openVideo} onInteractionError={setNotice}
-          onPresence={presenting ? ignorePresence : handlePresence} onViewCenter={rememberViewCenter} onManualNavigate={resumeNavigation} onZoomChange={displayZoom} cameraCommand={cameraCommand} navigationFrame={navigationFrame}
+          onPresence={presenting ? ignorePresence : handlePresence} onViewCenter={rememberViewCenter} onManualNavigate={() => {
+            resumeNavigation();
+            if (boardContext?.anchor) setBoardContext(null);
+          }} onZoomChange={displayZoom} cameraCommand={cameraCommand} navigationFrame={navigationFrame}
           onContextMenu={contextMenuEnabled ? openBoardContext : undefined}
           selectionToolbar={selectionToolbar}
           selectionToolbarTopBoundary={canvasActions}
@@ -6881,8 +7045,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           background={board.background} gridStyle={presenting ? 'none' : grid.style} snapToGrid={!presenting && grid.snap} alignObjects={!presenting && grid.align} showCursors={!presenting && showCursors} showMinimap={!presenting && showMinimap}
           showShapeDimensions={canEdit && !presenting && showShapeDimensions}/>
         {boardContext && availableContextActions.length > 0 && <BoardContextMenu
-          x={boardContext.clientX} y={boardContext.clientY} label={boardContext.objectId ? 'Actions de la sélection' : 'Actions du tableau'}
+          {...(boardContext.anchor ? { anchor: boardContext.anchor } : { x: boardContext.clientX, y: boardContext.clientY })}
+          label={boardContext.objectId ? 'Actions de la sélection' : 'Actions du tableau'}
           actions={availableContextActions} close={closeBoardContext}/>}
+        {notePlacement && <div className={`board-attention${focusOffer || following ? ' board-attention--second' : ''}`}>
+          <Icon name="move" size={16}/><span role="status">Indiquez la nouvelle position ou utilisez les flèches.</span>
+          <button type="button" className="button button-secondary" onClick={() => {
+            finishNotePlacement(notePlacement);
+            focusBoardSurface();
+          }}>Annuler le déplacement</button>
+        </div>}
         {projectionVeiled && <div className="presentation__veil" aria-hidden="true">Projection en pause.</div>}
         {!loggingOut && workshopTimer && <WorkshopLiveTimer key={'endsAt' in workshopTimer ? workshopTimer.endsAt : 'paused'} timer={workshopTimer}/>}
         {coverPicking && CoverPicker && board.role === 'owner' && !accessLost && !loggingOut
@@ -7175,7 +7347,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           setObjectLinkId(object.id);
           setDialog('object-link');
         }}/>}
-        {panel === 'comments' && <CommentsPanel boardId={board.id} userId={user.id} comments={comments} hiddenObjectIds={mindMapView.hidden} members={members} followRevision={commentFollowsRevision} linkedComment={linkedComment} selectedId={selected?.id} showSelection={!!selected && commentsOnlySelection} setShowSelection={setCommentsOnlySelection} canComment={canComment} canResolveAny={editorRole} onComment={comment => setComments(existing => mergeComment(existing, comment))}/>}
+        {panel === 'comments' && <CommentsPanel boardId={board.id} userId={user.id} comments={comments} hiddenObjectIds={mindMapView.hidden} members={members} followRevision={commentFollowsRevision} linkedComment={linkedComment} selectedId={selected?.id} showSelection={!!selected && commentsOnlySelection} setShowSelection={setCommentsOnlySelection} canComment={canComment} canResolveAny={editorRole} onComment={comment => setComments(existing => mergeComment(existing, comment))}
+          composeRequest={commentComposeRequest ?? undefined} onComposeFocused={clearCommentComposeRequest}/>}
         {panel === 'discussion' && !loggingOut && (RoomChatPanel ? <RoomChatPanel boardId={board.id} userId={user.id} canPost={canComment} connected={status === 'live'}
           draft={roomChatDraft} refresh={roomChatRevision} privateWorkshop={privateRoundActive} request={request} onRead={readRoomChat}/>
           : roomChatLoadError ? <p className="panel-empty" role="alert">La discussion n’a pas pu être chargée. Rechargez le tableau pour réessayer.</p>
@@ -7460,6 +7633,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           ? 'L’aperçu n’a pas pu être ouvert. Fermez puis réessayez.' : 'Préparation de l’aperçu…'}</p>}
     </Dialog>}
     {dialog === 'object-link' && objectLinkId && <ObjectLinkDialog objectId={objectLinkId} boardId={board.id} close={() => setDialog(null)}/>}
+    {destinationObject && <Dialog title={destinationObject.type === 'sticky' ? 'Lien du post-it' : 'Lien associé à l’objet'}
+      icon="link" onClose={closeQuickDestination} initialFocus={quickDestinationInput}>
+      <ObjectDestination key={destinationObject.id} url={destinationObject.linkUrl} editable inputRef={quickDestinationInput} update={linkUrl => {
+        if (!updateObject({ linkUrl })) return false;
+        closeQuickDestination();
+        return true;
+      }}/>
+    </Dialog>}
     {dialog === 'synced-copy' && canInsertSyncedCopy && <Dialog title="Insérer une copie liée" icon="link" restoreFocus={syncedPrefill ? undefined : boardOptionsButton.current}
       onClose={() => { setSyncedPrefill(undefined); setDialog(null); }}>
       <SyncedCopyForm key={`${board.role}:${sync.draftScope}`} initialLink={syncedPrefill} getCenter={getViewCenter} insert={insertSyncedCopy}
@@ -7990,7 +8171,7 @@ function ObjectProperties({ object, members, selectionCount, canEdit, canReplica
       </div></fieldset>}
       {labelIsEditable && object.type !== 'video' && <fieldset disabled={!canChange}><legend>Format du texte</legend><div className="style-fields">
         {object.type === 'sticky' && <label>Mode de taille du texte<select value={object.fontSize === undefined ? 'auto' : 'manual'}
-          onChange={event => update({ fontSize: event.currentTarget.value === 'auto' ? null : defaultFontSize(object) })}>
+          onChange={event => update({ fontSize: event.currentTarget.value === 'auto' ? null : Math.max(8, Math.min(128, Math.round(stickyTextLayout(object).size))) })}>
           <option value="auto">Automatique</option><option value="manual">Manuelle</option>
         </select></label>}
         {(object.type !== 'sticky' || object.fontSize !== undefined)
@@ -8247,7 +8428,7 @@ function PresentationFrameComments({ frameId, objects, comments, writer }: {
 
 type CommentFollowSnapshot = CommentFollowPreferences & { commentIds: string[] };
 
-function CommentsPanel({ boardId, userId, comments, hiddenObjectIds, members, linkedComment, followRevision, selectedId, showSelection, setShowSelection, canComment, canResolveAny, onComment }: { boardId: string; userId: string; comments: Comment[]; hiddenObjectIds: ReadonlySet<string>; members: Member[]; linkedComment: CommentLink; followRevision: number; selectedId: string | undefined; showSelection: boolean; setShowSelection: (checked: boolean) => void; canComment: boolean; canResolveAny: boolean; onComment: (comment: Comment) => void }) {
+function CommentsPanel({ boardId, userId, comments, hiddenObjectIds, members, linkedComment, followRevision, selectedId, showSelection, setShowSelection, canComment, canResolveAny, onComment, composeRequest, onComposeFocused }: { boardId: string; userId: string; comments: Comment[]; hiddenObjectIds: ReadonlySet<string>; members: Member[]; linkedComment: CommentLink; followRevision: number; selectedId: string | undefined; showSelection: boolean; setShowSelection: (checked: boolean) => void; canComment: boolean; canResolveAny: boolean; onComment: (comment: Comment) => void; composeRequest?: { objectId: string }; onComposeFocused: () => void }) {
   const [draft, setDraft] = useState('');
   const [mentions, setMentions] = useState<CommentMention[]>([]);
   const [replyTo, setReplyTo] = useState<Comment | null>(null);
@@ -8259,7 +8440,16 @@ function CommentsPanel({ boardId, userId, comments, hiddenObjectIds, members, li
   const [followRetry, setFollowRetry] = useState(0);
   const followMutation = useRef(0);
   const commentTarget = useRef<HTMLDivElement>(null);
+  const composer = useRef<HTMLFormElement>(null);
   const focusedComment = useRef<CommentLink>(null);
+  useLayoutEffect(() => {
+    if (!composeRequest) return;
+    if (composeRequest.objectId === selectedId && canComment) {
+      setReplyTo(null);
+      composer.current?.querySelector('textarea')?.focus({ preventScroll: true });
+    }
+    onComposeFocused();
+  }, [canComment, composeRequest, onComposeFocused, selectedId]);
   const threadReplies = useMemo(() => {
     const index = new Map(comments.map(item => [item.id, item]));
     const replies = new Map<string, Comment[]>();
@@ -8386,7 +8576,7 @@ function CommentsPanel({ boardId, userId, comments, hiddenObjectIds, members, li
         {root.resolved && <span className="resolved-label"><Icon name="check" size={13}/> Résolu</span>}
       </article>)}
     </div>
-    {canComment && <form className="comment-compose" onSubmit={submit}>
+    {canComment && <form className="comment-compose" ref={composer} onSubmit={submit}>
       {replyTo && <div className="reply-target">Réponse à {replyTo.authorName}<IconButton icon="close" label="Annuler la réponse" onClick={() => setReplyTo(null)}/></div>}
       <CommentMentionField value={draft} mentions={mentions} members={members} allowBoard={canResolveAny} reply={Boolean(replyTo)} disabled={working} onChange={(next, marks) => { setDraft(next); setMentions(marks); }}/>
       <div className="comment-compose-actions">{selectedId && !replyTo && <span>Lié à l’objet</span>}<button className="button button-primary" disabled={!draft.trim() || working}>Publier</button></div>

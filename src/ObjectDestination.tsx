@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type RefObject } from 'react';
 import { maxObjectLinkLength, normalizeObjectLink } from '../server/object-link.mjs';
 
 type Draft = { base: string | undefined; text: string };
@@ -11,10 +11,11 @@ export function ObjectDestinationLink({ url, className = '' }: { url?: string | 
   </a>;
 }
 
-export default function ObjectDestination({ url, editable, update }: {
+export default function ObjectDestination({ url, editable, update, inputRef }: {
   url?: string | null;
   editable: boolean;
   update: (url: string | null) => boolean;
+  inputRef?: RefObject<HTMLInputElement | null>;
 }) {
   const current = normalizeObjectLink(url);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -34,7 +35,7 @@ export default function ObjectDestination({ url, editable, update }: {
   return <section className="object-destination" aria-label="Lien associé">
     {current && <ObjectDestinationLink url={current}/>}
     {editable && <form onSubmit={save}>
-      <label>Lien associé<input type="text" inputMode="url" autoComplete="url" value={text} maxLength={maxObjectLinkLength}
+      <label>Lien associé<input type="text" inputMode="url" autoComplete="url" value={text} maxLength={maxObjectLinkLength} ref={inputRef}
         onChange={event => { setDraft({ base: draft ? draft.base : current, text: event.currentTarget.value }); setError(''); }}/></label>
       {changed && <p className="form-error" role="status">Le lien a changé. Relisez l’adresse actuelle. <button type="button" className="text-button" onClick={() => setDraft(null)}>Relire le lien</button></p>}
       {error && <p className="form-error" role="alert">{error}</p>}

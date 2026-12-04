@@ -44,6 +44,12 @@
   flex: none;
 }
 
+.board-context-menu__group + .board-context-menu__group {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
 .board-context-menu .board-context-menu__danger {
   margin-top: 4px;
   color: #974339;

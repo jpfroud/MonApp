@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import './board-context-menu.css';
 
@@ -7,6 +7,7 @@ export type BoardContextAction = {
   icon: ReactNode;
   run: () => void;
   danger?: boolean;
+  group?: string;
 };
 
 type BoardContextMenuPosition = { x: number; y: number; anchor?: undefined }
@@ -18,7 +19,13 @@ export default function BoardContextMenu({ x, y, anchor, label, actions, close }
   close: (restoreFocus: boolean) => void;
 }) {
   const menu = useRef<HTMLDivElement>(null);
-  const actionLabels = actions.map(action => action.label).join('\n');
+  const actionLabels = actions.map(action => `${action.group ?? ''}|${action.label}`).join('\n');
+  const groups: { label?: string; actions: BoardContextAction[] }[] = [];
+  for (const action of actions) {
+    const previous = groups.at(-1);
+    if (previous && previous.label === action.group) previous.actions.push(action);
+    else groups.push({ label: action.group, actions: [action] });
+  }
 
   useLayoutEffect(() => {
     const element = menu.current;
@@ -77,10 +84,14 @@ export default function BoardContextMenu({ x, y, anchor, label, actions, close }
       if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)
         && !anchor?.contains(event.relatedTarget)) close(false);
     }} onContextMenu={event => event.preventDefault()}>
-    {actions.map(action => <button key={action.label} type="button" role="menuitem" tabIndex={-1}
-      className={action.danger ? 'board-context-menu__danger' : undefined}
-      onClick={() => { close(true); action.run(); }}>
-      {action.icon}<span>{action.label}</span>
-    </button>)}
+    {groups.map(({ label: group, actions: items }, index) => {
+      const buttons = items.map(action => <button key={action.label} type="button" role="menuitem" tabIndex={-1}
+        className={action.danger ? 'board-context-menu__danger' : undefined}
+        onClick={() => { close(true); action.run(); }}>
+        {action.icon}<span>{action.label}</span>
+      </button>);
+      return group ? <div key={group} className="board-context-menu__group" role="group" aria-label={group}>{buttons}</div>
+        : <Fragment key={index}>{buttons}</Fragment>;
+    })}
   </div>, document.body);
 }

@@ -1045,7 +1045,7 @@ type Interaction =
   | { kind: 'marquee'; start: Vector; end: Vector; add: boolean }
   | { kind: 'prototype-link'; link: PrototypeCanvasLink; frames: BoardObject[]; start: Vector; end: Vector }
   | { kind: 'move'; start: Vector; end: Vector; ids: string[]; snap?: { origin: Vector; spacing: number };
-      frameLayout?: ReturnType<typeof frameMoveSelection>; nestingFrame?: BoardObject;
+      frameLayout?: ReturnType<typeof frameMoveSelection>; nestingFrame?: BoardObject; notePlacement?: BoardObject;
       alignment?: { box: GuideBox; targets: AlignmentTargets; guides: AlignmentGuide[] } }
   | (ResizeTarget & { kind: 'resize'; start: Vector; end: Vector; spacing: number })
   | { kind: 'erase'; start: Vector; end: Vector; candidates: string[]; hits: Map<string, BoardObject>; dragged: boolean; toggle: boolean }
@@ -1204,7 +1204,8 @@ function drawMindMapBranches(context: CanvasRenderingContext2D, branches: BoardO
   }
 }
 
-function toolCursor({ tool, canEdit, canLaser }: Pick<CanvasProps, 'tool' | 'canEdit' | 'canLaser'>) {
+function toolCursor({ tool, canEdit, canLaser, notePlacement }: Pick<CanvasProps, 'tool' | 'canEdit' | 'canLaser' | 'notePlacement'>) {
+  if (notePlacement && canEdit && tool === 'select') return 'crosshair';
   if (tool === 'hand') return 'grab';
   if (tool === 'laser') return canLaser ? 'crosshair' : 'default';
   if (tool === 'select' || !canEdit) return 'default';
@@ -2264,8 +2265,15 @@ export default function Canvas(props: CanvasProps) {
   }, [props.canEdit, props.prototypeLink]);
 
   useLayoutEffect(() => {
+    const action = interaction.current;
+    if (action?.kind !== 'move' || !action.notePlacement || props.notePlacement === action.notePlacement) return;
+    if (surface.current) resetCameraGesture(surface.current);
+    requestDraw();
+  }, [props.notePlacement]);
+
+  useLayoutEffect(() => {
     if (surface.current) refreshResizeCursor(surface.current);
-  }, [props.canEdit, props.tool, props.prototypeLink, props.selectedIds, props.objects]);
+  }, [props.canEdit, props.tool, props.prototypeLink, props.notePlacement, props.selectedIds, props.objects]);
 
   useEffect(() => {
     requestDraw(false);
@@ -2685,8 +2693,8 @@ export default function Canvas(props: CanvasProps) {
   }
 
   function selectedResizeTarget(point: Vector, shift: boolean, stickyOnly = false): ResizeTarget | undefined {
-    const { canEdit, tool, prototypeLink, selectedIds } = current.current;
-    if (!canEdit || tool !== 'select' || prototypeLink || shift || selectedIds.length !== 1) return;
+    const { canEdit, tool, prototypeLink, notePlacement, selectedIds } = current.current;
+    if (!canEdit || tool !== 'select' || prototypeLink || notePlacement || shift || selectedIds.length !== 1) return;
     const object = objectsById.current.get(selectedIds[0]);
     if (!object || (stickyOnly && object.type !== 'sticky') || !canResize(object)) return;
     const handles = corners(bounds(object));
@@ -2816,6 +2824,19 @@ export default function Canvas(props: CanvasProps) {
       interaction.current = { kind: 'pan', screen, origin: viewport.current };
       placeEraserCursor();
       canvas.style.cursor = 'grabbing';
+      event.preventDefault();
+      return;
+    }
+    const notePlacement = current.current.notePlacement;
+    if (notePlacement && canEdit && event.isPrimary && event.button === 0) {
+      if (objectsById.current.get(notePlacement.id) !== notePlacement || !canMove(notePlacement)) {
+        current.current.onNotePlacementDone?.(notePlacement);
+        return;
+      }
+      const center = { x: notePlacement.x + notePlacement.w / 2, y: notePlacement.y + notePlacement.h / 2 };
+      interaction.current = { kind: 'move', start: center, end: start, ids: [notePlacement.id], notePlacement,
+        snap: spacing ? { origin: { x: notePlacement.x, y: notePlacement.y }, spacing } : undefined };
+      requestDraw();
       event.preventDefault();
       return;
     }
@@ -3047,6 +3068,13 @@ export default function Canvas(props: CanvasProps) {
       onPrototypeLinkFinish?.(action.link, changed ? 'changed' : frame);
       return;
     }
+    if (action?.kind === 'move' && action.notePlacement) {
+      const { notePlacement, onNotePlacementDone, canEdit } = current.current;
+      const { width, height } = dimensions.current;
+      onNotePlacementDone?.(action.notePlacement);
+      if (!save || !canEdit || notePlacement !== action.notePlacement || objectsById.current.get(notePlacement.id) !== notePlacement
+        || !canMove(notePlacement) || !contains({ x: 0, y: 0, width, height }, localPoint(event, canvas))) return;
+    }
     if (!save || !action || action.kind === 'pan') return;
     const { canEdit, selectedIds, color, shape, onOperation, onSelection, onToolChange } = current.current;
     if (action.kind === 'marquee') {
@@ -3117,7 +3145,7 @@ export default function Canvas(props: CanvasProps) {
   }
 
   function onKeyboard(event: ReactKeyboardEvent<HTMLCanvasElement>) {
-    const { canEdit, selectedIds, onOperation, onSelection, onToolChange, onDeleteSelection, prototypeLink } = current.current;
+    const { canEdit, selectedIds, onOperation, onSelection, onToolChange, onDeleteSelection, prototypeLink, notePlacement, onNotePlacementDone } = current.current;
     if (event.key === 'Shift' && hoverResize.current) {
       hoverResize.current.shift = true;
       refreshResizeCursor(event.currentTarget);
@@ -3142,6 +3170,14 @@ export default function Canvas(props: CanvasProps) {
       event.stopPropagation();
       if (interaction.current?.kind === 'prototype-link') resetCameraGesture(event.currentTarget);
       else current.current.onPrototypeLinkFinish?.(prototypeLink);
+      requestDraw();
+      return;
+    }
+    if (event.key === 'Escape' && notePlacement) {
+      event.preventDefault();
+      event.stopPropagation();
+      resetCameraGesture(event.currentTarget);
+      onNotePlacementDone?.(notePlacement);
       requestDraw();
       return;
     }
@@ -3185,6 +3221,7 @@ export default function Canvas(props: CanvasProps) {
       if (!direction) return;
       event.preventDefault();
       const increment = event.shiftKey ? 10 : 1;
+      if (notePlacement) onNotePlacementDone?.(notePlacement);
       moveSelection(selectedIds, direction.x * increment, direction.y * increment);
     }
   }

@@ -55,6 +55,34 @@
   align-items: center;
 }
 
+.selection-formatting__note-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-inline-start: 4px;
+  border-inline-start: 1px solid #e3eaf0;
+}
+
+@media (max-width: 720px) {
+  .selection-formatting--note {
+    flex-wrap: wrap;
+    justify-content: center;
+    width: max-content;
+    max-width: min(390px, calc(100vw - 24px));
+    gap: 2px;
+  }
+
+  .selection-formatting--note .selection-formatting__colors {
+    justify-content: center;
+    width: 100%;
+  }
+
+  .selection-formatting--note .selection-formatting__text {
+    padding-inline-start: 0;
+    border-inline-start: 0;
+  }
+}
+
 .selection-formatting__text {
   gap: 2px;
   padding-inline-start: 4px;

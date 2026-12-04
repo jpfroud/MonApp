@@ -380,6 +380,8 @@ export interface CanvasProps {
   onInteractionError?: (message: string) => void;
   onOperations?: (operations: BoardOperation[]) => void;
   onMoveFinished?: () => void;
+  notePlacement?: BoardObject;
+  onNotePlacementDone?: (source: BoardObject) => void;
   prototypeLink?: PrototypeCanvasLink;
   onPrototypeLinkFinish?: (link: PrototypeCanvasLink, result?: BoardObject | 'changed') => void;
   onEraseStrokes?: (ids: string[]) => void | boolean;

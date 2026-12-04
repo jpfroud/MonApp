@@ -112,7 +112,9 @@ test('formatting follows the painted selection and stays out of inline editing a
   await page.keyboard.press('Escape');
   await expect(toolbar).toBeVisible();
 
-  await canvas.hover();
+  const surface = await canvas.boundingBox();
+  expect(surface).toBeTruthy();
+  await canvas.hover({ position: { x: surface.width / 4, y: surface.height / 2 } });
   const zoom = page.getByRole('button', { name: /Réinitialiser le zoom/ });
   await page.mouse.wheel(0, -100);
   await expect(zoom).toHaveText('128%');
