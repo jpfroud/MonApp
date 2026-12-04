@@ -211,6 +211,14 @@ export interface InboxPage {
 
 export interface DiagramMoveGuard { frameId: string; observedRevision: number; x: number; y: number }
 
+export interface FrameDropGuard {
+  observedRevision: number;
+  w: number;
+  h: number;
+  rotation: number;
+  frames: { id: string; x: number; y: number; w: number; h: number; parentId: string | null; locked: boolean }[];
+}
+
 export type BoardNoteTextStyle = Pick<BoardObject, 'fontSize' | 'textAlign' | 'fontWeight' | 'fontStyle' | 'textColor'>;
 export type BoardNoteTextStylePatch = { [Field in keyof BoardNoteTextStyle]?: BoardNoteTextStyle[Field] | null };
 
@@ -228,6 +236,7 @@ export type BoardOperation =
   | { id: string; kind: 'update'; objectId: string; patch: BoardObjectPatch;
       expectedText?: string | null; expectedDocumentRevision?: number; expectedImageAlt?: string | null; expectedTags?: string[]; expectedCardDates?: CardDates; expectedCardDetails?: CardDetails;
       expectedFrameLayout?: { x: number; y: number; parentId: string | null;
+        drop?: FrameDropGuard;
         stickyResize?: { w: number; h: number; observedRevision: number } }; expectedDiagramMove?: DiagramMoveGuard;
       expectedPrototypeTargetId?: string | null; expectedPrototypeBranch?: PrototypeBranch | null; expectedPrototypeRevision?: number;
       prototypeBranchVersion?: 2; expectedTableFields?: TableFieldState }
@@ -284,6 +293,7 @@ export interface Snapshot {
   connectedShapeActions?: boolean;
   connectorStepActions?: boolean;
   stickyResizeBatches?: boolean;
+  frameObjectDrops?: boolean;
   diagramMoves?: boolean;
   documentMerges?: boolean;
   prototypeBranchAnd?: boolean;
@@ -421,6 +431,7 @@ export interface CanvasProps {
   onOperation: (operation: BoardOperation, localIntent?: 'sticky-resize') => boolean | void;
   getStickySizeForDoubleClick?: () => Pick<BoardObject, 'w' | 'h'> | undefined;
   stickyResizeRevision?: number;
+  frameDropRevision?: number;
   onInteractionError?: (message: string) => void;
   onOperations?: (operations: BoardOperation[]) => void;
   onMoveFinished?: () => void;

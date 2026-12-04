@@ -21,7 +21,7 @@ import { connectionGeometry, connectionLabelArea, connectionLabelBackground, con
 import { framePreviewDrawing } from './synced-frame-preview';
 import { laserBatchInterval, laserPointLimit, laserTrailOpacity, pruneLaserTrails, updateLaserTrails, type VisibleLaserTrail } from './laser-trail';
 import { hiddenMembersOfSelectedGroups } from './arrange';
-import { frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation } from './frame-layout';
+import { frameDropParent, frameLayoutGuard, frameMoveSelection, frameObjectDropGuard, frameTranslation } from './frame-layout';
 import { constrainFrameCamera, frameLockMinimumZoom } from './frame-camera-lock';
 import { snapGridMove, snapGridPoint, visibleGridSpacing, type GridStyle } from './grid-settings';
 import { deriveMindMapBranches, isMindMapNode } from './mind-map';
@@ -1066,6 +1066,7 @@ type Interaction =
   | { kind: 'prototype-link'; link: PrototypeCanvasLink; frames: BoardObject[]; start: Vector; end: Vector }
   | { kind: 'move'; start: Vector; end: Vector; ids: string[]; snap?: { origin: Vector; spacing: number };
       frameLayout?: ReturnType<typeof frameMoveSelection>; nestingFrame?: BoardObject; notePlacement?: BoardObject;
+      frameObject?: { source: BoardObject; revision: number };
       observations?: Map<string, CanvasNoteObservation>;
       alignment?: { box: GuideBox; targets: AlignmentTargets; guides: AlignmentGuide[] } }
   | (ResizeTarget & { kind: 'resize'; start: Vector; end: Vector; spacing: number; note?: CanvasNoteResizeObservation })
@@ -2900,16 +2901,39 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return frameMoveSelection(layoutObjects, hidden.length ? [...ids, ...hidden.map(object => object.id)] : ids);
   }
 
-  function frameAtDrop(frame: BoardObject, dx: number, dy: number) {
-    const x = frame.x + dx;
-    const y = frame.y + dy;
-    let parent: BoardObject | undefined;
-    for (const candidate of frameParentCandidates(previousObjects.current, frame.id)) {
-      if (candidate.w < frame.w || candidate.h < frame.h || (candidate.w === frame.w && candidate.h === frame.h)) continue;
-      if (x < candidate.x || y < candidate.y || x + frame.w > candidate.x + candidate.w || y + frame.h > candidate.y + candidate.h) continue;
-      if (!parent || candidate.w * candidate.h < parent.w * parent.h) parent = candidate;
+  function observeFrameObject(source: BoardObject) {
+    const { frameDropRevision, linkedCopyIds } = current.current;
+    if (frameDropRevision === undefined || source.type === 'frame' || source.groupId || source.fromId || source.toId
+      || Object.hasOwn(source, 'mindMapParentId') || linkedCopyIds?.has(source.id)) return undefined;
+    return { source, revision: frameDropRevision };
+  }
+
+  function dropFrameObject({ source, revision }: NonNullable<Extract<Interaction, { kind: 'move' }>['frameObject']>, dx: number, dy: number) {
+    const { layoutObjects, onOperation, onInteractionError } = current.current;
+    const latest = objectsById.current.get(source.id);
+    if (!latest || !canMove(latest) || !observeFrameObject(latest)) {
+      onInteractionError?.('Ce déplacement ne peut plus être confirmé dans le contexte actuel.');
+      return true;
     }
-    return parent?.id ?? null;
+    if (source.type !== latest.type || source.x !== latest.x || source.y !== latest.y || source.w !== latest.w || source.h !== latest.h
+      || (source.rotation ?? 0) !== (latest.rotation ?? 0) || (source.frameParentId ?? null) !== (latest.frameParentId ?? null)) {
+      onInteractionError?.('L’objet a changé pendant le déplacement. Faites-le glisser de nouveau.');
+      return true;
+    }
+    const { x, y, width: w, height: h } = objectBounds(source, objectsById.current, viewport.current.zoom);
+    const parent = frameDropParent(layoutObjects ?? previousObjects.current, source, { x: x + dx, y: y + dy, w, h });
+    const parentId = parent?.id ?? null;
+    if (parentId === (source.frameParentId ?? null)) return false;
+    const previousParent = source.frameParentId ? objectsById.current.get(source.frameParentId) : undefined;
+    if (source.frameParentId && previousParent?.type !== 'frame') {
+      onInteractionError?.('Le cadre de départ a changé. Sélectionnez de nouveau l’objet.');
+      return true;
+    }
+    onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: source.id,
+      patch: { x: source.x + dx, y: source.y + dy, frameParentId: parentId },
+      expectedFrameLayout: { ...frameLayoutGuard(source),
+        drop: frameObjectDropGuard(source, revision, [...(previousParent ? [previousParent] : []), ...(parent ? [parent] : [])]) } });
+    return true;
   }
 
   function moveSelection(ids: string[], dx: number, dy: number, prepared?: ReturnType<typeof frameMoveSelection>,
@@ -3442,6 +3466,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
       const center = { x: notePlacement.x + notePlacement.w / 2, y: notePlacement.y + notePlacement.h / 2 };
       interaction.current = { kind: 'move', start: center, end: start, ids: [notePlacement.id], notePlacement,
+        frameObject: observeFrameObject(notePlacement),
         snap: spacing ? { origin: { x: notePlacement.x, y: notePlacement.y }, spacing } : undefined };
       requestDraw();
       event.preventDefault();
@@ -3524,6 +3549,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           movingIds = [...observations.keys()];
         }
         interaction.current = { kind: 'move', start, end: start, ids: movingIds, frameLayout, nestingFrame, observations,
+          frameObject: ids.length === 1 ? observeFrameObject(target) : undefined,
           snap: spacing ? { origin: { x: target.x, y: target.y }, spacing } : undefined,
           alignment: alignObjects && movingIds.length ? alignmentForSelection(movingIds) : undefined };
       }
@@ -3742,9 +3768,13 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const dx = action.end.x - action.start.x;
       const dy = action.end.y - action.start.y;
       if (Math.hypot(dx, dy) * viewport.current.zoom <= 3) return;
-      const frame = action.nestingFrame;
-      const nesting = frame && !event.ctrlKey && !event.metaKey ? { frame, parentId: frameAtDrop(frame, dx, dy) } : undefined;
-      moveSelection(action.ids, dx, dy, action.frameLayout, nesting, action.observations);
+      const autoParent = !event.ctrlKey && !event.metaKey;
+      if (!autoParent || !action.frameObject || !dropFrameObject(action.frameObject, dx, dy)) {
+        const frame = action.nestingFrame;
+        const nesting = frame && autoParent ? { frame, parentId: frameDropParent(previousObjects.current,
+          frame, { ...frame, x: frame.x + dx, y: frame.y + dy })?.id ?? null } : undefined;
+        moveSelection(action.ids, dx, dy, action.frameLayout, nesting, action.observations);
+      }
       current.current.onMoveFinished?.();
     } else if (action.kind === 'resize') {
       const { selection } = action;

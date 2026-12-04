@@ -1,4 +1,4 @@
-import type { BoardObject, Point } from './model';
+import type { BoardObject, FrameDropGuard, Point } from './model';
 
 const depthLimit = 12;
 const memberLimit = 200;
@@ -108,6 +108,24 @@ export function frameParentCandidates(objects: readonly BoardObject[], objectId:
     }
     return size + moving.ids.size <= memberLimit;
   });
+}
+
+type Placement = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;
+
+export function frameDropParent(objects: readonly BoardObject[], object: BoardObject, box: Placement) {
+  let parent: BoardObject | undefined;
+  for (const candidate of frameParentCandidates(objects, object.id)) {
+    if (object.type === 'frame' && candidate.w === box.w && candidate.h === box.h) continue;
+    if (box.x < candidate.x || box.y < candidate.y
+      || box.x + box.w > candidate.x + candidate.w || box.y + box.h > candidate.y + candidate.h) continue;
+    if (!parent || candidate.w * candidate.h < parent.w * parent.h) parent = candidate;
+  }
+  return parent;
+}
+
+export function frameObjectDropGuard(source: BoardObject, observedRevision: number, frames: readonly BoardObject[]): FrameDropGuard {
+  return { observedRevision, w: source.w, h: source.h, rotation: source.rotation ?? 0,
+    frames: frames.map(frame => ({ id: frame.id, ...frameLayoutGuard(frame), w: frame.w, h: frame.h, locked: Boolean(frame.locked) })) };
 }
 
 export function frameMoveSelection(objects: readonly BoardObject[], selectedIds: readonly string[]): FrameLayoutResult<{

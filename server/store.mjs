@@ -132,6 +132,7 @@ const richTextListRequired = () => new RequestError(409, 'rich_text_list_require
 const richTextLinkRequired = () => new RequestError(409, 'rich_text_link_required', 'Ouvrez une version de Canevif qui prend en charge les liens de sélection pour modifier ce texte.');
 const frameStageProtected = () => new RequestError(409, 'frame_stage_protected', 'Révélez ou effacez la préparation avant de modifier la géométrie ou de supprimer ce cadre.');
 const frameLayoutChanged = () => new RequestError(409, 'frame_layout_changed', 'Un objet ou son rattachement a changé. Vérifiez la disposition avant de réessayer.');
+const frameDropPrivateWorkshop = () => new RequestError(409, 'frame_drop_private_workshop', 'Quittez l’atelier privé pour modifier ce rattachement.');
 const prototypeTargetChanged = () => new RequestError(409, 'prototype_target_changed', 'L’écran de cette interaction a changé. Relisez le lien avant de réessayer.');
 const prototypeBranchChanged = () => new RequestError(409, 'prototype_branch_changed', 'La condition de cette interaction a changé. Relisez sa navigation avant de réessayer.');
 const prototypeBranchPrivateWorkshop = () => new RequestError(409, 'prototype_branch_private_workshop', 'Terminez l’atelier privé avant de modifier cette navigation conditionnelle.');
@@ -779,6 +780,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (code === 'card_details_changed') return cardDetailsChanged();
     if (code === 'frame_stage_protected') return frameStageProtected();
     if (code === 'frame_layout_changed') return frameLayoutChanged();
+    if (code === 'frame_drop_private_workshop') return frameDropPrivateWorkshop();
     if (code === 'prototype_target_changed') return prototypeTargetChanged();
     if (code === 'prototype_target_unavailable') return prototypeTargetUnavailable();
     if (code === 'prototype_branch_changed') return prototypeBranchChanged();
@@ -794,6 +796,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function isTerminalFailure(error) {
     return error instanceof RequestError && (terminalOperationErrors.has(error.code)
+      || error.code === 'frame_drop_private_workshop'
       || error.code === 'rich_text_changed' || error.code === 'rich_text_list_required' || error.code === 'rich_text_link_required'
       || error.code === 'rich_copy_recovery_unavailable' || error.code === 'rich_copy_referenced'
       || isCardDependencyRejection(error.code)
@@ -818,6 +821,23 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function checkFrameLayout(object, expected) {
     if (expected && (object.x !== expected.x || object.y !== expected.y || (object.frameParentId ?? null) !== expected.parentId)) {
       throw frameLayoutChanged();
+    }
+  }
+
+  function checkFrameObjectDrop(boardId, row, object, drop, previousBoardRevision) {
+    if (row.created_revision > drop.observedRevision || drop.observedRevision > previousBoardRevision) throw objectReplaced();
+    if (privateWorkshop.isActive(boardId)) throw frameDropPrivateWorkshop();
+    if (object.type === 'frame' || object.groupId != null
+      || object.fromId || object.toId || Object.hasOwn(object, 'mindMapParentId')
+      || object.w !== drop.w || object.h !== drop.h || (object.rotation ?? 0) !== drop.rotation
+      || boardSyncedCopies.isLinked(boardId, object.id, row.created_revision)) throw frameLayoutChanged();
+    for (const expected of drop.frames) {
+      const frameRow = statement.objectById.get(boardId, expected.id);
+      if (!frameRow || frameRow.deleted || frameRow.created_revision > drop.observedRevision) throw frameLayoutChanged();
+      const frame = JSON.parse(frameRow.payload);
+      if (frame.type !== 'frame' || frame.w !== expected.w || frame.h !== expected.h) throw frameLayoutChanged();
+      if (frame.locked && !expected.locked) throw new RequestError(409, 'object_locked', 'Un cadre du déplacement est verrouillé.');
+      checkFrameLayout(frame, expected);
     }
   }
 
@@ -1032,6 +1052,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           throw invalid('Le redimensionnement de plusieurs post-it doit être envoyé dans un lot.');
         }
         checkFrameLayout(object, operation.expectedFrameLayout);
+        if (operation.expectedFrameLayout?.drop) {
+          checkFrameObjectDrop(boardId, current, object, operation.expectedFrameLayout.drop, previousBoardRevision);
+        }
         if (linksPrototype) {
           if (!canBePrototypeHotspot(object)) throw invalid('Cet objet ne peut pas servir d’interaction de prototype.');
           if (operation.expectedPrototypeTargetId === undefined) throw invalid('Indiquez l’écran courant avant de modifier cette interaction.');
@@ -2635,6 +2658,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       ...(visitorOwner && { visitorLinks: true, ...(visitorLinks.eligible(boardId, userId, 'contribute') && { visitorContribution: true }) }),
       visitorNoteComments: true,
       stickyResizeBatches: true,
+      frameObjectDrops: true,
       ...(board.role === 'owner' && versionEmbeds.eligible(boardId) ? { versionEmbeds: true } : {}),
       ...(board.role === 'owner' && liveBoardEmbeds.eligible(boardId) ? { liveBoardEmbeds: true } : {}),
       ...(boardNoteGrants && board.role === 'owner' && !board.organization_id ? { boardNoteGrants: true } : {}),

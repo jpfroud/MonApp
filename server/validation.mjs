@@ -155,6 +155,14 @@ export function operationInput(input, allowStickyResize = false) {
       }
       if (assignsFrame && !comparesFrameLayout) throw invalid('Indiquez le cadre et la position actuels avant de modifier le rattachement.');
       const frameLayout = comparesFrameLayout ? frameLayoutComparison(expectedFrameLayout, allowStickyResize) : undefined;
+      if (frameLayout?.drop) {
+        const parents = [frameLayout.parentId, fields.frameParentId].filter(value => value != null);
+        if (Object.keys(fields).length !== 3 || !['x', 'y', 'frameParentId'].every(key => Object.hasOwn(fields, key))
+          || frameLayout.parentId === fields.frameParentId || frameLayout.drop.frames.length !== parents.length
+          || !parents.every(id => frameLayout.drop.frames.some(frame => frame.id === id))) {
+          throw invalid('Indiquez les cadres de départ et de destination pour ce dépôt.');
+        }
+      }
       if (frameLayout && !frameLayout.stickyResize && !assignsFrame && !Object.hasOwn(fields, 'x') && !Object.hasOwn(fields, 'y')) {
         throw invalid('La position attendue doit accompagner un déplacement ou un rattachement.');
       }
@@ -229,11 +237,15 @@ export function richTextOperationInput(input) {
 function frameLayoutComparison(input, allowStickyResize) {
   const guard = requireRecord(input);
   const resizing = Object.hasOwn(guard, 'stickyResize');
+  const dropping = Object.hasOwn(guard, 'drop');
   if ((resizing && allowStickyResize !== true)
-    || Object.keys(guard).length !== (resizing ? 4 : 3) || !['x', 'y', 'parentId'].every(key => Object.hasOwn(guard, key))) {
+    || (dropping && (resizing || allowStickyResize))
+    || Object.keys(guard).length !== (resizing || dropping ? 4 : 3)
+    || !['x', 'y', 'parentId'].every(key => Object.hasOwn(guard, key))) {
     throw invalid('Position de cadre attendue invalide.');
   }
   const layout = { x: coordinate(guard.x), y: coordinate(guard.y), parentId: guard.parentId === null ? null : identifier(guard.parentId) };
+  if (dropping) return { ...layout, drop: frameDropComparison(guard.drop) };
   if (!resizing) return layout;
   const stickyResize = requireRecord(guard.stickyResize);
   const { w, h, observedRevision } = stickyResize;
@@ -242,6 +254,20 @@ function frameLayoutComparison(input, allowStickyResize) {
     throw invalid('Dimensions ou révision observée du post-it invalides.');
   }
   return { ...layout, stickyResize: { w: dimension(w), h: dimension(h), observedRevision } };
+}
+
+function frameDropComparison(input) {
+  const guard = requireRecord(input);
+  const { observedRevision, w, h, rotation, frames } = guard;
+  if (Object.keys(guard).length !== 5 || !Number.isSafeInteger(observedRevision) || observedRevision < 0
+    || !Array.isArray(frames) || frames.length < 1 || frames.length > 2) throw invalid('Dépôt observé invalide.');
+  return { observedRevision, w: dimension(w), h: dimension(h), rotation: coordinate(rotation),
+    frames: frames.map(raw => {
+      const { id, x, y, w, h, parentId, locked } = requireRecord(raw);
+      if (Object.keys(raw).length !== 7 || typeof locked !== 'boolean') throw invalid('Cadre de dépôt invalide.');
+      return { id: identifier(id), x: coordinate(x), y: coordinate(y), w: dimension(w), h: dimension(h),
+        parentId: parentId === null ? null : identifier(parentId), locked };
+    }) };
 }
 
 export function boardObjectInput(input) {
