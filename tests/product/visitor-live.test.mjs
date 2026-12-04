@@ -217,6 +217,14 @@ test('guest note removal restores native rich text and fences stale commands and
   assert.deepEqual(first.contribution.noteRemoval, { history: { undo: false, redo: false } });
   assert.equal((await submit(remove(first, richNote.id), {})).status, 400);
   assert.equal((await submit(remove(first, f.nested.id))).data.code, 'visitor_note_removal_unavailable');
+  const connector = { id: randomUUID(), type: 'connector', fromId: f.from.id, toId: f.to.id,
+    x: -180, y: 25, w: 300, h: 55, points: [{ x: 0, y: 0 }, { x: 300, y: 55 }] };
+  await member.write({ kind: 'create', object: connector });
+  const referenced = await snapshot();
+  assert.equal(referenced.contribution.notes.find(item => item.id === f.from.id).removable, undefined);
+  const stillAttached = await submit(remove(referenced, f.from.id));
+  assert.equal(stillAttached.data.code, 'visitor_note_removal_unavailable');
+  assert.ok((await snapshot()).objects.some(item => item.id === connector.id));
   const stale = remove(first, richNote.id);
   await member.write({ kind: 'update', objectId: richNote.id, patch: { x: 25 } });
   assert.equal((await submit(stale)).data.code, 'visitor_note_changed');
@@ -269,7 +277,7 @@ test('guest note removal rebinds earlier creation and movement through the same 
   const active = await f.connect(guest);
   const snapshot = () => f.get(guest, removalCapability).then(response => response.data);
   const submit = body => f.post(guest, active.ready.scope, body, removalCapability);
-  const created = { id: randomUUID(), kind: 'create', object: note('post-it-de-pile') };
+  const created = { id: randomUUID(), kind: 'create', object: note(randomUUID()) };
   const creation = await submit(created);
   assert.equal(creation.status, 200, creation.data?.code);
   const move = { id: randomUUID(), kind: 'update', objectId: created.object.id,

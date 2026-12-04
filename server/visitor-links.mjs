@@ -459,6 +459,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
       const textFormats = [];
       const styleAnchors = connectorStyles && new Set();
       const styleCandidates = connectorStyles && [];
+      const removalReferences = noteRemoval && new Set();
       if (freeText) countBytes(Buffer.byteLength(JSON.stringify({ freeText })));
       if (basicShapes) countBytes(Buffer.byteLength(JSON.stringify({ basicShapes })));
       if (shapeColors) countBytes(Buffer.byteLength(JSON.stringify({ shapeColors })));
@@ -472,6 +473,17 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         const object = portableObject(canonical);
         const storedFormat = rawFormat == null ? null : JSON.parse(rawFormat);
         objects.push(object);
+        if (removalReferences) {
+          if (object.fromId) removalReferences.add(object.fromId);
+          if (object.toId) removalReferences.add(object.toId);
+          if (object.prototypeTargetId) removalReferences.add(object.prototypeTargetId);
+          const branch = object.prototypeBranch;
+          if (branch) {
+            for (const id of [branch.checkboxId, branch.andCheckboxId, branch.checkedTargetId, branch.uncheckedTargetId]) {
+              if (id) removalReferences.add(id);
+            }
+          }
+        }
         const available = !row.facilitator_locked && !row.linked;
         const connectorAnchor = Boolean(connectors && contribution.writable && available && isVisitorConnectorAnchor(canonical));
         if (styleAnchors && connectorAnchor && (object.type === 'sticky' || basicShapes)) styleAnchors.add(object.id);
@@ -507,6 +519,9 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
           countBytes(Buffer.byteLength(JSON.stringify(permission)) + 1);
           connectorStyles.objects.push(permission);
         }
+      }
+      if (removalReferences?.size) {
+        for (const permission of notes) if (removalReferences.has(permission.id)) delete permission.removable;
       }
       const snapshot = { ...visit, board, startView, revision, objects,
         ...(textFormats.length > 0 && { textFormats }),
