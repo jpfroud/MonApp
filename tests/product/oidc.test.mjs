@@ -108,9 +108,9 @@ async function fixture(t, provider = mockProvider(), extras = () => ({})) {
     };
   }
 
-  function live(boardId, cookie, accounts, query = []) {
+  function liveSocket(path, cookie, accounts, query = []) {
     const publicOrigin = new URL(options.oidcTest.env.MONAPP_PUBLIC_ORIGIN);
-    const url = new URL(`/api/boards/${boardId}/live`, app.url.replace(/^http/u, 'ws'));
+    const url = new URL(path, app.url.replace(/^http/u, 'ws'));
     for (const account of accounts) url.searchParams.append('account', account);
     for (const [name, value] of query) url.searchParams.append(name, value);
     const socket = new WebSocket(url, {
@@ -142,7 +142,9 @@ async function fixture(t, provider = mockProvider(), extras = () => ({})) {
     } finally { db.close(); }
   }
   return {
-    provider, call, callPost, complete, register, proofFor, fixtureSessionHash, live, now: () => time,
+    provider, call, callPost, complete, register, proofFor, fixtureSessionHash, now: () => time,
+    live: (boardId, cookie, accounts, query) => liveSocket(`/api/boards/${boardId}/live`, cookie, accounts, query),
+    visitorLive: cookie => liveSocket('/api/visitors/live', cookie, []),
     fixtureDatabasePath: database.path,
     executeFixtureSql(sql, ...values) {
       const db = new DatabaseSync(database.path);
@@ -3949,6 +3951,110 @@ test('live board embeds use bearer without cookies and stay personal under an ac
     { retired: 1, reason: 'organization' });
   f.executeFixtureSql('DELETE FROM organization_boards WHERE board_id = ?', personal.id);
   assert.equal((await read(conditional)).status, 404);
+});
+
+test('visitor comments remain private through export, import, embeds and transfer into protected member access', { timeout: 20_000 }, async t => {
+  const h = await protectedSharingFixture(t, { extras(databasePath) {
+    const staticDir = join(dirname(databasePath), 'embed-shell');
+    mkdirSync(staticDir, { recursive: true });
+    writeFileSync(join(staticDir, 'embed.html'), '<!doctype html><title>Intégration de recette</title>');
+    return { staticDir };
+  } });
+  const { f, owner, passwordOwner, outsider } = h;
+  await f.restart({ MONAPP_ORGANIZATION_SSO_RUNTIME: '1', MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1',
+    MONAPP_LIVE_BOARD_EMBEDS: '1', MONAPP_VERSION_EMBEDS: '1' });
+  const note = { id: randomUUID(), type: 'sticky', text: 'Post-it de placement', x: 20, y: 30, w: 188, h: 160 };
+  const { board } = await h.post(passwordOwner, '/api/boards/import', { name: 'Tableau à transférer', objects: [note] });
+  const path = `/api/boards/${board.id}`;
+  const issued = await h.post(passwordOwner, path + '/visitor-link', { role: 'contribute', durationHours: 1, noteComments: true });
+  const admitted = await f.callPost('/api/visitors/redeem', { token: issued.token });
+  assert.equal(admitted.status, 200);
+  const cookie = admitted.cookies[0].split(';', 1)[0];
+  assert.match(cookie, /^__Host-monapp_visitor=/u);
+  const live = f.visitorLive(cookie);
+  await once(live, 'open', { signal: AbortSignal.timeout(5_000) });
+  const readyFrame = once(live, 'message', { signal: AbortSignal.timeout(5_000) });
+  live.send(JSON.stringify({ type: 'join', linkId: issued.link.id }));
+  const [payload] = await readyFrame;
+  const ready = JSON.parse(String(payload));
+  assert.equal(ready.type, 'ready');
+  assert.equal(ready.writable, true);
+  assert.match(ready.scope, /^[a-f0-9]{64}$/u);
+  const visit = { cookie, extraHeaders: { 'X-MonApp-Visit': issued.link.id, 'X-MonApp-Visit-Scope': ready.scope } };
+  const scene = () => f.call('/api/visitors/board', visit);
+  const initial = await scene();
+  assert.equal(initial.status, 200);
+  assert.equal(initial.data.contribution.noteComments, true);
+  const { createdRevision } = initial.data.contribution.notes.find(item => item.id === note.id);
+  const anchor = new URLSearchParams({ objectId: note.id, createdRevision: String(createdRevision) });
+  const thread = `/api/visitors/comments?${anchor}`;
+  const memberThread = `${path}/visitor-comments?${anchor}`;
+  const text = 'Témoin réservé au fil visiteur ' + randomUUID();
+  const command = { id: randomUUID(), objectId: note.id, expectedCreatedRevision: createdRevision, text };
+  const write = (body = command) => f.call('/api/visitors/comments', { ...visit, method: 'POST', body });
+  const posted = await write();
+  assert.equal(posted.status, 201);
+  const { comment } = posted.data;
+  assert.equal(comment.text, text);
+  assert.deepEqual((await f.call(thread, visit)).data.comments, [comment]);
+
+  function expectExcluded(response) {
+    assert.equal(response.status, 200);
+    assert.ok(response.data.objects.some(item => item.id === note.id && item.text === note.text));
+    const json = JSON.stringify(response.data);
+    assert.equal(json.includes(text) || json.includes(comment.id), false);
+  }
+  expectExcluded(await scene());
+  expectPrivateDenial(await f.call(memberThread, { cookie }), 401, 'unauthorized');
+  const archive = await h.call(passwordOwner, path + '/native-archive', { extraHeaders: { 'X-MonApp-Native-Archive-Version': '2' } });
+  expectExcluded(archive);
+  const { archiveVersion, ...archivedScene } = archive.data;
+  assert.equal(archiveVersion, 2);
+  const { board: copy } = await h.post(passwordOwner, '/api/boards/import',
+    { format: 'canevif-board', version: 2, name: 'Copie de recette sans fil', scene: archivedScene });
+  const copyPath = `/api/boards/${copy.id}`;
+  const imported = await h.call(passwordOwner, copyPath);
+  assert.equal(imported.status, 200);
+  const importedNote = imported.data.objects.find(item => item.type === 'sticky' && item.text === note.text);
+  assert.ok(importedNote);
+  const importedThread = await h.call(passwordOwner, `${copyPath}/visitor-comments?${new URLSearchParams({ objectId: importedNote.id })}`);
+  assert.equal(importedThread.status, 200);
+  assert.deepEqual(importedThread.data.comments, []);
+
+  const { version } = await h.post(passwordOwner, path + '/versions', { name: 'Version de recette sans fil' });
+  for (const [kind, suffix, discriminator] of [['live-board', 'live-embed', 'live/'], ['version', 'version-embed', '']]) {
+    const token = randomBytes(32).toString('base64url');
+    const digest = createHash('sha256').update('monapp-' + kind + '-embed\0').update(token).digest('hex');
+    const id = randomUUID();
+    await h.post(passwordOwner, `${path}/${suffix}`, { id, parentOrigin: 'https://parent.example.test', days: 1, digest,
+      ...(kind === 'version' && { versionId: version.id }) });
+    expectExcluded(await f.call(`/api/embeds/${discriminator}${id}`, { authorization: 'Bearer ' + token }));
+  }
+
+  // The product has no personal-to-organization transfer route. Apply the genuine placement trigger to this disposable fixture.
+  f.executeFixtureSql('INSERT INTO organization_boards(board_id, organization_id, space_id) VALUES (?, ?, ?)',
+    board.id, h.organization.id, h.board.spaceId);
+  assert.equal((await f.call(thread, visit)).status, 401);
+  assert.equal((await write()).status, 401);
+  assert.equal((await write({ ...command, id: randomUUID() })).status, 401);
+
+  const { space: destination } = await h.post(owner, h.organizationPath + '/spaces', { name: 'Espace de destination' });
+  const placed = await h.call(owner, path);
+  assert.equal(placed.status, 200);
+  const move = { destinationSpaceId: destination.id, draftScope: placed.data.draftScope };
+  const { preview } = await h.post(owner, path + '/space-move/preview', move, 200);
+  const moved = await h.post(owner, path + '/space-move', { ...move, previewToken: preview.token }, 200);
+  assert.equal(moved.board.spaceId, destination.id);
+
+  const viewer = await h.verifyInvitee();
+  await h.post(viewer, '/api/organization-invites/redeem', { token: await h.organizationInvite() }, 200);
+  const invite = await h.post(owner, path + '/invite', { role: 'viewer' });
+  await h.post(viewer, '/api/invites/redeem', { token: invite.token }, 200);
+  const member = await h.call(viewer, memberThread);
+  assert.equal(member.status, 200);
+  assert.deepEqual(member.data, { comments: [comment], createdRevision, nextCursor: null });
+  expectPrivateDenial(await h.call(await h.passwordSession(viewer), memberThread), 403, 'organization_sso_required');
+  expectPrivateDenial(await h.call(outsider, memberThread), 404, 'board_not_found');
 });
 
 test('protected organization policy leaves anonymous audiences on personal boards independent', { timeout: 15_000 }, async t => {

@@ -14,6 +14,7 @@ const clientId = 'canevif-organisation-recette';
 const headers = { Host: new URL(origin).host, Origin: origin };
 const visitorBoard = '/api/visitors/board';
 const visitorNotes = '/api/visitors/notes';
+const visitorComments = '/api/visitors/comments';
 const policyName = 'visitor-link-policy';
 
 function visitorEnvironment(start, withSso) {
@@ -123,7 +124,7 @@ test('organization visitor policy gates scoped notes and retires links after pol
   const boardPath = `/api/boards/${board.id}`;
   const linkPath = `${boardPath}/visitor-link`;
   const classificationPath = `${boardPath}/classification`;
-  const issue = (role, session = owner) => post(linkPath, { role, durationHours: 1 }, session);
+  const issue = (role, session = owner, noteComments = false) => post(linkPath, { role, durationHours: 1, ...(noteComments && { noteComments }) }, session);
   const redeem = token => post('/api/visitors/redeem', { token });
   let { data: { policy } } = await expectStatus(send(policyPath, owner), 200);
   assert.deepEqual(policy, { mode: 'closed', version: 0, available: true, contributionAvailable: true, allowedLabelIds: [], labels: [] });
@@ -174,8 +175,8 @@ test('organization visitor policy gates scoped notes and retires links after pol
   await expectStatus(issue('read', { ...owner, 'X-MonApp-Account': member['X-MonApp-Account'] }), 403);
   await expectStatus(issue('contribute'), [403, 404]);
 
-  async function admit(role, cookiePrefix) {
-    const { data: { link, token } } = await expectStatus(issue(role), 201);
+  async function admit(role, cookiePrefix, noteComments = false) {
+    const { data: { link, token } } = await expectStatus(issue(role, owner, noteComments), 201);
     const response = await expectStatus(redeem(token), 200);
     assert.equal(response.data.linkId, link.id);
     assert.equal(response.cookies.length, 1);
@@ -218,7 +219,8 @@ test('organization visitor policy gates scoped notes and retires links after pol
   await changePolicy('contribute');
   await assertRetired(reader);
 
-  const contributor = await admit('contribute', 'oc1');
+  const contributor = await admit('contribute', 'oc1', true);
+  assert.equal(contributor.link.noteComments, true);
   await assertNoMembership(contributor);
   const note = newNote('Post-it confirmé sans compte');
   const before = (await expectStatus(guestRead(contributor), 200)).data;
@@ -230,13 +232,27 @@ test('organization visitor policy gates scoped notes and retires links after pol
   assert.deepEqual(receipt, { operationId: note.id, objectId: note.object.id, createdRevision: before.revision + 1,
     revision: before.revision + 1, duplicate: false });
   assert.deepEqual((await expectStatus(send(boardPath, owner), 200)).data.objects, [note.object]);
+  const anchor = new URLSearchParams({ objectId: note.object.id, createdRevision: String(receipt.createdRevision) });
+  const published = { id: randomUUID(), objectId: note.object.id, expectedCreatedRevision: receipt.createdRevision, text: 'Commentaire avant fermeture' };
+  const newComment = { ...published, id: randomUUID(), text: 'Commentaire après fermeture' };
+  const { data: { comment } } = await expectStatus(post(visitorComments, published, contributor.session), 201);
+  assert.deepEqual((await expectStatus(send(`${visitorComments}?${anchor}`, contributor.session), 200)).data.comments, [comment]);
+  assert.equal((await expectStatus(post(visitorComments, published, contributor.session), 200)).data.duplicate, true);
+  async function assertCommentsRetired() {
+    await expectStatus(send(`${visitorComments}?${anchor}`, contributor.session), 401);
+    await expectStatus(post(visitorComments, published, contributor.session), 401);
+    await expectStatus(post(visitorComments, newComment, contributor.session), 401);
+    assert.deepEqual((await expectStatus(send(`${boardPath}/visitor-comments?${anchor}`, owner), 200)).data.comments, [comment]);
+  }
 
   const pending = newNote('Écriture après fermeture');
   await changePolicy('closed');
   await assertRetired(contributor, [note, pending]);
+  await assertCommentsRetired();
   await expectStatus(issue('contribute'), [403, 404]);
   await changePolicy('contribute');
   await assertRetired(contributor, [note, pending]);
+  await assertCommentsRetired();
 
   const classified = await admit('contribute', 'oc1');
   assert.deepEqual((await expectStatus(guestRead(classified), 200)).data.objects, [note.object]);

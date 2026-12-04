@@ -159,6 +159,51 @@ test('visitor comments are anchored to the exact incarnation and survive archive
   } finally { raw.close(); }
 });
 
+test('visitor comment reads, writes and receipts recheck the current board, target, workshop and expiry', async t => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const f = await fixture(t);
+  const link = f.store.visitorLinks.create(f.board.id, f.owner.id, 60_000, null, 'contribute', { noteComments: true });
+  const visitor = f.admit(link);
+  const anchor = f.target(visitor);
+  const posted = f.send(anchor, 'Commentaire conservé après suspension');
+  const saved = f.store.visitorLinks.writeComment(...visitor, posted).comment;
+
+  function deny(target, matcher, replay) {
+    assert.throws(() => f.store.visitorLinks.readComments(...visitor, target), matcher);
+    assert.throws(() => f.store.visitorLinks.writeComment(...visitor, f.send(target)), matcher);
+    if (replay) assert.throws(() => f.store.visitorLinks.writeComment(...visitor, replay), matcher);
+    assert.equal(f.store.visitorLinks.canWatchComments(...visitor, target), null);
+  }
+
+  const external = note();
+  const otherBoard = f.store.importBoard(f.owner.id, 'Autre tableau de recette', [external]);
+  // Another published sticky has the same generation as an eligible object on this visit's board.
+  deny({ objectId: external.id, createdRevision: -1 }, { status: 404 });
+  const copyId = randomUUID();
+  const linked = f.store.syncedCopies.create(f.board.id, f.owner.id, { id: copyId, sourceBoardId: otherBoard.id,
+    sourceObjectId: external.id, draftScope: f.store.snapshot(f.board.id, f.owner.id).draftScope, x: 220, y: 120 }, f.principal);
+  assert.equal(linked.copyId, copyId);
+  deny({ objectId: copyId, createdRevision: linked.revision }, { status: 404 });
+
+  const groupId = randomUUID();
+  f.memberWrite({ kind: 'update', objectId: f.first.id, patch: { groupId } });
+  deny(anchor, { code: 'visitor_note_grouped' }, posted);
+  f.memberWrite({ kind: 'update', objectId: f.first.id, patch: { groupId: null } });
+  assert.deepEqual(f.store.visitorLinks.readComments(...visitor, anchor).comments, [saved]);
+
+  const start = f.store.privateWorkshop.change(f.board.id, f.owner.id,
+    { action: 'start', anonymous: true, allowOthersToClose: false, allowSelfReveal: false }, f.principal);
+  assert.ok(start.state.round.id);
+  deny(anchor, { code: 'visitor_private_workshop' }, posted);
+  f.store.privateWorkshop.change(f.board.id, f.owner.id, { action: 'close', roundId: start.state.round.id }, f.principal);
+  assert.deepEqual(f.store.visitorLinks.writeComment(...visitor, posted), { comment: saved, duplicate: true });
+
+  now += 60_000;
+  deny(anchor, { status: 401 }, posted);
+  assert.deepEqual(f.current(anchor).comments, [saved]);
+});
+
 test('the storage schema cascades on permanent board removal but not on link removal', () => {
   const raw = new DatabaseSync(':memory:', { enableForeignKeyConstraints: true });
   try {
