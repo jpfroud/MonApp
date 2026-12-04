@@ -3,7 +3,7 @@ import { isVisitorBasicShapeType, isVisitorConnectorStyleField, isVisitorNoteTex
   visitorNoteBounds, visitorNoteTextStyleField } from './visitor-note-operations.mjs';
 
 const historyLimit = 100;
-const historyTables = ['board_visitor_note_history_v10', 'board_visitor_note_history_v9', 'board_visitor_note_history_v8', 'board_visitor_note_history_v7', 'board_visitor_note_history_v6', 'board_visitor_note_history_v5', 'board_visitor_note_history_v4', 'board_visitor_note_history_v3',
+const historyTables = ['board_visitor_note_history_v11', 'board_visitor_note_history_v10', 'board_visitor_note_history_v9', 'board_visitor_note_history_v8', 'board_visitor_note_history_v7', 'board_visitor_note_history_v6', 'board_visitor_note_history_v5', 'board_visitor_note_history_v4', 'board_visitor_note_history_v3',
   'board_visitor_note_history_v2', 'board_visitor_note_history'];
 const historyColumns = 'board_id, author_id, original_revision, object_id, generation, before, undo_revision, redo_revision, discarded';
 const unavailable = () => new RequestError(409, 'visitor_history_unavailable', 'Cette action ne correspond plus à votre historique.');
@@ -30,7 +30,13 @@ export const visitorNoteHistorySchema = historyTables.map(historySchema).join(''
     ON board_visitor_operations(board_id, author_id, revision);
 `;
 
-function affectedField(operation, shapeColor = null, connectorField = null) {
+function affectedField(operation, shapeColor = null, connectorField = null, removeNote = false) {
+  if (removeNote) {
+    if (operation.kind !== 'delete' || shapeColor !== null || connectorField !== null) {
+      throw new TypeError('Invalid confirmed visitor note removal');
+    }
+    return 'all';
+  }
   const style = connectorField ?? shapeColor;
   if (style !== null) {
     const valid = connectorField !== null ? isVisitorConnectorStyleField(style) : isVisitorShapeColorField(style);
@@ -54,7 +60,14 @@ function affectedField(operation, shapeColor = null, connectorField = null) {
   throw new TypeError('Invalid confirmed visitor note operation');
 }
 
-function preimage(field, before, connectorField = null) {
+function preimage(field, before, connectorField = null, removeNote = false) {
+  if (removeNote) {
+    const noteState = before?.noteState;
+    if (typeof noteState !== 'string' || !/^[0-9a-f]{64}$/u.test(noteState)) {
+      throw new TypeError('Invalid confirmed visitor note removal preimage');
+    }
+    return JSON.stringify({ noteState });
+  }
   if (field === 'all' && before === null) return null;
   if (connectorField && before && Object.hasOwn(before, field)) return JSON.stringify({ [field]: before[field] });
   if (field === 'text' && before && (before.text === null || typeof before.text === 'string')) {
@@ -103,7 +116,8 @@ function prepareHistoryTable(db, table, competingWrites) {
   const top = `SELECT h.original_revision, h.object_id, h.generation, h.before, h.undo_revision, h.redo_revision,
       o.operation_id, o.payload, json_extract(o.payload, '$.visitorObjectType') AS object_type,
       json_extract(o.payload, '$.visitorShapeColor') AS shape_color,
-      json_extract(o.payload, '$.visitorConnectorField') AS connector_field FROM ${table} h
+      json_extract(o.payload, '$.visitorConnectorField') AS connector_field,
+      json_extract(o.payload, '$.visitorNoteRemoval') = 1 AS note_removal FROM ${table} h
     JOIN board_visitor_operations o ON o.board_id = h.board_id AND o.revision = h.original_revision AND o.author_id = h.author_id
     WHERE h.board_id = ? AND h.author_id = ? AND h.discarded = 0`;
   const nextUndo = db.prepare(top + ' AND h.undo_revision IS NULL ORDER BY h.original_revision DESC LIMIT 1');
@@ -121,7 +135,7 @@ function prepareHistoryTable(db, table, competingWrites) {
       AND operation_id = :operationId AND object_id = :objectId AND created_revision = :generation`);
   const discard = db.prepare(`UPDATE ${table} SET discarded = 1
     WHERE board_id = ? AND author_id = ? AND original_revision = ?`);
-  const commitUndo = db.prepare(`UPDATE ${table} SET undo_revision = :revision
+  const commitUndo = db.prepare(`UPDATE ${table} SET undo_revision = :revision, generation = :nextGeneration
     WHERE board_id = :boardId AND author_id = :authorId AND original_revision = :originalRevision
       AND generation = :generation AND undo_revision IS NULL
       AND EXISTS (SELECT 1 FROM board_visitor_operations WHERE board_id = :boardId AND author_id = :authorId
@@ -131,9 +145,12 @@ function prepareHistoryTable(db, table, competingWrites) {
       AND generation = :generation AND undo_revision = :undoRevision
       AND EXISTS (SELECT 1 FROM board_visitor_operations WHERE board_id = :boardId AND author_id = :authorId
         AND revision = :revision AND object_id = :objectId AND created_revision = :nextGeneration)`);
-  const rebind = db.prepare(`UPDATE ${table} SET generation = :nextGeneration
+  const rebindAfterCreation = db.prepare(`UPDATE ${table} SET generation = :nextGeneration
     WHERE board_id = :boardId AND author_id = :authorId AND original_revision > :originalRevision
       AND object_id = :objectId AND generation = :generation AND undo_revision IS NOT NULL`);
+  const rebindBeforeRemoval = db.prepare(`UPDATE ${table} SET generation = :nextGeneration
+    WHERE board_id = :boardId AND author_id = :authorId AND original_revision < :originalRevision
+      AND object_id = :objectId AND generation = :generation AND discarded = 0`);
 
   return {
     isCurrent(boardId, authorId, revision) {
@@ -142,28 +159,31 @@ function prepareHistoryTable(db, table, competingWrites) {
     reset(boardId, authorId) { reset.run(boardId, authorId); },
     state(boardId, authorId) {
       const head = row => row ? { id: row.operation_id, type: row.object_type ?? 'sticky', color: row.shape_color,
-        connectorField: row.connector_field } : null;
+        connectorField: row.connector_field, removeNote: row.note_removal === 1 } : null;
       return { undo: head(nextUndo.get(boardId, authorId)), redo: head(nextRedo.get(boardId, authorId)) };
     },
     remember(boardId, authorId, request, result) {
       const { operation, revision, objectId, createdRevision } = result;
-      const field = result.textFormat !== undefined ? 'text' : affectedField(operation, request.shapeColor, request.connectorField);
-      const before = preimage(field, result.before, request.connectorField);
+      const removeNote = request.removeNote === true;
+      const field = !removeNote && result.textFormat !== undefined ? 'text'
+        : affectedField(operation, request.shapeColor, request.connectorField, removeNote);
+      const before = preimage(field, result.before, request.connectorField, removeNote);
       dropRedo.run(boardId, authorId);
       if (insert.run({ boardId, authorId, revision, operationId: request.id, objectId, generation: createdRevision, before }).changes !== 1) {
         throw new TypeError('Missing confirmed visitor note receipt');
       }
       trim.run({ boardId, authorId, offset: historyLimit - 1 });
     },
-    prepare(boardId, authorId, kind, targetOperationId, objectType, shapeColor, connectorField) {
+    prepare(boardId, authorId, kind, targetOperationId, objectType, shapeColor, connectorField, removeNote) {
       const next = kind === 'undo' ? nextUndo : kind === 'redo' ? nextRedo : null;
       const step = next?.get(boardId, authorId);
       if (!step || step.operation_id !== targetOperationId
         || (step.object_type ?? 'sticky') !== objectType || step.shape_color !== shapeColor
-        || step.connector_field !== connectorField) throw unavailable();
+        || step.connector_field !== connectorField || (step.note_removal === 1) !== removeNote) throw unavailable();
       const operation = JSON.parse(step.payload);
       const { object_id: objectId, original_revision: originalRevision, generation, undo_revision: undoRevision, redo_revision: redoRevision } = step;
-      const params = { boardId, revision: originalRevision, objectId, field: affectedField(operation, step.shape_color, step.connector_field) };
+      const field = affectedField(operation, step.shape_color, step.connector_field, removeNote);
+      const params = { boardId, revision: originalRevision, objectId, field };
       if (competingWrites(params, authorId)) {
         discard.run(boardId, authorId, originalRevision);
         return null;
@@ -173,14 +193,17 @@ function prepareHistoryTable(db, table, competingWrites) {
     record(boardId, authorId, kind, step, result) {
       const { generation, originalRevision, objectId, undoRevision } = step;
       const { revision, createdRevision: nextGeneration } = result;
-      const recreates = kind === 'redo' && step.operation.kind === 'create';
-      if (revision <= (undoRevision ?? originalRevision) || nextGeneration !== (recreates ? revision : generation)) {
+      const redoesCreation = kind === 'redo' && step.operation.kind === 'create';
+      const undoesRemoval = kind === 'undo' && step.operation.kind === 'delete' && step.operation.visitorNoteRemoval === true;
+      if (revision <= (undoRevision ?? originalRevision) || nextGeneration !== (redoesCreation || undoesRemoval ? revision : generation)) {
         throw new TypeError('Invalid visitor history receipt generation');
       }
-      const params = { boardId, authorId, originalRevision, generation, revision, nextGeneration, objectId };
+      const target = { boardId, authorId, originalRevision, generation, nextGeneration, objectId };
+      const params = { ...target, revision };
       const change = kind === 'undo' ? commitUndo.run(params) : kind === 'redo' ? commitRedo.run({ ...params, undoRevision }) : null;
       if (change?.changes !== 1) throw new TypeError('Missing or changed visitor history transition');
-      if (recreates) rebind.run({ boardId, authorId, originalRevision, generation, nextGeneration, objectId });
+      if (redoesCreation) rebindAfterCreation.run(target);
+      if (undoesRemoval) rebindBeforeRemoval.run(target);
     },
   };
 }
@@ -188,12 +211,13 @@ function prepareHistoryTable(db, table, competingWrites) {
 export function createVisitorNoteHistory(db) {
   const competingWrites = prepareCompetingWrites(db);
   const histories = historyTables.map(table => prepareHistoryTable(db, table, competingWrites));
-  const [connectorStylesHistory, connectorHistory, colorHistory, shapeHistory, textHistory, stickyHistory] = histories;
+  const [noteRemovalHistory, connectorStylesHistory, connectorHistory, colorHistory, shapeHistory, textHistory, stickyHistory] = histories;
   const latest = db.prepare(`SELECT revision FROM board_visitor_operations
     WHERE board_id = ? AND author_id = ? ORDER BY revision DESC LIMIT 1`);
   const previous = db.prepare(`SELECT revision FROM board_visitor_operations
     WHERE board_id = ? AND author_id = ? AND revision < ? ORDER BY revision DESC LIMIT 1`);
-  const imports = new Map([connectorStylesHistory, connectorHistory, colorHistory, shapeHistory, textHistory, stickyHistory].map((target, targetIndex) => [target,
+  const imports = new Map([noteRemovalHistory, connectorStylesHistory, connectorHistory, colorHistory, shapeHistory, textHistory, stickyHistory]
+    .map((target, targetIndex) => [target,
     new Map(histories.slice(targetIndex + 1).map((source, offset) => [source,
       db.prepare(`INSERT INTO ${historyTables[targetIndex]} (${historyColumns})
         SELECT ${historyColumns} FROM ${historyTables[targetIndex + offset + 1]} WHERE board_id = ? AND author_id = ?`)]))]));
@@ -203,11 +227,12 @@ export function createVisitorNoteHistory(db) {
     return histories.find(history => history.isCurrent(boardId, authorId, revision));
   }
 
-  function prepareWrite(boardId, authorId, revision, objectType, shapeColor, connectorField) {
+  function prepareWrite(boardId, authorId, revision, objectType, shapeColor, connectorField, removeNote = false) {
     const priorRevision = previous.get(boardId, authorId, revision)?.revision;
     const source = priorRevision === undefined ? undefined : histories.find(history => history.isCurrent(boardId, authorId, priorRevision));
     // Import forward only. A compatible stack stays on the earliest version that supports it.
-    const writtenHistory = connectorField ? connectorStylesHistory : objectType === 'connector' ? connectorHistory : shapeColor ? colorHistory
+    const writtenHistory = removeNote ? noteRemovalHistory : connectorField ? connectorStylesHistory
+      : objectType === 'connector' ? connectorHistory : shapeColor ? colorHistory
       : isVisitorBasicShapeType(objectType) ? shapeHistory : objectType === 'text' ? textHistory : stickyHistory;
     const target = histories.find(history => history === source || history === writtenHistory);
     if (source !== target) {
@@ -221,7 +246,11 @@ export function createVisitorNoteHistory(db) {
     textChangedSince(boardId, objectId, revision) {
       return Boolean(competingWrites({ boardId, objectId, revision, field: 'text' }, null));
     },
-    state(boardId, authorId, supportsFreeText, supportsBasicShapes, supportsShapeColors, supportsConnectors, supportsConnectorStyles) {
+    objectChangedSince(boardId, objectId, revision) {
+      return Boolean(competingWrites({ boardId, objectId, revision, field: 'all' }, null));
+    },
+    state(boardId, authorId, supportsFreeText, supportsBasicShapes, supportsShapeColors, supportsConnectors, supportsConnectorStyles,
+      supportsNoteRemoval = false) {
       const { undo, redo } = (authorId && activeHistory(boardId, authorId)?.state(boardId, authorId)) || {};
       const text = head => head?.type === 'text';
       const colorHeadVisible = supportsBasicShapes && supportsShapeColors;
@@ -230,27 +259,29 @@ export function createVisitorNoteHistory(db) {
       const color = head => shape(head) && isVisitorShapeColorField(head.color) ? head.color : null;
       const connector = head => head?.type === 'connector' && (!head.connectorField || supportsConnectorStyles);
       const connectorField = head => connector(head) ? head.connectorField : null;
-      const visible = head => head?.type === 'sticky' || (supportsFreeText && text(head)) || (supportsBasicShapes && shape(head))
-        || (supportsConnectors && connector(head))
+      const removal = head => head?.removeNote === true;
+      const visible = head => (!removal(head) || supportsNoteRemoval) && (head?.type === 'sticky'
+        || (supportsFreeText && text(head)) || (supportsBasicShapes && shape(head)) || (supportsConnectors && connector(head)))
         ? head.id : null;
       return { heads: { undo: visible(undo), redo: visible(redo) },
         ...(supportsFreeText && { text: { undo: text(undo), redo: text(redo) } }),
         ...(supportsBasicShapes && { shapes: { undo: shape(undo), redo: shape(redo) } }),
         ...(colorHeadVisible && { colors: { undo: color(undo), redo: color(redo) } }),
         ...(supportsConnectors && { connectors: { undo: connector(undo), redo: connector(redo) } }),
-        ...(supportsConnectorStyles && { connectorStyles: { undo: connectorField(undo), redo: connectorField(redo) } }) };
+        ...(supportsConnectorStyles && { connectorStyles: { undo: connectorField(undo), redo: connectorField(redo) } }),
+        ...(supportsNoteRemoval && { noteRemoval: { undo: removal(undo), redo: removal(redo) } }) };
     },
     remember(boardId, authorId, request, result, objectType) {
-      const history = prepareWrite(boardId, authorId, result.revision, objectType, request.shapeColor, request.connectorField);
+      const history = prepareWrite(boardId, authorId, result.revision, objectType, request.shapeColor, request.connectorField, request.removeNote);
       history.remember(boardId, authorId, request, result);
     },
-    prepare(boardId, authorId, kind, targetOperationId, objectType, shapeColor, connectorField = null) {
+    prepare(boardId, authorId, kind, targetOperationId, objectType, shapeColor, connectorField = null, removeNote = false) {
       const history = activeHistory(boardId, authorId);
       if (!history) throw conflict();
-      return history.prepare(boardId, authorId, kind, targetOperationId, objectType, shapeColor, connectorField);
+      return history.prepare(boardId, authorId, kind, targetOperationId, objectType, shapeColor, connectorField, removeNote);
     },
-    record(boardId, authorId, kind, step, result, objectType, shapeColor, connectorField = null) {
-      const history = prepareWrite(boardId, authorId, result.revision, objectType, shapeColor, connectorField);
+    record(boardId, authorId, kind, step, result, objectType, shapeColor, connectorField = null, removeNote = false) {
+      const history = prepareWrite(boardId, authorId, result.revision, objectType, shapeColor, connectorField, removeNote);
       history.record(boardId, authorId, kind, step, result);
     },
   };

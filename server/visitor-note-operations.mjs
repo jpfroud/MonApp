@@ -75,6 +75,10 @@ export function isVisitorConnectorAnchor(object) {
     && !object.url && !object.attachmentId);
 }
 
+export function isVisitorRemovableNote(object) {
+  return object?.type === 'sticky' && isVisitorConnectorAnchor(object);
+}
+
 export function isVisitorStyledConnector(object) {
   return Boolean(object?.type === 'connector' && object.fromId && object.toId && object.fromId !== object.toId
     && !object.groupId && !object.frameParentId && !object.locked && !object.cardDependency
@@ -142,9 +146,25 @@ function connectorStyleOperation(operation, supported) {
     patch: { [field]: connectorStyleValue(id, objectId, field, patch[field], true) } };
 }
 
+function noteRemovalOperation(operation, supported) {
+  const { kind, expectedCreatedRevision, observedRevision } = operation;
+  if (!supported) throw invalid('Suppression de post-it indisponible.');
+  if (kind === 'delete' && exactFields(operation, ['id', 'kind', 'objectId', 'expectedCreatedRevision', 'observedRevision'])
+    && Number.isSafeInteger(expectedCreatedRevision) && Number.isSafeInteger(observedRevision) && observedRevision >= 0) {
+    return { id: operationId(operation.id), kind, objectId: identifier(operation.objectId),
+      expectedCreatedRevision, observedRevision, removeNote: true };
+  }
+  if ((kind === 'undo' || kind === 'redo') && operation.removeNote === true
+    && exactFields(operation, ['id', 'kind', 'targetOperationId', 'removeNote'])) {
+    return { id: operationId(operation.id), kind, targetOperationId: operationId(operation.targetOperationId), removeNote: true };
+  }
+  throw invalid('Suppression de post-it invalide.');
+}
+
 export function visitorNoteOperation(input, supportsFreeText = false, supportsBasicShapes = false, supportsShapeColors = false,
-  supportsConnectors = false, supportsConnectorStyles = false) {
+  supportsConnectors = false, supportsConnectorStyles = false, supportsNoteRemoval = false) {
   const operation = requireRecord(input);
+  if (operation.kind === 'delete' || Object.hasOwn(operation, 'removeNote')) return noteRemovalOperation(operation, supportsNoteRemoval);
   if (Object.hasOwn(operation, 'connectorField')) return connectorStyleOperation(operation, supportsConnectors && supportsConnectorStyles);
   if (operation.kind === 'connect') {
     if (!supportsConnectors || !exactFields(operation, ['id', 'kind', 'connectorId', 'from', 'to'])) {
