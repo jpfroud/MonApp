@@ -128,7 +128,7 @@ const notice = type => message => message.type === type;
 const connectorCapability = { 'X-MonApp-Visitor-Connectors': '1' };
 const connectorSnapshotCapabilities = { ...connectorCapability, 'X-MonApp-Visitor-Basic-Shapes': '1' };
 
-async function guestConnectorFixture(t) {
+async function guestConnectorFixture(t, additionalScene = {}) {
   const f = await fixture(t);
   const owner = await f.account('Membre de recette des connecteurs');
   const ownerAccess = { cookie: owner.cookie, extraHeaders: { 'X-MonApp-Account': owner.id } };
@@ -140,12 +140,14 @@ async function guestConnectorFixture(t) {
   const frame = { id: 'cadre-ancre', type: 'frame', x: -240, y: -230, w: 410, h: 210 };
   const nested = note('ancre-imbriquee', { frameParentId: frame.id, y: -100 });
   const control = { ...to, id: 'ancre-interactive', x: 350, text: 'Condition de recette', prototypeControl: 'checkbox' };
-  async function importBoard(name, objects) {
-    const response = await f.call('/api/boards/import', { ...ownerAccess, method: 'POST', body: { name, objects } });
+  async function importBoard(name, objects, textFormats) {
+    const body = textFormats ? { format: 'canevif-board', version: 2, name, scene: { objects, textFormats } } : { name, objects };
+    const response = await f.call('/api/boards/import', { ...ownerAccess, method: 'POST', body });
     assert.equal(response.status, 201, response.data?.code);
     return response.data.board;
   }
-  const board = await importBoard('Extrémités de recette visiteur', [from, to, spare, grouped, locked, frame, nested, control]);
+  const board = await importBoard('Extrémités de recette visiteur',
+    [from, to, spare, grouped, locked, frame, nested, control, ...(additionalScene.objects ?? [])], additionalScene.textFormats);
   const path = '/api/boards/' + board.id;
   const memberCall = (suffix = '', options) => f.call(path + suffix, { ...ownerAccess, ...options });
   async function member() {
@@ -193,6 +195,110 @@ async function guestConnectorFixture(t) {
   return { restart: f.restart, dbPath: f.dbPath, from, to, spare, grouped, locked, nested, control, board,
     importBoard, memberCall, member, issue, connect, get, post, anchor, command };
 }
+
+const removalCapability = { 'X-MonApp-Visitor-Note-Removal': '1' };
+
+test('guest note removal restores native rich text and fences stale commands and receipts', { timeout: 20_000 }, async t => {
+  const richNote = note('post-it-enrichi-a-retirer', { text: 'Réserve', y: 170 });
+  const format = { version: 1, label: { basis: richNote.text, runs: [{ start: 0, end: 7, bold: true }] } };
+  const f = await guestConnectorFixture(t, { objects: [richNote], textFormats: [{ objectId: richNote.id, format }] });
+  const member = await f.member();
+  const guest = await f.issue('contribute');
+  const active = await f.connect(guest);
+  const snapshot = () => f.get(guest, removalCapability).then(response => response.data);
+  const submit = (body, caps = removalCapability) => f.post(guest, active.ready.scope, body, caps);
+  const remove = (current, objectId) => ({ id: randomUUID(), kind: 'delete', objectId, observedRevision: current.revision,
+    expectedCreatedRevision: current.contribution.notes.find(item => item.id === objectId).createdRevision });
+  const history = (kind, targetOperationId) => ({ id: randomUUID(), kind, removeNote: true, targetOperationId });
+
+  const first = await snapshot();
+  assert.equal(first.contribution.notes.find(item => item.id === richNote.id).removable, true);
+  assert.equal(first.contribution.notes.find(item => item.id === f.nested.id).removable, undefined);
+  assert.deepEqual(first.contribution.noteRemoval, { history: { undo: false, redo: false } });
+  assert.equal((await submit(remove(first, richNote.id), {})).status, 400);
+  assert.equal((await submit(remove(first, f.nested.id))).data.code, 'visitor_note_removal_unavailable');
+  const stale = remove(first, richNote.id);
+  await member.write({ kind: 'update', objectId: richNote.id, patch: { x: 25 } });
+  assert.equal((await submit(stale)).data.code, 'visitor_note_changed');
+
+  const command = remove(await snapshot(), richNote.id);
+  await member.write({ kind: 'update', objectId: f.from.id, patch: { x: 35 } });
+  const deleted = await submit(command);
+  assert.equal(deleted.status, 200, deleted.data?.code);
+  await member.live.next(message => message.op?.id === command.id && message.op.kind === 'delete');
+  assert.deepEqual((await submit(command)).data, { ...deleted.data, duplicate: true });
+  const latest = await snapshot();
+  assert.equal(latest.objects.some(item => item.id === richNote.id), false);
+  assert.deepEqual(latest.contribution.noteRemoval.history, { undo: true, redo: false });
+  const legacy = (await f.get(guest, {})).data;
+  assert.equal(legacy.contribution.noteRemoval, undefined);
+  assert.deepEqual(legacy.contribution.history, { undo: null, redo: null });
+  assert.equal((await submit({ id: randomUUID(), kind: 'undo', targetOperationId: command.id }, {})).data.code, 'visitor_history_unavailable');
+  const memberHistory = (await f.memberCall('/history')).data.history;
+  assert.equal(memberHistory.find(item => item.revision === deleted.data.revision)?.restorable, true);
+
+  const restored = await submit(history('undo', command.id));
+  assert.equal(restored.status, 200, restored.data?.code);
+  assert.equal(restored.data.createdRevision, restored.data.revision);
+  assert.notEqual(restored.data.createdRevision, command.expectedCreatedRevision);
+  const returned = await snapshot();
+  assert.deepEqual(returned.objects.find(item => item.id === richNote.id), { ...richNote, x: 25 });
+  assert.deepEqual(returned.textFormats.find(item => item.objectId === richNote.id), { objectId: richNote.id, format });
+  assert.notEqual((await submit(command)).status, 200);
+  await member.write({ kind: 'update', objectId: richNote.id, patch: { x: 45 } });
+  assert.equal((await submit(history('redo', command.id))).data.code, 'visitor_history_conflict');
+  assert.equal((await snapshot()).objects.find(item => item.id === richNote.id).x, 45);
+
+  const expiring = remove(await snapshot(), richNote.id);
+  const expiringDelete = await submit(expiring);
+  assert.equal(expiringDelete.status, 200, expiringDelete.data?.code);
+  const database = new DatabaseSync(f.dbPath);
+  try {
+    const changed = database.prepare('UPDATE board_object_preimages SET expires_at = ? WHERE board_id = ? AND delete_revision = ?')
+      .run(Date.now() - 1, f.board.id, expiringDelete.data.revision);
+    assert.equal(changed.changes, 1);
+  } finally { database.close(); }
+  const expired = await submit(history('undo', expiring.id));
+  assert.equal(expired.data.code, 'visitor_note_removal_unavailable');
+  assert.equal((await snapshot()).objects.some(item => item.id === richNote.id), false);
+});
+
+test('guest note removal rebinds earlier creation and movement through the same history stack', { timeout: 20_000 }, async t => {
+  const f = await guestConnectorFixture(t);
+  const guest = await f.issue('contribute');
+  const active = await f.connect(guest);
+  const snapshot = () => f.get(guest, removalCapability).then(response => response.data);
+  const submit = body => f.post(guest, active.ready.scope, body, removalCapability);
+  const created = { id: randomUUID(), kind: 'create', object: note('post-it-de-pile') };
+  const creation = await submit(created);
+  assert.equal(creation.status, 200, creation.data?.code);
+  const move = { id: randomUUID(), kind: 'update', objectId: created.object.id,
+    expectedCreatedRevision: creation.data.createdRevision, expected: { x: 0, y: 0 }, patch: { x: 20, y: 30 } };
+  assert.equal((await submit(move)).status, 200);
+  const current = await snapshot();
+  const remove = { id: randomUUID(), kind: 'delete', objectId: created.object.id,
+    expectedCreatedRevision: creation.data.createdRevision, observedRevision: current.revision };
+  assert.equal((await submit(remove)).status, 200);
+
+  async function step(kind, original) {
+    const result = await submit({ id: randomUUID(), kind, targetOperationId: original.id,
+      ...(original === remove && { removeNote: true }) });
+    assert.equal(result.status, 200, result.data?.code);
+    return result.data;
+  }
+
+  const restored = await step('undo', remove);
+  const reversedMove = await step('undo', move);
+  assert.equal(reversedMove.createdRevision, restored.createdRevision);
+  assert.equal((await snapshot()).objects.find(item => item.id === created.object.id).x, 0);
+  await step('undo', created);
+  const recreated = await step('redo', created);
+  assert.notEqual(recreated.createdRevision, restored.createdRevision);
+  assert.equal((await step('redo', move)).createdRevision, recreated.createdRevision);
+  assert.equal((await snapshot()).objects.find(item => item.id === created.object.id).x, 20);
+  assert.equal((await step('redo', remove)).createdRevision, recreated.createdRevision);
+  assert.equal((await snapshot()).objects.some(item => item.id === created.object.id), false);
+});
 
 test('guest connectors publish one native object and preserve v9 history through projections and restart', { timeout: 20_000 }, async t => {
   const f = await guestConnectorFixture(t);
