@@ -106,7 +106,7 @@ import { canBePrototypeHotspot, detachUnavailablePrototypeBranch } from '../serv
 import { maximumClusterNotes } from '../server/note-cluster-layout.mjs';
 import type { BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, BoardOperation, BoardReaction, BoardStatus, BoardSummary, BoardVersion, BoardView, CameraCommand, CanvasContextRequest, Comment, CursorOverlay, InboxNotification, InboxPage, LineArrow, LinePattern, LineRoute, Member, Point, Presence, PrototypeCanvasLink, ReactionKind, Role, ScenePositionChanges, ServerMessage, ShapeKind, SharedPresentation, SharedPresentationOffer, Snapshot, Tool, User } from './model';
 import { applyBoardObjectPatch } from './model';
-import type { BoardRichTextOperation, CanvasProps } from './model';
+import type { BoardRichTextOperation, CanvasProps, FrameDropGuard } from './model';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { nativeRichTextImportScene, normalizeNativeRichTextFormats } from '../server/board-native-rich-text.mjs';
 
@@ -1498,6 +1498,15 @@ function atomicBatchMessage(id: string, operations: BoardOperation[], draftScope
     expectedScene: { ...richSelection.scene, observedRevision: richSelection.observedRevision,
       ...(richSelection.requireRecovery && { requireRecovery: true }) } });
   if (connectedShape) return JSON.stringify({ type: connectedShapeBatchType, id, operations, draftScope, connectedShape });
+  if (operations.every(isFrameDrop)) {
+    const witnesses = new Map<string, FrameDropGuard['frames'][number]>();
+    const members = operations.map(({ id, objectId, patch, expectedFrameLayout: { x, y, parentId, drop } }) => {
+      for (const frame of drop.frames) witnesses.set(frame.id, frame);
+      return { id, objectId, patch, expected: { x, y, parentId, w: drop.w, h: drop.h, rotation: drop.rotation, groupId: drop.groupId } };
+    });
+    return JSON.stringify({ type: 'op-batch-frame-drop', id, draftScope,
+      observedRevision: operations[0].expectedFrameLayout.drop.observedRevision, frames: [...witnesses.values()], operations: members });
+  }
   const kind = operations[0].kind;
   const type = kind === 'update' ? 'op-batch' : `op-batch-${kind}`;
   return JSON.stringify({ type, id, operations, draftScope });
@@ -1517,6 +1526,7 @@ interface SyncState {
   connectorStepActions: boolean;
   stickyResizeBatches: boolean;
   frameObjectDrops: boolean;
+  frameObjectDropBatches: boolean;
   frameDropsSent: Set<string>;
   diagramMoves: boolean;
   diagramMovesSent: Set<string>;
@@ -1889,7 +1899,10 @@ function isStickyResize(operation: BoardOperation | undefined) {
   return operation?.kind === 'update' && operation.expectedFrameLayout?.stickyResize !== undefined;
 }
 
-function isFrameDrop(operation: BoardOperation | undefined) {
+type ObjectUpdate = Extract<BoardOperation, { kind: 'update' }>;
+type FrameDropUpdate = ObjectUpdate & { expectedFrameLayout: NonNullable<ObjectUpdate['expectedFrameLayout']> & { drop: FrameDropGuard } };
+
+function isFrameDrop(operation: BoardOperation | undefined): operation is FrameDropUpdate {
   return operation?.kind === 'update' && operation.expectedFrameLayout?.drop !== undefined;
 }
 
@@ -2734,7 +2747,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     revision: initialSnapshot.revision, pending: new Map(), pendingByObject: new Map(),
     editorUnlockNeedsCommit: initialBoard.role === 'editor', awaitingCommit: new Set(), facilitatorLockShapes: false, connectedShapeActions: false, connectorStepActions: false,
     diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false, prototypeBranchAnd: false, stickyResizeBatches: false,
-    frameObjectDrops: false, frameDropsSent: new Set(),
+    frameObjectDrops: false, frameObjectDropBatches: false, frameDropsSent: new Set(),
     richTextTypes: [], richTextLists: false, richTextLinks: false, richCopyBatches: false,
     richTextFormats: emptyRichTextFormats, publishedRichTextFormats: emptyRichTextFormats,
     richTextEpoch: 0, richTextLocalCreations: new Map(),
@@ -3095,20 +3108,22 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         refresh();
         continue;
       }
+      const batchId = state.batchByOperation.get(op.id);
+      const atomic = batchId ? state.pendingBatches.get(batchId) : undefined;
       const frameDrop = isFrameDrop(op);
       if (frameDrop) {
         const { local, shared, offerId } = diagramPresentation.current;
-        if (!state.frameObjectDrops || (!state.frameDropsSent.has(op.id)
+        const supportsDrop = atomic ? state.frameObjectDropBatches : state.frameObjectDrops;
+        if (!supportsDrop || (!state.frameDropsSent.has(op.id)
           && (cursorChatPrivate.current || breakoutNavigation.current || local || shared || offerId))) {
           const message = 'Le dépôt dans un cadre ne peut pas reprendre dans le contexte actuel.';
-          finishPending(state, op.id, undefined, message, 'frame_drop_unavailable');
+          if (batchId && atomic) rejectBatch(state, batchId, message, 'frame_drop_unavailable');
+          else finishPending(state, op.id, undefined, message, 'frame_drop_unavailable');
           setNotice(message);
           refresh();
           continue;
         }
       }
-      const batchId = state.batchByOperation.get(op.id);
-      const atomic = batchId ? state.pendingBatches.get(batchId) : undefined;
       if (batchId && atomic?.richSelection && !state.richCopyBatches) {
         const message = 'Cette version du serveur ne peut pas reprendre la commande de sélection enrichie.';
         rejectBatch(state, batchId, message, 'rich_copy_unavailable');
@@ -3148,7 +3163,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
       if (batchId && atomic) {
         connection.send(atomicBatchMessage(batchId, atomic.operations, state.draftScope, atomic.connectedShape, atomic.richSelection));
-        for (const operation of atomic.operations) if (state.pending.has(operation.id)) state.sent.add(operation.id);
+        for (const operation of atomic.operations) {
+          if (state.pending.has(operation.id)) state.sent.add(operation.id);
+          if (frameDrop) state.frameDropsSent.add(operation.id);
+        }
       } else {
         const type = diagramMove ? 'op-diagram-move' : documentMerge ? 'op-document-merge' : 'op';
         connection.send(JSON.stringify({ type, op, draftScope: state.draftScope }));
@@ -3559,6 +3577,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.prototypeBranchAnd = false;
         state.stickyResizeBatches = false;
         state.frameObjectDrops = false;
+        state.frameObjectDropBatches = false;
         for (const [id, operation] of state.pending) {
           if (!isPrototypeBranchOperation(operation)) continue;
           finishPending(state, id, undefined, prototypeWriteInterrupted, 'prototype_branch_interrupted');
@@ -3771,6 +3790,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.connectorStepActions = data.connectorStepActions === true;
             state.stickyResizeBatches = data.stickyResizeBatches === true;
             state.frameObjectDrops = data.frameObjectDrops === true;
+            state.frameObjectDropBatches = data.frameObjectDropBatches === true;
             state.diagramMoves = data.diagramMoves === true;
             state.documentMerges = data.documentMerges === true;
             state.prototypeBranchAnd = data.prototypeBranchAnd === true;
@@ -4234,7 +4254,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       return false;
     }
     const frameDrop = operations.some(isFrameDrop);
-    if (frameDrop && (atomic || operations.length !== 1 || !sync.frameObjectDrops || !sync.ready || !sync.draftScope
+    const groupDrop = !!atomic;
+    if (frameDrop && (!(groupDrop ? sync.frameObjectDropBatches && operations.length >= 2 : sync.frameObjectDrops && operations.length === 1)
+      || !operations.every(op => isFrameDrop(op) && Object.hasOwn(op.expectedFrameLayout.drop, 'groupId') === groupDrop)
+      || !sync.ready || !sync.draftScope
       || socket.current?.readyState !== WebSocket.OPEN || cursorChatPrivate.current || breakoutNavigation.current
       || presentationOpen || sharedPresentation || presentationOffer)) {
       setNotice('Revenez à l’édition du tableau connecté pour modifier ce rattachement.');
@@ -5251,7 +5274,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       || confirmsSingleOperation(operations[0], getProjectedObject(sync, operationObjectId(operations[0]))));
     const stickyResize = operations.some(isStickyResize);
     const guardedLayout = stickyResize || operations.some(isFrameDrop);
-    const retireOnConflict = guarded || stickyResize || operations.some(op => op.kind === 'update' && op.expectedText !== undefined);
+    const retireOnConflict = guarded || guardedLayout || operations.some(op => op.kind === 'update' && op.expectedText !== undefined);
     const reject = retireOnConflict || entry.connectedShape ? (_message?: string, code?: string) => {
       if (code === 'prototype_branch_interrupted' || code === 'prototype_branch_private_workshop') return;
       if (guardedLayout && (!code || !staleLayoutHistoryCodes.has(code))) return;
@@ -5320,7 +5343,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     };
     const stickyResize = operations.some(isStickyResize);
     const guardedLayout = stickyResize || operations.some(isFrameDrop);
-    const retireOnConflict = guarded || Boolean(connectedShape) || stickyResize || operations.some(op => op.kind === 'update' && op.expectedText !== undefined);
+    const retireOnConflict = guarded || Boolean(connectedShape) || guardedLayout || operations.some(op => op.kind === 'update' && op.expectedText !== undefined);
     const reject = retireOnConflict ? (_message?: string, code?: string) => {
       if (code === 'prototype_branch_interrupted' || code === 'prototype_branch_private_workshop') return;
       if (guardedLayout && (!code || !staleLayoutHistoryCodes.has(code))) return;
@@ -7793,6 +7816,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           stickyResizeRevision={sync.stickyResizeBatches ? scene.observedRevision : undefined}
           frameDropRevision={sync.frameObjectDrops && status === 'live' && !privateRoundActive && !navigationFrame
             && !presenting && !presentationOffer ? scene.observedRevision : undefined}
+          frameDropBatches={sync.frameObjectDropBatches}
           prototypeLink={prototypeLink ?? undefined} onPrototypeLinkFinish={finishPrototypeLink} onMoveFinished={finishCanvasMove}
           getStickySizeForDoubleClick={getStickySizeForDoubleClick}
           notePlacement={notePlacement} onNotePlacementDone={finishNotePlacement}

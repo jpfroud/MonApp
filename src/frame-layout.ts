@@ -112,15 +112,38 @@ export function frameParentCandidates(objects: readonly BoardObject[], objectId:
 
 type Placement = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;
 
+function containsPlacement(frame: Placement, box: Placement) {
+  return box.x >= frame.x && box.y >= frame.y && box.x + box.w <= frame.x + frame.w && box.y + box.h <= frame.y + frame.h;
+}
+
 export function frameDropParent(objects: readonly BoardObject[], object: BoardObject, box: Placement) {
   let parent: BoardObject | undefined;
   for (const candidate of frameParentCandidates(objects, object.id)) {
     if (object.type === 'frame' && candidate.w === box.w && candidate.h === box.h) continue;
-    if (box.x < candidate.x || box.y < candidate.y
-      || box.x + box.w > candidate.x + candidate.w || box.y + box.h > candidate.y + candidate.h) continue;
+    if (!containsPlacement(candidate, box)) continue;
     if (!parent || candidate.w * candidate.h < parent.w * parent.h) parent = candidate;
   }
   return parent;
+}
+
+export function selectionFrameDropParents(objects: readonly BoardObject[], units: readonly {
+  members: readonly BoardObject[];
+  box: Placement;
+}[]) {
+  const index = frameIndex(objects);
+  const frames = objects.flatMap(frame => {
+    if (frame.type !== 'frame') return [];
+    const path = ancestry(index, frame);
+    return path ? [{ frame, acceptsChildren: !frame.locked && path.depth < depthLimit }] : [];
+  }).sort((a, b) => a.frame.w * a.frame.h - b.frame.w * b.frame.h);
+  const parents = new Map<string, string>();
+  for (const { members, box } of units) {
+    // Capacity is verified for the final arrangement so two full branches can trade objects.
+    const target = frames.find(({ frame, acceptsChildren }) => containsPlacement(frame, box)
+      && (acceptsChildren || members.every(member => member.frameParentId === frame.id)));
+    if (target) for (const member of members) parents.set(member.id, target.frame.id);
+  }
+  return parents;
 }
 
 export function frameObjectDropGuard(source: BoardObject, observedRevision: number, frames: readonly BoardObject[]): FrameDropGuard {

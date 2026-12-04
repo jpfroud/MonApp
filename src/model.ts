@@ -216,6 +216,7 @@ export interface FrameDropGuard {
   w: number;
   h: number;
   rotation: number;
+  groupId?: string | null;
   frames: { id: string; x: number; y: number; w: number; h: number; parentId: string | null; locked: boolean }[];
 }
 
@@ -294,6 +295,7 @@ export interface Snapshot {
   connectorStepActions?: boolean;
   stickyResizeBatches?: boolean;
   frameObjectDrops?: boolean;
+  frameObjectDropBatches?: boolean;
   diagramMoves?: boolean;
   documentMerges?: boolean;
   prototypeBranchAnd?: boolean;
@@ -432,6 +434,7 @@ export interface CanvasProps {
   getStickySizeForDoubleClick?: () => Pick<BoardObject, 'w' | 'h'> | undefined;
   stickyResizeRevision?: number;
   frameDropRevision?: number;
+  frameDropBatches?: boolean;
   onInteractionError?: (message: string) => void;
   onOperations?: (operations: BoardOperation[]) => void;
   onMoveFinished?: () => void;

@@ -21,7 +21,7 @@ import { connectionGeometry, connectionLabelArea, connectionLabelBackground, con
 import { framePreviewDrawing } from './synced-frame-preview';
 import { laserBatchInterval, laserPointLimit, laserTrailOpacity, pruneLaserTrails, updateLaserTrails, type VisibleLaserTrail } from './laser-trail';
 import { hiddenMembersOfSelectedGroups } from './arrange';
-import { frameDropParent, frameLayoutGuard, frameMoveSelection, frameObjectDropGuard, frameTranslation } from './frame-layout';
+import { frameDropParent, frameLayoutGuard, frameMoveSelection, frameObjectDropGuard, frameTranslation, selectionFrameDropParents } from './frame-layout';
 import { constrainFrameCamera, frameLockMinimumZoom } from './frame-camera-lock';
 import { snapGridMove, snapGridPoint, visibleGridSpacing, type GridStyle } from './grid-settings';
 import { deriveMindMapBranches, isMindMapNode } from './mind-map';
@@ -1059,6 +1059,8 @@ const resizeCursor: Record<ResizeHandle, string> = {
   n: 'ns-resize', s: 'ns-resize', w: 'ew-resize', e: 'ew-resize',
 };
 const oppositeCorner: Record<Corner, Corner> = { nw: 'se', ne: 'sw', sw: 'ne', se: 'nw' };
+type FrameSelectionObservation = { sources: BoardObject[]; revision: number };
+
 type Interaction =
   | { kind: 'pan'; screen: Vector; origin: Viewport; secondary?: true }
   | { kind: 'context-menu'; screen: Vector }
@@ -1067,6 +1069,7 @@ type Interaction =
   | { kind: 'move'; start: Vector; end: Vector; ids: string[]; snap?: { origin: Vector; spacing: number };
       frameLayout?: ReturnType<typeof frameMoveSelection>; nestingFrame?: BoardObject; notePlacement?: BoardObject;
       frameObject?: { source: BoardObject; revision: number };
+      frameSelection?: FrameSelectionObservation;
       observations?: Map<string, CanvasNoteObservation>;
       alignment?: { box: GuideBox; targets: AlignmentTargets; guides: AlignmentGuide[] } }
   | (ResizeTarget & { kind: 'resize'; start: Vector; end: Vector; spacing: number; note?: CanvasNoteResizeObservation })
@@ -2901,11 +2904,98 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return frameMoveSelection(layoutObjects, hidden.length ? [...ids, ...hidden.map(object => object.id)] : ids);
   }
 
+  function canDropFrameObject(source: BoardObject) {
+    return source.type !== 'frame' && !source.fromId && !source.toId && !Object.hasOwn(source, 'mindMapParentId')
+      && !current.current.linkedCopyIds?.has(source.id);
+  }
+
   function observeFrameObject(source: BoardObject) {
-    const { frameDropRevision, linkedCopyIds } = current.current;
-    if (frameDropRevision === undefined || source.type === 'frame' || source.groupId || source.fromId || source.toId
-      || Object.hasOwn(source, 'mindMapParentId') || linkedCopyIds?.has(source.id)) return undefined;
+    const { frameDropRevision } = current.current;
+    if (frameDropRevision === undefined || source.groupId || !canDropFrameObject(source)) return undefined;
     return { source, revision: frameDropRevision };
+  }
+
+  function observeFrameSelection(ids: readonly string[]): FrameSelectionObservation | undefined {
+    const { frameDropBatches, frameDropRevision, layoutObjects, onOperations } = current.current;
+    if (!frameDropBatches || frameDropRevision === undefined || !onOperations || ids.length < 2) return undefined;
+    const sources: BoardObject[] = [];
+    for (const id of ids) {
+      const object = objectsById.current.get(id);
+      if (!object || object.type === 'frame') return undefined;
+      if (!canMove(object)) continue;
+      if (!canDropFrameObject(object)) return undefined;
+      sources.push(object);
+    }
+    if (sources.length < 2 || sources.length > MAX_INTERACTION_CHANGES) return undefined;
+    const groups = new Set(sources.flatMap(object => object.groupId ? [object.groupId] : []));
+    if (groups.size) {
+      const moving = new Set(sources.map(object => object.id));
+      for (const group of groups) {
+        const members = objectGroups.current.get(group)?.members;
+        if (!members || Array.from(members).some(id => !moving.has(id))) return undefined;
+      }
+      if (layoutObjects && layoutObjects.some(object => object.groupId && groups.has(object.groupId) && !moving.has(object.id))) return undefined;
+    }
+    return { sources, revision: frameDropRevision };
+  }
+
+  function sameDropGeometry(source: BoardObject, latest: BoardObject) {
+    return source.type === latest.type && source.x === latest.x && source.y === latest.y && source.w === latest.w && source.h === latest.h
+      && (source.rotation ?? 0) === (latest.rotation ?? 0) && (source.groupId ?? null) === (latest.groupId ?? null)
+      && (source.frameParentId ?? null) === (latest.frameParentId ?? null);
+  }
+
+  function dropWitnessFrames(sourceParentId: string | null, targetParentId: string | null) {
+    const frames: BoardObject[] = [];
+    for (const id of new Set([sourceParentId, targetParentId])) {
+      if (id === null) continue;
+      const frame = objectsById.current.get(id);
+      if (frame?.type !== 'frame') return undefined;
+      frames.push(frame);
+    }
+    return frames;
+  }
+
+  function dropFrameSelection(selection: FrameSelectionObservation, ids: string[], dx: number, dy: number, autoParent: boolean) {
+    const { layoutObjects, onOperations, onInteractionError } = current.current;
+    const latest = observeFrameSelection(ids);
+    if (latest?.sources.length !== selection.sources.length
+      || !selection.sources.every((object, index) => sameDropGeometry(object, latest.sources[index]))) {
+      return onInteractionError?.('La sélection a changé pendant le déplacement. Faites-la glisser de nouveau.');
+    }
+    const movement = frameTranslation(selection.sources, { x: dx, y: dy });
+    if (!movement.ok) return onInteractionError?.(movement.error.message);
+    const parents = autoParent ? selectionFrameDropParents(layoutObjects ?? previousObjects.current, frameDropUnits(selection.sources, dx, dy)) : undefined;
+    const operations: BoardOperation[] = [];
+    for (const [index, update] of movement.operations.entries()) {
+      const source = selection.sources[index];
+      const originalParent = update.expectedFrameLayout.parentId;
+      const parentId = parents ? parents.get(source.id) ?? null : originalParent;
+      const frames = dropWitnessFrames(originalParent, parentId);
+      if (!frames) return onInteractionError?.('Un cadre du déplacement a changé. Faites glisser la sélection de nouveau.');
+      operations.push({ id: crypto.randomUUID(), ...update, patch: { ...update.patch, frameParentId: parentId },
+        expectedFrameLayout: { ...update.expectedFrameLayout,
+          drop: { ...frameObjectDropGuard(source, selection.revision, frames), groupId: source.groupId ?? null } } });
+    }
+    if (operations.length) onOperations?.(operations);
+  }
+
+  function frameDropUnits(sources: readonly BoardObject[], dx: number, dy: number) {
+    const groups = new Map<string, { members: BoardObject[]; box: Box }>();
+    const units: { members: BoardObject[]; box: Box }[] = [];
+    for (const source of sources) {
+      const box = objectBounds(source, objectsById.current, viewport.current.zoom);
+      const unit = source.groupId ? groups.get(source.groupId) : undefined;
+      if (unit) {
+        unit.members.push(source);
+        unit.box = unionBoxes(unit.box, box)!;
+      } else {
+        const next = { members: [source], box };
+        units.push(next);
+        if (source.groupId) groups.set(source.groupId, next);
+      }
+    }
+    return units.map(({ members, box }) => ({ members, box: { x: box.x + dx, y: box.y + dy, w: box.width, h: box.height } }));
   }
 
   function dropFrameObject({ source, revision }: NonNullable<Extract<Interaction, { kind: 'move' }>['frameObject']>, dx: number, dy: number) {
@@ -2915,8 +3005,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       onInteractionError?.('Ce déplacement ne peut plus être confirmé dans le contexte actuel.');
       return true;
     }
-    if (source.type !== latest.type || source.x !== latest.x || source.y !== latest.y || source.w !== latest.w || source.h !== latest.h
-      || (source.rotation ?? 0) !== (latest.rotation ?? 0) || (source.frameParentId ?? null) !== (latest.frameParentId ?? null)) {
+    if (!sameDropGeometry(source, latest)) {
       onInteractionError?.('L’objet a changé pendant le déplacement. Faites-le glisser de nouveau.');
       return true;
     }
@@ -2924,15 +3013,15 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const parent = frameDropParent(layoutObjects ?? previousObjects.current, source, { x: x + dx, y: y + dy, w, h });
     const parentId = parent?.id ?? null;
     if (parentId === (source.frameParentId ?? null)) return false;
-    const previousParent = source.frameParentId ? objectsById.current.get(source.frameParentId) : undefined;
-    if (source.frameParentId && previousParent?.type !== 'frame') {
+    const frames = dropWitnessFrames(source.frameParentId ?? null, parentId);
+    if (!frames) {
       onInteractionError?.('Le cadre de départ a changé. Sélectionnez de nouveau l’objet.');
       return true;
     }
     onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: source.id,
       patch: { x: source.x + dx, y: source.y + dy, frameParentId: parentId },
       expectedFrameLayout: { ...frameLayoutGuard(source),
-        drop: frameObjectDropGuard(source, revision, [...(previousParent ? [previousParent] : []), ...(parent ? [parent] : [])]) } });
+        drop: frameObjectDropGuard(source, revision, frames) } });
     return true;
   }
 
@@ -3550,6 +3639,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         }
         interaction.current = { kind: 'move', start, end: start, ids: movingIds, frameLayout, nestingFrame, observations,
           frameObject: ids.length === 1 ? observeFrameObject(target) : undefined,
+          frameSelection: observeFrameSelection(ids),
           snap: spacing ? { origin: { x: target.x, y: target.y }, spacing } : undefined,
           alignment: alignObjects && movingIds.length ? alignmentForSelection(movingIds) : undefined };
       }
@@ -3769,7 +3859,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const dy = action.end.y - action.start.y;
       if (Math.hypot(dx, dy) * viewport.current.zoom <= 3) return;
       const autoParent = !event.ctrlKey && !event.metaKey;
-      if (!autoParent || !action.frameObject || !dropFrameObject(action.frameObject, dx, dy)) {
+      if (action.frameSelection) dropFrameSelection(action.frameSelection, action.ids, dx, dy, autoParent);
+      else if (!autoParent || !action.frameObject || !dropFrameObject(action.frameObject, dx, dy)) {
         const frame = action.nestingFrame;
         const nesting = frame && autoParent ? { frame, parentId: frameDropParent(previousObjects.current,
           frame, { ...frame, x: frame.x + dx, y: frame.y + dy })?.id ?? null } : undefined;
