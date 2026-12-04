@@ -296,4 +296,9 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 ## Rattachement des objets par dépôt dans un cadre libre
 
 - [x] Confirmer le parent et la position dans une action d’historique. Qualifier le post-it et le rectangle, la contenance complète, le passage entre cadres imbriqués, l’égalité de surface, le maintien volontaire du parent, le cadre verrouillé, le geste interrompu, le second compte, les conflits concurrents et l’annulation/rétablissement. [Critères](spec.md#entrer-dans-un-cadre-libre-ou-en-sortir-par-glisser-déposer) · [Recette](../../../.local/RECU-23e6715.json)
-- [ ] Étendre la recette par type d’objet, vérifier le dépôt tactile et les interactions exclues dans les différents modes d’atelier, puis qualifier le dépôt d’une sélection groupée dans un cadre.
+- [ ] Étendre la recette par type d’objet, vérifier le dépôt tactile et les interactions exclues dans les différents modes d’atelier.
+
+## Dépôt de groupes et de sélections dans des cadres libres
+
+- [ ] Confirmer le déplacement et le rattachement dans un lot atomique de 200 objets au plus. Garder les groupes entiers, choisir le parent par unité, vérifier la capacité nette et conserver les parents avec **Ctrl** ou **⌘**.
+- [ ] Qualifier le dépôt avec deux membres, dont un groupe qui part de plusieurs parents, une sélection d’unités qui rejoint plusieurs cadres, un cas à cheval sur un bord, un conflit concurrent et une annulation/rétablissement complète. Vérifier la limite du lot et les chemins existants des sélections exclues. [Critères](spec.md#déposer-des-groupes-et-des-sélections-dans-des-cadres-libres)
