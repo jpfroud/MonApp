@@ -1,0 +1,36 @@
+# Contribution à un tableau par lien sans compte
+
+Spécification du 4 décembre 2026. Partage d’un tableau sans inscription demandé pour la parité avec Mural. [Référence](https://support.mural.co/s/article/introduction-to-collaborator-types)
+
+## US1 · Choisir l’accès depuis Partager
+
+Le propriétaire choisit **Lecture seule** ou **Peut contribuer**, avec une durée et la protection facultative déjà disponible. Après confirmation, il copie un lien associé à ce seul tableau. Le dialogue indique le droit accordé et l’échéance. Le lien suit le réglage de l’instance et la politique applicables au tableau.
+
+1. Étant donné un tableau personnel éligible sur une instance HTTPS autorisée, quand le propriétaire choisit explicitement **Peut contribuer**, le lien ouvre une session visiteur dotée de cette capacité.
+2. Étant donné un lien existant ou créé sans choix de contribution, une personne qui l’ouvre obtient la lecture seule. La politique de partage restrictive masque la contribution et le serveur refuse sa création.
+3. Étant donné un accès actif, un changement de rôle demande de retirer le lien et d’en émettre un nouveau. L’ouverture simultanée d’un lien retiré n’étend aucun droit.
+
+## US2 · Travailler avec un membre depuis un navigateur vierge
+
+L’invité ouvre le lien et rejoint le tableau sans adresse e-mail ni inscription. Le tableau indique son droit et affiche un pseudonyme de session à ses collaborateurs. La session membre de l’appareil garde son propre domaine d’accès.
+
+1. Dans deux contextes de navigateur, le membre et l’invité voient le même canevas. L’invité crée un post-it au double-clic, saisit du texte puis déplace le post-it. Le membre voit la création et les changements confirmés. Un rechargement et le redémarrage du serveur conservent les opérations confirmées.
+2. Les étapes suivantes ajoutent les objets et actions du canevas couverts par la politique visiteur, avec les mêmes gestes de sélection, de manipulation et de mise en forme que le tableau membre. Les commentaires et les contributions d’atelier relèvent de droits distincts. Chaque famille d’opérations a son propre cas de recette avant ouverture.
+3. Une opération autorisée envoyée une seconde fois après perte d’acquittement produit la même confirmation, dans la même session encore valide. Une visite en lecture seule ou sur un autre tableau reste en lecture seule ou se voit refuser l’accès. Les permissions de partage, d’administration, de bibliothèque et de synchronisation entre tableaux restent réservées à leurs audiences existantes.
+
+## US3 · Révoquer et gouverner la contribution
+
+Le propriétaire retire l’accès d’un seul geste. L’instance et l’organisation gardent la maîtrise du partage externe.
+
+1. Après révocation ou expiration, le tableau ferme la session existante. Toute nouvelle lecture ou écriture est refusée dès sa validation côté serveur. Les opérations confirmées avant la révocation restent dans le tableau. La confirmation d’une opération passée ne rétablit pas l’accès actuel.
+2. Le transfert, l’archivage, le changement de placement vers une portée inéligible et la suspension de l’émetteur ferment l’accès. La recette vérifie aussi le cas où une commande est déjà en file.
+3. La contribution par lien sur un tableau d’organisation exige une autorisation explicite de l’organisation, celle du propriétaire pour ce tableau et une classification qui permet ce partage. Une obligation SSO pour le destinataire ferme l’accès anonyme. Un changement de politique, de classification ou de preuve applicable révoque l’admission et la collaboration ouvertes. Les invitations aux activités restent bornées à leur activité.
+
+## Critères mesurables
+
+- **A01** · Un lien lecture déjà créé conserve son comportement avec un nouveau binaire. Les liens de contribution sont refusés par une version historique sans ce mode. Restauration et retour de version conservent les objets confirmés et ferment les accès temporaires selon le plan.
+- **A02** · Chromium, Firefox et WebKit passent création du lien, ouverture dans un contexte vierge, création, saisie, déplacement, réception distante, rechargement et révocation. Le parcours de lecture existant passe avec et sans phrase secrète.
+- **A03** · Un même identifiant d’opération ne produit qu’une révision pour son auteur de session. Les refus d’autorisation, d’objet verrouillé, de réplique liée, de changement de génération, de révocation et d’expiration gardent la révision initiale.
+- **A04** · Le serveur ne donne accès qu’à la projection autorisée du tableau. Les routes de compte, d’export, de partage et de gestion, les informations de membres et les brouillons privés restent inaccessibles via la session visiteur. Les reçus ne contiennent ni adresse de courriel, ni jeton, ni phrase secrète.
+- **A05** · Une modification de politique pendant l’admission ou pendant une opération en attente laisse la base cohérente. Un invité confiné à un tableau ne peut ni faire converger un objet lié d’un autre tableau ni créer une appartenance membre.
+- **A06** · La recette finale mesure un atelier mélangeant membres et visiteurs sur le même tableau, avec convergence et contrôle des limites de session. Le seuil global de 120 éditeurs demeure dans la qualification du produit.

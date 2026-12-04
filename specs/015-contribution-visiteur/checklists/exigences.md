@@ -1,0 +1,8 @@
+# Vérification des exigences 015
+
+- [x] C01 · Le choix du rôle, sa valeur par défaut et la portée d’un lien sont définis. US1.
+- [x] C02 · La création, la saisie et le déplacement en session vierge ont un résultat observable côté membre. US2 et A02.
+- [x] C03 · L’identité et l’attribution du visiteur sont distinguées du compte et de la session membre. US2 et A04.
+- [x] C04 · L’expiration, le retrait, la révision et la conservation des écritures confirmées sont définis. US3 et A03.
+- [x] C05 · La décision de politique d’organisation, de classification et de SSO est explicite. US3 et A05.
+- [x] C06 · Le retour de version, la persistance et la preuve de capacité ont chacun une recette. A01 et A06.

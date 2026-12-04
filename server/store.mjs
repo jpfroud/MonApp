@@ -328,7 +328,8 @@ const commentSummary = ({ id, board_id, object_id, parent_id, user_id, author_na
 });
 
 export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Date.now } = {}, deletedObjectOptions, {
-  visitorLinksEnabled = false, activityAudienceEnabled = false, audienceQuizRankingEnabled = false, directoryScope = null,
+  visitorLinksEnabled = false, visitorContributionEnabled = false, activityAudienceEnabled = false,
+  audienceQuizRankingEnabled = false, directoryScope = null,
   versionEmbedsOrigin = null, liveBoardEmbedsOrigin = null, discoveryScheduleNow, keywordPlanner,
   batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow, boardNoteGrantsEnabled = false,
   organizationSsoProfile, organizationSsoNow, allowOrganizationSsoPolicySlice = false,
@@ -1973,6 +1974,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const limitActivityExports = createActivityExportBudget();
   const visitorLinks = createVisitorLinks(db, {
     transaction, requireOwner: (boardId, userId) => requireBoard(boardId, userId, (role) => role === 'owner'),
+    contributionEnabled: visitorContributionEnabled,
     readBackground: boardAppearance.read, readStartView: startViews.read,
     iterateObjects: (boardId) => statement.boardObjects.iterate(boardId),
   });

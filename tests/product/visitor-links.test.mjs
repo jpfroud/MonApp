@@ -10,6 +10,7 @@ import { startServer, temporaryDatabase } from './support.mjs';
 const origin = 'https://boards.example.test:8443';
 const host = new URL(origin).host;
 const environment = ['MONAPP_PUBLIC_ORIGIN', 'MONAPP_TRUSTED_PROXY_IPS', 'MONAPP_VISITOR_LINKS',
+  'MONAPP_VISITOR_CONTRIBUTION',
   'MONAPP_OIDC_ISSUER', 'MONAPP_OIDC_CLIENT_ID', 'MONAPP_OIDC_CLIENT_SECRET'];
 const hour = 60 * 60 * 1000;
 const visitorBoard = '/api/visitors/board';
@@ -61,17 +62,18 @@ function upgrade(app, boardId, cookie, readSnapshot) {
   });
 }
 
-async function fixture(t, enabled = true) {
+async function fixture(t, enabled = true, contribution = false) {
   const database = await temporaryDatabase();
   let app;
   t.after(async () => { await app?.close(); await database.close(); });
 
-  function start() {
+  function start(allowContribution) {
     const previous = new Map(environment.map(name => [name, process.env[name]]));
     try {
       for (const name of environment) delete process.env[name];
       process.env.MONAPP_PUBLIC_ORIGIN = origin;
       if (enabled) process.env.MONAPP_VISITOR_LINKS = '1';
+      if (allowContribution) process.env.MONAPP_VISITOR_CONTRIBUTION = '1';
       return startServer(database.path, { secureCookies: true });
     } finally {
       for (const [name, value] of previous) {
@@ -81,12 +83,12 @@ async function fixture(t, enabled = true) {
     }
   }
 
-  app = await start();
+  app = await start(contribution);
   const call = (...args) => read(app, ...args);
   return {
     call, database: () => new DatabaseSync(database.path),
     upgrade: (boardId, cookie, readSnapshot = false) => upgrade(app, boardId, cookie, readSnapshot),
-    async restart() { await app.close(); app = await start(); },
+    async restart(allowContribution = contribution) { await app.close(); app = await start(allowContribution); },
     async account(name) {
       const response = await call('/api/auth/register', { method: 'POST', body: { name, email: `${randomUUID()}@visitors.example.test`, password: randomUUID() } });
       assert.equal(response.status, 201);
@@ -141,6 +143,69 @@ test('disabled visitor routes do not change registered readers or board metadata
   assert.equal(Object.hasOwn(snapshot.data, 'visitorLinks'), false);
   assert.equal((await issue(fixtureData, board.id, owner)).status, 404);
   assert.equal((await call(visitorBoard)).status, 404);
+});
+
+test('only an opted-in owner can issue a separately scoped contributor credential', { timeout: 15_000 }, async t => {
+  const data = await fixture(t);
+  const { call } = data;
+  const owner = await data.account('Propriétaire');
+  const reader = await data.account('Lecteur');
+  const board = await data.board(owner, 'Atelier personnel');
+  const endpoint = linkPath(board.id);
+  const phrase = 'Phrase synthétique de recette';
+  const create = (user, role) => call(endpoint, { cookie: user.cookie, method: 'POST',
+    body: { durationHours: 1, passphrase: phrase, role } });
+  assert.equal((await create(owner, 'contribute')).status, 404);
+  await data.restart(true);
+  await member(data, owner, board.id, reader);
+  assert.equal((await create(reader, 'contribute')).status, 403);
+  assert.equal((await create(owner, 'owner')).status, 400);
+  const issued = await create(owner, 'contribute');
+  assert.equal(issued.status, 201);
+  const { link, token } = issued.data;
+  assert.equal(link.role, 'contribute');
+  assert.equal((await call(endpoint, { cookie: owner.cookie })).data.link.role, 'contribute');
+  assert.equal((await redeem(data, token)).status, 401);
+  const admitted = await redeem(data, token, undefined, phrase);
+  assert.equal(admitted.status, 200);
+  assert.equal(admitted.data.role, 'contribute');
+  assert.match(guestCookieToken(admitted.cookie), /^c1\.[A-Za-z0-9_-]{43}$/u);
+  assert.equal((await call(visitorBoard, { cookie: admitted.cookie, visit: link.id })).data.role, 'contribute');
+  assert.equal((await call(visitorBoard, { cookie: admitted.cookie, visit: randomUUID() })).status, 401);
+  assert.deepEqual((await call('/api/auth/me', { cookie: admitted.cookie })).data, { user: null });
+  assert.equal(await data.upgrade(board.id, admitted.cookie), 401);
+
+  const db = data.database();
+  try {
+    const stored = db.prepare('SELECT token_hash FROM board_visitor_links WHERE id = ?').get(link.id).token_hash;
+    for (const domain of ['link', 'protected-link', 'contribution-link']) {
+      assert.notEqual(stored, createHash('sha256').update(`monapp:visitor:${domain}:${token}`).digest('hex'));
+    }
+  } finally { db.close(); }
+
+  await data.restart(false);
+  assert.equal((await redeem(data, token, undefined, phrase)).status, 404);
+  assert.equal((await call(visitorBoard, { cookie: admitted.cookie, visit: link.id })).status, 401);
+  await data.restart(true);
+  const damaged = data.database();
+  try {
+    damaged.prepare('DELETE FROM board_visitor_link_secrets WHERE link_id = ?').run(link.id);
+    assert.equal((await redeem(data, token)).status, 404);
+    damaged.prepare('DELETE FROM board_visitor_contribution_links WHERE link_id = ?').run(link.id);
+  }
+  finally { damaged.close(); }
+  assert.equal((await redeem(data, token)).status, 404);
+  assert.equal((await call(visitorBoard, { cookie: admitted.cookie, visit: link.id })).status, 401);
+  await data.restart(false);
+  assert.equal((await call(`${endpoint}/${link.id}`, { cookie: owner.cookie, method: 'DELETE' })).status, 200);
+  await data.restart(true);
+  assert.equal((await redeem(data, token, undefined, phrase)).status, 404);
+  const ordinary = await issue(data, board.id, owner);
+  assert.equal(ordinary.status, 201);
+  assert.equal(ordinary.data.link.role, undefined);
+  const visit = await redeem(data, ordinary.data.token);
+  assert.equal(visit.status, 200);
+  assert.equal(visit.data.role, undefined);
 });
 
 test('an owner can share one projected reader board without exposing a member identity or broadening normal rights', { timeout: 20_000 }, async t => {

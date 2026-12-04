@@ -1,0 +1,8 @@
+# Recette d’un atelier avec un visiteur sans compte
+
+1. Utiliser une base synthétique et l’origine HTTPS locale de `tests/support/new-oidc-test-cert.ps1`. Activer explicitement les liens visiteurs et la contribution sur cette instance. Ouvrir un tableau personnel dans un navigateur membre.
+2. Créer successivement un lien lecture seule, un lien de contribution, puis un lien avec phrase secrète. Pour chaque lien, ouvrir un contexte de navigateur neuf. Observer les commandes accessibles, le rôle et la séparation des cookies. Un lien antérieur produit toujours sa vue de lecture seule.
+3. Créer un post-it au double-clic, saisir un texte et le déplacer. Vérifier la révision depuis le membre et la scène côté visiteur. Faire une écriture membre visible chez le visiteur. Recharger et redémarrer le serveur avec le même volume pour contrôler la persistance.
+4. Interrompre la première confirmation après commit. Rejouer la même commande depuis la session encore autorisée. Vérifier un seul résultat durable, un même reçu et l’absence de deuxième diffusion. Rejouer après retrait et vérifier le refus et l’état inchangé.
+5. Vérifier la politique d’organisation, l’expiration, le transfert et l’archivage, avec une commande en file et une connexion ouverte. Exercer un tableau distinct, les routes de membre, un objet verrouillé ou lié et une autorisation d’activité seule. Les liens ne donnent accès qu’à leur projection et à leurs commandes.
+6. Vérifier sauvegarde, retour à l’ancien binaire puis retour au candidat sur le volume synthétique. Tester une transition faite par l’ancien binaire pendant ce retour. Les objets acquittés doivent être conservés et les autorisations fermées doivent rester closes.

@@ -290,6 +290,7 @@ export function createMonAppServer({
   const organizationSsoRuntime = organizationSsoRuntimeEnabled(env, organizationSsoProfile);
   const scimConfig = scimOptions(env, secureCookies, oidcConfig);
   const visitorOrigin = visitorLinkOrigin(env, secureCookies);
+  const visitorContributionEnabled = visitorOrigin !== null && env.MONAPP_VISITOR_CONTRIBUTION === '1';
   const versionEmbedsOrigin = versionEmbedOrigin(env, secureCookies);
   const liveBoardEmbedsOrigin = liveBoardEmbedOrigin(env, secureCookies);
   const audienceEnabled = env.MONAPP_ACTIVITY_AUDIENCE === '1';
@@ -304,7 +305,7 @@ export function createMonAppServer({
   const directoryScope = scimConfig && { id: scimConfig.id, organizationId: scimConfig.organizationId, oidcIssuer: scimConfig.oidcIssuer };
   const keywordExecutor = createNoteKeywordExecutor();
   const store = createStore(dbPath, versionOptions, archiveOptions, deletedObjectOptions, {
-    visitorLinksEnabled: visitorOrigin !== null, activityAudienceEnabled: audienceEnabled, audienceQuizRankingEnabled,
+    visitorLinksEnabled: visitorOrigin !== null, visitorContributionEnabled, activityAudienceEnabled: audienceEnabled, audienceQuizRankingEnabled,
     directoryScope, versionEmbedsOrigin, liveBoardEmbedsOrigin,
     discoveryScheduleNow: discoveryScheduleOptions?.now, discoveryScanExecutor: discoveryScheduleOptions?.executor, keywordPlanner: keywordExecutor,
     batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow, boardNoteGrantsEnabled: Boolean(allowsBoardNoteGrants),
@@ -685,7 +686,8 @@ export function createMonAppServer({
         }
         const result = store.visitorLinks.redeem(token, previous, challenge);
         if (result.token) response.setHeader('Set-Cookie', visitorCookie(result.token, result.maxAgeSeconds));
-        return json(response, 200, { linkId: result.linkId, expiresAt: result.expiresAt });
+        const { linkId, expiresAt, role } = result;
+        return json(response, 200, { linkId, expiresAt, ...(role && { role }) });
       }
       if (method === 'GET' && path === '/api/visitors/board') {
         limitVisitors('read', ingress.clientAddress(request));
@@ -1420,17 +1422,17 @@ export function createMonAppServer({
         }
         if (method === 'POST' && !itemId) {
           requireCanonicalOrigin(request, visitorOrigin);
-          const { lifetime, passphrase } = visitorLinkIssue(await readJson(request, false, 1_024));
+          const { lifetime, passphrase, role } = visitorLinkIssue(await readJson(request, false, 1_024));
           auth.requireSession(request);
           limitVisitors('issue', user.id);
           let secret = null;
           if (passphrase !== null) {
-            store.visitorLinks.prepareIssue(boardId, user.id);
+            store.visitorLinks.prepareIssue(boardId, user.id, role);
             secret = await visitorVerifier.derive(passphrase);
             if (response.destroyed) return;
             auth.requireSession(request);
           }
-          return json(response, 201, store.visitorLinks.create(boardId, user.id, lifetime, secret));
+          return json(response, 201, store.visitorLinks.create(boardId, user.id, lifetime, secret, role));
         }
         if (method === 'DELETE' && itemId) {
           requireCanonicalOrigin(request, visitorOrigin);
