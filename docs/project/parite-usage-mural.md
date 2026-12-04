@@ -26,6 +26,8 @@ Les visiteurs voient aussi les polices, les styles et les listes des post-it et 
 
 Depuis la barre de sélection, un contributeur ouvre **Format du texte du post-it** pour régler la taille, l’alignement, le gras, l’italique et la couleur. Le passage au manuel reprend la taille enrichie affichée dans la plage de réglage. Le panneau reste utilisable au clavier sur un petit écran. [Capture](../../.local/typographie-visiteur-66061fb.png) · [Scénario HTTPS](../../tests/browser/visitor-contribution.spec.mjs)
 
+Un double-clic sur un post-it autorisé ouvre son composeur. Le contributeur sélectionne des caractères pour changer la police, poser des styles ou structurer une liste. Sur un post-it qui contient un lien privé, il peut changer le format de la sélection, tandis que le texte et les destinations sont protégés. En cas de conflit, il peut copier son brouillon avant de fermer et de rouvrir le post-it. [Capture](../../.local/selection-visiteur-apercu.png) · [Recette](../../.local/RECU-f6a99ee.json)
+
 La parité couvre encore les autres familles d’objets. La qualification d’atelier mesure les droits, la fluidité et la convergence sous une adresse d’ingress partagée. Les invitations aux activités gardent leur portée sur l’activité. [Spécification de contribution](../../specs/015-contribution-visiteur/spec.md) · [Tâches](../../specs/015-contribution-visiteur/tasks.md)
 
 ## Recette de parité

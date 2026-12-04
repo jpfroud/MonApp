@@ -19,6 +19,8 @@
     - [x] T008c.1 Afficher les styles, les polices et les listes des post-it et textes publiés pour les deux rôles visiteurs. Vérifier la révision de format, le filtrage des destinations, le budget de projection et le retour de version. A07. [Navigateur](../../tests/browser/visitor-contribution.spec.mjs) · [Serveur](../../tests/product/visitor-live.test.mjs) · [Recette](../../.local/RECU-d385733.json)
     - [x] T008c.2 Modifier le style du post-it entier depuis sa barre d’actions. Vérifier le réglage de taille, l’alignement, le gras, l’italique et la couleur, la concurrence par champ, l’annulation et les anciens onglets. A08. [Recette](../../.local/RECU-66061fb.json)
     - [ ] T008c.3 Raccorder le style de sélection, les objets éligibles et les droits distincts des commentaires et de l’atelier.
+      - [x] T008c.3a Mettre en forme une sélection de texte d’un post-it autorisé. Vérifier la conservation des liens masqués, les conflits de texte et de style, la confirmation après réessai, l’annulation par visite et le retour de version. A09. [Recette](../../.local/RECU-f6a99ee.json)
+      - [ ] T008c.3b Donner accès aux gestes de création, de déplacement et de format du texte libre dans une capacité dédiée. Préserver les droits des anciens onglets et l’historique pendant un retour de version.
 
 ## I3 et I4 · Organisation et qualification
 
