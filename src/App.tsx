@@ -5698,6 +5698,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         if (previous.sourceText !== savedText || !await waitForStickyCreation(sync, previous.operationId, signal) || !stillCurrent()) return undefined;
       }
       const confirmed = sync.objects.get(previous.noteId);
+      if (previous.sourceText === savedText && confirmed?.type === 'sticky'
+        && (confirmed.locked || linkedCopyIds.has(confirmed.id) || (confirmed.text ?? '') !== ''
+          || sync.richTextFormats.has(confirmed.id) || sync.pendingByObject.has(confirmed.id))) return undefined;
       pending.delete(sourceId);
       if (previous.sourceText === savedText) {
         return confirmed?.type === 'sticky' && !confirmed.locked && !linkedCopyIds.has(confirmed.id) ? confirmed : undefined;

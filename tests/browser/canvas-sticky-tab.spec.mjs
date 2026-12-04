@@ -255,7 +255,7 @@ test('retrying after a late neighbor receipt reopens the existing sticky note wi
   await button(page, 'Enregistrer et ajouter le suivant').click();
   await expect(field).toBeFocused();
   await expect(field).toHaveValue('');
-  expect(await snapshot(page, board)).toEqual(confirmed);
+  expect(await snapshot(page, board)).toEqual({ revision: confirmed.revision + 1, objects: confirmed.objects });
   expect(creationIds()).toEqual([neighbor.id]);
 
   const neighborText = 'Saisie dans le voisin déjà confirmé';

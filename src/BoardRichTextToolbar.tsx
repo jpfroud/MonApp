@@ -184,7 +184,9 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
       </button>
       {onContinue && <button className="monapp-rich-text-toolbar__continue" type="button"
         aria-label="Enregistrer et ajouter le suivant" title="Enregistrer et ajouter le suivant"
-        disabled={disabled || continueDisabled} onPointerDown={keepTextFocus} onClick={onContinue}>
+        disabled={disabled || continueDisabled} onPointerDown={event => {
+          if (event.button === 0) event.preventDefault();
+        }} onClick={onContinue}>
         <ArrowRight aria-hidden="true" />
         <span>Suivant</span>
       </button>}

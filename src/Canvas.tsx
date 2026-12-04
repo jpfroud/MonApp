@@ -2664,7 +2664,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const note = objectsById.current.get(id);
     if (!note) return;
     stickyToOpen.current = null;
-    if (!props.canEdit || !props.appendSticky || note.type !== 'sticky' || note.locked) return;
+    if (!props.canEdit || !props.appendSticky || note.type !== 'sticky' || note.locked
+      || (note.text ?? '') !== '' || props.richTextFormats?.has(id)) return;
     const ownerDocument = surface.current?.ownerDocument;
     if (ownerDocument && ownerDocument.activeElement !== ownerDocument.body && ownerDocument.activeElement !== surface.current) return;
     const { width, height } = dimensions.current;
@@ -3147,7 +3148,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (cancelled) return;
     if (!next) {
       surface.current?.focus({ preventScroll: true });
-      current.current.onInteractionError?.('Le post-it est enregistré. La note suivante n’a pas pu être confirmée.');
+      current.current.onInteractionError?.('Le post-it est enregistré. La note suivante n’a pas pu être ouverte.');
       return;
     }
     stickyToOpen.current = next.id;
