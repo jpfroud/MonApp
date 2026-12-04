@@ -42,8 +42,16 @@
 .monapp-rich-text-toolbar button:focus-visible,
 .monapp-rich-text-toolbar select:focus-visible { outline: 2px solid var(--accent-strong, #006e6c); outline-offset: -1px; }
 .monapp-rich-text-toolbar svg { width: 15px; height: 15px; flex: none; }
-.monapp-rich-text-toolbar .monapp-rich-text-toolbar__finish { gap: 4px; background: var(--accent-surface, #dff8f5); color: #075957; font-weight: 650; }
+.monapp-rich-text-toolbar__completion { display: flex; flex: none; gap: 4px; }
+.monapp-rich-text-toolbar .monapp-rich-text-toolbar__finish,
+.monapp-rich-text-toolbar .monapp-rich-text-toolbar__continue {
+  gap: 4px;
+  background: var(--accent-surface, #dff8f5);
+  color: #075957;
+  font-weight: 650;
+}
 
+.monapp-rich-text-toolbar[data-continuation] { flex-wrap: wrap; }
 .monapp-rich-text-toolbar[data-link-open] { flex-wrap: wrap; width: min(390px, calc(100% - 16px)); }
 .monapp-rich-text-link-editor { flex: 1 0 100%; min-width: 0; border-top: 1px solid var(--border, #d6e0e0); padding: 6px; }
 .monapp-rich-text-link-editor label { display: grid; gap: 4px; font-size: .79rem; }

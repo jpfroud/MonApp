@@ -1,4 +1,4 @@
-import { Bold, Check, Italic, Link2, List, ListOrdered, Strikethrough, Underline } from 'lucide-react';
+import { ArrowRight, Bold, Check, Italic, Link2, List, ListOrdered, Strikethrough, Underline } from 'lucide-react';
 import { useId, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import type { BoardLabelTextFormat, BoardRichTextFamily } from '../server/board-rich-text.mjs';
 import { maxObjectLinkLength, normalizeObjectLink } from '../server/object-link.mjs';
@@ -77,7 +77,7 @@ function selectedListState(format: BoardLabelTextFormat | null, text: string, se
 }
 
 export function BoardRichTextToolbar({ selection, text, format, disabled, style, baseMarks = {}, listEnabled, onListChange,
-  onLinkChange, onChange, onFinish, styleDisabled, finishLabel = 'Terminer' }: {
+  onLinkChange, onChange, onFinish, onContinue, continueDisabled, styleDisabled, finishLabel = 'Terminer' }: {
   selection?: TextSelection;
   text: string;
   format: BoardLabelTextFormat | null;
@@ -91,6 +91,8 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
   onLinkChange?: (previous: BoardRichTextLinkSelection, next: BoardLabelTextFormat | null) => boolean;
   onChange: (format: BoardLabelTextFormat | null) => void;
   onFinish: () => void;
+  onContinue?: () => void;
+  continueDisabled?: boolean;
 }) {
   const feedbackId = useId();
   const linkFormId = useId();
@@ -146,6 +148,7 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
 
   return <div className="monapp-rich-text-toolbar" role="group" aria-label="Mise en forme du texte"
     data-link-open={Boolean(onLinkChange && linkDraft) || undefined}
+    data-continuation={Boolean(onContinue) || undefined}
     style={style} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}
     aria-describedby={feedback ? feedbackId : undefined}>
     <select aria-label="Police" title="Police" disabled={!available}
@@ -173,11 +176,19 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
       aria-controls={linkDraft ? linkFormId : undefined} aria-expanded={Boolean(linkDraft)} onPointerDown={keepTextFocus} onClick={toggleLink}>
       <Link2 aria-hidden="true" />
     </button>}
-    <button className="monapp-rich-text-toolbar__finish" type="button" aria-label={finishLabel} title={finishLabel}
-      disabled={disabled} onPointerDown={keepTextFocus} onClick={onFinish}>
-      <Check aria-hidden="true" />
-      <span>{finishLabel}</span>
-    </button>
+    <div className="monapp-rich-text-toolbar__completion">
+      <button className="monapp-rich-text-toolbar__finish" type="button" aria-label={finishLabel} title={finishLabel}
+        disabled={disabled} onPointerDown={keepTextFocus} onClick={onFinish}>
+        <Check aria-hidden="true" />
+        <span>{finishLabel}</span>
+      </button>
+      {onContinue && <button className="monapp-rich-text-toolbar__continue" type="button"
+        aria-label="Enregistrer et ajouter le suivant" title="Enregistrer et ajouter le suivant"
+        disabled={disabled || continueDisabled} onPointerDown={keepTextFocus} onClick={onContinue}>
+        <ArrowRight aria-hidden="true" />
+        <span>Suivant</span>
+      </button>}
+    </div>
     {onLinkChange && linkDraft && <form className="monapp-rich-text-link-editor" id={linkFormId} aria-label="Modifier le lien du texte"
       onSubmit={event => { event.preventDefault(); saveLink(false); }} onKeyDown={event => {
         if (event.key !== 'Escape') return;
