@@ -1859,3 +1859,199 @@ test('a guest places, moves, and resizes shapes while a reader follows', async (
     await database.close();
   }
 });
+
+test('a guest changes shape colors independently and restores an absent fill', async ({ browser }) => {
+  test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+  const [key, cert] = await Promise.all([readFile(join(certificates, 'server.key')), readFile(join(certificates, 'server.pem'))]);
+  const database = await temporaryDatabase();
+  const contexts = [];
+  const shapeCapability = 'X-MonApp-Visitor-Basic-Shapes';
+  const colorCapability = 'X-MonApp-Visitor-Shape-Colors';
+  let app;
+  let muteColor = false;
+  let dropNextWrite = false;
+  let droppedWrites = 0;
+  let visitorSocket;
+  const tls = createServer({ key, cert }, (request, response) => {
+    if (dropNextWrite && request.method === 'POST' && request.url === notesPath) {
+      dropNextWrite = false;
+      droppedWrites++;
+      response.destroy();
+      return;
+    }
+    if (muteColor && request.method === 'GET' && request.url.startsWith(publicBoard)) {
+      delete request.headers[colorCapability.toLowerCase()];
+      delete request.headersDistinct[colorCapability.toLowerCase()];
+    }
+    app.server.emit('request', request, response);
+  });
+  try {
+    const listening = once(tls, 'listening');
+    tls.listen(0, '127.0.0.1');
+    await listening;
+    const origin = `https://127.0.0.1:${tls.address().port}`;
+    app = makeVisitorApp(origin, database.path);
+    tls.on('upgrade', (request, socket, head) => {
+      if (request.url === '/api/visitors/live') visitorSocket = socket;
+      app.server.emit('upgrade', request, socket, head);
+    });
+    const options = { baseURL: origin, ignoreHTTPSErrors: true, reducedMotion: 'reduce', viewport: { width: 1100, height: 820 } };
+    for (let index = 0; index < 2; index++) contexts.push(await browser.newContext(options));
+    const [owner, guest] = await Promise.all(contexts.map(context => context.newPage()));
+    const guestEvents = await observeGuest(guest);
+    await registerByApi(owner, 'Lou Recette couleurs de forme');
+    const { user } = await (await owner.request.get('/api/auth/me')).json();
+    const account = { 'X-MonApp-Account': user.id, Origin: origin };
+    const name = 'Remplissage et contour';
+    const rectangle = { id: randomUUID(), type: 'rect', shape: 'rectangle', x: -295, y: -110, w: 166, h: 111 };
+    const ellipse = { id: randomUUID(), type: 'ellipse', shape: 'ellipse', x: 65, y: -76, w: 180, h: 136,
+      fill: '#bde9e120', stroke: '#7157d7' };
+    const imported = await owner.request.post('/api/boards/import', { headers: account,
+      data: { name, objects: [rectangle, ellipse] } });
+    expect(imported.status()).toBe(201);
+    const { board } = await imported.json();
+    const path = `/api/boards/${board.id}`;
+    expect((await owner.request.put(`${path}/start-view`, { headers: account, data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+    await owner.goto(`/?board=${board.id}`);
+    await expect(owner.locator('#connection-status')).toContainText('En direct');
+    await owner.evaluate(({ boardId, account }) => {
+      const url = new URL(`/api/boards/${boardId}/live`, location.href);
+      url.protocol = 'wss:';
+      url.searchParams.set('account', account);
+      const socket = new WebSocket(url);
+      const state = { socket, snapshots: [], scope: null };
+      window.canevifLegacyMember = state;
+      socket.addEventListener('message', ({ data }) => {
+        const message = JSON.parse(data);
+        if (message.type !== 'snapshot') return;
+        state.scope = message.draftScope;
+        state.snapshots.push({ revision: message.revision, objects: message.objects });
+      });
+    }, { boardId: board.id, account: user.id });
+    const legacyAt = revision => owner.evaluate(value => window.canevifLegacyMember.snapshots.find(snapshot => snapshot.revision === value), revision);
+
+    const issued = await owner.request.post(`${path}/visitor-link`, { headers: account, data: { role: 'contribute', durationHours: 1 } });
+    expect(issued.status()).toBe(201);
+    const { link, token } = await issued.json();
+    await guest.goto(`/visiteur#visiteur=${token}&contribution=1`);
+    await button(guest, 'Ouvrir pour contribuer').click();
+    await expect(guest.getByRole('heading', { name, exact: true })).toBeVisible();
+    const surface = canvas(guest);
+    const bounds = await surface.boundingBox();
+    expect(bounds).toBeTruthy();
+    const actions = guest.getByRole('group', { name: 'Actions de la forme', exact: true });
+    const tools = guest.getByRole('toolbar', { name: 'Outils de contribution', exact: true });
+    const visit = { 'X-MonApp-Visit': link.id, [shapeCapability]: '1' };
+    const objectIn = (scene, object) => scene.objects.find(entry => entry.id === object.id);
+    async function guestScene(colors = true) {
+      const response = await guest.request.get(publicBoard, { headers: { ...visit, ...(colors && { [colorCapability]: '1' }) } });
+      expect(response.status()).toBe(200);
+      return response.json();
+    }
+    async function memberScene() {
+      const response = await owner.request.get(path, { headers: account });
+      expect(response.status()).toBe(200);
+      return response.json();
+    }
+    async function selectShape(shape) {
+      await surface.click({ position: { x: bounds.width / 2 + shape.x + shape.w / 2, y: bounds.height / 2 + shape.y + shape.h / 2 } });
+    }
+    async function choose(field, color) {
+      const isFill = field === 'fill';
+      const control = button(actions, isFill ? 'Remplissage' : 'Contour');
+      await expect(control).toBeEnabled();
+      await control.press('Enter');
+      const palette = guest.getByRole('group', { name: isFill ? 'Palette de remplissage' : 'Palette de contour', exact: true });
+      await button(palette, `Appliquer la couleur ${color}`).click();
+      await expect(palette).toHaveCount(0);
+      await expect(control).toBeFocused();
+    }
+    async function confirmation(pending) {
+      const response = await pending;
+      expect(response.status()).toBe(200);
+      const headers = await response.request().allHeaders();
+      expect(headers[colorCapability.toLowerCase()]).toBe('1');
+      expect(headers[shapeCapability.toLowerCase()]).toBe('1');
+      expect(headers['x-monapp-visit-scope']).toMatch(/^[a-f0-9]{64}$/u);
+      return { command: response.request().postDataJSON(), receipt: await response.json(), scope: headers['x-monapp-visit-scope'] };
+    }
+    async function historyAction(kind, target, type, field) {
+      const control = button(tools, kind === 'undo' ? 'Annuler' : 'Rétablir');
+      await expect(control).toBeEnabled();
+      const pending = writeResponse(guest, command => command.kind === kind && command.targetOperationId === target);
+      await control.click();
+      const { command, receipt } = await confirmation(pending);
+      expect(command).toMatchObject({ objectType: type, shapeColor: field });
+      return receipt.revision;
+    }
+
+    const start = await guestScene();
+    expect(objectIn(start, rectangle)).not.toHaveProperty('fill');
+    expect(objectIn(start, rectangle)).not.toHaveProperty('stroke');
+    await expect.poll(() => legacyAt(start.revision)).toMatchObject({ revision: start.revision });
+    await selectShape(rectangle);
+    const fillRequest = writeResponse(guest, command => command.kind === 'update' && command.shapeColor === 'fill');
+    await choose('fill', 'Menthe');
+    const colored = await confirmation(fillRequest);
+    expect(colored.command).toMatchObject({ objectType: 'rect', objectId: rectangle.id, expected: { fill: null }, patch: { fill: '#bde9e1' } });
+    expect(objectIn(await memberScene(), rectangle)).toMatchObject({ fill: '#bde9e1' });
+    const legacy = await guestScene(false);
+    expect(legacy.contribution).not.toHaveProperty('shapeColors');
+    expect(legacy.contribution.history.undo).toBeNull();
+    expect(legacy.contribution.basicShapes.history.undo).toBeNull();
+    expect(legacy.contribution.basicShapes.objects).toEqual(start.contribution.basicShapes.objects);
+    expect(objectIn(legacy, rectangle)).toMatchObject({ fill: '#bde9e1' });
+    const legacyUndo = { id: randomUUID(), kind: 'undo', objectType: 'rect', targetOperationId: colored.command.id };
+    for (const data of [legacyUndo, { ...legacyUndo, shapeColor: 'fill' }]) {
+      const refused = await guest.request.post(notesPath, {
+        headers: { ...visit, Origin: origin, 'X-MonApp-Visit-Scope': colored.scope }, data,
+      });
+      expect(refused.ok()).toBe(false);
+    }
+    expect((await guestScene()).revision).toBe(colored.receipt.revision);
+
+    const movement = { x: rectangle.x + 19, y: rectangle.y + 13, stroke: '#7051a7' };
+    await owner.evaluate(({ id, patch }) => {
+      const { scope, socket } = window.canevifLegacyMember;
+      socket.send(JSON.stringify({ type: 'op', draftScope: scope, op: { id: crypto.randomUUID(), kind: 'update', objectId: id, patch } }));
+    }, { id: rectangle.id, patch: movement });
+    await expect.poll(async () => objectIn(await memberScene(), rectangle)).toMatchObject(movement);
+    const undone = await historyAction('undo', colored.command.id, 'rect', 'fill');
+    await expect.poll(() => legacyAt(undone)).toMatchObject({ revision: undone });
+    const snapshotAfterUndo = await legacyAt(undone);
+    expect(objectIn(snapshotAfterUndo, rectangle)).toEqual({ ...rectangle, ...movement });
+    expect(objectIn(await memberScene(), rectangle)).not.toHaveProperty('fill');
+    await historyAction('redo', colored.command.id, 'rect', 'fill');
+    expect(objectIn(await memberScene(), rectangle)).toEqual({ ...rectangle, ...movement, fill: '#bde9e1' });
+
+    await selectShape(ellipse);
+    const strokeRequest = writeResponse(guest, command => command.kind === 'update' && command.shapeColor === 'stroke');
+    await choose('stroke', 'Bleu');
+    const outlined = await confirmation(strokeRequest);
+    expect(outlined.command).toMatchObject({ objectId: ellipse.id, objectType: 'ellipse',
+      expected: { stroke: ellipse.stroke }, patch: { stroke: '#cbdcfa' } });
+    expect(objectIn(await memberScene(), ellipse)).toEqual({ ...ellipse, stroke: '#cbdcfa' });
+
+    dropNextWrite = true;
+    await choose('stroke', 'Rose');
+    const retry = button(guest, 'Réessayer l’enregistrement');
+    await expect(retry).toBeVisible();
+    expect(droppedWrites).toBe(1);
+    expect((await memberScene()).revision).toBe(outlined.receipt.revision);
+    const readyCount = guestEvents.filter(event => event.type === 'ready').length;
+    muteColor = true;
+    expect(visitorSocket).toBeTruthy();
+    visitorSocket.destroy();
+    await expect.poll(() => guestEvents.filter(event => event.type === 'ready').length).toBe(readyCount + 1);
+    await expect(actions).toHaveCount(0);
+    await expect(retry).toHaveCount(0);
+    await expect(tools.getByRole('combobox', { name: 'Formes', exact: true })).toBeEnabled();
+    expect((await memberScene()).revision).toBe(outlined.receipt.revision);
+    expect(objectIn(await memberScene(), ellipse)).toEqual({ ...ellipse, stroke: '#cbdcfa' });
+  } finally {
+    await Promise.all(contexts.map(context => context.close()));
+    tls.closeAllConnections();
+    await Promise.all([new Promise(resolve => tls.close(resolve)), app?.close()]);
+    await database.close();
+  }
+});
