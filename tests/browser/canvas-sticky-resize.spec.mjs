@@ -89,7 +89,20 @@ test('sticky resize cursors match the grips and only a finished resize sets the 
   await page.getByRole('button', { name: 'Rectangle (R)', exact: true }).click();
   const rect = { x: 728, y: 210 };
   await canvas.click({ position: rect });
-  await beginDrag(page, canvas, { x: rect.x + 180, y: rect.y + 106 }, { x: 41, y: 35 });
+  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  await expect(properties.getByRole('spinbutton', { name: 'Largeur', exact: true })).toHaveValue('180');
+  const rectangleGrip = { x: rect.x + 180, y: rect.y + 106 };
+  await expect.poll(() => canvas.evaluate((surface, grip) => {
+    const ratio = surface.width / surface.getBoundingClientRect().width;
+    const pixels = surface.getContext('2d').getImageData(
+      Math.round((grip.x + 2) * ratio), Math.round((grip.y + 2) * ratio), Math.ceil(8 * ratio), Math.ceil(8 * ratio),
+    ).data;
+    for (let index = 0; index < pixels.length; index += 4) {
+      if (pixels[index + 1] - pixels[index] > 45 && pixels[index + 2] - pixels[index] > 45) return true;
+    }
+    return false;
+  }, rectangleGrip)).toBe(true);
+  await beginDrag(page, canvas, rectangleGrip, { x: 41, y: 35 });
   await page.mouse.up();
   await expect.poll(async () => {
     const response = await page.request.get(`/api/boards/${board}`);
