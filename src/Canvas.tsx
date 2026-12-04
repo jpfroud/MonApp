@@ -21,7 +21,7 @@ import { connectionGeometry, connectionLabelArea, connectionLabelBackground, con
 import { framePreviewDrawing } from './synced-frame-preview';
 import { laserBatchInterval, laserPointLimit, laserTrailOpacity, pruneLaserTrails, updateLaserTrails, type VisibleLaserTrail } from './laser-trail';
 import { hiddenMembersOfSelectedGroups } from './arrange';
-import { frameMoveSelection, frameParentCandidates, frameTranslation } from './frame-layout';
+import { frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation } from './frame-layout';
 import { constrainFrameCamera, frameLockMinimumZoom } from './frame-camera-lock';
 import { snapGridMove, snapGridPoint, visibleGridSpacing, type GridStyle } from './grid-settings';
 import { deriveMindMapBranches, isMindMapNode } from './mind-map';
@@ -1052,7 +1052,8 @@ export function createCanvasSticky(point: Point, color: string, spacing = 0): Bo
 
 type Corner = 'nw' | 'ne' | 'sw' | 'se';
 type ResizeHandle = Corner | 'n' | 's' | 'w' | 'e';
-type ResizeTarget = { object: BoardObject; handle: ResizeHandle; anchor: Vector; grip: Vector };
+type StickyResizeSelection = { objects: BoardObject[]; observedRevision: number };
+type ResizeTarget = { object: BoardObject; handle: ResizeHandle; anchor: Vector; grip: Vector; selection?: StickyResizeSelection };
 const resizeCursor: Record<ResizeHandle, string> = {
   nw: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', se: 'nwse-resize',
   n: 'ns-resize', s: 'ns-resize', w: 'ew-resize', e: 'ew-resize',
@@ -1167,6 +1168,35 @@ function resized({ anchor, end, handle }: Extract<Interaction, { kind: 'resize' 
   if (handle === 'w' || handle === 'e') return { x: box.x, w: Math.max(16, box.width) };
   if (handle === 'n' || handle === 's') return { y: box.y, h: Math.max(16, box.height) };
   return { x: box.x, y: box.y, w: Math.max(16, box.width), h: Math.max(16, box.height) };
+}
+
+function stickyResizeAxis(objects: BoardObject[], position: 'x' | 'y', size: 'w' | 'h', fromStart: boolean, distance: number) {
+  let minimum = -Infinity;
+  let maximum = Infinity;
+  for (const object of objects) {
+    minimum = Math.max(minimum, Math.min(0, 16 - object[size]));
+    maximum = Math.min(maximum, 1e6 - object[size]);
+    if (fromStart) {
+      minimum = Math.max(minimum, object[position] - 1e8);
+      maximum = Math.min(maximum, object[position] + 1e8);
+    }
+  }
+  return clamp(fromStart ? -distance : distance, minimum, maximum);
+}
+
+function resizedStickySelection({ end, grip, handle }: Extract<Interaction, { kind: 'resize' }>, objects: BoardObject[]) {
+  const west = handle.includes('w');
+  const north = handle.includes('n');
+  const dw = handle === 'n' || handle === 's' ? 0 : stickyResizeAxis(objects, 'x', 'w', west, end.x - grip.x);
+  const dh = handle === 'w' || handle === 'e' ? 0 : stickyResizeAxis(objects, 'y', 'h', north, end.y - grip.y);
+  return { dw, dh, dx: west ? -dw : 0, dy: north ? -dh : 0 };
+}
+
+function stickyResizePatch(object: BoardObject, { dx, dy, dw, dh }: ReturnType<typeof resizedStickySelection>) {
+  return {
+    ...(dx !== 0 && { x: object.x + dx }), ...(dy !== 0 && { y: object.y + dy }),
+    ...(dw !== 0 && { w: object.w + dw }), ...(dh !== 0 && { h: object.h + dh }),
+  };
 }
 
 function drawSelection(context: CanvasRenderingContext2D, box: Box, handles: boolean) {
@@ -1538,6 +1568,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   function mappedObjects(action: Interaction | null) {
     if (action?.kind !== 'move' && action?.kind !== 'resize') return objectsById.current;
+    if (action.kind === 'resize' && action.selection && !stickyResizeSelectionCurrent(action.selection)) return objectsById.current;
     const positions = new Map(objectsById.current);
     reuseConnectionLanes(objectsById.current, positions);
     if (action.kind === 'move') {
@@ -1549,6 +1580,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           positions.set(id, { ...object, x: object.x + dx, y: object.y + dy });
         }
       }
+    } else if (action.selection) {
+      const { objects } = action.selection;
+      const delta = resizedStickySelection(action, objects);
+      for (const object of objects) positions.set(object.id, { ...object, ...stickyResizePatch(object, delta) });
     } else {
       const object = positions.get(action.object.id);
       if (object) positions.set(object.id, { ...object, ...resized(action) });
@@ -1761,13 +1796,15 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     context.restore();
     let toolbarAnchor: Box | undefined;
+    const showStickyResizeHandles = canEdit && Boolean(stickyResizeSelection());
     for (const id of selected) {
       const object = objects.get(id);
       if (!object) continue;
       const box = objectBounds(object, objects, camera.zoom);
       if (intersects(box, view)) {
         const paintedBounds = { ...toScreen(box, camera), width: box.width * camera.zoom, height: box.height * camera.zoom };
-        drawSelection(context, paintedBounds, canEdit && selected.size === 1 && canResizeSelection(object, current.current.notePermissions));
+        drawSelection(context, paintedBounds, showStickyResizeHandles
+          || (canEdit && selected.size === 1 && canResizeSelection(object, current.current.notePermissions)));
         if (selectionToolbar.current && selected.size === 1 && !action && !editing.current && !touchGesture.current.navigating) {
           toolbarAnchor = paintedBounds;
         }
@@ -2498,17 +2535,19 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const active = interaction.current;
     const obsoleteResize = active?.kind === 'resize' && active.note
       && (!props.canEdit || props.tool !== 'select' || !sameNoteResizeTarget(active.note, noteResizeTarget));
+    const obsoleteStickyResize = active?.kind === 'resize' && active.selection && !stickyResizeSelectionCurrent(active.selection);
     const obsoleteShape = active?.kind === 'create' && active.shapeEpoch && active.shapeEpoch !== basicShapesEpoch
       || active?.kind === 'move' && active.observations && [...active.observations.values()].some(observed =>
         observed.objectType && observed.connectionEpoch !== basicShapesEpoch);
     const obsoleteConnector = active?.kind === 'create' && active.connector
       && (!props.canEdit || props.tool !== 'connector' || !connectorGestureCurrent(active.connector));
-    if (obsoleteResize || obsoleteShape || obsoleteConnector) {
+    if (obsoleteResize || obsoleteStickyResize || obsoleteShape || obsoleteConnector) {
       resetCameraGesture(canvas);
+      if (obsoleteStickyResize && props.canEdit) props.onInteractionError?.('La sélection a changé pendant le redimensionnement. Réessayez.');
       requestDraw();
     }
     refreshResizeCursor(canvas);
-  }, [props.canEdit, props.tool, props.prototypeLink, props.notePlacement, props.selectedIds, props.objects,
+  }, [props.canEdit, props.tool, props.prototypeLink, props.notePlacement, props.selectedIds, props.objects, props.stickyResizeRevision,
     noteResizeTarget?.id, noteResizeTarget?.scope, noteResizeTarget?.generation, noteResizeTarget?.objectType,
     noteResizeTarget?.connectionEpoch, basicShapesEpoch, connectorEpoch, props.notePermissions?.connector]);
 
@@ -3150,12 +3189,28 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     };
   }
 
-  function selectedResizeTarget(point: Vector, shift: boolean, stickyOnly = false): ResizeTarget | undefined {
-    const { canEdit, tool, prototypeLink, notePlacement, selectedIds, notePermissions } = current.current;
-    if (!canEdit || tool !== 'select' || prototypeLink || notePlacement || shift || selectedIds.length !== 1) return;
-    const object = objectsById.current.get(selectedIds[0]);
-    if (!object || (stickyOnly && object.type !== 'sticky' && !notePermissions?.resize?.target.objectType)
-      || !canResizeSelection(object, notePermissions)) return;
+  function stickyResizeSelection(): StickyResizeSelection | undefined {
+    const { selectedIds, stickyResizeRevision, onOperations, notePermissions, linkedCopyIds } = current.current;
+    if (stickyResizeRevision === undefined || !onOperations || notePermissions
+      || selectedIds.length < 2 || selectedIds.length > MAX_INTERACTION_CHANGES) return;
+    const objects: BoardObject[] = [];
+    for (const id of selectedIds) {
+      const object = objectsById.current.get(id);
+      if (object?.type !== 'sticky' || object.locked || object.groupId || object.rotation || linkedCopyIds?.has(id)) return;
+      objects.push(object);
+    }
+    return { objects, observedRevision: stickyResizeRevision };
+  }
+
+  function stickyResizeSelectionCurrent(selection: StickyResizeSelection) {
+    const { canEdit, tool, prototypeLink, notePlacement } = current.current;
+    if (!canEdit || tool !== 'select' || prototypeLink || notePlacement) return false;
+    const latest = stickyResizeSelection();
+    return latest?.objects.length === selection.objects.length
+      && selection.objects.every((object, index) => latest.objects[index] === object);
+  }
+
+  function resizeTargetAt(point: Vector, object: BoardObject): ResizeTarget | undefined {
     const handles = corners(bounds(object));
     const zoom = viewport.current.zoom;
     const corner = (Object.keys(handles) as Corner[]).find(handle => distance(handles[handle], point) <= 10 / zoom);
@@ -3172,6 +3227,23 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (Math.abs(point.y - nw.y) <= tolerance) return { object, handle: 'n', anchor: se, grip: nw };
       if (Math.abs(point.y - se.y) <= tolerance) return { object, handle: 's', anchor: nw, grip: se };
     }
+  }
+
+  function selectedResizeTarget(point: Vector, shift: boolean, stickyOnly = false): ResizeTarget | undefined {
+    const { canEdit, tool, prototypeLink, notePlacement, selectedIds, notePermissions } = current.current;
+    if (!canEdit || tool !== 'select' || prototypeLink || notePlacement) return;
+    const selection = stickyResizeSelection();
+    if (selection) {
+      for (let index = selection.objects.length - 1; index >= 0; index--) {
+        const target = resizeTargetAt(point, selection.objects[index]);
+        if (target) return { ...target, selection };
+      }
+    }
+    if (shift || selectedIds.length !== 1) return;
+    const object = objectsById.current.get(selectedIds[0]);
+    if (!object || (stickyOnly && object.type !== 'sticky' && !notePermissions?.resize?.target.objectType)
+      || !canResizeSelection(object, notePermissions)) return;
+    return resizeTargetAt(point, object);
   }
 
   function refreshResizeCursor(canvas: HTMLCanvasElement) {
@@ -3600,6 +3672,16 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       moveSelection(action.ids, dx, dy, action.frameLayout, nesting, action.observations);
       current.current.onMoveFinished?.();
     } else if (action.kind === 'resize') {
+      const { selection } = action;
+      if (selection) {
+        if (!stickyResizeSelectionCurrent(selection)) return;
+        const delta = resizedStickySelection(action, selection.objects);
+        if (delta.dw === 0 && delta.dh === 0) return;
+        current.current.onOperations?.(selection.objects.map(object => ({ id: crypto.randomUUID(), kind: 'update', objectId: object.id,
+          patch: stickyResizePatch(object, delta), expectedFrameLayout: { ...frameLayoutGuard(object),
+            stickyResize: { w: object.w, h: object.h, observedRevision: selection.observedRevision } } })));
+        return;
+      }
       const object = objectsById.current.get(action.object.id);
       const permissions = current.current.notePermissions;
       if (!object || !canResizeSelection(object, permissions) || action.end === action.grip) return;

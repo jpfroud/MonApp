@@ -279,3 +279,9 @@ Le typage, le build et les sept tests Node de chronologie passent. Les 36 cas na
 - [x] Mettre la couleur, le gras et l’italique près de la sélection. Vérifier l’annulation au clavier, les droits et la reprise du focus, le zoom et la position par rapport aux commandes du canevas.
 - [x] Rendre le résultat de recherche accessible depuis le Plan compact. Vérifier le retour au canevas, la conservation de la recherche et les limites en atelier.
 - [x] Rendre le mode Lecture seule ou Commentaire visible dans le bandeau. Donner accès à la copie de l’adresse et au renommage selon le rôle dans la bibliothèque.
+
+## Redimensionnement de plusieurs post-it
+
+- [ ] Afficher les prises et le curseur sur la sélection homogène. Borne commune, ancrages opposés, aperçu et préférence individuelle.
+- [ ] Confirmer position, taille, accès et incarnation du lot en une transaction. Vérifier ancien protocole, rejeu, verrouillage et refus concurrent sans sous-ensemble.
+- [ ] Vérifier annulation et rétablissement, propagation à un second navigateur et rechargement. Conserver les preuves Chromium, Firefox et WebKit.

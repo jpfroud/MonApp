@@ -227,7 +227,8 @@ export type BoardOperation =
   | { id: string; kind: 'create'; object: BoardObject; prototypeBranchVersion?: 2 }
   | { id: string; kind: 'update'; objectId: string; patch: BoardObjectPatch;
       expectedText?: string | null; expectedDocumentRevision?: number; expectedImageAlt?: string | null; expectedTags?: string[]; expectedCardDates?: CardDates; expectedCardDetails?: CardDetails;
-      expectedFrameLayout?: { x: number; y: number; parentId: string | null }; expectedDiagramMove?: DiagramMoveGuard;
+      expectedFrameLayout?: { x: number; y: number; parentId: string | null;
+        stickyResize?: { w: number; h: number; observedRevision: number } }; expectedDiagramMove?: DiagramMoveGuard;
       expectedPrototypeTargetId?: string | null; expectedPrototypeBranch?: PrototypeBranch | null; expectedPrototypeRevision?: number;
       prototypeBranchVersion?: 2; expectedTableFields?: TableFieldState }
   | { id: string; kind: 'delete'; objectId: string; expectedCreatedRevision?: number };
@@ -282,6 +283,7 @@ export interface Snapshot {
   facilitatorLockShapes?: boolean;
   connectedShapeActions?: boolean;
   connectorStepActions?: boolean;
+  stickyResizeBatches?: boolean;
   diagramMoves?: boolean;
   documentMerges?: boolean;
   prototypeBranchAnd?: boolean;
@@ -416,6 +418,7 @@ export interface CanvasProps {
   onToolChange: (tool: Tool) => void;
   onOperation: (operation: BoardOperation, localIntent?: 'sticky-resize') => boolean | void;
   getStickySizeForDoubleClick?: () => Pick<BoardObject, 'w' | 'h'> | undefined;
+  stickyResizeRevision?: number;
   onInteractionError?: (message: string) => void;
   onOperations?: (operations: BoardOperation[]) => void;
   onMoveFinished?: () => void;

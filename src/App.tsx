@@ -1475,6 +1475,7 @@ interface SyncState {
   facilitatorLockShapes: boolean;
   connectedShapeActions: boolean;
   connectorStepActions: boolean;
+  stickyResizeBatches: boolean;
   diagramMoves: boolean;
   diagramMovesSent: Set<string>;
   documentMerges: boolean;
@@ -1800,6 +1801,12 @@ function isDiagramMove(operation: BoardOperation | undefined) {
   return operation?.kind === 'update' && operation.expectedDiagramMove !== undefined;
 }
 
+function isStickyResize(operation: BoardOperation | undefined) {
+  return operation?.kind === 'update' && operation.expectedFrameLayout?.stickyResize !== undefined;
+}
+
+const staleStickyResizeCodes = new Set(['frame_layout_changed', 'object_replaced', 'object_not_found', 'synced_copy_read_only']);
+
 function isDocumentMerge(operation: BoardOperation | undefined) {
   return operation?.kind === 'update' && operation.expectedDocumentRevision !== undefined;
 }
@@ -2058,6 +2065,14 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
     ...(operation.expectedFrameLayout ? { expectedFrameLayout: {
       x: operation.patch.x ?? previous.x, y: operation.patch.y ?? previous.y,
       parentId: operation.patch.frameParentId !== undefined ? operation.patch.frameParentId : previous.frameParentId ?? null,
+      ...(operation.expectedFrameLayout.stickyResize && { stickyResize: {
+        w: operation.patch.w ?? previous.w, h: operation.patch.h ?? previous.h,
+        observedRevision: operation.expectedFrameLayout.stickyResize.observedRevision,
+      } }),
+      ...(operation.expectedFrameLayout.stickyResize && { stickyResize: {
+        w: operation.patch.w ?? previous.w, h: operation.patch.h ?? previous.h,
+        observedRevision: operation.expectedFrameLayout.stickyResize.observedRevision,
+      } }),
     } } : {}),
     ...(operation.expectedPrototypeTargetId !== undefined ? { expectedPrototypeTargetId: operation.patch.prototypeTargetId ?? null } : {}),
     ...(operation.expectedPrototypeBranch !== undefined ? { expectedPrototypeBranch: operation.patch.prototypeBranch ?? null } : {}),
@@ -2600,7 +2615,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     publishedIndices: new Map(initialSnapshot.objects.map((object, index) => [object.id, index])),
     revision: initialSnapshot.revision, pending: new Map(), pendingByObject: new Map(),
     editorUnlockNeedsCommit: initialBoard.role === 'editor', awaitingCommit: new Set(), facilitatorLockShapes: false, connectedShapeActions: false, connectorStepActions: false,
-    diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false, prototypeBranchAnd: false,
+    diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false, prototypeBranchAnd: false, stickyResizeBatches: false,
     richTextTypes: [], richTextLists: false, richTextLinks: false, richTextFormats: emptyRichTextFormats, publishedRichTextFormats: emptyRichTextFormats,
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), historyOrder: 0,
@@ -2962,6 +2977,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
       const batchId = state.batchByOperation.get(op.id);
       const atomic = batchId ? state.pendingBatches.get(batchId) : undefined;
+      if (batchId && atomic && !state.stickyResizeBatches && atomic.operations.some(isStickyResize)) {
+        const message = 'Le redimensionnement en attente reprendra avec une version compatible du tableau.';
+        setNotice(message);
+        break;
+      }
       if (!state.prototypeBranchAnd && (atomic ? atomic.operations.some(usesCompoundPrototype) : usesCompoundPrototype(op))) {
         const reason = 'Cette version du serveur ne prend pas en charge les conditions à deux cases.';
         if (batchId && atomic) rejectBatch(state, batchId, reason, 'prototype_branch_unavailable');
@@ -3394,6 +3414,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         window.clearTimeout(recoveryTimer);
         state.ready = false;
         state.prototypeBranchAnd = false;
+        state.stickyResizeBatches = false;
         for (const [id, operation] of state.pending) {
           if (!isPrototypeBranchOperation(operation)) continue;
           finishPending(state, id, undefined, prototypeWriteInterrupted, 'prototype_branch_interrupted');
@@ -3600,6 +3621,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.facilitatorLockShapes = data.facilitatorLockShapes === true;
             state.connectedShapeActions = data.connectedShapeActions === true;
             state.connectorStepActions = data.connectorStepActions === true;
+            state.stickyResizeBatches = data.stickyResizeBatches === true;
             state.diagramMoves = data.diagramMoves === true;
             state.documentMerges = data.documentMerges === true;
             state.prototypeBranchAnd = data.prototypeBranchAnd === true;
@@ -4047,6 +4069,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const enqueueOperations = useCallback((operations: BoardOperation[], track = true, atomic?: PendingCompletion & { styleBackground?: BoardBackground; connectedShape?: ConnectedShapeGuard; waitForCommit?: boolean }, single?: PendingCompletion) => {
     if (!canEdit || replication.current.renewingSession || !sync.writeAllowed || !operations.length
       || !checkOrganizationProof.current()) return false;
+    if (operations.some(isStickyResize) && (!atomic || !sync.stickyResizeBatches)) {
+      setNotice('Le redimensionnement de plusieurs post-it exige une version compatible du tableau.');
+      return false;
+    }
     if (operations.some(op => op.kind === 'update' && op.patch.text !== undefined
       && (sync.richTextFormats.has(op.objectId) || sync.richTextWrite?.attempt.op.objectId === op.objectId)
       && op.patch.text !== sync.objects.get(op.objectId)?.text)) {
@@ -5006,9 +5032,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const operations = entry.undo.map(body => replayOperation(body, members));
     const guarded = operations.length === 1 && (entry.afterRevision !== undefined
       || confirmsSingleOperation(operations[0], getProjectedObject(sync, operationObjectId(operations[0]))));
-    const retireOnConflict = guarded || operations.some(op => op.kind === 'update' && op.expectedText !== undefined);
+    const stickyResize = operations.some(isStickyResize);
+    const retireOnConflict = guarded || stickyResize || operations.some(op => op.kind === 'update' && op.expectedText !== undefined);
     const reject = retireOnConflict || entry.connectedShape ? (_message?: string, code?: string) => {
       if (code === 'prototype_branch_interrupted' || code === 'prototype_branch_private_workshop') return;
+      if (stickyResize && (!code || !staleStickyResizeCodes.has(code))) return;
       if (!entry.connectedShape || code === 'object_replaced') {
         setUndoHistory(history => history.filter(candidate => candidate !== entry));
       }
@@ -5070,9 +5098,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       setRedoHistory(history => history.filter(candidate => candidate !== entry));
       setUndoHistory(history => [...history, redone].sort((a, b) => a.order - b.order).slice(-50));
     };
-    const retireOnConflict = guarded || Boolean(connectedShape) || operations.some(op => op.kind === 'update' && op.expectedText !== undefined);
+    const stickyResize = operations.some(isStickyResize);
+    const retireOnConflict = guarded || Boolean(connectedShape) || stickyResize || operations.some(op => op.kind === 'update' && op.expectedText !== undefined);
     const reject = retireOnConflict ? (_message?: string, code?: string) => {
       if (code === 'prototype_branch_interrupted' || code === 'prototype_branch_private_workshop') return;
+      if (stickyResize && (!code || !staleStickyResizeCodes.has(code))) return;
       setRedoHistory(history => history.filter(candidate => candidate !== entry));
     } : undefined;
     const completion = { accept, reject, connectedShape };
@@ -7367,6 +7397,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           richTextEditRequest={richTextScope ? richTextEditRequest : undefined}
           onRichTextDraftChange={onRichTextDraftChange}
           positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={syncedCopies} linkedCopyIds={linkedCopyIds} selectedIds={presenting ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} color={color} brushPresets={brushPresets} assistedDrawing={assistedDrawing} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={addMindMapBranch} onSelection={onSelection} onToolChange={setTool} onOperation={enqueueCanvasOperation} onOperations={enqueueAtomic} onEraseStrokes={eraseStrokes} onDeleteSelection={removeSelected} onImageRequest={chooseLocalImage}
+          stickyResizeRevision={sync.stickyResizeBatches ? scene.observedRevision : undefined}
           prototypeLink={prototypeLink ?? undefined} onPrototypeLinkFinish={finishPrototypeLink} onMoveFinished={finishCanvasMove}
           getStickySizeForDoubleClick={getStickySizeForDoubleClick}
           notePlacement={notePlacement} onNotePlacementDone={finishNotePlacement}
