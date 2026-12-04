@@ -125,6 +125,291 @@ const pin = (linkId, scope) => ({ 'X-MonApp-Visit': linkId, ...(scope && { 'X-Mo
 const note = (id, fields = {}) => ({ id, type: 'sticky', text: 'Note', x: 0, y: 0, w: 188, h: 160, ...fields });
 const notice = type => message => message.type === type;
 
+const connectorCapability = { 'X-MonApp-Visitor-Connectors': '1' };
+const connectorSnapshotCapabilities = { ...connectorCapability, 'X-MonApp-Visitor-Basic-Shapes': '1' };
+
+async function guestConnectorFixture(t) {
+  const f = await fixture(t);
+  const owner = await f.account('Membre de recette des connecteurs');
+  const ownerAccess = { cookie: owner.cookie, extraHeaders: { 'X-MonApp-Account': owner.id } };
+  const from = note('ancre-post-it', { x: -180, y: 25 });
+  const to = { id: 'ancre-rectangle', type: 'rect', x: 120, y: 80, w: 140, h: 90 };
+  const spare = { id: 'ancre-ellipse', type: 'ellipse', x: 240, y: 210, w: 100, h: 80 };
+  const grouped = note('ancre-groupee', { groupId: 'groupe-recette' });
+  const locked = note('ancre-verrouillee', { locked: true });
+  const frame = { id: 'cadre-ancre', type: 'frame', x: -240, y: -230, w: 410, h: 210 };
+  const nested = note('ancre-imbriquee', { frameParentId: frame.id, y: -100 });
+  const control = { ...to, id: 'ancre-interactive', x: 350, prototypeControl: 'checkbox' };
+  async function importBoard(name, objects) {
+    const response = await f.call('/api/boards/import', { ...ownerAccess, method: 'POST', body: { name, objects } });
+    assert.equal(response.status, 201, response.data?.code);
+    return response.data.board;
+  }
+  const board = await importBoard('Extrémités de recette visiteur', [from, to, spare, grouped, locked, frame, nested, control]);
+  const path = '/api/boards/' + board.id;
+  const memberCall = (suffix = '', options) => f.call(path + suffix, { ...ownerAccess, ...options });
+  async function member() {
+    const live = connectBoard(f.app.url, board.id, owner.cookie, [['account', owner.id]], headers);
+    f.sockets.add(live.socket);
+    await live.open;
+    const { draftScope } = await live.next(notice('snapshot'));
+    return { live, async write(operation) {
+      const op = { id: randomUUID(), ...operation };
+      live.send({ type: 'op', draftScope, op });
+      const reply = await live.next(message => message.op?.id === op.id || message.opId === op.id);
+      assert.equal(reply.type, 'op', reply.code);
+      return reply.revision;
+    } };
+  }
+  async function issue(role) {
+    const issued = await memberCall('/visitor-link', { method: 'POST', body: { role, durationHours: 1 } });
+    assert.equal(issued.status, 201, issued.data?.code);
+    const { link, token } = issued.data;
+    const redeemed = await f.call('/api/visitors/redeem', { method: 'POST', body: { token } });
+    assert.equal(redeemed.status, 200);
+    return { link, cookie: redeemed.cookie };
+  }
+  async function connect(actor) {
+    const live = f.visitor(actor.cookie);
+    await live.opened;
+    const send = message => live.socket.send(JSON.stringify(message));
+    send({ type: 'join', linkId: actor.link.id });
+    return { ...live, send, ready: await live.next(notice('ready')) };
+  }
+  const get = (actor, extra = connectorSnapshotCapabilities, version) =>
+    f.call(snapshots + (version ? '?version=' + encodeURIComponent(version) : ''), {
+      cookie: actor.cookie, extraHeaders: { ...pin(actor.link.id), ...extra },
+    });
+  const post = (actor, scope, body, extra = connectorSnapshotCapabilities) => f.call('/api/visitors/notes', {
+    method: 'POST', cookie: actor.cookie, body, extraHeaders: { ...pin(actor.link.id, scope), ...extra },
+  });
+  const anchor = (snapshot, object) => {
+    const permission = [...snapshot.contribution.notes, ...snapshot.contribution.basicShapes.objects].find(item => item.id === object.id);
+    assert.equal(permission?.connectorAnchor, true, 'Expected visible connector anchor ' + object.id);
+    assert.ok(Number.isSafeInteger(permission.createdRevision));
+    return { objectId: object.id, createdRevision: permission.createdRevision };
+  };
+  const command = (from, to) => ({ id: randomUUID(), kind: 'connect', connectorId: randomUUID(), from, to });
+  return { restart: f.restart, dbPath: f.dbPath, from, to, spare, grouped, locked, nested, control, board,
+    importBoard, memberCall, member, issue, connect, get, post, anchor, command };
+}
+
+test('guest connectors publish one native object and preserve v9 history through projections and restart', { timeout: 20_000 }, async t => {
+  const f = await guestConnectorFixture(t);
+  const member = await f.member();
+  const guest = await f.issue('contribute');
+  const active = await f.connect(guest);
+  const legacy = await f.connect(guest);
+  const send = body => f.post(guest, active.ready.scope, body);
+  const initial = await f.get(guest);
+  assert.equal(initial.status, 200);
+  assert.deepEqual(initial.data.contribution.connectors?.history, { undo: false, redo: false });
+  const from = f.anchor(initial.data, f.from);
+  const to = f.anchor(initial.data, f.to);
+  assert.ok(from.createdRevision < 0 && to.createdRevision < 0);
+  const old = await f.get(guest, { 'X-MonApp-Visitor-Basic-Shapes': '1' }, initial.data.version);
+  assert.equal(old.status, 200);
+  assert.notEqual(old.data.version, initial.data.version);
+  assert.equal(old.data.contribution.connectors, undefined);
+  assert.equal(old.data.contribution.notes.find(item => item.id === from.objectId).connectorAnchor, undefined);
+  assert.equal((await f.get(guest, { 'X-MonApp-Visitor-Connectors': ['1', '1'] })).data.contribution.connectors, undefined);
+
+  const create = f.command(from, to);
+  const created = await send(create);
+  assert.equal(created.status, 200, created.data?.code);
+  const createdAt = initial.data.revision + 1;
+  assert.deepEqual(created.data, { operationId: create.id, objectId: create.connectorId, createdRevision: createdAt, revision: createdAt, duplicate: false });
+  const confirmation = await member.live.next(message => message.type === 'op' && message.op.id === create.id);
+  assert.equal(confirmation.revision, createdAt);
+  assert.equal(confirmation.op.kind, 'create');
+  const connector = confirmation.op.object;
+  assert.equal(connector.id, create.connectorId);
+  assert.equal(connector.type, 'connector');
+  assert.equal(connector.fromId, from.objectId);
+  assert.equal(connector.toId, to.objectId);
+  assert.equal(connector.lineAnchors, 'outline');
+  assert.equal(connector.points.length, 2);
+  for (const point of connector.points) assert.ok(Number.isFinite(point.x) && Number.isFinite(point.y));
+  for (const key of ['from', 'to', 'createdRevision', 'fromGeneration', 'toGeneration', 'visitorConnectorAnchors']) {
+    assert.equal(Object.hasOwn(connector, key) || Object.hasOwn(confirmation.op, key), false);
+  }
+  const duplicate = await send(create);
+  assert.equal(duplicate.status, 200);
+  assert.deepEqual(duplicate.data, { ...created.data, duplicate: true });
+  assert.equal((await send({ ...create, to: f.anchor(initial.data, f.spare) })).status, 409);
+
+  await legacy.next(message => message.type === 'board-changed' && message.revision === createdAt);
+  const oldCurrent = await f.get(guest, {});
+  assert.deepEqual(oldCurrent.data.objects.find(object => object.id === connector.id), connector);
+  assert.equal(oldCurrent.data.contribution.history.undo, null);
+  const archive = await f.memberCall('/native-archive');
+  assert.equal(archive.status, 200);
+  assert.deepEqual(archive.data.objects.find(object => object.id === connector.id), connector);
+
+  assert.match(active.ready.projectionChannel, /^[a-f0-9]{64}$/u);
+  const projectionHeaders = { ...connectorSnapshotCapabilities, 'X-MonApp-Visit-Projection-Channel': active.ready.projectionChannel };
+  const projected = await f.get(guest, projectionHeaders);
+  assert.equal(projected.status, 200);
+  assert.equal(projected.data.revision, createdAt);
+  assert.match(projected.data.projectionBasis, /^[a-f0-9]{64}$/u);
+  assert.deepEqual(projected.data.contribution.connectors.history, { undo: true, redo: false });
+  assert.equal(projected.data.contribution.history.undo, create.id);
+  active.send({ type: 'projection-base', basis: projected.data.projectionBasis });
+  const movedX = f.to.x + 25;
+  const movedAt = await member.write({ kind: 'update', objectId: f.to.id, patch: { x: movedX, y: f.to.y } });
+  const delta = await active.next(message => message.type === 'projection-delta' && message.revision === movedAt);
+  assert.equal(delta.fromRevision, createdAt);
+  assert.deepEqual(delta.objects.map(({ id, x }) => ({ id, x })), [{ id: f.to.id, x: movedX }]);
+  assert.deepEqual(delta.connectorsHistory, { undo: true, redo: false });
+  assert.equal(delta.history.undo, create.id);
+  active.send({ type: 'projection-applied', ack: delta.ack });
+
+  const action = kind => ({ id: randomUUID(), kind, targetOperationId: create.id, objectType: 'connector' });
+  const undo = action('undo');
+  assert.equal((await f.post(guest, active.ready.scope, undo, {})).status, 400);
+  const deleted = await send(undo);
+  assert.equal(deleted.status, 200, deleted.data?.code);
+  assert.equal(deleted.data.revision, movedAt + 1);
+  assert.equal(deleted.data.createdRevision, createdAt);
+  await active.next(notice('projection-refresh'));
+  const undone = await f.get(guest, projectionHeaders);
+  assert.equal(undone.data.revision, deleted.data.revision);
+  assert.equal(undone.data.objects.some(item => item.id === connector.id), false);
+  assert.deepEqual(undone.data.contribution.connectors.history, { undo: false, redo: true });
+  assert.equal(undone.data.contribution.history.redo, create.id);
+
+  const file = new DatabaseSync(f.dbPath, { readOnly: true });
+  try {
+    const v9 = file.prepare('SELECT generation FROM board_visitor_note_history_v9 WHERE board_id = ? AND object_id = ?').get(f.board.id, connector.id);
+    assert.equal(v9?.generation, createdAt);
+    assert.equal(file.prepare('SELECT 1 FROM board_visitor_note_history_v8 WHERE board_id = ? AND object_id = ?').get(f.board.id, connector.id), undefined);
+  } finally { file.close(); }
+  await f.restart();
+  const afterRestart = await f.connect(guest);
+  assert.equal(afterRestart.ready.scope, active.ready.scope);
+  const redo = action('redo');
+  const restored = await send(redo);
+  assert.equal(restored.status, 200, restored.data?.code);
+  assert.equal(restored.data.createdRevision, deleted.data.revision + 1);
+  assert.equal(restored.data.revision, restored.data.createdRevision);
+  const replay = await send(redo);
+  assert.equal(replay.status, 200);
+  assert.deepEqual(replay.data, { ...restored.data, duplicate: true });
+  const final = await f.get(guest);
+  assert.equal(final.data.revision, restored.data.revision);
+  const restoredObject = final.data.objects.find(item => item.id === connector.id);
+  assert.equal(restoredObject.fromId, from.objectId);
+  assert.equal(restoredObject.toId, to.objectId);
+  assert.deepEqual(final.data.contribution.connectors.history, { undo: true, redo: false });
+});
+
+test('guest connectors recheck role, published anchors and incarnations before writing or revealing receipts', { timeout: 20_000 }, async t => {
+  const f = await guestConnectorFixture(t);
+  const member = await f.member();
+  const guest = await f.issue('contribute');
+  const { ready } = await f.connect(guest);
+  const send = (body, extra, scope = ready.scope) => f.post(guest, scope, body, extra);
+  const read = async () => {
+    const response = await f.memberCall();
+    assert.equal(response.status, 200);
+    return { revision: response.data.revision, objects: response.data.objects };
+  };
+  const initial = (await f.get(guest)).data;
+  const from = { objectId: f.from.id, createdRevision: initial.contribution.notes.find(item => item.id === f.from.id).createdRevision };
+  const to = { objectId: f.to.id, createdRevision: initial.contribution.basicShapes.objects.find(item => item.id === f.to.id).createdRevision };
+  const first = f.command(from, to);
+  const created = await send(first);
+  assert.equal(created.status, 200, created.data?.code);
+  assert.deepEqual([f.anchor(initial, f.from), f.anchor(initial, f.to)], [from, to]);
+
+  const connection = (kind, target = first.id) => ({ id: randomUUID(), kind, targetOperationId: target, objectType: 'connector' });
+  const assertRejected = (response, statuses = [403, 404, 409]) => {
+    assert.ok(statuses.includes(response.status), `Expected refusal, got HTTP ${response.status} (${response.data?.code})`);
+    assert.equal(response.data.operationId, undefined);
+  };
+  const outside = note('ancre-autre-tableau');
+  const otherBoard = await f.importBoard('Tableau étranger de recette', [outside]);
+  const ownerSnapshot = (await f.memberCall()).data;
+  const copy = await f.memberCall('/synced-copies', { method: 'POST', body: { id: randomUUID(), sourceBoardId: otherBoard.id,
+    sourceObjectId: outside.id, draftScope: ownerSnapshot.draftScope, x: -40, y: 145 } });
+  assert.equal(copy.status, 201, copy.data?.code);
+  const generationOf = object => {
+    const db = new DatabaseSync(f.dbPath, { readOnly: true });
+    try { return db.prepare('SELECT created_revision FROM board_objects WHERE board_id = ? AND id = ?').get(f.board.id, object.id).created_revision; }
+    finally { db.close(); }
+  };
+  const scopeBeforeDenials = await read();
+  for (const object of [f.grouped, f.locked, f.nested, f.control]) {
+    const permissions = [...initial.contribution.notes, ...initial.contribution.basicShapes.objects];
+    assert.notEqual(permissions.find(item => item.id === object.id)?.connectorAnchor, true);
+    assertRejected(await send(f.command(from, { objectId: object.id, createdRevision: generationOf(object) })));
+  }
+  assertRejected(await send(f.command(from, { objectId: copy.data.copyId, createdRevision: copy.data.revision })));
+  assertRejected(await send(f.command(from, { objectId: outside.id, createdRevision: -1 })));
+  assertRejected(await send(f.command(from, from)), [400, 409]);
+  assertRejected(await send({ ...f.command(from, to), text: 'Champ absent du contrat' }), [400]);
+  assertRejected(await send(f.command(from, to), {}), [400]);
+  assertRejected(await send(f.command(from, to), { 'X-MonApp-Visitor-Connectors': ['1', '1'] }), [400]);
+  assertRejected(await send(f.command(from, to), undefined, 'f'.repeat(64)), [401]);
+  assert.deepEqual(await read(), scopeBeforeDenials);
+
+  const starting = await f.memberCall('/private-workshop', { method: 'POST',
+    body: { action: 'start', anonymous: true, allowOthersToClose: false } });
+  assert.equal(starting.status, 200, starting.data?.code);
+  assertRejected(await send(f.command(from, to)), [409]);
+  assertRejected(await send(first), [409]);
+  const closing = await f.memberCall('/private-workshop', { method: 'POST', body: { action: 'close', roundId: starting.data.round.id } });
+  assert.equal(closing.status, 200, closing.data?.code);
+  assert.deepEqual(await read(), scopeBeforeDenials);
+
+  await member.write({ kind: 'delete', objectId: to.objectId });
+  const replacement = await member.write({ kind: 'create', object: f.to });
+  assert.notEqual(replacement, to.createdRevision);
+  const newer = { objectId: to.objectId, createdRevision: replacement };
+  const replaced = await read();
+  const native = replaced.objects.find(object => object.id === first.connectorId);
+  assert.equal(native.toId, to.objectId);
+  assertRejected(await send(f.command(from, to)));
+  assertRejected(await send(first));
+  assert.deepEqual(await read(), replaced);
+
+  const undone = await send(connection('undo'));
+  assert.equal(undone.status, 200, undone.data?.code);
+  const afterUndo = await read();
+  assert.equal(afterUndo.revision, replaced.revision + 1);
+  assert.equal(afterUndo.objects.some(object => object.id === first.connectorId), false);
+  assertRejected(await send(connection('redo')));
+  assert.deepEqual(await read(), afterUndo);
+
+  const second = f.command(from, newer);
+  assert.equal((await send(second)).status, 200);
+  assert.equal((await send(connection('undo', second.id))).status, 200);
+  const redo = connection('redo', second.id);
+  const restored = await send(redo);
+  assert.equal(restored.status, 200, restored.data?.code);
+  const edit = await member.write({ kind: 'update', objectId: second.connectorId, patch: { text: 'Libellé membre' } });
+  assert.equal(edit, restored.data.revision + 1);
+  const edited = await read();
+  assertRejected(await send(connection('undo', second.id)), [409]);
+  assert.deepEqual(await read(), edited);
+  await member.write({ kind: 'delete', objectId: from.objectId });
+  await member.write({ kind: 'create', object: f.from });
+  const final = await read();
+  assertRejected(await send(redo));
+  assert.deepEqual(await read(), final);
+
+  const revoked = await f.memberCall('/visitor-link/' + guest.link.id, { method: 'DELETE' });
+  assert.equal(revoked.status, 200);
+  assertRejected(await send(redo), [401]);
+  const reader = await f.issue('read');
+  const publicScene = await f.get(reader);
+  assert.equal(publicScene.status, 200);
+  assert.equal(publicScene.data.contribution, undefined);
+  assert.equal(publicScene.data.objects.find(object => object.id === second.connectorId).text, 'Libellé membre');
+  assertRejected(await f.post(reader, ready.scope, f.command(from, newer)), [403]);
+  assert.deepEqual(await read(), final);
+});
+
 test('visitor and reader share the same link-free rich text projection across revisions', { timeout: 15_000 }, async t => {
   const f = await fixture(t);
   const owner = await f.account('Lou');
