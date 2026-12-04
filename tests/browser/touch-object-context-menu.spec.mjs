@@ -147,6 +147,31 @@ test('a touch reader opens contextual properties without acquiring editing actio
   } finally { await readerContext.close(); }
 });
 
+test('a remote removal closes the touch menu and restores canvas focus', async ({ page, browser, baseURL }) => {
+  const { boardId, shape } = await fixture(page);
+  const { canvas: ownerCanvas } = await openBoard(page, boardId);
+  const readerContext = await browser.newContext({ baseURL, viewport, hasTouch: true, reducedMotion: 'reduce', serviceWorkers: 'block' });
+  try {
+    const reader = await readerContext.newPage();
+    const email = await registerByApi(reader, 'Camille Sélection distante');
+    await grantByApi(page, boardId, email, 'viewer');
+    const { canvas, writes } = await openBoard(reader, boardId);
+    await tapObject(canvas, shape);
+    await openSelectionMenu(reader);
+    await expect(action(reader, 'Propriétés')).toBeFocused();
+
+    const bounds = await ownerCanvas.boundingBox();
+    expect(bounds).toBeTruthy();
+    await ownerCanvas.click({ position: { x: bounds.width / 2 + shape.x + shape.w / 2, y: bounds.height / 2 + shape.y + shape.h / 2 } });
+    await ownerCanvas.press('Delete');
+    await expect.poll(async () => (await snapshot(page, boardId)).objects.some(object => object.id === shape.id)).toBe(false);
+    await expect(menu(reader)).toHaveCount(0);
+    await expect(trigger(reader)).toHaveCount(0);
+    await expect(canvas).toBeFocused();
+    expect(writes).toEqual([]);
+  } finally { await readerContext.close(); }
+});
+
 test('a touch marquee duplicates both selected objects after a compact menu closes on viewport resize', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'Cette recette injecte un glisser tactile natif via le protocole DevTools de Chromium.');
   const { boardId, shape, text } = await fixture(page);
