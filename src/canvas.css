@@ -110,11 +110,9 @@
   font: inherit;
 }
 
-@media (any-pointer: coarse) {
-  .selection-formatting .selection-formatting__menu {
-    width: 44px;
-    height: 44px;
-  }
+.selection-formatting .selection-formatting__menu[data-touch-target] {
+  width: 44px;
+  height: 44px;
 }
 
 .selection-formatting button:hover,

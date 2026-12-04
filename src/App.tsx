@@ -1657,13 +1657,14 @@ function swatchPatch(type: BoardObject['type'], value: string): Extract<BoardOpe
   return { color: value, fill: value };
 }
 
-function SelectionMenuButton({ label, expanded, onActivate }: {
+function SelectionMenuButton({ label, expanded, large, onActivate }: {
   label: string;
   expanded: boolean;
+  large: boolean;
   onActivate: (button: HTMLButtonElement) => void;
 }) {
   const touch = useRef<{ id: number; x: number; y: number; frame?: number; opened?: boolean } | null>(null);
-  return <button type="button" className="selection-formatting__menu" aria-label={label} title={label}
+  return <button type="button" className="selection-formatting__menu" data-touch-target={large || undefined} aria-label={label} title={label}
     aria-haspopup="menu" aria-expanded={expanded}
     onPointerDown={event => {
       touch.current = event.pointerType === 'touch' && event.isPrimary
@@ -1702,7 +1703,7 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
   rememberColor: (color: string) => void;
   focusCanvas: () => void;
   noteActions?: ReactNode;
-  menuAction: ReactNode;
+  menuAction?: ReactNode;
 }) {
   const activeColor = ((object?.type === 'text' ? object.textColor : object?.fill) ?? object?.color ?? color).toLowerCase();
   const bold = object?.fontWeight === 'bold';
@@ -2510,6 +2511,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const CommentPreferences = commentPreferencesModule?.default;
   const [menu, setMenu] = useState(false);
   const [boardContext, setBoardContext] = useState<BoardContext | null>(null);
+  const [canvasTouchInput, setCanvasTouchInput] = useState(false);
   const [placingNote, setPlacingNote] = useState<BoardObject | null>(null);
   const [quickDestination, setQuickDestination] = useState<{ id: string; scope: string } | null>(null);
   const quickDestinationInput = useRef<HTMLInputElement>(null);
@@ -7445,11 +7447,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       disabled={sync.pendingByObject.has(toolbarNote.id)} onClick={() => void toggleNoteLock(toolbarNote)}/>
   </>;
   const selectionMenuLabel = toolbarNote ? 'Plus d’actions pour la note' : 'Plus d’actions pour la sélection';
-  const selectionToolbar = selectionToolbarEnabled && (!boardContext || boardContext.anchor)
+  const selectionToolbar = selectionToolbarEnabled && (formattingTarget || canvasTouchInput) && (!boardContext || boardContext.anchor)
     && <SelectionFormatting object={formattingTarget} color={color} update={updateObject}
       rememberColor={setColor} focusCanvas={focusBoardSurface} noteActions={toolbarNoteActions}
-      menuAction={<SelectionMenuButton label={selectionMenuLabel} expanded={Boolean(boardContext?.anchor && selectionContextValid)}
-        onActivate={openSelectionMenu}/>}/>;
+      menuAction={(toolbarNote || canvasTouchInput) && <SelectionMenuButton label={selectionMenuLabel}
+        expanded={Boolean(boardContext?.anchor && selectionContextValid)} large={canvasTouchInput} onActivate={openSelectionMenu}/>}/>;
 
   if (accessLost) return <main className="loading-page"><Mark large/><p role="alert">{renewingSession ? 'La connexion à ce tableau n’a pas pu reprendre.' : 'Vous n’avez plus accès à ce tableau.'}</p><button type="button" ref={lostAccessReturn} className="button button-primary" onClick={openLibrary}>Mes tableaux</button></main>;
 
@@ -7631,7 +7633,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       </div>
     </header>
     <main className="work-area" aria-label={presenting ? `Présentation de ${board.name}` : `Tableau ${board.name}`}>
-      <div className="canvas-area" ref={canvasArea} data-dark={'ink' in boardBackgrounds[background]} data-projection-veiled={projectionVeiled || undefined}>
+      <div className="canvas-area" ref={canvasArea} data-dark={'ink' in boardBackgrounds[background]} data-projection-veiled={projectionVeiled || undefined}
+        onPointerDownCapture={event => {
+          if (event.target instanceof HTMLCanvasElement) setCanvasTouchInput(event.pointerType === 'touch');
+        }}>
         <Canvas objects={canvasObjects} layoutObjects={canvasObjects === objects ? undefined : objects}
           richTextFormats={scene.richTextFormats ?? emptyRichTextFormats} richTextScope={richTextScope}
           richTextLists={sync.richTextLists}
