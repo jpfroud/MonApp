@@ -2674,6 +2674,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     beginEditing(note);
   }, [props.appendSticky, props.canEdit, props.objects, props.selectedIds]);
 
+  useLayoutEffect(() => {
+    if (!props.appendSticky) stickyContinuation.current?.abort();
+  }, [props.appendSticky]);
   useEffect(() => () => stickyContinuation.current?.abort(), []);
 
   useEffect(() => {
@@ -4001,7 +4004,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       {props.showMinimap && (props.navigationFrame || props.cameraCommand?.action !== 'focus') && <Minimap ref={minimap} objects={props.objects} onNavigate={navigateMinimap}/>}
       {edit && <>
         {isMindMapNode(edit.object) && <span className="sr-only" id="mind-map-editor-keys">Tab ajoute un enfant. Entrée ajoute un nœud frère ou valide le nœud racine. Maj et Entrée insèrent un saut de ligne. Maj et Tab quittent le champ.</span>}
-        {stickySequence && <span className="sr-only" id="sticky-editor-keys">En fin de note, Tab enregistre le post-it et ouvre le suivant. Dans une liste, Tab change le niveau. Maj et Tab permettent de sortir du champ.</span>}
+        {stickySequence && <span className="sr-only" id="sticky-editor-keys">En fin de note non vide, Tab enregistre le post-it et ouvre le suivant. Dans une liste, Tab change le niveau. Maj et Tab permettent de sortir du champ.</span>}
         <textarea
           aria-label={lineObject(edit.object) ? 'Libellé de la ligne' : 'Texte de l’objet'}
           aria-describedby={isMindMapNode(edit.object) ? 'mind-map-editor-keys' : stickySequence ? 'sticky-editor-keys' : undefined}
