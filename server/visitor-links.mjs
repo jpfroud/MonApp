@@ -17,7 +17,9 @@ const linkIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[
 const embeddedImage = /^data:image\/(?:png|jpeg|gif|webp|avif);base64,[a-z0-9+/=]+$/iu;
 const durations = new Set([1, 24, 168]);
 const oneHour = 60 * 60 * 1000;
-const maximumSessionCount = 50;
+const standardSessionLimit = 50;
+const largeWorkshopSessionLimit = 120;
+const sessionLimits = new Set([standardSessionLimit, largeWorkshopSessionLimit]);
 const snapshotByteLimit = 16 * 1024 * 1024;
 const maximumProjectionRevisions = 128;
 const maximumProjectionJournalBytes = 256 * 1024;
@@ -50,6 +52,10 @@ export const visitorSchema = `
   ) STRICT, WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS board_visitor_contribution_links (
     link_id TEXT PRIMARY KEY REFERENCES board_visitor_links(id) ON DELETE CASCADE
+  ) STRICT, WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS board_visitor_link_capacities (
+    link_id TEXT PRIMARY KEY REFERENCES board_visitor_links(id) ON DELETE CASCADE,
+    max_sessions INTEGER NOT NULL CHECK (max_sessions = ${largeWorkshopSessionLimit})
   ) STRICT, WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS board_visitor_sessions (
     token_hash TEXT PRIMARY KEY, link_id TEXT NOT NULL REFERENCES board_visitor_links(id) ON DELETE CASCADE,
@@ -85,13 +91,14 @@ export function visitorLinkOrigin(env, secureCookies) {
 }
 
 export function visitorLinkIssue(input) {
-  const { durationHours, passphrase, role = 'read', noteComments = false } = requireRecord(input);
-  if (Object.keys(input).some(key => !['durationHours', 'passphrase', 'role', 'noteComments'].includes(key)) || !durations.has(durationHours)
+  const { durationHours, passphrase, role = 'read', noteComments = false, maxSessions = standardSessionLimit } = requireRecord(input);
+  if (Object.keys(input).some(key => !['durationHours', 'passphrase', 'role', 'noteComments', 'maxSessions'].includes(key)) || !durations.has(durationHours)
     || (role !== 'read' && role !== 'contribute') || typeof noteComments !== 'boolean' || (noteComments && role !== 'contribute')) {
     throw invalid('Durée ou rôle du lien visiteur invalide.');
   }
+  if (!sessionLimits.has(maxSessions)) throw invalid('Capacité du lien visiteur invalide.');
   return { lifetime: durationHours * oneHour, passphrase: passphrase === undefined ? null : visitorPassword(passphrase, { creating: true }),
-    role, noteComments };
+    role, noteComments, maxSessions };
 }
 
 export function visitorLinkRedemption(input) {
@@ -125,6 +132,10 @@ export function visitorScopePin(request) {
 function visitorCapability(request, name) {
   const values = request.headersDistinct[name];
   return values?.length === 1 && values[0] === '1';
+}
+
+export function visitorLinkCapacityCapability(request) {
+  return visitorCapability(request, 'x-monapp-visitor-link-capacity');
 }
 
 export function visitorFreeTextCapability(request) {
@@ -209,7 +220,8 @@ export function createVisitorRateLimits({ now = Date.now } = {}) {
 
 function linkSummary(row) {
   return { id: row.id, createdAt: isoDate(row.created_at), expiresAt: isoDate(row.expires_at),
-    ...(row.protected && { protected: true }), ...contributionRole(row), ...(row.noteComments && { noteComments: true }) };
+    ...(row.protected && { protected: true }), ...contributionRole(row), ...(row.noteComments && { noteComments: true }),
+    ...(row.max_sessions === largeWorkshopSessionLimit && { maxSessions: largeWorkshopSessionLimit }) };
 }
 
 const contributionRole = row => row.contribution ? { role: 'contribute' } : {};
@@ -274,13 +286,15 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     LEFT JOIN organization_boards o ON o.board_id = b.id
     LEFT JOIN board_visitor_link_organizations g ON g.link_id = l.id`;
   const contributionJoin = 'LEFT JOIN board_visitor_contribution_links c ON c.link_id = l.id';
+  const capacityJoin = 'LEFT JOIN board_visitor_link_capacities cap ON cap.link_id = l.id';
   const boardEligible = db.prepare('SELECT owner_id FROM boards WHERE id = ? AND archived = 0');
-  const boardLink = db.prepare(`SELECT l.id, l.created_at, l.expires_at, s.link_id IS NOT NULL AS protected, c.link_id IS NOT NULL AS contribution
-    FROM board_visitor_links l LEFT JOIN board_visitor_link_secrets s ON s.link_id = l.id ${contributionJoin}
+  const boardLink = db.prepare(`SELECT l.id, l.created_at, l.expires_at, s.link_id IS NOT NULL AS protected,
+    c.link_id IS NOT NULL AS contribution, cap.max_sessions
+    FROM board_visitor_links l LEFT JOIN board_visitor_link_secrets s ON s.link_id = l.id ${contributionJoin} ${capacityJoin}
     WHERE l.board_id = ? AND l.expires_at > ?`);
   const byToken = db.prepare(`SELECT l.id, l.expires_at, l.token_hash, l.board_id, l.owner_id, s.salt, s.digest,
-    o.organization_id, g.organization_id AS guard_organization_id, c.link_id IS NOT NULL AS contribution ${activeBoard}
-    LEFT JOIN board_visitor_link_secrets s ON s.link_id = l.id ${contributionJoin}
+    o.organization_id, g.organization_id AS guard_organization_id, c.link_id IS NOT NULL AS contribution, cap.max_sessions ${activeBoard}
+    LEFT JOIN board_visitor_link_secrets s ON s.link_id = l.id ${contributionJoin} ${capacityJoin}
     WHERE l.token_hash IN (?, ?, ?, ?, ?, ?, ?, ?) AND l.expires_at > ?`);
   const guestSession = db.prepare(`SELECT l.id AS link_id, MIN(s.expires_at, l.expires_at) AS expires_at, b.id, b.name, b.revision, b.owner_id,
     o.organization_id, g.organization_id AS guard_organization_id, c.link_id IS NOT NULL AS contribution,
@@ -291,6 +305,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
   const insertLink = db.prepare('INSERT INTO board_visitor_links (id, board_id, owner_id, token_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)');
   const insertSecret = db.prepare('INSERT INTO board_visitor_link_secrets (link_id, salt, digest) VALUES (?, ?, ?)');
   const insertContribution = db.prepare('INSERT INTO board_visitor_contribution_links (link_id) VALUES (?)');
+  const insertCapacity = db.prepare('INSERT INTO board_visitor_link_capacities (link_id, max_sessions) VALUES (?, ?)');
   const insertSession = db.prepare('INSERT INTO board_visitor_sessions (token_hash, link_id, expires_at) VALUES (?, ?, ?)');
   const deleteLink = db.prepare('DELETE FROM board_visitor_links WHERE board_id = ? AND id = ?');
   const deleteBoard = db.prepare('DELETE FROM board_visitor_links WHERE board_id = ?');
@@ -505,8 +520,10 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     prepareIssue(boardId, actorId, role = 'read', principal) {
       return transaction(() => requireVacantLink(boardId, actorId, now(), role, principal)?.stamp ?? null, 'DEFERRED');
     },
-    create(boardId, actorId, lifetime, secret = null, role = 'read', { principal, expectedBasis, noteComments = false } = {}) {
+    create(boardId, actorId, lifetime, secret = null, role = 'read',
+      { principal, expectedBasis, noteComments = false, maxSessions = standardSessionLimit } = {}) {
       if (typeof noteComments !== 'boolean' || (noteComments && role !== 'contribute')) throw invalid('Option de commentaire invalide.');
+      if (!sessionLimits.has(maxSessions)) throw invalid('Capacité du lien visiteur invalide.');
       return transaction(() => {
         const time = now();
         const guard = requireVacantLink(boardId, actorId, time, role, principal);
@@ -514,10 +531,12 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         deleteExpiredBoardLink.run(boardId, time);
         const token = freshToken();
         const contribution = role === 'contribute';
-        const link = { id: randomUUID(), created_at: time, expires_at: time + lifetime, protected: Boolean(secret), contribution, noteComments };
+        const link = { id: randomUUID(), created_at: time, expires_at: time + lifetime,
+          protected: Boolean(secret), contribution, noteComments, max_sessions: maxSessions };
         insertLink.run(link.id, boardId, actorId, hash(linkDomain(contribution, secret, Boolean(guard)), token), time, link.expires_at);
         if (secret) insertSecret.run(link.id, secret.salt, secret.digest);
         if (contribution) insertContribution.run(link.id);
+        if (maxSessions === largeWorkshopSessionLimit) insertCapacity.run(link.id, maxSessions);
         if (noteComments) visitorComments.permit(link.id);
         if (guard) organizationPolicy.bind(link.id, guard);
         return { link: linkSummary(link), token };
@@ -552,7 +571,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         if (link.salt && (verified?.linkId !== link.id || verified.salt !== link.salt || verified.digest !== link.digest)) {
           throw visitorPassphraseRequired();
         }
-        if (sessionCount.get(link.id).total >= maximumSessionCount) {
+        if (sessionCount.get(link.id).total >= (link.max_sessions ?? standardSessionLimit)) {
           throw new RequestError(429, 'visitor_session_limit', 'Ce lien a atteint le nombre maximal de sessions actives.');
         }
         const session = freshToken();

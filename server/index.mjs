@@ -69,8 +69,8 @@ import { emailAddress, identifier, invalid, requiredText, RequestError, requireR
 import { versionEmbedBearer, versionEmbedId, versionEmbedOrigin } from './version-embeds.mjs';
 import { liveBoardEmbedOrigin } from './live-board-embeds.mjs';
 import { createVisitorRateLimits, visitorBasicShapesCapability, visitorBoardVersion, visitorConnectorsCapability, visitorConnectorStylesCapability,
-  visitorCookie, visitorFreeTextCapability, visitorLinkIssue, visitorLinkOrigin, visitorLinkPin, visitorLinkRedemption, visitorPassphraseRequired,
-  visitorScopePin, visitorSessionHash, visitorShapeColorsCapability } from './visitor-links.mjs';
+  visitorCookie, visitorFreeTextCapability, visitorLinkCapacityCapability, visitorLinkIssue, visitorLinkOrigin, visitorLinkPin,
+  visitorLinkRedemption, visitorPassphraseRequired, visitorScopePin, visitorSessionHash, visitorShapeColorsCapability } from './visitor-links.mjs';
 import { createVisitorLive, visitorProjectionChannel } from './visitor-live.mjs';
 import { createVisitorCommentLive } from './visitor-comment-live.mjs';
 import { visitorCommentQuery } from './visitor-comment-input.mjs';
@@ -1526,11 +1526,12 @@ export function createMonAppServer({
           if (commentCapabilities) requireVisitorCommentAccount(request, user.id);
           const link = store.visitorLinks.current(boardId, user.id, principal);
           const commentAvailable = commentCapabilities && visitorContributionEnabled && store.visitorLinks.eligible(boardId, user.id, 'contribute');
-          return json(response, 200, { link, ...(commentAvailable && { noteCommentsAvailable: true }) });
+          return json(response, 200, { link, ...(commentAvailable && { noteCommentsAvailable: true }),
+            ...(visitorLinkCapacityCapability(request) && { largeWorkshopAvailable: true }) });
         }
         if (method === 'POST' && !itemId) {
           requireCanonicalOrigin(request, visitorOrigin);
-          const { lifetime, passphrase, role, noteComments } = visitorLinkIssue(await readJson(request, false, 1_024));
+          const { lifetime, passphrase, role, noteComments, maxSessions } = visitorLinkIssue(await readJson(request, false, 1_024));
           if (noteComments) requireVisitorCommentAccount(request, user.id);
           requirePrincipalSession(request, principal);
           limitVisitors('issue', user.id);
@@ -1542,7 +1543,8 @@ export function createMonAppServer({
             if (response.destroyed) return;
             requirePrincipalSession(request, principal);
           }
-          return json(response, 201, store.visitorLinks.create(boardId, user.id, lifetime, secret, role, { principal, expectedBasis, noteComments }));
+          return json(response, 201, store.visitorLinks.create(boardId, user.id, lifetime, secret, role,
+            { principal, expectedBasis, noteComments, maxSessions }));
         }
         if (method === 'DELETE' && itemId) {
           requireCanonicalOrigin(request, visitorOrigin);
