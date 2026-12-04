@@ -28,7 +28,10 @@
         - [x] T008c.3c.1 Raccorder négociation, projection, opérations bornées et journal versionné dans `server/visitor-links.mjs`, `server/visitor-note-operations.mjs`, `server/visitor-note-history.mjs` et `server/store.mjs`. Vérifier conflits, incarnation, rôle et anciens clients dans `tests/product/visitor-live.test.mjs`.
         - [x] T008c.3c.2 Raccorder outils de formes, placement, déplacement et poignées dans `src/VisitorBoard.tsx`, `src/Canvas.tsx` et `src/use-visitor-notes.ts`. Vérifier le rattrapage et l’abandon d’un geste périmé.
         - [x] T008c.3c.3 Exécuter le parcours HTTPS des trois moteurs et le retour de version avec état sauvegardé, dont une forme annulée. Conserver le reçu d’image.
-      - [ ] T008c.3d Ajouter le réglage de remplissage et de contour des formes simples depuis la sélection. Vérifier le rétablissement des propriétés absentes et la compatibilité des clients membres.
+      - [ ] T008c.3d Ajouter le réglage de remplissage et de contour des formes simples depuis la sélection. A12.
+        - [ ] T008c.3d.1 Raccorder le champ attesté au serveur, la concurrence par propriété, le journal versionné, les reçus et l’instantané membre en cas de retrait de propriété.
+        - [ ] T008c.3d.2 Réutiliser la palette dans le canevas avec deux commandes et l’aperçu local. Vérifier le clavier, la reprise et la perte de capacité.
+        - [ ] T008c.3d.3 Vérifier les trois navigateurs, le retour de version, la sauvegarde et le paquet Linux exact.
 
 ## I3 et I4 · Organisation et qualification
 

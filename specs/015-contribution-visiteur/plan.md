@@ -61,6 +61,12 @@ Réutiliser le placement et les poignées de coin du canevas. Une seule décisio
 
 La capacité propre aux formes réutilise la preuve de lecture issue de la connexion courante. Une commande compare le type canonique, la génération et les coordonnées observées. Le journal de version 7 atteste le type concret, y compris pour le rétablissement après suppression. Il préserve les piles compatibles tant qu’elles ne contiennent pas de formes. Vérifier une ancienne tête texte, une tête forme sans objet présent, les concurrents géométriques et la reprise de l’historique après retour sur la même base.
 
+## Remplissage et contour des formes simples
+
+Réutiliser les pastilles de couleur de la sélection. Capturer l’incarnation, la portée, la connexion et la propriété canonique avant une commande. Une valeur translucide peut être remplacée par une couleur opaque de même teinte. Attester le champ dans le reçu privé et vérifier séparément ses changements dans les journaux. Le redimensionnement et l’autre couleur restent indépendants. [Personnalisation du fond et du contour dans Mural](https://support.mural.co/s/article/Customize-an-area)
+
+Le journal v8 préserve l’absence historique d’une couleur et la retire lors de l’annulation. Le flux membre transmet le delta d’une couleur explicite. Pour un retrait, réutiliser l’instantané autorisé par compte et preuve SSO de chaque destinataire. Vérifier le retour sur v7 avec une action couleur en tête, une nouvelle action compatible écrite par v7 et la restauration de la pile couleur dans la sauvegarde.
+
 ## Partage des tableaux d’organisation
 
 Le propriétaire de l’organisation choisit une politique versionnée depuis les réglages d’organisation et désigne les classifications publiées auxquelles il autorise le partage. Le mode **Fermé** s’applique sans configuration. Le mode **Lecture seule** limite le choix du propriétaire du tableau. **Lecture et contribution** permet aussi un lien d’édition lorsque l’instance autorise ce rôle. Le parcours de référence propose ces deux niveaux d’accès aux visiteurs, avec un réglage d’organisation. [Réglages Mural](https://support.mural.co/s/article/general-settings-in-the-company-dashboard)

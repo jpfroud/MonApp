@@ -10,3 +10,4 @@
 - [x] C08 · Les exigences précisent l’étendue des commandes, les permissions des anciens onglets et le comportement après perte de capacité. A03–A05 et A10.
 - [x] C09 · Le retour de version couvre une création annulée, le rétablissement et la conservation des zones déjà confirmées. A01 et A10.
 - [x] C10 · Les gestes des deux formes, les bornes, la portée, les anciens clients et le retour sur une création annulée ont chacun une règle et une recette. A01 et A11.
+- [x] C11 · Les couleurs ont chacune une préimage, une règle de concurrence et un parcours de compatibilité après reconnexion ou retour de version. A01 et A12.

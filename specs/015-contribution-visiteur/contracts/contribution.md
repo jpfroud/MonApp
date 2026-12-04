@@ -58,6 +58,12 @@ La création accepte un rectangle ou une ellipse avec son identifiant, `x`, `y`,
 
 Les contrôles de la portée, du type et de la génération précèdent la mutation et restent applicables aux reçus et à l’historique. Une forme de type `rect` ou `ellipse` est éligible si sa forme effective est un rectangle, un rectangle arrondi ou une ellipse et si elle reste autonome. Une forme qui quitte cette catégorie est écartée, même si son identifiant est inchangé. Le journal v7 distingue l’ellipse du rectangle jusque dans le rétablissement d’une forme supprimée. Le binaire précédent relit la scène et peut reprendre les actions compatibles disponibles dans son propre journal.
 
+## Remplissage et contour
+
+`X-MonApp-Visitor-Shape-Colors: 1` annonce la capacité sur la lecture du tableau et les écritures. Elle exige la négociation des formes simples. `contribution.shapeColors.history` indique si une tête compatible concerne `"fill"` ou `"stroke"`, sous la forme `{undo, redo}` avec `null` pour une autre action. La tête reste référencée dans l’historique général et par le type de forme. Un client sans la capacité masque la tête couleur et ne la saute pas. La capacité influe sur la version conditionnelle.
+
+La mise à jour reprend le type `objectType` et ajoute `shapeColor: "fill"` ou `"stroke"`. `expected` et `patch` contiennent uniquement la propriété désignée. La valeur attendue est la couleur canonique existante ou `null` quand la propriété est absente. La commande accepte une nouvelle couleur à six chiffres hexadécimaux. L’annulation et le rétablissement déclarent le même champ dans `shapeColor`. L’inverse peut supprimer réellement une propriété absente auparavant. Le journal v8 conserve cette absence. Les reçus répétés suivent la même négociation, la même incarnation et les droits courants.
+
 ## Reconnexion et retrait
 
 Le navigateur reprend à partir d’un instantané autorisé en cas de perte de révision. Une commande non confirmée n’est jamais renvoyée depuis une autre session ou après révocation. Le serveur retire les connexions affectées lors des changements de droit et refuse immédiatement leurs nouvelles demandes. L’ouverture du canal après fermeture n’obtient aucun état. Une échéance affichée localement ne sert pas de preuve du droit.
