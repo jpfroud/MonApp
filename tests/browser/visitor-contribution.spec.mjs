@@ -1216,6 +1216,8 @@ test('a guest styles a selection while private links and concurrent position sta
     await select(0, linked.text.length);
     await button(composer, 'Souligner').click();
     await expect(button(composer, 'Souligner')).toHaveAttribute('aria-pressed', 'true');
+    await expect(field).toHaveAttribute('data-rich-preview', 'true');
+    expect(await field.evaluate(input => getComputedStyle(input, '::selection').color)).toMatch(/^(transparent|rgba\(0, 0, 0, 0\))$/u);
     expect((await guestScene()).revision).toBe(revision);
 
     const movedX = linked.x + 23;

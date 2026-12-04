@@ -3676,6 +3676,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           aria-describedby={isMindMapNode(edit.object) ? 'mind-map-editor-keys' : undefined}
           className="monapp-canvas__editor"
           data-testid="canvas-text-editor"
+          data-rich-preview={edit.rich?.preview || undefined}
           maxLength={8192}
           ref={editor}
           style={{ ...editorStyle(edit.object, viewport.current, objectsById.current, dimensions.current, edit.value),

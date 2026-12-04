@@ -184,6 +184,11 @@
   outline-width: 2px;
 }
 
+.monapp-canvas__editor[data-rich-preview]::selection {
+  background-color: #7255e94d;
+  color: transparent;
+}
+
 .monapp-minimap {
   position: absolute;
   z-index: 1;
