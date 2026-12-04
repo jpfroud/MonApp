@@ -123,6 +123,8 @@ const connectedShapePrivateWorkshop = () => new RequestError(409, 'connected_sha
 const diagramMovePrivateWorkshop = () => new RequestError(409, 'diagram_move_private_workshop', 'Terminez l’atelier privé avant de déplacer une forme dans le diagramme.');
 const objectReplaced = () => new RequestError(409, 'object_replaced', 'L’objet récupéré n’est plus présent dans sa version d’origine.');
 const richTextChanged = () => new RequestError(409, 'rich_text_changed', 'Le texte ou sa mise en forme a changé. Relisez la version actuelle.');
+const richCopyRecoveryUnavailable = () => new RequestError(409, 'rich_copy_recovery_unavailable',
+  'La coupe ne peut pas conserver tous les objets et leurs données pour l’annulation. Réduisez la sélection.');
 const richTextEditRequired = () => new RequestError(409, 'rich_text_edit_required', 'Ouvrez ce tableau dans une version de Canevif qui prend en charge le texte enrichi.');
 const richTextListRequired = () => new RequestError(409, 'rich_text_list_required', 'Ouvrez une version de Canevif qui prend en charge les listes pour modifier ce texte.');
 const richTextLinkRequired = () => new RequestError(409, 'rich_text_link_required', 'Ouvrez une version de Canevif qui prend en charge les liens de sélection pour modifier ce texte.');
@@ -760,6 +762,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function previousRejection(code) {
+    if (code === 'rich_copy_recovery_unavailable') return richCopyRecoveryUnavailable();
     if (code === 'text_changed') return textChanged();
     if (code === 'rich_text_changed') return richTextChanged();
     if (code === 'rich_text_list_required') return richTextListRequired();
@@ -789,6 +792,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function isTerminalFailure(error) {
     return error instanceof RequestError && (terminalOperationErrors.has(error.code)
       || error.code === 'rich_text_changed' || error.code === 'rich_text_list_required' || error.code === 'rich_text_link_required'
+      || error.code === 'rich_copy_recovery_unavailable'
       || isCardDependencyRejection(error.code)
       || isCardMirrorRejection(error.code) || isFrameHierarchyRejection(error.code));
   }
@@ -2477,6 +2481,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (object.locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
       if (object.type === 'card') {
         const assignee = cardAssignees.current(board.id, objectId);
+        if (assignee && expected.requireRecovery) throw richCopyRecoveryUnavailable();
         if (assignee) object.cardAssigneeId = assignee;
       }
       const currentFormat = boardRichText.read(board.id, objectId, current.created_revision);
@@ -2563,6 +2568,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         }
         return revision;
       });
+      if (richCopy?.expected?.requireRecovery) {
+        const cutoff = deletedObjects.now();
+        const missing = operations.some(({ objectId }, index) => {
+          const revision = revisions[index];
+          return deletedObjects.find(boardId, revision, cutoff)?.object_id !== objectId
+            || (formats.has(objectId) && !boardRichText.readDeleted(boardId, revision, cutoff));
+        });
+        if (missing) throw richCopyRecoveryUnavailable();
+      }
       statement.updateRevision.run(revisions.at(-1), time, boardId);
       db.exec('RELEASE arrangement');
       return { duplicate: false, revisions, ...(fieldChanges && { tableFields: fieldChanges }),

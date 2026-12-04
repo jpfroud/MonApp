@@ -22,7 +22,9 @@ export function richCopyBatchInput(input, id, kind) {
   }
   const scene = requireRecord(input.expectedScene);
   const { observedRevision } = scene;
-  if (Object.keys(scene).length !== 3 || !Number.isSafeInteger(observedRevision) || observedRevision < 0
+  const requireRecovery = Object.hasOwn(scene, 'requireRecovery');
+  if (Object.keys(scene).length !== (requireRecovery ? 4 : 3) || (requireRecovery && scene.requireRecovery !== true)
+    || !Number.isSafeInteger(observedRevision) || observedRevision < 0
     || !Array.isArray(scene.objects) || scene.objects.length !== operations.length) {
     throw invalid('Scène attendue de la coupe enrichie invalide.');
   }
@@ -33,8 +35,8 @@ export function richCopyBatchInput(input, id, kind) {
   const objects = operations.map(({ objectId }) => received.get(objectId));
   if (objects.some(object => !object)) throw invalid('Indiquez les objets exacts de la coupe enrichie.');
   const textFormats = normalizeNativeRichTextFormats(scene.textFormats, objects);
-  return { operations, textFormats, expected: { observedRevision, objects },
-    digest: fingerprint(id, kind, operations, { observedRevision, objects, textFormats }) };
+  const expected = { observedRevision, objects, ...(requireRecovery && { requireRecovery: true }) };
+  return { operations, textFormats, expected, digest: fingerprint(id, kind, operations, { ...expected, textFormats }) };
 }
 
 function expectedDeletions(input, operations) {

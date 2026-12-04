@@ -169,6 +169,7 @@ test('rich cut verifies every preimage and its exact replay leaves a later resto
   const before = await f.archive();
   const held = remove(before);
   const packet = remove(before, [revision - 1, revision]);
+  packet.expectedScene.requireRecovery = true;
   send(a, packet);
   const deletedRevision = await published(a, packet);
   const removed = await f.archive();
@@ -231,4 +232,45 @@ test('classified editors and a private workshop cannot create or cut rich copies
   assert.equal(response.status, 200);
   await check(admin, paste(), 'rich_copy_private_workshop');
   await check(admin, remove(before), 'rich_copy_private_workshop');
+});
+
+test('a restorable cut rolls back if retention evicts part of its preimages', async t => {
+  const f = await fixture(t);
+  const author = await f.connect(f.owner, full, true);
+  const selection = [note, ...Array.from({ length: 100 }, (_, index) => ({ ...text, id: 'texte-' + index }))];
+  const created = create(selection);
+  send(author, created);
+  await published(author, created);
+  const before = await f.archive();
+  const cut = remove(before);
+  cut.expectedScene.requireRecovery = true;
+  send(author, cut);
+  assert.equal((await rejection(author, cut)).code, 'rich_copy_recovery_unavailable');
+  assert.deepEqual(await f.archive(), before);
+
+  const invalidGuard = remove(before);
+  invalidGuard.expectedScene.requireRecovery = false;
+  send(author, invalidGuard);
+  assert.equal((await rejection(author, invalidGuard)).code, 'invalid_request');
+  const withoutRecovery = remove(before);
+  send(author, withoutRecovery);
+  const revision = await published(author, withoutRecovery);
+  assert.equal(revision, before.revision + selection.length);
+  assert.deepEqual((await f.archive()).objects, []);
+});
+
+test('a restorable rich cut does not discard a card assignment', async t => {
+  const f = await fixture(t);
+  const author = await f.connect(f.owner, full, true);
+  const card = { ...text, id: 'carte', type: 'card', cardAssigneeId: f.reader.id };
+  const created = create([note, card]);
+  send(author, created);
+  await published(author, created);
+  const { data: before } = await f.call(f.owner, f.path);
+  assert.equal(before.objects.find(object => object.id === card.id).cardAssigneeId, f.reader.id);
+  const cut = remove({ ...before, textFormats });
+  cut.expectedScene.requireRecovery = true;
+  send(author, cut);
+  assert.equal((await rejection(author, cut)).code, 'rich_copy_recovery_unavailable');
+  assert.deepEqual((await f.call(f.owner, f.path)).data, before);
 });
