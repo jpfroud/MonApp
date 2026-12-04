@@ -860,8 +860,10 @@ test('a guest confirms and undoes sticky typography without editing the rich lab
       frame.scrollTop = board.scrollTop = 90;
       return [frame.scrollTop, board.scrollTop];
     })).toEqual([0, 0]);
-    await mode.focus();
-    await expect(mode).toBeFocused();
+    await guest.bringToFront();
+    await bold.scrollIntoViewIfNeeded();
+    await bold.evaluate(element => element.focus({ preventScroll: true }));
+    await expect(bold).toBeFocused();
     await guest.keyboard.press('Escape');
     await expect(panel).toHaveCount(0);
     await expect(formatButton).toBeFocused();

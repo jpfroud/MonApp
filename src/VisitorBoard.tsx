@@ -93,7 +93,7 @@ function VisitorReadingDialog({ object, trigger, close }: { object: VisitorTextO
   </dialog>;
 }
 
-function VisitorNoteActions({ note, format, disabled, group, chooseColor, resize, changeTextStyle }: {
+function VisitorNoteActions({ note, format, disabled, group, chooseColor, resize, changeTextStyle, restoreFocus }: {
   note: BoardObject;
   format?: BoardLabelTextFormat;
   disabled: boolean;
@@ -101,6 +101,7 @@ function VisitorNoteActions({ note, format, disabled, group, chooseColor, resize
   chooseColor?: (color: string) => boolean;
   resize?: ComponentProps<typeof VisitorNoteSize>['resize'];
   changeTextStyle?: (change: VisitorNoteTextStyleChange) => boolean;
+  restoreFocus: (button: HTMLButtonElement) => void;
 }) {
   const [panel, setPanel] = useState<'size' | 'text'>();
   return <div ref={group} className="selection-formatting visitor-note-actions" role="group" aria-label="Actions du post-it"
@@ -116,7 +117,7 @@ function VisitorNoteActions({ note, format, disabled, group, chooseColor, resize
     {resize && <VisitorNoteSize geometry={{ x: note.x, y: note.y, w: note.w, h: note.h }} disabled={disabled} open={panel === 'size'}
       onOpen={open => setPanel(open ? 'size' : undefined)} resize={resize}/>}
     {changeTextStyle && <VisitorNoteTextStyle note={note} format={format} disabled={disabled} open={panel === 'text'}
-      onOpen={open => setPanel(open ? 'text' : undefined)} update={changeTextStyle}/>}
+      onOpen={open => setPanel(open ? 'text' : undefined)} update={changeTextStyle} restoreFocus={restoreFocus}/>}
   </div>;
 }
 
@@ -138,8 +139,10 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const [cameraCommand, setCameraCommand] = useState<CameraCommand>();
   const readOrigin = useRef<HTMLElement | null>(null);
   const noteActionsGroup = useRef<HTMLDivElement>(null);
+  const noteActionsFocus = useRef<HTMLButtonElement | null>(null);
   const setNoteActionsGroup = useCallback((element: HTMLDivElement | null) => {
     const previous = noteActionsGroup.current;
+    if (!element) noteActionsFocus.current = null;
     if (!element && previous?.contains(previous.ownerDocument.activeElement)) {
       previous.closest('.monapp-canvas')?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true });
     }
@@ -422,6 +425,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     const selectionToolbar = selectedNote && noteTarget && <VisitorNoteActions group={setNoteActionsGroup} note={selectedNote} disabled={!notes.writable}
       key={JSON.stringify([noteTarget.id, noteTarget.scope, noteTarget.generation])}
       format={richTextFormats?.get(selectedNote.id)}
+      restoreFocus={button => { noteActionsFocus.current = button; }}
       chooseColor={colorTarget ? color => notes.chooseColor(colorTarget, color) : undefined}
       resize={resizeTarget ? (before, after) => notes.resize({ ...resizeTarget, geometry: before }, after) : undefined}
       changeTextStyle={textTarget ? change => notes.changeTextStyle(textTarget, change) : undefined}/>;
@@ -436,7 +440,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
         <Canvas objects={contributionLink ? notes.objects : snapshot.objects} background={snapshot.board.background}
           richTextFormats={richTextFormats}
           selectedIds={selectedIds} peers={[]} canEdit={notes.writable} tool={tool}
-          selectionToolbar={selectionToolbar} selectionToolbarTopBoundary={toolsAtTop ? contributionBar : undefined}
+          selectionToolbar={selectionToolbar} selectionToolbarFocus={noteActionsFocus} selectionToolbarTopBoundary={toolsAtTop ? contributionBar : undefined}
           selectionToolbarBottomBoundary={navigationBar}
           notePermissions={contributionLink ? { canMove: notes.canMove, canEditText: notes.canEditText, generation: notes.generation,
             commit: notes.send, preserveDraft: notes.preserveDraft, resize: resizeTarget ? { target: resizeTarget, commit: notes.resize } : undefined } : undefined}

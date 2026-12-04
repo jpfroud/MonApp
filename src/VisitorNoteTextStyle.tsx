@@ -9,40 +9,27 @@ import type { VisitorNoteTextStyleChange } from './visitor-board-api';
 const alignmentOptions = [['left', 'À gauche'], ['center', 'Centré'], ['right', 'À droite']] as const;
 type TextAlign = typeof alignmentOptions[number][0];
 
-export default function VisitorNoteTextStyle({ note, format, disabled, open, onOpen, update }: {
+export default function VisitorNoteTextStyle({ note, format, disabled, open, onOpen, update, restoreFocus }: {
   note: BoardObject;
   format?: BoardLabelTextFormat;
   disabled: boolean;
   open: boolean;
   onOpen: (open: boolean) => void;
   update: (change: VisitorNoteTextStyleChange) => boolean;
+  restoreFocus: (button: HTMLButtonElement) => void;
 }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const mode = useRef<HTMLSelectElement>(null);
-  const returnFocus = useRef(false);
   const [sizeDraft, setSizeDraft] = useState<{ value: string; before: number }>();
   const [message, setMessage] = useState('');
 
   useLayoutEffect(() => {
-    if (open) {
-      mode.current?.focus({ preventScroll: true });
-      return;
-    }
-    if (!returnFocus.current) return;
-    returnFocus.current = false;
-    const frame = requestAnimationFrame(() => {
-      const button = trigger.current;
-      if (!button) return;
-      const next = button.disabled || getComputedStyle(button).visibility !== 'visible'
-        ? button.closest('.monapp-canvas')?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]') : button;
-      next?.focus({ preventScroll: true });
-    });
-    return () => cancelAnimationFrame(frame);
+    if (open) mode.current?.focus({ preventScroll: true });
   }, [open]);
 
   function close() {
-    returnFocus.current = true;
+    if (trigger.current) restoreFocus(trigger.current);
     onOpen(false);
   }
 

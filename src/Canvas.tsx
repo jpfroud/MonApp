@@ -1921,6 +1921,15 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (!toolbar) return;
     const { width, height } = dimensions.current;
     const size = selectionToolbarSize.current;
+    const focusRequest = current.current.selectionToolbarFocus;
+    if (focusRequest?.current) {
+      if (!toolbar.contains(focusRequest.current)) focusRequest.current = null;
+      // The panel may have closed before ResizeObserver has measured the shorter toolbar.
+      else if (toolbar.offsetWidth !== size.width || toolbar.offsetHeight !== size.height) {
+        requestDraw();
+        return;
+      }
+    }
     const edge = 8;
     const gap = 12;
     const minTop = size.topInset + edge;
@@ -1942,6 +1951,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
     if (toolbar.style.transform !== transform) toolbar.style.transform = transform;
     if (!toolbar.hasAttribute('data-positioned')) toolbar.setAttribute('data-positioned', '');
+    if (focusRequest?.current) {
+      const target = focusRequest.current;
+      focusRequest.current = null;
+      const active = document.activeElement;
+      if (active === document.body || active === surface.current || toolbar.contains(active)) {
+        (target.disabled ? surface.current : target)?.focus({ preventScroll: true });
+      }
+    }
   }
 
   function requestOverviewDraw(damage: Box) {
@@ -3062,6 +3079,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
+    if (current.current.selectionToolbarFocus) current.current.selectionToolbarFocus.current = null;
     const secondary = event.button === 2 && event.pointerType === 'mouse' && Boolean(current.current.onContextMenu);
     if (event.button !== 0 && event.button !== 1 && !secondary) return;
     const touching = event.pointerType === 'touch';
@@ -3468,6 +3486,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function onKeyboard(event: ReactKeyboardEvent<HTMLCanvasElement>) {
+    if (current.current.selectionToolbarFocus) current.current.selectionToolbarFocus.current = null;
     const { canEdit, selectedIds, onOperation, onSelection, onToolChange, onDeleteSelection, prototypeLink, notePlacement, onNotePlacementDone } = current.current;
     if (event.key === 'Shift' && hoverResize.current) {
       hoverResize.current.shift = true;

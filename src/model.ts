@@ -398,6 +398,7 @@ export interface CanvasProps {
   linkedCopyIds?: ReadonlySet<string>;
   selectedIds: string[];
   selectionToolbar?: ReactNode;
+  selectionToolbarFocus?: RefObject<HTMLButtonElement | null>;
   selectionToolbarTopBoundary?: RefObject<HTMLDivElement | null>;
   selectionToolbarBottomBoundary?: RefObject<HTMLDivElement | null>;
   tool: Tool;
