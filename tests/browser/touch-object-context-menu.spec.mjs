@@ -144,3 +144,47 @@ test('a touch reader opens contextual properties without acquiring editing actio
     expect(writes).toEqual([]);
   } finally { await readerContext.close(); }
 });
+
+test('a touch marquee duplicates both selected objects after a compact menu closes on viewport resize', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Cette recette injecte un glisser tactile natif via le protocole DevTools de Chromium.');
+  const { boardId, shape, text } = await fixture(page);
+  const { canvas, writes } = await openBoard(page, boardId);
+  const before = await snapshot(page, boardId);
+  await expect(button(page, 'Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
+  const box = await canvas.boundingBox();
+  expect(box).toBeTruthy();
+  const point = (x, y) => ({ id: 1, x: Math.round(box.x + box.width / 2 + x), y: Math.round(box.y + box.height / 2 + y) });
+  const session = await page.context().newCDPSession(page);
+  try {
+    const send = (type, touchPoints) => session.send('Input.dispatchTouchEvent', { type, touchPoints });
+    await send('touchStart', [point(-152, -176)]);
+    await send('touchMove', [point(-78, -88)]);
+    await send('touchMove', [point(32, 32)]);
+    await send('touchMove', [point(133, 165)]);
+    await send('touchEnd', []);
+    expect(writes).toEqual([]);
+    expect(await snapshot(page, boardId)).toEqual(before);
+
+    await openSelectionMenu(page);
+    await expect(action(page, 'Dupliquer')).toBeEnabled();
+    await expect(menu(page).locator('[role="menuitem"]:focus')).toHaveCount(1);
+    const wide = { width: 844, height: 390 };
+    await page.setViewportSize(wide);
+    await expect(menu(page)).toHaveCount(0);
+    await expect(trigger(page)).toBeVisible();
+    await expect(trigger(page)).toBeFocused();
+    expect(writes).toEqual([]);
+    expect(await snapshot(page, boardId)).toEqual(before);
+
+    await trigger(page).tap();
+    await expectMenuWithin(page, wide);
+    await action(page, 'Dupliquer').tap();
+    await expect(menu(page)).toHaveCount(0);
+    await expect.poll(async () => (await snapshot(page, boardId)).objects.length).toBe(4);
+    const after = await snapshot(page, boardId);
+    expect(after.revision).toBe(before.revision + 2);
+    const copies = after.objects.filter(object => object.id !== shape.id && object.id !== text.id);
+    expect(copies).toEqual(expect.arrayContaining([shape, text].map(({ type, text, w, h }) => expect.objectContaining({ type, text, w, h }))));
+    expect(after.objects.filter(object => object.id === shape.id || object.id === text.id)).toEqual(before.objects);
+  } finally { await session.detach(); }
+});
