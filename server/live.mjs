@@ -6,6 +6,7 @@ import { breakoutTypes, createBreakoutFrames } from './breakout-frames.mjs';
 import { createCursorChat, cursorChatInput } from './cursor-chat.mjs';
 import { createLiveSnapshotEncoder } from './live-snapshot.mjs';
 import { editableRichTextLabelTypes, projectEditableLabelFormat } from './board-rich-text.mjs';
+import { richCopyBatchInput } from './board-rich-copy.mjs';
 import { isVisitorCommentWatch } from './visitor-comment-live.mjs';
 import { visitorNoteTextStyleField } from './visitor-note-operations.mjs';
 import { createSharedPresentations, sharedPresentationTypes } from './shared-presentation.mjs';
@@ -35,6 +36,7 @@ const documentMergeMessageLimit = 64 * 1024;
 const richTextMessageLimit = 128 * 1024;
 const atomicOperationLimit = 400;
 const lifecycleBatchKinds = new Map([['op-batch-create', 'create'], ['op-batch-delete', 'delete']]);
+const richCopyBatchKinds = new Map([['op-batch-create-rich-text', 'create'], ['op-batch-delete-rich-text', 'delete']]);
 const heartbeatInterval = 25_000;
 const ephemeralBufferLimit = 256 * 1024;
 const ephemeralBackpressure = Symbol('ephemeralBackpressure');
@@ -134,7 +136,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       prototypeBranchAnd: true,
       boardNoteGrants: client.noteGrantsAvailable ? snapshot.boardNoteGrants : undefined,
       ...(richText && { richText: { version: 1, labelTypes: editableRichTextLabelTypes,
-        ...(client.richTextFeatures.lists && { lists: true }), ...(client.richTextFeatures.links && { links: true }) },
+        ...(client.richTextFeatures.lists && { lists: true }), ...(client.richTextFeatures.links && { links: true }),
+        ...(client.richCopy && { createBatch: true }) },
       textFormats: store.boardTextFormatsForSnapshot(client.boardId, snapshot.objects, client.richTextFeatures) }),
       ...(client.presentationCommentPosting && client.presentationVeil && { presentationIdle: !client.room.sharedPresentation }),
       organizationProofRemainingMs: remaining }));
@@ -757,6 +760,35 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (room.breakoutSession && operations.some(({ op }) => breakouts.affects(room, op))) refreshBreakouts(room, operations);
   }
 
+  function broadcastRichCopy(room, operations, formats) {
+    const byId = new Map(formats.map(({ objectId, format }) => [objectId, format]));
+    broadcastOperationBatch(room, operations, (currentRoom, frame) => {
+      const byCapability = new Map();
+      const plain = JSON.stringify(frame);
+      for (const client of currentRoom.clients) {
+        if (!hasPresentationSession(client) || !workshopRights(client)) continue;
+        if (!client.richTextSupported) {
+          send(client, plain);
+          continue;
+        }
+        const features = client.richTextFeatures;
+        const key = Number(features.lists) + 2 * Number(features.links) + 4 * Number(client.richCopy);
+        let payloads = byCapability.get(key);
+        if (!payloads) {
+          const entries = frame.operations.map(entry => {
+            const format = byId.get(entry.op.object?.id);
+            return format ? { ...entry, textFormat: projectEditableLabelFormat(format, features) } : entry;
+          });
+          payloads = client.richCopy
+            ? [JSON.stringify({ type: 'ops', operations: entries })]
+            : entries.map(entry => JSON.stringify({ type: 'op', ...entry }));
+          byCapability.set(key, payloads);
+        }
+        for (const payload of payloads) send(client, payload);
+      }
+    });
+  }
+
   function sendCursorChatPolicy(client, publish = send) {
     const epoch = canEdit(client.role) && !client.room.privateRoundActive ? randomUUID() : null;
     client.cursorChatEpoch = epoch;
@@ -839,30 +871,40 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     return scope;
   }
 
-  function receiveOperationBatch(client, input, byteLength, id, lifecycleKind) {
+  function receiveOperationBatch(client, input, byteLength, id, lifecycleKind, richCopyKind) {
     flushCanvasWrites();
     const scope = writeScope(client, lifecycleKind ? identifier(input.draftScope) : input.draftScope);
     requireEditor(client);
     const byteLimit = lifecycleKind ? atomicLifecycleMessageLimit : atomicUpdateMessageLimit;
     if (byteLength > byteLimit) throw invalid('Cette action groupée est trop volumineuse.');
-    const operations = lifecycleKind ? atomicLifecycleOperations(input.operations, lifecycleKind) : atomicUpdateOperations(input.operations);
+    if (richCopyKind && !client.richCopy) throw invalid('Cette connexion ne prend pas en charge les copies enrichies.');
+    const richCopy = richCopyKind && richCopyBatchInput(input, id, richCopyKind);
+    const operations = richCopy?.operations
+      ?? (lifecycleKind ? atomicLifecycleOperations(input.operations, lifecycleKind) : atomicUpdateOperations(input.operations));
     if (client.atomicOperations + operations.length > atomicOperationLimit) {
       throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessaie dans un instant.');
     }
     client.atomicOperations += operations.length;
     const userId = client.session.user.id;
-    const result = input.type === connectedShapeBatchType
-      ? store.applyConnectedShapeBatch(client.boardId, userId, operations, id, scope, client.ssoPrincipal, connectedShapeGuardInput(input.connectedShape))
-      : store.applyOperationBatch(client.boardId, userId, operations, id, scope, client.ssoPrincipal);
+    let result;
+    if (richCopy) {
+      result = store.applyRichCopyBatch(client.boardId, userId, richCopy, id, scope, client.session.hash, client.ssoPrincipal);
+    } else if (input.type === connectedShapeBatchType) {
+      result = store.applyConnectedShapeBatch(client.boardId, userId, operations, id, scope, client.ssoPrincipal, connectedShapeGuardInput(input.connectedShape));
+    } else {
+      result = store.applyOperationBatch(client.boardId, userId, operations, id, scope, client.ssoPrincipal);
+    }
     const { duplicate, revisions, tableFields, notificationRecipients } = result;
     if (duplicate) {
       flushOperations(client.room);
       operations.forEach((op, index) => send(client, JSON.stringify({ type: 'ack', opId: op.id, revision: revisions[index] })));
     } else {
-      broadcastOperationBatch(client.room, operations.map((op, index) => ({
+      const commits = operations.map((op, index) => ({
         op: publicOperation(op), revision: revisions[index], userId,
         ...(tableFields?.[index] && { tableFields: tableFields[index] }),
-      })));
+      }));
+      if (richCopyKind === 'create' && richCopy.textFormats.length) broadcastRichCopy(client.room, commits, richCopy.textFormats);
+      else broadcastOperationBatch(client.room, commits);
       publishNotifications(notificationRecipients, client.boardId);
     }
   }
@@ -1036,12 +1078,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (raw.length > laserMessageLimit) throw invalid('Message du pointeur invalide.');
         return clearLaser(client, time);
       }
-      const lifecycleKind = input.type === connectedShapeBatchType ? 'create' : lifecycleBatchKinds.get(input.type);
+      const richCopyKind = richCopyBatchKinds.get(input.type);
+      const lifecycleKind = input.type === connectedShapeBatchType ? 'create' : richCopyKind ?? lifecycleBatchKinds.get(input.type);
       if (input.type === 'op-batch' || lifecycleKind) {
         batchId = identifier(input.id);
         if (Object.hasOwn(input, 'expectedDiagramMove')) throw invalid('Utilisez la commande de déplacement du diagramme.');
         if (Object.hasOwn(input, 'expectedDocumentRevision')) throw invalid('Utilisez la commande de fusion du document.');
-        return receiveOperationBatch(client, input, raw.length, batchId, lifecycleKind);
+        return receiveOperationBatch(client, input, raw.length, batchId, lifecycleKind, richCopyKind);
       }
       const diagramMove = input.type === 'op-diagram-move';
       const documentMerge = input.type === 'op-document-merge';
@@ -1142,9 +1185,12 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const richText = url.searchParams.getAll('richText');
       const richTextLists = url.searchParams.getAll('richTextLists');
       const richTextLinks = url.searchParams.getAll('richTextLinks');
+      const richCopy = url.searchParams.getAll('richCopy');
       const noteStyleResets = url.searchParams.getAll('noteStyleResets');
       const noteTextStyleResets = url.searchParams.getAll('noteTextStyleResets');
       const richTextSupported = accounts.length === 1 && richText.length === 1 && richText[0] === '1';
+      const lists = richTextSupported && richTextLists.length === 1 && richTextLists[0] === '1';
+      const links = richTextSupported && richTextLinks.length === 1 && richTextLinks[0] === '1';
       const commentsSupported = presentationComments.length === 1 && presentationComments[0] === '1';
       const client = {
         socket: websocket, room, boardId, session, role: snapshot.board.role, draftScope: snapshot.draftScope, ssoPrincipal,
@@ -1155,10 +1201,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         noteStyleResets: noteStyleResets.length === 1 && noteStyleResets[0] === '1',
         noteTextStyleResets: noteTextStyleResets.length === 1 && noteTextStyleResets[0] === '1',
         richTextSupported,
-        richTextFeatures: {
-          lists: richTextSupported && richTextLists.length === 1 && richTextLists[0] === '1',
-          links: richTextSupported && richTextLinks.length === 1 && richTextLinks[0] === '1',
-        },
+        richTextFeatures: { lists, links },
+        richCopy: lists && links && richCopy.length === 1 && richCopy[0] === '1',
         presentationCommentPosting: accounts.length === 1 && commentsSupported
           && presentationCommentPosting.length === 1 && presentationCommentPosting[0] === '1',
         callsEnabled: allowsCalls?.(request) === true,

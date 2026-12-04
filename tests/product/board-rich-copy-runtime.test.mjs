@@ -1,0 +1,213 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
+
+const link = 'https://example.test/fiche';
+const note = { id: 'post-it', type: 'sticky', text: 'Note enrichie', x: 10, y: 20, w: 150, h: 100 };
+const text = { id: 'texte', type: 'text', text: 'Libellé', x: 180, y: 20, w: 150, h: 100 };
+const format = { version: 1, label: { basis: note.text, runs: [{ start: 0, end: 4, underline: true, link }] } };
+const textFormats = [{ objectId: note.id, format }];
+const create = (objects = [note, text], formats = textFormats) => ({
+  type: 'op-batch-create-rich-text', id: randomUUID(), textFormats: formats,
+  operations: objects.map(object => ({ id: randomUUID(), kind: 'create', object })),
+});
+const remove = ({ revision, objects, textFormats: formats }, generations) => ({
+  type: 'op-batch-delete-rich-text', id: randomUUID(), expectedScene: { observedRevision: revision, objects, textFormats: formats },
+  operations: objects.map(({ id }, index) => ({ id: randomUUID(), kind: 'delete', objectId: id,
+    ...(generations && { expectedCreatedRevision: generations[index] }) })),
+});
+
+async function fixture(t, restricted = false) {
+  const database = await temporaryDatabase();
+  let app = await startServer(database.path);
+  t.after(async () => { try { await app.close(); } finally { await database.close(); } });
+  const [owner, reader] = await Promise.all(['Lou', 'Alix'].map(name => account(app.url, name)));
+  const call = (user, path, method = 'GET', body, headers) => request(app.url, path, { cookie: user.cookie, method, body, headers });
+  let space;
+  if (restricted) {
+    const { data: { organization } } = await call(owner, '/api/organizations', 'POST', { name: 'Organisation de recette' });
+    const orgPath = '/api/organizations/' + organization.id;
+    ({ data: { space } } = await call(owner, orgPath + '/spaces', 'POST', { name: 'Espace de recette' }));
+    const { data: { token } } = await call(owner, orgPath + '/invites', 'POST', {});
+    assert.equal((await call(reader, '/api/organization-invites/redeem', 'POST', { token })).status, 200);
+    const policyPath = orgPath + '/classification';
+    const pin = { 'X-MonApp-Account': owner.id };
+    const label = { id: 'interne', name: 'Interne', description: '', color: 'teal', guidelineUrl: null, restrictReplication: true };
+    const open = { id: 'ouvert', name: 'Diffusion libre', description: '', color: 'blue', guidelineUrl: null };
+    const configured = await call(owner, policyPath, 'PUT', {
+      expectedVersion: 0, catalog: { labels: [open, label], defaultId: label.id },
+    }, pin);
+    assert.equal(configured.status, 200, configured.data.message);
+    assert.equal((await call(owner, policyPath + '/publish', 'POST', { expectedVersion: configured.data.state.version }, pin)).status, 200);
+  }
+  const { data: { board } } = await call(owner, '/api/boards', 'POST', { name: 'Recette texte enrichi', ...(space && { spaceId: space.id }) });
+  const path = '/api/boards/' + board.id;
+  assert.equal((await call(owner, path + '/share', 'POST', { email: reader.email, role: restricted ? 'editor' : 'viewer' })).status, 200);
+  async function connect(user, capabilities, expectsCopy = false) {
+    const client = connectBoard(app.url, board.id, user.cookie, [['account', user.id], ...capabilities.map(name => [name, '1'])]);
+    const frames = [];
+    client.socket.on('message', raw => frames.push(JSON.parse(raw.toString())));
+    await client.open;
+    const { richText, draftScope } = await client.next(message => message.type === 'snapshot');
+    assert.equal(richText?.createBatch, expectsCopy ? true : undefined);
+    return { client, draftScope, frames };
+  }
+  async function archive() {
+    const response = await call(owner, path + '/native-archive', 'GET', undefined, {
+      'X-MonApp-Account': owner.id, 'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Links': '1',
+    });
+    assert.equal(response.status, 200);
+    return response.data;
+  }
+  return { owner, reader, connect, archive, call, path, database,
+    async restart() { await app.close(); app = await startServer(database.path); } };
+}
+
+const full = ['richText', 'richTextLists', 'richTextLinks', 'richCopy'];
+const send = ({ client, draftScope }, packet) => client.send({ ...packet, draftScope });
+const rejection = ({ client }, packet) => client.next(message => message.type === 'batch-error' && message.id === packet.id);
+const published = ({ client }, packet) => client.next(message =>
+  message.type === 'op' && message.op.id === packet.operations.at(-1).id
+  || message.type === 'batch-error' && message.id === packet.id).then(message => {
+  assert.equal(message.type, 'op', message.message);
+  return message.revision;
+});
+const receipt = ({ client }, operations) => Promise.all(operations.map(operation =>
+  client.next(message => message.type === 'ack' && message.opId === operation.id)));
+async function memberOperation({ client, draftScope }, command) {
+  const op = { id: randomUUID(), ...command };
+  client.send({ type: 'op', draftScope, op });
+  return client.next(message => message.type === 'op' && message.op.id === op.id);
+}
+
+test('rich creates commit objects and formats together and project ordered frames by capability', async t => {
+  const f = await fixture(t);
+  const [author, latest, partial, plain] = await Promise.all([
+    f.connect(f.owner, full, true), f.connect(f.reader, full, true),
+    f.connect(f.reader, ['richText', 'richCopy']), f.connect(f.reader, []),
+  ]);
+  const rejected = create([note, text], [{ objectId: note.id, format: { ...format, label: { ...format.label, basis: 'invalide' } } }]);
+  const baseline = await f.archive();
+  send(author, rejected);
+  assert.equal((await rejection(author, rejected)).code, 'invalid_request');
+  assert.deepEqual(await f.archive(), baseline);
+
+  const packet = create();
+  const unnegotiated = await f.connect(f.owner, ['richText', 'richTextLists', 'richTextLinks']);
+  const legacyAttempt = create();
+  send(unnegotiated, legacyAttempt);
+  assert.equal((await rejection(unnegotiated, legacyAttempt)).code, 'invalid_request');
+  const readerAttempt = create();
+  send({ ...latest, draftScope: author.draftScope }, readerAttempt);
+  assert.equal((await rejection(latest, readerAttempt)).code, 'write_scope_changed');
+  send(author, packet);
+  const revisions = await Promise.all([author, latest, partial, plain].map(client => published(client, packet)));
+  assert.deepEqual(revisions, Array(4).fill(baseline.revision + 2));
+  const states = await f.archive();
+  assert.deepEqual(states.textFormats, textFormats);
+  const entries = latest.frames.find(message => message.type === 'ops').operations;
+  assert.deepEqual(entries[0].textFormat, format);
+  assert.equal(Object.hasOwn(entries[0].op.object, 'textFormat'), false);
+  const legacyRich = partial.frames.filter(message => message.type === 'op');
+  assert.deepEqual(legacyRich.map(message => message.revision), [baseline.revision + 1, baseline.revision + 2]);
+  assert.equal(legacyRich[0].textFormat.label.runs[0].underline, true);
+  assert.equal(Object.hasOwn(legacyRich[0].textFormat.label.runs[0], 'link'), false);
+  assert.ok(plain.frames.find(message => message.type === 'ops').operations.every(entry => !Object.hasOwn(entry, 'textFormat')));
+  const duplicateObject = create([{ ...note, id: 'pas-de-creation-partielle' }, text], []);
+  send(author, duplicateObject);
+  assert.equal((await rejection(author, duplicateObject)).code, 'object_exists');
+  assert.deepEqual(await f.archive(), states);
+
+  await f.restart();
+  const reconnected = await f.connect(f.owner, full, true);
+  send(reconnected, packet);
+  const receipts = await receipt(reconnected, packet.operations);
+  assert.deepEqual(receipts.map(message => message.revision), [baseline.revision + 1, baseline.revision + 2]);
+  assert.deepEqual(await f.archive(), states);
+  const modified = { ...packet, textFormats: [{ objectId: note.id, format: { ...format, label: {
+    ...format.label, runs: [{ ...format.label.runs[0], link: 'https://example.test/autre' }],
+  } } }] };
+  send(reconnected, modified);
+  assert.equal((await rejection(reconnected, modified)).code, 'operation_id_conflict');
+  const db = new DatabaseSync(f.database.path, { readOnly: true });
+  try {
+    const stored = JSON.parse(db.prepare('SELECT payload FROM board_operations WHERE operation_id = ?').get(packet.operations[0].id).payload);
+    assert.match(stored.richCopyHash, /^[a-f0-9]{64}$/u);
+    assert.ok(!JSON.stringify(stored).includes(link));
+  } finally { db.close(); }
+});
+
+test('rich cut verifies every preimage and its exact replay leaves a later restoration intact', async t => {
+  const f = await fixture(t);
+  const [a, b] = await Promise.all([f.connect(f.owner, full, true), f.connect(f.owner, full, true)]);
+  const first = create();
+  send(a, first);
+  const revision = await published(a, first);
+  const initial = await f.archive();
+  async function refused(packet, code) {
+    const before = await f.archive();
+    send(a, packet);
+    const error = await rejection(a, packet);
+    assert.equal(error.code, code, error.message);
+    assert.deepEqual(await f.archive(), before);
+  }
+
+  await refused(remove({ ...initial, textFormats: [] }), 'rich_text_changed');
+  await refused(remove(initial, [revision, revision]), 'object_replaced');
+  const moveStale = remove(initial);
+  await memberOperation(b, { kind: 'update', objectId: text.id, patch: { x: 200 } });
+  await refused(moveStale, 'rich_text_changed');
+  await memberOperation(b, { kind: 'update', objectId: text.id, patch: { locked: true } });
+  await refused(remove(await f.archive()), 'object_locked');
+  await memberOperation(b, { kind: 'update', objectId: text.id, patch: { locked: false } });
+
+  const before = await f.archive();
+  const held = remove(before);
+  const packet = remove(before, [revision - 1, revision]);
+  send(a, packet);
+  const deletedRevision = await published(a, packet);
+  const removed = await f.archive();
+  assert.equal(deletedRevision, before.revision + 2);
+  assert.deepEqual(removed.objects, []);
+  assert.deepEqual(removed.textFormats, []);
+  await refused(create(before.objects, []), 'rich_text_changed');
+
+  const restore = create(before.objects, textFormats);
+  send(a, restore);
+  await published(a, restore);
+  const recovered = await f.archive();
+  assert.equal(recovered.revision, deletedRevision + 2);
+  assert.deepEqual(recovered.objects, before.objects);
+  assert.deepEqual(recovered.textFormats, textFormats);
+  await refused(held, 'object_replaced');
+  await f.restart();
+  const reopened = await f.connect(f.owner, full, true);
+  send(reopened, packet);
+  assert.deepEqual((await receipt(reopened, packet.operations)).map(message => message.revision), [deletedRevision - 1, deletedRevision]);
+  assert.deepEqual(await f.archive(), recovered);
+});
+
+test('classified editors and a private workshop cannot create or cut rich copies', async t => {
+  const f = await fixture(t, true);
+  const [admin, editor] = await Promise.all([f.connect(f.owner, full, true), f.connect(f.reader, full, true)]);
+  const packet = create();
+  send(admin, packet);
+  await published(admin, packet);
+  const before = await f.archive();
+  const paste = () => create([{ ...note, id: 'autre-post-it' }], [{ objectId: 'autre-post-it', format }]);
+  async function check(actor, pending, code) {
+    send(actor, pending);
+    const error = await rejection(actor, pending);
+    assert.equal(error.code, code, error.message);
+    assert.deepEqual(await f.archive(), before);
+  }
+  await check(editor, paste(), 'board_replication_restricted');
+  await check(editor, remove(before), 'board_replication_restricted');
+  const response = await f.call(f.owner, f.path + '/private-workshop', 'POST',
+    { action: 'start', anonymous: true, allowOthersToClose: false }, { 'X-MonApp-Account': f.owner.id });
+  assert.equal(response.status, 200);
+  await check(admin, paste(), 'rich_copy_private_workshop');
+  await check(admin, remove(before), 'rich_copy_private_workshop');
+});

@@ -8,7 +8,7 @@ export function isPrototypeBranch(value: unknown): value is PrototypeBranch;
 export function prototypeBranchInput(value: unknown): PrototypeBranch | null;
 export const atomicUpdateMessageLimit: number;
 export const atomicLifecycleMessageLimit: number;
-export function atomicLifecycleOperations(input: unknown, kind: 'create' | 'delete'): BoardOperation[];
+export function atomicLifecycleOperations(input: unknown, kind: 'create' | 'delete', options?: { requireDeleteGeneration?: boolean }): BoardOperation[];
 export function hasCardDates(fields: object): boolean;
 export function stripCardAssignee<T>(input: T): Omit<T, 'cardAssigneeId'>;
 export function detachVideoAttachment(input: BoardObject): BoardObject;

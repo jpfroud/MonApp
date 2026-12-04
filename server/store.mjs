@@ -13,7 +13,7 @@ import { isVisitorBasicShape, isVisitorBasicShapeType, isVisitorConnectorAnchor,
 import { createOrganizationVisitorPolicy, organizationVisitorPolicySchema } from './organization-visitor-policy.mjs';
 import { editableRichTextLabelTypes as richTextLabelTypes, hasRichTextLinks, normalizeEditableLabelFormat, projectEditableLabelFormat,
   restoreEditableLabelLinks } from './board-rich-text.mjs';
-import { boardRichTextSchema, createBoardRichTextStore } from './board-rich-text-store.mjs';
+import { boardRichTextSchema, createBoardRichTextStore, richTextPermitRequired } from './board-rich-text-store.mjs';
 import { normalizeNativeRichTextFormats } from './board-native-rich-text.mjs';
 import { anchoredConnector, connectedShapePair, isConnectedShapeSource } from './connected-shape.mjs';
 import { connectorStepAnchor, connectorStepEndpointAnchor, connectorStepPlan, connectorStepReason } from './connector-step-layout.mjs';
@@ -2465,14 +2465,35 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return result;
   }
 
-  function writeOperationBatch(board, userId, operations, id, scope, connectedShape) {
+  function checkRichCopyDelete(board, operations, expected, formats) {
+    if (expected.observedRevision > board.revision) throw objectReplaced();
+    operations.forEach(({ objectId, expectedCreatedRevision }, index) => {
+      const current = statement.objectById.get(board.id, objectId);
+      if (!current || current.deleted) throw missingObject();
+      if (current.created_revision > expected.observedRevision
+        || (expectedCreatedRevision !== undefined && current.created_revision !== expectedCreatedRevision)) throw objectReplaced();
+      if (boardSyncedCopies.isLinked(board.id, objectId, current.created_revision)) throw syncedCopyReadOnly();
+      const object = boardObjectInput(JSON.parse(current.payload));
+      if (object.locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
+      if (object.type === 'card') {
+        const assignee = cardAssignees.current(board.id, objectId);
+        if (assignee) object.cardAssigneeId = assignee;
+      }
+      const currentFormat = boardRichText.read(board.id, objectId, current.created_revision);
+      if (signature(object) !== signature(expected.objects[index])
+        || signature(currentFormat) !== signature(formats.get(objectId) ?? null)) throw richTextChanged();
+    });
+  }
+
+  function writeOperationBatch(board, userId, operations, id, scope, { connectedShape, richCopy } = {}) {
     const boardId = board.id;
     const rejected = statement.batchRejection.get(scope, id);
     if (rejected) throw previousRejection(rejected.code);
     let fresh = false;
     db.exec('SAVEPOINT arrangement');
     try {
-      const entries = operations.map(operation => operationEntry(boardId, userId, operation, scope));
+      const entries = operations.map(operation => operationEntry(boardId, userId, operation, scope,
+        richCopy && operationSignature({ ...operation, richCopyHash: richCopy.digest })));
       const previousEntries = entries.filter(({ previous }) => previous);
       if (previousEntries.length === entries.length) {
         db.exec('RELEASE arrangement');
@@ -2482,6 +2503,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         throw new RequestError(409, 'operation_id_conflict', 'Cette action mêle des opérations déjà enregistrées et de nouvelles opérations.');
       }
       fresh = true;
+      const formats = richCopy && new Map(richCopy.textFormats.map(({ objectId, format }) => [objectId, format]));
+      if (richCopy?.expected) checkRichCopyDelete(board, operations, richCopy.expected, formats);
       if (connectedShape) {
         if (privateWorkshop.isActive(boardId)) throw connectedShapePrivateWorkshop();
         const { sourceId, sourceRevision, direction } = connectedShape;
@@ -2505,9 +2528,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       let notificationRecipients;
       const revisions = operations.map((operation, index) => {
         const revision = board.revision + index + 1;
-        const changes = writeOperation(boardId, userId, operation, entries[index].payload, revision, time, {
+        const format = operation.kind === 'create' ? formats?.get(operation.object.id) : undefined;
+        const write = () => writeOperation(boardId, userId, operation, entries[index].payload, revision, time, {
           requireUnlocked: true, validatedFrameBatch, previousBoardRevision: board.revision,
         });
+        const changes = format ? boardRichText.withPermit(boardId, operation.object.id, () => {
+          const written = write();
+          boardRichText.write(boardId, operation.object.id, revision, format);
+          return written;
+        }) : write();
         if (changes?.tableFields) (fieldChanges ??= [])[index] = changes.tableFields;
         if (changes?.notificationRecipients) {
           notificationRecipients ??= new Set();
@@ -2520,11 +2549,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       return { duplicate: false, revisions, ...(fieldChanges && { tableFields: fieldChanges }),
         ...(notificationRecipients && { notificationRecipients }) };
     } catch (error) {
-      if (!isTerminalFailure(error)) throw error;
+      const failure = richCopy && error?.code === 'ERR_SQLITE_ERROR' && error.message === richTextPermitRequired
+        ? richTextChanged() : error;
+      if (!isTerminalFailure(failure)) throw failure;
       db.exec('ROLLBACK TO arrangement; RELEASE arrangement;');
-      statement.rememberRejection.run(scope, 'batch', id, error.code);
-      if (fresh) for (const { id: operationId } of operations) statement.rememberRejection.run(scope, 'op', operationId, error.code);
-      return { rejection: error };
+      statement.rememberRejection.run(scope, 'batch', id, failure.code);
+      if (fresh) for (const { id: operationId } of operations) statement.rememberRejection.run(scope, 'op', operationId, failure.code);
+      return { rejection: failure };
     }
   }
 
@@ -3805,6 +3836,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (result.rejection) throw result.rejection;
       return result;
     },
+    applyRichCopyBatch(boardId, userId, batch, id, scope, sessionHash, principal) {
+      const result = transaction(() => {
+        requireCurrentSession(userId, sessionHash, Date.now());
+        const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
+        requireReplication(board);
+        if (privateWorkshop.isActive(boardId)) {
+          throw new RequestError(409, 'rich_copy_private_workshop', 'Terminez le tour privé avant de copier ou couper ces objets.');
+        }
+        return writeOperationBatch(board, userId, batch.operations, id, scope, { richCopy: batch });
+      });
+      if (result.rejection) throw result.rejection;
+      return result;
+    },
     applyConnectedShapeBatch(boardId, userId, operations, id, scope, principal, connectedShape) {
       const result = transaction(() => {
         const board = requireWriteBoardWithSso(boardId, userId, scope, principal);
@@ -3812,7 +3856,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           || operations[1].object.fromId !== connectedShape.sourceId || operations[1].object.toId !== operations[0].object.id) {
           throw invalid('Cette action exige exactement une nouvelle forme et son connecteur.');
         }
-        return writeOperationBatch(board, userId, operations, id, scope, connectedShape);
+        return writeOperationBatch(board, userId, operations, id, scope, { connectedShape });
       });
       if (result.rejection) throw result.rejection;
       return result;

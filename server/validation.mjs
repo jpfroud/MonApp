@@ -483,7 +483,7 @@ export function atomicUpdateOperations(input) {
   return operations;
 }
 
-export function atomicLifecycleOperations(input, kind) {
+export function atomicLifecycleOperations(input, kind, { requireDeleteGeneration = true } = {}) {
   if (!Array.isArray(input) || input.length < 1 || input.length > 200) {
     throw invalid('Une action groupée accepte de 1 à 200 objets.');
   }
@@ -493,7 +493,7 @@ export function atomicLifecycleOperations(input, kind) {
   return Array.from(input, item => {
     if (requireRecord(item).kind !== kind) throw invalid('Une action groupée doit contenir uniquement des créations ou uniquement des suppressions.');
     const operation = operationInput(item);
-    if (kind === 'delete' && operation.expectedCreatedRevision === undefined) {
+    if (kind === 'delete' && requireDeleteGeneration && operation.expectedCreatedRevision === undefined) {
       throw invalid('Indiquez la révision de création de chaque objet à supprimer.');
     }
     const objectId = kind === 'create' ? operation.object.id : operation.objectId;
