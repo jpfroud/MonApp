@@ -34,6 +34,10 @@ export interface VisitorSnapshot {
     noteResize?: true;
     noteTextStyle?: true;
     noteRichText?: true;
+    freeText?: {
+      objects: VisitorNotePermission[];
+      history: Record<VisitorNoteHistoryAction, boolean>;
+    };
   };
 }
 
@@ -46,12 +50,15 @@ export class VisitorRequestError extends Error {
 
 export async function visitorRequest<T>(path: string, method = 'GET', body?: object, signal?: AbortSignal,
   linkId?: string, scope?: string): Promise<T> {
+  const negotiateFreeText = method === 'POST' && path === '/notes'
+    || method === 'GET' && (path === '/board' || path.startsWith('/board?'));
   const response = await fetch(`/api/visitors${path}`, {
     method, signal, credentials: 'same-origin', cache: 'no-store', redirect: 'error',
     headers: {
       ...(body && { 'Content-Type': 'application/json' }),
       ...(linkId && { 'X-MonApp-Visit': linkId }),
       ...(scope && { 'X-MonApp-Visit-Scope': scope }),
+      ...(negotiateFreeText && { 'X-MonApp-Visitor-Free-Text': '1' }),
     },
     ...(body && { body: JSON.stringify(body) }),
   });

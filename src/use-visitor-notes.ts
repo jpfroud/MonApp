@@ -15,17 +15,19 @@ type NotePatch = NoteFields | { color: string } | { fill: string } | CanvasNoteG
 type NoteStyleCapability = 'noteColor' | 'noteTextStyle';
 type NoteStyleTarget = { id: string; scope: string; generation: CanvasNoteGeneration };
 type ConfirmedStickySize = { boardId: string; scope: string; size: Pick<BoardObject, 'w' | 'h'> };
-type Note = Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h' | 'color'> & { type: 'sticky'; text: string };
+type Note = Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h'> & { text: string }
+  & ({ type: 'sticky'; color?: string } | { type: 'text' });
+type FreeTextCommandTarget = { objectType?: 'text' };
 type NoteCommand = { id: string; kind: 'create'; object: Note }
-  | { id: string; kind: 'update'; objectId: string; expectedCreatedRevision: number; expected: NoteExpected; patch: NotePatch };
+  | ({ id: string; kind: 'update'; objectId: string; expectedCreatedRevision: number; expected: NoteExpected; patch: NotePatch } & FreeTextCommandTarget);
 type RichTextCommand = { id: string; kind: 'rich-text'; objectId: string; expectedCreatedRevision: number;
-  observedRevision: number; expectedText: string | null; text: string | null; textFormat: BoardLabelTextFormat | null };
+  observedRevision: number; expectedText: string | null; text: string | null; textFormat: BoardLabelTextFormat | null } & FreeTextCommandTarget;
 type NoteReceipt = { operationId: string; objectId: string; createdRevision: number; revision: number };
 type LocalCreation = Exclude<CanvasNoteGeneration, number>;
-type PendingOperation = { scope: string; receipt?: NoteReceipt; uncertain?: true };
+type PendingOperation = { scope: string; receipt?: NoteReceipt; uncertain?: true } & FreeTextCommandTarget;
 type PendingHistory = PendingOperation & {
   kind: 'history';
-  command: { id: string; kind: VisitorNoteHistoryAction; targetOperationId: string };
+  command: { id: string; kind: VisitorNoteHistoryAction; targetOperationId: string } & FreeTextCommandTarget;
 };
 type PendingNote = PendingOperation & {
   kind: 'note';
@@ -56,10 +58,12 @@ function projections(snapshot: VisitorSnapshot | null, entries: Pending[], resol
   let objects = snapshot?.objects ?? emptyObjects;
   if (!entries.length) return objects;
   const permissions = new Map(snapshot?.contribution?.notes.map(note => [note.id, note.createdRevision]));
+  const freeText = snapshot?.contribution?.freeText;
+  for (const object of freeText?.objects ?? []) permissions.set(object.id, object.createdRevision);
   const local = new Map<string, LocalCreation>();
   for (const entry of entries) {
     if (entry.uncertain) break;
-    if (entry.kind !== 'note') continue;
+    if (entry.kind !== 'note' || (entry.objectType === 'text' && !freeText)) continue;
     const current = objects.find(object => object.id === entry.objectId);
     if (entry.creation) {
       if (current) continue;
@@ -88,8 +92,13 @@ function latestPendingText(entries: Pending[]) {
   return undefined;
 }
 
-function noticeFor(error: VisitorRequestError) {
+function noticeFor(error: VisitorRequestError, objectType?: 'text') {
   if (error.code === 'visitor_private_workshop') return 'La contribution reprend à la fin de l’atelier privé.';
+  if (objectType === 'text') {
+    if (error.code === 'object_locked') return 'Cette zone de texte est verrouillée.';
+    if (error.status === 404 || error.status === 409) return 'La zone de texte a changé. Sélectionnez sa version actuelle pour reprendre.';
+    return 'Cette modification de la zone de texte a été refusée.';
+  }
   if (error.code === 'object_locked') return 'Ce post-it est verrouillé.';
   if (error.code === 'rich_text_changed') return 'Le texte ou sa mise en forme a changé. Vous pouvez copier votre brouillon avant de rouvrir le post-it.';
   if (error.status === 404 || error.status === 409) return 'Le post-it a changé. Sélectionnez sa version actuelle pour reprendre.';
@@ -102,13 +111,15 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
   const [retryable, setRetryable] = useState(false);
   const [notice, setNotice] = useState('');
   const [draft, setDraft] = useState<string | null>(null);
-  const runtime = useRef({ snapshot, connection, snapshotRead, entries: [] as Pending[], busy: false, blocked: false,
+  const runtime = useRef({ snapshot, connection, snapshotRead, entries: [] as Pending[], inFlight: undefined as Pending | undefined, blocked: false,
     historyReadMinimum: 0, scope: undefined as string | undefined, controller: new AbortController(),
     confirmedSize: undefined as ConfirmedStickySize | undefined });
   const resolvedCreations = useRef(new WeakMap<LocalCreation, number>());
   const objects = useMemo(() => projections(snapshot, entries, resolvedCreations.current), [entries, snapshot]);
   const writable = Boolean(snapshot?.contribution?.writable && connection?.writable
     && (!snapshot.contribution.history || snapshotRead?.scope === connection.scope));
+  const freeTextAvailable = Boolean(snapshot?.contribution?.freeText);
+  const freeTextWritable = Boolean(freeTextAvailable && connection && snapshotRead?.scope === connection.scope);
 
   function publish() { setEntries([...runtime.current.entries]); }
 
@@ -116,18 +127,24 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     return pending.find((entry): entry is PendingNote => entry.kind === 'note' && entry.objectId === id && entry.operation.kind === 'create');
   }
 
-  function notePermission(id: string) {
-    return runtime.current.snapshot?.contribution?.notes.find(note => note.id === id);
+  function objectPermission(id: string, viewed = runtime.current.snapshot) {
+    const contribution = viewed?.contribution;
+    const note = contribution?.notes.find(item => item.id === id);
+    if (note) return { permission: note, objectType: undefined };
+    const text = contribution?.freeText?.objects.find(item => item.id === id);
+    if (text) return { permission: text, objectType: 'text' as const };
   }
 
-  function canMove(id: string) { return Boolean(localCreation(id) || notePermission(id)); }
-  function canEditText(id: string) { return Boolean(localCreation(id) || notePermission(id)?.textEditable); }
-  function generation(id: string) { return notePermission(id)?.createdRevision ?? localCreation(id)?.creation; }
+  function canMove(id: string) { return Boolean(localCreation(id) || objectPermission(id)); }
+  function canEditText(id: string) { return Boolean(localCreation(id) || objectPermission(id)?.permission.textEditable); }
+  function generation(id: string) { return objectPermission(id)?.permission.createdRevision ?? localCreation(id)?.creation; }
   function richTextPermission(id: string, viewed: VisitorSnapshot | null, pending: Pending[]) {
-    if (viewed?.contribution?.noteRichText !== true) return;
-    const permission = viewed.contribution.notes.find(note => note.id === id);
-    if (permission) return permission.richTextWritable;
-    if (localCreation(id, pending) && !viewed.objects.some(object => object.id === id)) return true;
+    const granted = objectPermission(id, viewed);
+    if (granted) return granted.objectType === 'text' || viewed?.contribution?.noteRichText
+      ? granted.permission.richTextWritable : undefined;
+    if (!viewed || viewed.objects.some(object => object.id === id)) return;
+    const created = localCreation(id, pending);
+    if (created && (created.objectType === 'text' ? viewed.contribution?.freeText : viewed.contribution?.noteRichText)) return true;
   }
 
   function richTextWritable(id: string) { return richTextPermission(id, snapshot, entries); }
@@ -139,6 +156,11 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       || (live.contribution.history && state.snapshotRead?.scope !== peer.scope)
       || state.blocked || state.entries.some(entry => entry.kind === 'history')) return;
     return peer.scope;
+  }
+
+  function canWriteFreeText() {
+    const state = runtime.current;
+    return Boolean(state.snapshot?.contribution?.freeText && state.connection && state.snapshotRead?.scope === state.connection.scope);
   }
 
   function enqueue(pending: PendingNote | PendingRichText) {
@@ -154,6 +176,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     const revision = opened.snapshot?.revision;
     const scope = writeScope();
     const observed = generation(id);
+    const objectType = objectPermission(id)?.objectType ?? localCreation(id)?.objectType;
     const writable = richTextPermission(id, opened.snapshot, opened.entries);
     return (objectId, expectedText, _expectedFormat, text, textFormat) => {
       const state = runtime.current;
@@ -162,14 +185,15 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       const currentWritable = richTextPermission(id, state.snapshot, state.entries);
       const next = text === '' && expectedText === null ? null : text;
       if (objectId !== id || !scope || writeScope() !== scope || revision === undefined || observed === undefined
-        || writable === undefined) return Promise.resolve(false);
+        || writable === undefined || (objectType === 'text' && !canWriteFreeText())) return Promise.resolve(false);
       if ((observed !== current && (confirmedCreation === undefined || confirmedCreation !== current))
         || currentWritable === undefined || (next !== expectedText && (!writable || !currentWritable))) {
-        setNotice('Le post-it a changé. Vous pouvez copier votre brouillon avant de le fermer.');
+        setNotice(objectType === 'text' ? 'La zone de texte a changé. Vous pouvez copier votre brouillon avant de la fermer.'
+          : 'Le post-it a changé. Vous pouvez copier votre brouillon avant de le fermer.');
         return Promise.resolve('conflict');
       }
-      return new Promise(complete => enqueue({ kind: 'rich-text', scope, objectId: id, generation: observed, complete,
-        request: { kind: 'rich-text', id: crypto.randomUUID(), objectId: id, observedRevision: revision, expectedText, text: next, textFormat } }));
+      return new Promise(complete => enqueue({ kind: 'rich-text', scope, objectId: id, generation: observed, complete, objectType,
+        request: { kind: 'rich-text', id: crypto.randomUUID(), objectId: id, observedRevision: revision, expectedText, text: next, textFormat, objectType } }));
     };
   }
 
@@ -178,11 +202,14 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     if (!scope) return false;
     if (operation.kind === 'delete') return false;
     const objectId = operation.kind === 'create' ? operation.object.id : operation.objectId;
-    const pending: PendingNote = { kind: 'note', operation, objectId, scope };
+    const objectType = operation.kind === 'create' ? (operation.object.type === 'text' ? 'text' : undefined)
+      : objectPermission(objectId)?.objectType ?? localCreation(objectId)?.objectType;
+    if (objectType === 'text' && !canWriteFreeText()) return false;
+    const pending: PendingNote = { kind: 'note', operation, objectId, scope, objectType };
     if (operation.kind === 'create') {
       const { id, type, x, y, w, h, text, color } = operation.object;
-      if (type !== 'sticky') return false;
-      const object: Note = { id, type, x, y, w, h, text: text ?? '', ...(color && { color }) };
+      if (type !== 'sticky' && type !== 'text') return false;
+      const object: Note = { id, type, x, y, w, h, text: text ?? '', ...(type === 'sticky' && color && { color }) };
       pending.creation = { operationId: operation.id };
       pending.operation = { ...operation, object };
       pending.command = { id: operation.id, kind: 'create', object };
@@ -248,7 +275,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
   function resize(observed: CanvasNoteResizeObservation, geometry: CanvasNoteGeometry) {
     const state = runtime.current;
     if (writeScope() !== observed.scope || state.snapshotRead?.scope !== observed.scope || state.snapshot?.contribution?.noteResize !== true
-      || notePermission(observed.id)?.createdRevision !== observed.generation) return false;
+      || state.snapshot.contribution.notes.find(note => note.id === observed.id)?.createdRevision !== observed.generation) return false;
     const expected = noteGeometry(observed.geometry);
     const patch = noteGeometry(geometry);
     const { x, y, w, h } = patch;
@@ -271,12 +298,13 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
   function historyAction(kind: VisitorNoteHistoryAction) {
     const state = runtime.current;
     const { snapshot: live, connection: peer } = state;
-    if (state.busy || state.blocked || state.entries.length || !live?.contribution?.writable || !peer?.writable
+    if (state.inFlight || state.blocked || state.entries.length || !live?.contribution?.writable || !peer?.writable
       || state.snapshotRead?.scope !== peer.scope || state.snapshotRead.sequence < state.historyReadMinimum
       || live.revision < peer.revision) return false;
     const targetOperationId = live.contribution.history?.[kind];
     if (!targetOperationId) return false;
-    state.entries.push({ kind: 'history', command: { id: crypto.randomUUID(), kind, targetOperationId }, scope: peer.scope });
+    const objectType = live.contribution.freeText?.history[kind] ? 'text' : undefined;
+    state.entries.push({ kind: 'history', command: { id: crypto.randomUUID(), kind, targetOperationId, objectType }, scope: peer.scope, objectType });
     setNotice('');
     publish();
     void drain();
@@ -289,7 +317,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       state.entries = state.entries.filter(item => item !== entry);
       state.historyReadMinimum = refresh(true);
       setNotice(error.code === 'visitor_private_workshop' ? noticeFor(error)
-        : 'L’historique ou le post-it a changé. Relisez le tableau avant de réessayer.');
+        : 'L’historique a changé. Relisez le tableau avant de réessayer.');
       publish();
       return;
     }
@@ -299,7 +327,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     state.entries = state.entries.filter(item => !rejected.includes(item));
     const conflict = error.status === 404 || (error.status === 409 && error.code !== 'visitor_private_workshop');
     for (const item of rejected) if (item.kind === 'rich-text') item.complete(conflict ? 'conflict' : false);
-    setNotice(noticeFor(error));
+    setNotice(noticeFor(error, entry.objectType));
     publish();
     refresh();
   }
@@ -307,15 +335,16 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
   async function drain() {
     const state = runtime.current;
     const { snapshot: live, connection: peer, controller } = state;
-    if (state.busy || state.blocked || controller.signal.aborted || !live?.contribution?.writable || !peer?.writable) return;
+    if (state.inFlight || state.blocked || controller.signal.aborted || !live?.contribution?.writable || !peer?.writable) return;
     const entry = state.entries.find(item => !item.receipt);
     if (!entry || entry.scope !== peer.scope) return;
     const resize = entry.kind === 'note' && entry.original && 'w' in entry.original.patch ? entry.original : undefined;
     const textStyle = entry.kind === 'note' && entry.textStyle;
     const richText = entry.kind === 'rich-text';
-    if ((resize || textStyle || richText) && state.snapshotRead?.scope !== peer.scope) return;
+    const freeText = entry.objectType === 'text';
+    if ((resize || textStyle || richText || freeText) && state.snapshotRead?.scope !== peer.scope) return;
     if ((resize && live.contribution.noteResize !== true) || (textStyle && live.contribution.noteTextStyle !== true)
-      || (richText && live.contribution.noteRichText !== true)) {
+      || (freeText && !live.contribution.freeText) || (richText && !freeText && live.contribution.noteRichText !== true)) {
       rejects(entry, new VisitorRequestError(403));
       void drain();
       return;
@@ -329,7 +358,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
         return;
       }
       entry.command = { id: entry.operation.id, kind: 'update', objectId: entry.objectId,
-        expectedCreatedRevision: generation, expected: entry.original.values, patch: entry.original.patch };
+        expectedCreatedRevision: generation, expected: entry.original.values, patch: entry.original.patch, objectType: entry.objectType };
     }
     if (entry.kind === 'rich-text' && !entry.command) {
       const observed = entry.generation;
@@ -343,7 +372,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       entry.command = { ...entry.request, expectedCreatedRevision: incarnation, observedRevision };
     }
     if (!entry.command) return;
-    state.busy = true;
+    state.inFlight = entry;
     try {
       const receipt = await visitorRequest<NoteReceipt>('/notes', 'POST', entry.command,
         AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), live.linkId, entry.scope);
@@ -351,7 +380,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       if (receipt.operationId !== entry.command.id || typeof receipt.objectId !== 'string'
         || (entry.kind !== 'history' && receipt.objectId !== entry.objectId)
         || !Number.isSafeInteger(receipt.revision) || !Number.isSafeInteger(receipt.createdRevision)
-        || (((resize || textStyle) && entry.command.kind === 'update' || entry.command.kind === 'rich-text')
+        || (((resize || textStyle || freeText) && entry.command.kind === 'update' || entry.command.kind === 'rich-text')
           && receipt.createdRevision !== entry.command.expectedCreatedRevision)) throw new Error('Invalid note receipt');
       entry.receipt = receipt;
       delete entry.uncertain;
@@ -381,7 +410,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       }
     } finally {
       if (runtime.current.controller === controller) {
-        state.busy = false;
+        state.inFlight = undefined;
         if (!controller.signal.aborted) void drain();
       }
     }
@@ -397,6 +426,26 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     });
   }
 
+  function discardUnavailableFreeText() {
+    const state = runtime.current;
+    const discarded = state.entries.filter(entry => entry.objectType === 'text' && !entry.receipt);
+    if (!discarded.length) return;
+    if (state.inFlight?.objectType === 'text') {
+      state.controller.abort();
+      state.controller = new AbortController();
+      state.inFlight = undefined;
+    }
+    if (discarded.some(entry => entry.uncertain)) {
+      state.blocked = false;
+      setRetryable(false);
+    }
+    state.entries = state.entries.filter(entry => entry.objectType !== 'text' || entry.receipt);
+    const text = latestPendingText(discarded.filter(entry => entry.kind === 'note'));
+    if (text !== undefined) setDraft(text);
+    for (const entry of discarded) if (entry.kind === 'rich-text') entry.complete('conflict');
+    setNotice('La contribution au texte libre est indisponible.');
+  }
+
   const linkId = snapshot?.contribution ? snapshot.linkId : undefined;
 
   useLayoutEffect(() => {
@@ -407,7 +456,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       for (const entry of state.entries) if (entry.kind === 'rich-text') entry.complete(false);
       state.entries = [];
       state.scope = undefined;
-      state.busy = false;
+      state.inFlight = undefined;
       state.blocked = false;
       state.historyReadMinimum = 0;
       state.confirmedSize = undefined;
@@ -423,7 +472,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     if (scopeReplaced) {
       state.controller.abort();
       state.controller = new AbortController();
-      state.busy = false;
+      state.inFlight = undefined;
     }
     if (!linkId || scopeReplaced || snapshot?.contribution?.noteResize !== true) state.confirmedSize = undefined;
     if (!linkId || scopeReplaced) {
@@ -439,6 +488,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     }
     if (connection) state.scope = connection.scope;
     const length = state.entries.length;
+    if (!snapshot?.contribution?.freeText) discardUnavailableFreeText();
     reconcile();
     if (length !== state.entries.length || !state.entries.length && entries.length) publish();
     void drain();
@@ -463,7 +513,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     && snapshot.revision >= connection.revision);
   const changingHistory = entries.some(entry => entry.kind === 'history');
   return { objects, writable: writable && !retryable && !changingHistory, send, canMove, canEditText, generation, retry, retryable, notice, draft,
-    richTextWritable, beginRichText,
+    freeTextAvailable, freeTextWritable, richTextWritable, beginRichText,
     history, historyAction, canUndo: canUseHistory && Boolean(history?.undo), canRedo: canUseHistory && Boolean(history?.redo),
     noteStyleTarget, chooseColor, changeTextStyle,
     resizeTarget, resize, stickyCreationSize, preserveDraft, clearDraft: () => setDraft(null) };

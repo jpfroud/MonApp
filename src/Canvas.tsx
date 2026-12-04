@@ -1392,6 +1392,8 @@ export type CanvasNoteResizeObservation = CanvasNoteResizeTarget & { geometry: C
 type CanvasNotePermissions = {
   canMove: (id: string) => boolean;
   canEditText: (id: string) => boolean;
+  freeTextAvailable: boolean;
+  scope?: string;
   richTextWritable?: (id: string) => boolean | undefined;
   generation: (id: string) => CanvasNoteGeneration | undefined;
   commit: (operation: BoardOperation, observed?: CanvasNoteObservation) => boolean;
@@ -1401,6 +1403,8 @@ type CanvasNotePermissions = {
 
 export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNotePermissions }) {
   const noteResizeTarget = props.notePermissions?.resize?.target;
+  const freeTextAvailable = props.notePermissions?.freeTextAvailable;
+  const noteScope = props.notePermissions?.scope;
   const layoutLockedGroups = useMemo(() => {
     const groups = new Set<string>();
     for (const object of props.layoutObjects ?? []) {
@@ -2362,8 +2366,18 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   useLayoutEffect(() => {
     const active = editing.current?.rich;
+    const draft = editing.current;
+    if (active && draft?.object.type === 'text' && freeTextAvailable === false && noteScope === active.session.scope) {
+      if (!active.saving && !richDraftChanged(draft, active)) stopEditing(false);
+      else if (!active.conflicted) {
+        clearRichComposition();
+        updateRichEdit({ saving: false, composing: false, conflicted: true, preview: false,
+          error: 'La contribution au texte libre est indisponible. Vous pouvez copier votre brouillon avant de le fermer.' });
+      }
+      return;
+    }
     if (active && props.richTextScope !== active.session.scope) stopEditing(false);
-  }, [props.richTextScope]);
+  }, [props.richTextScope, freeTextAvailable, noteScope]);
 
   useLayoutEffect(() => {
     const toolbar = selectionToolbar.current;
@@ -2643,7 +2657,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   function canMove(object: BoardObject) {
     if (object.locked) return false;
     const notePermissions = current.current.notePermissions;
-    if (notePermissions) return object.type === 'sticky' && !object.groupId && notePermissions.canMove(object.id);
+    if (notePermissions) return (object.type === 'sticky' || object.type === 'text' && notePermissions.freeTextAvailable)
+      && !object.groupId && notePermissions.canMove(object.id);
     return !object.groupId || (!layoutLockedGroups.has(object.groupId) && !objectGroups.current.get(object.groupId)?.lockedMembers);
   }
 
@@ -2939,11 +2954,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (!active) return;
     const { object, value, rich } = active;
     const sameScope = !rich || current.current.richTextScope === rich.session.scope;
+    if (save && rich?.conflicted) {
+      if (explicit) stopEditing(false);
+      return;
+    }
     if (save && rich && sameScope) {
-      if (rich.conflicted) {
-        if (explicit) stopEditing(false);
-        return;
-      }
       if (rich.needsExplicitSave && !explicit) return;
       if (richComposition.current) {
         richComposition.current.saveOnEnd = true;
@@ -2957,9 +2972,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         const settle = (result: Awaited<ReturnType<typeof session.submit>>) => {
           if (editing.current?.rich?.session !== session || current.current.richTextScope !== session.scope) return;
           if (result === true) stopEditing(false);
-          else if (result === 'conflict') updateRichEdit({ saving: false, conflicted: true, preview: false,
-            error: 'Le post-it a changé. Vous pouvez copier votre brouillon avant de le fermer.' });
-          else updateRichEdit({ saving: false, needsExplicitSave: true, error: 'Le brouillon est conservé. Choisissez Terminer pour réessayer.' });
+          else if (!editing.current.rich.conflicted) {
+            if (result === 'conflict') updateRichEdit({ saving: false, conflicted: true, preview: false,
+              error: object.type === 'text' ? 'La zone de texte a changé. Vous pouvez copier votre brouillon avant de la fermer.'
+                : 'Le post-it a changé. Vous pouvez copier votre brouillon avant de le fermer.' });
+            else updateRichEdit({ saving: false, needsExplicitSave: true, error: 'Le brouillon est conservé. Choisissez Terminer pour réessayer.' });
+          }
         };
         void Promise.resolve().then(() => session.submit(object.id, object.text ?? null, session.expectedFormat, value, format))
           .then(settle, () => settle(false));

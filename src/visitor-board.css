@@ -26,9 +26,15 @@
 .visitor-error p { margin: 0; }
 .visitor-error label { display: grid; gap: 4px; }
 .visitor-error textarea { width: 100%; }
-@media (max-width: 525px) {
+@media (max-width: 880px) {
   .visitor-contribution-tools { top: 8px; bottom: auto; }
   .visitor-contribution-tools ~ .visitor-error { top: 58px; }
   .visitor-contribution-history button { min-width: 32px; padding-inline: 5px; }
   .visitor-contribution-history button span { display: none; }
+}
+@media (max-width: 430px) {
+  .visitor-contribution-tools { gap: 4px; }
+  .visitor-contribution-tools button { padding-inline: 5px; font-size: 12px; }
+  .visitor-contribution-history { gap: 4px; padding-inline-start: 4px; }
+  .visitor-contribution-history button { min-width: 28px; }
 }
