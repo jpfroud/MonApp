@@ -9,9 +9,10 @@ const note = { id: 'post-it', type: 'sticky', text: 'Note enrichie', x: 10, y: 2
 const text = { id: 'texte', type: 'text', text: 'Libellé', x: 180, y: 20, w: 150, h: 100 };
 const format = { version: 1, label: { basis: note.text, runs: [{ start: 0, end: 4, underline: true, link }] } };
 const textFormats = [{ objectId: note.id, format }];
-const create = (objects = [note, text], formats = textFormats) => ({
+const create = (objects = [note, text], formats = textFormats, expectedDeletions) => ({
   type: 'op-batch-create-rich-text', id: randomUUID(), textFormats: formats,
   operations: objects.map(object => ({ id: randomUUID(), kind: 'create', object })),
+  ...(expectedDeletions && { expectedDeletions }),
 });
 const remove = ({ revision, objects, textFormats: formats }, generations) => ({
   type: 'op-batch-delete-rich-text', id: randomUUID(), expectedScene: { observedRevision: revision, objects, textFormats: formats },
@@ -149,7 +150,9 @@ test('rich cut verifies every preimage and its exact replay leaves a later resto
   async function refused(packet, code) {
     const before = await f.archive();
     send(a, packet);
-    const error = await rejection(a, packet);
+    const error = await a.client.next(message => message.type === 'batch-error' && message.id === packet.id
+      || message.type === 'op' && message.op.id === packet.operations[0].id);
+    assert.equal(error.type, 'batch-error', 'An incompatible copy changed the scene');
     assert.equal(error.code, code, error.message);
     assert.deepEqual(await f.archive(), before);
   }
@@ -172,9 +175,13 @@ test('rich cut verifies every preimage and its exact replay leaves a later resto
   assert.equal(deletedRevision, before.revision + 2);
   assert.deepEqual(removed.objects, []);
   assert.deepEqual(removed.textFormats, []);
-  await refused(create(before.objects, []), 'rich_text_changed');
+  const deletions = packet.operations.map(({ objectId }, index) => ({ objectId, revision: before.revision + index + 1 }));
+  await refused(create(before.objects, textFormats), 'object_replaced');
+  await refused(create(before.objects, [], deletions), 'rich_text_changed');
+  await refused(create(before.objects.map(object => ({ ...object, w: object.w + 1 })), textFormats, deletions), 'rich_text_changed');
+  await refused(create(before.objects, textFormats, deletions.slice(1)), 'invalid_request');
 
-  const restore = create(before.objects, textFormats);
+  const restore = create(before.objects, textFormats, deletions);
   send(a, restore);
   await published(a, restore);
   const recovered = await f.archive();
@@ -187,6 +194,20 @@ test('rich cut verifies every preimage and its exact replay leaves a later resto
   send(reopened, packet);
   assert.deepEqual((await receipt(reopened, packet.operations)).map(message => message.revision), [deletedRevision - 1, deletedRevision]);
   assert.deepEqual(await f.archive(), recovered);
+
+  const collaborator = await f.connect(f.owner, full, true);
+  const anotherDeletion = remove(recovered);
+  send(collaborator, anotherDeletion);
+  const laterRevision = await published(collaborator, anotherDeletion);
+  const afterLaterDeletion = await f.archive();
+  const obsoleteUndo = create(before.objects, textFormats, deletions);
+  send(reopened, obsoleteUndo);
+  assert.equal((await rejection(reopened, obsoleteUndo)).code, 'object_replaced');
+  assert.deepEqual(await f.archive(), afterLaterDeletion);
+  send(reopened, restore);
+  assert.deepEqual((await receipt(reopened, restore.operations)).map(message => message.revision), [deletedRevision + 1, deletedRevision + 2]);
+  assert.deepEqual(await f.archive(), afterLaterDeletion);
+  assert.equal(laterRevision, recovered.revision + 2);
 });
 
 test('classified editors and a private workshop cannot create or cut rich copies', async t => {

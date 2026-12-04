@@ -99,7 +99,7 @@ export function createDeletedObjectRecovery(db, transaction, { now = Date.now, l
       insert.run(boardId, objectId, deleteRevision, now() + recoverableForMs, bytes, payload);
     },
     find(boardId, deleteRevision, cutoff = now()) { return find.get(boardId, deleteRevision, cutoff); },
-    latestRevision(boardId, objectId) { return latest.get(boardId, objectId, now())?.delete_revision; },
+    latestRevision(boardId, objectId, cutoff = now()) { return latest.get(boardId, objectId, cutoff)?.delete_revision; },
     clearObject(boardId, objectId) { clearObject.run(boardId, objectId); },
     clearBoard(boardId) { clearBoard.run(boardId); },
     prune() {

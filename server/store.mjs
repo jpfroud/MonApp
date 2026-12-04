@@ -2485,6 +2485,24 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     });
   }
 
+  function checkRichCopyCreate(boardId, operations, deletions, formats) {
+    const cutoff = deletions && deletedObjects.now();
+    operations.forEach(({ object }, index) => {
+      const current = statement.objectById.get(boardId, object.id);
+      if (!deletions) {
+        if (current?.deleted) throw objectReplaced();
+        return;
+      }
+      const { revision } = deletions[index];
+      if (!current?.deleted || deletedObjects.latestRevision(boardId, object.id, cutoff) !== revision) throw objectReplaced();
+      const saved = deletedObjects.find(boardId, revision, cutoff);
+      if (saved?.object_id !== object.id) throw objectReplaced();
+      const savedFormat = boardRichText.readDeleted(boardId, revision, cutoff);
+      if (signature(boardObjectInput(JSON.parse(saved.payload))) !== signature(object)
+        || signature(savedFormat) !== signature(formats.get(object.id) ?? null)) throw richTextChanged();
+    });
+  }
+
   function writeOperationBatch(board, userId, operations, id, scope, { connectedShape, richCopy } = {}) {
     const boardId = board.id;
     const rejected = statement.batchRejection.get(scope, id);
@@ -2505,6 +2523,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       fresh = true;
       const formats = richCopy && new Map(richCopy.textFormats.map(({ objectId, format }) => [objectId, format]));
       if (richCopy?.expected) checkRichCopyDelete(board, operations, richCopy.expected, formats);
+      else if (richCopy) checkRichCopyCreate(boardId, operations, richCopy.deletions, formats);
       if (connectedShape) {
         if (privateWorkshop.isActive(boardId)) throw connectedShapePrivateWorkshop();
         const { sourceId, sourceRevision, direction } = connectedShape;

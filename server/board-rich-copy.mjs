@@ -1,13 +1,14 @@
 import { createHash } from 'node:crypto';
 import { normalizeNativeRichTextFormats } from './board-native-rich-text.mjs';
-import { atomicLifecycleOperations, boardObjectInput, invalid, requireRecord, signature } from './validation.mjs';
+import { atomicLifecycleOperations, boardObjectInput, identifier, invalid, requireRecord, signature } from './validation.mjs';
 
 const createKeys = ['id', 'kind', 'object', 'prototypeBranchVersion'];
 const deleteKeys = ['id', 'kind', 'objectId', 'expectedCreatedRevision'];
 
 export function richCopyBatchInput(input, id, kind) {
   const field = kind === 'create' ? 'textFormats' : 'expectedScene';
-  if (Object.keys(input).length !== 5 || !Object.hasOwn(input, field)) throw invalid('Copie enrichie invalide.');
+  const restores = kind === 'create' && Object.hasOwn(input, 'expectedDeletions');
+  if (Object.keys(input).length !== (restores ? 6 : 5) || !Object.hasOwn(input, field)) throw invalid('Copie enrichie invalide.');
   const operations = atomicLifecycleOperations(input.operations, kind, { requireDeleteGeneration: false });
   const allowed = kind === 'create' ? createKeys : deleteKeys;
   if (input.operations.some(operation => Object.keys(operation).some(key => !allowed.includes(key)))) {
@@ -15,7 +16,9 @@ export function richCopyBatchInput(input, id, kind) {
   }
   if (kind === 'create') {
     const textFormats = normalizeNativeRichTextFormats(input.textFormats, operations.map(({ object }) => object));
-    return { operations, textFormats, digest: fingerprint(id, kind, operations, textFormats) };
+    const deletions = restores ? expectedDeletions(input.expectedDeletions, operations) : undefined;
+    return { operations, textFormats, deletions,
+      digest: fingerprint(id, kind, operations, restores ? { textFormats, deletions } : textFormats) };
   }
   const scene = requireRecord(input.expectedScene);
   const { observedRevision } = scene;
@@ -32,6 +35,20 @@ export function richCopyBatchInput(input, id, kind) {
   const textFormats = normalizeNativeRichTextFormats(scene.textFormats, objects);
   return { operations, textFormats, expected: { observedRevision, objects },
     digest: fingerprint(id, kind, operations, { observedRevision, objects, textFormats }) };
+}
+
+function expectedDeletions(input, operations) {
+  if (!Array.isArray(input) || input.length !== operations.length) throw invalid('Indiquez toutes les suppressions à annuler.');
+  const revisions = new Map(Array.from(input, raw => {
+    const entry = requireRecord(raw);
+    if (Object.keys(entry).length !== 2 || !Number.isSafeInteger(entry.revision) || entry.revision < 1) {
+      throw invalid('Révision de suppression invalide.');
+    }
+    return [identifier(entry.objectId), entry.revision];
+  }));
+  const entries = operations.map(({ object }) => ({ objectId: object.id, revision: revisions.get(object.id) }));
+  if (entries.some(({ revision }) => revision === undefined)) throw invalid('Indiquez les suppressions des objets à rétablir.');
+  return entries;
 }
 
 function fingerprint(id, kind, operations, scene) {
