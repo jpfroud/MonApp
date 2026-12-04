@@ -54,6 +54,17 @@ Les sondes interrogent directement le Pod avec le `Host` canonique attendu par M
 
 Conserver un seul processus MonApp utilisant cette base. `Recreate` arrête le Pod de l’ancienne révision avant une mise à jour du Deployment. Une suppression manuelle du Pod peut déclencher son remplacement pendant l’arrêt. Pour une maintenance avec accès au volume, mettre le Deployment à zéro et attendre la fin du Pod. Retenir le PVC pendant les mises à jour et conserver une sauvegarde compatible avant tout retour d’image. [Stratégie Recreate](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#recreate-deployment) · [Modes d’accès du volume](https://kubernetes.io/docs/concepts/storage/persistent-volumes/#access-modes)
 
+## Recette du partage d’un tableau sans compte
+
+Utiliser l’image et le modèle issus du même candidat. Dans la commande `oc process --local`, ajouter `-p MONAPP_VISITOR_LINKS=1` pour la lecture seule. Ajouter aussi `-p MONAPP_VISITOR_CONTRIBUTION=1` pour permettre au propriétaire d’accorder la contribution. Pour un tableau d’organisation, activer le mode correspondant pour sa classification dans **Liens visiteurs de l’organisation**.
+
+1. Depuis le poste de l’invité, vérifier que le nom de la Route HTTPS est joignable et que le navigateur accepte son certificat. Le lien reprend exactement l’origine affichée sur le poste du propriétaire.
+2. Côté propriétaire, ouvrir **Partager → Lien visiteur sans compte**, choisir le droit, puis **Créer un lien visiteur → Copier le lien visiteur**.
+3. Sur l’autre poste, ouvrir le lien dans une fenêtre privée vierge. Ouvrir le tableau depuis la page de visite, sans fournir d’adresse e-mail ni créer de compte. En lecture seule, vérifier que les changements du propriétaire apparaissent. En contribution, ajouter un post-it et vérifier qu’il apparaît chez le propriétaire.
+4. Côté propriétaire, choisir **Retirer le lien visiteur**. Vérifier la fermeture de la visite en cours et le refus à la réouverture de la même URL.
+
+Les paramètres sont disponibles dans le modèle de ce candidat. Pour vérifier leur présence sur un ancien checkout, utiliser `oc process --local --parameters -f openshift/monapp-template.json`. [Exploitation et retour arrière](../docs/operations/runbook.md#contribution-visiteur-par-lien)
+
 ## Rendu opt-in des appels de groupe
 
 Préparer les deux images Linux amd64 dans le registre du projet et relever les digests qui y sont servis. Le rendu utilise le fichier JSON produit par `oc process --local` ci-dessus et ajoute le montage au Deployment MonApp. Il conserve le PVC, le Service et la Route existants.

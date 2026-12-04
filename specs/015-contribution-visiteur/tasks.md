@@ -50,11 +50,11 @@
         - [x] T008c.3g.3 Raccorder l’éditeur de libellé et les réglages du trait à la sélection. Vérifier le brouillon, le focus, les trois moteurs et le rendu confirmé chez les autres participants.
         - [x] T008c.3g.4 Vérifier anciens onglets, ancien binaire, sauvegarde restaurée, paquet Linux et retour des droits. Conserver les preuves A24–A26.
 
-      - [ ] T008c.3h Supprimer et restaurer un post-it autonome pendant une visite de contribution. A30–A32.
+      - [x] T008c.3h Supprimer et restaurer un post-it autonome pendant une visite de contribution. A30–A32. [Recette](../../.local/RECU-12b0ee9.json)
         - [x] T008c.3h.1 Revoir les gardes, la récupération native, la concurrence et les gestes de sélection. [Contrat](contracts/contribution.md#suppression-de-post-it)
-        - [ ] T008c.3h.2 Câbler négociation, suppression publique, gardes privées, reçu et pile v11. Vérifier les modifications concurrentes, les liens, le rejeu, la restauration exacte et le journal membre.
-        - [ ] T008c.3h.3 Raccorder le menu, la sélection et les raccourcis à la commande unique. Vérifier la convergence, le focus et la coexistence des commentaires sur les trois moteurs.
-        - [ ] T008c.3h.4 Vérifier les anciens clients, le retour SQLite, la sauvegarde, le paquet Linux et le maintien des changements simples projetés. Conserver les preuves A30–A32.
+        - [x] T008c.3h.2 Câbler négociation, suppression publique, gardes privées, reçu et pile v11. Vérifier les modifications concurrentes, les liens, le rejeu, la restauration exacte et le journal membre.
+        - [x] T008c.3h.3 Raccorder le menu, la sélection et les raccourcis à la commande unique. Vérifier la convergence, le focus et la coexistence des commentaires sur les trois moteurs.
+        - [x] T008c.3h.4 Vérifier les anciens clients, le retour SQLite, la sauvegarde, le paquet Linux et le maintien des changements simples projetés. Conserver les preuves A30–A32.
 
 ## I3 et I4 · Organisation et qualification
 

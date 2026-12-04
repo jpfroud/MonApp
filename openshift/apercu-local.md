@@ -9,6 +9,8 @@ Cette préversion privée sert à recetter le tableau collaboratif Canevif. Util
 3. Rendre le modèle par digest, vérifier l’admission, puis contrôler la Route HTTPS et le PVC. Jouer la recette à deux comptes, vérifier les gestes du tableau puis la persistance après redémarrage. [Déployer](#3-déployer-par-digest-avec-la-route-https-et-le-pvc) · [Recette](#4-faire-la-recette-à-deux-comptes)
 4. Consigner ce qui a été exécuté, les résultats observés et tout blocage. Garder les certificats publics locaux et les reçus utiles à la reprise. [Passage de relais](#passage-de-relais-à-un-autre-agent)
 
+Pour une recette de visite sans compte, choisir une image et un modèle qui exposent les paramètres `MONAPP_VISITOR_LINKS` et, pour l’édition, `MONAPP_VISITOR_CONTRIBUTION`. La recette ci-dessous est épinglée à `recette-canevif-603e7a5`. [Configuration et étapes de recette sans compte](README.md#recette-du-partage-dun-tableau-sans-compte)
+
 ## 1. Vérifier le poste et récupérer le tag
 
 Ouvrir un terminal Bash avec Git, `oc`, `curl`, `jq`, `sha256sum`, Skopeo et un accès authentifié au [dépôt GitHub privé](https://github.com/jpfroud/MonApp). Le téléchargement des pièces de la préversion demande `gh`. Si le transfert est fait depuis un autre environnement, comme WSL, vérifier que les noms `*.apps-crc.testing` y résolvent et y sont joignables. Garder les commandes dans le même terminal. [Installation et configuration CRC](https://crc.dev/docs/installing/) · [Réseau et DNS CRC](https://crc.dev/docs/networking/)
