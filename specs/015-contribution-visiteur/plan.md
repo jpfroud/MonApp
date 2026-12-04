@@ -33,4 +33,14 @@ Au raccord de la première écriture, extraire l’insertion au journal membre d
 
 Le canal temps réel visiteur ne transmet que la scène projetée et ses changements visibles, avec relecture de l’instantané si la révision ou la projection n’est plus continue. Aucune réutilisation de trame adhésion, commentaire, historique, document privé ou activité interne. Un flux d’invalidation borné et un instantané conditionnel peuvent amorcer la projection, puis les deltas évitent une scène entière à chaque mouvement. La recette mesure la convergence et la fluidité avant validation.
 
+## Partage des tableaux d’organisation
+
+Le propriétaire de l’organisation choisit une politique versionnée depuis les réglages d’organisation et désigne les classifications publiées auxquelles il autorise le partage. Le mode **Fermé** s’applique sans configuration. Le mode **Lecture seule** limite le choix du propriétaire du tableau. **Lecture et contribution** permet aussi un lien d’édition lorsque l’instance autorise ce rôle. Le parcours de référence propose ces deux niveaux d’accès aux visiteurs, avec un réglage d’organisation. [Réglages Mural](https://support.mural.co/s/article/general-settings-in-the-company-dashboard)
+
+Réutiliser les contrôles d’appartenance et de session membre pour l’émission et l’administration, et la classification effective pour la décision de partage. Revérifier la session émettrice au terme de toute dérivation de phrase secrète. L’autorisation durable suit l’échéance du lien, le propriétaire actif, son appartenance, la politique, le placement, la classification et le régime SSO. Bannir les anciens formats cryptographiques pour ce nouveau périmètre afin qu’un retour au binaire précédent ou un détachement du tableau ne donne aucun accès personnel par repli.
+
+La lecture de l’autorité est commune à la validation du jeton et du cookie. Elle s’applique aux instantanés, au WSS, aux écritures et aux rejeux. Enregistrer la base de décision à l’émission et fermer le lien durablement à chaque changement applicable. Vérifier les changements depuis le produit, les mises à jour de la base par le binaire précédent et les notifications aux connexions déjà ouvertes. Pour le registre SSO, purger les autorisations obsolètes après validation au démarrage.
+
+Réaliser le réglage d’administration et le parcours serveur de lecture en premier. Vérifier la contribution avec la même frontière d’autorité et raccorder le dialogue membre par rôle. T010 éprouve ensuite les bascules sur le même volume avec le binaire précédent et la restauration. Les changements de politique s’appliquent en recette isolée avec des organisations et comptes synthétiques. La qualification de l’instance partagée reste dans T011.
+
 Le modèle de données, la grammaire des commandes et les scénarios réversibles font foi pour l’implémentation. [Recherche](research.md) · [Données](data-model.md) · [Contrat](contracts/contribution.md) · [Recette](quickstart.md) · [Tâches](tasks.md)
