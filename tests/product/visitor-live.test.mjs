@@ -185,7 +185,7 @@ test('visitor channel follows both ledgers with opaque scope, guarded note metad
   const pull = (suffix = '') => f.call(snapshots + suffix, { cookie: a.cookie, extraHeaders: pin(link.id) });
   const before = await pull();
   assert.equal(before.status, 200);
-  assert.deepEqual(before.data.contribution, { writable: true, noteColor: true, history: { undo: null, redo: null }, notes: [
+  assert.deepEqual(before.data.contribution, { writable: true, noteColor: true, noteResize: true, history: { undo: null, redo: null }, notes: [
     { id: 'plain-import', createdRevision: -5, textEditable: true },
     { id: 'rich-import', createdRevision: -4, textEditable: false },
   ] });
@@ -426,6 +426,141 @@ test('a guest updates only the effective sticky color and keeps undo, replay and
   const create = { id: randomUUID(), kind: 'create', object: fresh };
   const created = await accept(create, fresh.id, revision + 1, undefined);
   assert.deepEqual((await legacyOperation(created)).op, create);
+});
+
+test('a guest resizes one sticky with an exact geometry guard, durable history and scoped receipts', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  const owner = await f.account('Dimensions de recette');
+  const target = note(randomUUID(), { text: 'Post-it de recette', color: '#bde9e1' });
+  const ownerAccess = { cookie: owner.cookie, extraHeaders: { 'X-MonApp-Account': owner.id } };
+  const created = await f.call('/api/boards/import', { ...ownerAccess, method: 'POST', body: { name: 'Recette dimensions', objects: [target] } });
+  assert.equal(created.status, 201);
+  const boardId = created.data.board.id;
+  const path = `/api/boards/${boardId}`;
+  const socket = connectBoard(f.app.url, boardId, owner.cookie, [['account', owner.id]], headers);
+  f.sockets.add(socket.socket);
+  await socket.open;
+  const { draftScope, revision: firstRevision } = await socket.next(notice('snapshot'));
+  let revision = firstRevision;
+  async function writeMember(body) {
+    const op = { id: randomUUID(), ...body };
+    socket.send({ type: 'op', op, draftScope });
+    const commit = await socket.next(message => message.type === 'op' && message.op.id === op.id
+      || message.type === 'error' && message.opId === op.id);
+    assert.equal(commit.type, 'op', commit.code);
+    assert.equal(commit.revision, ++revision);
+  }
+  async function admit(role) {
+    const issued = await f.call(path + '/visitor-link', { ...ownerAccess, method: 'POST', body: { role, durationHours: 1 } });
+    assert.equal(issued.status, 201);
+    const { link, token } = issued.data;
+    const redeemed = await f.call('/api/visitors/redeem', { method: 'POST', body: { token } });
+    assert.equal(redeemed.status, 200);
+    if (role === 'read') return { link, token, cookie: redeemed.cookie };
+    const live = f.visitor(redeemed.cookie);
+    await live.opened;
+    live.socket.send(JSON.stringify({ type: 'join', linkId: link.id }));
+    const ready = await live.next(notice('ready'));
+    assert.equal(ready.revision, revision);
+    return { link, token, cookie: redeemed.cookie, live, scope: ready.scope };
+  }
+  const revoke = actor => f.call(`${path}/visitor-link/${actor.link.id}`, { ...ownerAccess, method: 'DELETE' });
+  const submit = (actor, body, scope = actor.scope) => f.call('/api/visitors/notes', {
+    method: 'POST', cookie: actor.cookie, extraHeaders: pin(actor.link.id, scope), body,
+  });
+  async function guestScene(actor) {
+    const response = await f.call(snapshots, { cookie: actor.cookie, extraHeaders: pin(actor.link.id) });
+    assert.equal(response.status, 200);
+    assert.equal(response.data.revision, revision);
+    return response.data;
+  }
+  const { x, y, w, h } = target;
+  const before = { x, y, w, h };
+  const after = { x: x - 30, y: y - 24, w: w + 30, h: h + 24 };
+  const resize = (generation, expected, patch) => ({ id: randomUUID(), kind: 'update', objectId: target.id,
+    expectedCreatedRevision: generation, expected, patch });
+  const reader = await admit('read');
+  assert.equal((await guestScene(reader)).contribution, undefined);
+  assert.equal((await submit(reader, resize(-1, before, after))).data.code, 'visitor_read_only');
+  assert.equal((await revoke(reader)).status, 200);
+
+  const guest = await admit('contribute');
+  const initial = await guestScene(guest);
+  assert.equal(initial.contribution.noteResize, true);
+  const [{ createdRevision }] = initial.contribution.notes;
+  const command = resize(createdRevision, before, after);
+  assert.equal((await submit(guest, command, 'f'.repeat(64))).status, 401);
+  assert.equal((await submit(reader, command, guest.scope)).status, 401);
+  assert.equal((await submit(guest, resize(createdRevision, before, { x, y, w }))).status, 400);
+  assert.equal((await submit(guest, resize(createdRevision, { x, y }, after))).status, 400);
+  assert.equal((await submit(guest, resize(createdRevision, before, { ...after, h: 0 }))).status, 400);
+  assert.deepEqual((await guestScene(guest)).objects, [target]);
+
+  async function accept(body, expectedPatch) {
+    const result = await submit(guest, body);
+    assert.equal(result.status, 200, result.data?.code);
+    assert.deepEqual(result.data, { operationId: body.id, objectId: target.id, createdRevision, revision: ++revision, duplicate: false });
+    const commit = await socket.next(message => message.type === 'op' && message.revision === revision);
+    assert.deepEqual(commit.op.patch, expectedPatch);
+    return result.data;
+  }
+  async function duplicate(body, receipt) {
+    const result = await submit(guest, body);
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.data, { ...receipt, duplicate: true });
+    await guestScene(guest);
+  }
+  const receipt = await accept(command, after);
+  assert.deepEqual(await guest.live.next(message => message.type === 'board-changed' && message.revision === receipt.revision),
+    { type: 'board-changed', revision: receipt.revision, writable: true, participants: 1 });
+  await duplicate(command, receipt);
+  assert.equal((await submit(guest, { ...command, patch: { ...after, w: after.w + 1 } })).data.code, 'visitor_operation_conflict');
+  const staleWidth = await submit(guest, resize(createdRevision, { ...after, w }, before));
+  assert.equal(staleWidth.status, 409);
+  assert.equal(staleWidth.data.code, 'visitor_note_changed');
+
+  const newLabel = { text: 'Texte membre', color: '#f5c8d3' };
+  await writeMember({ kind: 'update', objectId: target.id, patch: { text: newLabel.text } });
+  await writeMember({ kind: 'update', objectId: target.id, patch: { color: newLabel.color } });
+  assert.deepEqual((await guestScene(guest)).contribution.history, { undo: command.id, redo: null });
+  const history = kind => ({ id: randomUUID(), kind, targetOperationId: command.id });
+  const undo = history('undo');
+  const undone = await accept(undo, before);
+  await duplicate(undo, undone);
+  assert.deepEqual((await guestScene(guest)).objects, [{ ...target, ...newLabel }]);
+  const redo = history('redo');
+  const redone = await accept(redo, after);
+  await duplicate(redo, redone);
+  assert.deepEqual((await guestScene(guest)).objects, [{ ...target, ...after, ...newLabel }]);
+
+  await writeMember({ kind: 'update', objectId: target.id, patch: { x: after.x + 10, y: after.y + 8 } });
+  await writeMember({ kind: 'update', objectId: target.id, patch: { x: after.x, y: after.y } });
+  const conflict = await submit(guest, history('undo'));
+  assert.equal(conflict.status, 409);
+  assert.equal(conflict.data.code, 'visitor_history_conflict');
+  assert.deepEqual((await guestScene(guest)).objects, [{ ...target, ...after, ...newLabel }]);
+
+  await writeMember({ kind: 'update', objectId: target.id, patch: { locked: true } });
+  const locked = await submit(guest, resize(createdRevision, after, before));
+  assert.equal(locked.status, 409);
+  assert.equal(locked.data.code, 'object_locked');
+  await writeMember({ kind: 'update', objectId: target.id, patch: { locked: false } });
+  await writeMember({ kind: 'delete', objectId: target.id });
+  const replacement = { ...target, ...after, ...newLabel };
+  await writeMember({ kind: 'create', object: replacement });
+  for (const old of [command, resize(createdRevision, after, before)]) {
+    const outdated = await submit(guest, old);
+    assert.equal(outdated.status, 409);
+    assert.equal(outdated.data.code, 'object_replaced');
+  }
+  assert.deepEqual((await guestScene(guest)).objects, [replacement]);
+  assert.equal((await revoke(guest)).status, 200);
+  assert.deepEqual(await guest.live.next(notice('ended')), { type: 'ended' });
+  await guest.live.closed;
+  assert.equal((await submit(guest, command)).status, 401);
+  const final = await f.call(path, ownerAccess);
+  assert.equal(final.data.revision, revision);
+  assert.deepEqual(final.data.objects, [replacement]);
 });
 
 test('a session leave ends only that live visitor and expiry ends the remaining live visitor', { timeout: 12_000 }, async t => {

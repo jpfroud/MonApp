@@ -127,6 +127,8 @@ test('a guest edits a live board over HTTPS without an account and immediately l
   let guestContext;
   let dropNextNoteResponse = false;
   let lostReceipt;
+  let holdNextResizeReceipt = false;
+  let heldResize;
   const tls = createServer({ key, cert }, (request, response) => {
     if (dropNextNoteResponse && request.method === 'POST' && request.url === notesPath) {
       dropNextNoteResponse = false;
@@ -136,6 +138,13 @@ test('a guest edits a live board over HTTPS without an account and immediately l
         const socket = response.socket;
         // Let the browser receive the start of the response, then close before the JSON is complete.
         response.write('{', () => socket.end());
+        return response;
+      };
+    } else if (holdNextResizeReceipt && request.method === 'POST' && request.url === notesPath) {
+      holdNextResizeReceipt = false;
+      const end = response.end;
+      response.end = function (...args) {
+        heldResize = { status: response.statusCode, data: JSON.parse(String(args[0])), release: () => end.apply(response, args) };
         return response;
       };
     }
@@ -475,6 +484,137 @@ test('a guest edits a live board over HTTPS without an account and immediately l
     await expectPainted(guest, newerText);
     expect(await guestScene()).toEqual(finalScene);
 
+    await guest.bringToFront();
+    await button(tools, 'Sélection').click();
+    const resizeBounds = await guestCanvas.boundingBox();
+    expect(resizeBounds).toBeTruthy();
+    const local = (x, y) => ({ x: resizeBounds.width / 2 + x, y: resizeBounds.height / 2 + y });
+    const geometry = ({ x, y, w, h }) => ({ x, y, w, h });
+    const pointInside = shape => local(shape.x + shape.w / 2, shape.y + shape.h / 2);
+    const resizeHandle = async (position, delta, cursor) => {
+      await guestCanvas.hover({ position });
+      await expect(guestCanvas).toHaveCSS('cursor', cursor);
+      await guest.mouse.down();
+      await guest.mouse.move(resizeBounds.x + position.x + delta.x, resizeBounds.y + position.y + delta.y, { steps: 4 });
+      await expect(guestCanvas).toHaveCSS('cursor', cursor);
+      await guest.mouse.up();
+    };
+    const resizeResponse = () => writeResponse(guest, command => command.objectId === replacement.id && typeof command.patch?.w === 'number');
+    async function addSizedSticky(position, text) {
+      const created = writeResponse(guest, command => command.kind === 'create');
+      const saved = writeResponse(guest, command => command.kind === 'update' && command.patch?.text === text);
+      await guestCanvas.dblclick({ position });
+      await expect(field).toBeFocused();
+      await field.fill(text);
+      await field.press('Control+Enter');
+      return { created, saved };
+    }
+    await guestCanvas.click({ position: pointInside(replacement) });
+    const east = local(replacement.x + replacement.w + 5, replacement.y + replacement.h / 2);
+    const wide = { ...replacement, w: replacement.w + 44 };
+    const wideRevision = replacementRevision + 1;
+    const widenedResponse = resizeResponse();
+    holdNextResizeReceipt = true;
+    let provisional;
+    try {
+      await resizeHandle(east, { x: 44, y: 12 }, 'ew-resize');
+      await expect.poll(() => heldResize?.data).toMatchObject({ objectId, revision: wideRevision, duplicate: false });
+      expect(heldResize.status).toBe(200);
+      await expect.poll(memberScene).toEqual({ revision: wideRevision, objects: [wide] });
+      provisional = await addSizedSticky({ x: 105, y: 130 }, 'Taille avant reçu');
+    } finally { heldResize?.release(); }
+    const widened = await widenedResponse;
+    expect(widened.status()).toBe(200);
+    expect(widened.request().postDataJSON()).toMatchObject({ objectId, expectedCreatedRevision: replacementRevision,
+      expected: geometry(replacement), patch: geometry(wide) });
+    const [provisionalCreate, provisionalSave] = await Promise.all([provisional.created, provisional.saved]);
+    expect(provisionalCreate.status()).toBe(200);
+    expect(provisionalSave.status()).toBe(200);
+    const { object: provisionalObject } = provisionalCreate.request().postDataJSON();
+    expect(provisionalObject).toMatchObject({ w: replacement.w, h: replacement.h });
+    expect((await provisionalCreate.json()).revision).toBe(wideRevision + 1);
+    expect((await provisionalSave.json()).revision).toBe(wideRevision + 2);
+    await expect(field).toHaveCount(0);
+
+    await guestCanvas.click({ position: pointInside(wide) });
+    const northWest = local(wide.x - 5, wide.y - 5);
+    const enlarged = { ...wide, x: wide.x - 36, y: wide.y - 26, w: wide.w + 36, h: wide.h + 26 };
+    const enlargedResponse = resizeResponse();
+    await resizeHandle(northWest, { x: -36, y: -26 }, 'nwse-resize');
+    const resized = await enlargedResponse;
+    expect(resized.status()).toBe(200);
+    expect(resized.request().postDataJSON()).toMatchObject({ objectId, expectedCreatedRevision: replacementRevision,
+      expected: geometry(wide), patch: geometry(enlarged) });
+    const resizeRevision = wideRevision + 3;
+    expect((await resized.json()).revision).toBe(resizeRevision);
+    const firstNewNote = { ...provisionalObject, text: 'Taille avant reçu' };
+    await expect.poll(memberScene).toEqual({ revision: resizeRevision, objects: [enlarged, firstNewNote] });
+    await expect(undo).toBeEnabled();
+    const nextNote = await addSizedSticky({ x: 105, y: 420 }, 'Taille de la visite');
+    const [nextCreate, nextSaved] = await Promise.all([nextNote.created, nextNote.saved]);
+    expect(nextCreate.status()).toBe(200);
+    expect(nextSaved.status()).toBe(200);
+    const { object: nextObject } = nextCreate.request().postDataJSON();
+    expect(nextObject).toMatchObject({ w: enlarged.w, h: enlarged.h });
+    const { revision: nextCreatedRevision } = await nextCreate.json();
+    expect(nextCreatedRevision).toBe(resizeRevision + 1);
+    expect((await nextSaved.json()).revision).toBe(resizeRevision + 2);
+    const rememberedNote = { ...nextObject, text: 'Taille de la visite' };
+    const beforeKeyboard = { revision: resizeRevision + 2, objects: [enlarged, firstNewNote, rememberedNote] };
+    await expect.poll(memberScene).toEqual(beforeKeyboard);
+    await expect.poll(guestScene).toEqual(beforeKeyboard);
+
+    await expect(field).toHaveCount(0);
+    await guestCanvas.click({ position: pointInside(rememberedNote) });
+    const sizeButton = button(guest, 'Taille du post-it');
+    await expect(sizeButton).toBeEnabled();
+    const toolbarBeforePan = await sizeButton.boundingBox();
+    const panBy = resizeBounds.height - 74 - local(rememberedNote.x, rememberedNote.y).y;
+    await guestCanvas.focus();
+    await guestCanvas.hover({ position: { x: resizeBounds.width - 125, y: 105 } });
+    await guest.keyboard.down('Space');
+    await guest.mouse.down();
+    await guest.mouse.move(resizeBounds.x + resizeBounds.width - 125, resizeBounds.y + 105 + panBy, { steps: 4 });
+    await guest.mouse.up();
+    await guest.keyboard.up('Space');
+    await expect.poll(async () => (await sizeButton.boundingBox())?.y).toBeGreaterThan(toolbarBeforePan.y + 80);
+    await sizeButton.press('Enter');
+    const dimensions = guest.getByRole('form', { name: 'Dimensions du post-it', exact: true });
+    const width = dimensions.getByRole('spinbutton', { name: 'Largeur', exact: true });
+    const height = dimensions.getByRole('spinbutton', { name: 'Hauteur', exact: true });
+    const navigation = guest.getByRole('toolbar', { name: 'Navigation du tableau', exact: true });
+    const bottomLimit = (await navigation.boundingBox()).y;
+    await expect.poll(async () => {
+      const box = await dimensions.boundingBox();
+      return box ? box.y + box.height : Infinity;
+    }).toBeLessThanOrEqual(bottomLimit - 2);
+    await expect(width).toBeFocused();
+    await expect(width).toHaveValue(String(rememberedNote.w));
+    await expect(height).toHaveValue(String(rememberedNote.h));
+    const keyboardNote = { ...rememberedNote, w: rememberedNote.w + 32 };
+    await width.press('ControlOrMeta+a');
+    await width.pressSequentially(String(keyboardNote.w));
+    await expect(width).toHaveValue(String(keyboardNote.w));
+    await expect(height).toHaveValue(String(rememberedNote.h));
+    if (process.env.CANEVIF_VISITOR_CAPTURE === '1' && testInfo.project.name === 'chromium') {
+      await guest.screenshot({ path: testInfo.outputPath('taille-visiteur.png') });
+    }
+    const keyboardResizeResponse = writeResponse(guest, command => command.objectId === rememberedNote.id && typeof command.patch?.w === 'number');
+    await width.press('Enter');
+    const keyboardResized = await keyboardResizeResponse;
+    expect(keyboardResized.status()).toBe(200);
+    const keyboardCommand = keyboardResized.request().postDataJSON();
+    expect(keyboardCommand).toEqual({ id: keyboardCommand.id, kind: 'update', objectId: rememberedNote.id,
+      expectedCreatedRevision: nextCreatedRevision, expected: geometry(rememberedNote), patch: geometry(keyboardNote) });
+    const keyboardRevision = beforeKeyboard.revision + 1;
+    expect(await keyboardResized.json()).toEqual({ operationId: keyboardCommand.id, objectId: rememberedNote.id,
+      createdRevision: nextCreatedRevision, revision: keyboardRevision, duplicate: false });
+    await expect(dimensions).toHaveCount(0);
+    await expect(sizeButton).toBeFocused();
+    const finishedScene = { revision: keyboardRevision, objects: [enlarged, firstNewNote, keyboardNote] };
+    await expect.poll(memberScene).toEqual(finishedScene);
+    await expect.poll(guestScene).toEqual(finishedScene);
+
     await owner.locator('#share-board').click();
     await button(links, 'Retirer le lien visiteur').click();
     await expect(links.getByText('Lien retiré.', { exact: true })).toBeVisible();
@@ -488,7 +628,7 @@ test('a guest edits a live board over HTTPS without an account and immediately l
       expectedCreatedRevision: replacementRevision, expected: { text: newerText }, patch: { text: 'Tentative après retrait' } } });
     expect(refused.status()).toBe(401);
     expect((await guest.request.get(publicBoard, { headers: visit })).status()).toBe(401);
-    expect(await memberScene()).toEqual(finalScene);
+    expect(await memberScene()).toEqual(finishedScene);
     expect(historyAttempts).toEqual(['undo', 'redo', 'undo', 'redo']);
   } finally {
     await Promise.all([ownerContext?.close(), guestContext?.close()]);

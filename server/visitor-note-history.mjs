@@ -1,8 +1,8 @@
 import { RequestError } from './validation.mjs';
+import { visitorNoteBounds } from './visitor-note-operations.mjs';
 
 const historyLimit = 100;
-const legacyTable = 'board_visitor_note_history';
-const currentTable = 'board_visitor_note_history_v2';
+const historyTables = ['board_visitor_note_history_v3', 'board_visitor_note_history_v2', 'board_visitor_note_history'];
 const historyColumns = 'board_id, author_id, original_revision, object_id, generation, before, undo_revision, redo_revision, discarded';
 const unavailable = () => new RequestError(409, 'visitor_history_unavailable', 'Cette action ne correspond plus à votre historique.');
 const conflict = () => new RequestError(409, 'visitor_history_conflict', 'La note ou votre historique a changé. Cette action ne peut plus être reprise.');
@@ -23,7 +23,7 @@ const historySchema = table => `
   ) STRICT, WITHOUT ROWID;
 `;
 
-export const visitorNoteHistorySchema = historySchema(legacyTable) + historySchema(currentTable) + `
+export const visitorNoteHistorySchema = historyTables.map(historySchema).join('') + `
   CREATE INDEX IF NOT EXISTS board_visitor_operations_by_author_revision
     ON board_visitor_operations(board_id, author_id, revision);
 `;
@@ -34,6 +34,7 @@ function affectedField(operation) {
     const keys = Object.keys(operation.patch);
     if (keys.length === 1 && Object.hasOwn(operation.patch, 'text')) return 'text';
     if (keys.length === 2 && Object.hasOwn(operation.patch, 'x') && Object.hasOwn(operation.patch, 'y')) return 'position';
+    if (keys.length === 4 && ['x', 'y', 'w', 'h'].every(key => Object.hasOwn(operation.patch, key))) return 'bounds';
     if (keys.length === 1 && (keys[0] === 'color' || keys[0] === 'fill')) return 'color';
   }
   throw new TypeError('Invalid confirmed visitor note operation');
@@ -47,6 +48,10 @@ function preimage(field, before) {
   if (field === 'position' && before && Number.isFinite(before.x) && Number.isFinite(before.y)) {
     return JSON.stringify({ x: before.x, y: before.y });
   }
+  if (field === 'bounds' && before) {
+    const bounds = visitorNoteBounds(before);
+    if (Object.values(bounds).every(Number.isFinite)) return JSON.stringify(bounds);
+  }
   if (field === 'color' && before && (before.color === null || typeof before.color === 'string')
     && (before.fill === null || typeof before.fill === 'string')) {
     return JSON.stringify({ color: before.color, fill: before.fill });
@@ -54,7 +59,21 @@ function preimage(field, before) {
   throw new TypeError('Invalid confirmed visitor note preimage');
 }
 
-function prepareHistoryTable(db, table) {
+function prepareCompetingWrites(db) {
+  const fieldWasTouched = `(:field = 'all' OR json_extract(payload, '$.kind') IS NOT 'update'
+    OR (:field = 'text' AND (json_type(payload, '$.patch.text') IS NOT NULL OR json_type(payload, '$.richTextHash') IS NOT NULL))
+    OR (:field IN ('position', 'bounds') AND (json_type(payload, '$.patch.x') IS NOT NULL OR json_type(payload, '$.patch.y') IS NOT NULL))
+    OR (:field = 'bounds' AND (json_type(payload, '$.patch.w') IS NOT NULL OR json_type(payload, '$.patch.h') IS NOT NULL))
+    OR (:field = 'color' AND (json_type(payload, '$.patch.color') IS NOT NULL OR json_type(payload, '$.patch.fill') IS NOT NULL)))`;
+  const memberTouch = db.prepare(`SELECT 1 FROM board_operations WHERE board_id = :boardId AND revision > :revision
+    AND coalesce(json_extract(payload, '$.objectId'), json_extract(payload, '$.object.id')) = :objectId
+    AND ${fieldWasTouched} LIMIT 1`);
+  const visitorTouch = db.prepare(`SELECT 1 FROM board_visitor_operations WHERE board_id = :boardId AND revision > :revision
+    AND author_id <> :authorId AND object_id = :objectId AND ${fieldWasTouched} LIMIT 1`);
+  return (params, authorId) => memberTouch.get(params) || visitorTouch.get({ ...params, authorId });
+}
+
+function prepareHistoryTable(db, table, competingWrites) {
   const top = `SELECT h.original_revision, h.object_id, h.generation, h.before, h.undo_revision, h.redo_revision,
       o.operation_id, o.payload FROM ${table} h
     JOIN board_visitor_operations o ON o.board_id = h.board_id AND o.revision = h.original_revision AND o.author_id = h.author_id
@@ -72,15 +91,6 @@ function prepareHistoryTable(db, table) {
     SELECT board_id, author_id, revision, object_id, created_revision, :before
     FROM board_visitor_operations WHERE board_id = :boardId AND revision = :revision AND author_id = :authorId
       AND operation_id = :operationId AND object_id = :objectId AND created_revision = :generation`);
-  const fieldWasTouched = `(:field = 'all' OR json_extract(payload, '$.kind') IS NOT 'update'
-    OR (:field = 'text' AND (json_type(payload, '$.patch.text') IS NOT NULL OR json_type(payload, '$.richTextHash') IS NOT NULL))
-    OR (:field = 'position' AND (json_type(payload, '$.patch.x') IS NOT NULL OR json_type(payload, '$.patch.y') IS NOT NULL))
-    OR (:field = 'color' AND (json_type(payload, '$.patch.color') IS NOT NULL OR json_type(payload, '$.patch.fill') IS NOT NULL)))`;
-  const memberTouch = db.prepare(`SELECT 1 FROM board_operations WHERE board_id = :boardId AND revision > :revision
-    AND coalesce(json_extract(payload, '$.objectId'), json_extract(payload, '$.object.id')) = :objectId
-    AND ${fieldWasTouched} LIMIT 1`);
-  const visitorTouch = db.prepare(`SELECT 1 FROM board_visitor_operations WHERE board_id = :boardId AND revision > :revision
-    AND author_id <> :authorId AND object_id = :objectId AND ${fieldWasTouched} LIMIT 1`);
   const discard = db.prepare(`UPDATE ${table} SET discarded = 1
     WHERE board_id = ? AND author_id = ? AND original_revision = ?`);
   const commitUndo = db.prepare(`UPDATE ${table} SET undo_revision = :revision
@@ -124,7 +134,7 @@ function prepareHistoryTable(db, table) {
       const operation = JSON.parse(step.payload);
       const { object_id: objectId, original_revision: originalRevision, generation, undo_revision: undoRevision, redo_revision: redoRevision } = step;
       const params = { boardId, revision: originalRevision, objectId, field: affectedField(operation) };
-      if (memberTouch.get(params) || visitorTouch.get({ ...params, authorId })) {
+      if (competingWrites(params, authorId)) {
         discard.run(boardId, authorId, originalRevision);
         return null;
       }
@@ -146,32 +156,34 @@ function prepareHistoryTable(db, table) {
 }
 
 export function createVisitorNoteHistory(db) {
-  const legacy = prepareHistoryTable(db, legacyTable);
-  const current = prepareHistoryTable(db, currentTable);
+  const competingWrites = prepareCompetingWrites(db);
+  const histories = historyTables.map(table => prepareHistoryTable(db, table, competingWrites));
+  const [current, ...oldHistories] = histories;
+  const [currentTable, ...oldTables] = historyTables;
   const latest = db.prepare(`SELECT revision FROM board_visitor_operations
     WHERE board_id = ? AND author_id = ? ORDER BY revision DESC LIMIT 1`);
   const previous = db.prepare(`SELECT revision FROM board_visitor_operations
     WHERE board_id = ? AND author_id = ? AND revision < ? ORDER BY revision DESC LIMIT 1`);
-  const importLegacy = db.prepare(`INSERT INTO ${currentTable} (${historyColumns})
-    SELECT ${historyColumns} FROM ${legacyTable} WHERE board_id = ? AND author_id = ?`);
+  const importHistory = new Map(oldHistories.map((history, index) => [history, db.prepare(`INSERT INTO ${currentTable} (${historyColumns})
+    SELECT ${historyColumns} FROM ${oldTables[index]} WHERE board_id = ? AND author_id = ?`)]));
 
   function activeHistory(boardId, authorId) {
     const revision = latest.get(boardId, authorId)?.revision;
-    if (current.isCurrent(boardId, authorId, revision)) return current;
-    return legacy.isCurrent(boardId, authorId, revision) ? legacy : null;
+    return histories.find(history => history.isCurrent(boardId, authorId, revision));
   }
 
   function prepareWrite(boardId, authorId, revision) {
     const priorRevision = previous.get(boardId, authorId, revision)?.revision;
     if (current.isCurrent(boardId, authorId, priorRevision)) return;
-    // Both releases share the receipt journal. Import only the stack that describes the preceding receipt.
+    // Releases share the receipt journal. Import only the stack that describes the preceding receipt.
     current.reset(boardId, authorId);
-    if (legacy.isCurrent(boardId, authorId, priorRevision)) importLegacy.run(boardId, authorId);
+    const source = oldHistories.find(history => history.isCurrent(boardId, authorId, priorRevision));
+    importHistory.get(source)?.run(boardId, authorId);
   }
 
   return {
     state(boardId, authorId) {
-      return activeHistory(boardId, authorId)?.state(boardId, authorId) ?? { undo: null, redo: null };
+      return (authorId && activeHistory(boardId, authorId)?.state(boardId, authorId)) || { undo: null, redo: null };
     },
     remember(boardId, authorId, request, result) {
       prepareWrite(boardId, authorId, result.revision);

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { CanvasNoteGeneration, CanvasNoteObservation } from './Canvas';
+import type { CanvasNoteGeneration, CanvasNoteGeometry, CanvasNoteObservation, CanvasNoteResizeObservation, CanvasNoteResizeTarget } from './Canvas';
 import { objectBodyFill } from './canvas-object-style';
 import { applyOperation, type BoardObject, type BoardOperation } from './model';
 import { VisitorRequestError, visitorRequest, type VisitorNoteHistoryAction, type VisitorSnapshot, type VisitorSnapshotRead } from './visitor-board-api';
@@ -7,8 +7,9 @@ import type { VisitorLiveConnection } from './use-visitor-live';
 
 type NoteFields = { text: string } | { x: number; y: number };
 type ColorFields = { color: string | null; fill: string | null };
-type NoteExpected = NoteFields | ColorFields;
-type NotePatch = NoteFields | { color: string } | { fill: string };
+type NoteExpected = NoteFields | ColorFields | CanvasNoteGeometry;
+type NotePatch = NoteFields | { color: string } | { fill: string } | CanvasNoteGeometry;
+type ConfirmedStickySize = { boardId: string; scope: string; size: Pick<BoardObject, 'w' | 'h'> };
 type Note = Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h' | 'color'> & { type: 'sticky'; text: string };
 type NoteCommand = { id: string; kind: 'create'; object: Note }
   | { id: string; kind: 'update'; objectId: string; expectedCreatedRevision: number; expected: NoteExpected; patch: NotePatch };
@@ -31,6 +32,10 @@ type Pending = PendingNote | PendingHistory;
 
 const emptyObjects: BoardObject[] = [];
 
+function noteGeometry({ x, y, w, h }: CanvasNoteGeometry): CanvasNoteGeometry {
+  return { x, y, w, h };
+}
+
 function projections(snapshot: VisitorSnapshot | null, entries: Pending[], resolved: WeakMap<LocalCreation, number>) {
   let objects = snapshot?.objects ?? emptyObjects;
   if (!entries.length) return objects;
@@ -49,7 +54,7 @@ function projections(snapshot: VisitorSnapshot | null, entries: Pending[], resol
       const sameIncarnation = resolvedGeneration !== undefined && resolvedGeneration === permissions.get(entry.objectId)
         || generation === local.get(entry.objectId);
       if (!sameIncarnation || Object.entries(values).some(([field, value]) => {
-        const key = field as 'text' | 'x' | 'y' | 'color' | 'fill';
+        const key = field as 'text' | keyof CanvasNoteGeometry | 'color' | 'fill';
         return (current[key] ?? (key === 'text' ? '' : null)) !== value;
       })) continue;
     } else continue;
@@ -80,7 +85,8 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
   const [notice, setNotice] = useState('');
   const [draft, setDraft] = useState<string | null>(null);
   const runtime = useRef({ snapshot, connection, snapshotRead, entries: [] as Pending[], busy: false, blocked: false,
-    historyReadMinimum: 0, scope: undefined as string | undefined, controller: new AbortController() });
+    historyReadMinimum: 0, scope: undefined as string | undefined, controller: new AbortController(),
+    confirmedSize: undefined as ConfirmedStickySize | undefined });
   const resolvedCreations = useRef(new WeakMap<LocalCreation, number>());
   const objects = useMemo(() => projections(snapshot, entries, resolvedCreations.current), [entries, snapshot]);
   const writable = Boolean(snapshot?.contribution?.writable && connection?.writable
@@ -166,6 +172,35 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       original: { generation: target.generation, values: expected, patch } });
   }
 
+  function resizeTarget(id: string): CanvasNoteResizeTarget | undefined {
+    if (snapshot?.contribution?.noteResize !== true || !connection || snapshotRead?.scope !== connection.scope) return;
+    const observed = snapshot.contribution.notes.find(note => note.id === id)?.createdRevision;
+    if (observed !== undefined) return { id, scope: connection.scope, generation: observed };
+  }
+
+  function resize(observed: CanvasNoteResizeObservation, geometry: CanvasNoteGeometry) {
+    const state = runtime.current;
+    if (writeScope() !== observed.scope || state.snapshotRead?.scope !== observed.scope || state.snapshot?.contribution?.noteResize !== true
+      || notePermission(observed.id)?.createdRevision !== observed.generation) return false;
+    const expected = noteGeometry(observed.geometry);
+    const patch = noteGeometry(geometry);
+    const { x, y, w, h } = patch;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > 1e8 || Math.abs(y) > 1e8
+      || !Number.isFinite(w) || !Number.isFinite(h) || w > 1e6 || h > 1e6
+      || (w !== expected.w && w < 16) || (h !== expected.h && h < 16)
+      || (expected.x === x && expected.y === y && expected.w === w && expected.h === h)) return false;
+    const operation = { id: crypto.randomUUID(), kind: 'update' as const, objectId: observed.id, patch };
+    return enqueue({ kind: 'note', operation, objectId: observed.id, scope: observed.scope,
+      original: { generation: observed.generation, values: expected, patch } });
+  }
+
+  function stickyCreationSize() {
+    const state = runtime.current;
+    const saved = state.confirmedSize;
+    return saved && state.snapshot?.contribution?.noteResize === true && state.snapshot.board.id === saved.boardId
+      && state.snapshotRead?.scope === saved.scope && writeScope() === saved.scope ? saved.size : undefined;
+  }
+
   function historyAction(kind: VisitorNoteHistoryAction) {
     const state = runtime.current;
     const { snapshot: live, connection: peer } = state;
@@ -206,6 +241,13 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     if (state.busy || state.blocked || controller.signal.aborted || !live?.contribution?.writable || !peer?.writable) return;
     const entry = state.entries.find(item => !item.receipt);
     if (!entry || entry.scope !== peer.scope) return;
+    const resize = entry.kind === 'note' && entry.original && 'w' in entry.original.patch ? entry.original : undefined;
+    if (resize && state.snapshotRead?.scope !== peer.scope) return;
+    if (resize && live.contribution.noteResize !== true) {
+      rejects(entry, new VisitorRequestError(403));
+      void drain();
+      return;
+    }
     if (entry.kind === 'note' && !entry.command && entry.original) {
       const observedGeneration = entry.original.generation;
       const generation = typeof observedGeneration === 'number' ? observedGeneration : resolvedCreations.current.get(observedGeneration);
@@ -225,10 +267,17 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       if (controller.signal.aborted || !state.entries.includes(entry)) return;
       if (receipt.operationId !== entry.command.id || typeof receipt.objectId !== 'string'
         || (entry.kind === 'note' && receipt.objectId !== entry.objectId)
-        || !Number.isSafeInteger(receipt.revision) || !Number.isSafeInteger(receipt.createdRevision)) throw new Error('Invalid note receipt');
+        || !Number.isSafeInteger(receipt.revision) || !Number.isSafeInteger(receipt.createdRevision)
+        || (resize && receipt.createdRevision !== resize.generation)) throw new Error('Invalid note receipt');
       entry.receipt = receipt;
       delete entry.uncertain;
       if (entry.kind === 'note' && entry.creation) resolvedCreations.current.set(entry.creation, receipt.createdRevision);
+      if (resize && 'w' in resize.patch && 'w' in resize.values && resize.patch.w >= 16 && resize.patch.h >= 16
+        && (resize.values.w !== resize.patch.w || resize.values.h !== resize.patch.h)
+        && state.connection?.scope === entry.scope && state.snapshotRead?.scope === entry.scope && state.snapshot?.linkId === live.linkId
+        && state.snapshot.contribution?.noteResize === true) {
+        state.confirmedSize = { boardId: live.board.id, scope: entry.scope, size: { w: resize.patch.w, h: resize.patch.h } };
+      }
       reconcile();
       publish();
       refresh();
@@ -272,6 +321,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       state.busy = false;
       state.blocked = false;
       state.historyReadMinimum = 0;
+      state.confirmedSize = undefined;
     };
   }, [linkId]);
 
@@ -286,6 +336,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       state.controller = new AbortController();
       state.busy = false;
     }
+    if (!linkId || scopeReplaced || snapshot?.contribution?.noteResize !== true) state.confirmedSize = undefined;
     if (!linkId || scopeReplaced) {
       const text = scopeReplaced ? latestPendingText(state.entries) : undefined;
       state.entries = [];
@@ -323,5 +374,5 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
   const changingHistory = entries.some(entry => entry.kind === 'history');
   return { objects, writable: writable && !retryable && !changingHistory, send, canMove, canEditText, generation, retry, retryable, notice, draft,
     history, historyAction, canUndo: canUseHistory && Boolean(history?.undo), canRedo: canUseHistory && Boolean(history?.redo), colorTarget, chooseColor,
-    preserveDraft, clearDraft: () => setDraft(null) };
+    resizeTarget, resize, stickyCreationSize, preserveDraft, clearDraft: () => setDraft(null) };
 }

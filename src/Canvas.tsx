@@ -1065,7 +1065,7 @@ type Interaction =
       frameLayout?: ReturnType<typeof frameMoveSelection>; nestingFrame?: BoardObject; notePlacement?: BoardObject;
       observations?: Map<string, CanvasNoteObservation>;
       alignment?: { box: GuideBox; targets: AlignmentTargets; guides: AlignmentGuide[] } }
-  | (ResizeTarget & { kind: 'resize'; start: Vector; end: Vector; spacing: number })
+  | (ResizeTarget & { kind: 'resize'; start: Vector; end: Vector; spacing: number; note?: CanvasNoteResizeObservation })
   | { kind: 'erase'; start: Vector; end: Vector; candidates: string[]; hits: Map<string, BoardObject>; dragged: boolean; toggle: boolean }
   | { kind: 'laser'; last: Vector; points: Vector[]; lastSent: number; dirty: boolean }
   | { kind: 'create'; id: string; type: DrawableObjectType | 'highlight'; start: Vector; end: Vector; path: Vector[]; strokeStyle?: StrokeStyle;
@@ -1132,6 +1132,14 @@ function canResize(object: BoardObject) {
   return object.type !== 'pen' && !lineObject(object) && !object.locked;
 }
 
+function canResizeSelection(object: BoardObject, permissions?: CanvasNotePermissions) {
+  return canResize(object) && (!permissions || (object.type === 'sticky' && !object.groupId && permissions.resize?.target.id === object.id));
+}
+
+function sameNoteResizeTarget(observed: CanvasNoteResizeTarget, current: CanvasNoteResizeTarget | undefined) {
+  return current?.id === observed.id && current.scope === observed.scope && current.generation === observed.generation;
+}
+
 function canType(object: BoardObject) {
   return object.type !== 'pen' && object.type !== 'table' && !object.locked;
 }
@@ -1160,8 +1168,8 @@ function drawSelection(context: CanvasRenderingContext2D, box: Box, handles: boo
   }
 }
 
-function selectionDamageBox(object: BoardObject, zoom: number, canEdit: boolean): Box {
-  const handle = canEdit && canResize(object) ? selectionHandleHalfSize : 0;
+function selectionDamageBox(object: BoardObject, zoom: number, hasHandles: boolean): Box {
+  const handle = hasHandles ? selectionHandleHalfSize : 0;
   const padding = (selectionOutlinePadding + handle + selectionStrokeWidth / 2 + 1) / zoom;
   return { x: object.x - padding, y: object.y - padding, width: object.w + 2 * padding, height: object.h + 2 * padding };
 }
@@ -1376,15 +1384,20 @@ export function renderBoardPage(objects: BoardObject[], area?: FrameBounds,
 
 export type CanvasNoteGeneration = number | { readonly operationId: string };
 export type CanvasNoteObservation = { generation: CanvasNoteGeneration; position?: Point };
+export type CanvasNoteGeometry = FrameBounds;
+export type CanvasNoteResizeTarget = { id: string; scope: string; generation: number };
+export type CanvasNoteResizeObservation = CanvasNoteResizeTarget & { geometry: CanvasNoteGeometry };
 type CanvasNotePermissions = {
   canMove: (id: string) => boolean;
   canEditText: (id: string) => boolean;
   generation: (id: string) => CanvasNoteGeneration | undefined;
   commit: (operation: BoardOperation, observed?: CanvasNoteObservation) => boolean;
   preserveDraft: (text: string) => void;
+  resize?: { target: CanvasNoteResizeTarget; commit: (observed: CanvasNoteResizeObservation, geometry: CanvasNoteGeometry) => boolean };
 };
 
 export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNotePermissions }) {
+  const noteResizeTarget = props.notePermissions?.resize?.target;
   const layoutLockedGroups = useMemo(() => {
     const groups = new Set<string>();
     for (const object of props.layoutObjects ?? []) {
@@ -1700,7 +1713,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const box = objectBounds(object, objects, camera.zoom);
       if (intersects(box, view)) {
         const paintedBounds = { ...toScreen(box, camera), width: box.width * camera.zoom, height: box.height * camera.zoom };
-        drawSelection(context, paintedBounds, canEdit && !current.current.notePermissions && selected.size === 1 && canResize(object));
+        drawSelection(context, paintedBounds, canEdit && selected.size === 1 && canResizeSelection(object, current.current.notePermissions));
         if (selectionToolbar.current && selected.size === 1 && !action && !editing.current && !touchGesture.current.navigating) {
           toolbarAnchor = paintedBounds;
         }
@@ -2122,8 +2135,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
             && !object.groupId && !object.frameParentId && !object.linkUrl && !props.linkedCopyIds?.has(object.id)) {
             const { zoom } = viewport.current;
             // The selection is painted in screen space and can extend beyond the object's tile.
-            const oldOutline = selectionDamageBox(before, zoom, props.canEdit && !props.notePermissions);
-            const newOutline = selectionDamageBox(object, zoom, props.canEdit && !props.notePermissions);
+            const oldOutline = selectionDamageBox(before, zoom, props.canEdit && canResizeSelection(before, props.notePermissions));
+            const newOutline = selectionDamageBox(object, zoom, props.canEdit && canResizeSelection(object, props.notePermissions));
             const oldVisible = intersects(oldOutline, view);
             const newVisible = intersects(newOutline, view);
             if (oldVisible) tileDamage = unionBoxes(tileDamage, oldOutline);
@@ -2380,8 +2393,20 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }, [props.notePlacement]);
 
   useLayoutEffect(() => {
-    if (surface.current) refreshResizeCursor(surface.current);
-  }, [props.canEdit, props.tool, props.prototypeLink, props.notePlacement, props.selectedIds, props.objects]);
+    const canvas = surface.current;
+    if (!canvas) return;
+    const active = interaction.current;
+    if (active?.kind === 'resize' && active.note && (!props.canEdit || props.tool !== 'select' || !sameNoteResizeTarget(active.note, noteResizeTarget))) {
+      resetCameraGesture(canvas);
+      requestDraw();
+    }
+    refreshResizeCursor(canvas);
+  }, [props.canEdit, props.tool, props.prototypeLink, props.notePlacement, props.selectedIds, props.objects,
+    noteResizeTarget?.id, noteResizeTarget?.scope, noteResizeTarget?.generation]);
+
+  useLayoutEffect(() => {
+    if (current.current.notePermissions) requestDraw();
+  }, [noteResizeTarget?.id, noteResizeTarget?.scope, noteResizeTarget?.generation]);
 
   useEffect(() => {
     requestDraw(false);
@@ -2965,10 +2990,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function selectedResizeTarget(point: Vector, shift: boolean, stickyOnly = false): ResizeTarget | undefined {
-    const { canEdit, tool, prototypeLink, notePlacement, selectedIds } = current.current;
-    if (!canEdit || current.current.notePermissions || tool !== 'select' || prototypeLink || notePlacement || shift || selectedIds.length !== 1) return;
+    const { canEdit, tool, prototypeLink, notePlacement, selectedIds, notePermissions } = current.current;
+    if (!canEdit || tool !== 'select' || prototypeLink || notePlacement || shift || selectedIds.length !== 1) return;
     const object = objectsById.current.get(selectedIds[0]);
-    if (!object || (stickyOnly && object.type !== 'sticky') || !canResize(object)) return;
+    if (!object || (stickyOnly && object.type !== 'sticky') || !canResizeSelection(object, notePermissions)) return;
     const handles = corners(bounds(object));
     const zoom = viewport.current.zoom;
     const corner = (Object.keys(handles) as Corner[]).find(handle => distance(handles[handle], point) <= 10 / zoom);
@@ -3154,7 +3179,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     const resizeTarget = selectedResizeTarget(start, event.shiftKey);
     if (resizeTarget) {
-      interaction.current = { kind: 'resize', ...resizeTarget, start, end: resizeTarget.grip, spacing };
+      const target = current.current.notePermissions?.resize?.target;
+      const { x, y, w, h } = resizeTarget.object;
+      const note = target && { ...target, geometry: { x, y, w, h } };
+      interaction.current = { kind: 'resize', ...resizeTarget, start, end: resizeTarget.grip, spacing, note };
       canvas.style.cursor = resizeCursor[resizeTarget.handle];
       return;
     }
@@ -3390,8 +3418,15 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       current.current.onMoveFinished?.();
     } else if (action.kind === 'resize') {
       const object = objectsById.current.get(action.object.id);
-      if (!object || !canResize(object) || action.end === action.grip) return;
+      const permissions = current.current.notePermissions;
+      if (!object || !canResizeSelection(object, permissions) || action.end === action.grip) return;
       const patch = resized(action);
+      if (permissions) {
+        if (action.note && sameNoteResizeTarget(action.note, permissions.resize?.target)) {
+          permissions.resize?.commit(action.note, { ...action.note.geometry, ...patch });
+        }
+        return;
+      }
       const { x = object.x, y = object.y, w = object.w, h = object.h } = patch;
       const sizeChanged = object.w !== w || object.h !== h;
       if (!sizeChanged && object.x === x && object.y === y) return;

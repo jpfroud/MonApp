@@ -1,0 +1,55 @@
+.selection-formatting.visitor-note-actions {
+  display: grid;
+  grid-template-columns: max-content max-content;
+}
+
+.visitor-note-size {
+  display: contents;
+}
+
+.selection-formatting .visitor-note-size__toggle {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.visitor-note-size__form {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 8px;
+  border-top: 1px solid #e3eaf0;
+}
+
+.visitor-note-size__form label {
+  display: grid;
+  gap: 4px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.visitor-note-size__form input {
+  min-width: 0;
+  width: 100%;
+  padding: 5px 7px;
+  border: 1px solid #d5e0e8;
+  border-radius: 6px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}
+
+.visitor-note-size__form .form-error {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.selection-formatting .visitor-note-size__apply {
+  grid-column: 1 / -1;
+  justify-self: end;
+  width: auto;
+  padding-inline: 8px;
+  background: #edf5f4;
+  font-size: 0.8rem;
+  font-weight: 650;
+}

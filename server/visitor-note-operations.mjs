@@ -2,6 +2,8 @@ import { boardObjectInput, coordinate, identifier, invalid, operationInput, requ
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const noteColorHex = /^#[0-9a-f]{6}$/iu;
+const noteResizeFields = ['x', 'y', 'w', 'h'];
+const minimumResizedNoteDimension = 16;
 const createFields = ['id', 'type', 'x', 'y', 'w', 'h', 'text'];
 const updateFields = ['id', 'kind', 'objectId', 'expectedCreatedRevision', 'expected', 'patch'];
 
@@ -21,6 +23,10 @@ function noteText(value) {
 
 export function visitorNoteColors(object) {
   return { color: object.color ?? null, fill: object.fill ?? null };
+}
+
+export function visitorNoteBounds({ x, y, w, h }) {
+  return { x, y, w, h };
 }
 
 export function visitorNoteOperation(input) {
@@ -57,6 +63,15 @@ export function visitorNoteOperation(input) {
     return { id, kind: 'update', objectId, expectedCreatedRevision,
       expected: { x: coordinate(expected.x), y: coordinate(expected.y) }, patch: { x: coordinate(patch.x), y: coordinate(patch.y) } };
   }
+  if (exactFields(expected, noteResizeFields) && exactFields(patch, noteResizeFields)) {
+    const normalize = value => operationInput({ id, kind: 'update', objectId, patch: visitorNoteBounds(value) }).patch;
+    const previous = normalize(expected);
+    const next = normalize(patch);
+    if (['w', 'h'].some(key => next[key] !== previous[key] && next[key] < minimumResizedNoteDimension)) {
+      throw invalid('Une dimension redimensionnée doit mesurer au moins 16 unités.');
+    }
+    return { id, kind: 'update', objectId, expectedCreatedRevision, expected: previous, patch: next };
+  }
   if (exactFields(expected, ['color', 'fill'])) {
     const field = expected.fill === null ? 'color' : 'fill';
     const next = patch[field];
@@ -67,5 +82,5 @@ export function visitorNoteOperation(input) {
     const validated = entries.length ? operationInput({ id, kind: 'update', objectId, patch: Object.fromEntries(entries) }).patch : {};
     return { id, kind: 'update', objectId, expectedCreatedRevision, expected: visitorNoteColors(validated), patch: { [field]: next } };
   }
-  throw invalid('Indiquez le texte, la position ou la couleur actuelle et la nouvelle valeur de la note.');
+  throw invalid('Indiquez le texte, la position, les dimensions ou la couleur actuelle et la nouvelle valeur de la note.');
 }

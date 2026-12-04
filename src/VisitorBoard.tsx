@@ -5,6 +5,7 @@ import { defaultBrushPresets } from './brush-settings';
 import { objectBodyFill } from './canvas-object-style';
 import type { BoardObject, CameraCommand } from './model';
 import SelectionColorSwatches from './SelectionColorSwatches';
+import VisitorNoteSize from './VisitorNoteSize';
 import { useVisitorLive } from './use-visitor-live';
 import { useVisitorNotes } from './use-visitor-notes';
 import { passphraseRequiredCode, VisitorRequestError, visitorRequest as request,
@@ -96,13 +97,13 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const [minimap, setMinimap] = useState(false);
   const [cameraCommand, setCameraCommand] = useState<CameraCommand>();
   const readOrigin = useRef<HTMLElement | null>(null);
-  const noteColorGroup = useRef<HTMLDivElement>(null);
-  const setNoteColorGroup = useCallback((element: HTMLDivElement | null) => {
-    const previous = noteColorGroup.current;
+  const noteActionsGroup = useRef<HTMLDivElement>(null);
+  const setNoteActionsGroup = useCallback((element: HTMLDivElement | null) => {
+    const previous = noteActionsGroup.current;
     if (!element && previous?.contains(previous.ownerDocument.activeElement)) {
       previous.closest('.monapp-canvas')?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true });
     }
-    noteColorGroup.current = element;
+    noteActionsGroup.current = element;
   }, []);
   const version = useRef<string | null>(null);
   const sessionEpoch = useRef(0);
@@ -131,7 +132,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const connection = useVisitorLive(contributionLink, refresh, closeVisit);
   const notes = useVisitorNotes(snapshot, connection, snapshotRead, refresh, closeVisit);
   const connectedScope = connection?.scope;
-  const scopedContribution = Boolean(snapshot?.contribution?.history || snapshot?.contribution?.noteColor);
+  const scopedContribution = Boolean(snapshot?.contribution?.history || snapshot?.contribution?.noteColor || snapshot?.contribution?.noteResize);
   const hasBoard = snapshot !== null;
   const hasReadable = useMemo(() => Boolean(snapshot?.objects.some(isReadable)), [snapshot]);
   const openedObject = snapshot && readTarget && snapshot.board.id === readTarget.boardId && snapshot.linkId === readTarget.linkId
@@ -365,19 +366,25 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   if (snapshot && canvasModule) {
     const { default: Canvas } = canvasModule;
     const selectedObject = selectedIds.length === 1 ? findReadable(snapshot.objects, selectedIds[0]) : undefined;
-    const selectedNote = tool === 'select' && selectedIds.length === 1 && snapshot.contribution?.noteColor === true
+    const selectedNote = tool === 'select' && selectedIds.length === 1 && (snapshot.contribution?.noteColor === true || snapshot.contribution?.noteResize === true)
       ? notes.objects.find(object => object.id === selectedIds[0] && object.type === 'sticky' && !object.locked && !object.groupId)
       : undefined;
     const colorTarget = selectedNote && notes.colorTarget(selectedNote.id);
-    const selectionToolbar = selectedNote && colorTarget && <div ref={setNoteColorGroup} className="selection-formatting" role="group" aria-label="Couleur du post-it"
-      key={JSON.stringify([colorTarget.id, colorTarget.scope, colorTarget.generation])} onKeyDown={event => {
+    const resizeTarget = selectedNote && notes.resizeTarget(selectedNote.id);
+    const noteTarget = resizeTarget ?? colorTarget;
+    const selectionToolbar = selectedNote && noteTarget && <div ref={setNoteActionsGroup} className="selection-formatting visitor-note-actions" role="group" aria-label="Actions du post-it"
+      key={JSON.stringify([noteTarget.id, noteTarget.scope, noteTarget.generation])} onKeyDown={event => {
         if (event.key !== 'Escape') return;
         event.preventDefault();
         event.stopPropagation();
         event.currentTarget.closest('.monapp-canvas')?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true });
       }}>
-      <SelectionColorSwatches activeColor={objectBodyFill(selectedNote).toLowerCase()} disabled={!notes.writable}
-        onChoose={color => notes.chooseColor(colorTarget, color)}/>
+      {colorTarget && <div role="group" aria-label="Couleur du post-it">
+        <SelectionColorSwatches activeColor={objectBodyFill(selectedNote).toLowerCase()} disabled={!notes.writable}
+          onChoose={color => notes.chooseColor(colorTarget, color)}/>
+      </div>}
+      {resizeTarget && <VisitorNoteSize geometry={{ x: selectedNote.x, y: selectedNote.y, w: selectedNote.w, h: selectedNote.h }}
+        disabled={!notes.writable} resize={(before, after) => notes.resize({ ...resizeTarget, geometry: before }, after)}/>}
     </div>;
     return <div className="visitor-board">
       <header><div><h1>{snapshot.board.name}</h1><span>{contributionLink ? 'Contribution au tableau' : 'Lecture seule'}</span>
@@ -391,7 +398,8 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
           selectedIds={selectedIds} peers={[]} canEdit={notes.writable} tool={tool}
           selectionToolbar={selectionToolbar} selectionToolbarBottomBoundary={navigationBar}
           notePermissions={contributionLink ? { canMove: notes.canMove, canEditText: notes.canEditText, generation: notes.generation,
-            commit: notes.send, preserveDraft: notes.preserveDraft } : undefined}
+            commit: notes.send, preserveDraft: notes.preserveDraft, resize: resizeTarget ? { target: resizeTarget, commit: notes.resize } : undefined } : undefined}
+          getStickySizeForDoubleClick={notes.stickyCreationSize}
           color="#8065e9" brushPresets={defaultBrushPresets} cameraCommand={cameraCommand} showCursors={false} showMinimap={minimap}
           onSelection={setSelectedIds} onToolChange={next => { if (next === 'hand' || next === 'select' || next === 'sticky' && notes.writable) setTool(next); }}
           onOperation={operation => notes.send(operation)} onPresence={noAction} onCodeRequest={readObject} onDocumentRequest={readObject} onChartRequest={readObject}/>

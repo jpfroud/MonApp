@@ -6,7 +6,7 @@ import { setImmediate as yieldImportTurn } from 'node:timers/promises';
 import { atomicLifecycleMessageLimit, boardObjectInput, detachVideoAttachment, hasCardDates, hasCardFields, invalid, isFormattingUpdate, operationInput, RequestError, signature, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLineStyleTarget } from './validation.mjs';
 import { createVisitorLinks, visitorSchema } from './visitor-links.mjs';
-import { visitorNoteColors } from './visitor-note-operations.mjs';
+import { visitorNoteBounds, visitorNoteColors } from './visitor-note-operations.mjs';
 import { createOrganizationVisitorPolicy, organizationVisitorPolicySchema } from './organization-visitor-policy.mjs';
 import { editableRichTextLabelTypes as richTextLabelTypes, hasRichTextLinks, normalizeEditableLabelFormat, projectEditableLabelFormat } from './board-rich-text.mjs';
 import { boardRichTextSchema, createBoardRichTextStore } from './board-rich-text-store.mjs';
@@ -1139,7 +1139,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const field = expected.fill === null ? 'color' : 'fill';
       return commitVisitorScene(session, { id, kind: 'update', objectId, patch }, expectedCreatedRevision, visitorNoteColors(object), field);
     }
-    const before = Object.hasOwn(patch, 'text') ? { text: object.text ?? null } : { x: object.x, y: object.y };
+    const before = Object.hasOwn(patch, 'text') ? { text: object.text ?? null }
+      : Object.hasOwn(patch, 'w') ? visitorNoteBounds(object) : { x: object.x, y: object.y };
     return commitVisitorScene(session, { id, kind: 'update', objectId, patch }, expectedCreatedRevision, before);
   }
 

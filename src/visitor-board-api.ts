@@ -19,7 +19,13 @@ export interface VisitorSnapshot {
   revision: number;
   objects: BoardObject[];
   role?: 'contribute';
-  contribution?: { writable: boolean; notes: VisitorNotePermission[]; history?: Record<VisitorNoteHistoryAction, string | null>; noteColor?: true };
+  contribution?: {
+    writable: boolean;
+    notes: VisitorNotePermission[];
+    history?: Record<VisitorNoteHistoryAction, string | null>;
+    noteColor?: true;
+    noteResize?: true;
+  };
 }
 
 export interface UnchangedVisitorSnapshot { unchanged: true; version: string; expiresAt: string; linkId: string }
