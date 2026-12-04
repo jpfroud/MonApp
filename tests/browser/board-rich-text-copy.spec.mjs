@@ -116,15 +116,17 @@ test('contextual and keyboard duplication preserve native rich labels through un
   await at(canvas, center(text.object));
   await canvas.press('ControlOrMeta+d');
   const textCopy = await assertCopy(page, boardId, headers, text, 2);
-  const all = [...labels, stickyCopy, textCopy];
-  const allMarks = marksById(all.map(mark));
   await button(page, 'Annuler (Ctrl+Z)').click();
   await expect.poll(async () => {
     const state = await archive(page, boardId, headers);
     return { ids: state.objects.map(object => object.id).sort(), marks: marksById(state.textFormats) };
   }).toEqual({ ids: [...labels, stickyCopy].map(({ object }) => object.id).sort(), marks: marksById([...labels, stickyCopy].map(mark)) });
   await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
-  await expect.poll(async () => marksById((await archive(page, boardId, headers)).textFormats)).toEqual(allMarks);
+  const redoneCopy = await assertCopy(page, boardId, headers, text, 2);
+  expect(redoneCopy.object.id).not.toBe(textCopy.object.id);
+  const all = [...labels, stickyCopy, redoneCopy];
+  const allMarks = marksById(all.map(mark));
+  expect(marksById((await archive(page, boardId, headers)).textFormats)).toEqual(allMarks);
 
   const peerContext = await browser.newContext({ baseURL });
   try {
@@ -188,4 +190,81 @@ test('undo of a contextual cut restores the original rich label', async ({ page,
     const state = await archive(page, boardId, headers);
     return { objects: [...state.objects].sort(byId), marks: marksById(state.textFormats) };
   }).toEqual({ objects: [...original.objects].sort(byId), marks: marksById(labels.map(mark)) });
+});
+
+test('a concurrent rich format edit leaves a pending contextual cut as a clipboard copy', async ({ page, context, browser, browserName, baseURL }) => {
+  test.skip(browserName !== 'chromium', 'Cette recette utilise les permissions de presse-papiers de Chromium.');
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(baseURL).origin });
+  const { boardId, headers, labels } = await fixture(page);
+  const [sticky, text] = labels;
+  const initial = await archive(page, boardId, headers);
+  const opening = page.waitForEvent('websocket', { predicate: socket => new URL(socket.url()).pathname === `/api/boards/${boardId}/live` });
+  const { canvas } = await openBoard(page, boardId);
+  const ownerSocket = await opening;
+  const peerContext = await browser.newContext({ baseURL });
+  try {
+    const peer = await peerContext.newPage();
+    const email = await registerByApi(peer, 'Lou Couper en concurrence');
+    await grantByApi(page, boardId, email, 'editor');
+    const { canvas: peerCanvas } = await openBoard(peer, boardId);
+
+    await page.bringToFront();
+    await page.evaluate(() => {
+      const originalWrite = navigator.clipboard.writeText.bind(navigator.clipboard);
+      const state = { started: false, written: false, release: undefined };
+      const gate = new Promise(resolve => { state.release = resolve; });
+      window.syntheticCutWrite = state;
+      Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: async content => {
+        state.started = true;
+        await gate;
+        await originalWrite(content);
+        state.written = true;
+      } });
+    });
+    await at(canvas, center(sticky.object), { button: 'right' });
+    await menuAction(page, 'Actions de la sélection', 'Couper').click();
+    await expect.poll(() => page.evaluate(() => window.syntheticCutWrite.started)).toBe(true);
+
+    await peer.bringToFront();
+    const peerBox = await peerCanvas.boundingBox();
+    expect(peerBox).toBeTruthy();
+    const middle = center(sticky.object);
+    await peerCanvas.dblclick({ position: { x: Math.round(peerBox.width / 2 + middle.x), y: Math.round(peerBox.height / 2 + middle.y) } });
+    const field = peer.getByTestId('canvas-text-editor');
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue(sticky.object.text);
+    await field.evaluate(input => input.setSelectionRange(7, 12));
+    await field.press('Shift');
+    await button(peer, 'Italique').click();
+
+    const changed = structuredClone(sticky.format);
+    changed.label.runs[1].italic = true;
+    const delivered = ownerSocket.waitForEvent('framereceived', { predicate: ({ payload }) => {
+      const frame = JSON.parse(String(payload));
+      return frame.type === 'op' && frame.op?.objectId === sticky.object.id && Boolean(frame.textFormat);
+    } });
+    await button(peer, 'Terminer').click();
+    const frame = JSON.parse(String((await delivered).payload));
+    expect(frame).toMatchObject({ revision: initial.revision + 1, op: { patch: {} }, textFormat: changed });
+    const confirmed = await archive(page, boardId, headers);
+    expect(confirmed.objects).toEqual(initial.objects);
+    expect(marksById(confirmed.textFormats)).toEqual(marksById([mark(text), { objectId: sticky.object.id, format: changed }]));
+
+    await page.bringToFront();
+    await page.evaluate(() => window.syntheticCutWrite.release());
+    await expect.poll(() => page.evaluate(() => window.syntheticCutWrite.written)).toBe(true);
+    await expect(page.getByText('La sélection a changé. La copie est dans le presse-papiers et le tableau est intact.', { exact: true })).toBeVisible();
+    const payload = await page.evaluate(() => navigator.clipboard.readText());
+    expect(payload).toMatch(/^MonApp\/1\r?\n/u);
+    expect(JSON.parse(payload.replace(/^MonApp\/1\r?\n/u, ''))).toEqual({
+      version: 2, objects: [sticky.object], textFormats: [mark(sticky)],
+    });
+    const retained = await archive(page, boardId, headers);
+    expect(retained.revision).toBe(confirmed.revision);
+    expect(retained.objects).toEqual(confirmed.objects);
+    expect(marksById(retained.textFormats)).toEqual(marksById(confirmed.textFormats));
+  } finally {
+    await page.evaluate(() => window.syntheticCutWrite?.release());
+    await peerContext.close();
+  }
 });
