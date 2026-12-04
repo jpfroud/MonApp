@@ -670,7 +670,8 @@ async function observeNoteTypography(page, label) {
       if (this.canvas.dataset?.testid === 'board-canvas' && text === target) {
         const font = this.font;
         window.canevifNoteTypography = { x: args[0], font, size: Number(font.match(/([\d.]+)px/u)?.[1]),
-          bold: /\b(?:700|bold)\b/u.test(font), italic: /\bitalic\b/u.test(font), color: this.fillStyle };
+          bold: /\b(?:700|bold)\b/u.test(font), italic: /\bitalic\b/u.test(font), color: this.fillStyle,
+          fontLoaded: document.fonts.check(font, target) };
       }
       return Reflect.apply(fillText, this, [text, ...args]);
     };
@@ -733,7 +734,11 @@ test('a guest confirms and undoes sticky typography without editing the rich lab
     await expect(guest.getByText('En direct', { exact: true })).toBeVisible();
 
     const guestCanvas = canvas(guest);
-    await expect.poll(guestPaint).toMatchObject({ size: expect.any(Number) });
+    await expect(guestCanvas).toBeVisible();
+    const loadedSerif = await guest.evaluate(async label =>
+      (await document.fonts.load('550 96px "Canevif Noto Serif"', label)).length, note.text);
+    expect(loadedSerif).toBeGreaterThan(0);
+    await expect.poll(guestPaint).toMatchObject({ size: expect.any(Number), fontLoaded: true });
     const bounds = await guestCanvas.boundingBox();
     expect(bounds).toBeTruthy();
     await guestCanvas.click({ position: { x: bounds.width / 2 + note.x + note.w / 2, y: bounds.height / 2 + note.y + note.h / 2 } });
@@ -1598,6 +1603,7 @@ test('a guest creates and formats free text while a legacy tab keeps sticky perm
     expect((await scene(false)).contribution.history.redo).toBeNull();
     const restored = await historyAction('redo', extra.command.id);
     expect(restored.receipt.createdRevision).toBeGreaterThan(extra.receipt.createdRevision);
+    await expect(button(actions, 'Post-it')).toBeEnabled();
 
     const sticky = writeResponse(guest, command => command.kind === 'create' && command.object.type === 'sticky');
     await surface.dblclick({ position: { x: 205, y: 575 } });
