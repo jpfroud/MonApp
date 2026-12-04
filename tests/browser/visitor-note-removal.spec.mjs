@@ -317,6 +317,7 @@ test('keyboard removal respects selection, protected notes and a concurrent edit
     await select(writer, f.second, ['Shift']);
     await expect(button(writer, deleteLabel)).toHaveCount(0);
     await canvas(writer).press('Backspace');
+    await expect(canvas(writer)).toBeVisible();
     expect(writes).toEqual([]);
     expect((await f.boardSnapshot()).revision).toBe(initial.revision);
 

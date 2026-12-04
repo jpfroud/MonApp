@@ -3720,15 +3720,17 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         beginEditing(object);
       }
     } else if (event.key === 'Delete' || event.key === 'Backspace') {
-      if (!canEdit || !selectedIds.length) return;
       const { notePermissions, tool } = current.current;
       if (notePermissions) {
-        if (tool === 'select' && selectedIds.length === 1 && !event.repeat && !event.nativeEvent.isComposing
+        // Backspace can navigate away in WebKit when the canvas has no applicable edit.
+        if (event.key === 'Backspace') event.preventDefault();
+        if (canEdit && tool === 'select' && selectedIds.length === 1 && !event.repeat && !event.nativeEvent.isComposing
           && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !editing.current
           && activePointer.current === null && !touchGesture.current.navigating && !interaction.current
           && notePermissions.remove?.(selectedIds[0])) event.preventDefault();
         return;
       }
+      if (!canEdit || !selectedIds.length) return;
       event.preventDefault();
       if (onDeleteSelection) {
         onDeleteSelection();
