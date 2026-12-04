@@ -12,7 +12,7 @@ import VisitorNoteTextStyle from './VisitorNoteTextStyle';
 import { useVisitorLive } from './use-visitor-live';
 import { useVisitorNotes } from './use-visitor-notes';
 import { passphraseRequiredCode, VisitorRequestError, visitorRequest as request,
-  type UnchangedVisitorSnapshot, type VisitorNoteHistoryAction, type VisitorNoteTextStyleChange,
+  type UnchangedVisitorSnapshot, type VisitorBasicShapeType, type VisitorNoteHistoryAction, type VisitorNoteTextStyleChange,
   type VisitorSnapshot, type VisitorSnapshotRead } from './visitor-board-api';
 import './visitor-board.css';
 
@@ -23,7 +23,7 @@ type DocumentModule = typeof import('./BoardDocumentEditor');
 type ChartModule = typeof import('./BoardChartPanel');
 const noAction = () => {};
 const noSave = () => false;
-const compactVisitorControls = '(max-width: 880px)';
+const compactVisitorControls = '(max-width: 980px)';
 const visitorToolsAtTop = () => window.matchMedia(compactVisitorControls).matches;
 
 function watchVisitorControls(update: () => void) {
@@ -134,7 +134,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const [needsPassphrase, setNeedsPassphrase] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [readTarget, setReadTarget] = useState<ReadTarget | null>(null);
-  const [tool, setTool] = useState<'hand' | 'select' | 'sticky' | 'text'>('hand');
+  const [tool, setTool] = useState<'hand' | 'select' | 'sticky' | 'text' | VisitorBasicShapeType>('hand');
   const [minimap, setMinimap] = useState(false);
   const [cameraCommand, setCameraCommand] = useState<CameraCommand>();
   const readOrigin = useRef<HTMLElement | null>(null);
@@ -175,12 +175,13 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   }, []);
   const contributionLink = snapshot?.contribution ? snapshot.linkId : undefined;
   const { connection, readyEpoch } = useVisitorLive(contributionLink, refresh, closeVisit);
-  const notes = useVisitorNotes(snapshot, connection, snapshotRead, refresh, closeVisit);
+  const notes = useVisitorNotes(snapshot, connection, snapshotRead, readyEpoch, refresh, closeVisit);
   const connectedScope = connection?.scope;
   const connectionEpoch = connection?.epoch;
-  const freeTextEpoch = notes.freeTextAvailable ? connectionEpoch : undefined;
+  const negotiatedEpoch = notes.freeTextAvailable || notes.basicShapesAvailable ? connectionEpoch : undefined;
   const scopedContribution = Boolean(snapshot?.contribution?.history || snapshot?.contribution?.noteColor
-    || snapshot?.contribution?.noteResize || snapshot?.contribution?.noteTextStyle || snapshot?.contribution?.noteRichText || notes.freeTextAvailable);
+    || snapshot?.contribution?.noteResize || snapshot?.contribution?.noteTextStyle || snapshot?.contribution?.noteRichText
+    || notes.freeTextAvailable || notes.basicShapesAvailable);
   const richTextScope = snapshot?.contribution?.noteRichText || notes.freeTextAvailable ? connectedScope ?? snapshotRead?.scope : undefined;
   const hasBoard = snapshot !== null;
   const hasReadable = useMemo(() => Boolean(snapshot?.objects.some(isReadable)), [snapshot]);
@@ -223,13 +224,14 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   }, [contributionLink]);
 
   useEffect(() => {
-    if (!notes.freeTextAvailable) setTool(current => current === 'text' ? 'select' : current);
-  }, [notes.freeTextAvailable]);
+    setTool(current => (current === 'text' && !notes.freeTextAvailable
+      || (current === 'rect' || current === 'ellipse') && !notes.basicShapesAvailable) ? 'select' : current);
+  }, [notes.freeTextAvailable, notes.basicShapesAvailable]);
 
   useLayoutEffect(() => { readScope.current = connectedScope; }, [connectedScope]);
   useEffect(() => {
     if (connectedScope && scopedContribution) refresh(true);
-  }, [connectedScope, freeTextEpoch, scopedContribution, refresh]);
+  }, [connectedScope, negotiatedEpoch, scopedContribution, refresh]);
 
   useEffect(() => {
     if (!active) return;
@@ -240,6 +242,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     let fullSnapshot = false;
     let contributing = false;
     let advertisedFreeText = false;
+    let advertisedBasicShapes = false;
 
     async function load() {
       if (controller.signal.aborted || document.hidden) return;
@@ -258,13 +261,16 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
         pinVisit(data.linkId);
         if (!('unchanged' in data)) {
           const currentEpoch = readyEpoch.current;
-          if (advertisedFreeText && !data.contribution?.freeText && (!currentEpoch || read.connectionEpoch !== currentEpoch)) {
-            // Only a read from the current socket can remove text editing and discard its queued writes.
+          const removesNegotiatedCapability = advertisedFreeText && !data.contribution?.freeText
+            || advertisedBasicShapes && !data.contribution?.basicShapes;
+          if (removesNegotiatedCapability && (!currentEpoch || read.connectionEpoch !== currentEpoch)) {
+            // Only a read from the current socket can remove an advertised editing capability.
             if (currentEpoch) { fullSnapshot = true; queued = true; }
             return;
           }
           contributing = Boolean(data.contribution);
           advertisedFreeText = Boolean(data.contribution?.freeText);
+          advertisedBasicShapes = Boolean(data.contribution?.basicShapes);
           if (before === null) {
             const view = data.startView;
             setCameraCommand(view ? { action: 'start', view, token: 0 } : { action: 'fit', token: 0 });
@@ -429,12 +435,15 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
 
   if (snapshot && canvasModule) {
     const { default: Canvas } = canvasModule;
+    const shapeTool = tool === 'rect' || tool === 'ellipse' ? tool : undefined;
+    const canvasTool = (tool === 'text' && !notes.freeTextAvailable || shapeTool && !notes.basicShapesWritable) ? 'select' : tool;
     const selectedObject = selectedIds.length === 1 ? findReadable(snapshot.objects, selectedIds[0]) : undefined;
     const selectedNote = tool === 'select' && selectedIds.length === 1 && snapshot.contribution
       ? notes.objects.find(object => object.id === selectedIds[0] && object.type === 'sticky' && !object.locked && !object.groupId)
       : undefined;
     const colorTarget = selectedNote && notes.noteStyleTarget(selectedNote.id, 'noteColor');
     const resizeTarget = selectedNote && notes.resizeTarget(selectedNote.id);
+    const geometryTarget = resizeTarget || (selectedIds.length === 1 && notes.shapeResizeTarget(selectedIds[0]));
     const textTarget = selectedNote && notes.noteStyleTarget(selectedNote.id, 'noteTextStyle');
     const noteTarget = resizeTarget ?? colorTarget ?? textTarget;
     const selectionToolbar = selectedNote && noteTarget && <VisitorNoteActions group={setNoteActionsGroup} note={selectedNote} disabled={!notes.writable}
@@ -455,27 +464,41 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
         <Canvas objects={contributionLink ? notes.objects : snapshot.objects} background={snapshot.board.background}
           richTextFormats={richTextFormats} richTextScope={richTextScope} richTextLists={Boolean(richTextScope)}
           beginRichText={notes.beginRichText}
-          selectedIds={selectedIds} peers={[]} canEdit={notes.writable} tool={tool === 'text' && !notes.freeTextAvailable ? 'select' : tool}
+          selectedIds={selectedIds} peers={[]} canEdit={notes.writable} tool={canvasTool}
           selectionToolbar={selectionToolbar} selectionToolbarFocus={noteActionsFocus} selectionToolbarTopBoundary={toolsAtTop ? contributionBar : undefined}
           selectionToolbarBottomBoundary={navigationBar}
           notePermissions={contributionLink ? { canMove: notes.canMove, canEditText: notes.canEditText, generation: notes.generation,
             richTextWritable: notes.richTextWritable, freeTextAvailable: notes.freeTextAvailable, freeTextWritable: notes.freeTextWritable,
-            scope: connectedScope ?? snapshotRead?.scope,
-            commit: notes.send, preserveDraft: notes.preserveDraft, resize: resizeTarget ? { target: resizeTarget, commit: notes.resize } : undefined } : undefined}
+            scope: connectedScope ?? snapshotRead?.scope, basicShapesEpoch: notes.basicShapesWritable ? connectionEpoch : undefined,
+            commit: notes.send, preserveDraft: notes.preserveDraft, resize: geometryTarget ? { target: geometryTarget, commit: notes.resize } : undefined } : undefined}
           getStickySizeForDoubleClick={notes.stickyCreationSize}
-          color="#8065e9" brushPresets={defaultBrushPresets} cameraCommand={cameraCommand} showCursors={false} showMinimap={minimap}
+          color="#8065e9" shape={canvasTool === 'rect' ? 'rectangle' : undefined}
+          brushPresets={defaultBrushPresets} cameraCommand={cameraCommand} showCursors={false} showMinimap={minimap}
           onSelection={setSelectedIds} onToolChange={next => {
             if (next === 'hand' || next === 'select' || next === 'sticky' && notes.writable
-              || next === 'text' && notes.writable && notes.freeTextWritable) setTool(next);
+              || next === 'text' && notes.writable && notes.freeTextWritable
+              || (next === 'rect' || next === 'ellipse') && notes.writable && notes.basicShapesWritable) setTool(next);
           }}
           onOperation={operation => notes.send(operation)} onPresence={noAction} onCodeRequest={readObject} onDocumentRequest={readObject} onChartRequest={readObject}/>
-        {contributionLink && <div ref={contributionBar} className="visitor-contribution-tools" role="toolbar" aria-label="Outils de contribution">
+        {contributionLink && <div ref={contributionBar} className="visitor-contribution-tools" data-shapes={notes.basicShapesAvailable || undefined}
+          role="toolbar" aria-label="Outils de contribution">
           <button type="button" className="button button-secondary" aria-pressed={tool === 'select'} onClick={() => setTool('select')}>Sélection</button>
           <button type="button" className="button button-secondary" aria-pressed={tool === 'hand'} onClick={() => setTool('hand')}>Main</button>
           <button type="button" className="button button-secondary" aria-pressed={tool === 'sticky'} disabled={!notes.writable}
             onClick={() => setTool('sticky')}>Post-it</button>
           {notes.freeTextAvailable && <button type="button" className="button button-secondary" aria-pressed={tool === 'text'}
             disabled={!notes.writable || !notes.freeTextWritable} onClick={() => setTool('text')}>Texte</button>}
+          {notes.basicShapesAvailable && <select className="button button-secondary visitor-shapes-picker" aria-label="Formes"
+            value={shapeTool ?? ''} data-active={shapeTool !== undefined} disabled={!notes.writable || !notes.basicShapesWritable}
+            onChange={event => {
+              const next = event.currentTarget.value;
+              if (next === 'rect' || next === 'ellipse') setTool(next);
+              else setTool('select');
+            }}>
+            <option value="">Formes</option>
+            <option value="rect">Rectangle</option>
+            <option value="ellipse">Ellipse</option>
+          </select>}
           {notes.history && <div className="visitor-contribution-history">
             <button type="button" className="button button-secondary" aria-label="Annuler" aria-keyshortcuts="Control+Z Meta+Z"
               title="Annuler (Ctrl ou ⌘ + Z)" disabled={!notes.canUndo} onClick={() => notes.historyAction('undo')}>
@@ -500,7 +523,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
           trigger={readOrigin.current} close={closeReader}/>}
         {(failure || notes.notice || notes.draft !== null) && <div className="visitor-error">
           {(failure || notes.notice) && <p role="alert">{failure || notes.notice}</p>}
-          {notes.retryable && <button type="button" className="button button-secondary" disabled={!connection?.writable || notes.retryNeedsFreshFreeText}
+          {notes.retryable && <button type="button" className="button button-secondary" disabled={!connection?.writable || notes.retryNeedsFreshProjection}
             onClick={notes.retry}>Réessayer l’enregistrement</button>}
           {notes.draft !== null && <><label>Texte non enregistré<textarea readOnly value={notes.draft}
             onFocus={event => event.currentTarget.select()}/></label>
@@ -512,7 +535,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
 
   return <main className="visitor-landing"><div className="visitor-card">
     <div className="visitor-wordmark">Canevif</div>
-    {token ? <><h1>Ouvrir un tableau partagé</h1><p>{contributionHint ? 'Contribuez aux post-it sans créer de compte.' : 'Accès en lecture seule par lien visiteur.'}</p>
+    {token ? <><h1>Ouvrir un tableau partagé</h1><p>{contributionHint ? 'Contribuez au tableau sans créer de compte.' : 'Accès en lecture seule par lien visiteur.'}</p>
       <form className="visitor-redeem" autoComplete="off" onSubmit={event => { event.preventDefault(); void redeem(); }}>
         {needsPassphrase && <label>Phrase secrète du lien
           <input ref={passphraseField} type="password" autoComplete="off" autoCapitalize="none" spellCheck={false}

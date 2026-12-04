@@ -10,6 +10,8 @@ export interface VisitorNotePermission {
 }
 
 export type VisitorNoteHistoryAction = 'undo' | 'redo';
+export type VisitorBasicShapeType = 'rect' | 'ellipse';
+export type VisitorObjectType = 'text' | VisitorBasicShapeType;
 export type VisitorNoteTextStyleChange = {
   [Field in keyof BoardNoteTextStyle]-?: { field: Field; before: NonNullable<BoardNoteTextStyle[Field]> | null;
     after: NonNullable<BoardNoteTextStyle[Field]> | (Field extends 'fontSize' ? null : never) };
@@ -38,6 +40,10 @@ export interface VisitorSnapshot {
       objects: VisitorNotePermission[];
       history: Record<VisitorNoteHistoryAction, boolean>;
     };
+    basicShapes?: {
+      objects: { id: string; type: VisitorBasicShapeType; createdRevision: number }[];
+      history: Record<VisitorNoteHistoryAction, VisitorBasicShapeType | null>;
+    };
   };
 }
 
@@ -50,7 +56,7 @@ export class VisitorRequestError extends Error {
 
 export async function visitorRequest<T>(path: string, method = 'GET', body?: object, signal?: AbortSignal,
   linkId?: string, scope?: string): Promise<T> {
-  const negotiateFreeText = method === 'POST' && path === '/notes'
+  const negotiateEditing = method === 'POST' && path === '/notes'
     || method === 'GET' && (path === '/board' || path.startsWith('/board?'));
   const response = await fetch(`/api/visitors${path}`, {
     method, signal, credentials: 'same-origin', cache: 'no-store', redirect: 'error',
@@ -58,7 +64,7 @@ export async function visitorRequest<T>(path: string, method = 'GET', body?: obj
       ...(body && { 'Content-Type': 'application/json' }),
       ...(linkId && { 'X-MonApp-Visit': linkId }),
       ...(scope && { 'X-MonApp-Visit-Scope': scope }),
-      ...(negotiateFreeText && { 'X-MonApp-Visitor-Free-Text': '1' }),
+      ...(negotiateEditing && { 'X-MonApp-Visitor-Free-Text': '1', 'X-MonApp-Visitor-Basic-Shapes': '1' }),
     },
     ...(body && { body: JSON.stringify(body) }),
   });

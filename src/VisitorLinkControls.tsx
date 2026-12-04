@@ -154,7 +154,7 @@ export default function VisitorLinkControls({ boardId, accountId, request, canCo
             <option value="read">Lecture seule</option><option value="contribute">Peut contribuer</option>
           </select>
         </label></div>
-        <p id={roleHint} className="field-hint">Avec « Peut contribuer », les visiteurs peuvent créer, modifier et déplacer des post-it et des zones de texte.</p>
+        <p id={roleHint} className="field-hint">Avec « Peut contribuer », les visiteurs peuvent créer, modifier et déplacer des post-it, des zones de texte, des rectangles et des ellipses.</p>
       </>}
       <label className="checkbox-field"><input type="checkbox" checked={protect} disabled={busy} onChange={event => {
         clearPassphrase(passphraseInput.current);

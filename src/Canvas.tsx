@@ -40,6 +40,7 @@ import { recognizeSmartStroke } from './smart-stroke';
 import { parseTableText, type TableRows } from './table';
 import { blankBoardChart, encodeBoardChart } from '../server/board-chart.mjs';
 import { blankBoardDocument, encodeBoardDocument } from '../server/board-document.mjs';
+import type { VisitorBasicShapeType } from './visitor-board-api';
 import './canvas.css';
 import './board-rich-text-fonts.css';
 
@@ -1069,7 +1070,7 @@ type Interaction =
   | { kind: 'erase'; start: Vector; end: Vector; candidates: string[]; hits: Map<string, BoardObject>; dragged: boolean; toggle: boolean }
   | { kind: 'laser'; last: Vector; points: Vector[]; lastSent: number; dirty: boolean }
   | { kind: 'create'; id: string; type: DrawableObjectType | 'highlight'; start: Vector; end: Vector; path: Vector[]; strokeStyle?: StrokeStyle;
-      assistedDrawing?: boolean;
+      assistedDrawing?: boolean; shapeEpoch?: symbol;
       snap?: { pointer: Vector; rawEnd: Vector; spacing: number } };
 
 const contextDragThreshold = 4;
@@ -1134,12 +1135,19 @@ function canResize(object: BoardObject) {
   return object.type !== 'pen' && !lineObject(object) && !object.locked;
 }
 
+function basicShape(type: string): type is VisitorBasicShapeType {
+  return type === 'rect' || type === 'ellipse';
+}
+
 function canResizeSelection(object: BoardObject, permissions?: CanvasNotePermissions) {
-  return canResize(object) && (!permissions || (object.type === 'sticky' && !object.groupId && permissions.resize?.target.id === object.id));
+  const target = permissions?.resize?.target;
+  return canResize(object) && (!permissions || (!object.groupId && target?.id === object.id
+    && object.type === (target.objectType ?? 'sticky')));
 }
 
 function sameNoteResizeTarget(observed: CanvasNoteResizeTarget, current: CanvasNoteResizeTarget | undefined) {
-  return current?.id === observed.id && current.scope === observed.scope && current.generation === observed.generation;
+  return current?.id === observed.id && current.scope === observed.scope && current.generation === observed.generation
+    && current.objectType === observed.objectType && current.connectionEpoch === observed.connectionEpoch;
 }
 
 function canType(object: BoardObject) {
@@ -1385,15 +1393,17 @@ export function renderBoardPage(objects: BoardObject[], area?: FrameBounds,
 }
 
 export type CanvasNoteGeneration = number | { readonly operationId: string };
-export type CanvasNoteObservation = { generation: CanvasNoteGeneration; position?: Point };
+type ShapeObservation = { objectType?: VisitorBasicShapeType; connectionEpoch?: symbol };
+export type CanvasNoteObservation = { generation: CanvasNoteGeneration; position?: Point } & ShapeObservation;
 export type CanvasNoteGeometry = FrameBounds;
-export type CanvasNoteResizeTarget = { id: string; scope: string; generation: number };
+export type CanvasNoteResizeTarget = { id: string; scope: string; generation: number } & ShapeObservation;
 export type CanvasNoteResizeObservation = CanvasNoteResizeTarget & { geometry: CanvasNoteGeometry };
 type CanvasNotePermissions = {
   canMove: (id: string) => boolean;
   canEditText: (id: string) => boolean;
   freeTextAvailable: boolean;
   freeTextWritable: boolean;
+  basicShapesEpoch?: symbol;
   scope?: string;
   richTextWritable?: (id: string) => boolean | undefined;
   generation: (id: string) => CanvasNoteGeneration | undefined;
@@ -1406,6 +1416,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const noteResizeTarget = props.notePermissions?.resize?.target;
   const freeTextAvailable = props.notePermissions?.freeTextAvailable;
   const noteScope = props.notePermissions?.scope;
+  const basicShapesEpoch = props.notePermissions?.basicShapesEpoch;
   const layoutLockedGroups = useMemo(() => {
     const groups = new Set<string>();
     for (const object of props.layoutObjects ?? []) {
@@ -2435,17 +2446,23 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const canvas = surface.current;
     if (!canvas) return;
     const active = interaction.current;
-    if (active?.kind === 'resize' && active.note && (!props.canEdit || props.tool !== 'select' || !sameNoteResizeTarget(active.note, noteResizeTarget))) {
+    const obsoleteResize = active?.kind === 'resize' && active.note
+      && (!props.canEdit || props.tool !== 'select' || !sameNoteResizeTarget(active.note, noteResizeTarget));
+    const obsoleteShape = active?.kind === 'create' && active.shapeEpoch && active.shapeEpoch !== basicShapesEpoch
+      || active?.kind === 'move' && active.observations && [...active.observations.values()].some(observed =>
+        observed.objectType && observed.connectionEpoch !== basicShapesEpoch);
+    if (obsoleteResize || obsoleteShape) {
       resetCameraGesture(canvas);
       requestDraw();
     }
     refreshResizeCursor(canvas);
   }, [props.canEdit, props.tool, props.prototypeLink, props.notePlacement, props.selectedIds, props.objects,
-    noteResizeTarget?.id, noteResizeTarget?.scope, noteResizeTarget?.generation]);
+    noteResizeTarget?.id, noteResizeTarget?.scope, noteResizeTarget?.generation, noteResizeTarget?.objectType,
+    noteResizeTarget?.connectionEpoch, basicShapesEpoch]);
 
   useLayoutEffect(() => {
     if (current.current.notePermissions) requestDraw();
-  }, [noteResizeTarget?.id, noteResizeTarget?.scope, noteResizeTarget?.generation]);
+  }, [noteResizeTarget?.id, noteResizeTarget?.scope, noteResizeTarget?.generation, noteResizeTarget?.objectType, noteResizeTarget?.connectionEpoch]);
 
   useEffect(() => {
     requestDraw(false);
@@ -2658,7 +2675,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   function canMove(object: BoardObject) {
     if (object.locked) return false;
     const notePermissions = current.current.notePermissions;
-    if (notePermissions) return (object.type === 'sticky' || object.type === 'text' && notePermissions.freeTextAvailable)
+    if (notePermissions) return (object.type === 'sticky' || object.type === 'text' && notePermissions.freeTextAvailable
+      || basicShape(object.type) && Boolean(notePermissions.basicShapesEpoch))
       && !object.groupId && notePermissions.canMove(object.id);
     return !object.groupId || (!layoutLockedGroups.has(object.groupId) && !objectGroups.current.get(object.groupId)?.lockedMembers);
   }
@@ -2819,8 +2837,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function observeNotePosition(object: BoardObject): CanvasNoteObservation | undefined {
-    const generation = current.current.notePermissions?.generation(object.id);
-    if (generation !== undefined) return { generation, position: { x: object.x, y: object.y } };
+    const permissions = current.current.notePermissions;
+    const generation = permissions?.generation(object.id);
+    if (generation !== undefined) return { generation, position: { x: object.x, y: object.y },
+      ...(basicShape(object.type) && { objectType: object.type, connectionEpoch: permissions?.basicShapesEpoch }) };
   }
 
   function beginEditing(object: BoardObject) {
@@ -3049,7 +3069,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const { canEdit, tool, prototypeLink, notePlacement, selectedIds, notePermissions } = current.current;
     if (!canEdit || tool !== 'select' || prototypeLink || notePlacement || shift || selectedIds.length !== 1) return;
     const object = objectsById.current.get(selectedIds[0]);
-    if (!object || (stickyOnly && object.type !== 'sticky') || !canResizeSelection(object, notePermissions)) return;
+    if (!object || (stickyOnly && object.type !== 'sticky' && !notePermissions?.resize?.target.objectType)
+      || !canResizeSelection(object, notePermissions)) return;
     const handles = corners(bounds(object));
     const zoom = viewport.current.zoom;
     const corner = (Object.keys(handles) as Corner[]).find(handle => distance(handles[handle], point) <= 10 / zoom);
@@ -3229,7 +3250,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const strokeStyle = tool === 'pen' || tool === 'highlight' ? resolveBrushPreset(tool, brushPresets[tool], color) : undefined;
       const snap = spacing && !strokeStyle && tool !== 'connector' ? { pointer: start, rawEnd: start, spacing } : undefined;
       const origin = snap ? snapGridPoint(start, spacing) : start;
-      interaction.current = { kind: 'create', id: crypto.randomUUID(), type: tool, start: origin, end: origin, path: [start], strokeStyle, snap,
+      const shapeEpoch = basicShape(tool) ? current.current.notePermissions?.basicShapesEpoch : undefined;
+      interaction.current = { kind: 'create', id: crypto.randomUUID(), type: tool, start: origin, end: origin, path: [start], strokeStyle, snap, shapeEpoch,
         assistedDrawing: tool === 'pen' && assistedDrawing };
       requestDraw();
       return;
@@ -3491,6 +3513,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         && !current.current.linkedCopyIds?.has(object.id) && sizeChanged;
       onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: object.id, patch }, rememberSize ? 'sticky-resize' : undefined);
     } else {
+      const permissions = current.current.notePermissions;
+      if (permissions && basicShape(action.type) && (!action.shapeEpoch || action.shapeEpoch !== permissions.basicShapesEpoch)) return;
       const click = isCreationClick(action, viewport.current.zoom);
       const recognized = action.assistedDrawing && action.path.length < drawingPointLimit
         ? recognizeSmartStroke(action.path, viewport.current.zoom) : null;
