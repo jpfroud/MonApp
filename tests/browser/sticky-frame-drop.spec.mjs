@@ -70,7 +70,120 @@ async function expectPosition(page, board, id, x, y) {
   return (await scene(page, board)).objects.get(id);
 }
 
+async function expectTranslation(page, board, before, dx, dy) {
+  await expect.poll(async () => {
+    const { objects } = await scene(page, board);
+    return Math.max(...before.map(item => {
+      const current = objects.get(item.id);
+      return current ? Math.max(Math.abs(current.x - item.x - dx), Math.abs(current.y - item.y - dy)) : Infinity;
+    }));
+  }, { message: 'Chaque objet sélectionné doit recevoir exactement le même déplacement' }).toBeLessThanOrEqual(1);
+  const { objects } = await scene(page, board);
+  return before.map(item => objects.get(item.id));
+}
+
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+
+test('a sticky and rectangle in one group join and leave a frame together with undo and redo', async ({ page, browser, baseURL }) => {
+  const readerContext = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  try {
+    const reader = await readerContext.newPage();
+    const [, readerEmail] = await Promise.all([registerByApi(page, 'Anne Groupe'), registerByApi(reader, 'Camille Lecture')]);
+    const frame = object('frame', 'Cadre de tri', 320, 80, 360, 270);
+    const groupId = randomUUID();
+    const note = object('sticky', 'Post-it groupé', 72, 160, 90, 62, { groupId });
+    const rectangle = object('rect', 'Rectangle groupé', 183, 197, 100, 58, { shape: 'rectangle', groupId });
+    const board = await importBoard(page, [note, rectangle, frame]);
+    await grantByApi(page, board, readerEmail, 'viewer');
+    const seen = new Map();
+    reader.on('websocket', socket => {
+      if (new URL(socket.url()).pathname !== `/api/boards/${board}/live`) return;
+      socket.on('framereceived', ({ payload }) => {
+        const message = JSON.parse(String(payload));
+        const commits = message.type === 'ops' ? message.operations : message.type === 'op' ? [message] : [];
+        for (const { op } of commits) {
+          if (op?.kind === 'update' && (op.objectId === note.id || op.objectId === rectangle.id)) seen.set(op.objectId, op.patch);
+        }
+      });
+    });
+    await reader.goto(`/?board=${board}`);
+    await expect(reader.locator('#connection-status')).toContainText('En direct');
+    const before = await scene(reader, board);
+    const members = [before.objects.get(note.id), before.objects.get(rectangle.id)];
+    expect(members.map(item => [item.groupId, item.frameParentId ?? null])).toEqual([[groupId, null], [groupId, null]]);
+
+    let canvas = await openBoard(page, board);
+    const start = centre(note);
+    await drag(page, canvas, start, { x: start.x + 260, y: start.y });
+    const attached = await expectTranslation(reader, board, members, 260, 0);
+    expect(attached.map(item => [item.groupId, item.frameParentId]), 'Le même cadre doit être enregistré pour les deux membres du groupe')
+      .toEqual([[groupId, frame.id], [groupId, frame.id]]);
+    await expect.poll(() => attached.map(item => seen.get(item.id))).toMatchObject(
+      attached.map(item => ({ x: item.x, y: item.y, frameParentId: frame.id })));
+    await reader.reload();
+    await expect(reader.locator('#connection-status')).toContainText('En direct');
+    const snapshotAfterReload = await scene(reader, board);
+    expect(attached.map(item => snapshotAfterReload.objects.get(item.id))).toEqual(attached);
+    canvas = await openBoard(page, board);
+
+    const header = { x: frame.x + frame.w / 2, y: frame.y + 2 };
+    await drag(page, canvas, header, { x: header.x + 54, y: header.y + 31 });
+    const [movedFrame, ...carried] = await expectTranslation(reader, board, [frame, ...attached], 54, 31);
+    expect(carried.map(item => [item.groupId, item.frameParentId])).toEqual([[groupId, movedFrame.id], [groupId, movedFrame.id]]);
+    expect(carried.map(item => [item.x - movedFrame.x, item.y - movedFrame.y]))
+      .toEqual(attached.map(item => [item.x - frame.x, item.y - frame.y]));
+
+    await drag(page, canvas, centre(carried[0]), centre(note));
+    const detached = await expectTranslation(reader, board, carried, note.x - carried[0].x, note.y - carried[0].y);
+    expect(detached.map(item => [item.groupId, item.frameParentId ?? null])).toEqual([[groupId, null], [groupId, null]]);
+    await expect(page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true })).toBeEnabled();
+    await canvas.press('Control+z');
+    await expect.poll(async () => {
+      const { objects } = await scene(reader, board);
+      return carried.map(item => objects.get(item.id));
+    }).toEqual(carried);
+    const redo = page.getByRole('button', { name: 'Rétablir (Ctrl+Maj+Z)', exact: true });
+    await expect(redo).toBeEnabled();
+    await redo.click();
+    await expect.poll(async () => {
+      const { objects } = await scene(reader, board);
+      return detached.map(item => objects.get(item.id));
+    }).toEqual(detached);
+  } finally { await readerContext.close(); }
+});
+
+test('a mixed selection moves the group as one unit and preserves every parent with Ctrl or Cmd', async ({ page }) => {
+  await registerByApi(page, 'Anne Sélection groupée');
+  const frame = object('frame', 'Cadre de tri', 320, 80, 360, 270);
+  const groupId = randomUUID();
+  const note = object('sticky', 'Post-it groupé', 72, 160, 90, 62, { groupId });
+  const rectangle = object('rect', 'Rectangle groupé', 183, 195, 100, 58, { shape: 'rectangle', groupId });
+  const independent = object('sticky', 'Post-it indépendant', -75, 265, 85, 55);
+  const board = await importBoard(page, [note, rectangle, independent, frame]);
+  const canvas = await openBoard(page, board);
+  const selected = [note, rectangle, independent];
+  await drag(page, canvas, { x: -108, y: 120 }, { x: 293, y: 341 });
+
+  function parents(items) {
+    return items.map(item => [item.groupId ?? null, item.frameParentId ?? null]);
+  }
+  const original = centre(note);
+  const inside = { x: original.x + 260, y: original.y };
+  await drag(page, canvas, original, inside);
+  let attached = await expectTranslation(page, board, selected, 260, 0);
+  const expectedParents = [[groupId, frame.id], [groupId, frame.id], [null, null]];
+  expect(parents(attached)).toEqual(expectedParents);
+  for (const modifier of ['Control', 'Meta']) {
+    await drag(page, canvas, centre(attached[0]), original, modifier);
+    const outside = await expectTranslation(page, board, attached, -260, 0);
+    expect(parents(outside)).toEqual(expectedParents);
+    if (modifier === 'Control') {
+      await drag(page, canvas, centre(outside[0]), inside);
+      attached = await expectTranslation(page, board, outside, 260, 0);
+      expect(parents(attached)).toEqual(expectedParents);
+    }
+  }
+});
 
 test('a sticky joins a frame on drop, travels with it, then detaches and can be restored by undo', async ({ page, browser, baseURL }) => {
   const readerContext = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
