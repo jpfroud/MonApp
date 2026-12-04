@@ -1461,6 +1461,7 @@ interface PendingCompletion {
   accept?: (revision: number) => void;
   reject?: (message?: string, code?: string) => void;
   notifyScopeLoss?: boolean;
+  waitForCommit?: boolean;
 }
 type StickyFollower = { scope: string; sourceText: string; operationId: string; noteId: string };
 interface RecoveryAttempt { scope: string; order: number; committed: boolean }
@@ -4281,7 +4282,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           redo.push(forward);
         }
       }
-      addPending(sync, operation, previous, Boolean(diagramOperation || connectedShape || guardedDocument || compoundPrototype || richSelection || atomic?.waitForCommit));
+      addPending(sync, operation, previous, Boolean(diagramOperation || connectedShape || guardedDocument || compoundPrototype
+        || richSelection || atomic?.waitForCommit || single?.waitForCommit));
       if (outbox) sync.draftStatus.set(operation.id, 'writing');
     }
     const entry: HistoryEntry | null = undo.length ? { undo: undo.reverse(), redo, atomic: !!atomic, order: ++sync.historyOrder,
@@ -5739,7 +5741,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const timeout = window.setTimeout(abort, 8000);
       signal.addEventListener('abort', abort, { once: true });
       pending.set(sourceId, attempt);
-      if (!enqueueOperations([operation], true, undefined, { notifyScopeLoss: true,
+      if (!enqueueOperations([operation], true, undefined, { notifyScopeLoss: true, waitForCommit: true,
         accept: () => {
           const next = awaiting && stillCurrent() ? sync.objects.get(note.id) : undefined;
           // A receipt that arrives after the editor has left is available to the next explicit attempt.
