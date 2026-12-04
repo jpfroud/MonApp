@@ -1,8 +1,8 @@
 import { RequestError } from './validation.mjs';
-import { isVisitorNoteTextStyleField, visitorNoteBounds, visitorNoteTextStyleField } from './visitor-note-operations.mjs';
+import { isVisitorBasicShapeType, isVisitorNoteTextStyleField, visitorNoteBounds, visitorNoteTextStyleField } from './visitor-note-operations.mjs';
 
 const historyLimit = 100;
-const historyTables = ['board_visitor_note_history_v6', 'board_visitor_note_history_v5', 'board_visitor_note_history_v4', 'board_visitor_note_history_v3',
+const historyTables = ['board_visitor_note_history_v7', 'board_visitor_note_history_v6', 'board_visitor_note_history_v5', 'board_visitor_note_history_v4', 'board_visitor_note_history_v3',
   'board_visitor_note_history_v2', 'board_visitor_note_history'];
 const historyColumns = 'board_id, author_id, original_revision, object_id, generation, before, undo_revision, redo_revision, discarded';
 const unavailable = () => new RequestError(409, 'visitor_history_unavailable', 'Cette action ne correspond plus à votre historique.');
@@ -127,7 +127,7 @@ function prepareHistoryTable(db, table, competingWrites) {
     },
     reset(boardId, authorId) { reset.run(boardId, authorId); },
     state(boardId, authorId) {
-      const head = row => row ? { id: row.operation_id, text: row.object_type === 'text' } : null;
+      const head = row => row ? { id: row.operation_id, type: row.object_type ?? 'sticky' } : null;
       return { undo: head(nextUndo.get(boardId, authorId)), redo: head(nextRedo.get(boardId, authorId)) };
     },
     remember(boardId, authorId, request, result) {
@@ -171,12 +171,12 @@ function prepareHistoryTable(db, table, competingWrites) {
 export function createVisitorNoteHistory(db) {
   const competingWrites = prepareCompetingWrites(db);
   const histories = historyTables.map(table => prepareHistoryTable(db, table, competingWrites));
-  const [textHistory, stickyHistory] = histories;
+  const [shapeHistory, textHistory, stickyHistory] = histories;
   const latest = db.prepare(`SELECT revision FROM board_visitor_operations
     WHERE board_id = ? AND author_id = ? ORDER BY revision DESC LIMIT 1`);
   const previous = db.prepare(`SELECT revision FROM board_visitor_operations
     WHERE board_id = ? AND author_id = ? AND revision < ? ORDER BY revision DESC LIMIT 1`);
-  const imports = new Map([textHistory, stickyHistory].map((target, targetIndex) => [target,
+  const imports = new Map([shapeHistory, textHistory, stickyHistory].map((target, targetIndex) => [target,
     new Map(histories.slice(targetIndex + 1).map((source, offset) => [source,
       db.prepare(`INSERT INTO ${historyTables[targetIndex]} (${historyColumns})
         SELECT ${historyColumns} FROM ${historyTables[targetIndex + offset + 1]} WHERE board_id = ? AND author_id = ?`)]))]));
@@ -189,8 +189,9 @@ export function createVisitorNoteHistory(db) {
   function prepareWrite(boardId, authorId, revision, objectType) {
     const priorRevision = previous.get(boardId, authorId, revision)?.revision;
     const source = priorRevision === undefined ? undefined : histories.find(history => history.isCurrent(boardId, authorId, priorRevision));
-    // Keep sticky-only stacks readable by the previous release. A mixed stack never flows back into v5.
-    const target = objectType === 'text' || source === textHistory ? textHistory : stickyHistory;
+    // Import forward only. A compatible stack stays on the earliest version that supports it.
+    const writtenHistory = isVisitorBasicShapeType(objectType) ? shapeHistory : objectType === 'text' ? textHistory : stickyHistory;
+    const target = histories.find(history => history === source || history === writtenHistory);
     if (source !== target) {
       target.reset(boardId, authorId);
       imports.get(target).get(source)?.run(boardId, authorId);
@@ -202,11 +203,15 @@ export function createVisitorNoteHistory(db) {
     textChangedSince(boardId, objectId, revision) {
       return Boolean(competingWrites({ boardId, objectId, revision, field: 'text' }, null));
     },
-    state(boardId, authorId, supportsFreeText) {
+    state(boardId, authorId, supportsFreeText, supportsBasicShapes) {
       const { undo, redo } = (authorId && activeHistory(boardId, authorId)?.state(boardId, authorId)) || {};
-      const visible = head => head && (supportsFreeText || !head.text) ? head.id : null;
+      const text = head => head?.type === 'text';
+      const shape = head => isVisitorBasicShapeType(head?.type) ? head.type : null;
+      const visible = head => head?.type === 'sticky' || (supportsFreeText && text(head)) || (supportsBasicShapes && shape(head))
+        ? head.id : null;
       return { heads: { undo: visible(undo), redo: visible(redo) },
-        ...(supportsFreeText && { text: { undo: undo?.text === true, redo: redo?.text === true } }) };
+        ...(supportsFreeText && { text: { undo: text(undo), redo: text(redo) } }),
+        ...(supportsBasicShapes && { shapes: { undo: shape(undo), redo: shape(redo) } }) };
     },
     remember(boardId, authorId, request, result, objectType) {
       const history = prepareWrite(boardId, authorId, result.revision, objectType);

@@ -3,6 +3,11 @@ import { boardRichTextLimits, normalizeEditableLabelFormat } from './board-rich-
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const noteColorHex = /^#[0-9a-f]{6}$/iu;
+const shapeFillHex = /^#[0-9a-f]{8}$/iu;
+const rectangularShapes = new Set(['rectangle', 'rounded-rectangle']);
+const basicShapes = new Set([...rectangularShapes, 'ellipse']);
+const shapeCreateFields = ['id', 'type', 'x', 'y', 'w', 'h', 'stroke', 'fill'];
+const minimumCreatedShapeDimension = 8;
 const noteResizeFields = ['x', 'y', 'w', 'h'];
 const minimumResizedNoteDimension = 16;
 const noteTextStyleFields = new Set(['fontSize', 'textAlign', 'fontWeight', 'fontStyle', 'textColor']);
@@ -48,16 +53,46 @@ export function visitorNoteTextStyleField(patch) {
   return keys.length === 1 && isVisitorNoteTextStyleField(keys[0]) ? keys[0] : null;
 }
 
-export function visitorNoteOperation(input, supportsFreeText = false) {
+export function isVisitorBasicShapeType(type) {
+  return type === 'rect' || type === 'ellipse';
+}
+
+export function isVisitorBasicShape(object) {
+  return Boolean(object && isVisitorBasicShapeType(object.type) && (object.shape == null || basicShapes.has(object.shape))
+    && !Object.hasOwn(object, 'mindMapParentId') && !object.groupId && !object.frameParentId && !object.locked
+    && !object.prototypeTargetId && !object.prototypeBranch && !object.prototypeControl && !object.linkUrl);
+}
+
+function basicShape(input) {
+  const hasShape = Object.hasOwn(input, 'shape');
+  const matchesType = input.type === 'rect' ? rectangularShapes.has(input.shape) : input.shape === 'ellipse';
+  if (!exactFields(input, hasShape ? [...shapeCreateFields, 'shape'] : shapeCreateFields) || (hasShape && !matchesType)
+    || typeof input.stroke !== 'string' || !noteColorHex.test(input.stroke)
+    || typeof input.fill !== 'string' || !shapeFillHex.test(input.fill)) {
+    throw invalid('Création de forme invalide.');
+  }
+  const { id, type, x, y, w, h, fill, stroke, shape } = boardObjectInput({ ...input, id: operationId(input.id) });
+  if (w < minimumCreatedShapeDimension || h < minimumCreatedShapeDimension) {
+    throw invalid('Une nouvelle forme doit mesurer au moins huit unités sur chaque axe.');
+  }
+  return { id, type, x, y, w, h, stroke, fill, ...(hasShape && { shape }) };
+}
+
+export function visitorNoteOperation(input, supportsFreeText = false, supportsBasicShapes = false) {
   const operation = requireRecord(input);
-  const isText = Object.hasOwn(operation, 'objectType');
-  if (isText && (!supportsFreeText || operation.objectType !== 'text')) throw invalid('Type de contribution invalide.');
-  const type = isText ? { objectType: 'text' } : {};
-  const matches = fields => exactFields(operation, isText ? [...fields, 'objectType'] : fields);
+  const { objectType } = operation;
+  const typed = Object.hasOwn(operation, 'objectType');
+  const isText = objectType === 'text';
+  const isShape = isVisitorBasicShapeType(objectType);
+  if (typed && !((isText && supportsFreeText) || (isShape && supportsBasicShapes))) {
+    throw invalid('Type de contribution invalide.');
+  }
+  const type = typed ? { objectType } : {};
+  const matches = fields => exactFields(operation, typed ? [...fields, 'objectType'] : fields);
   if ((operation.kind === 'undo' || operation.kind === 'redo') && matches(['id', 'kind', 'targetOperationId'])) {
     return { id: operationId(operation.id), kind: operation.kind, targetOperationId: operationId(operation.targetOperationId), ...type };
   }
-  if (operation.kind === 'rich-text' && matches(richFields)) {
+  if (operation.kind === 'rich-text' && !isShape && matches(richFields)) {
     const { expectedCreatedRevision, observedRevision } = operation;
     if (!Number.isSafeInteger(expectedCreatedRevision) || !Number.isSafeInteger(observedRevision) || observedRevision < 0) {
       throw invalid('La révision observée de la note est invalide.');
@@ -70,6 +105,9 @@ export function visitorNoteOperation(input, supportsFreeText = false) {
   }
   if (operation.kind === 'create' && exactFields(operation, ['id', 'kind', 'object'])) {
     const object = requireRecord(operation.object);
+    if (supportsBasicShapes && isVisitorBasicShapeType(object.type)) {
+      return { id: operationId(operation.id), kind: 'create', object: basicShape(object) };
+    }
     const hasColor = Object.hasOwn(object, 'color');
     const allowed = object.type === 'sticky' || (object.type === 'text' && supportsFreeText && !hasColor);
     if (!allowed || !exactFields(object, hasColor ? [...createFields, 'color'] : createFields)) {
@@ -90,7 +128,7 @@ export function visitorNoteOperation(input, supportsFreeText = false) {
   const objectId = identifier(operation.objectId);
   const expected = requireRecord(operation.expected);
   const patch = requireRecord(operation.patch);
-  if (exactFields(expected, ['text']) && exactFields(patch, ['text'])) {
+  if (!isShape && exactFields(expected, ['text']) && exactFields(patch, ['text'])) {
     const validated = operationInput({ id, kind: 'update', objectId, expectedText: noteText(expected.text), patch: { text: noteText(patch.text) } });
     return { id, kind: 'update', objectId, expectedCreatedRevision, expected: { text: validated.expectedText }, patch: { text: validated.patch.text }, ...type };
   }
@@ -106,8 +144,9 @@ export function visitorNoteOperation(input, supportsFreeText = false) {
     if (['w', 'h'].some(key => next[key] !== previous[key] && next[key] < minimumResizedNoteDimension)) {
       throw invalid('Une dimension redimensionnée doit mesurer au moins 16 unités.');
     }
-    return { id, kind: 'update', objectId, expectedCreatedRevision, expected: previous, patch: next };
+    return { id, kind: 'update', objectId, expectedCreatedRevision, expected: previous, patch: next, ...type };
   }
+  if (isShape) throw invalid('Seules la position et les dimensions de cette forme peuvent être modifiées.');
   if (exactFields(expected, ['color', 'fill'])) {
     const field = expected.fill === null ? 'color' : 'fill';
     const next = patch[field];

@@ -3,6 +3,7 @@ import { detachVideoAttachment, invalid, requireRecord, RequestError } from './v
 import { visitorPassword } from './visitor-passwords.mjs';
 import { createVisitorNoteHistory, visitorNoteHistorySchema } from './visitor-note-history.mjs';
 import { hasRichTextLinks } from './board-rich-text.mjs';
+import { isVisitorBasicShape } from './visitor-note-operations.mjs';
 
 const cookieName = '__Host-monapp_visitor';
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/u;
@@ -115,9 +116,17 @@ export function visitorScopePin(request) {
   return pins?.length === 1 && versionPattern.test(pins[0]) ? pins[0] : null;
 }
 
-export function visitorFreeTextCapability(request) {
-  const values = request.headersDistinct['x-monapp-visitor-free-text'];
+function visitorCapability(request, name) {
+  const values = request.headersDistinct[name];
   return values?.length === 1 && values[0] === '1';
+}
+
+export function visitorFreeTextCapability(request) {
+  return visitorCapability(request, 'x-monapp-visitor-free-text');
+}
+
+export function visitorBasicShapesCapability(request) {
+  return visitorCapability(request, 'x-monapp-visitor-basic-shapes');
 }
 
 const contributionScope = sessionHash => hash('contribution-continuity', sessionHash);
@@ -192,8 +201,8 @@ function linkDomain(contribution, protectedLink, organization = false) {
   return `${organization ? 'organization-' : ''}${protectedLink ? 'protected-' : ''}${type}`;
 }
 
-function portableObject(payload) {
-  const { cardAssigneeId, linkUrl, ...object } = detachVideoAttachment(JSON.parse(payload));
+function portableObject(canonical) {
+  const { cardAssigneeId, linkUrl, ...object } = detachVideoAttachment(canonical);
   if (object.type !== 'image' || typeof object.url !== 'string' || !embeddedImage.test(object.url)) delete object.url;
   return object;
 }
@@ -368,18 +377,21 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         return { ...admission, token: `${prefix}${session}`, maxAgeSeconds };
       });
     },
-    snapshot(sessionHash, cachedVersion, linkPin = null, supportsFreeText = false) {
+    snapshot(sessionHash, cachedVersion, linkPin = null, supportsFreeText = false, supportsBasicShapes = false) {
       return transaction(() => {
         const session = authorizedSession(sessionHash, linkPin, now());
         const { id, name, revision, link_id: linkId, expires_at: expiry } = session;
         const background = readBackground(id);
         const startView = readStartView(id);
-        const history = session.contribution ? noteHistory.state(id, readAuthor.get(sessionHash)?.author_id ?? null, supportsFreeText) : null;
+        const history = session.contribution
+          ? noteHistory.state(id, readAuthor.get(sessionHash)?.author_id ?? null, supportsFreeText, supportsBasicShapes) : null;
         const contribution = history ? { writable: !privateRound(id), noteColor: true, noteResize: true, noteTextStyle: true, noteRichText: true,
           history: history.heads } : null;
         const freeText = history?.text ? { objects: [], history: history.text } : null;
+        const basicShapes = history?.shapes ? { objects: [], history: history.shapes } : null;
         const version = hash('snapshot', JSON.stringify([snapshotProjectionVersion, linkId, id, name, revision, background, startView,
-          ...(contribution ? [contributionScope(sessionHash), contribution] : []), ...(freeText ? [freeText.history] : [])]));
+          ...(contribution ? [contributionScope(sessionHash), contribution] : []), ...(freeText ? [freeText.history] : []),
+          ...(basicShapes ? [['basicShapes', basicShapes.history]] : [])]));
         const expiresAt = isoDate(expiry);
         const visit = { linkId, version, expiresAt, ...contributionRole(session) };
         if (version === cachedVersion) return { unchanged: true, ...visit };
@@ -393,10 +405,12 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         const notes = [];
         const textFormats = [];
         if (freeText) countBytes(Buffer.byteLength(JSON.stringify({ freeText })));
+        if (basicShapes) countBytes(Buffer.byteLength(JSON.stringify({ basicShapes })));
         for (const row of iterateObjects(id, Boolean(session.contribution))) {
           const { payload, text_format: rawFormat } = row;
           countBytes(Buffer.byteLength(payload));
-          const object = portableObject(payload);
+          const canonical = JSON.parse(payload);
+          const object = portableObject(canonical);
           const storedFormat = rawFormat == null ? null : JSON.parse(rawFormat);
           objects.push(object);
           const permissions = object.type === 'sticky' ? notes : object.type === 'text' ? freeText?.objects : null;
@@ -405,6 +419,11 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
               richTextWritable: !hasRichTextLinks(storedFormat) };
             countBytes(Buffer.byteLength(JSON.stringify(access)) + 1);
             permissions.push(access);
+          }
+          if (basicShapes && !row.facilitator_locked && !row.linked && isVisitorBasicShape(canonical)) {
+            const access = { id: object.id, type: object.type, createdRevision: row.created_revision };
+            countBytes(Buffer.byteLength(JSON.stringify(access)) + 1);
+            basicShapes.objects.push(access);
           }
           const format = storedFormat === null ? null : projectTextFormat(object, storedFormat);
           if (format) {
@@ -415,7 +434,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         }
         return { ...visit, board: { id, name, background }, startView, revision, objects,
           ...(textFormats.length > 0 && { textFormats }),
-          ...(contribution && { contribution: { ...contribution, notes, ...(freeText && { freeText }) } }) };
+          ...(contribution && { contribution: { ...contribution, notes, ...(freeText && { freeText }), ...(basicShapes && { basicShapes }) } }) };
       }, 'DEFERRED');
     },
     liveStates(connections) {
@@ -470,7 +489,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         const written = step ? mutateNoteHistory(session, request, step) : mutateNote(session, request);
         const { operation, objectId, createdRevision, revision, time, textFormat } = written;
         if (!savedAuthor) insertAuthor.run(sessionHash, author);
-        const payload = { ...operation, ...(objectType === 'text' && { visitorObjectType: objectType }),
+        const payload = { ...operation, ...(objectType !== 'sticky' && { visitorObjectType: objectType }),
           ...(historyAction && { visitorHistoryAction: historyAction }),
           ...(textFormat !== undefined && { visitorRichText: true }) };
         insertReceipt.run(session.id, revision, author, request.id, digest, objectId, createdRevision, JSON.stringify(payload), time);

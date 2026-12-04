@@ -1149,6 +1149,251 @@ test('guest free-text capability gates typed writes, scoped receipts and both hi
   assert.equal((await submit(redo)).status, 401);
 });
 
+test('guest basic shape permissions count toward the snapshot byte limit', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  const owner = await f.account('Membre de recette formes volumineuses');
+  const created = await f.call('/api/boards', { cookie: owner.cookie, method: 'POST', body: { name: 'Budget des formes' } });
+  assert.equal(created.status, 201);
+  const { id } = created.data.board;
+  const objectCount = 705;
+  const limit = 16 * 1024 * 1024;
+  const sample = (index, text) => note('forme-' + index, { type: 'rect', text });
+  const baseBytes = Array.from({ length: objectCount }, (_, index) => Buffer.byteLength(JSON.stringify(sample(index, ''))))
+    .reduce((total, size) => total + size, 0);
+  const text = '界'.repeat(Math.floor((limit - 4_096 - baseBytes) / (3 * objectCount)));
+  const database = new DatabaseSync(f.dbPath);
+  try {
+    database.exec('PRAGMA foreign_keys = ON; BEGIN IMMEDIATE;');
+    const insertObject = database.prepare('INSERT INTO board_objects (board_id, id, created_revision, payload) VALUES (?, ?, ?, ?)');
+    for (let index = 0; index < objectCount; index++) {
+      const object = sample(index, text);
+      insertObject.run(id, object.id, index - objectCount, JSON.stringify(object));
+    }
+    database.exec('COMMIT;');
+  } finally { database.close(); }
+  const issued = await f.call('/api/boards/' + id + '/visitor-link', { cookie: owner.cookie, method: 'POST', body: { role: 'contribute', durationHours: 1 } });
+  assert.equal(issued.status, 201);
+  const { token, link } = issued.data;
+  const redeemed = await f.call('/api/visitors/redeem', { method: 'POST', body: { token } });
+  assert.equal(redeemed.status, 200);
+  const ordinary = await f.call(snapshots, { cookie: redeemed.cookie, extraHeaders: pin(link.id) });
+  assert.equal(ordinary.status, 200);
+  assert.equal(ordinary.data.objects.length, objectCount);
+  const optIn = await f.call(snapshots, { cookie: redeemed.cookie,
+    extraHeaders: { ...pin(link.id), 'X-MonApp-Visitor-Basic-Shapes': '1' } });
+  assert.equal(optIn.status, 413);
+  assert.equal(optIn.data.code, 'visitor_board_too_large');
+});
+
+test('guest basic shape capability gates geometry, v7 history and durable scoped receipts', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  const owner = await f.account('Membre de recette formes');
+  const ownerAccess = { cookie: owner.cookie, extraHeaders: { 'X-MonApp-Account': owner.id } };
+  const rect = note('basic-existing', { type: 'rect' });
+  const ellipse = note('basic-legacy-ellipse', { type: 'ellipse', shape: 'rounded-rectangle' });
+  const castEllipse = note('basic-rect-ellipse', { type: 'rect', shape: 'ellipse' });
+  const denied = [
+    note('advanced', { type: 'ellipse', shape: 'diamond' }),
+    note('grouped-shape', { type: 'rect', groupId: 'mixed-group' }),
+    note('locked-shape', { type: 'rect', locked: true }),
+    note('mind-map-root', { type: 'rect', mindMapParentId: null }),
+    note('linked-shape', { type: 'rect', linkUrl: destination }),
+    note('nested-shape', { type: 'rect', frameParentId: 'source-frame' }),
+    note('prototype-shape', { type: 'rect', prototypeTargetId: 'source-frame' }),
+    note('prototype-control', { type: 'rect', prototypeControl: 'checkbox' }),
+  ];
+  const frame = note('source-frame', { type: 'frame', w: 800, h: 500 });
+  const imported = await f.call('/api/boards/import', { ...ownerAccess, method: 'POST',
+    body: { name: 'Formes simples invitées', objects: [rect, ellipse, castEllipse, frame, ...denied] } });
+  assert.equal(imported.status, 201);
+  const boardId = imported.data.board.id;
+  const path = '/api/boards/' + boardId;
+  async function guest(role) {
+    const issued = await f.call(path + '/visitor-link', { ...ownerAccess, method: 'POST', body: { role, durationHours: 1 } });
+    assert.equal(issued.status, 201);
+    const { link, token } = issued.data;
+    const redeemed = await f.call('/api/visitors/redeem', { method: 'POST', body: { token } });
+    assert.equal(redeemed.status, 200);
+    return { cookie: redeemed.cookie, link };
+  }
+  const actor = await guest('contribute');
+  async function connect() {
+    const live = f.visitor(actor.cookie);
+    await live.opened;
+    live.socket.send(JSON.stringify({ type: 'join', linkId: actor.link.id }));
+    return { live, scope: (await live.next(notice('ready'))).scope };
+  }
+  let { live, scope } = await connect();
+  const shapes = { 'X-MonApp-Visitor-Basic-Shapes': '1' };
+  const text = { 'X-MonApp-Visitor-Free-Text': '1' };
+  const both = { ...shapes, ...text };
+  const read = async (capability = shapes, version, visitor = actor, status = 200) => {
+    const response = await f.call(snapshots + (version ? '?version=' + encodeURIComponent(version) : ''), {
+      cookie: visitor.cookie, extraHeaders: { ...pin(visitor.link.id), ...capability },
+    });
+    assert.equal(response.status, status);
+    assert.equal(JSON.stringify(response.data).includes(destination), false);
+    return response.data;
+  };
+  const write = (body, capability = shapes, visitor = actor, scopePin = scope) => f.call('/api/visitors/notes', {
+    cookie: visitor.cookie, method: 'POST', extraHeaders: { ...pin(visitor.link.id, scopePin), ...capability }, body,
+  });
+  async function commit(body, capability) {
+    const response = await write(body, capability);
+    assert.equal(response.status, 200, response.data?.code);
+    return response.data;
+  }
+
+  const initial = await read();
+  const old = await read({}, initial.version);
+  assert.notEqual(initial.version, old.version);
+  assert.equal((await read(shapes, initial.version)).unchanged, true);
+  assert.equal(Object.hasOwn(old.contribution, 'basicShapes'), false);
+  assert.equal(Object.hasOwn((await read({ 'X-MonApp-Visitor-Basic-Shapes': ['1', '1'] })).contribution, 'basicShapes'), false);
+  assert.equal(Object.hasOwn(initial.contribution, 'freeText'), false);
+  assert.deepEqual(initial.contribution.notes, old.contribution.notes);
+  assert.deepEqual(initial.contribution.basicShapes.history, { undo: null, redo: null });
+  assert.deepEqual(initial.contribution.basicShapes.objects.map(({ id, type }) => [id, type]), [
+    [rect.id, 'rect'], [ellipse.id, 'ellipse'], [castEllipse.id, 'rect'],
+  ]);
+
+  const label = { id: randomUUID(), kind: 'create', object: note(randomUUID(), { type: 'text' }) };
+  assert.equal((await write(label)).status, 400);
+  await commit(label, text);
+  assert.deepEqual((await read()).contribution.history, { undo: null, redo: null });
+  assert.equal((await read(both)).contribution.history.undo, label.id);
+  const object = { id: randomUUID(), type: 'rect', x: 0, y: 0, w: 8, h: 14, stroke: '#123456', fill: '#16345688', shape: 'rounded-rectangle' };
+  const create = { id: randomUUID(), kind: 'create', object };
+  assert.equal((await write(create, text)).status, 400);
+  assert.equal((await write(create, {}, actor)).status, 400);
+  assert.equal((await write(create, shapes, actor, 'f'.repeat(64))).status, 401);
+  for (const patch of [{ text: 'Interdit' }, { stroke: '#12345688' }, { fill: '#123456' }, { shape: 'ellipse' }, { w: 7 }, { h: 0 }]) {
+    assert.equal((await write({ ...create, object: { ...object, ...patch } })).status, 400);
+  }
+  const created = await commit(create);
+  assert.deepEqual((await read(both)).contribution.basicShapes.history, { undo: 'rect', redo: null });
+  assert.deepEqual((await read(text)).contribution.history, { undo: null, redo: null });
+  assert.deepEqual((await read(text)).contribution.freeText.history, { undo: false, redo: false });
+
+  const movement = (target, generation, type = target.type, x = 25) => ({
+    id: randomUUID(), kind: 'update', objectType: type, objectId: target.id, expectedCreatedRevision: generation,
+    expected: { x: target.x, y: target.y }, patch: { x, y: 45 },
+  });
+  const bounds = ({ x, y, w, h }) => ({ x, y, w, h });
+  const resize = { ...movement(object, created.createdRevision), expected: bounds(object), patch: { ...bounds(object), y: 6, w: 27 } };
+  const { objectType, ...untyped } = resize;
+  assert.equal((await write(untyped)).status, 404);
+  assert.equal((await write({ ...resize, objectType: 'ellipse' })).status, 404);
+  assert.equal((await write({ ...resize, expectedCreatedRevision: created.createdRevision + 1 })).data.code, 'object_replaced');
+  assert.equal((await write({ ...resize, patch: { ...resize.patch, w: 15 } })).status, 400);
+  assert.equal((await write({ ...resize, expected: { fill: '#16345688' }, patch: { fill: '#16345677' } })).status, 400);
+  const generations = new DatabaseSync(f.dbPath, { readOnly: true });
+  try {
+    const current = generations.prepare('SELECT created_revision FROM board_objects WHERE board_id = ? AND id = ?');
+    for (const item of denied) {
+      const result = await write(movement(item, current.get(boardId, item.id).created_revision));
+      assert.ok([403, 404, 409].includes(result.status), item.id + ': ' + result.status);
+    }
+  } finally { generations.close(); }
+
+  const resized = await commit(resize);
+  assert.equal(resized.revision, created.revision + 1);
+  assert.deepEqual((await read()).objects.find(item => item.id === object.id), { ...object, ...resize.patch });
+  const action = (kind, target, type = 'rect') => ({ id: randomUUID(), kind, targetOperationId: target.id, objectType: type });
+  const undoneResize = await commit(action('undo', resize));
+  assert.deepEqual((await read()).objects.find(item => item.id === object.id), object);
+  assert.equal(undoneResize.revision, resized.revision + 1);
+  assert.equal((await write(action('redo', resize, 'ellipse'))).data.code, 'visitor_history_unavailable');
+  await commit(action('redo', resize));
+  const move = movement({ ...object, ...resize.patch }, created.createdRevision);
+  const moved = await commit(move);
+
+  const member = connectBoard(f.app.url, boardId, owner.cookie, [['account', owner.id]], headers);
+  f.sockets.add(member.socket);
+  await member.open;
+  const memberDraft = (await member.next(notice('snapshot'))).draftScope;
+  const sourceBoard = await f.call('/api/boards/import', { ...ownerAccess, method: 'POST',
+    body: { name: 'Source de forme liée', objects: [note('source-linked-form', { type: 'rect' })] } });
+  assert.equal(sourceBoard.status, 201);
+  const linked = await f.call(path + '/synced-copies', { ...ownerAccess, method: 'POST',
+    body: { id: randomUUID(), sourceBoardId: sourceBoard.data.board.id, sourceObjectId: 'source-linked-form',
+      draftScope: memberDraft, x: 25, y: 35 } });
+  assert.equal(linked.status, 201);
+  const linkedScene = await read();
+  const marker = linkedScene.objects.find(item => item.id === linked.data.copyId);
+  assert.equal(marker.type, 'rect');
+  assert.equal(linkedScene.contribution.basicShapes.objects.some(item => item.id === marker.id), false);
+  assert.equal((await write(movement(marker, linked.data.revision))).data.code, 'synced_copy_read_only');
+  async function memberPatch(patch) {
+    const op = { id: randomUUID(), kind: 'update', objectId: object.id, patch };
+    member.send({ type: 'op', op, draftScope: memberDraft });
+    return member.next(frame => frame.op?.id === op.id || frame.opId === op.id);
+  }
+  assert.equal((await memberPatch({ shape: 'triangle' })).type, 'op');
+  assert.equal((await read()).contribution.basicShapes.objects.some(item => item.id === object.id), false);
+  assert.ok([404, 409].includes((await write(move)).status));
+  assert.ok([404, 409].includes((await write(action('undo', move))).status));
+  assert.equal((await memberPatch({ shape: 'rounded-rectangle', x: 90 })).type, 'op');
+  assert.equal((await write({ ...move, id: randomUUID() })).data.code, 'visitor_note_changed');
+  assert.equal((await write(action('undo', move))).data.code, 'visitor_history_conflict');
+  assert.deepEqual((await commit(move)), { ...moved, duplicate: true });
+  assert.equal((await write({ ...move, patch: { x: 26, y: 45 } })).data.code, 'visitor_operation_conflict');
+
+  const newEllipse = { id: randomUUID(), kind: 'create',
+    object: { ...object, id: randomUUID(), type: 'ellipse', shape: 'ellipse' } };
+  assert.equal((await write({ ...newEllipse, object: { ...newEllipse.object, shape: 'rectangle' } })).status, 400);
+  const createdEllipse = await commit(newEllipse);
+  const undoEllipse = action('undo', newEllipse, 'ellipse');
+  const deletedEllipse = await commit(undoEllipse);
+  assert.equal((await read()).objects.some(item => item.id === newEllipse.object.id), false);
+  assert.equal((await read()).contribution.basicShapes.history.redo, 'ellipse');
+  assert.equal((await read(text)).contribution.history.redo, null);
+  const redoEllipse = action('redo', newEllipse, 'ellipse');
+  assert.equal((await write(redoEllipse, text)).status, 400);
+  const { objectType: omitted, ...oldRedo } = redoEllipse;
+  assert.equal((await write(oldRedo, text)).data.code, 'visitor_history_unavailable');
+
+  await f.restart();
+  const reconnected = await connect();
+  assert.equal(reconnected.scope, scope);
+  live = reconnected.live;
+  assert.deepEqual((await commit(undoEllipse)), { ...deletedEllipse, duplicate: true });
+  const restored = await commit(redoEllipse);
+  assert.ok(restored.createdRevision > createdEllipse.createdRevision);
+  assert.equal(restored.createdRevision, restored.revision);
+  assert.deepEqual((await read()).objects.find(item => item.id === newEllipse.object.id), newEllipse.object);
+  assert.equal((await write(movement(newEllipse.object, createdEllipse.createdRevision))).data.code, 'object_replaced');
+  const ownerScene = await f.call(path, ownerAccess);
+  assert.equal(ownerScene.status, 200);
+  const lockPath = path + '/object-lock/' + newEllipse.object.id;
+  const unlocked = await f.call(lockPath, ownerAccess);
+  assert.equal(unlocked.status, 200);
+  const held = await f.call(lockPath, { ...ownerAccess, method: 'PUT',
+    body: { operationId: randomUUID(), draftScope: ownerScene.data.draftScope, expectedGeneration: unlocked.data.generation,
+      expectedToken: unlocked.data.token, mode: 'facilitator' } });
+  assert.equal(held.status, 200);
+  assert.equal((await read()).contribution.basicShapes.objects.some(item => item.id === newEllipse.object.id), false);
+  assert.equal((await write(movement(newEllipse.object, restored.createdRevision))).data.code, 'object_locked');
+  assert.equal((await write(redoEllipse)).data.code, 'object_locked');
+
+  const workshop = body => f.call(path + '/private-workshop', { ...ownerAccess, method: 'POST', body });
+  const started = await workshop({ action: 'start', anonymous: true, allowOthersToClose: false });
+  assert.equal(started.status, 200);
+  assert.equal((await read()).contribution.writable, false);
+  assert.equal((await write(redoEllipse)).data.code, 'visitor_private_workshop');
+  assert.equal((await workshop({ action: 'close', roundId: started.data.round.id })).status, 200);
+  assert.equal((await f.call(path + '/visitor-link/' + actor.link.id, { ...ownerAccess, method: 'DELETE' })).status, 200);
+  assert.deepEqual(await live.next(notice('ended')), { type: 'ended' });
+  assert.equal((await write(redoEllipse)).status, 401);
+  await read(shapes, undefined, actor, 401);
+
+  const reader = await guest('read');
+  const readerScene = await read(both, undefined, reader);
+  assert.equal(Object.hasOwn(readerScene, 'contribution'), false);
+  assert.deepEqual(readerScene.objects.find(item => item.id === newEllipse.object.id), { ...newEllipse.object, locked: true });
+  assert.equal((await write(redoEllipse, shapes, reader)).status, 403);
+});
+
 test('a session leave ends only that live visitor and expiry ends the remaining live visitor', { timeout: 12_000 }, async t => {
   const f = await fixture(t);
   const owner = await f.account('Nour');

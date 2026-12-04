@@ -6,7 +6,7 @@ import { setImmediate as yieldImportTurn } from 'node:timers/promises';
 import { atomicLifecycleMessageLimit, boardObjectInput, detachVideoAttachment, hasCardDates, hasCardFields, invalid, isFormattingUpdate, operationInput, RequestError, signature, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLineStyleTarget } from './validation.mjs';
 import { createVisitorLinks, visitorSchema } from './visitor-links.mjs';
-import { isVisitorNoteTextStyleField, visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField } from './visitor-note-operations.mjs';
+import { isVisitorBasicShape, isVisitorBasicShapeType, isVisitorNoteTextStyleField, visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField } from './visitor-note-operations.mjs';
 import { createOrganizationVisitorPolicy, organizationVisitorPolicySchema } from './organization-visitor-policy.mjs';
 import { editableRichTextLabelTypes as richTextLabelTypes, hasRichTextLinks, normalizeEditableLabelFormat, projectEditableLabelFormat,
   restoreEditableLabelLinks } from './board-rich-text.mjs';
@@ -1094,6 +1094,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       throw new RequestError(409, 'visitor_note_grouped', 'La contribution par lien ne modifie que les notes hors groupe.');
     }
     if (boardSyncedCopies.isLinked(boardId, objectId, generation)) throw syncedCopyReadOnly();
+    if (isVisitorBasicShapeType(objectType)) {
+      facilitatorLocks.requireMutable(boardId, objectId);
+      if (object.locked) throw new RequestError(409, 'object_locked', 'Cette forme est verrouillée.');
+      if (!isVisitorBasicShape(object)) throw new RequestError(409, 'visitor_shape_unavailable', 'Cette forme ne peut pas être modifiée par lien.');
+    }
     return object;
   }
 
@@ -1187,6 +1192,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const { objectId, generation, operation: source, before } = step;
     const conflict = () => new RequestError(409, 'visitor_history_conflict', 'La note a changé depuis cette contribution.');
     if (source.kind === 'create' && kind === 'redo') {
+      if (isVisitorBasicShapeType(request.objectType)
+        && (source.object?.type !== request.objectType || !isVisitorBasicShape(source.object))) throw conflict();
       requireVisitorTombstone(session.id, objectId, generation);
       return commitVisitorScene(session, { id, kind: 'create', object: source.object }, session.revision + 1);
     }
