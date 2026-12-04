@@ -4,6 +4,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 const noteColorHex = /^#[0-9a-f]{6}$/iu;
 const noteResizeFields = ['x', 'y', 'w', 'h'];
 const minimumResizedNoteDimension = 16;
+const noteTextStyleFields = new Set(['fontSize', 'textAlign', 'fontWeight', 'fontStyle', 'textColor']);
 const createFields = ['id', 'type', 'x', 'y', 'w', 'h', 'text'];
 const updateFields = ['id', 'kind', 'objectId', 'expectedCreatedRevision', 'expected', 'patch'];
 
@@ -27,6 +28,15 @@ export function visitorNoteColors(object) {
 
 export function visitorNoteBounds({ x, y, w, h }) {
   return { x, y, w, h };
+}
+
+export function isVisitorNoteTextStyleField(field) {
+  return noteTextStyleFields.has(field);
+}
+
+export function visitorNoteTextStyleField(patch) {
+  const keys = Object.keys(patch);
+  return keys.length === 1 && isVisitorNoteTextStyleField(keys[0]) ? keys[0] : null;
 }
 
 export function visitorNoteOperation(input) {
@@ -82,5 +92,16 @@ export function visitorNoteOperation(input) {
     const validated = entries.length ? operationInput({ id, kind: 'update', objectId, patch: Object.fromEntries(entries) }).patch : {};
     return { id, kind: 'update', objectId, expectedCreatedRevision, expected: visitorNoteColors(validated), patch: { [field]: next } };
   }
-  throw invalid('Indiquez le texte, la position, les dimensions ou la couleur actuelle et la nouvelle valeur de la note.');
+  const style = visitorNoteTextStyleField(patch);
+  if (style && exactFields(expected, [style])) {
+    const normalize = value => operationInput({ id, kind: 'update', objectId, patch: { [style]: value } }).patch[style];
+    const previous = expected[style] === null ? null : normalize(expected[style]);
+    const next = normalize(patch[style]);
+    if (style === 'fontSize' && next !== null && (next < 8 || next > 128)) {
+      throw invalid('La taille du texte doit être comprise entre 8 et 128 unités.');
+    }
+    if (style === 'textColor' && !noteColorHex.test(next)) throw invalid('Indiquez une couleur de texte hexadécimale.');
+    return { id, kind: 'update', objectId, expectedCreatedRevision, expected: { [style]: previous }, patch: { [style]: next } };
+  }
+  throw invalid('Indiquez les valeurs actuelles et les nouvelles valeurs du post-it.');
 }

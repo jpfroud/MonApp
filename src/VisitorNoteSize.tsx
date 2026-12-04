@@ -11,9 +11,11 @@ function readDimension(text: string, previous: number) {
   return Number.isFinite(value) && value >= 0 && value <= 1e6 && (value >= 16 || value === previous) ? value : null;
 }
 
-export default function VisitorNoteSize({ geometry, disabled, resize }: {
+export default function VisitorNoteSize({ geometry, disabled, open, onOpen, resize }: {
   geometry: CanvasNoteGeometry;
   disabled: boolean;
+  open: boolean;
+  onOpen: (open: boolean) => void;
   resize: (before: CanvasNoteGeometry, after: CanvasNoteGeometry) => boolean;
 }) {
   const id = useId();
@@ -21,7 +23,6 @@ export default function VisitorNoteSize({ geometry, disabled, resize }: {
   const widthField = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<SizeDraft>();
   const [error, setError] = useState('');
-  const open = draft !== undefined;
 
   useLayoutEffect(() => {
     if (open) widthField.current?.focus({ preventScroll: true });
@@ -29,6 +30,7 @@ export default function VisitorNoteSize({ geometry, disabled, resize }: {
 
   function close() {
     setDraft(undefined);
+    onOpen(false);
     const button = trigger.current;
     const nextFocus = button?.disabled
       ? button.closest('.monapp-canvas')?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]') : button;
@@ -60,9 +62,10 @@ export default function VisitorNoteSize({ geometry, disabled, resize }: {
         else {
           setError('');
           setDraft({ before: geometry, width: String(geometry.w), height: String(geometry.h) });
+          onOpen(true);
         }
       }}><MoveDiagonal size={16} aria-hidden="true"/></button>
-    {draft && <form id={id} className="visitor-note-size__form" aria-label="Dimensions du post-it" onSubmit={submit}>
+    {open && draft && <form id={id} className="visitor-note-size__form" aria-label="Dimensions du post-it" onSubmit={submit}>
       <label>Largeur<input ref={widthField} type="number" step="any" value={draft.width}
         onChange={event => setDraft({ ...draft, width: event.currentTarget.value })}/></label>
       <label>Hauteur<input type="number" step="any" value={draft.height}

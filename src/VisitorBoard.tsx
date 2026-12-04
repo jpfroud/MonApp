@@ -1,15 +1,19 @@
 import { Redo2, Undo2 } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
+  type ComponentProps, type KeyboardEvent, type Ref } from 'react';
+import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import CodeBlockEditor from './CodeBlockEditor';
 import { defaultBrushPresets } from './brush-settings';
 import { objectBodyFill } from './canvas-object-style';
 import type { BoardObject, CameraCommand } from './model';
 import SelectionColorSwatches from './SelectionColorSwatches';
 import VisitorNoteSize from './VisitorNoteSize';
+import VisitorNoteTextStyle from './VisitorNoteTextStyle';
 import { useVisitorLive } from './use-visitor-live';
 import { useVisitorNotes } from './use-visitor-notes';
 import { passphraseRequiredCode, VisitorRequestError, visitorRequest as request,
-  type UnchangedVisitorSnapshot, type VisitorNoteHistoryAction, type VisitorSnapshot, type VisitorSnapshotRead } from './visitor-board-api';
+  type UnchangedVisitorSnapshot, type VisitorNoteHistoryAction, type VisitorNoteTextStyleChange,
+  type VisitorSnapshot, type VisitorSnapshotRead } from './visitor-board-api';
 import './visitor-board.css';
 
 interface ReadTarget { id: string; boardId: string; linkId: string }
@@ -19,6 +23,15 @@ type DocumentModule = typeof import('./BoardDocumentEditor');
 type ChartModule = typeof import('./BoardChartPanel');
 const noAction = () => {};
 const noSave = () => false;
+const compactVisitorControls = '(max-width: 525px)';
+const visitorToolsAtTop = () => window.matchMedia(compactVisitorControls).matches;
+
+function watchVisitorControls(update: () => void) {
+  const media = window.matchMedia(compactVisitorControls);
+  media.addEventListener('change', update);
+  return () => media.removeEventListener('change', update);
+}
+
 const visitorLinkIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
 const readingLabels = {
   code: { title: 'Bloc de code', open: 'Lire le code', close: 'Fermer le bloc de code' },
@@ -80,6 +93,33 @@ function VisitorReadingDialog({ object, trigger, close }: { object: VisitorTextO
   </dialog>;
 }
 
+function VisitorNoteActions({ note, format, disabled, group, chooseColor, resize, changeTextStyle }: {
+  note: BoardObject;
+  format?: BoardLabelTextFormat;
+  disabled: boolean;
+  group: Ref<HTMLDivElement>;
+  chooseColor?: (color: string) => boolean;
+  resize?: ComponentProps<typeof VisitorNoteSize>['resize'];
+  changeTextStyle?: (change: VisitorNoteTextStyleChange) => boolean;
+}) {
+  const [panel, setPanel] = useState<'size' | 'text'>();
+  return <div ref={group} className="selection-formatting visitor-note-actions" role="group" aria-label="Actions du post-it"
+    onKeyDown={event => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.currentTarget.closest('.monapp-canvas')?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true });
+    }}>
+    {chooseColor && <div role="group" aria-label="Couleur du post-it">
+      <SelectionColorSwatches activeColor={objectBodyFill(note).toLowerCase()} disabled={disabled} onChoose={chooseColor}/>
+    </div>}
+    {resize && <VisitorNoteSize geometry={{ x: note.x, y: note.y, w: note.w, h: note.h }} disabled={disabled} open={panel === 'size'}
+      onOpen={open => setPanel(open ? 'size' : undefined)} resize={resize}/>}
+    {changeTextStyle && <VisitorNoteTextStyle note={note} format={format} disabled={disabled} open={panel === 'text'}
+      onOpen={open => setPanel(open ? 'text' : undefined)} update={changeTextStyle}/>}
+  </div>;
+}
+
 export default function VisitorBoard({ initialToken, invalidLink, contributionHint = false }:
   { initialToken: string | null; invalidLink: boolean; contributionHint?: boolean }) {
   const [token, setToken] = useState(initialToken);
@@ -114,6 +154,8 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const redemption = useRef<AbortController | null>(null);
   const passphraseField = useRef<HTMLInputElement>(null);
   const navigationBar = useRef<HTMLDivElement>(null);
+  const contributionBar = useRef<HTMLDivElement>(null);
+  const toolsAtTop = useSyncExternalStore(watchVisitorControls, visitorToolsAtTop);
   const readSequence = useRef(0);
   const readScope = useRef<string | undefined>(undefined);
   const refreshBoard = useRef<(full?: boolean) => number>(() => 0);
@@ -132,7 +174,8 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const connection = useVisitorLive(contributionLink, refresh, closeVisit);
   const notes = useVisitorNotes(snapshot, connection, snapshotRead, refresh, closeVisit);
   const connectedScope = connection?.scope;
-  const scopedContribution = Boolean(snapshot?.contribution?.history || snapshot?.contribution?.noteColor || snapshot?.contribution?.noteResize);
+  const scopedContribution = Boolean(snapshot?.contribution?.history || snapshot?.contribution?.noteColor
+    || snapshot?.contribution?.noteResize || snapshot?.contribution?.noteTextStyle);
   const hasBoard = snapshot !== null;
   const hasReadable = useMemo(() => Boolean(snapshot?.objects.some(isReadable)), [snapshot]);
   const textFormats = snapshot?.textFormats;
@@ -369,26 +412,19 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   if (snapshot && canvasModule) {
     const { default: Canvas } = canvasModule;
     const selectedObject = selectedIds.length === 1 ? findReadable(snapshot.objects, selectedIds[0]) : undefined;
-    const selectedNote = tool === 'select' && selectedIds.length === 1 && (snapshot.contribution?.noteColor === true || snapshot.contribution?.noteResize === true)
+    const selectedNote = tool === 'select' && selectedIds.length === 1 && snapshot.contribution
       ? notes.objects.find(object => object.id === selectedIds[0] && object.type === 'sticky' && !object.locked && !object.groupId)
       : undefined;
-    const colorTarget = selectedNote && notes.colorTarget(selectedNote.id);
+    const colorTarget = selectedNote && notes.noteStyleTarget(selectedNote.id, 'noteColor');
     const resizeTarget = selectedNote && notes.resizeTarget(selectedNote.id);
-    const noteTarget = resizeTarget ?? colorTarget;
-    const selectionToolbar = selectedNote && noteTarget && <div ref={setNoteActionsGroup} className="selection-formatting visitor-note-actions" role="group" aria-label="Actions du post-it"
-      key={JSON.stringify([noteTarget.id, noteTarget.scope, noteTarget.generation])} onKeyDown={event => {
-        if (event.key !== 'Escape') return;
-        event.preventDefault();
-        event.stopPropagation();
-        event.currentTarget.closest('.monapp-canvas')?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true });
-      }}>
-      {colorTarget && <div role="group" aria-label="Couleur du post-it">
-        <SelectionColorSwatches activeColor={objectBodyFill(selectedNote).toLowerCase()} disabled={!notes.writable}
-          onChoose={color => notes.chooseColor(colorTarget, color)}/>
-      </div>}
-      {resizeTarget && <VisitorNoteSize geometry={{ x: selectedNote.x, y: selectedNote.y, w: selectedNote.w, h: selectedNote.h }}
-        disabled={!notes.writable} resize={(before, after) => notes.resize({ ...resizeTarget, geometry: before }, after)}/>}
-    </div>;
+    const textTarget = selectedNote && notes.noteStyleTarget(selectedNote.id, 'noteTextStyle');
+    const noteTarget = resizeTarget ?? colorTarget ?? textTarget;
+    const selectionToolbar = selectedNote && noteTarget && <VisitorNoteActions group={setNoteActionsGroup} note={selectedNote} disabled={!notes.writable}
+      key={JSON.stringify([noteTarget.id, noteTarget.scope, noteTarget.generation])}
+      format={richTextFormats?.get(selectedNote.id)}
+      chooseColor={colorTarget ? color => notes.chooseColor(colorTarget, color) : undefined}
+      resize={resizeTarget ? (before, after) => notes.resize({ ...resizeTarget, geometry: before }, after) : undefined}
+      changeTextStyle={textTarget ? change => notes.changeTextStyle(textTarget, change) : undefined}/>;
     return <div className="visitor-board">
       <header><div><h1>{snapshot.board.name}</h1><span>{contributionLink ? 'Contribution au tableau' : 'Lecture seule'}</span>
         {contributionLink && <span className="visitor-live-status" role="status">{connection ? 'En direct' : 'Reconnexion…'}</span>}
@@ -400,14 +436,15 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
         <Canvas objects={contributionLink ? notes.objects : snapshot.objects} background={snapshot.board.background}
           richTextFormats={richTextFormats}
           selectedIds={selectedIds} peers={[]} canEdit={notes.writable} tool={tool}
-          selectionToolbar={selectionToolbar} selectionToolbarBottomBoundary={navigationBar}
+          selectionToolbar={selectionToolbar} selectionToolbarTopBoundary={toolsAtTop ? contributionBar : undefined}
+          selectionToolbarBottomBoundary={navigationBar}
           notePermissions={contributionLink ? { canMove: notes.canMove, canEditText: notes.canEditText, generation: notes.generation,
             commit: notes.send, preserveDraft: notes.preserveDraft, resize: resizeTarget ? { target: resizeTarget, commit: notes.resize } : undefined } : undefined}
           getStickySizeForDoubleClick={notes.stickyCreationSize}
           color="#8065e9" brushPresets={defaultBrushPresets} cameraCommand={cameraCommand} showCursors={false} showMinimap={minimap}
           onSelection={setSelectedIds} onToolChange={next => { if (next === 'hand' || next === 'select' || next === 'sticky' && notes.writable) setTool(next); }}
           onOperation={operation => notes.send(operation)} onPresence={noAction} onCodeRequest={readObject} onDocumentRequest={readObject} onChartRequest={readObject}/>
-        {contributionLink && <div className="visitor-contribution-tools" role="toolbar" aria-label="Outils de contribution">
+        {contributionLink && <div ref={contributionBar} className="visitor-contribution-tools" role="toolbar" aria-label="Outils de contribution">
           <button type="button" className="button button-secondary" aria-pressed={tool === 'select'} onClick={() => setTool('select')}>Sélection</button>
           <button type="button" className="button button-secondary" aria-pressed={tool === 'hand'} onClick={() => setTool('hand')}>Main</button>
           <button type="button" className="button button-secondary" aria-pressed={tool === 'sticky'} disabled={!notes.writable}

@@ -1,14 +1,17 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CanvasNoteGeneration, CanvasNoteGeometry, CanvasNoteObservation, CanvasNoteResizeObservation, CanvasNoteResizeTarget } from './Canvas';
 import { objectBodyFill } from './canvas-object-style';
-import { applyOperation, type BoardObject, type BoardOperation } from './model';
-import { VisitorRequestError, visitorRequest, type VisitorNoteHistoryAction, type VisitorSnapshot, type VisitorSnapshotRead } from './visitor-board-api';
+import { applyOperation, type BoardNoteTextStylePatch, type BoardObject, type BoardOperation } from './model';
+import { VisitorRequestError, visitorRequest, type VisitorNoteHistoryAction, type VisitorNoteTextStyleChange,
+  type VisitorSnapshot, type VisitorSnapshotRead } from './visitor-board-api';
 import type { VisitorLiveConnection } from './use-visitor-live';
 
 type NoteFields = { text: string } | { x: number; y: number };
 type ColorFields = { color: string | null; fill: string | null };
-type NoteExpected = NoteFields | ColorFields | CanvasNoteGeometry;
-type NotePatch = NoteFields | { color: string } | { fill: string } | CanvasNoteGeometry;
+type NoteExpected = NoteFields | ColorFields | CanvasNoteGeometry | BoardNoteTextStylePatch;
+type NotePatch = NoteFields | { color: string } | { fill: string } | CanvasNoteGeometry | BoardNoteTextStylePatch;
+type NoteStyleCapability = 'noteColor' | 'noteTextStyle';
+type NoteStyleTarget = { id: string; scope: string; generation: CanvasNoteGeneration };
 type ConfirmedStickySize = { boardId: string; scope: string; size: Pick<BoardObject, 'w' | 'h'> };
 type Note = Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h' | 'color'> & { type: 'sticky'; text: string };
 type NoteCommand = { id: string; kind: 'create'; object: Note }
@@ -25,6 +28,7 @@ type PendingNote = PendingOperation & {
   operation: Exclude<BoardOperation, { kind: 'delete' }>;
   objectId: string;
   original?: { values: NoteExpected; patch: NotePatch; generation: CanvasNoteGeneration };
+  textStyle?: true;
   creation?: LocalCreation;
   command?: NoteCommand;
 };
@@ -54,7 +58,7 @@ function projections(snapshot: VisitorSnapshot | null, entries: Pending[], resol
       const sameIncarnation = resolvedGeneration !== undefined && resolvedGeneration === permissions.get(entry.objectId)
         || generation === local.get(entry.objectId);
       if (!sameIncarnation || Object.entries(values).some(([field, value]) => {
-        const key = field as 'text' | keyof CanvasNoteGeometry | 'color' | 'fill';
+        const key = field as 'text' | keyof CanvasNoteGeometry | keyof BoardNoteTextStylePatch | 'color' | 'fill';
         return (current[key] ?? (key === 'text' ? '' : null)) !== value;
       })) continue;
     } else continue;
@@ -149,27 +153,44 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     return enqueue(pending);
   }
 
-  function colorTarget(id: string) {
-    if (snapshot?.contribution?.noteColor !== true || !connection || snapshotRead?.scope !== connection.scope) return;
+  function noteStyleTarget(id: string, capability: NoteStyleCapability): NoteStyleTarget | undefined {
+    if (snapshot?.contribution?.[capability] !== true || !connection || snapshotRead?.scope !== connection.scope) return;
     const observed = snapshot.contribution.notes.find(note => note.id === id)?.createdRevision ?? localCreation(id, entries)?.creation;
     if (observed !== undefined) return { id, scope: connection.scope, generation: observed };
   }
 
-  function chooseColor(target: NonNullable<ReturnType<typeof colorTarget>>, color: string) {
+  function observedNoteStyle(target: NoteStyleTarget, capability: NoteStyleCapability) {
     const state = runtime.current;
     if (writeScope() !== target.scope || state.snapshotRead?.scope !== target.scope
-      || state.snapshot?.contribution?.noteColor !== true) return false;
+      || state.snapshot?.contribution?.[capability] !== true) return;
     const currentGeneration = generation(target.id);
     const resolved = typeof target.generation === 'number' ? target.generation : resolvedCreations.current.get(target.generation);
-    if (target.generation !== currentGeneration && (resolved === undefined || resolved !== currentGeneration)) return false;
+    if (target.generation !== currentGeneration && (resolved === undefined || resolved !== currentGeneration)) return;
 
     const current = projections(state.snapshot, state.entries, resolvedCreations.current).find(object => object.id === target.id);
-    if (!current || current.type !== 'sticky' || current.locked || current.groupId || objectBodyFill(current).toLowerCase() === color) return false;
+    if (current?.type === 'sticky' && !current.locked && !current.groupId) return current;
+  }
+
+  function chooseColor(target: NoteStyleTarget, color: string) {
+    const current = observedNoteStyle(target, 'noteColor');
+    if (!current || objectBodyFill(current).toLowerCase() === color) return false;
     const expected = { color: current.color ?? null, fill: current.fill ?? null };
     const patch = expected.fill === null ? { color } : { fill: color };
     const operation = { id: crypto.randomUUID(), kind: 'update' as const, objectId: target.id, patch };
     return enqueue({ kind: 'note', operation, objectId: target.id, scope: target.scope,
       original: { generation: target.generation, values: expected, patch } });
+  }
+
+  function changeTextStyle(target: NoteStyleTarget, change: VisitorNoteTextStyleChange) {
+    const { field, before, after } = change;
+    const current = observedNoteStyle(target, 'noteTextStyle');
+    if (!current || (current[field] ?? null) !== before) return false;
+    if (before === after) return true;
+    const values: BoardNoteTextStylePatch = { [field]: before };
+    const patch: BoardNoteTextStylePatch = { [field]: after };
+    const operation = { id: crypto.randomUUID(), kind: 'update' as const, objectId: target.id, patch };
+    return enqueue({ kind: 'note', textStyle: true, operation, objectId: target.id, scope: target.scope,
+      original: { generation: target.generation, values, patch } });
   }
 
   function resizeTarget(id: string): CanvasNoteResizeTarget | undefined {
@@ -242,8 +263,9 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     const entry = state.entries.find(item => !item.receipt);
     if (!entry || entry.scope !== peer.scope) return;
     const resize = entry.kind === 'note' && entry.original && 'w' in entry.original.patch ? entry.original : undefined;
-    if (resize && state.snapshotRead?.scope !== peer.scope) return;
-    if (resize && live.contribution.noteResize !== true) {
+    const textStyle = entry.kind === 'note' && entry.textStyle;
+    if ((resize || textStyle) && state.snapshotRead?.scope !== peer.scope) return;
+    if ((resize && live.contribution.noteResize !== true) || (textStyle && live.contribution.noteTextStyle !== true)) {
       rejects(entry, new VisitorRequestError(403));
       void drain();
       return;
@@ -268,7 +290,8 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       if (receipt.operationId !== entry.command.id || typeof receipt.objectId !== 'string'
         || (entry.kind === 'note' && receipt.objectId !== entry.objectId)
         || !Number.isSafeInteger(receipt.revision) || !Number.isSafeInteger(receipt.createdRevision)
-        || (resize && receipt.createdRevision !== resize.generation)) throw new Error('Invalid note receipt');
+        || ((resize || textStyle) && entry.command.kind === 'update'
+          && receipt.createdRevision !== entry.command.expectedCreatedRevision)) throw new Error('Invalid note receipt');
       entry.receipt = receipt;
       delete entry.uncertain;
       if (entry.kind === 'note' && entry.creation) resolvedCreations.current.set(entry.creation, receipt.createdRevision);
@@ -373,6 +396,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     && snapshot.revision >= connection.revision);
   const changingHistory = entries.some(entry => entry.kind === 'history');
   return { objects, writable: writable && !retryable && !changingHistory, send, canMove, canEditText, generation, retry, retryable, notice, draft,
-    history, historyAction, canUndo: canUseHistory && Boolean(history?.undo), canRedo: canUseHistory && Boolean(history?.redo), colorTarget, chooseColor,
+    history, historyAction, canUndo: canUseHistory && Boolean(history?.undo), canRedo: canUseHistory && Boolean(history?.redo),
+    noteStyleTarget, chooseColor, changeTextStyle,
     resizeTarget, resize, stickyCreationSize, preserveDraft, clearDraft: () => setDraft(null) };
 }

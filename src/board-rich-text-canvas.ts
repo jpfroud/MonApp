@@ -4,7 +4,7 @@ import { textStyle } from './canvas-object-style.ts';
 import { boardRichTextFontFamily, loadBoardRichTextFont, type BoardRichTextFontFamily } from './board-rich-text-fonts.ts';
 import { normalizeBoardRichTextLines, projectBoardRichTextLine, projectBoardRichTextList,
   type BoardRichTextLine, type BoardRichTextListParagraph, type BoardRichTextSegmentStyle } from './board-rich-text-layout.ts';
-import { fitStickyTextSize, stickyTextFont, stickyTextLeading } from './sticky-text-layout.ts';
+import { fitStickyTextSize, stickyTextBox, stickyTextFont, stickyTextLayout, stickyTextLeading } from './sticky-text-layout.ts';
 
 type Box = { x: number; y: number; width: number; height: number };
 type Range = { start: number; end: number };
@@ -211,6 +211,15 @@ function richCanvasLayout(object: BoardObject, source: string, format: BoardLabe
   }
   layouts.set(object.id, { format, key, layout });
   return layout;
+}
+
+export function stickyLabelFontSize(object: BoardObject, format?: BoardLabelTextFormat) {
+  const source = normalizeBoardRichTextLines(object.text ?? '');
+  if (format && format.label.basis === source) {
+    const { width, height } = stickyTextBox(object);
+    return richCanvasLayout(object, source, format, { x: 0, y: 0, width, height }, textStyle(object).textColor).size;
+  }
+  return stickyTextLayout(object).size;
 }
 
 export function drawRichCanvasText(context: CanvasRenderingContext2D, object: BoardObject, text: string,

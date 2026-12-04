@@ -638,6 +638,234 @@ test('a guest edits a live board over HTTPS without an account and immediately l
   }
 });
 
+async function observeNoteTypography(page, label) {
+  await page.addInitScript(target => {
+    window.canevifNoteTypography = null;
+    const context = CanvasRenderingContext2D.prototype;
+    const { clearRect, fillText } = context;
+    context.clearRect = function (...args) {
+      if (this.canvas.dataset?.testid === 'board-canvas') window.canevifNoteTypography = null;
+      return Reflect.apply(clearRect, this, args);
+    };
+    context.fillText = function (text, ...args) {
+      if (this.canvas.dataset?.testid === 'board-canvas' && text === target) {
+        const font = this.font;
+        window.canevifNoteTypography = { x: args[0], size: Number(font.match(/([\d.]+)px/u)?.[1]),
+          bold: /\b(?:700|bold)\b/u.test(font), italic: /\bitalic\b/u.test(font), color: this.fillStyle };
+      }
+      return Reflect.apply(fillText, this, [text, ...args]);
+    };
+  }, label);
+  return () => page.evaluate(() => window.canevifNoteTypography);
+}
+
+test('a guest confirms and undoes sticky typography without editing the rich label', async ({ browser }) => {
+  test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+  const [key, cert] = await Promise.all([readFile(join(certificates, 'server.key')), readFile(join(certificates, 'server.pem'))]);
+  const database = await temporaryDatabase();
+  let app;
+  const contexts = [];
+  let holdNextNote = false;
+  let forwardNote;
+  const tls = createServer({ key, cert }, (request, response) => {
+    if (holdNextNote && request.method === 'POST' && request.url === notesPath) {
+      holdNextNote = false;
+      forwardNote = () => app.server.emit('request', request, response);
+      return;
+    }
+    app.server.emit('request', request, response);
+  });
+  try {
+    const listening = once(tls, 'listening');
+    tls.listen(0, '127.0.0.1');
+    await listening;
+    const origin = `https://127.0.0.1:${tls.address().port}`;
+    app = makeVisitorApp(origin, database.path);
+    tls.on('upgrade', (request, socket, head) => app.server.emit('upgrade', request, socket, head));
+    const options = { baseURL: origin, ignoreHTTPSErrors: true, reducedMotion: 'reduce', viewport: { width: 1100, height: 820 } };
+    for (let index = 0; index < 2; index++) contexts.push(await browser.newContext(options));
+    const [owner, guest] = await Promise.all(contexts.map(context => context.newPage()));
+    await registerByApi(owner, 'Lou Recette style visiteur');
+    const { user } = await (await owner.request.get('/api/auth/me')).json();
+    const account = { 'X-MonApp-Account': user.id, Origin: origin };
+    const boardName = 'Réglages de texte partagés';
+    const destination = 'https://private.example.test/visitor-style-canonical-destination';
+    const note = { id: randomUUID(), type: 'sticky', text: 'Agenda', x: -210, y: -120, w: 360, h: 220, color: '#bde9e1' };
+    const neighbor = { id: randomUUID(), type: 'sticky', text: 'Témoin intact', x: 190, y: -110, w: 200, h: 160 };
+    const format = { version: 1, label: { basis: note.text,
+      runs: [{ start: 0, end: note.text.length, family: 'serif', link: destination }] } };
+    const imported = await owner.request.post('/api/boards/import', { headers: account, data: {
+      format: 'canevif-board', version: 2, name: boardName, scene: { objects: [note, neighbor], textFormats: [{ objectId: note.id, format }] },
+    } });
+    expect(imported.status()).toBe(201);
+    const { board } = await imported.json();
+    const path = `/api/boards/${board.id}`;
+    expect((await owner.request.put(`${path}/start-view`, { headers: account, data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+    const guestPaint = await observeNoteTypography(guest, note.text);
+    const memberPaint = await observeNoteTypography(owner, note.text);
+    await owner.goto(`/?board=${board.id}`);
+    await expect(owner.locator('#connection-status')).toContainText('En direct');
+    const linkResponse = await owner.request.post(`${path}/visitor-link`, { headers: account, data: { role: 'contribute', durationHours: 1 } });
+    expect(linkResponse.status()).toBe(201);
+    const { token, link } = await linkResponse.json();
+    await guest.goto(`/visiteur#visiteur=${token}&contribution=1`);
+    await button(guest, 'Ouvrir pour contribuer').click();
+    await expect(guest.getByRole('heading', { name: boardName, exact: true })).toBeVisible();
+    await expect(guest.getByText('En direct', { exact: true })).toBeVisible();
+
+    const guestCanvas = canvas(guest);
+    await expect.poll(guestPaint).toMatchObject({ size: expect.any(Number) });
+    const bounds = await guestCanvas.boundingBox();
+    expect(bounds).toBeTruthy();
+    await guestCanvas.click({ position: { x: bounds.width / 2 + note.x + note.w / 2, y: bounds.height / 2 + note.y + note.h / 2 } });
+    const formatButton = button(guest, 'Format du texte du post-it');
+    await expect(formatButton, 'Le visiteur peut ouvrir le réglage de texte de son post-it accessible.').toBeEnabled();
+    await formatButton.press('Enter');
+    const panel = guest.getByRole('group', { name: 'Format du texte', exact: true });
+    const mode = panel.getByRole('combobox', { name: 'Mode de taille du texte', exact: true });
+    const size = panel.getByRole('spinbutton', { name: 'Taille du texte', exact: true });
+    await expect(mode).toHaveValue('auto');
+    await expect(size).toHaveCount(0);
+    await guest.evaluate(() => document.fonts.ready.then(() => undefined));
+    const automatic = await guestPaint();
+    expect(automatic?.size).toBeGreaterThan(8);
+
+    async function memberScene() {
+      const response = await owner.request.get(path, { headers: account });
+      expect(response.status()).toBe(200);
+      const { revision, objects } = await response.json();
+      return { revision, objects };
+    }
+    async function visitorScene() {
+      const response = await guest.request.get(publicBoard, { headers: { 'X-MonApp-Visit': link.id } });
+      expect(response.status()).toBe(200);
+      const body = await response.text();
+      expect(body.includes(destination)).toBe(false);
+      return JSON.parse(body);
+    }
+    const initial = await visitorScene();
+    expect(initial.contribution.noteTextStyle).toBe(true);
+    expect(initial.contribution.notes.find(item => item.id === note.id)).toMatchObject({ textEditable: false });
+    const { createdRevision } = initial.contribution.notes.find(item => item.id === note.id);
+    let revision = initial.revision;
+    let confirmed = note;
+
+    const waitStyle = key => writeResponse(guest, command => command.objectId === note.id && Object.hasOwn(command.patch ?? {}, key));
+    async function assertStyle(response, key, from, to) {
+      const command = response.request().postDataJSON();
+      expect(command).toEqual({ id: command.id, kind: 'update', objectId: note.id, expectedCreatedRevision: createdRevision,
+        expected: { [key]: from }, patch: { [key]: to } });
+      expect(response.status()).toBe(200);
+      expect(await response.json()).toEqual({ operationId: command.id, objectId: note.id, createdRevision, revision: ++revision, duplicate: false });
+      confirmed = { ...confirmed, [key]: to };
+      if (to === null) delete confirmed[key];
+      await expect.poll(memberScene).toEqual({ revision, objects: [confirmed, neighbor] });
+      return command.id;
+    }
+
+    const initializing = waitStyle('fontSize');
+    await mode.selectOption('manual');
+    const initialized = await initializing;
+    const initialManual = initialized.request().postDataJSON().patch.fontSize;
+    expect(initialManual).toBe(automatic.size);
+    await assertStyle(initialized, 'fontSize', null, initialManual);
+    await expect(size).toHaveValue(String(initialManual));
+    await expect.poll(guestPaint).toMatchObject({ size: initialManual });
+    const newSize = initialManual === 19 ? 24 : 19;
+    await size.fill(String(newSize));
+    expect(await memberScene()).toEqual({ revision, objects: [confirmed, neighbor] });
+
+    const resizing = waitStyle('fontSize');
+    holdNextNote = true;
+    try {
+      await size.press('Enter');
+      await expect.poll(() => typeof forwardNote).toBe('function');
+      await expect.poll(guestPaint).toMatchObject({ size: newSize });
+      expect(await memberScene()).toEqual({ revision, objects: [confirmed, neighbor] });
+      await owner.locator('.outline-list').getByRole('button', { name: 'Agenda Note', exact: true }).click();
+      const memberProperties = owner.getByRole('complementary', { name: 'Propriétés', exact: true });
+      const x = memberProperties.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
+      await x.fill(String(note.x + 23));
+      await x.press('Tab');
+      confirmed = { ...confirmed, x: note.x + 23 };
+      await expect.poll(memberScene).toEqual({ revision: ++revision, objects: [confirmed, neighbor] });
+    } finally { forwardNote?.(); }
+    const manualId = await assertStyle(await resizing, 'fontSize', initialManual, newSize);
+    await owner.bringToFront();
+    await expect.poll(memberPaint).toMatchObject({ size: newSize });
+
+    await guest.bringToFront();
+    const undo = button(guest.getByRole('toolbar', { name: 'Outils de contribution', exact: true }), 'Annuler');
+    await expect(undo).toBeEnabled();
+    const undoResponse = writeResponse(guest, command => command.kind === 'undo' && command.targetOperationId === manualId);
+    await undo.click();
+    const undone = await undoResponse;
+    expect(undone.status()).toBe(200);
+    expect(await undone.json()).toMatchObject({ objectId: note.id, createdRevision, revision: ++revision, duplicate: false });
+    confirmed = { ...confirmed, fontSize: initialManual };
+    await expect.poll(memberScene).toEqual({ revision, objects: [confirmed, neighbor] });
+    await expect.poll(guestPaint).toMatchObject({ size: initialManual });
+    await expect(formatButton).toBeEnabled();
+    if (!await panel.isVisible()) await formatButton.press('Enter');
+
+    async function apply(key, from, to, action) {
+      const waiting = waitStyle(key);
+      await action();
+      await assertStyle(await waiting, key, from, to);
+    }
+    await size.fill(String(newSize));
+    await apply('fontSize', initialManual, newSize, () => size.press('Enter'));
+    await expect.poll(guestPaint).toMatchObject({ size: newSize });
+    const center = await guestPaint();
+    await apply('textAlign', null, 'left', () => panel.getByRole('combobox', { name: 'Alignement', exact: true }).selectOption('left'));
+    await expect.poll(async () => (await guestPaint())?.x).toBeLessThan(center.x);
+    const bold = button(panel, 'Gras');
+    await apply('fontWeight', null, 'bold', () => bold.press('Enter'));
+    await expect(bold).toHaveAttribute('aria-pressed', 'true');
+    const italic = button(panel, 'Italique');
+    await apply('fontStyle', null, 'italic', () => italic.press('Enter'));
+    await expect(italic).toHaveAttribute('aria-pressed', 'true');
+    const ink = '#125689';
+    await apply('textColor', null, ink, () => panel.getByLabel('Couleur du texte', { exact: true }).fill(ink));
+    await expect.poll(guestPaint).toMatchObject({ bold: true, italic: true, color: ink });
+    await apply('fontSize', newSize, null, () => mode.selectOption('auto'));
+    await expect(mode).toHaveValue('auto');
+    await expect(size).toHaveCount(0);
+
+    const final = await visitorScene();
+    expect(final.revision).toBe(revision);
+    expect(final.objects).toEqual([confirmed, neighbor]);
+    expect(final.objects[0]).not.toHaveProperty('fontSize');
+    expect(final.contribution.notes.find(item => item.id === note.id)).toMatchObject({ textEditable: false });
+    const archive = await owner.request.get(`${path}/native-archive`, { headers: { ...account,
+      'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Links': '1' } });
+    expect(archive.status()).toBe(200);
+    expect((await archive.json()).textFormats).toEqual([{ objectId: note.id, format }]);
+
+    await guest.setViewportSize({ width: 414, height: 320 });
+    await expect(formatButton).toBeVisible();
+    await expect(panel).toBeVisible();
+    const tools = guest.getByRole('toolbar', { name: 'Outils de contribution', exact: true });
+    const navigation = guest.getByRole('toolbar', { name: 'Navigation du tableau', exact: true });
+    const top = await tools.boundingBox();
+    const bottom = await navigation.boundingBox();
+    expect(top).toBeTruthy();
+    expect(bottom).toBeTruthy();
+    await expect.poll(async () => {
+      const box = await panel.boundingBox();
+      return box && box.y >= top.y + top.height && box.y + box.height <= bottom.y;
+    }).toBe(true);
+    await mode.press('Escape');
+    await expect(panel).toHaveCount(0);
+    await expect(formatButton).toBeFocused();
+  } finally {
+    await Promise.all(contexts.map(context => context.close()));
+    tls.closeAllConnections();
+    await Promise.all([new Promise(resolve => tls.close(resolve)), app?.close()]);
+    await database.close();
+  }
+});
+
 async function observeRichLabel(page) {
   await page.addInitScript(() => {
     window.canevifVisitorRichLabel = [];

@@ -1,6 +1,6 @@
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import type { BoardBackground } from './board-background';
-import type { BoardObject, BoardView } from './model';
+import type { BoardNoteTextStyle, BoardObject, BoardView } from './model';
 
 export interface VisitorNotePermission {
   id: string;
@@ -9,6 +9,10 @@ export interface VisitorNotePermission {
 }
 
 export type VisitorNoteHistoryAction = 'undo' | 'redo';
+export type VisitorNoteTextStyleChange = {
+  [Field in keyof BoardNoteTextStyle]-?: { field: Field; before: NonNullable<BoardNoteTextStyle[Field]> | null;
+    after: NonNullable<BoardNoteTextStyle[Field]> | (Field extends 'fontSize' ? null : never) };
+}[keyof BoardNoteTextStyle];
 export type VisitorSnapshotRead = { scope: string | undefined; sequence: number };
 
 export interface VisitorSnapshot {
@@ -27,6 +31,7 @@ export interface VisitorSnapshot {
     history?: Record<VisitorNoteHistoryAction, string | null>;
     noteColor?: true;
     noteResize?: true;
+    noteTextStyle?: true;
   };
 }
 

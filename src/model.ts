@@ -211,10 +211,12 @@ export interface InboxPage {
 
 export interface DiagramMoveGuard { frameId: string; observedRevision: number; x: number; y: number }
 
+export type BoardNoteTextStyle = Pick<BoardObject, 'fontSize' | 'textAlign' | 'fontWeight' | 'fontStyle' | 'textColor'>;
+export type BoardNoteTextStylePatch = { [Field in keyof BoardNoteTextStyle]?: BoardNoteTextStyle[Field] | null };
+
 type BoardObjectChanges = Partial<Omit<BoardObject, 'id' | 'type' | 'mindMapParentId' | 'attachmentId' | 'cardMirrorOf' | 'prototypeControl'
-  | 'fontSize' | 'color' | 'fill'>>;
-type BoardObjectPatch = BoardObjectChanges & {
-  fontSize?: number | null;
+  | keyof BoardNoteTextStyle | 'color' | 'fill'>>;
+type BoardObjectPatch = BoardObjectChanges & BoardNoteTextStylePatch & {
   color?: string | null;
   fill?: string | null;
   tableFields?: TableFieldLayout;
@@ -447,11 +449,17 @@ export interface CanvasProps {
 }
 
 export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPatch): BoardObject {
-  const { fontSize, color, fill, ...fields } = patch;
+  const { fontSize, textAlign, fontWeight, fontStyle, textColor, color, fill, ...fields } = patch;
   const updated = { ...object, ...fields, ...(fontSize != null && { fontSize }),
+    ...(textAlign != null && { textAlign }), ...(fontWeight != null && { fontWeight }),
+    ...(fontStyle != null && { fontStyle }), ...(textColor != null && { textColor }),
     ...(color != null && { color }), ...(fill != null && { fill }) };
   if (object.type === 'sticky') {
     if (fontSize === null) delete updated.fontSize;
+    if (textAlign === null) delete updated.textAlign;
+    if (fontWeight === null) delete updated.fontWeight;
+    if (fontStyle === null) delete updated.fontStyle;
+    if (textColor === null) delete updated.textColor;
     if (color === null) delete updated.color;
     if (fill === null) delete updated.fill;
   }

@@ -6,6 +6,7 @@ import { breakoutTypes, createBreakoutFrames } from './breakout-frames.mjs';
 import { createCursorChat, cursorChatInput } from './cursor-chat.mjs';
 import { createLiveSnapshotEncoder } from './live-snapshot.mjs';
 import { editableRichTextLabelTypes, projectEditableLabelFormat } from './board-rich-text.mjs';
+import { visitorNoteTextStyleField } from './visitor-note-operations.mjs';
 import { createSharedPresentations, sharedPresentationTypes } from './shared-presentation.mjs';
 import { canComment, canEdit } from './store.mjs';
 import { atomicLifecycleMessageLimit, atomicLifecycleOperations, atomicUpdateMessageLimit, atomicUpdateOperations,
@@ -397,11 +398,11 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     for (const client of room.clients) if (canReceiveContribution(client)) send(client, payload);
   }
 
-  function broadcastNoteStyleReset(room, message) {
+  function broadcastNoteStyleReset(room, message, capability = 'noteStyleResets') {
     const payload = JSON.stringify(message);
     for (const client of room.clients) {
       if (!canReceiveContribution(client)) continue;
-      if (client.noteStyleResets) {
+      if (client[capability]) {
         send(client, payload);
         continue;
       }
@@ -1132,6 +1133,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const richTextLists = url.searchParams.getAll('richTextLists');
       const richTextLinks = url.searchParams.getAll('richTextLinks');
       const noteStyleResets = url.searchParams.getAll('noteStyleResets');
+      const noteTextStyleResets = url.searchParams.getAll('noteTextStyleResets');
       const richTextSupported = accounts.length === 1 && richText.length === 1 && richText[0] === '1';
       const commentsSupported = presentationComments.length === 1 && presentationComments[0] === '1';
       const client = {
@@ -1139,6 +1141,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         presentationVeil: presentationVeil.length === 1 && presentationVeil[0] === '1',
         presentationComments: commentsSupported,
         noteStyleResets: noteStyleResets.length === 1 && noteStyleResets[0] === '1',
+        noteTextStyleResets: noteTextStyleResets.length === 1 && noteTextStyleResets[0] === '1',
         richTextSupported,
         richTextFeatures: {
           lists: richTextSupported && richTextLists.length === 1 && richTextLists[0] === '1',
@@ -1259,7 +1262,12 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     },
     publishVisitorNoteOperation(boardId, commit) {
       const { op } = commit;
-      const resetsStyle = op.kind === 'update' && (op.patch.color === null || op.patch.fill === null);
+      const style = op.kind === 'update' ? visitorNoteTextStyleField(op.patch) : null;
+      if (style && style !== 'fontSize' && op.patch[style] === null) {
+        return broadcastOperationBatch(rooms.get(boardId), [commit],
+          (room, message) => broadcastNoteStyleReset(room, message, 'noteTextStyleResets'));
+      }
+      const resetsStyle = op.kind === 'update' && (op.patch.color === null || op.patch.fill === null || op.patch.fontSize === null);
       broadcastOperationBatch(rooms.get(boardId), [commit], resetsStyle ? broadcastNoteStyleReset : broadcastContribution);
     },
     publishDocumentSuggestionChange(boardId, objectId) {

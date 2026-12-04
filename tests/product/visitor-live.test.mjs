@@ -325,7 +325,7 @@ test('visitor channel follows both ledgers with opaque scope, guarded note metad
   const pull = (suffix = '') => f.call(snapshots + suffix, { cookie: a.cookie, extraHeaders: pin(link.id) });
   const before = await pull();
   assert.equal(before.status, 200);
-  assert.deepEqual(before.data.contribution, { writable: true, noteColor: true, noteResize: true, history: { undo: null, redo: null }, notes: [
+  assert.deepEqual(before.data.contribution, { writable: true, noteColor: true, noteResize: true, noteTextStyle: true, history: { undo: null, redo: null }, notes: [
     { id: 'plain-import', createdRevision: -5, textEditable: true },
     { id: 'rich-import', createdRevision: -4, textEditable: false },
   ] });
@@ -701,6 +701,113 @@ test('a guest resizes one sticky with an exact geometry guard, durable history a
   const final = await f.call(path, ownerAccess);
   assert.equal(final.data.revision, revision);
   assert.deepEqual(final.data.objects, [replacement]);
+});
+
+test('a guest updates individual sticky text styles with reversible absent values and no link edits', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  const owner = await f.account('Lou');
+  const ownerAccess = { cookie: owner.cookie, extraHeaders: { 'X-MonApp-Account': owner.id } };
+  const sticky = note('styled-sticky', { w: 221, h: 151, color: '#bde9e1' });
+  const locked = note('locked-sticky', { locked: true });
+  const label = note('separate-text', { type: 'text' });
+  const format = { version: 1, label: { basis: sticky.text, runs: [{ start: 0, end: 4, link: destination }] } };
+  const imported = await f.call('/api/boards/import', { ...ownerAccess, method: 'POST',
+    body: { format: 'canevif-board', version: 2, name: 'Style de post-it invité', scene: { objects: [sticky, locked, label],
+      textFormats: [{ objectId: sticky.id, format }] } } });
+  assert.equal(imported.status, 201);
+  const { id } = imported.data.board;
+  const path = `/api/boards/${id}`;
+  const issue = role => f.call(path + '/visitor-link', { ...ownerAccess, method: 'POST', body: { role, durationHours: 1 } });
+  const issueResult = await issue('contribute');
+  assert.equal(issueResult.status, 201);
+  const { link, token } = issueResult.data;
+  async function guest() {
+    const admitted = await f.call('/api/visitors/redeem', { method: 'POST', body: { token } });
+    assert.equal(admitted.status, 200);
+    const live = f.visitor(admitted.cookie);
+    await live.opened;
+    live.socket.send(JSON.stringify({ type: 'join', linkId: link.id }));
+    const ready = await live.next(notice('ready'));
+    return { cookie: admitted.cookie, extraHeaders: pin(link.id, ready.scope) };
+  }
+  const a = await guest();
+  const b = await guest();
+  async function member(flags) {
+    const live = connectBoard(f.app.url, id, owner.cookie, [['account', owner.id], ...flags.map(flag => [flag, '1'])], headers);
+    f.sockets.add(live.socket);
+    await live.open;
+    return { live, snapshot: await live.next(notice('snapshot')) };
+  }
+  const { live: old } = await member(['noteStyleResets']);
+  const { live: current, snapshot: currentOwner } = await member(['noteStyleResets', 'noteTextStyleResets']);
+  const snapshot = async () => {
+    const response = await f.call(snapshots, a);
+    assert.equal(response.status, 200);
+    assert.equal(JSON.stringify(response.data).includes(destination), false);
+    return response.data;
+  };
+  const before = await snapshot();
+  const generation = before.contribution.notes.find(item => item.id === sticky.id).createdRevision;
+  const change = (field, expected, value, objectId = sticky.id, expectedCreatedRevision = generation) =>
+    ({ id: randomUUID(), kind: 'update', objectId, expectedCreatedRevision, expected: { [field]: expected }, patch: { [field]: value } });
+  const submit = (actor, body) => f.call('/api/visitors/notes', { ...actor, method: 'POST', body });
+  const weight = change('fontWeight', null, 'bold');
+  const confirmed = await submit(a, weight);
+  assert.equal(confirmed.status, 200, confirmed.data.code);
+  assert.equal((await snapshot()).contribution.noteTextStyle, true);
+  assert.equal(before.contribution.notes.find(item => item.id === sticky.id).textEditable, false);
+  assert.deepEqual((await submit(a, weight)).data, { ...confirmed.data, duplicate: true });
+  const italic = await submit(b, change('fontStyle', null, 'italic'));
+  assert.equal(italic.status, 200);
+  assert.equal((await submit(b, change('fontWeight', null, 'normal'))).status, 409);
+
+  const undo = (original, kind = 'undo') => ({ id: randomUUID(), kind, targetOperationId: original.id });
+  const reset = undo(weight);
+  const resetResult = await submit(a, reset);
+  assert.equal(resetResult.status, 200, resetResult.data.code);
+  const resetRevision = resetResult.data.revision;
+  const legacyView = await old.next(message => message.type === 'snapshot' && message.revision === resetRevision);
+  assert.equal(Object.hasOwn(legacyView.objects.find(item => item.id === sticky.id), 'fontWeight'), false);
+  const delta = await current.next(message => message.type === 'op' && message.revision === resetRevision);
+  assert.deepEqual(delta.op.patch, { fontWeight: null });
+  assert.deepEqual((await submit(a, reset)).data, { ...resetResult.data, duplicate: true });
+  assert.equal((await submit(a, undo(weight, 'redo'))).status, 200);
+  for (const [field, value] of [['fontSize', 24], ['fontSize', null], ['textAlign', 'left'], ['textColor', '#222222']]) {
+    const previous = field === 'fontSize' && value === null ? 24 : null;
+    const result = await submit(a, change(field, previous, value));
+    assert.equal(result.status, 200);
+    if (field === 'fontSize' && value === null) {
+      const auto = await old.next(message => message.type === 'op' && message.revision === result.data.revision);
+      assert.deepEqual(auto.op.patch, { fontSize: null });
+    }
+  }
+  const color = change('textColor', '#222222', '#333333');
+  assert.equal((await submit(a, color)).status, 200);
+  assert.equal((await submit(b, change('textColor', '#333333', '#444444'))).status, 200);
+  assert.equal((await submit(b, change('textColor', '#444444', '#333333'))).status, 200);
+  assert.equal((await submit(a, undo(color))).data.code, 'visitor_history_conflict');
+  const last = await snapshot();
+  for (const rejected of [change('fontSize', null, 2), change('textAlign', 'left', null), change('fontStyle', 'italic', true),
+    { ...change('fontWeight', 'bold', 'normal'), patch: { fontWeight: 'normal', w: 300 } }]) {
+    assert.equal((await submit(a, rejected)).status, 400);
+  }
+  assert.equal((await submit(a, change('fontWeight', null, 'bold', locked.id, generation + 1))).data.code, 'object_locked');
+  assert.ok([403, 404].includes((await submit(a, change('fontWeight', null, 'bold', label.id, generation + 2))).status));
+  assert.equal((await submit(a, change('fontWeight', 'bold', 'normal', sticky.id, generation + 1))).data.code, 'object_replaced');
+  assert.equal((await submit({ ...a, extraHeaders: pin(link.id, 'f'.repeat(64)) }, change('fontWeight', 'bold', 'normal'))).status, 401);
+  const memberOp = { id: randomUUID(), kind: 'update', objectId: sticky.id, patch: { fontWeight: null } };
+  current.send({ type: 'op', op: memberOp, draftScope: currentOwner.draftScope });
+  const rejectedReset = await current.next(message => message.op?.id === memberOp.id || message.opId === memberOp.id);
+  assert.equal(rejectedReset.type, 'error');
+  assert.equal(rejectedReset.code, 'invalid_request');
+  assert.equal((await snapshot()).revision, last.revision);
+  assert.deepEqual(last.objects.find(item => item.id === sticky.id), { ...sticky, fontWeight: 'bold', fontStyle: 'italic', textAlign: 'left', textColor: '#333333' });
+  const native = await f.call(path + '/native-archive', { ...ownerAccess, extraHeaders: { ...ownerAccess.extraHeaders,
+    'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Links': '1' } });
+  assert.equal(native.status, 200);
+  assert.deepEqual(native.data.textFormats, [{ objectId: sticky.id, format }]);
+  assert.equal((await f.call(path + '/visitor-link/' + link.id, { ...ownerAccess, method: 'DELETE' })).status, 200);
+  assert.equal((await submit(a, weight)).status, 401);
 });
 
 test('a session leave ends only that live visitor and expiry ends the remaining live visitor', { timeout: 12_000 }, async t => {

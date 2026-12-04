@@ -2352,12 +2352,16 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const topControls = props.selectionToolbarTopBoundary?.current;
     const bottomControls = props.selectionToolbarBottomBoundary?.current;
     const measure = () => {
-      const { offsetWidth: width, offsetHeight: height } = toolbar;
       const canvasBounds = canvas.getBoundingClientRect();
       const topBounds = topControls?.getBoundingClientRect();
       const bottomBounds = bottomControls?.getBoundingClientRect();
       const topInset = topBounds?.height ? Math.max(0, topBounds.bottom - canvasBounds.top) : 0;
       const bottomInset = bottomBounds?.height ? Math.max(0, canvasBounds.bottom - bottomBounds.top) : 0;
+      const verticalRoom = `${Math.max(0, Math.floor(canvasBounds.height - topInset - bottomInset - 16))}px`;
+      if (toolbar.style.getPropertyValue('--selection-toolbar-room') !== verticalRoom) {
+        toolbar.style.setProperty('--selection-toolbar-room', verticalRoom);
+      }
+      const { offsetWidth: width, offsetHeight: height } = toolbar;
       selectionToolbarSize.current = { width, height, topInset, bottomInset };
       requestDraw();
     };

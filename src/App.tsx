@@ -88,6 +88,7 @@ import { readGridPreferences, saveGridPreferences, visibleGridSpacing, type Grid
 import { readCanvasWheelMode, saveCanvasWheelMode } from './canvas-navigation-settings';
 import { readStickySize, saveStickySize } from './sticky-size-preference';
 import { stickyTextLayout } from './sticky-text-layout';
+import { colorInput } from './canvas-object-style';
 import { frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation } from './frame-layout';
 import { clearLaserTrails, updateLaserTrails, type LaserOverlay } from './laser-trail';
 import { connectedShapeBatchType, connectedShapePair, isConnectedShapeSource,
@@ -3174,7 +3175,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const liveQuery = new URLSearchParams({
         account: user.id, presentationVeil: '1', presentationComments: '1', presentationCommentPosting: '1',
-        richText: '1', richTextLists: '1', richTextLinks: '1', noteStyleResets: '1',
+        richText: '1', richTextLists: '1', richTextLinks: '1', noteStyleResets: '1', noteTextStyleResets: '1',
       });
       const handshakeStarted = { monotonic: performance.now(), wall: Date.now() };
       const connection = new WebSocket(`${protocol}//${window.location.host}/api/boards/${encodeURIComponent(initialBoard.id)}/live?${liveQuery}`);
@@ -8569,10 +8570,6 @@ function ArrangementControls({ selection, pending, run }: { selection: BoardObje
       <button type="button" className="button button-secondary" onClick={() => run('back')}>Arrière-plan</button>
     </div>
   </fieldset>;
-}
-
-function colorInput(value: string | undefined, fallback: string) {
-  return value && /^#[\da-f]{6}([\da-f]{2})?$/i.test(value) ? value.slice(0, 7) : fallback;
 }
 
 function StyleNumber({ label, value, min, max, step = 1, update }: { label: string; value: number; min: number; max: number; step?: number; update: (value: number) => void }) {

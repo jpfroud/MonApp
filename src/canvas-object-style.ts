@@ -2,6 +2,10 @@ import type { BoardObject } from './model';
 
 export const canvasInk = '#29263d';
 
+export function colorInput(value: string | undefined, fallback: string) {
+  return value && /^#[\da-f]{6}([\da-f]{2})?$/i.test(value) ? value.slice(0, 7) : fallback;
+}
+
 export function textStyle(object: BoardObject, bpmn = false) {
   const fontSize = object.fontSize ?? (object.type === 'text' ? 23 : object.type === 'frame' ? 14 : 17);
   const padding = object.type === 'text' ? 2 : object.type === 'frame' ? 8 : 15;

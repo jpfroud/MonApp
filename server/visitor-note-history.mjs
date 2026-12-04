@@ -1,8 +1,8 @@
 import { RequestError } from './validation.mjs';
-import { visitorNoteBounds } from './visitor-note-operations.mjs';
+import { isVisitorNoteTextStyleField, visitorNoteBounds, visitorNoteTextStyleField } from './visitor-note-operations.mjs';
 
 const historyLimit = 100;
-const historyTables = ['board_visitor_note_history_v3', 'board_visitor_note_history_v2', 'board_visitor_note_history'];
+const historyTables = ['board_visitor_note_history_v4', 'board_visitor_note_history_v3', 'board_visitor_note_history_v2', 'board_visitor_note_history'];
 const historyColumns = 'board_id, author_id, original_revision, object_id, generation, before, undo_revision, redo_revision, discarded';
 const unavailable = () => new RequestError(409, 'visitor_history_unavailable', 'Cette action ne correspond plus à votre historique.');
 const conflict = () => new RequestError(409, 'visitor_history_conflict', 'La note ou votre historique a changé. Cette action ne peut plus être reprise.');
@@ -36,6 +36,8 @@ function affectedField(operation) {
     if (keys.length === 2 && Object.hasOwn(operation.patch, 'x') && Object.hasOwn(operation.patch, 'y')) return 'position';
     if (keys.length === 4 && ['x', 'y', 'w', 'h'].every(key => Object.hasOwn(operation.patch, key))) return 'bounds';
     if (keys.length === 1 && (keys[0] === 'color' || keys[0] === 'fill')) return 'color';
+    const style = visitorNoteTextStyleField(operation.patch);
+    if (style) return style;
   }
   throw new TypeError('Invalid confirmed visitor note operation');
 }
@@ -56,6 +58,12 @@ function preimage(field, before) {
     && (before.fill === null || typeof before.fill === 'string')) {
     return JSON.stringify({ color: before.color, fill: before.fill });
   }
+  if (isVisitorNoteTextStyleField(field)) {
+    const value = before?.[field];
+    if (value === null || (field === 'fontSize' ? Number.isFinite(value) : typeof value === 'string')) {
+      return JSON.stringify({ [field]: value });
+    }
+  }
   throw new TypeError('Invalid confirmed visitor note preimage');
 }
 
@@ -64,7 +72,9 @@ function prepareCompetingWrites(db) {
     OR (:field = 'text' AND (json_type(payload, '$.patch.text') IS NOT NULL OR json_type(payload, '$.richTextHash') IS NOT NULL))
     OR (:field IN ('position', 'bounds') AND (json_type(payload, '$.patch.x') IS NOT NULL OR json_type(payload, '$.patch.y') IS NOT NULL))
     OR (:field = 'bounds' AND (json_type(payload, '$.patch.w') IS NOT NULL OR json_type(payload, '$.patch.h') IS NOT NULL))
-    OR (:field = 'color' AND (json_type(payload, '$.patch.color') IS NOT NULL OR json_type(payload, '$.patch.fill') IS NOT NULL)))`;
+    OR (:field = 'color' AND (json_type(payload, '$.patch.color') IS NOT NULL OR json_type(payload, '$.patch.fill') IS NOT NULL))
+    OR (:field IN ('fontSize', 'textAlign', 'fontWeight', 'fontStyle', 'textColor')
+      AND json_type(payload, '$.patch.' || :field) IS NOT NULL))`;
   const memberTouch = db.prepare(`SELECT 1 FROM board_operations WHERE board_id = :boardId AND revision > :revision
     AND coalesce(json_extract(payload, '$.objectId'), json_extract(payload, '$.object.id')) = :objectId
     AND ${fieldWasTouched} LIMIT 1`);

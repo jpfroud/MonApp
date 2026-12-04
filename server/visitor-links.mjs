@@ -366,7 +366,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         const { id, name, revision, link_id: linkId, expires_at: expiry } = session;
         const background = readBackground(id);
         const startView = readStartView(id);
-        const contribution = session.contribution ? { writable: !privateRound(id), noteColor: true, noteResize: true,
+        const contribution = session.contribution ? { writable: !privateRound(id), noteColor: true, noteResize: true, noteTextStyle: true,
           history: noteHistory.state(id, readAuthor.get(sessionHash)?.author_id ?? null) } : null;
         const version = hash('snapshot', JSON.stringify([snapshotProjectionVersion, linkId, id, name, revision, background, startView,
           ...(contribution ? [contributionScope(sessionHash), contribution] : [])]));
