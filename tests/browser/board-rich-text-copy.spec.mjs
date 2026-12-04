@@ -1,0 +1,191 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+
+const button = (page, name) => page.getByRole('button', { name, exact: true });
+const menuAction = (page, menu, name) => page.getByRole('menu', { name: menu, exact: true })
+  .getByRole('menuitem', { name, exact: true });
+
+function richLabels() {
+  const sticky = { id: randomUUID(), type: 'sticky', text: 'Projet alpha\nÉtape suivante', x: -252, y: -82, w: 188, h: 160 };
+  const free = { id: randomUUID(), type: 'text', text: 'Compte rendu', x: 86, y: -94, w: 230, h: 100, fontSize: 24 };
+  return [
+    { object: sticky, format: { version: 1, label: { basis: sticky.text, runs: [
+      { start: 0, end: 6, family: 'serif', bold: true },
+      { start: 7, end: 12, underline: true, link: 'https://example.test/projet' },
+    ], list: [{ start: 0, kind: 'ordered', depth: 1 }, { start: 13, kind: 'ordered', depth: 2 }] } } },
+    { object: free, format: { version: 1, label: { basis: free.text, runs: [
+      { start: 0, end: 6, family: 'mono', italic: true, strikethrough: true },
+      { start: 7, end: 12, bold: true, link: 'https://example.test/compte-rendu' },
+    ] } } },
+  ];
+}
+
+const mark = ({ object, format }) => ({ objectId: object.id, format });
+const marksById = marks => [...marks].sort((a, b) => a.objectId.localeCompare(b.objectId));
+
+async function setInitialView(page, boardId) {
+  const result = await page.request.put(`/api/boards/${boardId}/start-view`, { data: { x: 0, y: 0, zoom: 1 } });
+  expect(result.status()).toBe(200);
+}
+
+async function fixture(page) {
+  await registerByApi(page, 'Anne Copie enrichie');
+  const identity = await page.request.get('/api/auth/me');
+  expect(identity.status()).toBe(200);
+  const { user } = await identity.json();
+  const headers = { 'X-MonApp-Account': user.id };
+  const labels = richLabels();
+  const imported = await page.request.post('/api/boards/import', { headers, data: {
+    format: 'canevif-board', version: 2, name: 'Source de texte enrichi',
+    scene: { objects: labels.map(({ object }) => object), textFormats: labels.map(mark) },
+  } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  await setInitialView(page, board.id);
+  return { boardId: board.id, headers, labels };
+}
+
+async function archive(page, boardId, ownerHeaders) {
+  const response = await page.request.get(`/api/boards/${boardId}/native-archive`, { headers: {
+    ...ownerHeaders, 'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Links': '1',
+  } });
+  expect(response.status()).toBe(200);
+  const result = await response.json();
+  expect(result.archiveVersion).toBe(2);
+  return result;
+}
+
+async function openBoard(page, boardId) {
+  let latest;
+  const listen = socket => {
+    if (new URL(socket.url()).pathname === `/api/boards/${boardId}/live`) {
+      socket.on('framereceived', ({ payload }) => {
+        const frame = JSON.parse(String(payload));
+        if (frame.type === 'snapshot') latest = frame;
+      });
+    }
+  };
+  page.on('websocket', listen);
+  try {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(`/?board=${boardId}`);
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    await expect.poll(() => latest?.type).toBe('snapshot');
+    const close = button(page, 'Fermer le volet');
+    if (await close.isVisible()) await close.click();
+    return { canvas: page.getByTestId('board-canvas'), snapshot: latest };
+  } finally { page.off('websocket', listen); }
+}
+
+async function at(canvas, point, options = {}) {
+  const box = await canvas.boundingBox();
+  expect(box).toBeTruthy();
+  await canvas.click({ ...options, position: {
+    x: Math.round(box.width / 2 + point.x), y: Math.round(box.height / 2 + point.y),
+  } });
+}
+
+const center = object => ({ x: object.x + object.w / 2, y: object.y + object.h / 2 });
+
+async function assertCopy(page, boardId, headers, label, expectedCount) {
+  const objectsForText = ({ objects }) => objects.filter(object => object.type === label.object.type && object.text === label.object.text);
+  await expect.poll(async () => objectsForText(await archive(page, boardId, headers)).length).toBe(expectedCount);
+  const board = await archive(page, boardId, headers);
+  const copies = objectsForText(board).filter(object => object.id !== label.object.id);
+  expect(copies).toHaveLength(1);
+  const [object] = copies;
+  expect(object).toMatchObject({ type: label.object.type, text: label.object.text, w: label.object.w, h: label.object.h });
+  if (Object.hasOwn(label.object, 'fontSize')) expect(object.fontSize).toBe(label.object.fontSize);
+  else expect(object).not.toHaveProperty('fontSize');
+  await expect.poll(async () => (await archive(page, boardId, headers)).textFormats.find(entry => entry.objectId === object.id),
+    { message: 'La copie confirmée doit retrouver exactement le format du texte dans l’archive native' })
+    .toEqual({ objectId: object.id, format: label.format });
+  return { object, format: label.format };
+}
+
+test('contextual and keyboard duplication preserve native rich labels through undo, redo and a second session', async ({ page, browser, baseURL }) => {
+  const { boardId, headers, labels } = await fixture(page);
+  expect(marksById((await archive(page, boardId, headers)).textFormats)).toEqual(marksById(labels.map(mark)));
+  const [sticky, text] = labels;
+  const { canvas } = await openBoard(page, boardId);
+  await at(canvas, center(sticky.object), { button: 'right' });
+  await menuAction(page, 'Actions de la sélection', 'Dupliquer').click();
+  const stickyCopy = await assertCopy(page, boardId, headers, sticky, 2);
+
+  await at(canvas, center(text.object));
+  await canvas.press('ControlOrMeta+d');
+  const textCopy = await assertCopy(page, boardId, headers, text, 2);
+  const all = [...labels, stickyCopy, textCopy];
+  const allMarks = marksById(all.map(mark));
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(async () => {
+    const state = await archive(page, boardId, headers);
+    return { ids: state.objects.map(object => object.id).sort(), marks: marksById(state.textFormats) };
+  }).toEqual({ ids: [...labels, stickyCopy].map(({ object }) => object.id).sort(), marks: marksById([...labels, stickyCopy].map(mark)) });
+  await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
+  await expect.poll(async () => marksById((await archive(page, boardId, headers)).textFormats)).toEqual(allMarks);
+
+  const peerContext = await browser.newContext({ baseURL });
+  try {
+    const peer = await peerContext.newPage();
+    const email = await registerByApi(peer, 'Lou Copie enrichie');
+    await grantByApi(page, boardId, email, 'editor');
+    for (const view of [peer, page]) {
+      const { snapshot } = await openBoard(view, boardId);
+      expect(snapshot.objects).toEqual(expect.arrayContaining(all.map(({ object }) => object)));
+      expect(marksById(snapshot.textFormats)).toEqual(allMarks);
+    }
+  } finally { await peerContext.close(); }
+});
+
+test('the Chromium clipboard preserves rich labels across two board tabs', async ({ page, context, browserName, baseURL }) => {
+  test.skip(browserName !== 'chromium', 'Cette recette utilise les permissions de presse-papiers de Chromium.');
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(baseURL).origin });
+  const { boardId, headers, labels } = await fixture(page);
+  const destination = await createBoardByApi(page, 'Destination de texte enrichi');
+  await setInitialView(page, destination);
+  const [sticky, text] = labels;
+  const { canvas } = await openBoard(page, boardId);
+
+  await at(canvas, center(sticky.object));
+  await at(canvas, center(text.object), { modifiers: ['Shift'] });
+  // Observe only the synthetic payload produced by this gesture, never the existing clipboard.
+  await page.evaluate(() => {
+    document.documentElement.dataset.richCopyReady = '';
+    window.addEventListener('copy', event => {
+      const text = event.clipboardData?.getData('text/plain');
+      document.documentElement.dataset.richCopyReady = String(Boolean(text?.includes('Projet alpha') && text?.includes('Compte rendu')));
+    }, { once: true });
+  });
+  await canvas.press('ControlOrMeta+c');
+  await expect(page.locator('html')).toHaveAttribute('data-rich-copy-ready', 'true');
+
+  const recipient = await context.newPage();
+  try {
+    const { canvas: destinationCanvas } = await openBoard(recipient, destination);
+    await recipient.bringToFront();
+    await destinationCanvas.press('ControlOrMeta+v');
+    for (const label of labels) await assertCopy(recipient, destination, headers, label, 1);
+    expect(marksById((await archive(page, boardId, headers)).textFormats)).toEqual(marksById(labels.map(mark)));
+  } finally { await recipient.close(); }
+});
+
+test('undo of a contextual cut restores the original rich label', async ({ page, context, browserName, baseURL }) => {
+  test.skip(browserName !== 'chromium', 'Cette recette utilise les permissions de presse-papiers de Chromium.');
+  await context.grantPermissions(['clipboard-write'], { origin: new URL(baseURL).origin });
+  const { boardId, headers, labels } = await fixture(page);
+  const [sticky, text] = labels;
+  const original = await archive(page, boardId, headers);
+  const { canvas } = await openBoard(page, boardId);
+  await at(canvas, center(sticky.object), { button: 'right' });
+  await menuAction(page, 'Actions de la sélection', 'Couper').click();
+  await expect.poll(async () => (await archive(page, boardId, headers)).objects.map(object => object.id)).toEqual([text.object.id]);
+  expect((await archive(page, boardId, headers)).textFormats).toEqual([mark(text)]);
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  const byId = (a, b) => a.id.localeCompare(b.id);
+  await expect.poll(async () => {
+    const state = await archive(page, boardId, headers);
+    return { objects: [...state.objects].sort(byId), marks: marksById(state.textFormats) };
+  }).toEqual({ objects: [...original.objects].sort(byId), marks: marksById(labels.map(mark)) });
+});
