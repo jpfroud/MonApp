@@ -300,5 +300,6 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 
 ## Dépôt de groupes et de sélections dans des cadres libres
 
-- [ ] Confirmer le déplacement et le rattachement dans un lot atomique de 200 objets au plus. Garder les groupes entiers, choisir le parent par unité, vérifier la capacité nette et conserver les parents avec **Ctrl** ou **⌘**.
-- [ ] Qualifier le dépôt avec deux membres, dont un groupe qui part de plusieurs parents, une sélection d’unités qui rejoint plusieurs cadres, un cas à cheval sur un bord, un conflit concurrent et une annulation/rétablissement complète. Vérifier la limite du lot et les chemins existants des sélections exclues. [Critères](spec.md#déposer-des-groupes-et-des-sélections-dans-des-cadres-libres)
+- [x] Confirmer le déplacement et le rattachement dans un lot atomique de 200 objets au plus. Garder les groupes entiers, choisir le parent par unité, vérifier la capacité nette et conserver les parents avec **Ctrl** ou **⌘**.
+- [x] Qualifier le dépôt avec deux membres, le groupe à plusieurs parents, la sélection qui rejoint plusieurs cadres, la contenance partielle, le cadre plein, le conflit concurrent, le rejeu après coupure et l’annulation/rétablissement complète. [Critères](spec.md#déposer-des-groupes-et-des-sélections-dans-des-cadres-libres) · [Recette](../../.local/RECU-52b577b.json)
+- [ ] Étendre la recette des sélections aux familles d’objets exclues, aux gestes tactiles, aux modes d’atelier et aux parcours par lien de contribution.
