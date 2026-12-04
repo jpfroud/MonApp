@@ -2113,6 +2113,7 @@ test('a guest applies projected changes and recovers with one authorized read', 
   let app;
   let guestSocket;
   let rateLimitNext = false;
+  let corruptNextDelta = false;
   const tls = createServer({ key, cert }, (request, response) => {
     if (request.method === 'GET' && request.url.startsWith(publicBoard)) {
       const channel = request.headers['x-monapp-visit-projection-channel'];
@@ -2141,10 +2142,20 @@ test('a guest applies projected changes and recovers with one authorized read', 
     for (let index = 0; index < 2; index++) contexts.push(await browser.newContext(options));
     const [owner, guest] = await Promise.all(contexts.map(context => context.newPage()));
     await observeGuest(guest);
-    guest.on('websocket', socket => {
-      if (new URL(socket.url()).pathname !== '/api/visitors/live') return;
-      socket.on('framereceived', ({ payload }) => received.push(JSON.parse(payload.toString())));
-      socket.on('framesent', ({ payload }) => sent.push(JSON.parse(payload.toString())));
+    await guest.routeWebSocket('**/api/visitors/live', socket => {
+      const server = socket.connectToServer();
+      socket.onMessage(message => {
+        sent.push(JSON.parse(message.toString()));
+        server.send(message);
+      });
+      server.onMessage(message => {
+        const frame = JSON.parse(message.toString());
+        received.push(frame);
+        if (corruptNextDelta && frame.type === 'projection-delta') {
+          corruptNextDelta = false;
+          socket.send(JSON.stringify({ ...frame, fromRevision: frame.fromRevision - 1 }));
+        } else socket.send(message);
+      });
     });
 
     await registerByApi(owner, 'Lou Recette projection');
@@ -2184,11 +2195,12 @@ test('a guest applies projected changes and recovers with one authorized read', 
     await expect.poll(basisCount).toBe(1);
     expect(reads.map(read => Boolean(read.channel))).toEqual([false, true]);
 
-    const memberText = 'Texte mis à jour par le membre';
-    await owner.evaluate(({ id, text }) => {
+    const writeMemberText = text => owner.evaluate(({ id, text }) => {
       const { socket, scope } = window.canevifProjectionMember;
       socket.send(JSON.stringify({ type: 'op', draftScope: scope, op: { id: crypto.randomUUID(), kind: 'update', objectId: id, patch: { text } } }));
-    }, { id: note.id, text: memberText });
+    }, { id: note.id, text });
+    const memberText = 'Texte mis à jour par le membre';
+    await writeMemberText(memberText);
     await expectPainted(guest, memberText);
     await expect.poll(appliedCount).toBe(1);
     const surface = canvas(guest);
@@ -2226,10 +2238,19 @@ test('a guest applies projected changes and recovers with one authorized read', 
     expect((await (await owner.request.get(path, { headers: account })).json()).revision).toBe(receipt.revision);
     expect(received.filter(event => event.type === 'projection-refresh')).toHaveLength(1);
 
-    guestSocket.destroy();
+    corruptNextDelta = true;
+    const recoveredText = 'Texte retrouvé après un lot désordonné';
+    await writeMemberText(recoveredText);
     await expect.poll(basisCount).toBe(3);
+    await expectPainted(guest, recoveredText);
+    expect(appliedCount()).toBe(2);
+    expect(sent.filter(event => event.type === 'projection-refresh')).toEqual([{ type: 'projection-refresh' }]);
+    expect(reads).toHaveLength(5);
+
+    guestSocket.destroy();
+    await expect.poll(basisCount).toBe(4);
     expect(reads.filter(read => read.channel).at(-1).channel).not.toBe(reads[1].channel);
-    await expectPainted(guest, guestText);
+    await expectPainted(guest, recoveredText);
     expect((await owner.request.delete(`${path}/visitor-link/${link.id}`, { headers: account })).status()).toBe(200);
     await expect(guest.getByRole('heading', { name: 'Visite indisponible' })).toBeVisible();
     expect((await guest.request.get(publicBoard)).status()).toBe(401);
