@@ -3,8 +3,8 @@
 ## I1 · Parcours de post-it
 
 - [x] T001 [US1] Ajouter l’émission explicite et l’admission de contribution à la gestion des liens visiteurs. Préserver la lecture existante avec et sans phrase secrète et vérifier le refus du nouveau format sur l’ancien serveur. A01, A02, A04. [Tests produit](../../tests/product/visitor-links.test.mjs) · [Retour de version sur volume synthétique](../../.local/015-admission-retour.log)
-- [ ] T002 [US2] Ouvrir la commande bornée de post-it et persister scène, version et reçu dans une transaction. Vérifier rejeu, champs invalides, verrou, génération, autre lien, autre tableau, accès lecture seule, rejet du reçu après retrait et absence d’attribution membre. A03, A04, A05.
-- [ ] T003 [US2] Publier les révisions auprès des membres et dans la projection visiteur. Ajouter filtrage, rattrapage, présence sans identité de compte et fermeture du canal en direct. A02, A04, A06.
+- [x] T002 [US2] Ouvrir la commande bornée de post-it et persister scène, version et reçu dans une transaction. Vérifier rejeu, champs invalides, verrou, génération, autre lien, autre tableau, accès lecture seule, rejet du reçu après retrait et absence d’attribution membre. A03, A04, A05. [Recette HTTP](../../tests/product/visitor-links.test.mjs)
+- [ ] T003 [US2] Publier les révisions auprès des membres et dans la projection visiteur. Vérifier la diffusion membre et l’ordre du flux de lecture déléguée avec les deux journaux. Ajouter générations des post-it, filtrage, rattrapage, présence sans identité de compte et fermeture du canal en direct. A02, A04, A06.
 - [ ] T004 [US1] Ajouter le choix du rôle dans **Partager**, décrire la portée du lien et identifier le rôle sur la page d’ouverture. A02.
 - [ ] T005 [US2] Raccorder le double-clic, le texte et le déplacement au canevas visiteur. Rendre la file locale cohérente avec l’ACK et avec les gardes de génération. Vérifier deux navigateurs simultanés et persistance. A02, A03.
 - [ ] T006 [US3] Éprouver le parcours personnel sous TLS dans trois moteurs et deux binaires sur le même volume avec rollback, redémarrage, placement, transfert, archivage et expiration. A01–A05.
