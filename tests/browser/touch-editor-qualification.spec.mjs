@@ -168,7 +168,7 @@ test('phone touch places, writes and revisits a note while navigation publishes 
     await expect(button(page, select)).toHaveAttribute('aria-pressed', 'true');
     await button(page, 'Afficher le plan du tableau').tap();
     const plan = page.getByRole('complementary', { name: 'Plan du tableau' });
-    await expect(plan.getByRole('button', { name: revised, exact: false })).toBeVisible();
+    await expect(button(plan, `Afficher ${revised} sur le canevas`)).toBeVisible();
     await button(plan, 'Fermer le volet').tap();
 
     touch = await touchDriver(page);
@@ -216,6 +216,8 @@ test('keyboard reaches the canvas and tools, edits a note and restores focus wit
   const search = page.getByRole('searchbox', { name: 'Rechercher un objet' });
   await tabTo(page, search);
   await page.keyboard.insertText(placed);
+  const plan = page.getByRole('complementary', { name: 'Plan du tableau' });
+  await tabTo(page, button(plan, `${placed} Note`));
   await page.keyboard.press('Enter');
   const properties = page.getByRole('complementary', { name: 'Propriétés' });
   const field = properties.getByRole('textbox', { name: 'Texte', exact: true });
