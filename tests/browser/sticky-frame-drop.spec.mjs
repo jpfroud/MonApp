@@ -185,3 +185,74 @@ test('a sticky stays free over a locked frame and joins the innermost fully cont
   const attached = await expectPosition(page, board, note.id, nested.x, nested.y);
   expect(attached.frameParentId).toBe(inner.id);
 });
+
+test('cancelled motion restores the visible note and a partial inner drop joins the outer frame', async ({ page }) => {
+  await registerByApi(page, 'Anne Dépôt interrompu');
+  const outer = object('frame', 'Cadre extérieur', 300, 80, 360, 270);
+  const inner = object('frame', 'Cadre intérieur', 415, 150, 155, 140, { frameParentId: outer.id });
+  const note = object('sticky', 'P', 440, 175, 90, 62, { frameParentId: inner.id, fill: '#bde9e1', fontSize: 12 });
+  const destination = { ...note, x: 525, y: 181 };
+  const board = await importBoard(page, [note, inner, outer]);
+  const sent = [];
+  page.on('websocket', socket => {
+    if (new URL(socket.url()).pathname !== '/api/boards/' + board + '/live') return;
+    socket.on('framesent', ({ payload }) => {
+      const message = JSON.parse(String(payload));
+      if (message.type === 'op' || message.type === 'op-batch') sent.push(message);
+    });
+  });
+  const canvas = await openBoard(page, board);
+  const initial = await scene(page, board);
+  expect(initial.objects.get(note.id).frameParentId).toBe(inner.id);
+
+  const samples = [{ x: note.x + 17, y: note.y + 14 }, { x: destination.x + 17, y: destination.y + 14 }];
+  const pixelColors = () => canvas.evaluate((surface, { points, view }) => {
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    const context = surface.getContext('2d');
+    return points.map(({ x, y }) => {
+      const px = Math.floor((surface.clientWidth / 2 + x - view.x) * ratio);
+      const py = Math.floor((surface.clientHeight / 2 + y - view.y) * ratio);
+      return Array.from(context.getImageData(px, py, 1, 1).data);
+    });
+  }, { points: samples, view: startView });
+  const noteColor = [189, 233, 225, 255];
+  await expect.poll(async () => (await pixelColors())[0]).toEqual(noteColor);
+  expect((await pixelColors())[1]).not.toEqual(noteColor);
+
+  const box = await canvas.boundingBox();
+  expect(box).toBeTruthy();
+  const screen = ({ x, y }) => ({ x: box.x + box.width / 2 + x - startView.x, y: box.y + box.height / 2 + y - startView.y });
+  const start = screen(centre(note));
+  const end = screen(centre(destination));
+  await canvas.evaluate(surface => {
+    surface.addEventListener('pointerdown', event => { surface.dataset.dropTestPointer = String(event.pointerId); }, { once: true });
+  });
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  try {
+    await page.mouse.move(end.x, end.y, { steps: 6 });
+    await expect.poll(async () => (await pixelColors())[1]).toEqual(noteColor);
+    expect((await pixelColors())[0]).not.toEqual(noteColor);
+    expect(await scene(page, board)).toEqual(initial);
+    await canvas.evaluate(surface => {
+      const pointerId = Number(surface.dataset.dropTestPointer);
+      if (!Number.isInteger(pointerId)) throw new Error('Le pointeur du geste est introuvable.');
+      surface.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId, pointerType: 'mouse' }));
+    });
+  } finally { await page.mouse.up(); }
+
+  await expect.poll(async () => (await pixelColors())[0]).toEqual(noteColor);
+  expect((await pixelColors())[1]).not.toEqual(noteColor);
+  expect(await scene(page, board)).toEqual(initial);
+  expect(sent).toHaveLength(0);
+
+  await drag(page, canvas, centre(note), centre(destination));
+  const moved = await expectPosition(page, board, note.id, destination.x, destination.y);
+  expect(moved.x).toBeLessThan(inner.x + inner.w);
+  expect(moved.x + moved.w).toBeGreaterThan(inner.x + inner.w);
+  expect(moved.x + moved.w).toBeLessThanOrEqual(outer.x + outer.w);
+  expect(moved.frameParentId).toBe(outer.id);
+  expect((await scene(page, board)).revision).toBe(initial.revision + 1);
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ type: 'op', op: { objectId: note.id, patch: { x: moved.x, y: moved.y, frameParentId: outer.id } } });
+});
