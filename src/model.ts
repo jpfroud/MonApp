@@ -373,6 +373,13 @@ export type CanvasContextRequest = { clientX: number; clientY: number; objectId?
 
 export interface CanvasProps {
   objects: BoardObject[];
+  richTextFormats?: ReadonlyMap<string, BoardLabelTextFormat>;
+  submitRichText?: (objectId: string, expectedText: string | null, expectedFormat: BoardLabelTextFormat | null,
+    text: string, format: BoardLabelTextFormat | null) => Promise<boolean>;
+  beginRichText?: (objectId: string) => NonNullable<CanvasProps['submitRichText']>;
+  onRichTextDraftChange?: (dirty: boolean) => void;
+  richTextScope?: string;
+  richTextEditRequest?: { id: string };
   layoutObjects?: readonly BoardObject[];
   positionChanges?: ScenePositionChanges;
   syncedCopies?: ReadonlyMap<string, SyncedCopyContent>;

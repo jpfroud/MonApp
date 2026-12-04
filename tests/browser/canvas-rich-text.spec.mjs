@@ -1,0 +1,188 @@
+import { expect, test } from '@playwright/test';
+import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+
+const editor = page => page.getByTestId('canvas-text-editor');
+const canvas = page => page.getByTestId('board-canvas');
+const button = (page, name) => page.getByRole('button', { name, exact: true });
+const live = page => expect(page.locator('#connection-status')).toContainText('En direct');
+
+function receiveRichText(page, boardId) {
+  const messages = [];
+  page.on('websocket', socket => {
+    if (new URL(socket.url()).pathname !== `/api/boards/${boardId}/live`) return;
+    socket.on('framereceived', ({ payload }) => {
+      const message = JSON.parse(String(payload));
+      if (message.type === 'snapshot' || (message.type === 'op' && Object.hasOwn(message, 'textFormat'))) messages.push(message);
+    });
+  });
+  return messages;
+}
+
+function observeCanvasText() {
+  window.__richTextCanvasDraws = [];
+  const context = CanvasRenderingContext2D.prototype;
+  const { clearRect, fillText } = context;
+  context.clearRect = function (...args) {
+    if (this.canvas.dataset?.testid === 'board-canvas') window.__richTextCanvasDraws = [];
+    return Reflect.apply(clearRect, this, args);
+  };
+  context.fillText = function (text, ...args) {
+    if (this.canvas.dataset?.testid === 'board-canvas') window.__richTextCanvasDraws.push({ text, font: this.font });
+    return Reflect.apply(fillText, this, [text, ...args]);
+  };
+}
+
+function expectPainted(page, text, family) {
+  return expect.poll(() => page.evaluate(name => window.__richTextCanvasDraws.filter(draw => draw.font.includes(name))
+    .map(draw => draw.text).join('').replace(/\s/gu, ''), family)).toContain(text.replace(/\s/gu, ''));
+}
+
+async function selectFragment(field, value, fragment) {
+  await expect(field).toBeFocused();
+  await field.fill(value);
+  const start = value.indexOf(fragment);
+  expect(start).toBeGreaterThanOrEqual(0);
+  const end = start + fragment.length;
+  await field.evaluate((input, { start, end }) => input.setSelectionRange(start, end), { start, end });
+  await field.press('Shift');
+  await expect.poll(() => field.evaluate(input => input.value.slice(input.selectionStart, input.selectionEnd))).toBe(fragment);
+  return { start, end };
+}
+
+async function publishedObject(page, boardId, type, text) {
+  async function find() {
+    const response = await page.request.get(`/api/boards/${boardId}`);
+    expect(response.ok()).toBe(true);
+    return (await response.json()).objects.find(item => item.type === type && item.text === text);
+  }
+  await expect.poll(find).toMatchObject({ type, text });
+  return find();
+}
+
+test('a sticky and a text selection keep their rich styles in the live reader and after reload', async ({ page, browser, baseURL }, testInfo) => {
+  const context = await browser.newContext({ baseURL });
+  const capture = process.env.CANEVIF_RICH_TEXT_CAPTURE === '1' && testInfo.project.name === 'chromium';
+  try {
+    const reader = await context.newPage();
+    await registerByApi(page, 'Anne Mise en forme');
+    const email = await registerByApi(reader, 'Camille Lecture enrichie');
+    const boardId = await createBoardByApi(page, 'Post-it et texte enrichis');
+    await grantByApi(page, boardId, email, 'viewer');
+    const messages = receiveRichText(reader, boardId);
+    await reader.addInitScript(observeCanvasText);
+    await Promise.all([page.goto(`/?board=${boardId}`), reader.goto(`/?board=${boardId}`)]);
+    await Promise.all([live(page), live(reader)]);
+
+    const noteText = 'C’est quand même pas mal';
+    await canvas(page).dblclick({ position: { x: 265, y: 205 } });
+    const noteRange = await selectFragment(editor(page), noteText, 'même');
+    await page.getByRole('combobox', { name: 'Police', exact: true }).selectOption({ label: 'Sérif' });
+    await button(page, 'Souligner').click();
+    await button(page, 'Barrer').click();
+    if (capture) await page.screenshot({ path: testInfo.outputPath('mise-en-forme.png') });
+    await button(page, 'Terminer').click();
+    await expect(editor(page)).toHaveCount(0);
+    const note = await publishedObject(page, boardId, 'sticky', noteText);
+    const noteFormat = { version: 1, label: { basis: noteText, runs: [
+      { ...noteRange, family: 'serif', underline: true, strikethrough: true },
+    ] } };
+    await expect.poll(() => messages.find(message => message.op?.objectId === note.id)?.textFormat).toEqual(noteFormat);
+    await expectPainted(reader, 'même', 'Canevif Noto Serif');
+
+    const fragment = 'e\u0301👩‍💻';
+    const freeText = `Équipe ${fragment} demain`;
+    await button(page, 'Texte (T)').click();
+    await canvas(page).click({ position: { x: 500, y: 330 } });
+    const textRange = await selectFragment(editor(page), freeText, fragment);
+    await page.getByRole('combobox', { name: 'Police', exact: true }).selectOption({ label: 'Monospace' });
+    await button(page, 'Souligner').click();
+    await button(page, 'Terminer').click();
+    await expect(editor(page)).toHaveCount(0);
+    const label = await publishedObject(page, boardId, 'text', freeText);
+    const labelFormat = { version: 1, label: { basis: freeText, runs: [{ ...textRange, family: 'mono', underline: true }] } };
+    await expect.poll(() => messages.find(message => message.op?.objectId === label.id)?.textFormat).toEqual(labelFormat);
+    await expectPainted(reader, fragment, 'Canevif Noto Sans Mono');
+
+    const beforeUndo = messages.length;
+    await button(page, 'Annuler (Ctrl+Z)').click();
+    await expect.poll(() => messages.slice(beforeUndo).find(message => message.op?.objectId === label.id))
+      .toMatchObject({ op: { patch: { text: '' } }, textFormat: null });
+    const beforeRedo = messages.length;
+    await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
+    await expect.poll(() => messages.slice(beforeRedo).find(message => message.op?.objectId === label.id))
+      .toMatchObject({ op: { patch: { text: freeText } }, textFormat: labelFormat });
+
+    const beforeReload = messages.length;
+    await reader.reload();
+    await live(reader);
+    await expect.poll(() => messages.slice(beforeReload).find(message => message.type === 'snapshot')?.textFormats)
+      .toEqual(expect.arrayContaining([{ objectId: note.id, format: noteFormat }, { objectId: label.id, format: labelFormat }]));
+    await expectPainted(reader, 'même', 'Canevif Noto Serif');
+    await expectPainted(reader, fragment, 'Canevif Noto Sans Mono');
+    if (capture) await reader.screenshot({ path: testInfo.outputPath('texte-confirme.png') });
+  } finally {
+    await context.close();
+  }
+});
+
+test('a concurrent plain edit keeps the formatted draft local until its author discards it', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const collaborator = await context.newPage();
+    await registerByApi(page, 'Anne Atelier');
+    const email = await registerByApi(collaborator, 'Camille Atelier');
+    const boardId = await createBoardByApi(page, 'Atelier collaboratif');
+    await grantByApi(page, boardId, email, 'editor');
+    await page.goto(`/?board=${boardId}`);
+    await live(page);
+    const position = { x: 255, y: 190 };
+    const original = 'Lancement atelier';
+    await canvas(page).dblclick({ position });
+    await editor(page).fill(original);
+    await editor(page).press('Control+Enter');
+    const note = await publishedObject(page, boardId, 'sticky', original);
+
+    const collaboratorState = receiveRichText(collaborator, boardId);
+    await collaborator.goto(`/?board=${boardId}`);
+    await live(collaborator);
+    const snapshot = collaboratorState.find(message => message.type === 'snapshot');
+    expect(snapshot?.draftScope).toBeTruthy();
+    const account = snapshot.members.find(member => member.role === 'editor')?.userId;
+    expect(account).toBeTruthy();
+
+    await canvas(page).dblclick({ position });
+    await selectFragment(editor(page), original, 'atelier');
+    await button(page, 'Souligner').click();
+    const competingText = 'Lancement confirmé';
+    await collaborator.evaluate(async ({ account, boardId, draftScope, objectId, text }) => {
+      const wsProtocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const socket = new WebSocket(`${wsProtocol}//${location.host}/api/boards/${boardId}/live?account=${encodeURIComponent(account)}`);
+      const op = { id: crypto.randomUUID(), kind: 'update', objectId, patch: { text } };
+      await new Promise((resolve, reject) => {
+        socket.addEventListener('open', () => socket.send(JSON.stringify({ type: 'op', draftScope, op })));
+        socket.addEventListener('error', () => reject(new Error('Connexion collaborateur interrompue')));
+        socket.addEventListener('message', ({ data }) => {
+          const value = JSON.parse(data);
+          if (value.op?.id !== op.id && value.opId !== op.id) return;
+          socket.close();
+          if (value.type === 'error') reject(new Error(value.code));
+          else resolve();
+        });
+      });
+    }, { account, boardId, draftScope: snapshot.draftScope, objectId: note.id, text: competingText });
+    await publishedObject(page, boardId, 'sticky', competingText);
+
+    await button(page, 'Terminer').click();
+    await expect(editor(page)).toHaveValue(original);
+    await expect(page.getByText('Le texte ou sa mise en forme a changé. Relisez la version actuelle.', { exact: true })).toBeVisible();
+    const home = page.locator('.breadcrumb-home');
+    await home.click();
+    await expect(editor(page)).toHaveValue(original);
+    await expect(page).toHaveURL(new RegExp(`board=${boardId}`));
+    await editor(page).press('Escape');
+    await home.click();
+    await expect(page.locator('#create-board')).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});

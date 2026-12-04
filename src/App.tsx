@@ -103,6 +103,8 @@ import { canBePrototypeHotspot, detachUnavailablePrototypeBranch } from '../serv
 import { maximumClusterNotes } from '../server/note-cluster-layout.mjs';
 import type { BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, BoardOperation, BoardReaction, BoardStatus, BoardSummary, BoardVersion, BoardView, CameraCommand, CanvasContextRequest, Comment, CursorOverlay, InboxNotification, InboxPage, LineArrow, LinePattern, LineRoute, Member, Point, Presence, PrototypeCanvasLink, ReactionKind, Role, ScenePositionChanges, ServerMessage, ShapeKind, SharedPresentation, SharedPresentationOffer, Snapshot, Tool, User } from './model';
 import { applyBoardObjectPatch } from './model';
+import type { BoardRichTextOperation, CanvasProps } from './model';
+import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 
 type PrototypeLinkSession = PrototypeCanvasLink & { connection: WebSocket; draftScope: string; role: Role };
 type CanvasModule = typeof import('./Canvas');
@@ -1391,7 +1393,20 @@ interface HistoryEntry {
   connectedShape?: ConnectedShapeGuard;
   connectorStep?: { requestId: string; draftScope: string };
   noteCluster?: { requestId: string; draftScope: string; endpoint: NoteClusterEndpoint };
+  richText?: { objectId: string; observedRevision: number; draftScope: string; before: RichTextValue; after: RichTextValue };
 }
+type RichTextValue = { text: string | null; format: BoardLabelTextFormat | null };
+type RichTextReceipt = RichTextValue & { revision: number };
+type RichTextConflict = 'rich_text_changed' | 'object_replaced' | 'object_not_found';
+type RichTextWrite = { id: string; objectId: string; timer: number; finish: (result?: RichTextReceipt | RichTextConflict) => void };
+const richTextConflictNotice: Record<RichTextConflict, string> = {
+  rich_text_changed: 'Le texte ou sa mise en forme a changé.',
+  object_replaced: 'L’objet d’origine a été remplacé.',
+  object_not_found: 'L’objet d’origine a été supprimé.',
+};
+const emptyRichTextFormats: ReadonlyMap<string, BoardLabelTextFormat> = new Map();
+const sameRichTextFormat = (a: BoardLabelTextFormat | null, b: BoardLabelTextFormat | null) =>
+  a === b || JSON.stringify(a) === JSON.stringify(b);
 interface PendingCompletion {
   accept?: (revision: number) => void;
   reject?: (message?: string, code?: string) => void;
@@ -1442,6 +1457,12 @@ interface SyncState {
   diagramMovesSent: Set<string>;
   documentMerges: boolean;
   prototypeBranchAnd: boolean;
+  richTextTypes: readonly ('sticky' | 'text')[];
+  richTextFormats: ReadonlyMap<string, BoardLabelTextFormat>;
+  publishedRichTextFormats: ReadonlyMap<string, BoardLabelTextFormat>;
+  richTextEpoch: number;
+  richTextWrite?: RichTextWrite;
+  richTextLocalCreations: Map<string, { operationId: string; revision: number }>;
   awaitingCommit: Set<string>;
   pendingByObject: Map<string, Map<string, BoardOperation>>;
   pendingBatches: Map<string, PendingBatch>;
@@ -1469,7 +1490,24 @@ interface SyncState {
 
 type PrototypeScene = { epoch: number; incarnations: ReadonlyMap<string, number> };
 const emptyPrototypeScene: PrototypeScene = { epoch: 0, incarnations: new Map() };
-type BoardScene = { objects: BoardObject[]; positionChanges?: ScenePositionChanges; prototype?: PrototypeScene };
+type BoardScene = { objects: BoardObject[]; positionChanges?: ScenePositionChanges; prototype?: PrototypeScene;
+  richTextFormats?: ReadonlyMap<string, BoardLabelTextFormat>; observedRevision?: number };
+
+function finishRichTextWrite(state: SyncState, result?: RichTextReceipt | RichTextConflict) {
+  const write = state.richTextWrite;
+  if (!write) return;
+  state.richTextWrite = undefined;
+  window.clearTimeout(write.timer);
+  write.finish(result);
+}
+
+function richTextScopeKey(state: SyncState) {
+  return state.draftScope && state.richTextTypes.length ? JSON.stringify([state.draftScope, state.richTextEpoch]) : undefined;
+}
+
+function richTextLabel(object: BoardObject | undefined): object is BoardObject & { type: 'sticky' | 'text' } {
+  return object?.type === 'sticky' || object?.type === 'text';
+}
 type NoteSummaryBinding = { ids: string[]; notes?: BoardObject[]; scope: string; epoch: number };
 
 function confirmedSummaryNotes(sync: SyncState, ids: string[]) {
@@ -2092,6 +2130,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [discardPresentationCommentAttempt]);
 
   const [scene, setScene] = useState<BoardScene>(() => ({ objects: initialSnapshot.objects }));
+  const [richTextEditRequest, setRichTextEditRequest] = useState<{ id: string }>();
+  const [richTextWriting, setRichTextWriting] = useState(false);
+  const richTextDraftDirty = useRef(false);
+  const richTextView = useRef<{ scope?: string; epoch: number }>({ epoch: 0 });
   const { objects } = scene;
   const [collapsedMindMapBranches, setCollapsedMindMapBranches] = useState<ReadonlySet<string>>(() => new Set());
   const mindMapView = useMemo(() => projectMindMapView(objects, collapsedMindMapBranches), [objects, collapsedMindMapBranches]);
@@ -2537,11 +2579,22 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     revision: initialSnapshot.revision, pending: new Map(), pendingByObject: new Map(),
     editorUnlockNeedsCommit: initialBoard.role === 'editor', awaitingCommit: new Set(), facilitatorLockShapes: false, connectedShapeActions: false, connectorStepActions: false,
     diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false, prototypeBranchAnd: false,
+    richTextTypes: [], richTextFormats: emptyRichTextFormats, publishedRichTextFormats: emptyRichTextFormats,
+    richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), historyOrder: 0,
     sent: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
     tableFieldEdits: false, tableRowFormulas: false, tableRowRelations: false, nativeTableFieldArchive: false,
     peers: emptyPeerRoster, ready: false, readyPublished: false, terminal: false,
   }));
+  const onRichTextDraftChange = useCallback((dirty: boolean) => {
+    const scope = richTextView.current.scope;
+    richTextDraftDirty.current = dirty && !sync.terminal && Boolean(scope && scope === richTextScopeKey(sync));
+  }, [sync]);
+  const resetRichTextDraft = useCallback(() => {
+    richTextDraftDirty.current = false;
+    finishRichTextWrite(sync);
+    setRichTextEditRequest(undefined);
+  }, [sync]);
 
   const confirmRecovery = useCallback((operation: BoardOperation, afterRevision: number) => {
     if (operation.kind !== 'create') return;
@@ -2753,15 +2806,18 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const pending = connectorStepRetry.current;
     return Boolean(pending && pending.input.draftScope === sync.draftScope && !sync.terminal);
   }, [sync]);
+  const hasRichTextWork = useCallback(() => richTextDraftDirty.current || !!sync.richTextWrite, [sync]);
   const hasLocalWork = useCallback(() => !sync.terminal && (sync.pending.size > 0 || fileJobs.current > 0 ||
-    noteClusterWriting.current || hasConnectorStepWork() || hasPresenterDraft()), [hasConnectorStepWork, hasPresenterDraft, sync]);
+    noteClusterWriting.current || hasConnectorStepWork() || hasPresenterDraft() || hasRichTextWork()), [hasConnectorStepWork, hasPresenterDraft, hasRichTextWork, sync]);
   const canLeave = useCallback(() => {
     if (!hasLocalWork()) return true;
     if (hasConnectorStepWork()) setNotice('Confirmez la commande de connecteur avant de quitter le tableau.');
+    else if (hasRichTextWork()) setNotice(richTextDraftDirty.current ? 'Enregistrez ou annulez le brouillon de texte avant de quitter le tableau.'
+      : 'Attendez la confirmation du texte avant de quitter le tableau.');
     else setNotice(hasPresenterDraft() ? 'Enregistrez ou abandonnez vos notes de présentation avant de quitter le tableau.'
       : 'Attendez la synchronisation des modifications avant de quitter le tableau.');
     return false;
-  }, [hasConnectorStepWork, hasLocalWork, hasPresenterDraft]);
+  }, [hasConnectorStepWork, hasLocalWork, hasPresenterDraft, hasRichTextWork]);
 
   const warnDraftStorage = useCallback(() => {
     if (draftWarningShown.current) return;
@@ -2772,14 +2828,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   useEffect(() => {
     const unregister = registerLeaveGuard(canLeave);
     function beforeUnload(event: BeforeUnloadEvent) {
-      if (sync.terminal || (!hasConnectorStepWork() && !hasPresenterDraft() && !fileJobs.current
+      if (sync.terminal || (!hasConnectorStepWork() && !hasPresenterDraft() && !hasRichTextWork() && !fileJobs.current
         && [...sync.pending.keys()].every(id => sync.draftStatus.get(id) === 'saved'))) return;
       event.preventDefault();
       event.returnValue = true;
     }
     window.addEventListener('beforeunload', beforeUnload);
     return () => { unregister(); window.removeEventListener('beforeunload', beforeUnload); };
-  }, [canLeave, hasConnectorStepWork, hasPresenterDraft, registerLeaveGuard, sync]);
+  }, [canLeave, hasConnectorStepWork, hasPresenterDraft, hasRichTextWork, registerLeaveGuard, sync]);
 
   const readLocalFile = useCallback(async (load: () => Promise<BoardObject>) => {
     fileJobs.current++;
@@ -2796,9 +2852,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     return { ...object, x: point.x - object.w / 2, y: point.y - object.h / 2 };
   }), [readLocalFile]);
   const publishScene = useCallback(() => {
-    if (!sync.objectsDirty) return;
+    const formatsChanged = sync.richTextFormats !== sync.publishedRichTextFormats;
+    if (!sync.objectsDirty && !formatsChanged) return;
     const previous = sync.publishedObjects;
-    const projection = publishProjection(sync);
+    const projection = sync.objectsDirty ? publishProjection(sync) : { objects: previous };
     sync.objectsDirty = false;
     prototypePublicationPending.current = false;
     if (projection.objects !== previous) {
@@ -2811,8 +2868,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           if (opening.open()) opening.focused = { object: target, revision: sync.revision };
         }
       }
-      setScene({ ...projection, prototype: prototypeProjection.current });
       if (sync.framesDirty) setPresentationFrames(projection.objects.filter(object => object.type === 'frame'));
+    }
+    if (projection.objects !== previous || formatsChanged) {
+      sync.publishedRichTextFormats = sync.richTextFormats;
+      setScene({ ...projection, prototype: prototypeProjection.current, richTextFormats: sync.richTextFormats, observedRevision: sync.revision });
     }
     sync.framesDirty = false;
   }, [sync]);
@@ -2982,11 +3042,17 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       setEditingReady(false);
     }
 
+    function invalidateRichTextScope() {
+      state.richTextEpoch++;
+      resetRichTextDraft();
+    }
+
     function discardDrafts() {
       const previous = state.outbox;
       const scope = state.draftScope;
       state.outbox = null;
       state.draftScope = undefined;
+      invalidateRichTextScope();
       discardConnectorStep();
       activityResultAttempts.clear();
       recoveryAttempts.current.clear();
@@ -3017,11 +3083,18 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       state.terminal = true;
       state.ready = false;
       state.writeAllowed = false;
+      state.richTextTypes = [];
+      state.richTextFormats = emptyRichTextFormats;
+      state.publishedRichTextFormats = emptyRichTextFormats;
+      state.richTextLocalCreations.clear();
       state.objects.clear();
       presenterDrafts.current.clear();
       clearPending(state);
       if (revoked) discardDrafts();
-      else discardConnectorStep();
+      else {
+        invalidateRichTextScope();
+        discardConnectorStep();
+      }
       releaseOutboxKey();
       state.outbox = null;
       state.publishedObjects = [];
@@ -3078,7 +3151,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       setStatus('connecting');
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const liveQuery = new URLSearchParams({
-        account: user.id, presentationVeil: '1', presentationComments: '1', presentationCommentPosting: '1',
+        account: user.id, presentationVeil: '1', presentationComments: '1', presentationCommentPosting: '1', richText: '1',
       });
       const handshakeStarted = { monotonic: performance.now(), wall: Date.now() };
       const connection = new WebSocket(`${protocol}//${window.location.host}/api/boards/${encodeURIComponent(initialBoard.id)}/live?${liveQuery}`);
@@ -3264,6 +3337,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
       async function leave(event: CloseEvent) {
         if (!alive || socket.current !== connection) return;
+        finishRichTextWrite(state);
         window.clearTimeout(renewalSnapshotTimer);
         const sessionRenewed = event.code === 1008 && event.reason === 'Session renewed';
         if (sessionRenewed) {
@@ -3362,7 +3436,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         delay = Math.min(delay * 2, 8000);
       }
 
-      function commit(operation: BoardOperation, revision: number, fields?: TableFieldState) {
+      function commit(operation: BoardOperation, revision: number, fields?: TableFieldState, textFormat?: BoardLabelTextFormat | null) {
         if (revision > state.revision) {
           const objectId = operationObjectId(operation);
           const watch = tableFieldWatch.current;
@@ -3405,6 +3479,18 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             if (activeDiagram.current?.frameId === objectId) closeDiagram();
             if (documentEditIdentity.current?.id === objectId) documentEditIdentity.current = { id: objectId, incarnation: {} };
             retireSyncedObject(objectId);
+            state.richTextLocalCreations.delete(objectId);
+            if (operation.kind === 'create' && richTextLabel(operation.object) && state.pending.has(operation.id)) {
+              state.richTextLocalCreations.set(objectId, { operationId: operation.id, revision });
+            }
+          }
+          const previousFormat = state.richTextFormats.get(objectId);
+          const nextFormat = textFormat === undefined && operation.kind === 'update' ? previousFormat : textFormat ?? undefined;
+          if (previousFormat !== nextFormat) {
+            const formats = new Map(state.richTextFormats);
+            if (nextFormat) formats.set(objectId, nextFormat);
+            else formats.delete(objectId);
+            state.richTextFormats = formats.size ? formats : emptyRichTextFormats;
           }
           if (operation.kind === 'create' && operation.object.type === 'frame') setSequenceRefresh(value => value + 1);
           if (operation.kind === 'delete' && state.objects.get(operation.objectId)?.type === 'frame') {
@@ -3489,6 +3575,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.diagramMoves = data.diagramMoves === true;
             state.documentMerges = data.documentMerges === true;
             state.prototypeBranchAnd = data.prototypeBranchAnd === true;
+            const richTextTypes = data.richText?.version === 1 && Array.isArray(data.richText.labelTypes) && Array.isArray(data.textFormats)
+              ? data.richText.labelTypes.filter(type => type === 'sticky' || type === 'text') : [];
+            if (!richTextTypes.length && state.richTextTypes.length) invalidateRichTextScope();
+            state.richTextTypes = richTextTypes;
+            if (richTextTypes.length && data.textFormats?.length) {
+              const labels = new Set(data.objects.filter(richTextLabel).map(object => object.id));
+              state.richTextFormats = new Map(data.textFormats.filter(entry => labels.has(entry.objectId)).map(entry => [entry.objectId, entry.format]));
+            } else {
+              state.richTextFormats = emptyRichTextFormats;
+            }
             if (!state.connectedShapeActions) for (const [id, batch] of state.pendingBatches) {
               if (batch.connectedShape) {
                 rejectBatch(state, id);
@@ -3553,8 +3649,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           }
           case 'op':
             commit(data.op, data.revision, data.tableFields && { ...data.tableFields,
-              ...(data.tableRowLayout && { rowLayout: data.tableRowLayout }) });
+              ...(data.tableRowLayout && { rowLayout: data.tableRowLayout }) }, data.textFormat);
             if (data.userId === user.id) {
+              const write = state.richTextWrite;
+              if (write?.id === data.op.id && data.textFormat !== undefined) {
+                const object = state.objects.get(write.objectId);
+                finishRichTextWrite(state, richTextLabel(object) && data.revision === state.revision
+                  ? { text: object.text ?? null, format: data.textFormat, revision: data.revision } : undefined);
+              }
               confirmRecovery(data.op, data.revision);
               finishPending(state, data.op.id, data.revision);
             }
@@ -3570,6 +3672,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             }
             break;
           case 'ack': {
+            if (state.richTextWrite?.id === data.opId) {
+              // A new rich edit is confirmed by its ordered public operation. The duplicate receipt carries no pair to publish.
+              finishRichTextWrite(state);
+              break;
+            }
             const operation = state.pending.get(data.opId);
             if (operation) {
               const fields = operation.kind === 'update' && operation.expectedTableFields
@@ -3678,6 +3785,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             } else {
               clearSyncedCopies();
               updateReplicationAccess({ revoked: true });
+              invalidateRichTextScope();
             }
             break;
           }
@@ -3764,8 +3872,18 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             }
             if (data.code === 'write_scope_changed') {
               state.writeAllowed = false;
+              invalidateRichTextScope();
               setEditingReady(false);
               connection.close();
+              break;
+            }
+            if (data.opId && state.richTextWrite?.id === data.opId) {
+              const { code } = data;
+              if (code === 'rich_text_changed' || code === 'object_replaced' || code === 'object_not_found') finishRichTextWrite(state, code);
+              else {
+                finishRichTextWrite(state);
+                setNotice(data.message);
+              }
               break;
             }
             if (data.opId && ['rate_limited', 'internal_error'].includes(data.code)) {
@@ -3824,6 +3942,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     connect();
     return () => {
       alive = false;
+      finishRichTextWrite(state);
       clearPresence();
       window.removeEventListener('focus', scheduleProofCheck);
       window.removeEventListener('pageshow', scheduleProofCheck);
@@ -3853,7 +3972,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [initialBoard.id, user.id, refresh, dispatchPending, publishView, changeFollowing, sync, warnDraftStorage, inbox.refresh, onSessionEnded, confirmRecovery, discardConnectorStep,
     discardPresentationCommentAttempt, discardPresentationCommentContext, closeDiagram,
     applyCursorChatPolicy, clearCursorChatMessages, receiveCursorChat, resetCursorChat, dismissBoardCall, sendBoardCall, updateReplicationAccess,
-    clearSyncedCopies, closeSyncedAction, refreshSyncedCopies, retireSyncedObject, onOrganizationVerificationRequired]);
+    clearSyncedCopies, closeSyncedAction, refreshSyncedCopies, retireSyncedObject, onOrganizationVerificationRequired, resetRichTextDraft]);
 
   useEffect(() => {
     if (!notice) return;
@@ -3873,6 +3992,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const enqueueOperations = useCallback((operations: BoardOperation[], track = true, atomic?: PendingCompletion & { styleBackground?: BoardBackground; connectedShape?: ConnectedShapeGuard; waitForCommit?: boolean }, single?: PendingCompletion) => {
     if (!canEdit || replication.current.renewingSession || !sync.writeAllowed || !operations.length
       || !checkOrganizationProof.current()) return false;
+    if (operations.some(op => op.kind === 'update' && op.patch.text !== undefined
+      && (sync.richTextFormats.has(op.objectId) || sync.richTextWrite?.objectId === op.objectId)
+      && op.patch.text !== sync.objects.get(op.objectId)?.text)) {
+      setNotice('Modifiez ce libellé dans l’éditeur de texte enrichi.');
+      return false;
+    }
     const guarded = operations.some(isDiagramMove);
     const diagramOperation = guarded && operations.length === 1 && !atomic ? operations[0] : undefined;
     if ((activeDiagram.current || guarded) && !diagramOperation) return false;
@@ -4685,9 +4810,122 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setNoteClusterConflict(undefined);
   }
 
+  const richTextScope = !accessLost && !loggingOut && !replication.current.revoked && editorRole && !presenting && !sharedCanvas
+    && !privateRoundActive && !navigationFrame ? richTextScopeKey(sync) : undefined;
+  const richTextLinkedCopies = useRef(linkedCopyIds);
+  useLayoutEffect(() => { richTextLinkedCopies.current = linkedCopyIds; }, [linkedCopyIds]);
+  useLayoutEffect(() => {
+    if (richTextView.current.scope === richTextScope) return;
+    richTextView.current = { scope: richTextScope, epoch: richTextView.current.epoch + 1 };
+    resetRichTextDraft();
+  }, [richTextScope, resetRichTextDraft]);
+
+  const writeRichText = useCallback((
+    scope: string, viewEpoch: number, objectId: string, observedRevision: number, before: RichTextValue, after: RichTextValue,
+    recordHistory = false,
+  ) => {
+    const connection = socket.current;
+    const object = sync.objects.get(objectId);
+    const currentScope = sync.draftScope;
+    const role = replication.current.role;
+    if (richTextView.current.epoch !== viewEpoch || richTextView.current.scope !== scope || richTextScopeKey(sync) !== scope
+      || !currentScope || !sync.ready || !sync.writeAllowed || sync.terminal || sync.richTextWrite
+      || (role !== 'owner' && role !== 'editor') || replication.current.revoked || replication.current.renewingSession
+      || logoutPending.current || cursorChatPrivate.current || breakoutNavigation.current || activeDiagram.current
+      || connection?.readyState !== WebSocket.OPEN || !checkOrganizationProof.current()
+      || richTextLinkedCopies.current.has(objectId) || sync.pendingByObject.has(objectId)) return Promise.resolve(undefined);
+    if (!object) return Promise.resolve<RichTextConflict>('object_not_found');
+    if (!richTextLabel(object)) return Promise.resolve<RichTextConflict>('object_replaced');
+    if (object.locked || !sync.richTextTypes.includes(object.type)) return Promise.resolve(undefined);
+    const confirmedFormat = sync.richTextFormats.get(objectId) ?? null;
+    if ((object.text ?? null) !== before.text || !sameRichTextFormat(confirmedFormat, before.format)) {
+      return Promise.resolve<RichTextConflict>('rich_text_changed');
+    }
+    if (after.text === before.text && sameRichTextFormat(after.format, confirmedFormat)) {
+      return Promise.resolve({ text: before.text, format: confirmedFormat, revision: sync.revision, order: sync.historyOrder });
+    }
+    if (after.text === null && before.text !== null) return Promise.resolve(undefined);
+    const op: BoardRichTextOperation = { id: crypto.randomUUID(), kind: 'update', objectId, observedRevision,
+      expectedText: before.text, expectedTextFormat: confirmedFormat,
+      patch: after.text === before.text ? {} : { text: after.text ?? '' }, textFormat: after.format };
+    return new Promise<(RichTextReceipt & { order: number }) | RichTextConflict | undefined>(resolve => {
+      const order = recordHistory ? ++sync.historyOrder : sync.historyOrder;
+      const timer = window.setTimeout(() => {
+        finishRichTextWrite(sync);
+        setNotice('L’enregistrement du texte n’a pas pu être confirmé. Vérifiez le tableau avant de réessayer.');
+      }, 8000);
+      setRichTextWriting(true);
+      sync.richTextWrite = { id: op.id, objectId, timer, finish: result => {
+        setRichTextWriting(false);
+        resolve(typeof result === 'object' ? { ...result, order } : result);
+      } };
+      try { connection.send(JSON.stringify({ type: 'op-rich-text', draftScope: currentScope, op })); }
+      catch { finishRichTextWrite(sync); }
+    });
+  }, [logoutPending, sync]);
+
+  const beginRichText = useCallback((draftObjectId: string): NonNullable<CanvasProps['submitRichText']> => {
+    const view = richTextView.current;
+    const observed = scene.observedRevision ?? initialSnapshot.revision;
+    const pendingCreation = Array.from(sync.pendingByObject.get(draftObjectId)?.values() ?? [])
+      .find(operation => operation.kind === 'create');
+    return async (objectId, expectedText, expectedFormat, text, format) => {
+      const draftScope = sync.draftScope;
+      if (!view.scope || !draftScope || objectId !== draftObjectId) return false;
+      const creation = sync.richTextLocalCreations.get(objectId);
+      const observedRevision = pendingCreation ? (creation?.operationId === pendingCreation.id ? creation.revision : undefined) : observed;
+      if (observedRevision === undefined) return false;
+      const before = { text: expectedText, format: expectedFormat };
+      const after = { text: text === (expectedText ?? '') ? expectedText : text, format };
+      const saved = await writeRichText(view.scope, view.epoch, objectId, observedRevision, before, after, true);
+      if (!saved || richTextView.current !== view || richTextScopeKey(sync) !== view.scope) return false;
+      if (typeof saved === 'string') {
+        setNotice(`${richTextConflictNotice[saved]} Relisez la version actuelle.`);
+        return false;
+      }
+      if (before.text === saved.text && sameRichTextFormat(before.format, saved.format)) return true;
+      setRedoHistory([]);
+      if (before.text !== null || saved.text === null) {
+        const entry: HistoryEntry = { order: saved.order, afterRevision: saved.revision, undo: [], redo: [], atomic: false,
+          richText: { objectId, observedRevision, draftScope, before, after: { text: saved.text, format: saved.format } } };
+        setUndoHistory(history => [...history, entry].sort((a, b) => a.order - b.order).slice(-50));
+      }
+      return true;
+    };
+  }, [initialSnapshot.revision, scene.observedRevision, sync, writeRichText]);
+
+  const submitRichText = useCallback<NonNullable<CanvasProps['submitRichText']>>((objectId, ...args) =>
+    beginRichText(objectId)(objectId, ...args), [beginRichText]);
+
+  const changeRichTextHistory = useCallback(async (entry: HistoryEntry, direction: 'undo' | 'redo') => {
+    if (!entry.richText) return;
+    const { draftScope, objectId, observedRevision, before, after } = entry.richText;
+    const view = richTextView.current;
+    const scope = view.scope;
+    if (!scope || sync.draftScope !== draftScope) return;
+    const order = sync.historyOrder;
+    const saved = await writeRichText(scope, view.epoch, objectId, observedRevision,
+      direction === 'undo' ? after : before, direction === 'undo' ? before : after, direction === 'redo');
+    if (!saved || richTextView.current !== view || richTextScopeKey(sync) !== scope) return;
+    if (typeof saved === 'string') {
+      const setHistory = direction === 'undo' ? setUndoHistory : setRedoHistory;
+      setHistory(history => history.filter(candidate => candidate !== entry));
+      setNotice(`${richTextConflictNotice[saved]} Cette modification ne peut plus être ${direction === 'undo' ? 'annulée' : 'rétablie'}.`);
+      return;
+    }
+    if (direction === 'undo') {
+      setUndoHistory(history => history.filter(candidate => candidate !== entry));
+      if (sync.historyOrder === order) setRedoHistory(history => [...history, entry]);
+    } else {
+      setRedoHistory(history => history.filter(candidate => candidate !== entry));
+      const redone = { ...entry, order: saved.order, afterRevision: saved.revision };
+      setUndoHistory(history => [...history, redone].sort((a, b) => a.order - b.order).slice(-50));
+    }
+  }, [sync, writeRichText]);
+
   const performUndo = useCallback(() => {
     const entry = undoHistory.at(-1);
-    if (!canEdit || !entry || sync.pendingBatches.size || sync.pendingCompletions.size || noteClusterWriting.current || connectorStepWriting.current) return;
+    if (!canEdit || !entry || sync.pendingBatches.size || sync.pendingCompletions.size || sync.richTextWrite || noteClusterWriting.current || connectorStepWriting.current) return;
     if (entry.copiedStyle && (!replication.current.allowed || !sync.ready || breakoutNavigation.current)) {
       setNotice('L’annulation du style exige un accès courant à la copie du tableau.');
       return;
@@ -4695,6 +4933,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if ((entry.afterRevision ?? 0) > sync.revision) { setNotice('Attendez la synchronisation de l’objet avant d’annuler.'); return; }
     if (entry.noteCluster) { void changeNoteClusterHistory(entry, 'undo'); return; }
     if (entry.connectorStep) { void changeConnectorStepHistory(entry, 'undo'); return; }
+    if (entry.richText) { void changeRichTextHistory(entry, 'undo'); return; }
     const order = sync.historyOrder;
     const accept = () => {
       setUndoHistory(history => history.filter(candidate => candidate !== entry));
@@ -4714,17 +4953,18 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const queued = enqueueOperations(operations, false, entry.atomic ? completion : undefined, guarded ? completion : undefined);
     if (queued && !entry.atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour annuler ce déplacement.');
-  }, [canEdit, changeConnectorStepHistory, changeNoteClusterHistory, enqueueOperations, members, sync, undoHistory]);
+  }, [canEdit, changeConnectorStepHistory, changeNoteClusterHistory, changeRichTextHistory, enqueueOperations, members, sync, undoHistory]);
 
   const performRedo = useCallback(() => {
     const entry = redoHistory.at(-1);
-    if (!canEdit || !entry || sync.pendingBatches.size || sync.pendingCompletions.size || noteClusterWriting.current || connectorStepWriting.current) return;
+    if (!canEdit || !entry || sync.pendingBatches.size || sync.pendingCompletions.size || sync.richTextWrite || noteClusterWriting.current || connectorStepWriting.current) return;
     if (entry.copiedStyle && (!replication.current.allowed || !sync.ready || breakoutNavigation.current)) {
       setNotice('Le rétablissement du style exige un accès courant à la copie du tableau.');
       return;
     }
     if (entry.noteCluster) { void changeNoteClusterHistory(entry, 'redo'); return; }
     if (entry.connectorStep) { void changeConnectorStepHistory(entry, 'redo'); return; }
+    if (entry.richText) { void changeRichTextHistory(entry, 'redo'); return; }
     let redone = { ...entry, order: ++sync.historyOrder };
     const replayed = entry.redo.map(body => replayOperation(body, members));
     let operations = replayed;
@@ -4775,7 +5015,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const queued = enqueueOperations(operations, false, entry.atomic ? completion : undefined, guarded ? completion : undefined);
     if (queued && !entry.atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour rétablir ce déplacement.');
-  }, [canEdit, changeConnectorStepHistory, changeNoteClusterHistory, enqueueOperations, linkedCopyIds, members, navigationFrame, presenting, privateRoundActive, redoHistory, sync]);
+  }, [canEdit, changeConnectorStepHistory, changeNoteClusterHistory, changeRichTextHistory, enqueueOperations, linkedCopyIds, members, navigationFrame, presenting, privateRoundActive, redoHistory, sync]);
 
   async function recoverHistoryObject(entry: HistoryRevision, operationId: string) {
     const draftScope = sync.draftScope;
@@ -5786,7 +6026,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setMenu(false);
     try {
       const epoch = requireExportAccess();
-      downloadBoardContent(epoch, await renderBoardImage(objects), `${board.name}.png`);
+      downloadBoardContent(epoch, await renderBoardImage(objects, scene.richTextFormats), `${board.name}.png`);
     }
     catch (error) { setNotice(errorText(error)); }
   }
@@ -5794,10 +6034,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   async function exportFrameImage(frame: BoardObject, format: 'jpg' | 'svg' = 'jpg') {
     try {
       const epoch = requireExportAccess();
-      const scene = frameContentSelection(objects, [frame.id]);
+      const frameObjects = frameContentSelection(objects, [frame.id]);
       const image = format === 'svg'
-        ? (await import('./board-svg')).renderBoardSvg(scene, { area: frame, referenceScene: objects })
-        : (await canvasModule.renderBoardPage(scene, frame, objects)).image;
+        ? (await import('./board-svg')).renderBoardSvg(frameObjects, { area: frame, referenceScene: objects })
+        : (await canvasModule.renderBoardPage(frameObjects, frame, objects, scene.richTextFormats)).image;
       const title = Array.from(frame.text?.trim() || 'Cadre').slice(0, 100).join('');
       downloadBoardContent(epoch, image, `${title}.${format}`);
     } catch (error) { setNotice(errorText(error)); }
@@ -6360,7 +6600,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     else if (noteSummary?.notes && !summarySourcesFresh) setNoteSummary({ ...noteSummary, notes: undefined });
   }, [closeNoteSummary, dialog, noteSummary, noteSummaryAccess, summarySourcesFresh]);
   const syncingBatch = sync.pendingBatches.size > 0;
-  const historyBusy = syncingBatch || sync.pendingCompletions.size > 0 || noteClusterBusy;
+  const historyBusy = syncingBatch || sync.pendingCompletions.size > 0 || richTextWriting || noteClusterBusy;
   const statusLabel = status === 'live' ? recoveringDrafts ? 'Récupération des brouillons…' : pendingCount || processingFiles ? 'Synchronisation' : 'En direct' : status === 'offline' ? 'Hors ligne' : 'Connexion…';
   const zoomLabel = `${zoomPercent}%`;
   const panelTitles: Record<Panel, string> = { outline: 'Plan du tableau', properties: 'Propriétés', comments: 'Commentaires', discussion: 'Discussion du tableau', history: 'Historique', workshop: 'Atelier' };
@@ -7031,6 +7271,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     <main className="work-area" aria-label={presenting ? `Présentation de ${board.name}` : `Tableau ${board.name}`}>
       <div className="canvas-area" ref={canvasArea} data-dark={'ink' in boardBackgrounds[background]} data-projection-veiled={projectionVeiled || undefined}>
         <Canvas objects={canvasObjects} layoutObjects={canvasObjects === objects ? undefined : objects}
+          richTextFormats={scene.richTextFormats ?? emptyRichTextFormats} richTextScope={richTextScope}
+          submitRichText={richTextScope ? submitRichText : undefined} beginRichText={richTextScope ? beginRichText : undefined}
+          richTextEditRequest={richTextScope ? richTextEditRequest : undefined}
+          onRichTextDraftChange={onRichTextDraftChange}
           positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={syncedCopies} linkedCopyIds={linkedCopyIds} selectedIds={presenting ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} color={color} brushPresets={brushPresets} assistedDrawing={assistedDrawing} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={addMindMapBranch} onSelection={onSelection} onToolChange={setTool} onOperation={enqueueCanvasOperation} onOperations={enqueueAtomic} onEraseStrokes={eraseStrokes} onDeleteSelection={removeSelected} onImageRequest={chooseLocalImage}
           prototypeLink={prototypeLink ?? undefined} onPrototypeLinkFinish={finishPrototypeLink} onMoveFinished={finishCanvasMove}
           getStickySizeForDoubleClick={getStickySizeForDoubleClick}
@@ -7237,6 +7481,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
              <OutlineRow key={object.id} object={resolveCardMirror(object, cardLookup)} selected={outlineSelection.has(object.id)} select={replacing ? id => selectAndCenter(id, 'outline') : selectAndCenter} reveal={revealOutlineResult} play={openVideo}/>)}</ul>
         </div>}
         {panel === 'properties' && <ObjectProperties object={selected && resolveCardMirror(selected, cardLookup)} members={members} selectionCount={selectedIds.length} canEdit={canEdit} color={color} update={updateObject} setColor={setColor} remove={removeSelected} duplicate={duplicateSelection}
+          hasRichTextFormat={Boolean(selected && scene.richTextFormats?.has(selected.id))}
+          onRichTextEdit={richTextScope && canEdit && richTextLabel(selected) && !selectedSyncedCopy && !selected.locked
+            && sync.richTextTypes.includes(selected.type) ? () => setRichTextEditRequest({ id: selected.id }) : undefined}
           canReplicateContent={canReplicateContent} mindMapFold={mindMapFold}
           connectedShapeActions={canShowConnectorStep ? <fieldset className="arrangement-controls">
             <legend>Modifier la liaison</legend>
@@ -7548,7 +7795,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         : coverLoadError ? <p className="form-error" role="alert">Le gestionnaire de couverture n’a pas pu être chargé.</p>
           : <p className="field-hint" role="status">Chargement de la couverture…</p>}
     </Dialog>}
-    {dialog === 'archive' && <ArchiveDialog board={board} close={() => setDialog(null)} onArchive={openLibrary} canArchive={() => !hasLocalWork()}/>}
+    {dialog === 'archive' && <ArchiveDialog board={board} close={() => setDialog(null)} onArchive={openLibrary} canArchive={canLeave}/>}
     {dialog === 'preview-version' && selectedVersion && board.role === 'owner' && !loggingOut && <Dialog title={selectedVersion.name} icon="history" wide restoreFocus={versionPreviewButton.current} onClose={() => setDialog(null)}>
       {VersionPreview ? <VersionPreview Canvas={Canvas} boardId={board.id} accountId={user.id} versionId={selectedVersion.id} describe={objectLabel} request={request}
         comparison={{ available: hasVersionComparisonAccess(), liveRevision: revision,
@@ -7568,7 +7815,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       boardId={board.id}
       version={dialog === 'restore-version' ? selectedVersion : undefined}
       ready={board.role === 'owner' && status === 'live' && pendingCount === 0 && processingFiles === 0}
-      canSubmit={() => board.role === 'owner' && sync.ready && !hasLocalWork()}
+      canSubmit={() => board.role === 'owner' && sync.ready && canLeave()}
       close={() => setDialog(null)}
       onSaved={() => { setVersionListRevision(value => value + 1); setDialog(null); setNotice('Version enregistrée.'); }}
       openBoard={openBoard}
@@ -8089,7 +8336,7 @@ function FrameParentControl({ object, objects, frames, editable, update }: {
   </fieldset>;
 }
 
-function ObjectProperties({ object, members, selectionCount, canEdit, canReplicateContent, syncedCopy, openSyncedSource, syncedTableView, linkedCopyActions, color, update, setColor, remove, duplicate, arrangement, styleActions, mindMapFold, connectedShapeActions, lockControl, stickyTags, imageAlternative, frameParent, prototypeTarget, cardActions, onPresenterNote, onStageFrame, frameDiagramAction, frameExportActions, onEditCard, onOpenFormat, onOpenVideo, onChartGrid, onMindMapBranch, onReplaceImage, onLink, confirmedTable, columnFields, rowFormulas, rowRelations, tableScope, tableResizeAnchor, tableViewContext, gridExpansion, saveTable }: { object: BoardObject | undefined; members: Member[]; selectionCount: number; canEdit: boolean; canReplicateContent: boolean; syncedCopy?: boolean; openSyncedSource?: () => void; syncedTableView?: ReactNode; linkedCopyActions?: ReactNode; color: string; update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean; setColor: (color: string) => void; remove: () => void; duplicate: () => void; arrangement: ReactNode; styleActions?: ReactNode; mindMapFold?: ReactNode; connectedShapeActions?: ReactNode; lockControl?: ReactNode; stickyTags: ReactNode; imageAlternative?: ReactNode; frameParent: ReactNode; prototypeTarget: ReactNode; cardActions?: { canEditContent: boolean; addMirror: () => void; openSource?: () => void }; onPresenterNote: (frame: BoardObject, trigger: HTMLButtonElement) => void; onStageFrame?: (frame: BoardObject, trigger: HTMLButtonElement) => void; frameDiagramAction?: ReactNode; frameExportActions?: ReactNode; onEditCard: (card: BoardObject) => void; onOpenFormat: (object: BoardObject, trigger: HTMLButtonElement) => void; onOpenVideo: (object: BoardObject, trigger: HTMLButtonElement) => void; onChartGrid: (object: BoardObject, trigger: HTMLButtonElement) => void; onMindMapBranch: (nodeId: string, relation: MindMapRelation) => boolean; onReplaceImage: (object: BoardObject) => void; onLink: (object: BoardObject) => void; confirmedTable?: BoardObject; columnFields?: TableFieldState; rowFormulas: boolean; rowRelations: boolean; tableScope: string | null; tableResizeAnchor: (table: BoardObject, fields: TableFieldState) => TableTimelineResizeAnchor | undefined; tableViewContext: TableViewContext; gridExpansion?: TableEditorExpansion; saveTable: (id: string, text: string, expectedText: string | null, completion: PendingCompletion, fieldChange?: TableFieldChange) => boolean }) {
+function ObjectProperties({ object, hasRichTextFormat, onRichTextEdit, members, selectionCount, canEdit, canReplicateContent, syncedCopy, openSyncedSource, syncedTableView, linkedCopyActions, color, update, setColor, remove, duplicate, arrangement, styleActions, mindMapFold, connectedShapeActions, lockControl, stickyTags, imageAlternative, frameParent, prototypeTarget, cardActions, onPresenterNote, onStageFrame, frameDiagramAction, frameExportActions, onEditCard, onOpenFormat, onOpenVideo, onChartGrid, onMindMapBranch, onReplaceImage, onLink, confirmedTable, columnFields, rowFormulas, rowRelations, tableScope, tableResizeAnchor, tableViewContext, gridExpansion, saveTable }: { object: BoardObject | undefined; hasRichTextFormat?: boolean; onRichTextEdit?: () => void; members: Member[]; selectionCount: number; canEdit: boolean; canReplicateContent: boolean; syncedCopy?: boolean; openSyncedSource?: () => void; syncedTableView?: ReactNode; linkedCopyActions?: ReactNode; color: string; update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean; setColor: (color: string) => void; remove: () => void; duplicate: () => void; arrangement: ReactNode; styleActions?: ReactNode; mindMapFold?: ReactNode; connectedShapeActions?: ReactNode; lockControl?: ReactNode; stickyTags: ReactNode; imageAlternative?: ReactNode; frameParent: ReactNode; prototypeTarget: ReactNode; cardActions?: { canEditContent: boolean; addMirror: () => void; openSource?: () => void }; onPresenterNote: (frame: BoardObject, trigger: HTMLButtonElement) => void; onStageFrame?: (frame: BoardObject, trigger: HTMLButtonElement) => void; frameDiagramAction?: ReactNode; frameExportActions?: ReactNode; onEditCard: (card: BoardObject) => void; onOpenFormat: (object: BoardObject, trigger: HTMLButtonElement) => void; onOpenVideo: (object: BoardObject, trigger: HTMLButtonElement) => void; onChartGrid: (object: BoardObject, trigger: HTMLButtonElement) => void; onMindMapBranch: (nodeId: string, relation: MindMapRelation) => boolean; onReplaceImage: (object: BoardObject) => void; onLink: (object: BoardObject) => void; confirmedTable?: BoardObject; columnFields?: TableFieldState; rowFormulas: boolean; rowRelations: boolean; tableScope: string | null; tableResizeAnchor: (table: BoardObject, fields: TableFieldState) => TableTimelineResizeAnchor | undefined; tableViewContext: TableViewContext; gridExpansion?: TableEditorExpansion; saveTable: (id: string, text: string, expectedText: string | null, completion: PendingCompletion, fieldChange?: TableFieldChange) => boolean }) {
   const activeColor = (object?.type === 'text' ? object.textColor : object?.fill) ?? object?.color ?? color;
   const canChange = canEdit && !object?.locked;
   const canChangeContent = canChange && cardActions?.canEditContent !== false;
@@ -8145,7 +8392,12 @@ function ObjectProperties({ object, members, selectionCount, canEdit, canReplica
       {canChange && cardActions && <button type="button" className="button button-secondary" onClick={cardActions.addMirror}><Icon name="link" size={15}/> Poser une carte synchronisée</button>}
     </>}
     {object && <form key={`fields:${object.id}`} className="property-form" onSubmit={event => event.preventDefault()}>
-      {labelIsEditable && <label>Texte<textarea key={`${object.id}:${object.text ?? ''}`} defaultValue={object.text ?? ''} maxLength={5000} readOnly={!canChangeContent} onBlur={event => { if (canChangeContent && event.target.value !== (object.text ?? '')) update({ text: event.target.value }); }}/></label>}
+      {labelIsEditable && <>
+        {hasRichTextFormat ? <label>Texte<textarea value={object.text ?? ''} readOnly/></label>
+          : <label>Texte<textarea key={`${object.id}:${object.text ?? ''}`} defaultValue={object.text ?? ''} maxLength={5000} readOnly={!canChangeContent} onBlur={event => { if (canChangeContent && event.target.value !== (object.text ?? '')) update({ text: event.target.value }); }}/></label>}
+        {canChangeContent && onRichTextEdit && <button type="button" className="button button-secondary"
+          onClick={onRichTextEdit}>Modifier le texte</button>}
+      </>}
       {!syncedCopy && <fieldset disabled={!canChange}><legend>Apparence</legend><div className="style-fields">
         {lineStyle && <>
           <label>Trajet<select value={lineStyle.lineRoute} onChange={event => update({ lineRoute: event.currentTarget.value as LineRoute })}>

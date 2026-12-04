@@ -26,7 +26,11 @@ import { constrainFrameCamera, frameLockMinimumZoom } from './frame-camera-lock'
 import { snapGridMove, snapGridPoint, visibleGridSpacing, type GridStyle } from './grid-settings';
 import { deriveMindMapBranches, isMindMapNode } from './mind-map';
 import { stickyTagBadge, stickyTagBadgeStyle } from './sticky-tag-badge';
-import { stickyTextFont, stickyTextLayout } from './sticky-text-layout';
+import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout';
+import { clearRichCanvasLayouts, drawRichCanvasText, preloadRichCanvasFonts } from './board-rich-text-canvas';
+import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
+import { BoardRichTextToolbar } from './BoardRichTextToolbar';
+import { rebaseBoardRichTextDraft } from './board-rich-text-draft';
 import { shapeTextAreas, shapeVertices } from './shape-geometry';
 import { isCreationClick, shapeDimensionHint } from './shape-dimensions';
 import { recognizeSmartStroke } from './smart-stroke';
@@ -34,6 +38,7 @@ import { parseTableText, type TableRows } from './table';
 import { blankBoardChart, encodeBoardChart } from '../server/board-chart.mjs';
 import { blankBoardDocument, encodeBoardDocument } from '../server/board-document.mjs';
 import './canvas.css';
+import './board-rich-text-fonts.css';
 
 type Vector = { x: number; y: number };
 type Viewport = Vector & { zoom: number };
@@ -233,7 +238,12 @@ function drawWrappedText(context: CanvasRenderingContext2D, text: string, box: B
   context.restore();
 }
 
-function drawStickyLabel(context: CanvasRenderingContext2D, object: BoardObject, text: string, zoom: number) {
+function drawStickyLabel(context: CanvasRenderingContext2D, object: BoardObject, text: string, zoom: number, format?: BoardLabelTextFormat) {
+  if (format) {
+    const { padding, width, height } = stickyTextBox(object);
+    if (drawRichCanvasText(context, object, text, format, { x: object.x + padding, y: object.y + padding, width, height },
+      textStyle(object).textColor, zoom)) return;
+  }
   const layout = stickyTextLayout(object, text);
   if (!layout.lines.length || layout.size * zoom < 4) return;
   const left = object.x + layout.padding;
@@ -762,6 +772,7 @@ function drawObject(
   loadImage: (url: string) => HTMLImageElement | undefined,
   zoom = 1,
   surfaceInk?: string,
+  richTextFormat?: BoardLabelTextFormat,
 ) {
   const object = item.type === 'card' ? resolveCardMirror(item, objects) : item;
   const box = bounds(object);
@@ -866,7 +877,7 @@ function drawObject(
     const imageLabel = object.type === 'image' && (!object.url || !EMBEDDED_IMAGE.test(object.url)) ? 'Image non intégrée' : '';
     const text = object.type === 'table' ? '' : object.text || imageLabel;
     const tag = !editing && isSticky && stickyTagBadgeStyle.size * zoom >= 7 ? stickyTagBadge(object) : null;
-    if (!editing && text && isSticky) drawStickyLabel(context, object, text, zoom);
+    if (!editing && text && isSticky) drawStickyLabel(context, object, text, zoom, richTextFormat);
     else if (!editing && text) {
       const { fontSize, padding, fontWeight, fontStyle, textColor, textAlign } = textStyle(object, !!bpmn);
       const onBoardSurface = object.type === 'text' || isFrame || (bpmn && bpmn.outline !== 'rounded-rectangle');
@@ -883,7 +894,9 @@ function drawObject(
           labelBox.y = box.y - fontSize - 8;
           labelBox.height = fontSize + 4;
         }
-        drawWrappedText(context, text, labelBox, fontSize * 1.35, textAlign);
+        if (object.type !== 'text' || !richTextFormat || !drawRichCanvasText(context, object, text, richTextFormat, labelBox, ink, zoom)) {
+          drawWrappedText(context, text, labelBox, fontSize * 1.35, textAlign);
+        }
       } else if (object.type === 'text') {
         const width = Math.min(box.width, text.length * fontSize * 0.45);
         const x = box.x + (textAlign === 'center' ? (box.width - width) * 0.5 : textAlign === 'right' ? box.width - width : 0);
@@ -1078,7 +1091,27 @@ type TouchGesture = {
   suppressDoubleClick: boolean;
 };
 
-type Edit = { object: BoardObject; value: string };
+type TextSelection = { start: number; end: number };
+type RichEdit = {
+  session: { scope: string; submit: NonNullable<CanvasProps['submitRichText']>; expectedFormat: BoardLabelTextFormat | null };
+  format: BoardLabelTextFormat | null;
+  selection?: TextSelection;
+  saving?: boolean;
+  composing?: boolean;
+  preview?: boolean;
+  error?: string;
+};
+type Edit = { object: BoardObject; value: string; rich?: RichEdit };
+type RichComposition = { draft: Edit; before: TextSelection; saveOnEnd: boolean; timer?: number };
+
+function textSelection(editor: HTMLTextAreaElement): TextSelection {
+  return { start: editor.selectionStart, end: editor.selectionEnd };
+}
+
+function richDraftChanged(edit: Edit, rich: RichEdit) {
+  return (edit.object.text ?? '') !== edit.value || (rich.format !== rich.session.expectedFormat
+    && JSON.stringify(rich.format) !== JSON.stringify(rich.session.expectedFormat));
+}
 
 function corners(box: Box): Record<Corner, Vector> {
   return {
@@ -1261,7 +1294,9 @@ function rasterObjectVisible(object: BoardObject, bleed: Box, indexed: Map<strin
   return intersects({ x: object.x, y: object.y - titleHeight, width: object.w, height: object.h + titleHeight }, bleed);
 }
 
-export function sameBoardPageRaster(before: readonly BoardObject[], after: readonly BoardObject[], area: FrameBounds) {
+export function sameBoardPageRaster(before: readonly BoardObject[], after: readonly BoardObject[], area: FrameBounds,
+  beforeFormats?: ReadonlyMap<string, BoardLabelTextFormat>, afterFormats?: ReadonlyMap<string, BoardLabelTextFormat>) {
+  if (beforeFormats !== afterFormats) return false;
   if (before === after) return true;
   if (before.length !== after.length) return false;
   const bleed = boardRasterBleed(bounds(area), Math.min(2, 2048 / area.w, 2048 / area.h));
@@ -1281,7 +1316,7 @@ export function sameBoardPageRaster(before: readonly BoardObject[], after: reado
 }
 
 async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'image/jpeg', maxSide: number, area?: FrameBounds,
-  referenceScene: readonly BoardObject[] = objects) {
+  referenceScene: readonly BoardObject[] = objects, formats?: ReadonlyMap<string, BoardLabelTextFormat>) {
   if (area && (![area.x, area.y, area.w, area.h].every(Number.isFinite) || area.w <= 0 || area.h <= 0)) {
     throw new Error('La zone d’export doit avoir une largeur et une hauteur positives.');
   }
@@ -1292,7 +1327,10 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
   const scene = [...objects, ...deriveMindMapBranches(objects).map(branch => ({ ...branch, layer: Number.MIN_SAFE_INTEGER }))];
   const visible = area ? scene.filter(object => rasterObjectVisible(object, bleed, indexed)) : scene;
   const urls = new Set(visible.flatMap((object) => object.type === 'image' && object.url && EMBEDDED_IMAGE.test(object.url) ? [object.url] : []));
-  const images = new Map(await Promise.all([...urls].map(async (url) => [url, await decodeExportImage(url)] as const)));
+  const [images] = await Promise.all([
+    Promise.all([...urls].map(async (url) => [url, await decodeExportImage(url)] as const)).then(entries => new Map(entries)),
+    formats?.size ? preloadRichCanvasFonts(formats).then(clearRichCanvasLayouts) : undefined,
+  ]);
   const width = Math.min(maxSide, Math.max(1, Math.ceil(bounds.width * scale)));
   const height = Math.min(maxSide, Math.max(1, Math.ceil(bounds.height * scale)));
   const canvas = document.createElement('canvas');
@@ -1309,7 +1347,7 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
     context.clip();
   }
   for (const object of [...visible].sort(orderObjects)) {
-    drawObject(context, object, indexed, false, (url) => images.get(url));
+    drawObject(context, object, indexed, false, (url) => images.get(url), 1, undefined, formats?.get(object.id));
   }
   const image = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((blob) => {
@@ -1321,13 +1359,13 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
   return { image, width, height };
 }
 
-export async function renderBoardImage(objects: BoardObject[]): Promise<Blob> {
-  return (await renderBoardRaster(objects, 'image/png', 4_096)).image;
+export async function renderBoardImage(objects: BoardObject[], formats?: ReadonlyMap<string, BoardLabelTextFormat>): Promise<Blob> {
+  return (await renderBoardRaster(objects, 'image/png', 4_096, undefined, objects, formats)).image;
 }
 
 export function renderBoardPage(objects: BoardObject[], area?: FrameBounds,
-  referenceScene?: readonly BoardObject[]): Promise<{ image: Blob; width: number; height: number }> {
-  return renderBoardRaster(objects, 'image/jpeg', 2_048, area, referenceScene);
+  referenceScene?: readonly BoardObject[], formats?: ReadonlyMap<string, BoardLabelTextFormat>): Promise<{ image: Blob; width: number; height: number }> {
+  return renderBoardRaster(objects, 'image/jpeg', 2_048, area, referenceScene, formats);
 }
 
 export default function Canvas(props: CanvasProps) {
@@ -1349,6 +1387,11 @@ export default function Canvas(props: CanvasProps) {
   }, []);
   const minimap = useRef<MinimapHandle>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
+  const richToolbar = useRef<HTMLDivElement>(null);
+  const beforeTextInput = useRef<TextSelection | null>(null);
+  const richComposition = useRef<RichComposition | null>(null);
+  const notifiedRichDraftDirty = useRef(false);
+  const richEditRequest = useRef<CanvasProps['richTextEditRequest']>(undefined);
   const shapeDimensionsLabel = useRef<HTMLSpanElement>(null);
   const hoverResize = useRef<{ screen: Vector; shift: boolean } | null>(null);
   const current = useRef(props);
@@ -1484,7 +1527,7 @@ export default function Canvas(props: CanvasProps) {
 
   function drawScene(context: CanvasRenderingContext2D, camera: Viewport, damage?: ReturnType<typeof overviewDamageClip>) {
     const { width, height, ratio } = dimensions.current;
-    const { color, shape, selectedIds, gridStyle = 'dots', background = defaultBoardBackground, canEdit, syncedCopies } = current.current;
+    const { color, shape, selectedIds, gridStyle = 'dots', background = defaultBoardBackground, canEdit, syncedCopies, richTextFormats } = current.current;
     const appearance = boardBackgrounds[background];
     const surfaceInk = 'ink' in appearance ? appearance.ink : undefined;
     const action = interaction.current;
@@ -1531,7 +1574,10 @@ export default function Canvas(props: CanvasProps) {
       const backing = !mindMapBranches.current.length ? overviewBackingView(context.canvas, camera, ratio) : undefined;
       paintOverview(context, tiles, view, objects, orderedIndices.current, backing, damage?.world, syncedCopies);
     } else {
-      const editingId = editing.current?.object.id;
+      const activeEdit = editing.current;
+      const draftPreview = activeEdit?.rich?.preview && activeEdit.rich.session.scope === current.current.richTextScope
+        && hasEditableTextTarget(activeEdit.object) ? activeEdit : null;
+      const editingId = activeEdit?.object.id;
       let fill = '';
       let opacity = 1;
       let branchesDrawn = !mindMapBranches.current.length;
@@ -1559,7 +1605,9 @@ export default function Canvas(props: CanvasProps) {
             opacity = 1;
             context.globalAlpha = opacity;
           }
-          drawObject(context, object, objects, editingId === object.id, makeImage, camera.zoom, surfaceInk);
+          const draft = draftPreview?.object.id === object.id ? draftPreview : undefined;
+          drawObject(context, draft ? { ...object, text: draft.value } : object, objects, editingId === object.id && !draft, makeImage, camera.zoom, surfaceInk,
+            draft ? draft.rich?.format ?? undefined : object === placed ? richTextFormats?.get(object.id) : undefined);
           if (object.type === 'frame' && object !== placed) {
             const content = syncedCopies?.get(placed.id);
             if (content?.type === 'frame') drawSyncedFramePreview(context, object, content.framePreview, camera.zoom);
@@ -1669,6 +1717,14 @@ export default function Canvas(props: CanvasProps) {
       editor.current.style.padding = typeof style.padding === 'string' ? style.padding : `${style.padding}px`;
       editor.current.style.fontSize = `${style.fontSize}px`;
       if (typeof style.lineHeight === 'string') editor.current.style.lineHeight = style.lineHeight;
+      const toolbar = richToolbar.current?.firstElementChild;
+      if (toolbar instanceof HTMLElement && typeof style.left === 'number' && typeof style.top === 'number') {
+        const x = clamp(style.left, 8, Math.max(8, width - toolbar.offsetWidth - 8));
+        const above = style.top - toolbar.offsetHeight - 8;
+        const below = style.top + Number(style.height) + 8;
+        const y = clamp(above >= 8 ? above : below, 8, Math.max(8, height - toolbar.offsetHeight - 8));
+        toolbar.style.transform = `translate(${x}px, ${y}px)`;
+      }
     }
     if (damage) context.restore();
     return tiles;
@@ -2222,7 +2278,32 @@ export default function Canvas(props: CanvasProps) {
 
   useEffect(() => {
     requestDraw();
-  }, [props.selectedIds, props.gridStyle, props.background, props.showMinimap, props.showShapeDimensions, props.canEdit, props.color, props.shape]);
+  }, [props.selectedIds, props.gridStyle, props.background, props.showMinimap, props.showShapeDimensions, props.canEdit, props.color, props.shape,
+    props.richTextFormats]);
+
+  useEffect(() => {
+    if (!document.fonts) return;
+    const repaint = () => {
+      if (!current.current.richTextFormats?.size && !editing.current?.rich?.format) return;
+      clearRichCanvasLayouts();
+      requestDraw();
+    };
+    document.fonts.addEventListener('loadingdone', repaint);
+    return () => document.fonts.removeEventListener('loadingdone', repaint);
+  }, []);
+
+  useEffect(() => {
+    if (props.richTextFormats?.size) void preloadRichCanvasFonts(props.richTextFormats);
+  }, [props.richTextFormats]);
+
+  useEffect(() => {
+    if (edit?.rich?.format) void preloadRichCanvasFonts(new Map([[edit.object.id, edit.rich.format]]));
+  }, [edit?.object.id, edit?.rich?.format]);
+
+  useLayoutEffect(() => {
+    const active = editing.current?.rich;
+    if (active && props.richTextScope !== active.session.scope) stopEditing(false);
+  }, [props.richTextScope]);
 
   useLayoutEffect(() => {
     const toolbar = selectionToolbar.current;
@@ -2254,7 +2335,7 @@ export default function Canvas(props: CanvasProps) {
       interaction.current = null;
       requestDraw();
     }
-    if (!props.canEdit && editing.current) stopEditing(false);
+    if (!props.canEdit && editing.current && !editing.current.rich) stopEditing(false);
   }, [props.tool, props.canEdit]);
 
   useLayoutEffect(() => {
@@ -2370,11 +2451,34 @@ export default function Canvas(props: CanvasProps) {
   }, [props.nodeToEdit, props.objects, props.canEdit]);
 
   useEffect(() => {
+    const request = props.richTextEditRequest;
+    if (!request || richEditRequest.current === request || !props.richTextScope || !props.submitRichText || !props.canEdit) return;
+    richEditRequest.current = request;
+    const object = objectsById.current.get(request.id);
+    if (object?.type === 'sticky' || object?.type === 'text') beginEditing(object);
+  }, [props.richTextEditRequest, props.richTextScope, props.submitRichText, props.canEdit]);
+
+  useEffect(() => {
     if (!edit || !editor.current) return;
     editor.current.focus();
     editor.current.select();
     requestDraw();
   }, [edit?.object.id]);
+
+  useLayoutEffect(() => {
+    const textarea = editor.current;
+    if (!textarea || !editing.current?.rich) return;
+    const rememberSelection = () => {
+      if (!richComposition.current) beforeTextInput.current = textSelection(textarea);
+    };
+    textarea.addEventListener('beforeinput', rememberSelection);
+    return () => textarea.removeEventListener('beforeinput', rememberSelection);
+  }, [edit?.object.id, edit?.rich?.session]);
+
+  useLayoutEffect(() => () => {
+    clearRichComposition();
+    notifyRichDraftDirty(false);
+  }, []);
 
   function localPoint(event: { clientX: number; clientY: number }, canvas: HTMLCanvasElement) {
     const box = canvas.getBoundingClientRect();
@@ -2595,6 +2699,10 @@ export default function Canvas(props: CanvasProps) {
   }
 
   function beginEditing(object: BoardObject) {
+    if (editing.current?.rich) {
+      if (editing.current.object.id === object.id) editor.current?.focus({ preventScroll: true });
+      return;
+    }
     if (current.current.linkedCopyIds?.has(object.id)) return;
     if (object.type === 'video') {
       current.current.onVideoRequest?.(object, surface.current);
@@ -2623,9 +2731,14 @@ export default function Canvas(props: CanvasProps) {
       if (!source || source.locked) return;
       object = resolveCardMirror(object, objectsById.current);
     }
-    const next = { object, value: object.text ?? '' };
-    editing.current = next;
-    setEdit(next);
+    const { beginRichText, submitRichText, richTextScope, richTextFormats } = current.current;
+    let rich: RichEdit | undefined;
+    if (richTextScope && submitRichText && (object.type === 'sticky' || object.type === 'text')) {
+      const format = richTextFormats?.get(object.id) ?? null;
+      const submit = beginRichText?.(object.id) ?? submitRichText;
+      rich = { session: { scope: richTextScope, submit, expectedFormat: format }, format };
+    }
+    updateEdit({ object, value: object.text ?? '', rich });
   }
 
   function hasEditableTextTarget(original: BoardObject) {
@@ -2637,14 +2750,82 @@ export default function Canvas(props: CanvasProps) {
     return !!source && !source.locked;
   }
 
+  function updateEdit(next: Edit | null) {
+    editing.current = next;
+    setEdit(next);
+    const rich = next?.rich;
+    notifyRichDraftDirty(Boolean(next && rich && (rich.saving || richDraftChanged(next, rich))));
+  }
+
+  function notifyRichDraftDirty(dirty: boolean) {
+    if (notifiedRichDraftDirty.current === dirty) return;
+    notifiedRichDraftDirty.current = dirty;
+    current.current.onRichTextDraftChange?.(dirty);
+  }
+
+  function clearRichComposition() {
+    const composing = richComposition.current;
+    if (composing?.timer !== undefined) window.clearTimeout(composing.timer);
+    richComposition.current = null;
+  }
+
+  function finishRichComposition(textarea: HTMLTextAreaElement) {
+    const composition = richComposition.current;
+    if (!composition) return;
+    const { draft, before, saveOnEnd } = composition;
+    clearRichComposition();
+    const active = editing.current;
+    if (!active?.rich || active.rich.session !== draft.rich?.session) return;
+    const value = textarea.value;
+    const selection = textSelection(textarea);
+    const rebased = rebaseBoardRichTextDraft(draft.value, value, draft.rich.format, { before, caret: selection.start });
+    if (!rebased.ok) {
+      updateEdit({ ...draft, rich: { ...draft.rich, error: 'Cette saisie ne peut pas conserver la mise en forme du texte.' } });
+      current.current.onInteractionError?.('Cette saisie ne peut pas conserver la mise en forme du texte.');
+      return;
+    }
+    updateEdit({ ...active, value, rich: { ...active.rich, format: rebased.format, selection, composing: false } });
+    requestDraw();
+    if (saveOnEnd && document.activeElement !== textarea && !richToolbar.current?.contains(document.activeElement)) stopEditing(true);
+  }
+
+  function updateRichEdit(patch: Partial<RichEdit>) {
+    const active = editing.current;
+    if (!active?.rich) return;
+    updateEdit({ ...active, rich: { ...active.rich, ...patch } });
+    if ('preview' in patch || 'format' in patch) requestDraw();
+  }
+
   function stopEditing(save: boolean) {
     const active = editing.current;
     if (!active) return;
-    editing.current = null;
-    setEdit(null);
+    const { object, value, rich } = active;
+    const sameScope = !rich || current.current.richTextScope === rich.session.scope;
+    if (save && rich && sameScope) {
+      if (richComposition.current) {
+        richComposition.current.saveOnEnd = true;
+        return;
+      }
+      if (rich.saving || !current.current.canEdit) return;
+      const { session, format } = rich;
+      const needsRich = Boolean(format || session.expectedFormat || current.current.richTextFormats?.has(object.id));
+      if (richDraftChanged(active, rich) && needsRich) {
+        updateRichEdit({ saving: true, error: undefined });
+        const settle = (accepted: boolean) => {
+          if (editing.current?.rich?.session !== session || current.current.richTextScope !== session.scope) return;
+          if (accepted) stopEditing(false);
+          else updateRichEdit({ saving: false, error: 'Le brouillon est conservé. Réessayez ou annulez la modification.' });
+        };
+        void Promise.resolve().then(() => session.submit(object.id, object.text ?? null, session.expectedFormat, value, format))
+          .then(settle, () => settle(false));
+        return;
+      }
+    }
+    clearRichComposition();
+    beforeTextInput.current = null;
+    updateEdit(null);
     requestDraw();
-    const { object, value } = active;
-    if (!save || !current.current.canEdit || (object.text ?? '') === value) return;
+    if (!sameScope || !save || !current.current.canEdit || (object.text ?? '') === value) return;
     const guarded = lineObject(object) || object.type === 'card';
     if (guarded && !hasEditableTextTarget(object)) return;
     const patch = { text: value };
@@ -3231,6 +3412,9 @@ export default function Canvas(props: CanvasProps) {
     refreshResizeCursor(canvas);
   }
 
+  const richEditorBlocked = Boolean(edit?.rich && (!props.canEdit
+    || props.objects.find(object => object.id === edit.object.id)?.locked));
+
   return (
     <div className="monapp-canvas" style={props.background && props.background !== defaultBoardBackground ? { backgroundColor: boardBackgrounds[props.background].surface } : undefined}>
       <canvas
@@ -3275,7 +3459,7 @@ export default function Canvas(props: CanvasProps) {
             beginEditing(object);
             return;
           }
-          if (!clickedBackgroundTwice || !canEdit || tool !== 'select' || space.current || event.button !== 0
+          if (!clickedBackgroundTwice || !canEdit || editing.current?.rich || tool !== 'select' || space.current || event.button !== 0
             || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
           const spacing = snapToGrid && gridStyle !== 'none' ? visibleGridSpacing(viewport.current.zoom) : 0;
           const note = createCanvasSticky(point, color, spacing);
@@ -3314,16 +3498,72 @@ export default function Canvas(props: CanvasProps) {
           data-testid="canvas-text-editor"
           maxLength={8192}
           ref={editor}
-          style={editorStyle(edit.object, viewport.current, objectsById.current, dimensions.current, edit.value)}
+          style={{ ...editorStyle(edit.object, viewport.current, objectsById.current, dimensions.current, edit.value),
+            ...(edit.rich?.preview && { color: 'transparent', backgroundColor: 'transparent' }) }}
           value={edit.value}
-          onBlur={() => stopEditing(true)}
+          readOnly={edit.rich?.saving || richEditorBlocked}
+          onFocus={() => { if (editing.current?.rich?.preview) updateRichEdit({ preview: false }); }}
+          onPointerDown={() => {
+            beforeTextInput.current = null;
+            if (editing.current?.rich?.preview) updateRichEdit({ preview: false });
+          }}
+          onBlur={event => {
+            if (editing.current?.rich && event.relatedTarget instanceof Node && richToolbar.current?.contains(event.relatedTarget)) {
+              if (!richComposition.current) updateRichEdit({ preview: true });
+              return;
+            }
+            stopEditing(true);
+          }}
+          onSelect={event => {
+            const draft = editing.current?.rich;
+            if (!draft) return;
+            const selection = textSelection(event.currentTarget);
+            if (selection.start !== draft.selection?.start || selection.end !== draft.selection?.end) updateRichEdit({ selection });
+          }}
+          onCompositionStart={event => {
+            const draft = editing.current;
+            if (!draft?.rich) return;
+            clearRichComposition();
+            richComposition.current = { draft, before: textSelection(event.currentTarget), saveOnEnd: false };
+            beforeTextInput.current = null;
+            updateRichEdit({ composing: true, preview: false });
+          }}
+          onCompositionEnd={event => {
+            const composition = richComposition.current;
+            if (!composition) return;
+            const textarea = event.currentTarget;
+            composition.timer = window.setTimeout(() => {
+              if (richComposition.current === composition) finishRichComposition(textarea);
+            }, 0);
+          }}
           onChange={(event) => {
-            const next = { ...edit, value: event.target.value };
-            editing.current = next;
-            setEdit(next);
+            const active = editing.current;
+            if (!active) return;
+            const value = event.currentTarget.value;
+            const before = beforeTextInput.current;
+            beforeTextInput.current = null;
+            if (active.rich) {
+              if (richComposition.current) {
+                updateEdit({ ...active, value });
+                return;
+              }
+              const selection = textSelection(event.currentTarget);
+              const rebased = rebaseBoardRichTextDraft(active.value, value, active.rich.format,
+                before ? { before, caret: selection.start } : undefined);
+              if (!rebased.ok) {
+                current.current.onInteractionError?.('Ce changement ne peut pas conserver la mise en forme du texte.');
+                return;
+              }
+              updateEdit({ ...active, value, rich: { ...active.rich, format: rebased.format, selection, preview: false, error: undefined } });
+              requestDraw();
+            } else updateEdit({ ...active, value });
           }}
           onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
+            if (event.nativeEvent.isComposing || richComposition.current) return;
+            if (editing.current?.rich) {
+              const edits = event.key.length === 1 || ['Backspace', 'Delete', 'Enter'].includes(event.key);
+              beforeTextInput.current = edits && !event.ctrlKey && !event.metaKey ? textSelection(event.currentTarget) : null;
+            }
             if (isMindMapNode(edit.object) && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey
               && (event.key === 'Tab' || event.key === 'Enter') && current.current.onMindMapBranch) {
               event.preventDefault();
@@ -3340,6 +3580,25 @@ export default function Canvas(props: CanvasProps) {
             }
           }}
         />
+        {edit.rich && <div ref={richToolbar} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}
+          onBlur={event => {
+            if (event.relatedTarget instanceof Node && (event.relatedTarget === editor.current || event.currentTarget.contains(event.relatedTarget))) return;
+            stopEditing(true);
+          }}
+          onKeyDown={event => {
+            if (event.key !== 'Escape') return;
+            event.preventDefault();
+            stopEditing(false);
+            surface.current?.focus({ preventScroll: true });
+          }}>
+          <BoardRichTextToolbar selection={edit.rich.selection} text={edit.value} format={edit.rich.format}
+            disabled={edit.rich.saving || edit.rich.composing || richEditorBlocked}
+            style={{ left: 0, top: 0, pointerEvents: 'auto' }}
+            baseMarks={{ bold: edit.object.fontWeight === 'bold', italic: edit.object.fontStyle === 'italic' }}
+            onChange={format => updateRichEdit({ format, preview: true, error: undefined })}
+            onFinish={() => stopEditing(true)}/>
+          {edit.rich.error && <span className="sr-only" role="status">{edit.rich.error}</span>}
+        </div>}
       </>}
     </div>
   );

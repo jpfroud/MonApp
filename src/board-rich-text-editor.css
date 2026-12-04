@@ -1,0 +1,50 @@
+.monapp-rich-text-toolbar {
+  position: absolute;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px;
+  max-width: calc(100% - 16px);
+  white-space: nowrap;
+  border: 1px solid var(--border, #d6e0e0);
+  border-radius: 9px;
+  background: #fff;
+  color: #233345;
+  box-shadow: 0 5px 16px #163c401c;
+}
+
+.monapp-rich-text-toolbar__marks { display: flex; align-items: center; gap: 2px; }
+.monapp-rich-text-toolbar button,
+.monapp-rich-text-toolbar select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 29px;
+  min-height: 29px;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: .79rem;
+}
+.monapp-rich-text-toolbar select { max-width: 103px; padding-inline: 5px 3px; }
+.monapp-rich-text-toolbar button:enabled:hover,
+.monapp-rich-text-toolbar select:enabled:hover,
+.monapp-rich-text-toolbar [aria-pressed='true'],
+.monapp-rich-text-toolbar [aria-pressed='mixed'] { background: var(--accent-surface, #dff8f5); color: var(--accent-strong, #006e6c); }
+.monapp-rich-text-toolbar [aria-pressed='mixed'] { border-style: dashed; border-color: currentColor; }
+.monapp-rich-text-toolbar button:disabled,
+.monapp-rich-text-toolbar select:disabled { opacity: .43; }
+.monapp-rich-text-toolbar button:focus-visible,
+.monapp-rich-text-toolbar select:focus-visible { outline: 2px solid var(--accent-strong, #006e6c); outline-offset: -1px; }
+.monapp-rich-text-toolbar svg { width: 15px; height: 15px; flex: none; }
+.monapp-rich-text-toolbar .monapp-rich-text-toolbar__finish { gap: 4px; background: var(--accent-surface, #dff8f5); color: #075957; font-weight: 650; }
+
+@media (max-width: 420px) {
+  .monapp-rich-text-toolbar { gap: 2px; }
+  .monapp-rich-text-toolbar__marks { gap: 1px; }
+  .monapp-rich-text-toolbar button { min-width: 26px; min-height: 32px; }
+}
