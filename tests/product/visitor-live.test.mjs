@@ -420,8 +420,8 @@ async function guestConnectorStyleFixture(t) {
   const guest = await f.issue('contribute');
   const live = await f.connect(guest);
   const send = (body, caps = connectorStylesCapabilities, scope = live.ready.scope) => f.post(guest, scope, body, caps);
-  const get = async (caps = connectorStylesCapabilities) => {
-    const response = await f.get(guest, caps);
+  const get = async (caps = connectorStylesCapabilities, actor = guest) => {
+    const response = await f.get(actor, caps);
     assert.equal(response.status, 200);
     return response.data;
   };
@@ -445,7 +445,7 @@ async function guestConnectorStyleFixture(t) {
     assert.equal(response.status, 200);
     return { revision: response.data.revision, object: response.data.objects.find(object => object.id === connector.id) };
   }
-  return { ...f, connector, generation, member, guest, live, initial, from, to, edit, history, send, get, commit, memberScene };
+  return { ...f, connector, generation, member, guest, live, initial, from, to, targetObject: f.to, edit, history, send, get, commit, memberScene };
 }
 
 test('guest connector styles preserve exact optional fields and scoped v10 receipts through live convergence', { timeout: 20_000 }, async t => {
@@ -576,7 +576,8 @@ test('guest connector styles reject stale fields, anchors and connector identity
   await reject(width, [403, 404, 409]);
   assert.deepEqual(await f.memberScene(), locked);
   await f.member.write({ kind: 'delete', objectId: f.to.objectId });
-  const newAnchor = await f.member.write({ kind: 'create', object: f.to });
+  const newAnchor = await f.member.write({ kind: 'create', object: f.targetObject });
+  assert.notEqual(newAnchor, f.to.createdRevision);
   const afterAnchor = await f.memberScene();
   await reject(width, [403, 404, 409]);
   await reject(f.edit('lineRoute', null, 'elbow'), [403, 404, 409]);
@@ -596,7 +597,7 @@ test('guest connector styles reject stale fields, anchors and connector identity
   assert.equal(revoke.status, 200);
   await reject(fresh, 401);
   const reader = await f.issue('read');
-  const readerScene = await f.get(reader, connectorStylesCapabilities);
+  const readerScene = await f.get(connectorStylesCapabilities, reader);
   assert.equal(readerScene.contribution, undefined);
   assert.equal(readerScene.objects.find(object => object.id === f.connector.id).lineRoute, 'elbow');
   assert.equal((await f.post(reader, f.live.ready.scope, fresh, connectorStylesCapabilities)).status, 403);
