@@ -2042,6 +2042,7 @@ test('a guest changes shape colors independently and restores an absent fill', a
     expect(objectIn(await memberScene(), rectangle)).not.toHaveProperty('fill');
     await historyAction('redo', colored.command.id, 'rect', 'fill');
     expect(objectIn(await memberScene(), rectangle)).toEqual({ ...rectangle, ...movement, fill: '#bde9e1' });
+    await expect(button(actions, 'Contour')).toBeEnabled();
 
     const competingPosition = { x: movement.x + 13, y: movement.y + 7 };
     const move = writeResponse(guest, command => command.kind === 'update' && command.objectId === rectangle.id && !command.shapeColor);
