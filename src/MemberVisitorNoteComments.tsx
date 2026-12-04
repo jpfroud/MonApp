@@ -12,21 +12,21 @@ export default function MemberVisitorNoteComments({ boardId, accountId, objectId
   const [pageByConnection, setPage] = useState<{ connection: WebSocket; page: VisitorNoteCommentPage }>();
   const page = pageByConnection?.connection === connection ? pageByConnection?.page : undefined;
   const [loading, setLoading] = useState(true);
-  const [failure, setFailure] = useState('');
-  const next = useRef<() => void>(() => {});
+  const [failure, setFailure] = useState<{ message: string; retry?: true } | null>(null);
+  const controls = useRef<{ older: () => void; retry: () => void } | null>(null);
   const firstSocket = useRef<WebSocket | null>(null);
   const pinnedGeneration = useRef<number | undefined>(undefined);
   const retryUntil = useRef(0);
 
   useEffect(() => {
     setPage(undefined);
-    setFailure('');
+    setFailure(null);
     setLoading(true);
     if (!connection) return;
     const socket = connection;
     if (firstSocket.current && firstSocket.current !== connection && pinnedGeneration.current === undefined) {
       setLoading(false);
-      setFailure(unavailable);
+      setFailure({ message: unavailable });
       return;
     }
     firstSocket.current = connection;
@@ -50,7 +50,7 @@ export default function MemberVisitorNoteComments({ boardId, accountId, objectId
       window.clearTimeout(retryTimer);
       window.clearTimeout(awaitingWatch);
       setPage(undefined);
-      setFailure(message);
+      setFailure({ message });
       setLoading(false);
     }
 
@@ -78,7 +78,7 @@ export default function MemberVisitorNoteComments({ boardId, accountId, objectId
       if (step?.cursor) query.set('cursor', step.cursor);
       reading = true;
       setLoading(true);
-      setFailure('');
+      setFailure(null);
       let completed = false;
       try {
         const response = await fetch(`/api/boards/${encodeURIComponent(boardId)}/visitor-comments?${query}`, {
@@ -91,7 +91,7 @@ export default function MemberVisitorNoteComments({ boardId, accountId, objectId
           const value = response.headers.get('Retry-After');
           const date = value && /^\d+$/u.test(value) ? Date.now() + Number(value) * 1000 : Date.parse(value ?? '');
           retryUntil.current = Number.isFinite(date) ? date : Date.now() + 60000;
-          setFailure('La lecture du fil reprendra dans un instant.');
+          setFailure({ message: 'La lecture du fil reprendra dans un instant.' });
           scheduleRetry();
           return;
         }
@@ -115,7 +115,7 @@ export default function MemberVisitorNoteComments({ boardId, accountId, objectId
         if (merged) setPage({ connection: socket, page: merged });
         completed = true;
       } catch {
-        if (active) setFailure('Le fil n’a pas pu être chargé.');
+        if (active) setFailure({ message: 'Le fil n’a pas pu être chargé.', retry: true });
       } finally {
         reading = false;
         if (active && (ready || createdRevision === undefined)) setLoading(false);
@@ -140,7 +140,10 @@ export default function MemberVisitorNoteComments({ boardId, accountId, objectId
       }
     }
 
-    next.current = () => { pages.older(); void read(); };
+    controls.current = {
+      older() { pages.older(); void read(); },
+      retry() { void read(); },
+    };
     socket.addEventListener('message', receive);
     if (createdRevision === undefined) void read();
     else subscribe(createdRevision);
@@ -151,13 +154,15 @@ export default function MemberVisitorNoteComments({ boardId, accountId, objectId
       window.clearTimeout(awaitingWatch);
       if (createdRevision !== undefined) send({ type: 'visitor-comments-unwatch', watchId });
       socket.removeEventListener('message', receive);
-      next.current = () => {};
+      controls.current = null;
     };
   }, [accountId, boardId, connection, objectId]);
 
   if (!connection) return <p role="status">Reconnexion au fil…</p>;
   return <section aria-label="Fil des invités" aria-busy={loading}>
-    {failure && <p className="form-error" role="alert">{failure}</p>}
+    {failure && <p className="form-error" role="alert">{failure.message}</p>}
+    {failure?.retry && <button className="button button-secondary" type="button" disabled={loading}
+      onClick={() => controls.current?.retry()}>Réessayer la lecture</button>}
     {!page && loading && <p role="status">Chargement des commentaires…</p>}
     {page?.comments.length === 0 && <p className="dialog-subtitle">Aucun commentaire invité.</p>}
     {Boolean(page?.comments.length) && <ul className="room-chat-messages">
@@ -166,7 +171,8 @@ export default function MemberVisitorNoteComments({ boardId, accountId, objectId
         <p>{comment.text}</p>
       </li>)}
     </ul>}
-    {page?.nextCursor && <button className="button button-secondary" type="button" disabled={loading} onClick={() => next.current()}>
+    {page?.nextCursor && <button className="button button-secondary" type="button" disabled={loading}
+      onClick={() => controls.current?.older()}>
       Afficher les commentaires précédents
     </button>}
   </section>;

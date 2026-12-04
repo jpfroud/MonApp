@@ -41,21 +41,51 @@ test('visitors comment from the canvas and open threads catch up after a lost re
   let commentReads = 0;
   let committedComment;
   let releaseLimitedRead;
+  let readerScope;
+  let memberCommentsPath;
+  let recordBurstPages = false;
+  let failMemberBridge = true;
   let bufferNotices = false;
   const bufferedNotices = new Map();
   const readerPages = [];
+  const memberBridgeCursors = [];
   const tls = createServer({ key, cert }, (request, response) => {
-    const path = new URL(request.url, 'https://localhost').pathname;
+    const { pathname: path, searchParams } = new URL(request.url, 'https://localhost');
     if (path === visitorBoard && request.method === 'GET') boardReads++;
     if (path === commentsPath && request.method === 'GET') {
       commentReads++;
       if (holdNextRead) {
         holdNextRead = false;
+        readerScope = request.headers['x-monapp-visit-scope'];
         const end = response.end;
         response.end = function (...args) {
           releaseRead = () => { if (!response.destroyed) end.apply(response, args); };
           return response;
         };
+      }
+      if (recordBurstPages && request.headers['x-monapp-visit-scope'] === readerScope) {
+        const cursor = searchParams.get('cursor');
+        readerPages.push({ cursor, at: Date.now() });
+        if (cursor && !releaseLimitedRead) {
+          releaseLimitedRead = () => {
+            if (response.destroyed || response.writableEnded) return;
+            response.writeHead(429, { 'Retry-After': '1', 'Content-Type': 'application/json' });
+            response.end('{"code":"rate_limited"}');
+          };
+          return;
+        }
+      }
+    }
+    if (recordBurstPages && path === memberCommentsPath && request.method === 'GET') {
+      const cursor = searchParams.get('cursor');
+      if (cursor) {
+        memberBridgeCursors.push(cursor);
+        if (failMemberBridge) {
+          failMemberBridge = false;
+          response.writeHead(503, { 'Content-Type': 'application/json' });
+          response.end('{"code":"fixture_unavailable"}');
+          return;
+        }
       }
     }
     if (path === commentsPath && request.method === 'POST' && loseNextReceipt) {
@@ -108,6 +138,7 @@ test('visitors comment from the canvas and open threads catch up after a lost re
     expect(imported.status()).toBe(201);
     const { board } = await imported.json();
     const path = `/api/boards/${board.id}`;
+    memberCommentsPath = `${path}/visitor-comments`;
     expect((await owner.request.put(`${path}/start-view`, { headers: account, data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
     expect((await owner.request.get(`${path}/visitor-link`, { headers: { 'X-MonApp-Visitor-Note-Comments': '1' } })).status()).toBe(403);
     expect((await owner.request.post(`${path}/visitor-link`, {
@@ -167,6 +198,7 @@ test('visitors comment from the canvas and open threads catch up after a lost re
     holdNextRead = true;
     const readerThread = await openThread(reader);
     await expect.poll(() => typeof releaseRead).toBe('function');
+    expect(typeof readerScope).toBe('string');
     const sceneReads = boardReads;
     const before = commentReads;
     const attempts = [];
@@ -207,14 +239,7 @@ test('visitors comment from the canvas and open threads catch up after a lost re
     await writer.getByRole('menu').getByRole('menuitem', { name: 'Commenter la note', exact: true }).click();
     await expect(writerThread.getByText(text, { exact: true })).toBeVisible();
 
-    await reader.route(url => url.pathname === commentsPath, async route => {
-      const cursor = new URL(route.request().url()).searchParams.get('cursor');
-      readerPages.push({ cursor, at: Date.now() });
-      if (cursor && !releaseLimitedRead) {
-        await new Promise(resolve => { releaseLimitedRead = resolve; });
-        await route.fulfill({ status: 429, headers: { 'Retry-After': '1' }, json: { code: 'rate_limited' } });
-      } else await route.continue();
-    });
+    recordBurstPages = true;
     const beforeBurstSceneReads = boardReads;
     const batch = Array.from({ length: 41 }, (_, index) => `Commentaire de la rafale ${index + 1}`);
     async function addComment(message) {
@@ -228,16 +253,28 @@ test('visitors comment from the canvas and open threads catch up after a lost re
     bufferNotices = true;
     for (const message of batch) await addComment(message);
     await expect.poll(() => bufferedNotices.size).toBe(2);
+    await reader.bringToFront();
     deliverBufferedNotices();
     await expect.poll(() => typeof releaseLimitedRead).toBe('function');
     const firstBridgeCursor = readerPages.find(({ cursor }) => cursor).cursor;
     const late = 'Commentaire pendant le rattrapage';
     await addComment(late);
     await expect.poll(() => bufferedNotices.size).toBe(2);
-    deliverBufferedNotices();
+    const notifyMember = bufferedNotices.get(owner);
+    bufferedNotices.get(reader)();
+    bufferedNotices.clear();
     bufferNotices = false;
     const releasedAt = Date.now();
     releaseLimitedRead();
+
+    const memberRetry = button(ownerThread, 'Réessayer la lecture');
+    await owner.bringToFront();
+    await expect(memberRetry).toBeEnabled();
+    await memberRetry.click();
+    await expect.poll(() => memberBridgeCursors.length).toBeGreaterThanOrEqual(2);
+    expect(memberBridgeCursors[1]).toBe(memberBridgeCursors[0]);
+    notifyMember();
+    await reader.bringToFront();
     const chronological = [text, ...batch, late];
     await expect(readerThread.getByRole('listitem').locator('p')).toHaveText(chronological);
     await expect(ownerThread.getByRole('listitem').locator('p')).toHaveText(chronological.slice().reverse());
