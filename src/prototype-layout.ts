@@ -3,7 +3,7 @@ import { isPrototypeBranch, normalizePrototypeLabel, prototypeCheckboxLabel } fr
 import type { BoardObject } from './model';
 
 type PrototypeReference = { id: string; incarnation: number };
-type BranchAction = { kind: 'branch'; checkbox: PrototypeReference;
+type BranchAction = { kind: 'branch'; checkbox: PrototypeReference; andCheckbox?: PrototypeReference;
   checkedTarget: PrototypeReference | null; uncheckedTarget: PrototypeReference | null };
 type PrototypeAction = { kind: 'link'; targetId: string; targetIncarnation?: number } | BranchAction | { kind: 'checkbox' };
 
@@ -100,6 +100,14 @@ export function prototypeInteractions(objects: readonly BoardObject[], frameId: 
   const layers = new Map<string, number>();
   const reference = (id: string): PrototypeReference => ({ id, incarnation: incarnations?.get(id) ?? 0 });
   const checkboxVisibility = new Map<string, boolean>();
+  function checkboxVisible(id: string) {
+    let visible = checkboxVisibility.get(id);
+    if (visible === undefined) {
+      visible = visibleCheckbox(checkboxes.get(id), screens);
+      checkboxVisibility.set(id, visible);
+    }
+    return visible;
+  }
   for (const object of objects) {
     const hasCheckbox = Object.hasOwn(object, 'prototypeControl');
     const branch = object.prototypeBranch;
@@ -121,13 +129,13 @@ export function prototypeInteractions(objects: readonly BoardObject[], frameId: 
       if (!canBePrototypeHotspot(object) || (object.type === 'text' && !object.text?.trim())) continue;
       if (branch != null) {
         if (object.prototypeTargetId != null || !isPrototypeBranch(branch)) continue;
-        const { checkboxId, checkedTargetId, uncheckedTargetId } = branch;
-        if (!checkboxVisibility.has(checkboxId)) checkboxVisibility.set(checkboxId, visibleCheckbox(checkboxes.get(checkboxId), screens));
-        if (!checkboxVisibility.get(checkboxId)) continue;
+        const { checkboxId, checkedTargetId, uncheckedTargetId, andCheckboxId } = branch;
+        if (!checkboxVisible(checkboxId) || (andCheckboxId !== undefined && !checkboxVisible(andCheckboxId))) continue;
         const checkedTarget = screens.has(checkedTargetId) ? reference(checkedTargetId) : null;
         const uncheckedTarget = screens.has(uncheckedTargetId) ? reference(uncheckedTargetId) : null;
         if (!checkedTarget && !uncheckedTarget) continue;
-        action = { kind: 'branch', checkbox: reference(checkboxId), checkedTarget, uncheckedTarget };
+        action = { kind: 'branch', checkbox: reference(checkboxId), checkedTarget, uncheckedTarget,
+          ...(andCheckboxId !== undefined && { andCheckbox: reference(andCheckboxId) }) };
         label = hotspotLabel(object);
       } else {
         const target = object.prototypeTargetId == null ? undefined : screens.get(object.prototypeTargetId)?.frame;
@@ -154,14 +162,18 @@ function samePlacement(first: PrototypeSceneInteraction, second: PrototypeSceneI
     && first.left === second.left && first.top === second.top && first.width === second.width && first.height === second.height;
 }
 
-function sameReference(first: PrototypeReference | null, second: PrototypeReference | null) {
+function sameReference(first: PrototypeReference | null | undefined, second: PrototypeReference | null | undefined) {
   return first?.id === second?.id && first?.incarnation === second?.incarnation;
+}
+
+function sameBranchCheckboxes(first: BranchAction, second: BranchAction) {
+  return sameReference(first.checkbox, second.checkbox) && sameReference(first.andCheckbox, second.andCheckbox);
 }
 
 function sameInteraction(first: PrototypeSceneInteraction, second: PrototypeSceneInteraction) {
   if (!samePlacement(first, second)) return false;
   if (first.kind === 'link') return second.kind === 'link' && first.targetId === second.targetId && first.targetIncarnation === second.targetIncarnation;
-  if (first.kind === 'branch') return second.kind === 'branch' && sameReference(first.checkbox, second.checkbox)
+  if (first.kind === 'branch') return second.kind === 'branch' && sameBranchCheckboxes(first, second)
     && sameReference(first.checkedTarget, second.checkedTarget) && sameReference(first.uncheckedTarget, second.uncheckedTarget);
   return true;
 }
@@ -193,7 +205,7 @@ export function currentPrototypeInteractions(rendered: readonly PrototypeSceneIn
 function currentInteraction(rendered: PrototypeSceneInteraction, current: PrototypeSceneInteraction): PrototypeSceneInteraction | null {
   if (sameInteraction(rendered, current)) return current;
   if (rendered.kind !== 'branch' || current.kind !== 'branch' || !samePlacement(rendered, current)
-    || !sameReference(rendered.checkbox, current.checkbox)) return null;
+    || !sameBranchCheckboxes(rendered, current)) return null;
   const checkedTarget = sameReference(rendered.checkedTarget, current.checkedTarget) ? current.checkedTarget : null;
   const uncheckedTarget = sameReference(rendered.uncheckedTarget, current.uncheckedTarget) ? current.uncheckedTarget : null;
   return checkedTarget || uncheckedTarget ? { ...current, checkedTarget, uncheckedTarget } : null;
@@ -204,8 +216,10 @@ export function prototypeNavigationTarget(action: PrototypeNavigation, checked: 
   const current = (id: string, incarnation: number) => (incarnations.get(id) ?? 0) === incarnation;
   if (action.kind === 'link') return action.targetIncarnation === undefined || current(action.targetId, action.targetIncarnation)
     ? action.targetId : null;
-  const { checkbox, checkedTarget, uncheckedTarget } = action;
-  if (!current(checkbox.id, checkbox.incarnation)) return null;
-  const target = checked.get(checkbox.id) === checkbox.incarnation ? checkedTarget : uncheckedTarget;
+  const { checkbox, andCheckbox, checkedTarget, uncheckedTarget } = action;
+  if (!current(checkbox.id, checkbox.incarnation) || (andCheckbox && !current(andCheckbox.id, andCheckbox.incarnation))) return null;
+  const allChecked = checked.get(checkbox.id) === checkbox.incarnation
+    && (!andCheckbox || checked.get(andCheckbox.id) === andCheckbox.incarnation);
+  const target = allChecked ? checkedTarget : uncheckedTarget;
   return target && current(target.id, target.incarnation) ? target.id : null;
 }

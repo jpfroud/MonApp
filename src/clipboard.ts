@@ -92,7 +92,7 @@ function orderClipboardParents(objects: BoardObject[]): BoardObject[] {
     // Prototype targets and frame parents may be different screens; both must already exist.
     const condition = object.prototypeBranch;
     for (const id of [object.frameParentId, object.mindMapParentId, object.prototypeTargetId, object.cardMirrorOf,
-      condition?.checkboxId, condition?.checkedTargetId, condition?.uncheckedTargetId]) {
+      condition?.checkboxId, condition?.andCheckboxId, condition?.checkedTargetId, condition?.uncheckedTargetId]) {
       const parent = id != null ? byId.get(id) : undefined;
       if (parent) place(parent);
     }
@@ -162,7 +162,8 @@ export function copyObjects(selection: BoardObject[], point?: Point, { restoreEx
       ...(parent !== undefined ? { frameParentId: parent } : {}),
       ...(prototypeTargetId !== undefined ? { prototypeTargetId: prototypeTargetId ? ids.get(prototypeTargetId) ?? null : null } : {}),
       ...(prototypeBranch != null && { prototypeBranch: { checkboxId: ids.get(prototypeBranch.checkboxId),
-        checkedTargetId: ids.get(prototypeBranch.checkedTargetId), uncheckedTargetId: ids.get(prototypeBranch.uncheckedTargetId) } }),
+        checkedTargetId: ids.get(prototypeBranch.checkedTargetId), uncheckedTargetId: ids.get(prototypeBranch.uncheckedTargetId),
+        ...(prototypeBranch.andCheckboxId !== undefined && { andCheckboxId: ids.get(prototypeBranch.andCheckboxId) }) } }),
     });
   });
   validateCardDependencyArchive(copies);

@@ -118,7 +118,7 @@ test('pasting a prototype checkbox keeps its definition and native exports omit 
   } finally { await readerContext.close(); }
 });
 
-test('an offline native export removes dangling prototype rules and reimports complete rules', async ({ page, baseURL }) => {
+async function assertPortableRules(page, baseURL, compound) {
   await registerByApi(page, 'Propriétaire hors connexion');
   const first = { id: randomUUID(), type: 'frame', text: 'Départ', x: 0, y: 0, w: 400, h: 270 };
   const unchecked = { ...first, id: randomUUID(), text: 'Sans notification', x: 500 };
@@ -126,12 +126,14 @@ test('an offline native export removes dangling prototype rules and reimports co
   const shape = (text, x, y) => ({ id: randomUUID(), type: 'rect', text, x, y, w: 120, h: 40, frameParentId: first.id });
   const kept = { ...shape('Case conservée', 40, 50), prototypeControl: 'checkbox' };
   const removed = { ...shape('Case à retirer', 200, 50), prototypeControl: 'checkbox' };
-  const rule = checkboxId => ({ checkboxId, checkedTargetId: checked.id, uncheckedTargetId: unchecked.id });
-  const complete = { ...shape('Règle complète', 40, 150), prototypeBranch: rule(kept.id) };
-  const dangling = { ...shape('Règle retirée', 200, 150), prototypeBranch: rule(removed.id) };
-  const imported = await page.request.post('/api/boards/import', {
-    data: { name: 'Règles portables', objects: [first, unchecked, checked, kept, removed, complete, dangling] },
-  });
+  const second = { ...shape('Deuxième case conservée', 40, 100), prototypeControl: 'checkbox' };
+  const rule = (checkboxId, andCheckboxId) => ({ checkboxId, checkedTargetId: checked.id, uncheckedTargetId: unchecked.id,
+    ...(andCheckboxId && { andCheckboxId }) });
+  const complete = { ...shape('Règle complète', 40, 150), prototypeBranch: rule(kept.id, compound ? second.id : undefined) };
+  const danglingRule = compound ? rule(kept.id, removed.id) : rule(removed.id);
+  const dangling = { ...shape('Règle retirée', 200, 150), prototypeBranch: danglingRule };
+  const objects = [first, unchecked, checked, kept, removed, ...(compound ? [second] : []), complete, dangling];
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Règles portables', objects } });
   expect(imported.status()).toBe(201);
   const { board } = await imported.json();
   let connection;
@@ -146,7 +148,8 @@ test('an offline native export removes dangling prototype rules and reimports co
   await page.goto(`${boardUrl(board.id)}#object=${dangling.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   const inspector = page.getByRole('group', { name: 'Interaction du prototype', exact: true });
-  await expect(inspector.getByText('Case · Départ · Case à retirer', { exact: true })).toBeVisible();
+  const shown = compound ? 'Cases · Départ · Case conservée et Départ · Case à retirer' : 'Case · Départ · Case à retirer';
+  await expect(inspector.getByText(shown, { exact: true })).toBeVisible();
 
   const cookies = (await page.context().cookies(baseURL)).map(({ name, value }) => `${name}=${value}`).join('; ');
   const peer = connectBoard(baseURL, board.id, cookies);
@@ -155,7 +158,8 @@ test('an offline native export removes dangling prototype rules and reimports co
     const op = { id: randomUUID(), kind: 'delete', objectId: removed.id };
     peer.send({ type: 'op', draftScope, op });
     expect(await peer.next(event => event.op?.id === op.id)).toMatchObject({ type: 'op', revision: revision + 1 });
-    await expect(inspector.getByText('Case · Case indisponible', { exact: true })).toBeVisible();
+    const unavailable = compound ? 'Cases · Départ · Case conservée et Case indisponible' : 'Case · Case indisponible';
+    await expect(inspector.getByText(unavailable, { exact: true })).toBeVisible();
   } finally { await peer.close(); }
 
   const onlineArchive = JSON.parse(await downloadNativeBoard(page));
@@ -172,4 +176,12 @@ test('an offline native export removes dangling prototype rules and reimports co
   expect(reimported.status()).toBe(201);
   const { board: copy } = await reimported.json();
   expect((await boardState(page, copy.id)).objects).toEqual(offlineArchive.objects);
+}
+
+test('an offline native export removes dangling prototype rules and reimports complete rules', async ({ page, baseURL }) => {
+  await assertPortableRules(page, baseURL, false);
+});
+
+test('native exports preserve both cases and detach a rule when only its second case is missing', async ({ page, baseURL }) => {
+  await assertPortableRules(page, baseURL, true);
 });

@@ -102,7 +102,7 @@ const classificationIdentity = level => level && { id: level.id, name: level.nam
 const forbidden = () => new RequestError(403, 'forbidden', 'Cette action requiert une autorisation supplémentaire.');
 const missingBoard = () => new RequestError(404, 'board_not_found', 'Tableau introuvable.');
 const missingObject = () => new RequestError(409, 'object_not_found', 'Cet objet a été supprimé ou n’existe plus.');
-const terminalOperationErrors = new Set(['object_not_found', 'object_exists', 'object_locked', 'object_replaced', 'operation_id_conflict', 'invalid_request', 'card_assignee_unavailable', 'text_changed', 'table_fields_changed', 'image_alt_changed', 'tags_changed', 'card_dates_changed', 'card_details_changed', 'frame_stage_protected', 'frame_layout_changed', 'prototype_target_changed', 'prototype_target_unavailable', 'prototype_branch_changed', 'prototype_branch_unavailable', 'prototype_branch_private_workshop', 'video_attachment_unavailable', 'synced_copy_read_only', 'board_replication_restricted', 'connected_shape_private_workshop', 'diagram_move_private_workshop']);
+const terminalOperationErrors = new Set(['object_not_found', 'object_exists', 'object_locked', 'object_replaced', 'operation_id_conflict', 'invalid_request', 'card_assignee_unavailable', 'text_changed', 'table_fields_changed', 'image_alt_changed', 'tags_changed', 'card_dates_changed', 'card_details_changed', 'frame_stage_protected', 'frame_layout_changed', 'prototype_target_changed', 'prototype_target_unavailable', 'prototype_branch_changed', 'prototype_branch_unavailable', 'prototype_branch_private_workshop', 'prototype_branch_version_required', 'video_attachment_unavailable', 'synced_copy_read_only', 'board_replication_restricted', 'connected_shape_private_workshop', 'diagram_move_private_workshop']);
 
 const textChanged = () => new RequestError(409, 'text_changed', 'Le texte d’un objet a changé. Actualisez la recherche avant de réessayer.');
 const tableFieldsChanged = () => new RequestError(409, 'table_fields_changed', 'Les champs de la grille ont changé. Actualisez la grille avant de réessayer.');
@@ -118,6 +118,7 @@ const frameLayoutChanged = () => new RequestError(409, 'frame_layout_changed', '
 const prototypeTargetChanged = () => new RequestError(409, 'prototype_target_changed', 'L’écran de cette interaction a changé. Relisez le lien avant de réessayer.');
 const prototypeBranchChanged = () => new RequestError(409, 'prototype_branch_changed', 'La condition de cette interaction a changé. Relisez sa navigation avant de réessayer.');
 const prototypeBranchPrivateWorkshop = () => new RequestError(409, 'prototype_branch_private_workshop', 'Terminez l’atelier privé avant de modifier cette navigation conditionnelle.');
+const prototypeBranchVersionRequired = () => new RequestError(409, 'prototype_branch_version_required', 'Rouvrez le tableau dans une version qui prend en charge les conditions composées.');
 const videoAttachmentUnavailable = () => new RequestError(409, 'video_attachment_unavailable', 'Cette pièce jointe vidéo est indisponible sur ce tableau.');
 const frameGeometryFields = ['x', 'y', 'w', 'h', 'rotation', 'groupId', 'frameParentId'];
 const syncedCopyLayoutFields = new Set([...frameGeometryFields, 'layer', 'locked']);
@@ -127,14 +128,22 @@ const syncedCopyReadOnly = () => new RequestError(409, 'synced_copy_read_only', 
 const formattingRestricted = () => new RequestError(403, 'board_replication_restricted', 'La classification réserve l’application groupée du style au propriétaire du tableau.');
 const unavailableSyncSource = (status = 409) => new RequestError(status, 'synced_copy_source_unavailable', 'L’objet d’origine est indisponible pour cette copie.');
 
+function requirePrototypeBranchVersion(operation, ...branches) {
+  if (operation.prototypeBranchVersion !== 2 && branches.some(branch => branch?.andCheckboxId !== undefined)) {
+    throw prototypeBranchVersionRequired();
+  }
+}
+
 function operationSignature(operation) {
   if (operation.expectedText === undefined && operation.expectedImageAlt === undefined && operation.expectedTags === undefined
     && operation.expectedCardDates === undefined && operation.expectedCardDetails === undefined
     && operation.expectedFrameLayout === undefined && operation.expectedPrototypeTargetId === undefined
     && operation.expectedPrototypeBranch === undefined && operation.expectedPrototypeRevision === undefined && operation.expectedTableFields === undefined
-    && operation.expectedDiagramMove === undefined && operation.expectedDocumentRevision === undefined) return signature(operation);
+    && operation.expectedDiagramMove === undefined && operation.expectedDocumentRevision === undefined
+    && operation.prototypeBranchVersion === undefined) return signature(operation);
   const { expectedText, expectedImageAlt, expectedTags, expectedCardDates, expectedCardDetails, expectedFrameLayout, expectedPrototypeTargetId,
-    expectedPrototypeBranch, expectedPrototypeRevision, expectedTableFields, expectedDiagramMove, expectedDocumentRevision, ...applied } = operation;
+    expectedPrototypeBranch, expectedPrototypeRevision, expectedTableFields, expectedDiagramMove, expectedDocumentRevision,
+    prototypeBranchVersion, ...applied } = operation;
   const guardHash = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
   return signature({ ...applied,
     ...(expectedText !== undefined ? { expectedTextHash: guardHash(expectedText) } : {}),
@@ -146,6 +155,7 @@ function operationSignature(operation) {
     ...(expectedPrototypeTargetId !== undefined ? { expectedPrototypeTargetIdHash: guardHash(expectedPrototypeTargetId) } : {}),
     ...(expectedPrototypeBranch !== undefined ? { expectedPrototypeBranchHash: guardHash(expectedPrototypeBranch) } : {}),
     ...(expectedPrototypeRevision !== undefined ? { expectedPrototypeRevisionHash: guardHash(expectedPrototypeRevision) } : {}),
+    ...(prototypeBranchVersion !== undefined ? { prototypeBranchVersionHash: guardHash(prototypeBranchVersion) } : {}),
     ...(expectedTableFields !== undefined ? { expectedTableFieldsHash: guardHash(expectedTableFields) } : {}),
     ...(expectedDiagramMove !== undefined ? { expectedDiagramMoveHash: guardHash(expectedDiagramMove) } : {}),
     ...(expectedDocumentRevision !== undefined ? { expectedDocumentRevisionHash: guardHash(expectedDocumentRevision) } : {}),
@@ -716,6 +726,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (code === 'prototype_branch_changed') return prototypeBranchChanged();
     if (code === 'prototype_branch_unavailable') return prototypeBranchUnavailable();
     if (code === 'prototype_branch_private_workshop') return prototypeBranchPrivateWorkshop();
+    if (code === 'prototype_branch_version_required') return prototypeBranchVersionRequired();
     if (code === 'video_attachment_unavailable') return videoAttachmentUnavailable();
     if (code === 'synced_copy_read_only') return syncedCopyReadOnly();
     if (code === 'board_replication_restricted') return formattingRestricted();
@@ -805,6 +816,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (previous && !previous.deleted) {
         throw new RequestError(409, 'object_exists', 'Cet identifiant d’objet est déjà utilisé.');
       }
+      if (!verifiedRecovery && object.prototypeBranch) requirePrototypeBranchVersion(operation, object.prototypeBranch);
       if (object.type === 'video' && object.attachmentId && !boardAttachments.isActiveVideo(boardId, object.attachmentId)) {
         const deletionRevision = previous?.deleted ? deletedObjects.latestRevision(boardId, object.id) : undefined;
         const saved = deletionRevision === undefined ? undefined : deletedObjects.find(boardId, deletionRevision);
@@ -927,6 +939,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (!canBePrototypeHotspot(object)) throw invalid('Cet objet ne peut pas servir d’interaction de prototype.');
           if (operation.expectedPrototypeTargetId === undefined) throw invalid('Indiquez l’écran courant avant de modifier cette interaction.');
           if ((object.prototypeTargetId ?? null) !== operation.expectedPrototypeTargetId) throw prototypeTargetChanged();
+          requirePrototypeBranchVersion(operation, object.prototypeBranch, operation.patch.prototypeBranch);
           if (changesPrototypeBranch) {
             if (signature(object.prototypeBranch ?? null) !== signature(operation.expectedPrototypeBranch)) throw prototypeBranchChanged();
             validatePrototypeBranchMode({ ...object, ...operation.patch });
@@ -1520,6 +1533,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       json_extract(payload, '$.toId') IN (SELECT value FROM targets) OR
       json_extract(payload, '$.prototypeTargetId') IN (SELECT value FROM targets) OR
       json_extract(payload, '$.prototypeBranch.checkboxId') IN (SELECT value FROM targets) OR
+      json_extract(payload, '$.prototypeBranch.andCheckboxId') IN (SELECT value FROM targets) OR
       json_extract(payload, '$.prototypeBranch.checkedTargetId') IN (SELECT value FROM targets) OR
       json_extract(payload, '$.prototypeBranch.uncheckedTargetId') IN (SELECT value FROM targets)
     ) LIMIT 1`);
@@ -1544,6 +1558,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       json_extract(payload, '$.mindMapParentId') IN (SELECT value FROM targets) OR
       json_extract(payload, '$.prototypeTargetId') IN (SELECT value FROM targets) OR
       json_extract(payload, '$.prototypeBranch.checkboxId') IN (SELECT value FROM targets) OR
+      json_extract(payload, '$.prototypeBranch.andCheckboxId') IN (SELECT value FROM targets) OR
       json_extract(payload, '$.prototypeBranch.checkedTargetId') IN (SELECT value FROM targets) OR
       json_extract(payload, '$.prototypeBranch.uncheckedTargetId') IN (SELECT value FROM targets)
     ) LIMIT 1`);

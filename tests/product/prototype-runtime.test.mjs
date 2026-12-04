@@ -42,7 +42,7 @@ async function fixture(t, memberNames = []) {
     const live = connectBoard(app.url, board.id, user.cookie);
     await live.open;
     const state = await live.next(event => event.type === 'snapshot');
-    return { live, draftScope: state.draftScope };
+    return { live, draftScope: state.draftScope, prototypeBranchAnd: state.prototypeBranchAnd };
   }
   const share = (board, user, role) => call(owner, `${boardPath(board.id)}/share`, 'POST', { email: user.email, role });
   const restore = (board, revision, draftScope) => call(owner, `${boardPath(board.id)}/history/${revision}`, 'POST', {
@@ -211,6 +211,84 @@ test('conditional routing compares both modes, rejects stale writes and scopes a
   } finally { db.close(); }
 });
 
+test('compound routing requires explicit versioned intent even with an exact historical comparison', { timeout: 15_000 }, async t => {
+  const f = await fixture(t, ['Éditeur', 'Lectrice']);
+  const [editor, reader] = f.members;
+  const first = frame('Entrée');
+  const last = frame('Sortie');
+  const control = checkbox('Premier choix', first);
+  const second = checkbox('Second choix', last);
+  const alternate = checkbox('Autre choix', last);
+  const foreign = checkbox('Case étrangère', last);
+  const source = box('Continuer');
+  const legacy = { checkboxId: control.id, checkedTargetId: last.id, uncheckedTargetId: first.id };
+  const compound = { ...legacy, andCheckboxId: second.id };
+  const board = await f.importObjects([first, last, control, second, alternate, { ...source, prototypeBranch: legacy }]);
+  await f.importObjects([last, foreign]);
+  assert.equal((await f.share(board, editor, 'editor')).status, 200);
+  assert.equal((await f.share(board, reader, 'viewer')).status, 200);
+  const [host, contributor, observer] = await Promise.all([f.open(board), f.open(board, editor), f.open(board, reader)]);
+  const add = routing(source, null, legacy, null, compound);
+  assert.equal((await submit(host, add)).code, 'prototype_branch_version_required');
+  assert.equal(contributor.prototypeBranchAnd, true);
+  const versioned = (op, version = 2) => ({ ...op, prototypeBranchVersion: version });
+  assert.equal((await submit(observer, versioned({ ...add, id: randomUUID() }))).code, 'forbidden');
+  assert.equal((await submit(host, versioned({ ...add, id: randomUUID() }, '2'))).code, 'invalid_request');
+  for (const andCheckboxId of [control.id, null]) {
+    assert.equal((await submit(host, versioned(routing(source, null, legacy, null, { ...compound, andCheckboxId })))).code, 'invalid_request');
+  }
+  for (const andCheckboxId of [foreign.id, first.id]) {
+    assert.equal((await submit(host, versioned(routing(source, null, legacy, null, { ...compound, andCheckboxId })))).code, 'prototype_branch_unavailable');
+  }
+  assert.equal((await f.snapshot(board)).revision, 0);
+
+  const command = versioned({ ...add, id: randomUUID() });
+  const committed = await commit(contributor, command);
+  const publicOp = { id: command.id, kind: 'update', objectId: source.id, patch: command.patch };
+  assert.deepEqual(committed.op, publicOp);
+  assert.deepEqual((await observer.live.next(event => event.type === 'op' && event.op.id === command.id)).op, publicOp);
+  assert.deepEqual((await f.snapshot(board)).objects.find(object => object.id === source.id).prototypeBranch, compound);
+
+  const old = routing(source, null, compound, null, legacy, committed.revision);
+  assert.equal((await submit(host, old)).code, 'prototype_branch_version_required');
+  assert.equal((await submit(host, routing(source, null, compound, first.id, null, committed.revision))).code, 'prototype_branch_version_required');
+  assert.equal((await submit(host, link(source, null, first.id))).code, 'prototype_branch_version_required');
+  assert.equal((await submit(host, versioned(link(source, null, first.id)))).code, 'invalid_request');
+  assert.equal((await f.snapshot(board)).revision, committed.revision);
+  await commit(host, operation({ kind: 'update', objectId: source.id, patch: { text: 'Continuer ici', locked: true } }));
+  assert.equal((await submit(host, versioned({ ...old, id: randomUUID() }))).code, 'object_locked');
+  await commit(host, operation({ kind: 'update', objectId: source.id, patch: { locked: false } }));
+  const updatedBranch = { ...compound, andCheckboxId: alternate.id };
+  const updated = await commit(host, versioned(routing(source, null, compound, null, updatedBranch, committed.revision)));
+  assert.equal((await submit(host, versioned({ ...old, id: randomUUID() }))).code, 'prototype_branch_changed');
+
+  contributor.live.socket.close();
+  const reconnected = await f.open(board, editor);
+  const replay = await submit(reconnected, { ...command, expectedPrototypeBranch: {
+    uncheckedTargetId: first.id, checkboxId: control.id, checkedTargetId: last.id,
+  } });
+  assert.equal(replay.type, 'ack');
+  assert.equal(replay.revision, committed.revision);
+  const { prototypeBranchVersion, ...unmarkedReplay } = command;
+  const conflict = nextLivePacket(reconnected, event => event.type === 'error' && event.opId === command.id);
+  reconnected.live.send({ type: 'op', op: unmarkedReplay, draftScope: reconnected.draftScope });
+  assert.equal((await conflict).code, 'operation_id_conflict');
+  const refusedReplay = nextLivePacket(host, event => event.type === 'error' && event.opId === old.id);
+  host.live.send({ type: 'op', op: versioned(old), draftScope: host.draftScope });
+  assert.equal((await refusedReplay).code, 'prototype_branch_version_required');
+  const removed = await commit(host, versioned(routing(source, null, updatedBranch, first.id, null, updated.revision)));
+  const final = await f.snapshot(board);
+  assert.equal(final.revision, removed.revision);
+  assert.deepEqual(final.objects.find(object => object.id === source.id), { ...source, text: 'Continuer ici', locked: false, prototypeTargetId: first.id });
+  const db = new DatabaseSync(f.database.path, { readOnly: true });
+  try {
+    const row = db.prepare('SELECT payload FROM board_operations WHERE board_id = ? AND operation_id = ?').get(board.id, command.id);
+    const stored = JSON.parse(row.payload);
+    assert.equal(stored.prototypeBranchVersionHash, createHash('sha256').update('2').digest('hex'));
+    assert.equal(Object.hasOwn(stored, 'prototypeBranchVersion'), false);
+  } finally { db.close(); }
+});
+
 test('a replaced hotspot refuses a previously observed route even when both modes are identical', { timeout: 15_000 }, async t => {
   const f = await fixture(t, ['Éditeur détaché']);
   const [editor] = f.members;
@@ -373,6 +451,90 @@ test('conditional batch creation is atomic and keeps archive and history scopes 
 
   const removed = await commit(host, operation({ kind: 'delete', objectId: hotspot.id }));
   assert.equal((await f.restore(board, removed.revision, host.draftScope)).status, 200);
+  assert.deepEqual((await f.snapshot(board)).objects.find(object => object.id === hotspot.id), detached);
+});
+
+test('compound creation is atomic and private, and archives and recovery validate the second reference', { timeout: 15_000 }, async t => {
+  const f = await fixture(t, ['Lectrice']);
+  const [reader] = f.members;
+  const first = frame('Entrée');
+  const last = frame('Sortie');
+  const control = checkbox('Premier choix', first);
+  const second = checkbox('Deuxième choix', last);
+  const branch = { checkboxId: control.id, checkedTargetId: last.id, uncheckedTargetId: first.id, andCheckboxId: second.id };
+  const hotspot = { ...box('Bouton natif'), prototypeBranch: branch };
+  const board = await f.importObjects([box('Fond')]);
+  assert.equal((await f.share(board, reader, 'viewer')).status, 200);
+  const [host, observer] = await Promise.all([f.open(board), f.open(board, reader)]);
+  const create = (object, version) => operation({ kind: 'create', object, ...(version ? { prototypeBranchVersion: version } : {}) });
+  const batch = (...operations) => ({ type: 'op-batch-create', id: randomUUID(), draftScope: host.draftScope, operations });
+  const dependencies = () => [first, last, control, second].map(object => create(object));
+  const initial = await f.snapshot(board);
+  for (const [invalid, code] of [
+    [batch(...dependencies(), create(hotspot)), 'prototype_branch_version_required'],
+    [batch(...dependencies().slice(0, -1), create(hotspot, 2)), 'prototype_branch_unavailable'],
+    [batch(...dependencies().slice(0, -1), create(hotspot, 2), create(second)), 'prototype_branch_unavailable'],
+  ]) {
+    host.live.send(invalid);
+    assert.equal((await host.live.next(event => event.type === 'batch-error' && event.id === invalid.id)).code, code);
+    const snapshot = await f.snapshot(board);
+    assert.equal(snapshot.revision, initial.revision);
+    assert.deepEqual(snapshot.objects, initial.objects);
+  }
+  assert.equal((await submit(host, create(hotspot, 2))).code, 'prototype_branch_unavailable');
+  const workshopPath = `${boardPath(board.id)}/private-workshop`;
+  const headers = { 'X-MonApp-Account': f.owner.id };
+  const workshop = await f.call(f.owner, workshopPath, 'POST', { action: 'start', anonymous: true, allowOthersToClose: false }, headers);
+  assert.equal(workshop.status, 200);
+  const refusedBatch = batch(...dependencies(), create(hotspot, 2));
+  host.live.send(refusedBatch);
+  assert.equal((await host.live.next(event => event.type === 'batch-error' && event.id === refusedBatch.id)).code, 'prototype_branch_private_workshop');
+  assert.equal((await f.snapshot(board)).revision, initial.revision);
+  assert.equal((await f.call(f.owner, workshopPath, 'POST', { action: 'close', roundId: workshop.data.round.id }, headers)).status, 200);
+  const replayRefusal = nextLivePacket(host, event => event.type === 'batch-error' && event.id === refusedBatch.id);
+  host.live.send(refusedBatch);
+  assert.equal((await replayRefusal).code, 'prototype_branch_private_workshop');
+
+  const valid = batch(...dependencies(), create(hotspot, 2));
+  const packet = nextLivePacket(observer, event => event.type === 'ops' && event.operations[0]?.op.id === valid.operations[0].id);
+  host.live.send(valid);
+  const received = await packet;
+  assert.deepEqual(received.operations.map(({ op }) => op), valid.operations.map(({ prototypeBranchVersion, ...op }) => op));
+  const revisions = received.operations.map(({ revision }) => revision);
+  assert.deepEqual(revisions, valid.operations.map((_, index) => initial.revision + index + 1));
+  const receipts = Promise.all(valid.operations.map(op => nextLivePacket(host, event => event.type === 'ack' && event.opId === op.id)));
+  host.live.send(valid);
+  assert.deepEqual((await receipts).map(({ revision }) => revision), revisions);
+  const accepted = await f.snapshot(board);
+  assert.equal(accepted.revision, revisions.at(-1));
+  assert.deepEqual(accepted.objects.find(object => object.id === hotspot.id), hotspot);
+
+  const exportPath = `${boardPath(board.id)}/native-archive`;
+  const archive = await f.call(f.owner, exportPath);
+  assert.equal(archive.status, 200);
+  const roundTrip = await f.importObjects(archive.data.objects);
+  assert.deepEqual((await f.snapshot(roundTrip)).objects.find(object => object.id === hotspot.id), hotspot);
+  const duplicate = await f.call(f.owner, `${boardPath(board.id)}/duplicate`, 'POST');
+  assert.equal(duplicate.status, 201);
+  assert.deepEqual((await f.snapshot(duplicate.data.board)).objects.find(object => object.id === hotspot.id), hotspot);
+  assert.equal((await f.importBoard([first, last, control, hotspot])).status, 400);
+  assert.equal((await f.importBoard([first, last, control, { ...box('Pas une case'), id: second.id }, hotspot])).status, 400);
+
+  const deleted = await commit(host, operation({ kind: 'delete', objectId: hotspot.id }));
+  assert.equal((await f.restore(board, deleted.revision, host.draftScope)).status, 200);
+  assert.deepEqual((await f.snapshot(board)).objects.find(object => object.id === hotspot.id), hotspot);
+  await commit(host, operation({ kind: 'delete', objectId: second.id }));
+  const { prototypeBranch, ...detached } = hotspot;
+  const partial = await f.call(f.owner, exportPath);
+  assert.equal(partial.status, 200);
+  assert.deepEqual(partial.data.objects.find(object => object.id === hotspot.id), detached);
+  const version = await f.call(f.owner, `${boardPath(board.id)}/versions`, 'POST', { name: 'Deuxième case retirée' });
+  assert.equal(version.status, 201);
+  const restored = await f.call(f.owner, `${boardPath(board.id)}/versions/${version.data.version.id}`, 'POST');
+  assert.equal(restored.status, 201);
+  assert.deepEqual((await f.snapshot(restored.data.board)).objects.find(object => object.id === hotspot.id), hotspot);
+  const deletedAgain = await commit(host, operation({ kind: 'delete', objectId: hotspot.id }));
+  assert.equal((await f.restore(board, deletedAgain.revision, host.draftScope)).status, 200);
   assert.deepEqual((await f.snapshot(board)).objects.find(object => object.id === hotspot.id), detached);
 });
 

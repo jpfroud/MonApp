@@ -129,6 +129,8 @@ const condition = { id: 'condition', type: 'rect', prototypeControl: 'checkbox',
 const alternate = { ...last, id: 'autre-destination', x: 700, text: 'Avec option' };
 const conditional = { ...hotspot, frameParentId: first.id, prototypeTargetId: null,
   prototypeBranch: { checkboxId: condition.id, checkedTargetId: alternate.id, uncheckedTargetId: last.id } };
+const secondCondition = { ...condition, id: 'seconde-condition', x: 720, frameParentId: alternate.id, text: 'Confirmer l’option' };
+const compound = { ...conditional, prototypeBranch: { ...conditional.prototypeBranch, andCheckboxId: secondCondition.id } };
 
 test('a conditional hotspot uses a visible checkbox on another screen and keeps either available route', () => {
   const scene = [first, last, alternate, condition, conditional];
@@ -171,6 +173,47 @@ test('conditional projection rejects unavailable controllers and never follows a
     { ...conditional, prototypeBranch: { ...conditional.prototypeBranch, extra: true } },
     { ...conditional, prototypeBranch: false, prototypeTargetId: last.id },
   ]) assert.deepEqual(prototypeInteractions([...scene, broken, condition], first.id), []);
+});
+
+test('a compound hotspot takes its checked route only with both visible cases checked', () => {
+  const scene = [first, last, alternate, condition, compound];
+  const incarnations = new Map([[condition.id, 5], [secondCondition.id, 6], [last.id, 7], [alternate.id, 11]]);
+  const [action] = prototypeInteractions([...scene, secondCondition], first.id, incarnations);
+  assert.equal(action.kind, 'branch');
+  assert.deepEqual(action.checkbox, { id: condition.id, incarnation: 5 });
+  assert.deepEqual(action.andCheckbox, { id: secondCondition.id, incarnation: 6 });
+  for (const [choices, target] of [
+    [[], last.id],
+    [[[condition.id, 5]], last.id],
+    [[[secondCondition.id, 6]], last.id],
+    [[[condition.id, 5], [secondCondition.id, 6]], alternate.id],
+  ]) assert.equal(prototypeNavigationTarget(action, new Map(choices), incarnations), target);
+
+  assert.deepEqual(prototypeInteractions(scene, first.id, incarnations), []);
+  for (const unusable of [
+    { ...secondCondition, opacity: 0 },
+    { ...secondCondition, x: 1_000 },
+    { ...secondCondition, prototypeControl: undefined },
+  ]) assert.deepEqual(prototypeInteractions([...scene, unusable], first.id, incarnations), []);
+});
+
+test('a retained bitmap cannot use a replaced second case or a changed set of conditions', () => {
+  const scene = [first, last, alternate, condition, secondCondition];
+  const before = new Map([[condition.id, 5], [secondCondition.id, 6], [last.id, 7], [alternate.id, 11]]);
+  const [rendered] = prototypeInteractions([...scene, compound], first.id, before);
+  const checked = new Map([[condition.id, 5], [secondCondition.id, 6]]);
+  const after = new Map(before).set(secondCondition.id, 20);
+  const [recreated] = prototypeInteractions([...scene, compound], first.id, after);
+  assert.deepEqual(currentPrototypeInteractions([rendered], [recreated]), []);
+  assert.equal(prototypeNavigationTarget(rendered, checked, after), null);
+  assert.equal(prototypeNavigationTarget(recreated, checked, after), last.id);
+  assert.equal(prototypeNavigationTarget(recreated, new Map(checked).set(secondCondition.id, 20), after), alternate.id);
+
+  const otherCase = { ...secondCondition, id: 'autre-case' };
+  const otherRule = { ...compound, prototypeBranch: { ...compound.prototypeBranch, andCheckboxId: otherCase.id } };
+  const [different] = prototypeInteractions([...scene, otherCase, otherRule], first.id, new Map(before).set(otherCase.id, 6));
+  const [simple] = prototypeInteractions([...scene, conditional], first.id, before);
+  for (const current of [different, simple]) assert.deepEqual(currentPrototypeInteractions([rendered], [current]), []);
 });
 
 test('a late bitmap never restores a replaced case or a destination with a different incarnation', () => {

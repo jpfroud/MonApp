@@ -62,7 +62,7 @@ export function coordinate(value, limit = 1e8) {
 export function operationInput(input) {
   const { id: operationId, kind, object, objectId, patch, expectedText, expectedImageAlt, expectedTags, expectedCardDates,
     expectedCardDetails, expectedCreatedRevision, expectedFrameLayout, expectedPrototypeTargetId, expectedPrototypeBranch, expectedPrototypeRevision,
-    expectedTableFields } = requireRecord(input);
+    expectedTableFields, prototypeBranchVersion } = requireRecord(input);
   if (Object.hasOwn(input, 'expectedDiagramMove')) throw invalid('Utilisez la commande de déplacement du diagramme.');
   if (Object.hasOwn(input, 'expectedDocumentRevision')) throw invalid('Utilisez la commande de fusion du document.');
   const id = identifier(operationId);
@@ -76,6 +76,7 @@ export function operationInput(input) {
   const comparesPrototype = Object.hasOwn(input, 'expectedPrototypeTargetId');
   const comparesPrototypeBranch = Object.hasOwn(input, 'expectedPrototypeBranch');
   const comparesPrototypeRevision = Object.hasOwn(input, 'expectedPrototypeRevision');
+  const declaresPrototypeBranchVersion = Object.hasOwn(input, 'prototypeBranchVersion');
   const comparesTableFields = Object.hasOwn(input, 'expectedTableFields');
   if (comparesText && kind !== 'update') throw invalid('Le texte attendu doit accompagner une modification de texte.');
   if (comparesImageAlt && kind !== 'update') throw invalid('La description attendue doit accompagner une modification du texte alternatif.');
@@ -90,13 +91,21 @@ export function operationInput(input) {
     || (comparesPrototypeRevision && (!Number.isSafeInteger(expectedPrototypeRevision) || expectedPrototypeRevision < 0))) {
     throw invalid('La révision observée doit accompagner la modification d’une condition de prototype.');
   }
+  if (declaresPrototypeBranchVersion && (prototypeBranchVersion !== 2 || (kind !== 'create' && !comparesPrototypeBranch))) {
+    throw invalid('La version de condition doit accompagner une écriture de navigation.');
+  }
   if (comparesTableFields && kind !== 'update') throw invalid('Indiquez les champs de grille actuels lors de leur modification.');
   if (comparesCreation && (kind !== 'delete' || !Number.isSafeInteger(expectedCreatedRevision) || expectedCreatedRevision < 0)) {
     throw invalid('La révision de création attendue doit accompagner une suppression.');
   }
   switch (kind) {
-    case 'create':
-      return { id, kind, object: boardObjectInput(object) };
+    case 'create': {
+      const validated = boardObjectInput(object);
+      if (declaresPrototypeBranchVersion && validated.prototypeBranch?.andCheckboxId === undefined) {
+        throw invalid('La version de condition à la création exige une navigation composée.');
+      }
+      return { id, kind, object: validated, ...(declaresPrototypeBranchVersion ? { prototypeBranchVersion } : {}) };
+    }
     case 'update': {
       if (isRecord(patch) && Object.hasOwn(patch, 'cardMirrorOf')) {
         throw new RequestError(409, 'card_mirror_immutable', 'La carte d’origine d’un miroir ne peut pas être changée.');
@@ -157,6 +166,7 @@ export function operationInput(input) {
         ...(comparesFrameLayout ? { expectedFrameLayout: frameLayoutComparison(expectedFrameLayout) } : {}),
         ...(comparesPrototype ? { expectedPrototypeTargetId: expectedPrototypeTargetId === null ? null : identifier(expectedPrototypeTargetId) } : {}),
         ...(comparesPrototypeBranch ? { expectedPrototypeBranch: prototypeBranchInput(expectedPrototypeBranch), expectedPrototypeRevision } : {}),
+        ...(declaresPrototypeBranchVersion ? { prototypeBranchVersion } : {}),
         ...(tableFieldGuard ? { expectedTableFields: tableFieldGuard } : {}),
       };
     }
@@ -268,16 +278,19 @@ export function canBePrototypeHotspot(object) {
 }
 
 export function isPrototypeBranch(value) {
-  return isRecord(value) && Object.keys(value).length === prototypeBranchKeys.length
+  if (!isRecord(value)) return false;
+  const compound = Object.hasOwn(value, 'andCheckboxId');
+  return Object.keys(value).length === prototypeBranchKeys.length + Number(compound)
     && prototypeBranchKeys.every(key => Object.hasOwn(value, key) && isIdentifier(value[key]))
-    && value.checkedTargetId !== value.uncheckedTargetId;
+    && value.checkedTargetId !== value.uncheckedTargetId
+    && (!compound || (isIdentifier(value.andCheckboxId) && value.andCheckboxId !== value.checkboxId));
 }
 
 export function prototypeBranchInput(value) {
   if (value === null) return null;
-  if (!isPrototypeBranch(value)) throw invalid('Une condition exige une case et deux écrans différents.');
-  const { checkboxId, checkedTargetId, uncheckedTargetId } = value;
-  return { checkboxId, checkedTargetId, uncheckedTargetId };
+  if (!isPrototypeBranch(value)) throw invalid('Une condition exige une ou deux cases distinctes et deux écrans différents.');
+  const { checkboxId, checkedTargetId, uncheckedTargetId, andCheckboxId } = value;
+  return { checkboxId, checkedTargetId, uncheckedTargetId, ...(Object.hasOwn(value, 'andCheckboxId') ? { andCheckboxId } : {}) };
 }
 
 export function validatePrototypeBranchMode(object) {

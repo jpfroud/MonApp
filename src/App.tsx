@@ -1434,6 +1434,7 @@ interface SyncState {
   diagramMoves: boolean;
   diagramMovesSent: Set<string>;
   documentMerges: boolean;
+  prototypeBranchAnd: boolean;
   awaitingCommit: Set<string>;
   pendingByObject: Map<string, Map<string, BoardOperation>>;
   pendingBatches: Map<string, PendingBatch>;
@@ -1741,6 +1742,11 @@ function isPrototypeBranchOperation(operation: BoardOperation | undefined) {
   return operation?.kind === 'update' && operation.expectedPrototypeBranch !== undefined;
 }
 
+function usesCompoundPrototype(operation: BoardOperation) {
+  return operation.kind === 'create' ? operation.object.prototypeBranch?.andCheckboxId !== undefined
+    : operation.kind === 'update' && operation.prototypeBranchVersion === 2;
+}
+
 const prototypeWriteInterrupted = 'Connexion interrompue. Vérifiez la liaison après la reconnexion.';
 
 function finishPending(state: SyncState, opId: string, revision?: number, message?: string, code?: string) {
@@ -1921,6 +1927,7 @@ function bodyOf(operation: BoardOperation): OperationBody {
       ...(operation.expectedPrototypeTargetId !== undefined ? { expectedPrototypeTargetId: operation.expectedPrototypeTargetId } : {}),
       ...(operation.expectedPrototypeBranch !== undefined ? { expectedPrototypeBranch: operation.expectedPrototypeBranch } : {}),
       ...(operation.expectedPrototypeRevision !== undefined ? { expectedPrototypeRevision: operation.expectedPrototypeRevision } : {}),
+      ...(operation.prototypeBranchVersion !== undefined ? { prototypeBranchVersion: operation.prototypeBranchVersion } : {}),
       ...(operation.expectedTableFields !== undefined ? { expectedTableFields: operation.expectedTableFields } : {}) };
     case 'delete': return { kind: operation.kind, objectId: operation.objectId };
   }
@@ -1984,7 +1991,8 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
     } } : {}),
     ...(operation.expectedPrototypeTargetId !== undefined ? { expectedPrototypeTargetId: operation.patch.prototypeTargetId ?? null } : {}),
     ...(operation.expectedPrototypeBranch !== undefined ? { expectedPrototypeBranch: operation.patch.prototypeBranch ?? null } : {}),
-    ...(operation.expectedPrototypeRevision !== undefined ? { expectedPrototypeRevision: operation.expectedPrototypeRevision } : {}) };
+    ...(operation.expectedPrototypeRevision !== undefined ? { expectedPrototypeRevision: operation.expectedPrototypeRevision } : {}),
+    ...(operation.prototypeBranchVersion !== undefined ? { prototypeBranchVersion: operation.prototypeBranchVersion } : {}) };
 }
 
 function historyForCreationBatch(entry: HistoryEntry, operations: BoardOperation[], lastRevision: number): HistoryEntry {
@@ -1997,11 +2005,15 @@ function historyForCreationBatch(entry: HistoryEntry, operations: BoardOperation
 }
 
 function newOperation(body: OperationBody): BoardOperation {
-  return { id: crypto.randomUUID(), ...body };
+  const id = crypto.randomUUID();
+  if (body.kind === 'create' && body.object.prototypeBranch?.andCheckboxId !== undefined) {
+    return { id, ...body, prototypeBranchVersion: 2 };
+  }
+  return { id, ...body };
 }
 
 function confirmsSingleOperation(operation: BoardOperation, previous?: BoardObject) {
-  if (operation.kind === 'create') return isCardDependency(operation.object) || isCardMirror(operation.object);
+  if (operation.kind === 'create') return isCardDependency(operation.object) || isCardMirror(operation.object) || usesCompoundPrototype(operation);
   if (operation.kind === 'delete') return isCardDependency(previous) || isCard(previous) || previous?.type === 'frame';
   return operation.patch.cardAssigneeId !== undefined || operation.expectedTags !== undefined || operation.expectedPrototypeBranch !== undefined
     || operation.expectedText !== undefined || operation.expectedImageAlt !== undefined || operation.expectedCardDates !== undefined || operation.expectedCardDetails !== undefined
@@ -2110,6 +2122,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [styleClipboard, setStyleClipboard] = useState<{ style: BoardObjectStyle; scope: string; epoch: number } | null>(null);
   const compactBoard = useSyncExternalStore(subscribeToCompactBoard, isCompactBoard);
   const [panel, setPanel] = useState<Panel | null>(() => isCompactBoard() ? null : 'outline');
+  const selectionContext = useRef({ selectedIds, tool, panel });
+  useLayoutEffect(() => { selectionContext.current = { selectedIds, tool, panel }; }, [selectedIds, tool, panel]);
   const [dialog, setDialog] = useState<DialogMode | null>(linkedReplayId ? 'shared-replay' : linkedPrototypeId ? 'prototype' : null);
   const needsMemberList = dialog === 'share' || dialog === 'details';
   useEffect(() => {
@@ -2500,7 +2514,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     publishedIndices: new Map(initialSnapshot.objects.map((object, index) => [object.id, index])),
     revision: initialSnapshot.revision, pending: new Map(), pendingByObject: new Map(),
     editorUnlockNeedsCommit: initialBoard.role === 'editor', awaitingCommit: new Set(), facilitatorLockShapes: false, connectedShapeActions: false, connectorStepActions: false,
-    diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false,
+    diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false, prototypeBranchAnd: false,
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), historyOrder: 0,
     sent: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
     tableFieldEdits: false, tableRowFormulas: false, tableRowRelations: false, nativeTableFieldArchive: false,
@@ -2842,6 +2856,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
       const batchId = state.batchByOperation.get(op.id);
       const atomic = batchId ? state.pendingBatches.get(batchId) : undefined;
+      if (!state.prototypeBranchAnd && (atomic ? atomic.operations.some(usesCompoundPrototype) : usesCompoundPrototype(op))) {
+        const reason = 'Cette version du serveur ne prend pas en charge les conditions à deux cases.';
+        if (batchId && atomic) rejectBatch(state, batchId, reason, 'prototype_branch_unavailable');
+        else finishPending(state, op.id, undefined, reason, 'prototype_branch_unavailable');
+        setNotice(reason);
+        refresh();
+        continue;
+      }
       if (!state.tableFieldEdits || !state.tableRowFormulas || !state.tableRowRelations) {
         const requiresNewerGrid = (item: BoardOperation) => !state.tableFieldEdits && item.kind === 'update' && item.expectedTableFields !== undefined
           || !state.tableRowFormulas && (usesRowFormula(item) || state.formulaDrafts.has(item.id))
@@ -3248,6 +3270,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         setHandoffPendingSession(null);
         window.clearTimeout(recoveryTimer);
         state.ready = false;
+        state.prototypeBranchAnd = false;
         for (const [id, operation] of state.pending) {
           if (!isPrototypeBranchOperation(operation)) continue;
           finishPending(state, id, undefined, prototypeWriteInterrupted, 'prototype_branch_interrupted');
@@ -3443,6 +3466,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.connectorStepActions = data.connectorStepActions === true;
             state.diagramMoves = data.diagramMoves === true;
             state.documentMerges = data.documentMerges === true;
+            state.prototypeBranchAnd = data.prototypeBranchAnd === true;
             if (!state.connectedShapeActions) for (const [id, batch] of state.pendingBatches) {
               if (batch.connectedShape) {
                 rejectBatch(state, id);
@@ -3844,6 +3868,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (guardedDocument && (operations.length !== 1 || atomic || !sync.documentMerges || !sync.ready || !sync.draftScope
       || socket.current?.readyState !== WebSocket.OPEN || sync.pendingByObject.has(operationObjectId(operations[0])))) return false;
     const guardedPrototype = operations.some(isPrototypeBranchOperation);
+    const compoundPrototype = operations.some(usesCompoundPrototype);
+    if (compoundPrototype && (!sync.prototypeBranchAnd || !sync.ready || !sync.draftScope || socket.current?.readyState !== WebSocket.OPEN)) {
+      setNotice('Une condition à deux cases nécessite un tableau connecté à un serveur compatible.');
+      return false;
+    }
     if (guardedPrototype && (operations.length !== 1 || atomic || !sync.ready || !sync.draftScope
       || socket.current?.readyState !== WebSocket.OPEN || sync.pendingByObject.has(operationObjectId(operations[0]))
       || cursorChatPrivate.current || breakoutNavigation.current || presentationOpen || sharedPresentation || presentationOffer)) return false;
@@ -3872,7 +3901,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const undo: OperationBody[] = [];
     const redo: OperationBody[] = [];
     // An older bundle could restore a saved batch without its source guard.
-    const outbox = connectedShape || diagramOperation || guardedDocument || guardedPrototype ? null : sync.outbox;
+    const outbox = connectedShape || diagramOperation || guardedDocument || guardedPrototype || compoundPrototype ? null : sync.outbox;
     let confirmed = Boolean(single);
     for (const operation of operations) {
       const id = operationObjectId(operation);
@@ -3890,7 +3919,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           redo.push(forward);
         }
       }
-      addPending(sync, operation, previous, Boolean(diagramOperation || connectedShape || guardedDocument || atomic?.waitForCommit));
+      addPending(sync, operation, previous, Boolean(diagramOperation || connectedShape || guardedDocument || compoundPrototype || atomic?.waitForCommit));
       if (outbox) sync.draftStatus.set(operation.id, 'writing');
     }
     const entry: HistoryEntry | null = undo.length ? { undo: undo.reverse(), redo, atomic: !!atomic, order: ++sync.historyOrder,
@@ -4893,9 +4922,19 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   const createObjects = useCallback((newObjects: BoardObject[]) => {
     if (!canEdit || sync.terminal || !newObjects.length) return false;
-    if (!enqueueOperations(newObjects.map(object => newOperation({ kind: 'create', object })))) return false;
-    onSelection(newObjects.map(object => object.id));
-    setTool('select');
+    const operations = newObjects.map(object => newOperation({ kind: 'create', object }));
+    const selectCreatedObjects = () => {
+      onSelection(newObjects.map(object => object.id));
+      setTool('select');
+    };
+    if (operations.some(usesCompoundPrototype)) {
+      const context = selectionContext.current;
+      return enqueueOperations(operations, true, { accept: () => {
+        if (selectionContext.current === context) selectCreatedObjects();
+      } });
+    }
+    if (!enqueueOperations(operations)) return false;
+    selectCreatedObjects();
     return true;
   }, [canEdit, enqueueOperations, onSelection, sync]);
 
@@ -6394,6 +6433,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       expectedPrototypeTargetId: before.targetId,
       expectedPrototypeBranch: before.branch,
       expectedPrototypeRevision: source.revision,
+      ...(before.branch?.andCheckboxId !== undefined || after.branch?.andCheckboxId !== undefined ? { prototypeBranchVersion: 2 } : {}),
     })], true, undefined, { ...completion, notifyScopeLoss: true });
   }
 
@@ -7085,6 +7125,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               return object && { object, revision: sync.revision };
             }} frames={presentationFrames} objects={canvasObjects} frameLabel={frameChoiceLabel}
             editable={canEdit && !selected.locked} canSaveBranch={Boolean(prototypeEditingConnection())}
+            canUseCompoundBranch={sync.prototypeBranchAnd}
             updateDirect={prototypeTargetId => updateObject({ prototypeTargetId })} updateBranch={updatePrototypeBranch}
             startCanvasLink={canLinkPrototypeOnCanvas ? startPrototypeLink : undefined}
             cancelCanvasLink={prototypeLink ? () => finishPrototypeLink(prototypeLink) : undefined}/> : null}

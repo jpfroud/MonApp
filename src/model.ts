@@ -139,6 +139,7 @@ export interface BoardObject extends CardFields, CardDetails {
 
 export interface PrototypeBranch {
   checkboxId: string;
+  andCheckboxId?: string;
   checkedTargetId: string;
   uncheckedTargetId: string;
 }
@@ -210,12 +211,13 @@ export interface InboxPage {
 export interface DiagramMoveGuard { frameId: string; observedRevision: number; x: number; y: number }
 
 export type BoardOperation =
-  | { id: string; kind: 'create'; object: BoardObject }
+  | { id: string; kind: 'create'; object: BoardObject; prototypeBranchVersion?: 2 }
   | { id: string; kind: 'update'; objectId: string; patch: Partial<Omit<BoardObject, 'id' | 'type' | 'mindMapParentId' | 'attachmentId' | 'cardMirrorOf' | 'prototypeControl'>>
       & { tableFields?: TableFieldLayout; tableRowLayout?: TableRowLayout | null };
       expectedText?: string | null; expectedDocumentRevision?: number; expectedImageAlt?: string | null; expectedTags?: string[]; expectedCardDates?: CardDates; expectedCardDetails?: CardDetails;
       expectedFrameLayout?: { x: number; y: number; parentId: string | null }; expectedDiagramMove?: DiagramMoveGuard;
-      expectedPrototypeTargetId?: string | null; expectedPrototypeBranch?: PrototypeBranch | null; expectedPrototypeRevision?: number; expectedTableFields?: TableFieldState }
+      expectedPrototypeTargetId?: string | null; expectedPrototypeBranch?: PrototypeBranch | null; expectedPrototypeRevision?: number;
+      prototypeBranchVersion?: 2; expectedTableFields?: TableFieldState }
   | { id: string; kind: 'delete'; objectId: string; expectedCreatedRevision?: number };
 
 export interface WorkshopTimerState {
@@ -252,6 +254,7 @@ export interface Snapshot {
   connectorStepActions?: boolean;
   diagramMoves?: boolean;
   documentMerges?: boolean;
+  prototypeBranchAnd?: boolean;
 }
 
 export interface CursorChatUpdate {

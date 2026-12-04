@@ -8,14 +8,18 @@ export function prototypeTargetUnavailable() {
 }
 
 export function prototypeBranchUnavailable() {
-  return new RequestError(409, 'prototype_branch_unavailable', 'La case ou l’un des écrans de cette condition n’est plus disponible sur ce tableau.');
+  return new RequestError(409, 'prototype_branch_unavailable', 'Une case ou un écran de cette condition n’est plus disponible sur ce tableau.');
 }
 
 export function prototypeBranchAvailable(branch, byId, { allowMissing = false } = {}) {
-  const control = byId(branch.checkboxId);
+  const checkboxAvailable = id => {
+    const control = byId(id);
+    return control ? prototypeCheckboxLabel(control) !== null : allowMissing;
+  };
   const checked = byId(branch.checkedTargetId);
   const unchecked = byId(branch.uncheckedTargetId);
-  return (control ? prototypeCheckboxLabel(control) !== null : allowMissing)
+  return checkboxAvailable(branch.checkboxId)
+    && (branch.andCheckboxId === undefined || checkboxAvailable(branch.andCheckboxId))
     && (checked ? checked.type === 'frame' : allowMissing)
     && (unchecked ? unchecked.type === 'frame' : allowMissing);
 }

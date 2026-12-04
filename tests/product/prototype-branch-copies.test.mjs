@@ -100,3 +100,35 @@ test('a note partition copy omits prototype links and conditional references fro
   assert.equal(Object.hasOwn(entry.content, 'prototypeBranch'), false);
   assert.deepEqual(original.prototypeBranch, prototypeBranch);
 });
+
+test('a compound condition keeps both independent cases in a complete copy and detaches when the second case is missing', () => {
+  const second = clickable('deuxieme-case', from.id, { prototypeControl: 'checkbox' });
+  const button = { ...source, prototypeBranch: { ...prototypeBranch, andCheckboxId: second.id } };
+  const originals = [button, second, ...scene.filter(object => object !== source)];
+  const written = transfer();
+  writeSelection(written, originals);
+  assert.deepEqual(decode(written), originals);
+  const copies = copyObjects(decode(written));
+  const byName = name => copies.find(object => object.text === name);
+  const copy = byName(button.text);
+  assert.deepEqual(copy.prototypeBranch, {
+    checkboxId: byName(checkbox.text).id,
+    checkedTargetId: byName(checked.text).id,
+    uncheckedTargetId: byName(unchecked.text).id,
+    andCheckboxId: byName(second.text).id,
+  });
+  assert.ok([checkbox, checked, unchecked, second].every(object => copies.indexOf(byName(object.text)) < copies.indexOf(copy)));
+  assert.ok(copies.every(item => !originals.some(original => original.id === item.id)));
+
+  const partial = originals.filter(object => object !== second);
+  assert.equal(copyObjects(partial).find(object => object.text === button.text).prototypeBranch, undefined);
+  assert.equal(decode(transfer(partial)).find(object => object.id === button.id).prototypeBranch, undefined);
+
+  const completeFrame = projectVersionEmbedFrame(originals, root.id);
+  assert.deepEqual(completeFrame.find(object => object.id === button.id).prototypeBranch, button.prototypeBranch);
+  const restrictedFrame = projectVersionEmbedFrame(originals.map(object => object === second
+    ? { ...object, frameParentId: undefined } : object), root.id);
+  const restrictedButton = restrictedFrame.find(object => object.id === button.id);
+  assert.equal(Object.hasOwn(restrictedButton, 'prototypeBranch'), false);
+  assert.ok(!JSON.stringify(restrictedButton).includes(second.id));
+});

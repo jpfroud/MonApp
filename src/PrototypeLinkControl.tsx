@@ -13,6 +13,7 @@ type Props = {
   objects: BoardObject[];
   editable: boolean;
   canSaveBranch: boolean;
+  canUseCompoundBranch: boolean;
   frameLabel: (frame: BoardObject, index: number) => string;
   updateDirect: (targetId: string | null) => boolean;
   updateBranch: (source: PrototypeLinkSource, after: PrototypeLinkDefinition, handlers: SaveHandlers) => boolean;
@@ -24,6 +25,7 @@ type Draft = {
   source: PrototypeLinkSource;
   before: PrototypeLinkDefinition;
   checkboxId: string;
+  andCheckboxId: string;
   checkedTargetId: string;
   uncheckedTargetId: string;
 };
@@ -34,11 +36,12 @@ export function prototypeLinkDefinition(object: BoardObject): PrototypeLinkDefin
 
 export function samePrototypeLink(first: PrototypeLinkDefinition, second: PrototypeLinkDefinition) {
   return first.targetId === second.targetId && first.branch?.checkboxId === second.branch?.checkboxId
+    && first.branch?.andCheckboxId === second.branch?.andCheckboxId
     && first.branch?.checkedTargetId === second.branch?.checkedTargetId
     && first.branch?.uncheckedTargetId === second.branch?.uncheckedTargetId;
 }
 
-export default function PrototypeLinkControl({ object, confirmed, readSource, frames, objects, editable, canSaveBranch, frameLabel,
+export default function PrototypeLinkControl({ object, confirmed, readSource, frames, objects, editable, canSaveBranch, canUseCompoundBranch, frameLabel,
   updateDirect, updateBranch, startCanvasLink, cancelCanvasLink }: Props) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [pending, setPending] = useState(false);
@@ -53,8 +56,9 @@ export default function PrototypeLinkControl({ object, confirmed, readSource, fr
     .map((frame, index) => ({ id: frame.id, label: frameLabel(frame, index) }))
     .filter((_, index) => frames[index].w > 0 && frames[index].h > 0), [frames, frameLabel]);
   const cases = useMemo(() => {
-    const referenced = object.prototypeBranch && objects.find(item => item.id === object.prototypeBranch?.checkboxId);
-    const source = mode === 'branch' ? objects : referenced ? [referenced] : [];
+    const branch = object.prototypeBranch;
+    const source = mode === 'branch' ? objects : branch
+      ? objects.filter(item => item.id === branch.checkboxId || item.id === branch.andCheckboxId) : [];
     if (!source.length) return [];
     const screenLabels = new Map(frameOptions.map(frame => [frame.id, frame.label]));
     const choices = source.flatMap(item => {
@@ -96,7 +100,7 @@ export default function PrototypeLinkControl({ object, confirmed, readSource, fr
     setError('');
     const before = prototypeLinkDefinition(source.object);
     setDraft({ mode: nextMode, source, before, checkboxId: before.branch?.checkboxId ?? '',
-      checkedTargetId: before.branch?.checkedTargetId ?? '',
+      andCheckboxId: before.branch?.andCheckboxId ?? '', checkedTargetId: before.branch?.checkedTargetId ?? '',
       uncheckedTargetId: (nextMode === 'direct' ? before.targetId ?? before.branch?.uncheckedTargetId
         : before.branch?.uncheckedTargetId ?? before.targetId) ?? '' });
   }
@@ -110,17 +114,22 @@ export default function PrototypeLinkControl({ object, confirmed, readSource, fr
   const targetExists = (id: string) => frameOptions.some(frame => frame.id === id);
   const frameName = (id: string | null) => id ? (frameOptions.find(frame => frame.id === id)?.label ?? 'Écran retiré') : 'Aucun écran lié';
   const caseExists = (id: string) => cases.some(choice => choice.id === id);
+  const caseName = (id: string) => cases.find(choice => choice.id === id)?.label ?? 'Case indisponible';
+  const compound = Boolean(draft?.andCheckboxId);
+  const supported = canUseCompoundBranch || (!compound && !draft?.before.branch?.andCheckboxId);
+  const saveAllowed = canSaveBranch && supported;
   const stale = Boolean(draft && draft.source.object !== confirmed);
   const valid = draft && (draft.mode === 'direct'
     ? !draft.uncheckedTargetId || targetExists(draft.uncheckedTargetId)
     : caseExists(draft.checkboxId) && targetExists(draft.checkedTargetId) && targetExists(draft.uncheckedTargetId)
-      && draft.checkedTargetId !== draft.uncheckedTargetId);
+      && draft.checkedTargetId !== draft.uncheckedTargetId
+      && (!compound || (draft.andCheckboxId !== draft.checkboxId && caseExists(draft.andCheckboxId))));
 
   function apply() {
-    if (!draft || !valid || !canSaveBranch || stale || pending) return;
+    if (!draft || !valid || !saveAllowed || stale || pending) return;
     const after = draft.mode === 'direct' ? { targetId: draft.uncheckedTargetId || null, branch: null }
       : { targetId: null, branch: { checkboxId: draft.checkboxId, checkedTargetId: draft.checkedTargetId,
-        uncheckedTargetId: draft.uncheckedTargetId } };
+        uncheckedTargetId: draft.uncheckedTargetId, ...(compound && { andCheckboxId: draft.andCheckboxId }) } };
     if (samePrototypeLink(draft.before, after)) { close(); return; }
     setPending(true);
     const sent = updateBranch(draft.source, after, {
@@ -134,9 +143,10 @@ export default function PrototypeLinkControl({ object, confirmed, readSource, fr
   return <fieldset className="frame-parent-control">
     <legend>Interaction du prototype</legend>
     {!mode && (current.branch ? <>
-      <p className="field-hint">Case · {cases.find(choice => choice.id === current.branch?.checkboxId)?.label ?? 'Case indisponible'}</p>
-      <span>Décochée · {frameName(current.branch.uncheckedTargetId)}</span>
-      <span>Cochée · {frameName(current.branch.checkedTargetId)}</span>
+      <p className="field-hint">{current.branch.andCheckboxId ? 'Cases' : 'Case'} · {caseName(current.branch.checkboxId)}
+        {current.branch.andCheckboxId && ` et ${caseName(current.branch.andCheckboxId)}`}</p>
+      <span>{current.branch.andCheckboxId ? 'Sinon' : 'Décochée'} · {frameName(current.branch.uncheckedTargetId)}</span>
+      <span>{current.branch.andCheckboxId ? 'Deux cases cochées' : 'Cochée'} · {frameName(current.branch.checkedTargetId)}</span>
       {current.targetId && <p className="field-hint">La liaison contient deux modes. Choisissez la règle à appliquer.</p>}
     </> : <>
       {editable ? <select aria-label="Écran cible du prototype" value={current.targetId ?? ''} onChange={event => {
@@ -166,11 +176,19 @@ export default function PrototypeLinkControl({ object, confirmed, readSource, fr
           onChange={event => setDraft({ ...draft, checkboxId: event.currentTarget.value })}>
           <option value="">Choisir une case</option>
           {draft.checkboxId && !caseExists(draft.checkboxId) && <option value={draft.checkboxId} disabled>Case indisponible</option>}
-          {cases.map(choice => <option value={choice.id} key={choice.id}>{choice.label}</option>)}
+          {cases.map(choice => <option value={choice.id} key={choice.id} disabled={choice.id === draft.andCheckboxId}>{choice.label}</option>)}
+        </select>
+      </label>}
+      {mode === 'branch' && (canUseCompoundBranch || compound) && <label>Deuxième case de la condition
+        <select value={draft.andCheckboxId} disabled={pending || !canUseCompoundBranch}
+          onChange={event => setDraft({ ...draft, andCheckboxId: event.currentTarget.value })}>
+          <option value="">Aucune deuxième case</option>
+          {draft.andCheckboxId && !caseExists(draft.andCheckboxId) && <option value={draft.andCheckboxId} disabled>Case indisponible</option>}
+          {cases.map(choice => <option value={choice.id} key={choice.id} disabled={choice.id === draft.checkboxId}>{choice.label}</option>)}
         </select>
       </label>}
       {mode === 'branch' && !cases.length && <p className="field-hint">Ajoutez une case à cocher interactive dans un écran.</p>}
-      <label>{mode === 'branch' ? 'Écran si décochée' : 'Écran du lien direct'}
+      <label>{mode === 'direct' ? 'Écran du lien direct' : compound ? 'Écran sinon' : 'Écran si décochée'}
         <select ref={mode === 'direct' ? firstField : undefined} value={draft.uncheckedTargetId} disabled={pending}
           onChange={event => setDraft({ ...draft, uncheckedTargetId: event.currentTarget.value })}>
           <option value="">{mode === 'branch' ? 'Choisir un écran' : 'Aucun écran lié'}</option>
@@ -178,7 +196,7 @@ export default function PrototypeLinkControl({ object, confirmed, readSource, fr
           {frameOptions.map(frame => <option key={frame.id} value={frame.id}>{frame.label}</option>)}
         </select>
       </label>
-      {mode === 'branch' && <label>Écran si cochée
+      {mode === 'branch' && <label>{compound ? 'Écran si les deux cases sont cochées' : 'Écran si cochée'}
         <select value={draft.checkedTargetId} disabled={pending} onChange={event => setDraft({ ...draft, checkedTargetId: event.currentTarget.value })}>
           <option value="">Choisir un écran</option>
           {draft.checkedTargetId && !targetExists(draft.checkedTargetId) && <option value={draft.checkedTargetId} disabled>Écran retiré</option>}
@@ -189,9 +207,9 @@ export default function PrototypeLinkControl({ object, confirmed, readSource, fr
       {error && !stale && <p className="form-error" role="alert">{error}</p>}
       {mode === 'branch' && draft.checkedTargetId && draft.checkedTargetId === draft.uncheckedTargetId
         && <p className="field-hint">Choisissez deux écrans différents.</p>}
-      {!canSaveBranch && !pending && <p className="field-hint">La liaison ne peut pas être modifiée dans l’état actuel du tableau.</p>}
+      {!saveAllowed && !pending && <p className="field-hint">La liaison ne peut pas être modifiée dans l’état actuel du tableau.</p>}
       <div className="prototype-link-actions">
-        <button type="button" className="button button-primary" disabled={!valid || !canSaveBranch || stale || pending} onClick={apply}>
+        <button type="button" className="button button-primary" disabled={!valid || !saveAllowed || stale || pending} onClick={apply}>
           {pending ? 'Enregistrement…' : 'Appliquer'}
         </button>
         <button type="button" className="button button-secondary" disabled={pending} onClick={() => close()}>Annuler</button>
