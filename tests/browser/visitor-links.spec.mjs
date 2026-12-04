@@ -51,7 +51,7 @@ function makeVisitorApp(origin, dbPath) {
   }
 }
 
-test('a loopback HTTPS visitor link gives a separate read-only session and revokes it live', async ({ browser }) => {
+test('a loopback HTTPS visitor link gives a separate read-only session and revokes it live', async ({ browser, browserName }) => {
   test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
   const [key, cert] = await Promise.all([
     readFile(join(certificates, 'server.key')), readFile(join(certificates, 'server.pem')),
@@ -123,7 +123,17 @@ test('a loopback HTTPS visitor link gives a separate read-only session and revok
     const link = links.getByRole('textbox', { name: 'Lien de lecture seule', exact: true });
     await expect(link).toBeVisible();
     await expect(link).not.toBeEditable();
-    const destination = new URL(await link.inputValue());
+    let address = await link.inputValue();
+    if (browserName === 'chromium') {
+      await ownerContext.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+      await owner.bringToFront();
+      await links.getByRole('button', { name: 'Copier le lien visiteur', exact: true }).click();
+      await expect(links.getByRole('status')).toHaveText('Lien visiteur copié.');
+      const copiedAddress = await owner.evaluate(() => navigator.clipboard.readText());
+      expect(copiedAddress === address).toBe(true);
+      address = copiedAddress;
+    }
+    const destination = new URL(address);
     expect(destination.origin).toBe(origin);
     expect(destination.pathname).toBe('/visiteur');
     expect(destination.search).toBe('');

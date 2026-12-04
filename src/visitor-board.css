@@ -59,6 +59,10 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   width: min(296px, calc(100vw - 24px));
 }
+.visitor-connector-actions:has(.visitor-connector-actions__panel) {
+  grid-template-rows: auto minmax(0, 1fr);
+  max-block-size: var(--selection-toolbar-room, 320px);
+}
 .selection-formatting .visitor-connector-actions__trigger {
   width: 100%;
   min-height: 32px;
@@ -74,7 +78,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-content: start;
   gap: 7px;
-  max-block-size: max(0px, calc(var(--selection-toolbar-room, 320px) - 48px));
+  min-block-size: 0;
   overflow: auto;
   overscroll-behavior: contain;
   padding: 6px 4px 3px;

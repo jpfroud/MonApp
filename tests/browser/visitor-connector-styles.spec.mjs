@@ -18,7 +18,7 @@ const button = (page, name) => page.getByRole('button', { name, exact: true });
 const canvas = page => page.getByTestId('board-canvas');
 const labelEditor = page => page.getByRole('textbox', { name: 'Libellé de la ligne', exact: true });
 
-test.use({ trace: 'off', screenshot: 'off' });
+test.use({ actionTimeout: 10_000, trace: 'off', screenshot: 'off' });
 
 function visitorApp(origin, dbPath) {
   const settings = { MONAPP_PUBLIC_ORIGIN: origin, MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1',
@@ -138,7 +138,7 @@ async function fixture(browser, cleanup) {
   const account = { 'X-MonApp-Account': user.id, Origin: origin };
   const first = { id: randomUUID(), type: 'sticky', text: 'Préparer', x: -174, y: -72, w: 118, h: 72 };
   const second = { id: randomUUID(), type: 'rect', text: 'Vérifier', x: 52, y: -24, w: 123, h: 72, fill: '#f5ead9', stroke: '#bd8a57' };
-  const connector = { id: randomUUID(), type: 'connector', text: 'Première liaison', fromId: first.id, toId: second.id,
+  const connector = { id: randomUUID(), type: 'connector', text: 'Relié', fromId: first.id, toId: second.id,
     x: -115, y: -36, w: 228.5, h: 48, stroke: '#7051a7', lineAnchors: 'outline', lineEndArrow: 'arrow',
     points: [{ x: 0, y: 0 }, { x: 228.5, y: 48 }] };
   const name = 'Atelier de style sans compte';
@@ -212,7 +212,7 @@ function styleResponse(page, field) {
     const request = response.request();
     return new URL(response.url()).pathname === notesPath && request.method() === 'POST'
       && request.postDataJSON()?.connectorField === field;
-  });
+  }, { timeout: 10_000 });
 }
 
 async function changeStyle(page, field, action) {
@@ -222,6 +222,53 @@ async function changeStyle(page, field, action) {
   expect(response.status()).toBe(200);
   return response;
 }
+
+test('a guest color picker keeps its observed stroke after a second activation without losing focus', async ({ browser }) => {
+  test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+  const cleanup = [];
+  try {
+    const f = await fixture(browser, cleanup);
+    const grant = await f.issue('contribute');
+    const writer = await f.openGuest(grant);
+    await selectLine(writer, f.connector);
+    await button(writer, 'Apparence du connecteur').click();
+    const colorInput = writer.getByLabel('Couleur du trait', { exact: true });
+    await colorInput.focus();
+    // Deliver the input's click without leaving an OS-native dialog open in the test.
+    const activate = () => colorInput.dispatchEvent('click');
+    await activate();
+    await changeStyle(writer, 'stroke', () => colorInput.fill(editedStroke));
+    await expect.poll(async () => (await f.snapshot()).objects.find(item => item.id === f.connector.id).stroke).toBe(editedStroke);
+    await expect(colorInput).toBeFocused();
+
+    await activate();
+    const writes = [];
+    writer.on('request', request => {
+      if (new URL(request.url()).pathname === notesPath && request.method() === 'POST') writes.push(request.postDataJSON());
+    });
+    const peerStroke = '#00765d';
+    const member = await f.memberCommands();
+    member({ kind: 'update', objectId: f.connector.id, patch: { stroke: peerStroke } });
+    await expect(colorInput).toHaveValue(peerStroke);
+    await expect(colorInput).toBeFocused();
+    const before = await f.snapshot();
+
+    const outcome = Promise.race([
+      expect(writer.getByRole('alert')).toHaveText('Ce réglage a changé. Vérifiez la valeur actuelle.')
+        .then(() => ({ kind: 'local-conflict' })),
+      styleResponse(writer, 'stroke').then(response => ({ kind: 'network-write', status: response.status(),
+        expected: response.request().postDataJSON().expected.stroke })),
+    ]);
+    await colorInput.fill('#053771');
+    expect(await outcome).toEqual({ kind: 'local-conflict' });
+    expect(writes).toEqual([]);
+    const after = await f.snapshot();
+    expect(after.revision).toBe(before.revision);
+    expect(after.objects.find(item => item.id === f.connector.id).stroke).toBe(peerStroke);
+  } finally {
+    await Promise.all(cleanup.map(callback => callback()));
+  }
+});
 
 test('a guest edits the label and all native line styles, and other visitors render the confirmed connector', async ({ browser }) => {
   test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
@@ -238,19 +285,19 @@ test('a guest edits the label and all native line styles, and other visitors ren
     const targetGeneration = initial.contribution.basicShapes.objects.find(item => item.id === f.second.id).createdRevision;
     await selectLine(writer, f.connector, 2);
     await expect(labelEditor(writer)).toBeFocused();
-    await labelEditor(writer).fill('État intermédiaire');
+    await labelEditor(writer).fill('À revoir');
     const labelChange = await changeStyle(writer, 'text', () => labelEditor(writer).press('Enter'));
     expect(labelChange.request().postDataJSON()).toEqual({ id: expect.any(String), kind: 'update', objectType: 'connector',
       objectId: f.connector.id, expectedCreatedRevision: expectedGeneration, connectorField: 'text',
       from: { objectId: f.first.id, createdRevision: sourceGeneration }, to: { objectId: f.second.id, createdRevision: targetGeneration },
-      expected: { text: f.connector.text }, patch: { text: 'État intermédiaire' } });
-    await expectLabel(writer, 'État intermédiaire');
+      expected: { text: f.connector.text }, patch: { text: 'À revoir' } });
+    await expectLabel(writer, 'À revoir');
 
     await selectLine(writer, f.connector);
     await canvas(writer).press('Enter');
     await expect(labelEditor(writer)).toBeFocused();
-    await expect(labelEditor(writer)).toHaveValue('État intermédiaire');
-    const finalLabel = 'Après contrôle';
+    await expect(labelEditor(writer)).toHaveValue('À revoir');
+    const finalLabel = 'Validé';
     await labelEditor(writer).fill(finalLabel);
     f.loseNextReceipt();
     const firstAttempt = styleResponse(writer, 'text');
@@ -317,8 +364,9 @@ test('guest connector controls fit a short mobile viewport and preserve a draft 
     const route = writer.getByRole('combobox', { name: 'Trajet', exact: true });
     await expect(route).toBeInViewport();
     const thickness = writer.getByRole('spinbutton', { name: 'Épaisseur du trait', exact: true });
-    await thickness.fill('6');
+    await thickness.scrollIntoViewIfNeeded();
     await expect(thickness).toBeInViewport();
+    await thickness.fill('6');
     await changeStyle(writer, 'strokeWidth', () => thickness.press('Enter'));
     await writer.keyboard.press('Escape');
     await expect(route).toHaveCount(0);
@@ -334,9 +382,10 @@ test('guest connector controls fit a short mobile viewport and preserve a draft 
     const draft = 'Libellé local à récupérer';
     await labelEditor(writer).fill(draft);
     const locked = writer.waitForResponse(async response => new URL(response.url()).pathname === boardPath && response.ok()
-      && (await response.json()).objects?.some(object => object.id === f.connector.id && object.locked));
+      && (await response.json()).objects?.some(object => object.id === f.connector.id && object.locked), { timeout: 12_000 });
     const member = await f.memberCommands();
     member({ kind: 'update', objectId: f.connector.id, patch: { locked: true } });
+    await expect.poll(async () => (await f.snapshot()).objects.find(item => item.id === f.connector.id)?.locked).toBe(true);
     await locked;
     await expect(labelEditor(writer)).toHaveCount(0);
     await expect(writer.getByRole('textbox', { name: 'Texte non enregistré', exact: true })).toHaveValue(draft);
