@@ -2662,6 +2662,62 @@ test('a rich-text commit does not send its plain or enriched payload after recei
   for (const client of [legacy, recipient]) assert.ok(!client.frames.some(frame => frame.op?.id === op.id));
 });
 
+test('a rich copy batch rechecks SSO before delivery and exact replay', { timeout: 20_000 }, async t => {
+  const h = await protectedSharingFixture(t);
+  const { f, owner } = h;
+  const viewer = await activityParticipant(h, 'viewer');
+  const capabilities = [['richText', '1'], ['richTextLists', '1'], ['richTextLinks', '1'], ['richCopy', '1']];
+  const [author, recipient, legacy] = await Promise.all([
+    contributionSocket(h, owner, capabilities), contributionSocket(h, viewer, capabilities), contributionSocket(h, viewer),
+  ]);
+  assert.equal(author.snapshot.richText.createBatch, true);
+  assert.equal(recipient.snapshot.richText.createBatch, true);
+
+  const packet = text => {
+    const object = { id: randomUUID(), type: 'sticky', text, x: 10, y: 20, w: 200, h: 160 };
+    const op = { id: randomUUID(), kind: 'create', object };
+    const format = { version: 1, label: { basis: text,
+      runs: [{ start: 0, end: text.length, underline: true, link: 'https://example.test/fiche' }] } };
+    return { type: 'op-batch-create-rich-text', id: op.id, draftScope: author.snapshot.draftScope,
+      operations: [op], textFormats: [{ objectId: object.id, format }] };
+  };
+  const receiptEntry = (frame, command) => frame.type === 'ops' && frame.operations.find(({ op }) => op.id === command.id);
+  const waitForCommit = (connection, command) => connection.waitForFrame(frame => receiptEntry(frame, command));
+  const first = packet('Copie de référence');
+  author.socket.send(JSON.stringify(first));
+  const [firstCommit, richDelivery, plainDelivery] = await Promise.all([author, recipient, legacy].map(connection => waitForCommit(connection, first)));
+  const firstRevision = receiptEntry(firstCommit, first).revision;
+  assert.deepEqual(receiptEntry(richDelivery, first).textFormat, first.textFormats[0].format);
+  assert.equal(Object.hasOwn(receiptEntry(plainDelivery, first), 'textFormat'), false);
+
+  const legacyClosed = once(legacy.socket, 'close', { signal: AbortSignal.timeout(4000) });
+  const recipientClosed = withdrawWorkshopProof(h, viewer, recipient);
+  const second = packet('Copie réservée');
+  author.socket.send(JSON.stringify(second));
+  const secondEntry = receiptEntry(await waitForCommit(author, second), second);
+  assert.equal(secondEntry.revision, firstRevision + 1);
+  assert.deepEqual(secondEntry.textFormat, second.textFormats[0].format);
+  await Promise.all([legacyClosed, recipientClosed].map(expectWorkshopProofClose));
+  for (const connection of [recipient, legacy]) {
+    assert.ok(!connection.frames.some(frame => frame.op?.id === second.id || receiptEntry(frame, second)));
+  }
+
+  const authorClosed = withdrawWorkshopProof(h, owner, author);
+  assert.equal((await h.call(owner, '/api/auth/me')).status, 200);
+  author.socket.send(JSON.stringify(second));
+  await expectWorkshopProofClose(authorClosed);
+  const isReplayReceipt = frame => frame.type === 'ack' && frame.opId === second.id;
+  assert.ok(!author.frames.some(isReplayReceipt));
+
+  const renewed = await contributionSocket(h, await h.verify(owner), capabilities);
+  assert.equal(renewed.snapshot.draftScope, second.draftScope);
+  assert.equal(renewed.snapshot.revision, secondEntry.revision);
+  assert.deepEqual(renewed.snapshot.textFormats.find(({ objectId }) => objectId === second.operations[0].object.id), second.textFormats[0]);
+  renewed.socket.send(JSON.stringify(second));
+  assert.equal((await renewed.waitForFrame(isReplayReceipt)).revision, secondEntry.revision);
+  assert.equal(f.readFixtureSql('SELECT revision FROM boards WHERE id = ?', h.board.id).revision, secondEntry.revision);
+});
+
 function withdrawWorkshopProof(h, actor, connection) {
   const closed = once(connection.socket, 'close', { signal: AbortSignal.timeout(4000) });
   h.f.executeFixtureSql('DELETE FROM session_oidc_proofs WHERE token_hash = ?', h.f.fixtureSessionHash(actor.cookie));
