@@ -1401,13 +1401,25 @@ test('a guest creates and formats free text while a legacy tab keeps sticky perm
   const contexts = [];
   const capability = 'X-MonApp-Visitor-Free-Text';
   let downgrade = false;
+  let holdProjection = false;
+  let visitorSocket;
   let app;
+  const heldReads = [];
+  function releaseReads() {
+    holdProjection = false;
+    for (const forward of heldReads.splice(0)) forward();
+  }
   const tls = createServer({ key, cert }, (request, response) => {
-    if (downgrade && request.method === 'GET' && request.url.startsWith(publicBoard)) {
-      delete request.headers[capability.toLowerCase()];
-      delete request.headersDistinct[capability.toLowerCase()];
+    function forward() {
+      if (response.destroyed) return;
+      if (downgrade && request.method === 'GET' && request.url.startsWith(publicBoard)) {
+        delete request.headers[capability.toLowerCase()];
+        delete request.headersDistinct[capability.toLowerCase()];
+      }
+      app.server.emit('request', request, response);
     }
-    app.server.emit('request', request, response);
+    if (holdProjection && request.method === 'GET' && request.url.startsWith(publicBoard)) heldReads.push(forward);
+    else forward();
   });
   try {
     const listening = once(tls, 'listening');
@@ -1415,7 +1427,10 @@ test('a guest creates and formats free text while a legacy tab keeps sticky perm
     await listening;
     const origin = `https://127.0.0.1:${tls.address().port}`;
     app = makeVisitorApp(origin, database.path);
-    tls.on('upgrade', (request, socket, head) => app.server.emit('upgrade', request, socket, head));
+    tls.on('upgrade', (request, socket, head) => {
+      if (request.url === '/api/visitors/live') visitorSocket = socket;
+      app.server.emit('upgrade', request, socket, head);
+    });
     const options = { baseURL: origin, ignoreHTTPSErrors: true, reducedMotion: 'reduce', viewport: { width: 1100, height: 820 } };
     for (let index = 0; index < 2; index++) contexts.push(await browser.newContext(options));
     const [owner, guest] = await Promise.all(contexts.map(context => context.newPage()));
@@ -1428,7 +1443,7 @@ test('a guest creates and formats free text while a legacy tab keeps sticky perm
     const startingView = await owner.request.put(`${boardPath}/start-view`, { headers: account, data: { x: 0, y: 0, zoom: 1 } });
     expect(startingView.status()).toBe(200);
     await observeGuest(owner);
-    await observeGuest(guest);
+    const liveEvents = await observeGuest(guest);
     await owner.goto(`/?board=${boardId}`);
     await expect(owner.locator('#connection-status')).toContainText('En direct');
     const issued = await owner.request.post(`${boardPath}/visitor-link`, { headers: account, data: { role: 'contribute', durationHours: 1 } });
@@ -1572,8 +1587,15 @@ test('a guest creates and formats free text while a legacy tab keeps sticky perm
     await openText(movedPoint);
     const localDraft = 'Texte gardé dans le brouillon';
     await field.fill(localDraft);
+    const readyCount = liveEvents.filter(event => event.type === 'ready').length;
+    holdProjection = true;
+    expect(visitorSocket).toBeTruthy();
+    visitorSocket.destroy();
+    await expect.poll(() => liveEvents.filter(event => event.type === 'ready').length).toBe(readyCount + 1);
+    await expect.poll(() => heldReads.length).toBeGreaterThan(0);
+    await expect(textTool).toBeDisabled();
     downgrade = true;
-    await guest.evaluate(() => window.dispatchEvent(new Event('online')));
+    releaseReads();
     await expect(textTool).toHaveCount(0);
     const copyableDraft = field.or(guest.getByRole('textbox', { name: 'Texte non enregistré', exact: true })).first();
     await expect(copyableDraft).toHaveValue(localDraft);
@@ -1581,6 +1603,7 @@ test('a guest creates and formats free text while a legacy tab keeps sticky perm
     expect((await scene(false)).revision).toBe(latest);
     await expect(button(actions, 'Post-it')).toBeEnabled();
   } finally {
+    releaseReads();
     await Promise.all(contexts.map(context => context.close()));
     tls.closeAllConnections();
     await Promise.all([new Promise(resolve => tls.close(resolve)), app?.close()]);
