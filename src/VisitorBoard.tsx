@@ -1,4 +1,4 @@
-import { Keyboard, MessageSquare, Redo2, Undo2 } from 'lucide-react';
+import { Hand, Keyboard, MessageSquare, MousePointer2, Redo2, StickyNote, Type, Undo2, Waypoints } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type ComponentProps, type KeyboardEvent, type Ref } from 'react';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
@@ -183,6 +183,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const passphraseField = useRef<HTMLInputElement>(null);
   const navigationBar = useRef<HTMLDivElement>(null);
   const contributionBar = useRef<HTMLDivElement>(null);
+  const controlsBar = useRef<HTMLDivElement>(null);
   const toolsAtTop = useSyncExternalStore(watchVisitorControls, visitorToolsAtTop);
   const readSequence = useRef(0);
   const readScope = useRef<string | undefined>(undefined);
@@ -634,7 +635,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
           beginRichText={notes.beginRichText}
           selectedIds={selectedIds} peers={[]} canEdit={notes.writable} tool={canvasTool}
           selectionToolbar={selectionToolbar} selectionToolbarFocus={selectionActionsFocus} selectionToolbarTopBoundary={toolsAtTop ? contributionBar : undefined}
-          selectionToolbarBottomBoundary={navigationBar}
+          selectionToolbarBottomBoundary={toolsAtTop ? navigationBar : controlsBar}
           notePermissions={contributionLink ? { canMove: notes.canMove, canEditText: notes.canEditText, generation: notes.generation,
             richTextWritable: notes.richTextWritable, freeTextAvailable: notes.freeTextAvailable, freeTextWritable: notes.freeTextWritable,
             scope: connectedScope ?? snapshotRead?.scope, basicShapesEpoch: notes.basicShapesWritable ? connectionEpoch : undefined,
@@ -651,54 +652,67 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
           }}
           onContextMenu={canOpenComments && !commentTarget ? showCommentMenu : undefined}
           onOperation={operation => notes.send(operation)} onPresence={noAction} onCodeRequest={readObject} onDocumentRequest={readObject} onChartRequest={readObject}/>
-        {contributionLink && <div ref={contributionBar} className="visitor-contribution-tools"
-          data-shapes={notes.basicShapesAvailable || undefined} data-connectors={notes.connectorsAvailable || undefined}
-          role="toolbar" aria-label="Outils de contribution">
-          <button type="button" className="button button-secondary" aria-pressed={tool === 'select'} onClick={() => setTool('select')}>Sélection</button>
-          <button type="button" className="button button-secondary" aria-pressed={tool === 'hand'} onClick={() => setTool('hand')}>Main</button>
-          <button type="button" className="button button-secondary" aria-pressed={tool === 'sticky'} disabled={!notes.writable}
-            onClick={() => setTool('sticky')}>Post-it</button>
-          {notes.freeTextAvailable && <button type="button" className="button button-secondary" aria-pressed={tool === 'text'}
-            disabled={!notes.writable || !notes.freeTextWritable} onClick={() => setTool('text')}>Texte</button>}
-          {notes.basicShapesAvailable && <select className="button button-secondary visitor-shapes-picker" aria-label="Formes"
-            value={shapeTool ?? ''} data-active={shapeTool !== undefined} disabled={!notes.writable || !notes.basicShapesWritable}
-            onChange={event => {
-              const next = event.currentTarget.value;
-              if (next === 'rect' || next === 'ellipse') setTool(next);
-              else setTool('select');
-            }}>
-            <option value="">Formes</option>
-            <option value="rect">Rectangle</option>
-            <option value="ellipse">Ellipse</option>
-          </select>}
-          {notes.connectorsAvailable && <>
-            <button type="button" className="button button-secondary" aria-pressed={tool === 'connector'}
-              aria-keyshortcuts="L" title="Connecteur (L)" disabled={!connectorEpoch}
-              onClick={() => { setTool('connector'); focusCanvas(); }}>Connecteur</button>
-            <button type="button" ref={connectorPickerTrigger} className="button button-secondary visitor-connector-picker__trigger"
-              aria-haspopup="dialog" aria-label="Relier au clavier" title="Relier au clavier"
-              disabled={!connectorEpoch || notes.connectorAnchors.size < 2}
-              onClick={() => setConnectorPickerEpoch(connectorEpoch)}><Keyboard aria-hidden="true" size={16}/><span>Relier au clavier</span></button>
-          </>}
-          {notes.history && <div className="visitor-contribution-history">
-            <button type="button" className="button button-secondary" aria-label="Annuler" aria-keyshortcuts="Control+Z Meta+Z"
-              title="Annuler (Ctrl ou ⌘ + Z)" disabled={!notes.canUndo} onClick={() => notes.historyAction('undo')}>
-              <Undo2 aria-hidden="true" size={15}/><span>Annuler</span>
+        <div ref={controlsBar} className="visitor-controls" data-contribution={Boolean(contributionLink) || undefined}
+          data-shapes={notes.basicShapesAvailable || undefined} data-connectors={notes.connectorsAvailable || undefined}>
+          {contributionLink && <div ref={contributionBar} className="visitor-contribution-tools" role="toolbar" aria-label="Outils de contribution">
+            <button type="button" className="button button-secondary" aria-label="Sélection" title="Sélection"
+              aria-pressed={tool === 'select'} onClick={() => setTool('select')}>
+              <MousePointer2 className="visitor-command-icon" aria-hidden="true" size={16}/><span className="visitor-command-label">Sélection</span>
             </button>
-            <button type="button" className="button button-secondary" aria-label="Rétablir" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y"
-              title="Rétablir (Ctrl ou ⌘ + Maj + Z)" disabled={!notes.canRedo} onClick={() => notes.historyAction('redo')}>
-              <Redo2 aria-hidden="true" size={15}/><span>Rétablir</span>
+            <button type="button" className="button button-secondary" aria-label="Main" title="Main"
+              aria-pressed={tool === 'hand'} onClick={() => setTool('hand')}>
+              <Hand className="visitor-command-icon" aria-hidden="true" size={16}/><span className="visitor-command-label">Main</span>
             </button>
+            <button type="button" className="button button-secondary" aria-label="Post-it" title="Post-it" aria-pressed={tool === 'sticky'}
+              disabled={!notes.writable} onClick={() => setTool('sticky')}>
+              <StickyNote className="visitor-command-icon" aria-hidden="true" size={16}/><span className="visitor-command-label">Post-it</span>
+            </button>
+            {notes.freeTextAvailable && <button type="button" className="button button-secondary" aria-label="Texte" title="Texte"
+              aria-pressed={tool === 'text'} disabled={!notes.writable || !notes.freeTextWritable} onClick={() => setTool('text')}>
+              <Type className="visitor-command-icon" aria-hidden="true" size={16}/><span className="visitor-command-label">Texte</span>
+            </button>}
+            {notes.basicShapesAvailable && <select className="button button-secondary visitor-shapes-picker" aria-label="Formes"
+              value={shapeTool ?? ''} data-active={shapeTool !== undefined} disabled={!notes.writable || !notes.basicShapesWritable}
+              onChange={event => {
+                const next = event.currentTarget.value;
+                if (next === 'rect' || next === 'ellipse') setTool(next);
+                else setTool('select');
+              }}>
+              <option value="">Formes</option>
+              <option value="rect">Rectangle</option>
+              <option value="ellipse">Ellipse</option>
+            </select>}
+            {notes.connectorsAvailable && <>
+              <button type="button" className="button button-secondary" aria-label="Connecteur" aria-pressed={tool === 'connector'}
+                aria-keyshortcuts="L" title="Connecteur (L)" disabled={!connectorEpoch}
+                onClick={() => { setTool('connector'); focusCanvas(); }}>
+                <Waypoints className="visitor-command-icon" aria-hidden="true" size={16}/><span className="visitor-command-label">Connecteur</span>
+              </button>
+              <button type="button" ref={connectorPickerTrigger} className="button button-secondary visitor-connector-picker__trigger"
+                aria-haspopup="dialog" aria-label="Relier au clavier" title="Relier au clavier"
+                disabled={!connectorEpoch || notes.connectorAnchors.size < 2}
+                onClick={() => setConnectorPickerEpoch(connectorEpoch)}><Keyboard aria-hidden="true" size={16}/><span>Relier au clavier</span></button>
+            </>}
+            {notes.history && <div className="visitor-contribution-history">
+              <button type="button" className="button button-secondary" aria-label="Annuler" aria-keyshortcuts="Control+Z Meta+Z"
+                title="Annuler (Ctrl ou ⌘ + Z)" disabled={!notes.canUndo} onClick={() => notes.historyAction('undo')}>
+                <Undo2 aria-hidden="true" size={15}/><span>Annuler</span>
+              </button>
+              <button type="button" className="button button-secondary" aria-label="Rétablir" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y"
+                title="Rétablir (Ctrl ou ⌘ + Maj + Z)" disabled={!notes.canRedo} onClick={() => notes.historyAction('redo')}>
+                <Redo2 aria-hidden="true" size={15}/><span>Rétablir</span>
+              </button>
+            </div>}
           </div>}
-        </div>}
-        <div ref={navigationBar} className="visitor-navigation" role="toolbar" aria-label="Navigation du tableau">
-          {hasReadable && !contributionLink && <button type="button" className="button button-secondary" aria-pressed={tool === 'select'}
-            onClick={() => setTool(current => current === 'select' ? 'hand' : 'select')}>Sélection</button>}
-          {selectedObject && <button type="button" className="button button-secondary" onClick={event => readObject(selectedObject, event.currentTarget)}>{readingLabels[selectedObject.type].open}</button>}
-          <button type="button" className="button button-secondary" aria-label="Vue d’ensemble" aria-pressed={minimap} onClick={() => setMinimap(value => !value)}>Plan</button>
-          <button type="button" className="button button-secondary" aria-label="Réduire le zoom" onClick={() => camera('out')}>−</button>
-          <button type="button" className="button button-secondary" aria-label="Augmenter le zoom" onClick={() => camera('in')}>+</button>
-          <button type="button" className="button button-secondary" onClick={() => camera('fit')}>Ajuster au contenu</button>
+          <div ref={navigationBar} className="visitor-navigation" role="toolbar" aria-label="Navigation du tableau">
+            {hasReadable && !contributionLink && <button type="button" className="button button-secondary" aria-pressed={tool === 'select'}
+              onClick={() => setTool(current => current === 'select' ? 'hand' : 'select')}>Sélection</button>}
+            {selectedObject && <button type="button" className="button button-secondary" onClick={event => readObject(selectedObject, event.currentTarget)}>{readingLabels[selectedObject.type].open}</button>}
+            <button type="button" className="button button-secondary" aria-label="Vue d’ensemble" aria-pressed={minimap} onClick={() => setMinimap(value => !value)}>Plan</button>
+            <button type="button" className="button button-secondary" aria-label="Réduire le zoom" onClick={() => camera('out')}>−</button>
+            <button type="button" className="button button-secondary" aria-label="Augmenter le zoom" onClick={() => camera('in')}>+</button>
+            <button type="button" className="button button-secondary" onClick={() => camera('fit')}>Ajuster au contenu</button>
+          </div>
         </div>
         {openedObject && <VisitorReadingDialog key={`${openedObject.type}:${openedObject.id}`} object={openedObject}
           trigger={readOrigin.current} close={closeReader}/>}

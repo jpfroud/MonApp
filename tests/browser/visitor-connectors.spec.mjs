@@ -208,6 +208,13 @@ test('a guest connects published objects, sees native anchors follow a move and 
     expect(to).toMatchObject({ connectorAnchor: true, createdRevision: expect.any(Number) });
 
     await writer.bringToFront();
+    const contributionTools = writer.getByRole('toolbar', { name: 'Outils de contribution' });
+    const navigationTools = writer.getByRole('toolbar', { name: 'Navigation du tableau' });
+    await expect.poll(async () => {
+      const [tools, navigation] = await Promise.all([contributionTools.boundingBox(), navigationTools.boundingBox()]);
+      if (!tools || !navigation) return false;
+      return tools.x + tools.width <= navigation.x || tools.y + tools.height <= navigation.y;
+    }).toBe(true);
     await button(writer, 'Connecteur').click();
     const initialMiddle = midpoint(point(f.first), point(f.second));
     const start = await screenPoint(writer, point(f.first));
