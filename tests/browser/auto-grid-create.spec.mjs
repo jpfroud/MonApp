@@ -98,8 +98,22 @@ test('double-click creates a sticky at the grid slot, while an existing note and
     const afterEditGesture = await scene(reader, boardId);
     expect({ revision: afterEditGesture.revision, objects: afterEditGesture.objects }).toEqual({ revision: confirmed.revision, objects: confirmed.objects });
 
+    const header = { x: grid.x + 210, y: grid.y + 2 };
+    const resizePoint = await canvasPoint(canvas, { x: grid.x + 270, y: grid.y + note.h + 38 });
+    expect(await canvas.evaluate((surface, coord) => document.elementFromPoint(coord.x, coord.y) === surface, resizePoint)).toBe(true);
+    await page.mouse.click(resizePoint.x, resizePoint.y);
+    const width = page.getByRole('spinbutton', { name: 'Largeur', exact: true });
+    await expect(width).toHaveValue('420');
+    await width.fill('320');
+    await width.press('Tab');
+    await expect.poll(readGrid).toMatchObject({ x: grid.x, y: grid.y, w: 320, gridArea: { version: 1, noteIds: [note.id] } });
+
     const undo = button(page, 'Annuler (Ctrl+Z)');
     const redo = button(page, 'Rétablir (Ctrl+Maj+Z)');
+    await expect(undo).toBeEnabled();
+    await undo.click();
+    await expect.poll(readGrid).toMatchObject({ w: 420, gridArea: { version: 1, noteIds: [note.id] } });
+    expect(await readNotes()).toEqual([note]);
     await expect(undo).toBeEnabled();
     await undo.click();
     await expect.poll(readNotes).toMatchObject([{ id: note.id, text: '', frameParentId: grid.id }]);
@@ -113,6 +127,10 @@ test('double-click creates a sticky at the grid slot, while an existing note and
     await expect(redo).toBeEnabled();
     await redo.click();
     await expect.poll(readNotes).toEqual([note]);
+    await expect(redo).toBeEnabled();
+    await redo.click();
+    await expect.poll(readGrid).toMatchObject({ x: grid.x, y: grid.y, w: 320, gridArea: { version: 1, noteIds: [note.id] } });
+    expect(await readNotes()).toEqual([note]);
 
     await doubleClickAt(page, canvas, { x: -40, y: 382 });
     await expect(field).toBeFocused();
@@ -128,8 +146,8 @@ test('double-click creates a sticky at the grid slot, while an existing note and
     }).toEqual({ total: 2, grid: [note.id], outsideParent: null, outsideCount: 1 });
     await expect(field).toHaveCount(0);
 
-    const header = await canvasPoint(canvas, { x: grid.x + 210, y: grid.y + 2 });
-    await page.mouse.click(header.x, header.y);
+    const lockPoint = await canvasPoint(canvas, header);
+    await page.mouse.click(lockPoint.x, lockPoint.y);
     const lock = page.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true });
     await lock.click();
     await expect.poll(readGrid).toMatchObject({ locked: true });
