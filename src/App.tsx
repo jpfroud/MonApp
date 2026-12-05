@@ -94,6 +94,7 @@ import { frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParen
 import { canOrganizeGridNote, gridAreaPlan, gridAreaVisual, isGridArea, staticGridArea,
   type GridAreaEdit, type GridAreaNoteChange, type GridAreaPlan, type GridAreaPreview, type GridAreaReceipt } from './grid-area';
 import { gridAreaLimit } from '../server/grid-area-layout.mjs';
+import { orderGridCutObjects } from '../server/board-grid-cut-order.mjs';
 import { clearLaserTrails, updateLaserTrails, type LaserOverlay } from './laser-trail';
 import { connectedShapeBatchType, connectedShapePair, isConnectedShapeSource,
   type ConnectedShapeDirection, type ConnectedShapeGuard } from '../server/connected-shape.mjs';
@@ -1462,30 +1463,12 @@ function selectionWithTextFormats(objects: BoardObject[], state: SyncState): Cli
   return { objects, textFormats };
 }
 
-function richSelectionDeletionOrder(objects: BoardObject[]) {
-  return [...objects].reverse().sort((left, right) => Number(isCardMirror(right)) - Number(isCardMirror(left)));
+function richSelectionDeletionOrder(objects: BoardObject[], cutGrid = false) {
+  const ordered = [...objects].reverse();
+  return cutGrid ? ordered : ordered.sort((left, right) => Number(isCardMirror(right)) - Number(isCardMirror(left)));
 }
 
-function orderGridCutObjects(objects: BoardObject[]) {
-  const byId = new Map(objects.map(object => [object.id, object]));
-  const ordered: BoardObject[] = [];
-  const visited = new Set<string>();
-  const include = (object: BoardObject) => {
-    if (visited.has(object.id)) return;
-    visited.add(object.id);
-    if (object.frameParentId != null) {
-      const parent = byId.get(object.frameParentId);
-      if (!parent) throw new Error('Sélectionnez aussi le cadre parent des objets à couper.');
-      include(parent);
-    }
-    ordered.push(object);
-  };
-  for (const object of objects) include(object);
-  return ordered;
-}
-
-function richSelectionDeleteOperations(objects: BoardObject[], gridCreation?: HistoryEntry) {
-  const ordered = richSelectionDeletionOrder(objects);
+function richSelectionDeleteOperations(ordered: BoardObject[], gridCreation?: HistoryEntry) {
   if (!gridCreation) return ordered.map(object => newOperation({ kind: 'delete', objectId: object.id }));
   const generations = new Map(gridCreation.undo.flatMap(body => body.kind === 'delete' && body.expectedCreatedRevision !== undefined
     ? [[body.objectId, body.expectedCreatedRevision] as const] : []));
@@ -5515,9 +5498,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         const y = (Math.min(...objects.map(object => object.y)) + Math.max(...objects.map(object => object.y + object.h))) / 2;
         scene = copyClipboardScene(scene, { x, y }, { restoreExternalFrameParents: true });
       }
+      const deletionOrder = richSelectionDeletionOrder(scene.objects, selection.cutGrid);
       const operations = creating ? scene.objects.map(object => newOperation({ kind: 'create', object }))
-        : richSelectionDeleteOperations(scene.objects, gridSelection ? entry : undefined);
-      const expectedDeletions = creating && (gridSelection || selection.kind === 'delete') ? richSelectionDeletionOrder(scene.objects)
+        : richSelectionDeleteOperations(deletionOrder, gridSelection ? entry : undefined);
+      const expectedDeletions = creating && (gridSelection || selection.kind === 'delete') ? deletionOrder
         .map(({ id }, index) => ({ objectId: id, revision: observedRevision - scene.objects.length + index + 1 })) : undefined;
       const richSelection: RichSelectionBatch = creating ? { kind: 'create', scene, expectedDeletions }
         : { kind: 'delete', scene, observedRevision, ...(selection.cutGrid ? { cutGrid: true }
@@ -6557,7 +6541,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         setNotice('La sélection a changé. La copie est dans le presse-papiers et le tableau est intact.');
         return;
       }
-      enqueueOperations(richSelectionDeleteOperations(selection), true, {
+      enqueueOperations(richSelectionDeleteOperations(richSelectionDeletionOrder(selection)), true, {
         richSelection: { kind: 'delete', scene, observedRevision, requireRecovery: true },
         accept: () => {
           const removed = new Set(selection.map(object => object.id));
@@ -6605,7 +6589,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const text = clipboard.getData('text/plain');
       const scene = readClipboardScene(clipboard, text);
       if (!scene?.gridAreas?.length) throw new Error('La zone sélectionnée doit être complète pour être coupée.');
-      const operations = richSelectionDeleteOperations(scene.objects);
+      const operations = richSelectionDeleteOperations(richSelectionDeletionOrder(scene.objects, true));
       const richSelection: RichSelectionBatch = { kind: 'delete', scene, observedRevision: sync.revision, cutGrid: true };
       const packet = atomicBatchMessage(operations[0].id, operations, scope, undefined, richSelection);
       if (new TextEncoder().encode(packet).byteLength > atomicLifecycleMessageLimit) {
