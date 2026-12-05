@@ -1,6 +1,7 @@
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import type { BoardObject } from './model';
 import { textStyle } from './canvas-object-style.ts';
+import { isBpmnShape } from './bpmn-shape.ts';
 import { boardRichTextFontFamily, loadBoardRichTextFont, type BoardRichTextFontFamily } from './board-rich-text-fonts.ts';
 import { boardRichTextLinks } from './board-rich-text-links.ts';
 import { normalizeBoardRichTextLines, projectBoardRichTextLine, projectBoardRichTextList,
@@ -106,7 +107,7 @@ function wrapRichLines(source: string, paragraphs: Paragraph[], availableWidth: 
 function richCanvasLayout(object: BoardObject, source: string, format: BoardLabelTextFormat, box: Box, ink: string): Layout {
   const sticky = object.type === 'sticky';
   const fallback = sticky ? stickyTextFont : boardFont;
-  const base = { ...textStyle(object), normalWeight: 550, textColor: ink };
+  const base = { ...textStyle(object, isBpmnShape(object.shape)), normalWeight: 550, textColor: ink };
   const key = JSON.stringify([object.type, box.width, box.height, object.fontSize, base.fontWeight, base.fontStyle, base.textAlign, ink]);
   const last = layouts.get(object.id);
   if (last?.format === format && last.key === key && last.layout.source === source) return last.layout;

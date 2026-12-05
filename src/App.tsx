@@ -111,8 +111,8 @@ import { canBePrototypeHotspot, detachUnavailablePrototypeBranch } from '../serv
 import { maximumClusterNotes } from '../server/note-cluster-layout.mjs';
 import type { BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, BoardOperation, BoardReaction, BoardStatus, BoardSummary, BoardVersion, BoardView, CameraCommand, CanvasContextRequest, Comment, CursorOverlay, InboxNotification, InboxPage, LineArrow, LinePattern, LineRoute, Member, Point, Presence, PrototypeCanvasLink, ReactionKind, Role, ScenePositionChanges, ServerMessage, ShapeKind, SharedPresentation, SharedPresentationOffer, Snapshot, Tool, User } from './model';
 import { applyBoardObjectPatch } from './model';
-import type { BoardRichTextOperation, CanvasProps, FrameDropGuard } from './model';
-import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
+import type { BoardRichTextLabelType, BoardRichTextOperation, CanvasProps, FrameDropGuard } from './model';
+import { richTextShapeLabelTypes, type BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { boardRichTextLinks } from './board-rich-text-links';
 import { nativeRichTextImportScene, normalizeNativeRichTextFormats } from '../server/board-native-rich-text.mjs';
 import { normalizeNativeGridAreas } from '../server/board-native-grid-areas.mjs';
@@ -1322,7 +1322,7 @@ function readBoardImport(input: unknown) {
     ...(boardStatus !== undefined ? { status: boardStatus } : {}), ...(presentationSequence !== undefined ? { presentationSequence } : {}),
     ...(timelineMilestones !== undefined ? { timelineMilestones } : {}) };
   if (!richScene) return { name, ...contents };
-  const textFormats = normalizeNativeRichTextFormats(richScene.textFormats, objects);
+  const textFormats = normalizeNativeRichTextFormats(richScene.textFormats, objects, { shapeLabels: true });
   const archiveScene = { ...contents, textFormats, ...(richScene.revision !== undefined && { revision: richScene.revision }) };
   if (input.version === 3) {
     const gridAreas = normalizeNativeGridAreas(richScene.gridAreas, objects);
@@ -1356,8 +1356,12 @@ function BoardImportDialog({ accountId, close, openBoard, restoreFocus }: {
       const boardData = readBoardImport(input);
       setPhase('importing');
       importAttempt.current ??= crypto.randomUUID();
+      const archive = 'scene' in boardData ? boardData.scene : undefined;
+      const formatted = new Set(archive?.textFormats.map(({ objectId }) => objectId));
+      const shapeLabels = archive?.objects.some(object => richTextShapeLabel(object) && formatted.has(object.id));
       const { board } = await request<{ board: BoardSummary }>('/boards/import', 'POST', { ...boardData, importId: importAttempt.current },
-        AbortSignal.timeout(15_000), { 'X-MonApp-Account': accountId });
+        AbortSignal.timeout(15_000), { 'X-MonApp-Account': accountId,
+          ...(shapeLabels && { 'X-MonApp-Native-Archive-Shape-Labels': '1' }) });
       openBoard(board.id);
     } catch (error) { setError(errorText(error)); }
     finally { setPhase(null); }
@@ -1449,15 +1453,18 @@ const sameRichTextValue = (a: RichTextValue, b: RichTextValue) => a.text === b.t
 const hasRichTextLink = (format: BoardLabelTextFormat | null) => format?.label.runs?.some(run => run.link !== undefined) === true;
 
 function selectionWithTextFormats(objects: BoardObject[], state: SyncState): ClipboardScene {
-  if (objects.some(richTextLabel) && (!state.richTextLists || !state.richTextLinks)) {
+  if (objects.some(object => object.type === 'sticky' || object.type === 'text') && (!state.richTextLists || !state.richTextLinks)) {
     throw new Error('Rouvrez le tableau avec une version compatible pour vérifier la mise en forme de la sélection.');
+  }
+  if (objects.some(object => richTextShapeLabel(object) && state.richTextFormats.has(object.id))) {
+    throw new Error('La copie des libellés de forme enrichis est disponible via l’archive JSON du tableau.');
   }
   const textFormats = objects.flatMap(object => {
     const format = state.richTextFormats.get(object.id);
     return format ? [{ objectId: object.id, format }] : [];
   });
   const containsGrid = objects.some(isGridArea);
-  if (objects.some(object => state.richTextWrite?.attempt.op.objectId === object.id)
+  if (objects.some(object => state.richTextAttempt?.op.objectId === object.id)
     || (textFormats.length || containsGrid) && (!state.ready || objects.some(object => state.pendingByObject.has(object.id)))) {
     if (containsGrid) throw new Error('Attendez la synchronisation de la zone en grille avant de la copier.');
     throw new Error('Attendez la synchronisation avant de copier la mise en forme de la sélection.');
@@ -1578,7 +1585,7 @@ interface SyncState {
   diagramMovesSent: Set<string>;
   documentMerges: boolean;
   prototypeBranchAnd: boolean;
-  richTextTypes: readonly ('sticky' | 'text')[];
+  richTextTypes: readonly BoardRichTextLabelType[];
   richTextLists: boolean;
   richTextLinks: boolean;
   richCopyBatches: boolean;
@@ -1632,8 +1639,17 @@ function richTextScopeKey(state: SyncState) {
   return state.draftScope && state.richTextTypes.length ? JSON.stringify([state.draftScope, state.richTextEpoch]) : undefined;
 }
 
-function richTextLabel(object: BoardObject | undefined): object is BoardObject & { type: 'sticky' | 'text' } {
-  return object?.type === 'sticky' || object?.type === 'text';
+function richTextShapeLabel(object: BoardObject | undefined): object is BoardObject & { type: 'rect' | 'ellipse' } {
+  return object?.type === 'rect' || object?.type === 'ellipse';
+}
+
+function richTextLabel(object: BoardObject | undefined): object is BoardObject & { type: BoardRichTextLabelType } {
+  return object?.type === 'sticky' || object?.type === 'text' || richTextShapeLabel(object);
+}
+
+function missingShapeFormats(objects: readonly BoardObject[], known: { has: (id: string) => boolean },
+  confirmed: ReadonlySet<string>) {
+  return objects.some(object => richTextShapeLabel(object) && known.has(object.id) && !confirmed.has(object.id));
 }
 type NoteSummaryBinding = { ids: string[]; notes?: BoardObject[]; scope: string; epoch: number };
 
@@ -3445,7 +3461,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const liveQuery = new URLSearchParams({
         account: user.id, presentationVeil: '1', presentationComments: '1', presentationCommentPosting: '1',
-        richText: '1', richTextLists: '1', richTextLinks: '1', richCopy: '1', gridAreaCopy: '1', gridAreaCut: '1',
+        richText: '1', richTextLists: '1', richTextLinks: '1', richTextShapeLabels: '1', richCopy: '1', gridAreaCopy: '1', gridAreaCut: '1',
         noteStyleResets: '1', noteTextStyleResets: '1',
       });
       const handshakeStarted = { monotonic: performance.now(), wall: Date.now() };
@@ -3904,17 +3920,17 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.documentMerges = data.documentMerges === true;
             state.prototypeBranchAnd = data.prototypeBranchAnd === true;
             const richTextTypes = data.richText?.version === 1 && Array.isArray(data.richText.labelTypes) && Array.isArray(data.textFormats)
-              ? data.richText.labelTypes.filter(type => type === 'sticky' || type === 'text') : [];
+              ? data.richText.labelTypes.filter(type => type === 'sticky' || type === 'text' || type === 'rect' || type === 'ellipse') : [];
             const richTextLists = richTextTypes.length > 0 && data.richText?.lists === true;
             const richTextLinks = richTextTypes.length > 0 && data.richText?.links === true;
-            if ((!richTextTypes.length && state.richTextTypes.length) || (state.richTextLists && !richTextLists)
+            if (state.richTextTypes.some(type => !richTextTypes.includes(type)) || (state.richTextLists && !richTextLists)
               || (state.richTextLinks && !richTextLinks)) invalidateRichTextScope();
             state.richTextTypes = richTextTypes;
             state.richTextLists = richTextLists;
             state.richTextLinks = richTextLinks;
             state.richCopyBatches = richTextLists && richTextLinks && data.richText?.createBatch === true;
             if (richTextTypes.length && data.textFormats?.length) {
-              const labels = new Set(data.objects.filter(richTextLabel).map(object => object.id));
+              const labels = new Set(data.objects.filter(object => richTextLabel(object) && richTextTypes.includes(object.type)).map(object => object.id));
               state.richTextFormats = new Map(data.textFormats.filter(entry => labels.has(entry.objectId)).map(entry => [entry.objectId, entry.format]));
             } else {
               state.richTextFormats = emptyRichTextFormats;
@@ -4385,6 +4401,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       && (sync.richTextFormats.has(op.objectId) || sync.richTextWrite?.attempt.op.objectId === op.objectId)
       && op.patch.text !== sync.objects.get(op.objectId)?.text)) {
       setNotice('Modifiez ce libellé dans l’éditeur de texte enrichi.');
+      return false;
+    }
+    if (operations.some(op => op.kind === 'delete' && richTextShapeLabel(sync.objects.get(op.objectId))
+      && (sync.richTextFormats.has(op.objectId) || sync.richTextAttempt?.op.objectId === op.objectId))) {
+      setNotice('Retirez la mise en forme du libellé avant cette suppression afin de pouvoir restaurer la forme.');
       return false;
     }
     const guarded = operations.some(isDiagramMove);
@@ -5447,9 +5468,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
       if (before.text === saved.text && sameRichTextFormat(before.format, saved.format)) return true;
       setRedoHistory([]);
-      if (before.text !== null || saved.text === null) {
+      const initialShapeLabel = before.text === null && saved.text !== null && richTextShapeLabel(sync.objects.get(objectId));
+      if (before.text !== null || saved.text === null || initialShapeLabel) {
         const entry: HistoryEntry = { order: saved.order, afterRevision: saved.revision, undo: [], redo: [], atomic: false,
-          richText: { objectId, observedRevision, draftScope, before, after: { text: saved.text, format: saved.format } } };
+          richText: { objectId, observedRevision, draftScope, before: initialShapeLabel ? { ...before, text: '' } : before,
+            after: { text: saved.text, format: saved.format } } };
         setUndoHistory(history => [...history, entry].sort((a, b) => a.order - b.order).slice(-50));
       }
       return true;
@@ -6347,7 +6370,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   async function createBreakoutCopies(sourceId: string, count: number) {
     if (board.role !== 'owner' || !canEdit || status !== 'live') throw new Error('Ouvrez le tableau en tant que propriétaire pour préparer les copies.');
-    const { objects: copies, frameIds } = buildBreakoutFrameCopies(projectObjects(sync), sourceId, count);
+    const scene = projectObjects(sync);
+    if (frameContentSelection(scene, [sourceId]).some(object => richTextShapeLabel(object) && sync.richTextFormats.has(object.id))) {
+      throw new Error('Ce cadre comporte des libellés de forme enrichis qui ne peuvent pas encore être copiés dans un atelier.');
+    }
+    const { objects: copies, frameIds } = buildBreakoutFrameCopies(scene, sourceId, count);
     const names = new Map(copies.map(object => [object.id, object.text ?? 'Cadre sans titre']));
     const groups = frameIds.map(frameId => ({ frameId, name: names.get(frameId) ?? 'Cadre sans titre' }));
     const operations = copies.map(object => newOperation({ kind: 'create', object }));
@@ -6993,10 +7020,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const epoch = requireExportAccess();
       const online = status === 'live' && sync.ready;
       const observedRevision = sync.revision;
+      const observedFormats = sync.richTextFormats;
       const knownRichText = Boolean(sync.richTextFormats.size || scene.richTextFormats?.size || sync.richTextWrite || sync.richTextAttempt);
       if (!online && knownRichText) throw new Error('Reconnectez-vous pour exporter la mise en forme confirmée du tableau.');
       const richArchive = online && (sync.richTextTypes.length > 0 || knownRichText);
       const gridArchive = online && sync.nativeGridAreaArchive;
+      const shapeLabels = online && richTextShapeLabelTypes.every(type => sync.richTextTypes.includes(type));
       const version = gridArchive ? 3 : richArchive ? 2 : undefined;
       const connection = socket.current;
       const requireGridArchiveSession = () => {
@@ -7014,7 +7043,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           ? request<{ revision: number; objects: BoardObject[]; archiveVersion?: unknown; textFormats?: unknown; gridAreas?: unknown } & PortableTableFieldArchive>(
             `/boards/${encodeURIComponent(board.id)}/native-archive`, 'GET', undefined, signal,
             { 'X-MonApp-Account': user.id, ...(version && { 'X-MonApp-Native-Archive-Version': String(version) }),
-              ...(version && sync.richTextLinks && { 'X-MonApp-Native-Archive-Links': '1' }) })
+              ...(version && sync.richTextLinks && { 'X-MonApp-Native-Archive-Links': '1' }),
+              ...(version && shapeLabels && { 'X-MonApp-Native-Archive-Shape-Labels': '1' }) })
           : undefined,
       ]);
       requireExportAccess(epoch);
@@ -7027,7 +7057,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           || !Array.isArray(archiveScene.objects) || archiveScene.objects.length > 10_000) {
           throw new Error('Le serveur n’a pas confirmé une archive enrichie valide. Relancez l’export après reconnexion.');
         }
-        textFormats = normalizeNativeRichTextFormats(archiveScene.textFormats, archiveScene.objects);
+        textFormats = normalizeNativeRichTextFormats(archiveScene.textFormats, archiveScene.objects, { shapeLabels });
+        const returned = new Set(textFormats.map(({ objectId }) => objectId));
+        if (missingShapeFormats(archiveScene.objects, { has: id => observedFormats.has(id) || sync.richTextFormats.has(id) }, returned)) {
+          throw new Error('Le serveur n’a pas confirmé les formats des libellés de forme. Relancez l’export après reconnexion.');
+        }
         if (gridArchive) gridAreas = normalizeNativeGridAreas(archiveScene.gridAreas, archiveScene.objects);
       } else if (sync.richTextFormats.size || sync.richTextWrite) {
         throw new Error('Reconnectez-vous pour exporter la mise en forme confirmée du tableau.');
@@ -7255,7 +7289,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         ]);
         assertEditableAccess();
         const requireConfirmedFormats = () => {
-          if (snapshot.textFormats === undefined && snapshot.objects.some(({ id }) => formats?.has(id) || sync.richTextFormats.has(id))) {
+          const known = { has: (id: string) => Boolean(formats?.has(id) || sync.richTextFormats.has(id)) };
+          const returned = new Set(snapshot.textFormats?.map(({ objectId }) => objectId));
+          if ((snapshot.textFormats === undefined && snapshot.objects.some(({ id }) => known.has(id)))
+            || missingShapeFormats(snapshot.objects, known, returned)) {
             throw new Error('Ce serveur ne confirme pas la mise en forme enrichie. Vous pouvez exporter la présentation en images.');
           }
         };
@@ -8419,6 +8456,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           richTextFormats={scene.richTextFormats ?? emptyRichTextFormats} richTextScope={richTextScope}
           richTextLists={sync.richTextLists}
           richTextLinks={sync.richTextLinks}
+          richTextShapeLabels={richTextShapeLabelTypes.every(type => sync.richTextTypes.includes(type))}
           authorizeTextLink={authorizeTextLink}
           authorizeTextClipboardCopy={authorizeTextClipboardCopy}
           textStyleClipboard={richTextScope && canReplicateSelection ? { hasStyle: Boolean(textStyleClipboard),
@@ -8648,7 +8686,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         </div>}
         {panel === 'properties' && <ObjectProperties object={selected && resolveCardMirror(selected, cardLookup)} members={members} selectionCount={selectedIds.length} canEdit={canEdit} color={color} update={updateObject} setColor={setColor} remove={removeSelected} duplicate={duplicateSelection}
           hasRichTextFormat={Boolean(selected && scene.richTextFormats?.has(selected.id))}
-          onRichTextEdit={richTextScope && canEdit && richTextLabel(selected) && !selectedSyncedCopy && !selected.locked
+          onRichTextEdit={richTextScope && canEdit && richTextLabel(selected) && sync.richTextTypes.includes(selected.type) && !selectedSyncedCopy && !selected.locked
             && sync.richTextTypes.includes(selected.type) ? () => setRichTextEditRequest({ id: selected.id }) : undefined}
           canReplicateContent={canReplicateContent} mindMapFold={mindMapFold}
           connectedShapeActions={canShowConnectorStep ? <fieldset className="arrangement-controls">

@@ -258,7 +258,7 @@ export type BoardRichTextOperation = {
 };
 
 type BoardRichTextSnapshot = {
-  richText: { version: 1; labelTypes: ('sticky' | 'text')[]; lists?: boolean; links?: boolean; createBatch?: boolean };
+  richText: { version: 1; labelTypes: BoardRichTextLabelType[]; lists?: boolean; links?: boolean; createBatch?: boolean };
   textFormats: { objectId: string; format: BoardLabelTextFormat }[];
 };
 
@@ -406,12 +406,14 @@ export type PrototypeCanvasLink = { source: BoardObject; frames: ReadonlyMap<str
 export type CanvasContextRequest = { clientX: number; clientY: number; objectId?: string; point: Point };
 export type CanvasRichTextResult = boolean | 'conflict';
 export type CanvasTextLinkRange = { start: number; end: number; href: string };
+export type BoardRichTextLabelType = 'sticky' | 'text' | 'rect' | 'ellipse';
 
 export interface CanvasProps {
   objects: BoardObject[];
   richTextFormats?: ReadonlyMap<string, BoardLabelTextFormat>;
   richTextLists?: boolean;
   richTextLinks?: boolean;
+  richTextShapeLabels?: boolean;
   authorizeTextLink?: (objectId: string, range?: CanvasTextLinkRange) => boolean;
   authorizeTextClipboardCopy?: () => boolean;
   textStyleClipboard?: {

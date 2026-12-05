@@ -1,3 +1,6 @@
+import { isBpmnShape } from './bpmn-shape.ts';
+import type { BoardObject } from './model.ts';
+
 export type PolygonShapeKind = 'triangle' | 'diamond' | 'hexagon' | 'star'
   | 'parallelogram' | 'trapezoid' | 'pentagon' | 'chevron' | 'octagon' | 'block-arrow';
 
@@ -36,3 +39,12 @@ export const shapeTextAreas: Readonly<Record<PolygonShapeKind | 'ellipse', Norma
   octagon: [0.17, 0.14, 0.66, 0.72],
   'block-arrow': [0.07, 0.32, 0.48, 0.36],
 };
+
+export function shapeLabelArea(object: BoardObject, bpmn?: { x: number; y: number; w: number; h: number }) {
+  if (bpmn) return { box: bpmn, bounded: true };
+  const { x, y, w, h, shape } = object;
+  const area = (object.type === 'rect' || object.type === 'ellipse') && shape && !isBpmnShape(shape)
+    ? shapeTextAreas[shape] : undefined;
+  const box = area ? { x: x + area[0] * w, y: y + area[1] * h, w: area[2] * w, h: area[3] * h } : { x, y, w, h };
+  return { box, bounded: Boolean(area) };
+}

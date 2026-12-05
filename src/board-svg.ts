@@ -11,7 +11,7 @@ import { codeBlockColors, codeBlockMetrics, layoutCodeBlock } from './code-block
 import { resolveCardMirror } from './card-mirrors.ts';
 import { connectionGeometry, connectionLabelArea, connectionLabelBackground, connectionLabelStyle, connectionVisualBounds, isConnectionLine, layoutConnectionLabel } from './connection-line';
 import { deriveMindMapBranches } from './mind-map';
-import { shapeTextAreas, shapeVertices } from './shape-geometry';
+import { shapeLabelArea, shapeVertices } from './shape-geometry';
 import { stickyTagBadge, stickyTagBadgeStyle } from './sticky-tag-badge';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout.ts';
 import { parseTableText } from './table';
@@ -185,11 +185,13 @@ function stickyLabel(scene: Scene, object: BoardObject, text: string) {
   return `<text xml:space="preserve" font-family="${xml(stickyTextFont)}" font-size="${n(layout.size)}" font-weight="${layout.weight}" font-style="${layout.italic}" text-anchor="${anchor}" fill="${paint(object.textColor, ink)}" clip-path="${scene.clip(box)}">${spans}</text>`;
 }
 
-function richObjectLabel(scene: Scene, object: BoardObject, text: string, format: BoardLabelTextFormat) {
+function richObjectLabel(scene: Scene, object: BoardObject, text: string, format: BoardLabelTextFormat, area: Box) {
   const sticky = object.type === 'sticky';
-  const { padding, width, height } = sticky ? stickyTextBox(object) : { padding: 2, width: object.w - 4, height: object.h - 4 };
-  const box = { x: object.x + padding, y: object.y + padding, width, height };
-  const baseColor = paint(object.textColor, sticky ? ink : paint(object.color, ink));
+  const stickyBox = sticky ? stickyTextBox(object) : undefined;
+  const box = stickyBox ? { x: object.x + stickyBox.padding, y: object.y + stickyBox.padding, width: stickyBox.width, height: stickyBox.height }
+    : { x: area.x, y: area.y, width: area.w, height: area.h };
+  const { width, height } = box;
+  const baseColor = paint(object.textColor, object.type === 'text' ? paint(object.color, ink) : ink);
   const layout = readRichCanvasTextLayout(object, text, format, box, baseColor);
   if (!layout) return undefined;
   if (width <= 0 || height <= 0 || layout.size < (sticky ? 4 : 7) || !layout.lines.length) return '';
@@ -207,21 +209,19 @@ function richObjectLabel(scene: Scene, object: BoardObject, text: string, format
 }
 
 function objectLabel(scene: Scene, object: BoardObject, text: string, bpmnLabel?: Box, rich?: BoardLabelTextFormat) {
-  if (rich && (object.type === 'sticky' || object.type === 'text')) {
-    const markup = richObjectLabel(scene, object, text, rich);
+  const frame = object.type === 'frame';
+  const textOnly = object.type === 'text';
+  const size = object.fontSize ?? (textOnly ? 23 : frame ? 14 : 17);
+  const { box, bounded } = shapeLabelArea(object, bpmnLabel);
+  const padding = textOnly ? 2 : frame ? 8 : 15;
+  const inset = bounded ? Math.min(padding, box.w * 0.1, box.h * 0.1) : padding;
+  const labelBox = { x: box.x + inset, y: frame ? object.y - size - 8 : box.y + inset, w: box.w - 2 * inset, h: frame ? size + 4 : box.h - 2 * inset };
+  if (rich) {
+    const markup = richObjectLabel(scene, object, text, rich, labelBox);
     if (markup !== undefined) return markup;
   }
   if (!text) return '';
   if (object.type === 'sticky') return stickyLabel(scene, object, text);
-  const frame = object.type === 'frame';
-  const textOnly = object.type === 'text';
-  const size = object.fontSize ?? (textOnly ? 23 : frame ? 14 : 17);
-  const area = (object.type === 'rect' || object.type === 'ellipse') && object.shape && !isBpmnShape(object.shape) ? shapeTextAreas[object.shape] : undefined;
-  const { x, y, w, h } = object;
-  const box = bpmnLabel ?? (area ? { x: x + area[0] * w, y: y + area[1] * h, w: area[2] * w, h: area[3] * h } : object);
-  const padding = textOnly ? 2 : frame ? 8 : 15;
-  const inset = area || bpmnLabel ? Math.min(padding, box.w * 0.1, box.h * 0.1) : padding;
-  const labelBox = { x: box.x + inset, y: frame ? y - size - 8 : box.y + inset, w: box.w - 2 * inset, h: frame ? size + 4 : box.h - 2 * inset };
   if (frame && size > 0 && labelBox.w > 0) scene.include(labelBox);
   return label(scene, object, text, labelBox, {
     size,
