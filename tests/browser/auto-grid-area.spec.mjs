@@ -192,3 +192,88 @@ test('a member creates a blank grid, drops and reorders notes, compacts on exit 
     await expect(height(reader)).toHaveValue('100');
   } finally { await readerContext.close(); }
 });
+
+test('a pending deposit paints the grid slot locally and records one undo after confirmation', async ({ browser, baseURL }) => {
+  const contextOptions = { baseURL, viewport, reducedMotion: 'reduce', serviceWorkers: 'block' };
+  const editorContext = await browser.newContext(contextOptions);
+  const readerContext = await browser.newContext(contextOptions);
+  let allowCommit;
+  let allowReceipt;
+  const beforeCommit = new Promise(resolve => { allowCommit = resolve; });
+  const beforeReceipt = new Promise(resolve => { allowReceipt = resolve; });
+  try {
+    const [page, reader] = await Promise.all([editorContext.newPage(), readerContext.newPage()]);
+    const note = object('sticky', 'Idée en attente', -125, 102, 164, 60, { fill: '#d83b40' });
+    const board = await fixture(page, reader, [note]);
+    await button(page, 'Ajouter').click();
+    await page.getByRole('menuitem', { name: 'Zone en grille', exact: true }).click();
+    const readGrid = async () => [...(await scene(reader, board)).objects.values()].find(item => item.gridArea?.version === 1);
+    await expect.poll(readGrid).toMatchObject({ w: 420, h: 80, gridArea: { version: 1, noteIds: [] } });
+    const grid = await readGrid();
+    const ownerCanvas = await openBoard(page, board.id);
+    const readerCanvas = reader.getByTestId('board-canvas');
+    const before = await scene(reader, board);
+    const undo = button(page, 'Annuler (Ctrl+Z)');
+    const redo = button(page, 'Rétablir (Ctrl+Maj+Z)');
+    await expect(undo).toBeDisabled();
+
+    const points = [{ x: note.x + 17, y: note.y + 14 }, { x: grid.x + 37, y: grid.y + 34 }];
+    const seesNote = canvas => canvas.evaluate((surface, { points, view }) => {
+      const ratio = Math.min(window.devicePixelRatio || 1, 2);
+      const context = surface.getContext('2d');
+      return points.map(({ x, y }) => {
+        const px = Math.floor((surface.clientWidth / 2 + x - view.x) * ratio);
+        const py = Math.floor((surface.clientHeight / 2 + y - view.y) * ratio);
+        const [r, g, b, a] = context.getImageData(px, py, 1, 1).data;
+        return r === 216 && g === 59 && b === 64 && a === 255;
+      });
+    }, { points, view: startView });
+    await expect.poll(() => seesNote(ownerCanvas)).toEqual([true, false]);
+    await expect.poll(() => seesNote(readerCanvas)).toEqual([true, false]);
+
+    const mutation = board.path + '/grid-areas';
+    let requestBody;
+    let committedStatus;
+    await editorContext.route(url => url.pathname === mutation, async route => {
+      if (route.request().method() !== 'POST' || requestBody) return route.continue();
+      requestBody = route.request().postDataJSON();
+      await beforeCommit;
+      const response = await route.fetch();
+      committedStatus = response.status();
+      await beforeReceipt;
+      await route.fulfill({ response });
+    });
+
+    await drag(page, ownerCanvas, centre(note), { x: grid.x + 314, y: grid.y + 48 });
+    await expect.poll(() => requestBody?.areas[0].next.noteIds).toEqual([note.id]);
+    await expect.poll(() => seesNote(ownerCanvas)).toEqual([false, true]);
+    expect(await seesNote(readerCanvas)).toEqual([true, false]);
+    expect((await scene(reader, board)).revision).toBe(before.revision);
+    await expect(undo).toBeDisabled();
+
+    allowCommit();
+    await expect.poll(() => committedStatus).toBe(200);
+    const committed = await gridState(reader, board, grid, [note], 420);
+    expect(committed.revision).toBe(before.revision + 2);
+    await expect.poll(() => seesNote(readerCanvas)).toEqual([false, true]);
+    expect(await seesNote(ownerCanvas)).toEqual([false, true]);
+    await expect(undo).toBeDisabled();
+
+    allowReceipt();
+    await expect(undo).toBeEnabled();
+    await undo.click();
+    await expect.poll(async () => {
+      const restored = await scene(reader, board);
+      return { revision: restored.revision, frame: restored.objects.get(grid.id), note: restored.objects.get(note.id) };
+    }).toEqual({ revision: before.revision + 4, frame: before.objects.get(grid.id),
+      note: { ...before.objects.get(note.id), frameParentId: null } });
+    await expect(undo).toBeDisabled();
+    await expect(redo).toBeEnabled();
+    await expect.poll(() => seesNote(ownerCanvas)).toEqual([true, false]);
+    await expect.poll(() => seesNote(readerCanvas)).toEqual([true, false]);
+  } finally {
+    allowCommit();
+    allowReceipt();
+    await Promise.all([editorContext.close(), readerContext.close()]);
+  }
+});
