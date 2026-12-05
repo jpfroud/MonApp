@@ -538,6 +538,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       ${visitorObjectFormats}
       WHERE object.board_id = :boardId AND object.id = touched.value AND object.deleted = 0`,
     objectById: 'SELECT payload, deleted, created_revision FROM board_objects WHERE board_id = ? AND id = ?',
+    operationAtRevision: 'SELECT payload, user_id FROM board_operations WHERE board_id = ? AND revision = ?',
     authorName: 'SELECT name FROM users WHERE id = ?',
     insertObject: 'INSERT INTO board_objects (board_id, id, payload, created_revision) VALUES (?, ?, ?, ?)',
     restoreObject: 'UPDATE board_objects SET payload = ?, created_revision = ?, deleted = 0 WHERE board_id = ? AND id = ?',
@@ -1208,7 +1209,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function gridAreaNext({ h, ...shape }) { return shape; }
 
-  function prepareGridAreaChanges(board, plan) {
+  function prepareGridAreaChanges(board, userId, plan) {
     const { id: boardId } = board;
     const { observedRevision } = plan;
     if (observedRevision > board.revision) throw gridAreaChanged();
@@ -1217,6 +1218,18 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const originalOutsideFrames = new Map();
     const outsideFrames = new Map();
     const placed = new Map();
+    const noteChange = plan.notes.find(note => note.create || note.remove);
+    let restoredNote;
+
+    if (noteChange?.remove) {
+      const { id, remove: { requestId, createdRevision } } = noteChange;
+      const saved = gridAreas.getReceipt(boardId, userId, requestId);
+      const { inverse, noteChange: created } = saved ? JSON.parse(saved.response) : {};
+      if (saved?.draftScope !== plan.draftScope || created?.kind !== 'create' || created.createdRevision !== createdRevision
+        || created.id !== id || signature(inverse) !== signature({ observedRevision, areas: plan.areas, notes: plan.notes })) {
+        throw gridAreaChanged();
+      }
+    }
 
     function editable(row, object) {
       if (row.created_revision > observedRevision) throw gridAreaChanged();
@@ -1259,14 +1272,38 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           || signature(gridAreaNext(gridAreaState(tombstone))) !== signature(next)) throw gridAreaChanged();
       }
     }
-    for (const { id, expected, outside } of plan.notes) {
+    for (const { id, expected, outside, create, remove, deletedRevision } of plan.notes) {
       const row = statement.objectById.get(boardId, id);
+      if (create) {
+        if (row || deletedRevision !== undefined) {
+          if (!row?.deleted || deletedRevision === undefined || deletedRevision > observedRevision) throw gridAreaChanged();
+          const saved = deletedObjects.find(boardId, deletedRevision);
+          const deletion = statement.operationAtRevision.get(boardId, deletedRevision);
+          if (saved?.object_id !== id || deletion?.user_id !== userId || boardRichText.readDeleted(boardId, deletedRevision)) {
+            throw gridAreaChanged();
+          }
+          restoredNote = JSON.parse(saved.payload);
+        }
+        notesById.set(id, { id, type: 'sticky', ...create });
+        continue;
+      }
       if (!row || row.deleted) throw gridAreaChanged();
       const object = JSON.parse(row.payload);
       editable(row, object);
       if (object.type !== 'sticky' || object.groupId != null || (object.rotation ?? 0) !== 0
         || object.fromId || object.toId || Object.hasOwn(object, 'mindMapParentId')
         || signature(gridNoteState(object)) !== signature(expected)) throw gridAreaChanged();
+      if (remove) {
+        const creation = statement.operationAtRevision.get(boardId, remove.createdRevision);
+        const original = creation && JSON.parse(creation.payload);
+        const targets = JSON.stringify([id]);
+        if (row.created_revision !== remove.createdRevision || original?.kind !== 'create'
+          || signature(original.object) !== signature(object) || boardRichText.read(boardId, id, row.created_revision)
+          || externalObjectLinks.get({ targets, boardId, excluded: targets, structures: 1 }) || clusterComment.get(boardId, targets)
+          || linkedStep.get(boardId, id, row.created_revision) || visitorComments.has(boardId, id, row.created_revision)) {
+          throw gridAreaChanged();
+        }
+      }
       const from = expected.parentId;
       if (from != null && !originalParents.has(id)) originalOutsideFrames.set(id, outsideFrame(from));
       if (outside?.parentId != null) {
@@ -1301,15 +1338,25 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         placed.set(point.id, { x: coordinate(point.x), y: coordinate(point.y), frameParentId: id });
       }
     }
-    for (const { id, expected } of plan.notes) {
+    for (const { id, expected, create, remove } of plan.notes) {
+      if (remove) {
+        deletes.push({ id: randomUUID(), kind: 'delete', objectId: id, expectedCreatedRevision: remove.createdRevision });
+        continue;
+      }
       const patch = placed.get(id);
+      if (create) {
+        const object = boardObjectInput({ id, type: 'sticky', ...create, ...patch });
+        if (restoredNote && signature(restoredNote) !== signature(object)) throw gridAreaChanged();
+        operations.push({ id: randomUUID(), kind: 'create', object });
+        continue;
+      }
       if (expected.x === patch.x && expected.y === patch.y && expected.parentId === patch.frameParentId) continue;
       operations.push({ id: randomUUID(), kind: 'update', objectId: id, patch,
         expectedFrameLayout: { x: expected.x, y: expected.y, parentId: expected.parentId } });
     }
     operations.push(...deletes);
     if (!operations.length) throw invalid('La disposition de la zone est déjà à jour.');
-    return { operations, originalParents, originalOutsideFrames, placed, resultingAreas };
+    return { operations, noteChange, notesById, originalParents, originalOutsideFrames, placed, resultingAreas };
   }
 
   function writeGridAreaPlan(boardId, userId, plan, principal) {
@@ -1328,7 +1375,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return { receipt: JSON.parse(previous.response), commits: [] };
       }
 
-      const { operations, originalParents, originalOutsideFrames, placed, resultingAreas } = prepareGridAreaChanges(board, plan);
+      const { operations, noteChange, notesById, originalParents, originalOutsideFrames, placed, resultingAreas } =
+        prepareGridAreaChanges(board, userId, plan);
       const time = revisionTime();
       const firstRevision = board.revision + 1;
       const lastRevision = board.revision + operations.length;
@@ -1344,14 +1392,30 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (op.kind === 'delete') deleted.set(op.objectId, revision);
           return { op, revision, userId };
         }));
+      const changedNote = noteChange && {
+        id: noteChange.id, kind: noteChange.remove ? 'delete' : 'create',
+        createdRevision: noteChange.remove?.createdRevision ?? commits.find(({ op }) => op.object?.id === noteChange.id).revision,
+      };
+      if (noteChange?.remove && !deletedObjects.find(boardId, deleted.get(noteChange.id))) throw gridAreaChanged();
       statement.updateRevision.run(lastRevision, time, boardId);
       const receipt = {
         id: plan.id, firstRevision, lastRevision,
+        ...(changedNote && { noteChange: changedNote }),
         inverse: {
           observedRevision: lastRevision,
           areas: plan.areas.map(({ id, expected }) => ({ id, expected: resultingAreas.get(id),
             next: expected === null ? null : gridAreaNext(expected), ...(deleted.has(id) && { deletedRevision: deleted.get(id) }) })),
-          notes: plan.notes.map(({ id, expected: { x, y, w, h, parentId } }) => {
+          notes: plan.notes.map(({ id, expected, create, remove }) => {
+            if (remove) {
+              const { w, h, text, color } = notesById.get(id);
+              return { id, expected: null, create: { w, h, text, ...(color !== undefined && { color }) }, deletedRevision: deleted.get(id) };
+            }
+            if (create) {
+              const { x, y, frameParentId } = placed.get(id);
+              return { id, expected: { x, y, w: create.w, h: create.h, parentId: frameParentId },
+                remove: { createdRevision: changedNote.createdRevision, requestId: plan.id } };
+            }
+            const { x, y, w, h, parentId } = expected;
             const position = placed.get(id);
             const frame = originalOutsideFrames.get(id);
             return { id, expected: { x: position.x, y: position.y, w, h, parentId: position.frameParentId },
@@ -2874,6 +2938,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       frameObjectDrops: true,
       frameObjectDropBatches: true,
       gridAreas: true,
+      gridAreaNoteCreation: true,
       ...(board.role === 'owner' && versionEmbeds.eligible(boardId) ? { versionEmbeds: true } : {}),
       ...(board.role === 'owner' && liveBoardEmbeds.eligible(boardId) ? { liveBoardEmbeds: true } : {}),
       ...(boardNoteGrants && board.role === 'owner' && !board.organization_id ? { boardNoteGrants: true } : {}),

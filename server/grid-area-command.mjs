@@ -1,5 +1,5 @@
 import { gridAreaLimit } from './grid-area-store.mjs';
-import { coordinate, identifier, invalid, requireRecord } from './validation.mjs';
+import { boardObjectInput, coordinate, identifier, invalid, requireRecord } from './validation.mjs';
 
 export const gridAreaRequestLimit = 256 * 1024;
 
@@ -13,6 +13,13 @@ function record(value, required, optional = []) {
 
 function revision(value) {
   if (!Number.isSafeInteger(value) || value < 0) throw invalid('Révision de zone invalide.');
+  return value;
+}
+
+function requestId(value) {
+  if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(value)) {
+    throw invalid('Identifiant d’action de zone invalide.');
+  }
   return value;
 }
 
@@ -37,8 +44,7 @@ function areaState(raw, expected) {
 
 export function gridAreaPlanInput(input) {
   const { id, draftScope, observedRevision, areas, notes } = record(input, ['id', 'draftScope', 'observedRevision', 'areas', 'notes']);
-  if (typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(id)
-    || !Array.isArray(areas) || areas.length < 1 || areas.length > 2
+  if (!Array.isArray(areas) || areas.length < 1 || areas.length > 2
     || !Array.isArray(notes) || notes.length > 2 * gridAreaLimit) {
     throw invalid('Action de zone en grille invalide.');
   }
@@ -64,11 +70,33 @@ export function gridAreaPlanInput(input) {
   });
   const expectedIds = new Set([...priorNotes.keys(), ...nextNotes.keys()]);
   if (notes.length !== expectedIds.size) throw invalid('Le plan doit inclure toutes les notes concernées.');
+  let noteChangeId;
   const normalizedNotes = notes.map(raw => {
-    const { id: value, expected, outside } = record(raw, ['id', 'expected'], ['outside']);
+    const { id: value, expected, outside, create, remove, deletedRevision } = record(raw, ['id', 'expected'],
+      ['outside', 'create', 'remove', 'deletedRevision']);
     const noteId = identifier(value);
-    if (!expectedIds.delete(noteId) || areaIds.has(noteId) || nextNotes.has(noteId) !== (outside === undefined)) {
+    const inNext = nextNotes.has(noteId);
+    if (!expectedIds.delete(noteId) || areaIds.has(noteId)
+      || (remove === undefined ? inNext !== (outside === undefined) : inNext || outside !== undefined)) {
       throw invalid('Note ou destination de zone invalide.');
+    }
+    if (expected === null || remove !== undefined) {
+      const [area] = normalizedAreas;
+      if (noteChangeId !== undefined || normalizedAreas.length !== 1 || area.expected === null || area.next === null) {
+        throw invalid('L’ajout ou l’annulation de création vise une seule note et une zone existante.');
+      }
+      noteChangeId = noteId;
+    }
+    if (expected === null) {
+      if (priorNotes.has(noteId) || !inNext || remove !== undefined) throw invalid('Création de post-it invalide.');
+      const fields = record(create, ['w', 'h', 'text'], ['color']);
+      const { w, h, text, color } = boardObjectInput({ id: noteId, type: 'sticky', x: 0, y: 0, ...fields });
+      if (w === 0 || h === 0) throw invalid('Dimensions de post-it invalides.');
+      return { id: noteId, expected: null, create: { w, h, text, ...(color !== undefined && { color }) },
+        ...(deletedRevision !== undefined && { deletedRevision: revision(deletedRevision) }) };
+    }
+    if (create !== undefined || deletedRevision !== undefined || remove !== undefined && !priorNotes.has(noteId)) {
+      throw invalid('Modification de post-it invalide.');
     }
     const before = record(expected, ['x', 'y', 'w', 'h', 'parentId']);
     const from = parentId(before.parentId);
@@ -87,8 +115,19 @@ export function gridAreaPlanInput(input) {
         ...(frame && { frame: { x: coordinate(frame.x), y: coordinate(frame.y), w: size(frame.w), h: size(frame.h),
           parentId: parentId(frame.parentId) } }) };
     }
+    const removal = remove === undefined ? undefined : record(remove, ['createdRevision', 'requestId']);
     return { id: noteId, expected: { x: coordinate(before.x), y: coordinate(before.y), w: size(before.w), h: size(before.h), parentId: from },
+      ...(removal && { remove: { createdRevision: revision(removal.createdRevision), requestId: requestId(removal.requestId) } }),
       ...(destination && { outside: destination }) };
   });
-  return { id, draftScope: identifier(draftScope), observedRevision: revision(observedRevision), areas: normalizedAreas, notes: normalizedNotes };
+  if (noteChangeId !== undefined) {
+    const [{ expected, next }] = normalizedAreas;
+    const before = expected.noteIds.filter(noteId => noteId !== noteChangeId);
+    const after = next.noteIds.filter(noteId => noteId !== noteChangeId);
+    if (expected.x !== next.x || expected.y !== next.y || expected.text !== next.text
+      || before.length !== after.length || before.some((noteId, index) => noteId !== after[index])) {
+      throw invalid('L’ajout ou l’annulation de création conserve l’ordre des autres post-it.');
+    }
+  }
+  return { id: requestId(id), draftScope: identifier(draftScope), observedRevision: revision(observedRevision), areas: normalizedAreas, notes: normalizedNotes };
 }
