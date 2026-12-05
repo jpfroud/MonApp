@@ -2973,6 +2973,13 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
   }, [props.workshopCreation?.drawing, props.workshopCreation?.shapes, props.workshopCreation?.allows]);
 
+  useLayoutEffect(() => {
+    if (!props.prepareFrameShellDrag && interaction.current?.kind === 'duplicate-frame' && surface.current) {
+      resetCameraGesture(surface.current);
+      requestDraw();
+    }
+  }, [props.prepareFrameShellDrag]);
+
   useEffect(() => {
     const id = props.nodeToEdit;
     if (!id || id === editedRequest.current || !props.canEdit) return;

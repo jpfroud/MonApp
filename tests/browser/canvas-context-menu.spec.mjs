@@ -300,6 +300,14 @@ test('Alt+Shift drag places a free frame shell and Escape cancels the gesture', 
     stroke: '#345abc', fill: '#deedff', strokeWidth: 3, linePattern: 'dashed' };
   const child = { ...rectangle('Contenu du cadre', -30), frameParentId: frame.id };
   const boardId = await makeBoard(page, 'Déposer une copie vide', [frame, child]);
+  const workshopStates = [];
+  page.on('websocket', socket => {
+    if (new URL(socket.url()).pathname !== `/api/boards/${boardId}/live`) return;
+    socket.on('framereceived', ({ payload }) => {
+      const { type, active } = JSON.parse(String(payload));
+      if (type === 'private-workshop-changed') workshopStates.push(active);
+    });
+  });
   const { canvas, view, writes } = await openBoard(page, boardId);
   const before = await snapshot(page, boardId);
   const box = await canvas.boundingBox();
@@ -317,6 +325,23 @@ test('Alt+Shift drag places a free frame shell and Escape cancels the gesture', 
     await page.mouse.down();
     await page.mouse.move(start.x + offset.x, start.y + offset.y, { steps: 4 });
     await page.keyboard.press('Escape');
+    await page.mouse.up();
+    expect(await snapshot(page, boardId)).toEqual(before);
+    expect(writes).toEqual([]);
+
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x + offset.x, start.y + offset.y, { steps: 4 });
+    const { user } = await (await page.request.get('/api/auth/me')).json();
+    const workshop = data => page.request.post(`/api/boards/${boardId}/private-workshop`, {
+      headers: { 'X-MonApp-Account': user.id }, data,
+    });
+    const started = await workshop({ action: 'start', anonymous: true, allowOthersToClose: false });
+    expect(started.status()).toBe(200);
+    const { round } = await started.json();
+    const closed = await workshop({ action: 'close', roundId: round.id });
+    expect(closed.status()).toBe(200);
+    await expect.poll(() => workshopStates).toEqual([true, false]);
     await page.mouse.up();
     expect(await snapshot(page, boardId)).toEqual(before);
     expect(writes).toEqual([]);

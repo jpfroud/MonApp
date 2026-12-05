@@ -2511,6 +2511,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [reactions, setReactions] = useState<TimedReaction[]>([]);
   const [reactionError, setReactionError] = useState('');
   const [privateRoundActive, setPrivateRoundActive] = useState(Boolean(initialSnapshot.privateRoundActive));
+  const privateRoundEpoch = useRef(0);
   const [workshopTimer, setWorkshopTimer] = useState<WorkshopLiveDeadline | null>(null);
   const [workshopTools, setWorkshopTools] = useState<WorkshopToolsState>();
   const workshopToolsRef = useRef<WorkshopToolsState | undefined>(undefined);
@@ -4340,6 +4341,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             setComments(data.comments);
             setCommentFollowsRevision(value => value + 1);
             inbox.refresh();
+            if (cursorChatPrivate.current !== Boolean(data.privateRoundActive)) privateRoundEpoch.current++;
             cursorChatPrivate.current = Boolean(data.privateRoundActive);
             setPrivateRoundActive(cursorChatPrivate.current);
             if (cursorChatPrivate.current) clearCursorChatMessages();
@@ -4463,6 +4465,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           }
           case 'private-workshop-changed':
             if (data.active) discardPresentationCommentContext();
+            if (cursorChatPrivate.current !== data.active) privateRoundEpoch.current++;
             cursorChatPrivate.current = data.active;
             clearCursorChatMessages();
             setPrivateRoundActive(data.active);
@@ -7036,9 +7039,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (!observed || cursorChatPrivate.current || frame.locked || isGridArea(frame)
       || sync.objects.get(frame.id) !== frame || sync.pendingByObject.has(frame.id) || linkedCopyIds.has(frame.id)) return;
     const connection = socket.current;
+    const roundEpoch = privateRoundEpoch.current;
     return (point: Point) => {
       const current = selectionReplicationAccess();
-      if (current?.scope === observed.scope && current.epoch === observed.epoch && socket.current === connection) {
+      if (current?.scope === observed.scope && current.epoch === observed.epoch && socket.current === connection
+        && privateRoundEpoch.current === roundEpoch) {
         duplicateFrameShell(frame, point);
       }
     };
@@ -9568,7 +9573,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             ? { observedRevision: scene.observedRevision, edit: editGridArea, busy: gridAreaSettling, createNote: sync.gridAreaNoteCreation } : undefined}
           gridAreaPreview={pendingGridPreview}
           prototypeLink={prototypeLink ?? undefined} onPrototypeLinkFinish={finishPrototypeLink} onMoveFinished={finishCanvasMove}
-          prepareFrameShellDrag={prepareFrameShellDrag}
+          prepareFrameShellDrag={privateRoundActive ? undefined : prepareFrameShellDrag}
           getStickySizeForDoubleClick={getStickySizeForDoubleClick}
           notePlacement={notePlacement} onNotePlacementDone={finishNotePlacement}
           onCodeRequest={presenting ? undefined : openTextFormat} onDocumentRequest={presenting ? undefined : openTextFormat}
