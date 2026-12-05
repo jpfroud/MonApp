@@ -4972,7 +4972,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       && checkOrganizationProof.current() ? sync.draftScope : undefined;
   }, [gridAreaAvailable, sync]);
 
-  const writeGridArea = useCallback(async (plan: GridAreaPlan, draftScope: string, id: string) => {
+  const writeGridArea = useCallback(async (plan: GridAreaPlan, draftScope: string, id: string, canRetry?: () => boolean) => {
     const pending = { draftScope, changes: gridAreaVisual(plan, sync.objects) };
     gridAreaWriting.current = true;
     setGridAreaBusy(true);
@@ -4985,7 +4985,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           setGridAreaPreview(previous => previous === pending ? { ...pending, revision: receipt.lastRevision } : previous);
           return receipt;
         } catch (error) {
-          if (!retry || gridAreaScope() !== draftScope || (error instanceof ApiRequestError && error.status < 500)) throw error;
+          if (!retry || gridAreaScope() !== draftScope || canRetry?.() === false
+            || (error instanceof ApiRequestError && error.status < 500)) throw error;
         }
       }
     } catch (error) {
@@ -6072,7 +6073,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         pending.set(sourceId, follower);
         let receipt: GridAreaReceipt;
         try {
-          receipt = await writeGridArea(follower.plan, scope, follower.requestId);
+          receipt = await writeGridArea(follower.plan, scope, follower.requestId, stillCurrent);
         } catch (error) {
           const code = error instanceof ApiRequestError && error.details && typeof error.details === 'object' && 'code' in error.details
             ? error.details.code : undefined;
