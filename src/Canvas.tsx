@@ -1161,9 +1161,10 @@ export function createCanvasSticky(point: Point, color: string, spacing = 0): Bo
   return makeObject('sticky', crypto.randomUUID(), origin, origin, color, [], true);
 }
 
-export function createCanvasHeading(point: Point, spacing = 0): BoardObject {
+export function createCanvasTextBox(point: Point, variant: 'heading' | 'paragraph', spacing = 0): BoardObject {
   const origin = spacing > 0 ? snapGridPoint(point, spacing) : point;
-  return { ...makeObject('text', crypto.randomUUID(), origin, origin, '', [], true), fontSize: 30, fontWeight: 'bold' };
+  const textBox = makeObject('text', crypto.randomUUID(), origin, origin, '', [], true);
+  return variant === 'heading' ? { ...textBox, fontSize: 30, fontWeight: 'bold' } : textBox;
 }
 
 type Corner = 'nw' | 'ne' | 'sw' | 'se';

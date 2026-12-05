@@ -7505,23 +7505,24 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [authorizeTextClipboardCopy, canEdit, coverPicking, cutGridSelection, cutRichSelection, dialog, getSelection, pasteBoardContent,
     presenting, removeSelected, sync, writeBoardSelection]);
 
-  const insertHeading = useCallback((point: Point) => {
+  const insertTextBox = useCallback((point: Point, variant: 'heading' | 'paragraph') => {
     if (!canEdit || sharedCanvas || prototypeLink || accessLost || loggingOut) return;
+    const label = variant === 'heading' ? 'titre' : 'paragraphe';
     if (hasRichTextWork()) {
-      setNotice('Terminez la saisie en cours avant d’ajouter un titre.');
+      setNotice(`Terminez la saisie en cours avant d’ajouter un ${label}.`);
       return;
     }
     const spacing = grid.snap && grid.style !== 'none' ? visibleGridSpacing(viewCenter.current.zoom) : 0;
-    const title = canvasModule.createCanvasHeading(point, spacing);
+    const textBox = canvasModule.createCanvasTextBox(point, variant, spacing);
     const visibleBounds = navigationFrame ?? (showOutsideCanvas ? undefined : declaredCanvasBounds);
-    if (visibleBounds && !canvasBoundsContainPoint(visibleBounds, title)) {
-      setNotice('Choisissez un point dans la zone visible pour ajouter le titre.');
+    if (visibleBounds && !canvasBoundsContainPoint(visibleBounds, textBox)) {
+      setNotice(`Choisissez un point dans la zone visible pour ajouter le ${label}.`);
       return;
     }
-    if (!enqueueCanvasOperation(newOperation({ kind: 'create', object: title }))) return;
-    onSelection([title.id]);
+    if (!enqueueCanvasOperation(newOperation({ kind: 'create', object: textBox }))) return;
+    onSelection([textBox.id]);
     setTool('select');
-    setNodeToEdit(title.id);
+    setNodeToEdit(textBox.id);
   }, [accessLost, canEdit, canvasModule, declaredCanvasBounds, enqueueCanvasOperation, grid.snap, grid.style, hasRichTextWork,
     loggingOut, navigationFrame, onSelection, prototypeLink, sharedCanvas, showOutsideCanvas]);
 
@@ -7544,9 +7545,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           if (!event.repeat) command('reset');
           return;
         }
-        if (event.code === 'KeyH' && canEdit) {
+        if ((event.code === 'KeyH' || event.code === 'KeyT') && canEdit) {
           event.preventDefault();
-          if (!event.repeat) insertHeading(getViewCenter());
+          if (!event.repeat) insertTextBox(getViewCenter(), event.code === 'KeyH' ? 'heading' : 'paragraph');
           return;
         }
       }
@@ -7628,7 +7629,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     window.addEventListener('keydown', shortcuts);
     return () => window.removeEventListener('keydown', shortcuts);
   }, [applySelectionStyle, canChat, canEdit, canReplicateSelection, closeDiagram, command, copySelectionStyle, coverPicking, cutGridSelection,
-    dialog, duplicateSelection, executeArrangement, getSelection, getViewCenter, insertHeading, presenting, onSelection, openCursorChat, openOutline, performRedo, performUndo,
+    dialog, duplicateSelection, executeArrangement, getSelection, getViewCenter, insertTextBox, presenting, onSelection, openCursorChat, openOutline, performRedo, performUndo,
     removeSelected, resumeNavigation, selectedIds.length, workshopCreationAllowed]);
 
   useEffect(() => {
@@ -9276,7 +9277,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (canEdit) {
       actions.push(
         { label: 'Ajouter une note', icon: <Icon name="note" size={16}/>, run: () => insertContextSticky(context.point) },
-        { label: 'Ajouter un titre', icon: <Icon name="text" size={16}/>, run: () => insertHeading(context.point) },
+        { label: 'Ajouter un titre', icon: <Icon name="text" size={16}/>, run: () => insertTextBox(context.point, 'heading') },
         { label: 'Coller ici', icon: <Icon name="copy" size={16}/>, run: () => void pasteBoardContext(context) },
       );
     }
@@ -11718,6 +11719,7 @@ function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDr
     { label: 'Ajuster à la sélection', key: 'Alt + 2' },
     { label: 'Revenir à la taille réelle', key: 'Ctrl + Alt + 0' },
     { label: 'Ajouter un titre', key: 'Ctrl + Alt + H' },
+    { label: 'Ajouter un paragraphe', key: 'Ctrl + Alt + T' },
     clipboard, ...style,
     { label: 'Dupliquer la sélection', key: 'Ctrl / ⌘ + D' },
     { label: 'Grouper', key: 'Ctrl / ⌘ + G' },

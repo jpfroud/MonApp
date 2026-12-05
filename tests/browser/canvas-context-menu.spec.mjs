@@ -193,6 +193,7 @@ test('adding a heading from the background menu opens native text at the pointer
     await expect(action(boardActions(reader), 'Ajouter un titre')).toHaveCount(0);
     await reader.keyboard.press('Escape');
     await readBoard.canvas.press('Control+Alt+KeyH');
+    await readBoard.canvas.press('Control+Alt+KeyT');
     await expect(reader.getByTestId('canvas-text-editor')).toHaveCount(0);
     expect(readBoard.writes).toEqual([]);
 
@@ -225,6 +226,17 @@ test('the title shortcut opens native text at the center without interrupting an
   await editor.press('Control+Enter');
   await expect.poll(async () => (await snapshot(page, boardId)).objects)
     .toMatchObject([{ type: 'text', x: 0, y: 0, text: 'Ordre du jour', fontSize: 30, fontWeight: 'bold' }]);
+  await expect(editor).toHaveCount(0);
+
+  await canvas.press('Control+Alt+KeyT');
+  await expect(editor).toBeFocused();
+  await editor.fill('Préparer les notes');
+  await editor.press('Control+Enter');
+  await expect.poll(async () => (await snapshot(page, boardId)).objects.map(object => object.text))
+    .toEqual(['Ordre du jour', 'Préparer les notes']);
+  const paragraph = (await snapshot(page, boardId)).objects.find(object => object.text === 'Préparer les notes');
+  expect(paragraph).toMatchObject({ type: 'text', x: 0, y: 0 });
+  expect(paragraph.fontWeight).toBeUndefined();
 });
 
 test('a reader fits the selection from its menu and Alt+2 without changing the board', async ({ page, browser, baseURL }) => {
