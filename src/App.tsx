@@ -91,6 +91,9 @@ import { readStickySize, saveStickySize } from './sticky-size-preference';
 import { stickyTextLayout } from './sticky-text-layout';
 import { colorInput } from './canvas-object-style';
 import { frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation } from './frame-layout';
+import { canOrganizeGridNote, gridAreaPlan, gridAreaVisual, isGridArea, staticGridArea,
+  type GridAreaEdit, type GridAreaPlan, type GridAreaPreview, type GridAreaReceipt } from './grid-area';
+import { gridAreaLimit } from '../server/grid-area-layout.mjs';
 import { clearLaserTrails, updateLaserTrails, type LaserOverlay } from './laser-trail';
 import { connectedShapeBatchType, connectedShapePair, isConnectedShapeSource,
   type ConnectedShapeDirection, type ConnectedShapeGuard } from '../server/connected-shape.mjs';
@@ -1411,6 +1414,7 @@ interface HistoryEntry {
   connectedShape?: ConnectedShapeGuard;
   connectorStep?: { requestId: string; draftScope: string };
   noteCluster?: { requestId: string; draftScope: string; endpoint: NoteClusterEndpoint };
+  gridArea?: { draftScope: string; plan: GridAreaPlan };
   richText?: { objectId: string; observedRevision: number; draftScope: string; before: RichTextValue; after: RichTextValue };
   richSelection?: { kind: 'create' | 'delete'; scene: ClipboardScene; scope: string };
 }
@@ -1528,6 +1532,7 @@ interface SyncState {
   stickyResizeBatches: boolean;
   frameObjectDrops: boolean;
   frameObjectDropBatches: boolean;
+  gridAreas: boolean;
   frameDropsSent: Set<string>;
   diagramMoves: boolean;
   diagramMovesSent: Set<string>;
@@ -2466,6 +2471,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const noteClusterOrigin = useRef<HTMLElement | null>(null);
   const noteClusterPreviewBinding = useRef<{ requestId: string; draftScope: string; endpoint: NoteClusterEndpoint }>(undefined);
   const noteClusterWriting = useRef(false);
+  const gridAreaWriting = useRef(false);
+  const [gridAreaBusy, setGridAreaBusy] = useState(false);
+  const [gridAreaPreview, setGridAreaPreview] = useState<{ draftScope: string; changes: GridAreaPreview; revision?: number }>();
+  const [createdGridArea, setCreatedGridArea] = useState<{ id: string; revision: number }>();
+  const gridHistoryRetry = useRef<{ entry: HistoryEntry; direction: 'undo' | 'redo'; id: string } | undefined>(undefined);
   const [noteClusterBusy, setNoteClusterBusy] = useState(false);
   const connectorStepWriting = useRef<AbortController | null>(null);
   const [connectorStepBusy, setConnectorStepBusy] = useState(false);
@@ -2748,7 +2758,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     revision: initialSnapshot.revision, pending: new Map(), pendingByObject: new Map(),
     editorUnlockNeedsCommit: initialBoard.role === 'editor', awaitingCommit: new Set(), facilitatorLockShapes: false, connectedShapeActions: false, connectorStepActions: false,
     diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false, prototypeBranchAnd: false, stickyResizeBatches: false,
-    frameObjectDrops: false, frameObjectDropBatches: false, frameDropsSent: new Set(),
+    frameObjectDrops: false, frameObjectDropBatches: false, gridAreas: false, frameDropsSent: new Set(),
     richTextTypes: [], richTextLists: false, richTextLinks: false, richCopyBatches: false,
     richTextFormats: emptyRichTextFormats, publishedRichTextFormats: emptyRichTextFormats,
     richTextEpoch: 0, richTextLocalCreations: new Map(),
@@ -2981,7 +2991,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [sync]);
   const hasRichTextWork = useCallback(() => richTextDraftDirty.current || !!sync.richTextWrite, [sync]);
   const hasLocalWork = useCallback(() => !sync.terminal && (sync.pending.size > 0 || fileJobs.current > 0 ||
-    noteClusterWriting.current || hasConnectorStepWork() || hasPresenterDraft() || hasRichTextWork()), [hasConnectorStepWork, hasPresenterDraft, hasRichTextWork, sync]);
+    noteClusterWriting.current || gridAreaWriting.current || hasConnectorStepWork() || hasPresenterDraft() || hasRichTextWork()),
+    [hasConnectorStepWork, hasPresenterDraft, hasRichTextWork, sync]);
   const canLeave = useCallback(() => {
     if (!hasLocalWork()) return true;
     if (hasConnectorStepWork()) setNotice('Confirmez la commande de connecteur avant de quitter le tableau.');
@@ -3001,7 +3012,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   useEffect(() => {
     const unregister = registerLeaveGuard(canLeave);
     function beforeUnload(event: BeforeUnloadEvent) {
-      if (sync.terminal || (!hasConnectorStepWork() && !hasPresenterDraft() && !hasRichTextWork() && !fileJobs.current
+      if (sync.terminal || (!hasConnectorStepWork() && !hasPresenterDraft() && !hasRichTextWork() && !fileJobs.current && !gridAreaWriting.current
         && [...sync.pending.keys()].every(id => sync.draftStatus.get(id) === 'saved'))) return;
       event.preventDefault();
       event.returnValue = true;
@@ -3581,6 +3592,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.stickyResizeBatches = false;
         state.frameObjectDrops = false;
         state.frameObjectDropBatches = false;
+        state.gridAreas = false;
         for (const [id, operation] of state.pending) {
           if (!isPrototypeBranchOperation(operation)) continue;
           finishPending(state, id, undefined, prototypeWriteInterrupted, 'prototype_branch_interrupted');
@@ -3794,6 +3806,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.stickyResizeBatches = data.stickyResizeBatches === true;
             state.frameObjectDrops = data.frameObjectDrops === true;
             state.frameObjectDropBatches = data.frameObjectDropBatches === true;
+            state.gridAreas = data.gridAreas === true;
             state.diagramMoves = data.diagramMoves === true;
             state.documentMerges = data.documentMerges === true;
             state.prototypeBranchAnd = data.prototypeBranchAnd === true;
@@ -4916,6 +4929,112 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   useEffect(() => () => window.cancelAnimationFrame(frameCamera.current), []);
 
   const noteClusterPath = `/boards/${encodeURIComponent(board.id)}`;
+  const gridAreaAvailable = Boolean(sync.gridAreas && canEdit && status === 'live' && !presenting && !presentationOffer
+    && !sharedPresentation && !privateRoundActive && !navigationFrame);
+  const gridAreaScope = useCallback(() => {
+    const { local, shared, offerId } = diagramPresentation.current;
+    return gridAreaAvailable && sync.ready && sync.writeAllowed && !sync.terminal && socket.current?.readyState === WebSocket.OPEN
+      && !cursorChatPrivate.current && !breakoutNavigation.current && !local && !shared && !offerId
+      && checkOrganizationProof.current() ? sync.draftScope : undefined;
+  }, [gridAreaAvailable, sync]);
+
+  const writeGridArea = useCallback(async (plan: GridAreaPlan, draftScope: string, id: string) => {
+    const pending = { draftScope, changes: gridAreaVisual(plan, sync.objects) };
+    gridAreaWriting.current = true;
+    setGridAreaBusy(true);
+    setGridAreaPreview(pending);
+    try {
+      for (let retry = true; ; retry = false) {
+        try {
+          const { receipt } = await request<{ receipt: GridAreaReceipt }>(noteClusterPath + '/grid-areas', 'POST',
+            { ...plan, id, draftScope }, AbortSignal.timeout(7500), { 'X-MonApp-Account': user.id });
+          setGridAreaPreview(previous => previous === pending ? { ...pending, revision: receipt.lastRevision } : previous);
+          return receipt;
+        } catch (error) {
+          if (!retry || gridAreaScope() !== draftScope || (error instanceof ApiRequestError && error.status < 500)) throw error;
+        }
+      }
+    } catch (error) {
+      setGridAreaPreview(previous => previous === pending ? undefined : previous);
+      throw error;
+    } finally {
+      gridAreaWriting.current = false;
+      setGridAreaBusy(false);
+    }
+  }, [gridAreaScope, noteClusterPath, sync, user.id]);
+
+  const editGridArea = useCallback((edit: GridAreaEdit) => {
+    const draftScope = gridAreaScope();
+    if (!draftScope || gridAreaWriting.current) {
+      setNotice('Attendez que la zone soit prête pour reprendre cette action.');
+      return false;
+    }
+    try {
+      const plan = gridAreaPlan(sync.objects, sync.revision, edit);
+      if (!plan) return false;
+      if (plan.areas.some(({ id }) => sync.pendingByObject.has(id)) || plan.notes.some(({ id }) => sync.pendingByObject.has(id))) {
+        setNotice('Attendez la confirmation des objets avant de les ranger.');
+        return false;
+      }
+      const order = ++sync.historyOrder;
+      void writeGridArea(plan, draftScope, crypto.randomUUID()).then(receipt => {
+        if (sync.draftScope !== draftScope || !sync.writeAllowed || sync.terminal) return;
+        const entry: HistoryEntry = { undo: [], redo: [], atomic: true, order, afterRevision: receipt.lastRevision,
+          gridArea: { draftScope, plan: receipt.inverse } };
+        setUndoHistory(history => [...history, entry].sort((a, b) => a.order - b.order).slice(-50));
+        setRedoHistory([]);
+        if (edit.kind === 'create') setCreatedGridArea({ id: edit.id, revision: receipt.lastRevision });
+      }, error => setNotice(errorText(error)));
+      return true;
+    } catch (error) {
+      setNotice(errorText(error));
+      return false;
+    }
+  }, [gridAreaScope, sync, writeGridArea]);
+
+  const changeGridAreaHistory = useCallback(async (entry: HistoryEntry, direction: 'undo' | 'redo') => {
+    const draftScope = gridAreaScope();
+    if (!entry.gridArea || !draftScope || entry.gridArea.draftScope !== draftScope || gridAreaWriting.current) {
+      setNotice('Revenez à la zone en grille pour modifier son historique.');
+      return;
+    }
+    const previous = gridHistoryRetry.current;
+    const id = previous?.entry === entry && previous.direction === direction ? previous.id : crypto.randomUUID();
+    gridHistoryRetry.current = { entry, direction, id };
+    const order = direction === 'redo' ? ++sync.historyOrder : sync.historyOrder;
+    try {
+      const receipt = await writeGridArea(entry.gridArea.plan, draftScope, id);
+      gridHistoryRetry.current = undefined;
+      if (sync.draftScope !== draftScope || !sync.writeAllowed || sync.terminal) return;
+      const confirmed = { ...entry, order, afterRevision: receipt.lastRevision, gridArea: { draftScope, plan: receipt.inverse } };
+      if (direction === 'undo') {
+        setUndoHistory(history => history.filter(candidate => candidate !== entry));
+        if (order === sync.historyOrder) setRedoHistory(history => [...history, confirmed]);
+      } else {
+        setRedoHistory(history => history.filter(candidate => candidate !== entry));
+        setUndoHistory(history => [...history, confirmed].sort((a, b) => a.order - b.order).slice(-50));
+      }
+    } catch (error) {
+      if (error instanceof ApiRequestError && error.status < 500) gridHistoryRetry.current = undefined;
+      const details = error instanceof ApiRequestError ? error.details : undefined;
+      if (details && typeof details === 'object' && 'code' in details && details.code === 'grid_area_changed') {
+        const from = direction === 'undo' ? setUndoHistory : setRedoHistory;
+        from(history => history.filter(candidate => candidate !== entry));
+      }
+      setNotice(errorText(error));
+    }
+  }, [gridAreaScope, sync, writeGridArea]);
+
+  useEffect(() => {
+    if (!createdGridArea || revision < createdGridArea.revision) return;
+    setCreatedGridArea(undefined);
+    selectAndCenter(createdGridArea.id);
+  }, [createdGridArea, revision, selectAndCenter]);
+
+  useEffect(() => {
+    if (gridAreaPreview?.revision !== undefined && revision >= gridAreaPreview.revision) setGridAreaPreview(undefined);
+  }, [gridAreaPreview, revision]);
+
   const writeNoteCluster = useCallback(async (endpoint: NoteClusterEndpoint, path: '' | '/history', payload: Record<string, unknown>, scope: string) => {
     if (noteClusterWriting.current) throw new Error('Attendez la confirmation du regroupement en cours.');
     noteClusterWriting.current = true;
@@ -5257,13 +5376,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   const performUndo = useCallback(() => {
     const entry = undoHistory.at(-1);
-    if (!canEdit || !entry || sync.pendingBatches.size || sync.pendingCompletions.size || sync.richTextWrite || noteClusterWriting.current || connectorStepWriting.current) return;
+    if (!canEdit || !entry || sync.pendingBatches.size || sync.pendingCompletions.size || sync.richTextWrite
+      || noteClusterWriting.current || connectorStepWriting.current || gridAreaWriting.current) return;
     if (entry.copiedStyle && (!replication.current.allowed || !sync.ready || breakoutNavigation.current)) {
       setNotice('L’annulation du style exige un accès courant à la copie du tableau.');
       return;
     }
     if ((entry.afterRevision ?? 0) > sync.revision) { setNotice('Attendez la synchronisation de l’objet avant d’annuler.'); return; }
     if (entry.noteCluster) { void changeNoteClusterHistory(entry, 'undo'); return; }
+    if (entry.gridArea) { void changeGridAreaHistory(entry, 'undo'); return; }
     if (entry.connectorStep) { void changeConnectorStepHistory(entry, 'undo'); return; }
     if (entry.richText) { void changeRichTextHistory(entry, 'undo'); return; }
     if (entry.richSelection) { changeRichSelectionHistory(entry, 'undo'); return; }
@@ -5289,17 +5410,22 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const queued = enqueueOperations(operations, false, entry.atomic ? completion : undefined, guarded ? completion : undefined);
     if (queued && !entry.atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour annuler ce déplacement.');
-  }, [canEdit, changeConnectorStepHistory, changeNoteClusterHistory, changeRichTextHistory, changeRichSelectionHistory,
+  }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeNoteClusterHistory, changeRichTextHistory, changeRichSelectionHistory,
     enqueueOperations, members, sync, undoHistory]);
 
   const performRedo = useCallback(() => {
     const entry = redoHistory.at(-1);
-    if (!canEdit || !entry || sync.pendingBatches.size || sync.pendingCompletions.size || sync.richTextWrite || noteClusterWriting.current || connectorStepWriting.current) return;
+    if (!canEdit || !entry || sync.pendingBatches.size || sync.pendingCompletions.size || sync.richTextWrite
+      || noteClusterWriting.current || connectorStepWriting.current || gridAreaWriting.current) return;
     if (entry.copiedStyle && (!replication.current.allowed || !sync.ready || breakoutNavigation.current)) {
       setNotice('Le rétablissement du style exige un accès courant à la copie du tableau.');
       return;
     }
     if (entry.noteCluster) { void changeNoteClusterHistory(entry, 'redo'); return; }
+    if (entry.gridArea) {
+      if ((entry.afterRevision ?? 0) <= sync.revision) void changeGridAreaHistory(entry, 'redo');
+      return;
+    }
     if (entry.connectorStep) { void changeConnectorStepHistory(entry, 'redo'); return; }
     if (entry.richText) { void changeRichTextHistory(entry, 'redo'); return; }
     if (entry.richSelection) { changeRichSelectionHistory(entry, 'redo'); return; }
@@ -5356,7 +5482,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const queued = enqueueOperations(operations, false, entry.atomic ? completion : undefined, guarded ? completion : undefined);
     if (queued && !entry.atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour rétablir ce déplacement.');
-  }, [canEdit, changeConnectorStepHistory, changeNoteClusterHistory, changeRichTextHistory, changeRichSelectionHistory,
+  }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeNoteClusterHistory, changeRichTextHistory, changeRichSelectionHistory,
     enqueueOperations, linkedCopyIds, members, navigationFrame, presenting, privateRoundActive, redoHistory, sync]);
 
   async function recoverHistoryObject(entry: HistoryRevision, operationId: string) {
@@ -6055,6 +6181,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const removeSelected = useCallback(() => {
     if (!canEdit) return;
     const removed = getSelection().filter(object => !object.locked);
+    if (removed.length === 1 && isGridArea(removed[0])) {
+      if (editGridArea({ kind: 'remove', source: removed[0] })) onSelection([]);
+      return;
+    }
+    if (removed.some(object => isGridArea(object) || object.frameParentId && isGridArea(sync.objects.get(object.frameParentId)))) {
+      setNotice('Retirez les post-it de la zone avant de supprimer la sélection.');
+      return;
+    }
     if (hasSelectedFrameContents(removed, sync)) {
       setNotice('Détachez ou réaffectez le contenu du cadre avant de le supprimer.');
       return;
@@ -6079,7 +6213,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
     removed.sort((left, right) => Number(isCardMirror(right)) - Number(isCardMirror(left)));
     if (enqueueOperations(removed.map(object => newOperation({ kind: 'delete', objectId: object.id })))) onSelection([]);
-  }, [canEdit, enqueueOperations, getSelection, onSelection, sync]);
+  }, [canEdit, editGridArea, enqueueOperations, getSelection, onSelection, sync]);
 
   const eraseStrokes = useCallback((ids: string[]) => {
     if (!canEdit || ids.length > 200) return false;
@@ -6500,8 +6634,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const customized = order.some((entry, index) => entry.omitted || entry.id !== frames[index].id);
       const localObjectsById = !archiveScene && objects.some(object => object.prototypeBranch != null)
         ? new Map(objects.map(object => [object.id, object])) : undefined;
-      const archiveObjects = archiveScene?.objects ?? objects.map(object => detachVideoAttachment(stripCardAssignee(localObjectsById
-        ? detachUnavailablePrototypeBranch(object, id => localObjectsById.get(id)) : object)));
+      const archiveObjects = (archiveScene?.objects ?? objects.map(object => detachVideoAttachment(stripCardAssignee(localObjectsById
+        ? detachUnavailablePrototypeBranch(object, id => localObjectsById.get(id)) : object)))).map(staticGridArea);
       const archiveContents = { ...(board.description && { description: board.description }), ...(board.status && { status: board.status }),
         ...(board.background && board.background !== defaultBoardBackground && { background: board.background }),
         revision: archiveScene?.revision ?? revision, objects: archiveObjects,
@@ -6513,6 +6647,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const data = new Blob([JSON.stringify(archive, null, 2)], { type: 'application/json' });
       if (textFormats.length && data.size > nativeBoardFileLimit) throw new Error('L’archive enrichie dépasse la limite de 15 Mo.');
       downloadBoardContent(epoch, data, `${board.name}.monapp.json`);
+      if (objects.some(isGridArea)) setNotice('L’archive conserve la disposition des zones en grille dans des cadres libres.');
     } catch (error) { setNotice(errorText(error)); }
   }
 
@@ -7094,7 +7229,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     else if (noteSummary?.notes && !summarySourcesFresh) setNoteSummary({ ...noteSummary, notes: undefined });
   }, [closeNoteSummary, dialog, noteSummary, noteSummaryAccess, summarySourcesFresh]);
   const syncingBatch = sync.pendingBatches.size > 0;
-  const historyBusy = syncingBatch || sync.pendingCompletions.size > 0 || richTextWriting || noteClusterBusy;
+  const pendingGridPreview = gridAreaAvailable && gridAreaPreview && gridAreaPreview.draftScope === sync.draftScope
+    && (gridAreaPreview.revision === undefined || revision < gridAreaPreview.revision) ? gridAreaPreview.changes : undefined;
+  const gridAreaSettling = gridAreaBusy || pendingGridPreview !== undefined;
+  const historyBusy = syncingBatch || sync.pendingCompletions.size > 0 || richTextWriting || noteClusterBusy || gridAreaSettling;
   const statusLabel = status === 'live' ? recoveringDrafts ? 'Récupération des brouillons…' : pendingCount || processingFiles ? 'Synchronisation' : 'En direct' : status === 'offline' ? 'Hors ligne' : 'Connexion…';
   const zoomLabel = `${zoomPercent}%`;
   const panelTitles: Record<Panel, string> = { outline: 'Plan du tableau', properties: 'Propriétés', comments: 'Commentaires', discussion: 'Discussion du tableau', history: 'Historique', workshop: 'Atelier' };
@@ -7116,8 +7254,50 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }
 
+  const selectedGridCandidate = selected?.frameParentId ? sync.objects.get(selected.frameParentId) : undefined;
+  const selectedGridParent = isGridArea(selectedGridCandidate) ? selectedGridCandidate : undefined;
+  const gridSourceIds = gridAreaAvailable && selectedIds.length <= gridAreaLimit ? selectedIds.filter(id => {
+    const note = sync.objects.get(id);
+    return note && canOrganizeGridNote(note) && note.frameParentId == null && !linkedCopyIds.has(id) && !sync.pendingByObject.has(id);
+  }) : [];
+  const canCreateGridFromSelection = gridAreaAvailable && !gridAreaBusy && gridSourceIds.length > 0
+    && gridSourceIds.length === selectedIds.length;
+
+  function createGridArea(noteIds: string[] = []) {
+    const center = getViewCenter();
+    const notes = noteIds.flatMap(id => {
+      const object = sync.objects.get(id);
+      return object ? [object] : [];
+    }).sort((a, b) => a.y - b.y || a.x - b.x);
+    const x = notes.length ? Math.min(...notes.map(note => note.x)) - 20 : center.x - 210;
+    const y = notes.length ? notes[0].y - 20 : center.y - 40;
+    if (editGridArea({ kind: 'create', id: crypto.randomUUID(),
+      placement: { x, y, w: 420, text: 'Zone en grille', noteIds: notes.map(note => note.id) } })) {
+      setTool('select');
+      focusBoardSurface();
+    }
+  }
+
+  function moveGridNote(direction: -1 | 1 | 'outside') {
+    if (!selected || !selectedGridParent) return;
+    const currentIndex = selectedGridParent.gridArea.noteIds.indexOf(selected.id);
+    if (currentIndex < 0) return;
+    const destination: Extract<GridAreaEdit, { kind: 'note' }>['destination'] = direction === 'outside'
+      ? { outside: { x: selectedGridParent.x + selectedGridParent.w + 24, y: selected.y, parentId: null } }
+      : { areaId: selectedGridParent.id, index: currentIndex + direction };
+    if ('index' in destination && (destination.index < 0 || destination.index >= selectedGridParent.gridArea.noteIds.length)) return;
+    editGridArea({ kind: 'note', source: selected, destination, observedRevision: sync.revision });
+  }
+
   function updateObject(patch: Extract<BoardOperation, { kind: 'update' }>['patch']) {
     if (!selected) return false;
+    if (patch.x !== undefined || patch.y !== undefined || patch.w !== undefined || patch.h !== undefined) {
+      if (isGridArea(selected)) {
+        return editGridArea({ kind: 'geometry', source: selected, observedRevision: sync.revision,
+          geometry: { x: patch.x ?? selected.x, y: patch.y ?? selected.y, w: patch.w ?? selected.w } });
+      }
+      if (selectedGridParent) return false;
+    }
     if (isCardMirror(selected) && mirroredCardFields.some(key => Object.hasOwn(patch, key))) {
       if (!selectedSource || selectedSource.locked || selected.locked || Object.keys(patch).some(key => !mirroredCardFields.some(field => field === key))) return false;
       return enqueue(newOperation({ kind: 'update', objectId: selectedSource.id, patch,
@@ -7820,6 +8000,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           frameDropRevision={sync.frameObjectDrops && status === 'live' && !privateRoundActive && !navigationFrame
             && !presenting && !presentationOffer ? scene.observedRevision : undefined}
           frameDropBatches={sync.frameObjectDropBatches}
+          gridAreaControls={gridAreaAvailable && scene.observedRevision !== undefined
+            ? { observedRevision: scene.observedRevision, edit: editGridArea, busy: gridAreaSettling } : undefined}
+          gridAreaPreview={pendingGridPreview}
           prototypeLink={prototypeLink ?? undefined} onPrototypeLinkFinish={finishPrototypeLink} onMoveFinished={finishCanvasMove}
           getStickySizeForDoubleClick={getStickySizeForDoubleClick}
           notePlacement={notePlacement} onNotePlacementDone={finishNotePlacement}
@@ -7940,6 +8123,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
                     setTool(item.id);
                     focusBoardSurface();
                   } })),
+                  ...(gridAreaAvailable && !gridAreaBusy ? [{ label: 'Zone en grille', icon: <Icon name="boards" size={16}/>,
+                    run: () => createGridArea() }] : []),
                   { label: 'Composants de maquette', icon: <Icon name="frame" size={16}/>, run: () => openWireframe(addMenuAnchor) },
                 ]}/>}
             </span>}
@@ -8110,8 +8295,20 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           </> : undefined}
           cardActions={isCard(selected) ? { canEditContent: !isCardMirror(selected) || !!selectedSource && !selectedSource.locked,
             addMirror: () => placeCardMirror(selected), openSource: selectedSource ? () => selectAndCenter(selectedSource.id) : undefined } : undefined}
-          frameParent={selected && presentationFrames.length > 0 ? <FrameParentControl key={selected.id} object={selected} objects={objects} frames={presentationFrames}
-            editable={canEdit && !selected.locked} update={frameParentId => updateObject({ frameParentId })}/> : null}
+          gridManagedNote={Boolean(selectedGridParent)}
+          frameParent={selectedGridParent ? <fieldset className="arrangement-controls">
+            <legend>Zone en grille</legend><p className="field-hint">{selectedGridParent.text}</p>
+            {gridAreaAvailable && selected && !selected.locked && !selectedGridParent.locked && <div className="arrangement-buttons">
+              <button type="button" className="button button-secondary" disabled={gridAreaBusy || selectedGridParent.gridArea.noteIds[0] === selected.id}
+                onClick={() => moveGridNote(-1)}>Monter dans la zone</button>
+              <button type="button" className="button button-secondary" disabled={gridAreaBusy || selectedGridParent.gridArea.noteIds.at(-1) === selected.id}
+                onClick={() => moveGridNote(1)}>Descendre dans la zone</button>
+              <button type="button" className="button button-secondary" disabled={gridAreaBusy}
+                onClick={() => moveGridNote('outside')}>Retirer de la zone</button>
+            </div>}
+          </fieldset> : selected && !isGridArea(selected) && presentationFrames.some(frame => !isGridArea(frame))
+            ? <FrameParentControl key={selected.id} object={selected} objects={objects} frames={presentationFrames}
+              editable={canEdit && !selected.locked} update={frameParentId => updateObject({ frameParentId })}/> : null}
           prototypeTarget={selected && !selectedSyncedCopy && !selected.prototypeControl && canBePrototypeHotspot(selected)
             && (presentationFrames.length > 0 || selected.prototypeTargetId || selected.prototypeBranch) ? <PrototypeLinkControl
             key={JSON.stringify([selected.id, board.role, sync.draftScope])} object={selected} confirmed={sync.objects.get(selected.id)}
@@ -8132,6 +8329,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               onClick={event => openNoteSummary(event.currentTarget)}><Icon name="note" size={15}/> Synthétiser la sélection</button>}
             {canCreateTableFromNotes && <button type="button" className="button button-secondary" onClick={createTableFromNotes}>
               <Icon name="boards" size={15}/> Créer une grille à partir des notes</button>}
+            {canCreateGridFromSelection && <button type="button" className="button button-secondary" onClick={() => createGridArea(gridSourceIds)}>
+              <Icon name="boards" size={15}/> Créer une zone en grille avec la sélection</button>}
           </> : null} stickyTags={selected?.type === 'sticky' ? <StickyTags key={`tags:${selected.id}`} tags={selected.tags ?? []} canEdit={canEdit && !selected.locked} available={boardTags} update={(tags, expectedTags, accept) => enqueueOperations([
           newOperation({ kind: 'update', objectId: selected.id, patch: { tags }, expectedTags }),
         ], true, undefined, { accept })}/> : null} onPresenterNote={(frame, trigger) => {
@@ -8621,6 +8820,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         wordImportOrigin.current = null;
         setDialog('word-document');
       } }] : []),
+      ...(gridAreaAvailable && !gridAreaBusy ? [{ icon: 'boards' as const, label: 'Zone en grille', action: () => createGridArea() }] : []),
       ...(canClusterNotes ? [{ icon: 'frame' as const, label: 'Regrouper dans un cadre', action: () => openNoteCluster() }] : []),
       ...(canSummarizeNotes ? [{ icon: 'note' as const, label: 'Synthétiser la sélection', action: () => openNoteSummary() }] : []),
       ...(canCreateTableFromNotes ? [{ icon: 'boards' as const, label: 'Créer une grille à partir des notes', action: createTableFromNotes }] : []),
@@ -8893,7 +9093,7 @@ function FrameParentControl({ object, objects, frames, editable, update }: {
   </fieldset>;
 }
 
-function ObjectProperties({ object, hasRichTextFormat, onRichTextEdit, members, selectionCount, canEdit, canReplicateContent, syncedCopy, openSyncedSource, syncedTableView, linkedCopyActions, color, update, setColor, remove, duplicate, arrangement, styleActions, mindMapFold, connectedShapeActions, lockControl, stickyTags, imageAlternative, frameParent, prototypeTarget, cardActions, onPresenterNote, onStageFrame, frameDiagramAction, frameExportActions, onEditCard, onOpenFormat, onOpenVideo, onChartGrid, onMindMapBranch, onReplaceImage, onLink, confirmedTable, columnFields, rowFormulas, rowRelations, tableScope, tableResizeAnchor, tableViewContext, gridExpansion, saveTable }: { object: BoardObject | undefined; hasRichTextFormat?: boolean; onRichTextEdit?: () => void; members: Member[]; selectionCount: number; canEdit: boolean; canReplicateContent: boolean; syncedCopy?: boolean; openSyncedSource?: () => void; syncedTableView?: ReactNode; linkedCopyActions?: ReactNode; color: string; update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean; setColor: (color: string) => void; remove: () => void; duplicate: () => void; arrangement: ReactNode; styleActions?: ReactNode; mindMapFold?: ReactNode; connectedShapeActions?: ReactNode; lockControl?: ReactNode; stickyTags: ReactNode; imageAlternative?: ReactNode; frameParent: ReactNode; prototypeTarget: ReactNode; cardActions?: { canEditContent: boolean; addMirror: () => void; openSource?: () => void }; onPresenterNote: (frame: BoardObject, trigger: HTMLButtonElement) => void; onStageFrame?: (frame: BoardObject, trigger: HTMLButtonElement) => void; frameDiagramAction?: ReactNode; frameExportActions?: ReactNode; onEditCard: (card: BoardObject) => void; onOpenFormat: (object: BoardObject, trigger: HTMLButtonElement) => void; onOpenVideo: (object: BoardObject, trigger: HTMLButtonElement) => void; onChartGrid: (object: BoardObject, trigger: HTMLButtonElement) => void; onMindMapBranch: (nodeId: string, relation: MindMapRelation) => boolean; onReplaceImage: (object: BoardObject) => void; onLink: (object: BoardObject) => void; confirmedTable?: BoardObject; columnFields?: TableFieldState; rowFormulas: boolean; rowRelations: boolean; tableScope: string | null; tableResizeAnchor: (table: BoardObject, fields: TableFieldState) => TableTimelineResizeAnchor | undefined; tableViewContext: TableViewContext; gridExpansion?: TableEditorExpansion; saveTable: (id: string, text: string, expectedText: string | null, completion: PendingCompletion, fieldChange?: TableFieldChange) => boolean }) {
+function ObjectProperties({ object, gridManagedNote, hasRichTextFormat, onRichTextEdit, members, selectionCount, canEdit, canReplicateContent, syncedCopy, openSyncedSource, syncedTableView, linkedCopyActions, color, update, setColor, remove, duplicate, arrangement, styleActions, mindMapFold, connectedShapeActions, lockControl, stickyTags, imageAlternative, frameParent, prototypeTarget, cardActions, onPresenterNote, onStageFrame, frameDiagramAction, frameExportActions, onEditCard, onOpenFormat, onOpenVideo, onChartGrid, onMindMapBranch, onReplaceImage, onLink, confirmedTable, columnFields, rowFormulas, rowRelations, tableScope, tableResizeAnchor, tableViewContext, gridExpansion, saveTable }: { object: BoardObject | undefined; gridManagedNote?: boolean; hasRichTextFormat?: boolean; onRichTextEdit?: () => void; members: Member[]; selectionCount: number; canEdit: boolean; canReplicateContent: boolean; syncedCopy?: boolean; openSyncedSource?: () => void; syncedTableView?: ReactNode; linkedCopyActions?: ReactNode; color: string; update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean; setColor: (color: string) => void; remove: () => void; duplicate: () => void; arrangement: ReactNode; styleActions?: ReactNode; mindMapFold?: ReactNode; connectedShapeActions?: ReactNode; lockControl?: ReactNode; stickyTags: ReactNode; imageAlternative?: ReactNode; frameParent: ReactNode; prototypeTarget: ReactNode; cardActions?: { canEditContent: boolean; addMirror: () => void; openSource?: () => void }; onPresenterNote: (frame: BoardObject, trigger: HTMLButtonElement) => void; onStageFrame?: (frame: BoardObject, trigger: HTMLButtonElement) => void; frameDiagramAction?: ReactNode; frameExportActions?: ReactNode; onEditCard: (card: BoardObject) => void; onOpenFormat: (object: BoardObject, trigger: HTMLButtonElement) => void; onOpenVideo: (object: BoardObject, trigger: HTMLButtonElement) => void; onChartGrid: (object: BoardObject, trigger: HTMLButtonElement) => void; onMindMapBranch: (nodeId: string, relation: MindMapRelation) => boolean; onReplaceImage: (object: BoardObject) => void; onLink: (object: BoardObject) => void; confirmedTable?: BoardObject; columnFields?: TableFieldState; rowFormulas: boolean; rowRelations: boolean; tableScope: string | null; tableResizeAnchor: (table: BoardObject, fields: TableFieldState) => TableTimelineResizeAnchor | undefined; tableViewContext: TableViewContext; gridExpansion?: TableEditorExpansion; saveTable: (id: string, text: string, expectedText: string | null, completion: PendingCompletion, fieldChange?: TableFieldChange) => boolean }) {
   const activeColor = (object?.type === 'text' ? object.textColor : object?.fill) ?? object?.color ?? color;
   const canChange = canEdit && !object?.locked;
   const canChangeContent = canChange && cardActions?.canEditContent !== false;
@@ -8906,7 +9106,7 @@ function ObjectProperties({ object, hasRichTextFormat, onRichTextEdit, members, 
     if (object) update(swatchPatch(object.type, value));
   }
   return <div className="panel-body properties-panel">
-    <div className="property-object"><span className="outline-icon"><Icon name={object ? objectIcons[object.type] : 'settings'} size={17}/></span><div><strong>{object ? objectLabel(object) : selectionCount ? `${selectionCount} objets` : 'Aucune sélection'}</strong><span>{object ? object.locked ? 'Objet verrouillé' : 'Objet du tableau' : selectionCount ? 'Sélection du tableau' : 'Propriétés des nouveaux objets'}</span></div></div>
+    <div className="property-object"><span className="outline-icon"><Icon name={object ? objectIcons[object.type] : 'settings'} size={17}/></span><div><strong>{object ? isGridArea(object) ? 'Zone en grille' : objectLabel(object) : selectionCount ? `${selectionCount} objets` : 'Aucune sélection'}</strong><span>{object ? object.locked ? 'Objet verrouillé' : 'Objet du tableau' : selectionCount ? 'Sélection du tableau' : 'Propriétés des nouveaux objets'}</span></div></div>
     {syncedCopy && (openSyncedSource ? <button type="button" className="button button-secondary" onClick={openSyncedSource}><Icon name="arrow" size={15}/> Ouvrir l’original</button>
       : <p className="field-hint">Original indisponible.</p>)}
     {syncedTableView}
@@ -8993,7 +9193,7 @@ function ObjectProperties({ object, hasRichTextFormat, onRichTextEdit, members, 
         {!lineStyle && <label>Alignement<select value={object.textAlign ?? (object.type === 'sticky' ? 'center' : 'left')} onChange={event => update({ textAlign: event.target.value as BoardObject['textAlign'] })}><option value="left">À gauche</option><option value="center">Centré</option><option value="right">À droite</option></select></label>}
         <div className="text-style-buttons"><button type="button" className="button button-secondary" aria-pressed={object.fontWeight === 'bold'} onClick={() => update({ fontWeight: object.fontWeight === 'bold' ? 'normal' : 'bold' })}>Gras</button><button type="button" className="button button-secondary" aria-pressed={object.fontStyle === 'italic'} onClick={() => update({ fontStyle: object.fontStyle === 'italic' ? 'normal' : 'italic' })}>Italique</button></div>
       </div></fieldset>}
-      <fieldset disabled={!canChange}><legend>Position et taille</legend><div className="position-fields">{(['x', 'y', 'w', 'h'] as const).map((field, index) => <label key={field} title={['Position horizontale', 'Position verticale', 'Largeur', 'Hauteur'][index]}><span>{['X', 'Y', 'L', 'H'][index]}</span><input key={`${field}:${object[field]}`} aria-label={['Position horizontale', 'Position verticale', 'Largeur', 'Hauteur'][index]} type="number" defaultValue={Math.round(object[field] * 10) / 10} min={index >= 2 ? 1 : undefined} step="any" onBlur={event => { const value = event.target.valueAsNumber; if (canChange && Number.isFinite(value) && value !== Math.round(object[field] * 10) / 10 && (index < 2 || value > 0)) update({ [field]: value }); }}/></label>)}</div></fieldset>
+      <fieldset disabled={!canChange || gridManagedNote}><legend>Position et taille</legend><div className="position-fields">{(['x', 'y', 'w', 'h'] as const).map((field, index) => <label key={field} title={['Position horizontale', 'Position verticale', 'Largeur', 'Hauteur'][index]}><span>{['X', 'Y', 'L', 'H'][index]}</span><input key={`${field}:${object[field]}`} aria-label={['Position horizontale', 'Position verticale', 'Largeur', 'Hauteur'][index]} type="number" defaultValue={Math.round(object[field] * 10) / 10} min={index >= 2 ? 1 : undefined} step="any" readOnly={field === 'h' && isGridArea(object)} onBlur={event => { const value = event.target.valueAsNumber; if (canChange && !gridManagedNote && (field !== 'h' || !isGridArea(object)) && Number.isFinite(value) && value !== Math.round(object[field] * 10) / 10 && (index < 2 || value > 0)) update({ [field]: value }); }}/></label>)}</div></fieldset>
     </form>}
     {frameParent}
     {prototypeTarget}

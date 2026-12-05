@@ -1,5 +1,5 @@
 export const gridAreaPermitRequired = 'board_grid_area_permit_required';
-export const gridAreaLimit = 199;
+export { gridAreaLimit } from './grid-area-layout.mjs';
 
 const marker = row => `json_type(${row}.payload, '$.gridArea') = 'object'`;
 const inGrid = row => `(json_type(${row}.payload, '$.frameParentId') = 'text' AND EXISTS (

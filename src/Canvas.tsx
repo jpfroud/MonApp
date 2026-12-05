@@ -22,6 +22,8 @@ import { framePreviewDrawing } from './synced-frame-preview';
 import { laserBatchInterval, laserPointLimit, laserTrailOpacity, pruneLaserTrails, updateLaserTrails, type VisibleLaserTrail } from './laser-trail';
 import { hiddenMembersOfSelectedGroups } from './arrange';
 import { frameDropParent, frameLayoutGuard, frameMoveSelection, frameObjectDropGuard, frameTranslation, selectionFrameDropParents } from './frame-layout';
+import { canOrganizeGridNote, gridAreaInsertionIndex, gridAreaSnapshot, isGridArea, type GridAreaObject } from './grid-area';
+import { layoutGridArea } from '../server/grid-area-layout.mjs';
 import { constrainFrameCamera, frameLockMinimumZoom } from './frame-camera-lock';
 import { snapGridMove, snapGridPoint, visibleGridSpacing, type GridStyle } from './grid-settings';
 import { deriveMindMapBranches, isMindMapNode } from './mind-map';
@@ -856,7 +858,7 @@ function drawObject(
       context.fill();
       context.shadowColor = 'transparent';
       if (!object.stroke) {
-        if (isFrame) context.strokeStyle = '#cfd2e4';
+        if (isFrame) context.strokeStyle = object.gridArea ? '#78b8b2' : '#cfd2e4';
         if (isSticky) context.strokeStyle = '#25244614';
         if (object.type === 'card' || object.type === 'table' || object.type === 'image') context.strokeStyle = '#d7d9e9';
       }
@@ -1060,6 +1062,12 @@ const resizeCursor: Record<ResizeHandle, string> = {
 };
 const oppositeCorner: Record<Corner, Corner> = { nw: 'se', ne: 'sw', sw: 'ne', se: 'nw' };
 type FrameSelectionObservation = { sources: BoardObject[]; revision: number };
+type GridDrag = {
+  source: BoardObject;
+  revision: number;
+  candidates: string[];
+  preview?: { areaId: string; index: number; expectedArea: ReturnType<typeof gridAreaSnapshot>; box: Box };
+};
 
 type Interaction =
   | { kind: 'pan'; screen: Vector; origin: Viewport; secondary?: true }
@@ -1070,9 +1078,10 @@ type Interaction =
       frameLayout?: ReturnType<typeof frameMoveSelection>; nestingFrame?: BoardObject; notePlacement?: BoardObject;
       frameObject?: { source: BoardObject; revision: number };
       frameSelection?: FrameSelectionObservation;
+      gridDrag?: GridDrag;
       observations?: Map<string, CanvasNoteObservation>;
       alignment?: { box: GuideBox; targets: AlignmentTargets; guides: AlignmentGuide[] } }
-  | (ResizeTarget & { kind: 'resize'; start: Vector; end: Vector; spacing: number; note?: CanvasNoteResizeObservation })
+  | (ResizeTarget & { kind: 'resize'; start: Vector; end: Vector; spacing: number; note?: CanvasNoteResizeObservation; gridRevision?: number })
   | { kind: 'erase'; start: Vector; end: Vector; candidates: string[]; hits: Map<string, BoardObject>; dragged: boolean; toggle: boolean }
   | { kind: 'laser'; last: Vector; points: Vector[]; lastSent: number; dirty: boolean }
   | { kind: 'create'; id: string; type: DrawableObjectType | 'highlight'; start: Vector; end: Vector; path: Vector[]; strokeStyle?: StrokeStyle;
@@ -1574,11 +1583,16 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function mappedObjects(action: Interaction | null) {
-    if (action?.kind !== 'move' && action?.kind !== 'resize') return objectsById.current;
-    if (action.kind === 'resize' && action.selection && !stickyResizeSelectionCurrent(action.selection)) return objectsById.current;
+    const preview = current.current.gridAreaPreview;
+    if (action?.kind !== 'move' && action?.kind !== 'resize' && !preview?.size) return objectsById.current;
+    if (action?.kind === 'resize' && action.selection && !stickyResizeSelectionCurrent(action.selection)) return objectsById.current;
     const positions = new Map(objectsById.current);
     reuseConnectionLanes(objectsById.current, positions);
-    if (action.kind === 'move') {
+    for (const [id, patch] of preview ?? []) {
+      const object = positions.get(id);
+      if (object) positions.set(id, { ...object, ...patch });
+    }
+    if (action?.kind === 'move') {
       const dx = action.end.x - action.start.x;
       const dy = action.end.y - action.start.y;
       for (const id of action.ids) {
@@ -1587,13 +1601,20 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           positions.set(id, { ...object, x: object.x + dx, y: object.y + dy });
         }
       }
-    } else if (action.selection) {
+    } else if (action?.kind === 'resize' && action.selection) {
       const { objects } = action.selection;
       const delta = resizedStickySelection(action, objects);
       for (const object of objects) positions.set(object.id, { ...object, ...stickyResizePatch(object, delta) });
-    } else {
+    } else if (action?.kind === 'resize') {
       const object = positions.get(action.object.id);
-      if (object) positions.set(object.id, { ...object, ...resized(action) });
+      if (isGridArea(object)) {
+        const layout = gridResizeLayout(object, action.end.x);
+        positions.set(object.id, { ...object, w: layout.w, h: layout.h });
+        for (const { id, x, y } of layout.placements) {
+          const note = positions.get(id);
+          if (note) positions.set(id, { ...note, x, y });
+        }
+      } else if (object) positions.set(object.id, { ...object, ...resized(action) });
     }
     return positions;
   }
@@ -1673,7 +1694,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     context.save();
     context.translate(camera.x, camera.y);
     context.scale(camera.zoom, camera.zoom);
-    const previewingPosition = action?.kind === 'move' || action?.kind === 'resize';
+    const previewingPosition = action?.kind === 'move' || action?.kind === 'resize' || Boolean(current.current.gridAreaPreview?.size);
     let useOverview = !previewingPosition && !focusedFrame.current
       && camera.zoom <= OVERVIEW_ZOOM && orderedObjects.current.length >= 300;
     if (useOverview && syncedCopies) {
@@ -1801,6 +1822,18 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       context.stroke();
       context.restore();
     }
+    if (action?.kind === 'move' && action.gridDrag?.preview) {
+      const { box } = action.gridDrag.preview;
+      context.save();
+      context.fillStyle = '#007c7820';
+      context.strokeStyle = surfaceInk ? '#a9e3dc' : SELECTED;
+      context.lineWidth = 2 / camera.zoom;
+      context.setLineDash([5 / camera.zoom, 4 / camera.zoom]);
+      roundedRect(context, box, 7);
+      context.fill();
+      context.stroke();
+      context.restore();
+    }
     context.restore();
     let toolbarAnchor: Box | null = null;
     const showSelectionToolbar = selectionToolbar.current && !action && !editing.current && !touchGesture.current.navigating;
@@ -1813,8 +1846,17 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const box = objectBounds(object, objects, camera.zoom);
       if (intersects(box, view)) {
         const paintedBounds = { ...toScreen(box, camera), width: box.width * camera.zoom, height: box.height * camera.zoom };
-        drawSelection(context, paintedBounds, showStickyResizeHandles
-          || (canEdit && selected.size === 1 && canResizeSelection(object, current.current.notePermissions)));
+        drawSelection(context, paintedBounds, showStickyResizeHandles || (canEdit && selected.size === 1
+          && !gridAreaParent(object) && !isGridArea(object) && canResizeSelection(object, current.current.notePermissions)));
+        if (canEdit && selected.size === 1 && !object.locked && isGridArea(object) && current.current.gridAreaControls) {
+          const x = paintedBounds.x + paintedBounds.width;
+          const y = paintedBounds.y + paintedBounds.height / 2;
+          context.fillStyle = '#fff';
+          context.strokeStyle = SELECTED;
+          roundedRect(context, { x: x - 3, y: y - 10, width: 6, height: 20 }, 3);
+          context.fill();
+          context.stroke();
+        }
         if (showSelectionToolbar && intersects(paintedBounds, screen)) {
           toolbarAnchor = selected.size === 1 ? paintedBounds : unionBoxes(toolbarAnchor, dragBox(
             { x: Math.max(0, paintedBounds.x), y: Math.max(0, paintedBounds.y) },
@@ -2441,7 +2483,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   useEffect(() => {
     requestDraw();
   }, [props.selectedIds, props.gridStyle, props.background, props.showMinimap, props.showShapeDimensions, props.canEdit, props.color, props.shape,
-    props.richTextFormats, props.tool, props.prototypeLink, props.notePlacement, stickyResizeAvailable]);
+    props.richTextFormats, props.tool, props.prototypeLink, props.notePlacement, props.gridAreaPreview, stickyResizeAvailable]);
 
   useEffect(() => {
     if (!document.fonts) return;
@@ -2815,6 +2857,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   function canMove(object: BoardObject) {
     if (object.locked) return false;
+    if ((isGridArea(object) || gridAreaParent(object)) && !current.current.gridAreaControls) return false;
     const notePermissions = current.current.notePermissions;
     if (notePermissions) return (object.type === 'sticky' || object.type === 'text' && notePermissions.freeTextAvailable
       || basicShape(object.type) && Boolean(notePermissions.basicShapesEpoch))
@@ -2902,6 +2945,73 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (!nestingFrame && !layoutObjects.some(object => object.frameParentId && selected.has(object.frameParentId))) return undefined;
     const hidden = current.current.layoutObjects ? hiddenMembersOfSelectedGroups(layoutObjects, previousObjects.current, ids) : [];
     return frameMoveSelection(layoutObjects, hidden.length ? [...ids, ...hidden.map(object => object.id)] : ids);
+  }
+
+  function gridAreaParent(object: BoardObject) {
+    const parent = object.frameParentId ? objectsById.current.get(object.frameParentId) : undefined;
+    return isGridArea(parent) ? parent : undefined;
+  }
+
+  function gridAreaNotes(area: GridAreaObject, excludedId?: string) {
+    return area.gridArea.noteIds.flatMap(id => {
+      const note = id === excludedId ? undefined : objectsById.current.get(id);
+      return note ? [note] : [];
+    });
+  }
+
+  function gridResizeLayout(area: GridAreaObject, right: number) {
+    return layoutGridArea({ x: area.x, y: area.y, w: Math.max(1, right - area.x) }, gridAreaNotes(area));
+  }
+
+  function observeGridDrag(source: BoardObject, ids: readonly string[]): GridDrag | undefined {
+    const { gridAreaControls, linkedCopyIds } = current.current;
+    if (!gridAreaControls || ids.length !== 1 || linkedCopyIds?.has(source.id)
+      || (!isGridArea(source) && !canOrganizeGridNote(source))) return undefined;
+    return { source, revision: gridAreaControls.observedRevision,
+      candidates: previousObjects.current.filter(isGridArea).map(area => area.id) };
+  }
+
+  function gridDropPreview(drag: GridDrag, dx: number, dy: number, keepParent: boolean) {
+    const { source } = drag;
+    if (source.type !== 'sticky') return undefined;
+    const target = { x: source.x + dx + source.w / 2, y: source.y + dy + source.h / 2 };
+    let area: GridAreaObject | undefined;
+    const original = gridAreaParent(source);
+    for (const id of keepParent ? original ? [original.id] : [] : drag.candidates) {
+      const candidate = objectsById.current.get(id);
+      if (!isGridArea(candidate) || candidate.locked || !contains(bounds(candidate), target)) continue;
+      if (!area || candidate.w * candidate.h < area.w * area.h) area = candidate;
+    }
+    if (!area) return undefined;
+    const notes = gridAreaNotes(area, source.id);
+    const index = gridAreaInsertionIndex(notes, target);
+    notes.splice(index, 0, source);
+    const position = layoutGridArea(area, notes).placements[index];
+    return { areaId: area.id, index, expectedArea: gridAreaSnapshot(area), box: { x: position.x, y: position.y, width: source.w, height: source.h } };
+  }
+
+  function finishGridDrag(drag: GridDrag, dx: number, dy: number, keepParent: boolean) {
+    const { source, revision, preview } = drag;
+    const { gridAreaControls, layoutObjects, onInteractionError } = current.current;
+    const original = gridAreaParent(source);
+    if (!isGridArea(source) && !original && !preview) return false;
+    if (!gridAreaControls || gridAreaControls.busy) {
+      onInteractionError?.('Attendez que la zone soit prête pour reprendre ce déplacement.');
+      return true;
+    }
+    const x = source.x + dx;
+    const y = source.y + dy;
+    if (isGridArea(source)) {
+      gridAreaControls.edit({ kind: 'geometry', source, geometry: { x, y, w: source.w }, observedRevision: revision });
+    } else if (preview) {
+      gridAreaControls.edit({ kind: 'note', source, destination: { areaId: preview.areaId, index: preview.index,
+        expectedArea: preview.expectedArea }, observedRevision: revision });
+    } else if (!keepParent) {
+      const parent = frameDropParent(layoutObjects ?? previousObjects.current, source, { x, y, w: source.w, h: source.h });
+      gridAreaControls.edit({ kind: 'note', source, destination: { outside: { x, y, parentId: parent?.id ?? null,
+        ...(parent && { frame: { ...frameLayoutGuard(parent), w: parent.w, h: parent.h } }) } }, observedRevision: revision });
+    }
+    return true;
   }
 
   function canDropFrameObject(source: BoardObject) {
@@ -3028,6 +3138,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   function moveSelection(ids: string[], dx: number, dy: number, prepared?: ReturnType<typeof frameMoveSelection>,
     nesting?: { frame: BoardObject; parentId: string | null }, observations?: Map<string, CanvasNoteObservation>) {
     const { onOperation, onOperations, layoutObjects, notePermissions } = current.current;
+    if (ids.some(id => {
+      const object = objectsById.current.get(id);
+      return object && (isGridArea(object) || gridAreaParent(object));
+    })) {
+      return current.current.onInteractionError?.('Déplacez la zone ou ses post-it individuellement.');
+    }
     const layout = notePermissions ? undefined : prepared ?? prepareFrameMove(ids);
     if (layout) {
       if (!layout.ok) return current.current.onInteractionError?.(layout.error.message);
@@ -3384,7 +3500,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const objects: BoardObject[] = [];
     for (const id of selectedIds) {
       const object = objectsById.current.get(id);
-      if (object?.type !== 'sticky' || object.locked || object.groupId || object.rotation || linkedCopyIds?.has(id)) return;
+      if (object?.type !== 'sticky' || object.locked || object.groupId || object.rotation || linkedCopyIds?.has(id) || gridAreaParent(object)) return;
       objects.push(object);
     }
     return { objects, observedRevision: stickyResizeRevision };
@@ -3401,6 +3517,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   function resizeTargetAt(point: Vector, object: BoardObject): ResizeTarget | undefined {
     const handles = corners(bounds(object));
     const zoom = viewport.current.zoom;
+    if (isGridArea(object)) {
+      const { nw, se } = handles;
+      const middle = object.y + object.h / 2;
+      if (Math.abs(point.x - se.x) <= 9 / zoom && point.y >= nw.y && point.y <= se.y) {
+        return { object, handle: 'e', anchor: nw, grip: { x: se.x, y: middle } };
+      }
+      return;
+    }
     const corner = (Object.keys(handles) as Corner[]).find(handle => distance(handles[handle], point) <= 10 / zoom);
     if (corner) return { object, handle: corner, anchor: handles[oppositeCorner[corner]], grip: handles[corner] };
     if (object.type !== 'sticky') return;
@@ -3429,7 +3553,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     if (shift || selectedIds.length !== 1) return;
     const object = objectsById.current.get(selectedIds[0]);
-    if (!object || (stickyOnly && object.type !== 'sticky' && !notePermissions?.resize?.target.objectType)
+    if (!object || gridAreaParent(object) || (isGridArea(object) && !current.current.gridAreaControls)
+      || (stickyOnly && object.type !== 'sticky' && !isGridArea(object) && !notePermissions?.resize?.target.objectType)
       || !canResizeSelection(object, notePermissions)) return;
     return resizeTargetAt(point, object);
   }
@@ -3556,6 +3681,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const center = { x: notePlacement.x + notePlacement.w / 2, y: notePlacement.y + notePlacement.h / 2 };
       interaction.current = { kind: 'move', start: center, end: start, ids: [notePlacement.id], notePlacement,
         frameObject: observeFrameObject(notePlacement),
+        gridDrag: observeGridDrag(notePlacement, [notePlacement.id]),
         snap: spacing ? { origin: { x: notePlacement.x, y: notePlacement.y }, spacing } : undefined };
       requestDraw();
       event.preventDefault();
@@ -3613,7 +3739,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const target = current.current.notePermissions?.resize?.target;
       const { x, y, w, h } = resizeTarget.object;
       const note = target && { ...target, geometry: { x, y, w, h } };
-      interaction.current = { kind: 'resize', ...resizeTarget, start, end: resizeTarget.grip, spacing, note };
+      interaction.current = { kind: 'resize', ...resizeTarget, start, end: resizeTarget.grip, spacing, note,
+        gridRevision: isGridArea(resizeTarget.object) ? current.current.gridAreaControls?.observedRevision : undefined };
       canvas.style.cursor = resizeCursor[resizeTarget.handle];
       return;
     }
@@ -3640,6 +3767,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         interaction.current = { kind: 'move', start, end: start, ids: movingIds, frameLayout, nestingFrame, observations,
           frameObject: ids.length === 1 ? observeFrameObject(target) : undefined,
           frameSelection: observeFrameSelection(ids),
+          gridDrag: observeGridDrag(target, ids),
           snap: spacing ? { origin: { x: target.x, y: target.y }, spacing } : undefined,
           alignment: alignObjects && movingIds.length ? alignmentForSelection(movingIds) : undefined };
       }
@@ -3732,7 +3860,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const { handle, start, grip, spacing, object } = action;
       const dx = handle === 'n' || handle === 's' ? 0 : point.x - start.x;
       const dy = handle === 'w' || handle === 'e' ? 0 : point.y - start.y;
-      const anchoredToGrip = object.type === 'sticky' || Boolean(action.note?.objectType);
+      const anchoredToGrip = object.type === 'sticky' || isGridArea(object) || Boolean(action.note?.objectType);
       const end = anchoredToGrip ? { x: grip.x + dx, y: grip.y + dy } : point;
       action.end = (anchoredToGrip || spacing) && Math.hypot(dx, dy) * viewport.current.zoom <= 3 ? grip
         : spacing ? snapGridPoint(end, spacing) : end;
@@ -3759,6 +3887,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         }
       }
     } else if (action.kind !== 'pan') action.end = point;
+    if (action.kind === 'move' && action.gridDrag) {
+      const dx = action.end.x - action.start.x;
+      const dy = action.end.y - action.start.y;
+      action.gridDrag.preview = Math.hypot(dx, dy) * viewport.current.zoom > 3
+        ? gridDropPreview(action.gridDrag, dx, dy, event.ctrlKey || event.metaKey) : undefined;
+    }
     if (action.kind === 'create' && (action.type === 'pen' || action.type === 'highlight') && action.path.length < drawingPointLimit && distance(action.path[action.path.length - 1], point) >= 1 / viewport.current.zoom) {
       action.path.push(point);
     }
@@ -3859,6 +3993,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const dy = action.end.y - action.start.y;
       if (Math.hypot(dx, dy) * viewport.current.zoom <= 3) return;
       const autoParent = !event.ctrlKey && !event.metaKey;
+      if (action.gridDrag && finishGridDrag(action.gridDrag, dx, dy, !autoParent)) {
+        current.current.onMoveFinished?.();
+        return;
+      }
+      if (action.frameSelection && action.ids.some(id => {
+        const object = objectsById.current.get(id);
+        return object && gridAreaParent(object);
+      })) return current.current.onInteractionError?.('Déplacez les post-it de la zone individuellement.');
       if (action.frameSelection) dropFrameSelection(action.frameSelection, action.ids, dx, dy, autoParent);
       else if (!autoParent || !action.frameObject || !dropFrameObject(action.frameObject, dx, dy)) {
         const frame = action.nestingFrame;
@@ -3882,6 +4024,16 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const object = objectsById.current.get(action.object.id);
       const permissions = current.current.notePermissions;
       if (!object || !canResizeSelection(object, permissions) || action.end === action.grip) return;
+      if (isGridArea(object)) {
+        const { gridAreaControls } = current.current;
+        if (gridAreaControls && !gridAreaControls.busy && action.gridRevision !== undefined) {
+          const { w } = gridResizeLayout(object, action.end.x);
+          gridAreaControls.edit({ kind: 'geometry', source: action.object, geometry: { x: action.object.x, y: action.object.y, w },
+            observedRevision: action.gridRevision });
+        }
+        return;
+      }
+      if (gridAreaParent(object)) return;
       const patch = resized(action);
       if (permissions) {
         if (action.note && sameNoteResizeTarget(action.note, permissions.resize?.target)) {
@@ -4029,7 +4181,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       event.preventDefault();
       const increment = event.shiftKey ? 10 : 1;
       if (notePlacement) onNotePlacementDone?.(notePlacement);
-      moveSelection(selectedIds, direction.x * increment, direction.y * increment);
+      const selected = selectedIds.length === 1 ? objectsById.current.get(selectedIds[0]) : undefined;
+      const { gridAreaControls } = current.current;
+      if (isGridArea(selected) && !selected.locked && gridAreaControls && !gridAreaControls.busy) {
+        gridAreaControls.edit({ kind: 'geometry', source: selected, geometry: { x: selected.x + direction.x * increment,
+          y: selected.y + direction.y * increment, w: selected.w }, observedRevision: gridAreaControls.observedRevision });
+      } else moveSelection(selectedIds, direction.x * increment, direction.y * increment);
     }
   }
 

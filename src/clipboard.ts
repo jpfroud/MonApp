@@ -6,6 +6,7 @@ import { validateFrameHierarchyArchive } from '../server/frame-hierarchy.mjs';
 import { validateCardDependencyArchive } from '../server/card-dependencies.mjs';
 import { canBePrototypeHotspot, detachUnavailablePrototypeBranch } from '../server/prototype-targets.mjs';
 import { detachCardMirror, isCardMirror, isPlanningCard } from './card-mirrors.ts';
+import { staticGridArea } from './grid-area.ts';
 import type { BoardObject, Point } from './model';
 
 const format = 'application/x-monapp-selection';
@@ -120,11 +121,11 @@ function writeSelectionPayload(data: DataTransfer, payload: BoardObject[] | (Cli
 }
 
 export function writeSelection(data: DataTransfer, selection: BoardObject[]) {
-  writeSelectionPayload(data, portableSelectionObjects(selection));
+  writeSelectionPayload(data, portableSelectionObjects(selection.map(staticGridArea)));
 }
 
 export function writeClipboardScene(data: DataTransfer, scene: ClipboardScene) {
-  const objects = portableSelectionObjects(scene.objects);
+  const objects = portableSelectionObjects(scene.objects.map(staticGridArea));
   const textFormats = normalizeNativeRichTextFormats(scene.textFormats, objects);
   // The legacy reader recognizes the header and rejects an object payload before its plain-text fallback.
   writeSelectionPayload(data, textFormats.length ? { version: 2, objects, textFormats } : objects);
@@ -182,7 +183,7 @@ export function copyClipboardScene(scene: ClipboardScene, point?: Point, options
 
 function copySelectionObjects(selection: BoardObject[], point?: Point, { restoreExternalFrameParents = false }: CopyOptions = {}) {
   if (!selection.length) return { objects: [], ids: new Map<string, string>() };
-  const ranked = [...normalizeMindMapArchive(normalizeSelectionLinks(selection), { parentsFirst: true })]
+  const ranked = [...normalizeMindMapArchive(normalizeSelectionLinks(selection.map(staticGridArea)), { parentsFirst: true })]
     .sort((left, right) => Number(Boolean(left.cardDependency)) - Number(Boolean(right.cardDependency)));
   const ordered = orderClipboardParents(ranked);
   // Parallel connector lanes use the relative order of both connector and anchor IDs.

@@ -95,7 +95,7 @@ test('a member creates a blank grid, drops and reorders notes, compacts on exit 
     expect(before.board.role).toBe('viewer');
 
     await button(page, 'Ajouter').click();
-    const createGrid = button(page, 'Zone en grille');
+    const createGrid = page.getByRole('menuitem', { name: 'Zone en grille', exact: true });
     await expect(createGrid, 'Le menu Ajouter doit offrir la création d’une zone en grille').toBeVisible();
     await createGrid.click();
     const readGrid = async () => [...(await scene(reader, board)).objects.values()].find(item => item.gridArea?.version === 1);

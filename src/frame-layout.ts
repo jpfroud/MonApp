@@ -95,7 +95,7 @@ export function frameParentCandidates(objects: readonly BoardObject[], objectId:
   const currentRoot = ancestry(index, object)?.root.id;
   const treeSizes = new Map<string, number>();
   return objects.filter(frame => {
-    if (frame.type !== 'frame' || moving.ids.has(frame.id)) return false;
+    if (frame.type !== 'frame' || frame.gridArea || moving.ids.has(frame.id)) return false;
     if (frame.id === object.frameParentId) return true;
     if (object.locked || frame.locked) return false;
     const target = ancestry(index, frame);
@@ -131,7 +131,7 @@ type FrameDropUnit = { members: readonly BoardObject[]; box: Placement };
 export function selectionFrameDropParents(objects: readonly BoardObject[], units: readonly FrameDropUnit[]) {
   const index = frameIndex(objects);
   const frames = objects.flatMap(frame => {
-    if (frame.type !== 'frame') return [];
+    if (frame.type !== 'frame' || frame.gridArea) return [];
     const path = ancestry(index, frame);
     return path ? [{ frame, root: path.root, acceptsChildren: !frame.locked && path.depth < depthLimit }] : [];
   }).sort((a, b) => a.frame.w * a.frame.h - b.frame.w * b.frame.h);

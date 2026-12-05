@@ -2,6 +2,7 @@ const padding = 20;
 const gap = 24;
 const minimumWidth = 128;
 const minimumHeight = 80;
+export const gridAreaLimit = 199;
 
 export function layoutGridArea(frame, notes) {
   const cellWidth = Math.max(1, ...notes.map(note => note.w));

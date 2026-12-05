@@ -9,6 +9,7 @@ import type { BoardBackground } from './board-background';
 import type { ClassificationLabel } from './board-classification';
 import type { CallRoster, CallSignal, CallTurnCredentials, GroupScreenRequest, OutgoingCallSignal } from './boardCallMedia';
 import type { GridStyle } from './grid-settings';
+import type { GridAreaEdit, GridAreaMarker, GridAreaPreview } from './grid-area';
 import type { CanvasWheelMode } from './canvas-navigation-settings';
 import type { BpmnShapeKind } from './bpmn-shape';
 import type { BreakoutSession } from './BreakoutFrames';
@@ -133,6 +134,7 @@ export interface BoardObject extends CardFields, CardDetails {
   toId?: string;
   mindMapParentId?: string | null;
   frameParentId?: string | null;
+  gridArea?: GridAreaMarker;
   prototypeTargetId?: string | null;
   prototypeBranch?: PrototypeBranch | null;
   prototypeControl?: 'checkbox';
@@ -296,6 +298,7 @@ export interface Snapshot {
   stickyResizeBatches?: boolean;
   frameObjectDrops?: boolean;
   frameObjectDropBatches?: boolean;
+  gridAreas?: boolean;
   diagramMoves?: boolean;
   documentMerges?: boolean;
   prototypeBranchAnd?: boolean;
@@ -435,6 +438,8 @@ export interface CanvasProps {
   stickyResizeRevision?: number;
   frameDropRevision?: number;
   frameDropBatches?: boolean;
+  gridAreaControls?: { observedRevision: number; edit: (edit: GridAreaEdit) => void; busy: boolean };
+  gridAreaPreview?: GridAreaPreview;
   onInteractionError?: (message: string) => void;
   onOperations?: (operations: BoardOperation[]) => void;
   onMoveFinished?: () => void;
