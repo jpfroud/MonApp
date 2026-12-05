@@ -2,7 +2,7 @@ import { memo, useEffect, useRef, useState } from 'react';
 import type { BoardReaction, ReactionKind } from './model';
 import './board-reactions.css';
 
-const choices = [
+export const reactionChoices = [
   { kind: 'approve', emoji: '👍', label: 'Approuver' },
   { kind: 'love', emoji: '❤️', label: 'J’adore' },
   { kind: 'laugh', emoji: '😄', label: 'Rire' },
@@ -11,7 +11,7 @@ const choices = [
   { kind: 'celebrate', emoji: '🎉', label: 'Célébrer' },
 ] as const satisfies readonly { kind: ReactionKind; emoji: string; label: string }[];
 
-const byKind = new Map<ReactionKind, typeof choices[number]>(choices.map(choice => [choice.kind, choice]));
+const byKind = new Map<ReactionKind, typeof reactionChoices[number]>(reactionChoices.map(choice => [choice.kind, choice]));
 const visibleLimit = 3;
 const announceDelayMs = 240;
 
@@ -20,7 +20,7 @@ export function ReactionsPicker({ onSend, close }: {
   close: () => void;
 }) {
   return <div className="reaction-picker">
-    {choices.map(({ kind, emoji, label }) => <button
+    {reactionChoices.map(({ kind, emoji, label }) => <button
       key={kind}
       type="button"
       className="reaction-choice"

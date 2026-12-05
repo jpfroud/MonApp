@@ -143,6 +143,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       prototypeBranchAnd: true,
       ...(client.gridAreaCopy && { gridAreaCopyBatches: true }),
       ...(client.gridAreaCut && { gridAreaCutBatches: true }),
+      ...(client.stickyReactions && { stickyReactions: true }),
       boardNoteGrants: client.noteGrantsAvailable ? snapshot.boardNoteGrants : undefined,
       ...(richText && { richText: { version: 1, labelTypes: client.richTextFeatures.shapeLabels
         ? [...editableRichTextLabelTypes, ...richTextShapeLabelTypes] : editableRichTextLabelTypes,
@@ -578,6 +579,12 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (room.reactions.size >= 300) throw new RequestError(429, 'reaction_rate_limited', 'Les réactions sont nombreuses. Réessayez dans un instant.');
     room.reactionTimes.set(user.id, time);
     room.reactions.set(user.id, { id: randomUUID(), userId: user.id, name: user.name, kind });
+  }
+
+  function notifyStickyReactions(client) {
+    if (client.stickyReactionObject && hasPresentationSession(client) && store.canReceiveStickyReactions(workshopRights(client))) {
+      send(client, JSON.stringify({ type: 'sticky-reactions-changed', objectId: client.stickyReactionObject }));
+    }
   }
 
   function scheduleLaserFlush(room) {
@@ -1114,6 +1121,12 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (input.type === 'follow') return follow(client, input.userId);
       if (input.type === 'focus-request') return requestFocus(client, input.userId, time);
       if (input.type === 'reaction') return receiveReaction(client, input.kind, time);
+      if (input.type === 'sticky-reactions-watch' && client.stickyReactions) {
+        if (raw.length > 256 || Object.keys(input).length !== 2) throw invalid('Abonnement aux réactions invalide.');
+        client.stickyReactionObject = input.objectId === null ? null : identifier(input.objectId);
+        notifyStickyReactions(client);
+        return;
+      }
       if (input.type === 'laser') return receiveLaser(client, input, raw.length, time);
       if (input.type === 'laser-clear') {
         if (raw.length > laserMessageLimit) throw invalid('Message du pointeur invalide.');
@@ -1245,6 +1258,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const gridAreaCut = url.searchParams.getAll('gridAreaCut');
       const noteStyleResets = url.searchParams.getAll('noteStyleResets');
       const noteTextStyleResets = url.searchParams.getAll('noteTextStyleResets');
+      const stickyReactions = url.searchParams.getAll('stickyReactions');
       const richTextSupported = accounts.length === 1 && richText.length === 1 && richText[0] === '1';
       const lists = richTextSupported && richTextLists.length === 1 && richTextLists[0] === '1';
       const links = richTextSupported && richTextLinks.length === 1 && richTextLinks[0] === '1';
@@ -1261,6 +1275,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         presentationComments: commentsSupported,
         noteStyleResets: noteStyleResets.length === 1 && noteStyleResets[0] === '1',
         noteTextStyleResets: noteTextStyleResets.length === 1 && noteTextStyleResets[0] === '1',
+        stickyReactions: accounts.length === 1 && stickyReactions.length === 1 && stickyReactions[0] === '1',
         richTextSupported,
         richTextFeatures: { lists, links, shapeLabels, cells },
         richCopy: canCopyRichText,
@@ -1425,6 +1440,11 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       }
     },
     publishCommentFollowChange(userId, boardId) { sendToUser(userId, '{"type":"comment-follows-changed"}', boardId); },
+    publishStickyReactions(boardId, objectId) {
+      for (const client of rooms.get(boardId)?.clients ?? []) {
+        if (client.stickyReactionObject === objectId) notifyStickyReactions(client);
+      }
+    },
     disconnectMember(boardId, userId) {
       const room = rooms.get(boardId);
       const clients = room?.clientsByUser.get(userId);

@@ -63,6 +63,7 @@ import { createPublicIngress, requireCanonicalOrigin } from './public-ingress.mj
 import { createRoomChatHints, roomChatBodyLimit, roomChatInput, roomChatQuery } from './room-chat.mjs';
 import { createScimHandler, scimOptions } from './scim-http.mjs';
 import { startViewInput } from './start-view.mjs';
+import { stickyReactionInput } from './sticky-reactions.mjs';
 import { timelineMilestoneBodyLimit, timelineMilestoneList, timelineMilestonesInput } from './timeline-milestones.mjs';
 import { createStore } from './store.mjs';
 import { normalizeTableFieldArchive } from './table-field-data.mjs';
@@ -398,6 +399,7 @@ export function createMonAppServer({
   const limitLiveEmbeds = liveBoardEmbedsOrigin ? createVisitorRateLimits() : null;
   const reserveLiveEmbedTransfer = liveBoardEmbedsOrigin ? createAttachmentTransfers() : null;
   const limitBoardReadGrants = createVisitorRateLimits();
+  const limitStickyReactions = createVisitorRateLimits();
   const limitBoardNoteGrants = allowsBoardNoteGrants ? createVisitorRateLimits() : undefined;
   const reserveEmbedTransfer = versionEmbedsOrigin ? createAttachmentTransfers() : null;
   const limitActivity = createAudienceRateLimits();
@@ -1267,12 +1269,35 @@ export function createMonAppServer({
       return failNotFound();
     }
 
-    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|visitor-comments|comments|comment-follows|history|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|connector-steps|grid-areas|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|private-workshop|access-requests|ownership|start-view|presenter-notes|presentation-sequence|presentation-quiz|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock)(?:\/([^/]+))?)?$/.exec(path);
+    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|visitor-comments|comments|comment-follows|sticky-reactions|history|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|connector-steps|grid-areas|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|private-workshop|access-requests|ownership|start-view|presenter-notes|presentation-sequence|presentation-quiz|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock)(?:\/([^/]+))?)?$/.exec(path);
     if (!boardMatch) return failNotFound();
     const boardId = segment(boardMatch[1]);
     const [, , section, itemId] = boardMatch;
 
     switch (section) {
+      case 'sticky-reactions': {
+        if (!itemId || (method !== 'GET' && method !== 'PUT')) break;
+        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+        if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
+          throw new RequestError(403, 'sticky_reaction_account_changed', 'Rouvrez le tableau avec le compte actif.');
+        }
+        const objectId = identifier(segment(itemId));
+        if (method === 'GET') {
+          const revision = url.searchParams.get('revision');
+          if (url.searchParams.size !== 1 || !/^(?:0|[1-9][0-9]*)$/u.test(revision ?? '') || !Number.isSafeInteger(Number(revision))) {
+            throw invalid('Révision du post-it invalide.');
+          }
+          limitStickyReactions('read', user.id);
+          return json(response, 200, store.stickyReactions.read(boardId, user.id, principal, objectId, Number(revision)));
+        }
+        if (url.search) break;
+        limitStickyReactions('write', user.id);
+        const input = stickyReactionInput(await readJson(request, false, 256));
+        requirePrincipalSession(request, principal);
+        const { changed, state } = store.stickyReactions.write(boardId, user.id, principal, objectId, input);
+        if (changed) live.publishStickyReactions(boardId, objectId);
+        return json(response, 200, state);
+      }
       case 'read-grants':
       case 'note-grants': {
         const notes = section === 'note-grants';

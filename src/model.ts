@@ -355,7 +355,7 @@ type CommittedOperation = { op: BoardOperation; revision: number; userId: string
   textFormat?: BoardLabelTextFormat | null; tableTextFormat?: BoardCellTextFormat | null; richCellPreviousRevision?: number };
 
 export type ServerMessage = BoardCallStatus | BoardCallEvent
-  | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean } & Snapshot & Partial<BoardRichTextSnapshot>)
+  | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true } & Snapshot & Partial<BoardRichTextSnapshot>)
   | ({ type: 'board-details' } & Pick<BoardSummary, 'name' | 'description' | 'status' | 'updatedAt'>)
   | { type: 'board-background'; background: BoardBackground }
   | { type: 'board-cover-changed'; tag: string | null }

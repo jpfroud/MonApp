@@ -7,6 +7,7 @@ import { atomicLifecycleMessageLimit, boardObjectInput, coordinate, detachVideoA
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLineStyleTarget } from './validation.mjs';
 import { createVisitorLinks, visitorSchema } from './visitor-links.mjs';
 import { createVisitorComments } from './visitor-comments.mjs';
+import { createStickyReactions, stickyReactionsSchema } from './sticky-reactions.mjs';
 import { isVisitorBasicShape, isVisitorBasicShapeType, isVisitorConnectorAnchor, isVisitorConnectorStyleField, isVisitorNoteTextStyleField,
   isVisitorRemovableNote, isVisitorShapeColorField, isVisitorStyledConnector, visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField }
   from './visitor-note-operations.mjs';
@@ -401,6 +402,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       + boardClassificationSchema + organizationDiscoveryScheduleSchema + organizationClassificationAutomationSchema + scimDirectorySchema + scimGroupsSchema
       + boardGroupGrantsSchema + spaceGroupGrantsSchema + boardSpaceMoveSchema + activityMaterializationsSchema + versionEmbedSchema + liveBoardEmbedSchema
       + noteClusterSchema + backfillDraftScopes + boardReadGrantSchema + boardNoteGrantSchema + visitorSchema + organizationVisitorPolicySchema);
+    transaction(() => db.exec(stickyReactionsSchema));
     transaction(() => initializeFacilitatorLocks(db));
     const hasAuthMethod = db.prepare("SELECT 1 FROM pragma_table_info('session_metadata') WHERE name = 'auth_method'");
     if (!hasAuthMethod.get()) transaction(() => {
@@ -2592,6 +2594,25 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
   }
 
+  const stickyReactions = createStickyReactions(db);
+
+  function canReceiveStickyReactions(board) {
+    return Boolean(board && !privateWorkshop.isActive(board.id) && !replicationRestricted(board));
+  }
+
+  function readStickyReactionTarget(boardId, userId, principal, objectId, writing) {
+    requireCurrentSession(userId, principal.sessionHash, Date.now());
+    const board = requireBoardWithSso(boardId, userId, writing ? canComment : undefined, principal);
+    requireReplication(board);
+    if (privateWorkshop.isActive(boardId)) {
+      throw new RequestError(409, 'sticky_reactions_private_workshop', 'Les réactions aux post-it sont suspendues pendant l’atelier privé.');
+    }
+    const row = statement.objectById.get(boardId, objectId);
+    if (!row || row.deleted || JSON.parse(row.payload).type !== 'sticky') throw missingObject();
+    if (boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)) throw syncedCopyReadOnly();
+    return { board, generation: row.created_revision };
+  }
+
   function projectBoardTextFormat({ type, text }, format, capabilities) {
     if (!isEditableRichTextLabelType(type, capabilities?.shapeLabels) || format?.label?.basis !== (text ?? '').replace(/\r\n?/gu, '\n')) return null;
     return projectEditableLabelFormat(format, capabilities);
@@ -3416,6 +3437,24 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }, 'DEFERRED');
     },
     visitorLinks,
+    canReceiveStickyReactions,
+    stickyReactions: {
+      read(boardId, userId, principal, objectId, observedRevision) {
+        return transaction(() => {
+          const { board, generation } = readStickyReactionTarget(boardId, userId, principal, objectId, false);
+          if (observedRevision < generation || observedRevision > board.revision) throw objectReplaced();
+          return stickyReactions.read(boardId, objectId, generation, userId, canComment(board.role));
+        }, 'DEFERRED');
+      },
+      write(boardId, userId, principal, objectId, { createdRevision, kind, present }) {
+        return transaction(() => {
+          const { generation } = readStickyReactionTarget(boardId, userId, principal, objectId, true);
+          if (generation !== createdRevision) throw objectReplaced();
+          const changed = stickyReactions.write(boardId, objectId, generation, userId, kind, present);
+          return { changed, state: stickyReactions.read(boardId, objectId, generation, userId, true) };
+        });
+      },
+    },
     readMemberVisitorComments(boardId, userId, principal, { objectId, createdRevision, cursor }) {
       if (cursor != null && !Number.isSafeInteger(createdRevision)) throw invalid('Incarnation de commentaire invalide.');
       return transaction(() => {

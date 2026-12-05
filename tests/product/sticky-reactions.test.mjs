@@ -1,0 +1,147 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { on, once } from 'node:events';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
+
+const watch = objectId => ({ type: 'sticky-reactions-watch', objectId });
+const changed = objectId => ({ type: 'sticky-reactions-changed', objectId });
+const reaction = (createdRevision, present = true) => ({ kind: 'approve', createdRevision, present });
+
+async function fixture(t) {
+  const db = await temporaryDatabase();
+  let app = await startServer(db.path, { staticDir: null });
+  const sockets = new Set();
+  async function stop() {
+    await Promise.all([...sockets].map(connection => connection.close()));
+    sockets.clear();
+    await app?.close();
+    app = undefined;
+  }
+  t.after(async () => { try { await stop(); } finally { await db.close(); } });
+  const [owner, commenter, viewer, outsider] = await Promise.all(['Lou', 'Jo', 'Ari', 'Léa'].map(name => account(app.url, name)));
+  const note = { id: randomUUID(), type: 'sticky', text: 'Réaction de recette', x: 0, y: 0, w: 200, h: 140 };
+  const shape = { id: randomUUID(), type: 'rect', x: 300, y: 0, w: 100, h: 100 };
+  const imported = await request(app.url, '/api/boards/import', { cookie: owner.cookie, method: 'POST', body: { name: 'Réactions', objects: [note, shape] } });
+  assert.equal(imported.status, 201);
+  const boardId = imported.data.board.id;
+  const board = `/api/boards/${boardId}`;
+  const endpoint = `${board}/sticky-reactions/`;
+  const call = (actor, path, method = 'GET', body, headers = {}) => request(app.url, path, { cookie: actor?.cookie, method, body,
+    headers: { ...(actor && { 'X-MonApp-Account': actor.id }), ...headers },
+  });
+  for (const [member, role] of [[commenter, 'commenter'], [viewer, 'viewer']]) {
+    assert.equal((await call(owner, `${board}/share`, 'POST', { email: member.email, role })).status, 200);
+  }
+
+  async function open(actor, capable = true) {
+    const connection = connectBoard(app.url, boardId, actor.cookie, capable ? [['account', actor.id], ['stickyReactions', '1']] : []);
+    sockets.add(connection);
+    await connection.open;
+    const snapshot = await connection.next(item => item.type === 'snapshot');
+    return { connection, snapshot };
+  }
+
+  async function edit(client, fields) {
+    const op = { id: randomUUID(), ...fields };
+    client.connection.send({ type: 'op', draftScope: client.snapshot.draftScope, op });
+    const response = await client.connection.next(item => item.op?.id === op.id || item.opId === op.id);
+    assert.equal(response.type, 'op', response.code);
+    return response;
+  }
+
+  return { db, owner, commenter, viewer, outsider, note, shape, board, endpoint, call, open, edit,
+    async restart(factory = startServer) { await stop(); app = await factory(db.path, { staticDir: null }); },
+  };
+}
+
+test('sticky reactions invalidate a watched note, stay private per account and survive restart', async t => {
+  const f = await fixture(t);
+  const path = f.endpoint + f.note.id;
+  const read = actor => f.call(actor, path + '?revision=0');
+  const { data: { createdRevision } } = await read(f.owner);
+  assert.ok(createdRevision < 0, 'imports use negative generations');
+  const write = (actor, present = true) => f.call(actor, path, 'PUT', reaction(createdRevision, present));
+  const commenter = await f.open(f.commenter);
+  const legacy = await f.open(f.viewer, false);
+  const legacyChanges = [];
+  legacy.connection.socket.on('message', raw => {
+    const message = JSON.parse(String(raw));
+    if (message.type === 'sticky-reactions-changed') legacyChanges.push(message);
+  });
+  assert.equal(commenter.snapshot.stickyReactions, true);
+  assert.equal(legacy.snapshot.stickyReactions, undefined);
+  commenter.connection.send(watch(f.note.id));
+  assert.deepEqual(await commenter.connection.next(item => item.type === 'sticky-reactions-changed'), changed(f.note.id));
+  const invalidation = (async () => {
+    for await (const [raw] of on(commenter.connection.socket, 'message', { signal: AbortSignal.timeout(4_000) })) {
+      const message = JSON.parse(String(raw));
+      if (message.type === 'sticky-reactions-changed') return message;
+    }
+  })();
+  const first = await write(f.owner);
+  assert.deepEqual(first.data, { createdRevision, writable: true, reactions: [{ kind: 'approve', count: 1, mine: true }] });
+  assert.deepEqual(await invalidation, changed(f.note.id));
+  assert.deepEqual(await write(f.owner), first);
+  assert.deepEqual((await read(f.commenter)).data.reactions, [{ kind: 'approve', count: 1, mine: false }]);
+  assert.deepEqual((await write(f.commenter)).data.reactions, [{ kind: 'approve', count: 2, mine: true }]);
+  assert.deepEqual((await read(f.viewer)).data, { createdRevision, writable: false, reactions: [{ kind: 'approve', count: 2 }] });
+  assert.equal((await write(f.viewer)).status, 403);
+  assert.equal((await read(f.outsider)).status, 404);
+  assert.equal((await read(null)).status, 401);
+  assert.equal((await f.call(f.owner, path + '?revision=0', 'GET', undefined, { 'X-MonApp-Account': f.viewer.id })).status, 403);
+  assert.equal((await f.call(f.owner, f.endpoint + f.shape.id + '?revision=0')).data.code, 'object_not_found');
+  assert.equal((await f.call(f.owner, path, 'PUT', { ...reaction(createdRevision), userId: f.commenter.id })).status, 400);
+  const removed = await write(f.owner, false);
+  assert.deepEqual(removed.data.reactions, [{ kind: 'approve', count: 1, mine: false }]);
+  assert.deepEqual(await write(f.owner, false), removed);
+
+  const editor = await f.open(f.owner);
+  const move = await f.edit(editor, { kind: 'update', objectId: f.note.id, patch: { x: 40 } });
+  await legacy.connection.next(item => item.op?.id === move.op.id);
+  assert.deepEqual(legacyChanges, []);
+  assert.deepEqual((await read(f.viewer)).data.reactions, [{ kind: 'approve', count: 1 }]);
+
+  const workshop = `${f.board}/private-workshop`;
+  const started = await f.call(f.owner, workshop, 'POST', { action: 'start', anonymous: true, allowOthersToClose: false });
+  assert.equal(started.status, 200);
+  assert.equal((await read(f.viewer)).data.code, 'sticky_reactions_private_workshop');
+  assert.equal((await write(f.owner)).data.code, 'sticky_reactions_private_workshop');
+  assert.equal((await f.call(f.owner, workshop, 'POST', { action: 'close', roundId: started.data.round.id })).status, 200);
+  await f.restart();
+  assert.deepEqual((await read(f.commenter)).data.reactions, [{ kind: 'approve', count: 1, mine: true }]);
+  assert.deepEqual((await read(f.owner)).data.reactions, [{ kind: 'approve', count: 1, mine: false }]);
+});
+
+const previous = process.env.MONAPP_STICKY_REACTIONS_PREVIOUS;
+
+test('recreating the same note in the previous binary ends the durable reaction incarnation', {
+  skip: previous ? false : 'Set MONAPP_STICKY_REACTIONS_PREVIOUS to the exact predecessor server/index.mjs.',
+}, async t => {
+  const f = await fixture(t);
+  const path = f.endpoint + f.note.id;
+  const { data: { createdRevision } } = await f.call(f.owner, path + '?revision=0');
+  assert.equal((await f.call(f.owner, path, 'PUT', reaction(createdRevision))).status, 200);
+  const { createMonAppServer } = await import(pathToFileURL(previous).href);
+  await f.restart(async (dbPath, options) => {
+    const app = createMonAppServer({ dbPath, ...options });
+    app.server.listen(0, '127.0.0.1');
+    await once(app.server, 'listening');
+    return { url: `http://127.0.0.1:${app.server.address().port}`, close: app.close };
+  });
+  const old = await f.open(f.owner);
+  assert.equal(old.snapshot.stickyReactions, undefined);
+  assert.equal((await f.call(f.owner, path + '?revision=0')).status, 404);
+  await f.edit(old, { kind: 'delete', objectId: f.note.id });
+  const recreated = await f.edit(old, { kind: 'create', object: f.note });
+  await f.restart();
+  const reopened = await f.call(f.owner, path + `?revision=${recreated.revision}`);
+  assert.deepEqual(reopened.data, { createdRevision: recreated.revision, writable: true, reactions: [] });
+  assert.equal((await f.call(f.owner, path, 'PUT', reaction(createdRevision))).status, 409);
+  assert.equal((await f.call(f.owner, path + '?revision=0')).status, 409);
+  const db = new DatabaseSync(f.db.path, { readOnly: true });
+  try { assert.equal(db.prepare('SELECT count(*) AS count FROM board_sticky_reactions').get().count, 0); }
+  finally { db.close(); }
+});
