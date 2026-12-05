@@ -293,6 +293,11 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 - [x] Confirmer position, taille, accès et incarnation du lot en une transaction. Vérifier ancien protocole, rejeu, verrouillage et refus concurrent sans sous-ensemble.
 - [x] Vérifier annulation et rétablissement, propagation à un second navigateur et rechargement. [Preuves Chromium, Firefox et WebKit](../../.local/RECU-918a1d4.json)
 
+## Proportions des formes libres
+
+- [x] Vérifier le redimensionnement d’un rectangle et d’une ellipse avec Maj, la stabilité du coin opposé, le changement de l’aperçu pendant le geste, Échap, le dépôt, l’annulation, le rétablissement et la relecture. [Recette](../../tests/browser/canvas-shape-proportions.spec.mjs)
+- [ ] Étudier le redimensionnement proportionnel des zones et ses effets sur la disposition du contenu.
+
 ## Apparence des post-it
 
 - [x] Ajouter l’action **Apparence du post-it** et vérifier la bordure, les tailles, les trois formats, le retour aux dimensions d’origine et la préférence individuelle après confirmation. Vérifier la lisibilité du texte, l’annulation face à une modification concurrente et la conservation du post-it dans sa zone avec les commandes compatibles. [Critères](spec.md) · [Recette navigateur](../../tests/browser/canvas-sticky-appearance.spec.mjs) · [Concurrence et rejeu](../../tests/product/sticky-selection-resize.test.mjs) · [Zone en grille](../../tests/product/grid-area-runtime.test.mjs)
