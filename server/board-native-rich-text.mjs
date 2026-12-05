@@ -1,4 +1,4 @@
-import { editableRichTextLabelTypes, normalizeEditableLabelFormat } from './board-rich-text.mjs';
+import { isEditableRichTextLabelType, normalizeEditableLabelFormat } from './board-rich-text.mjs';
 import { identifier, invalid, requireRecord } from './validation.mjs';
 
 const archiveFormat = 'canevif-board';
@@ -24,7 +24,7 @@ export function nativeRichTextImportScene(input) {
   return scene;
 }
 
-export function normalizeNativeRichTextFormats(input, objects) {
+export function normalizeNativeRichTextFormats(input, objects, { shapeLabels = false } = {}) {
   if (!Array.isArray(input) || input.length > objects.length) throw invalid('Les formats de l’archive native sont invalides.');
   if (!input.length) return [];
   const byId = new Map(objects.map(object => [object.id, object]));
@@ -36,8 +36,8 @@ export function normalizeNativeRichTextFormats(input, objects) {
     }
     const objectId = identifier(entry.objectId);
     const object = byId.get(objectId);
-    if (seen.has(objectId) || !object || !editableRichTextLabelTypes.includes(object.type)) {
-      throw invalid('Une mise en forme doit désigner un seul post-it ou objet texte présent dans l’archive.');
+    if (seen.has(objectId) || !object || !isEditableRichTextLabelType(object.type, shapeLabels)) {
+      throw invalid('Une mise en forme doit désigner un unique libellé compatible présent dans l’archive.');
     }
     seen.add(objectId);
     const format = normalizeEditableLabelFormat(entry.format, object.text ?? null, { lists: true, links: true });

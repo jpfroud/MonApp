@@ -11,7 +11,7 @@ import { isVisitorBasicShape, isVisitorBasicShapeType, isVisitorConnectorAnchor,
   isVisitorRemovableNote, isVisitorShapeColorField, isVisitorStyledConnector, visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField }
   from './visitor-note-operations.mjs';
 import { createOrganizationVisitorPolicy, organizationVisitorPolicySchema } from './organization-visitor-policy.mjs';
-import { editableRichTextLabelTypes as richTextLabelTypes, hasRichTextLinks, normalizeEditableLabelFormat, projectEditableLabelFormat,
+import { editableRichTextLabelTypes as richTextLabelTypes, hasRichTextLinks, isEditableRichTextLabelType, normalizeEditableLabelFormat, projectEditableLabelFormat, richTextShapeLabelTypes,
   restoreEditableLabelLinks } from './board-rich-text.mjs';
 import { boardRichTextSchema, createBoardRichTextStore, richTextPermitRequired } from './board-rich-text-store.mjs';
 import { normalizeNativeRichTextFormats } from './board-native-rich-text.mjs';
@@ -2553,7 +2553,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function projectBoardTextFormat({ type, text }, format, capabilities) {
-    if (!richTextLabelTypes.includes(type) || format?.label?.basis !== (text ?? '').replace(/\r\n?/gu, '\n')) return null;
+    if (!isEditableRichTextLabelType(type, capabilities?.shapeLabels) || format?.label?.basis !== (text ?? '').replace(/\r\n?/gu, '\n')) return null;
     return projectEditableLabelFormat(format, capabilities);
   }
 
@@ -2785,7 +2785,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return result;
   }
 
-  function applyRichText(boardId, userId, operation, scope, sessionHash, principal, { lists = false, links = false } = {}) {
+  function applyRichText(boardId, userId, operation, scope, sessionHash, principal, { lists = false, links = false, shapeLabels = false } = {}) {
     const result = transaction(() => {
       requireCurrentSession(userId, sessionHash, Date.now());
       const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
@@ -2802,12 +2802,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
       const revision = board.revision + 1;
       const time = revisionTime();
+      let shapeLabel;
       try {
         const row = statement.objectById.get(boardId, plain.objectId);
         if (!row || row.deleted) throw missingObject();
         if (row.created_revision > observedRevision || observedRevision > board.revision) throw objectReplaced();
         const object = JSON.parse(row.payload);
-        if (!richTextLabelTypes.includes(object.type)) throw invalid('Sélectionnez un post-it ou un objet texte.');
+        if (!isEditableRichTextLabelType(object.type, shapeLabels)) throw invalid('Sélectionnez un libellé compatible avec le texte enrichi.');
+        shapeLabel = richTextShapeLabelTypes.includes(object.type);
+        if (shapeLabel && boardSyncedCopies.isLinked(boardId, object.id, row.created_revision)) throw syncedCopyReadOnly();
         const current = boardRichText.read(boardId, object.id, row.created_revision);
         if (!lists && current?.label?.list) throw richTextListRequired();
         if (!links && hasRichTextLinks(current)) throw richTextLinkRequired();
@@ -2823,7 +2826,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return { rejection: error };
       }
       statement.updateRevision.run(revision, time, boardId);
-      return { duplicate: false, revision, textFormat: next };
+      return { duplicate: false, revision, textFormat: next, ...(shapeLabel && { shapeLabel }) };
     });
     if (result.rejection) throw result.rejection;
     return result;
@@ -3625,8 +3628,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (placement) recordBoardEvent(board.id, 'board.created', userId, { role: 'owner' });
       return boardSummary(board);
     }),
-    importBoard(userId, name, objects, options, requestId, principal) {
-      const textFormats = options?.textFormats === undefined ? undefined : normalizeNativeRichTextFormats(options.textFormats, objects);
+    importBoard(userId, name, objects, { shapeLabels, ...options } = {}, requestId, principal) {
+      const textFormats = options.textFormats === undefined ? undefined : normalizeNativeRichTextFormats(options.textFormats, objects, { shapeLabels });
       const importedGrids = options?.gridAreas === undefined ? undefined : normalizeNativeGridAreas(options.gridAreas, objects);
       const digest = requestId && createHash('sha256').update(signature({
         name, objects, ...options, ...(textFormats && { textFormats }), ...(importedGrids && { gridAreas: importedGrids }),
@@ -3785,7 +3788,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return { text: object.text, etag };
       }, 'DEFERRED');
     },
-    nativeArchiveScene(boardId, userId, principal, version = 1, { links = false } = {}) {
+    nativeArchiveScene(boardId, userId, principal, version = 1, { links = false, shapeLabels = false } = {}) {
       return transaction(() => {
         if (version >= 2) requireCurrentSession(userId, principal?.sessionHash, Date.now());
         const board = requireBoard(boardId, userId);
@@ -3796,13 +3799,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const objects = scene.map(object => withoutGridArea(detachVideoAttachment(stripCardAssignee(byId
           ? detachUnavailablePrototypeBranch(object, id => byId.get(id)) : object))));
         const layouts = tableFields.active(boardId);
-        const formats = version >= 2 ? boardTextFormatsForSnapshot(boardId, objects) : undefined;
+        const formats = version >= 2 ? boardTextFormatsForSnapshot(boardId, objects, { shapeLabels: true }) : undefined;
+        if (!shapeLabels && formats?.length) {
+          const formatted = new Set(formats.map(({ objectId }) => objectId));
+          if (objects.some(({ id, type }) => richTextShapeLabelTypes.includes(type) && formatted.has(id))) {
+            throw new RequestError(409, 'native_archive_shape_labels_required', 'Ouvrez une version de Canevif qui exporte les libellés enrichis des formes.');
+          }
+        }
         if (formats && !links && formats.some(({ format }) => hasRichTextLinks(format))) {
           throw new RequestError(409, 'native_archive_links_required', 'Ouvrez une version de Canevif qui exporte les liens de sélection.');
         }
         return { revision: board.revision, objects,
           ...portableTableFields(Array.from(layouts, ([objectId, layout]) => ({ objectId, ...layout }))),
-          ...(formats && { archiveVersion: version, textFormats: normalizeNativeRichTextFormats(formats, objects) }),
+          ...(formats && { archiveVersion: version, textFormats: normalizeNativeRichTextFormats(formats, objects, { shapeLabels }) }),
           ...(version === 3 && { gridAreas: normalizeNativeGridAreas(nativeGridAreasFromObjects(scene), objects) }) };
       }, 'DEFERRED');
     },
@@ -4293,7 +4302,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const copyName = name ?? `${source.name.slice(0, 111)} (copie)`;
         const payloads = statement.boardObjects.all(boardId).map(({ payload }) => payload);
         const objects = payloads.map(payload => JSON.parse(payload));
-        const richTextFormats = new Map(boardTextFormatsForSnapshot(boardId, objects).map(({ objectId, format }) => [objectId, format]));
+        const richTextFormats = new Map(boardTextFormatsForSnapshot(boardId, objects, { shapeLabels: true })
+          .map(({ objectId, format }) => [objectId, format]));
         const copy = boardWithObjects(userId, copyName, payloads, {
           thumbnailColor: source.thumbnail_color, organizationId: source.organization_id,
           auditType: 'board.duplicated', details: boardDetails.read(boardId),

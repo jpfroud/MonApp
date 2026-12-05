@@ -27,7 +27,7 @@ async function fixture(t) {
   t.after(async () => { try { await stop(); } finally { await database.close(); } });
   app = await start();
   const [owner, editor, viewer] = await Promise.all(['Ariane', 'Lou', 'Salomé'].map(name => account(app.url, name)));
-  const call = (user, path, method = 'GET', body) => request(app.url, path, { cookie: user.cookie, method, body });
+  const call = (user, path, method = 'GET', body, headers) => request(app.url, path, { cookie: user.cookie, method, body, headers });
 
   async function importObjects(objects) {
     const result = await call(owner, '/api/boards/import', 'POST', { name: 'Texte enrichi de recette', objects });
@@ -39,14 +39,19 @@ async function fixture(t) {
     assert.equal((await call(owner, `${boardPath(board.id)}/share`, 'POST', { email: user.email, role })).status, 200);
   }
 
-  async function open(board, user, rich = true) {
+  async function open(board, user, rich = true, shapeLabels = false, links = false) {
     const query = [['account', user.id]];
     if (rich) query.push(['richText', '1']);
+    if (shapeLabels) query.push(['richTextShapeLabels', '1']);
+    if (links) query.push(['richTextLinks', '1']);
     const live = connectBoard(app.url, board.id, user.cookie, query);
     sockets.add(live);
     await live.open;
     const snapshot = await live.next(event => event.type === 'snapshot');
-    assert.deepEqual(snapshot.richText, rich ? capability : undefined);
+    assert.deepEqual(snapshot.richText, rich ? {
+      ...capability, labelTypes: shapeLabels ? [...capability.labelTypes, 'rect', 'ellipse'] : capability.labelTypes,
+      ...(links && { links: true }),
+    } : undefined);
     if (!rich) assert.equal(Object.hasOwn(snapshot, 'textFormats'), false);
     return { live, snapshot, draftScope: snapshot.draftScope };
   }
@@ -87,6 +92,129 @@ async function refused(client, op, code, type = 'op-rich-text', draftScope) {
   const event = await client.live.next(message => message.type === 'error' && message.opId === op.id);
   assert.equal(event.code, code);
 }
+
+test('shape and mind-map labels negotiate live sidecars without widening legacy clients', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  const root = { ...object('rect', 'Sujet'), mindMapParentId: null };
+  const node = { ...object('rect', 'Branche', 250), mindMapParentId: root.id };
+  const ellipse = object('ellipse', 'Libellé', 500);
+  const board = await f.importObjects([root, node, ellipse]);
+  await f.share(board, f.viewer, 'viewer');
+  const author = await f.open(board, f.owner, true, true, true);
+  const reader = await f.open(board, f.viewer, true, true);
+  const legacyRich = await f.open(board, f.owner, true, false, true);
+  const legacy = await f.open(board, f.owner, false, true);
+  const ellipseFormat = labelFormat(ellipse.text, { defaults: { family: 'serif' }, runs: [
+    { start: 0, end: 3, underline: true },
+  ] });
+  const nodeVisible = labelFormat(node.text, { defaults: { family: 'mono', strikethrough: true }, runs: [
+    { start: 0, end: 3, italic: true },
+  ] });
+  const nodeFormat = labelFormat(node.text, { ...nodeVisible.label, runs: [
+    { ...nodeVisible.label.runs[0], link: 'https://links.example.test/branche' },
+  ] });
+  const ellipseStyle = richEdit(ellipse, 0, null, ellipseFormat);
+  await refused(reader, ellipseStyle, 'forbidden');
+  await refused(legacyRich, { ...ellipseStyle, id: randomUUID() }, 'invalid_request');
+
+  async function commitShape(op, format, revision, visible = format) {
+    send(author, op);
+    for (const client of [author, reader, legacyRich, legacy]) {
+      const event = await applied(client, op);
+      assert.equal(event.revision, revision);
+      assert.deepEqual(event.op, { id: op.id, kind: 'update', objectId: op.objectId, patch: op.patch });
+      if (client === author) assert.deepEqual(event.textFormat, format);
+      else if (client === reader) assert.deepEqual(event.textFormat, visible);
+      else assert.equal(Object.hasOwn(event, 'textFormat'), false);
+    }
+  }
+
+  await commitShape(ellipseStyle, ellipseFormat, 1);
+  await commitShape(richEdit(node, 1, null, nodeFormat), nodeFormat, 2, nodeVisible);
+  await refused(legacy, operation({ kind: 'update', objectId: ellipse.id, patch: { text: 'Ancien éditeur' } }),
+    'rich_text_edit_required', 'op');
+  const lock = operation({ kind: 'update', objectId: ellipse.id, patch: { locked: true } });
+  send(legacy, lock, 'op');
+  assert.equal((await applied(author, lock)).revision, 3);
+  await refused(author, richEdit(ellipse, 3, ellipseFormat, null), 'object_locked');
+  const unlock = operation({ kind: 'update', objectId: ellipse.id, patch: { locked: false } });
+  send(legacy, unlock, 'op');
+  assert.equal((await applied(author, unlock)).revision, 4);
+  await commitShape(richEdit(ellipse, 4, ellipseFormat, null), null, 5);
+
+  const remove = operation({ kind: 'delete', objectId: node.id });
+  send(legacy, remove, 'op');
+  assert.equal((await applied(author, remove)).revision, 6);
+  await f.restart();
+  const current = await f.open(board, f.owner, true, true, true);
+  const old = await f.open(board, f.owner, true, false, true);
+  assert.deepEqual(current.snapshot.textFormats, []);
+  const restored = await f.call(f.owner, `${boardPath(board.id)}/history/6`, 'POST', {
+    operationId: randomUUID(), draftScope: current.draftScope,
+  });
+  assert.equal(restored.status, 200);
+  assert.equal(restored.data.revision, 7);
+  assert.equal(Object.hasOwn(restored.data, 'textFormat'), false);
+  assert.equal(Object.hasOwn(restored.data, 'shapeLabel'), false);
+  assert.deepEqual((await applied(current, restored.data.op)).textFormat, nodeFormat);
+  assert.equal(Object.hasOwn(await applied(old, restored.data.op), 'textFormat'), false);
+  await refused(current, richEdit(node, 5, nodeFormat, null), 'object_replaced');
+  assert.deepEqual((await f.open(board, f.owner)).snapshot.textFormats, []);
+  assert.deepEqual((await f.open(board, f.viewer, true, true)).snapshot.textFormats, [{ objectId: node.id, format: nodeVisible }]);
+});
+
+test('native label archives require the shape capability and preserve portable registered formats', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  const node = object('rect', 'Étiquette');
+  const format = labelFormat(node.text, { defaults: { family: 'mono' }, runs: [{ start: 0, end: 4, bold: true }] });
+  const textFormats = [{ objectId: node.id, format }];
+  const accountPin = { 'X-MonApp-Account': f.owner.id };
+  const shapeLabels = { 'X-MonApp-Native-Archive-Shape-Labels': '1' };
+  const input = {
+    format: 'canevif-board', version: 2, name: 'Rect enrichi', importId: randomUUID(),
+    scene: { objects: [node], textFormats },
+  };
+  const importPath = '/api/boards/import';
+  assert.equal((await f.call(f.owner, importPath, 'POST', input, accountPin)).status, 400);
+  assert.equal((await f.call(f.owner, importPath, 'POST', input, shapeLabels)).status, 403);
+  const submitted = await f.call(f.owner, importPath, 'POST', input, { ...accountPin, ...shapeLabels });
+  assert.equal(submitted.status, 201, submitted.data.message);
+  const { board } = submitted.data;
+  assert.equal((await f.call(f.owner, importPath, 'POST', input, { ...accountPin, ...shapeLabels })).data.board.id, board.id);
+  const archive = `${boardPath(board.id)}/native-archive`;
+  const legacyV1 = await f.call(f.owner, archive);
+  assert.equal(legacyV1.status, 200);
+  assert.equal(Object.hasOwn(legacyV1.data, 'textFormats'), false);
+  for (const version of ['2', '3']) {
+    const headers = { ...accountPin, 'X-MonApp-Native-Archive-Version': version };
+    const old = await f.call(f.owner, archive, 'GET', undefined, headers);
+    assert.equal(old.status, 409);
+    assert.equal(old.data.code, 'native_archive_shape_labels_required');
+    const exact = await f.call(f.owner, archive, 'GET', undefined, { ...headers, ...shapeLabels });
+    assert.equal(exact.status, 200);
+    assert.equal(exact.data.archiveVersion, Number(version));
+    assert.deepEqual(exact.data.textFormats, textFormats);
+  }
+  const legacyRich = await f.open(board, f.owner);
+  assert.deepEqual(legacyRich.snapshot.textFormats, []);
+  assert.deepEqual((await f.open(board, f.owner, true, true)).snapshot.textFormats, textFormats);
+
+  const duplicate = await f.call(f.owner, `${boardPath(board.id)}/duplicate`, 'POST', {});
+  assert.equal(duplicate.status, 201);
+  assert.deepEqual((await f.open(duplicate.data.board, f.owner, true, true)).snapshot.textFormats, textFormats);
+  const versions = `${boardPath(board.id)}/versions`;
+  const saved = await f.call(f.owner, versions, 'POST', { name: 'Avant revue' }, accountPin);
+  assert.equal(saved.status, 201, saved.data.message);
+  const versionPath = `${versions}/${saved.data.version.id}`;
+  const preview = await f.call(f.owner, versionPath, 'GET', undefined, {
+    ...accountPin, 'X-MonApp-Version-Text-Formats': '1',
+  });
+  assert.equal(preview.status, 200);
+  assert.deepEqual(preview.data.textFormats, []);
+  const copy = await f.call(f.owner, versionPath, 'POST', {});
+  assert.equal(copy.status, 201);
+  assert.deepEqual((await f.open(copy.data.board, f.owner, true, true)).snapshot.textFormats, textFormats);
+});
 
 test('confirmed sticky and text formatting is private to compatible live projections and survives restart and replay', { timeout: 15_000 }, async t => {
   const f = await fixture(t);

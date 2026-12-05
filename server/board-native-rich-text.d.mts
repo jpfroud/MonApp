@@ -5,4 +5,4 @@ export function normalizeNativeRichTextFormats(input: unknown, objects: readonly
   id: string;
   type: string;
   text?: string;
-}[]): { objectId: string; format: BoardLabelTextFormat }[];
+}[], options?: { shapeLabels?: boolean }): { objectId: string; format: BoardLabelTextFormat }[];

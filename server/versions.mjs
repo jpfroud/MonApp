@@ -6,6 +6,7 @@ import { captureVersionObjects, captureVersionPresentation, captureVersionTableF
 import { boardUnderRetentionHold } from './board-retention.mjs';
 import { nativeGridAreasFromObjects } from './board-native-grid-areas.mjs';
 import { normalizeNativeRichTextFormats } from './board-native-rich-text.mjs';
+import { editableRichTextLabelTypes } from './board-rich-text.mjs';
 import { maximumTimelineMilestones, timelineMilestoneBodyLimit } from './timeline-milestones.mjs';
 import { detachVideoAttachment, RequestError, stripCardAssignee } from './validation.mjs';
 import { withTableFormulaDefinitions } from './table-field-data.mjs';
@@ -236,7 +237,14 @@ export function createVersions(db, {
   function versionRichText(boardId, version, objects) {
     const formats = version.kind === 'automatic' ? JSON.parse(version.rich_text ?? '[]')
       : Array.from(boardRichText.version(boardId, version.id), ([objectId, format]) => ({ objectId, format }));
-    return normalizeNativeRichTextFormats(formats, objects);
+    return normalizeNativeRichTextFormats(formats, objects, { shapeLabels: true });
+  }
+
+  function previewRichText(boardId, version, objects) {
+    const formats = versionRichText(boardId, version, objects);
+    if (!formats.length) return formats;
+    const visible = new Set(objects.filter(({ type }) => editableRichTextLabelTypes.includes(type)).map(({ id }) => id));
+    return formats.filter(({ objectId }) => visible.has(objectId));
   }
 
   function remainingManualBytes(boardId) {
@@ -311,7 +319,7 @@ export function createVersions(db, {
           ...(stored && { presentation: JSON.parse(stored.presentation) }),
           ...(typeof version.table_fields === 'string' && { tableFields: versionTableFields(version.table_fields) }),
           ...(typeof version.timeline_milestones === 'string' && { timelineMilestones: JSON.parse(version.timeline_milestones) }),
-          ...(textFormats && { textFormats: versionRichText(boardId, version, objects) }) };
+          ...(textFormats && { textFormats: previewRichText(boardId, version, objects) }) };
         requireOrganizationSso(board.organization_id, userId, principal);
         return result;
       }, 'DEFERRED');

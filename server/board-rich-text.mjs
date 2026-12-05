@@ -5,6 +5,11 @@ export const boardRichTextLimits = Object.freeze({ text: 8_192, encodedBytes: 32
   runs: 128, links: 32, linkLength: maxObjectLinkLength, list: 64, listDepth: 3, cells: 128 });
 export const boardRichTextFamilies = Object.freeze(['sans', 'serif', 'mono']);
 export const editableRichTextLabelTypes = Object.freeze(['sticky', 'text']);
+export const richTextShapeLabelTypes = Object.freeze(['rect', 'ellipse']);
+
+export function isEditableRichTextLabelType(type, shapeLabels = false) {
+  return editableRichTextLabelTypes.includes(type) || (shapeLabels && richTextShapeLabelTypes.includes(type));
+}
 
 const defaultsKeys = ['family', 'underline', 'strikethrough'];
 const runStyleKeys = ['family', 'bold', 'italic', 'underline', 'strikethrough', 'color', 'link'];

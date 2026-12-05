@@ -5,7 +5,7 @@ import { connectedShapeBatchType, connectedShapeGuardInput } from './connected-s
 import { breakoutTypes, createBreakoutFrames } from './breakout-frames.mjs';
 import { createCursorChat, cursorChatInput } from './cursor-chat.mjs';
 import { createLiveSnapshotEncoder } from './live-snapshot.mjs';
-import { editableRichTextLabelTypes, projectEditableLabelFormat } from './board-rich-text.mjs';
+import { editableRichTextLabelTypes, projectEditableLabelFormat, richTextShapeLabelTypes } from './board-rich-text.mjs';
 import { richCopyBatchInput } from './board-rich-copy.mjs';
 import { isVisitorCommentWatch } from './visitor-comment-live.mjs';
 import { visitorNoteTextStyleField } from './visitor-note-operations.mjs';
@@ -140,7 +140,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.gridAreaCopy && { gridAreaCopyBatches: true }),
       ...(client.gridAreaCut && { gridAreaCutBatches: true }),
       boardNoteGrants: client.noteGrantsAvailable ? snapshot.boardNoteGrants : undefined,
-      ...(richText && { richText: { version: 1, labelTypes: editableRichTextLabelTypes,
+      ...(richText && { richText: { version: 1, labelTypes: client.richTextFeatures.shapeLabels
+        ? [...editableRichTextLabelTypes, ...richTextShapeLabelTypes] : editableRichTextLabelTypes,
         ...(client.richTextFeatures.lists && { lists: true }), ...(client.richTextFeatures.links && { links: true }),
         ...(client.richCopy && { createBatch: true }) },
       textFormats: store.boardTextFormatsForSnapshot(client.boardId, snapshot.objects, client.richTextFeatures) }),
@@ -714,7 +715,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     }
   }
 
-  function commitOperation(room, commit, textFormat) {
+  function commitOperation(room, commit, textFormat, shapeLabel = richTextShapeLabelTypes.includes(commit.op.object?.type)) {
     const affectsPresentation = room.sharedPresentation && presentations.affects(room, commit.op);
     const affectsBreakout = room.breakoutSession && breakouts.affects(room, commit.op);
     if (textFormat !== undefined) {
@@ -726,6 +727,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (client.richTextSupported) {
           if (!hasPresentationSession(client) || !workshopRights(client)) continue;
           const features = client.richTextFeatures;
+          if (shapeLabel && !features.shapeLabels) {
+            send(client, raw);
+            continue;
+          }
           const key = Number(features.lists) + 2 * Number(features.links);
           let projected = byCapability.get(key);
           if (!projected) {
@@ -929,7 +934,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         ...(result.richTextTargetCurrent !== undefined && { richTextTargetCurrent: result.richTextTargetCurrent }) }));
     } else {
       commitOperation(client.room, { op: publicOperation(operation), revision: result.revision, userId: client.session.user.id,
-        ...(result.tableFields && { tableFields: result.tableFields }) }, result.textFormat);
+        ...(result.tableFields && { tableFields: result.tableFields }) }, result.textFormat, result.shapeLabel);
       publishNotifications(result.notificationRecipients, client.boardId);
     }
   }
@@ -1198,6 +1203,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const richText = url.searchParams.getAll('richText');
       const richTextLists = url.searchParams.getAll('richTextLists');
       const richTextLinks = url.searchParams.getAll('richTextLinks');
+      const richTextShapeLabels = url.searchParams.getAll('richTextShapeLabels');
       const richCopy = url.searchParams.getAll('richCopy');
       const gridAreaCopy = url.searchParams.getAll('gridAreaCopy');
       const gridAreaCut = url.searchParams.getAll('gridAreaCut');
@@ -1206,6 +1212,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const richTextSupported = accounts.length === 1 && richText.length === 1 && richText[0] === '1';
       const lists = richTextSupported && richTextLists.length === 1 && richTextLists[0] === '1';
       const links = richTextSupported && richTextLinks.length === 1 && richTextLinks[0] === '1';
+      const shapeLabels = richTextSupported && richTextShapeLabels.length === 1 && richTextShapeLabels[0] === '1';
       const canCopyRichText = lists && links && richCopy.length === 1 && richCopy[0] === '1';
       const canCopyGridArea = canCopyRichText && gridAreaCopy.length === 1 && gridAreaCopy[0] === '1';
       const commentsSupported = presentationComments.length === 1 && presentationComments[0] === '1';
@@ -1218,7 +1225,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         noteStyleResets: noteStyleResets.length === 1 && noteStyleResets[0] === '1',
         noteTextStyleResets: noteTextStyleResets.length === 1 && noteTextStyleResets[0] === '1',
         richTextSupported,
-        richTextFeatures: { lists, links },
+        richTextFeatures: { lists, links, shapeLabels },
         richCopy: canCopyRichText,
         gridAreaCopy: canCopyGridArea,
         gridAreaCut: canCopyGridArea && gridAreaCut.length === 1 && gridAreaCut[0] === '1',
