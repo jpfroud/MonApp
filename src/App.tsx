@@ -1470,7 +1470,6 @@ interface PendingCompletion {
 type StickyFollower = { scope: string; sourceText: string; operationId: string; noteId: string };
 type GridStickyFollower = {
   scope: string;
-  sourceText: string;
   areaId: string;
   requestId: string;
   noteId: string;
@@ -6037,7 +6036,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       return unavailable('La zone ou le post-it a changé.');
     }
     let follower: GridStickyFollower;
-    if (previous?.scope === scope && previous.areaId === areaId && previous.sourceText === savedText) {
+    if (previous?.scope === scope && previous.areaId === areaId) {
       follower = previous;
     } else {
       if (previous?.scope === scope && !previous.receipt) {
@@ -6050,7 +6049,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       try {
         const plan = gridAreaPlan(sync.objects, observedRevision, { kind: 'create-note', source: area, note, index: index + 1, observedRevision });
         if (!plan) return unavailable('La zone a changé.');
-        follower = { scope, sourceText: savedText, areaId, requestId: crypto.randomUUID(), noteId: note.id, plan };
+        follower = { scope, areaId, requestId: crypto.randomUUID(), noteId: note.id, plan };
       } catch (error) {
         return unavailable(errorText(error));
       }
