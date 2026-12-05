@@ -14,6 +14,8 @@ import { createOrganizationVisitorPolicy, organizationVisitorPolicySchema } from
 import { hasRichTextLinks, isEditableRichTextLabelType, normalizeEditableLabelFormat, projectEditableLabelFormat, richTextShapeLabelTypes,
   restoreEditableLabelLinks } from './board-rich-text.mjs';
 import { boardRichTextSchema, createBoardRichTextStore, richTextPermitRequired } from './board-rich-text-store.mjs';
+import { boardRichTableCellsSchema, createBoardRichTableCells, normalizeTableRichCellFormats, preservesTableRichCellFormats,
+  tableRichCellPosition } from './board-rich-table-cells.mjs';
 import { normalizeNativeRichTextFormats } from './board-native-rich-text.mjs';
 import { layoutGridArea } from './grid-area-layout.mjs';
 import { createGridAreaStore, gridAreaNoteUndoField, gridAreaPermitRequired, gridAreaSchema, withoutGridArea } from './grid-area-store.mjs';
@@ -46,7 +48,8 @@ import { boardTableSharedViewSchema, createBoardTableSharedViews } from './board
 import { boardReadGrantSchema, createBoardReadGrants, initializeBoardReadGrantChangeFeed } from './board-read-grants.mjs';
 import { boardNoteGrantSchema, createBoardNoteGrants } from './board-note-grants.mjs';
 import { portableTableFields, sameTableFieldState, validateTableFieldCells } from './table-field-data.mjs';
-import { validateTableEditText } from './table-text.mjs';
+import { parseTableText, serializeTableText, validateTableEditText } from './table-text.mjs';
+import { applyTableFormulas } from './table-formula.mjs';
 import { boardClassificationSchema, classificationWithFloor, createBoardClassification } from './board-classification.mjs';
 import { boardCoversSchema, createBoardCovers } from './board-covers.mjs';
 import { boardDetailsSchema, createBoardDetails } from './board-details.mjs';
@@ -138,6 +141,9 @@ const richCopyPrivateWorkshop = () => new RequestError(409, 'rich_copy_private_w
 const richCopyReferenced = () => new RequestError(409, 'rich_copy_referenced',
   'Un objet copié est utilisé par un autre objet ou un commentaire. La copie a été conservée.');
 const richTextEditRequired = () => new RequestError(409, 'rich_text_edit_required', 'Ouvrez ce tableau dans une version de Canevif qui prend en charge le texte enrichi.');
+const richCellEditRequired = () => new RequestError(409, 'rich_cell_edit_required', 'Ce changement ne conserve pas les cellules enrichies de la grille.');
+const richCellChanged = () => new RequestError(409, 'rich_cell_changed', 'La grille ou la cellule a changé. Relisez la version actuelle.');
+const richCellUnavailable = () => new RequestError(409, 'rich_cell_unavailable', 'Sélectionnez une cellule de texte hors en-tête dans une grille locale.');
 const richTextListRequired = () => new RequestError(409, 'rich_text_list_required', 'Ouvrez une version de Canevif qui prend en charge les listes pour modifier ce texte.');
 const richTextLinkRequired = () => new RequestError(409, 'rich_text_link_required', 'Ouvrez une version de Canevif qui prend en charge les liens de sélection pour modifier ce texte.');
 const frameStageProtected = () => new RequestError(409, 'frame_stage_protected', 'Révélez ou effacez la préparation avant de modifier la géométrie ou de supprimer ce cadre.');
@@ -375,6 +381,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   let importStaging;
   let tableFields;
   let boardRichText;
+  let boardRichCells;
   let gridAreas;
   let ssoRegistry;
   let readGrantSsoPolicies;
@@ -436,10 +443,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     importStaging = createBoardBatchImportStaging(db, batchImportStageOptions);
     tableFields = createBoardTableFields(db);
     transaction(() => {
-      db.exec(boardRichTextSchema + gridAreaSchema);
+      db.exec(boardRichTextSchema + boardRichTableCellsSchema + gridAreaSchema);
       initializeVersionShapeFormats(db);
     });
     boardRichText = createBoardRichTextStore(db);
+    boardRichCells = createBoardRichTableCells(db);
     gridAreas = createGridAreaStore(db);
   } catch (error) {
     db.close();
@@ -788,6 +796,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (code === 'rich_copy_referenced') return richCopyReferenced();
     if (code === 'text_changed') return textChanged();
     if (code === 'rich_text_changed') return richTextChanged();
+    if (code === 'rich_cell_changed') return richCellChanged();
+    if (code === 'rich_cell_unavailable') return richCellUnavailable();
+    if (code === 'rich_cell_edit_required') return richCellEditRequired();
     if (code === 'rich_text_list_required') return richTextListRequired();
     if (code === 'rich_text_link_required') return richTextLinkRequired();
     if (code === 'table_fields_changed') return tableFieldsChanged();
@@ -818,6 +829,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return error instanceof RequestError && (terminalOperationErrors.has(error.code)
       || error.code === 'frame_drop_private_workshop' || error.code === 'grid_area_managed'
       || error.code === 'rich_text_changed' || error.code === 'rich_text_list_required' || error.code === 'rich_text_link_required'
+      || error.code === 'rich_cell_changed' || error.code === 'rich_cell_unavailable' || error.code === 'rich_cell_edit_required'
       || error.code === 'rich_copy_recovery_unavailable' || error.code === 'rich_copy_referenced'
       || error.code === 'grid_cut_recovery_expired' || error.code === 'grid_cut_nonportable_object'
       || isCardDependencyRejection(error.code)
@@ -1024,6 +1036,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (object.type === 'frame' && (operation.kind === 'delete' || frameGeometryFields.some(key => Object.hasOwn(operation.patch, key)))
         && frameStages.hasPreparedFrame(boardId, object.id)) throw frameStageProtected();
       if (operation.kind === 'delete') {
+        if (object.type === 'table' && boardRichCells.read(boardId, object.id, current.created_revision)) throw richCellEditRequired();
         if (requireUnlocked && operation.expectedCreatedRevision !== undefined && object.locked) {
           throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
         }
@@ -1202,7 +1215,22 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function writeOperation(boardId, userId, operation, payload, revision, time, options) {
     try {
-      const changes = writeSceneOperation(boardId, userId, operation, revision, time, options);
+      const write = () => writeSceneOperation(boardId, userId, operation, revision, time, options);
+      let permit = false;
+      if (!options?.richCellEdit && operation.kind === 'update' && Object.hasOwn(operation.patch, 'tableFields')) {
+        const row = statement.objectById.get(boardId, operation.objectId);
+        const format = row && !row.deleted && boardRichCells.read(boardId, operation.objectId, row.created_revision);
+        if (format) {
+          const beforeText = JSON.parse(row.payload).text;
+          const beforeState = tableFields.read(boardId, operation.objectId, row.created_revision, beforeText);
+          const patch = operation.patch;
+          if (!preservesTableRichCellFormats(format, beforeText, beforeState, patch.text, patch.tableFields, patch.tableRowLayout)) {
+            throw richCellEditRequired();
+          }
+          permit = true;
+        }
+      }
+      const changes = permit ? boardRichText.withPermit(boardId, operation.objectId, write) : write();
       statement.insertOperation.run(boardId, revision, userId, operation.id, payload, time);
       return changes;
     } catch (error) {
@@ -2836,6 +2864,76 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return result;
   }
 
+  function applyRichCell(boardId, userId, operation, scope, sessionHash, principal) {
+    const result = transaction(() => {
+      requireCurrentSession(userId, sessionHash, Date.now());
+      const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
+      if (privateWorkshop.isActive(boardId)) {
+        throw new RequestError(409, 'rich_cell_private_workshop', 'Terminez l’atelier privé avant de modifier cette cellule.');
+      }
+      const { id, objectId, observedRevision, expectedTableFields, rowId, columnId, expectedText, text } = operation;
+      const expected = normalizeEditableLabelFormat(operation.expectedTextFormat, expectedText);
+      const next = normalizeEditableLabelFormat(operation.textFormat, text);
+      const op = { id, kind: 'update', objectId, patch: {} };
+      const richCellHash = createHash('sha256').update(signature([scope, observedRevision, expectedTableFields,
+        rowId, columnId, expectedText, expected, text, next])).digest('hex');
+      const { payload, previous } = operationEntry(boardId, userId, op, scope, signature({ ...op, richCellHash }));
+      const row = statement.objectById.get(boardId, objectId);
+      const object = row && !row.deleted ? JSON.parse(row.payload) : null;
+      const state = object?.type === 'table' ? tableFields.read(boardId, objectId, row.created_revision, object.text) : null;
+      const cell = state ? tableRichCellPosition(state.fields, state.rowLayout, rowId, columnId) : null;
+      if (previous) {
+        return { duplicate: true, revision: previous.revision,
+          richCellTargetCurrent: Boolean(cell && state.generation === expectedTableFields.generation) };
+      }
+
+      const revision = board.revision + 1;
+      const time = revisionTime();
+      let tableTextFormat;
+      let changes;
+      try {
+        if (!object) throw missingObject();
+        if (row.created_revision !== expectedTableFields.generation) throw objectReplaced();
+        if (!state || boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)) throw richCellUnavailable();
+        if (observedRevision !== board.revision || !sameTableFieldState(state, expectedTableFields)) throw richCellChanged();
+        if (!cell) throw richCellUnavailable();
+        const rows = parseTableText(object.text);
+        const stored = boardRichCells.read(boardId, objectId, row.created_revision);
+        const entries = [];
+        let current = null;
+        for (const entry of stored?.cells ?? []) {
+          if (entry.rowId === rowId && entry.columnId === columnId) current = { version: 1, label: entry.format };
+          else entries.push(entry);
+        }
+        if (rows[cell.row]?.[cell.column] !== expectedText || signature(current) !== signature(expected)) throw richCellChanged();
+        if (next) entries.push({ rowId, columnId, format: next.label });
+        let nextText = object.text;
+        if (text !== expectedText) {
+          rows[cell.row][cell.column] = text;
+          try { nextText = serializeTableText(applyTableFormulas(rows, state.fields)); }
+          catch (error) { throw invalid(error.message); }
+          op.patch = { text: nextText, tableFields: state.fields, tableRowLayout: state.rowLayout };
+          op.expectedText = object.text;
+          op.expectedTableFields = state;
+        }
+        tableTextFormat = normalizeTableRichCellFormats(entries, nextText, state.fields, state.rowLayout);
+        changes = boardRichText.withPermit(boardId, objectId, () => {
+          const written = writeOperation(boardId, userId, op, payload, revision, time, { requireUnlocked: true, richCellEdit: true });
+          boardRichCells.write(boardId, objectId, row.created_revision, tableTextFormat);
+          return written;
+        });
+      } catch (error) {
+        if (!isTerminalFailure(error)) throw error;
+        statement.rememberRejection.run(scope, 'op', id, error.code);
+        return { rejection: error };
+      }
+      statement.updateRevision.run(revision, time, boardId);
+      return { duplicate: false, revision, op, tableTextFormat, ...(changes?.tableFields && { tableFields: changes.tableFields }) };
+    });
+    if (result.rejection) throw result.rejection;
+    return result;
+  }
+
   function gridCopyObjectDigest(object, format) {
     return createHash('sha256').update(signature([object, format ?? null])).digest('hex');
   }
@@ -3826,6 +3924,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const board = requireBoard(boardId, userId);
         requireOrganizationSso(board.organization_id, userId, principal);
         requireReplication(board);
+        if (version >= 2 && boardRichCells.has(boardId)) {
+          throw new RequestError(409, 'native_archive_rich_cells_unavailable', 'L’archive enrichie ne prend pas encore en charge les formats des cellules.');
+        }
         const scene = snapshotObjects(board);
         const byId = scene.some(object => object.prototypeBranch != null) ? new Map(scene.map(object => [object.id, object])) : undefined;
         const objects = scene.map(object => withoutGridArea(detachVideoAttachment(stripCardAssignee(byId
@@ -4343,6 +4444,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     duplicateBoard(boardId, userId, name, principal) {
       return transaction(() => {
         const source = requireBoardWithSso(boardId, userId, (role) => role === 'owner', principal);
+        if (boardRichCells.has(boardId)) {
+          throw new RequestError(409, 'rich_cell_copy_unavailable', 'La duplication ne peut pas encore conserver les formats des cellules.');
+        }
         const copyName = name ?? `${source.name.slice(0, 111)} (copie)`;
         const payloads = statement.boardObjects.all(boardId).map(({ payload }) => payload);
         const objects = payloads.map(payload => JSON.parse(payload));
@@ -4442,6 +4546,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     applyDocumentMerge: applyCurrentSessionOperation,
     applyRichText,
     boardTextFormatsForSnapshot,
+    applyRichCell,
+    boardTableTextFormatsForSnapshot(boardId, objects) {
+      const formats = boardRichCells.active(boardId);
+      if (!formats.length) return formats;
+      const visibleTables = new Set(objects.filter(object => object.type === 'table').map(object => object.id));
+      return formats.filter(({ objectId }) => visibleTables.has(objectId));
+    },
     applyOperationBatch(boardId, userId, operations, id, scope, principal) {
       const result = transaction(() => {
         const board = requireWriteBoard(boardId, userId, scope);

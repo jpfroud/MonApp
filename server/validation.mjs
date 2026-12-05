@@ -4,6 +4,7 @@ import { normalizeObjectLink } from './object-link.mjs';
 import { stickyTagKey, stickyTagLabel, stickyTagLength, stickyTagLimit } from './sticky-tags.mjs';
 import { normalizeTableRowLayout, validateLegacyRowColumns } from './table-row-layout.mjs';
 import { normalizeTableFieldLayout, normalizeTableFieldState, validateTableFieldCells } from './table-field-data.mjs';
+import { tableCellLimit } from './table-text.mjs';
 
 export class RequestError extends Error {
   constructor(status, code, message) {
@@ -232,6 +233,24 @@ export function richTextOperationInput(input) {
     expectedText: expectedText === null ? null : boundedString(expectedText, 8192), expectedTextFormat,
     patch: changesText ? { text: boundedString(patch.text, 8192) } : {}, textFormat,
   };
+}
+
+export function richCellOperationInput(input) {
+  const keys = ['id', 'objectId', 'observedRevision', 'expectedTableFields', 'rowId', 'columnId', 'expectedText', 'expectedTextFormat', 'text', 'textFormat'];
+  const operation = requireRecord(input);
+  const { id, objectId, observedRevision, expectedTableFields, rowId, columnId, expectedText, expectedTextFormat, text, textFormat } = operation;
+  const stableId = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+  if (Object.keys(operation).length !== keys.length || !keys.every(key => Object.hasOwn(operation, key))
+    || !Number.isSafeInteger(observedRevision) || observedRevision < 0
+    || typeof rowId !== 'string' || typeof columnId !== 'string' || !stableId.test(rowId) || !stableId.test(columnId)) {
+    throw invalid('Modification du texte enrichi de la cellule invalide.');
+  }
+  let state;
+  try { state = normalizeTableFieldState(expectedTableFields); }
+  catch (error) { throw invalid(error.message); }
+  if (!state.fields || !state.rowLayout) throw invalid('Confirmez les identifiants des lignes et des colonnes avant de modifier le format.');
+  return { id: identifier(id), objectId: identifier(objectId), observedRevision, expectedTableFields: state, rowId, columnId,
+    expectedText: boundedString(expectedText, tableCellLimit), expectedTextFormat, text: boundedString(text, tableCellLimit), textFormat };
 }
 
 function frameLayoutComparison(input, allowStickyResize) {

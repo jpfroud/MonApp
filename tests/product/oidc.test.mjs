@@ -2724,6 +2724,63 @@ function withdrawWorkshopProof(h, actor, connection) {
   return closed;
 }
 
+test('rich table cells require current SSO before both mutation and replay', { timeout: 15_000 }, async t => {
+  const h = await protectedSharingFixture(t);
+  const { f, board, boardPath, owner, passwordOwner } = h;
+  const capabilities = [['richText', '1'], ['richTextCells', '1']];
+  const live = await contributionSocket(h, owner, capabilities);
+  const { draftScope } = live.snapshot;
+  assert.equal(live.snapshot.richText.cells, true);
+  const table = { id: randomUUID(), type: 'table', x: 30, y: 30, w: 360, h: 220,
+    text: serializeTableText([['Suivi'], ['Réserve']]) };
+  const fields = [{ id: randomUUID(), kind: 'text' }];
+  const rowLayout = { ids: [randomUUID()], edges: [] };
+  async function commit(type, data) {
+    const op = { id: randomUUID(), ...data };
+    live.socket.send(JSON.stringify({ type, draftScope, op }));
+    const frame = await live.waitForFrame(message => (message.op?.id ?? message.opId) === op.id);
+    assert.equal(frame.type, 'op', frame.code);
+    return { op, frame };
+  }
+  const { frame: created } = await commit('op', { kind: 'create', object: table });
+  const expectedTableFields = { generation: created.revision, fields, rowLayout };
+  const { frame: initialized } = await commit('op', { kind: 'update', objectId: table.id, expectedText: table.text,
+    expectedTableFields: { generation: created.revision, fields: null }, patch: { text: table.text, tableFields: fields, tableRowLayout: rowLayout } });
+  const expectedText = 'Réserve';
+  const textFormat = { version: 1, label: { basis: expectedText, defaults: { underline: true } } };
+  const accepted = await commit('op-rich-cell', { objectId: table.id, observedRevision: initialized.revision, expectedTableFields,
+    rowId: rowLayout.ids[0], columnId: fields[0].id, expectedText, expectedTextFormat: null, text: expectedText, textFormat });
+  assert.equal(accepted.frame.tableTextFormat.cells.length, 1);
+
+  const config = { allowOrganizationSsoPolicySlice: true, organizationSsoNow: f.now,
+    organizationSsoProfile: { issuer, fingerprint: organizationSsoProfileFingerprint({ publicOrigin: origin, issuer, clientId }) } };
+  const db = createStore(f.fixtureDatabasePath, {}, {}, undefined, config);
+  const apply = (actor, op) => {
+    const sessionHash = f.fixtureSessionHash(actor.cookie);
+    const principal = { kind: 'member', accountId: actor.id, accountPins: [actor.id], sessionHash };
+    return db.applyRichCell(board.id, owner.id, op, draftScope, sessionHash, principal);
+  };
+  try {
+    const pending = { ...accepted.op, id: randomUUID(), observedRevision: accepted.frame.revision,
+      expectedTextFormat: textFormat, textFormat: null };
+    assert.throws(() => apply(passwordOwner, pending), { code: 'organization_sso_required' });
+    assert.equal((await h.call(owner, boardPath)).data.revision, accepted.frame.revision);
+    const closed = withdrawWorkshopProof(h, owner, live);
+    assert.throws(() => apply(owner, accepted.op), { code: 'organization_sso_required' });
+    live.socket.send(JSON.stringify({ type: 'op-rich-cell', draftScope, op: accepted.op }));
+    await expectWorkshopProofClose(closed);
+    assert.ok(!live.frames.some(frame => frame.type === 'ack' && frame.opId === accepted.op.id));
+    const renewed = await contributionSocket(h, await h.verify(owner), capabilities);
+    assert.equal(renewed.snapshot.draftScope, draftScope);
+    assert.equal(renewed.snapshot.revision, accepted.frame.revision);
+    assert.deepEqual(renewed.snapshot.tableTextFormats, [{ objectId: table.id, format: accepted.frame.tableTextFormat }]);
+    renewed.socket.send(JSON.stringify({ type: 'op-rich-cell', draftScope, op: accepted.op }));
+    const ack = await renewed.waitForFrame(message => message.type === 'ack' && message.opId === accepted.op.id);
+    assert.equal(ack.revision, accepted.frame.revision);
+    assert.equal(ack.richCellTargetCurrent, true);
+  } finally { db.close(); }
+});
+
 async function expectWorkshopProofClose(closed) {
   const [code, reason] = await closed;
   assert.equal(code, 1008);
