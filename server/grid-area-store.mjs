@@ -1,4 +1,5 @@
 export const gridAreaPermitRequired = 'board_grid_area_permit_required';
+export const gridAreaNoteUndoField = 'gridAreaNoteUndo';
 export { gridAreaLimit } from './grid-area-layout.mjs';
 
 const marker = row => `json_type(${row}.payload, '$.gridArea') = 'object'`;
@@ -49,6 +50,19 @@ export const gridAreaSchema = `
       OR NEW.board_id IS NOT OLD.board_id OR NEW.id IS NOT OLD.id
       OR ${geometryFields.map(field => `json_extract(NEW.payload, '$.${field}') IS NOT json_extract(OLD.payload, '$.${field}')`).join(' OR ')}
       THEN RAISE(ABORT, '${gridAreaPermitRequired}') END;
+  END;
+
+  CREATE TRIGGER IF NOT EXISTS board_grid_area_require_note_restore_permit
+  BEFORE UPDATE OF deleted ON board_objects
+  WHEN OLD.deleted = 1 AND NEW.deleted = 0 AND NOT ${permit('OLD')}
+    AND EXISTS (
+      SELECT 1 FROM board_object_preimages r
+      JOIN board_operations o ON o.board_id = r.board_id AND o.revision = r.delete_revision
+      WHERE r.board_id = OLD.board_id AND r.object_id = OLD.id
+        AND json_extract(o.payload, '$.${gridAreaNoteUndoField}') IS 1
+    )
+  BEGIN
+    SELECT RAISE(ABORT, '${gridAreaPermitRequired}');
   END;
 `;
 

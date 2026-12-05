@@ -56,6 +56,8 @@ async function fixture(t, objects) {
     apply: (user, body, pin = user.id) => call(user, path + '/grid-areas', 'POST', body, pin),
     workshop: body => call(owner, path + '/private-workshop', 'POST', body),
     comment: (user, body) => call(user, path + '/comments', 'POST', body),
+    history: deleted => call(owner, path + '/history' + (deleted ? '?kind=deleted' : '')),
+    restore: (revision, draftScope) => call(owner, `${path}/history/${revision}`, 'POST', { operationId: randomUUID(), draftScope }),
     archive: version => request(app.url, path + '/native-archive', {
       cookie: owner.cookie, headers: { 'X-MonApp-Account': owner.id, ...(version && { 'X-MonApp-Native-Archive-Version': version }) },
     }),
@@ -377,6 +379,12 @@ test('a new grid note publishes in one durable range and can be recreated after 
   const undoReply = await f.apply(f.owner, undoPlan);
   assert.equal(undoReply.status, 200, JSON.stringify(undoReply.data));
   assert.deepEqual(undoReply.data.receipt.noteChange, { kind: 'delete', id, createdRevision });
+  const deleted = await reader.next(event => event.type === 'op' && event.op.kind === 'delete' && event.op.objectId === id);
+  assert.deepEqual(deleted.op, { id: deleted.op.id, kind: 'delete', objectId: id });
+  const chronology = (await f.history(false)).data.history.find(({ revision }) => revision === deleted.revision);
+  assert.equal(chronology?.objectId, id);
+  assert.equal(chronology.restorable, undefined);
+  assert.equal((await f.history(true)).data.history.some(({ revision }) => revision === deleted.revision), false);
   const undone = await f.snapshot();
   assert.deepEqual(undone.objects, initial.objects);
 
@@ -521,4 +529,41 @@ test('redo of a grid layout can pin its recreated note without rebasing any othe
   assert.equal(unaffectedGuard.status, 409);
   assert.equal(unaffectedGuard.data.code, 'grid_area_changed');
   assert.deepEqual(await f.snapshot(f.owner), sameGeometry);
+});
+
+test('only the grid redo can restore a compensated note, even after removing its grid', { timeout: 16_000 }, async t => {
+  const ordinary = sticky('standalone', 30, 50, 90, 65);
+  const f = await fixture(t, [ordinary]);
+  const initial = await createGrid(f, []);
+  const id = randomUUID();
+  const submit = plan => f.apply(f.owner, { id: randomUUID(), draftScope: initial.draftScope, ...plan });
+  const creation = await f.apply(f.owner, addGridNote(initial, id));
+  assert.equal(creation.status, 200);
+  const undo = await submit(creation.data.receipt.inverse);
+  assert.equal(undo.status, 200);
+  const deletionRevision = undo.data.receipt.inverse.notes.find(note => note.id === id).deletedRevision;
+  const beforeGridRemoval = await f.snapshot();
+  assert.equal((await submit({ observedRevision: beforeGridRemoval.revision,
+    areas: [changeArea(beforeGridRemoval, gridId, null)], notes: [] })).status, 200);
+  const owner = await f.open(f.owner);
+  const deletedOrdinary = await liveEdit(owner, { kind: 'delete', objectId: ordinary.id });
+  const withoutGrid = await f.snapshot();
+  assert.equal(find(withoutGrid, gridId), undefined);
+  assert.equal(find(withoutGrid, id), undefined);
+
+  const trash = await f.history(true);
+  assert.equal(trash.status, 200);
+  assert.equal(trash.data.history.some(entry => entry.revision === deletionRevision), false);
+  assert.equal(trash.data.history.find(entry => entry.revision === deletedOrdinary.revision)?.restorable, true);
+  const refused = await f.restore(deletionRevision, initial.draftScope);
+  assert.equal(refused.status, 409);
+  assert.equal(refused.data.code, 'grid_area_managed');
+  assert.deepEqual(await f.snapshot(), withoutGrid);
+
+  const restored = await f.restore(deletedOrdinary.revision, initial.draftScope);
+  assert.equal(restored.status, 200, JSON.stringify(restored.data));
+  const after = await f.snapshot();
+  assert.equal(after.revision, withoutGrid.revision + 1);
+  assert.deepEqual(find(after, ordinary.id), ordinary);
+  assert.equal(find(after, id), undefined);
 });

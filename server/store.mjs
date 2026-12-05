@@ -16,7 +16,7 @@ import { editableRichTextLabelTypes as richTextLabelTypes, hasRichTextLinks, nor
 import { boardRichTextSchema, createBoardRichTextStore, richTextPermitRequired } from './board-rich-text-store.mjs';
 import { normalizeNativeRichTextFormats } from './board-native-rich-text.mjs';
 import { layoutGridArea } from './grid-area-layout.mjs';
-import { createGridAreaStore, gridAreaPermitRequired, gridAreaSchema, withoutGridArea } from './grid-area-store.mjs';
+import { createGridAreaStore, gridAreaNoteUndoField, gridAreaPermitRequired, gridAreaSchema, withoutGridArea } from './grid-area-store.mjs';
 import { anchoredConnector, connectedShapePair, isConnectedShapeSource } from './connected-shape.mjs';
 import { connectorStepAnchor, connectorStepEndpointAnchor, connectorStepPlan, connectorStepReason } from './connector-step-layout.mjs';
 import { connectorStepConflict, connectorStepDigest, connectorStepReceiptSchema, createConnectorStepReceipts } from './connector-step-receipts.mjs';
@@ -564,7 +564,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     updateRevision: 'UPDATE boards SET revision = ?, updated_at = ? WHERE id = ?',
     markAnonymousOperation: 'INSERT INTO private_workshop_anonymous_operations (board_id, revision) VALUES (?, ?)',
     boardHistory: `SELECT o.revision, o.payload, o.created_at, u.id AS user_id, u.name AS author_name,
-        a.revision IS NOT NULL AS anonymous, r.ordinal IS NOT NULL AS restorable, 0 AS visitor
+        a.revision IS NOT NULL AS anonymous,
+        r.ordinal IS NOT NULL AND json_extract(o.payload, '$.${gridAreaNoteUndoField}') IS NOT 1 AS restorable, 0 AS visitor
       FROM board_operations o JOIN users u ON u.id = o.user_id
       LEFT JOIN private_workshop_anonymous_operations a ON a.board_id = o.board_id AND a.revision = o.revision
       LEFT JOIN board_object_preimages r ON r.board_id = o.board_id AND r.delete_revision = o.revision AND r.expires_at > :time
@@ -578,7 +579,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     deletedHistory: `SELECT o.revision, o.payload, o.created_at, u.id AS user_id, u.name AS author_name, 1 AS restorable, 0 AS visitor
       FROM board_object_preimages r JOIN board_operations o ON o.board_id = r.board_id AND o.revision = r.delete_revision
       JOIN users u ON u.id = o.user_id
-      WHERE r.board_id = :boardId AND r.expires_at > :time
+      WHERE r.board_id = :boardId AND r.expires_at > :time AND json_extract(o.payload, '$.${gridAreaNoteUndoField}') IS NOT 1
       UNION ALL
       SELECT v.revision, v.payload, v.created_at, NULL, 'Visiteur ' || upper(substr(v.author_id, 1, 8)), 1, 1
       FROM board_object_preimages r JOIN board_visitor_operations v ON v.board_id = r.board_id AND v.revision = r.delete_revision
@@ -1389,7 +1390,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const revision = firstRevision + index;
           const destination = op.patch?.frameParentId;
           const validatedFrameDrop = destination != null && resultingAreas.get(destination) != null;
-          writeOperation(boardId, userId, op, operationSignature(op), revision, time, {
+          const compensatesCreation = op.kind === 'delete' && noteChange?.remove && op.objectId === noteChange.id;
+          const payload = operationSignature(compensatesCreation ? { ...op, [gridAreaNoteUndoField]: true } : op);
+          writeOperation(boardId, userId, op, payload, revision, time, {
             requireUnlocked: true, validatedFrameBatch: true, validatedFrameDrop, previousBoardRevision: board.revision,
           });
           if (op.kind === 'delete') deleted.set(op.objectId, revision);
@@ -4446,6 +4449,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const cutoff = deletedObjects.now();
         const saved = deletedObjects.find(boardId, deletionRevision, cutoff);
         if (!saved) throw new RequestError(404, 'object_restore_unavailable', 'Cette suppression ne peut plus être récupérée.');
+        const deletion = statement.operationAtRevision.get(boardId, deletionRevision);
+        if (deletion && JSON.parse(deletion.payload)[gridAreaNoteUndoField] === true) {
+          throw new RequestError(409, 'grid_area_managed', 'Rétablissez le post-it depuis l’historique de la zone en grille.');
+        }
         const recovered = detachUnavailablePrototypeBranch(JSON.parse(saved.payload), id => prototypeTarget(boardId, id));
         const object = stripCardAssignee(boardObjectInput(recovered));
         if (object.id !== saved.object_id) throw new Error('Deleted object preimage has an inconsistent id');
