@@ -128,12 +128,12 @@ const diagramMovePrivateWorkshop = () => new RequestError(409, 'diagram_move_pri
 const objectReplaced = () => new RequestError(409, 'object_replaced', 'L’objet récupéré n’est plus présent dans sa version d’origine.');
 const richTextChanged = () => new RequestError(409, 'rich_text_changed', 'Le texte ou sa mise en forme a changé. Relisez la version actuelle.');
 const richCopyRecoveryUnavailable = () => new RequestError(409, 'rich_copy_recovery_unavailable',
-  'La coupe ne peut pas conserver tous les objets et leurs données pour l’annulation. Réduisez la sélection.');
+  'Cette action ne peut pas conserver tous les objets et leurs données pour l’annulation. Réduisez la sélection.');
 const gridCutRecoveryExpired = () => new RequestError(409, 'grid_cut_recovery_expired', 'Le délai pour annuler cette coupe est dépassé.');
 const gridCutNonportableObject = () => new RequestError(409, 'grid_cut_nonportable_object',
   'Le presse-papiers ne peut pas conserver certaines données de cette sélection. Aucun objet n’a été coupé.');
 const richCopyPrivateWorkshop = () => new RequestError(409, 'rich_copy_private_workshop',
-  'Terminez le tour privé avant de copier ou couper ces objets.');
+  'Terminez le tour privé avant de modifier cette sélection.');
 const richCopyReferenced = () => new RequestError(409, 'rich_copy_referenced',
   'Un objet copié est utilisé par un autre objet ou un commentaire. La copie a été conservée.');
 const richTextEditRequired = () => new RequestError(409, 'rich_text_edit_required', 'Ouvrez ce tableau dans une version de Canevif qui prend en charge le texte enrichi.');
@@ -2852,8 +2852,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return { ...proof, publishedAt: row.created_at };
   }
 
-  function requireRestorableGridCut(boardId, objects, targets, serializedIds) {
-    if (gridCutProtectedMetadata.get({ boardId, targets: serializedIds })) throw gridCutNonportableObject();
+  function requireReversibleRemoval(boardId, objects, targets, serializedIds, unavailable = gridCutNonportableObject) {
+    if (gridCutProtectedMetadata.get({ boardId, targets: serializedIds })) throw unavailable();
     const selected = new Map(targets.map(({ objectId, generation }, index) => [objectId, { generation, object: objects[index] }]));
     const external = new Map();
     function current(id) {
@@ -2868,27 +2868,27 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
     for (const object of objects) {
       const dependencies = gridCutDependencies(object);
-      if (dependencies.some(id => !current(id))) throw gridCutNonportableObject();
+      if (dependencies.some(id => !current(id))) throw unavailable();
       const generation = selected.get(object.id).generation;
       if (object.cardDependency && [object.fromId, object.toId].some(id => {
         const card = current(id);
         // A restored endpoint would have a newer creation revision than the connector's deleted generation.
         return selected.has(id) || card?.object.type !== 'card' || card.object.cardMirrorOf !== undefined
           || card.generation > Math.max(0, generation);
-      })) throw gridCutNonportableObject();
+      })) throw unavailable();
       try {
         if (object.prototypeTargetId) validatePrototypeTarget(object, currentObject(object.prototypeTargetId));
-        if (object.prototypeBranch && !prototypeBranchAvailable(object.prototypeBranch, currentObject)) throw gridCutNonportableObject();
+        if (object.prototypeBranch && !prototypeBranchAvailable(object.prototypeBranch, currentObject)) throw unavailable();
         validateMindMapCreation(object, currentObject);
         if (object.cardMirrorOf !== undefined) cardMirrors.create(boardId, object, { deleted: 1, created_revision: generation });
       } catch (error) {
-        if (error instanceof RequestError) throw gridCutNonportableObject();
+        if (error instanceof RequestError) throw unavailable();
         throw error;
       }
     }
   }
 
-  function checkRichCopyDelete(board, userId, { operations, expected, gridIds, gridCut }, formats) {
+  function checkRichCopyDelete(board, userId, { operations, expected, gridIds, gridCut, localRemoval }, formats) {
     if (expected.observedRevision > board.revision) throw objectReplaced();
     let creationBatch;
     const targets = operations.map(({ objectId, expectedCreatedRevision }, index) => {
@@ -2901,8 +2901,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const object = boardObjectInput(gridIds ? withoutGridArea(raw) : raw);
       if (gridIds && raw.gridArea !== undefined) object.gridArea = raw.gridArea;
       if (object.locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
-      if (gridCut && ((object.type === 'video' && object.attachmentId) || (object.type === 'table'
-        && tableFields.read(board.id, objectId, current.created_revision, object.text).fields))) throw gridCutNonportableObject();
+      if ((gridCut || localRemoval) && ((object.type === 'video' && object.attachmentId) || (object.type === 'table'
+        && tableFields.read(board.id, objectId, current.created_revision, object.text).fields))) {
+        throw localRemoval ? richCopyRecoveryUnavailable() : gridCutNonportableObject();
+      }
+      if (localRemoval && (object.type === 'frame' || linkedStep.get(board.id, objectId, current.created_revision)
+        || visitorComments.has(board.id, objectId, current.created_revision))) throw richCopyRecoveryUnavailable();
+      if (localRemoval && object.frameParentId != null) frameHierarchy.assign(board.id, object, object.frameParentId);
       if (object.type === 'card') {
         const assignee = cardAssignees.current(board.id, objectId);
         if (assignee && (expected.requireRecovery || gridCut)) throw richCopyRecoveryUnavailable();
@@ -2918,10 +2923,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }
       return { objectId, generation: current.created_revision };
     });
+    if (localRemoval) {
+      requireReversibleRemoval(board.id, expected.objects, targets,
+        JSON.stringify(targets.map(({ objectId }) => objectId)), richCopyRecoveryUnavailable);
+    }
     if (!expected.requireRecovery) {
       const ids = JSON.stringify(targets.map(({ objectId }) => objectId));
       if (gridIds) requireIndependentCopyGroups(board.id, expected.objects);
-      if (gridCut) requireRestorableGridCut(board.id, expected.objects, targets, ids);
+      if (gridCut) requireReversibleRemoval(board.id, expected.objects, targets, ids);
       if (externalObjectLinks.get({ targets: ids, boardId: board.id, excluded: ids, structures: 1 })
         || clusterComment.get(board.id, ids)
         || targets.some(({ objectId, generation }) => linkedStep.get(board.id, objectId, generation)
@@ -2929,9 +2938,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
   }
 
-  function checkRichCopyCreate(boardId, userId, scope, { operations, deletions, gridIds }, formats) {
+  function checkRichCopyCreate(boardId, userId, scope, { operations, deletions, gridIds, localRemoval }, formats) {
     const cutoff = deletions && deletedObjects.now();
-    const scopeHash = gridIds && deletions && createHash('sha256').update(scope).digest('hex');
+    const scopeHash = (gridIds || localRemoval) && deletions && createHash('sha256').update(scope).digest('hex');
     if (gridIds) requireIndependentCopyGroups(boardId, operations.map(({ object }) => object));
     const cutFrames = gridIds && deletions ? new Map() : undefined;
     let deletionBatch;
@@ -2967,6 +2976,16 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (deletedObjects.latestRevision(boardId, object.id, cutoff) !== revision) throw objectReplaced();
       const saved = deletedObjects.find(boardId, revision, cutoff);
       if (saved?.object_id !== object.id) throw objectReplaced();
+      if (localRemoval) {
+        const row = statement.operationAtRevision.get(boardId, revision);
+        if (row?.user_id !== userId) throw objectReplaced();
+        const entry = JSON.parse(row.payload);
+        const proof = entry.richRemoval;
+        if (entry.kind !== 'delete' || entry.objectId !== object.id || proof?.size !== operations.length
+          || proof.scopeHash !== scopeHash || current.created_revision > proof.observedRevision) throw objectReplaced();
+        deletionBatch ??= proof.id;
+        if (deletionBatch !== proof.id) throw objectReplaced();
+      }
       const savedFormat = boardRichText.readDeleted(boardId, revision, cutoff);
       if (signature(boardObjectInput(JSON.parse(saved.payload))) !== signature(object)
         || signature(savedFormat) !== signature(formats.get(object.id) ?? null)) throw richTextChanged();
@@ -2986,6 +3005,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const formats = richCopy && new Map(richCopy.textFormats.map(({ objectId, format }) => [objectId, format]));
       const gridIds = richCopy?.gridIds;
       const cutScopeHash = richCopy?.gridCut && createHash('sha256').update(scope).digest('hex');
+      const richRemoval = richCopy?.localRemoval && richCopy.expected && {
+        id, size: operations.length, scopeHash: createHash('sha256').update(scope).digest('hex'),
+        observedRevision: richCopy.expected.observedRevision,
+      };
       const entries = operations.map((operation, index) => {
         const object = gridIds && (operation.object ?? richCopy.expected.objects[index]);
         const generation = operation.expectedCreatedRevision === undefined ? {} : { createdRevision: operation.expectedCreatedRevision };
@@ -2994,6 +3017,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const gridProof = object && { id, size: operations.length, digest: gridCopyObjectDigest(object, formats.get(object.id)) };
         const richPayload = gridAreaClipboard => operationSignature({ ...operation, richCopyHash: richCopy.digest,
           ...(gridAreaClipboard && { gridAreaClipboard }),
+          ...(richRemoval && { richRemoval }),
           ...(gridIds && operation.kind === 'delete' && { [gridAreaNoteUndoField]: true }),
         });
         const payload = richCopy ? richPayload(gridProof && { ...gridProof, ...(cut ? { cut } : generation) })
@@ -3049,6 +3073,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const write = () => writeOperation(boardId, userId, operation, entries[index].payload, revision, time, {
           requireUnlocked: true, validatedFrameBatch, validatedFrameDrop: Boolean(frameDropBatch), previousBoardRevision: board.revision,
           restoredFrameParents, captureForRecovery: !gridIds?.has(operation.objectId),
+          verifiedRecovery: Boolean(richCopy?.localRemoval && richCopy.deletions),
         });
         const changes = format ? boardRichText.withPermit(boardId, operation.object.id, () => {
           const written = write();
@@ -4423,7 +4448,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const result = transaction(() => {
         requireCurrentSession(userId, sessionHash, Date.now());
         const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
-        requireReplication(board);
+        if (!batch.localRemoval) requireReplication(board);
         if (!batch.gridCut && privateWorkshop.isActive(boardId)) throw richCopyPrivateWorkshop();
         return writeOperationBatch(board, userId, batch.operations, id, scope, { richCopy: batch });
       });

@@ -7,11 +7,14 @@ import { atomicLifecycleOperations, boardObjectInput, identifier, invalid, requi
 const createKeys = ['id', 'kind', 'object', 'prototypeBranchVersion'];
 const deleteKeys = ['id', 'kind', 'objectId', 'expectedCreatedRevision'];
 
-export function richCopyBatchInput(input, id, kind, gridMode, { shapeLabels = false } = {}) {
+export function richCopyBatchInput(input, id, kind, gridMode, { shapeLabels = false, localRemoval = false } = {}) {
   const gridCopy = gridMode !== undefined;
   const gridCut = gridMode === 'cut';
   const field = kind === 'create' ? 'textFormats' : 'expectedScene';
   const restores = kind === 'create' && Object.hasOwn(input, 'expectedDeletions');
+  if (localRemoval && (gridCopy || (kind === 'create' && !restores))) {
+    throw invalid('Indiquez les suppressions à annuler.');
+  }
   if (Object.keys(input).length !== (restores ? 6 : 5) + Number(gridCopy && kind === 'create')
     || !Object.hasOwn(input, field)) throw invalid('Copie enrichie invalide.');
   const operations = atomicLifecycleOperations(input.operations, kind, { requireDeleteGeneration: gridCopy && !gridCut });
@@ -24,6 +27,10 @@ export function richCopyBatchInput(input, id, kind, gridMode, { shapeLabels = fa
     const objects = operations.map(({ object }) => object);
     const textFormats = normalizeNativeRichTextFormats(input.textFormats, objects, { shapeLabels });
     const deletions = restores ? expectedDeletions(input.expectedDeletions, operations) : undefined;
+    if (localRemoval) {
+      return { operations, textFormats, deletions, localRemoval,
+        digest: fingerprint(id, kind, operations, { mode: 'local-removal', textFormats, deletions }) };
+    }
     if (gridCopy) {
       const { gridIds, gridAreas } = checkedGridCopy(input.gridAreas, objects, kind);
       const attached = attachNativeGridAreas(objects, gridAreas);
@@ -38,6 +45,7 @@ export function richCopyBatchInput(input, id, kind, gridMode, { shapeLabels = fa
   const { observedRevision } = scene;
   const requireRecovery = Object.hasOwn(scene, 'requireRecovery');
   if (Object.keys(scene).length !== (requireRecovery ? 4 : 3) + Number(gridCopy)
+    || (localRemoval && !requireRecovery)
     || (requireRecovery && (gridCopy || scene.requireRecovery !== true))
     || !Number.isSafeInteger(observedRevision) || observedRevision < 0
     || !Array.isArray(scene.objects) || scene.objects.length !== operations.length) {
@@ -51,6 +59,14 @@ export function richCopyBatchInput(input, id, kind, gridMode, { shapeLabels = fa
   if (objects.some(object => !object)) throw invalid(gridCopy ? 'Indiquez tous les objets du lot.' : 'Indiquez les objets exacts de la coupe enrichie.');
   const textFormats = normalizeNativeRichTextFormats(scene.textFormats, objects, { shapeLabels });
   const expected = { observedRevision, objects, ...(requireRecovery && { requireRecovery: true }) };
+  if (localRemoval) {
+    const restoreOrder = objects.toReversed();
+    if (orderGridCutObjects(restoreOrder, { allowExternalFrames: true }).some((object, index) => object !== restoreOrder[index])) {
+      throw invalid('L’ordre de suppression ne permet pas de rétablir les objets et leurs dépendances.');
+    }
+    return { operations, textFormats, expected, localRemoval,
+      digest: fingerprint(id, kind, operations, { mode: 'local-removal', ...expected, textFormats }) };
+  }
   if (gridCopy) {
     const { gridIds, gridAreas } = checkedGridCopy(scene.gridAreas, objects, kind);
     if (gridCut) {

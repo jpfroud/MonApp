@@ -38,6 +38,10 @@ const richTextMessageLimit = 128 * 1024;
 const atomicOperationLimit = 400;
 const lifecycleBatchKinds = new Map([['op-batch-create', 'create'], ['op-batch-delete', 'delete']]);
 const richCopyBatchKinds = new Map([['op-batch-create-rich-text', 'create'], ['op-batch-delete-rich-text', 'delete']]);
+const richRemovalBatchKinds = new Map([
+  ['op-batch-remove-with-text-formats', 'delete'],
+  ['op-batch-restore-removed-with-text-formats', 'create'],
+]);
 const gridCutBatchType = 'op-batch-cut-grid-areas';
 const gridCopyBatchKinds = new Map([['op-batch-create-grid-areas', 'create'], ['op-batch-delete-grid-areas', 'delete'], [gridCutBatchType, 'delete']]);
 const heartbeatInterval = 25_000;
@@ -143,7 +147,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(richText && { richText: { version: 1, labelTypes: client.richTextFeatures.shapeLabels
         ? [...editableRichTextLabelTypes, ...richTextShapeLabelTypes] : editableRichTextLabelTypes,
         ...(client.richTextFeatures.lists && { lists: true }), ...(client.richTextFeatures.links && { links: true }),
-        ...(client.richCopy && { createBatch: true }) },
+        ...(client.richCopy && { createBatch: true, deleteBatch: true }) },
       textFormats: store.boardTextFormatsForSnapshot(client.boardId, snapshot.objects, client.richTextFeatures) }),
       ...(client.presentationCommentPosting && client.presentationVeil && { presentationIdle: !client.room.sharedPresentation }),
       organizationProofRemainingMs: remaining }));
@@ -896,7 +900,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (gridCopy && !client.gridAreaCopy) throw invalid('Cette connexion ne prend pas en charge les copies de zones en grille.');
     if (richCopyKind && !client.richCopy) throw invalid('Cette connexion ne prend pas en charge les copies enrichies.');
     const richCopy = richCopyKind && richCopyBatchInput(input, id, richCopyKind,
-      gridCut ? 'cut' : gridCopy ? 'copy' : undefined, { shapeLabels: client.richTextFeatures.shapeLabels });
+      gridCut ? 'cut' : gridCopy ? 'copy' : undefined,
+      { shapeLabels: client.richTextFeatures.shapeLabels, localRemoval: richRemovalBatchKinds.has(input.type) });
     const frameDropBatch = frameDrop ? frameDropBatchInput(input, id) : undefined;
     const operations = richCopy?.operations ?? frameDropBatch?.operations
       ?? (lifecycleKind ? atomicLifecycleOperations(input.operations, lifecycleKind) : atomicUpdateOperations(input.operations));
@@ -1099,7 +1104,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (raw.length > laserMessageLimit) throw invalid('Message du pointeur invalide.');
         return clearLaser(client, time);
       }
-      const richCopyKind = gridCopyBatchKinds.get(input.type) ?? richCopyBatchKinds.get(input.type);
+      const richCopyKind = gridCopyBatchKinds.get(input.type) ?? richCopyBatchKinds.get(input.type) ?? richRemovalBatchKinds.get(input.type);
       const lifecycleKind = input.type === connectedShapeBatchType ? 'create' : richCopyKind ?? lifecycleBatchKinds.get(input.type);
       if (input.type === 'op-batch' || lifecycleKind || input.type === frameDropBatchType) {
         batchId = identifier(input.id);

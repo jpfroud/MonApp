@@ -28,12 +28,16 @@ async function fixture(t, restricted = false) {
   const [owner, reader] = await Promise.all(['Lou', 'Alix'].map(name => account(app.url, name)));
   const call = (user, path, method = 'GET', body, headers) => request(app.url, path, { cookie: user.cookie, method, body, headers });
   let space;
+  let admitMember;
   if (restricted) {
     const { data: { organization } } = await call(owner, '/api/organizations', 'POST', { name: 'Organisation de recette' });
     const orgPath = '/api/organizations/' + organization.id;
     ({ data: { space } } = await call(owner, orgPath + '/spaces', 'POST', { name: 'Espace de recette' }));
-    const { data: { token } } = await call(owner, orgPath + '/invites', 'POST', {});
-    assert.equal((await call(reader, '/api/organization-invites/redeem', 'POST', { token })).status, 200);
+    admitMember = async user => {
+      const { data: { token } } = await call(owner, orgPath + '/invites', 'POST', {});
+      assert.equal((await call(user, '/api/organization-invites/redeem', 'POST', { token })).status, 200);
+    };
+    await admitMember(reader);
     const policyPath = orgPath + '/classification';
     const pin = { 'X-MonApp-Account': owner.id };
     const label = { id: 'interne', name: 'Interne', description: '', color: 'teal', guidelineUrl: null, restrictReplication: true };
@@ -52,18 +56,25 @@ async function fixture(t, restricted = false) {
     const frames = [];
     client.socket.on('message', raw => frames.push(JSON.parse(raw.toString())));
     await client.open;
-    const { richText, draftScope } = await client.next(message => message.type === 'snapshot');
-    assert.equal(richText?.createBatch, expectsCopy ? true : undefined);
-    return { client, draftScope, frames };
+    const snapshot = await client.next(message => message.type === 'snapshot');
+    assert.equal(snapshot.richText?.createBatch, expectsCopy ? true : undefined);
+    return { client, draftScope: snapshot.draftScope, frames, snapshot };
   }
   async function archive() {
     const response = await call(owner, path + '/native-archive', 'GET', undefined, {
       'X-MonApp-Account': owner.id, 'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Links': '1',
+      'X-MonApp-Native-Archive-Shape-Labels': '1',
     });
     assert.equal(response.status, 200);
     return response.data;
   }
   return { owner, reader, connect, archive, call, path, database,
+    async viewer() {
+      const user = await account(app.url, 'Sam lecture');
+      await admitMember?.(user);
+      assert.equal((await call(owner, path + '/share', 'POST', { email: user.email, role: 'viewer' })).status, 200);
+      return user;
+    },
     async restart() { await app.close(); app = await startServer(database.path); } };
 }
 
@@ -247,6 +258,127 @@ test('classified editors and a private workshop cannot create or cut rich copies
   assert.equal(response.status, 200);
   await check(admin, paste(), 'rich_copy_private_workshop');
   await check(admin, remove(before), 'rich_copy_private_workshop');
+});
+
+test('classified editors can remove and restore an exact rich selection without clipboard privileges', async t => {
+  const f = await fixture(t, true);
+  const capabilities = [...full, 'richTextShapeLabels'];
+  const [admin, editor, viewer, old] = await Promise.all([
+    f.connect(f.owner, capabilities, true), f.connect(f.reader, capabilities, true),
+    f.viewer().then(user => f.connect(user, capabilities, true)), f.connect(f.reader, []),
+  ]);
+  assert.equal(editor.snapshot.richText.deleteBatch, true);
+  assert.equal(old.snapshot.richText?.deleteBatch, undefined);
+
+  const frame = { id: 'repere-frame', type: 'frame', text: 'Cadre', x: 0, y: 0, w: 600, h: 450 };
+  const shape = { ...note, id: 'repere-forme', type: 'ellipse', frameParentId: frame.id };
+  const label = { objectId: shape.id, format };
+  const creation = create([frame, shape, text], [label]);
+  send(admin, creation);
+  const creationRevision = await published(admin, creation);
+  let before = await f.archive();
+  assert.deepEqual(before.textFormats, [label]);
+  let objects = [text.id, shape.id].map(id => before.objects.find(object => object.id === id));
+  let scene = { ...before, objects };
+  function localRemove() {
+    const packet = remove(scene, [creationRevision, creationRevision - 1]);
+    return { ...packet, type: 'op-batch-remove-with-text-formats',
+      expectedScene: { ...packet.expectedScene, requireRecovery: true } };
+  }
+  async function denied(actor, packet, code) {
+    send(actor, packet);
+    const failure = await rejection(actor, packet);
+    assert.equal(failure.code, code, failure.message);
+    return failure;
+  }
+  await denied(editor, create([{ ...shape, id: 'copie-forme' }], [{ ...label, objectId: 'copie-forme' }]), 'board_replication_restricted');
+  await denied(editor, remove(scene), 'board_replication_restricted');
+  await denied(old, localRemove(), 'invalid_request');
+  await denied({ ...editor, draftScope: randomUUID() }, localRemove(), 'write_scope_changed');
+  await denied({ ...viewer, draftScope: editor.draftScope }, localRemove(), 'write_scope_changed');
+  const noRecovery = localRemove();
+  delete noRecovery.expectedScene.requireRecovery;
+  await denied(editor, noRecovery, 'invalid_request');
+
+  const lockPath = `${f.path}/object-lock/${text.id}`;
+  const pin = { 'X-MonApp-Account': f.owner.id };
+  const { status, data: lock } = await f.call(f.owner, lockPath, 'GET', undefined, pin);
+  assert.equal(status, 200);
+  async function setLock(state, mode) {
+    const result = await f.call(f.owner, lockPath, 'PUT', {
+      operationId: randomUUID(), draftScope: admin.draftScope, expectedGeneration: state.generation,
+      expectedToken: state.token, mode,
+    }, pin);
+    assert.equal(result.status, 200, result.data?.message);
+    const current = await f.call(f.owner, lockPath, 'GET', undefined, pin);
+    assert.equal(current.status, 200);
+    return current.data;
+  }
+  const locked = await setLock(lock, 'facilitator');
+  await denied(editor, localRemove(), 'object_locked');
+  await setLock(locked, 'open');
+  before = await f.archive();
+  objects = [text.id, shape.id].map(id => before.objects.find(object => object.id === id));
+  scene = { ...before, objects };
+
+  await memberOperation(admin, { kind: 'update', objectId: shape.id, patch: { x: 45 } });
+  const changed = await f.archive();
+  await denied(editor, localRemove(), 'rich_text_changed');
+  assert.deepEqual(await f.archive(), changed);
+  before = changed;
+  objects = [text.id, shape.id].map(id => before.objects.find(object => object.id === id));
+  scene = { ...before, objects };
+
+  const removal = localRemove();
+  send(editor, removal);
+  const lastRemoval = await published(editor, removal);
+  await published(viewer, removal);
+  const deleted = await f.archive();
+  assert.deepEqual(deleted.objects.map(object => object.id), [frame.id]);
+  assert.deepEqual(deleted.textFormats, []);
+  send(editor, removal);
+  assert.deepEqual((await receipt(editor, removal.operations)).map(({ revision }) => revision), [lastRemoval - 1, lastRemoval]);
+  const expectedDeletions = removal.operations.map(({ objectId }, index) => ({ objectId, revision: lastRemoval - 1 + index }));
+  const localRestore = (restored = objects.toReversed(), formats = [label], deletions = expectedDeletions) =>
+    ({ ...create(restored, formats, deletions), type: 'op-batch-restore-removed-with-text-formats' });
+  const freshCreation = localRestore();
+  delete freshCreation.expectedDeletions;
+  await denied(editor, freshCreation, 'invalid_request');
+  await denied(editor, localRestore([shape], [label], expectedDeletions.slice(1)), 'object_replaced');
+  await denied(admin, localRestore(), 'object_replaced');
+  await denied(editor, localRestore(objects.toReversed(), [{ ...label, format: { ...format,
+    label: { basis: shape.text, runs: [{ start: 0, end: 4, bold: true }] } } }]), 'rich_text_changed');
+  assert.deepEqual(await f.archive(), deleted);
+
+  const restore = localRestore();
+  send(editor, restore);
+  const restoredRevision = await published(editor, restore);
+  assert.equal(await published(viewer, restore), restoredRevision);
+  const restored = await f.archive();
+  assert.deepEqual(restored.objects.toSorted((a, b) => a.id.localeCompare(b.id)),
+    before.objects.toSorted((a, b) => a.id.localeCompare(b.id)));
+  assert.deepEqual(restored.textFormats, before.textFormats);
+  const modernDelta = viewer.frames.find(message => message.type === 'ops'
+    && message.operations.some(({ op }) => op.id === restore.id));
+  assert.deepEqual(modernDelta.operations[0].textFormat, format);
+  assert.equal(Object.hasOwn(modernDelta.operations[0].op, 'richRemoval'), false);
+  const oldDelta = old.frames.find(message => message.type === 'ops'
+    && message.operations.some(({ op }) => op.id === restore.id));
+  assert.ok(oldDelta.operations.every(entry => !Object.hasOwn(entry, 'textFormat')));
+  send(editor, restore);
+  assert.deepEqual((await receipt(editor, restore.operations)).map(({ revision }) => revision), [restoredRevision - 1, restoredRevision]);
+
+  // The local inverse is not a general restore of a deletion from another editing command.
+  const ordinary = { ...text, id: 'repere-suppression-ordinaire' };
+  await memberOperation(editor, { kind: 'create', object: ordinary });
+  const { revision: ordinaryDeletion } = await memberOperation(editor, { kind: 'delete', objectId: ordinary.id });
+  await denied(editor, localRestore([ordinary], [], [{ objectId: ordinary.id, revision: ordinaryDeletion }]), 'object_replaced');
+
+  const workshop = await f.call(f.owner, f.path + '/private-workshop', 'POST',
+    { action: 'start', anonymous: true, allowOthersToClose: false }, pin);
+  assert.equal(workshop.status, 200);
+  await denied(editor, localRemove(), 'rich_copy_private_workshop');
+  await denied(editor, restore, 'rich_copy_private_workshop');
 });
 
 test('a restorable cut rolls back if retention evicts part of its preimages', async t => {

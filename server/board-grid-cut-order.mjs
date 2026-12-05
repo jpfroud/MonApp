@@ -8,7 +8,7 @@ export function gridCutDependencies(object) {
   return dependencies.filter(id => id != null);
 }
 
-export function orderGridCutObjects(objects) {
+export function orderGridCutObjects(objects, { allowExternalFrames = false } = {}) {
   const byId = new Map(objects.map(object => [object.id, object]));
   if (byId.size !== objects.length) throw invalid('La sélection contient des identifiants en double.');
   const visiting = new Set();
@@ -18,7 +18,7 @@ export function orderGridCutObjects(objects) {
   function include(object) {
     if (included.has(object.id)) return;
     if (visiting.has(object.id)) throw invalid('La sélection contient des dépendances circulaires que la coupe ne peut pas rétablir.');
-    if (object.frameParentId != null && !byId.has(object.frameParentId)) {
+    if (!allowExternalFrames && object.frameParentId != null && !byId.has(object.frameParentId)) {
       throw invalid('Sélectionnez aussi le cadre parent des objets à couper.');
     }
     visiting.add(object.id);
