@@ -54,6 +54,16 @@ async function fixture(t, objects) {
 
   return { owner, editor, reader, snapshot, open,
     apply: (user, body, pin = user.id) => call(user, path + '/grid-areas', 'POST', body, pin),
+    archive: version => request(app.url, path + '/native-archive', {
+      cookie: owner.cookie, headers: { 'X-MonApp-Account': owner.id, ...(version && { 'X-MonApp-Native-Archive-Version': version }) },
+    }),
+    async readReimport(objects) {
+      const imported = await call(owner, '/api/boards/import', 'POST', { name: 'Disposition archivée', objects });
+      assert.equal(imported.status, 201);
+      const opened = await call(owner, '/api/boards/' + imported.data.board.id);
+      assert.equal(opened.status, 200);
+      return opened.data.objects;
+    },
     async restart() { await app.close(); app = await startServer(database.path); },
   };
 }
@@ -165,6 +175,70 @@ test('live grid areas grow, wrap, reorder, release notes and replay their commit
   assert.deepEqual(await f.snapshot(), completed);
   assert.deepEqual(await f.apply(f.owner, exit.command), { status: 200, data: { receipt: exit.receipt }, cookie: undefined });
   assert.deepEqual(await f.snapshot(), completed);
+});
+
+test('native JSON v1 and v2 preserve grid geometry as a reimportable freeform frame', { timeout: 16_000 }, async t => {
+  const notes = [sticky('a', 30, 50, 90, 65), sticky('b', 170, 55, 100, 82), sticky('c', 35, 185, 124, 48)];
+  const f = await fixture(t, notes);
+  const before = await f.snapshot(f.owner);
+  const grid = 'layout';
+  const reply = await f.apply(f.owner, { id: randomUUID(), draftScope: before.draftScope, observedRevision: before.revision,
+    areas: [changeArea(before, grid, { x: 300, y: 100, w: 320, text: 'Notes classées', noteIds: notes.map(note => note.id) })],
+    notes: notes.map(note => observeNote(before, note.id)) });
+  assert.equal(reply.status, 200);
+  const committed = await f.snapshot();
+  const projected = committed.objects.map(({ gridArea, ...object }) => object);
+  assert.deepEqual(find(committed, grid).gridArea.noteIds, notes.map(note => note.id));
+  for (const version of [undefined, '2']) {
+    const archive = await f.archive(version);
+    assert.equal(archive.status, 200);
+    assert.deepEqual(archive.data.objects, projected);
+    assert.deepEqual(await f.readReimport(archive.data.objects), projected);
+  }
+  assert.deepEqual(await f.snapshot(), committed);
+});
+
+test('a transfer between two grid areas compacts the source and grows the target in one revision range', { timeout: 16_000 }, async t => {
+  const a = sticky('a', 30, 50, 90, 65);
+  const b = sticky('b', 170, 55, 100, 82);
+  const c = sticky('c', 35, 185, 124, 48);
+  const f = await fixture(t, [a, b, c]);
+  const reader = await f.open(f.reader);
+  const initial = await f.snapshot(f.owner);
+  const submit = (snapshot, areas) => f.apply(f.owner, { id: randomUUID(), draftScope: initial.draftScope,
+    observedRevision: snapshot.revision, areas, notes: [a, b, c].map(note => observeNote(snapshot, note.id)) });
+  const started = await submit(initial, [
+    changeArea(initial, 'left', { x: 300, y: 120, w: 240, text: 'Départ', noteIds: [a.id, b.id] }),
+    changeArea(initial, 'right', { x: 620, y: 120, w: 260, text: 'Destination', noteIds: [c.id] }),
+  ]);
+  assert.equal(started.status, 200);
+  const before = await f.snapshot();
+  assert.equal(find(before, 'left').h, 211);
+  assert.equal(find(before, 'right').h, 88);
+
+  const seen = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Le lecteur n’a pas reçu le transfert.')), 5000);
+    reader.socket.on('message', raw => {
+      const event = JSON.parse(String(raw));
+      if (event.type !== 'ops' || event.operations[0]?.revision !== before.revision + 1) return;
+      clearTimeout(timer);
+      resolve(event.operations);
+    });
+  });
+  const transfer = await submit(before, [
+    changeArea(before, 'left', { noteIds: [a.id] }),
+    changeArea(before, 'right', { noteIds: [c.id, b.id] }),
+  ]);
+  assert.equal(transfer.status, 200);
+  const range = await seen;
+  assert.deepEqual(new Set(range.map(({ op }) => op.objectId)), new Set(['left', 'right', b.id]));
+  const after = await f.snapshot();
+  assert.equal(find(after, 'left').h, 105);
+  assert.equal(find(after, 'right').h, 194);
+  expectPosition(after, b, 640, 212, 'right');
+  const undone = await f.apply(f.owner, { id: randomUUID(), draftScope: initial.draftScope, ...transfer.data.receipt.inverse });
+  assert.equal(undone.status, 200);
+  assert.deepEqual((await f.snapshot()).objects, before.objects);
 });
 
 test('grid area commands guard the account and concurrent geometry and undo creation from selected notes', {
