@@ -1,0 +1,174 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { createNoteLastEditor, isNoteEditorPatch, noteEditorChanged, noteLastEditorSchema } from '../../server/note-last-editor.mjs';
+import { account, connectBoard, startServer, temporaryDatabase } from './support.mjs';
+
+function withoutKeys(editors) {
+  return editors.map(({ key, ...editor }) => {
+    if (editor.kind !== 'anonymous') assert.match(key, /^[A-Za-z0-9_-]{43}$/u);
+    else assert.equal(key, undefined);
+    return editor;
+  });
+}
+
+test('Only effective note content or formatting changes identify the last editor', () => {
+  const note = { type: 'sticky', text: 'Idée', fill: '#f00' };
+  assert.equal(isNoteEditorPatch({ x: 5, locked: true }), false);
+  assert.equal(isNoteEditorPatch({ fontSize: null }), true);
+  assert.equal(noteEditorChanged(note, { ...note, x: 5, locked: true, color: '#000000', fill: '#FF0000FF' }), false);
+  assert.equal(noteEditorChanged(note, { ...note, text: 'Autre idée' }), true);
+  assert.equal(noteEditorChanged(note, { ...note, fontSize: 24 }), true);
+  assert.equal(noteEditorChanged(note, note, true), true);
+  assert.equal(noteEditorChanged({ ...note, type: 'shape' }, note), false);
+});
+
+test('Latest confirmed editor is private, generation-specific and invalidated by an unobserved write', t => {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  db.exec(`
+    CREATE TABLE board_objects (
+      board_id TEXT NOT NULL, id TEXT NOT NULL, created_revision INTEGER NOT NULL, payload TEXT NOT NULL,
+      deleted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(board_id, id)
+    ) STRICT, WITHOUT ROWID;
+    CREATE TABLE board_operations (board_id TEXT, revision INTEGER, user_id TEXT, payload TEXT, PRIMARY KEY(board_id, revision));
+    CREATE TABLE board_visitor_operations (
+      board_id TEXT, revision INTEGER, author_id TEXT, object_id TEXT, payload TEXT, PRIMARY KEY(board_id, revision)
+    );
+    CREATE TABLE board_anonymous_note_attributions (board_id TEXT, object_id TEXT, PRIMARY KEY(board_id, object_id));
+  ` + noteLastEditorSchema);
+  const ownerId = 'identite-membre-source';
+  const visitorId = 'fedcba98-7654-4abc-8765-123456789abc';
+  let visibleName = 'Camille';
+  const attribution = createNoteLastEditor(db, (boardId, id) => {
+    assert.equal(boardId, 'board');
+    assert.equal(id, ownerId);
+    return visibleName;
+  });
+  const payload = JSON.stringify({ type: 'sticky' });
+  db.prepare('INSERT INTO board_objects(board_id,id,created_revision,payload) VALUES(?,?,?,?)')
+    .run('board', 'note', 1, payload);
+  const writeMember = db.prepare('INSERT INTO board_operations VALUES(?,?,?,?)');
+  const writeVisitor = db.prepare('INSERT INTO board_visitor_operations VALUES(?,?,?,?,?)');
+  const patch = (revision, objectPatch, { changed, visitor = false, rich = false, generation = 1, rollback = false } = {}) => {
+    db.exec('BEGIN');
+    if (changed !== undefined) attribution.remember('board', 'note', generation, revision, changed);
+    const operation = { kind: 'update', objectId: 'note', patch: objectPatch,
+      ...(rich && (visitor ? { visitorRichText: true } : { richTextHash: 'synthetic-format-marker' })) };
+    if (visitor) writeVisitor.run('board', revision, visitorId, 'note', JSON.stringify(operation));
+    else writeMember.run('board', revision, ownerId, JSON.stringify(operation));
+    db.exec(rollback ? 'ROLLBACK' : 'COMMIT');
+  };
+  const member = { objectId: 'note', kind: 'member', name: 'Camille' };
+  const guest = { objectId: 'note', kind: 'visitor', name: 'Visiteur FEDCBA98' };
+  const anonymous = { objectId: 'note', kind: 'anonymous' };
+  writeMember.run('board', 1, ownerId, JSON.stringify({ kind: 'create', object: { id: 'note', type: 'sticky' } }));
+  assert.deepEqual(attribution.read('board', 1), []);
+  assert.throws(() => attribution.remember('board', 'note', 1, 2, true), /transaction SQLite/u);
+
+  patch(2, { text: 'Révisé' }, { changed: true });
+  const first = attribution.read('board', 2);
+  assert.deepEqual(withoutKeys(first), [member]);
+  patch(3, { text: 'Révisé' }, { visitor: true, changed: false });
+  patch(4, { x: 100 }, { visitor: true });
+  assert.deepEqual(attribution.read('board', 4), first);
+  visibleName = undefined;
+  assert.deepEqual(attribution.read('board', 4), []);
+  visibleName = 'Camille';
+  patch(5, {}, { visitor: true, rich: true, changed: true, rollback: true });
+  assert.deepEqual(attribution.read('board', 5), first);
+  patch(5, {}, { visitor: true, rich: true, changed: true });
+  assert.deepEqual(withoutKeys(attribution.read('board', 5)), [guest]);
+  patch(6, { text: 'Intermédiaire' });
+  patch(7, { text: 'Révisé' });
+  patch(8, { text: 'Révisé' }, { changed: false });
+  assert.deepEqual(attribution.read('board', 8), []);
+  patch(9, { fontSize: 24 }, { changed: true });
+  assert.deepEqual(attribution.read('board', 9), first);
+
+  db.exec("UPDATE board_objects SET created_revision = 10 WHERE board_id = 'board' AND id = 'note'");
+  assert.deepEqual(attribution.read('board', 10), []);
+  db.exec("INSERT INTO board_anonymous_note_attributions VALUES('board','note')");
+  patch(11, { fill: '#ff0000' }, { changed: true, generation: 10 });
+  assert.deepEqual(attribution.read('board', 11), [anonymous]);
+  db.exec("UPDATE board_objects SET created_revision = 12 WHERE board_id = 'board' AND id = 'note'");
+  assert.deepEqual(attribution.read('board', 12), [anonymous]);
+  db.exec("UPDATE board_objects SET deleted = 1 WHERE board_id = 'board' AND id = 'note'");
+  assert.deepEqual(attribution.read('board', 13), []);
+});
+
+test('Board members see confirmed note edits through a pinned private read and anonymous notes stay anonymous', { timeout: 15_000 }, async t => {
+  const database = await temporaryDatabase();
+  const app = await startServer(database.path, { secureCookies: false, staticDir: null });
+  const sockets = [];
+  t.after(async () => {
+    try { await Promise.all(sockets.map(socket => socket.close())); }
+    finally { try { await app.close(); } finally { await database.close(); } }
+  });
+  const [owner, editor, viewer, outsider] = await Promise.all(['Aude', 'Jo', 'Dominique', 'Noor'].map(name => account(app.url, name)));
+  async function request(actor, path, status, { pin = actor?.id, method = 'GET', body } = {}) {
+    const response = await fetch(app.url + path, { method, signal: AbortSignal.timeout(4_000),
+      headers: { Origin: app.url, ...(actor && { Cookie: actor.cookie }), ...(pin && { 'X-MonApp-Account': pin }),
+        ...(body && { 'Content-Type': 'application/json' }) }, body: body && JSON.stringify(body) });
+    const data = await response.json();
+    assert.equal(response.status, status, data.code);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    return data;
+  }
+  const note = { id: 'legacy-note', type: 'sticky', text: 'Historique importé', x: 0, y: 0, w: 140, h: 140 };
+  const { board: { id } } = await request(owner, '/api/boards/import', 201, { method: 'POST', body: { name: 'Recherche', objects: [note] } });
+  const board = `/api/boards/${id}`;
+  const endpoint = `${board}/note-last-editors`;
+  const share = (member, role) => request(owner, `${board}/share`, 200, { method: 'POST', body: { email: member.email, role } });
+  await share(editor, 'editor');
+  await share(viewer, 'viewer');
+  async function connect(actor) {
+    const live = connectBoard(app.url, id, actor.cookie, [['account', actor.id], ['richText', '1']]);
+    sockets.push(live);
+    await live.open;
+    const { draftScope, revision } = await live.next(event => event.type === 'snapshot');
+    return { live, draftScope, revision };
+  }
+  async function edit(client, objectId, patch, rich = false) {
+    const op = { id: randomUUID(), kind: 'update', objectId, patch, ...(rich && rich) };
+    client.live.send({ type: rich ? 'op-rich-text' : 'op', op, draftScope: client.draftScope });
+    const message = await client.live.next(event => event.opId === op.id || event.op?.id === op.id);
+    assert.equal(message.type, 'op', message.message ?? message.code);
+    return message.revision;
+  }
+  const own = await connect(owner);
+  const editing = await connect(editor);
+  assert.deepEqual(await request(viewer, endpoint, 200), { revision: own.revision, editors: [] });
+  await request(null, endpoint, 401);
+  await request(outsider, endpoint, 404);
+  await request(viewer, endpoint, 403, { pin: owner.id });
+  await request(viewer, endpoint, 403, { pin: '' });
+  const first = await edit(editing, note.id, { text: 'Un texte saisi' });
+  await edit(own, note.id, { x: 200 });
+  const same = await edit(own, note.id, { text: 'Un texte saisi' });
+  const previous = await request(viewer, endpoint, 200);
+  assert.equal(previous.revision, same);
+  assert.deepEqual(withoutKeys(previous.editors), [{ objectId: note.id, kind: 'member', name: 'Jo' }]);
+  assert.equal(JSON.stringify(previous).includes(editor.id), false);
+  const format = { version: 1, label: { basis: 'Un texte saisi', runs: [{ start: 0, end: 2, bold: true }] } };
+  const formatted = await edit(own, note.id, {}, { observedRevision: first, expectedText: 'Un texte saisi', expectedTextFormat: null, textFormat: format });
+  assert.deepEqual(withoutKeys((await request(viewer, endpoint, 200)).editors), [{ objectId: note.id, kind: 'member', name: 'Aude' }]);
+
+  const workshop = (actor, body) => request(actor, `${board}/private-workshop`, 200, { method: 'POST', body });
+  const { round: { id: roundId } } = await workshop(owner, { action: 'start', anonymous: true, allowOthersToClose: false });
+  await workshop(editor, { action: 'save-note', roundId, noteId: randomUUID(), text: 'Proposition privée', x: 380, y: 210 });
+  assert.deepEqual(withoutKeys((await request(viewer, endpoint, 200)).editors), [{ objectId: note.id, kind: 'member', name: 'Aude' }]);
+  await workshop(owner, { action: 'close', roundId });
+  const scene = await request(viewer, board, 200);
+  const anonymous = scene.objects.find(object => object.text === 'Proposition privée');
+  assert.ok(anonymous?.id);
+  const finalRevision = await edit(editing, anonymous.id, { text: 'Proposition anonyme ajustée' });
+  assert.ok(finalRevision > formatted);
+  const final = await request(viewer, endpoint, 200);
+  assert.deepEqual(final.editors.find(entry => entry.objectId === anonymous.id), { objectId: anonymous.id, kind: 'anonymous' });
+  assert.equal(JSON.stringify(final).includes('Jo'), false);
+  assert.equal(JSON.stringify(scene).includes('noteLastEditor'), false);
+  await request(owner, `${board}/share?email=${encodeURIComponent(viewer.email)}`, 200, { method: 'DELETE' });
+  await request(viewer, endpoint, 404);
+});

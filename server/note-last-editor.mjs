@@ -1,0 +1,103 @@
+import { createHmac, randomBytes } from 'node:crypto';
+import { signature } from './validation.mjs';
+
+const contentFields = ['text', 'fill', 'color', 'stroke', 'strokeWidth', 'textColor', 'fontSize', 'fontWeight', 'fontStyle',
+  'textAlign', 'opacity', 'tags'];
+const journalEdit = richField => `CASE WHEN json_valid(NEW.payload)
+  THEN json_extract(NEW.payload, '$.kind') = 'update' AND (
+    ${[...contentFields.map(field => `$.patch.${field}`), `$.${richField}`]
+    .map(path => `json_type(NEW.payload, '${path}') IS NOT NULL`).join(' OR ')}
+  ) ELSE 0 END`;
+
+export const noteLastEditorSchema = `
+  CREATE TABLE IF NOT EXISTS board_note_last_editor_proofs (
+    board_id TEXT NOT NULL,
+    object_id TEXT NOT NULL,
+    generation INTEGER NOT NULL,
+    through_revision INTEGER NOT NULL CHECK (through_revision > 0),
+    editor_revision INTEGER CHECK (editor_revision > 0 AND editor_revision <= through_revision),
+    PRIMARY KEY (board_id, object_id),
+    FOREIGN KEY (board_id, object_id) REFERENCES board_objects(board_id, id) ON DELETE CASCADE
+  ) STRICT, WITHOUT ROWID;
+  CREATE TRIGGER IF NOT EXISTS forget_unattested_member_note_editor
+    AFTER INSERT ON board_operations WHEN ${journalEdit('richTextHash')} BEGIN
+      DELETE FROM board_note_last_editor_proofs WHERE board_id = NEW.board_id
+        AND object_id = json_extract(NEW.payload, '$.objectId') AND through_revision < NEW.revision;
+    END;
+  CREATE TRIGGER IF NOT EXISTS forget_unattested_visitor_note_editor
+    AFTER INSERT ON board_visitor_operations WHEN ${journalEdit('visitorRichText')} BEGIN
+      DELETE FROM board_note_last_editor_proofs WHERE board_id = NEW.board_id
+        AND object_id = NEW.object_id AND through_revision < NEW.revision;
+    END;
+`;
+
+export function isNoteEditorPatch(patch) {
+  return contentFields.some(field => Object.hasOwn(patch, field));
+}
+
+function canonicalColor(color) {
+  const hex = color.toLowerCase();
+  if (/^#[\da-f]{3}$/u.test(hex)) return `#${[...hex.slice(1)].map(channel => channel + channel).join('')}`;
+  return /^#[\da-f]{6}ff$/u.test(hex) ? hex.slice(0, 7) : hex;
+}
+
+function noteAppearance(object) {
+  return [object.text ?? '', canonicalColor(object.fill ?? object.color ?? '#fff1a5'),
+    canonicalColor(object.stroke ?? '#25244614'), object.strokeWidth ?? 1, canonicalColor(object.textColor ?? '#29263d'),
+    object.fontSize ?? null, object.fontWeight ?? 'normal', object.fontStyle ?? 'normal', object.textAlign ?? 'center',
+    object.opacity ?? 1, object.tags ?? []];
+}
+
+export function noteEditorChanged(before, after, formatChanged = false) {
+  return before.type === 'sticky' && after.type === 'sticky'
+    && (formatChanged || signature(noteAppearance(before)) !== signature(noteAppearance(after)));
+}
+
+export function createNoteLastEditor(db, activeName) {
+  const keySalt = randomBytes(32);
+  const key = (boardId, kind, id) => createHmac('sha256', keySalt).update(signature([boardId, kind, id])).digest('base64url');
+  const save = db.prepare(`INSERT INTO board_note_last_editor_proofs(board_id, object_id, generation, through_revision, editor_revision)
+    VALUES (?, ?, ?, ?, ?) ON CONFLICT(board_id, object_id) DO UPDATE SET
+    editor_revision = CASE WHEN excluded.editor_revision IS NOT NULL THEN excluded.editor_revision
+      WHEN generation = excluded.generation THEN editor_revision ELSE NULL END,
+    generation = excluded.generation, through_revision = excluded.through_revision
+    WHERE through_revision < excluded.through_revision`);
+  const notesWithEvidence = db.prepare(`SELECT n.id, a.object_id IS NOT NULL AS anonymous,
+          member.user_id AS memberId, visitor.author_id AS visitorId,
+          'Visiteur ' || upper(substr(visitor.author_id, 1, 8)) AS visitorName
+    FROM board_objects n LEFT JOIN board_anonymous_note_attributions a ON a.board_id = n.board_id AND a.object_id = n.id
+    LEFT JOIN board_note_last_editor_proofs proof ON proof.board_id = n.board_id AND proof.object_id = n.id
+      AND proof.generation = n.created_revision AND proof.through_revision <= ?
+    LEFT JOIN board_operations member ON member.board_id = proof.board_id AND member.revision = proof.editor_revision
+      AND a.object_id IS NULL
+    LEFT JOIN board_visitor_operations visitor ON visitor.board_id = proof.board_id AND visitor.revision = proof.editor_revision
+      AND a.object_id IS NULL
+    WHERE n.board_id = ? AND n.deleted = 0 AND json_extract(n.payload, '$.type') = 'sticky'
+      AND (a.object_id IS NOT NULL OR proof.editor_revision IS NOT NULL)`);
+
+  return {
+    remember(boardId, id, generation, revision, changed) {
+      if (!db.isTransaction) throw new Error('Une preuve d’édition de note exige une transaction SQLite.');
+      // The scene writer records the observation before inserting the corresponding journal entry.
+      save.run(boardId, id, generation, revision, changed ? revision : null);
+    },
+    read(boardId, revision) {
+      const names = new Map();
+      const result = [];
+      for (const { id, anonymous, memberId, visitorId, visitorName } of notesWithEvidence.iterate(revision, boardId)) {
+        if (anonymous) {
+          result.push({ objectId: id, kind: 'anonymous' });
+          continue;
+        }
+        if (!memberId) {
+          if (visitorId) result.push({ objectId: id, kind: 'visitor', name: visitorName, key: key(boardId, 'visitor', visitorId) });
+          continue;
+        }
+        if (!names.has(memberId)) names.set(memberId, activeName(boardId, memberId));
+        const name = names.get(memberId);
+        if (name) result.push({ objectId: id, kind: 'member', name, key: key(boardId, 'member', memberId) });
+      }
+      return result;
+    },
+  };
+}

@@ -78,6 +78,7 @@ import { colorClusterGroups, planNoteColorClusters } from './note-color-cluster-
 import { createNotePartitionClusterCommands, tagClusterSource } from './note-partition-clusters.mjs';
 import { planNoteTagClusters } from './note-tag-cluster-layout.mjs';
 import { createNoteAuthorAttribution, initializeNoteAuthorAttribution, noteAuthorAttributionSchema } from './note-author-attribution.mjs';
+import { createNoteLastEditor, isNoteEditorPatch, noteEditorChanged, noteLastEditorSchema } from './note-last-editor.mjs';
 import { planNoteAuthorClusters } from './note-author-cluster-layout.mjs';
 import { planNoteKeywordClusters } from './note-keyword-cluster-layout.mjs';
 import { cardAssignmentNotificationSchema, createNotifications, migrateNotificationKinds, notificationSchema } from './notifications.mjs';
@@ -403,7 +404,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       + accessRequestSchema + organizationSchema + commentFollowSchema + organizationAuditSchema + organizationDiscoverySchema
       + boardClassificationSchema + organizationDiscoveryScheduleSchema + organizationClassificationAutomationSchema + scimDirectorySchema + scimGroupsSchema
       + boardGroupGrantsSchema + spaceGroupGrantsSchema + boardSpaceMoveSchema + activityMaterializationsSchema + versionEmbedSchema + liveBoardEmbedSchema
-      + noteClusterSchema + backfillDraftScopes + boardReadGrantSchema + boardNoteGrantSchema + visitorSchema + organizationVisitorPolicySchema);
+      + noteClusterSchema + backfillDraftScopes + boardReadGrantSchema + boardNoteGrantSchema + visitorSchema + organizationVisitorPolicySchema
+      + noteLastEditorSchema);
     transaction(() => db.exec(stickyReactionsSchema));
     transaction(() => initializeFacilitatorLocks(db));
     const hasAuthMethod = db.prepare("SELECT 1 FROM pragma_table_info('session_metadata') WHERE name = 'auth_method'");
@@ -959,7 +961,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function writeSceneOperation(boardId, userId, operation, revision, time, {
     requireUnlocked = false, validatedFrameBatch = false, validatedFrameDrop = false,
     verifiedRecovery = false, restoredFrameParents, previousBoardRevision = revision - 1,
-    richTextEdit = false, captureForRecovery = true, visitorStyleField = null, visitorRichTextReset = false,
+    richTextEdit = false, noteFormatChanged, captureForRecovery = true, visitorStyleField = null, visitorRichTextReset = false,
   } = {}) {
     const writesPrototypeBranch = operation.kind === 'create' ? operation.object.prototypeBranch != null
       : operation.kind === 'update' && Object.hasOwn(operation.patch, 'prototypeBranch');
@@ -1203,6 +1205,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (editsPrototypeControl || linksPrototype) validatePrototypeControl(next);
           if (changesPrototypeBranch && next.prototypeBranch === null) delete next.prototypeBranch;
           statement.updateObject.run(JSON.stringify(next), boardId, operation.objectId);
+          if (object.type === 'sticky' && (noteFormatChanged !== undefined || isNoteEditorPatch(storedPatch))) {
+            noteLastEditor.remember(boardId, object.id, current.created_revision, revision, noteEditorChanged(object, next, noteFormatChanged));
+          }
           if (object.text !== next.text || object.tags !== next.tags || (object.cardDescription ?? null) !== (next.cardDescription ?? null)
             || (object.imageAlt ?? null) !== (next.imageAlt ?? null)) {
             librarySearch.setObject(boardId, next);
@@ -1554,12 +1559,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function commitVisitorScene(session, operation, createdRevision, before = null, visitorStyleField = null, textFormat = undefined,
-    captureForRecovery = false) {
+    captureForRecovery = false, noteFormatChanged) {
     const revision = session.revision + 1;
     const time = revisionTime();
     const objectId = operation.objectId ?? operation.object.id;
     const write = () => writeSceneOperation(session.id, null, operation, revision, time, {
-      requireUnlocked: true, captureForRecovery, visitorStyleField, richTextEdit: textFormat !== undefined,
+      requireUnlocked: true, captureForRecovery, visitorStyleField, richTextEdit: textFormat !== undefined, noteFormatChanged,
       visitorRichTextReset: textFormat !== undefined && operation.kind === 'update' && operation.patch.text === null,
     });
     if (textFormat === undefined) write();
@@ -1582,7 +1587,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
     const textFormat = restoreEditableLabelLinks(canonical, next.format, next.text);
     const patch = before.text === next.text ? {} : { text: next.text };
-    return commitVisitorScene(session, { id, kind: 'update', objectId, patch }, generation, { before, after: next }, null, textFormat);
+    return commitVisitorScene(session, { id, kind: 'update', objectId, patch }, generation, { before, after: next }, null, textFormat,
+      false, signature(canonical) !== signature(textFormat));
   }
 
   function hasVisitorNoteValues(object, expected) {
@@ -1791,7 +1797,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const receipt = operationSignature({ ...op, versionNoteRestoreHash: requestHash });
     if (richText) {
       boardRichText.withPermit(board.id, objectId, () => {
-        writeOperation(board.id, userId, op, receipt, revision, time, { requireUnlocked: true, richTextEdit: true });
+        writeOperation(board.id, userId, op, receipt, revision, time, { requireUnlocked: true, richTextEdit: true,
+          noteFormatChanged: signature(currentFormat) !== signature(saved.format) });
         boardRichText.write(board.id, objectId, current.created_revision, saved.format);
       });
     } else writeOperation(board.id, userId, op, receipt, revision, time);
@@ -2285,6 +2292,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const noteAuthorAttribution = createNoteAuthorAttribution(db, {
     activeName: (boardId, authorId) => access(boardId, authorId) ? statement.authorName.get(authorId)?.name : undefined,
   });
+  const noteLastEditor = createNoteLastEditor(db, (boardId, authorId) =>
+    accountActive(authorId) && access(boardId, authorId) ? statement.authorName.get(authorId)?.name : undefined);
   const clusterComment = db.prepare(`SELECT 1 FROM comments c LEFT JOIN comment_revisions r ON r.comment_id = c.id
     WHERE c.board_id = ? AND c.object_id IN (SELECT value FROM json_each(?)) AND r.deleted_at IS NULL LIMIT 1`);
   const clusterObjectLinks = db.prepare(`WITH targets AS (SELECT value FROM json_each(?))
@@ -2890,7 +2899,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if ((object.text ?? null) !== plain.expectedText || signature(current) !== signature(expected)) throw richTextChanged();
 
         boardRichText.withPermit(boardId, object.id, () => {
-          writeOperation(boardId, userId, plain, payload, revision, time, { requireUnlocked: true, richTextEdit: true });
+          writeOperation(boardId, userId, plain, payload, revision, time, { requireUnlocked: true, richTextEdit: true,
+            noteFormatChanged: signature(current) !== signature(next) });
           boardRichText.write(boardId, object.id, row.created_revision, next);
         });
       } catch (error) {
@@ -4851,6 +4861,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       });
       if (result.rejection) throw result.rejection;
       return result;
+    },
+    readNoteLastEditors(boardId, userId, principal) {
+      return transaction(() => {
+        requireCurrentSession(userId, principal.sessionHash, Date.now());
+        const board = requireBoardWithSso(boardId, userId, undefined, principal);
+        return { revision: board.revision, editors: noteLastEditor.read(boardId, board.revision) };
+      }, 'DEFERRED');
     },
     history(boardId, userId, deletedOnly = false, principal) {
       return transaction(() => {
