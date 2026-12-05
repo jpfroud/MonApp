@@ -5028,12 +5028,22 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         setRedoHistory(history => {
           const remaining = history.filter(candidate => candidate !== entry);
           if (removed?.kind !== 'delete' || created?.kind !== 'create' || removed.id !== created.id) return remaining;
-          // A local text action undone before this removal can now address the recreated note.
+          const wasOriginalNote = (observed: number) => observed >= removed.createdRevision && observed < (entry.afterRevision ?? 0);
+          // Retarget only this local note's actions, leaving the other objects' observations intact.
           return remaining.map(candidate => {
             const text = candidate.richText;
-            if (!text || text.objectId !== created.id || text.draftScope !== draftScope
-              || text.observedRevision < removed.createdRevision || text.observedRevision >= (entry.afterRevision ?? 0)) return candidate;
-            return { ...candidate, richText: { ...text, observedRevision: created.createdRevision } };
+            if (text?.objectId === created.id && text.draftScope === draftScope && wasOriginalNote(text.observedRevision)) {
+              return { ...candidate, richText: { ...text, observedRevision: created.createdRevision } };
+            }
+            const grid = candidate.gridArea;
+            if (!grid || grid.draftScope !== draftScope) return candidate;
+            const notes = grid.plan.notes.map(note => {
+              if (note.id !== created.id || !note.expected || note.remove) return note;
+              const matchesOriginal = note.expectedCreatedRevision === undefined
+                ? wasOriginalNote(grid.plan.observedRevision) : note.expectedCreatedRevision === removed.createdRevision;
+              return matchesOriginal ? { ...note, expectedCreatedRevision: created.createdRevision } : note;
+            });
+            return { ...candidate, gridArea: { ...grid, plan: { ...grid.plan, notes } } };
           });
         });
         setUndoHistory(history => [...history, confirmed].sort((a, b) => a.order - b.order).slice(-50));

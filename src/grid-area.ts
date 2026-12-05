@@ -8,8 +8,10 @@ type NotePlacement = Point & { parentId: string | null };
 type OutsidePlacement = NotePlacement & { frame?: Point & { w: number; h: number; parentId: string | null } };
 type NoteSnapshot = NotePlacement & { w: number; h: number };
 type GridNotePlan = { id: string } & (
-  | { expected: NoteSnapshot; outside?: OutsidePlacement; remove?: { createdRevision: number; requestId: string }; create?: never }
-  | { expected: null; create: { w: number; h: number; text: string; color?: string }; deletedRevision?: number; outside?: never; remove?: never }
+  | { expected: NoteSnapshot; outside?: OutsidePlacement; remove?: { createdRevision: number; requestId: string };
+      expectedCreatedRevision?: number; create?: never }
+  | { expected: null; create: { w: number; h: number; text: string; color?: string }; deletedRevision?: number;
+      outside?: never; remove?: never; expectedCreatedRevision?: never }
 );
 export type GridAreaPlan = {
   observedRevision: number;
