@@ -79,6 +79,10 @@ L’identifiant du lot enrichi est celui de sa première opération. Le reçu co
 
 Les mêmes lots prennent en charge les libellés de formes lorsque les deux capacités sont négociées. Les copies d’atelier rattachent les formats de plage aux nouveaux identifiants dans le lot de création des cadres et de leur contenu. Un lecteur qui ignore la capacité reçoit la scène et les seuls formats qu’il prend en charge.
 
+## Libellés des copies liées
+
+`X-MonApp-Synced-Text-Formats: 1` négocie une projection de lecture avec le compte actif épinglé. Le lecteur vérifie l’attestation de la réponse et conserve le bail distinct de cette variante. Le serveur lit les styles et les listes visibles après avoir contrôlé l’accès aux deux tableaux. Pour les aperçus de cadres, l’indice rattache le format à l’enfant déjà projeté. Les formats restent dans le rendu de la copie et suivent l’expiration du bail, le retrait des droits et le remplacement de l’objet. Les destinations des liens restent privées. Si le budget écarte des formats, la réponse conserve la scène visible et signale le repli.
+
 ### Suppression réversible sur le tableau
 
 `richText.deleteBatch` permet au membre éditeur de supprimer et de restaurer un lot enrichi sur son tableau. Cette commande locale suit les droits d’édition, dont la portée, le SSO et les verrous. Elle fonctionne aussi lorsque la classification réserve la réplication au propriétaire. **Annuler** compare le reçu de la même suppression, la portée de son auteur, les préimages et les dépendances avant de restaurer le lot exact. Le serveur refuse avant suppression si un objet, une pièce jointe, un cadre ou une dépendance ne pourrait pas être restitué intégralement.
