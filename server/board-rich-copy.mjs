@@ -7,7 +7,7 @@ import { atomicLifecycleOperations, boardObjectInput, identifier, invalid, requi
 const createKeys = ['id', 'kind', 'object', 'prototypeBranchVersion'];
 const deleteKeys = ['id', 'kind', 'objectId', 'expectedCreatedRevision'];
 
-export function richCopyBatchInput(input, id, kind, gridMode, { shapeLabels = false, localRemoval = false } = {}) {
+export function richCopyBatchInput(input, id, kind, gridMode, { shapeLabels = false, localRemoval = false, sketchCut = false } = {}) {
   const gridCopy = gridMode !== undefined;
   const gridCut = gridMode === 'cut';
   const field = kind === 'create' ? 'textFormats' : 'expectedScene';
@@ -15,6 +15,7 @@ export function richCopyBatchInput(input, id, kind, gridMode, { shapeLabels = fa
   if (localRemoval && (gridCopy || (kind === 'create' && !restores))) {
     throw invalid('Indiquez les suppressions à annuler.');
   }
+  const recoveryMode = sketchCut ? { mode: 'sketch-cut', scope: identifier(input.draftScope) } : { mode: 'local-removal' };
   if (Object.keys(input).length !== (restores ? 6 : 5) + Number(gridCopy && kind === 'create')
     || !Object.hasOwn(input, field)) throw invalid('Copie enrichie invalide.');
   const operations = atomicLifecycleOperations(input.operations, kind, { requireDeleteGeneration: gridCopy && !gridCut });
@@ -25,11 +26,12 @@ export function richCopyBatchInput(input, id, kind, gridMode, { shapeLabels = fa
   }
   if (kind === 'create') {
     const objects = operations.map(({ object }) => object);
+    if (sketchCut) requireSketch(objects);
     const textFormats = normalizeNativeRichTextFormats(input.textFormats, objects, { shapeLabels });
     const deletions = restores ? expectedDeletions(input.expectedDeletions, operations) : undefined;
     if (localRemoval) {
-      return { operations, textFormats, deletions, localRemoval,
-        digest: fingerprint(id, kind, operations, { mode: 'local-removal', textFormats, deletions }) };
+      return { operations, textFormats, deletions, localRemoval, sketchCut,
+        digest: fingerprint(id, kind, operations, { ...recoveryMode, textFormats, deletions }) };
     }
     if (gridCopy) {
       const { gridIds, gridAreas } = checkedGridCopy(input.gridAreas, objects, kind);
@@ -57,6 +59,7 @@ export function richCopyBatchInput(input, id, kind, gridMode, { shapeLabels = fa
   }));
   const objects = operations.map(({ objectId }) => received.get(objectId));
   if (objects.some(object => !object)) throw invalid(gridCopy ? 'Indiquez tous les objets du lot.' : 'Indiquez les objets exacts de la coupe enrichie.');
+  if (sketchCut) requireSketch(objects);
   const textFormats = normalizeNativeRichTextFormats(scene.textFormats, objects, { shapeLabels });
   const expected = { observedRevision, objects, ...(requireRecovery && { requireRecovery: true }) };
   if (localRemoval) {
@@ -64,8 +67,8 @@ export function richCopyBatchInput(input, id, kind, gridMode, { shapeLabels = fa
     if (orderGridCutObjects(restoreOrder, { allowExternalFrames: true }).some((object, index) => object !== restoreOrder[index])) {
       throw invalid('L’ordre de suppression ne permet pas de rétablir les objets et leurs dépendances.');
     }
-    return { operations, textFormats, expected, localRemoval,
-      digest: fingerprint(id, kind, operations, { mode: 'local-removal', ...expected, textFormats }) };
+    return { operations, textFormats, expected, localRemoval, sketchCut,
+      digest: fingerprint(id, kind, operations, { ...recoveryMode, ...expected, textFormats }) };
   }
   if (gridCopy) {
     const { gridIds, gridAreas } = checkedGridCopy(scene.gridAreas, objects, kind);
@@ -80,6 +83,12 @@ export function richCopyBatchInput(input, id, kind, gridMode, { shapeLabels = fa
         ...(gridCut && { mode: 'cut' }) }) };
   }
   return { operations, textFormats, expected, digest: fingerprint(id, kind, operations, { ...expected, textFormats }) };
+}
+
+function requireSketch(objects) {
+  if (!objects.some(object => object.stickySketch !== undefined)) {
+    throw invalid('La sélection doit contenir au moins un post-it avec un croquis.');
+  }
 }
 
 function checkedGridCopy(input, objects, kind) {

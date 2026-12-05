@@ -148,13 +148,17 @@ function clipboardGridAreas(scene: ClipboardScene, objects = scene.objects) {
 
 type ClipboardFormatOptions = { shapeLabels?: boolean };
 
+export function containsStickySketch(objects: readonly BoardObject[]) {
+  return objects.some(object => object.stickySketch !== undefined);
+}
+
 export function writeClipboardScene(data: DataTransfer, scene: ClipboardScene, options?: ClipboardFormatOptions) {
   const objects = portableSelectionObjects(scene.objects.map(staticGridArea));
   const textFormats = normalizeNativeRichTextFormats(scene.textFormats, objects, options);
   const gridAreas = clipboardGridAreas(scene, objects);
   // The legacy reader recognizes the header and rejects an object payload before its plain-text fallback.
   writeSelectionPayload(data, gridAreas ? { version: 3, objects, textFormats, gridAreas }
-    : textFormats.length ? { version: 2, objects, textFormats } : objects);
+    : textFormats.length || containsStickySketch(objects) ? { version: 2, objects, textFormats } : objects);
 }
 
 function readSelectionPayload(encoded: string): unknown {
@@ -200,7 +204,7 @@ export function readClipboardScene(data: DataTransfer, text: string, options?: C
   const objects = readPortableObjects(input.objects, gridSelection);
   const textFormats = normalizeNativeRichTextFormats(input.textFormats, objects, options);
   if ('gridAreas' in input) return { objects, textFormats, gridAreas: requireClipboardGridAreas(input.gridAreas, objects) };
-  if (!textFormats.length) throw new Error('La sélection enrichie ne contient aucune mise en forme.');
+  if (!textFormats.length && !containsStickySketch(objects)) throw new Error('La sélection enrichie ne contient aucune mise en forme.');
   return { objects, textFormats };
 }
 

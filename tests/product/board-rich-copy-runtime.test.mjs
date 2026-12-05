@@ -95,6 +95,100 @@ async function memberOperation({ client, draftScope }, command) {
   return client.next(message => message.type === 'op' && message.op.id === op.id);
 }
 
+const sketchCapabilities = [...full, 'stickySketchClipboard'];
+const sketched = { ...note, stickySketch: [[[50, 180], [620, 480]], [[1000, 1000]]] };
+
+function cutSketch(scene) {
+  const packet = remove(scene);
+  return { ...packet, type: 'op-batch-cut-with-sketches', expectedScene: { ...packet.expectedScene, requireRecovery: true } };
+}
+
+test('sketch cut uses a scoped receipt and restores the exact drawing and text marks over WebSocket', async t => {
+  const f = await fixture(t);
+  const [owner, legacy, viewer] = await Promise.all([
+    f.connect(f.owner, sketchCapabilities, true), f.connect(f.owner, full, true), f.connect(f.reader, sketchCapabilities, true),
+  ]);
+  assert.equal(owner.snapshot.stickySketchClipboard, true);
+  assert.equal(legacy.snapshot.stickySketchClipboard, undefined);
+
+  const start = create([sketched, text], textFormats);
+  send(owner, start);
+  await published(owner, start);
+  await published(legacy, start);
+  const before = await f.archive();
+  assert.deepEqual(before.objects.find(object => object.id === note.id).stickySketch, sketched.stickySketch);
+  async function denied(actor, packet, code) {
+    const saved = await f.archive();
+    send(actor, packet);
+    const error = await rejection(actor, packet);
+    assert.equal(error.code, code, error.message);
+    assert.deepEqual(await f.archive(), saved);
+  }
+  await denied(legacy, cutSketch(before), 'invalid_request');
+  await denied({ ...viewer, draftScope: owner.draftScope }, cutSketch(before), 'write_scope_changed');
+  const outdated = cutSketch(before);
+  const change = await memberOperation(legacy, { kind: 'update', objectId: text.id, patch: { x: 200 } });
+  assert.equal(change.revision, before.revision + 1);
+  await denied(owner, outdated, 'rich_text_changed');
+  const current = await f.archive();
+  const reactionPath = f.path + '/sticky-reactions/' + note.id;
+  const pin = { 'X-MonApp-Account': f.owner.id };
+  const watch = await f.call(f.owner, `${reactionPath}?revision=${current.revision}`, 'GET', undefined, pin);
+  assert.equal(watch.status, 200);
+  const reaction = { kind: 'approve', createdRevision: watch.data.createdRevision, present: true };
+  assert.equal((await f.call(f.owner, reactionPath, 'PUT', reaction, pin)).status, 200);
+  await denied(owner, cutSketch(current), 'rich_copy_recovery_unavailable');
+  const reacted = await f.call(f.owner, `${reactionPath}?revision=${current.revision}`, 'GET', undefined, pin);
+  assert.deepEqual(reacted.data.reactions, [{ kind: 'approve', count: 1, mine: true }]);
+  assert.equal((await f.call(f.owner, reactionPath, 'PUT', { ...reaction, present: false }, pin)).status, 200);
+  const cut = cutSketch(current);
+  send(owner, cut);
+  const removed = await published(owner, cut);
+  await published(viewer, cut);
+  assert.equal(removed, current.revision + 2);
+  assert.deepEqual((await f.archive()).objects, []);
+  assert.deepEqual((await f.archive()).textFormats, []);
+
+  const deletions = cut.operations.map(({ objectId }, index) => ({ objectId, revision: current.revision + index + 1 }));
+  const undo = (objects = current.objects) => ({ ...create(objects, current.textFormats, deletions),
+    type: 'op-batch-restore-cut-with-sketches' });
+  await denied(owner, { ...undo(), type: 'op-batch-restore-removed-with-text-formats' }, 'object_replaced');
+  await denied(owner, undo(current.objects.map(object => object.id === note.id
+    ? { ...object, stickySketch: [[[500, 500]]] } : object)), 'rich_text_changed');
+  await f.restart();
+  const reconnected = await f.connect(f.owner, sketchCapabilities, true);
+  send(reconnected, cut);
+  assert.deepEqual((await receipt(reconnected, cut.operations)).map(({ revision }) => revision), [removed - 1, removed]);
+  const restore = undo();
+  send(reconnected, restore);
+  assert.equal(await published(reconnected, restore), removed + 2);
+  assert.deepEqual((await f.archive()).objects, current.objects);
+  assert.deepEqual((await f.archive()).textFormats, current.textFormats);
+  send(reconnected, restore);
+  assert.deepEqual((await receipt(reconnected, restore.operations)).map(({ revision }) => revision), [removed + 1, removed + 2]);
+  assert.equal((await f.archive()).revision, removed + 2);
+});
+
+test('a clipboard sketch cut cannot bypass replication or the private workshop guard', async t => {
+  const f = await fixture(t, true);
+  const [owner, editor] = await Promise.all([f.connect(f.owner, sketchCapabilities, true), f.connect(f.reader, sketchCapabilities, true)]);
+  const start = create([sketched], []);
+  send(owner, start);
+  await published(owner, start);
+  const before = await f.archive();
+  const denied = async (actor, code) => {
+    const cut = cutSketch(before);
+    send(actor, cut);
+    assert.equal((await rejection(actor, cut)).code, code);
+    assert.deepEqual(await f.archive(), before);
+  };
+  await denied(editor, 'board_replication_restricted');
+  const workshop = await f.call(f.owner, f.path + '/private-workshop', 'POST',
+    { action: 'start', anonymous: true, allowOthersToClose: false }, { 'X-MonApp-Account': f.owner.id });
+  assert.equal(workshop.status, 200);
+  await denied(owner, 'rich_copy_private_workshop');
+});
+
 test('rich creates commit objects and formats together and project ordered frames by capability', async t => {
   const f = await fixture(t);
   const [author, latest, partial, plain] = await Promise.all([

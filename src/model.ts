@@ -327,6 +327,7 @@ export interface Snapshot {
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;
   stickySketches?: boolean;
+  stickySketchClipboard?: boolean;
   frameAppearance?: boolean;
   frameObjectDrops?: boolean;
   frameObjectDropBatches?: boolean;

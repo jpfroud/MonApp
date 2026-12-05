@@ -134,6 +134,87 @@ test('sketch, resize and move preserve one native note, and the eraser is undoab
   expect(await findNote(page, board, text)).toMatchObject({ id: original.id, stickySketch, text });
 });
 
+test('clipboard, duplication and cut recovery retain the same native sketch', async ({ page, context }) => {
+  await registerByApi(page, 'Anne Transfert du croquis');
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const owner = { 'X-MonApp-Account': user.id, 'X-MonApp-Native-Archive-Version': '2' };
+  const original = { id: randomUUID(), type: 'sticky', text: 'Croquis a transmettre', x: -90, y: -70, w: 180, h: 140,
+    stickySketch: [[[200, 300], [750, 300]], [[520, 400], [500, 530]]] };
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Source du croquis', objects: [original] } });
+  expect(imported.status()).toBe(201);
+  const { board: { id: source } } = await imported.json();
+  const destination = await createBoardByApi(page, 'Destination du croquis');
+  async function archive(tab, board) {
+    const response = await tab.request.get(`/api/boards/${board}/native-archive`, { headers: owner });
+    expect(response.status()).toBe(200);
+    return response.json();
+  }
+  async function clipboard(tab, type, text = '') {
+    return tab.getByTestId('board-canvas').evaluate((surface, { eventType, content }) => {
+      const clipboardData = new DataTransfer();
+      if (content) clipboardData.setData('text/plain', content);
+      const event = new ClipboardEvent(eventType, { bubbles: true, cancelable: true, clipboardData });
+      if (event.clipboardData !== clipboardData) Object.defineProperty(event, 'clipboardData', { value: clipboardData });
+      surface.dispatchEvent(event);
+      return clipboardData.getData('text/plain');
+    }, { eventType: type, content: text });
+  }
+  await page.goto(`/?board=${source}#object=${original.id}`);
+  await ready(page);
+  await expect(button(page, 'Croquis du post-it')).toBeVisible();
+  const canvas = page.getByTestId('board-canvas');
+  const before = await archive(page, source);
+  const encoded = await clipboard(page, 'copy');
+  expect(encoded).toMatch(/^MonApp\/1\n/u);
+  expect(JSON.parse(encoded.slice('MonApp/1\n'.length))).toEqual({ version: 2, objects: [original], textFormats: [] });
+
+  await canvas.press('ControlOrMeta+d');
+  await expect.poll(async () => (await archive(page, source)).objects.length).toBe(2);
+  const duplicate = (await archive(page, source)).objects.find(object => object.id !== original.id);
+  expect(duplicate).toMatchObject({ text: original.text, stickySketch: original.stickySketch });
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(async () => (await archive(page, source)).objects).toEqual(before.objects);
+
+  const receiver = await context.newPage();
+  try {
+    await receiver.goto(`/?board=${destination}`);
+    await ready(receiver);
+    await clipboard(receiver, 'paste', encoded);
+    await expect.poll(async () => (await archive(receiver, destination)).objects.length).toBe(1);
+    const [pasted] = (await archive(receiver, destination)).objects;
+    expect(pasted).toMatchObject({ text: original.text, stickySketch: original.stickySketch });
+    expect(pasted.id).not.toBe(original.id);
+  } finally { await receiver.close(); }
+
+  const release = Promise.withResolvers();
+  const writes = [];
+  await page.exposeFunction('holdSketchClipboard', async text => { writes.push(text); await release.promise; });
+  await page.reload();
+  await ready(page);
+  await expect(button(page, 'Croquis du post-it')).toBeVisible();
+  await page.evaluate(() => {
+    Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: text => window.holdSketchClipboard(text) });
+  });
+  const beforeCut = await archive(page, source);
+  try {
+    await canvas.press('Shift+F10');
+    await page.getByRole('menuitem', { name: 'Couper', exact: true }).click();
+    await expect.poll(() => writes.length).toBe(1);
+    expect(writes[0]).toBe(encoded);
+    expect(await archive(page, source)).toEqual(beforeCut);
+  } finally { release.resolve(); }
+  await expect.poll(async () => (await archive(page, source)).objects).toEqual([]);
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(async () => (await archive(page, source)).objects).toEqual(beforeCut.objects);
+  await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
+  await expect.poll(async () => (await archive(page, source)).objects).toEqual([]);
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(async () => (await archive(page, source)).objects).toEqual(beforeCut.objects);
+  await page.reload();
+  await ready(page);
+  expect((await archive(page, source)).objects).toEqual(beforeCut.objects);
+});
+
 test.describe('touch input', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 

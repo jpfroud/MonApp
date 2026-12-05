@@ -2385,7 +2385,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       JOIN board_objects object ON object.board_id = manifest.board_id AND object.id = targets.id
         AND object.created_revision = json_extract(rank.value, '$.generation') AND object.deleted = 0
       WHERE manifest.board_id = @boardId
-    )`);
+    ) OR (@protectReactions AND EXISTS (
+      SELECT 1 FROM targets JOIN board_sticky_reactions reaction ON reaction.board_id = @boardId AND reaction.object_id = targets.id
+      JOIN board_objects object ON object.board_id = reaction.board_id AND object.id = reaction.object_id
+        AND object.created_revision = reaction.created_revision AND object.deleted = 0
+    ))`);
   const linkedStep = db.prepare(`SELECT 1 FROM board_synced_copies c JOIN board_objects target
     ON target.board_id = c.board_id AND target.id = c.id
     AND target.created_revision = c.revision AND target.deleted = 0
@@ -3053,7 +3057,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function requireReversibleRemoval(boardId, objects, targets, serializedIds, unavailable = gridCutNonportableObject) {
-    if (gridCutProtectedMetadata.get({ boardId, targets: serializedIds })) throw unavailable();
+    if (gridCutProtectedMetadata.get({ boardId, targets: serializedIds,
+      protectReactions: Number(objects.some(object => object.stickySketch !== undefined)) })) throw unavailable();
     const selected = new Map(targets.map(({ objectId, generation }, index) => [objectId, { generation, object: objects[index] }]));
     const external = new Map();
     function current(id) {
@@ -3088,7 +3093,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
   }
 
-  function checkRichCopyDelete(board, userId, { operations, expected, gridIds, gridCut, localRemoval }, formats) {
+  function checkRichCopyDelete(board, userId, { operations, expected, gridIds, gridCut, localRemoval, sketchCut }, formats) {
     if (expected.observedRevision > board.revision) throw objectReplaced();
     let creationBatch;
     const targets = operations.map(({ objectId, expectedCreatedRevision }, index) => {
@@ -3127,9 +3132,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       requireReversibleRemoval(board.id, expected.objects, targets,
         JSON.stringify(targets.map(({ objectId }) => objectId)), richCopyRecoveryUnavailable);
     }
-    if (!expected.requireRecovery) {
+    if (!expected.requireRecovery || sketchCut) {
       const ids = JSON.stringify(targets.map(({ objectId }) => objectId));
-      if (gridIds) requireIndependentCopyGroups(board.id, expected.objects);
+      if (gridIds || sketchCut) requireIndependentCopyGroups(board.id, expected.objects);
       if (gridCut) requireReversibleRemoval(board.id, expected.objects, targets, ids);
       if (externalObjectLinks.get({ targets: ids, boardId: board.id, excluded: ids, structures: 1 })
         || clusterComment.get(board.id, ids)
@@ -3138,7 +3143,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
   }
 
-  function checkRichCopyCreate(boardId, userId, scope, { operations, deletions, gridIds, localRemoval }, formats) {
+  function checkRichCopyCreate(boardId, userId, scope, { operations, deletions, gridIds, localRemoval, sketchCut }, formats) {
     const cutoff = deletions && deletedObjects.now();
     const scopeHash = (gridIds || localRemoval) && deletions && createHash('sha256').update(scope).digest('hex');
     if (gridIds) requireIndependentCopyGroups(boardId, operations.map(({ object }) => object));
@@ -3182,6 +3187,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const entry = JSON.parse(row.payload);
         const proof = entry.richRemoval;
         if (entry.kind !== 'delete' || entry.objectId !== object.id || proof?.size !== operations.length
+          || Boolean(proof.sketchCut) !== Boolean(sketchCut)
           || proof.scopeHash !== scopeHash || current.created_revision > proof.observedRevision) throw objectReplaced();
         deletionBatch ??= proof.id;
         if (deletionBatch !== proof.id) throw objectReplaced();
@@ -3208,6 +3214,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const richRemoval = richCopy?.localRemoval && richCopy.expected && {
         id, size: operations.length, scopeHash: createHash('sha256').update(scope).digest('hex'),
         observedRevision: richCopy.expected.observedRevision,
+        ...(richCopy.sketchCut && { sketchCut: true }),
       };
       const entries = operations.map((operation, index) => {
         const object = gridIds && (operation.object ?? richCopy.expected.objects[index]);
@@ -4704,7 +4711,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const result = transaction(() => {
         requireCurrentSession(userId, sessionHash, Date.now());
         const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
-        if (!batch.localRemoval) requireReplication(board);
+        if (!batch.localRemoval || batch.sketchCut) requireReplication(board);
         if (!batch.gridCut && privateWorkshop.isActive(boardId)) throw richCopyPrivateWorkshop();
         return writeOperationBatch(board, userId, batch.operations, id, scope, { richCopy: batch });
       });

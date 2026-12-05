@@ -27,7 +27,7 @@ async function fixture(page, { withFree = false, withPrototype = false } = {}) {
   const target = withPrototype
     ? { id: randomUUID(), type: 'frame', text: 'Écran de destination', x: 368, y: 120, w: 200, h: 140 }
     : undefined;
-  const first = { ...note('Idée Z', 0), ...(target && { prototypeTargetId: target.id }) };
+  const first = { ...note('Idée Z', 0), stickySketch: [[[200, 300], [750, 300]]], ...(target && { prototypeTargetId: target.id }) };
   const second = note('Idée A', 188);
   const free = withFree ? { id: randomUUID(), type: 'sticky', text: 'Post-it libre', x: 368, y: 145, w: 164, h: 60 } : undefined;
   const gridAreas = [{ objectId: frame.id, noteIds: [first.id, second.id] }];
@@ -75,6 +75,7 @@ function assertGrid(board, area, f) {
   expect(frame).toMatchObject({ type: 'frame', w: 420, h: 100 });
   expect(notes.map(({ text }) => text)).toEqual([f.first.text, f.second.text]);
   expect(notes.map(({ frameParentId }) => frameParentId)).toEqual([frame.id, frame.id]);
+  expect(notes.map(({ stickySketch }) => stickySketch)).toEqual([f.first.stickySketch, undefined]);
   expect(notes.map(({ x, y }) => [x, y])).toEqual([[frame.x + 20, frame.y + 20], [frame.x + 20 + 188, frame.y + 20]]);
   expect(board.textFormats.find(entry => entry.objectId === notes[0].id)?.format).toEqual(f.format);
 }

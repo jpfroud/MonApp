@@ -42,6 +42,10 @@ const richRemovalBatchKinds = new Map([
   ['op-batch-remove-with-text-formats', 'delete'],
   ['op-batch-restore-removed-with-text-formats', 'create'],
 ]);
+const sketchCutBatchKinds = new Map([
+  ['op-batch-cut-with-sketches', 'delete'],
+  ['op-batch-restore-cut-with-sketches', 'create'],
+]);
 const gridCutBatchType = 'op-batch-cut-grid-areas';
 const gridCopyBatchKinds = new Map([['op-batch-create-grid-areas', 'create'], ['op-batch-delete-grid-areas', 'delete'], [gridCutBatchType, 'delete']]);
 const heartbeatInterval = 25_000;
@@ -145,6 +149,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.gridAreaCopy && { gridAreaCopyBatches: true }),
       ...(client.gridAreaCut && { gridAreaCutBatches: true }),
       ...(client.workshopTools && { workshopTools: store.workshopTools.read(client.boardId) }),
+      ...(client.stickySketchClipboard && { stickySketchClipboard: true }),
       ...(client.stickyReactions && { stickyReactions: true }),
       ...(client.noteEditors && { noteEditorBadges: store.hasNoteLastEditorBadges(client.boardId) }),
       boardNoteGrants: client.noteGrantsAvailable ? snapshot.boardNoteGrants : undefined,
@@ -916,12 +921,14 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (byteLength > byteLimit) throw invalid('Cette action groupée est trop volumineuse.');
     const gridCopy = gridCopyBatchKinds.has(input.type);
     const gridCut = input.type === gridCutBatchType;
+    const sketchCut = sketchCutBatchKinds.has(input.type);
     if (gridCut && !client.gridAreaCut) throw invalid('Cette connexion ne prend pas en charge la coupe de zones en grille.');
     if (gridCopy && !client.gridAreaCopy) throw invalid('Cette connexion ne prend pas en charge les copies de zones en grille.');
     if (richCopyKind && !client.richCopy) throw invalid('Cette connexion ne prend pas en charge les copies enrichies.');
+    if (sketchCut && !client.stickySketchClipboard) throw invalid('Cette connexion ne prend pas en charge la coupe de croquis.');
     const richCopy = richCopyKind && richCopyBatchInput(input, id, richCopyKind,
       gridCut ? 'cut' : gridCopy ? 'copy' : undefined,
-      { shapeLabels: client.richTextFeatures.shapeLabels, localRemoval: richRemovalBatchKinds.has(input.type) });
+      { shapeLabels: client.richTextFeatures.shapeLabels, localRemoval: sketchCut || richRemovalBatchKinds.has(input.type), sketchCut });
     const frameDropBatch = frameDrop ? frameDropBatchInput(input, id) : undefined;
     const operations = richCopy?.operations ?? frameDropBatch?.operations
       ?? (lifecycleKind ? atomicLifecycleOperations(input.operations, lifecycleKind) : atomicUpdateOperations(input.operations));
@@ -1135,7 +1142,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (raw.length > laserMessageLimit) throw invalid('Message du pointeur invalide.');
         return clearLaser(client, time);
       }
-      const richCopyKind = gridCopyBatchKinds.get(input.type) ?? richCopyBatchKinds.get(input.type) ?? richRemovalBatchKinds.get(input.type);
+      const richCopyKind = gridCopyBatchKinds.get(input.type) ?? richCopyBatchKinds.get(input.type)
+        ?? richRemovalBatchKinds.get(input.type) ?? sketchCutBatchKinds.get(input.type);
       const lifecycleKind = input.type === connectedShapeBatchType ? 'create' : richCopyKind ?? lifecycleBatchKinds.get(input.type);
       if (input.type === 'op-batch' || lifecycleKind || input.type === frameDropBatchType) {
         batchId = identifier(input.id);
@@ -1261,6 +1269,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const richCopy = url.searchParams.getAll('richCopy');
       const gridAreaCopy = url.searchParams.getAll('gridAreaCopy');
       const gridAreaCut = url.searchParams.getAll('gridAreaCut');
+      const stickySketchClipboard = url.searchParams.getAll('stickySketchClipboard');
       const noteStyleResets = url.searchParams.getAll('noteStyleResets');
       const noteTextStyleResets = url.searchParams.getAll('noteTextStyleResets');
       const stickyReactions = url.searchParams.getAll('stickyReactions');
@@ -1290,6 +1299,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         richCopy: canCopyRichText,
         gridAreaCopy: canCopyGridArea,
         gridAreaCut: canCopyGridArea && gridAreaCut.length === 1 && gridAreaCut[0] === '1',
+        stickySketchClipboard: canCopyRichText && stickySketchClipboard.length === 1 && stickySketchClipboard[0] === '1',
         presentationCommentPosting: accounts.length === 1 && commentsSupported
           && presentationCommentPosting.length === 1 && presentationCommentPosting[0] === '1',
         callsEnabled: allowsCalls?.(request) === true,

@@ -301,7 +301,8 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 
 - [x] Confirmer des traits bornés sur un post-it à la souris, au toucher et au clavier, avec gomme, conservation du texte, annulation et refus de modification concurrente ou de cible remplacée. Vérifier déplacement, taille, relecture, SVG, duplication et transport JSON natif. Exercer le retour au binaire précédent et le refus explicite du PowerPoint modifiable. [Recette navigateur](../../tests/browser/canvas-sticky-sketch.spec.mjs) · [Données, droits et portabilité](../../tests/product/sticky-selection-resize.test.mjs)
 - [ ] Porter ensemble la rotation du corps, des libellés, du croquis, des ancres et des poignées d’un post-it avant d’exposer une commande de rotation.
-- [ ] Qualifier le croquis après copie et collage d’une sélection, restauration d’une version et projection d’une copie liée. Documenter les droits et les refus explicites de chaque parcours.
+- [x] Vérifier copie, collage intertableaux, duplication, coupe et compensation d’un post-it avec croquis, et compatibilité du presse-papiers V2/V3. Exercer le refus ancien du format et les gardes de coupe concurrente et de réplication. [Post-it](../../tests/browser/canvas-sticky-sketch.spec.mjs) · [Grille](../../tests/browser/auto-grid-clipboard.spec.mjs) · [Droits et récupération](../../tests/product/board-rich-copy-runtime.test.mjs)
+- [ ] Qualifier la restauration d’une version et la projection d’une copie liée avec croquis. Documenter les droits et les refus explicites de chaque parcours.
 
 ## Rattachement des objets par dépôt dans un cadre libre
 

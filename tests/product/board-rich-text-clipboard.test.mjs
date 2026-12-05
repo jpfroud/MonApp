@@ -23,6 +23,34 @@ function encode(payload) {
   return `MonApp/1\n${JSON.stringify(payload)}`;
 }
 
+test('a selection with a sketch uses V2 even without styled text and remaps only object identities', () => {
+  const stickySketch = [[[50, 180], [620, 480]], [[1000, 1000]]];
+  const objects = [{ ...second, stickySketch }];
+  const data = clipboard();
+  writeClipboardScene(data, { objects, textFormats: [] });
+  const encoded = data.getData('text/plain');
+  assert.equal(data.getData(mime), encoded);
+  assert.deepEqual(JSON.parse(encoded.slice('MonApp/1\n'.length)), { version: 2, objects, textFormats: [] });
+  assert.throws(() => readSelection(data, ''), /invalide/u);
+
+  const decoded = readClipboardScene(clipboard(), encoded.replace('MonApp/1\n', 'MonApp/1\r\n'));
+  assert.deepEqual(decoded, { objects, textFormats: [] });
+  assert.deepEqual(readClipboardScene(clipboard(), encode(objects)), decoded);
+  const pasted = copyClipboardScene(decoded, { x: 800, y: 120 });
+  assert.deepEqual(pasted.objects[0].stickySketch, stickySketch);
+  assert.notEqual(pasted.objects[0].id, second.id);
+  assert.notEqual(pasted.objects[0].x, second.x);
+  const mixed = { objects: [{ ...first, stickySketch }, second, frame], textFormats };
+  writeClipboardScene(data, mixed);
+  assert.deepEqual(readClipboardScene(data, '').objects[0].stickySketch, stickySketch);
+  assert.deepEqual(readClipboardScene(data, '').textFormats, textFormats);
+
+  assert.throws(() => readClipboardScene(clipboard(), encode({ version: 2, objects: [second], textFormats: [] })), /aucune/u);
+  assert.throws(() => readClipboardScene(clipboard(), encode({ version: 2, textFormats: [],
+    objects: [{ ...second, stickySketch: [[[1001, 200]]] }],
+  })), /croquis/u);
+});
+
 test('a simple scene writes the exact V1 representation for legacy and current paste', () => {
   const legacy = clipboard();
   const current = clipboard();

@@ -28,6 +28,8 @@ function gridFixture(count = 2) {
 test('clipboard V3 preserves a complete grid and its style while remapping canonical placement', () => {
   const { grid, gridAreas, ordered, selection, portable } = gridFixture();
   const [first, second] = ordered;
+  const stickySketch = [[[250, 400], [850, 400]]];
+  first.stickySketch = stickySketch;
   const style = { version: 1, label: { basis: first.text, runs: [{ start: 0, end: 4, bold: true }] } };
   const textFormats = [{ objectId: first.id, format: style }];
   const data = transfer();
@@ -51,6 +53,8 @@ test('clipboard V3 preserves a complete grid and its style while remapping canon
   assert.ok(pasted.objects.indexOf(copiedFrame) < pasted.objects.indexOf(copiedFirst));
   assert.equal(copiedFirst.frameParentId, copiedFrame.id);
   assert.equal(copiedSecond.frameParentId, copiedFrame.id);
+  assert.deepEqual(copiedFirst.stickySketch, stickySketch);
+  assert.equal(copiedSecond.stickySketch, undefined);
   assert.deepEqual(pasted.gridAreas, [{ objectId: copiedFrame.id, noteIds: [copiedFirst.id, copiedSecond.id] }]);
   assert.deepEqual(pasted.textFormats, [{ objectId: copiedFirst.id, format: style }]);
   assert.deepEqual(normalizeNativeGridAreas(pasted.gridAreas, pasted.objects), pasted.gridAreas);
