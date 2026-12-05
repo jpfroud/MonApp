@@ -3892,6 +3892,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             if (data.board.organizationId) {
               classificationChanges.current++;
               setClassificationRevision(value => value + 1);
+              setVisitorAccessRevision(value => value + 1);
             }
             updateReplicationAccess({ role: data.board.role, restricted: Boolean(data.board.classification?.restrictReplication),
               connected: true, revoked: false, renewingSession: false });

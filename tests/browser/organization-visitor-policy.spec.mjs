@@ -83,6 +83,23 @@ test('opening an organization visitor policy enables contribution on an already-
     const { revision, objects } = await json(await member.request.get(boardPath, { headers }));
     expect(objects).toEqual([]);
 
+    let ownerSocket;
+    let dropPolicyUpdate = false;
+    let missedPolicyUpdate = false;
+    let recoveredSnapshot = false;
+    await member.routeWebSocket(url => url.pathname === `${boardPath}/live`, client => {
+      ownerSocket = client;
+      const server = client.connectToServer();
+      server.onMessage(wire => {
+        const { type } = JSON.parse(String(wire));
+        if (dropPolicyUpdate && type === 'board-visitor-links-changed') {
+          missedPolicyUpdate = true;
+          return;
+        }
+        if (missedPolicyUpdate && type === 'snapshot') recoveredSnapshot = true;
+        client.send(wire);
+      });
+    });
     await member.goto(`/?board=${board.id}`);
     await expect(member.locator('#connection-status')).toContainText('En direct');
     await settings.goto('/');
@@ -169,6 +186,22 @@ test('opening an organization visitor policy enables contribution on an already-
       route => route.fulfill({ status: 503 }), { times: 1 });
     await member.locator('#share-board').click();
     await expect(share.getByText('Impossible de vérifier l’accès sans compte.', { exact: true })).toBeVisible();
+    await expect(links).toHaveCount(0);
+
+    await settings.bringToFront();
+    await mode.selectOption({ label: 'Lecture et contribution' });
+    await classifications.getByRole('checkbox', { name: openLabel.name, exact: true }).check();
+    await save.click();
+    await expect(button(links, 'Créer un lien visiteur')).toBeVisible();
+
+    dropPolicyUpdate = true;
+    await mode.selectOption({ label: 'Fermé' });
+    await save.click();
+    await expect.poll(() => missedPolicyUpdate).toBe(true);
+    await ownerSocket.close({ code: 1012 });
+    await expect.poll(() => recoveredSnapshot).toBe(true);
+    await expect(member.locator('#connection-status')).toContainText('En direct');
+    await expect(share.getByText('Les liens sans compte sont indisponibles pour ce tableau d’organisation.', { exact: true })).toBeVisible();
     await expect(links).toHaveCount(0);
   } finally {
     try { await Promise.all([memberContext?.close(), guestContext?.close()]); }
