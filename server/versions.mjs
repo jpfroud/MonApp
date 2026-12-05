@@ -3,6 +3,7 @@ import { captureVersionObjects, captureVersionPresentation, captureVersionTableF
   maximumVersionSnapshotBytes, maximumVersionTableFieldBytes, prepareAutomaticVersionBasis, prepareVersionOwnershipGeneration,
   sameAutomaticVersionClaim, versionQuotaExceeded } from './board-version-capture.mjs';
 import { boardUnderRetentionHold } from './board-retention.mjs';
+import { nativeGridAreasFromObjects } from './board-native-grid-areas.mjs';
 import { maximumTimelineMilestones, timelineMilestoneBodyLimit } from './timeline-milestones.mjs';
 import { detachVideoAttachment, RequestError, stripCardAssignee } from './validation.mjs';
 import { withTableFormulaDefinitions } from './table-field-data.mjs';
@@ -346,12 +347,13 @@ export function createVersions(db, {
         const source = requireBoard(boardId, userId, isOwner, principal);
         const version = versionForBoard(boardId, versionId);
         const copyName = name ?? `${version.name.slice(0, 112).trimEnd()} (copie)`;
-        const payloads = JSON.parse(version.snapshot).map((object) => JSON.stringify(object));
+        const objects = JSON.parse(version.snapshot);
+        const payloads = objects.map(object => JSON.stringify(object));
         const columnLayouts = typeof version.table_fields === 'string'
           ? new Map(versionTableFields(version.table_fields).map(({ objectId, ...layout }) => [objectId, layout])) : undefined;
         const board = copyBoard(userId, copyName, payloads, {
           thumbnailColor: version.thumbnail_color, organizationId: source.organization_id, auditType: 'board.version_restored',
-          classificationSourceId: boardId, columnLayouts,
+          classificationSourceId: boardId, columnLayouts, gridAreas: nativeGridAreasFromObjects(objects),
         });
         if (version.kind === 'automatic') {
           recordAutoRestore.run(board.id, boardId, versionId, version.revision, version.created_at);
