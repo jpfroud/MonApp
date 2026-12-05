@@ -136,6 +136,9 @@ test('withdrawing shape tools cancels a held gesture and keeps existing content 
     await canvas.focus();
     await editor.keyboard.press('r');
     await editor.keyboard.press('l');
+    await canvas.press('Control+Alt+KeyR');
+    await canvas.press('Control+Alt+KeyO');
+    expect((await scene()).revision).toBe(before.revision);
     await expect(button(editor, 'Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
     await button(editor, 'Palette de commandes (Ctrl+K)').click();
     const palette = editor.getByRole('dialog', { name: 'Palette de commandes', exact: true });
@@ -158,6 +161,10 @@ test('withdrawing shape tools cancels a held gesture and keeps existing content 
     await shapes.check();
     await button(form, 'Enregistrer les outils').click();
     await expect(button(editor, 'Rectangle (R)')).toBeVisible();
+    await canvas.press('Control+Alt+KeyR');
+    await canvas.press('Control+Alt+KeyO');
+    await expect.poll(async () => (await scene()).objects.map(({ type, shape }) => ({ type, shape })))
+      .toEqual([{ type: 'rect', shape: 'rectangle' }, { type: 'ellipse', shape: 'ellipse' }]);
   } finally { await context.close(); }
 });
 

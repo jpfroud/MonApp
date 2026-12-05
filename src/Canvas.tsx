@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ClipboardEvent as ReactClipboardEvent, CSSProperties, KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent } from 'react';
-import type { BoardObject, BoardOperation, CanvasProps, ObjectType, Point, Presence, ReactionKind, ShapeKind,
+import type { BoardObject, BoardOperation, CanvasPlacementKind, CanvasProps, ObjectType, Point, Presence, ReactionKind, ShapeKind,
   PrototypeCanvasLink, StickyReactionCount, SyncedCopyContent, SyncedFramePreview } from './model';
 import { reactionChoices } from './BoardReactions';
 import { videoTileColors, videoTileLayout } from './board-video-tile';
@@ -1161,8 +1161,11 @@ export function createCanvasSticky(point: Point, color: string, spacing = 0): Bo
   return makeObject('sticky', crypto.randomUUID(), origin, origin, color, [], true);
 }
 
-export function createCanvasTextBox(point: Point, variant: 'heading' | 'paragraph', spacing = 0): BoardObject {
+export function createCanvasObjectAt(point: Point, variant: CanvasPlacementKind, color: string, spacing = 0): BoardObject {
   const origin = spacing > 0 ? snapGridPoint(point, spacing) : point;
+  if (variant === 'rect' || variant === 'ellipse') {
+    return makeObject(variant, crypto.randomUUID(), origin, origin, color, [], true, variant === 'rect' ? 'rectangle' : undefined);
+  }
   const textBox = makeObject('text', crypto.randomUUID(), origin, origin, '', [], true);
   return variant === 'heading' ? { ...textBox, fontSize: 30, fontWeight: 'bold' } : textBox;
 }
