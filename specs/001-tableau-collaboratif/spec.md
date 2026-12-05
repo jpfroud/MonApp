@@ -251,6 +251,8 @@ Les archives JSON V1 et V2 conservent leur représentation en cadres libres. **C
 
 **Couper** attend l’écriture dans le presse-papiers avant de supprimer la sélection. **Annuler** restaure la source pendant le délai de récupération de 30 minutes. Le collage est une copie dans le tableau de destination. **Rétablir** agit sur la source. L’écriture relit les verrous, les dépendances, les identités d’objet et la portée confirmée. Quand la sélection comporte des données liées que le futur rétablissement ne pourrait pas conserver, la coupe est refusée avant suppression.
 
+Les notes personnelles de présentation suivent l’annulation du cadre d’origine. Elles restent privées et retrouvent leur auteur pourvu qu’il conserve son accès. Le collage, l’historique partagé et la réponse de coupe ne reçoivent ni leur contenu ni un indicateur de présence. L’ancien moteur refuse l’annulation des coupes dont il ne comprend pas la preuve. Après retour au moteur compatible, une nouvelle demande d’annulation peut restaurer les notes pendant le délai restant.
+
 ### Cliquer de l’accueil aux autres écrans d’un prototype
 
 Un éditeur associe un objet du tableau à un cadre cible du même tableau. Le lecteur du prototype affiche un cadre à la fois et propose les interactions de l’écran au clavier ou au clic. Un membre peut revenir sur le chemin parcouru ou ouvrir directement un écran depuis le lien qu’on lui partage. L’ouverture du lien vérifie les droits ordinaires du tableau. La prévisualisation produit une image locale du cadre et superpose des boutons natifs. Elle conserve les révisions du tableau. Le JSON et les copies préservent les liens internes qu’ils emportent. [Prototypes dans Miro](https://help.miro.com/hc/en-us/articles/26654269713682-Miro-Prototypes)
