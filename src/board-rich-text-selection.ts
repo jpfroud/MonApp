@@ -1,22 +1,41 @@
-import { boardRichTextFamilies, normalizeBoardTextFormat } from '../server/board-rich-text.mjs';
-import type { BoardLabelTextFormat, BoardRichTextRun } from '../server/board-rich-text.mjs';
+import { boardRichTextFamilies, boardRichTextLimits, normalizeBoardTextFormat } from '../server/board-rich-text.mjs';
+import type { BoardLabelTextFormat, BoardRichTextFamily, BoardRichTextRun } from '../server/board-rich-text.mjs';
 import { normalizeObjectLink } from '../server/object-link.mjs';
 import { normalizeBoardRichTextLines } from './board-rich-text-layout.ts';
 
 type TextStyle = Omit<BoardRichTextRun, 'start' | 'end'>;
-type SelectionStyle = Pick<TextStyle, 'family' | 'bold' | 'italic' | 'underline' | 'strikethrough'>;
+type SelectionStyle = Pick<TextStyle, 'family' | 'bold' | 'italic' | 'underline' | 'strikethrough' | 'color'>;
 
 export type BoardRichTextSelection = { start: number; end: number };
 
 export type BoardRichTextSelectionPatch = { [Key in keyof SelectionStyle]?: SelectionStyle[Key] | null };
+export type BoardRichTextStyleSample = {
+  family: BoardRichTextFamily | null;
+  color: string | null;
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  strikethrough: boolean;
+};
+export type BoardRichTextStyleBase = Partial<Pick<BoardRichTextStyleSample, 'family' | 'color' | 'bold' | 'italic'>>;
+type StyleSampleResult = { ok: true; style: BoardRichTextStyleSample }
+  | { ok: false; reason: 'invalid-selection' | 'invalid-format' | 'invalid-style' | 'mixed-style' };
 type SelectionPatch = BoardRichTextSelectionPatch & { link?: string | null };
 export type BoardRichTextSelectionResult = { ok: true; format: BoardLabelTextFormat | null }
   | { ok: false; reason: 'invalid-selection' | 'invalid-style' | 'invalid-format' };
 
 const graphemes = new Intl.Segmenter('und', { granularity: 'grapheme' });
 const booleanStyles = ['bold', 'italic', 'underline', 'strikethrough'] as const;
-const runStyles = ['family', ...booleanStyles, 'color', 'link'] as const;
-const editableStyles = new Set<string>(['family', ...booleanStyles]);
+const visualStyles = ['family', ...booleanStyles, 'color'] as const;
+const runStyles = [...visualStyles, 'link'] as const;
+const editableStyles = new Set<string>(visualStyles);
+const color = /^#[\da-f]{6}$/iu;
+
+function validSelection(basis: string, { start, end }: BoardRichTextSelection) {
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= end || end > basis.length) return false;
+  const segments = graphemes.segment(basis);
+  return segments.containing(start)?.index === start && (end === basis.length || segments.containing(end)?.index === end);
+}
 
 function validPatch(patch: BoardRichTextSelectionPatch) {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return false;
@@ -24,8 +43,52 @@ function validPatch(patch: BoardRichTextSelectionPatch) {
   return keys.length > 0 && keys.every(key => editableStyles.has(key)) && keys.every(key => {
     const value = patch[key as keyof SelectionStyle];
     if (value === null) return true;
-    return key === 'family' ? boardRichTextFamilies.some(family => family === value) : typeof value === 'boolean';
+    if (key === 'family') return boardRichTextFamilies.some(family => family === value);
+    if (key === 'color') return typeof value === 'string' && color.test(value);
+    return typeof value === 'boolean';
   });
+}
+
+export function sampleBoardRichTextSelectionStyle(text: string, format: BoardLabelTextFormat | null,
+  selection: BoardRichTextSelection, base: BoardRichTextStyleBase = {}): StyleSampleResult {
+  const basis = normalizeBoardRichTextLines(text);
+  const { start, end } = selection;
+  if (basis.length > boardRichTextLimits.text || /\p{Cs}/u.test(basis) || !validSelection(basis, selection)) {
+    return { ok: false, reason: 'invalid-selection' };
+  }
+  const baseColor = base.color?.replace(/^#([\da-f])([\da-f])([\da-f])$/iu, '#$1$1$2$2$3$3').toLowerCase();
+  if (baseColor !== undefined && !color.test(baseColor)) return { ok: false, reason: 'invalid-style' };
+
+  let style: BoardRichTextStyleSample | undefined;
+  try {
+    const label = normalizeBoardTextFormat(format, { kind: 'label', text: basis })?.label;
+    const defaults = label?.defaults;
+    function observe(left: number, right: number, run?: BoardRichTextRun) {
+      if (left >= right || !/[^\n]/u.test(basis.slice(left, right))) return true;
+      const current: BoardRichTextStyleSample = {
+        family: run?.family ?? defaults?.family ?? base.family ?? null,
+        color: run?.color ?? baseColor ?? null,
+        bold: run?.bold ?? base.bold ?? false,
+        italic: run?.italic ?? base.italic ?? false,
+        underline: run?.underline ?? defaults?.underline ?? false,
+        strikethrough: run?.strikethrough ?? defaults?.strikethrough ?? false,
+      };
+      if (style) return visualStyles.every(key => style?.[key] === current[key]);
+      style = current;
+      return true;
+    }
+
+    let cursor = start;
+    for (const run of label?.runs ?? []) {
+      const left = Math.max(start, run.start);
+      const right = Math.min(end, run.end);
+      if (left >= right) continue;
+      if (!observe(cursor, left) || !observe(left, right, run)) return { ok: false, reason: 'mixed-style' };
+      cursor = right;
+    }
+    if (!observe(cursor, end)) return { ok: false, reason: 'mixed-style' };
+  } catch { return { ok: false, reason: 'invalid-format' }; }
+  return style ? { ok: true, style } : { ok: false, reason: 'invalid-selection' };
 }
 
 export function applyBoardRichTextSelectionStyle(
@@ -50,13 +113,7 @@ function applySelection(
   valid: boolean,
 ): BoardRichTextSelectionResult {
   const basis = normalizeBoardRichTextLines(text);
-  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= end || end > basis.length) {
-    return { ok: false, reason: 'invalid-selection' };
-  }
-  const segments = graphemes.segment(basis);
-  if (segments.containing(start)?.index !== start || (end < basis.length && segments.containing(end)?.index !== end)) {
-    return { ok: false, reason: 'invalid-selection' };
-  }
+  if (!validSelection(basis, { start, end })) return { ok: false, reason: 'invalid-selection' };
   if (!valid) return { ok: false, reason: 'invalid-style' };
 
   const source = { kind: 'label', text } as const;
@@ -85,6 +142,10 @@ function applySelection(
         if (Object.hasOwn(patch, 'family')) {
           if (patch.family == null) delete style.family;
           else style.family = patch.family;
+        }
+        if (Object.hasOwn(patch, 'color')) {
+          if (patch.color == null) delete style.color;
+          else style.color = patch.color;
         }
         if (Object.hasOwn(patch, 'link')) {
           if (patch.link == null) delete style.link;
