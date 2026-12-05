@@ -1438,6 +1438,7 @@ const richTextConflictNotice: Record<RichTextConflict, string> = {
 };
 const emptyRichTextFormats: ReadonlyMap<string, BoardLabelTextFormat> = new Map();
 const staleRichSelectionCodes = new Set(['rich_text_changed', 'object_replaced', 'object_not_found', 'object_exists', 'synced_copy_read_only']);
+const gridClipboardUnavailable = 'Ce serveur ne permet pas de coller ou de dupliquer une zone en grille.';
 const sameRichTextFormat = (a: BoardLabelTextFormat | null, b: BoardLabelTextFormat | null) =>
   a === b || JSON.stringify(a) === JSON.stringify(b);
 const sameRichTextValue = (a: RichTextValue, b: RichTextValue) => a.text === b.text && sameRichTextFormat(a.format, b.format);
@@ -1451,8 +1452,10 @@ function selectionWithTextFormats(objects: BoardObject[], state: SyncState): Cli
     const format = state.richTextFormats.get(object.id);
     return format ? [{ objectId: object.id, format }] : [];
   });
+  const containsGrid = objects.some(isGridArea);
   if (objects.some(object => state.richTextWrite?.attempt.op.objectId === object.id)
-    || textFormats.length && (!state.ready || objects.some(object => state.pendingByObject.has(object.id)))) {
+    || (textFormats.length || containsGrid) && (!state.ready || objects.some(object => state.pendingByObject.has(object.id)))) {
+    if (containsGrid) throw new Error('Attendez la synchronisation de la zone en grille avant de la copier.');
     throw new Error('Attendez la synchronisation avant de copier la mise en forme de la sélection.');
   }
   return { objects, textFormats };
@@ -1462,8 +1465,16 @@ function richSelectionDeletionOrder(objects: BoardObject[]) {
   return [...objects].reverse().sort((left, right) => Number(isCardMirror(right)) - Number(isCardMirror(left)));
 }
 
-function richSelectionDeleteOperations(objects: BoardObject[]) {
-  return richSelectionDeletionOrder(objects).map(object => newOperation({ kind: 'delete', objectId: object.id }));
+function richSelectionDeleteOperations(objects: BoardObject[], gridCreation?: HistoryEntry) {
+  const ordered = richSelectionDeletionOrder(objects);
+  if (!gridCreation) return ordered.map(object => newOperation({ kind: 'delete', objectId: object.id }));
+  const generations = new Map(gridCreation.undo.flatMap(body => body.kind === 'delete' && body.expectedCreatedRevision !== undefined
+    ? [[body.objectId, body.expectedCreatedRevision] as const] : []));
+  return ordered.map(object => {
+    const expectedCreatedRevision = generations.get(object.id);
+    if (expectedCreatedRevision === undefined) throw new Error('La création de cette zone en grille n’a pas été confirmée.');
+    return newOperation({ kind: 'delete', objectId: object.id, expectedCreatedRevision });
+  });
 }
 
 interface PendingCompletion {
@@ -1505,16 +1516,21 @@ interface PendingBatch extends PendingCompletion {
   operations: BoardOperation[];
   connectedShape?: ConnectedShapeGuard;
   richSelection?: RichSelectionBatch;
+  gridCopySent?: true;
   remaining: number;
   retryAt?: number;
 }
 
 function atomicBatchMessage(id: string, operations: BoardOperation[], draftScope?: string, connectedShape?: ConnectedShapeGuard,
   richSelection?: RichSelectionBatch) {
-  if (richSelection?.kind === 'create') return JSON.stringify({ type: 'op-batch-create-rich-text', id, draftScope, operations,
+  const gridAreas = richSelection?.scene.gridAreas;
+  if (richSelection?.kind === 'create') return JSON.stringify({
+    type: gridAreas?.length ? 'op-batch-create-grid-areas' : 'op-batch-create-rich-text', id, draftScope, operations,
     textFormats: richSelection.scene.textFormats,
+    ...(gridAreas?.length && { gridAreas }),
     ...(richSelection.expectedDeletions && { expectedDeletions: richSelection.expectedDeletions }) });
-  if (richSelection?.kind === 'delete') return JSON.stringify({ type: 'op-batch-delete-rich-text', id, draftScope, operations,
+  if (richSelection?.kind === 'delete') return JSON.stringify({
+    type: gridAreas?.length ? 'op-batch-delete-grid-areas' : 'op-batch-delete-rich-text', id, draftScope, operations,
     expectedScene: { ...richSelection.scene, observedRevision: richSelection.observedRevision,
       ...(richSelection.requireRecovery && { requireRecovery: true }) } });
   if (connectedShape) return JSON.stringify({ type: connectedShapeBatchType, id, operations, draftScope, connectedShape });
@@ -1550,6 +1566,7 @@ interface SyncState {
   frameObjectDropBatches: boolean;
   gridAreas: boolean;
   gridAreaNoteCreation: boolean;
+  gridAreaCopyBatches: boolean;
   frameDropsSent: Set<string>;
   diagramMoves: boolean;
   diagramMovesSent: Set<string>;
@@ -2781,7 +2798,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     revision: initialSnapshot.revision, pending: new Map(), pendingByObject: new Map(),
     editorUnlockNeedsCommit: initialBoard.role === 'editor', awaitingCommit: new Set(), facilitatorLockShapes: false, connectedShapeActions: false, connectorStepActions: false,
     diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false, prototypeBranchAnd: false, stickyResizeBatches: false,
-    frameObjectDrops: false, frameObjectDropBatches: false, gridAreas: false, gridAreaNoteCreation: false, frameDropsSent: new Set(),
+    frameObjectDrops: false, frameObjectDropBatches: false, gridAreas: false, gridAreaNoteCreation: false, gridAreaCopyBatches: false,
+    frameDropsSent: new Set(),
     richTextTypes: [], richTextLists: false, richTextLinks: false, richCopyBatches: false,
     richTextFormats: emptyRichTextFormats, publishedRichTextFormats: emptyRichTextFormats,
     richTextEpoch: 0, richTextLocalCreations: new Map(),
@@ -3161,12 +3179,23 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           continue;
         }
       }
-      if (batchId && atomic?.richSelection && !state.richCopyBatches) {
-        const message = 'Cette version du serveur ne peut pas reprendre la commande de sélection enrichie.';
-        rejectBatch(state, batchId, message, 'rich_copy_unavailable');
+      const gridSelection = atomic?.richSelection?.scene.gridAreas?.length;
+      if (batchId && atomic?.richSelection && !(gridSelection ? state.gridAreaCopyBatches : state.richCopyBatches)) {
+        const message = gridSelection ? gridClipboardUnavailable : 'Cette version du serveur ne peut pas reprendre la commande de sélection enrichie.';
+        rejectBatch(state, batchId, message, gridSelection ? 'grid_area_copy_unavailable' : 'rich_copy_unavailable');
         setNotice(message);
         refresh();
         continue;
+      }
+      if (batchId && atomic && gridSelection && !atomic.gridCopySent) {
+        const { local, shared, offerId } = diagramPresentation.current;
+        if (!replication.current.allowed || cursorChatPrivate.current || breakoutNavigation.current || local || shared || offerId) {
+          const message = 'Le contexte de copie de la zone en grille a changé.';
+          rejectBatch(state, batchId, message, 'grid_area_copy_unavailable');
+          setNotice(message);
+          refresh();
+          continue;
+        }
       }
       if (batchId && atomic && !state.stickyResizeBatches && atomic.operations.some(isStickyResize)) {
         const message = 'Le redimensionnement en attente exige une version compatible du tableau.';
@@ -3200,6 +3229,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
       if (batchId && atomic) {
         connection.send(atomicBatchMessage(batchId, atomic.operations, state.draftScope, atomic.connectedShape, atomic.richSelection));
+        if (gridSelection) atomic.gridCopySent = true;
         for (const operation of atomic.operations) {
           if (state.pending.has(operation.id)) {
             state.sent.add(operation.id);
@@ -3331,6 +3361,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       state.richTextLists = false;
       state.richTextLinks = false;
       state.richCopyBatches = false;
+      state.gridAreaCopyBatches = false;
       state.richTextFormats = emptyRichTextFormats;
       state.publishedRichTextFormats = emptyRichTextFormats;
       state.richTextLocalCreations.clear();
@@ -3400,7 +3431,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const liveQuery = new URLSearchParams({
         account: user.id, presentationVeil: '1', presentationComments: '1', presentationCommentPosting: '1',
-        richText: '1', richTextLists: '1', richTextLinks: '1', richCopy: '1', noteStyleResets: '1', noteTextStyleResets: '1',
+        richText: '1', richTextLists: '1', richTextLinks: '1', richCopy: '1', gridAreaCopy: '1', noteStyleResets: '1', noteTextStyleResets: '1',
       });
       const handshakeStarted = { monotonic: performance.now(), wall: Date.now() };
       const connection = new WebSocket(`${protocol}//${window.location.host}/api/boards/${encodeURIComponent(initialBoard.id)}/live?${liveQuery}`);
@@ -3621,6 +3652,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.frameObjectDropBatches = false;
         state.gridAreas = false;
         state.gridAreaNoteCreation = false;
+        state.gridAreaCopyBatches = false;
         state.nativeGridAreaArchive = false;
         for (const [id, operation] of state.pending) {
           if (!isPrototypeBranchOperation(operation)) continue;
@@ -3850,6 +3882,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.frameObjectDropBatches = data.frameObjectDropBatches === true;
             state.gridAreas = data.gridAreas === true;
             state.gridAreaNoteCreation = state.gridAreas && data.gridAreaNoteCreation === true;
+            state.gridAreaCopyBatches = state.gridAreas && data.gridAreaCopyBatches === true;
             state.diagramMoves = data.diagramMoves === true;
             state.documentMerges = data.documentMerges === true;
             state.prototypeBranchAnd = data.prototypeBranchAnd === true;
@@ -4303,9 +4336,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (!canEdit || replication.current.renewingSession || !sync.writeAllowed || !operations.length
       || !checkOrganizationProof.current()) return false;
     const richSelection = atomic?.richSelection;
-    if (richSelection && (!sync.richCopyBatches || !sync.ready || !sync.draftScope || !replication.current.allowed
+    const gridSelection = richSelection?.scene.gridAreas?.length;
+    if (gridSelection && !sync.gridAreaCopyBatches) {
+      setNotice(gridClipboardUnavailable);
+      return false;
+    }
+    if (richSelection && ((!gridSelection && !sync.richCopyBatches) || !sync.ready || !sync.draftScope || !replication.current.allowed
+      || (gridSelection && (gridAreaWriting.current || presentationOpen || sharedPresentation || presentationOffer))
       || cursorChatPrivate.current || breakoutNavigation.current || socket.current?.readyState !== WebSocket.OPEN)) {
-      setNotice('Rouvrez le tableau en édition avec un accès à la copie pour confirmer la sélection enrichie.');
+      setNotice(gridSelection ? 'Attendez la synchronisation du tableau avant de reprendre cette action sur la zone en grille.'
+        : 'Rouvrez le tableau en édition avec un accès à la copie pour confirmer la sélection enrichie.');
       return false;
     }
     const stickyResize = operations.some(isStickyResize);
@@ -4358,7 +4398,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const batchId = atomic ? (richSelection || frameDrop ? operations[0].id : crypto.randomUUID()) : null;
     if (batchId) {
       if (operations.length > 200 || operations.some(operation => operation.kind !== kind
-        || operation.kind === 'delete' && operation.expectedCreatedRevision === undefined && richSelection?.kind !== 'delete')) {
+        || operation.kind === 'delete' && operation.expectedCreatedRevision === undefined && (gridSelection || richSelection?.kind !== 'delete'))) {
         setNotice('Une action groupée accepte jusqu’à 200 opérations compatibles.');
         return false;
       }
@@ -5432,17 +5472,18 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       return;
     }
     const creating = direction === 'undo' ? selection.kind === 'delete' : selection.kind === 'create';
+    const gridSelection = selection.scene.gridAreas?.length;
     try {
       let scene = selection.scene;
-      if (creating && direction === 'redo') {
+      if (creating && direction === 'redo' && !gridSelection) {
         const { objects } = scene;
         const x = (Math.min(...objects.map(object => object.x)) + Math.max(...objects.map(object => object.x + object.w))) / 2;
         const y = (Math.min(...objects.map(object => object.y)) + Math.max(...objects.map(object => object.y + object.h))) / 2;
         scene = copyClipboardScene(scene, { x, y }, { restoreExternalFrameParents: true });
       }
       const operations = creating ? scene.objects.map(object => newOperation({ kind: 'create', object }))
-        : richSelectionDeleteOperations(scene.objects);
-      const expectedDeletions = creating && selection.kind === 'delete' ? richSelectionDeletionOrder(scene.objects)
+        : richSelectionDeleteOperations(scene.objects, gridSelection ? entry : undefined);
+      const expectedDeletions = creating && (gridSelection || selection.kind === 'delete') ? richSelectionDeletionOrder(scene.objects)
         .map(({ id }, index) => ({ objectId: id, revision: observedRevision - scene.objects.length + index + 1 })) : undefined;
       const richSelection: RichSelectionBatch = creating ? { kind: 'create', scene, expectedDeletions }
         : { kind: 'delete', scene, observedRevision, ...(selection.kind === 'delete' && { requireRecovery: true }) };
@@ -5455,7 +5496,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           from(history => history.filter(candidate => candidate !== entry));
           if (direction === 'redo' || sync.historyOrder === order) {
             const confirmed = { ...entry, order, afterRevision, richSelection: { ...selection, scene } };
-            to(history => [...history, confirmed].sort((a, b) => a.order - b.order).slice(-50));
+            const nextEntry = gridSelection && creating ? historyForCreationBatch(confirmed, operations, afterRevision) : confirmed;
+            to(history => [...history, nextEntry].sort((a, b) => a.order - b.order).slice(-50));
           }
         },
         reject: (_message, code) => {
@@ -5745,18 +5787,21 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     } catch (failure) { setNotice(errorText(failure)); }
   }, [canEdit, enqueueAtomic, enqueueOperations, selectedIds, sync]);
 
-  const createObjects = useCallback((newObjects: BoardObject[], textFormats?: ClipboardScene['textFormats']) => {
+  const createObjects = useCallback((newObjects: BoardObject[], textFormats?: ClipboardScene['textFormats'], gridAreas?: ClipboardScene['gridAreas']) => {
     if (!canEdit || sync.terminal || !newObjects.length) return false;
     const operations = newObjects.map(object => newOperation({ kind: 'create', object }));
     const selectCreatedObjects = () => {
       onSelection(newObjects.map(object => object.id));
       setTool('select');
     };
-    if (textFormats?.length || operations.some(usesCompoundPrototype)) {
+    const selectionBatch = textFormats?.length || gridAreas?.length;
+    if (selectionBatch || operations.some(usesCompoundPrototype)) {
       const context = selectionContext.current;
       return enqueueOperations(operations, true, { accept: () => {
         if (selectionContext.current === context) selectCreatedObjects();
-      }, ...(textFormats?.length && { richSelection: { kind: 'create', scene: { objects: newObjects, textFormats } } }) });
+      }, ...(selectionBatch && { richSelection: { kind: 'create', scene: {
+        objects: newObjects, textFormats: textFormats ?? [], ...(gridAreas?.length && { gridAreas }),
+      } } }) });
     }
     if (!enqueueOperations(operations)) return false;
     selectCreatedObjects();
@@ -6252,9 +6297,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const content = selection.some(object => object.type === 'frame')
       ? frameContentSelection(projectObjects(sync), selection.map(object => object.id)) : selection;
     try {
+      if (content.some(isGridArea) && gridAreaWriting.current) {
+        throw new Error('Attendez la synchronisation de la zone en grille avant de la dupliquer.');
+      }
       const portable = selectionWithTextFormats(detachExternalLinks(content, id => getProjectedObject(sync, id)), sync);
       const duplicate = copyClipboardScene(portable);
-      createObjects(duplicate.objects, duplicate.textFormats);
+      createObjects(duplicate.objects, duplicate.textFormats, duplicate.gridAreas);
     }
     catch (error) { setNotice(errorText(error)); }
   }, [canEdit, createObjects, getSelection, sync]);
@@ -6434,6 +6482,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
     const content = selection.some(object => object.type === 'frame')
       ? frameContentSelection(projectObjects(sync), selection.map(object => object.id)) : selection;
+    if (content.some(isGridArea) && gridAreaWriting.current) {
+      throw new Error('Attendez la synchronisation de la zone en grille avant de la copier.');
+    }
     writeClipboardScene(data, selectionWithTextFormats(detachExternalLinks(content, id => getProjectedObject(sync, id)), sync));
   }, [sync]);
 
@@ -6486,7 +6537,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const selection = readClipboardScene(data, text);
       if (selection) {
         const pasted = copyClipboardScene(selection, point);
-        createObjects(pasted.objects, pasted.textFormats);
+        createObjects(pasted.objects, pasted.textFormats, pasted.gridAreas);
         return true;
       }
       const image = Array.from(data.files).find(file => file.type.startsWith('image/'));
