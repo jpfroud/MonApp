@@ -7013,7 +7013,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [canEdit, createObjects, duplicateWorkshopShape, getSelection, initialSnapshot.revision, linkedCopyIds, scene.observedRevision,
     selectionReplicationAccess, sync, workshopToolAllowed]);
 
-  function duplicateFrameShell(frame: BoardObject) {
+  function duplicateFrameShell(frame: BoardObject, point?: Point) {
     if (!selectionReplicationAccess() || cursorChatPrivate.current || frame.type !== 'frame' || frame.locked
       || sync.objects.get(frame.id) !== frame || sync.pendingByObject.has(frame.id) || linkedCopyIds.has(frame.id)) return;
     let shell = frame;
@@ -7026,9 +7026,22 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       shell = { ...frame, w, h, gridArea: { ...frame.gridArea, noteIds: [] } };
     }
     try {
-      const copy = copyClipboardScene({ objects: detachExternalLinks([shell], id => getProjectedObject(sync, id)), textFormats: [] });
+      const copy = copyClipboardScene({ objects: detachExternalLinks([shell], id => getProjectedObject(sync, id)), textFormats: [] }, point);
       createObjects(copy.objects, copy.textFormats, copy.gridAreas);
     } catch (error) { setNotice(errorText(error)); }
+  }
+
+  function prepareFrameShellDrag(frame: BoardObject) {
+    const observed = selectionReplicationAccess();
+    if (!observed || cursorChatPrivate.current || frame.locked || isGridArea(frame)
+      || sync.objects.get(frame.id) !== frame || sync.pendingByObject.has(frame.id) || linkedCopyIds.has(frame.id)) return;
+    const connection = socket.current;
+    return (point: Point) => {
+      const current = selectionReplicationAccess();
+      if (current?.scope === observed.scope && current.epoch === observed.epoch && socket.current === connection) {
+        duplicateFrameShell(frame, point);
+      }
+    };
   }
 
   async function createBreakoutCopies(sourceId: string, count: number) {
@@ -9555,6 +9568,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             ? { observedRevision: scene.observedRevision, edit: editGridArea, busy: gridAreaSettling, createNote: sync.gridAreaNoteCreation } : undefined}
           gridAreaPreview={pendingGridPreview}
           prototypeLink={prototypeLink ?? undefined} onPrototypeLinkFinish={finishPrototypeLink} onMoveFinished={finishCanvasMove}
+          prepareFrameShellDrag={prepareFrameShellDrag}
           getStickySizeForDoubleClick={getStickySizeForDoubleClick}
           notePlacement={notePlacement} onNotePlacementDone={finishNotePlacement}
           onCodeRequest={presenting ? undefined : openTextFormat} onDocumentRequest={presenting ? undefined : openTextFormat}

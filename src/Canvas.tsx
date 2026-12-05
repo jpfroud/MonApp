@@ -1190,6 +1190,7 @@ type Interaction =
   | { kind: 'context-menu'; screen: Vector }
   | { kind: 'marquee'; start: Vector; end: Vector; add: boolean }
   | { kind: 'prototype-link'; link: PrototypeCanvasLink; frames: BoardObject[]; start: Vector; end: Vector }
+  | { kind: 'duplicate-frame'; frame: BoardObject; start: Vector; end: Vector; place: (point: Point) => void }
   | { kind: 'move'; start: Vector; end: Vector; ids: string[]; snap?: { origin: Vector; spacing: number };
       frameLayout?: ReturnType<typeof frameMoveSelection>; nestingFrame?: BoardObject; notePlacement?: BoardObject;
       frameObject?: { source: BoardObject; revision: number };
@@ -1206,6 +1207,10 @@ type Interaction =
       snap?: { pointer: Vector; rawEnd: Vector; spacing: number } };
 
 const contextDragThreshold = 4;
+
+function frameShellOrigin(action: Extract<Interaction, { kind: 'duplicate-frame' }>): Vector {
+  return { x: action.frame.x + action.end.x - action.start.x, y: action.frame.y + action.end.y - action.start.y };
+}
 
 function isSecondaryGesture(action: Interaction | null) {
   return action?.kind === 'context-menu' || (action?.kind === 'pan' && action.secondary === true);
@@ -2107,6 +2112,16 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       context.moveTo(start.x, start.y);
       context.lineTo(end.x, end.y);
       context.stroke();
+      context.restore();
+    }
+    if (action?.kind === 'duplicate-frame' && objectsById.current.get(action.frame.id) === action.frame
+      && distance(action.start, action.end) * camera.zoom > contextDragThreshold) {
+      const origin = toScreen(frameShellOrigin(action), camera);
+      context.save();
+      context.strokeStyle = SELECTED;
+      context.lineWidth = 2;
+      context.setLineDash([6, 4]);
+      context.strokeRect(origin.x, origin.y, action.frame.w * camera.zoom, action.frame.h * camera.zoom);
       context.restore();
     }
     if (action?.kind === 'marquee') {
@@ -4240,6 +4255,17 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
     }
     const target = hitTest(start);
+    const prepareFrameShell = current.current.prepareFrameShellDrag;
+    if (prepareFrameShell && tool === 'select' && event.isPrimary && event.pointerType === 'mouse' && event.button === 0
+      && event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && target?.type === 'frame' && !isGridArea(target)) {
+      const place = canEdit && !editing.current ? prepareFrameShell(target) : undefined;
+      if (place) {
+        interaction.current = { kind: 'duplicate-frame', frame: target, start, end: start, place };
+        requestDraw();
+      }
+      event.preventDefault();
+      return;
+    }
     if (target) {
       const ids = selectTarget(target, selectedIds, event.shiftKey);
       if (event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
@@ -4483,6 +4509,16 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return;
     }
     requestDraw();
+    if (action?.kind === 'duplicate-frame') {
+      const { width, height } = dimensions.current;
+      if (save && current.current.canEdit && current.current.tool === 'select'
+        && objectsById.current.get(action.frame.id) === action.frame && pointInCanvas(action.end)
+        && contains({ x: 0, y: 0, width, height }, localPoint(event, canvas))
+        && distance(action.start, action.end) * viewport.current.zoom > contextDragThreshold) {
+        action.place(center({ ...action.frame, ...frameShellOrigin(action) }));
+      }
+      return;
+    }
     if (action?.kind === 'prototype-link') {
       const { prototypeLink, canEdit, onPrototypeLinkFinish } = current.current;
       const { width, height } = dimensions.current;
@@ -4683,7 +4719,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     } else if (event.key === 'Escape') {
       event.preventDefault();
       reactionPress.current = null;
-      if (interaction.current?.kind === 'resize' || interaction.current?.kind === 'create' && interaction.current.connector) {
+      if (interaction.current?.kind === 'resize' || interaction.current?.kind === 'duplicate-frame'
+        || interaction.current?.kind === 'create' && interaction.current.connector) {
         resetCameraGesture(event.currentTarget);
       } else interaction.current = null;
       onSelection([]);

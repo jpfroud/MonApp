@@ -507,6 +507,7 @@ export interface CanvasProps {
   onInteractionError?: (message: string) => void;
   onOperations?: (operations: BoardOperation[]) => void;
   onMoveFinished?: () => void;
+  prepareFrameShellDrag?: (frame: BoardObject) => ((point: Point) => void) | undefined;
   notePlacement?: BoardObject;
   onNotePlacementDone?: (source: BoardObject) => void;
   prototypeLink?: PrototypeCanvasLink;

@@ -294,6 +294,60 @@ test('duplicating a free frame alone keeps its appearance and leaves its child i
   });
 });
 
+test('Alt+Shift drag places a free frame shell and Escape cancels the gesture', async ({ page }) => {
+  await registerByApi(page, 'Cadres au pointeur');
+  const frame = { id: randomUUID(), type: 'frame', x: -145, y: -120, w: 360, h: 230, text: 'Cadre libre',
+    stroke: '#345abc', fill: '#deedff', strokeWidth: 3, linePattern: 'dashed' };
+  const child = { ...rectangle('Contenu du cadre', -30), frameParentId: frame.id };
+  const boardId = await makeBoard(page, 'Déposer une copie vide', [frame, child]);
+  const { canvas, view, writes } = await openBoard(page, boardId);
+  const before = await snapshot(page, boardId);
+  const box = await canvas.boundingBox();
+  const border = await positionAt(canvas, view(), { x: frame.x + 1, y: frame.y + 105 });
+  const start = { x: box.x + border.x, y: box.y + border.y };
+  const offset = { x: 90, y: 55 };
+  const title = await positionAt(canvas, view(), { x: frame.x + 13, y: frame.y - 14 });
+  const titleStart = { x: box.x + title.x, y: box.y + title.y };
+  const titleOffset = { x: -55, y: -70 };
+
+  await page.keyboard.down('Alt');
+  await page.keyboard.down('Shift');
+  try {
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x + offset.x, start.y + offset.y, { steps: 4 });
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    expect(await snapshot(page, boardId)).toEqual(before);
+    expect(writes).toEqual([]);
+
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x + offset.x, start.y + offset.y, { steps: 4 });
+    expect(await snapshot(page, boardId)).toEqual(before);
+    await page.mouse.up();
+    await expect.poll(async () => (await snapshot(page, boardId)).revision).toBe(before.revision + 1);
+
+    await page.mouse.move(titleStart.x, titleStart.y);
+    await page.mouse.down();
+    await page.mouse.move(titleStart.x + titleOffset.x, titleStart.y + titleOffset.y, { steps: 4 });
+    await page.mouse.up();
+  } finally {
+    await page.keyboard.up('Shift');
+    await page.keyboard.up('Alt');
+  }
+
+  await expect.poll(async () => (await snapshot(page, boardId)).revision).toBe(before.revision + 2);
+  const copied = (await snapshot(page, boardId)).objects;
+  expect(copied.filter(object => object.id === frame.id || object.id === child.id)).toEqual(before.objects);
+  expect(copied.filter(object => object.id !== frame.id && object.id !== child.id)).toEqual(
+    [offset, titleOffset].map(({ x, y }) => expect.objectContaining({
+      type: 'frame', x: frame.x + x, y: frame.y + y, w: frame.w, h: frame.h, text: frame.text,
+      stroke: frame.stroke, fill: frame.fill, strokeWidth: frame.strokeWidth, linePattern: frame.linePattern,
+    })),
+  );
+});
+
 test('the keyboard opens the background or selected object menu and Escape restores canvas focus', async ({ page }) => {
   await registerByApi(page, 'Camille Clavier');
   const shape = rectangle('Repère clavier', -100);
