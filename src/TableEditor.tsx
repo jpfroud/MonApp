@@ -11,6 +11,7 @@ import TableTimeline, { defaultTableTimelineSettings, tableTimelineColumns, tabl
 import TableRowRelations, { type TableRelationAnchor } from './TableRowRelations';
 import TableSavedViews from './TableSavedViews';
 import TableSharedView from './TableSharedView';
+import TableRichCellEditor, { TableRichCellText, type TableEditorRichCells, type TableRichCellAnchor } from './TableRichCellEditor';
 import { tableViewPresentationFits } from '../server/table-view-schema.mjs';
 import { captureTableView, projectTableView, remapTablePresentation, type SavedTableView, type SyncedTablePresentation,
   type TableViewGrid, type TableViewPresentation, type TableViewSettings } from './table-saved-view';
@@ -41,6 +42,7 @@ interface Props {
   columnFields?: TableFieldState;
   rowFormulas?: boolean;
   rowRelations?: boolean;
+  richCells?: TableEditorRichCells;
   readTimelineResizeAnchor?: (fields: TableFieldState) => TableTimelineResizeAnchor | undefined;
   viewContext?: TableViewContext & { objectId: string };
   linkedView?: {
@@ -56,6 +58,9 @@ interface Props {
 }
 
 export type TableFieldChange = { expected: TableFieldState; fields: TableFieldLayout; rowLayout?: TableRowLayout | null };
+export type { TableEditorRichCells, TableRichCellCommand } from './TableRichCellEditor';
+type RichCellSelection = { row: number; columnId: string; generation: number; rowId?: string };
+type RichCellInitialization = { scope: string; source: string; observedRevision: number; rowId: string; columnId: string; state: TableFieldState };
 interface Draft {
   source: string | null;
   sourceFields?: TableFieldState;
@@ -166,7 +171,8 @@ function selectedColumnId(ids: number[], value: string) {
   return value === '' ? null : ids[Number(value)] ?? null;
 }
 
-export default function TableEditor({ text, canEdit, canReplicateContent = true, expansion, columnFields, rowFormulas, rowRelations, readTimelineResizeAnchor, viewContext, linkedView, onSave }: Props) {
+export default function TableEditor({ text, canEdit, canReplicateContent = true, expansion, columnFields, rowFormulas, rowRelations, richCells,
+  readTimelineResizeAnchor, viewContext, linkedView, onSave }: Props) {
   const expanded = expansion?.expanded ?? false;
   const canAdjustView = linkedView?.adjustable !== false;
   const canChangeStructure = canEdit && !linkedView;
@@ -207,6 +213,11 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
   const wasExpanded = useRef(expanded);
   const submission = useRef<{ text: string; fieldChange?: TableFieldChange } | null>(null);
   const gridScroll = useRef<HTMLDivElement>(null);
+  const [richSelection, setRichSelection] = useState<RichCellSelection>();
+  const [richCellDraft, setRichCellDraft] = useState<{ anchor: TableRichCellAnchor; address: string; scope: string }>();
+  const [richInitialization, setRichInitialization] = useState<RichCellInitialization>();
+  const richCellOrigin = useRef<HTMLElement | null>(null);
+  const restoreRichCellFocus = useRef<TableRichCellAnchor | null>(null);
   const selectVisibleRows = useRef<HTMLInputElement>(null);
   const groupId = useId();
   const editingGroupCell = useRef<HTMLTextAreaElement | null>(null);
@@ -231,6 +242,10 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
   const confirmedLayout = confirmedColumns.state?.fields;
   const fields = activeDraft ? activeDraft.fields : confirmedLayout?.length === columns ? confirmedLayout : null;
   const rowLayout = activeDraft ? activeDraft.rowLayout : confirmedColumns.state?.rowLayout;
+  const cellFormats = linkedView ? undefined : richCells?.formats;
+  const formatsByCell = useMemo(() => new Map(cellFormats?.cells.map(entry => [`${entry.rowId}/${entry.columnId}`, entry.format])), [cellFormats]);
+  const richScope = !linkedView && canEdit && richCells?.save ? richCells.scope : undefined;
+  const activeCellEditor = richCellDraft?.scope === richScope ? richCellDraft : undefined;
   const draftColumnIds = activeDraft?.columnIds;
   const columnIds = draftColumnIds ?? confirmedColumnIds;
   const displayOrder = columnDisplayOrder
@@ -294,6 +309,106 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
   const duplicateFits = rows.length + selectedCount <= tableRowLimit;
   const valueChangesRows = !fields?.[rowSelection.column]?.formula
     && selectedRows.some(index => rows[index][rowSelection.column] !== rowSelection.value);
+  const richCandidate = richSelection && availableFields?.generation === richSelection.generation ? richSelection : undefined;
+  const richCandidateColumn = availableFields?.fields?.findIndex(field => field.id === richCandidate?.columnId && field.kind === 'text' && !field.formula) ?? -1;
+  const richCandidateRow = richCandidate?.rowId ? (availableFields?.rowLayout?.ids.indexOf(richCandidate.rowId) ?? -1) + 1
+    : richCandidate?.row ?? 0;
+  const richCandidateVisible = richCandidateColumn >= 0 && visibleColumns.includes(richCandidateColumn) && visibleDataRows.includes(richCandidateRow);
+
+  function cellFormat(row: number, column: number) {
+    const rowId = rowLayout?.ids[row - 1];
+    const columnId = fields?.[column]?.id;
+    return rowId && columnId ? formatsByCell.get(`${rowId}/${columnId}`) : undefined;
+  }
+
+  function rememberRichCell(row: number, column: number) {
+    const field = availableFields?.fields?.[column];
+    setRichSelection(richScope && availableFields && !activeDraft && row > 0 && field?.kind === 'text' && !field.formula
+      ? { row, columnId: field.id, generation: availableFields.generation, rowId: availableFields.rowLayout?.ids[row - 1] } : undefined);
+  }
+
+  function openConfirmedRichCell(state: TableFieldState, rowId: string, columnId: string, scope: string, observedRevision: number) {
+    const row = (state.rowLayout?.ids.indexOf(rowId) ?? -1) + 1;
+    const column = state.fields?.findIndex(field => field.id === columnId && field.kind === 'text' && !field.formula) ?? -1;
+    const expectedText = row > 0 && column >= 0 ? original[row]?.[column] : undefined;
+    if (expectedText === undefined) return;
+    const format = formatsByCell.get(`${rowId}/${columnId}`);
+    if (format && format.basis !== expectedText.replace(/\r\n?/gu, '\n')) {
+      setError('Attendez la synchronisation du format de la cellule.');
+      return;
+    }
+    setRichCellDraft({ scope, address: `${columnLabel(column)}${row + 1}`, anchor: {
+      observedRevision, expectedTableFields: state, rowId, columnId, expectedText,
+      expectedTextFormat: format ? { version: 1, label: format } : null,
+    } });
+  }
+
+  function requestRichCell(row: number, column: number, trigger: HTMLElement) {
+    const state = availableFields;
+    const field = state?.fields?.[column];
+    if (!richScope || !richCells || !state?.fields || activeCellEditor || richInitialization || activeDraft || submission.current
+      || row <= 0 || !original[row] || field?.kind !== 'text' || field.formula) return;
+    richCellOrigin.current = trigger;
+    if (state.rowLayout) {
+      const rowId = state.rowLayout.ids[row - 1];
+      if (rowId) openConfirmedRichCell(state, rowId, field.id, richScope, richCells.observedRevision);
+      return;
+    }
+    if (source === null) return;
+    const rowLayout = { ids: original.slice(1).map(() => crypto.randomUUID()), edges: [] };
+    const fieldChange = { expected: state, fields: state.fields, rowLayout };
+    const attempt = { text: source, fieldChange };
+    const needsIdentity = { scope: richScope, source, observedRevision: richCells.observedRevision,
+      rowId: rowLayout.ids[row - 1], columnId: field.id, state: { ...state, rowLayout } };
+    const finish = (accepted: boolean, message = saveFailure) => {
+      if (submission.current !== attempt) return;
+      submission.current = null;
+      setPending(false);
+      if (accepted) setRichInitialization(needsIdentity);
+      else setError(message);
+    };
+    submission.current = attempt;
+    setPending(true);
+    setError('');
+    try {
+      if (!onSave(source, source, { accept: () => finish(true), reject: message => finish(false, message) }, fieldChange)) {
+        finish(false, 'Attendez la synchronisation de la grille, puis réessayez.');
+      }
+    } catch (cause) { finish(false, cause instanceof Error ? cause.message : saveFailure); }
+  }
+
+  function closeRichCell() {
+    if (activeCellEditor) restoreRichCellFocus.current = activeCellEditor.anchor;
+    setRichCellDraft(undefined);
+  }
+
+  useLayoutEffect(() => {
+    if (richCellDraft && richCellDraft.scope !== richScope) {
+      setRichCellDraft(undefined);
+      richCellOrigin.current = null;
+    }
+    if (!activeCellEditor && restoreRichCellFocus.current) {
+      const { rowId, columnId } = restoreRichCellFocus.current;
+      restoreRichCellFocus.current = null;
+      const origin = richCellOrigin.current;
+      richCellOrigin.current = null;
+      const cell = gridScroll.current?.querySelector<HTMLElement>(`[data-rich-cell-target="${CSS.escape(`${rowId}/${columnId}`)}"]`);
+      const target = origin?.isConnected && !origin.matches(':disabled') ? origin : cell ?? gridScroll.current;
+      target?.focus({ preventScroll: true });
+    }
+    if (!richInitialization) return;
+    const { state, rowId, columnId, scope, source: requestedSource, observedRevision } = richInitialization;
+    if (!richCells || scope !== richScope || source !== requestedSource || (availableFields && availableFields.generation !== state.generation)) {
+      setRichInitialization(undefined);
+      if (scope === richScope) setError('La grille a changé. Sélectionnez de nouveau la cellule.');
+      return;
+    }
+    if (richCells.observedRevision > observedRevision && availableFields?.rowLayout) {
+      setRichInitialization(undefined);
+      if (sameTableFieldState(state, availableFields)) openConfirmedRichCell(availableFields, rowId, columnId, scope, richCells.observedRevision);
+      else setError('La disposition a changé. Sélectionnez de nouveau la cellule.');
+    }
+  });
 
   useLayoutEffect(() => {
     setRowSelection(emptyRowSelection);
@@ -580,6 +695,10 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
 
   function applyRowValue() {
     if (!valueChangesRows || rowSelection.value.length > tableCellLimit) return;
+    if (selectedRows.some(index => rows[index][rowSelection.column] !== rowSelection.value && cellFormat(index, rowSelection.column))) {
+      setError('Modifiez les cellules enrichies dans leur éditeur dédié.');
+      return;
+    }
     const next = rows.slice();
     for (const index of selectedRows) {
       const row = rows[index].slice();
@@ -591,6 +710,10 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
 
   function duplicateRows() {
     if (!selectedCount || !duplicateFits) return;
+    if (cellFormats && selectedRows.some(row => rows[row].some((_, column) => cellFormat(row, column)))) {
+      setError('La duplication de lignes ne conserve pas encore les formats des cellules enrichies.');
+      return;
+    }
     changeRows([...rows, ...selectedRows.map(index => rows[index].slice())],
       [...rows.slice(1).map((_, index) => index), ...selectedRows.map(() => null)]);
     gridScroll.current?.focus();
@@ -647,6 +770,15 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
     }
     if (startRow + block.length > 1 && visibleColumns.slice(startColumn, startColumn + width).some(index => fields?.[index]?.formula)) {
       setError('Le bloc recouvre une colonne à formule. Collez-le dans des colonnes à saisir.');
+      return;
+    }
+    if (cellFormats && block.some((cells, rowOffset) =>
+      cells.some((value, columnOffset) => {
+        const row = displayedRows[startRow + rowOffset];
+        const column = visibleColumns[startColumn + columnOffset];
+        return value.replace(/\r\n?/gu, '\n') !== rows[row][column] && cellFormat(row, column);
+      }))) {
+      setError('Le bloc recouvre une cellule enrichie. Modifiez-la dans son éditeur dédié.');
       return;
     }
     const next = rows.slice();
@@ -768,11 +900,31 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
       {visibleColumns.map(column => {
         const cell = rows[rowIndex][column];
         const calculated = rowIndex > 0 && Boolean(fields?.[column]?.formula);
+        const format = cellFormat(rowIndex, column);
+        const address = `${columnLabel(column)}${rowIndex + 1}`;
+        const rowId = rowLayout?.ids[rowIndex - 1];
+        const columnId = fields?.[column]?.id;
+        const key = rowId && columnId ? `${rowId}/${columnId}` : undefined;
+        const richAction = richScope && richCandidateVisible && richCandidateRow === rowIndex && richCandidateColumn === column && !activeCellEditor;
         return <td key={columnIds[column]}>
-          {canEdit
-            ? <textarea aria-label={`Cellule ${columnLabel(column)}${rowIndex + 1}`} rows={1} maxLength={Math.max(tableCellLimit, cell.length)}
-                value={cell} readOnly={pending || calculated} onChange={event => edit(rowIndex, column, event.currentTarget)}
+          {format ? <>
+            <span className="table-rich-cell-value">
+              <TableRichCellText text={cell} format={format}/>
+            </span>
+            {richScope && <button className="text-button table-rich-cell-action" type="button" aria-label={`Modifier la cellule ${address}`}
+              data-rich-cell-target={key}
+              disabled={pending || Boolean(activeDraft || activeCellEditor || richInitialization)}
+              onClick={event => requestRichCell(rowIndex, column, event.currentTarget)}>Modifier</button>}
+          </> : canEdit
+            ? <><textarea aria-label={`Cellule ${address}`} rows={1} maxLength={Math.max(tableCellLimit, cell.length)}
+                data-rich-cell-target={key}
+                value={cell} readOnly={pending || calculated} onFocus={() => rememberRichCell(rowIndex, column)}
+                onChange={event => edit(rowIndex, column, event.currentTarget)}
                 onPaste={event => pasteRange(rowIndex, column, event)}/>
+              {richAction && <button className="text-button table-rich-cell-action" type="button"
+                disabled={pending || Boolean(activeDraft || richInitialization)}
+                onClick={event => requestRichCell(rowIndex, column, event.currentTarget)}>Mettre en forme la cellule {address}</button>}
+            </>
             : <span>{cell}</span>}
         </td>;
       })}
@@ -1058,6 +1210,8 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
             ? { fields: availableFields.fields, rowIds: availableFields.rowLayout?.ids,
               readAnchor: () => readTimelineResizeAnchor(availableFields) } : undefined } : undefined}/>}
     {gridMode && <>
+    {activeCellEditor && richCells?.save && <TableRichCellEditor anchor={activeCellEditor.anchor} address={activeCellEditor.address}
+      save={richCells.save} close={closeRichCell} canCopy={canExportCells}/>}
     <div ref={gridScroll} className="table-editor-scroll" role="region" aria-label="Grille défilante" tabIndex={0}>
       <table className="table-editor-grid" aria-label="Cellules du tableau">
         <thead><tr><td className={canEdit ? 'table-editor-select-all' : undefined}>{canEdit && <label className="table-editor-row-select">
@@ -1210,7 +1364,9 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
       {pending ? 'Enregistrement des cellules…' : linkedView?.refreshing ? 'Actualisation des cellules…' : saved ? 'Cellules enregistrées.' : ''}
     </span>}
   </div>;
-  const content = <section className={expanded ? 'table-editor table-editor-expanded' : 'table-editor'} aria-label="Données du tableau">
+  const content = <section className={expanded ? 'table-editor table-editor-expanded' : 'table-editor'} aria-label="Données du tableau"
+    onCopy={event => { if (cellFormats && !canExportCells()) event.preventDefault(); }}
+    onCut={event => { if (cellFormats && !canExportCells()) event.preventDefault(); }}>
     {body}
     {footer}
   </section>;

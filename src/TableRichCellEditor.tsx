@@ -1,0 +1,169 @@
+import { Fragment, useLayoutEffect, useRef, useState } from 'react';
+import type { BoardCellTextFormat, BoardLabelTextFormat, BoardRichTextLabel } from '../server/board-rich-text.mjs';
+import type { TableFieldState } from '../server/table-field-data.mjs';
+import { BoardRichTextToolbar } from './BoardRichTextToolbar';
+import { rebaseBoardRichTextDraft } from './board-rich-text-draft';
+import { boardRichTextFontFamily } from './board-rich-text-fonts';
+import { normalizeBoardRichTextLines, projectBoardRichTextLine } from './board-rich-text-layout';
+import { applyBoardRichTextSelectionStyle, sampleBoardRichTextSelectionStyle, type BoardRichTextSelection } from './board-rich-text-selection';
+import { tableCellLimit } from './table';
+import './board-rich-text-editor.css';
+
+export type TableRichCellCommand = {
+  id: string;
+  observedRevision: number;
+  expectedTableFields: TableFieldState;
+  rowId: string;
+  columnId: string;
+  expectedText: string;
+  expectedTextFormat: BoardLabelTextFormat | null;
+  text: string;
+  textFormat: BoardLabelTextFormat | null;
+};
+
+export type TableEditorRichCells = {
+  formats: BoardCellTextFormat | null;
+  observedRevision: number;
+  scope?: string;
+  save?: (command: TableRichCellCommand, signal: AbortSignal) => Promise<'confirmed' | 'conflict' | 'retry'>;
+};
+
+export type TableRichCellAnchor = Omit<TableRichCellCommand, 'id' | 'text' | 'textFormat'>;
+
+const baseStyle = { fontSize: 13, fontWeight: 400, normalWeight: 400, fontStyle: 'normal', textColor: 'inherit' } as const;
+
+export function TableRichCellText({ text, format }: { text: string; format: BoardRichTextLabel }) {
+  const source = normalizeBoardRichTextLines(text);
+  if (source !== format.basis) return <>{text}</>;
+  let start = 0;
+  return <>{source.split('\n').map((line, index) => {
+    const end = start + line.length;
+    const projected = projectBoardRichTextLine(source, format, { start, end }, baseStyle, () => 0);
+    start = end + 1;
+    return <Fragment key={index}>{index > 0 && '\n'}{projected?.segments.map(({ start: from, end: to, style }) =>
+      <span key={from} style={{ color: style.color, fontWeight: style.fontWeight, fontStyle: style.fontStyle,
+        fontFamily: style.family ? boardRichTextFontFamily(style.family) : undefined,
+        textDecorationLine: [style.underline && 'underline', style.strikethrough && 'line-through'].filter(Boolean).join(' ') || undefined,
+      }}>{source.slice(from, to)}</span>) ?? line}</Fragment>;
+  })}</>;
+}
+
+type Props = {
+  anchor: TableRichCellAnchor;
+  address: string;
+  save: NonNullable<TableEditorRichCells['save']>;
+  canCopy: () => boolean;
+  close: () => void;
+};
+
+export default function TableRichCellEditor({ anchor, address, save, canCopy, close }: Props) {
+  const field = useRef<HTMLTextAreaElement>(null);
+  const active = useRef<AbortController | null>(null);
+  const composition = useRef<{ text: string; format: BoardLabelTextFormat | null } | null>(null);
+  const [text, setText] = useState(anchor.expectedText);
+  const [format, setFormat] = useState(anchor.expectedTextFormat);
+  const [selection, setSelection] = useState<BoardRichTextSelection>();
+  const [attempt, setAttempt] = useState<TableRichCellCommand>();
+  const [saving, setSaving] = useState(false);
+  const [conflict, setConflict] = useState(false);
+  const [composing, setComposing] = useState(false);
+  const [error, setError] = useState('');
+  const canStyle = !attempt && !composing && Boolean(selection && selection.start < selection.end);
+  const sample = canStyle && selection ? sampleBoardRichTextSelectionStyle(text, format, selection) : undefined;
+
+  useLayoutEffect(() => {
+    field.current?.focus({ preventScroll: true });
+    return () => active.current?.abort();
+  }, []);
+
+  function resizeFormatting(next: string, before: { text: string; format: BoardLabelTextFormat | null }) {
+    const rebased = rebaseBoardRichTextDraft(before.text, next, before.format);
+    if (!rebased.ok) {
+      setText(before.text);
+      setFormat(before.format);
+      setError('Cette saisie ne peut pas conserver la mise en forme de la cellule.');
+      return;
+    }
+    setText(next);
+    setFormat(rebased.format);
+    setError('');
+  }
+
+  async function finish() {
+    if (active.current || conflict || composition.current) return;
+    if (!attempt && text === anchor.expectedText && JSON.stringify(format) === JSON.stringify(anchor.expectedTextFormat)) {
+      close();
+      return;
+    }
+    const command = attempt ?? { ...anchor, id: crypto.randomUUID(), text, textFormat: format };
+    const task = new AbortController();
+    active.current = task;
+    setAttempt(command);
+    setSaving(true);
+    setError('');
+    let result: Awaited<ReturnType<Props['save']>>;
+    try { result = await save(command, task.signal); }
+    catch { result = 'retry'; }
+    if (task.signal.aborted) return;
+    active.current = null;
+    setSaving(false);
+    if (result === 'confirmed') close();
+    else if (result === 'conflict') {
+      setConflict(true);
+      setError(canCopy() ? 'La cellule a changé. Vous pouvez copier votre brouillon avant de le fermer.'
+        : 'La cellule ou ses droits ont changé. Fermez le brouillon pour relire la grille.');
+    } else setError('La confirmation est indisponible. Réessayez pour confirmer la même modification.');
+  }
+
+  return <section className="table-rich-cell-editor" aria-label={`Mise en forme de la cellule ${address}`}
+    onCopy={event => { if (!canCopy()) event.preventDefault(); }}
+    onCut={event => { if (!canCopy()) event.preventDefault(); }}
+    onKeyDown={event => {
+      if (event.key !== 'Escape' || event.nativeEvent.isComposing || composition.current) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!saving) close();
+    }}>
+    <label>Cellule {address}<textarea ref={field} rows={3} maxLength={tableCellLimit} value={text} readOnly={Boolean(attempt)}
+      onSelect={event => setSelection({ start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd })}
+      onCompositionStart={() => {
+        composition.current = { text, format };
+        setComposing(true);
+      }}
+      onCompositionEnd={event => {
+        const before = composition.current;
+        composition.current = null;
+        setComposing(false);
+        if (before) resizeFormatting(event.currentTarget.value, before);
+      }}
+      onChange={event => {
+        const value = event.currentTarget.value;
+        if (composition.current) setText(value);
+        else resizeFormatting(value, { text, format });
+      }}/></label>
+    {format && !composing && <div className="table-rich-cell-preview" aria-label="Aperçu de la cellule">
+      <TableRichCellText text={text} format={format.label}/>
+    </div>}
+    <BoardRichTextToolbar selection={selection} text={text} format={format} disabled={saving || conflict}
+      styleDisabled={Boolean(attempt) || composing} onChange={next => {
+        if (composition.current || attempt) return;
+        setFormat(next);
+        setError('');
+      }} onFinish={() => void finish()} finishLabel={attempt && !saving && !conflict ? 'Réessayer' : 'Terminer'}/>
+    <div className="table-rich-cell-controls">
+      <label>Couleur du texte<input type="color" disabled={!canStyle}
+        value={sample?.ok && sample.style.color ? sample.style.color : '#33495d'}
+        onChange={event => {
+          if (!selection || !canStyle || composition.current) return;
+          const next = applyBoardRichTextSelectionStyle(text, format, selection, { color: event.currentTarget.value });
+          if (next.ok) { setFormat(next.format); setError(''); }
+          else setError('Sélectionnez des caractères entiers pour changer leur couleur.');
+        }}/></label>
+      {format && <button className="text-button" type="button" disabled={Boolean(attempt) || composing}
+        onClick={() => { if (!composition.current) { setFormat(null); setError(''); } }}>Retirer la mise en forme de la cellule</button>}
+      <button className="text-button" type="button" disabled={saving} onClick={close}>{conflict ? 'Fermer' : 'Annuler'}</button>
+    </div>
+    {saving && <p className="field-hint" role="status">Confirmation de la cellule…</p>}
+    {error && <p className="form-error" role="alert">{error}</p>}
+  </section>;
+}
