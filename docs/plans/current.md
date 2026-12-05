@@ -1,6 +1,14 @@
 # Plan actif et passage de relais
 
+## Recette en parallèle
+
+À la fin du développement d’un lot, prévenir le responsable avant la recette approfondie. Partager une version installable avec sa référence, la procédure et les parcours à essayer pour permettre une recette en parallèle. Traiter les retours d’usage dès leur arrivée, avant d’étendre la qualification du lot aux performances et au déploiement partagé.
+
 ## Priorité du 4 décembre · Partage sans compte
+
+Au 5 décembre, **Copier le lien privé** désigne l’adresse membre et **Copier le lien visiteur** ouvre un tableau sans inscription. **Partager** indique au propriétaire quand ce mode est indisponible. Après une coupure, le tableau revalide la politique d’organisation, même si le propriétaire a laissé le dialogue ouvert. L’ancien état restait affiché si la notification avait été manquée. Le candidat `4c4fc24` passe le build, le typecheck, 12 scénarios Chromium, Firefox et WebKit et 39 tests produit ciblés. Les scénarios couvrent la lecture, la contribution en direct, le retrait du lien, la perte d’une notification d’organisation et l’échec temporaire de vérification. La dernière préversion GitHub `a58a7e9` précède la contribution sans compte. [Recette navigateur](../../.local/partage-4c4fc24-navigateurs.log) · [Droits et modèle](../../.local/partage-4c4fc24-produit.log) · [Guide de déploiement](../../openshift/README.md#recette-du-partage-dun-tableau-sans-compte)
+
+Le conteneur Linux du même candidat admet deux sessions sans compte, refuse l’écriture du lecteur et publie le post-it du contributeur aux deux participants en WSS. Le retrait ferme la session en cours et conserve le post-it confirmé. Le rendu OpenShift local vérifie les modes fermé, lecture et contribution. La Route du cluster destinataire reste à vérifier. Le paquet `canevif-partage-sans-compte-4c4fc24.zip` contient l’image, le modèle et la procédure. [Reçu du paquet](../../.local/RECU-partage-4c4fc24.json) · [Témoin HTTPS et WSS](../../.local/partage-4c4fc24-https-wss.json) · [Vue propriétaire](../../.local/partage-4c4fc24-proprietaire.png) · [Vue invité](../../.local/partage-4c4fc24-invite.png)
 
 Le parcours prioritaire reste **Partager → Lien visiteur sans compte**, avec lecture seule ou contribution selon le droit donné. Le guide OpenShift Local décrit l’activation sur une image compatible et les contrôles en fenêtre privée. Le rendu local vérifie le tag historique, le modèle actuel avec les options par défaut, puis les deux modes visiteurs. La recette derrière la Route du projet cible reste à effectuer. [Guide OpenShift Local](../../openshift/apercu-local.md#vérifier-quun-invité-peut-rejoindre-sans-compte)
 

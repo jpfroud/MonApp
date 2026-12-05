@@ -9,6 +9,7 @@ Le propriétaire choisit **Lecture seule** ou **Peut contribuer**, avec une dur�
 1. Étant donné un tableau personnel éligible sur une instance HTTPS autorisée, quand le propriétaire choisit explicitement **Peut contribuer**, le lien ouvre une session visiteur dotée de cette capacité.
 2. Étant donné un lien existant ou créé sans choix de contribution, une personne qui l’ouvre obtient la lecture seule. La politique de partage restrictive masque la contribution et le serveur refuse sa création.
 3. Étant donné un accès actif, un changement de rôle demande de retirer le lien et d’en émettre un nouveau. L’ouverture simultanée d’un lien retiré n’étend aucun droit.
+4. **Copier le lien privé** désigne l’adresse réservée aux personnes qui ont déjà accès. Le propriétaire voit si les liens sans compte sont désactivés pour son tableau ou si la vérification d’organisation a échoué. Si la politique change pendant une coupure, le dialogue ouvert vérifie de nouveau le droit à la reconnexion avant de proposer la création d’un lien visiteur.
 
 ## US2 · Travailler avec un membre depuis un navigateur vierge
 
