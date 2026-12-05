@@ -38,6 +38,7 @@ import { createOrganizationActivityAudience, organizationActivityAudienceSchema 
 import { attachmentPageOperations, attachmentPageReceiptLimits, attachmentPageReceiptSchema, attachmentPagesTooLarge } from './attachment-pages.mjs';
 import { attachmentTranscriptSchema, createAttachmentTranscripts } from './attachment-transcripts.mjs';
 import { boardAppearanceSchema, createBoardAppearance, defaultBoardBackground } from './board-appearance.mjs';
+import { boardCanvasBoundsSchema, createBoardCanvasBounds } from './board-canvas-bounds.mjs';
 import { archiveRecoveryWindow, boardArchiveSchema, createBoardArchive } from './board-archive.mjs';
 import { boardRetentionSchema, boardUnderRetentionHold, createBoardRetention } from './board-retention.mjs';
 import { boardAttachmentsSchema, createBoardAttachments } from './board-attachments.mjs';
@@ -424,7 +425,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     initializeNoteAuthorAttribution(db);
     migrateNotificationKinds(db);
     db.exec(commentRevisionSchema);
-    db.exec(boardDetailsSchema + librarySearchSchema + boardArchiveSchema + startViewSchema + boardAppearanceSchema + boardCoversSchema
+    db.exec(boardDetailsSchema + librarySearchSchema + boardArchiveSchema + startViewSchema + boardAppearanceSchema + boardCanvasBoundsSchema + boardCoversSchema
       + timelineMilestoneSchema + boardBatchImportStagingSchema + boardTableFieldsSchema + boardTableSharedViewSchema);
     db.exec(cardAssigneeSchema + deletedObjectSchema + documentSuggestionsSchema + presenterNoteSchema + presentationSequenceSchema + roomChatSchema);
     db.exec(cardDependencySchema + cardMirrorSchema + frameStageSchema + activitiesSchema + boardAttachmentsSchema + attachmentPageReceiptSchema
@@ -1840,6 +1841,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   const boardDetails = createBoardDetails(db);
   const boardAppearance = createBoardAppearance(db, { transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso });
+  const boardCanvasBounds = createBoardCanvasBounds(db, { transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso });
   const timelineMilestones = createTimelineMilestones(db, { transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso });
   const boardCovers = createBoardCovers(db);
   const organizationDiscovery = createOrganizationDiscovery(db);
@@ -3370,6 +3372,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     },
     accessRequests,
     boardAppearance,
+    boardCanvasBounds,
     boardReadGrants, boardNoteGrants,
     timelineMilestones,
     frameStages,

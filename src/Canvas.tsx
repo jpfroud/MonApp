@@ -26,6 +26,7 @@ import { frameDropParent, frameLayoutGuard, frameMoveSelection, frameObjectDropG
 import { canOrganizeGridNote, gridAreaInsertionIndex, gridAreaSnapshot, isGridArea, type GridAreaObject } from './grid-area';
 import { layoutGridArea } from '../server/grid-area-layout.mjs';
 import { constrainFrameCamera, frameLockMinimumZoom } from './frame-camera-lock';
+import { canvasBoundsContainPoint } from './canvas-bounds';
 import { snapGridMove, snapGridPoint, visibleGridSpacing, type GridStyle } from './grid-settings';
 import { deriveMindMapBranches, isMindMapNode } from './mind-map';
 import { stickyTagBadge, stickyTagBadgeStyle } from './sticky-tag-badge';
@@ -1768,7 +1769,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const tiles = useOverview ? overview.current : null;
     if (tiles) {
       drawMindMapBranches(context, mindMapBranches.current, objects, view, makeImage);
-      const backing = !mindMapBranches.current.length ? overviewBackingView(context.canvas, camera, ratio) : undefined;
+      const backing = !mindMapBranches.current.length && !current.current.canvasBounds ? overviewBackingView(context.canvas, camera, ratio) : undefined;
       paintOverview(context, tiles, view, objects, orderedIndices.current, backing, damage?.world, syncedCopies);
     } else {
       const activeEdit = editing.current;
@@ -1886,6 +1887,24 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       context.restore();
     }
     context.restore();
+    const bounds = !current.current.navigationFrame && current.current.canvasBounds;
+    if (bounds) {
+      const { x, y } = toScreen(bounds, camera);
+      const w = bounds.w * camera.zoom;
+      const h = bounds.h * camera.zoom;
+      context.save();
+      if (!current.current.showOutsideCanvas) {
+        context.fillStyle = '#647b9226';
+        context.beginPath();
+        context.rect(0, 0, width, height);
+        context.rect(x, y, w, h);
+        context.fill('evenodd');
+      }
+      context.strokeStyle = surfaceInk ?? '#546d85';
+      context.lineWidth = 1.5;
+      context.strokeRect(x, y, w, h);
+      context.restore();
+    }
     let toolbarAnchor: Box | null = null;
     const showSelectionToolbar = selectionToolbar.current && !action && !editing.current && !touchGesture.current.navigating;
     const screen = { x: 0, y: 0, width, height };
@@ -2022,7 +2041,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   function stableOverview(camera: Viewport) {
     return camera.zoom <= OVERVIEW_ZOOM && orderedObjects.current.length >= 300 && !!overview.current
       && !interaction.current && activePointer.current === null && !touchGesture.current.navigating && !editing.current
-      && !cameraMotion.current && !focusedFrame.current && !current.current.navigationFrame && !mindMapBranches.current.length
+      && !cameraMotion.current && !focusedFrame.current && !current.current.navigationFrame && !current.current.canvasBounds && !mindMapBranches.current.length
       && !current.current.syncedCopies?.size;
   }
 
@@ -2164,19 +2183,29 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     requestDraw(false);
   }
 
+  function activeBoardBounds() {
+    return current.current.showOutsideCanvas ? undefined : current.current.canvasBounds;
+  }
+
+  function pointInCanvas(point: Vector) {
+    const bounds = current.current.navigationFrame ? undefined : activeBoardBounds();
+    return !bounds || canvasBoundsContainPoint(bounds, point);
+  }
+
   function limitNavigation(view: Viewport) {
-    const frame = current.current.navigationFrame;
+    const frame = current.current.navigationFrame ?? activeBoardBounds();
     return frame ? constrainFrameCamera(view, frame, dimensions.current) : view;
   }
 
   function navigationMinimumZoom(fallback: number) {
-    const frame = current.current.navigationFrame;
-    return frame ? frameLockMinimumZoom(frame, dimensions.current) ?? fallback : fallback;
+    const frame = current.current.navigationFrame ?? activeBoardBounds();
+    if (frame) return frameLockMinimumZoom(frame, dimensions.current) ?? fallback;
+    return current.current.canvasBounds && current.current.showOutsideCanvas ? MIN_FRAME_ZOOM : fallback;
   }
 
   function setCamera(view: Viewport, kind?: CameraMotionKind) {
     const next = limitNavigation(view);
-    if (kind && current.current.navigationFrame) {
+    if (kind && (current.current.navigationFrame || activeBoardBounds())) {
       const target = cameraTarget(kind);
       if (target.x === next.x && target.y === next.y && target.zoom === next.zoom) return;
     }
@@ -2205,7 +2234,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   function fit(toScale?: number, animate = false) {
     const { width, height } = dimensions.current;
-    const frame = current.current.navigationFrame;
+    const frame = current.current.navigationFrame ?? activeBoardBounds();
     if (frame) {
       const minimum = frameLockMinimumZoom(frame, dimensions.current);
       if (minimum === undefined) return;
@@ -2227,7 +2256,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       bottom = first ? box.y + box.height : Math.max(bottom, box.y + box.height);
       first = false;
     }
-    const zoom = toScale ?? clamp(Math.min((width - 160) / Math.max(1, right - left), (height - 150) / Math.max(1, bottom - top)), MIN_ZOOM, 1);
+    const minZoom = current.current.canvasBounds && current.current.showOutsideCanvas ? MIN_FRAME_ZOOM : MIN_ZOOM;
+    const zoom = toScale ?? clamp(Math.min((width - 160) / Math.max(1, right - left), (height - 150) / Math.max(1, bottom - top)), minZoom, 1);
     setCamera({ x: width / 2 - (left + right) * zoom / 2, y: height / 2 - (top + bottom) * zoom / 2, zoom }, animate ? 'command' : undefined);
   }
 
@@ -2462,7 +2492,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         cursorSurface.current.width = canvas.width;
         cursorSurface.current.height = canvas.height;
       }
-      if (current.current.navigationFrame) {
+      if (current.current.navigationFrame || activeBoardBounds()) {
         if (!width || !height) return;
         if (previous.width && previous.height) setCamera({
           ...viewport.current, x: viewport.current.x + (width - previous.width) / 2, y: viewport.current.y + (height - previous.height) / 2,
@@ -2759,6 +2789,13 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     requestDraw();
   }, [props.navigationFrame]);
 
+  useLayoutEffect(() => {
+    if (activeBoardBounds() && !current.current.navigationFrame) {
+      setCamera(viewport.current);
+      if (surface.current) resetCameraGesture(surface.current);
+    } else requestDraw();
+  }, [props.canvasBounds, props.showOutsideCanvas]);
+
   useEffect(() => {
     const id = props.nodeToEdit;
     if (!id || id === editedRequest.current || !props.canEdit) return;
@@ -2868,6 +2905,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function hitTest(point: Vector, omitLines = false, omitStrokes = false, paintedOnly = false) {
+    if (!pointInCanvas(point)) return;
     const objects = orderedObjects.current;
     const context = surface.current?.getContext('2d');
     for (let index = objects.length - 1; index >= 0; index -= 1) {
@@ -2914,6 +2952,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function showContextMenu(canvas: HTMLCanvasElement, screen: Vector, point: Vector, objectId?: string) {
+    if (!pointInCanvas(point)) return;
     const box = canvas.getBoundingClientRect();
     current.current.onContextMenu?.({
       clientX: box.left + screen.x, clientY: box.top + screen.y, point,
@@ -3917,6 +3956,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       event.preventDefault();
       return;
     }
+    if (!pointInCanvas(start)) return;
     const notePlacement = current.current.notePlacement;
     if (notePlacement && canEdit && event.isPrimary && event.button === 0) {
       if (objectsById.current.get(notePlacement.id) !== notePlacement || !canMove(notePlacement)) {
@@ -4518,6 +4558,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
             getStickySizeForDoubleClick, gridAreaControls, onInteractionError } = current.current;
           if (touchGesture.current.suppressDoubleClick || prototypeLink || tool === 'laser' || (tool === 'eraser' && canEdit)) return;
           const point = toWorld(localPoint(event, event.currentTarget), viewport.current);
+          if (!pointInCanvas(point)) return;
           const object = hitTest(point);
           if (object) {
             if (object.groupId) onSelection([object.id]);

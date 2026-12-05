@@ -6,6 +6,7 @@ import type { CardDates, CardDetails, CardFields } from './card-fields';
 import type { LaserOverlay, LaserTrail } from './laser-trail';
 import type { MindMapRelation } from './mind-map';
 import type { BoardBackground } from './board-background';
+import type { BoardCanvasBoundsState } from '../server/board-canvas-bounds.mjs';
 import type { ClassificationLabel } from './board-classification';
 import type { CallRoster, CallSignal, CallTurnCredentials, GroupScreenRequest, OutgoingCallSignal } from './boardCallMedia';
 import type { GridStyle } from './grid-settings';
@@ -357,9 +358,11 @@ type CommittedOperation = { op: BoardOperation; revision: number; userId: string
   textFormat?: BoardLabelTextFormat | null; tableTextFormat?: BoardCellTextFormat | null; richCellPreviousRevision?: number };
 
 export type ServerMessage = BoardCallStatus | BoardCallEvent
-  | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true } & Snapshot & Partial<BoardRichTextSnapshot>)
+  | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true;
+    canvasBounds?: BoardCanvasBoundsState } & Snapshot & Partial<BoardRichTextSnapshot>)
   | ({ type: 'board-details' } & Pick<BoardSummary, 'name' | 'description' | 'status' | 'updatedAt'>)
   | { type: 'board-background'; background: BoardBackground }
+  | { type: 'board-canvas-bounds'; canvasBounds: BoardCanvasBoundsState }
   | { type: 'board-cover-changed'; tag: string | null }
   | { type: 'board-classification-changed'; label: ClassificationLabel | null }
   | { type: 'board-classification-invalidated'; label: ClassificationLabel | null }
@@ -501,6 +504,8 @@ export interface CanvasProps {
   cameraCommand?: CameraCommand;
   wheelMode?: CanvasWheelMode;
   navigationFrame?: Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h'>;
+  canvasBounds?: NonNullable<CameraCommand['bounds']>;
+  showOutsideCanvas?: boolean;
   background?: BoardBackground;
   gridStyle?: GridStyle;
   snapToGrid?: boolean;

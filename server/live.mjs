@@ -139,6 +139,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const richText = client.richTextSupported;
     if (richText && (!hasPresentationSession(client) || !workshopRights(client))) return disconnect(client, 'Board access ended');
     send(client, encodeSnapshot({ type: 'snapshot', ...snapshot, tableFieldEdits: true, tableRowFormulas: true, tableRowRelations: true,
+      ...(client.canvasBounds && { canvasBounds: store.boardCanvasBounds.read(client.boardId) }),
       nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorStepActions: true, diagramMoves: true, documentMerges: true,
       prototypeBranchAnd: true,
       ...(client.gridAreaCopy && { gridAreaCopyBatches: true }),
@@ -1245,6 +1246,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         rooms.set(boardId, room);
       }
       const { user } = session;
+      const canvasBounds = url.searchParams.getAll('canvasBounds');
       const presentationVeil = url.searchParams.getAll('presentationVeil');
       const presentationComments = url.searchParams.getAll('presentationComments');
       const presentationCommentPosting = url.searchParams.getAll('presentationCommentPosting');
@@ -1269,6 +1271,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const commentsSupported = presentationComments.length === 1 && presentationComments[0] === '1';
       const client = {
         socket: websocket, room, boardId, session, role: snapshot.board.role, draftScope: snapshot.draftScope, ssoPrincipal,
+        canvasBounds: accounts.length === 1 && canvasBounds.length === 1 && canvasBounds[0] === '1',
         visitorCommentPrincipal: visitorComments && accounts.length === 1
           ? ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: session.hash, accountPins: accounts } : null,
         presentationVeil: presentationVeil.length === 1 && presentationVeil[0] === '1',
@@ -1385,6 +1388,12 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       return { frame: active, deck: current.byId, host: current.host, scope: current.scope };
     },
     broadcast(boardId, message) { broadcast(rooms.get(boardId), message); },
+    publishCanvasBounds(boardId, canvasBounds) {
+      const message = JSON.stringify({ type: 'board-canvas-bounds', canvasBounds });
+      for (const client of rooms.get(boardId)?.clients ?? []) {
+        if (client.canvasBounds && canReceiveContribution(client)) send(client, message);
+      }
+    },
     broadcastContribution(boardId, message) { broadcastContribution(rooms.get(boardId), message); },
     publishOperation(boardId, commit, textFormat) {
       const room = rooms.get(boardId);

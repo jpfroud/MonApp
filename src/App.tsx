@@ -70,6 +70,8 @@ import type { ActivityResultAttemptCache } from './ActivityResultActions';
 import { matchesObjectText, replaceObjectText, searchableObjectTypes, stickySearchColor, textSearchPattern, type TextSearchType } from './board-find';
 import { placeExternalBoardPaste, prepareExternalBoardPaste, type ExternalBoardPaste } from './external-board-paste';
 import { boardBackgrounds, defaultBoardBackground, isBoardBackground, type BoardBackground } from './board-background';
+import { isBoardCanvasBoundsState, type BoardCanvasBounds, type BoardCanvasBoundsState } from '../server/board-canvas-bounds.mjs';
+import { boardCanvasRectangle, canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
 import { boardStylePatch, copyBoardObjectStyle, type BoardObjectStyle } from './board-style-clipboard';
 import type { BoardRichTextStyleSample } from './board-rich-text-selection';
 import { chartSearchText, readBoardChart } from './board-chart-view';
@@ -2399,6 +2401,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const { board: initialBoard } = initialSnapshot;
   const confirmedStickySize = useRef<Pick<BoardObject, 'w' | 'h'>>(undefined);
   const [board, setBoard] = useState(initialBoard);
+  const [canvasBounds, setCanvasBounds] = useState<BoardCanvasBoundsState>();
+  const [revealOutsideCanvas, setRevealOutsideCanvas] = useState(false);
+  const declaredCanvasBounds = useMemo(() => canvasBounds?.bounds ? boardCanvasRectangle(canvasBounds.bounds) : undefined, [canvasBounds]);
   const [memberList, setMembers] = useState(initialSnapshot.members);
   const members = memberList ?? emptyMembers;
   const [memberReadFailed, setMemberReadFailed] = useState(false);
@@ -2738,6 +2743,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [startView, setStartView] = useState<BoardView | null>(initialSnapshot.startView ?? null);
   const [cameraCommand, setCameraCommand] = useState<BoardCameraCommand | undefined>(() =>
     initialSnapshot.startView && !linkedObject && !linkedComment ? { action: 'start', view: initialSnapshot.startView, token: 0 } : undefined);
+  const showOutsideCanvas = revealOutsideCanvas || Boolean(declaredCanvasBounds && cameraCommand && (
+    (cameraCommand.action === 'center' || cameraCommand.action === 'focus') && cameraCommand.bounds
+      && !canvasBoundsContainTarget(declaredCanvasBounds, cameraCommand.bounds)
+    || cameraCommand.action === 'follow' && cameraCommand.view && !canvasBoundsContainPoint(declaredCanvasBounds, cameraCommand.view)));
   const initialObjectOpening = useRef<{ link: NonNullable<ObjectLink>; open: () => boolean;
     focused?: { object: BoardObject; revision: number } } | null>(null);
   const [presentationOpen, setPresenting] = useState(false);
@@ -3564,6 +3573,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       setStatus('connecting');
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const liveQuery = new URLSearchParams({
+        canvasBounds: '1',
         account: user.id, presentationVeil: '1', presentationComments: '1', presentationCommentPosting: '1',
         richText: '1', richTextLists: '1', richTextLinks: '1', richTextShapeLabels: '1', richTextCells: '1', richCopy: '1', gridAreaCopy: '1', gridAreaCut: '1',
         noteStyleResets: '1', noteTextStyleResets: '1', stickyReactions: '1',
@@ -4098,6 +4108,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             }
             setVisitorCommentObjectId(current => current && state.objects.get(current)?.type === 'sticky' ? current : undefined);
             backgroundChanges.current++;
+            setCanvasBounds(isBoardCanvasBoundsState(data.canvasBounds) ? data.canvasBounds : undefined);
             if (data.board.organizationId) {
               classificationChanges.current++;
               setClassificationRevision(value => value + 1);
@@ -4337,6 +4348,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               backgroundChanges.current++;
               setBoard(current => ({ ...current, background: data.background }));
             }
+            return;
+          case 'board-canvas-bounds':
+            if (isBoardCanvasBoundsState(data.canvasBounds)) setCanvasBounds(current =>
+              current && current.version >= data.canvasBounds.version ? current : data.canvasBounds);
             return;
           case 'board-cover-changed':
             coverChanges.current++;
@@ -8065,6 +8080,28 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }
 
+  async function changeCanvasBounds(bounds: BoardCanvasBounds | null, expectedVersion: number) {
+    const draftScope = sync.draftScope;
+    if (board.role !== 'owner' || !canEdit || !draftScope || status !== 'live') throw new Error('Rouvrez le tableau en direct pour modifier ses dimensions.');
+    const endpoint = `/boards/${encodeURIComponent(board.id)}/appearance/canvas-bounds`;
+    const headers = { 'X-MonApp-Account': user.id };
+    function accept(value: unknown) {
+      if (!isBoardCanvasBoundsState(value)) throw new Error('Le réglage du canevas n’a pas pu être confirmé.');
+      setCanvasBounds(current => current && current.version >= value.version ? current : value);
+    }
+    try {
+      const { canvasBounds: confirmed } = await request<{ canvasBounds: unknown }>(endpoint, 'PATCH',
+        { bounds, expectedVersion, draftScope }, AbortSignal.timeout(6500), headers);
+      accept(confirmed);
+    } catch (failure) {
+      if (failure instanceof ApiRequestError && failure.status === 409) {
+        const { canvasBounds: current } = await request<{ canvasBounds: unknown }>(endpoint, 'GET', undefined, AbortSignal.timeout(6500), headers);
+        accept(current);
+      }
+      throw failure;
+    }
+  }
+
   const selectedGridCandidate = selected?.frameParentId ? sync.objects.get(selected.frameParentId) : undefined;
   const selectedGridParent = isGridArea(selectedGridCandidate) ? selectedGridCandidate : undefined;
   const gridSourceIds = gridAreaAvailable && selectedIds.length <= gridAreaLimit ? selectedIds.filter(id => {
@@ -8904,6 +8941,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               if (focusWasInMenu) focusBoardSurface();
             }
           }} onZoomChange={displayZoom} cameraCommand={cameraCommand} navigationFrame={navigationFrame}
+          canvasBounds={presenting || sharedCanvas ? undefined : declaredCanvasBounds} showOutsideCanvas={showOutsideCanvas}
           onContextMenu={contextMenuEnabled ? openBoardContext : undefined}
           selectionToolbar={selectionToolbar}
           selectionToolbarTopBoundary={canvasActions}
@@ -8965,7 +9003,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         <BoardReactions reactions={reactions}/>
         {!privateRoundActive && !presenting && showCursors && !!cursorChatMessages.length && <CursorChatLayer messages={cursorChatMessages} view={viewCenter} jump={jumpToCursor} ref={cursorChatLayer}/>}
         {canChat && cursorChatDraft !== null && <CursorChatComposer value={cursorChatDraft} update={updateCursorChat} submit={submitCursorChat} close={closeCursorChatAndFocus} restoreFocus={focusBoardSurface}/>}
-        {((contentReady && !canEdit) || extraTool || tool === 'rect') && <div className="board-lens"><Icon name={extraTool?.icon ?? (tool === 'rect' ? 'rectangle' : 'boards')} size={13}/><span>{tool === 'rect' ? shapeOptions[shape] : extraTool?.label ?? roles[board.role]}</span></div>}
+        {((contentReady && !canEdit) || extraTool || tool === 'rect' || canvasBounds?.bounds) && <div className="board-lens">
+          <Icon name={extraTool?.icon ?? (tool === 'rect' ? 'rectangle' : 'boards')} size={13}/>
+          {((contentReady && !canEdit) || extraTool || tool === 'rect') && <span>{tool === 'rect' ? shapeOptions[shape] : extraTool?.label ?? roles[board.role]}</span>}
+          {canvasBounds?.bounds && <span>{canvasBounds.bounds.width} × {canvasBounds.bounds.height}</span>}
+        </div>}
         {!presenting && panel !== 'properties' && selected?.linkUrl && <ObjectDestinationLink url={selected.linkUrl} className="board-object-destination"/>}
         <div className="canvas-action-row" ref={canvasActions}>
           <IconButton icon="undo" label="Annuler (Ctrl+Z)" onClick={performUndo} disabled={!canEdit || historyBusy || !undoHistory.length}/>
@@ -9028,6 +9070,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             <span className="dock-item"><IconButton icon="search" label="Palette de commandes (Ctrl+K)" onClick={() => setDialog('commands')}/></span>
           </div>
           <div className="zoom-control">
+            {canvasBounds?.bounds && !presenting && !sharedCanvas && !navigationFrame && <IconButton icon="frame"
+              label={showOutsideCanvas ? 'Revenir aux limites du canevas' : 'Voir hors limites'} active={showOutsideCanvas} onClick={() => {
+                setRevealOutsideCanvas(!showOutsideCanvas);
+                command('fit');
+              }}/>}
             <IconButton icon="map" label="Vue d’ensemble" active={showMinimap} onClick={() => setShowMinimap(value => !value)}/>
             {canEdit && !presenting && <IconButton icon="ruler" label="Afficher les dimensions des formes" active={showShapeDimensions}
               onClick={() => setShowShapeDimensions(value => !value)}/>}
@@ -9607,7 +9654,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           : <p role="status" className="field-hint">Chargement de la vérification…</p>}
     </Dialog>}
     {dialog === 'appearance' && <Dialog title="Apparence du tableau" icon="settings" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
-      {AppearanceView ? <AppearanceView background={background} canSetBackground={canEdit && status === 'live'} grid={grid} onGrid={changeGrid} onBackground={changeBackground}/>
+      {AppearanceView ? <AppearanceView background={background} canSetBackground={canEdit && status === 'live'} grid={grid} onGrid={changeGrid} onBackground={changeBackground}
+        canvasBounds={canvasBounds && { state: canvasBounds, editable: board.role === 'owner' && canEdit && status === 'live', save: changeCanvasBounds }}/>
         : appearanceLoadError ? <p className="form-error" role="alert">Les réglages n’ont pas pu être chargés. Rechargez le tableau pour réessayer.</p>
           : <p role="status">Chargement des réglages…</p>}
     </Dialog>}

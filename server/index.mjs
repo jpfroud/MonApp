@@ -14,6 +14,7 @@ import { audienceAdvanceInput, audienceCodeInput, audienceCookie, audienceIssueI
 import { createActivityWriteQueue } from './activity-write-queue.mjs';
 import { createAuth, publicSessionId, sessionQuery } from './auth.mjs';
 import { boardAppearanceInput, boardBackgroundInput } from './board-appearance.mjs';
+import { boardCanvasBoundsInput } from './board-canvas-bounds.mjs';
 import { archiveQuery } from './board-archive.mjs';
 import { boardRetentionHoldInput, boardRetentionQuery } from './board-retention.mjs';
 import { attachmentPagesBodyLimit, attachmentPagesInput } from './attachment-pages.mjs';
@@ -1953,6 +1954,17 @@ export function createMonAppServer({
         break;
       case 'appearance': {
         const principal = organizationMemberPrincipal(request, user, hash);
+        if (itemId === 'canvas-bounds' && !url.search && (method === 'GET' || method === 'PATCH')) {
+          if (principal.accountPins?.length !== 1 || principal.accountPins[0] !== user.id) {
+            throw new RequestError(403, 'board_canvas_account_changed', 'Rouvrez le tableau avec le compte actif.');
+          }
+          if (method === 'GET') return json(response, 200, { canvasBounds: store.boardCanvasBounds.get(boardId, user.id, principal) });
+          const input = boardCanvasBoundsInput(await readJson(request, false, 512));
+          requirePrincipalSession(request, principal);
+          const { state, changed } = store.boardCanvasBounds.update(boardId, user.id, input, principal);
+          if (changed) live.publishCanvasBounds(boardId, state);
+          return json(response, 200, { canvasBounds: state });
+        }
         if (!itemId && method === 'GET') return json(response, 200, { background: store.boardAppearance.get(boardId, user.id, principal) });
         if (!itemId && method === 'PATCH') {
           const input = boardAppearanceInput(await readJson(request, false, 1024));

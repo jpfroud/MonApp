@@ -1,14 +1,17 @@
 import { useState, type CSSProperties } from 'react';
+import CanvasBoundsSettings from './CanvasBoundsSettings';
+import type { BoardCanvasBounds, BoardCanvasBoundsState } from '../server/board-canvas-bounds.mjs';
 import { boardBackgrounds, type BoardBackground } from './board-background';
 import type { GridPreferences, GridStyle } from './grid-settings';
 import './board-appearance.css';
 
-export default function BoardAppearance({ background, canSetBackground, grid, onBackground, onGrid }: {
+export default function BoardAppearance({ background, canSetBackground, grid, onBackground, onGrid, canvasBounds }: {
   background: BoardBackground;
   canSetBackground: boolean;
   grid: GridPreferences;
   onBackground: (background: BoardBackground) => Promise<void>;
   onGrid: (grid: GridPreferences) => void;
+  canvasBounds?: { state: BoardCanvasBoundsState; editable: boolean; save: (bounds: BoardCanvasBounds | null, expectedVersion: number) => Promise<void> };
 }) {
   const [pending, setPending] = useState<BoardBackground | null>(null);
   const [failure, setFailure] = useState('');
@@ -36,6 +39,7 @@ export default function BoardAppearance({ background, canSetBackground, grid, on
       {pending && <p className="appearance-feedback" role="status">Enregistrement du fond…</p>}
       {failure && <p className="form-error" role="alert">{failure}</p>}
     </fieldset>
+    {canvasBounds && <CanvasBoundsSettings {...canvasBounds}/>}
     <fieldset className="appearance-section">
       <legend>Grille personnelle</legend>
       <label>Motif de la grille<select value={grid.style} onChange={event => onGrid({ ...grid, style: event.currentTarget.value as GridStyle })}>
