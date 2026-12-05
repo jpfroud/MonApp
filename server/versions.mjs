@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { captureVersionObjects, captureVersionPresentation, captureVersionTableFields, createVersionRichTextReader,
+import { captureVersionObjects, captureVersionPresentation, captureVersionTableFields, createVersionTextFormatsReader,
   maximumVersionObjects, maximumVersionPresentationBytes, maximumVersionRichTextBytes,
   maximumVersionSnapshotBytes, maximumVersionTableFieldBytes, prepareAutomaticVersionBasis, prepareVersionOwnershipGeneration,
   sameAutomaticVersionClaim, versionQuotaExceeded } from './board-version-capture.mjs';
 import { boardUnderRetentionHold } from './board-retention.mjs';
 import { nativeGridAreasFromObjects } from './board-native-grid-areas.mjs';
-import { normalizeNativeRichTextFormats } from './board-native-rich-text.mjs';
+import { normalizeNativeRichTextFormats, normalizeNativeTableTextFormats } from './board-native-rich-text.mjs';
 import { editableRichTextLabelTypes } from './board-rich-text.mjs';
 import { maximumTimelineMilestones, timelineMilestoneBodyLimit } from './timeline-milestones.mjs';
 import { detachVideoAttachment, RequestError, stripCardAssignee } from './validation.mjs';
@@ -53,6 +53,13 @@ export const versionSchema = `
     layouts TEXT NOT NULL CHECK (length(CAST(layouts AS BLOB)) <= ${maximumVersionTableFieldBytes}
       AND json_valid(layouts) AND json_type(layouts) = 'array' AND json_array_length(layouts) BETWEEN 1 AND ${maximumVersionObjects})
   ) STRICT, WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS board_version_table_text_formats (
+    version_id TEXT PRIMARY KEY REFERENCES board_versions(id) ON DELETE CASCADE,
+    formats TEXT NOT NULL CHECK (json_valid(formats) AND json_type(formats) = 'array'
+      AND json_array_length(formats) BETWEEN 1 AND ${maximumVersionObjects}),
+    byte_count INTEGER NOT NULL CHECK (byte_count BETWEEN 2 AND ${maximumVersionRichTextBytes}
+      AND byte_count = octet_length(formats))
+  ) STRICT, WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS board_version_restores (
     board_id TEXT PRIMARY KEY REFERENCES boards(id),
     version_id TEXT NOT NULL REFERENCES board_versions(id)
@@ -80,6 +87,13 @@ export const versionSchema = `
       AND byte_count = length(CAST(layouts AS BLOB)))
   ) STRICT, WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS board_auto_version_rich_text (
+    version_id TEXT PRIMARY KEY REFERENCES board_auto_versions(id) ON DELETE CASCADE,
+    formats TEXT NOT NULL CHECK (json_valid(formats) AND json_type(formats) = 'array'
+      AND json_array_length(formats) BETWEEN 1 AND ${maximumVersionObjects}),
+    byte_count INTEGER NOT NULL CHECK (byte_count BETWEEN 2 AND ${maximumVersionRichTextBytes}
+      AND byte_count = octet_length(formats))
+  ) STRICT, WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS board_auto_version_table_text_formats (
     version_id TEXT PRIMARY KEY REFERENCES board_auto_versions(id) ON DELETE CASCADE,
     formats TEXT NOT NULL CHECK (json_valid(formats) AND json_type(formats) = 'array'
       AND json_array_length(formats) BETWEEN 1 AND ${maximumVersionObjects}),
@@ -164,12 +178,12 @@ export function createVersions(db, {
   now = Date.now, limits = automaticLimits,
 }) {
   const ownershipGeneration = prepareVersionOwnershipGeneration(db);
-  const captureRichText = createVersionRichTextReader(db);
+  const captureTextFormats = createVersionTextFormatsReader(db);
   const listVersions = db.prepare(`SELECT id, name, revision, created_at, object_count FROM board_versions
     WHERE board_id = ? ORDER BY ordinal DESC`);
   const versionUsage = db.prepare(`SELECT COUNT(*) AS count,
       COALESCE(SUM(v.byte_count + COALESCE(octet_length(p.presentation), 0) + COALESCE(octet_length(t.milestones), 0)
-        + COALESCE(octet_length(f.layouts), 0)
+        + COALESCE(octet_length(f.layouts), 0) + COALESCE(c.byte_count, 0)
         + COALESCE((SELECT SUM(octet_length(json_object('objectId', r.object_id, 'format', json(r.format)))) + COUNT(*) + 1
           FROM (
             SELECT object_id, format FROM board_version_rich_text WHERE board_id = v.board_id AND version_id = v.id
@@ -180,6 +194,7 @@ export function createVersions(db, {
     LEFT JOIN board_version_presentations p ON p.version_id = v.id
     LEFT JOIN board_version_timeline_milestones t ON t.version_id = v.id
     LEFT JOIN board_version_table_fields f ON f.version_id = v.id
+    LEFT JOIN board_version_table_text_formats c ON c.version_id = v.id
     WHERE v.board_id = ?`);
   const insertVersion = db.prepare(`INSERT INTO board_versions
     (id, board_id, created_by, name, revision, created_at, thumbnail_color, object_count, byte_count, snapshot)
@@ -191,6 +206,8 @@ export function createVersions(db, {
     WHERE v.board_id = ? AND v.id = ?`);
   const insertTimelineMilestones = db.prepare('INSERT INTO board_version_timeline_milestones (version_id, milestones) VALUES (?, ?)');
   const insertTableFields = db.prepare('INSERT INTO board_version_table_fields (version_id, layouts) VALUES (?, ?)');
+  const insertTableTextFormats = db.prepare('INSERT INTO board_version_table_text_formats (version_id, formats, byte_count) VALUES (?, ?, ?)');
+  const readTableTextFormats = db.prepare('SELECT formats FROM board_version_table_text_formats WHERE version_id = ?');
   const insertPresentation = db.prepare('INSERT INTO board_version_presentations (version_id, presentation) VALUES (?, ?)');
   const findPresentation = db.prepare('SELECT presentation FROM board_version_presentations WHERE version_id = ?');
   const findShapeFormats = db.prepare('SELECT object_id, format FROM board_version_shape_rich_text WHERE board_id = ? AND version_id = ?');
@@ -210,14 +227,17 @@ export function createVersions(db, {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const insertAutoTableFields = db.prepare('INSERT INTO board_auto_version_table_fields (version_id, layouts, byte_count) VALUES (?, ?, ?)');
   const insertAutoRichText = db.prepare('INSERT INTO board_auto_version_rich_text (version_id, formats, byte_count) VALUES (?, ?, ?)');
+  const insertAutoTableTextFormats = db.prepare('INSERT INTO board_auto_version_table_text_formats (version_id, formats, byte_count) VALUES (?, ?, ?)');
+  const readAutoTableTextFormats = db.prepare('SELECT formats FROM board_auto_version_table_text_formats WHERE version_id = ?');
   const autoSizes = db.prepare(`SELECT a.ordinal, a.board_id, a.byte_count + COALESCE(f.byte_count, 0)
-    + COALESCE(r.byte_count, 0) + COALESCE(s.byte_count, 0)
+    + COALESCE(r.byte_count, 0) + COALESCE(s.byte_count, 0) + COALESCE(c.byte_count, 0)
     - CASE WHEN r.byte_count IS NOT NULL AND s.byte_count IS NOT NULL THEN 1 ELSE 0 END AS byte_count,
     ${boardUnderRetentionHold('a.board_id')} AS held
     FROM board_auto_versions a INDEXED BY board_auto_versions_sizes
     LEFT JOIN board_auto_version_table_fields f ON f.version_id = a.id
     LEFT JOIN board_auto_version_rich_text r ON r.version_id = a.id
     LEFT JOIN board_auto_version_shape_rich_text s ON s.version_id = a.id
+    LEFT JOIN board_auto_version_table_text_formats c ON c.version_id = a.id
     ORDER BY a.ordinal`);
   const deleteAuto = db.prepare('DELETE FROM board_auto_versions WHERE ordinal = ?');
   const findExpiredAuto = db.prepare(`SELECT ordinal, board_id FROM board_auto_versions WHERE created_at <= ?
@@ -257,6 +277,11 @@ export function createVersions(db, {
     return formats.filter(({ objectId }) => visible.has(objectId));
   }
 
+  function versionTableTextFormats(version, objects, tableFields) {
+    const stored = (version.kind === 'automatic' ? readAutoTableTextFormats : readTableTextFormats).get(version.id);
+    return stored ? normalizeNativeTableTextFormats(JSON.parse(stored.formats), objects, tableFields) : [];
+  }
+
   function remainingManualBytes(boardId) {
     const { count, bytes } = versionUsage.get(boardId);
     if (count >= maxVersions || maxBoardVersionBytes - bytes < 2) throw versionQuotaExceeded();
@@ -264,9 +289,10 @@ export function createVersions(db, {
   }
 
   function writeNamedVersion(boardId, userId, name, capture, liveRevision, byteBudget) {
-    const { revision, thumbnailColor, snapshot, bytes, objectCount, presentation, milestones, tableFields, richText } = capture;
+    const { revision, thumbnailColor, snapshot, bytes, objectCount, presentation, milestones, tableFields, richText, tableTextFormats } = capture;
+    const cellBytes = Buffer.byteLength(tableTextFormats ?? '');
     if (bytes + Buffer.byteLength(presentation ?? '') + Buffer.byteLength(milestones)
-      + Buffer.byteLength(tableFields ?? '') + Buffer.byteLength(richText ?? '') > byteBudget) throw versionQuotaExceeded();
+      + Buffer.byteLength(tableFields ?? '') + Buffer.byteLength(richText ?? '') + cellBytes > byteBudget) throw versionQuotaExceeded();
     const id = randomUUID();
     const createdAt = new Date(now()).toISOString();
     insertVersion.run(id, boardId, userId, name, revision, createdAt, thumbnailColor, objectCount, bytes, snapshot);
@@ -274,6 +300,7 @@ export function createVersions(db, {
     insertTimelineMilestones.run(id, milestones);
     if (tableFields) insertTableFields.run(id, tableFields);
     if (richText) boardRichText.writeVersionFormats(boardId, id, JSON.parse(richText));
+    if (tableTextFormats) insertTableTextFormats.run(id, tableTextFormats, cellBytes);
     if (liveRevision === revision) completeJob.run(boardId);
     return { id, name, revision, createdAt, objectCount };
   }
@@ -281,10 +308,11 @@ export function createVersions(db, {
   const automaticBudget = Math.min(limits.perBoardBytes, limits.totalBytes);
 
   function writeAutomaticVersion(boardId, time, capture) {
-    const { revision, thumbnailColor, snapshot, bytes, objectCount, tableFields, richText } = capture;
+    const { revision, thumbnailColor, snapshot, bytes, objectCount, tableFields, richText, tableTextFormats } = capture;
     const fieldBytes = Buffer.byteLength(tableFields ?? '');
     const richTextBytes = Buffer.byteLength(richText ?? '');
-    const capturedBytes = bytes + fieldBytes + richTextBytes;
+    const cellBytes = Buffer.byteLength(tableTextFormats ?? '');
+    const capturedBytes = bytes + fieldBytes + richTextBytes + cellBytes;
     if (capturedBytes > automaticBudget) return [];
     const replacements = trimCandidates(autoSizes.all(), boardId, capturedBytes, limits);
     if (!replacements) return [];
@@ -299,6 +327,7 @@ export function createVersions(db, {
     insertAuto.run(id, boardId, name, revision, createdAt, thumbnailColor, objectCount, bytes, snapshot);
     if (tableFields) insertAutoTableFields.run(id, tableFields, fieldBytes);
     if (richText) insertAutoRichText.run(id, richText, richTextBytes);
+    if (tableTextFormats) insertAutoTableTextFormats.run(id, tableTextFormats, cellBytes);
     return changedBoards;
   }
 
@@ -319,17 +348,19 @@ export function createVersions(db, {
         return versions.map(versionSummary);
       }, 'DEFERRED');
     },
-    preview(boardId, userId, versionId, principal, { textFormats = false, shapeLabels = false } = {}) {
+    preview(boardId, userId, versionId, principal, { textFormats = false, shapeLabels = false, tableTextFormats = false } = {}) {
       return transaction(() => {
         const board = requireBoard(boardId, userId, isOwner, principal);
         const version = versionForBoard(boardId, versionId);
         const stored = version.kind === 'automatic' ? null : findPresentation.get(version.id);
         const objects = JSON.parse(version.snapshot).map(object => detachVideoAttachment(stripCardAssignee(object)));
+        const tableFields = typeof version.table_fields === 'string' ? versionTableFields(version.table_fields) : undefined;
         const result = { version: versionSummary(version), objects,
           ...(stored && { presentation: JSON.parse(stored.presentation) }),
-          ...(typeof version.table_fields === 'string' && { tableFields: versionTableFields(version.table_fields) }),
+          ...(tableFields && { tableFields }),
           ...(typeof version.timeline_milestones === 'string' && { timelineMilestones: JSON.parse(version.timeline_milestones) }),
-          ...(textFormats && { textFormats: previewRichText(boardId, version, objects, shapeLabels), ...(shapeLabels && { shapeLabels }) }) };
+          ...(textFormats && { textFormats: previewRichText(boardId, version, objects, shapeLabels), ...(shapeLabels && { shapeLabels }) }),
+          ...(tableTextFormats && { tableTextFormats: versionTableTextFormats(version, objects, tableFields) }) };
         requireOrganizationSso(board.organization_id, userId, principal);
         return result;
       }, 'DEFERRED');
@@ -342,10 +373,10 @@ export function createVersions(db, {
         const objects = captureVersionObjects(iterateObjects(boardId), byteBudget - Buffer.byteLength(milestones));
         const tableFields = captureVersionTableFields(readTableFields(boardId));
         const presentation = captureVersionPresentation(readPresentation?.(boardId, objects.snapshot), objects.objectCount);
-        const richText = captureRichText(boardId, byteBudget - objects.bytes - Buffer.byteLength(milestones)
+        const formats = captureTextFormats(boardId, byteBudget - objects.bytes - Buffer.byteLength(milestones)
           - Buffer.byteLength(tableFields ?? '') - Buffer.byteLength(presentation ?? ''));
         const version = writeNamedVersion(boardId, userId, name, { ...objects, revision: board.revision,
-          thumbnailColor: board.thumbnail_color, presentation, milestones, tableFields, richText }, board.revision, byteBudget);
+          thumbnailColor: board.thumbnail_color, presentation, milestones, tableFields, ...formats }, board.revision, byteBudget);
         requireOrganizationSso(board.organization_id, userId, principal);
         return version;
       });
@@ -398,12 +429,13 @@ export function createVersions(db, {
         const copyName = name ?? `${version.name.slice(0, 112).trimEnd()} (copie)`;
         const objects = JSON.parse(version.snapshot);
         const payloads = objects.map(object => JSON.stringify(object));
-        const columnLayouts = typeof version.table_fields === 'string'
-          ? new Map(versionTableFields(version.table_fields).map(({ objectId, ...layout }) => [objectId, layout])) : undefined;
+        const tableFields = typeof version.table_fields === 'string' ? versionTableFields(version.table_fields) : undefined;
+        const columnLayouts = tableFields && new Map(tableFields.map(({ objectId, ...layout }) => [objectId, layout]));
         const richTextFormats = new Map(versionRichText(boardId, version, objects).map(({ objectId, format }) => [objectId, format]));
+        const richCellFormats = new Map(versionTableTextFormats(version, objects, tableFields).map(({ objectId, format }) => [objectId, format]));
         const board = copyBoard(userId, copyName, payloads, {
           thumbnailColor: version.thumbnail_color, organizationId: source.organization_id, auditType: 'board.version_restored',
-          classificationSourceId: boardId, columnLayouts, richTextFormats, gridAreas: nativeGridAreasFromObjects(objects),
+          classificationSourceId: boardId, columnLayouts, richTextFormats, richCellFormats, gridAreas: nativeGridAreasFromObjects(objects),
         });
         if (version.kind === 'automatic') {
           recordAutoRestore.run(board.id, boardId, versionId, version.revision, version.created_at);
@@ -460,16 +492,16 @@ export function createVersions(db, {
         if (board.archived) return [];
         let content;
         let tableFields;
-        let richText;
+        let formats;
         try {
           content = captureVersionObjects(iterateObjects(boardId), automaticBudget);
           tableFields = captureVersionTableFields(readTableFields(boardId));
-          richText = captureRichText(boardId, automaticBudget - content.bytes - Buffer.byteLength(tableFields ?? ''));
+          formats = captureTextFormats(boardId, automaticBudget - content.bytes - Buffer.byteLength(tableFields ?? ''));
         } catch (error) {
           if (error instanceof RequestError && ['version_too_large', 'version_quota'].includes(error.code)) return [];
           throw error;
         }
-        return writeAutomaticVersion(boardId, time, { ...content, revision: board.revision, thumbnailColor: board.thumbnail_color, tableFields, richText });
+        return writeAutomaticVersion(boardId, time, { ...content, revision: board.revision, thumbnailColor: board.thumbnail_color, tableFields, ...formats });
       });
     },
   };

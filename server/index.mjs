@@ -1769,11 +1769,16 @@ export function createMonAppServer({
           if (shapes && (!textFormats || shapes.length !== 1 || shapes[0] !== '1')) {
             throw invalid('Les libellés de forme exigent les formats de texte de la version.');
           }
+          const cells = request.headersDistinct['x-monapp-version-table-text-formats'];
+          if (cells && (!textFormats || cells.length !== 1 || cells[0] !== '1')) {
+            throw invalid('Les formats de cellule exigent les formats de texte de la version.');
+          }
           if (textFormats && pins?.length !== 1) {
             throw new RequestError(403, 'version_account_changed', 'Le compte actif a changé. Rouvrez la version.');
           }
           if (textFormats) requirePrincipalSession(request, principal);
-          return json(response, 200, store.versions.preview(boardId, user.id, segment(itemId), principal, { textFormats, shapeLabels: Boolean(shapes) }));
+          return json(response, 200, store.versions.preview(boardId, user.id, segment(itemId), principal,
+            { textFormats, shapeLabels: Boolean(shapes), tableTextFormats: Boolean(cells) }));
         }
         if (itemId && method === 'PATCH' && !url.search) {
           const pin = request.headersDistinct['x-monapp-account'];

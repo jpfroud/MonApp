@@ -21,10 +21,10 @@ const format = (basis, color = '#321675') => ({ version: 1, label: { basis, runs
 const boardPath = id => `/api/boards/${id}`;
 const update = (operation, properties) => ({ ...operation, id: randomUUID(), ...properties });
 
-async function fixture(t) {
+async function fixture(t, options = {}) {
   const database = await temporaryDatabase();
   const sockets = new Set();
-  let app = await startServer(database.path, { staticDir: null });
+  let app = await startServer(database.path, { staticDir: null, ...options });
   async function stop() {
     try { await Promise.all([...sockets].map(socket => socket.close())); }
     finally { sockets.clear(); await app?.close(); app = undefined; }
@@ -79,7 +79,7 @@ async function fixture(t) {
   }
 
   return { database, owner, editor, viewer, table, path, call, open, grant, initialize, readFields, readScene,
-    async restart(factory = startServer) { await stop(); app = await factory(database.path, { staticDir: null }); },
+    async restart(factory = startServer) { await stop(); app = await factory(database.path, { staticDir: null, ...options }); },
   };
 }
 
@@ -378,6 +378,96 @@ test('a predecessor archive parser refuses a formatted file before creating a bo
 });
 
 const predecessor = process.env.MONAPP_T008_PREVIOUS_SERVER;
+
+test('named and automatic versions freeze and restore private rich cells with their saved row and column identities', async t => {
+  let time = Date.UTC(2032, 6, 14, 8);
+  let tick;
+  const f = await fixture(t, { versionOptions: { now: () => time, schedule(run) {
+    tick = run;
+    return () => { tick = undefined; };
+  } } });
+  const owner = await f.open(f.owner);
+  const initialized = await f.initialize(owner);
+  const write = cellCommand(f.table, initialized, await f.readFields());
+  send(owner, write);
+  const saved = await answer(owner, write);
+  assert.equal(saved.type, 'op', saved.code);
+  const cellFormats = [{ objectId: f.table.id, format: saved.tableTextFormat }];
+  const savedText = saved.op.patch.text;
+
+  const versionsPath = f.path + '/versions';
+  time += 3600_000;
+  await tick();
+  const { data: { versions } } = await f.call(f.owner, versionsPath);
+  const automatic = versions.find(version => version.kind === 'automatic' && version.revision === saved.revision);
+  assert.ok(automatic);
+  const named = await f.call(f.owner, versionsPath, 'POST', { name: 'Cellule avant revue' });
+  assert.equal(named.status, 201);
+  assert.equal(named.data.version.revision, saved.revision);
+  const versionPaths = [named.data.version, automatic].map(version => `${versionsPath}/${version.id}`);
+
+  const newer = update(write, { observedRevision: saved.revision, expectedTableFields: await f.readFields(),
+    expectedText: 'Après', expectedTextFormat: write.textFormat, text: 'Nouveau', textFormat: format('Nouveau') });
+  send(owner, newer);
+  const latest = await answer(owner, newer);
+  assert.equal(latest.type, 'op', latest.code);
+  assert.notDeepEqual(latest.tableTextFormat, saved.tableTextFormat);
+
+  const labelHeaders = { 'X-MonApp-Version-Text-Formats': '1' };
+  const headers = { ...labelHeaders, 'X-MonApp-Version-Table-Text-Formats': '1' };
+  async function restore(path, cells) {
+    const restored = await f.call(f.owner, path, 'POST', { name: 'Copie de version de cellule' });
+    assert.equal(restored.status, 201, restored.data?.code);
+    const boardId = restored.data.board.id;
+    assert.notEqual(boardId, f.path.split('/').at(-1));
+    const { snapshot } = await f.open(f.owner, { boardId, cells });
+    const layout = await f.readFields(f.owner, boardPath(boardId));
+    assert.equal(snapshot.objects[0].id, f.table.id);
+    assert.equal(snapshot.objects[0].text, savedText);
+    assert.equal(snapshot.revision, 0);
+    assert.deepEqual(layout.rowLayout, rowLayout);
+    assert.deepEqual(layout.fields, fields);
+    if (cells) assert.deepEqual(snapshot.tableTextFormats, cellFormats);
+    return boardId;
+  }
+  for (const path of versionPaths) {
+    const old = await f.call(f.owner, path);
+    assert.equal(old.status, 200);
+    assert.equal(Object.hasOwn(old.data, 'tableTextFormats'), false);
+    const current = await f.call(f.owner, path, 'GET', undefined, headers);
+    assert.equal(current.status, 200, current.data?.code);
+    assert.equal(current.data.objects[0].text, savedText);
+    assert.deepEqual(current.data.tableFields[0].rowLayout, rowLayout);
+    assert.deepEqual(current.data.tableTextFormats, cellFormats);
+    assert.equal((await f.call(f.viewer, path, 'GET', undefined, headers)).status, 403);
+    assert.equal((await f.call(f.owner, path, 'GET', undefined, { ...headers, 'X-MonApp-Account': f.editor.id })).status, 403);
+    assert.equal((await f.call(f.owner, path, 'GET', undefined, { 'X-MonApp-Version-Table-Text-Formats': '1' })).status, 400);
+    await restore(path, true);
+  }
+
+  if (predecessor) {
+    await f.restart(await startPrevious(predecessor));
+    const plainCopies = [];
+    for (const path of versionPaths) {
+      const old = await f.call(f.owner, path, 'GET', undefined, labelHeaders);
+      assert.equal(old.status, 200, old.data?.code);
+      assert.equal(old.data.objects[0].text, savedText);
+      assert.deepEqual(old.data.tableFields[0].rowLayout, rowLayout);
+      assert.equal(Object.hasOwn(old.data, 'tableTextFormats'), false);
+      plainCopies.push(await restore(path, false));
+    }
+    await f.restart();
+    for (const boardId of plainCopies) {
+      assert.deepEqual((await f.open(f.owner, { boardId })).snapshot.tableTextFormats, []);
+    }
+    for (const path of versionPaths) {
+      assert.deepEqual((await f.call(f.owner, path, 'GET', undefined, headers)).data.tableTextFormats, cellFormats);
+      await restore(path, true);
+    }
+    assert.deepEqual((await f.open(f.owner)).snapshot.tableTextFormats, [{ objectId: f.table.id, format: latest.tableTextFormat }]);
+  }
+});
+
 test('the previous binary reads and moves the table but cannot discard a rich cell or its stable IDs', {
   skip: predecessor ? false : 'Set MONAPP_T008_PREVIOUS_SERVER to the exact predecessor server/index.mjs.',
 }, async t => {

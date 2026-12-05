@@ -105,12 +105,16 @@ export function preservesTableRichCellFormats(format, beforeText, beforeState, a
   });
 }
 
+export function prepareActiveTableTextFormatRows(db) {
+  return db.prepare(`SELECT r.object_id, r.format FROM board_rich_table_cells r JOIN board_objects o
+    ON o.board_id = r.board_id AND o.id = r.object_id AND o.created_revision = r.created_revision
+    WHERE r.board_id = ? AND o.deleted = 0 ORDER BY r.object_id`);
+}
+
 export function createBoardRichTableCells(db) {
   const read = db.prepare(`SELECT format FROM board_rich_table_cells
     WHERE board_id = ? AND object_id = ? AND created_revision = ?`);
-  const active = db.prepare(`SELECT r.object_id, r.format FROM board_rich_table_cells r JOIN board_objects o
-    ON o.board_id = r.board_id AND o.id = r.object_id AND o.created_revision = r.created_revision
-    WHERE r.board_id = ? AND o.deleted = 0 ORDER BY r.object_id`);
+  const active = prepareActiveTableTextFormatRows(db);
   const has = db.prepare('SELECT 1 FROM board_rich_table_cells WHERE board_id = ? LIMIT 1');
   const competingWrite = db.prepare(`SELECT 1 FROM board_operations
     WHERE board_id = ? AND ${journalObjectId} = ? AND revision > ? AND ${journalDataWrite}
