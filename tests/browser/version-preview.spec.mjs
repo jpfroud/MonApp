@@ -51,3 +51,75 @@ test('opening a saved version shows its frozen objects in a read-only canvas bef
   const unchanged = await page.request.get(boardPath);
   expect((await unchanged.json()).objects.find(object => object.id === memo.id).text).toBe('Compte rendu corrigé');
 });
+
+test('the private version preview paints the saved range formatting', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.versionLabels = [];
+    const fillText = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text, ...coordinates) {
+      if (text === 'Atelier' && this.canvas.closest('.version-preview-canvas')) {
+        window.versionLabels.push(this.fillStyle);
+      }
+      return Reflect.apply(fillText, this, [text, ...coordinates]);
+    };
+  });
+  await register(page, 'Kim Formats');
+  const identity = await page.request.get('/api/auth/me');
+  const { user } = await identity.json();
+  const headers = { 'X-MonApp-Account': user.id };
+  const note = { id: randomUUID(), type: 'sticky', text: 'Atelier', x: -110, y: -70, w: 220, h: 140 };
+  const format = { version: 1, label: { basis: note.text, runs: [{ start: 0, end: 7, color: '#6238a6' }] } };
+  const imported = await page.request.post('/api/boards/import', { headers, data: {
+    name: 'Historique des formats', format: 'canevif-board', version: 2,
+    scene: { objects: [note], textFormats: [{ objectId: note.id, format }] },
+  } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  const path = `/api/boards/${board.id}/versions`;
+  const saved = await page.request.post(path, { headers, data: { name: 'Palette de l’atelier' } });
+  expect(saved.status()).toBe(201);
+  const { version } = await saved.json();
+
+  await page.goto(`/?board=${board.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const updated = { version: 1, label: { basis: note.text, runs: [{ start: 0, end: 7, italic: true }] } };
+  await page.evaluate(({ boardId, account, note, saved, updated }) => new Promise((resolve, reject) => {
+    const url = new URL(`/api/boards/${boardId}/live`, location.href);
+    url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    url.search = new URLSearchParams({ account, richText: '1', richTextLists: '1', richTextLinks: '1' }).toString();
+    const live = new WebSocket(url);
+    const id = 'format-version-preview';
+    live.onerror = () => reject(new Error('Connexion de recette indisponible.'));
+    live.onmessage = event => {
+      const message = JSON.parse(event.data);
+      if (message.type === 'snapshot') live.send(JSON.stringify({ type: 'op-rich-text', draftScope: message.draftScope,
+        op: { id, kind: 'update', objectId: note.id, observedRevision: message.revision, expectedText: note.text,
+          expectedTextFormat: saved, textFormat: updated, patch: {} } }));
+      if (message.op?.id === id || message.opId === id) {
+        live.close();
+        if (message.type === 'op') resolve();
+        else reject(new Error(message.code));
+      }
+    };
+  }), { boardId: board.id, account: user.id, note, saved: format, updated });
+  await page.getByRole('button', { name: 'Historique', exact: true }).click();
+  const [preview] = await Promise.all([
+    page.waitForResponse(response => new URL(response.url()).pathname === `${path}/${version.id}`),
+    page.getByRole('button', { name: 'Aperçu de la version Palette de l’atelier' }).click(),
+  ]);
+  expect((await preview.request().allHeaders())['x-monapp-version-text-formats']).toBe('1');
+  expect((await preview.json()).textFormats).toEqual([{ objectId: note.id, format }]);
+  const dialog = page.getByRole('dialog', { name: 'Palette de l’atelier' });
+  await expect(dialog.getByTestId('board-canvas')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.versionLabels)).toContain('#6238a6');
+  await dialog.getByRole('button', { name: 'Comparer au tableau actuel' }).click();
+  await expect(dialog.getByText('Mise en forme modifiée')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Rétablir le texte', exact: true }).click();
+  const [restored] = await Promise.all([
+    page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === `${path}/${version.id}`),
+    dialog.getByRole('button', { name: 'Confirmer le rétablissement' }).click(),
+  ]);
+  expect(restored.status()).toBe(200);
+  expect(restored.request().postDataJSON().expectedTextFormat).toEqual(updated);
+  await expect(dialog.getByText('Texte de la note rétabli.')).toBeVisible();
+});

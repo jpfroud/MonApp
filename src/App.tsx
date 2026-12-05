@@ -2908,9 +2908,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }
   function readConfirmedVersionScene() {
     if (!canReadVersionComparison()) return;
-    return { revision: sync.revision, objects: sync.objects };
+    return { revision: sync.revision, objects: sync.objects,
+      ...(sync.richTextLists && sync.richTextLinks && { textFormats: sync.richTextFormats }) };
   }
-  async function restoreVersionNote(versionId: string, input: { operationId: string; objectId: string; expectedText: string | null }, signal: AbortSignal) {
+  async function restoreVersionNote(versionId: string, input: { operationId: string; objectId: string; expectedText: string | null;
+    expectedTextFormat?: BoardLabelTextFormat | null }, signal: AbortSignal) {
     const draftScope = sync.draftScope;
     if (!canReadVersionComparison() || !sync.writeAllowed || !draftScope) {
       throw new Error('Rouvrez le tableau en direct pour rétablir le texte.');

@@ -1733,23 +1733,32 @@ export function createMonAppServer({
         if (itemId && method === 'GET') {
           const pins = request.headersDistinct['x-monapp-account'];
           if (pins && (pins.length !== 1 || pins[0] !== user.id)) throw new RequestError(403, 'version_account_changed', 'Le compte actif a changé. Rouvrez la version.');
-          return json(response, 200, store.versions.preview(boardId, user.id, segment(itemId), principal));
+          const formats = request.headersDistinct['x-monapp-version-text-formats'];
+          const textFormats = formats?.length === 1 && formats[0] === '1';
+          if (textFormats && pins?.length !== 1) {
+            throw new RequestError(403, 'version_account_changed', 'Le compte actif a changé. Rouvrez la version.');
+          }
+          if (textFormats) requirePrincipalSession(request, principal);
+          return json(response, 200, store.versions.preview(boardId, user.id, segment(itemId), principal, { textFormats }));
         }
         if (itemId && method === 'PATCH' && !url.search) {
           const pin = request.headersDistinct['x-monapp-account'];
           if (pin?.length !== 1 || pin[0] !== user.id) {
             throw new RequestError(403, 'version_account_changed', 'Le compte actif a changé. Rouvrez la version.');
           }
-          const input = requireRecord(await readJson(request, false, 64 * 1024));
-          const { operationId, draftScope, objectId, expectedText } = input;
-          if (Object.keys(input).length !== 4 || !(expectedText === null || typeof expectedText === 'string' && expectedText.length <= 8192)) {
+          const input = requireRecord(await readJson(request, false, 96 * 1024));
+          const { operationId, draftScope, objectId, expectedText, expectedTextFormat } = input;
+          const richText = Object.hasOwn(input, 'expectedTextFormat');
+          if (Object.keys(input).length !== (richText ? 5 : 4)
+            || !(expectedText === null || typeof expectedText === 'string' && expectedText.length <= 8192)) {
             throw invalid('Rétablissement du texte invalide.');
           }
           requirePrincipalSession(request, principal);
-          const { revision, commit } = store.versions.restoreNoteText(boardId, user.id, hash, segment(itemId), {
+          const { revision, commit, textFormat } = store.versions.restoreNoteText(boardId, user.id, hash, segment(itemId), {
             operationId: identifier(operationId), draftScope: identifier(draftScope), objectId: identifier(objectId), expectedText,
+            ...(richText && { expectedTextFormat }),
           }, principal);
-          if (commit) live.publishOperation(boardId, commit);
+          if (commit) live.publishOperation(boardId, commit, textFormat);
           return json(response, 200, { revision });
         }
         if (method === 'POST') {

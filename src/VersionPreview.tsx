@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { normalizeNativeRichTextFormats } from '../server/board-native-rich-text.mjs';
+import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import type { TableFieldArchive } from '../server/table-field-data.mjs';
 import { isBoardBackground, type BoardBackground } from './board-background';
 import { defaultBrushPresets } from './brush-settings';
@@ -13,7 +15,8 @@ import VersionComparison, { type VersionComparisonAccess } from './VersionCompar
 import './version-preview-playback.css';
 
 type Preview = { version: BoardVersion; objects: BoardObject[]; presentation?: { frameIds: string[]; background: BoardBackground };
-  timelineMilestones?: TimelineMilestone[]; tableFields?: TableFieldArchive };
+  timelineMilestones?: TimelineMilestone[]; tableFields?: TableFieldArchive;
+  textFormats?: { objectId: string; format: BoardLabelTextFormat }[] };
 type Replay = { id: string; versionId: string; name: string; createdAt: string; frameCount: number };
 type SharedPreview = Preview & { replay: Replay };
 type Playback = { index: number; playing: boolean };
@@ -213,6 +216,8 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
   const frames = useMemo(() => frozenFrames(preview), [preview]);
   const activeFrame = playback ? frames[playback.index] : undefined;
   const shared = replayId !== undefined;
+  const richTextFormats = useMemo(() => shared || !preview?.textFormats ? undefined
+    : new Map(preview.textFormats.map(({ objectId, format }) => [objectId, format])), [preview, shared]);
 
   const pause = useCallback(() => {
     window.clearTimeout(advanceTimer.current);
@@ -240,7 +245,7 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
     const controller = new AbortController();
     const endpoint = replayId === undefined ? `versions/${encodeURIComponent(versionId ?? '')}` : `replays/${encodeURIComponent(replayId)}`;
     const path = `/boards/${encodeURIComponent(boardId)}/${endpoint}`;
-    const headers = { 'X-MonApp-Account': accountId };
+    const headers = { 'X-MonApp-Account': accountId, ...(!shared && { 'X-MonApp-Version-Text-Formats': '1' }) };
     let timer: number | undefined;
     let loaded = false;
     let pending = false;
@@ -279,7 +284,8 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
             return;
           }
           loaded = true;
-          setPreview(data);
+          setPreview(!shared && data.textFormats !== undefined
+            ? { ...data, textFormats: normalizeNativeRichTextFormats(data.textFormats, data.objects) } : data);
         }
         if (!controller.signal.aborted) setCheckError(false);
       } catch (failure) {
@@ -420,7 +426,7 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
       <div className="version-preview-canvas" role="region" aria-label="Canevas de la version">
         <Canvas objects={objects} selectedIds={selected} tool="hand" peers={peers} canEdit={false} color="#bde9e1" brushPresets={defaultBrushPresets}
           onSelection={setSelected} onToolChange={idle} onOperation={idle} onPresence={idle} cameraCommand={camera} showCursors={false}
-          background={background} onManualNavigate={playback?.playing ? pause : undefined}/>
+          background={background} richTextFormats={richTextFormats} onManualNavigate={playback?.playing ? pause : undefined}/>
       </div>
       <section className="version-preview-outline" aria-label="Objets de la version">
         <label>Rechercher dans la version<input type="search" value={query} onChange={event => setQuery(event.currentTarget.value)}/></label>
@@ -461,7 +467,7 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
       </div>
       {onRestore && <button className="button button-primary" type="button" onClick={onRestore}>Restaurer en copie privée</button>}
     </div>
-    {versionId !== undefined && comparison && <VersionComparison access={comparison} objects={objects} describe={describe}/>}
+    {versionId !== undefined && comparison && <VersionComparison access={comparison} objects={objects} describe={describe} savedFormats={richTextFormats}/>}
     {versionId !== undefined && frames.length > 0 && <ReplaySharing boardId={boardId} accountId={accountId} versionId={versionId} request={request}/>}
     {versionEmbeds && versionId !== undefined && preview.version.kind !== 'automatic' && <VersionEmbedControls
       boardId={boardId} accountId={accountId} versionId={versionId} versionObjects={preview.objects} request={request}/>}

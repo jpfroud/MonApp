@@ -69,15 +69,19 @@ export const boardRichTextSchema = `
   END;
 `;
 
+export function prepareActiveRichTextRows(db) {
+  return db.prepare(`SELECT r.object_id, r.format FROM board_rich_text r JOIN board_objects o
+    ON o.board_id = r.board_id AND o.id = r.object_id AND o.created_revision = r.created_revision
+    WHERE r.board_id = ? AND o.deleted = 0 AND r.format IS NOT NULL ORDER BY r.object_id`);
+}
+
 export function createBoardRichTextStore(db) {
   const liveObject = db.prepare(`SELECT payload FROM board_objects
     WHERE board_id = ? AND id = ? AND created_revision = ? AND deleted = 0`);
   const read = db.prepare(`SELECT r.format FROM board_rich_text r JOIN board_objects o
     ON o.board_id = r.board_id AND o.id = r.object_id AND o.created_revision = r.created_revision
     WHERE r.board_id = ? AND r.object_id = ? AND r.created_revision = ? AND o.deleted = 0 AND r.format IS NOT NULL`);
-  const active = db.prepare(`SELECT r.object_id, r.format FROM board_rich_text r JOIN board_objects o
-    ON o.board_id = r.board_id AND o.id = r.object_id AND o.created_revision = r.created_revision
-    WHERE r.board_id = ? AND o.deleted = 0 AND r.format IS NOT NULL`);
+  const active = prepareActiveRichTextRows(db);
   const removeObsolete = db.prepare('DELETE FROM board_rich_text WHERE board_id = ? AND object_id = ? AND created_revision != ?');
   const remove = db.prepare('DELETE FROM board_rich_text WHERE board_id = ? AND object_id = ? AND created_revision = ?');
   const write = db.prepare(`INSERT INTO board_rich_text (board_id, object_id, created_revision, format) VALUES (?, ?, ?, ?)
@@ -110,7 +114,9 @@ export function createBoardRichTextStore(db) {
     JOIN version_objects s ON s.id = r.object_id AND s.text IS json_extract(o.payload, '$.text')
     WHERE r.board_id = ? AND o.deleted = 0 AND r.format IS NOT NULL`);
   const version = db.prepare(`SELECT r.object_id, r.format FROM board_version_rich_text r JOIN board_versions v
-    ON v.board_id = r.board_id AND v.id = r.version_id WHERE r.board_id = ? AND r.version_id = ?`);
+    ON v.board_id = r.board_id AND v.id = r.version_id WHERE r.board_id = ? AND r.version_id = ? ORDER BY r.object_id`);
+  const writeVersionFormat = db.prepare(`INSERT INTO board_version_rich_text (board_id, version_id, object_id, format)
+    SELECT board_id, id, ?, ? FROM board_versions WHERE board_id = ? AND id = ?`);
 
   const decode = row => row ? JSON.parse(row.format) : null;
   const formats = rows => new Map(rows.map(row => [row.object_id, decode(row)]));
@@ -164,6 +170,14 @@ export function createBoardRichTextStore(db) {
       requireTransaction();
       if (!currentVersion.get(boardId, versionId)) throw new Error('Rich text version must use the current board revision');
       captureVersion.run(versionId, boardId, versionId, boardId);
+    },
+    writeVersionFormats(boardId, versionId, entries) {
+      requireTransaction();
+      for (const { objectId, format } of entries) {
+        if (writeVersionFormat.run(objectId, JSON.stringify(format), boardId, versionId).changes !== 1) {
+          throw new Error('Rich text version must belong to the same board');
+        }
+      }
     },
     version(boardId, versionId) {
       return formats(version.all(boardId, versionId));

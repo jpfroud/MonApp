@@ -1,36 +1,38 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { BoardObject } from './model';
 import { compareVersionObjects, versionChangesPageSize, type VersionChanges } from './version-comparison';
+import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 
 type Category = keyof VersionChanges;
 const categories: { id: Category; label: string }[] = [
   { id: 'added', label: 'Ajoutés' }, { id: 'modified', label: 'Modifiés' }, { id: 'removed', label: 'Retirés' },
 ];
 
-type VersionNoteRestore = { operationId: string; objectId: string; expectedText: string | null };
+export type VersionNoteRestore = { operationId: string; objectId: string; expectedText: string | null;
+  expectedTextFormat?: BoardLabelTextFormat | null };
 
 export type VersionComparisonAccess = {
   available: boolean;
   liveRevision: number;
   canRead: () => boolean;
   restoreNote: (input: VersionNoteRestore, signal: AbortSignal) => Promise<void>;
-  read: () => { revision: number; objects: ReadonlyMap<string, BoardObject> } | undefined;
+  read: () => { revision: number; objects: ReadonlyMap<string, BoardObject>;
+    textFormats?: ReadonlyMap<string, BoardLabelTextFormat> } | undefined;
 };
 
-export default function VersionComparison({ access, objects, describe }: {
+type ComparisonProps = {
   access: VersionComparisonAccess;
   objects: readonly BoardObject[];
   describe: (object: BoardObject) => string;
-}) {
+  savedFormats?: ReadonlyMap<string, BoardLabelTextFormat>;
+};
+
+export default function VersionComparison({ access, objects, describe, savedFormats }: ComparisonProps) {
   if (!access.available) return <p className="field-hint">La comparaison est disponible sur un tableau en direct, hors atelier privé.</p>;
-  return <AvailableComparison access={access} objects={objects} describe={describe}/>;
+  return <AvailableComparison access={access} objects={objects} describe={describe} savedFormats={savedFormats}/>;
 }
 
-function AvailableComparison({ access, objects, describe }: {
-  access: VersionComparisonAccess;
-  objects: readonly BoardObject[];
-  describe: (object: BoardObject) => string;
-}) {
+function AvailableComparison({ access, objects, describe, savedFormats }: ComparisonProps) {
   const [result, setResult] = useState<{ revision: number; changes: VersionChanges }>();
   const [category, setCategory] = useState<Category>('added');
   const [page, setPage] = useState(0);
@@ -60,7 +62,8 @@ function AvailableComparison({ access, objects, describe }: {
       setResult(undefined);
       return;
     }
-    const changes = compareVersionObjects(objects, scene.objects, describe);
+    const formats = savedFormats && scene.textFormats ? { saved: savedFormats, current: scene.textFormats } : undefined;
+    const changes = compareVersionObjects(objects, scene.objects, describe, formats);
     setResult({ revision: scene.revision, changes });
     setCategory(categories.find(({ id }) => changes[id].length)?.id ?? 'added');
     setPage(0);
@@ -90,8 +93,9 @@ function AvailableComparison({ access, objects, describe }: {
     inFlight.current = controller;
     setRestoring(true);
     try {
-      const { operationId, objectId, expectedText } = restoration;
-      await access.restoreNote({ operationId, objectId, expectedText }, controller.signal);
+      const { operationId, objectId, expectedText, expectedTextFormat } = restoration;
+      await access.restoreNote({ operationId, objectId, expectedText,
+        ...(expectedTextFormat !== undefined && { expectedTextFormat }) }, controller.signal);
       if (controller.signal.aborted) return;
       setRestoration(undefined);
       setResult(undefined);
@@ -122,16 +126,18 @@ function AvailableComparison({ access, objects, describe }: {
             aria-pressed={category === id} disabled={restoring} onClick={() => showPage(id, 0)}>{label} ({result.changes[id].length})</button>)}
         </div>
         {entries.length ? <ul aria-label="Objets comparés">
-          {entries.slice(first, last).map(({ id, before, after, expectedNoteText }) => <li key={id}>
+          {entries.slice(first, last).map(({ id, before, after, expectedNoteText, expectedNoteFormat, noteFormatChanged }) => <li key={id}>
             {before !== undefined && after !== undefined && before !== after ? <>
               <div><small>Version enregistrée</small> <bdi>{before}</bdi></div>
               <div><small>Tableau actuel</small> <bdi>{after}</bdi></div>
             </> : <bdi>{after ?? before}</bdi>}
+            {noteFormatChanged && <div><small>Mise en forme modifiée</small></div>}
             {expectedNoteText !== undefined && <>
               <button className="button button-secondary" type="button" disabled={restoring}
                 onClick={event => {
                   trigger.current = event.currentTarget;
-                  if (restoration?.objectId !== id && access.canRead()) setRestoration({ operationId: crypto.randomUUID(), objectId: id, expectedText: expectedNoteText });
+                  if (restoration?.objectId !== id && access.canRead()) setRestoration({ operationId: crypto.randomUUID(), objectId: id,
+                    expectedText: expectedNoteText, ...(expectedNoteFormat !== undefined && { expectedTextFormat: expectedNoteFormat }) });
                 }}>Rétablir le texte</button>
                 {restoration?.objectId === id && <div role="group" aria-label="Confirmer le rétablissement du texte">
                   <p className="field-hint">Rétablir le texte de cette note depuis la version enregistrée ?</p>

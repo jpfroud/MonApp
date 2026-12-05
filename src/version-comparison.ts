@@ -1,9 +1,12 @@
 import type { BoardObject } from './model';
 import { decodeBoardChart } from '../server/board-chart.mjs';
 import { decodeBoardDocument } from '../server/board-document.mjs';
+import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 
 export const versionChangesPageSize = 20;
-export type VersionChange = { id: string; before?: string; after?: string; expectedNoteText?: string | null };
+export type VersionChange = { id: string; before?: string; after?: string; expectedNoteText?: string | null;
+  expectedNoteFormat?: BoardLabelTextFormat | null; noteFormatChanged?: boolean };
+type TextFormats = ReadonlyMap<string, BoardLabelTextFormat>;
 export type VersionChanges = { added: VersionChange[]; modified: VersionChange[]; removed: VersionChange[] };
 
 function equalJson(first: unknown, second: unknown): boolean {
@@ -42,18 +45,22 @@ function label(object: BoardObject, describe: (object: BoardObject) => string) {
 }
 
 export function compareVersionObjects(saved: readonly BoardObject[], confirmed: ReadonlyMap<string, BoardObject>,
-  describe: (object: BoardObject) => string): VersionChanges {
+  describe: (object: BoardObject) => string, formats?: { saved: TextFormats; current: TextFormats }): VersionChanges {
   const changes: VersionChanges = { added: [], modified: [], removed: [] };
   const savedIds = new Set<string>();
   for (const before of saved) {
     savedIds.add(before.id);
     const after = confirmed.get(before.id);
     if (!after) changes.removed.push({ id: before.id, before: label(before, describe) });
-    else if (!sameObject(before, after)) {
+    else {
+      const currentFormat = formats?.current.get(after.id) ?? null;
+      const noteFormatChanged = Boolean(formats && !equalJson(formats.saved.get(before.id) ?? null, currentFormat));
+      if (!noteFormatChanged && sameObject(before, after)) continue;
       const canRestore = before.type === 'sticky' && after.type === 'sticky' && !after.locked
-        && (before.text ?? '') !== (after.text ?? '');
+        && (noteFormatChanged || (before.text ?? '') !== (after.text ?? ''));
       changes.modified.push({ id: before.id, before: label(before, describe), after: label(after, describe),
-        ...(canRestore && { expectedNoteText: after.text ?? null }) });
+        ...(noteFormatChanged && { noteFormatChanged }),
+        ...(canRestore && { expectedNoteText: after.text ?? null, ...(formats && { expectedNoteFormat: currentFormat }) }) });
     }
   }
   for (const after of confirmed.values()) {

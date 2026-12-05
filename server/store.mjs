@@ -1695,11 +1695,16 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return commitVisitorScene(session, { id, kind: 'update', objectId, patch }, generation, null, visitorNoteTextStyleField(patch));
   }
 
-  function writeVersionNoteText(board, userId, versionId, { operationId, draftScope, objectId, expectedText }, readSavedNote) {
+  function writeVersionNoteText(board, userId, versionId, input, readSavedNote) {
+    const { operationId, draftScope, objectId, expectedText, expectedTextFormat } = input;
     if (privateWorkshop.isActive(board.id)) {
       throw new RequestError(409, 'version_note_private_workshop', 'Terminez l’atelier privé avant de rétablir un texte.');
     }
-    const requestHash = createHash('sha256').update(JSON.stringify([versionId, draftScope, objectId, expectedText])).digest('hex');
+    const richText = Object.hasOwn(input, 'expectedTextFormat');
+    const expectedFormat = richText ? normalizeEditableLabelFormat(expectedTextFormat, expectedText, { lists: true, links: true }) : null;
+    const basis = [versionId, draftScope, objectId, expectedText];
+    if (richText) basis.push(expectedFormat);
+    const requestHash = createHash('sha256').update(JSON.stringify(basis)).digest('hex');
     const previous = statement.operationById.get(board.id, userId, operationId, draftScope, operationId);
     if (previous) {
       if (previous.code || JSON.parse(previous.payload).versionNoteRestoreHash !== requestHash) {
@@ -1717,15 +1722,27 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
     const saved = readSavedNote();
     if (current.created_revision > saved.revision) throw objectReplaced();
-    if (saved.text === (object.text ?? '')) {
+    const currentFormat = boardRichText.read(board.id, objectId, current.created_revision);
+    if (!richText && (currentFormat || saved.format)) {
+      throw new RequestError(409, 'version_rich_text_required', 'Rouvrez cette version pour rétablir les formats du post-it.');
+    }
+    if (richText && signature(currentFormat) !== signature(expectedFormat)) throw richTextChanged();
+    if (saved.text === (object.text ?? '') && signature(currentFormat) === signature(saved.format)) {
       throw new RequestError(409, 'version_note_unchanged', 'La note contient déjà le texte de cette version.');
     }
     const op = operationInput({ id: operationId, kind: 'update', objectId, expectedText, patch: { text: saved.text } });
     const revision = board.revision + 1;
     const time = revisionTime();
-    writeOperation(board.id, userId, op, operationSignature({ ...op, versionNoteRestoreHash: requestHash }), revision, time);
+    const receipt = operationSignature({ ...op, versionNoteRestoreHash: requestHash });
+    if (richText) {
+      boardRichText.withPermit(board.id, objectId, () => {
+        writeOperation(board.id, userId, op, receipt, revision, time, { requireUnlocked: true, richTextEdit: true });
+        boardRichText.write(board.id, objectId, current.created_revision, saved.format);
+      });
+    } else writeOperation(board.id, userId, op, receipt, revision, time);
     statement.updateRevision.run(revision, time, board.id);
-    return { revision, commit: { op: { id: op.id, kind: 'update', objectId, patch: op.patch }, revision, userId } };
+    return { revision, commit: { op: { id: op.id, kind: 'update', objectId, patch: op.patch }, revision, userId },
+      ...(richText && { textFormat: saved.format }) };
   }
 
   function publishNotes(board, notes, anonymous, time) {
@@ -3245,7 +3262,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       requireBoard: requireBoardWithSso, requireOrganizationSso, requireCurrentSession, transaction,
       iterateObjects: (boardId) => statement.boardObjects.iterate(boardId), copyBoard: boardWithObjects,
       readTimelineMilestones: timelineMilestones.capture, restoreTimelineMilestones: timelineMilestones.restoreSnapshot,
-      readTableFields: tableFields.active, writeVersionNoteText,
+      readTableFields: tableFields.active, writeVersionNoteText, boardRichText,
       readPresentation(boardId, snapshot) {
         const ordered = presentationSequences.captureFrameOrder(boardId);
         if (!ordered.length) return null;
