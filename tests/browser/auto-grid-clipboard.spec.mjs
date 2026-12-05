@@ -101,6 +101,47 @@ test('duplicating only the frame creates an empty independent grid with exact un
   await expect.poll(async () => (await archive(page, f.source, f.owner)).gridAreas).toEqual(duplicate.gridAreas);
 });
 
+test('Alt+Shift drag places a grid shell using the empty dimensions', async ({ page }) => {
+  const f = await fixture(page);
+  const before = await archive(page, f.source, f.owner);
+  const startView = await page.request.put(`/api/boards/${f.source}/start-view`, { data: { x: 0, y: 0, zoom: 1 } });
+  expect(startView.status()).toBe(200);
+  let view;
+  page.on('websocket', socket => {
+    if (new URL(socket.url()).pathname !== `/api/boards/${f.source}/live`) return;
+    socket.on('framesent', ({ payload }) => {
+      const frame = JSON.parse(String(payload));
+      if (frame.type === 'view') view = frame.view;
+    });
+  });
+  await open(page, f.source);
+  await expect.poll(() => view).toMatchObject({ x: 0, y: 0, zoom: 1 });
+  const box = await canvas(page).boundingBox();
+  const start = { x: box.x + box.width / 2 + f.frame.x + 14, y: box.y + box.height / 2 + f.frame.y - 14 };
+  const offset = { x: 96, y: -70 };
+  await page.keyboard.down('Alt');
+  await page.keyboard.down('Shift');
+  try {
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x + offset.x, start.y + offset.y, { steps: 4 });
+    expect(await archive(page, f.source, f.owner)).toEqual(before);
+    await page.mouse.up();
+  } finally {
+    await page.keyboard.up('Shift');
+    await page.keyboard.up('Alt');
+  }
+  await expect.poll(async () => (await archive(page, f.source, f.owner)).gridAreas.length).toBe(2);
+  const after = await archive(page, f.source, f.owner);
+  const empty = after.gridAreas.find(entry => entry.objectId !== f.frame.id);
+  expect(empty?.noteIds).toEqual([]);
+  const shell = after.objects.find(object => object.id === empty.objectId);
+  expect(shell).toMatchObject({ w: f.frame.w, h: 80, text: f.frame.text });
+  expect(shell.x).toBeCloseTo(f.frame.x + offset.x, 5);
+  expect(shell.y).toBeCloseTo(f.frame.y + offset.y, 5);
+  expect(after.objects.filter(object => before.objects.some(source => source.id === object.id))).toEqual(before.objects);
+});
+
 test('copy and duplicate preserve native grid history and exact redo identities', async ({ page }) => {
   const f = await fixture(page);
   await open(page, f.source, f.frame.id);

@@ -7036,8 +7036,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   function prepareFrameShellDrag(frame: BoardObject) {
     const observed = selectionReplicationAccess();
-    if (!observed || cursorChatPrivate.current || frame.locked || isGridArea(frame)
+    if (!observed || cursorChatPrivate.current || frame.locked
       || sync.objects.get(frame.id) !== frame || sync.pendingByObject.has(frame.id) || linkedCopyIds.has(frame.id)) return;
+    if (isGridArea(frame) && (!sync.gridAreaCopyBatches || gridAreaWriting.current)) return;
     const connection = socket.current;
     const roundEpoch = privateRoundEpoch.current;
     return (point: Point) => {

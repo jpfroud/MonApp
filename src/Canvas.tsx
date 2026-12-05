@@ -1190,7 +1190,7 @@ type Interaction =
   | { kind: 'context-menu'; screen: Vector }
   | { kind: 'marquee'; start: Vector; end: Vector; add: boolean }
   | { kind: 'prototype-link'; link: PrototypeCanvasLink; frames: BoardObject[]; start: Vector; end: Vector }
-  | { kind: 'duplicate-frame'; frame: BoardObject; start: Vector; end: Vector; place: (point: Point) => void }
+  | { kind: 'duplicate-frame'; frame: BoardObject; size: Pick<FrameBounds, 'w' | 'h'>; start: Vector; end: Vector; place: (point: Point) => void }
   | { kind: 'move'; start: Vector; end: Vector; ids: string[]; snap?: { origin: Vector; spacing: number };
       frameLayout?: ReturnType<typeof frameMoveSelection>; nestingFrame?: BoardObject; notePlacement?: BoardObject;
       frameObject?: { source: BoardObject; revision: number };
@@ -2121,7 +2121,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       context.strokeStyle = SELECTED;
       context.lineWidth = 2;
       context.setLineDash([6, 4]);
-      context.strokeRect(origin.x, origin.y, action.frame.w * camera.zoom, action.frame.h * camera.zoom);
+      context.strokeRect(origin.x, origin.y, action.size.w * camera.zoom, action.size.h * camera.zoom);
       context.restore();
     }
     if (action?.kind === 'marquee') {
@@ -4264,10 +4264,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const target = hitTest(start);
     const prepareFrameShell = current.current.prepareFrameShellDrag;
     if (prepareFrameShell && tool === 'select' && event.isPrimary && event.pointerType === 'mouse' && event.button === 0
-      && event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && target?.type === 'frame' && !isGridArea(target)) {
+      && event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && target?.type === 'frame') {
       const place = canEdit && !editing.current ? prepareFrameShell(target) : undefined;
       if (place) {
-        interaction.current = { kind: 'duplicate-frame', frame: target, start, end: start, place };
+        const size = isGridArea(target) ? layoutGridArea(target, []) : { w: target.w, h: target.h };
+        interaction.current = { kind: 'duplicate-frame', frame: target, size, start, end: start, place };
         requestDraw();
       }
       event.preventDefault();
@@ -4522,7 +4523,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         && objectsById.current.get(action.frame.id) === action.frame && pointInCanvas(action.end)
         && contains({ x: 0, y: 0, width, height }, localPoint(event, canvas))
         && distance(action.start, action.end) * viewport.current.zoom > contextDragThreshold) {
-        action.place(center({ ...action.frame, ...frameShellOrigin(action) }));
+        const origin = frameShellOrigin(action);
+        action.place({ x: origin.x + action.size.w / 2, y: origin.y + action.size.h / 2 });
       }
       return;
     }
