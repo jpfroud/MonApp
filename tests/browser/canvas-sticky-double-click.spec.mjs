@@ -241,6 +241,41 @@ test('sticky text fits the draft and painted note at the same size, while manual
   await expect.poll(async () => (await objects(page, board.id)).find(item => item.id === manual.id)?.fontSize).toBeUndefined();
 });
 
+test('automatic sticky editing and painting preserve the same whole words', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 820 });
+  await page.addInitScript(observeStickyText);
+  await registerByApi(page, 'Anne Recette typographie');
+  const ink = '#711b78';
+  const note = { id: randomUUID(), type: 'sticky', text: '', x: -94, y: -80, w: 188, h: 160, textColor: ink };
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Saisie de mots entiers', objects: [note] } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  expect((await page.request.put(`/api/boards/${board.id}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+  const canvas = await openBoard(page, board.id);
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  await canvas.dblclick();
+  const editor = page.getByTestId('canvas-text-editor');
+  await expect(editor).toBeFocused();
+  await editor.fill('Nouvelle idée');
+
+  const draft = await editor.evaluate(element => {
+    const style = getComputedStyle(element);
+    const measurer = document.createElement('canvas').getContext('2d');
+    measurer.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    return { size: parseFloat(style.fontSize), wordWidth: measurer.measureText('Nouvelle').width,
+      innerWidth: element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) };
+  });
+  expect(draft.size).toBeGreaterThan(24);
+  expect(draft.wordWidth).toBeLessThanOrEqual(draft.innerWidth);
+  await editor.evaluate(element => element.setSelectionRange(0, 0));
+  await editor.press('End');
+  expect(await editor.evaluate(element => element.value.slice(0, element.selectionEnd).trimEnd())).toBe('Nouvelle');
+  await editor.press('Control+Enter');
+  await expect(editor).toHaveCount(0);
+  await expect.poll(() => page.evaluate(color => window.__stickyTextDraws.filter(draw => draw.ink === color), ink))
+    .toEqual(['Nouvelle', 'idée'].map(text => expect.objectContaining({ text, size: draft.size })));
+});
+
 test('a double click with the rectangle tool or on its resize handle never adds a sticky', async ({ page }) => {
   await registerByApi(page, 'Alex Recette');
   const board = await createBoardByApi(page, 'Outil actif sur le canevas');

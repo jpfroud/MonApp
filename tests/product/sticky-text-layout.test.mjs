@@ -30,3 +30,20 @@ test('sticky layout retains manual typography and allots room for tags independe
   assert.ok(tagged.size <= short.size);
   assert.ok(tagged.lines.length * tagged.leading <= tagged.height + 0.001);
 });
+
+test('automatic sizing keeps ordinary words intact and can still wrap an exceptionally long token', () => {
+  const phrase = 'Nouvelle idée';
+  const wrapped = stickyTextLayout(note, phrase);
+  assert.deepEqual(wrapped.lines, ['Nouvelle', 'idée']);
+  assert.ok(wrapped.size > 30 && wrapped.offset > 0);
+
+  const text = 'https://example.test/' + 'a'.repeat(68);
+  const long = stickyTextLayout(note, text);
+  assert.ok(long.size >= 12);
+  assert.ok(long.lines.length > 1);
+  assert.equal(long.lines.join(''), text);
+
+  const manual = stickyTextLayout({ ...note, fontSize: 41.25 }, phrase);
+  assert.equal(manual.size, 41.25);
+  assert.equal(withoutWhitespace(manual.lines.join('')), withoutWhitespace(phrase));
+});

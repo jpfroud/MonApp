@@ -33,26 +33,36 @@ export function stickyTextBox(object: BoardObject, tag = stickyTagBadge(object))
   return { padding, width, height: Math.max(0, bottom - padding) };
 }
 
-export function fitStickyTextSize(text: string, width: number, height: number, size: number | undefined, fits: (size: number) => boolean) {
+export function fitStickyTextSize(text: string, width: number, height: number, size: number | undefined,
+  wrap: (size: number, breakWords: boolean) => { complete: boolean; breaksWord?: boolean }) {
   const maxSize = Math.min(96, width * 0.56, height * 0.58);
   if (size !== undefined) return size;
   if (!text.trim() || maxSize <= 4) return Math.min(32, maxSize);
-  let low = 16;
-  let high = Math.floor(maxSize * 4);
-  let fitted = 4;
-  while (low <= high) {
-    const middle = Math.floor((low + high) / 2);
-    if (fits(middle / 4)) {
-      fitted = middle / 4;
-      low = middle + 1;
-    } else high = middle - 1;
+
+  function largestFit(low: number, high: number, breakWords: boolean) {
+    let fitted: { size: number; breaksWord?: boolean } | undefined;
+    while (low <= high) {
+      const middle = Math.floor((low + high) / 2);
+      const { complete, breaksWord } = wrap(middle / 4, breakWords);
+      if (complete) {
+        fitted = { size: middle / 4, breaksWord };
+        low = middle + 1;
+      } else high = middle - 1;
+    }
+    return fitted;
   }
-  return fitted;
+
+  const fitted = largestFit(16, Math.floor(maxSize * 4), true);
+  if (!fitted?.breaksWord) return fitted?.size ?? 4;
+  // Keep the text readable when a long unbroken token would shrink the entire note.
+  const lower = Math.max(16, Math.ceil(fitted.size * 4 * (2 / 3)));
+  return largestFit(lower, fitted.size * 4 - 1, false)?.size ?? fitted.size;
 }
 
-function wrapLines(paragraphs: string[][], width: number, limit: number, measure: (text: string) => number) {
+function wrapLines(paragraphs: string[][], width: number, limit: number, breakWords: boolean, measure: (text: string) => number) {
   const lines: string[] = [];
   let complete = true;
+  let breaksWord = false;
   for (const paragraph of paragraphs) {
     if (lines.length === limit) return { lines, complete: false };
     let line = '';
@@ -71,6 +81,8 @@ function wrapLines(paragraphs: string[][], width: number, limit: number, measure
         line = token;
         continue;
       }
+      if (!breakWords) return { lines, complete: false };
+      breaksWord = true;
       for (const { segment } of graphemes.segment(token)) {
         if (line && measure(line + segment) > width) {
           lines.push(line);
@@ -84,7 +96,7 @@ function wrapLines(paragraphs: string[][], width: number, limit: number, measure
     if (lines.length === limit) return { lines, complete: false };
     lines.push(line.trimEnd());
   }
-  return { lines, complete };
+  return { lines, complete, breaksWord };
 }
 
 export function stickyTextLayout(object: BoardObject, text = object.text ?? ''): TextLayout {
@@ -98,13 +110,13 @@ export function stickyTextLayout(object: BoardObject, text = object.text ?? ''):
   if (measureContext === undefined && typeof document !== 'undefined') measureContext = document.createElement('canvas').getContext('2d');
   const context = measureContext;
   const paragraphs = text.split(/\r\n?|\n/u).map(paragraph => paragraph.match(/[^ \t]+|[ \t]+/gu) ?? []);
-  const wrap = (size: number) => {
+  const wrap = (size: number, breakWords = true) => {
     if (context) context.font = `${italic} ${weight} ${size}px ${stickyTextFont}`;
     const leading = size * stickyTextLeading;
-    return wrapLines(paragraphs, width, Math.max(1, Math.floor(height / leading)), value =>
+    return wrapLines(paragraphs, width, Math.max(1, Math.floor(height / leading)), breakWords, value =>
       context?.measureText(value.replaceAll('\t', '    ')).width ?? [...value].length * size * 0.55);
   };
-  const size = fitStickyTextSize(text, width, height, object.fontSize, value => wrap(value).complete);
+  const size = fitStickyTextSize(text, width, height, object.fontSize, wrap);
   const leading = size * stickyTextLeading;
   const { lines, complete } = size > 0 && width > 0 && height > 0 ? wrap(size) : { lines: [], complete: false };
   const metrics = size > 0 ? context?.measureText('Égj') : undefined;

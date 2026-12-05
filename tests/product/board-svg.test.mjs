@@ -84,6 +84,11 @@ test('SVG keeps French text and table cells editable and permits only safe embed
   assert.doesNotMatch(svg, /<script|<foreignObject|exemple\.invalid|data:image\/svg\+xml/);
 });
 
+test('automatic sticky SVG preserves word boundaries at comfortable size', async () => {
+  const svg = await renderBoardSvg([object('sticky', 'note', { w: 188, h: 160, text: 'Nouvelle idée' })]).text();
+  assert.match(svg, /<tspan [^>]+>Nouvelle<\/tspan><tspan [^>]+>idée<\/tspan>/u);
+});
+
 test('SVG rejects an export above the document budget', () => {
   const nearLimit = png.slice(0, -1).padEnd(749_998, 'A');
   const images = Array.from({ length: 45 }, (_, i) => object('image', `image-${i}`, { url: nearLimit }));

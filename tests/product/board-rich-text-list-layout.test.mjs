@@ -89,3 +89,13 @@ test('an automatic sticky size accounts for nested gutters and paints an empty i
   assert.deepEqual(nested.filter(({ value }) => /^\d+\.$/u.test(value)).map(({ value }) => value), ['1.', '1.', '1.', '2.']);
   assert.ok(nested.every(({ x, y, value, font }) => x >= 8 && y < 142 && x + [...value].length * size({ font }) * .55 <= 118.00001));
 });
+
+test('automatic formatted stickies keep a whole word on one line even across style runs', () => {
+  const text = 'Nouvelle idée';
+  const format = { version: 1, label: { basis: text, runs: [{ start: 0, end: 3, bold: true }] } };
+  const draws = paint(text, format, { width: 159, height: 131, fontSize: undefined, type: 'sticky' });
+  const lines = new Map();
+  for (const { y, value } of draws) lines.set(y, (lines.get(y) ?? '') + value);
+  assert.deepEqual([...lines.values()], ['Nouvelle', 'idée']);
+  assert.ok(draws.some(({ value, font }) => value === 'Nou' && font.startsWith('normal 700 ')));
+});

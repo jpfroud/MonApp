@@ -58,9 +58,10 @@ function tokenize(line: string, start: number): Token[] {
 }
 
 function wrapRichLines(source: string, paragraphs: Paragraph[], availableWidth: (paragraph: Paragraph) => number, limit: number,
-  measure: (paragraph: Paragraph, start: number, end: number) => number) {
+  breakWords: boolean, measure: (paragraph: Paragraph, start: number, end: number) => number) {
   const lines: Line[] = [];
   let complete = true;
+  let breaksWord = false;
   for (const paragraph of paragraphs) {
     if (lines.length === limit) return { lines, complete: false };
     const width = availableWidth(paragraph);
@@ -81,6 +82,8 @@ function wrapRichLines(source: string, paragraphs: Paragraph[], availableWidth: 
       start = end = whitespace ? to : from;
       if (start === to) continue;
       if (measure(paragraph, from, to) <= width) { end = to; continue; }
+      if (!breakWords) return { lines, complete: false };
+      breaksWord = true;
       for (let index = 1; index < boundaries.length; index += 1) {
         const at = boundaries[index - 1], next = boundaries[index];
         if (end > start && measure(paragraph, start, next) > width) {
@@ -94,7 +97,7 @@ function wrapRichLines(source: string, paragraphs: Paragraph[], availableWidth: 
     }
     emit();
   }
-  return { lines, complete };
+  return { lines, complete, breaksWord };
 }
 
 function richCanvasLayout(object: BoardObject, source: string, format: BoardLabelTextFormat, box: Box, ink: string): Layout {
@@ -133,7 +136,7 @@ function richCanvasLayout(object: BoardObject, source: string, format: BoardLabe
     return measureText(source.slice(from, to).replaceAll('\t', '    '), style, size);
   }
   const ratio = sticky ? stickyTextLeading : 1.35;
-  function wrap(size: number) {
+  function wrap(size: number, breakWords = true) {
     const gap = size * .35;
     const steps = new Map<number, number>();
     const markerWidths = new Map<string, number>();
@@ -156,7 +159,7 @@ function richCanvasLayout(object: BoardObject, source: string, format: BoardLabe
       return markerGutter + (item.depth - 1) * Math.min(markerGutter, size * 0.9);
     };
     const wrapping = wrapRichLines(source, paragraphs, paragraph => box.width - (paragraph.list ? indent(paragraph.list) : 0),
-      Math.max(1, Math.floor(box.height / (size * ratio))),
+      Math.max(1, Math.floor(box.height / (size * ratio))), breakWords,
       (paragraph, from, to) => paragraph.segments.reduce((width, segment) => {
         const start = Math.max(from, segment.start), end = Math.min(to, segment.end);
         return start < end ? width + measure(start, end, segment.style, size) : width;
@@ -165,7 +168,7 @@ function richCanvasLayout(object: BoardObject, source: string, format: BoardLabe
   }
 
   const fitText = list.size && !source.trim() ? '•' : source;
-  const size = sticky ? fitStickyTextSize(fitText, box.width, box.height, object.fontSize, value => wrap(value).complete) : base.fontSize;
+  const size = sticky ? fitStickyTextSize(fitText, box.width, box.height, object.fontSize, wrap) : base.fontSize;
   const leading = size * ratio;
   const wrapping = size > 0 && box.width > 0 && box.height > 0 ? wrap(size) : undefined;
   let ascent = size * 0.8, descent = size * 0.2;
