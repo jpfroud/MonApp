@@ -5960,6 +5960,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const source = sync.objects.get(sourceId);
     if (!draftScope || !stillCurrent() || source?.type !== 'sticky' || source.locked || linkedCopyIds.has(sourceId)
       || (source.text ?? '') !== savedText || sync.pendingByObject.has(sourceId)) return undefined;
+    const parent = source.frameParentId ? sync.objects.get(source.frameParentId) : undefined;
+    if (isGridArea(parent)) return undefined;
     const pending = pendingStickyFollowers.current;
     const previous = pending.get(sourceId);
     if (previous?.scope === draftScope) {
@@ -5985,7 +5987,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (neighbour.x >= x + source.w + gap) break;
       x = Math.max(x, neighbour.x + neighbour.w + gap);
     }
-    const parent = source.frameParentId ? sync.objects.get(source.frameParentId) : undefined;
     const frameParentId = parent?.type === 'frame' && !parent.locked && x >= parent.x && source.y >= parent.y
       && x + source.w <= parent.x + parent.w && source.y + source.h <= parent.y + parent.h ? parent.id : undefined;
     const note: BoardObject = { ...canvasModule.createCanvasSticky({ x, y: source.y }, source.color ?? color),
@@ -6076,7 +6077,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           const code = error instanceof ApiRequestError && error.details && typeof error.details === 'object' && 'code' in error.details
             ? error.details.code : undefined;
           if (gridAreaScope() === scope && pending.get(sourceId) === follower
-            && (code === 'grid_area_changed' || code === 'object_locked' || code === 'invalid_request')) pending.delete(sourceId);
+            && (code === 'grid_area_changed' || code === 'object_locked')) pending.delete(sourceId);
+          if (!(error instanceof ApiRequestError) || error.status >= 500) {
+            throw new Error('La création de la note suivante reste à confirmer. Réessayez depuis cette note pour la retrouver.');
+          }
           throw error;
         }
         if (pending.get(sourceId) !== follower || sync.draftScope !== scope || !sync.writeAllowed || sync.terminal) return undefined;
