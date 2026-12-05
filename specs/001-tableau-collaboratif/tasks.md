@@ -311,4 +311,5 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 - [x] Vérifier le rechargement, le réimport statique des archives V1 et V2 et la protection des écritures de géométrie avec le moteur précédent sur une copie SQLite synthétique.
 - [ ] Qualifier la portabilité rééditable pour les archives natives, les versions et les copies. Vérifier le retour par l’image précédente sur l’installation partagée.
 - [x] Qualifier la création par double-clic dans une zone en grille. Vérifier la saisie focalisée, la seconde vue, l’historique de création et de texte, les droits et le refus lorsque la zone est pleine. [Recette](../../.local/RECU-082dabf.json)
+- [x] Qualifier **Tab** et **Suivant** dans une grille, le retour à la ligne, le refus concurrent et le rejeu de la même création après modification du texte source. Vérifier la conservation de la saisie quand la zone est pleine. [Recette](../../.local/RECU-04b2538.json)
 - [ ] Étendre la recette de création depuis la sélection aux petits écrans et au tactile. Couvrir les gestes équivalents de contribution par lien.
