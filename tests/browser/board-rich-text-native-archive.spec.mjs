@@ -60,7 +60,7 @@ test('a downloaded rich board file imports through the library and restores styl
     page.waitForRequest(request => new URL(request.url()).pathname === `/api/boards/${original.id}/native-archive` && request.method() === 'GET'),
     button(page, 'Exporter le tableau (JSON)').click(),
   ]);
-  expect(await exportRequest.allHeaders()).toMatchObject({ 'x-monapp-account': user.id, 'x-monapp-native-archive-version': '2',
+  expect(await exportRequest.allHeaders()).toMatchObject({ 'x-monapp-account': user.id, 'x-monapp-native-archive-version': '3',
     'x-monapp-native-archive-links': '1' });
   const filename = download.suggestedFilename();
   expect(filename).toMatch(/\.monapp\.json$/u);
