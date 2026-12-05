@@ -104,7 +104,7 @@ test('a reader opens only the confirmed cell link and sees its removal in the sa
     const href = 'https://links.example.test/cellule';
     const requests = [];
     await readerContext.route(href, async route => {
-      requests.push({ href: route.request().url(), referer: route.request().headers().referer });
+      requests.push({ href: route.request().url(), referer: route.request().headers().referer ?? '' });
       await route.fulfill({ contentType: 'text/html', body: '<title>Page témoin</title>' });
     });
     const selectPortail = async () => { await field.press('Home'); await field.press('Shift+End'); };
@@ -123,7 +123,7 @@ test('a reader opens only the confirmed cell link and sees its removal in the sa
     await expect(link).not.toHaveAttribute('href', /./u);
     expect(requests).toEqual([]);
     await link.press('Enter');
-    await expect.poll(() => requests).toEqual([{ href, referer: undefined }]);
+    await expect.poll(() => requests).toEqual([{ href, referer: '' }]);
 
     await button(edit, 'Modifier la cellule B2').click();
     await selectPortail();
