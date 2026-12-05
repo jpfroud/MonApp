@@ -45,9 +45,9 @@ async function fixture(t, options = {}) {
   await grant(editor, 'editor');
   await grant(viewer, 'viewer');
 
-  async function open(actor, { rich = true, cells = true, pin = true, boardId = board.id } = {}) {
+  async function open(actor, { rich = true, cells = true, lists = false, pin = true, boardId = board.id } = {}) {
     const query = [...(pin ? [['account', actor.id]] : []), ...(rich ? [['richText', '1']] : []),
-      ...(cells ? [['richTextCells', '1']] : [])];
+      ...(cells ? [['richTextCells', '1']] : []), ...(lists ? [['richTextCellLists', '1']] : [])];
     const live = connectBoard(app.url, boardId, actor.cookie, query);
     sockets.add(live);
     await live.open;
@@ -101,6 +101,63 @@ const cellCommand = (table, observedRevision, expectedTableFields, changes = {})
   id: randomUUID(), objectId: table.id, observedRevision, expectedTableFields,
   rowId: rowLayout.ids[0], columnId: fields[1].id, expectedText: 'Avant', expectedTextFormat: null,
   text: 'Après', textFormat: format('Après'), ...changes,
+});
+
+function listedCell(value) {
+  let start = 0;
+  const list = value.split('\n').map(line => {
+    const item = { start, kind: 'ordered', depth: 1 };
+    start += line.length + 1;
+    return item;
+  });
+  return { version: 1, label: { ...format(value).label, list } };
+}
+
+test('cell lists are negotiated on live reads while a historical editor cannot flatten a listed cell', async t => {
+  const f = await fixture(t);
+  const owner = await f.open(f.owner, { lists: true });
+  const old = await f.open(f.editor);
+  const viewer = await f.open(f.viewer, { lists: true });
+  const withoutCells = await f.open(f.owner, { cells: false, lists: true });
+  assert.equal(owner.snapshot.richText.cellLists, true);
+  assert.equal(viewer.snapshot.richText.cellLists, true);
+  assert.equal(old.snapshot.richText.cellLists, undefined);
+  assert.equal(withoutCells.snapshot.richText.cellLists, undefined);
+  const revision = await f.initialize(owner);
+  const text = 'Plan\nSuite';
+  const command = cellCommand(f.table, revision, await f.readFields(), { text, textFormat: listedCell(text) });
+  await reject(old, update(command), 'invalid_request');
+  await reject(viewer, update(command), 'forbidden');
+  send(owner, command);
+  const saved = await answer(owner, command);
+  assert.equal(saved.type, 'op', saved.code);
+  assert.deepEqual((await answer(viewer, command)).tableTextFormat, saved.tableTextFormat);
+  const legacy = (await answer(old, command)).tableTextFormat;
+  assert.deepEqual(legacy.cells[0].format, format(text).label);
+  assert.equal(Object.hasOwn(await answer(withoutCells, command), 'tableTextFormat'), false);
+
+  const overwritten = update(command, { observedRevision: saved.revision, expectedText: text, expectedTextFormat: format(text),
+    text: 'Texte aplati', textFormat: null });
+  await reject(old, overwritten, 'rich_cell_changed');
+  assert.equal((await f.readScene()).revision, saved.revision);
+  const neighbour = update(command, { observedRevision: saved.revision, rowId: rowLayout.ids[1],
+    expectedText: 'Voisin', expectedTextFormat: null, text: 'Voisin', textFormat: format('Voisin') });
+  send(old, neighbour);
+  assert.equal((await answer(old, neighbour)).type, 'op');
+  assert.deepEqual((await answer(owner, neighbour)).tableTextFormat.cells.find(cell => cell.rowId === command.rowId).format, command.textFormat.label);
+  const oldSnapshot = (await f.open(f.owner)).snapshot;
+  assert.deepEqual(oldSnapshot.tableTextFormats[0].format.cells.find(cell => cell.rowId === command.rowId).format, format(text).label);
+  const native = await f.call(f.owner, f.path + '/native-archive', 'GET', undefined,
+    { 'X-MonApp-Native-Archive-Version': '3', 'X-MonApp-Native-Archive-Cell-Formats': '1' });
+  assert.equal(native.status, 200);
+  assert.deepEqual(native.data.tableTextFormats[0].format.cells.find(cell => cell.rowId === command.rowId).format, command.textFormat.label);
+  const { archiveVersion, ...scene } = native.data;
+  const imported = await f.call(f.owner, '/api/boards/import', 'POST', {
+    format: 'canevif-board', version: archiveVersion, name: 'Liste réimportée', scene, importId: randomUUID(),
+  }, { 'X-MonApp-Native-Archive-Cell-Formats': '1' });
+  assert.equal(imported.status, 201, imported.data?.message);
+  const reopened = (await f.open(f.owner, { boardId: imported.data.board.id, lists: true })).snapshot;
+  assert.deepEqual(reopened.tableTextFormats[0].format, scene.tableTextFormats[0].format);
 });
 
 test('a guarded rich cell survives neighbour edits and row reorder while old clients see the canonical grid', async t => {
@@ -382,6 +439,43 @@ test('a predecessor archive parser refuses a formatted file before creating a bo
 });
 
 const predecessor = process.env.MONAPP_T008_PREVIOUS_SERVER;
+
+const listsPredecessor = process.env.MONAPP_CELL_LISTS_PREVIOUS_SERVER;
+
+test('a predecessor with styled cells can edit its neighbour during rollback and keeps the listed cell', {
+  skip: listsPredecessor ? false : 'Set MONAPP_CELL_LISTS_PREVIOUS_SERVER to the exact predecessor server/index.mjs.',
+}, async t => {
+  const f = await fixture(t);
+  const owner = await f.open(f.owner, { lists: true });
+  const initialized = await f.initialize(owner);
+  const text = 'Plan\nSuite';
+  const command = cellCommand(f.table, initialized, await f.readFields(), { text, textFormat: listedCell(text) });
+  send(owner, command);
+  const saved = await answer(owner, command);
+  assert.equal(saved.type, 'op', saved.code);
+
+  await f.restart(await startPrevious(listsPredecessor));
+  const old = await f.open(f.owner, { lists: true });
+  assert.equal(old.snapshot.richText.cellLists, undefined);
+  assert.equal(parseTableText(old.snapshot.objects[0].text)[1][1], text);
+  const previousLabel = old.snapshot.tableTextFormats[0].format.cells[0].format;
+  await reject(old, update(command, { observedRevision: saved.revision, expectedText: text,
+    expectedTextFormat: { version: 1, label: previousLabel }, text: 'Texte aplati', textFormat: null }), 'invalid_request');
+  await reject(old, update(command, { observedRevision: saved.revision, expectedText: text, expectedTextFormat: format(text),
+    text: 'Texte aplati', textFormat: null }), 'rich_cell_changed');
+  const neighbour = update(command, { observedRevision: saved.revision, rowId: rowLayout.ids[1],
+    expectedText: 'Voisin', expectedTextFormat: null, text: 'Autre contenu', textFormat: null });
+  send(old, neighbour);
+  const edited = await answer(old, neighbour);
+  assert.equal(edited.type, 'op', edited.code);
+
+  await f.restart();
+  const current = (await f.open(f.owner, { lists: true })).snapshot;
+  assert.equal(current.richText.cellLists, true);
+  assert.equal(current.revision, edited.revision);
+  assert.deepEqual(current.tableTextFormats, [{ objectId: f.table.id, format: saved.tableTextFormat }]);
+  assert.equal(parseTableText(current.objects[0].text)[2][1], neighbour.text);
+});
 
 test('named and automatic versions freeze and restore private rich cells with their saved row and column identities', async t => {
   let time = Date.UTC(2032, 6, 14, 8);

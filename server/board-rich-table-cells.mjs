@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { normalizeBoardTextFormat } from './board-rich-text.mjs';
+import { normalizeBoardTextFormat, projectEditableLabelFormat } from './board-rich-text.mjs';
 import { parseTableText } from './table-text.mjs';
 
 export const richCellPermitRequired = 'board_rich_cell_permit_required';
@@ -93,6 +93,15 @@ export function normalizeTableRichCellFormats(entries, text, fields, rowLayout) 
     cells.get(rowId).set(columnId, value);
   }
   return normalizeBoardTextFormat({ version: 1, cells: entries }, { kind: 'cells', cells });
+}
+
+export function projectTableRichCellFormat(format, cellLists) {
+  if (!format || cellLists || !format.cells.some(cell => cell.format.list)) return format;
+  const cells = format.cells.flatMap(cell => {
+    const projected = projectEditableLabelFormat({ version: format.version, label: cell.format }, { lists: false });
+    return projected ? [{ ...cell, format: projected.label }] : [];
+  });
+  return cells.length ? { ...format, cells } : null;
 }
 
 export function preservesTableRichCellFormats(format, beforeText, beforeState, afterText, fields, rowLayout) {

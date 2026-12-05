@@ -26,6 +26,55 @@ async function applyBold(draft, includedText) {
   await expect(preview.getByText(includedText, { exact: true })).toHaveCSS('font-weight', '700');
 }
 
+test('a cell list continues and indents by keyboard and survives confirmation, undo and reload', async ({ page, browser, baseURL }) => {
+  const readerContext = await browser.newContext({ baseURL });
+  try {
+    const reader = await readerContext.newPage();
+    const [, readerEmail] = await Promise.all([registerByApi(page, 'Cellule avec liste'), registerByApi(reader, 'Lecteur de liste')]);
+    const object = { id: randomUUID(), type: 'table', x: 35, y: 55, w: 540, h: 300,
+      text: serializeTableText([['Projet', 'Suivi'], ['Équipe Alpha', 'Préparer'], ['Équipe Bêta', 'Voisin intact']]) };
+    const response = await page.request.post('/api/boards/import', { data: { name: 'Liste de cellule', objects: [object] } });
+    expect(response.status()).toBe(201);
+    const { board } = await response.json();
+    await grantByApi(page, board.id, readerEmail, 'viewer');
+    const [edit, view] = await Promise.all([openGrid(page, board.id, object.id), openGrid(reader, board.id, object.id)]);
+    await input(grid(edit), 'B2').focus();
+    await button(edit, 'Mettre en forme la cellule B2').click();
+    const draft = composer(edit);
+    const field = input(draft, 'B2');
+    await button(draft, 'Liste numérotée').click();
+    await field.press('End');
+    await field.press('Enter');
+    await field.pressSequentially('Consulter');
+    await field.press('Tab');
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue('Préparer\nConsulter');
+    const preview = draft.locator('.table-rich-cell-list-prefix');
+    await expect(preview).toHaveText(['1.', '1.']);
+    await expect(preview.nth(1)).toHaveAttribute('style', /margin-inline-start:\s*1em/u);
+    await field.press('Shift+Tab');
+    await expect(preview).toHaveText(['1.', '2.']);
+    await field.press('Tab');
+    await field.press('Enter');
+    await field.pressSequentially('Lire');
+    await field.press('Tab');
+    await expect(preview.nth(2)).toHaveAttribute('style', /margin-inline-start:\s*2em/u);
+    await field.press('Tab');
+    await expect(button(draft, 'Liste à puces')).toBeFocused();
+    await expect(preview).toHaveText(['1.', '1.', '1.']);
+    await button(draft, 'Terminer').click();
+    await expect(draft).toHaveCount(0);
+    await expect(grid(view).locator('.table-rich-cell-list-prefix')).toHaveText(['1.', '1.', '1.']);
+    await expect(grid(view).getByText('Voisin intact', { exact: true })).toBeVisible();
+    await button(page, 'Annuler (Ctrl+Z)').click();
+    await expect(grid(view).locator('.table-rich-cell-list-prefix')).toHaveCount(0);
+    await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
+    await expect(grid(view).locator('.table-rich-cell-list-prefix')).toHaveText(['1.', '1.', '1.']);
+    const reloaded = await openGrid(reader, board.id, object.id);
+    await expect(grid(reloaded).locator('.table-rich-cell-list-prefix')).toHaveText(['1.', '1.', '1.']);
+  } finally { await readerContext.close(); }
+});
+
 test('a typed text cell confirms stable row and column identities and paints its format for a reader', async ({ page, browser, baseURL }) => {
   const readerContext = await browser.newContext({ baseURL });
   try {

@@ -2956,7 +2956,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return result;
   }
 
-  function applyRichCell(boardId, userId, operation, scope, sessionHash, principal) {
+  function applyRichCell(boardId, userId, operation, scope, sessionHash, principal, lists = false) {
     const result = transaction(() => {
       requireCurrentSession(userId, sessionHash, Date.now());
       const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
@@ -2964,8 +2964,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         throw new RequestError(409, 'rich_cell_private_workshop', 'Terminez l’atelier privé avant de modifier cette cellule.');
       }
       const { id, objectId, observedRevision, expectedTableFields, rowId, columnId, expectedText, text } = operation;
-      const expected = normalizeEditableLabelFormat(operation.expectedTextFormat, expectedText);
-      const next = normalizeEditableLabelFormat(operation.textFormat, text);
+      const expected = normalizeEditableLabelFormat(operation.expectedTextFormat, expectedText, { lists });
+      const next = normalizeEditableLabelFormat(operation.textFormat, text, { lists });
       const op = { id, kind: 'update', objectId, patch: {} };
       const richCellHash = createHash('sha256').update(signature([scope, observedRevision, expectedTableFields,
         rowId, columnId, expectedText, expected, text, next])).digest('hex');

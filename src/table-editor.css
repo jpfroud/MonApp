@@ -52,6 +52,11 @@
   overflow-wrap: anywhere;
 }
 
+.table-rich-cell-list-prefix {
+  display: inline-block;
+  min-width: 1.5em;
+}
+
 .table-rich-cell-action {
   display: block;
   margin: 0 6px 4px;

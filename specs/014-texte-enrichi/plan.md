@@ -24,6 +24,8 @@ Le texte des libellés garde son champ canonique. Les styles et les listes forme
 | Libellés de cadre, carte et liaison | Conserver les commandes historiques et leurs droits. Le style d’objet s’étend seulement là où une surface peut le restituer et le signaler. Une nouvelle commande de plage sur un libellé spécialisé passe les mêmes tests de lecture et de navigation avant d’être annoncée. |
 | Document, formule, champ typé | Conserver le format, la projection et la validation propres au domaine. |
 
+T008d.1 réutilise le codec de liste et la transaction de cellule existants. Une négociation indépendante sur la connexion membre sépare le rendu local des listes du moteur des libellés de canevas. Une lecture moins récente conserve les marques qu’elle comprend. Une écriture sur une cellule listée compare le format complet, et l’écriture d’une autre cellule conserve les listes de la grille. Les archives compatibles et la duplication utilisent le codec commun. Le témoin de retour utilise le serveur précédent et une base SQLite synthétique. Les cellules des grilles liées et les liens de plage gardent leurs propres parcours dans T008d.
+
 **Première livraison intégrable** · US1 sur post-it et texte libre, famille locale, souligné et barré sur une plage, lecture à deux sessions et aller-retour natif, avec compatibilité serveur et annulation. Les sélecteurs préexistants de taille, d’alignement et de couleur restent utilisables. La preuve peut être indépendante des listes et des liens. Les exigences US2, US3, US4 et les autres surfaces restent au programme de 014. La première tranche active par surface les variantes que le lecteur et les protections savent restituer.
 
 ## Réemploi et interfaces

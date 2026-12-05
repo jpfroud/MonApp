@@ -1212,7 +1212,8 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
               readAnchor: () => readTimelineResizeAnchor(availableFields) } : undefined } : undefined}/>}
     {gridMode && <>
     {activeCellEditor && richCells?.save && <TableRichCellEditor anchor={activeCellEditor.anchor} address={activeCellEditor.address}
-      save={richCells.save} onDraftChange={richCells.onDraftChange} locked={!canEdit} close={closeRichCell} canCopy={canExportCells}/>}
+      save={richCells.save} onDraftChange={richCells.onDraftChange} lists={richCells.lists === true}
+      locked={!canEdit} close={closeRichCell} canCopy={canExportCells}/>}
     <div ref={gridScroll} className="table-editor-scroll" role="region" aria-label="Grille défilante" tabIndex={0}>
       <table className="table-editor-grid" aria-label="Cellules du tableau">
         <thead><tr><td className={canEdit ? 'table-editor-select-all' : undefined}>{canEdit && <label className="table-editor-row-select">
