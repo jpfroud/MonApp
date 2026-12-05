@@ -67,7 +67,7 @@ import { boardMindmapSelectionMermaid } from './board-mindmap-mermaid-export';
 import { forgetParticipationIntent, participationBoard, participationLink, rememberParticipationIntent, takeParticipationIntent } from './activity-participation';
 import { forgetReplayIntent, rememberReplayIntent, replayFromUrl, replayLink, takeReplayIntent } from './version-replay-link';
 import type { ActivityResultAttemptCache } from './ActivityResultActions';
-import { matchesObjectText, replaceObjectText, searchableObjectTypes, textSearchPattern, type TextSearchType } from './board-find';
+import { matchesObjectText, replaceObjectText, searchableObjectTypes, stickySearchColor, textSearchPattern, type TextSearchType } from './board-find';
 import { placeExternalBoardPaste, prepareExternalBoardPaste, type ExternalBoardPaste } from './external-board-paste';
 import { boardBackgrounds, defaultBoardBackground, isBoardBackground, type BoardBackground } from './board-background';
 import { boardStylePatch, copyBoardObjectStyle, type BoardObjectStyle } from './board-style-clipboard';
@@ -2751,6 +2751,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [outlineCase, setOutlineCase] = useState(false);
   const [outlineWholeWord, setOutlineWholeWord] = useState(false);
   const [outlineTag, setOutlineTag] = useState('');
+  const [outlineColor, setOutlineColor] = useState('');
   const [replaceVisible, showReplace] = useState(false);
   const [replacement, setReplacement] = useState('');
   const [outlineFocusRequest, setOutlineFocusRequest] = useState<{ target: OutlineFocus }>();
@@ -7959,17 +7960,30 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     [exactSearch, outlineSearch, outlineCase, outlineWholeWord]);
   const activeOutlineType = panel === 'outline' ? outlineType : 'all';
   const activeOutlineTag = panel === 'outline' ? stickyTagKey(outlineTag.trim()) : '';
+  const canFilterNoteColor = activeOutlineType === 'all' || activeOutlineType === 'sticky';
+  const activeOutlineColor = panel === 'outline' && canFilterNoteColor ? outlineColor : '';
+  const outlineColors = useMemo(() => {
+    const counts = new Map<string, number>();
+    if (panel !== 'outline' || !outlineFilters || !canFilterNoteColor) return counts;
+    if (outlineColor) counts.set(outlineColor, 0);
+    for (const object of mindMapView.objects) {
+      const color = stickySearchColor(object);
+      if (color) counts.set(color, (counts.get(color) ?? 0) + 1);
+    }
+    return counts;
+  }, [canFilterNoteColor, mindMapView.objects, outlineColor, outlineFilters, panel]);
   const outlineObjects = useMemo(() => {
-    if (!searchPattern && !outlineQuery && activeOutlineType === 'all' && !activeOutlineTag) return mindMapView.objects;
+    if (!searchPattern && !outlineQuery && activeOutlineType === 'all' && !activeOutlineTag && !activeOutlineColor) return mindMapView.objects;
     return mindMapView.objects.filter(object => {
       if (activeOutlineType !== 'all' && object.type !== activeOutlineType) return false;
       if (activeOutlineTag && !object.tags?.some(tag => stickyTagKey(tag) === activeOutlineTag)) return false;
+      if (activeOutlineColor && stickySearchColor(object) !== activeOutlineColor) return false;
       if (searchPattern) return matchesObjectText(object, searchPattern, activeOutlineType);
       const text = object.type === 'document' ? boardDocumentPreview(object).text
         : object.type === 'chart' ? chartSearchText(object) : object.text ?? '';
       return !outlineQuery || foldSearch(`${text} ${object.imageAlt ?? ''} ${object.cardDescription ?? ''} ${objectLabel(object)} ${object.tags?.join(' ') ?? ''}`).includes(outlineQuery);
     });
-  }, [mindMapView.objects, searchPattern, activeOutlineType, activeOutlineTag, outlineQuery]);
+  }, [mindMapView.objects, searchPattern, activeOutlineType, activeOutlineTag, activeOutlineColor, outlineQuery]);
   const replaceable = useMemo(() => replacing && searchPattern ? outlineObjects.filter(object => !object.locked && object.type !== 'document' && object.type !== 'chart') : [],
     [replacing, searchPattern, outlineObjects]);
   const outlinePageCount = Math.max(1, Math.ceil(outlineObjects.length / outlinePageSize));
@@ -9019,13 +9033,25 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           }}>Vérifier l’accessibilité</button>}
           {outlineFilters && <fieldset className="outline-search-options">
             <legend className="sr-only">Filtres de recherche</legend>
-            <label>Type d’objet<select value={outlineType} onChange={event => { setOutlineType(event.currentTarget.value as TextSearchType); setOutlinePage(1); }}>
+            <label>Type d’objet<select value={outlineType} onChange={event => {
+              const next = event.currentTarget.value as TextSearchType;
+              setOutlineType(next);
+              if (next !== 'sticky' && next !== 'all') setOutlineColor('');
+              setOutlinePage(1);
+            }}>
               <option value="all">Tous les objets</option>
               {searchableObjectTypes.map(type => <option key={type} value={type}>{objectLabels[type]}</option>)}
             </select></label>
             <label className="checkbox-field"><input type="checkbox" checked={outlineCase} onChange={event => { setOutlineCase(event.currentTarget.checked); setOutlinePage(1); }}/>Respecter la casse</label>
             <label className="checkbox-field"><input type="checkbox" checked={outlineWholeWord} onChange={event => { setOutlineWholeWord(event.currentTarget.checked); setOutlinePage(1); }}/>Mot entier</label>
             <label className="outline-tag-filter">Étiquette exacte<input value={outlineTag} maxLength={stickyTagLength} onChange={event => { setOutlineTag(event.currentTarget.value); setOutlinePage(1); }}/></label>
+            {canFilterNoteColor && <label className="outline-color-filter">Couleur du post-it<select value={outlineColor}
+              onChange={event => { setOutlineColor(event.currentTarget.value); setOutlinePage(1); }}>
+              <option value="">Toutes les couleurs</option>
+              {[...outlineColors].sort(([first], [second]) => first.localeCompare(second)).map(([value, count]) =>
+                <option key={value} value={value}>{swatches.find(swatch => swatch.value === value)?.label
+                  ?? (value === '#fff1a5' ? 'Jaune' : value)} · {count}</option>)}
+            </select></label>}
           </fieldset>}
           {replacing && <div className="outline-search-options outline-replace">
             <label>Remplacer par<input value={replacement} maxLength={8192} onChange={event => setReplacement(event.currentTarget.value)}/></label>

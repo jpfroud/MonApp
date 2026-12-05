@@ -339,7 +339,7 @@ a { color: inherit; }
 .panel-search input { min-height: 33px; font-size: 12px; }
 .outline-search-actions { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
 .outline-search-options { display: grid; gap: 6px; min-width: 0; margin-block: 6px; padding: 8px; border: 1px solid var(--border); border-radius: 7px; color: var(--muted); font-size: .74rem; }
-.outline-search-options label:first-of-type:not(.checkbox-field), .outline-tag-filter { display: grid; gap: 4px; }
+.outline-search-options label:first-of-type:not(.checkbox-field), .outline-tag-filter, .outline-color-filter { display: grid; gap: 4px; }
 .outline-search-options select, .outline-search-options input:not([type='checkbox']) { min-width: 0; width: 100%; padding: 5px; border: 1px solid var(--border); border-radius: 5px; background: #fff; }
 .outline-replace button { min-height: 28px; padding-inline: 7px; font-size: .72rem; }
 .sticky-tags { display: grid; gap: 7px; padding: 8px; border: 1px solid var(--border); border-radius: 7px; color: var(--muted); font-size: .74rem; }

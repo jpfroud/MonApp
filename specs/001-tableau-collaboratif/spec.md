@@ -50,6 +50,10 @@ La recette de prise en main part d’un compte neuf, aux largeurs 1280 et 390 pi
 
 Un membre recherche un objet par son texte ou son type, puis sélectionne le résultat pour centrer le canevas sur l’objet. Un lien direct ouvre le même objet pour un compte qui dispose déjà d’un droit sur le tableau. Un autre compte reste soumis au contrôle d’accès du tableau.
 
+Dans les filtres du **Plan du tableau**, le membre peut limiter les résultats aux post-it d’une couleur de fond. La liste présente les couleurs visibles dans la scène et leur nombre de notes. Le remplissage explicite compte en priorité, puis la couleur de la note et son fond par défaut. Les variantes hexadécimales équivalentes se regroupent. Le filtre se combine avec le texte et les étiquettes. Il n’écrit rien sur le tableau et respecte le rôle de lecture. [Recherche dans Mural](https://support.mural.co/s/article/find-content-in-a-mural)
+
+Le filtre par dernier éditeur et le badge de post-it suivent une modification de texte ou d’apparence effectivement confirmée sur l’incarnation courante. Une création, un déplacement, un verrouillage ou la bascule du badge ne changent pas cette attribution. Le badge reste masqué par défaut. La projection nomme un membre encore autorisé ou utilise le pseudonyme déjà publié dans l’historique membre. Une note marquée anonyme demeure anonyme après récupération. En l’absence de preuve suffisante, le dernier éditeur reste inconnu. Le tableau partagé, l’export et l’archive n’exposent aucune identité supplémentaire. [Dernier éditeur dans Mural](https://support.mural.co/s/article/show-or-hide-the-last-editor-on-sticky-notes)
+
 ### Reprendre le travail
 
 Après une coupure ou un redémarrage, les opérations acquittées sont encore présentes. Une opération rejouée ne s’applique qu’une fois. Les deux clients retrouvent le même état. Les opérations en attente et le retour de la connexion sont perceptibles.

@@ -324,3 +324,9 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 
 - [x] TCE01 Préparer les modes et leurs limites à partir du texte externe, puis produire les objets natifs sans interpréter le contenu. Couvrir les données tabulées citées, les cellules vides, les formules littérales et le cadre d’atelier. [Tests produit](../../tests/product/external-board-paste.test.mjs)
 - [x] TCE02 Ajouter le choix près du point de collage, préserver les éditeurs et formats existants, puis confirmer dans une création atomique liée au contexte courant. Vérifier Échap, le rechargement, une seconde session et l’annulation groupée. [Tests Chromium, Firefox et WebKit](../../tests/browser/external-board-paste.spec.mjs)
+
+## Retrouver les post-it selon leur couleur et leur dernier éditeur
+
+- [x] TRN01 Ajouter le filtre de couleur au Plan. Comparer les fonds visibles et combiner le filtre avec le texte et les étiquettes. [Recette avec un lecteur et une recoloration en direct](../../tests/browser/sticky-search-color.spec.mjs)
+- [ ] TRN02 Confirmer la dernière modification attribuable à l’incarnation courante, en distinguant membre autorisé, visiteur, note anonyme et édition inconnue. Vérifier les retours sur une version historique et la révocation.
+- [ ] TRN03 Ajouter le filtre auteur et la commande d’affichage par post-it. Vérifier accessibilité, modifications concurrentes, rechargement et séparation des sorties publiques.
