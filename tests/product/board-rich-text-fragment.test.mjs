@@ -8,7 +8,7 @@ const range = (start, end = start) => ({ start, end });
 const link = 'https://links.example.test/source';
 const target = 'https://links.example.test/target';
 
-test('capture clips only the selected UTF-16 graphemes and materializes source defaults on that fragment', () => {
+test('capture clips only the selected UTF-16 graphemes and keeps defaults within the fragment', () => {
   const text = 'A e\u0301🤝 Z';
   const source = label(text, { defaults: { family: 'serif', underline: true }, runs: [
     { start: 0, end: 4, bold: true, link }, { start: 6, end: text.length, italic: true, link: target },
@@ -17,14 +17,39 @@ test('capture clips only the selected UTF-16 graphemes and materializes source d
   const selected = text.slice(2, 6);
   assert.deepEqual(createBoardRichTextFragment(text, source, range(2, 6)), {
     ok: true, text: selected, fragment: fragment(selected, { runs: [
-      { start: 0, end: 2, family: 'serif', underline: true, bold: true, link },
-      { start: 2, end: 4, family: 'serif', underline: true },
-    ] }),
+      { start: 0, end: 2, bold: true, link },
+    ], defaults: { family: 'serif', underline: true } }),
   });
   assert.deepEqual(source, unchanged);
   assert.deepEqual(createBoardRichTextFragment(text, source, range(3, 6)), { ok: false });
   assert.deepEqual(createBoardRichTextFragment(text, source, range(2, 5)), { ok: false });
   assert.deepEqual(createBoardRichTextFragment(text, null, range(2, 6)), { ok: true, text: selected, fragment: null });
+});
+
+test('capturing a valid default with many gaps does not inflate the stored run count', () => {
+  const text = 'ab'.repeat(65) + 'a';
+  const defaults = { family: 'serif' };
+  const runs = Array.from({ length: 65 }, (_, i) => ({ start: i * 2 + 1, end: i * 2 + 2, bold: true }));
+  const result = createBoardRichTextFragment(text, label(text, { defaults, runs }), range(0, text.length));
+  assert.deepEqual(result, { ok: true, text, fragment: fragment(text, { defaults, runs }) });
+  assert.deepEqual(pasteBoardRichTextFragment('', null, range(0), result.fragment), {
+    ok: true, value: text, format: label(text, { defaults, runs }), selection: range(text.length),
+  });
+  assert.deepEqual(pasteBoardRichTextFragment('voisin', null, range(3), result.fragment), { ok: false });
+});
+
+test('a fragment cannot turn an untouched continuation into a new item or attach it to a different preceding item', () => {
+  const text = 'A\nB';
+  const list = [{ start: 0, kind: 'bullet', depth: 1 }, { start: 2, kind: 'bullet', depth: 1, continuation: true }];
+  const previous = label(text, { list });
+  const marks = { runs: [{ start: 0, end: 1, underline: true }] };
+  assert.deepEqual(pasteBoardRichTextFragment(text, previous, range(2), fragment('X\n', marks)), { ok: false });
+  assert.deepEqual(pasteBoardRichTextFragment(text, previous, range(2), fragment('X\n', {
+    ...marks, list: [{ start: 0, kind: 'bullet', depth: 1 }],
+  })), { ok: false });
+  assert.deepEqual(pasteBoardRichTextFragment(text, previous, range(2), fragment('X', marks)), {
+    ok: true, value: 'A\nXB', format: label('A\nXB', { list, runs: [{ start: 2, end: 3, underline: true }] }), selection: range(3),
+  });
 });
 
 test('capture keeps complete list entries, reroots siblings, and does not create a bullet for an isolated continuation', () => {
