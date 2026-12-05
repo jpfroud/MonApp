@@ -46,7 +46,7 @@ En mode souris, la molette verticale zoome autour du pointeur. En mode pavé tac
 
 Pendant un zoom animé, le pourcentage suit la vue affichée. Un nouveau cran part du point visible sous le pointeur. Si la molette a déjà changé la vue lors de l’ouverture, l’arrivée des premiers objets conserve ce cadrage. L’indication d’un tableau vide laisse le canevas recevoir le double-clic.
 
-Un membre peut cadrer les objets sélectionnés depuis leur menu, la palette de commandes ou **Alt+2** sur le canevas. La commande ajuste la vue personnelle et conserve la sélection et la scène confirmée. **0** continue de cadrer le contenu du tableau ou du cadre de navigation. [Raccourcis de navigation dans Mural](https://support.mural.co/s/article/keyboard-shortcuts)
+Un membre peut cadrer les objets sélectionnés depuis leur menu, la palette de commandes ou **Alt+2** sur le canevas. La commande ajuste la vue personnelle et conserve la sélection et la scène confirmée. **0** et **Alt+1** cadrent le contenu du tableau ou du cadre de navigation. [Raccourcis de navigation dans Mural](https://support.mural.co/s/article/keyboard-shortcuts)
 
 Un clic droit court propose les actions de l’objet visé ou celles du tableau sur le fond. Un glisser au bouton droit déplace la vue, sans modifier ni sélectionner les objets franchis. Le menu s’ouvre aussi au clavier et rend le focus au canevas à la fermeture avec Échap. Sur un fond libre, la note créée depuis le menu ouvre la saisie au point demandé. Dupliquer, coller et supprimer utilisent les mêmes opérations qu’au clavier et suivent les droits et les protections du tableau.
 

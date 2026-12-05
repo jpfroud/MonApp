@@ -231,11 +231,13 @@ test('a reader fits the selection from its menu and Alt+2 without changing the b
     await expect.poll(() => Math.abs(view().x - center)).toBeLessThan(3);
     await expect.poll(() => view().zoom).toBeGreaterThan(1.2);
 
-    await canvas.press('0');
+    await canvas.press('Alt+Digit1');
     await expect.poll(() => view().zoom).toBeLessThan(0.5);
     await canvas.press('Alt+Digit2');
     await expect.poll(() => Math.abs(view().x - center)).toBeLessThan(3);
     await expect.poll(() => view().zoom).toBeGreaterThan(1.2);
+    await canvas.press('0');
+    await expect.poll(() => view().zoom).toBeLessThan(0.5);
     expect(await snapshot(page, boardId)).toEqual(before);
     expect(writes).toEqual([]);
   } finally { await context.close(); }

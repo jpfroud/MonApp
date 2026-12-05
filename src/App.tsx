@@ -7541,8 +7541,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         executeArrangement(event.shiftKey ? 'ungroup' : 'group');
         return;
       }
-      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.isComposing && event.code === 'Digit2'
+      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.isComposing
+        && (event.code === 'Digit1' || event.code === 'Digit2')
         && event.target instanceof HTMLCanvasElement && event.target.classList.contains('monapp-canvas__surface')) {
+        if (event.code === 'Digit1') {
+          event.preventDefault();
+          if (!event.repeat) command('fit');
+          return;
+        }
         const ids = getSelection().map(object => object.id);
         if (ids.length) {
           event.preventDefault();
@@ -11667,7 +11673,7 @@ function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDr
   ] : [];
   const toolShortcuts = commandTools.flatMap(tool => tool.shortcut && workshopCanvasToolVisible(tool.id, workshopDrawingAllowed, workshopShapesAllowed)
     ? [{ label: tool.label, key: tool.shortcut }] : []);
-  const shortcuts = [...toolShortcuts, { label: 'Palette de commandes', key: 'Ctrl / ⌘ + K' }, { label: 'Rechercher un objet', key: 'Ctrl / ⌘ + F' }, { label: 'Ajuster au contenu', key: '0' }, { label: 'Ajuster à la sélection', key: 'Alt + 2' }, clipboard, ...style, { label: 'Dupliquer la sélection', key: 'Ctrl / ⌘ + D' }, { label: 'Grouper', key: 'Ctrl / ⌘ + G' }, { label: 'Dissocier', key: 'Ctrl / ⌘ + Maj + G' }, { label: 'Annuler', key: 'Ctrl / ⌘ + Z' }, { label: 'Rétablir', key: 'Ctrl / ⌘ + Maj + Z' }, { label: 'Supprimer la sélection', key: 'Suppr' }];
+  const shortcuts = [...toolShortcuts, { label: 'Palette de commandes', key: 'Ctrl / ⌘ + K' }, { label: 'Rechercher un objet', key: 'Ctrl / ⌘ + F' }, { label: 'Ajuster au contenu', key: '0 ou Alt + 1' }, { label: 'Ajuster à la sélection', key: 'Alt + 2' }, clipboard, ...style, { label: 'Dupliquer la sélection', key: 'Ctrl / ⌘ + D' }, { label: 'Grouper', key: 'Ctrl / ⌘ + G' }, { label: 'Dissocier', key: 'Ctrl / ⌘ + Maj + G' }, { label: 'Annuler', key: 'Ctrl / ⌘ + Z' }, { label: 'Rétablir', key: 'Ctrl / ⌘ + Maj + Z' }, { label: 'Supprimer la sélection', key: 'Suppr' }];
   return <Dialog title="Raccourcis clavier" icon="keyboard" onClose={close}><dl className="shortcut-list">{shortcuts.map(shortcut => <div key={shortcut.label}><dt>{shortcut.label}</dt><dd><kbd>{shortcut.key}</kbd></dd></div>)}</dl></Dialog>;
 }
 
