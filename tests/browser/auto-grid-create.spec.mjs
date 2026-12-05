@@ -44,23 +44,6 @@ async function doubleClickAt(page, canvas, position) {
   await page.mouse.dblclick(point.x, point.y);
 }
 
-function observeReader(page, boardId) {
-  const objects = new Map();
-  page.on('websocket', socket => {
-    if (new URL(socket.url()).pathname !== `/api/boards/${boardId}/live`) return;
-    socket.on('framereceived', ({ payload }) => {
-      const message = JSON.parse(String(payload));
-      const operations = message.type === 'ops' ? message.operations : message.type === 'op' ? [message] : [];
-      for (const { op } of operations) {
-        if (op.kind === 'create') objects.set(op.object.id, op.object);
-        if (op.kind === 'update' && objects.has(op.objectId)) objects.set(op.objectId, { ...objects.get(op.objectId), ...op.patch });
-        if (op.kind === 'delete') objects.delete(op.objectId);
-      }
-    });
-  });
-  return objects;
-}
-
 test('double-click creates a sticky at the grid slot, while an existing note and free background keep their own gestures', async ({ page, browser, baseURL }) => {
   const readerContext = await browser.newContext({ baseURL, viewport, reducedMotion: 'reduce' });
   try {
@@ -69,7 +52,6 @@ test('double-click creates a sticky at the grid slot, while an existing note and
     const boardId = await createBoardByApi(page, 'Saisie dans une zone');
     expect((await page.request.put(`/api/boards/${boardId}/start-view`, { data: startView })).status()).toBe(200);
     await grantByApi(page, boardId, readerEmail, 'viewer');
-    const readerObjects = observeReader(reader, boardId);
     const [canvas] = await Promise.all([openBoard(page, boardId), openBoard(reader, boardId)]);
     expect((await scene(reader, boardId)).board.role).toBe('viewer');
 
@@ -90,13 +72,22 @@ test('double-click creates a sticky at the grid slot, while an existing note and
 
     const text = 'Idée saisie dans la grille';
     await field.fill(text);
+    await expect(field).toHaveValue(text);
     await field.press('Control+Enter');
     await expect(field).toHaveCount(0);
     const readNotes = async () => (await scene(reader, boardId)).objects.filter(item => item.type === 'sticky');
     await expect.poll(readNotes).toMatchObject([{ text, frameParentId: grid.id, x: grid.x + 20, y: grid.y + 20 }]);
     const [note] = await readNotes();
+    const ownerSnapshot = await scene(page, boardId);
+    expect(ownerSnapshot.objects.find(item => item.id === note.id)?.text).toBe(text);
     await expect.poll(readGrid).toMatchObject({ h: note.h + 40, gridArea: { version: 1, noteIds: [note.id] } });
-    await expect.poll(() => readerObjects.get(note.id)).toMatchObject({ text, frameParentId: grid.id, x: note.x, y: note.y });
+    const readerCanvas = reader.getByTestId('board-canvas');
+    const readerPoint = await canvasPoint(readerCanvas, { x: note.x + note.w / 2, y: note.y + note.h / 2 });
+    await reader.mouse.click(readerPoint.x, readerPoint.y);
+    const readerText = reader.getByRole('complementary', { name: 'Propriétés', exact: true })
+      .getByRole('textbox', { name: 'Texte', exact: true });
+    await expect(readerText).toHaveValue(text);
+    await expect(readerText).not.toBeEditable();
 
     const confirmed = await scene(reader, boardId);
     await doubleClickAt(page, canvas, { x: note.x + note.w / 2, y: note.y + note.h / 2 });
@@ -139,8 +130,10 @@ test('double-click creates a sticky at the grid slot, while an existing note and
 
     const header = await canvasPoint(canvas, { x: grid.x + 210, y: grid.y + 2 });
     await page.mouse.click(header.x, header.y);
-    await page.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true }).check();
+    const lock = page.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true });
+    await lock.click();
     await expect.poll(readGrid).toMatchObject({ locked: true });
+    await expect(lock).toBeChecked();
     const locked = await scene(reader, boardId);
     await doubleClickAt(page, canvas, click);
     await expect(field).toHaveCount(0);
