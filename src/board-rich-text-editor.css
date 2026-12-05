@@ -78,7 +78,8 @@
   box-shadow: 0 5px 16px #163c401c;
 }
 .monapp-text-links__list li + li { border-top: 1px solid var(--border, #d6e0e0); }
-.monapp-text-links__list a { display: block; padding-block: 4px 2px; color: #006e6c; overflow-wrap: anywhere; }
+.monapp-text-links__list a, .monapp-text-links__open { display: block; padding-block: 4px 2px; color: #006e6c; overflow-wrap: anywhere; }
+.monapp-text-links__open { padding-inline: 0; border: 0; background: transparent; text-align: start; text-decoration: underline; cursor: pointer; }
 .monapp-text-links__destination { display: block; padding-bottom: 4px; color: #4a6374; font-size: .75rem; overflow-wrap: anywhere; }
 
 @media (max-width: 420px) {

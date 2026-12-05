@@ -71,9 +71,6 @@ export function normalizeNativeTableTextFormats(input, objects, tableFields) {
       throw invalid('Le format des cellules doit contenir au moins une cellule textuelle décorée.');
     }
     const format = normalizeTableRichCellFormats(Array.from(cells, requireRecord), table.text, layout.fields, layout.rowLayout);
-    if (format.cells.some(({ format: label }) => label.runs?.some(run => run.link !== undefined))) {
-      throw invalid('Les liens ne sont pas pris en charge dans les formats de cellule.');
-    }
     return { objectId, format };
   });
   return formats.sort((first, second) => first.objectId < second.objectId ? -1 : 1);

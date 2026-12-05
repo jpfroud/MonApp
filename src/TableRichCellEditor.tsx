@@ -7,6 +7,7 @@ import { boardRichTextFontFamily } from './board-rich-text-fonts';
 import { normalizeBoardRichTextLines, projectBoardRichTextLine, projectBoardRichTextList } from './board-rich-text-layout';
 import { changeBoardRichTextListWithKey, toggleBoardRichTextList } from './board-rich-text-list-edit';
 import { applyBoardRichTextSelectionStyle, sampleBoardRichTextSelectionStyle, type BoardRichTextSelection } from './board-rich-text-selection';
+import type { CanvasTextLinkRange } from './model';
 import { tableCellLimit } from './table';
 import './board-rich-text-editor.css';
 
@@ -22,9 +23,13 @@ export type TableRichCellCommand = {
   textFormat: BoardLabelTextFormat | null;
 };
 
+export type TableRichCellIdentity = Pick<TableRichCellCommand, 'rowId' | 'columnId'> & { generation: number };
+
 export type TableEditorRichCells = {
   formats: BoardCellTextFormat | null;
   lists?: boolean;
+  links?: boolean;
+  authorizeLink?: (cell: TableRichCellIdentity, range?: CanvasTextLinkRange) => boolean;
   observedRevision: number;
   scope?: string;
   onDraftChange?: (dirty: boolean) => void;
@@ -49,7 +54,7 @@ export function TableRichCellText({ text, format }: { text: string; format: Boar
       style={{ marginInlineStart: `${list.depth - 1}em` }}>{list.marker ? `${list.marker} ` : '\u00a0'}</span>}{projected?.segments.map(({ start: from, end: to, style }) =>
       <span key={from} style={{ color: style.color, fontWeight: style.fontWeight, fontStyle: style.fontStyle,
         fontFamily: style.family ? boardRichTextFontFamily(style.family) : undefined,
-        textDecorationLine: [style.underline && 'underline', style.strikethrough && 'line-through'].filter(Boolean).join(' ') || undefined,
+        textDecorationLine: [(style.underline || style.link) && 'underline', style.strikethrough && 'line-through'].filter(Boolean).join(' ') || undefined,
       }}>{source.slice(from, to)}</span>) ?? line}</Fragment>;
   })}</>;
 }
@@ -60,12 +65,13 @@ type Props = {
   save: NonNullable<TableEditorRichCells['save']>;
   onDraftChange?: TableEditorRichCells['onDraftChange'];
   lists: boolean;
+  links: boolean;
   locked: boolean;
   canCopy: () => boolean;
   close: () => void;
 };
 
-export default function TableRichCellEditor({ anchor, address, save, onDraftChange, lists, locked, canCopy, close }: Props) {
+export default function TableRichCellEditor({ anchor, address, save, onDraftChange, lists, links, locked, canCopy, close }: Props) {
   const field = useRef<HTMLTextAreaElement>(null);
   const active = useRef<AbortController | null>(null);
   const composition = useRef<{ text: string; format: BoardLabelTextFormat | null } | null>(null);
@@ -201,6 +207,12 @@ export default function TableRichCellEditor({ anchor, address, save, onDraftChan
         const range = { start: input.selectionStart, end: input.selectionEnd };
         if (applyList(toggleBoardRichTextList(text, format, range, kind))) input.focus({ preventScroll: true });
       }}
+      onLinkChange={links ? (previous, next) => {
+        if (locked || attempt || conflict || composition.current || previous.text !== text || previous.format !== format) return false;
+        setFormat(next);
+        setError('');
+        return true;
+      } : undefined}
       styleDisabled={Boolean(attempt) || composing} onChange={next => {
         if (composition.current || attempt) return;
         setFormat(next);

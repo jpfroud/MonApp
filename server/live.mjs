@@ -163,11 +163,12 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         ...(client.richTextFeatures.lists && { lists: true }), ...(client.richTextFeatures.links && { links: true }),
         ...(client.richTextFeatures.cells && { cells: true }),
         ...(client.richTextFeatures.cellLists && { cellLists: true }),
+        ...(client.richTextFeatures.cellLinks && { cellLinks: true }),
         ...(client.richCopy && { createBatch: true, deleteBatch: true }) },
       textFormats: store.boardTextFormatsForSnapshot(client.boardId, snapshot.objects, client.richTextFeatures) }),
       ...(client.richTextFeatures.cells && { tableTextFormats: store.boardTableTextFormatsForSnapshot(client.boardId, snapshot.objects)
         .flatMap(({ objectId, format }) => {
-          const projected = projectTableRichCellFormat(format, client.richTextFeatures.cellLists);
+          const projected = projectTableRichCellFormat(format, client.richTextFeatures);
           return projected ? [{ objectId, format: projected }] : [];
         }) }),
       ...(client.presentationCommentPosting && client.presentationVeil && { presentationIdle: !client.room.sharedPresentation }),
@@ -754,9 +755,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const applied = { type: 'op', ...publicCommit(commit) };
       const raw = JSON.stringify(applied);
       const byCapability = new Map();
-      let richCells;
-      let legacyRichCells;
-      let legacyCellFormat;
+      const cellsByCapability = new Map();
       for (const client of room.clients) {
         if (client.richTextSupported) {
           if (!hasPresentationSession(client) || !workshopRights(client)) continue;
@@ -764,12 +763,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           if (richCell) {
             if (!features.cells) send(client, raw);
             else {
-              if (!features.cellLists && legacyCellFormat === undefined) legacyCellFormat = projectTableRichCellFormat(richCell.format, false);
-              const format = features.cellLists ? richCell.format : legacyCellFormat;
-              if (client === richCell.author) send(client, JSON.stringify({ ...applied, tableTextFormat: format,
-                richCellPreviousRevision: richCell.previousRevision }));
-              else if (features.cellLists) send(client, richCells ??= JSON.stringify({ ...applied, tableTextFormat: format }));
-              else send(client, legacyRichCells ??= JSON.stringify({ ...applied, tableTextFormat: format }));
+              const isAuthor = client === richCell.author;
+              const key = Number(features.cellLists) + 2 * Number(features.cellLinks) + 4 * Number(isAuthor);
+              if (!cellsByCapability.has(key)) cellsByCapability.set(key, JSON.stringify({ ...applied,
+                tableTextFormat: projectTableRichCellFormat(richCell.format, features),
+                ...(isAuthor && { richCellPreviousRevision: richCell.previousRevision }),
+              }));
+              send(client, cellsByCapability.get(key));
             }
             continue;
           }
@@ -1233,7 +1233,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         flushCanvasWrites();
         const operation = richCellOperationInput(input.op);
         const result = store.applyRichCell(client.boardId, client.session.user.id, operation, scope, client.session.hash, client.ssoPrincipal,
-          client.richTextFeatures.cellLists);
+          client.richTextFeatures);
         return publishSingleOperation(client, result.op ?? operation, result);
       }
       const scope = writeScope(client, input.draftScope);
@@ -1302,6 +1302,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const richTextShapeLabels = url.searchParams.getAll('richTextShapeLabels');
       const richTextCells = url.searchParams.getAll('richTextCells');
       const richTextCellLists = url.searchParams.getAll('richTextCellLists');
+      const richTextCellLinks = url.searchParams.getAll('richTextCellLinks');
       const richCopy = url.searchParams.getAll('richCopy');
       const gridAreaCopy = url.searchParams.getAll('gridAreaCopy');
       const gridAreaCut = url.searchParams.getAll('gridAreaCut');
@@ -1317,6 +1318,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const shapeLabels = richTextSupported && richTextShapeLabels.length === 1 && richTextShapeLabels[0] === '1';
       const cells = richTextSupported && richTextCells.length === 1 && richTextCells[0] === '1';
       const cellLists = cells && richTextCellLists.length === 1 && richTextCellLists[0] === '1';
+      const cellLinks = cells && richTextCellLinks.length === 1 && richTextCellLinks[0] === '1';
       const canCopyRichText = lists && links && richCopy.length === 1 && richCopy[0] === '1';
       const canCopyGridArea = canCopyRichText && gridAreaCopy.length === 1 && gridAreaCopy[0] === '1';
       const commentsSupported = presentationComments.length === 1 && presentationComments[0] === '1';
@@ -1336,7 +1338,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           ? ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: session.hash, accountPins: accounts } : null,
         noteEditors: accounts.length === 1 && noteEditors.length === 1 && noteEditors[0] === '1',
         richTextSupported,
-        richTextFeatures: { lists, links, shapeLabels, cells, cellLists },
+        richTextFeatures: { lists, links, shapeLabels, cells, cellLists, cellLinks },
         richCopy: canCopyRichText,
         gridAreaCopy: canCopyGridArea,
         gridAreaCut: canCopyGridArea && gridAreaCut.length === 1 && gridAreaCut[0] === '1',

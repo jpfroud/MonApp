@@ -20,6 +20,7 @@ Les codes A01–A10 renvoient à la [recette](acceptance.md). Le [modèle](data-
   - [x] T008c Conserver ces styles dans le JSON natif V2/V3, la duplication de tableau et les versions privées nommées ou automatiques. Exercer l’aperçu comparatif, la restauration indépendante et le repli historique. [Archives](../../tests/browser/table-rich-cell-archives.spec.mjs) · [Versions](../../tests/browser/version-rich-cells.spec.mjs)
   - [ ] T008d Raccorder les listes, liens et projections de cellules de la [matrice](plan.md#surfaces-et-ordonnancement). Couvrir les grilles liées et la portabilité des objets du tableau au niveau d’une sélection, selon leurs droits.
     - [x] T008d.1 Activer les listes dans les cellules de texte des grilles d’origine. Réutiliser les gestes du composeur, le codec de liste et les identifiants de cellule. Vérifier la négociation, le refus d’écraser une liste avec un client antérieur, l’annulation, la réouverture et l’archive native.
+    - [ ] T008d.2 Ajouter et retirer un lien sur une plage d’une cellule de texte. Vérifier la destination confirmée et les droits lors de l’ouverture, protéger la valeur contre une réécriture ancienne et conserver les destinations dans les archives compatibles.
 
 ## US2 · Structurer des listes
 

@@ -95,10 +95,10 @@ export function normalizeTableRichCellFormats(entries, text, fields, rowLayout) 
   return normalizeBoardTextFormat({ version: 1, cells: entries }, { kind: 'cells', cells });
 }
 
-export function projectTableRichCellFormat(format, cellLists) {
-  if (!format || cellLists || !format.cells.some(cell => cell.format.list)) return format;
+export function projectTableRichCellFormat(format, { cellLists = false, cellLinks = false } = {}) {
+  if (!format || cellLists && cellLinks) return format;
   const cells = format.cells.flatMap(cell => {
-    const projected = projectEditableLabelFormat({ version: format.version, label: cell.format }, { lists: false });
+    const projected = projectEditableLabelFormat({ version: format.version, label: cell.format }, { lists: cellLists, links: cellLinks });
     return projected ? [{ ...cell, format: projected.label }] : [];
   });
   return cells.length ? { ...format, cells } : null;

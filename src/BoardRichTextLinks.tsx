@@ -5,12 +5,15 @@ import type { CanvasTextLinkRange } from './model';
 
 type TextLinks = ReturnType<typeof boardRichTextLinks>;
 
-export default function BoardRichTextLinks({ links, preview, onClosePreview, authorize, authorizePreview }: {
+export default function BoardRichTextLinks({ links, label = 'Liens du texte', preview, onClosePreview, authorize, authorizePreview,
+  guardedActivation = false }: {
   links: TextLinks;
+  label?: string;
   preview?: TextLinks[number];
   onClosePreview?: () => void;
   authorize?: (range?: CanvasTextLinkRange) => boolean;
   authorizePreview?: () => boolean;
+  guardedActivation?: boolean;
 }) {
   const listId = useId();
   const list = useRef<HTMLUListElement>(null);
@@ -22,7 +25,7 @@ export default function BoardRichTextLinks({ links, preview, onClosePreview, aut
 
   useLayoutEffect(() => {
     if (previewKey) trigger.current?.focus({ preventScroll: true });
-    else if (open && keyboardOpening.current) list.current?.querySelector('a')?.focus();
+    else if (open && keyboardOpening.current) list.current?.querySelector<HTMLElement>('a, [role="link"]')?.focus();
     keyboardOpening.current = false;
   }, [open, previewKey]);
 
@@ -31,11 +34,16 @@ export default function BoardRichTextLinks({ links, preview, onClosePreview, aut
     onClosePreview?.();
   }
 
-  function followLink(event: MouseEvent<HTMLAnchorElement>, range: CanvasTextLinkRange) {
+  function canFollowLink(range: CanvasTextLinkRange) {
     if (authorize?.(range) === false || (preview && authorizePreview?.() === false)) {
-      event.preventDefault();
       close();
+      return false;
     }
+    return true;
+  }
+
+  function followLink(event: MouseEvent<HTMLAnchorElement>, range: CanvasTextLinkRange) {
+    if (!canFollowLink(range)) event.preventDefault();
   }
 
   return <div className="monapp-text-links" onBlur={event => {
@@ -54,11 +62,11 @@ export default function BoardRichTextLinks({ links, preview, onClosePreview, aut
         onClosePreview?.();
         setOpen(!open);
       }}>
-      <Link2 aria-hidden="true" size={16}/> Liens du texte
+      <Link2 aria-hidden="true" size={16}/> {label}
     </button>
     <ul ref={list} className="monapp-text-links__list" id={listId} aria-label="Destinations du texte" hidden={!expanded} onKeyDown={event => {
       if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-      const anchors = Array.from(event.currentTarget.querySelectorAll('a'));
+      const anchors = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('a, [role="link"]'));
       const index = anchors.findIndex(anchor => anchor === event.target);
       if (index < 0) return;
       event.preventDefault();
@@ -66,10 +74,13 @@ export default function BoardRichTextLinks({ links, preview, onClosePreview, aut
       anchors[index + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
     }}>
       {expanded && (preview ? [preview] : links).map(link => <li key={`${link.start}:${link.end}`}>
-        <a href={link.href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" onClick={event => followLink(event, link)}
-          onAuxClick={event => followLink(event, link)} onPointerDown={event => {
-            if (event.button === 0) event.preventDefault();
-          }}>{link.label.trim() || 'Passage lié'}</a>
+        {guardedActivation ? <button className="monapp-text-links__open" type="button" role="link" onClick={() => {
+          if (canFollowLink(link)) window.open(link.href, '_blank', 'noopener,noreferrer');
+        }}>{link.label.trim() || 'Passage lié'}</button> :
+          <a href={link.href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" onClick={event => followLink(event, link)}
+            onAuxClick={event => followLink(event, link)} onPointerDown={event => {
+              if (event.button === 0) event.preventDefault();
+            }}>{link.label.trim() || 'Passage lié'}</a>}
         <span className="monapp-text-links__destination">{link.href}</span>
       </li>)}
     </ul>

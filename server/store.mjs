@@ -2956,7 +2956,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return result;
   }
 
-  function applyRichCell(boardId, userId, operation, scope, sessionHash, principal, lists = false) {
+  function applyRichCell(boardId, userId, operation, scope, sessionHash, principal, { cellLists, cellLinks } = {}) {
     const result = transaction(() => {
       requireCurrentSession(userId, sessionHash, Date.now());
       const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
@@ -2964,8 +2964,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         throw new RequestError(409, 'rich_cell_private_workshop', 'Terminez l’atelier privé avant de modifier cette cellule.');
       }
       const { id, objectId, observedRevision, expectedTableFields, rowId, columnId, expectedText, text } = operation;
-      const expected = normalizeEditableLabelFormat(operation.expectedTextFormat, expectedText, { lists });
-      const next = normalizeEditableLabelFormat(operation.textFormat, text, { lists });
+      const codec = { lists: cellLists, links: cellLinks };
+      const expected = normalizeEditableLabelFormat(operation.expectedTextFormat, expectedText, codec);
+      const next = normalizeEditableLabelFormat(operation.textFormat, text, codec);
       const op = { id, kind: 'update', objectId, patch: {} };
       const richCellHash = createHash('sha256').update(signature([scope, observedRevision, expectedTableFields,
         rowId, columnId, expectedText, expected, text, next])).digest('hex');
@@ -4081,13 +4082,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             throw new RequestError(409, 'native_archive_shape_labels_required', 'Ouvrez une version de Canevif qui exporte les libellés enrichis des formes.');
           }
         }
-        if (formats && !links && formats.some(({ format }) => hasRichTextLinks(format))) {
+        const richCells = version >= 2 && cellFormats ? normalizeNativeTableTextFormats(boardRichCells.active(boardId), objects, layouts) : undefined;
+        if (!links && (formats?.some(({ format }) => hasRichTextLinks(format))
+          || richCells?.some(({ format }) => format.cells.some(({ format: label }) => hasRichTextLinks({ label }))))) {
           throw new RequestError(409, 'native_archive_links_required', 'Ouvrez une version de Canevif qui exporte les liens de sélection.');
         }
         return { revision: board.revision, objects,
           ...portableTableFields(layouts),
           ...(formats && { archiveVersion: version, textFormats: normalizeNativeRichTextFormats(formats, objects, { shapeLabels }) }),
-          ...(version >= 2 && cellFormats && { tableTextFormats: normalizeNativeTableTextFormats(boardRichCells.active(boardId), objects, layouts) }),
+          ...(richCells && { tableTextFormats: richCells }),
           ...(version === 3 && { gridAreas: normalizeNativeGridAreas(nativeGridAreasFromObjects(scene), objects) }) };
       }, 'DEFERRED');
     },

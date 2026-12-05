@@ -7,6 +7,7 @@ import { boardUnderRetentionHold } from './board-retention.mjs';
 import { nativeGridAreasFromObjects } from './board-native-grid-areas.mjs';
 import { normalizeNativeRichTextFormats, normalizeNativeTableTextFormats } from './board-native-rich-text.mjs';
 import { editableRichTextLabelTypes } from './board-rich-text.mjs';
+import { projectTableRichCellFormat } from './board-rich-table-cells.mjs';
 import { maximumTimelineMilestones, timelineMilestoneBodyLimit } from './timeline-milestones.mjs';
 import { detachVideoAttachment, RequestError, stripCardAssignee } from './validation.mjs';
 import { withTableFormulaDefinitions } from './table-field-data.mjs';
@@ -348,7 +349,7 @@ export function createVersions(db, {
         return versions.map(versionSummary);
       }, 'DEFERRED');
     },
-    preview(boardId, userId, versionId, principal, { textFormats = false, shapeLabels = false, tableTextFormats = false } = {}) {
+    preview(boardId, userId, versionId, principal, { textFormats = false, shapeLabels = false, tableTextFormats = false, tableTextLinks = false } = {}) {
       return transaction(() => {
         const board = requireBoard(boardId, userId, isOwner, principal);
         const version = versionForBoard(boardId, versionId);
@@ -360,7 +361,10 @@ export function createVersions(db, {
           ...(tableFields && { tableFields }),
           ...(typeof version.timeline_milestones === 'string' && { timelineMilestones: JSON.parse(version.timeline_milestones) }),
           ...(textFormats && { textFormats: previewRichText(boardId, version, objects, shapeLabels), ...(shapeLabels && { shapeLabels }) }),
-          ...(tableTextFormats && { tableTextFormats: versionTableTextFormats(version, objects, tableFields) }) };
+          ...(tableTextFormats && { tableTextFormats: versionTableTextFormats(version, objects, tableFields).flatMap(({ objectId, format }) => {
+            const projected = projectTableRichCellFormat(format, { cellLists: true, cellLinks: tableTextLinks });
+            return projected ? [{ objectId, format: projected }] : [];
+          }) }) };
         requireOrganizationSso(board.organization_id, userId, principal);
         return result;
       }, 'DEFERRED');

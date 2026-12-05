@@ -12,6 +12,8 @@ import TableRowRelations, { type TableRelationAnchor } from './TableRowRelations
 import TableSavedViews from './TableSavedViews';
 import TableSharedView from './TableSharedView';
 import TableRichCellEditor, { TableRichCellText, type TableEditorRichCells, type TableRichCellAnchor } from './TableRichCellEditor';
+import BoardRichTextLinks from './BoardRichTextLinks';
+import { boardRichTextLinks } from './board-rich-text-links';
 import { tableViewPresentationFits } from '../server/table-view-schema.mjs';
 import { captureTableView, projectTableView, remapTablePresentation, type SavedTableView, type SyncedTablePresentation,
   type TableViewGrid, type TableViewPresentation, type TableViewSettings } from './table-saved-view';
@@ -906,12 +908,19 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
         const rowId = rowLayout?.ids[rowIndex - 1];
         const columnId = fields?.[column]?.id;
         const key = rowId && columnId ? `${rowId}/${columnId}` : undefined;
+        const generation = availableFields?.generation;
+        const authorize = richCells?.authorizeLink;
+        const cellLinks = format && authorize && rowId && columnId && generation !== undefined && !activeDraft
+          ? boardRichTextLinks(cell, { version: 1, label: format }) : [];
         const richAction = richScope && richCandidateVisible && richCandidateRow === rowIndex && richCandidateColumn === column && !activeCellEditor;
         return <td key={columnIds[column]}>
           {format ? <>
             <span className="table-rich-cell-value">
               <TableRichCellText text={cell} format={format}/>
             </span>
+            {cellLinks.length > 0 && authorize && rowId && columnId && generation !== undefined &&
+              <BoardRichTextLinks key={`${key}/${generation}`} links={cellLinks} label={`Liens de la cellule ${address}`} guardedActivation
+                authorize={range => authorize({ rowId, columnId, generation }, range)}/>}
             {richScope && <button className="text-button table-rich-cell-action" type="button" aria-label={`Modifier la cellule ${address}`}
               data-rich-cell-target={key}
               disabled={pending || Boolean(activeDraft || activeCellEditor || richInitialization)}
@@ -1212,7 +1221,7 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
               readAnchor: () => readTimelineResizeAnchor(availableFields) } : undefined } : undefined}/>}
     {gridMode && <>
     {activeCellEditor && richCells?.save && <TableRichCellEditor anchor={activeCellEditor.anchor} address={activeCellEditor.address}
-      save={richCells.save} onDraftChange={richCells.onDraftChange} lists={richCells.lists === true}
+      save={richCells.save} onDraftChange={richCells.onDraftChange} lists={richCells.lists === true} links={richCells.links === true}
       locked={!canEdit} close={closeRichCell} canCopy={canExportCells}/>}
     <div ref={gridScroll} className="table-editor-scroll" role="region" aria-label="Grille défilante" tabIndex={0}>
       <table className="table-editor-grid" aria-label="Cellules du tableau">

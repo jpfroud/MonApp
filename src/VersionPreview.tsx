@@ -251,7 +251,7 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
     const path = `/boards/${encodeURIComponent(boardId)}/${endpoint}`;
     const headers = { 'X-MonApp-Account': accountId, ...(!shared && {
       'X-MonApp-Version-Text-Formats': '1', 'X-MonApp-Version-Shape-Labels': '1',
-      'X-MonApp-Version-Table-Text-Formats': '1',
+      'X-MonApp-Version-Table-Text-Formats': '1', 'X-MonApp-Version-Table-Text-Links': '1',
     }) };
     let timer: number | undefined;
     let loaded = false;

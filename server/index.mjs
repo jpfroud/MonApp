@@ -1825,12 +1825,16 @@ export function createMonAppServer({
           if (cells && (!textFormats || cells.length !== 1 || cells[0] !== '1')) {
             throw invalid('Les formats de cellule exigent les formats de texte de la version.');
           }
+          const cellLinks = request.headersDistinct['x-monapp-version-table-text-links'];
+          if (cellLinks && (!cells || cellLinks.length !== 1 || cellLinks[0] !== '1')) {
+            throw invalid('Les liens de cellule exigent les formats de cellule de la version.');
+          }
           if (textFormats && pins?.length !== 1) {
             throw new RequestError(403, 'version_account_changed', 'Le compte actif a changé. Rouvrez la version.');
           }
           if (textFormats) requirePrincipalSession(request, principal);
           return json(response, 200, store.versions.preview(boardId, user.id, segment(itemId), principal,
-            { textFormats, shapeLabels: Boolean(shapes), tableTextFormats: Boolean(cells) }));
+            { textFormats, shapeLabels: Boolean(shapes), tableTextFormats: Boolean(cells), tableTextLinks: Boolean(cellLinks) }));
         }
         if (itemId && method === 'PATCH' && !url.search) {
           const pin = request.headersDistinct['x-monapp-account'];

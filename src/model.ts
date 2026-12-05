@@ -288,7 +288,7 @@ export type BoardRichCellOperation = {
 
 type BoardRichTextSnapshot = {
   richText: { version: 1; labelTypes: BoardRichTextLabelType[]; lists?: boolean; links?: boolean; createBatch?: boolean; deleteBatch?: boolean;
-    cells?: boolean; cellLists?: boolean };
+    cells?: boolean; cellLists?: boolean; cellLinks?: boolean };
   textFormats: { objectId: string; format: BoardLabelTextFormat }[];
   tableTextFormats?: { objectId: string; format: BoardCellTextFormat }[];
 };

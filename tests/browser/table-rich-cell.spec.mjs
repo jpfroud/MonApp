@@ -16,6 +16,14 @@ async function openGrid(page, boardId, objectId) {
   return view;
 }
 
+async function initializeGridDate(editor, reader) {
+  await editor.getByText('Modifier les colonnes du tableau', { exact: true }).click();
+  await editor.getByRole('combobox', { name: 'Colonne à modifier dans le tableau' }).selectOption('2');
+  await editor.getByRole('combobox', { name: 'Type de la colonne C' }).selectOption('date');
+  await button(editor, 'Enregistrer les cellules').click();
+  await expect(grid(reader).getByRole('columnheader').nth(1)).toHaveText(/^B\s*Texte$/u);
+}
+
 async function applyBold(draft, includedText) {
   const field = input(draft, 'B2');
   await expect(field).toBeFocused();
@@ -38,11 +46,7 @@ test('a cell list continues and indents by keyboard and survives confirmation, u
     const { board } = await response.json();
     await grantByApi(page, board.id, readerEmail, 'viewer');
     const [edit, view] = await Promise.all([openGrid(page, board.id, object.id), openGrid(reader, board.id, object.id)]);
-    await edit.getByText('Modifier les colonnes du tableau', { exact: true }).click();
-    await edit.getByRole('combobox', { name: 'Colonne à modifier dans le tableau' }).selectOption('2');
-    await edit.getByRole('combobox', { name: 'Type de la colonne C' }).selectOption('date');
-    await button(edit, 'Enregistrer les cellules').click();
-    await expect(grid(view).getByRole('columnheader').nth(1)).toHaveText(/^B\s*Texte$/u);
+    await initializeGridDate(edit, view);
     await input(grid(edit), 'B2').focus();
     await button(edit, 'Mettre en forme la cellule B2').click({ timeout: 5000 });
     const draft = composer(edit);
@@ -77,6 +81,57 @@ test('a cell list continues and indents by keyboard and survives confirmation, u
     await expect(grid(view).locator('.table-rich-cell-list-prefix')).toHaveText(['1.', '1.', '1.']);
     const reloaded = await openGrid(reader, board.id, object.id);
     await expect(grid(reloaded).locator('.table-rich-cell-list-prefix')).toHaveText(['1.', '1.', '1.']);
+  } finally { await readerContext.close(); }
+});
+
+test('a reader opens only the confirmed cell link and sees its removal in the same grid', async ({ page, browser, baseURL }) => {
+  const readerContext = await browser.newContext({ baseURL });
+  try {
+    const reader = await readerContext.newPage();
+    const [, readerEmail] = await Promise.all([registerByApi(page, 'Cellule avec lien'), registerByApi(reader, 'Lecture des liens')]);
+    const object = { id: randomUUID(), type: 'table', x: 35, y: 55, w: 540, h: 300,
+      text: serializeTableText([['Projet', 'Suivi', 'Échéance'], ['Équipe Alpha', 'Portail', '2026-12-05']]) };
+    const response = await page.request.post('/api/boards/import', { data: { name: 'Liens dans les cellules', objects: [object] } });
+    expect(response.status()).toBe(201);
+    const { board } = await response.json();
+    await grantByApi(page, board.id, readerEmail, 'viewer');
+    const [edit, view] = await Promise.all([openGrid(page, board.id, object.id), openGrid(reader, board.id, object.id)]);
+    await initializeGridDate(edit, view);
+    await input(grid(edit), 'B2').focus();
+    await button(edit, 'Mettre en forme la cellule B2').click({ timeout: 5000 });
+    const draft = composer(edit);
+    const field = input(draft, 'B2');
+    const href = 'https://links.example.test/cellule';
+    const requests = [];
+    await readerContext.route(href, async route => {
+      requests.push({ href: route.request().url(), referer: route.request().headers().referer });
+      await route.fulfill({ contentType: 'text/html', body: '<title>Page témoin</title>' });
+    });
+    const selectPortail = async () => { await field.press('Home'); await field.press('Shift+End'); };
+    const readerLinks = button(view, 'Liens de la cellule B2');
+    await selectPortail();
+    await button(draft, 'Lien du texte').click();
+    await draft.getByRole('textbox', { name: 'Adresse du lien' }).fill(href);
+    await button(draft, 'Appliquer le lien').click();
+    await expect(readerLinks).toHaveCount(0);
+    await button(draft, 'Terminer').click();
+    await expect(readerLinks).toBeVisible();
+    await expect(view.getByRole('link', { name: 'Portail' })).toHaveCount(0);
+    await readerLinks.press('Enter');
+    const link = view.getByRole('link', { name: 'Portail', exact: true });
+    await expect(link).toBeFocused();
+    await expect(link).not.toHaveAttribute('href', /./u);
+    expect(requests).toEqual([]);
+    await link.press('Enter');
+    await expect.poll(() => requests).toEqual([{ href, referer: undefined }]);
+
+    await button(edit, 'Modifier la cellule B2').click();
+    await selectPortail();
+    await button(draft, 'Lien du texte').click();
+    await button(draft, 'Retirer le lien').click();
+    await button(draft, 'Terminer').click();
+    await expect(readerLinks).toHaveCount(0);
+    await expect(view.getByText('Portail', { exact: true })).toBeVisible();
   } finally { await readerContext.close(); }
 });
 
@@ -117,11 +172,7 @@ test('a typed text cell confirms stable row and column identities and paints its
     });
 
     const [edit, view] = await Promise.all([openGrid(page, board.id, object.id), openGrid(reader, board.id, object.id)]);
-    await edit.getByText('Modifier les colonnes du tableau', { exact: true }).click();
-    await edit.getByRole('combobox', { name: 'Colonne à modifier dans le tableau' }).selectOption('2');
-    await edit.getByRole('combobox', { name: 'Type de la colonne C' }).selectOption('date');
-    await button(edit, 'Enregistrer les cellules').click();
-    await expect(grid(view).getByRole('columnheader').nth(1)).toHaveText(/^B\s*Texte$/u);
+    await initializeGridDate(edit, view);
     await input(grid(edit), 'B2').focus();
     await page.keyboard.press('Tab');
     const format = button(edit, 'Mettre en forme la cellule B2');

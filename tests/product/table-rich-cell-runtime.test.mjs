@@ -45,9 +45,9 @@ async function fixture(t, options = {}) {
   await grant(editor, 'editor');
   await grant(viewer, 'viewer');
 
-  async function open(actor, { rich = true, cells = true, lists = false, pin = true, boardId = board.id } = {}) {
+  async function open(actor, { rich = true, cells = true, lists = false, links = false, pin = true, boardId = board.id } = {}) {
     const query = [...(pin ? [['account', actor.id]] : []), ...(rich ? [['richText', '1']] : []),
-      ...(cells ? [['richTextCells', '1']] : []), ...(lists ? [['richTextCellLists', '1']] : [])];
+      ...(cells ? [['richTextCells', '1']] : []), ...(lists ? [['richTextCellLists', '1']] : []), ...(links ? [['richTextCellLinks', '1']] : [])];
     const live = connectBoard(app.url, boardId, actor.cookie, query);
     sockets.add(live);
     await live.open;
@@ -158,6 +158,59 @@ test('cell lists are negotiated on live reads while a historical editor cannot f
   assert.equal(imported.status, 201, imported.data?.message);
   const reopened = (await f.open(f.owner, { boardId: imported.data.board.id, lists: true })).snapshot;
   assert.deepEqual(reopened.tableTextFormats[0].format, scene.tableTextFormats[0].format);
+});
+
+test('cell links require explicit projection and preserve the canonical destination across archives and versions', async t => {
+  const f = await fixture(t);
+  const owner = await f.open(f.owner, { links: true });
+  const viewer = await f.open(f.viewer, { links: true });
+  const listOnly = await f.open(f.editor, { lists: true });
+  assert.equal(owner.snapshot.richText.cellLinks, true);
+  assert.equal(owner.snapshot.richText.cellLists, undefined);
+  assert.equal(listOnly.snapshot.richText.cellLinks, undefined);
+  const revision = await f.initialize(owner);
+  const link = 'https://links.example.test/cellule';
+  const styled = format('Avant');
+  const linked = { ...styled, label: { ...styled.label, runs: [{ ...styled.label.runs[0], link }] } };
+  const command = cellCommand(f.table, revision, await f.readFields(), { text: 'Avant', textFormat: linked });
+  await reject(listOnly, update(command), 'invalid_request');
+  await reject(viewer, update(command), 'forbidden');
+  const foreign = { ...linked, label: { ...linked.label, runs: [{ ...linked.label.runs[0], link: 'mailto:example@example.invalid' }] } };
+  await reject(owner, update(command, { textFormat: foreign }), 'invalid_request');
+  send(owner, command);
+  const saved = await answer(owner, command);
+  assert.equal(saved.type, 'op', saved.code);
+  assert.deepEqual((await answer(viewer, command)).tableTextFormat, saved.tableTextFormat);
+  assert.deepEqual((await answer(listOnly, command)).tableTextFormat.cells[0].format, styled.label);
+  await reject(listOnly, update(command, { observedRevision: saved.revision, expectedTextFormat: styled, textFormat: null }), 'rich_cell_changed');
+  assert.deepEqual((await f.open(f.editor, { lists: true })).snapshot.tableTextFormats[0].format.cells[0].format, styled.label);
+
+  const archiveHeaders = { 'X-MonApp-Native-Archive-Version': '3', 'X-MonApp-Native-Archive-Cell-Formats': '1' };
+  const archive = `${f.path}/native-archive`;
+  assert.equal((await f.call(f.owner, archive, 'GET', undefined, archiveHeaders)).data.code, 'native_archive_links_required');
+  const exported = await f.call(f.owner, archive, 'GET', undefined, { ...archiveHeaders, 'X-MonApp-Native-Archive-Links': '1' });
+  assert.equal(exported.status, 200);
+  const { archiveVersion, ...scene } = exported.data;
+  const imported = await f.call(f.owner, '/api/boards/import', 'POST', {
+    format: 'canevif-board', version: archiveVersion, name: 'Lien réimporté', scene, importId: randomUUID(),
+  }, { 'X-MonApp-Native-Archive-Cell-Formats': '1' });
+  assert.equal(imported.status, 201, imported.data?.message);
+  assert.deepEqual((await f.open(f.owner, { boardId: imported.data.board.id, links: true })).snapshot.tableTextFormats[0].format, saved.tableTextFormat);
+
+  const named = await f.call(f.owner, `${f.path}/versions`, 'POST', { name: 'Cellule et lien confirmés' });
+  assert.equal(named.status, 201, named.data?.message);
+  const preview = `${f.path}/versions/${named.data.version.id}`;
+  const formatHeader = { 'X-MonApp-Version-Text-Formats': '1' };
+  const cellsHeader = { ...formatHeader, 'X-MonApp-Version-Table-Text-Formats': '1' };
+  const linkHeader = { 'X-MonApp-Version-Table-Text-Links': '1' };
+  assert.equal((await f.call(f.owner, preview, 'GET', undefined, { ...formatHeader, ...linkHeader })).status, 400);
+  const projected = await f.call(f.owner, preview, 'GET', undefined, cellsHeader);
+  assert.equal(projected.status, 200);
+  assert.deepEqual(projected.data.tableTextFormats[0].format.cells[0].format, styled.label);
+  const full = await f.call(f.owner, preview, 'GET', undefined, { ...cellsHeader, ...linkHeader });
+  assert.equal(full.status, 200);
+  assert.deepEqual(full.data.tableTextFormats[0].format, saved.tableTextFormat);
+  assert.equal((await f.call(f.viewer, preview, 'GET', undefined, { ...cellsHeader, ...linkHeader })).status, 403);
 });
 
 test('a guarded rich cell survives neighbour edits and row reorder while old clients see the canonical grid', async t => {
@@ -359,7 +412,7 @@ test('native V2 and V3 and board duplication keep typed cell formats attached to
     [{ ...formatGroup, format: { ...formatGroup.format, cells: [{ ...item, columnId: fields[3].id }] } }],
     [{ ...formatGroup, format: { ...formatGroup.format, cells: [{ ...item, format: { ...item.format, basis: 'Texte ancien' } }] } }],
     [{ ...formatGroup, format: { ...formatGroup.format, cells: [{ ...item, format: { ...item.format,
-      runs: [{ ...item.format.runs[0], link: 'https://links.example.test/cellule' }],
+      runs: [{ ...item.format.runs[0], link: 'mailto:example@example.invalid' }],
     } }] } }],
   ]) {
     assert.equal((await submit({ ...file, scene: { ...file.scene, tableTextFormats } })).status, 400);
@@ -441,6 +494,7 @@ test('a predecessor archive parser refuses a formatted file before creating a bo
 const predecessor = process.env.MONAPP_T008_PREVIOUS_SERVER;
 
 const listsPredecessor = process.env.MONAPP_CELL_LISTS_PREVIOUS_SERVER;
+const linksPredecessor = process.env.MONAPP_CELL_LINKS_PREVIOUS_SERVER;
 
 test('a predecessor with styled cells can edit its neighbour during rollback and keeps the listed cell', {
   skip: listsPredecessor ? false : 'Set MONAPP_CELL_LISTS_PREVIOUS_SERVER to the exact predecessor server/index.mjs.',
@@ -472,6 +526,45 @@ test('a predecessor with styled cells can edit its neighbour during rollback and
   await f.restart();
   const current = (await f.open(f.owner, { lists: true })).snapshot;
   assert.equal(current.richText.cellLists, true);
+  assert.equal(current.revision, edited.revision);
+  assert.deepEqual(current.tableTextFormats, [{ objectId: f.table.id, format: saved.tableTextFormat }]);
+  assert.equal(parseTableText(current.objects[0].text)[2][1], neighbour.text);
+});
+
+test('a predecessor with cell lists preserves a linked cell while editing a neighbouring cell', {
+  skip: linksPredecessor ? false : 'Set MONAPP_CELL_LINKS_PREVIOUS_SERVER to the exact predecessor server/index.mjs.',
+}, async t => {
+  const f = await fixture(t);
+  const owner = await f.open(f.owner, { links: true });
+  const initialized = await f.initialize(owner);
+  const styled = format('Avant');
+  const linked = { ...styled, label: { ...styled.label, runs: [{ ...styled.label.runs[0], link: 'https://links.example.test/cellule' }] } };
+  const command = cellCommand(f.table, initialized, await f.readFields(), { text: 'Avant', textFormat: linked });
+  send(owner, command);
+  const saved = await answer(owner, command);
+  assert.equal(saved.type, 'op', saved.code);
+
+  await f.restart(await startPrevious(linksPredecessor));
+  const old = await f.open(f.owner, { lists: true, links: true });
+  assert.equal(old.snapshot.richText.cellLists, true);
+  assert.equal(old.snapshot.richText.cellLinks, undefined);
+  const previous = { version: 1, label: old.snapshot.tableTextFormats[0].format.cells[0].format };
+  assert.deepEqual(previous, linked);
+  const oldExport = await f.call(f.owner, `${f.path}/native-archive`, 'GET', undefined, {
+    'X-MonApp-Native-Archive-Version': '3', 'X-MonApp-Native-Archive-Cell-Formats': '1', 'X-MonApp-Native-Archive-Links': '1',
+  });
+  assert.equal(oldExport.status, 400);
+  await reject(old, update(command, { observedRevision: saved.revision, expectedTextFormat: previous, textFormat: null }), 'invalid_request');
+  await reject(old, update(command, { observedRevision: saved.revision, expectedTextFormat: styled, textFormat: null }), 'rich_cell_changed');
+  const neighbour = update(command, { observedRevision: saved.revision, rowId: rowLayout.ids[1],
+    expectedText: 'Voisin', expectedTextFormat: null, text: 'Autre contenu', textFormat: null });
+  send(old, neighbour);
+  const edited = await answer(old, neighbour);
+  assert.equal(edited.type, 'op', edited.code);
+
+  await f.restart();
+  const current = (await f.open(f.owner, { lists: true, links: true })).snapshot;
+  assert.equal(current.richText.cellLinks, true);
   assert.equal(current.revision, edited.revision);
   assert.deepEqual(current.tableTextFormats, [{ objectId: f.table.id, format: saved.tableTextFormat }]);
   assert.equal(parseTableText(current.objects[0].text)[2][1], neighbour.text);
