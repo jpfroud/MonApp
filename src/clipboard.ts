@@ -1,5 +1,7 @@
+import { nativeGridAreasFromObjects, normalizeNativeGridAreas, type NativeGridArea } from '../server/board-native-grid-areas.mjs';
 import { normalizeNativeRichTextFormats } from '../server/board-native-rich-text.mjs';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
+import { layoutGridArea } from '../server/grid-area-layout.mjs';
 import { boardObjectInput, detachVideoAttachment, isPrototypeBranch, stripCardAssignee } from '../server/validation.mjs';
 import { normalizeMindMapArchive } from '../server/mind-map.mjs';
 import { validateFrameHierarchyArchive } from '../server/frame-hierarchy.mjs';
@@ -15,7 +17,11 @@ const windowsPrefix = 'MonApp/1\r\n';
 const lengthLimit = 8 * 1024 * 1024;
 const objectLimit = 200;
 
-export type ClipboardScene = { objects: BoardObject[]; textFormats: { objectId: string; format: BoardLabelTextFormat }[] };
+export type ClipboardScene = {
+  objects: BoardObject[];
+  textFormats: { objectId: string; format: BoardLabelTextFormat }[];
+  gridAreas?: NativeGridArea[];
+};
 
 function objectCenter(object: BoardObject): Point {
   return { x: object.x + object.w / 2, y: object.y + object.h / 2 };
@@ -112,7 +118,8 @@ function portableSelectionObjects(input: unknown[]) {
   return normalizeSelectionLinks(input.map(object => detachVideoAttachment(boardObjectInput(stripCardAssignee(object)))));
 }
 
-function writeSelectionPayload(data: DataTransfer, payload: BoardObject[] | (ClipboardScene & { version: 2 })) {
+function writeSelectionPayload(data: DataTransfer, payload: BoardObject[]
+  | (ClipboardScene & { version: 2 }) | (ClipboardScene & { version: 3; gridAreas: NativeGridArea[] })) {
   const encoded = prefix + JSON.stringify(payload);
   if (encoded.length > lengthLimit) throw new Error('La sélection dépasse la taille disponible dans le presse-papiers.');
   // The text representation allows browser engines to pass the selection between tabs.
@@ -124,11 +131,28 @@ export function writeSelection(data: DataTransfer, selection: BoardObject[]) {
   writeSelectionPayload(data, portableSelectionObjects(selection.map(staticGridArea)));
 }
 
+function requireClipboardGridAreas(input: unknown, objects: BoardObject[]) {
+  const areas = normalizeNativeGridAreas(input, objects);
+  if (!areas.length) throw new Error('La sélection doit contenir au moins une zone en grille complète.');
+  return areas;
+}
+
+function clipboardGridAreas(scene: ClipboardScene, objects = scene.objects) {
+  const embedded = scene.objects.some(object => object.gridArea !== undefined);
+  if (embedded && scene.gridAreas !== undefined) throw new Error('Les zones en grille de la sélection sont décrites deux fois.');
+  if (scene.gridAreas !== undefined) return requireClipboardGridAreas(scene.gridAreas, objects);
+  if (!embedded) return undefined;
+  const areas = nativeGridAreasFromObjects(scene.objects);
+  return objects === scene.objects ? areas : requireClipboardGridAreas(areas, objects);
+}
+
 export function writeClipboardScene(data: DataTransfer, scene: ClipboardScene) {
   const objects = portableSelectionObjects(scene.objects.map(staticGridArea));
   const textFormats = normalizeNativeRichTextFormats(scene.textFormats, objects);
+  const gridAreas = clipboardGridAreas(scene, objects);
   // The legacy reader recognizes the header and rejects an object payload before its plain-text fallback.
-  writeSelectionPayload(data, textFormats.length ? { version: 2, objects, textFormats } : objects);
+  writeSelectionPayload(data, gridAreas ? { version: 3, objects, textFormats, gridAreas }
+    : textFormats.length ? { version: 2, objects, textFormats } : objects);
 }
 
 function readSelectionPayload(encoded: string): unknown {
@@ -139,8 +163,14 @@ function readSelectionPayload(encoded: string): unknown {
   catch { throw new Error('Sélection Canevif illisible.'); }
 }
 
-function readPortableObjects(input: unknown) {
+function readPortableObjects(input: unknown, gridSelection = false) {
   if (!Array.isArray(input) || !input.length) throw new Error('Sélection Canevif vide ou invalide.');
+  if (gridSelection) {
+    withinObjectLimit(input.length);
+    if (input.some(object => object && Object.hasOwn(object, 'gridArea'))) {
+      throw new Error('Les zones en grille doivent figurer dans le champ gridAreas de la sélection.');
+    }
+  }
   return portableSelectionObjects(input);
 }
 
@@ -157,12 +187,17 @@ export function readClipboardScene(data: DataTransfer, text: string): ClipboardS
     return undefined;
   }
   if (Array.isArray(input)) return { objects: readPortableObjects(input), textFormats: [] };
-  if (!input || typeof input !== 'object' || !('version' in input) || input.version !== 2
-    || !('objects' in input) || !('textFormats' in input) || Object.keys(input).length !== 3) {
+  if (!input || typeof input !== 'object' || !('version' in input) || (input.version !== 2 && input.version !== 3)
+    || !('objects' in input) || !('textFormats' in input)) {
     throw new Error('Sélection Canevif enrichie invalide.');
   }
-  const objects = readPortableObjects(input.objects);
+  const gridSelection = input.version === 3;
+  if (Object.keys(input).length !== (gridSelection ? 4 : 3) || ('gridAreas' in input) !== gridSelection) {
+    throw new Error('Sélection Canevif enrichie invalide.');
+  }
+  const objects = readPortableObjects(input.objects, gridSelection);
   const textFormats = normalizeNativeRichTextFormats(input.textFormats, objects);
+  if ('gridAreas' in input) return { objects, textFormats, gridAreas: requireClipboardGridAreas(input.gridAreas, objects) };
   if (!textFormats.length) throw new Error('La sélection enrichie ne contient aucune mise en forme.');
   return { objects, textFormats };
 }
@@ -177,8 +212,26 @@ export function copyObjects(selection: BoardObject[], point?: Point, options?: C
 export function copyClipboardScene(scene: ClipboardScene, point?: Point, options?: CopyOptions): ClipboardScene {
   withinObjectLimit(scene.objects.length);
   const textFormats = normalizeNativeRichTextFormats(scene.textFormats, scene.objects);
+  const gridAreas = clipboardGridAreas(scene);
   const { objects, ids } = copySelectionObjects(scene.objects, point, options);
-  return { objects, textFormats: textFormats.map(({ objectId, format }) => ({ objectId: ids.get(objectId)!, format })) };
+  const copiedFormats = textFormats.map(({ objectId, format }) => ({ objectId: ids.get(objectId)!, format }));
+  if (!gridAreas) return { objects, textFormats: copiedFormats };
+  const remapped = gridAreas.map(({ objectId, noteIds }) => ({ objectId: ids.get(objectId)!, noteIds: noteIds.map(id => ids.get(id)!) }));
+  const laidOut = layoutClipboardGrids(objects, remapped);
+  return { objects: laidOut, textFormats: copiedFormats, gridAreas: requireClipboardGridAreas(remapped, laidOut) };
+}
+
+function layoutClipboardGrids(objects: BoardObject[], gridAreas: NativeGridArea[]) {
+  const byId = new Map(objects.map(object => [object.id, object]));
+  for (const { objectId, noteIds } of gridAreas) {
+    const frame = byId.get(objectId)!;
+    const notes = noteIds.map(id => byId.get(id)!);
+    // Recompute slots from the translated frame so arithmetic rounding cannot invalidate the grid.
+    const { w, h, placements } = layoutGridArea(frame, notes);
+    byId.set(objectId, boardObjectInput({ ...frame, w, h }));
+    for (const { id, x, y } of placements) byId.set(id, boardObjectInput({ ...byId.get(id)!, x, y }));
+  }
+  return objects.map(({ id }) => byId.get(id)!);
 }
 
 function copySelectionObjects(selection: BoardObject[], point?: Point, { restoreExternalFrameParents = false }: CopyOptions = {}) {
