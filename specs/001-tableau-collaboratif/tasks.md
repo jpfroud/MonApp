@@ -306,6 +306,8 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 
 ## Zones en grille
 
-- [ ] Qualifier la création d’une zone vide et la création depuis une sélection de post-it libres. Vérifier la répartition à deux largeurs, le redimensionnement au bord droit et au clavier, la contraction jusqu’à 80 et le rendu lecteur. [Critères](spec.md#créer-et-organiser-une-zone-en-grille)
-- [ ] Éprouver le dépôt entrant, la réorganisation et la sortie par glisser-déposer ainsi que les commandes clavier. Vérifier deux comptes, le verrou ou la modification concurrente, l’annulation du geste, le rejeu, la portée des droits et l’historique atomique.
-- [ ] Qualifier le rechargement, le rendu des archives V1 et V2, les écritures protégées pendant un retour à l’image précédente et la portabilité native rééditable ou son refus explicite sur une copie de qualification.
+- [x] Qualifier la création vide sur le canevas et la création depuis des post-it libres par le contrat serveur. Vérifier deux largeurs, le bord droit et le clavier, la contraction jusqu’à 80 et la lecture à deux comptes. [Critères](spec.md#créer-et-organiser-une-zone-en-grille)
+- [x] Éprouver l’entrée, l’ordre, la sortie, le transfert et leur annulation. Vérifier l’aperçu pendant la confirmation, le refus concurrent, le rejeu, les droits et la lecture via un lien sans compte. [Recette](../../.local/RECU-f78fa5c.json)
+- [x] Vérifier le rechargement, le réimport statique des archives V1 et V2 et la protection des écritures de géométrie avec le moteur précédent sur une copie SQLite synthétique.
+- [ ] Qualifier la portabilité rééditable pour les archives natives, les versions et les copies. Vérifier le retour par l’image précédente sur l’installation partagée.
+- [ ] Étendre la recette de création depuis la sélection aux petits écrans et au tactile. Couvrir la création directe dans la zone et les gestes équivalents de contribution par lien.
