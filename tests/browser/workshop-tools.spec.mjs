@@ -160,3 +160,64 @@ test('withdrawing shape tools cancels a held gesture and keeps existing content 
     await expect(button(editor, 'Rectangle (R)')).toBeVisible();
   } finally { await context.close(); }
 });
+
+test('the menu and shortcut duplicate an existing shape while its creation tool is withdrawn', async ({ browser, baseURL, page }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const editor = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Noa Atelier copie'), registerByApi(editor, 'Jo Atelier copie')]);
+    const { user } = await (await page.request.get('/api/auth/me')).json();
+    const shape = { id: randomUUID(), type: 'rect', text: 'Repère à conserver', x: -110, y: -70, w: 200, h: 140, fill: '#bde9e1' };
+    const format = { version: 1, label: { basis: shape.text, runs: [{ start: 0, end: 6, bold: true, link: 'https://example.test/repere' }] } };
+    const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Native-Archive-Shape-Labels': '1', 'X-MonApp-Native-Archive-Links': '1' };
+    const imported = await page.request.post('/api/boards/import', { headers, data: {
+      format: 'canevif-board', version: 2, name: 'Duplication en atelier', scene: { objects: [shape], textFormats: [{ objectId: shape.id, format }] },
+    } });
+    expect(imported.status()).toBe(201);
+    const { board } = await imported.json();
+    const path = `/api/boards/${board.id}`;
+    await grantByApi(page, board.id, email, 'editor');
+    await Promise.all([open(page, board.id), open(editor, board.id)]);
+    const scene = async () => (await page.request.get(path)).json();
+    const readFormats = async () => {
+      const archive = await page.request.get(path + '/native-archive', { headers: { ...headers, 'X-MonApp-Native-Archive-Version': '2' } });
+      expect(archive.status()).toBe(200);
+      return (await archive.json()).textFormats;
+    };
+    const before = await scene();
+    const activate = await page.request.patch(path + '/workshop/tools?shapeTools=1', { headers: { 'X-MonApp-Account': user.id },
+      data: { draftScope: before.draftScope, expectedVersion: 0, active: true, images: true, drawing: true, shapes: false } });
+    expect(activate.status()).toBe(200);
+    await expect(button(editor, 'Rectangle (R)')).toHaveCount(0);
+
+    const canvas = editor.getByTestId('board-canvas');
+    const bounds = await canvas.boundingBox();
+    const originalPoint = { x: bounds.width / 2 + shape.x + 12, y: bounds.height / 2 + shape.y + 12 };
+    await canvas.click({ button: 'right', position: originalPoint });
+    const menu = editor.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+    await menu.getByRole('menuitem', { name: 'Dupliquer', exact: true }).click();
+    await expect.poll(async () => (await scene()).objects.length).toBe(2);
+    const copies = await scene();
+    const first = copies.objects.find(item => item.id !== shape.id);
+    expect(first).toMatchObject({ type: shape.type, text: shape.text, fill: shape.fill, x: shape.x + 28, y: shape.y + 28, w: shape.w, h: shape.h });
+    expect(await readFormats()).toContainEqual({ objectId: first.id, format });
+
+    await button(editor, 'Annuler (Ctrl+Z)').click();
+    await expect.poll(async () => (await scene()).objects.length).toBe(1);
+    expect(await readFormats()).toEqual([{ objectId: shape.id, format }]);
+    await button(editor, 'Rétablir (Ctrl+Maj+Z)').click();
+    await expect.poll(async () => (await scene()).objects.length).toBe(2);
+    const operations = (await scene()).objects;
+    expect(operations.some(item => item.id === first.id)).toBe(false);
+    const redone = operations.find(item => item.id !== shape.id);
+    expect(redone).toMatchObject({ x: first.x, y: first.y, text: first.text, fill: first.fill });
+    expect(await readFormats()).toContainEqual({ objectId: redone.id, format });
+
+    await canvas.click({ position: { x: bounds.width * .76, y: bounds.height * .76 } });
+    await canvas.click({ position: originalPoint });
+    await editor.keyboard.press('Control+d');
+    await expect.poll(async () => (await scene()).objects.length).toBe(3);
+    expect((await readFormats()).map(entry => entry.format)).toEqual([format, format, format]);
+    await expect(button(editor, 'Rectangle (R)')).toHaveCount(0);
+  } finally { await context.close(); }
+});

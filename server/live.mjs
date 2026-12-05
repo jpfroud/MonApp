@@ -153,6 +153,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.gridAreaCopy && { gridAreaCopyBatches: true }),
       ...(client.gridAreaCut && { gridAreaCutBatches: true }),
       ...(client.workshopTools && { workshopTools: workshopToolsProjection(store.workshopTools.read(client.boardId), client.workshopShapeTools) }),
+      ...(client.workshopShapeCopy && { workshopShapeCopy: true }),
       ...(client.stickySketchClipboard && { stickySketchClipboard: true }),
       ...(client.stickyReactions && { stickyReactions: true }),
       ...(client.stickyReactionCountsPrincipal && { stickyReactionCounts: true, stickyReactionToggle: true }),
@@ -1292,6 +1293,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const canvasBounds = url.searchParams.getAll('canvasBounds');
       const workshopTools = url.searchParams.getAll('workshopTools');
       const workshopShapeTools = url.searchParams.getAll('workshopShapeTools');
+      const workshopShapeCopy = url.searchParams.getAll('workshopShapeCopy');
       const canUseWorkshopTools = accounts.length === 1 && workshopTools.length === 1 && workshopTools[0] === '1';
       const presentationVeil = url.searchParams.getAll('presentationVeil');
       const presentationComments = url.searchParams.getAll('presentationComments');
@@ -1327,6 +1329,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         canvasBounds: accounts.length === 1 && canvasBounds.length === 1 && canvasBounds[0] === '1',
         workshopTools: canUseWorkshopTools,
         workshopShapeTools: canUseWorkshopTools && workshopShapeTools.length === 1 && workshopShapeTools[0] === '1',
+        workshopShapeCopy: canUseWorkshopTools && workshopShapeCopy.length === 1 && workshopShapeCopy[0] === '1',
         visitorCommentPrincipal: visitorComments && accounts.length === 1
           ? ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: session.hash, accountPins: accounts } : null,
         presentationVeil: presentationVeil.length === 1 && presentationVeil[0] === '1',

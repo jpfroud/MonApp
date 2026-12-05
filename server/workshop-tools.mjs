@@ -40,6 +40,19 @@ export function initializeWorkshopTools(db) {
   if (!db.prepare("SELECT 1 FROM pragma_table_info('board_workshop_tools') WHERE name = 'shapes'").get()) {
     db.exec('ALTER TABLE board_workshop_tools ADD COLUMN shapes INTEGER NOT NULL DEFAULT 1 CHECK (shapes IN (0, 1))');
   }
+  if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'board_workshop_shape_copies' AND type = 'table'").get()) {
+    db.exec(`
+      CREATE TABLE board_workshop_shape_copies (
+        board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        request_id TEXT NOT NULL, draft_scope TEXT NOT NULL, digest TEXT NOT NULL,
+        source_id TEXT NOT NULL, source_generation INTEGER NOT NULL, object_id TEXT NOT NULL, revision INTEGER NOT NULL,
+        format_digest TEXT, previous_id TEXT,
+        PRIMARY KEY (board_id, user_id, request_id), UNIQUE (board_id, user_id, previous_id)
+      ) STRICT, WITHOUT ROWID;
+      DROP TRIGGER IF EXISTS board_workshop_shape_tools_guard;
+    `);
+  }
   db.exec(`
     CREATE TRIGGER IF NOT EXISTS board_workshop_shape_tools_guard
     BEFORE INSERT ON board_operations
@@ -47,6 +60,9 @@ export function initializeWorkshopTools(db) {
       AND json_extract(NEW.payload, '$.object.type') IN (${shapeTools.map(type => `'${type}'`).join(', ')})
       AND EXISTS (SELECT 1 FROM board_workshop_tools t JOIN boards b ON b.id = t.board_id
         WHERE t.board_id = NEW.board_id AND t.active = 1 AND t.shapes = 0 AND NEW.user_id <> b.owner_id)
+      AND NOT EXISTS (SELECT 1 FROM board_workshop_shape_copies c
+        WHERE c.board_id = NEW.board_id AND c.user_id = NEW.user_id AND c.request_id = NEW.operation_id
+          AND c.revision = NEW.revision AND c.object_id = json_extract(NEW.payload, '$.object.id'))
     BEGIN
       SELECT RAISE(ABORT, 'workshop_tool_restricted');
     END;
@@ -73,6 +89,22 @@ export function workshopToolsInput(value, includeShapes) {
   return { expectedVersion, draftScope: identifier(draftScope), ...selection };
 }
 
+export function isWorkshopCopySource(object) {
+  return Boolean(object && (object.type === 'rect' || object.type === 'ellipse') && !object.groupId && !object.frameParentId
+    && !object.fromId && !object.toId && !Object.hasOwn(object, 'mindMapParentId') && !object.prototypeTargetId && !object.prototypeBranch
+    && object.prototypeControl === undefined && !object.locked);
+}
+
+export function workshopShapeCopyInput(value) {
+  const { requestId, draftScope, sourceId, observedRevision, objectId, previousId } = requireRecord(value);
+  if (!Number.isSafeInteger(observedRevision) || observedRevision < 0 || objectId === sourceId
+    || Object.keys(value).length !== (previousId === undefined ? 5 : 6) || previousId === requestId) {
+    throw invalid('La commande de duplication est invalide.');
+  }
+  return { requestId: identifier(requestId), draftScope: identifier(draftScope), sourceId: identifier(sourceId),
+    observedRevision, objectId: identifier(objectId), ...(previousId === undefined ? {} : { previousId: identifier(previousId) }) };
+}
+
 export function workshopToolRestriction() {
   return new RequestError(403, 'workshop_tool_restricted', 'L’animateur a retiré cet outil pendant l’atelier.');
 }
@@ -86,6 +118,13 @@ export function createWorkshopTools(db, { transaction, requireBoard, requireWrit
   const save = db.prepare(`INSERT INTO board_workshop_tools (board_id, version, active, images, drawing, shapes) VALUES (?, ?, ?, ?, ?, ?)
     ON CONFLICT (board_id) DO UPDATE SET version = excluded.version, active = excluded.active, images = excluded.images,
       drawing = excluded.drawing, shapes = excluded.shapes`);
+
+  const shapeCopyReceipt = db.prepare(`SELECT draft_scope AS draftScope, digest, source_id AS sourceId, source_generation AS sourceGeneration,
+    object_id AS objectId, revision, format_digest AS formatDigest
+    FROM board_workshop_shape_copies WHERE board_id = ? AND user_id = ? AND request_id = ?`);
+  const recordShapeCopy = db.prepare(`INSERT INTO board_workshop_shape_copies
+    (board_id, user_id, request_id, draft_scope, digest, source_id, source_generation, object_id, revision, format_digest, previous_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (board_id, user_id, previous_id) DO NOTHING`);
 
   function read(boardId) {
     const row = before.get(boardId);
@@ -114,9 +153,14 @@ export function createWorkshopTools(db, { transaction, requireBoard, requireWrit
         return { state: { version, active, images, drawing, shapes: nextShapes }, changed: true };
       });
     },
-    requireOperation(boardId, userId, operation) {
+    shapeCopyReceipt: (boardId, actor, requestId) => shapeCopyReceipt.get(boardId, actor, requestId),
+    recordShapeCopy(boardId, actor, { requestId, draftScope, sourceId, objectId, previousId }, digest, revision, sourceGeneration, formatDigest) {
+      return recordShapeCopy.run(boardId, actor, requestId, draftScope, digest, sourceId, sourceGeneration, objectId, revision,
+        formatDigest, previousId ?? null).changes === 1;
+    },
+    requireOperation(boardId, userId, operation, authorizedShapeCopy = false) {
       const creation = operation.kind === 'create' ? operation.object.type : undefined;
-      const shape = isWorkshopShapeTool(creation);
+      const shape = !authorizedShapeCopy && isWorkshopShapeTool(creation);
       const possibleImageReplacement = operation.kind === 'update' && Object.hasOwn(operation.patch, 'url');
       if (creation !== 'pen' && creation !== 'image' && !shape && !possibleImageReplacement) return;
       const policy = settingsForMember.get(boardId, userId);

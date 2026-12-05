@@ -38,7 +38,9 @@ async function fixture(t, factory = startServer) {
     assert.equal((await call(owner, `${board}/share`, 'POST', { email: member.email, role })).status, 200);
   }
   async function open(actor, capable = true) {
-    const connection = connectBoard(app.url, id, actor.cookie, capable ? [['account', actor.id], ['workshopTools', '1'], ...(capable === 'shapes' ? [['workshopShapeTools', '1']] : [])] : []);
+    const connection = connectBoard(app.url, id, actor.cookie, capable ? [['account', actor.id], ['workshopTools', '1'],
+      ...(capable === 'shapes' || capable === 'duplicate' ? [['workshopShapeTools', '1']] : []),
+      ...(capable === 'duplicate' ? [['workshopShapeCopy', '1'], ['richText', '1'], ['richTextShapeLabels', '1']] : [])] : []);
     connections.add(connection);
     await connection.open;
     return { connection, snapshot: await connection.next(item => item.type === 'snapshot') };
@@ -211,4 +213,121 @@ test('the previous workshop binary still enforces shape restrictions and preserv
   await f.restart();
   assert.deepEqual((await f.open(f.editor, 'shapes')).snapshot.workshopTools, { ...legacyChanges, shapes: false, version: 3 });
   assert.equal((await f.scene()).objects.filter(item => item.type === 'sticky').length, 1);
+});
+
+const previousDuplicate = process.env.MONAPP_WORKSHOP_DUPLICATE_PREVIOUS;
+
+test('a pinned member duplicates exactly one confirmed shape and can redo its original marks', async t => {
+  const f = await fixture(t);
+  const [editor, viewer, owner] = await Promise.all([f.open(f.editor, 'duplicate'), f.open(f.viewer, 'duplicate'), f.open(f.owner)]);
+  assert.equal(editor.snapshot.workshopShapeCopy, true);
+  assert.equal(owner.snapshot.workshopShapeCopy, undefined);
+  const source = object('rect', { shape: 'rectangle', text: 'Repère à dupliquer', fill: '#bde9e1' });
+  const created = await f.send(editor, create(source));
+  assert.equal(created.type, 'op');
+  const format = { version: 1, label: { basis: source.text, runs: [{ start: 0, end: 6, bold: true }] } };
+  const formattedId = randomUUID();
+  const formatting = editor.connection.next(item => item.op?.id === formattedId || item.opId === formattedId);
+  editor.connection.send({ type: 'op-rich-text', draftScope: editor.snapshot.draftScope, op: {
+    id: formattedId, kind: 'update', objectId: source.id, observedRevision: created.revision,
+    expectedText: source.text, expectedTextFormat: null, patch: {}, textFormat: format,
+  } });
+  const formatted = await formatting;
+  assert.equal(formatted.type, 'op', formatted.code);
+  assert.deepEqual(formatted.textFormat, format);
+  const disabled = { ...allowed, active: true, shapes: false };
+  assert.equal((await f.saveShapes(f.owner, owner.snapshot.draftScope, 0, disabled)).status, 200);
+  const path = f.endpoint.replace(/tools$/, 'duplicate-shape');
+  const input = {
+    requestId: randomUUID(), draftScope: editor.snapshot.draftScope, sourceId: source.id,
+    observedRevision: formatted.revision, objectId: randomUUID(),
+  };
+  const duplicate = (body, actor = f.editor, headers) => f.call(actor, path, 'POST', body, headers);
+  assert.equal((await duplicate(input, f.viewer)).status, 403);
+  assert.equal((await duplicate(input, f.outsider)).status, 404);
+  assert.equal((await duplicate(input, f.editor, { 'X-MonApp-Account': f.owner.id })).status, 403);
+  assert.equal((await duplicate({ ...input, object: { ...source, fill: '#ff1122' } })).status, 400);
+  assert.equal((await duplicate({ ...input, draftScope: randomUUID() })).status, 403);
+  assert.equal((await duplicate({ ...input, observedRevision: 0 })).status, 409);
+  assert.equal((await f.send(editor, create(object('rect')))).code, 'workshop_tool_restricted');
+
+  const before = await f.scene();
+  const pending = viewer.connection.next(item => item.op?.id === input.requestId);
+  const first = await duplicate(input);
+  assert.equal(first.status, 201);
+  const receipt = first.data.receipt;
+  assert.deepEqual(receipt, { requestId: input.requestId, objectId: input.objectId, revision: before.revision + 1 });
+  const expected = { ...before.objects.find(item => item.id === source.id), id: input.objectId, x: source.x + 28, y: source.y + 28, locked: false };
+  const copied = await pending;
+  assert.deepEqual(copied.op.object, expected);
+  assert.deepEqual(copied.textFormat, format);
+  assert.deepEqual((await duplicate(input)).data.receipt, receipt);
+  assert.equal((await duplicate({ ...input, objectId: randomUUID() })).status, 409);
+  assert.equal((await f.scene()).revision, receipt.revision);
+
+  const locked = { id: randomUUID(), kind: 'update', objectId: source.id, patch: { locked: true } };
+  assert.equal((await f.send(owner, locked)).type, 'op');
+  assert.equal((await duplicate({ ...input, requestId: randomUUID(), objectId: randomUUID() })).data.code, 'object_locked');
+  assert.equal((await f.send(owner, { ...locked, id: randomUUID(), patch: { locked: false } })).type, 'op');
+
+  assert.equal((await f.send(editor, { id: randomUUID(), kind: 'delete', objectId: input.objectId, expectedCreatedRevision: receipt.revision })).type, 'op');
+  assert.equal((await f.send(owner, { id: randomUUID(), kind: 'update', objectId: source.id, patch: { fill: '#fd0234' } })).type, 'op');
+  const redo = { ...input, requestId: randomUUID(), objectId: randomUUID(), previousId: input.requestId };
+  const redoCommit = viewer.connection.next(item => item.op?.id === redo.requestId);
+  const repeated = await duplicate(redo);
+  assert.equal(repeated.status, 201);
+  assert.deepEqual((await redoCommit).textFormat, format);
+  assert.deepEqual((await f.scene()).objects.find(item => item.id === redo.objectId), { ...expected, id: redo.objectId });
+  assert.equal((await duplicate({ ...redo, requestId: randomUUID(), objectId: randomUUID() })).status, 409);
+  const simple = object('ellipse');
+  const simpleCreation = await f.send(owner, create(simple));
+  assert.equal(simpleCreation.type, 'op');
+  const copiedSimple = { ...input, sourceId: simple.id, observedRevision: simpleCreation.revision,
+    requestId: randomUUID(), objectId: randomUUID() };
+  const simpleCopy = await duplicate(copiedSimple);
+  assert.equal(simpleCopy.status, 201);
+  assert.equal((await f.send(editor, { id: randomUUID(), kind: 'delete', objectId: copiedSimple.objectId,
+    expectedCreatedRevision: simpleCopy.data.receipt.revision })).type, 'op');
+  assert.equal((await f.send(owner, { id: randomUUID(), kind: 'delete', objectId: simple.id,
+    expectedCreatedRevision: simpleCreation.revision })).type, 'op');
+  const recreated = await f.send(owner, create(simple));
+  assert.equal(recreated.type, 'op', recreated.code);
+  assert.equal((await duplicate({ ...copiedSimple, previousId: copiedSimple.requestId, requestId: randomUUID(),
+    objectId: randomUUID(), observedRevision: recreated.revision })).status, 409);
+
+  assert.equal((await f.call(f.owner, f.endpoint.replace(/workshop\/tools$/, 'private-workshop'), 'POST',
+    { action: 'start', anonymous: true, allowOthersToClose: false })).status, 200);
+  assert.equal((await duplicate({ ...input, requestId: randomUUID(), objectId: randomUUID() })).data.code, 'rich_copy_private_workshop');
+  assert.equal((await f.scene()).revision, recreated.revision);
+});
+
+test('the previous workshop binary retains its shape guard and the proven copy after rollback', {
+  skip: previousDuplicate ? false : 'Set MONAPP_WORKSHOP_DUPLICATE_PREVIOUS to server/index.mjs of the exact workshop predecessor.',
+}, async t => {
+  const historical = (dbPath, options) => startPrevious(previousDuplicate, dbPath, options);
+  const f = await fixture(t, historical);
+  const [owner, editor] = await Promise.all([f.open(f.owner, 'shapes'), f.open(f.editor, 'shapes')]);
+  const source = object('ellipse', { text: 'Forme conservée' });
+  assert.equal((await f.send(editor, create(source))).type, 'op');
+  assert.equal((await f.saveShapes(f.owner, owner.snapshot.draftScope, 0, { ...allowed, active: true, shapes: false })).status, 200);
+  await f.restart();
+  const modern = await f.open(f.editor, 'duplicate');
+  const input = {
+    requestId: randomUUID(), draftScope: modern.snapshot.draftScope, sourceId: source.id,
+    observedRevision: modern.snapshot.revision, objectId: randomUUID(),
+  };
+  const path = f.endpoint.replace(/tools$/, 'duplicate-shape');
+  const write = () => f.call(f.editor, path, 'POST', input);
+  const copy = await write();
+  assert.equal(copy.status, 201);
+  const confirmed = await f.scene();
+  await f.restart(historical);
+  const afterRollback = await f.open(f.editor, 'duplicate');
+  assert.equal(afterRollback.snapshot.workshopShapeCopy, undefined);
+  assert.equal((await write()).status, 404);
+  assert.equal((await f.send(afterRollback, create(object('ellipse')))).code, 'workshop_tool_restricted');
+  assert.deepEqual(await f.scene(), confirmed);
+  await f.restart();
+  assert.deepEqual((await write()).data.receipt, copy.data.receipt);
+  assert.deepEqual(await f.scene(), confirmed);
 });

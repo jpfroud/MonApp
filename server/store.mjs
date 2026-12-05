@@ -7,7 +7,7 @@ import { atomicLifecycleMessageLimit, boardObjectInput, coordinate, detachVideoA
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLineStyleTarget } from './validation.mjs';
 import { createVisitorLinks, visitorSchema } from './visitor-links.mjs';
 import { createVisitorComments } from './visitor-comments.mjs';
-import { createWorkshopTools, initializeWorkshopTools, workshopToolRestriction } from './workshop-tools.mjs';
+import { createWorkshopTools, initializeWorkshopTools, isWorkshopCopySource, workshopToolRestriction } from './workshop-tools.mjs';
 import { createStickyReactions, stickyReactionsSchema } from './sticky-reactions.mjs';
 import { isVisitorBasicShape, isVisitorBasicShapeType, isVisitorConnectorAnchor, isVisitorConnectorStyleField, isVisitorNoteTextStyleField,
   isVisitorRemovableNote, isVisitorShapeColorField, isVisitorStyledConnector, visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField }
@@ -1268,7 +1268,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function writeOperation(boardId, userId, operation, payload, revision, time, options) {
-    workshopTools.requireOperation(boardId, userId, operation);
+    workshopTools.requireOperation(boardId, userId, operation, options?.workshopShapeCopy);
     try {
       const write = () => writeSceneOperation(boardId, userId, operation, revision, time, options);
       let permit = false;
@@ -2651,6 +2651,75 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return board.role !== 'owner' && board.organization_id && boardClassification.label(board.id, board.organization_id)?.restrictReplication === true;
   }
 
+  function digestCopyFormat(format) {
+    return format ? createHash('sha256').update(signature(format)).digest('hex') : null;
+  }
+
+  function duplicateWorkshopShape(boardId, userId, input, principal) {
+    return transaction(() => {
+      requireCurrentSession(userId, principal.sessionHash, Date.now());
+      const { requestId, draftScope, sourceId, observedRevision, objectId, previousId } = input;
+      const board = requireWriteBoardWithSso(boardId, userId, draftScope, principal);
+      requireReplication(board);
+      if (privateWorkshop.isActive(boardId)) throw richCopyPrivateWorkshop();
+      const digest = createHash('sha256').update(signature(input)).digest('hex');
+      const existing = workshopTools.shapeCopyReceipt(boardId, userId, requestId);
+      const conflict = () => new RequestError(409, 'workshop_shape_copy_changed', 'La forme a changé ou la duplication a déjà été reprise.');
+      if (existing) {
+        if (existing.draftScope !== draftScope || existing.digest !== digest) throw conflict();
+        return { receipt: { requestId, objectId, revision: existing.revision } };
+      }
+
+      const current = statement.objectById.get(boardId, sourceId);
+      if (!current || current.deleted || current.created_revision > observedRevision || observedRevision > board.revision
+        || statement.objectById.get(boardId, objectId)) throw conflict();
+      const source = JSON.parse(current.payload);
+      facilitatorLocks.requireMutable(boardId, sourceId);
+      if (source.locked) throw new RequestError(409, 'object_locked', 'Déverrouillez la forme avant de la dupliquer.');
+      if (!isWorkshopCopySource(source) || boardSyncedCopies.isLinked(boardId, sourceId, current.created_revision)) {
+        throw new RequestError(409, 'workshop_shape_copy_unavailable', 'Sélectionnez une seule forme autonome pour la dupliquer.');
+      }
+
+      let object;
+      let textFormat;
+      if (previousId) {
+        const previous = workshopTools.shapeCopyReceipt(boardId, userId, previousId);
+        if (!previous || previous.draftScope !== draftScope || previous.sourceId !== sourceId
+          || previous.sourceGeneration !== current.created_revision) throw conflict();
+        const tombstone = statement.objectById.get(boardId, previous.objectId);
+        const created = statement.operationAtRevision.get(boardId, previous.revision);
+        if (!tombstone?.deleted || tombstone.created_revision !== previous.revision || created?.user_id !== userId) throw conflict();
+        const original = JSON.parse(created.payload);
+        if (original.kind !== 'create' || original.id !== previousId || original.object.id !== previous.objectId) throw conflict();
+        object = boardObjectInput({ ...original.object, id: objectId });
+        if (previous.formatDigest !== null) {
+          const deletion = deletedObjects.latestRevision(boardId, previous.objectId);
+          textFormat = deletion === undefined ? undefined : boardRichText.readDeleted(boardId, deletion, deletedObjects.now());
+          if (!textFormat || digestCopyFormat(textFormat) !== previous.formatDigest) throw conflict();
+        }
+      } else {
+        object = boardObjectInput({ ...source, id: objectId, x: source.x + 28, y: source.y + 28, locked: false });
+        textFormat = boardRichText.read(boardId, sourceId, current.created_revision);
+      }
+
+      const operation = { id: requestId, kind: 'create', object };
+      const { payload, previous } = operationEntry(boardId, userId, operation, draftScope);
+      if (previous) throw conflict();
+      const revision = board.revision + 1;
+      const time = revisionTime();
+      if (!workshopTools.recordShapeCopy(boardId, userId, input, digest, revision, current.created_revision, digestCopyFormat(textFormat))) throw conflict();
+      const write = () => writeOperation(boardId, userId, operation, payload, revision, time, { workshopShapeCopy: true });
+      if (textFormat) {
+        boardRichText.withPermit(boardId, objectId, () => {
+          write();
+          boardRichText.write(boardId, objectId, revision, textFormat);
+        });
+      } else write();
+      statement.updateRevision.run(revision, time, boardId);
+      return { receipt: { requestId, objectId, revision }, commit: { op: operation, revision, userId }, textFormat: textFormat ?? undefined };
+    });
+  }
+
   function requireReplication(board) {
     if (replicationRestricted(board)) {
       throw new RequestError(403, 'board_replication_restricted', 'La classification réserve l’accès aux fichiers au propriétaire du tableau.');
@@ -3431,6 +3500,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     boardAppearance,
     boardCanvasBounds,
     workshopTools,
+    duplicateWorkshopShape,
     boardReadGrants, boardNoteGrants,
     timelineMilestones,
     frameStages,
