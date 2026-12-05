@@ -162,8 +162,10 @@ export interface SyncedFramePreview {
   height: number;
   objects?: readonly SyncedFrameItem[];
   idRanks?: readonly number[];
+  textFormats?: readonly { index: number; format: BoardLabelTextFormat }[];
 }
-export type SyncedCopyContent = SyncedDisplayFields & ({ type: SyncedPortableType } | { type: 'frame'; framePreview: SyncedFramePreview });
+export type SyncedCopyContent = SyncedDisplayFields & ({ type: SyncedPortableType; textFormat?: BoardLabelTextFormat }
+  | { type: 'frame'; framePreview: SyncedFramePreview });
 export interface SyncedCopySource { boardId: string; objectId: string }
 
 export interface Presence extends Point {

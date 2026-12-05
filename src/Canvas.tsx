@@ -963,7 +963,9 @@ function drawSyncedFramePreview(context: CanvasRenderingContext2D, placed: Board
   context.clip();
   context.translate(x, y);
   context.scale(scale, scale);
-  for (const child of drawing.objects) drawObject(context, child, drawing.byId, false, noPreviewImage, zoom * scale);
+  for (const child of drawing.objects) {
+    drawObject(context, child, drawing.byId, false, noPreviewImage, zoom * scale, undefined, drawing.formats?.get(child.id));
+  }
   context.restore();
 }
 
@@ -1783,12 +1785,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
             context.globalAlpha = opacity;
           }
           const draft = draftPreview?.object.id === object.id ? draftPreview : undefined;
+          const copy = syncedCopies?.get(placed.id);
+          const format = copy ? (copy.type === 'frame' ? undefined : copy.textFormat) : richTextFormats?.get(object.id);
           drawObject(context, draft ? { ...object, text: draft.value } : object, objects, editingId === object.id && !draft, makeImage, camera.zoom, surfaceInk,
-            draft ? draft.rich?.format ?? undefined : object === placed ? richTextFormats?.get(object.id) : undefined);
-          if (object.type === 'frame' && object !== placed) {
-            const content = syncedCopies?.get(placed.id);
-            if (content?.type === 'frame') drawSyncedFramePreview(context, object, content.framePreview, camera.zoom);
-          }
+            draft ? draft.rich?.format ?? undefined : format);
+          if (copy?.type === 'frame') drawSyncedFramePreview(context, object, copy.framePreview, camera.zoom);
         }
       }
     }
@@ -2531,6 +2532,27 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   useEffect(() => {
     if (props.richTextFormats?.size) void preloadRichCanvasFonts(props.richTextFormats);
   }, [props.richTextFormats]);
+
+  useEffect(() => {
+    if (!props.syncedCopies?.size) return;
+    const formats = new Map<string, BoardLabelTextFormat>();
+    for (const [id, copy] of props.syncedCopies) {
+      if (copy.type === 'frame') {
+        for (const { index, format } of copy.framePreview.textFormats ?? []) formats.set(`${id}:${index}`, format);
+      } else if (copy.textFormat) formats.set(id, copy.textFormat);
+    }
+    if (!formats.size) return;
+    let active = true;
+    void preloadRichCanvasFonts(formats).then(() => {
+      if (!active) return;
+      clearRichCanvasLayouts();
+      requestDraw();
+    });
+    return () => {
+      active = false;
+      clearRichCanvasLayouts();
+    };
+  }, [props.syncedCopies]);
 
   useEffect(() => {
     if (edit?.rich?.format) void preloadRichCanvasFonts(new Map([[edit.object.id, edit.rich.format]]));

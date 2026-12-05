@@ -62,6 +62,33 @@ function observeRichLabels({ markers, neutralLabel }) {
   };
 }
 
+function observeLinkedTextInk({ labels, neutralLabel }) {
+  const context = CanvasRenderingContext2D.prototype;
+  const clear = context.clearRect;
+  const fill = context.fillText;
+  const frames = new WeakMap();
+  context.clearRect = function (...args) {
+    const result = Reflect.apply(clear, this, args);
+    if (this.canvas.dataset.testid === 'board-canvas') {
+      frames.set(this.canvas, { labels: {}, placeholders: 0 });
+      this.canvas.dataset.linkedTextPaint = '{}';
+      this.canvas.dataset.linkedTextPlaceholders = '0';
+    }
+    return result;
+  };
+  context.fillText = function (...args) {
+    const result = Reflect.apply(fill, this, args);
+    const frame = frames.get(this.canvas);
+    if (frame && labels.includes(args[0])) {
+      frame.labels[args[0]] = this.fillStyle;
+      this.canvas.dataset.linkedTextPaint = JSON.stringify(frame.labels);
+    } else if (frame && args[0] === neutralLabel) {
+      this.canvas.dataset.linkedTextPlaceholders = String(++frame.placeholders);
+    }
+    return result;
+  };
+}
+
 async function json(response, status = 200) {
   expect(response.status()).toBe(status);
   return response.json();
@@ -199,6 +226,99 @@ test('rich linked copies render native previews and keep their persistent scene 
     const final = await json(await reader.request.get(targetPath));
     expect(final.revision).toBe(persisted.revision);
     expect(final.objects).toEqual(persisted.objects);
+  } finally {
+    await Promise.all([writer?.close(), readerContext.close()]);
+  }
+});
+
+test('a format-only change paints through linked labels and frames, then revocation removes the materials', async ({ page: owner, browser, baseURL }) => {
+  const readerContext = await browser.newContext({ baseURL, viewport: { width: 1390, height: 900 }, reducedMotion: 'reduce' });
+  let writer;
+  try {
+    const shape = { id: randomUUID(), type: 'ellipse', text: 'Repère', x: -340, y: -120, w: 230, h: 150, textColor: '#283057', fontSize: 20 };
+    const frame = { id: randomUUID(), type: 'frame', text: 'Cadre', x: 20, y: -120, w: 340, h: 260 };
+    const inner = { id: randomUUID(), type: 'sticky', text: 'Décision', x: 68, y: -62, w: 200, h: 128,
+      frameParentId: frame.id, textColor: '#283057', fontSize: 22 };
+    await readerContext.addInitScript(observeLinkedTextInk, { labels: [shape.text, inner.text], neutralLabel: neutral });
+    const reader = await readerContext.newPage();
+    const [, email] = await Promise.all([registerByApi(owner, 'Sacha Original'), registerByApi(reader, 'Camille Destination')]);
+    const { user } = await json(await owner.request.get('/api/auth/me'));
+    const { board: source } = await json(await owner.request.post('/api/boards/import', { data: {
+      name: 'Tableau source', objects: [shape, frame, inner],
+    } }), 201);
+    const target = await createBoardByApi(owner, 'Tableau de destination');
+    const sourcePath = `/api/boards/${source.id}`;
+    const targetPath = `/api/boards/${target}`;
+    const copiesPath = `${targetPath}/synced-copies`;
+    await grantByApi(owner, source.id, email, 'viewer');
+    await grantByApi(owner, target, email, 'editor');
+    await json(await owner.request.put(`${targetPath}/start-view`, { data: { x: 0, y: 0, zoom: 1 } }));
+    const { draftScope, revision: initialRevision } = await json(await owner.request.get(targetPath));
+    const copyIds = [];
+    for (const original of [shape, frame]) {
+      const { copyId } = await json(await owner.request.post(copiesPath, { headers: { 'X-MonApp-Account': user.id }, data: {
+        id: randomUUID(), sourceBoardId: source.id, sourceObjectId: original.id, draftScope, x: original.x, y: original.y,
+      } }), 201);
+      copyIds.push(copyId);
+    }
+    await reader.bringToFront();
+    const initialProjection = waitForProjection(reader, copiesPath);
+    await reader.goto(`/?board=${target}`);
+    const initial = await initialProjection;
+    const canvas = reader.getByTestId('board-canvas');
+    const ink = () => canvas.getAttribute('data-linked-text-paint').then(value => JSON.parse(value ?? '{}'));
+    await expect.poll(ink).toEqual({ [shape.text]: '#283057', [inner.text]: '#283057' });
+    expect(await initial.request().headerValue('x-monapp-synced-text-formats')).toBe('1');
+    expect(initial.headers()['x-monapp-synced-text-formats']).toBe('1');
+
+    const session = (await owner.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    expect(Boolean(session)).toBe(true);
+    writer = connectBoard(baseURL, source.id, `${session.name}=${session.value}`,
+      [['account', user.id], ['richText', '1'], ['richTextLists', '1'], ['richTextLinks', '1'], ['richTextShapeLabels', '1']]);
+    await writer.open;
+    const snapshot = await writer.next(message => message.type === 'snapshot');
+    const destination = 'https://example.test/destination-non-projetee';
+    const negotiatedColor = '#d10068';
+    let revision = snapshot.revision;
+    for (const object of [shape, inner]) {
+      const op = { id: randomUUID(), kind: 'update', objectId: object.id, observedRevision: revision, expectedText: object.text,
+        expectedTextFormat: null, patch: {}, textFormat: { version: 1, label: { basis: object.text,
+          runs: [{ start: 0, end: object.text.length, color: negotiatedColor, link: destination }] } } };
+      writer.send({ type: 'op-rich-text', draftScope: snapshot.draftScope, op });
+      const applied = await writer.next(message => message.op?.id === op.id || message.opId === op.id);
+      expect(applied.type).toBe('op');
+      expect(applied.op.patch).toEqual({});
+      revision = applied.revision;
+    }
+    await expect.poll(ink, { timeout: 16_000 }).toEqual({ [shape.text]: negotiatedColor, [inner.text]: negotiatedColor });
+    const area = await canvas.boundingBox();
+    await canvas.click({ position: { x: Math.round(area.width / 2 + shape.x + shape.w / 2),
+      y: Math.round(area.height / 2 + shape.y + shape.h / 2) } });
+    await expect(button(reader, 'Ouvrir l’original')).toBeVisible();
+    await canvas.press('Enter');
+    await expect(reader.getByTestId('canvas-text-editor')).toHaveCount(0);
+    await expect(reader.locator(`a[href="${destination}"]`)).toHaveCount(0);
+
+    // Let the real endpoint serve its historical representation while the same reader stays open.
+    await reader.route(url => url.pathname === copiesPath, async route => {
+      const headers = await route.request().allHeaders();
+      delete headers['x-monapp-synced-text-formats'];
+      const response = await route.fetch({ headers });
+      await route.fulfill({ response });
+    });
+    await expect.poll(ink, { timeout: 16_000 }).toEqual({ [shape.text]: '#283057', [inner.text]: '#283057' });
+    await reader.unrouteAll({ behavior: 'wait' });
+    await expect.poll(ink, { timeout: 16_000 }).toEqual({ [shape.text]: negotiatedColor, [inner.text]: negotiatedColor });
+
+    const neutralResponse = waitForProjection(reader, copiesPath, async response => (await response.json()).materials?.length === 0);
+    await json(await owner.request.delete(`${sourcePath}/share?email=${encodeURIComponent(email)}`));
+    expect(await (await neutralResponse).json()).toEqual({ copies: copyIds.map(id => ({ id })), materials: [] });
+    await expect.poll(ink).toEqual({});
+    await expect(canvas).toHaveAttribute('data-linked-text-placeholders', '2');
+    await expect(button(reader, 'Ouvrir l’original')).toHaveCount(0);
+    const persisted = await json(await reader.request.get(targetPath));
+    expect(persisted.revision).toBe(initialRevision + copyIds.length);
+    expect(persisted.objects.every(object => object.text === neutral)).toBe(true);
   } finally {
     await Promise.all([writer?.close(), readerContext.close()]);
   }

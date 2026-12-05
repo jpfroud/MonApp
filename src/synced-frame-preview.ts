@@ -16,7 +16,7 @@ export function readSyncedFrameIdRanks(input: unknown, count: number): number[] 
   return ranks;
 }
 
-export function framePreviewDrawing({ objects: items = [], idRanks }: SyncedFramePreview) {
+export function framePreviewDrawing({ objects: items = [], idRanks, textFormats }: SyncedFramePreview) {
   const ids = items.map((_, index) => {
     const suffix = idRanks ? String(idRanks[index]).padStart(3, '0') : String(index);
     return `linked-frame-item-${suffix}`;
@@ -31,5 +31,6 @@ export function framePreviewDrawing({ objects: items = [], idRanks }: SyncedFram
     if (!isConnectionLine(item)) return { ...item, id };
     return { ...item, id, fromId: endpointId(fromIndex), toId: endpointId(toIndex) };
   });
-  return { objects, byId: new Map(objects.map(object => [object.id, object])) };
+  return { objects, byId: new Map(objects.map(object => [object.id, object])),
+    formats: textFormats ? new Map(textFormats.map(({ index, format }) => [ids[index], format])) : undefined };
 }

@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import type { Point, Role, SyncedCopyContent, SyncedCopySource, SyncedFrameItem, SyncedFramePreview } from './model';
+import { isEditableRichTextLabelType, normalizeEditableLabelFormat, type BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 
 import { syncedCopyLeaseDuration } from './synced-copy-lease';
 import { previousSyncedFrameProjection, readSyncedFrameIdRanks, type FrameProjectionVersion } from './synced-frame-preview';
@@ -8,6 +9,7 @@ const interval = 5_000;
 const leaseDuration = 6_500;
 const identifier = /^[a-z0-9][a-z0-9_.:-]{0,127}$/iu;
 const projectionTag = /^"linked-[a-f0-9]{64}"$/u;
+const textFormatsHeader = 'X-MonApp-Synced-Text-Formats';
 const allowedTypes = new Set(['sticky', 'text', 'rect', 'ellipse', 'document', 'chart', 'code', 'table', 'frame']);
 const appearanceFields = ['type', 'text', 'color', 'fill', 'stroke', 'textColor', 'shape', 'strokeWidth', 'opacity',
   'fontWeight', 'fontStyle', 'textAlign', 'fontSize'] as const;
@@ -24,13 +26,15 @@ const clipboardVersion = 'monapp-linked-copy/v1';
 const emptyIds: ReadonlySet<string> = new Set();
 const emptyContent: ReadonlyMap<string, SyncedCopyContent> = new Map();
 
-type CopyMaterial = { source: SyncedCopySource; content: SyncedCopyContent };
+type CopyMaterial = { source: SyncedCopySource; content: SyncedCopyContent; textFormat?: unknown };
 type CopyRow = { id: string; material?: number } & Partial<CopyMaterial>;
-type CopiesResponse = { copies: CopyRow[]; materials?: CopyMaterial[] };
+type CopiesResponse = { copies: CopyRow[]; materials?: CopyMaterial[]; textFormatsOmitted?: true };
 type Projection = {
   contents: ReadonlyMap<string, SyncedCopyContent>;
   sources: ReadonlyMap<string, SyncedCopySource>;
   etag?: string;
+  richText: boolean;
+  textFormatsOmitted: boolean;
   deadline: number;
   wallDeadline: number;
 };
@@ -81,12 +85,34 @@ function copyFrameItem(item: SyncedFrameItem, frameVersion: FrameProjectionVersi
   return { ...object, lineRoute, lineAnchors: anchors, linePattern, lineStartArrow, lineEndArrow, fromIndex, toIndex, points };
 }
 
-function copyFramePreview(value: SyncedFramePreview, frameVersion: FrameProjectionVersion): SyncedFramePreview | undefined {
+function readTextFormat(value: unknown, anchor: Pick<SyncedFrameItem, 'type' | 'text'>) {
+  if (!isEditableRichTextLabelType(anchor.type, true)) throw new Error('Libellé de copie liée incompatible.');
+  const format = normalizeEditableLabelFormat(value, anchor.text ?? null, { lists: true, links: false });
+  if (!format) throw new Error('Format de copie liée invalide.');
+  return format;
+}
+
+function readFrameTextFormats(value: SyncedFramePreview['textFormats'], nodes: SyncedFrameItem[]) {
+  if (!Array.isArray(value) || !value.length || value.length > nodes.length) throw new Error('Formats du cadre liés invalides.');
+  const seen = new Set<number>();
+  return value.map(entry => {
+    if (!entry || Object.keys(entry).length !== 2 || !Object.hasOwn(entry, 'index') || !Object.hasOwn(entry, 'format')
+      || !Number.isSafeInteger(entry.index) || !nodes[entry.index] || seen.has(entry.index)) {
+      throw new Error('Libellé du cadre lié invalide.');
+    }
+    seen.add(entry.index);
+    return { index: entry.index, format: readTextFormat(entry.format, nodes[entry.index]) };
+  });
+}
+
+function copyFramePreview(value: SyncedFramePreview, frameVersion: FrameProjectionVersion, richText: boolean): SyncedFramePreview | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value) || !Object.hasOwn(value, 'width') || !Object.hasOwn(value, 'height')) return;
   const { width, height, objects } = value;
   const hasObjects = Object.hasOwn(value, 'objects');
   const ranked = frameVersion === 3;
-  const fields = hasObjects ? (ranked ? 4 : 3) : 2;
+  const hasTextFormats = Object.hasOwn(value, 'textFormats');
+  if (hasTextFormats && (!richText || !hasObjects)) return;
+  const fields = (hasObjects ? (ranked ? 4 : 3) : 2) + Number(hasTextFormats);
   if (Object.keys(value).length !== fields || !bounded(width, Number.MIN_VALUE, 1e6) || !bounded(height, Number.MIN_VALUE, 1e6)) return;
   if (!hasObjects) return { width, height };
   if (!Array.isArray(objects) || objects.length > 199) return;
@@ -104,15 +130,16 @@ function copyFramePreview(value: SyncedFramePreview, frameVersion: FrameProjecti
     return !!target && target.type !== 'pen' && !lineTypes.has(target.type);
   }
   if (!nodes.every(node => validTarget(node.fromIndex) && validTarget(node.toIndex))) return;
-  return { width, height, objects: nodes, ...(idRanks && { idRanks }) };
+  const textFormats = hasTextFormats ? readFrameTextFormats(value.textFormats, nodes) : undefined;
+  return { width, height, objects: nodes, ...(idRanks && { idRanks }), ...(textFormats && { textFormats }) };
 }
 
-function copyContent(value: SyncedCopyContent, frameVersion: FrameProjectionVersion): SyncedCopyContent | undefined {
+function copyContent(value: SyncedCopyContent, frameVersion: FrameProjectionVersion, richText: boolean): SyncedCopyContent | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value) || !allowedTypes.has(value.type)) return;
   const appearance = copyAppearance(value);
   if (!appearance) return;
   if (value.type !== 'frame') return { ...appearance, type: value.type };
-  const framePreview = copyFramePreview(value.framePreview, frameVersion);
+  const framePreview = copyFramePreview(value.framePreview, frameVersion, richText);
   if (framePreview) return { ...appearance, type: 'frame', framePreview };
 }
 
@@ -125,12 +152,20 @@ function samePoints(before: Point[] | undefined, after: Point[] | undefined) {
     && before.every((point, index) => point.x === after[index].x && point.y === after[index].y));
 }
 
+function sameTextFormat(before?: BoardLabelTextFormat, after?: BoardLabelTextFormat) {
+  return before === after || (!!before && !!after && JSON.stringify(before) === JSON.stringify(after));
+}
+
 function sameFramePreview(first: SyncedFramePreview, second: SyncedFramePreview) {
   if (first.width !== second.width || first.height !== second.height) return false;
   const ranks = first.idRanks;
   const nextRanks = second.idRanks;
   if (ranks !== nextRanks && (!ranks || !nextRanks || ranks.length !== nextRanks.length
     || ranks.some((rank, index) => rank !== nextRanks[index]))) return false;
+  const formats = first.textFormats;
+  const nextFormats = second.textFormats;
+  if (formats !== nextFormats && (!formats || !nextFormats || formats.length !== nextFormats.length
+    || formats.some(({ index, format }, slot) => index !== nextFormats[slot].index || !sameTextFormat(format, nextFormats[slot].format)))) return false;
   const before = first.objects;
   const after = second.objects;
   if (before === after) return true;
@@ -142,21 +177,27 @@ function sameFramePreview(first: SyncedFramePreview, second: SyncedFramePreview)
   });
 }
 
-function readMaterial(row: Partial<CopyMaterial>, frameVersion: FrameProjectionVersion): CopyMaterial | undefined {
+function readMaterial(row: Partial<CopyMaterial>, frameVersion: FrameProjectionVersion, richText: boolean): CopyMaterial | undefined {
   const { source, content } = row;
   if (!source || typeof source.boardId !== 'string' || typeof source.objectId !== 'string'
     || !identifier.test(source.boardId) || !identifier.test(source.objectId) || !content) return;
-  const safeContent = copyContent(content, frameVersion);
-  if (safeContent) return { source: { boardId: source.boardId, objectId: source.objectId }, content: safeContent };
+  const safeContent = copyContent(content, frameVersion, richText);
+  if (!safeContent) return;
+  if (richText && Object.hasOwn(row, 'textFormat')) {
+    if (safeContent.type === 'frame') return;
+    safeContent.textFormat = readTextFormat(row.textFormat, safeContent);
+  }
+  return { source: { boardId: source.boardId, objectId: source.objectId }, content: safeContent };
 }
 
-function readCompactMaterials(rows: CopyMaterial[] | undefined, frameVersion: FrameProjectionVersion) {
+function readCompactMaterials(rows: CopyMaterial[] | undefined, frameVersion: FrameProjectionVersion, richText: boolean) {
   if (!Array.isArray(rows) || rows.length > 200) throw new Error('Sources des copies liées indisponibles.');
   const seen = new Set<string>();
   return rows.map(row => {
-    if (!row || Object.keys(row).length !== 2 || !Object.hasOwn(row, 'source') || !Object.hasOwn(row, 'content')
+    if (!row || Object.keys(row).length !== 2 + Number(richText && Object.hasOwn(row, 'textFormat'))
+      || !Object.hasOwn(row, 'source') || !Object.hasOwn(row, 'content')
       || !row.source || Object.keys(row.source).length !== 2) throw new Error('Source de copie liée invalide.');
-    const material = readMaterial(row, frameVersion);
+    const material = readMaterial(row, frameVersion, richText);
     if (!material) throw new Error('Source de copie liée invalide.');
     const key = `${material.source.boardId}/${material.source.objectId}`;
     if (seen.has(key)) throw new Error('Source de copie liée dupliquée.');
@@ -166,11 +207,11 @@ function readCompactMaterials(rows: CopyMaterial[] | undefined, frameVersion: Fr
 }
 
 function readCopies(payload: CopiesResponse, previousIds: ReadonlySet<string>, previous: Projection | undefined,
-  allow: (id: string) => boolean, frameVersion: FrameProjectionVersion) {
+  allow: (id: string) => boolean, frameVersion: FrameProjectionVersion, richText: boolean) {
   if (!payload || typeof payload !== 'object') throw new Error('Copies liées indisponibles.');
   const rows = payload.copies;
   if (!Array.isArray(rows) || rows.length > 200) throw new Error('Copies liées indisponibles.');
-  const materials = Object.hasOwn(payload, 'materials') ? readCompactMaterials(payload.materials, frameVersion) : undefined;
+  const materials = Object.hasOwn(payload, 'materials') ? readCompactMaterials(payload.materials, frameVersion, richText) : undefined;
   const referenced = new Set<number>();
   const ids = new Set<string>();
   const seen = new Set<string>();
@@ -195,7 +236,7 @@ function readCopies(payload: CopiesResponse, previousIds: ReadonlySet<string>, p
     } else if (hasReference) throw new Error('Référence de copie liée invalide.');
     if (!allow(row.id)) continue;
     ids.add(row.id);
-    if (!materials) material = readMaterial(row, frameVersion);
+    if (!materials) material = readMaterial(row, frameVersion, false);
     if (!material) continue;
     const { content, source } = material;
     const existing = previous?.contents.get(row.id);
@@ -209,7 +250,8 @@ function readCopies(payload: CopiesResponse, previousIds: ReadonlySet<string>, p
         }
         comparedFrames.set(content, { before: existing, result });
       }
-    } else if (existing && sameAppearance(existing, content)) result = existing;
+    } else if (existing && existing.type !== 'frame' && content.type !== 'frame'
+      && sameAppearance(existing, content) && sameTextFormat(existing.textFormat, content.textFormat)) result = existing;
     contents.set(row.id, result);
     sources.set(row.id, source);
   }
@@ -220,7 +262,7 @@ function readCopies(payload: CopiesResponse, previousIds: ReadonlySet<string>, p
   return {
     ids: unchangedIds ? previousIds : ids,
     contents: unchangedContents ? previous.contents : contents.size ? contents : emptyContent,
-    sources, complete: ids.size === seen.size,
+    sources, complete: ids.size === seen.size, textFormatsOmitted: richText && Boolean(materials) && payload.textFormatsOmitted === true,
   };
 }
 
@@ -294,7 +336,7 @@ export function useSyncedBoardCopies(boardId: string, accountId: string, role: R
       const sources = new Map(projection.sources);
       contents.delete(id);
       sources.delete(id);
-      publish({ ...projection, contents, sources, etag: undefined });
+      publish({ ...projection, contents, sources, etag: undefined, textFormatsOmitted: contents.size > 0 && projection.textFormatsOmitted });
     }
 
     function read() {
@@ -316,7 +358,7 @@ export function useSyncedBoardCopies(boardId: string, accountId: string, role: R
           const response = await fetch(`/api/boards/${encodeURIComponent(boardId)}/synced-copies`, {
             cache: 'no-store', credentials: 'same-origin',
             headers: { 'X-MonApp-Account': accountId, 'X-MonApp-Projection': 'compact', 'X-MonApp-Frame-Projection': String(frameVersion),
-              ...(tag && { 'If-None-Match': tag }) }, signal,
+              [textFormatsHeader]: '1', ...(tag && { 'If-None-Match': tag }) }, signal,
           });
           signal.throwIfAborted();
           if (!active() || request !== controller) return;
@@ -329,9 +371,10 @@ export function useSyncedBoardCopies(boardId: string, accountId: string, role: R
             return;
           }
           const validatedTag = privateValidator(response);
+          const richText = response.headers.get(textFormatsHeader) === '1';
           if (response.status === 304) {
             if (tag && validatedTag === tag && fresh(projection) && projection.etag === tag && projection.deadline === previousDeadline
-              && performance.now() < deadline && Date.now() < wallDeadline) {
+              && projection.richText === richText && performance.now() < deadline && Date.now() < wallDeadline) {
               publish({ ...projection, deadline, wallDeadline });
             } else {
               flush();
@@ -352,9 +395,10 @@ export function useSyncedBoardCopies(boardId: string, accountId: string, role: R
           const payload = await response.json() as CopiesResponse;
           signal.throwIfAborted();
           if (!active() || request !== controller || performance.now() >= deadline || Date.now() >= wallDeadline) return;
-          const next = readCopies(payload, ids, projection, id => !retired.has(id) && allow(id), frameVersion);
+          const next = readCopies(payload, ids, projection, id => !retired.has(id) && allow(id), frameVersion, richText);
           ids = next.ids;
-          publish({ contents: next.contents, sources: next.sources, etag: next.complete ? validatedTag : undefined, deadline, wallDeadline });
+          publish({ contents: next.contents, sources: next.sources, etag: next.complete ? validatedTag : undefined,
+            richText, textFormatsOmitted: next.textFormatsOmitted, deadline, wallDeadline });
         } catch {
           if (active() && request === controller) flush();
         } finally {
@@ -404,7 +448,8 @@ export function useSyncedBoardCopies(boardId: string, accountId: string, role: R
   const projection = current?.projection;
   const live = projection && visible() && fresh(projection) ? projection : undefined;
   return { linkedCopyIds: current?.ids ?? emptyIds, syncedCopies: live?.contents ?? emptyContent,
-    sources: live?.sources, projectionDeadline: live?.deadline, projectionWallDeadline: live?.wallDeadline, getSource, refresh, clear, retire };
+    sources: live?.sources, projectionDeadline: live?.deadline, projectionWallDeadline: live?.wallDeadline,
+    textFormatsOmitted: live?.textFormatsOmitted ?? false, getSource, refresh, clear, retire };
 }
 
 export type SyncedCopyAttempt = Point & { id: string; sourceBoardId: string; sourceObjectId: string };

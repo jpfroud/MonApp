@@ -2995,7 +2995,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     return true;
   }, [sync]);
   const { syncedCopies, linkedCopyIds, sources: syncedCopySources, projectionDeadline: linkedProjectionDeadline,
-    projectionWallDeadline: linkedProjectionWallDeadline, getSource: getSyncedCopySource,
+    projectionWallDeadline: linkedProjectionWallDeadline, textFormatsOmitted: linkedFormatsOmitted, getSource: getSyncedCopySource,
     refresh: refreshSyncedCopies, clear: clearSyncedCopies, retire: retireSyncedCopy } = useSyncedBoardCopies(board.id, user.id, board.role,
     !!board.hasSyncedCopies && status === 'live' && !accessLost && !loggingOut, allowSyncedCopy);
   const retireSyncedObject = useCallback((id: string) => {
@@ -8942,7 +8942,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       <button type="button" className="button button-secondary"
         aria-disabled={status !== 'live' || privateRoundActive || !canReplicateContent}
         onClick={() => void writeConnectorStep(pendingConnectorStep)}>Confirmer la commande</button>
-    </div> : (notice || exportingPptx) && <div className="toast" role="status">{notice || 'Préparation de la présentation PowerPoint…'}</div>}
+    </div> : (notice || exportingPptx || linkedFormatsOmitted) && <div className="toast" role="status">{notice || (exportingPptx
+      ? 'Préparation de la présentation PowerPoint…' : 'Certaines copies liées s’affichent sans toute leur mise en forme.')}</div>}
     {dialog === 'share' && <ShareDialog board={board} accountId={user.id} members={memberList} memberReadFailed={memberReadFailed} canShare={board.role === 'owner'} allowVisitorLinks={allowVisitorLinks}
       allowVisitorContribution={allowVisitorContribution} visitorAccessRevision={visitorAccessRevision} directGrants={initialSnapshot.directGrants ?? true} accessRequestRevision={accessRequestRevision} close={() => setDialog(null)} onMembers={setMembers} onBoard={next => {
       updateReplicationAccess({ role: next.role, restricted: Boolean(next.classification?.restrictReplication) });
