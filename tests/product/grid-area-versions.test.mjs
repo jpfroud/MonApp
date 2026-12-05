@@ -7,6 +7,7 @@ const hour = 60 * 60 * 1000;
 const boardPath = id => `/api/boards/${id}`;
 const find = (snapshot, id) => snapshot.objects.find(object => object.id === id);
 const a = { id: 'a', type: 'sticky', text: 'Plan A', x: 10, y: 20, w: 90, h: 65 };
+const styledNote = { objectId: a.id, format: { version: 1, label: { basis: a.text, runs: [{ start: 0, end: 4, bold: true }] } } };
 const b = { id: 'b', type: 'sticky', text: 'Plan B', x: 120, y: 20, w: 100, h: 82 };
 const freeFrame = { id: 'legacy-frame', type: 'frame', text: 'Cadre libre', x: 0, y: 300, w: 320, h: 160 };
 const freeNote = { id: 'legacy-note', type: 'sticky', text: '', x: 20, y: 320, w: 90, h: 65, frameParentId: freeFrame.id };
@@ -23,15 +24,16 @@ for (const kind of ['named', 'automatic']) {
     } });
     t.after(async () => { try { await app.close(); } finally { await database.close(); } });
     const owner = await account(app.url, 'Lou Historique de grille');
-    async function call(path, { method = 'GET', body, status = 200 } = {}) {
+    async function call(path, { method = 'GET', body, status = 200, headers = {} } = {}) {
       const response = await request(app.url, path, {
-        cookie: owner.cookie, method, body, headers: { 'X-MonApp-Account': owner.id },
+        cookie: owner.cookie, method, body, headers: { 'X-MonApp-Account': owner.id, ...headers },
       });
       assert.equal(response.status, status, response.data?.code);
       return response.data;
     }
     const { board: source } = await call('/api/boards/import', { method: 'POST', status: 201,
-      body: { name: 'Source de grille', objects: [a, b, freeFrame, freeNote] } });
+      body: { name: 'Source de grille', format: 'canevif-board', version: 2,
+        scene: { objects: [a, b, freeFrame, freeNote], textFormats: [styledNote] } } });
     const path = boardPath(source.id);
     const versions = path + '/versions';
     const socket = connectBoard(app.url, source.id, owner.cookie, [['account', owner.id]]);
@@ -85,6 +87,8 @@ for (const kind of ['named', 'automatic']) {
     const restored = await call(copyPath);
     assert.equal(restored.revision, 0);
     assert.deepEqual(restored.objects, preview.objects);
+    const archive = await call(`${copyPath}/native-archive`, { headers: { 'X-MonApp-Native-Archive-Version': '3' } });
+    assert.deepEqual(archive.textFormats, [styledNote]);
     await edit(copy.id, restored, { id: 'grid', expected, next: { ...grid, w: 220 } });
     const changedCopy = await call(copyPath);
     assert.equal(find(changedCopy, 'grid').w, 220);

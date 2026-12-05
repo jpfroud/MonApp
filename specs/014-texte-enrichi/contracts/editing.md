@@ -33,6 +33,8 @@ Sur le serveur candidat, les parcours existants de suppression et de récupérat
 
 Le remplacement groupé, la restauration de texte et les jetons d’écriture appliquent une transformation validée ou refusent la mutation en cause. Le candidat restitue un objet enrichi depuis la version ou le préimage autorisé. L’ancien import enrichi échoue sans création partielle. Une sortie produite par l’ancien moteur peut rester en texte simple. Vérifier séparément l’intégrité du volume et la fidélité des formats générés.
 
+La capture nommée ou automatique lit les objets et les formats actifs de la même révision SQLite. Le complément dépend de la version qui le possède et entre dans son quota. Sur l’aperçu privé, `X-MonApp-Version-Text-Formats: 1` demande ce complément avec le compte du propriétaire épinglé. Une copie restaurée associe chaque format à la génération créée. Pour rétablir un post-it précis, la commande compatible compare le texte et `expectedTextFormat` à la note courante et publie le couple enregistré dans une seule révision. La commande historique continue de traiter les notes sans format enrichi. La relecture partagée ne reçoit pas les destinations du complément.
+
 ## Archive native
 
 Le téléchargement négocie une lecture enrichie sur la route d’archive existante avec `X-MonApp-Native-Archive-Version: 2` et un compte actif épinglé. Le serveur lit les objets, la révision et les formats dans la même transaction, après les contrôles d’accès, de SSO et de classification. La réponse de cette lecture marque `archiveVersion: 2` et associe chaque format à un identifiant présent dans la scène autorisée. Un tableau sans format riche garde le fichier historique.
