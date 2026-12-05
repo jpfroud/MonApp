@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { encodeBoardDocument } from '../../server/board-document.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
@@ -35,9 +36,10 @@ async function fixture(t, { source, now } = {}) {
   let app = await startServer(db.path, options);
   t.after(async () => { try { await app.close(); } finally { await db.close(); } });
   const [owner, reader] = await Promise.all(['Lou Grille', 'Camille Lecture'].map(name => account(app.url, name)));
-  const call = (path, method, body, headers) => request(app.url, path, {
-    cookie: owner.cookie, method, body, headers: { 'X-MonApp-Account': owner.id, ...headers },
+  const callAs = (actor, path, method, body, headers) => request(app.url, path, {
+    cookie: actor.cookie, method, body, headers: { 'X-MonApp-Account': actor.id, ...headers },
   });
+  const call = (...args) => callAs(owner, ...args);
   const created = source ? await call('/api/boards/import', 'POST', { format: 'canevif-board', version: 3,
     name: 'Source synthétique', scene: source }) : await call('/api/boards', 'POST', { name: 'Destination synthétique' });
   assert.equal(created.status, 201, created.data.message);
@@ -58,7 +60,7 @@ async function fixture(t, { source, now } = {}) {
     assert.equal(status, 200);
     return data;
   }
-  return { reader, connect, archive, call, path, async restart() { await app.close(); app = await startServer(db.path, options); } };
+  return { reader, connect, archive, call, callAs, path, async restart() { await app.close(); app = await startServer(db.path, options); } };
 }
 
 async function result(client, packet) {
@@ -212,6 +214,112 @@ test('a mixed cut retains nonportable layouts and only the original editing scop
   assert.notEqual(renewedBoard.draftScope, snapshot.draftScope);
   await rejected(renewed, create(renewedBoard.draftScope, mixed, deletionReceipts(removed)), 'object_replaced');
   assert.deepEqual(await f.archive(), remainder);
+});
+
+test('cut leaves another member’s private presenter note intact', async t => {
+  const source = { objects, gridAreas, textFormats };
+  const f = await fixture(t, { source });
+  const { client: author, snapshot } = await f.connect(undefined, cutCapabilities);
+  const endpoint = f.path + '/presenter-notes/' + frame.id;
+  const initial = await f.callAs(f.reader, endpoint);
+  assert.equal(initial.status, 200);
+  const saved = await f.callAs(f.reader, endpoint, 'PUT', {
+    text: 'Repère oral privé', expectedVersion: null, frameRevision: initial.data.note.frameRevision,
+  });
+  assert.equal(saved.status, 200);
+  assert.equal((await f.call(endpoint)).data.note.text, null);
+  const before = await f.archive();
+  await rejected(author, cut(snapshot.draftScope, snapshot.revision, source), 'grid_cut_nonportable_object');
+  assert.deepEqual(await f.archive(), before);
+  assert.deepEqual(await f.callAs(f.reader, endpoint), saved);
+  assert.equal((await f.callAs(f.reader, endpoint, 'PUT', {
+    text: null, expectedVersion: saved.data.note.version, frameRevision: initial.data.note.frameRevision,
+  })).status, 200);
+  await publish(author, cut(snapshot.draftScope, snapshot.revision, source));
+});
+
+test('cut preserves the presentation manifest for included and omitted frames', async t => {
+  const remainder = { ...frame, id: 'remain-grid', y: 430, h: 80 };
+  const source = { objects, gridAreas, textFormats };
+  const sequence = [{ id: remainder.id, omitted: false }, { id: frame.id, omitted: true }];
+  const f = await fixture(t, { source: { objects: [...objects, remainder],
+    gridAreas: [...gridAreas, { objectId: remainder.id, noteIds: [] }], textFormats, presentationSequence: sequence } });
+  const { client: author, snapshot } = await f.connect(undefined, cutCapabilities);
+  const endpoint = f.path + '/presentation-sequence';
+  const before = await f.call(endpoint);
+  assert.deepEqual(before.data.sequence.frames, sequence);
+  await rejected(author, cut(snapshot.draftScope, snapshot.revision, source), 'grid_cut_nonportable_object');
+  await rejected(author, cut(snapshot.draftScope, snapshot.revision, {
+    objects: [remainder], gridAreas: [{ objectId: remainder.id, noteIds: [] }], textFormats: [],
+  }), 'grid_cut_nonportable_object');
+  assert.deepEqual(await f.call(endpoint), before);
+  assert.deepEqual((await f.archive()).gridAreas, [...gridAreas, { objectId: remainder.id, noteIds: [] }]);
+});
+
+test('cut leaves document suggestions intact while a document with no suggestions remains portable', async t => {
+  const document = { id: 'document-work', type: 'document', x: -300, y: 20, w: 240, h: 140,
+    text: encodeBoardDocument({ title: 'Revue', blocks: [] }) };
+  const plain = { ...document, id: 'document-plain', y: 180 };
+  const source = { objects: [...objects, document, plain], gridAreas, textFormats };
+  const f = await fixture(t, { source });
+  const { client: author, snapshot } = await f.connect(undefined, cutCapabilities);
+  const scope = snapshot.draftScope;
+  const endpoint = f.path + '/document-suggestions/' + document.id;
+  const read = () => f.call(endpoint, 'GET', undefined, { 'X-MonApp-Draft-Scope': scope });
+  const initial = await read();
+  assert.equal(initial.status, 200);
+  const proposed = await f.call(endpoint, 'POST', { id: randomUUID(), draftScope: scope, generation: initial.data.generation,
+    action: 'propose', target: { kind: 'title' }, expectedText: 'Revue', text: 'Relecture' });
+  assert.equal(proposed.status, 201, proposed.data.message);
+  const before = await read();
+  await rejected(author, cut(scope, snapshot.revision, source), 'grid_cut_nonportable_object');
+  assert.deepEqual(await read(), before);
+  await publish(author, cut(scope, snapshot.revision, { objects: [...objects, plain], gridAreas, textFormats }));
+  assert.deepEqual((await f.archive()).objects, [document]);
+  assert.deepEqual(await read(), before);
+});
+
+test('cut requires the reverse of a valid prototype restoration order', async t => {
+  const destination = { ...frame, id: 'target-screen', y: 430, h: 80 };
+  const hotspot = { id: 'forward', type: 'rect', x: -180, y: 120, w: 70, h: 40, prototypeTargetId: destination.id };
+  const source = { objects: [...objects, hotspot, destination], gridAreas, textFormats };
+  const f = await fixture(t, { source });
+  const { client: author, snapshot } = await f.connect(undefined, cutCapabilities);
+  const before = await f.archive();
+  await rejected(author, cut(snapshot.draftScope, snapshot.revision, source), 'invalid_request');
+  assert.deepEqual(await f.archive(), before);
+  const ordered = { ...source, objects: [...objects, destination, hotspot] };
+  const removed = await publish(author, cut(snapshot.draftScope, snapshot.revision, ordered));
+  assert.deepEqual(removed.map(({ op }) => op.objectId), ordered.objects.toReversed().map(({ id }) => id));
+  await publish(author, create(snapshot.draftScope, ordered, deletionReceipts(removed)));
+  assert.deepEqual((await f.archive()).objects.find(({ id }) => id === hotspot.id), hotspot);
+});
+
+test('cut preserves a selection whose external prototype destination has disappeared', async t => {
+  const destination = { ...frame, id: 'target-screen', y: 430, h: 80 };
+  const hotspot = { id: 'forward', type: 'rect', x: -180, y: 120, w: 70, h: 40, prototypeTargetId: destination.id };
+  const selected = { objects: [...objects, hotspot], gridAreas, textFormats };
+  const f = await fixture(t, { source: { ...selected, objects: [...selected.objects, destination] } });
+  const { client: author, snapshot } = await f.connect(undefined, cutCapabilities);
+  const op = { id: randomUUID(), kind: 'delete', objectId: destination.id };
+  author.send({ type: 'op', draftScope: snapshot.draftScope, op });
+  const deleted = await author.next(reply => reply.type === 'op' && reply.op.id === op.id);
+  const before = await f.archive();
+  await rejected(author, cut(snapshot.draftScope, deleted.revision, selected), 'grid_cut_nonportable_object');
+  assert.deepEqual(await f.archive(), before);
+});
+
+test('cut leaves a planning dependency intact when restoring the selected cards would invalidate it', async t => {
+  const a = { id: 'card-a', type: 'card', text: 'Préparer', x: -420, y: 120, w: 200, h: 100 };
+  const b = { ...a, id: 'card-b', text: 'Publier', y: 270 };
+  const connector = { id: 'planning-edge', type: 'connector', cardDependency: true, fromId: a.id, toId: b.id,
+    x: -320, y: 220, w: 0, h: 50 };
+  const source = { objects: [...objects, a, b, connector], gridAreas, textFormats };
+  const f = await fixture(t, { source });
+  const { client: author, snapshot } = await f.connect(undefined, cutCapabilities);
+  const before = await f.archive();
+  await rejected(author, cut(snapshot.draftScope, snapshot.revision, source), 'grid_cut_nonportable_object');
+  assert.deepEqual(await f.archive(), before);
 });
 
 test('a clipboard grid publishes atomically, is undone and redone as a complete grid, and replays after restart', { timeout: 15000 }, async t => {

@@ -17,6 +17,7 @@ import { boardRichTextSchema, createBoardRichTextStore, richTextPermitRequired }
 import { normalizeNativeRichTextFormats } from './board-native-rich-text.mjs';
 import { layoutGridArea } from './grid-area-layout.mjs';
 import { createGridAreaStore, gridAreaNoteUndoField, gridAreaPermitRequired, gridAreaSchema, withoutGridArea } from './grid-area-store.mjs';
+import { gridCutDependencies } from './board-grid-cut-order.mjs';
 import { attachNativeGridAreas, nativeGridAreasFromObjects, normalizeNativeGridAreas } from './board-native-grid-areas.mjs';
 import { anchoredConnector, connectedShapePair, isConnectedShapeSource } from './connected-shape.mjs';
 import { connectorStepAnchor, connectorStepEndpointAnchor, connectorStepPlan, connectorStepReason } from './connector-step-layout.mjs';
@@ -130,7 +131,7 @@ const richCopyRecoveryUnavailable = () => new RequestError(409, 'rich_copy_recov
   'La coupe ne peut pas conserver tous les objets et leurs données pour l’annulation. Réduisez la sélection.');
 const gridCutRecoveryExpired = () => new RequestError(409, 'grid_cut_recovery_expired', 'Le délai pour annuler cette coupe est dépassé.');
 const gridCutNonportableObject = () => new RequestError(409, 'grid_cut_nonportable_object',
-  'La sélection contient une pièce jointe ou des champs de tableau que le presse-papiers ne peut pas conserver.');
+  'Le presse-papiers ne peut pas conserver certaines données de cette sélection. Aucun objet n’a été coupé.');
 const richCopyPrivateWorkshop = () => new RequestError(409, 'rich_copy_private_workshop',
   'Terminez le tour privé avant de copier ou couper ces objets.');
 const richCopyReferenced = () => new RequestError(409, 'rich_copy_referenced',
@@ -2274,6 +2275,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const externalGroupMember = db.prepare(`SELECT 1 FROM board_objects WHERE board_id = ? AND deleted = 0
     AND id NOT IN (SELECT value FROM json_each(?))
     AND json_extract(payload, '$.groupId') IN (SELECT value FROM json_each(?)) LIMIT 1`);
+  const gridCutProtectedMetadata = db.prepare(`WITH targets AS (SELECT value AS id FROM json_each(@targets))
+    SELECT 1 WHERE EXISTS (
+      SELECT 1 FROM targets JOIN board_presenter_notes note ON note.board_id = @boardId AND note.frame_id = targets.id
+      WHERE note.text IS NOT NULL AND note.text <> ''
+    ) OR EXISTS (
+      SELECT 1 FROM targets JOIN board_document_suggestions proposal ON proposal.board_id = @boardId AND proposal.object_id = targets.id
+    ) OR EXISTS (
+      SELECT 1 FROM board_presentation_sequences manifest JOIN json_each(manifest.frames) rank
+      JOIN targets ON targets.id = json_extract(rank.value, '$.id')
+      JOIN board_objects object ON object.board_id = manifest.board_id AND object.id = targets.id
+        AND object.created_revision = json_extract(rank.value, '$.generation') AND object.deleted = 0
+      WHERE manifest.board_id = @boardId
+    )`);
   const linkedStep = db.prepare(`SELECT 1 FROM board_synced_copies c JOIN board_objects target
     ON target.board_id = c.board_id AND target.id = c.id
     AND target.created_revision = c.revision AND target.deleted = 0
@@ -2838,6 +2852,42 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return { ...proof, publishedAt: row.created_at };
   }
 
+  function requireRestorableGridCut(boardId, objects, targets, serializedIds) {
+    if (gridCutProtectedMetadata.get({ boardId, targets: serializedIds })) throw gridCutNonportableObject();
+    const selected = new Map(targets.map(({ objectId, generation }, index) => [objectId, { generation, object: objects[index] }]));
+    const external = new Map();
+    function current(id) {
+      if (selected.has(id)) return selected.get(id);
+      if (!external.has(id)) {
+        const row = statement.objectById.get(boardId, id);
+        external.set(id, row && !row.deleted ? { generation: row.created_revision, object: JSON.parse(row.payload) } : null);
+      }
+      return external.get(id);
+    }
+    const currentObject = id => current(id)?.object;
+
+    for (const object of objects) {
+      const dependencies = gridCutDependencies(object);
+      if (dependencies.some(id => !current(id))) throw gridCutNonportableObject();
+      const generation = selected.get(object.id).generation;
+      if (object.cardDependency && [object.fromId, object.toId].some(id => {
+        const card = current(id);
+        // A restored endpoint would have a newer creation revision than the connector's deleted generation.
+        return selected.has(id) || card?.object.type !== 'card' || card.object.cardMirrorOf !== undefined
+          || card.generation > Math.max(0, generation);
+      })) throw gridCutNonportableObject();
+      try {
+        if (object.prototypeTargetId) validatePrototypeTarget(object, currentObject(object.prototypeTargetId));
+        if (object.prototypeBranch && !prototypeBranchAvailable(object.prototypeBranch, currentObject)) throw gridCutNonportableObject();
+        validateMindMapCreation(object, currentObject);
+        if (object.cardMirrorOf !== undefined) cardMirrors.create(boardId, object, { deleted: 1, created_revision: generation });
+      } catch (error) {
+        if (error instanceof RequestError) throw gridCutNonportableObject();
+        throw error;
+      }
+    }
+  }
+
   function checkRichCopyDelete(board, userId, { operations, expected, gridIds, gridCut }, formats) {
     if (expected.observedRevision > board.revision) throw objectReplaced();
     let creationBatch;
@@ -2871,6 +2921,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (!expected.requireRecovery) {
       const ids = JSON.stringify(targets.map(({ objectId }) => objectId));
       if (gridIds) requireIndependentCopyGroups(board.id, expected.objects);
+      if (gridCut) requireRestorableGridCut(board.id, expected.objects, targets, ids);
       if (externalObjectLinks.get({ targets: ids, boardId: board.id, excluded: ids, structures: 1 })
         || clusterComment.get(board.id, ids)
         || targets.some(({ objectId, generation }) => linkedStep.get(board.id, objectId, generation)

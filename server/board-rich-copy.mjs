@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { orderGridCutObjects } from './board-grid-cut-order.mjs';
 import { attachNativeGridAreas, normalizeNativeGridAreas } from './board-native-grid-areas.mjs';
 import { normalizeNativeRichTextFormats } from './board-native-rich-text.mjs';
 import { atomicLifecycleOperations, boardObjectInput, identifier, invalid, requireRecord, signature } from './validation.mjs';
@@ -52,6 +53,12 @@ export function richCopyBatchInput(input, id, kind, gridMode) {
   const expected = { observedRevision, objects, ...(requireRecovery && { requireRecovery: true }) };
   if (gridCopy) {
     const { gridIds, gridAreas } = checkedGridCopy(scene.gridAreas, objects, kind);
+    if (gridCut) {
+      const restoreOrder = objects.toReversed();
+      if (orderGridCutObjects(restoreOrder).some((object, index) => object !== restoreOrder[index])) {
+        throw invalid('L’ordre de coupe ne permet pas de rétablir les objets et leurs dépendances.');
+      }
+    }
     return { operations, textFormats, gridIds, gridCut, expected: { ...expected, objects: attachNativeGridAreas(objects, gridAreas) },
       digest: fingerprint(id, kind, operations, { ...expected, gridAreas, textFormats, scope: identifier(input.draftScope),
         ...(gridCut && { mode: 'cut' }) }) };
