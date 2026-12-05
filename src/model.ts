@@ -410,6 +410,7 @@ export interface CanvasProps {
   richTextFormats?: ReadonlyMap<string, BoardLabelTextFormat>;
   richTextLists?: boolean;
   richTextLinks?: boolean;
+  authorizeTextClipboardCopy?: () => boolean;
   submitRichText?: (objectId: string, expectedText: string | null, expectedFormat: BoardLabelTextFormat | null,
     text: string, format: BoardLabelTextFormat | null, waitForCreation?: AbortSignal) => Promise<CanvasRichTextResult>;
   beginRichText?: (objectId: string) => NonNullable<CanvasProps['submitRichText']>;

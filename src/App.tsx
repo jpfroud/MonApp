@@ -6653,6 +6653,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     return true;
   }, [canInsertSyncedCopy, createObjects, readImage]);
 
+  const authorizeTextClipboardCopy = useCallback(() => {
+    if (replication.current.allowed) return true;
+    setNotice(organizationBoard && status !== 'live' ? 'Reconnectez-vous pour vérifier vos droits de copie.'
+      : 'La classification réserve la copie du contenu au propriétaire du tableau.');
+    return false;
+  }, [organizationBoard, status]);
+
   useEffect(() => {
     function editingField(event: ClipboardEvent) {
       const element = event.target;
@@ -6664,10 +6671,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (editingField(event) || !event.clipboardData || event.isTrusted && document.getSelection()?.isCollapsed === false) return;
       const selection = getSelection();
       if (!selection.length) return;
-      if (!replication.current.allowed) {
+      if (!authorizeTextClipboardCopy()) {
         event.preventDefault();
-        setNotice(organizationBoard && status !== 'live' ? 'Reconnectez-vous pour vérifier vos droits de copie.'
-          : 'La classification réserve la copie du contenu au propriétaire du tableau.');
         return;
       }
       const cut = event.type === 'cut';
@@ -6710,8 +6715,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       window.removeEventListener('cut', copy);
       window.removeEventListener('paste', paste);
     };
-  }, [canEdit, coverPicking, cutGridSelection, cutRichSelection, dialog, getSelection, organizationBoard, pasteBoardContent, presenting,
-    removeSelected, status, sync, writeBoardSelection]);
+  }, [authorizeTextClipboardCopy, canEdit, coverPicking, cutGridSelection, cutRichSelection, dialog, getSelection, pasteBoardContent,
+    presenting, removeSelected, sync, writeBoardSelection]);
 
   useEffect(() => {
     const shortcuts = (event: KeyboardEvent) => {
@@ -8384,6 +8389,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           richTextFormats={scene.richTextFormats ?? emptyRichTextFormats} richTextScope={richTextScope}
           richTextLists={sync.richTextLists}
           richTextLinks={sync.richTextLinks}
+          authorizeTextClipboardCopy={authorizeTextClipboardCopy}
           submitRichText={richTextScope ? submitRichText : undefined} beginRichText={richTextScope ? beginRichText : undefined}
           appendSticky={richTextScope && canEdit && status === 'live' && !dialog && !presenting ? appendSticky : undefined}
           prepareGridStickyFollower={prepareGridStickyFollower}

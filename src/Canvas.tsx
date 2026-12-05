@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
+import type { ClipboardEvent as ReactClipboardEvent, CSSProperties, KeyboardEvent as ReactKeyboardEvent,
+  PointerEvent as ReactPointerEvent } from 'react';
 import type { BoardObject, BoardOperation, CanvasProps, ObjectType, Point, Presence, ShapeKind,
   PrototypeCanvasLink, SyncedCopyContent, SyncedFramePreview } from './model';
 import { videoTileColors, videoTileLayout } from './board-video-tile';
@@ -35,6 +36,8 @@ import BoardRichTextLinks from './BoardRichTextLinks';
 import { BoardRichTextToolbar } from './BoardRichTextToolbar';
 import { boardRichTextLinks } from './board-rich-text-links';
 import { rebaseBoardRichTextDraft } from './board-rich-text-draft';
+import { createBoardRichTextFragment, pasteBoardRichTextFragment } from './board-rich-text-fragment';
+import { readRichTextFragment, writeRichTextFragment } from './board-rich-text-fragment-clipboard';
 import { changeBoardRichTextListWithKey, pasteBoardRichTextList, toggleBoardRichTextList } from './board-rich-text-list-edit';
 import { shapeTextAreas, shapeVertices } from './shape-geometry';
 import { isCreationClick, shapeDimensionHint } from './shape-dimensions';
@@ -1515,7 +1518,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const editor = useRef<HTMLTextAreaElement>(null);
   const richToolbar = useRef<HTMLDivElement>(null);
   const beforeTextInput = useRef<TextSelection | null>(null);
-  const listSelection = useRef<TextSelection | null>(null);
+  const richInputSelection = useRef<TextSelection | null>(null);
   const richComposition = useRef<RichComposition | null>(null);
   const notifiedRichDraftDirty = useRef(false);
   const richEditRequest = useRef<CanvasProps['richTextEditRequest']>(undefined);
@@ -2759,9 +2762,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }, [edit?.object.id]);
 
   useLayoutEffect(() => {
-    const selection = listSelection.current;
+    const selection = richInputSelection.current;
     if (!selection || !editor.current) return;
-    listSelection.current = null;
+    richInputSelection.current = null;
     editor.current.setSelectionRange(selection.start, selection.end);
   }, [edit]);
 
@@ -3347,12 +3350,54 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         : 'Ce changement ne peut pas conserver la structure de la liste.');
       return false;
     }
+    return applyRichInputChange(result);
+  }
+
+  function applyRichInputChange({ value, format, selection }: { value: string; format: BoardLabelTextFormat | null; selection: TextSelection }) {
+    const active = editing.current;
+    if (!active?.rich || active.rich.saving || richComposition.current) return false;
     beforeTextInput.current = null;
-    listSelection.current = result.selection;
-    updateEdit({ ...active, value: result.value,
-      rich: { ...active.rich, format: result.format, selection: result.selection, preview: true, error: undefined } });
+    richInputSelection.current = selection;
+    updateEdit({ ...active, value, rich: { ...active.rich, format, selection, preview: true, error: undefined } });
     requestDraw();
     return true;
+  }
+
+  function copyEditorText(event: ReactClipboardEvent<HTMLTextAreaElement>) {
+    const authorize = current.current.authorizeTextClipboardCopy;
+    const selection = textSelection(event.currentTarget);
+    if (!authorize || selection.start === selection.end) return;
+    if (!authorize()) {
+      event.preventDefault();
+      return;
+    }
+    const active = editing.current;
+    if (event.type !== 'copy' || !active?.rich || richComposition.current) return;
+    const result = createBoardRichTextFragment(active.value, active.rich.format, selection);
+    if (result.ok && result.fragment && writeRichTextFragment(event.clipboardData, result.fragment)) event.preventDefault();
+  }
+
+  function pasteEditorText(event: ReactClipboardEvent<HTMLTextAreaElement>) {
+    const active = editing.current;
+    if (!active?.rich) return;
+    const { richTextLists, richTextLinks, authorizeTextClipboardCopy, onInteractionError } = current.current;
+    const fragment = authorizeTextClipboardCopy && readRichTextFragment(event.clipboardData);
+    const selection = textSelection(event.currentTarget);
+    if (fragment) {
+      event.preventDefault();
+      if (richComposition.current || event.currentTarget.readOnly) return;
+      const result = pasteBoardRichTextFragment(active.value, active.rich.format, selection, fragment.input,
+        { lists: Boolean(richTextLists), links: Boolean(richTextLinks) });
+      if (result.ok) applyRichInputChange(result);
+      else onInteractionError?.('Ce fragment Canevif ne peut pas être collé.');
+      return;
+    }
+    if (!richTextLists || richComposition.current || event.currentTarget.readOnly) return;
+    const result = pasteBoardRichTextList(active.value, active.rich.format, selection, event.clipboardData.getData('text/plain'));
+    if (result) {
+      event.preventDefault();
+      applyListChange(result);
+    }
   }
 
   function keepsRichEditorOpen(target: EventTarget | null) {
@@ -3476,7 +3521,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     clearRichComposition();
     beforeTextInput.current = null;
-    listSelection.current = null;
+    richInputSelection.current = null;
     updateEdit(null);
     requestDraw();
     if (!sameScope || !save || (object.text ?? '') === value) return;
@@ -4384,16 +4429,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
               if (richComposition.current === composition) finishRichComposition(textarea);
             }, 0);
           }}
-          onPaste={event => {
-            const active = editing.current;
-            if (!current.current.richTextLists || !active?.rich || richComposition.current || event.currentTarget.readOnly) return;
-            const result = pasteBoardRichTextList(active.value, active.rich.format, textSelection(event.currentTarget),
-              event.clipboardData.getData('text/plain'));
-            if (result) {
-              event.preventDefault();
-              applyListChange(result);
-            }
-          }}
+          onCopy={copyEditorText}
+          onCut={copyEditorText}
+          onPaste={pasteEditorText}
           onChange={(event) => {
             const active = editing.current;
             if (!active) return;

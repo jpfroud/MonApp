@@ -1,0 +1,128 @@
+import { expect, test } from '@playwright/test';
+import { createBoardByApi, registerByApi } from './support.mjs';
+
+const fragmentType = 'application/x-canevif-rich-text+json';
+
+async function selectRange(editor, start, end) {
+  await editor.focus();
+  await editor.evaluate((input, range) => input.setSelectionRange(...range), [start, end]);
+  await editor.press('Shift');
+}
+
+test('a fragment copied from a post-it keeps its selected styles in another post-it', async ({ browserName, page, context, baseURL }) => {
+  test.skip(browserName !== 'chromium', 'Le test utilise les permissions de presse-papiers de Chromium.');
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(baseURL).origin });
+  await registerByApi(page, 'Anne Fragment');
+  const boardId = await createBoardByApi(page, 'Fragments de post-it');
+  const formats = [];
+  page.on('websocket', socket => {
+    if (new URL(socket.url()).pathname !== `/api/boards/${boardId}/live`) return;
+    socket.on('framereceived', ({ payload }) => {
+      const message = JSON.parse(payload.toString());
+      if (message.type === 'op' && Object.hasOwn(message, 'textFormat')) formats.push(message.textFormat);
+    });
+  });
+  await page.goto(`/?board=${boardId}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const canvas = page.getByTestId('board-canvas');
+  const editor = page.getByTestId('canvas-text-editor');
+  const finish = page.getByRole('button', { name: 'Terminer', exact: true });
+  const selected = 'texte souligne';
+  await canvas.dblclick({ position: { x: 230, y: 205 } });
+  await editor.fill(`Avant ${selected} apres`);
+  await selectRange(editor, 6, 6 + selected.length);
+  await page.getByRole('button', { name: 'Souligner', exact: true }).click();
+  await selectRange(editor, 6, 6 + selected.length);
+  await editor.press('ControlOrMeta+c');
+  await finish.click();
+  await expect(editor).toHaveCount(0);
+
+  await canvas.dblclick({ position: { x: 510, y: 270 } });
+  await editor.fill('Cible : ');
+  await selectRange(editor, 8, 8);
+  await editor.press('ControlOrMeta+v');
+  const text = `Cible : ${selected}`;
+  await expect(editor).toHaveValue(text);
+  await finish.click();
+  await expect(editor).toHaveCount(0);
+  await expect.poll(() => formats.find(format => format?.label.basis === text)?.label.runs).toEqual([
+    { start: 8, end: text.length, underline: true },
+  ]);
+  const beforeUndo = formats.length;
+  await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
+  await expect.poll(() => formats.slice(beforeUndo)).toContain(null);
+  const beforeRedo = formats.length;
+  await page.getByRole('button', { name: 'Rétablir (Ctrl+Maj+Z)', exact: true }).click();
+  await expect.poll(() => formats.slice(beforeRedo).find(format => format?.label.basis === text)?.label.runs).toEqual([
+    { start: 8, end: text.length, underline: true },
+  ]);
+});
+
+test('a malformed rich fragment keeps the draft intact', async ({ page }) => {
+  await registerByApi(page, 'Anne Fragment invalide');
+  const boardId = await createBoardByApi(page, 'Refus atomique du collage');
+  await page.goto(`/?board=${boardId}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await page.getByTestId('board-canvas').dblclick({ position: { x: 245, y: 205 } });
+  const editor = page.getByTestId('canvas-text-editor');
+  await editor.fill('Le brouillon reste intact');
+  await selectRange(editor, 3, 12);
+  const prevented = await editor.evaluate((input, type) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', 'mauvais fragment');
+    data.setData(type, '{ invalide');
+    const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: data });
+    input.dispatchEvent(event);
+    return event.defaultPrevented;
+  }, fragmentType);
+  expect(prevented).toBe(true);
+  await expect(editor).toHaveValue('Le brouillon reste intact');
+  await expect(page.getByText('Ce fragment Canevif ne peut pas être collé.', { exact: true })).toBeVisible();
+});
+
+test('classification protects selected text from both copy and cut in the composer', async ({ page, browser, baseURL }) => {
+  const memberContext = await browser.newContext({ baseURL });
+  const member = await memberContext.newPage();
+  async function json(response, status = 200) {
+    expect(response.status()).toBe(status);
+    return response.json();
+  }
+  try {
+    await registerByApi(page, 'Anne Propriétaire');
+    await registerByApi(member, 'Camille Édition');
+    const { user } = await json(await page.request.get('/api/auth/me'));
+    const { user: editorUser } = await json(await member.request.get('/api/auth/me'));
+    const headers = { 'X-MonApp-Account': user.id };
+    const { organization } = await json(await page.request.post('/api/organizations', { headers, data: { name: 'Équipe Fragment' } }), 201);
+    const root = `/api/organizations/${organization.id}`;
+    const label = { id: 'restricted', name: 'Restreint', description: '', color: 'red', guidelineUrl: null, restrictReplication: true };
+    const { state: draft } = await json(await page.request.put(`${root}/classification`, { headers,
+      data: { expectedVersion: 0, catalog: { labels: [label], defaultId: label.id } },
+    }));
+    await json(await page.request.post(`${root}/classification/publish`, { headers, data: { expectedVersion: draft.version } }));
+    const { space } = await json(await page.request.post(`${root}/spaces`, { headers, data: { name: 'Atelier' } }), 201);
+    const { token } = await json(await page.request.post(`${root}/invites`, { headers }), 201);
+    await json(await member.request.post('/api/organization-invites/redeem', { data: { token } }));
+    await json(await page.request.put(`/api/spaces/${space.id}/members/${editorUser.id}`, { headers, data: { role: 'editor' } }));
+    const { board } = await json(await page.request.post('/api/boards', { headers, data: { name: 'Tableau restreint', spaceId: space.id } }), 201);
+    await member.goto(`/?board=${board.id}`);
+    await expect(member.locator('#connection-status')).toContainText('En direct');
+    await member.getByTestId('board-canvas').dblclick({ position: { x: 230, y: 205 } });
+    const editor = member.getByTestId('canvas-text-editor');
+    await editor.fill('Exemple synthétique');
+    await selectRange(editor, 0, 7);
+    for (const type of ['copy', 'cut']) {
+      const observed = await editor.evaluate((input, name) => {
+        const data = new DataTransfer();
+        const event = new ClipboardEvent(name, { bubbles: true, cancelable: true });
+        Object.defineProperty(event, 'clipboardData', { value: data });
+        input.dispatchEvent(event);
+        return { prevented: event.defaultPrevented, types: data.types };
+      }, type);
+      expect(observed).toEqual({ prevented: true, types: [] });
+    }
+    await expect(editor).toHaveValue('Exemple synthétique');
+    await expect(member.getByText('La classification réserve la copie du contenu au propriétaire du tableau.', { exact: true })).toBeVisible();
+  } finally { await memberContext.close(); }
+});
