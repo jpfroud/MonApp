@@ -299,6 +299,7 @@ export interface Snapshot {
   frameObjectDrops?: boolean;
   frameObjectDropBatches?: boolean;
   gridAreas?: boolean;
+  gridAreaNoteCreation?: boolean;
   diagramMoves?: boolean;
   documentMerges?: boolean;
   prototypeBranchAnd?: boolean;
@@ -438,7 +439,7 @@ export interface CanvasProps {
   stickyResizeRevision?: number;
   frameDropRevision?: number;
   frameDropBatches?: boolean;
-  gridAreaControls?: { observedRevision: number; edit: (edit: GridAreaEdit) => void; busy: boolean };
+  gridAreaControls?: { observedRevision: number; edit: (edit: GridAreaEdit) => boolean; busy: boolean; createNote: boolean };
   gridAreaPreview?: GridAreaPreview;
   onInteractionError?: (message: string) => void;
   onOperations?: (operations: BoardOperation[]) => void;

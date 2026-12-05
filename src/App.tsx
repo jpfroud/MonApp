@@ -92,7 +92,7 @@ import { stickyTextLayout } from './sticky-text-layout';
 import { colorInput } from './canvas-object-style';
 import { frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation } from './frame-layout';
 import { canOrganizeGridNote, gridAreaPlan, gridAreaVisual, isGridArea, staticGridArea,
-  type GridAreaEdit, type GridAreaPlan, type GridAreaPreview, type GridAreaReceipt } from './grid-area';
+  type GridAreaEdit, type GridAreaNoteChange, type GridAreaPlan, type GridAreaPreview, type GridAreaReceipt } from './grid-area';
 import { gridAreaLimit } from '../server/grid-area-layout.mjs';
 import { clearLaserTrails, updateLaserTrails, type LaserOverlay } from './laser-trail';
 import { connectedShapeBatchType, connectedShapePair, isConnectedShapeSource,
@@ -1414,7 +1414,7 @@ interface HistoryEntry {
   connectedShape?: ConnectedShapeGuard;
   connectorStep?: { requestId: string; draftScope: string };
   noteCluster?: { requestId: string; draftScope: string; endpoint: NoteClusterEndpoint };
-  gridArea?: { draftScope: string; plan: GridAreaPlan };
+  gridArea?: { draftScope: string; plan: GridAreaPlan; noteChange?: GridAreaNoteChange };
   richText?: { objectId: string; observedRevision: number; draftScope: string; before: RichTextValue; after: RichTextValue };
   richSelection?: { kind: 'create' | 'delete'; scene: ClipboardScene; scope: string };
 }
@@ -1533,6 +1533,7 @@ interface SyncState {
   frameObjectDrops: boolean;
   frameObjectDropBatches: boolean;
   gridAreas: boolean;
+  gridAreaNoteCreation: boolean;
   frameDropsSent: Set<string>;
   diagramMoves: boolean;
   diagramMovesSent: Set<string>;
@@ -2475,6 +2476,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [gridAreaBusy, setGridAreaBusy] = useState(false);
   const [gridAreaPreview, setGridAreaPreview] = useState<{ draftScope: string; changes: GridAreaPreview; revision?: number }>();
   const [createdGridArea, setCreatedGridArea] = useState<{ id: string; revision: number }>();
+  const [createdGridNote, setCreatedGridNote] = useState<{
+    id: string; areaId: string; revision: number; draftScope: string; selection: typeof selectionContext.current;
+  }>();
   const gridHistoryRetry = useRef<{ entry: HistoryEntry; direction: 'undo' | 'redo'; id: string } | undefined>(undefined);
   const [noteClusterBusy, setNoteClusterBusy] = useState(false);
   const connectorStepWriting = useRef<AbortController | null>(null);
@@ -2758,7 +2762,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     revision: initialSnapshot.revision, pending: new Map(), pendingByObject: new Map(),
     editorUnlockNeedsCommit: initialBoard.role === 'editor', awaitingCommit: new Set(), facilitatorLockShapes: false, connectedShapeActions: false, connectorStepActions: false,
     diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false, prototypeBranchAnd: false, stickyResizeBatches: false,
-    frameObjectDrops: false, frameObjectDropBatches: false, gridAreas: false, frameDropsSent: new Set(),
+    frameObjectDrops: false, frameObjectDropBatches: false, gridAreas: false, gridAreaNoteCreation: false, frameDropsSent: new Set(),
     richTextTypes: [], richTextLists: false, richTextLinks: false, richCopyBatches: false,
     richTextFormats: emptyRichTextFormats, publishedRichTextFormats: emptyRichTextFormats,
     richTextEpoch: 0, richTextLocalCreations: new Map(),
@@ -3593,6 +3597,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.frameObjectDrops = false;
         state.frameObjectDropBatches = false;
         state.gridAreas = false;
+        state.gridAreaNoteCreation = false;
         for (const [id, operation] of state.pending) {
           if (!isPrototypeBranchOperation(operation)) continue;
           finishPending(state, id, undefined, prototypeWriteInterrupted, 'prototype_branch_interrupted');
@@ -3807,6 +3812,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.frameObjectDrops = data.frameObjectDrops === true;
             state.frameObjectDropBatches = data.frameObjectDropBatches === true;
             state.gridAreas = data.gridAreas === true;
+            state.gridAreaNoteCreation = state.gridAreas && data.gridAreaNoteCreation === true;
             state.diagramMoves = data.diagramMoves === true;
             state.documentMerges = data.documentMerges === true;
             state.prototypeBranchAnd = data.prototypeBranchAnd === true;
@@ -4965,7 +4971,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   const editGridArea = useCallback((edit: GridAreaEdit) => {
     const draftScope = gridAreaScope();
-    if (!draftScope || gridAreaWriting.current) {
+    if (!draftScope || gridAreaWriting.current || (edit.kind === 'create-note' && !sync.gridAreaNoteCreation)) {
       setNotice('Attendez que la zone soit prête pour reprendre cette action.');
       return false;
     }
@@ -4977,13 +4983,17 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         return false;
       }
       const order = ++sync.historyOrder;
+      const selection = selectionContext.current;
       void writeGridArea(plan, draftScope, crypto.randomUUID()).then(receipt => {
         if (sync.draftScope !== draftScope || !sync.writeAllowed || sync.terminal) return;
         const entry: HistoryEntry = { undo: [], redo: [], atomic: true, order, afterRevision: receipt.lastRevision,
-          gridArea: { draftScope, plan: receipt.inverse } };
+          gridArea: { draftScope, plan: receipt.inverse, noteChange: receipt.noteChange } };
         setUndoHistory(history => [...history, entry].sort((a, b) => a.order - b.order).slice(-50));
         setRedoHistory([]);
         if (edit.kind === 'create') setCreatedGridArea({ id: edit.id, revision: receipt.lastRevision });
+        if (edit.kind === 'create-note' && receipt.noteChange?.kind === 'create' && receipt.noteChange.id === edit.note.id) {
+          setCreatedGridNote({ id: edit.note.id, areaId: edit.source.id, revision: receipt.lastRevision, draftScope, selection });
+        }
       }, error => setNotice(errorText(error)));
       return true;
     } catch (error) {
@@ -4994,7 +5004,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   const changeGridAreaHistory = useCallback(async (entry: HistoryEntry, direction: 'undo' | 'redo') => {
     const draftScope = gridAreaScope();
-    if (!entry.gridArea || !draftScope || entry.gridArea.draftScope !== draftScope || gridAreaWriting.current) {
+    if (!entry.gridArea || !draftScope || entry.gridArea.draftScope !== draftScope || gridAreaWriting.current
+      || (entry.gridArea.noteChange && !sync.gridAreaNoteCreation)) {
       setNotice('Revenez à la zone en grille pour modifier son historique.');
       return;
     }
@@ -5006,12 +5017,25 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const receipt = await writeGridArea(entry.gridArea.plan, draftScope, id);
       gridHistoryRetry.current = undefined;
       if (sync.draftScope !== draftScope || !sync.writeAllowed || sync.terminal) return;
-      const confirmed = { ...entry, order, afterRevision: receipt.lastRevision, gridArea: { draftScope, plan: receipt.inverse } };
+      const removed = entry.gridArea.noteChange;
+      const created = receipt.noteChange;
+      const confirmed = { ...entry, order, afterRevision: receipt.lastRevision,
+        gridArea: { draftScope, plan: receipt.inverse, noteChange: receipt.noteChange } };
       if (direction === 'undo') {
         setUndoHistory(history => history.filter(candidate => candidate !== entry));
         if (order === sync.historyOrder) setRedoHistory(history => [...history, confirmed]);
       } else {
-        setRedoHistory(history => history.filter(candidate => candidate !== entry));
+        setRedoHistory(history => {
+          const remaining = history.filter(candidate => candidate !== entry);
+          if (removed?.kind !== 'delete' || created?.kind !== 'create' || removed.id !== created.id) return remaining;
+          // A local text action undone before this removal can now address the recreated note.
+          return remaining.map(candidate => {
+            const text = candidate.richText;
+            if (!text || text.objectId !== created.id || text.draftScope !== draftScope
+              || text.observedRevision < removed.createdRevision || text.observedRevision >= (entry.afterRevision ?? 0)) return candidate;
+            return { ...candidate, richText: { ...text, observedRevision: created.createdRevision } };
+          });
+        });
         setUndoHistory(history => [...history, confirmed].sort((a, b) => a.order - b.order).slice(-50));
       }
     } catch (error) {
@@ -5030,6 +5054,20 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setCreatedGridArea(undefined);
     selectAndCenter(createdGridArea.id);
   }, [createdGridArea, revision, selectAndCenter]);
+
+  useEffect(() => {
+    if (!createdGridNote) return;
+    const { id, areaId, revision: committedRevision, draftScope, selection } = createdGridNote;
+    if (gridAreaScope() === draftScope && revision < committedRevision) return;
+    setCreatedGridNote(undefined);
+    if (gridAreaScope() !== draftScope || selectionContext.current !== selection || dialog) return;
+    const surface = canvasArea.current?.querySelector('canvas[tabindex="0"]');
+    if (!surface || surface.ownerDocument.activeElement !== surface) return;
+    const note = sync.objects.get(id);
+    if (note?.type !== 'sticky' || note.frameParentId !== areaId || note.locked || note.text !== '' || sync.richTextFormats.has(id)) return;
+    onSelection([id]);
+    setNodeToEdit(id);
+  }, [createdGridNote, dialog, gridAreaScope, onSelection, revision, sync]);
 
   useEffect(() => {
     if (gridAreaPreview?.revision !== undefined && revision >= gridAreaPreview.revision) setGridAreaPreview(undefined);
@@ -5312,7 +5350,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const { draftScope, objectId, observedRevision, before, after } = entry.richText;
     const view = richTextView.current;
     const scope = view.scope;
-    if (!scope || sync.draftScope !== draftScope) return;
+    if (!scope || sync.draftScope !== draftScope || sync.revision < observedRevision) return;
     const order = sync.historyOrder;
     const saved = await writeRichText(scope, view.epoch, objectId, observedRevision,
       direction === 'undo' ? after : before, direction === 'undo' ? before : after, direction);
@@ -8001,7 +8039,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             && !presenting && !presentationOffer ? scene.observedRevision : undefined}
           frameDropBatches={sync.frameObjectDropBatches}
           gridAreaControls={gridAreaAvailable && scene.observedRevision !== undefined
-            ? { observedRevision: scene.observedRevision, edit: editGridArea, busy: gridAreaSettling } : undefined}
+            ? { observedRevision: scene.observedRevision, edit: editGridArea, busy: gridAreaSettling, createNote: sync.gridAreaNoteCreation } : undefined}
           gridAreaPreview={pendingGridPreview}
           prototypeLink={prototypeLink ?? undefined} onPrototypeLinkFinish={finishPrototypeLink} onMoveFinished={finishCanvasMove}
           getStickySizeForDoubleClick={getStickySizeForDoubleClick}

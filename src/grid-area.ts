@@ -6,14 +6,21 @@ type AreaPlacement = Point & { w: number; text: string; noteIds: string[] };
 type AreaSnapshot = AreaPlacement & { h: number };
 type NotePlacement = Point & { parentId: string | null };
 type OutsidePlacement = NotePlacement & { frame?: Point & { w: number; h: number; parentId: string | null } };
+type NoteSnapshot = NotePlacement & { w: number; h: number };
+type GridNotePlan = { id: string } & (
+  | { expected: NoteSnapshot; outside?: OutsidePlacement; remove?: { createdRevision: number; requestId: string }; create?: never }
+  | { expected: null; create: { w: number; h: number; text: string; color?: string }; deletedRevision?: number; outside?: never; remove?: never }
+);
 export type GridAreaPlan = {
   observedRevision: number;
   areas: { id: string; expected: AreaSnapshot | null; next: AreaPlacement | null; deletedRevision?: number }[];
-  notes: { id: string; expected: NotePlacement & { w: number; h: number }; outside?: OutsidePlacement }[];
+  notes: GridNotePlan[];
 };
-export type GridAreaReceipt = { id: string; firstRevision: number; lastRevision: number; inverse: GridAreaPlan };
+export type GridAreaNoteChange = { id: string; kind: 'create' | 'delete'; createdRevision: number };
+export type GridAreaReceipt = { id: string; firstRevision: number; lastRevision: number; inverse: GridAreaPlan; noteChange?: GridAreaNoteChange };
 export type GridAreaEdit =
   | { kind: 'create'; id: string; placement: AreaPlacement }
+  | { kind: 'create-note'; source: GridAreaObject; note: BoardObject; index: number; observedRevision: number }
   | { kind: 'geometry'; source: BoardObject; geometry: Pick<AreaPlacement, 'x' | 'y' | 'w'>; observedRevision: number }
   | { kind: 'remove'; source: BoardObject }
   | { kind: 'note'; source: BoardObject; destination: { areaId: string; index: number; expectedArea?: AreaSnapshot } | { outside: OutsidePlacement }; observedRevision: number };
@@ -35,7 +42,7 @@ export function canOrganizeGridNote(object: BoardObject) {
   return object.type === 'sticky' && !object.groupId && !object.locked && !object.rotation;
 }
 
-function expectNote({ x, y, w, h, frameParentId }: BoardObject): GridAreaPlan['notes'][number]['expected'] {
+function expectNote({ x, y, w, h, frameParentId }: BoardObject): NoteSnapshot {
   return { x, y, w, h, parentId: frameParentId ?? null };
 }
 
@@ -79,7 +86,16 @@ export function gridAreaPlan(objects: ReadonlyMap<string, BoardObject>, sceneRev
     areas.push({ id: edit.id, expected: null, next: edit.placement });
   } else {
     const source = currentSource(objects, edit.source);
-    if (edit.kind === 'geometry' || edit.kind === 'remove') {
+    if (edit.kind === 'create-note') {
+      if (!isGridArea(source) || !sameIds(source.gridArea.noteIds, edit.source.gridArea.noteIds)) {
+        throw new Error('La zone a changé. Double-cliquez à nouveau pour ajouter le post-it.');
+      }
+      const expected = gridAreaSnapshot(source);
+      if (expected.noteIds.length >= gridAreaLimit) throw new Error('Cette zone en grille est pleine.');
+      const noteIds = [...expected.noteIds];
+      noteIds.splice(edit.index, 0, edit.note.id);
+      areas.push({ id: source.id, expected, next: nextArea(source, noteIds) });
+    } else if (edit.kind === 'geometry' || edit.kind === 'remove') {
       if (!isGridArea(source)) throw new Error('La zone en grille n’est plus disponible.');
       const expected = gridAreaSnapshot(source);
       if (edit.kind === 'geometry') {
@@ -123,7 +139,11 @@ export function gridAreaPlan(objects: ReadonlyMap<string, BoardObject>, sceneRev
   }
 
   const ids = new Set(areas.flatMap(({ expected, next }) => [...(expected?.noteIds ?? []), ...(next?.noteIds ?? [])]));
-  const notes = [...ids].map(id => {
+  const notes = [...ids].map<GridNotePlan>(id => {
+    if (edit.kind === 'create-note' && id === edit.note.id) {
+      const { w, h, color } = edit.note;
+      return { id, expected: null, create: { w, h, text: '', color } };
+    }
     const outside = leaving.get(id);
     return { id, expected: expectNote(readNote(objects, id)), ...(outside && { outside }) };
   });
@@ -132,6 +152,8 @@ export function gridAreaPlan(objects: ReadonlyMap<string, BoardObject>, sceneRev
 
 export function gridAreaVisual(plan: GridAreaPlan, objects: ReadonlyMap<string, BoardObject>): GridAreaPreview {
   const preview = new Map<string, Partial<Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>>>();
+  // A note's appearance or removal and the new layout arrive together in the confirmed scene.
+  if (plan.notes.some(note => note.create || note.remove)) return preview;
   for (const { id, expected, next } of plan.areas) {
     if (!expected || !next) continue;
     const notes = next.noteIds.flatMap(noteId => {

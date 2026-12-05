@@ -2693,13 +2693,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const object = objectsById.current.get(id);
     if (!isMindMapNode(object) && object?.type !== 'sticky') return;
     editedRequest.current = id;
-    if (isMindMapNode(object)) {
-      manualNavigation();
+    if (isMindMapNode(object) || gridAreaParent(object)) {
+      if (isMindMapNode(object)) manualNavigation();
       const { width, height } = dimensions.current;
       const camera = viewport.current;
       const topLeft = toScreen(object, camera);
       const bottomRight = toScreen({ x: object.x + object.w, y: object.y + object.h }, camera);
-      if (camera.zoom < 0.6 || topLeft.x < 16 || topLeft.y < 16 || bottomRight.x > width - 16 || bottomRight.y > height - 16) centerObject(object);
+      if (isMindMapNode(object) && camera.zoom < 0.6 || topLeft.x < 16 || topLeft.y < 16
+        || bottomRight.x > width - 16 || bottomRight.y > height - 16) centerObject(object);
     }
     beginEditing(object);
   }, [props.nodeToEdit, props.objects, props.canEdit]);
@@ -2950,6 +2951,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   function gridAreaParent(object: BoardObject) {
     const parent = object.frameParentId ? objectsById.current.get(object.frameParentId) : undefined;
     return isGridArea(parent) ? parent : undefined;
+  }
+
+  function gridAreaAt(point: Vector) {
+    const objects = orderedObjects.current;
+    for (let index = objects.length - 1; index >= 0; index -= 1) {
+      const object = objects[index];
+      if (isGridArea(object) && contains(bounds(object), point)) return object;
+    }
   }
 
   function gridAreaNotes(area: GridAreaObject, excludedId?: string) {
@@ -4239,7 +4248,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           // Both clicks must be available to select the background. The first can place an object and switch tools.
           const clickedBackgroundTwice = doubleClickStartedOnBackground.current && backgroundClick.current;
           doubleClickStartedOnBackground.current = false;
-          const { tool, canEdit, color, snapToGrid, gridStyle, prototypeLink, onOperation, onSelection, getStickySizeForDoubleClick } = current.current;
+          const { tool, canEdit, color, snapToGrid, gridStyle, prototypeLink, onOperation, onSelection,
+            getStickySizeForDoubleClick, gridAreaControls, onInteractionError } = current.current;
           if (touchGesture.current.suppressDoubleClick || prototypeLink || tool === 'laser' || (tool === 'eraser' && canEdit)) return;
           const point = toWorld(localPoint(event, event.currentTarget), viewport.current);
           const object = hitTest(point);
@@ -4254,6 +4264,19 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           const note = createCanvasSticky(point, color, spacing);
           const size = getStickySizeForDoubleClick?.();
           if (size) Object.assign(note, size);
+          const area = gridAreaAt(point);
+          if (area) {
+            if (area.locked) onInteractionError?.('Cette zone en grille est verrouillée.');
+            else if (!gridAreaControls?.createNote || gridAreaControls.busy) {
+              onInteractionError?.('La zone en grille n’est pas prête à recevoir un nouveau post-it.');
+            } else {
+              const index = gridAreaInsertionIndex(gridAreaNotes(area), point);
+              if (gridAreaControls.edit({ kind: 'create-note', source: area, note, index, observedRevision: gridAreaControls.observedRevision })) {
+                initialViewEstablished.current = true;
+              }
+            }
+            return;
+          }
           if (onOperation({ id: crypto.randomUUID(), kind: 'create', object: note }) === false) return;
           initialViewEstablished.current = true;
           onSelection([note.id]);
