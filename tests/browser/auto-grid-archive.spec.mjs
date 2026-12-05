@@ -88,6 +88,10 @@ async function navigateToNote(page, board, note) {
 }
 
 async function doubleClickEmptySlot(page, board, grid) {
+  const startView = { x: grid.x + grid.w / 2, y: grid.y + grid.h / 2, zoom: 1 };
+  await page.goto('about:blank');
+  const saved = await page.request.put(`/api/boards/${board.id}/start-view`, { data: startView });
+  expect(saved.status()).toBe(200);
   let view;
   const observeView = socket => {
     if (new URL(socket.url()).pathname !== `/api/boards/${board.id}/live`) return;
@@ -99,9 +103,8 @@ async function doubleClickEmptySlot(page, board, grid) {
   page.on('websocket', observeView);
   try {
     await page.goto(`/?board=${board.id}`);
-    await page.reload();
     await online(page);
-    await expect.poll(() => view?.zoom).toBeGreaterThan(0);
+    await expect.poll(() => view).toEqual(startView);
     const canvas = page.getByTestId('board-canvas');
     const bounds = await canvas.boundingBox();
     expect(bounds).toBeTruthy();
