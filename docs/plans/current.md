@@ -2,7 +2,7 @@
 
 ## Recette en parallèle
 
-À la fin du développement d’un lot, prévenir le responsable avant la recette approfondie. Partager une version installable avec sa référence, la procédure et les parcours à essayer pour permettre une recette en parallèle. Traiter les retours d’usage dès leur arrivée, avant d’étendre la qualification du lot aux performances et au déploiement partagé.
+À la fin du développement d’un lot, partager une version installable avec sa référence, la procédure et les parcours à essayer. Traiter les retours d’usage dès leur arrivée. Pendant le développement, garder les vérifications ciblées qui confirment les changements. Lorsque toutes les fonctionnalités du périmètre auront été développées, remettre une version fonctionnelle complète au responsable et mettre l’objectif en pause. La recette approfondie, les optimisations de performance et la qualification de l’installation partagée reprendront après son retour.
 
 ## Priorité du 4 décembre · Partage sans compte
 
@@ -140,7 +140,9 @@ Le candidat `04b2538` conserve « Nouvelle » sur une ligne dans le composeur au
 
 Les 72 contrôles navigateur complémentaires, les neuf cas HTTPS côté invité et les 1 335 tests produit applicables passent sur ce candidat. Sept tests produit sont ignorés sous Windows. Le modèle OpenShift correspondant passe le rendu local. [Journaux, capture et image](../../.local/RECU-04b2538.json)
 
-Les interactions tactiles et de contribution par lien, et les archives natives qui conservent le mode automatique restent à couvrir en grille. Les archives JSON et le presse-papiers conservent le rendu comme cadre libre. L’installation OpenShift partagée et la qualification avec 120 navigateurs répartis restent ouvertes. [Zones en grille de Mural](https://support.mural.co/s/article/about-areas) · [Spécification des visiteurs](../../specs/015-contribution-visiteur/spec.md)
+Le candidat cumulatif `87bbaa3`, avec le partage sans compte, conserve le mode automatique des zones dans les archives JSON V3, les duplications de tableau et les restaurations de versions nommées ou automatiques. Les copies conservent leur ordre et peuvent être réorganisées indépendamment. Le build, TypeScript, cinq parcours Chromium et seize tests produit ciblés passent. Le paquet Linux accompagne la recette en parallèle. [Paquet et résultats](../../.local/RECU-grilles-87bbaa3.json)
+
+Le presse-papiers, la duplication de sélection, les gestes tactiles et les gestes équivalents en contribution visiteur restent à couvrir en grille. L’installation OpenShift partagée et la qualification avec 120 navigateurs répartis restent ouvertes. [Zones en grille de Mural](https://support.mural.co/s/article/about-areas) · [Spécification des visiteurs](../../specs/015-contribution-visiteur/spec.md)
 
 Le texte de post-it se dimensionne et se centre automatiquement pendant la saisie et au rendu. Les tailles manuelles restent réversibles par le mode automatique et par l’historique. Canvas et SVG partagent le calcul. Le curseur annonce la direction de redimensionnement avant un appui sur le bord ou le coin. Sur le même tableau, les nouvelles notes au double-clic reprennent la dernière taille confirmée pour le compte courant. Les 27 scénarios cumulés sur Chromium, Firefox et WebKit passent sur 540af29. La suite produit sur d98667c donne 1 198 réussites et sept ignorés. [Capture](../../.local/recette-mural-postit/texte-des-postit.png) · [Navigateurs](../../.local/recette-mural-postit/navigateurs-gestes.log) · [Produit](../../.local/recette-mural-postit/produit.log)
 
