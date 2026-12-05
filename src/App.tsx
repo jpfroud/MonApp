@@ -9816,12 +9816,20 @@ function ShareDialog({ board, accountId, members, memberReadFailed, canShare, al
   const openedAsOwner = useRef(canShare);
   const canManageGroups = canShare && Boolean(board.organizationId);
   const [organizationVisitorAccess, setOrganizationVisitorAccess] = useState<
-    { scope: string; links: boolean; contribution: boolean }>();
+    { scope: string; state: 'checked'; links: boolean; contribution: boolean }
+    | { scope: string; state: 'unavailable' }>();
   const visitorAccessScope = JSON.stringify([board.id, board.organizationId, board.spaceId, board.classification?.id,
     board.classification?.restrictReplication, accountId, visitorAccessRevision]);
   const organizationAccess = organizationVisitorAccess?.scope === visitorAccessScope ? organizationVisitorAccess : undefined;
-  const showVisitorLinks = board.organizationId ? organizationAccess?.links === true : allowVisitorLinks;
-  const offerVisitorContribution = board.organizationId ? organizationAccess?.contribution === true : allowVisitorContribution;
+  const organizationPolicy = organizationAccess?.state === 'checked' ? organizationAccess : undefined;
+  const showVisitorLinks = board.organizationId ? organizationPolicy?.links === true : allowVisitorLinks;
+  const offerVisitorContribution = board.organizationId ? organizationPolicy?.contribution === true : allowVisitorContribution;
+  let visitorAvailabilityMessage = 'Les liens sans compte sont désactivés sur cette instance.';
+  if (board.organizationId) {
+    if (!organizationAccess) visitorAvailabilityMessage = 'Vérification de l’accès sans compte…';
+    else if (organizationAccess.state === 'unavailable') visitorAvailabilityMessage = 'Impossible de vérifier l’accès sans compte.';
+    else visitorAvailabilityMessage = 'Les liens sans compte sont indisponibles pour ce tableau d’organisation.';
+  }
   const [visitorModule, visitorLoadError] = useBoardModule(canShare && showVisitorLinks, loadVisitorLinkControls);
   const VisitorLinkControls = visitorModule?.default;
   const [groupModule, groupLoadError] = useBoardModule(canManageGroups, loadBoardGroupGrants);
@@ -9834,10 +9842,10 @@ function ShareDialog({ board, accountId, members, memberReadFailed, canShare, al
     const path = `/boards/${encodeURIComponent(board.id)}?metadata=1&members=0`;
     void request<Pick<Snapshot, 'visitorLinks' | 'visitorContribution'>>(path, 'GET', undefined, signal, { 'X-MonApp-Account': accountId })
       .then(data => {
-        if (!signal.aborted) setOrganizationVisitorAccess({ scope: visitorAccessScope,
+        if (!signal.aborted) setOrganizationVisitorAccess({ scope: visitorAccessScope, state: 'checked',
           links: data.visitorLinks === true, contribution: data.visitorContribution === true });
       }).catch(() => {
-        if (!controller.signal.aborted) setOrganizationVisitorAccess({ scope: visitorAccessScope, links: false, contribution: false });
+        if (!controller.signal.aborted) setOrganizationVisitorAccess({ scope: visitorAccessScope, state: 'unavailable' });
       });
     return () => controller.abort();
   }, [accountId, board.id, canManageGroups, visitorAccessScope]);
@@ -9915,15 +9923,16 @@ function ShareDialog({ board, accountId, members, memberReadFailed, canShare, al
     <p className="dialog-subtitle">{board.name}</p>
     <section className="share-link-section" aria-labelledby={linkHeading}>
       <div>
-        <h3 id={linkHeading}>Lien du tableau</h3>
+        <h3 id={linkHeading}>Lien privé du tableau</h3>
         <p id={linkDescription} className="field-hint">Réservé aux personnes qui ont déjà accès.</p>
       </div>
-      <button type="button" className="button button-secondary" aria-describedby={linkDescription} onClick={() => void copyLink()}><Icon name={copied ? 'check' : 'link'} size={16}/><span aria-live="polite">{copied ? 'Lien copié' : 'Copier le lien'}</span></button>
+      <button type="button" className="button button-secondary" aria-describedby={linkDescription} onClick={() => void copyLink()}><Icon name={copied ? 'check' : 'link'} size={16}/><span aria-live="polite">{copied ? 'Lien privé copié' : 'Copier le lien privé'}</span></button>
       {linkError && <p className="form-error" role="alert">{linkError}</p>}
     </section>
     {canShare && showVisitorLinks && (VisitorLinkControls ? <VisitorLinkControls boardId={board.id} accountId={accountId} request={request} canContribute={offerVisitorContribution}/>
       : visitorLoadError ? <p className="form-error" role="alert">Les réglages du lien visiteur n’ont pas pu être chargés.</p>
         : <p className="field-hint" role="status">Chargement des réglages du lien visiteur…</p>)}
+    {canShare && !showVisitorLinks && <p className="field-hint" role="status">{visitorAvailabilityMessage}</p>}
     {!canShare && <p className="share-active-role">Votre rôle <strong>{roles[board.role]}</strong></p>}
     {(board.role === 'viewer' || board.role === 'commenter') && <RequestBoardAccess boardId={board.id} accountId={accountId} currentRole={board.role}/>}
     {canShare && directGrants && <section className="share-grant-section" aria-labelledby={grantHeading}>

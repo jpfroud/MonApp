@@ -66,7 +66,7 @@ Utiliser l’image et le modèle issus du même candidat. Sur un ancien checkout
 Pour un tableau d’organisation, activer aussi le mode correspondant pour sa classification dans **Liens visiteurs de l’organisation**. La Route doit être accessible et son certificat accepté sur le poste de l’invité.
 
 1. Depuis le poste de l’invité, vérifier que le nom de la Route HTTPS est joignable et que le navigateur accepte son certificat. Le lien reprend exactement l’origine affichée sur le poste du propriétaire.
-2. Côté propriétaire, ouvrir **Partager → Lien visiteur sans compte**, choisir **Lecture seule** ou **Peut contribuer**, puis **Créer un lien visiteur → Copier le lien visiteur**. Copier depuis cette section. Le bouton **Copier le lien** en haut de la fenêtre donne l’adresse privée du tableau.
+2. Côté propriétaire, ouvrir **Partager → Lien visiteur sans compte**, choisir **Lecture seule** ou **Peut contribuer**, puis **Créer un lien visiteur → Copier le lien visiteur**. Le bouton **Copier le lien privé** en haut de la fenêtre donne l’adresse réservée aux personnes qui ont déjà accès. Si les liens visiteurs sont indisponibles, **Partager** l’indique au propriétaire.
 3. Sur l’autre poste, ouvrir le lien dans une fenêtre privée vierge. Ouvrir le tableau depuis la page de visite, sans fournir d’adresse e-mail ni créer de compte. En lecture seule, vérifier que les changements du propriétaire apparaissent. En contribution, ajouter un post-it et vérifier qu’il apparaît chez le propriétaire.
 4. Côté propriétaire, choisir **Retirer le lien visiteur**. Vérifier la fermeture de la visite en cours et le refus à la réouverture de la même URL.
 

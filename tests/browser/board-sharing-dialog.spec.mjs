@@ -21,11 +21,14 @@ test('the board URL is private, direct grants have their own role and invitation
     await expect(page.locator('#connection-status')).toContainText('En direct');
     await page.locator('#share-board').click();
     const dialog = sharing(page);
-    const link = dialog.getByRole('region', { name: 'Lien du tableau', exact: true });
-    const copy = link.getByRole('button', { name: 'Copier le lien', exact: true });
+    const link = dialog.getByRole('region', { name: 'Lien privé du tableau', exact: true });
+    const copy = link.getByRole('button', { name: 'Copier le lien privé', exact: true });
     await expect(copy).toHaveAccessibleDescription('Réservé aux personnes qui ont déjà accès.');
+    const visitorUnavailable = 'Les liens sans compte sont désactivés sur cette instance.';
+    await expect(dialog.getByText(visitorUnavailable, { exact: true })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Créer un lien visiteur', exact: true })).toHaveCount(0);
     await copy.click();
-    await expect(link.getByRole('button', { name: 'Lien copié', exact: true })).toBeVisible();
+    await expect(link.getByRole('button', { name: 'Lien privé copié', exact: true })).toBeVisible();
     const copied = await page.evaluate(() => window.copiedBoardLink);
     expect(copied).toBe(new URL(`/?board=${boardId}`, baseURL).href);
     await member.goto(copied);
@@ -58,7 +61,8 @@ test('the board URL is private, direct grants have their own role and invitation
     await member.locator('#share-board').click();
     const memberDialog = sharing(member);
     await expect(memberDialog.getByText('Votre rôle Commentateur', { exact: true })).toBeVisible();
-    await expect(memberDialog.getByRole('button', { name: 'Copier le lien', exact: true })).toBeVisible();
+    await expect(memberDialog.getByRole('button', { name: 'Copier le lien privé', exact: true })).toBeVisible();
+    await expect(memberDialog.getByText(visitorUnavailable, { exact: true })).toHaveCount(0);
     await expect(memberDialog.getByText('Options avancées', { exact: true })).toHaveCount(0);
     await expect(memberDialog.getByRole('button', { name: 'Donner accès', exact: true })).toHaveCount(0);
   } finally { await memberContext.close(); }

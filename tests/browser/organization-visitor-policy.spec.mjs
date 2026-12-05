@@ -157,9 +157,19 @@ test('opening an organization visitor policy enables contribution on an already-
     await expect(canvas).toHaveCount(0);
     await expect(savedNotice).toBeVisible();
     await expect(share).toBeVisible();
+    await expect(share.getByText('Les liens sans compte sont indisponibles pour ce tableau d’organisation.', { exact: true })).toBeVisible();
     await expect(links).toHaveCount(0);
     const after = await json(await member.request.get(boardPath, { headers }));
     expect({ objects: after.objects, revision: after.revision }).toEqual({ objects: committed.objects, revision: committed.revision });
+
+    await member.bringToFront();
+    await member.keyboard.press('Escape');
+    await expect(share).toHaveCount(0);
+    await member.route(url => url.pathname === boardPath && url.searchParams.get('metadata') === '1',
+      route => route.fulfill({ status: 503 }), { times: 1 });
+    await member.locator('#share-board').click();
+    await expect(share.getByText('Impossible de vérifier l’accès sans compte.', { exact: true })).toBeVisible();
+    await expect(links).toHaveCount(0);
   } finally {
     try { await Promise.all([memberContext?.close(), guestContext?.close()]); }
     finally {
