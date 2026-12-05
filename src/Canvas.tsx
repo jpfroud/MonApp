@@ -249,10 +249,21 @@ function drawWrappedText(context: CanvasRenderingContext2D, text: string, box: B
   context.restore();
 }
 
+function stickyLabelBox(object: BoardObject): Box {
+  const { padding, width, height } = stickyTextBox(object);
+  return { x: object.x + padding, y: object.y + padding, width, height };
+}
+
+function insetShapeLabelBox(object: BoardObject, padding: number, bpmn?: FrameBounds): Box {
+  const area = shapeLabelArea(object, bpmn);
+  const box = bounds(area.box);
+  const inset = area.bounded ? Math.min(padding, box.width * 0.1, box.height * 0.1) : padding;
+  return { x: box.x + inset, y: box.y + inset, width: box.width - inset * 2, height: box.height - inset * 2 };
+}
+
 function drawStickyLabel(context: CanvasRenderingContext2D, object: BoardObject, text: string, zoom: number, format?: BoardLabelTextFormat) {
   if (format) {
-    const { padding, width, height } = stickyTextBox(object);
-    if (drawRichCanvasText(context, object, text, format, { x: object.x + padding, y: object.y + padding, width, height },
+    if (drawRichCanvasText(context, object, text, format, stickyLabelBox(object),
       textStyle(object).textColor, zoom)) return;
   }
   const layout = stickyTextLayout(object, text);
@@ -898,10 +909,7 @@ function drawObject(
         context.font = `${fontStyle} ${fontWeight} ${fontSize}px ${BOARD_FONT}`;
         context.textBaseline = 'top';
         context.fillStyle = ink;
-        const area = shapeLabelArea(object, bpmn?.label);
-        const labelArea = bounds(area.box);
-        const inset = area.bounded ? Math.min(padding, labelArea.width * 0.1, labelArea.height * 0.1) : padding;
-        const labelBox = { x: labelArea.x + inset, y: labelArea.y + inset, width: labelArea.width - inset * 2, height: labelArea.height - inset * 2 };
+        const labelBox = insetShapeLabelBox(object, padding, bpmn?.label);
         if (isFrame) {
           labelBox.y = box.y - fontSize - 8;
           labelBox.height = fontSize + 4;
@@ -2833,20 +2841,20 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function textLinkAt(object: BoardObject, point: Vector): CanvasTextLink | undefined {
-    const { richTextLinks, richTextFormats, linkedCopyIds, background, tool, authorizeTextLink } = current.current;
+    const { richTextLinks, richTextShapeLabels, richTextFormats, linkedCopyIds, background, tool, authorizeTextLink } = current.current;
     if (!richTextLinks || tool !== 'select' || editing.current || linkedCopyIds?.has(object.id)
-      || (object.type !== 'sticky' && object.type !== 'text') || object.opacity === 0) return;
+      || !isEditableRichTextLabelType(object.type, richTextShapeLabels) || object.opacity === 0) return;
     const format = richTextFormats?.get(object.id);
     const text = object.text;
     if (!format || !text) return;
     const appearance = boardBackgrounds[background ?? defaultBoardBackground];
-    const surfaceInk = object.type === 'text' && 'ink' in appearance ? appearance.ink : undefined;
-    const style = textStyle(object);
-    const { padding, width, height } = object.type === 'sticky' ? stickyTextBox(object)
-      : { padding: style.padding, width: object.w - style.padding * 2, height: object.h - style.padding * 2 };
-    const labelBox = { x: object.x + padding, y: object.y + padding, width, height };
+    const bpmn = bpmnObjectGeometry(object);
+    const onBoardSurface = object.type === 'text' || (bpmn && bpmn.outline !== 'rounded-rectangle');
+    const surfaceInk = onBoardSurface && 'ink' in appearance ? appearance.ink : undefined;
+    const style = textStyle(object, Boolean(bpmn));
+    const labelBox = object.type === 'sticky' ? stickyLabelBox(object) : insetShapeLabelBox(object, style.padding, bpmn?.label);
     const zoom = viewport.current.zoom;
-    if (object.type === 'text' && style.fontSize * zoom < 7) return;
+    if (object.type !== 'sticky' && style.fontSize * zoom < 7) return;
     const hit = readRichCanvasTextLinkRegions(object, text, format, labelBox,
       renderedLabelColor(object, style.textColor, surfaceInk), zoom).find(link => contains(link.box, point));
     if (hit && authorizeTextLink?.(object.id, hit) !== false) return { objectId: object.id, start: hit.start, end: hit.end, href: hit.href };
@@ -3470,9 +3478,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (!selection || selection.start === selection.end) return;
     if (action === 'copy') {
       const source = objectsById.current.get(active.object.id) ?? active.object;
-      const { textColor } = textStyle(source);
+      const bpmn = bpmnObjectGeometry(source);
+      const { textColor } = textStyle(source, Boolean(bpmn));
       const appearance = boardBackgrounds[background ?? defaultBoardBackground];
-      const ink = source.type === 'text' && 'ink' in appearance ? appearance.ink : undefined;
+      const onBoardSurface = source.type === 'text' || (bpmn && bpmn.outline !== 'rounded-rectangle');
+      const ink = onBoardSurface && 'ink' in appearance ? appearance.ink : undefined;
       let color = renderedLabelColor(source, textColor, ink);
       const context = surface.current?.getContext('2d');
       if (context) {

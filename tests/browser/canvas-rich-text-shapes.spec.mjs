@@ -63,10 +63,20 @@ test('a member edits rich rectangle and ellipse labels that a reader actually se
     await grantByApi(page, board.id, email, 'viewer');
     await reader.addInitScript(() => {
       window.paintedShapeLabels = {};
+      window.paintedShapePoints = {};
       const fillText = CanvasRenderingContext2D.prototype.fillText;
       CanvasRenderingContext2D.prototype.fillText = function (text, ...coordinates) {
-        if ((text === 'guide' || text === 'bilan') && this.canvas instanceof HTMLCanvasElement
-          && this.canvas.dataset.testid === 'board-canvas') window.paintedShapeLabels[text] = this.font;
+        const canvas = this.canvas;
+        if ((text === 'guide' || text === 'bilan') && canvas instanceof HTMLCanvasElement && canvas.dataset.testid === 'board-canvas') {
+          window.paintedShapeLabels[text] = this.font;
+          const [x, baseline] = coordinates;
+          const metrics = this.measureText(text);
+          const point = this.getTransform().transformPoint(new DOMPoint(
+            x + metrics.width / 2, baseline + (metrics.actualBoundingBoxDescent - metrics.actualBoundingBoxAscent) / 2,
+          ));
+          const box = canvas.getBoundingClientRect();
+          window.paintedShapePoints[text] = { x: box.left + point.x * box.width / canvas.width, y: box.top + point.y * box.height / canvas.height };
+        }
         return Reflect.apply(fillText, this, [text, ...coordinates]);
       };
     });
@@ -101,6 +111,10 @@ test('a member edits rich rectangle and ellipse labels that a reader actually se
     ]));
     await expect.poll(() => reader.evaluate(() => window.paintedShapeLabels.guide)).toMatch(/\bitalic\b/u);
     await expect.poll(() => reader.evaluate(() => window.paintedShapeLabels.bilan)).toMatch(/\b(?:700|bold)\b/u);
+    const word = await reader.evaluate(() => window.paintedShapePoints.guide);
+    await reader.mouse.click(word.x, word.y);
+    await expect(reader.getByRole('link', { name: 'guide', exact: true })).toHaveAttribute('href', destination);
+    await button(reader, 'Liens du texte').press('Escape');
     await button(reader, 'Liens du texte').press('Enter');
     await expect(reader.getByRole('link', { name: 'guide', exact: true })).toHaveAttribute('href', destination);
     await expect(editor(reader)).toHaveCount(0);

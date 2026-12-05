@@ -27,6 +27,7 @@ Les codes A01–A10 renvoient à la [recette](acceptance.md). Le [modèle](data-
 - [ ] T012 [US3] Projeter les zones et la liste de liens accessibles depuis la scène confirmée dans `src/Canvas.tsx`, `src/App.tsx` et `src/VisitorBoard.tsx`, avec la politique de visibilité existante. Vérifier clic, clavier, toucher, glissement et suppression d’une seule destination dans `tests/browser/canvas-rich-text.spec.mjs`. A02, A04, A07.
   - [x] T012a Activer au clic et au toucher une destination peinte sur le post-it ou le texte libre membre. Présenter l’adresse avant l’ouverture explicite, conserver le menu clavier et relire le lien confirmé à l’ouverture. [Zones peintes](../../tests/product/board-rich-text-link-regions.test.mjs) · [Gestes](../../tests/browser/canvas-rich-text-link-hit.spec.mjs) · [Retrait avant rendu](../../tests/browser/canvas-rich-text-link-revocation.spec.mjs)
   - [ ] T012b Raccorder les destinations aux autres libellés de T008, selon leur géométrie et leur politique de visibilité.
+    - [x] Activer les liens peints d’une forme membre négociée dans la même aire que le rendu, avec maintien du parcours clavier. [Scénario intégré](../../tests/browser/canvas-rich-text-shapes.spec.mjs)
 
 ## US4 · Conserver et transmettre
 
