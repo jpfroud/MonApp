@@ -529,3 +529,80 @@ test('a complete grid can exceed the ordinary recovery quota while a mixed selec
   const mixedRestore = await publish(durable.client, create(scope, mixed, restore(deleted)));
   assert.equal(mixedRestore.at(-1).op.object.frameParentId, ordinaryFrame.id);
 });
+
+test('a mixed grid batch requires shape negotiation and publishes only the formats each peer understands', async t => {
+  const f = await fixture(t);
+  const old = await f.connect(f.owner, cutCapabilities);
+  const modernOptions = [...cutCapabilities, 'richTextShapeLabels'];
+  const writer = await f.connect(f.owner, modernOptions);
+  const oldReader = await f.connect(f.reader, cutCapabilities);
+  const modernReader = await f.connect(f.reader, modernOptions);
+  const shape = { id: 'ellipse-libelle', type: 'ellipse', x: 430, y: 150, w: 90, h: 60, text: 'Étape finale' };
+  const shapeFormat = { version: 1, label: { basis: shape.text, runs: [{ start: 0, end: 5, bold: true,
+    link: 'https://grid.example.test/forme' }] } };
+  const scene = { objects: [...objects, shape], gridAreas,
+    textFormats: [...textFormats, { objectId: shape.id, format: shapeFormat }] };
+  const archive = async () => {
+    const response = await f.call(f.path + '/native-archive', 'GET', undefined, {
+      'X-MonApp-Native-Archive-Version': '3', 'X-MonApp-Native-Archive-Links': '1',
+      'X-MonApp-Native-Archive-Shape-Labels': '1',
+    });
+    assert.equal(response.status, 200);
+    return response.data;
+  };
+  const incoming = create(writer.snapshot.draftScope, scene);
+  await rejected(old.client, incoming, 'invalid_request');
+  assert.deepEqual((await archive()).objects, []);
+  const confirmed = await publish(writer.client, incoming);
+  assert.deepEqual(confirmed.find(({ op }) => op.object.id === shape.id).textFormat, shapeFormat);
+
+  const oldProjection = await result(oldReader.client, incoming);
+  const modernProjection = await result(modernReader.client, incoming);
+  assert.deepEqual(oldProjection.operations.find(({ op }) => op.object.id === first.id).textFormat, textFormats[0].format);
+  assert.equal(Object.hasOwn(oldProjection.operations.find(({ op }) => op.object.id === shape.id), 'textFormat'), false);
+  assert.deepEqual(modernProjection.operations.find(({ op }) => op.object.id === shape.id).textFormat, shapeFormat);
+  writer.client.send(incoming);
+  for (const { op, revision } of confirmed) {
+    const receipt = await writer.client.next(message => message.type === 'ack' && message.opId === op.id);
+    assert.equal(receipt.revision, revision);
+  }
+  const created = await archive();
+  assert.equal(created.revision, confirmed.at(-1).revision);
+
+  const removed = cut(writer.snapshot.draftScope, created.revision, scene);
+  await rejected(old.client, removed, 'invalid_request');
+  assert.deepEqual(await archive(), created);
+  const deleted = await publish(writer.client, removed);
+  assert.deepEqual((await archive()).objects, []);
+  await publish(writer.client, create(writer.snapshot.draftScope, scene, deletionReceipts(deleted)));
+  const restored = await archive();
+  assert.deepEqual(restored.objects, created.objects);
+  assert.deepEqual(restored.gridAreas, created.gridAreas);
+  assert.deepEqual(restored.textFormats, created.textFormats);
+});
+
+test('ordinary rich copy and its guarded undo preserve the negotiated format of a shape', async t => {
+  const f = await fixture(t);
+  const old = await f.connect(f.owner, capabilities);
+  const writer = await f.connect(f.owner, [...capabilities, 'richTextShapeLabels']);
+  const shape = { id: 'rect-libelle', type: 'rect', shape: 'rectangle', x: 10, y: 30, w: 70, h: 40, text: 'Projet' };
+  const entry = { objectId: shape.id, format: { version: 1, label: { basis: shape.text, defaults: { underline: true } } } };
+  const id = randomUUID();
+  const incoming = { type: 'op-batch-create-rich-text', id, draftScope: writer.snapshot.draftScope,
+    operations: [{ id, kind: 'create', object: shape }], textFormats: [entry] };
+  await rejected(old.client, incoming, 'invalid_request');
+  const [created] = await publish(writer.client, incoming);
+  assert.deepEqual(created.textFormat, entry.format);
+  const drop = format => {
+    const id = randomUUID();
+    return { type: 'op-batch-delete-rich-text', id, draftScope: writer.snapshot.draftScope,
+      operations: [{ id, kind: 'delete', objectId: shape.id, expectedCreatedRevision: created.revision }],
+      expectedScene: { observedRevision: created.revision, objects: [shape], textFormats: format } };
+  };
+
+  await rejected(writer.client, drop([]), 'rich_text_changed');
+  const exact = drop([entry]);
+  await rejected(old.client, exact, 'invalid_request');
+  await publish(writer.client, exact);
+  assert.deepEqual((await f.archive()).objects, []);
+});

@@ -146,9 +146,11 @@ function clipboardGridAreas(scene: ClipboardScene, objects = scene.objects) {
   return objects === scene.objects ? areas : requireClipboardGridAreas(areas, objects);
 }
 
-export function writeClipboardScene(data: DataTransfer, scene: ClipboardScene) {
+type ClipboardFormatOptions = { shapeLabels?: boolean };
+
+export function writeClipboardScene(data: DataTransfer, scene: ClipboardScene, options?: ClipboardFormatOptions) {
   const objects = portableSelectionObjects(scene.objects.map(staticGridArea));
-  const textFormats = normalizeNativeRichTextFormats(scene.textFormats, objects);
+  const textFormats = normalizeNativeRichTextFormats(scene.textFormats, objects, options);
   const gridAreas = clipboardGridAreas(scene, objects);
   // The legacy reader recognizes the header and rejects an object payload before its plain-text fallback.
   writeSelectionPayload(data, gridAreas ? { version: 3, objects, textFormats, gridAreas }
@@ -179,7 +181,7 @@ export function readSelection(data: DataTransfer, text: string): BoardObject[] |
   return input === undefined ? undefined : readPortableObjects(input);
 }
 
-export function readClipboardScene(data: DataTransfer, text: string): ClipboardScene | undefined {
+export function readClipboardScene(data: DataTransfer, text: string, options?: ClipboardFormatOptions): ClipboardScene | undefined {
   const selection = data.getData(format);
   const input = readSelectionPayload(selection || text);
   if (input === undefined) {
@@ -196,7 +198,7 @@ export function readClipboardScene(data: DataTransfer, text: string): ClipboardS
     throw new Error('Sélection Canevif enrichie invalide.');
   }
   const objects = readPortableObjects(input.objects, gridSelection);
-  const textFormats = normalizeNativeRichTextFormats(input.textFormats, objects);
+  const textFormats = normalizeNativeRichTextFormats(input.textFormats, objects, options);
   if ('gridAreas' in input) return { objects, textFormats, gridAreas: requireClipboardGridAreas(input.gridAreas, objects) };
   if (!textFormats.length) throw new Error('La sélection enrichie ne contient aucune mise en forme.');
   return { objects, textFormats };
@@ -209,9 +211,9 @@ export function copyObjects(selection: BoardObject[], point?: Point, options?: C
   return copySelectionObjects(selection, point, options).objects;
 }
 
-export function copyClipboardScene(scene: ClipboardScene, point?: Point, options?: CopyOptions): ClipboardScene {
+export function copyClipboardScene(scene: ClipboardScene, point?: Point, options?: CopyOptions & ClipboardFormatOptions): ClipboardScene {
   withinObjectLimit(scene.objects.length);
-  const textFormats = normalizeNativeRichTextFormats(scene.textFormats, scene.objects);
+  const textFormats = normalizeNativeRichTextFormats(scene.textFormats, scene.objects, options);
   const gridAreas = clipboardGridAreas(scene);
   const { objects, ids } = copySelectionObjects(scene.objects, point, options);
   const copiedFormats = textFormats.map(({ objectId, format }) => ({ objectId: ids.get(objectId)!, format }));

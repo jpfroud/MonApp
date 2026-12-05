@@ -782,10 +782,12 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           continue;
         }
         const features = client.richTextFeatures;
-        const key = Number(features.lists) + 2 * Number(features.links) + 4 * Number(client.richCopy);
+        const key = Number(features.lists) + 2 * Number(features.links)
+          + 4 * Number(client.richCopy) + 8 * Number(features.shapeLabels);
         let payloads = byCapability.get(key);
         if (!payloads) {
           const entries = frame.operations.map(entry => {
+            if (!features.shapeLabels && richTextShapeLabelTypes.includes(entry.op.object?.type)) return entry;
             const format = byId.get(entry.op.object?.id);
             return format ? { ...entry, textFormat: projectEditableLabelFormat(format, features) } : entry;
           });
@@ -893,7 +895,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (gridCut && !client.gridAreaCut) throw invalid('Cette connexion ne prend pas en charge la coupe de zones en grille.');
     if (gridCopy && !client.gridAreaCopy) throw invalid('Cette connexion ne prend pas en charge les copies de zones en grille.');
     if (richCopyKind && !client.richCopy) throw invalid('Cette connexion ne prend pas en charge les copies enrichies.');
-    const richCopy = richCopyKind && richCopyBatchInput(input, id, richCopyKind, gridCut ? 'cut' : gridCopy ? 'copy' : undefined);
+    const richCopy = richCopyKind && richCopyBatchInput(input, id, richCopyKind,
+      gridCut ? 'cut' : gridCopy ? 'copy' : undefined, { shapeLabels: client.richTextFeatures.shapeLabels });
     const frameDropBatch = frameDrop ? frameDropBatchInput(input, id) : undefined;
     const operations = richCopy?.operations ?? frameDropBatch?.operations
       ?? (lifecycleKind ? atomicLifecycleOperations(input.operations, lifecycleKind) : atomicUpdateOperations(input.operations));

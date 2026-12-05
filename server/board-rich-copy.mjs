@@ -7,7 +7,7 @@ import { atomicLifecycleOperations, boardObjectInput, identifier, invalid, requi
 const createKeys = ['id', 'kind', 'object', 'prototypeBranchVersion'];
 const deleteKeys = ['id', 'kind', 'objectId', 'expectedCreatedRevision'];
 
-export function richCopyBatchInput(input, id, kind, gridMode) {
+export function richCopyBatchInput(input, id, kind, gridMode, { shapeLabels = false } = {}) {
   const gridCopy = gridMode !== undefined;
   const gridCut = gridMode === 'cut';
   const field = kind === 'create' ? 'textFormats' : 'expectedScene';
@@ -22,7 +22,7 @@ export function richCopyBatchInput(input, id, kind, gridMode) {
   }
   if (kind === 'create') {
     const objects = operations.map(({ object }) => object);
-    const textFormats = normalizeNativeRichTextFormats(input.textFormats, objects);
+    const textFormats = normalizeNativeRichTextFormats(input.textFormats, objects, { shapeLabels });
     const deletions = restores ? expectedDeletions(input.expectedDeletions, operations) : undefined;
     if (gridCopy) {
       const { gridIds, gridAreas } = checkedGridCopy(input.gridAreas, objects, kind);
@@ -49,7 +49,7 @@ export function richCopyBatchInput(input, id, kind, gridMode) {
   }));
   const objects = operations.map(({ objectId }) => received.get(objectId));
   if (objects.some(object => !object)) throw invalid(gridCopy ? 'Indiquez tous les objets du lot.' : 'Indiquez les objets exacts de la coupe enrichie.');
-  const textFormats = normalizeNativeRichTextFormats(scene.textFormats, objects);
+  const textFormats = normalizeNativeRichTextFormats(scene.textFormats, objects, { shapeLabels });
   const expected = { observedRevision, objects, ...(requireRecovery && { requireRecovery: true }) };
   if (gridCopy) {
     const { gridIds, gridAreas } = checkedGridCopy(scene.gridAreas, objects, kind);

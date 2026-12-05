@@ -86,3 +86,30 @@ test('malformed, incomplete or oversized rich selections fail as a whole', () =>
   assert.equal(data.getData('text/plain'), previous);
   assert.equal(data.getData(mime), '');
 });
+
+test('shape-rich V2 and mixed V3 selections preserve their whole sidecar only for a capable client', () => {
+  const shape = { id: 'forme', type: 'rect', shape: 'rectangle', x: 8, y: 12, w: 70, h: 45, text: 'Projet' };
+  const shapeFormat = { version: 1, label: { basis: shape.text, runs: [{ start: 0, end: 6, bold: true }] } };
+  const plainGrid = { ...frame, w: 250, h: 80 };
+  const modern = { shapeLabels: true };
+  for (const [version, candidate] of [
+    [2, { objects: [shape], textFormats: [{ objectId: shape.id, format: shapeFormat }] }],
+    [3, { objects: [plainGrid, shape], textFormats: [{ objectId: shape.id, format: shapeFormat }],
+      gridAreas: [{ objectId: plainGrid.id, noteIds: [] }] }],
+  ]) {
+    const data = clipboard([['text/plain', 'Contenu à conserver']]);
+    assert.throws(() => writeClipboardScene(data, candidate), { code: 'invalid_request' });
+    assert.equal(data.getData('text/plain'), 'Contenu à conserver');
+    writeClipboardScene(data, candidate, modern);
+    assert.deepEqual(JSON.parse(data.getData(mime).slice('MonApp/1\n'.length)), { version, ...candidate });
+    assert.throws(() => readClipboardScene(data, ''), { code: 'invalid_request' });
+    const parsed = readClipboardScene(data, '', modern);
+    assert.deepEqual(parsed, candidate);
+    assert.throws(() => copyClipboardScene(parsed), { code: 'invalid_request' });
+    const copy = copyClipboardScene(parsed, { x: 200, y: 300 }, modern);
+    const copiedShape = copy.objects.find(object => object.type === 'rect');
+    assert.notEqual(copiedShape.id, shape.id);
+    assert.deepEqual(copy.textFormats, [{ objectId: copiedShape.id, format: shapeFormat }]);
+    if (version === 3) assert.deepEqual(copy.gridAreas, [{ objectId: copy.objects[0].id, noteIds: [] }]);
+  }
+});
