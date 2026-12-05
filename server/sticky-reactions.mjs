@@ -32,6 +32,14 @@ export function stickyReactionInput(input) {
   return { kind: input.kind, present: input.present, createdRevision: input.createdRevision };
 }
 
+export function stickyReactionToggleInput(input) {
+  const { kind, observedRevision } = input;
+  if (Object.keys(input).length !== 2 || !kinds.includes(kind) || !Number.isSafeInteger(observedRevision) || observedRevision < 0) {
+    throw invalid('Réaction du post-it invalide.');
+  }
+  return { kind, observedRevision };
+}
+
 export function stickyReactionCountsInput(input) {
   const { watchId, objectIds, observedRevision } = input;
   if (Object.keys(input).length !== 4 || !Array.isArray(objectIds) || objectIds.length > maxVisibleNotes
@@ -77,6 +85,12 @@ export function createStickyReactions(db) {
     return true;
   }
 
+  function toggle(boardId, objectId, createdRevision, userId, kind) {
+    const present = !item.get(boardId, objectId, createdRevision, userId, kind);
+    write(boardId, objectId, createdRevision, userId, kind, present);
+    return present;
+  }
+
   function readView(boardId, objectIds, observedRevision) {
     const groups = new Map();
     for (const { id, kind, count } of countsForView.iterate({ ids: JSON.stringify([...objectIds]), boardId, revision: observedRevision })) {
@@ -86,5 +100,5 @@ export function createStickyReactions(db) {
     return [...groups.values()];
   }
 
-  return { read, write, readView };
+  return { read, write, toggle, readView };
 }

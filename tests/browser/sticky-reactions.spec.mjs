@@ -133,3 +133,92 @@ test('confirmed reaction chips are painted on visible notes before opening the a
     await paint(['🎉 1']);
   } finally { await context.close(); }
 });
+
+test('a painted emoji toggles directly and the keyboard panel preserves the same personal choice', async ({ browser, baseURL, page }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 1280, height: 820 }, reducedMotion: 'reduce' });
+  try {
+    const editor = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Malo Origine'), registerByApi(editor, 'Lou Édition')]);
+    const note = { id: randomUUID(), type: 'sticky', text: 'Préparer un retour', x: -110, y: -70, w: 220, h: 140 };
+    const seeded = await page.request.post('/api/boards/import', { data: { name: 'Clic sur les réactions', objects: [note] } });
+    expect(seeded.status()).toBe(201);
+    const { board } = await seeded.json();
+    const boardPath = `/api/boards/${board.id}`;
+    const reactionPath = `${boardPath}/sticky-reactions/${note.id}`;
+    const { user } = await (await page.request.get('/api/auth/me')).json();
+    const headers = { 'X-MonApp-Account': user.id };
+    expect((await page.request.put(`${boardPath}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+    await grantByApi(page, board.id, email, 'editor');
+    const { createdRevision } = await (await page.request.get(`${reactionPath}?revision=0`, { headers })).json();
+    expect((await page.request.put(reactionPath, { headers, data: { kind: 'approve', createdRevision, present: true } })).status()).toBe(200);
+
+    await editor.addInitScript(() => {
+      const prototype = CanvasRenderingContext2D.prototype;
+      const { clearRect, fillText } = prototype;
+      prototype.clearRect = function (...args) {
+        clearRect.apply(this, args);
+        if (this.canvas.dataset.testid === 'board-canvas') delete this.canvas.dataset.fixtureClickChip;
+      };
+      prototype.fillText = function (text, x, y, ...args) {
+        fillText.call(this, text, x, y, ...args);
+        if (this.canvas.dataset.testid === 'board-canvas' && text.startsWith('👍 ')) {
+          const { a, b, c, d, e, f } = this.getTransform();
+          const ratio = this.canvas.width / this.canvas.getBoundingClientRect().width;
+          this.canvas.dataset.fixtureClickChip = JSON.stringify({ text, x: (a * x + c * y + e) / ratio + 3, y: (b * x + d * y + f) / ratio });
+        }
+      };
+    });
+    const methods = [];
+    editor.on('request', request => {
+      if (new URL(request.url()).pathname === reactionPath) methods.push(request.method());
+    });
+    await editor.bringToFront();
+    await editor.goto(`/?board=${board.id}`);
+    await expect(editor.locator('#connection-status')).toContainText('En direct');
+    const canvas = editor.getByTestId('board-canvas');
+    await expect(canvas).toHaveAttribute('data-fixture-click-chip', /👍 1/u);
+    const chip = async () => {
+      const { x, y } = JSON.parse(await canvas.getAttribute('data-fixture-click-chip'));
+      return { x, y };
+    };
+    const first = await chip();
+    await canvas.hover({ position: first });
+    await expect(canvas).toHaveCSS('cursor', 'pointer');
+    const bounds = await canvas.boundingBox();
+    await editor.mouse.down();
+    await editor.mouse.move(bounds.x + first.x + 52, bounds.y + first.y + 5, { steps: 4 });
+    await editor.mouse.up();
+    expect(methods).toEqual([]);
+    await canvas.click({ position: await chip() });
+    await expect(canvas).toHaveAttribute('data-fixture-click-chip', /👍 2/u);
+    await canvas.click({ position: await chip() });
+    await expect(canvas).toHaveAttribute('data-fixture-click-chip', /👍 1/u);
+    expect(methods).toEqual(['PATCH', 'PATCH']);
+    await expect(editor.getByRole('dialog', { name: label, exact: true })).toHaveCount(0);
+
+    const centre = { x: bounds.width / 2, y: bounds.height / 2 };
+    await canvas.click({ position: centre });
+    await editor.getByRole('button', { name: label, exact: true }).press('Enter');
+    const panel = editor.getByRole('dialog', { name: label, exact: true });
+    const approve = panel.getByRole('button', { name: /^Approuver/u });
+    await expect(approve).toHaveAttribute('aria-pressed', 'false');
+    await approve.press('Enter');
+    await expect(approve).toHaveAttribute('aria-pressed', 'true');
+    await expect(panel.getByRole('status')).toHaveText('2 réactions');
+    await editor.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+
+    await canvas.dblclick({ position: centre });
+    await expect(editor.getByTestId('canvas-text-editor')).toBeVisible();
+    await editor.keyboard.press('Escape');
+    const readBoard = async () => await (await editor.request.get(boardPath)).json();
+    await editor.mouse.move(bounds.x + centre.x, bounds.y + centre.y);
+    await editor.mouse.down();
+    await editor.mouse.move(bounds.x + centre.x + 55, bounds.y + centre.y - 20, { steps: 4 });
+    await editor.mouse.up();
+    await expect.poll(async () => (await readBoard()).objects.find(object => object.id === note.id).x).toBe(note.x + 55);
+    expect(methods.filter(method => method === 'PATCH')).toHaveLength(3);
+    await canvas.dblclick({ position: { x: centre.x - 245, y: centre.y + 60 } });
+    await expect(editor.getByTestId('canvas-text-editor')).toBeVisible();
+  } finally { await context.close(); }
+});

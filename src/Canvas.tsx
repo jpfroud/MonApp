@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ClipboardEvent as ReactClipboardEvent, CSSProperties, KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent } from 'react';
-import type { BoardObject, BoardOperation, CanvasProps, ObjectType, Point, Presence, ShapeKind,
+import type { BoardObject, BoardOperation, CanvasProps, ObjectType, Point, Presence, ReactionKind, ShapeKind,
   PrototypeCanvasLink, StickyReactionCount, SyncedCopyContent, SyncedFramePreview } from './model';
 import { reactionChoices } from './BoardReactions';
 import { videoTileColors, videoTileLayout } from './board-video-tile';
@@ -1016,7 +1016,7 @@ function drawSyncedFramePreview(context: CanvasRenderingContext2D, placed: Board
 }
 
 function drawStickyReactionCounts(context: CanvasRenderingContext2D, note: BoardObject,
-  reactions: readonly StickyReactionCount[], zoom: number) {
+  reactions: readonly StickyReactionCount[], zoom: number, record?: (kind: ReactionKind, box: Box) => void) {
   const fontSize = Math.min(12 / zoom, 16);
   const height = fontSize + 5;
   const y = note.y + note.h + 3;
@@ -1032,11 +1032,13 @@ function drawStickyReactionCounts(context: CanvasRenderingContext2D, note: Board
     const label = `${emoji} ${count}`;
     const width = context.measureText(label).width + 10;
     if (x + width > note.x + note.w) break;
-    roundedRect(context, { x, y, width, height }, height / 2);
+    const box = { x, y, width, height };
+    roundedRect(context, box, height / 2);
     context.fillStyle = '#f5f2fb';
     context.fill();
     context.fillStyle = '#433667';
     context.fillText(label, x + 5, y + height / 2);
+    record?.(kind, box);
     x += width + 3;
   }
   context.restore();
@@ -1223,6 +1225,9 @@ type TouchGesture = {
 type TextSelection = { start: number; end: number };
 type CanvasTextLink = TextSelection & { objectId: string; href: string };
 const linkPressTravel = 3;
+const reactionPointerTravel = 5;
+
+type PaintedReaction = { objectId: string; kind: ReactionKind; box: Box };
 const linkPressDuration = 600;
 type RichEdit = {
   session: { scope: string; submit: NonNullable<CanvasProps['submitRichText']>; expectedFormat: BoardLabelTextFormat | null;
@@ -1630,6 +1635,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const cursorSurface = useRef<HTMLCanvasElement>(null);
   const [textLinkPreview, setTextLinkPreview] = useState<{ link: CanvasTextLink; object: BoardObject; point: Vector } | null>(null);
   const textLinkPress = useRef<{ link: CanvasTextLink; screen: Vector; at: number; object: BoardObject; chooseObject: boolean } | null>(null);
+  const paintedReactions = useRef<{ camera: Viewport; observedRevision: number; targets: PaintedReaction[] } | null>(null);
+  const reactionPress = useRef<{ target: PaintedReaction; observedRevision: number; screen: Vector; dragged: boolean } | null>(null);
+  const reactionClick = useRef(false);
+  const doubleClickStartedOnReaction = useRef(false);
   const selectedTextLinks = useMemo(() => {
     if (!props.richTextLinks || props.selectedIds.length !== 1) return undefined;
     const [id] = props.selectedIds;
@@ -1818,7 +1827,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   function drawScene(context: CanvasRenderingContext2D, camera: Viewport, damage?: ReturnType<typeof overviewDamageClip>) {
     const { width, height, ratio } = dimensions.current;
     const { color, shape, selectedIds, gridStyle = 'dots', background = defaultBoardBackground, canEdit, syncedCopies, richTextFormats,
-      reportStickyReactionViewport, stickyReactionCounts, linkedCopyIds } = current.current;
+      reportStickyReactionViewport, stickyReactionCounts, linkedCopyIds, stickyReactionAction } = current.current;
     const appearance = boardBackgrounds[background];
     const surfaceInk = 'ink' in appearance ? appearance.ink : undefined;
     const action = interaction.current;
@@ -1861,6 +1870,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     const tiles = useOverview ? overview.current : null;
     const reactionCandidates = reportStickyReactionViewport && camera.zoom >= reactionCountMinimumZoom ? [] as string[] : undefined;
+    const reactionTargets = reactionCandidates && stickyReactionAction ? [] as PaintedReaction[] : undefined;
+    paintedReactions.current = reactionTargets && stickyReactionAction
+      ? { camera: { ...camera }, observedRevision: stickyReactionAction.observedRevision, targets: reactionTargets } : null;
     if (tiles) {
       drawMindMapBranches(context, mindMapBranches.current, objects, view, makeImage);
       const backing = !mindMapBranches.current.length && !current.current.canvasBounds ? overviewBackingView(context.canvas, camera, ratio) : undefined;
@@ -1908,7 +1920,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           if (copy?.type === 'frame') drawSyncedFramePreview(context, object, copy.framePreview, camera.zoom);
         }
         const reactions = reactionNote && editingId !== placed.id && stickyReactionCounts?.get(placed.id);
-        if (reactions) drawStickyReactionCounts(context, placed, reactions, camera.zoom);
+        if (reactions) drawStickyReactionCounts(context, placed, reactions, camera.zoom, reactionTargets && ((kind, box) => {
+          reactionTargets.push({ objectId: placed.id, kind, box });
+        }));
       }
     }
     reportStickyReactionViewport?.(reactionCandidates?.sort() ?? []);
@@ -2675,7 +2689,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   useEffect(() => {
     requestDraw();
   }, [props.selectedIds, props.gridStyle, props.background, props.showMinimap, props.showShapeDimensions, props.canEdit, props.color, props.shape,
-    props.richTextFormats, props.noteEditorLabels, props.stickyReactionCounts, props.reportStickyReactionViewport, props.tool,
+    props.richTextFormats, props.noteEditorLabels, props.stickyReactionCounts, props.stickyReactionAction, props.reportStickyReactionViewport, props.tool,
     props.prototypeLink, props.notePlacement, props.gridAreaPreview, stickyResizeAvailable]);
 
   useEffect(() => {
@@ -3961,11 +3975,30 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return resizeTargetAt(point, object);
   }
 
+  function stickyReactionAt(screen: Vector) {
+    const painted = paintedReactions.current;
+    if (!painted || !current.current.stickyReactionAction || current.current.tool !== 'select' || space.current
+      || current.current.notePlacement || current.current.prototypeLink || editing.current) return;
+    const point = toWorld(screen, painted.camera);
+    let target: PaintedReaction | undefined;
+    for (let index = painted.targets.length - 1; index >= 0; index--) {
+      if (contains(painted.targets[index].box, point)) {
+        target = painted.targets[index];
+        break;
+      }
+    }
+    if (!target || objectsById.current.get(target.objectId)?.type !== 'sticky') return;
+    const occluding = hitTest(point, false, false, true);
+    if (occluding && (orderedIndices.current.get(occluding.id) ?? -1) > (orderedIndices.current.get(target.objectId) ?? -1)) return;
+    return { target, observedRevision: painted.observedRevision };
+  }
+
   function refreshResizeCursor(canvas: HTMLCanvasElement) {
     if (activePointer.current !== null || touchGesture.current.navigating) return;
     const hover = hoverResize.current;
     const target = !space.current && hover && selectedResizeTarget(toWorld(hover.screen, viewport.current), hover.shift, true);
-    const cursor = space.current ? 'grab' : target ? resizeCursor[target.handle] : toolCursor(current.current);
+    const cursor = space.current ? 'grab' : target ? resizeCursor[target.handle]
+      : hover && stickyReactionAt(hover.screen) ? 'pointer' : toolCursor(current.current);
     if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
   }
 
@@ -3979,6 +4012,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (pointer === null) return;
     const action = interaction.current;
     if (action?.kind === 'laser') clearLocalLaser();
+    reactionPress.current = null;
     activePointer.current = null;
     interaction.current = null;
     touch.points.delete(pointer);
@@ -4016,6 +4050,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (active !== null && !(touching && touch.points.has(active))) return;
     if (touching ? touch.points.has(event.pointerId) : touch.points.size > 0) return;
     textLinkPress.current = null;
+    reactionPress.current = null;
+    reactionClick.current = false;
     if (textLinkPreview) setTextLinkPreview(null);
     backgroundClick.current = false;
     const canvas = event.currentTarget;
@@ -4153,6 +4189,15 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       canvas.style.cursor = resizeCursor[resizeTarget.handle];
       return;
     }
+    if (event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+      const reaction = stickyReactionAt(screen);
+      if (reaction) {
+        reactionPress.current = { ...reaction, screen, dragged: false };
+        reactionClick.current = true;
+        if (touching) event.preventDefault();
+        return;
+      }
+    }
     const target = hitTest(start);
     if (target) {
       const ids = selectTarget(target, selectedIds, event.shiftKey);
@@ -4210,6 +4255,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (event.pointerType === 'touch' && !trackedTouch) return;
     if (activePointer.current !== null && activePointer.current !== event.pointerId) return;
     const screen = localPoint(event, event.currentTarget);
+    const reaction = reactionPress.current;
+    if (reaction) {
+      reaction.dragged ||= distance(reaction.screen, screen) > reactionPointerTravel;
+      return;
+    }
     if (textLinkPress.current && distance(textLinkPress.current.screen, screen) > linkPressTravel) textLinkPress.current = null;
     let action = interaction.current;
     if (isSecondaryGesture(action) && event.type !== 'pointerup' && !(event.buttons & 2)) {
@@ -4336,6 +4386,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (creation?.kind === 'create' && current.current.workshopCreation?.allows(creation.type) === false) save = false;
     if (isSecondaryGesture(interaction.current) && event.button !== 2) save = false;
     if (save) onPointerMove(event);
+    const reaction = reactionPress.current;
+    reactionPress.current = null;
     const textPress = textLinkPress.current;
     textLinkPress.current = null;
     activePointer.current = null;
@@ -4353,6 +4405,15 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (!save || touching) placeEraserCursor();
     refreshResizeCursor(canvas);
     if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
+    if (reaction) {
+      if (save && !reaction.dragged) {
+        const currentTarget = stickyReactionAt(localPoint(event, canvas))?.target;
+        if (currentTarget?.objectId === reaction.target.objectId && currentTarget.kind === reaction.target.kind) {
+          current.current.stickyReactionAction?.activate(reaction.target.objectId, reaction.target.kind, reaction.observedRevision);
+        }
+      }
+      return;
+    }
     if (save && textPress && performance.now() - textPress.at <= linkPressDuration) {
       const screen = localPoint(event, canvas);
       const { width, height } = dimensions.current;
@@ -4571,6 +4632,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       event.currentTarget.style.cursor = 'grab';
     } else if (event.key === 'Escape') {
       event.preventDefault();
+      reactionPress.current = null;
       if (interaction.current?.kind === 'resize' || interaction.current?.kind === 'create' && interaction.current.connector) {
         resetCameraGesture(event.currentTarget);
       } else interaction.current = null;
@@ -4673,13 +4735,19 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           if (current.current.onContextMenu) event.preventDefault();
         }}
         onClick={(event) => {
-          if (event.detail === 1) doubleClickStartedOnBackground.current = backgroundClick.current;
+          if (event.detail === 1) {
+            doubleClickStartedOnBackground.current = backgroundClick.current;
+            doubleClickStartedOnReaction.current = reactionClick.current;
+          }
         }}
         onDoubleClick={(event) => {
           if (textLinkPreview) setTextLinkPreview(null);
           // Both clicks must be available to select the background. The first can place an object and switch tools.
           const clickedBackgroundTwice = doubleClickStartedOnBackground.current && backgroundClick.current;
           doubleClickStartedOnBackground.current = false;
+          const usedReaction = doubleClickStartedOnReaction.current || reactionClick.current;
+          doubleClickStartedOnReaction.current = false;
+          if (usedReaction) return;
           const { tool, canEdit, color, snapToGrid, gridStyle, prototypeLink, onOperation, onSelection,
             getStickySizeForDoubleClick, gridAreaControls, onInteractionError } = current.current;
           if (touchGesture.current.suppressDoubleClick || prototypeLink || tool === 'laser' || (tool === 'eraser' && canEdit)) return;

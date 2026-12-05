@@ -2721,6 +2721,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [allowVisitorNoteComments, setAllowVisitorNoteComments] = useState(initialSnapshot.visitorNoteComments === true);
   const [stickyReactionsAvailable, setStickyReactionsAvailable] = useState(false);
   const [stickyReactionCountsAvailable, setStickyReactionCountsAvailable] = useState(false);
+  const [stickyReactionToggleAvailable, setStickyReactionToggleAvailable] = useState(false);
   const [stickyReactionTarget, setStickyReactionTarget] = useState<{ id: string; observedRevision: number }>();
   const stickyReactionPanelId = useRef<string | undefined>(undefined);
   const [visitorCommentObjectId, setVisitorCommentObjectId] = useState<string>();
@@ -4031,6 +4032,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           const objectId = operationObjectId(operation);
           if (operation.kind !== 'update') {
             stickyReactionViewer.current?.retire(objectId, revision);
+            if (reactionToggle.current?.objectId === objectId) {
+              reactionToggle.current.controller.abort();
+              reactionToggle.current = null;
+            }
             if (stickyReactionPanelId.current === objectId) setStickyReactionTarget(undefined);
           }
           if (noteEditorChange.current && (operation.kind === 'create' ? operation.object : state.objects.get(objectId))?.type === 'sticky'
@@ -4319,6 +4324,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             setAllowVisitorNoteComments(data.visitorNoteComments === true);
             setStickyReactionsAvailable(data.stickyReactions === true);
             setStickyReactionCountsAvailable(data.stickyReactionCounts === true);
+            setStickyReactionToggleAvailable(data.stickyReactionToggle === true);
             setAllowLiveBoardEmbeds(Boolean(data.liveBoardEmbeds));
             setAllowBoardNoteGrants(Boolean(data.boardNoteGrants));
             setAllowActivityAudience(Boolean(data.activityAudience));
@@ -8642,6 +8648,38 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [board.role, scene.observedRevision, stickyReactionConnection, stickyReactionViewer]);
   const activeStickyReactions = stickyReactionConnection && stickyReactionTarget
     && sync.objects.get(stickyReactionTarget.id)?.type === 'sticky' && !linkedCopyIds.has(stickyReactionTarget.id) ? stickyReactionTarget : undefined;
+  const directReactionConnection = stickyReactionToggleAvailable && canComment && contextMenuEnabled && !activeStickyReactions
+    ? stickyReactionConnection : null;
+  const reactionToggle = useRef<{ objectId: string; controller: AbortController } | null>(null);
+  useLayoutEffect(() => () => {
+    reactionToggle.current?.controller.abort();
+    reactionToggle.current = null;
+  }, [board.role, directReactionConnection]);
+  const toggleStickyReaction = useCallback(async (objectId: string, kind: ReactionKind, observedRevision: number) => {
+    if (!directReactionConnection || socket.current !== directReactionConnection || directReactionConnection.readyState !== WebSocket.OPEN
+      || reactionToggle.current || logoutPending.current || !checkOrganizationProof.current()
+      || sync.objects.get(objectId)?.type !== 'sticky' || linkedCopyIds.has(objectId) || sync.pendingByObject.has(objectId)) return;
+    const requestScope = new AbortController();
+    reactionToggle.current = { objectId, controller: requestScope };
+    try {
+      const { present } = await request<{ present: boolean }>(
+        `/boards/${encodeURIComponent(board.id)}/sticky-reactions/${encodeURIComponent(objectId)}`, 'PATCH', { kind, observedRevision },
+        AbortSignal.any([requestScope.signal, AbortSignal.timeout(8_000)]), { 'X-MonApp-Account': user.id });
+      if (!requestScope.signal.aborted && socket.current === directReactionConnection && checkOrganizationProof.current()) {
+        setNotice(present ? 'Votre réaction a été ajoutée.' : 'Votre réaction a été retirée.');
+      }
+    } catch (error) {
+      if (!requestScope.signal.aborted && socket.current === directReactionConnection && checkOrganizationProof.current()) {
+        setNotice(error instanceof ApiRequestError && error.status < 500 ? errorText(error)
+          : 'La réaction n’a pas pu être confirmée. Ouvrez le panneau pour vérifier son état.');
+      }
+    } finally {
+      if (reactionToggle.current?.controller === requestScope) reactionToggle.current = null;
+    }
+  }, [board.id, directReactionConnection, linkedCopyIds, logoutPending, sync, user.id]);
+  const stickyReactionAction = useMemo(() => directReactionConnection && scene.observedRevision !== undefined
+    ? { activate: toggleStickyReaction, observedRevision: scene.observedRevision } : undefined,
+  [directReactionConnection, scene.observedRevision, toggleStickyReaction]);
   useLayoutEffect(() => { stickyReactionPanelId.current = activeStickyReactions?.id; }, [activeStickyReactions]);
   useEffect(() => {
     if (stickyReactionTarget && !activeStickyReactions) setStickyReactionTarget(undefined);
@@ -9297,6 +9335,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         }}>
         <Canvas objects={canvasObjects} layoutObjects={canvasObjects === objects ? undefined : objects}
           stickyReactionCounts={stickyReactionCounts}
+          stickyReactionAction={stickyReactionAction}
           reportStickyReactionViewport={stickyReactionCountsAvailable && stickyReactionConnection && !coverPicking ? reportStickyReactionViewport : undefined}
           noteEditorLabels={sharedCanvas ? undefined : noteEditorLabels}
           richTextFormats={scene.richTextFormats ?? emptyRichTextFormats} richTextScope={richTextScope}
@@ -10099,7 +10138,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       requestAnimationFrame(focusBoardSurface);
     }}>
       <StickyNoteReactions key={`${board.id}/${user.id}/${board.role}/${activeStickyReactions.id}`} boardId={board.id} accountId={user.id}
-        objectId={activeStickyReactions.id} observedRevision={activeStickyReactions.observedRevision} request={request} connection={stickyReactionConnection}/>
+        objectId={activeStickyReactions.id} observedRevision={activeStickyReactions.observedRevision} request={request} connection={stickyReactionConnection}
+        toggleCurrent={stickyReactionToggleAvailable}/>
     </Dialog>}
     {dialog === 'comment-preferences' && !loggingOut && <Dialog title="Notifications du tableau" icon="bell" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
       {CommentPreferences ? <CommentPreferences key={`${board.id}/${user.id}`} boardId={board.id} accountId={user.id} revision={commentFollowsRevision} request={request}/>

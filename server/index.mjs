@@ -64,7 +64,7 @@ import { createPublicIngress, requireCanonicalOrigin } from './public-ingress.mj
 import { createRoomChatHints, roomChatBodyLimit, roomChatInput, roomChatQuery } from './room-chat.mjs';
 import { createScimHandler, scimOptions } from './scim-http.mjs';
 import { startViewInput } from './start-view.mjs';
-import { stickyReactionInput } from './sticky-reactions.mjs';
+import { stickyReactionInput, stickyReactionToggleInput } from './sticky-reactions.mjs';
 import { timelineMilestoneBodyLimit, timelineMilestoneList, timelineMilestonesInput } from './timeline-milestones.mjs';
 import { createStore } from './store.mjs';
 import { normalizeTableFieldArchive } from './table-field-data.mjs';
@@ -1278,7 +1278,7 @@ export function createMonAppServer({
 
     switch (section) {
       case 'sticky-reactions': {
-        if (!itemId || (method !== 'GET' && method !== 'PUT')) break;
+        if (!itemId || (method !== 'GET' && method !== 'PUT' && method !== 'PATCH')) break;
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
         if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
           throw new RequestError(403, 'sticky_reaction_account_changed', 'Rouvrez le tableau avec le compte actif.');
@@ -1294,6 +1294,13 @@ export function createMonAppServer({
         }
         if (url.search) break;
         limitStickyReactions('write', user.id);
+        if (method === 'PATCH') {
+          const input = stickyReactionToggleInput(await readJson(request, false, 256));
+          requirePrincipalSession(request, principal);
+          const { present, createdRevision } = store.stickyReactions.toggle(boardId, user.id, principal, objectId, input);
+          live.publishStickyReactions(boardId, objectId, createdRevision);
+          return json(response, 200, { present });
+        }
         const input = stickyReactionInput(await readJson(request, false, 256));
         requirePrincipalSession(request, principal);
         const { changed, state } = store.stickyReactions.write(boardId, user.id, principal, objectId, input);

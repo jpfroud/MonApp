@@ -8,6 +8,8 @@ La lecture est réservée aux membres actifs autorisés à voir le tableau. Les 
 
 Le panneau accessible affiche les compteurs du post-it sélectionné. Le canevas reprend les émojis et les totaux des notes visibles lorsqu’ils restent lisibles au zoom courant. Le menu de sélection permet toujours d’ouvrir le panneau au clavier. Un post-it sans réaction garde son aspect habituel. [Réactions sur un post-it dans Mural](https://support.mural.co/s/article/React-to-a-sticky-note)
 
+Un clic bref sur un émoji déjà affiché ajoute ou retire la réaction du compte courant. Au clavier, le bouton **Réactions du post-it** ouvre le panneau, où Entrée ou Espace produit la même bascule. Un glissement depuis l’émoji laisse la réaction intacte. La sélection, le déplacement de la note et le double-clic dans le canevas gardent leurs gestes habituels. Le serveur lit l’état personnel et le bascule dans la même transaction, après contrôle de l’incarnation du post-it. Si la confirmation est inconnue, le panneau permet de consulter à nouveau l’état.
+
 ## Acceptation
 
 1. Deux comptes peuvent ajouter le même émoji à un post-it. Chaque compte compte au plus une fois par émoji. Répéter une requête qui fixe la même présence renvoie le même état.

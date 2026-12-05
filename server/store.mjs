@@ -3529,6 +3529,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           return stickyReactions.read(boardId, objectId, generation, userId, canComment(board.role));
         }, 'DEFERRED');
       },
+      toggle(boardId, userId, principal, objectId, { kind, observedRevision }) {
+        return transaction(() => {
+          const { board, generation } = readStickyReactionTarget(boardId, userId, principal, objectId, true);
+          if (generation > observedRevision || observedRevision > board.revision) throw objectReplaced();
+          const present = stickyReactions.toggle(boardId, objectId, generation, userId, kind);
+          return { present, createdRevision: generation };
+        });
+      },
       write(boardId, userId, principal, objectId, { createdRevision, kind, present }) {
         return transaction(() => {
           const { generation } = readStickyReactionTarget(boardId, userId, principal, objectId, true);

@@ -11,9 +11,10 @@ type Props = {
   observedRevision: number;
   request: ApiRequest;
   connection: WebSocket;
+  toggleCurrent?: boolean;
 };
 
-export default function StickyNoteReactions({ boardId, accountId, objectId, observedRevision, request, connection }: Props) {
+export default function StickyNoteReactions({ boardId, accountId, objectId, observedRevision, request, connection, toggleCurrent }: Props) {
   const [state, setState] = useState<State>();
   const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -58,8 +59,13 @@ export default function StickyNoteReactions({ boardId, accountId, objectId, obse
     setError('');
     try {
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]);
-      const next = await request<State>(path, 'PUT', { kind, present, createdRevision: state.createdRevision }, signal, { 'X-MonApp-Account': accountId });
-      if (!controller.signal.aborted) setState(next);
+      if (toggleCurrent) {
+        await request(path, 'PATCH', { kind, observedRevision }, signal, { 'X-MonApp-Account': accountId });
+      } else {
+        const next = await request<State>(path, 'PUT', { kind, present, createdRevision: state.createdRevision }, signal,
+          { 'X-MonApp-Account': accountId });
+        if (!controller.signal.aborted) setState(next);
+      }
     } catch (failure) {
       if (!controller.signal.aborted) {
         setState(undefined);

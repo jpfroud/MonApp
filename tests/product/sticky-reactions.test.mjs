@@ -220,6 +220,39 @@ test('authorized members can react inside a copy-restricted board while the arch
   assert.equal((await f.call(f.outsider, `${path}?revision=0`)).status, 404);
 });
 
+test('direct clicks toggle the current account atomically, keep other people’s choices and reject an old incarnation', async t => {
+  const f = await fixture(t);
+  const path = f.endpoint + f.note.id;
+  const toggle = (actor, observedRevision = 0, headers) =>
+    f.call(actor, path, 'PATCH', { kind: 'approve', observedRevision }, headers);
+  const capability = await f.open(f.commenter, true, true);
+  const legacy = await f.open(f.commenter);
+  assert.equal(capability.snapshot.stickyReactionToggle, true);
+  assert.equal(legacy.snapshot.stickyReactionToggle, undefined);
+  assert.deepEqual((await toggle(f.owner)).data, { present: true });
+  const concurrent = await Promise.all([toggle(f.commenter), toggle(f.commenter)]);
+  assert.deepEqual(concurrent.map(result => result.status), [200, 200]);
+  assert.deepEqual(concurrent.map(result => result.data.present).sort(), [false, true]);
+  assert.deepEqual((await f.call(f.commenter, path + '?revision=0')).data.reactions,
+    [{ kind: 'approve', count: 1, mine: false }]);
+  assert.deepEqual((await toggle(f.commenter)).data, { present: true });
+  assert.deepEqual((await toggle(f.commenter)).data, { present: false });
+  assert.equal((await toggle(f.viewer)).status, 403);
+  assert.equal((await toggle(f.outsider)).status, 404);
+  assert.equal((await toggle(f.owner, 0, { 'X-MonApp-Account': f.commenter.id })).status, 403);
+  assert.equal((await toggle(f.owner, 50)).data.code, 'object_replaced');
+  const workshop = `${f.board}/private-workshop`;
+  const started = await f.call(f.owner, workshop, 'POST', { action: 'start', anonymous: true, allowOthersToClose: false });
+  assert.equal(started.status, 200);
+  assert.equal((await toggle(f.owner)).data.code, 'sticky_reactions_private_workshop');
+  assert.equal((await f.call(f.owner, workshop, 'POST', { action: 'close', roundId: started.data.round.id })).status, 200);
+  const editor = await f.open(f.owner);
+  await f.edit(editor, { kind: 'delete', objectId: f.note.id });
+  const replaced = await f.edit(editor, { kind: 'create', object: f.note });
+  assert.equal((await toggle(f.commenter)).data.code, 'object_replaced');
+  assert.deepEqual((await f.call(f.viewer, path + `?revision=${replaced.revision}`)).data.reactions, []);
+});
+
 const previous = process.env.MONAPP_STICKY_REACTIONS_PREVIOUS;
 
 test('recreating the same note in the previous binary ends the durable reaction incarnation', {

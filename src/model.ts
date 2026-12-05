@@ -375,7 +375,7 @@ type CommittedOperation = { op: BoardOperation; revision: number; userId: string
   textFormat?: BoardLabelTextFormat | null; tableTextFormat?: BoardCellTextFormat | null; richCellPreviousRevision?: number };
 
 export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCountMessage
-  | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true; stickyReactionCounts?: true;
+  | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true; stickyReactionCounts?: true; stickyReactionToggle?: true;
     canvasBounds?: BoardCanvasBoundsState; workshopTools?: WorkshopToolsState } & Snapshot & Partial<BoardRichTextSnapshot>)
   | ({ type: 'board-details' } & Pick<BoardSummary, 'name' | 'description' | 'status' | 'updatedAt'>)
   | { type: 'board-background'; background: BoardBackground }
@@ -450,6 +450,7 @@ export type BoardRichTextLabelType = 'sticky' | 'text' | 'rect' | 'ellipse';
 
 export interface CanvasProps {
   stickyReactionCounts?: StickyReactionCounts;
+  stickyReactionAction?: { observedRevision: number; activate: (objectId: string, kind: ReactionKind, observedRevision: number) => void };
   reportStickyReactionViewport?: (objectIds: readonly string[]) => void;
   noteEditorLabels?: ReadonlyMap<string, string>;
   objects: BoardObject[];
