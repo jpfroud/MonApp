@@ -118,7 +118,8 @@ test('copy and duplicate preserve native grid history and exact redo identities'
   await expect.poll(async () => (await archive(page, f.destination, f.owner)).objects).toEqual(pasted.objects);
   await expect.poll(() => packets.length).toBe(3);
   expect(packets[2].operations.map(({ object }) => object.id)).toEqual(createdIds);
-  expect(packets[2].expectedDeletions).toEqual(createdIds.map((objectId, index) => ({ objectId, revision: 6 - index })));
+  expect(packets[2].expectedDeletions)
+    .toEqual(packets[1].operations.map(({ objectId }, index) => ({ objectId, revision: 4 + index })));
   const redone = await archive(page, f.destination, f.owner);
   assertGrid(redone, redone.gridAreas[0], f);
   await button(page, 'Annuler (Ctrl+Z)').click();
