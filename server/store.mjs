@@ -15,7 +15,7 @@ import { hasRichTextLinks, isEditableRichTextLabelType, normalizeEditableLabelFo
   restoreEditableLabelLinks } from './board-rich-text.mjs';
 import { boardRichTextSchema, createBoardRichTextStore, richTextPermitRequired } from './board-rich-text-store.mjs';
 import { boardRichTableCellsSchema, createBoardRichTableCells, normalizeTableRichCellFormats, preservesTableRichCellFormats,
-  tableRichCellPosition } from './board-rich-table-cells.mjs';
+  tableRichCellKey, tableRichCellPosition } from './board-rich-table-cells.mjs';
 import { normalizeNativeRichTextFormats } from './board-native-rich-text.mjs';
 import { layoutGridArea } from './grid-area-layout.mjs';
 import { createGridAreaStore, gridAreaNoteUndoField, gridAreaPermitRequired, gridAreaSchema, withoutGridArea } from './grid-area-store.mjs';
@@ -2877,7 +2877,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const op = { id, kind: 'update', objectId, patch: {} };
       const richCellHash = createHash('sha256').update(signature([scope, observedRevision, expectedTableFields,
         rowId, columnId, expectedText, expected, text, next])).digest('hex');
-      const { payload, previous } = operationEntry(boardId, userId, op, scope, signature({ ...op, richCellHash }));
+      const richCellKey = tableRichCellKey(rowId, columnId);
+      const { payload, previous } = operationEntry(boardId, userId, op, scope,
+        signature({ ...op, richCellHash, richCellKey }), signature({ ...op, richCellHash }));
       const row = statement.objectById.get(boardId, objectId);
       const object = row && !row.deleted ? JSON.parse(row.payload) : null;
       const state = object?.type === 'table' ? tableFields.read(boardId, objectId, row.created_revision, object.text) : null;
@@ -2893,9 +2895,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       let changes;
       try {
         if (!object) throw missingObject();
-        if (row.created_revision !== expectedTableFields.generation) throw objectReplaced();
+        if (row.created_revision !== expectedTableFields.generation || row.created_revision > observedRevision) throw objectReplaced();
         if (!state || boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)) throw richCellUnavailable();
-        if (observedRevision !== board.revision || !sameTableFieldState(state, expectedTableFields)) throw richCellChanged();
+        if (observedRevision > board.revision || !sameTableFieldState(state, expectedTableFields)
+          || boardRichCells.hasCompetingWrite(boardId, objectId, observedRevision, richCellKey)) throw richCellChanged();
         if (!cell) throw richCellUnavailable();
         const rows = parseTableText(object.text);
         const stored = boardRichCells.read(boardId, objectId, row.created_revision);

@@ -1,7 +1,19 @@
+import { createHash } from 'node:crypto';
 import { normalizeBoardTextFormat } from './board-rich-text.mjs';
 import { parseTableText } from './table-text.mjs';
 
 export const richCellPermitRequired = 'board_rich_cell_permit_required';
+
+const journalField = path => `CASE WHEN json_valid(payload) THEN json_extract(payload, '${path}') END`;
+const journalType = path => `CASE WHEN json_valid(payload) THEN json_type(payload, '${path}') END`;
+const journalObjectId = journalField('$.objectId');
+const journalCellKey = journalField('$.richCellKey');
+const journalDataWrite = `(${journalType('$.patch.text')} IS NOT NULL OR ${journalType('$.patch.tableFields')} IS NOT NULL
+  OR ${journalType('$.richCellHash')} IS NOT NULL)`;
+
+export function tableRichCellKey(rowId, columnId) {
+  return createHash('sha256').update(JSON.stringify([rowId, columnId])).digest('hex');
+}
 
 // Reuse the transaction-only rich-text permit. Old programs can move the grid without
 // changing its cell identities, but must not overwrite the text or detach its layout.
@@ -14,6 +26,9 @@ export const boardRichTableCellsSchema = `
     PRIMARY KEY (board_id, object_id, created_revision),
     FOREIGN KEY (board_id, object_id) REFERENCES board_objects(board_id, id) ON DELETE CASCADE
   ) STRICT, WITHOUT ROWID;
+
+  CREATE INDEX IF NOT EXISTS board_operations_cell_data_revision
+    ON board_operations (board_id, ${journalObjectId}, revision) WHERE ${journalDataWrite};
 
   CREATE TRIGGER IF NOT EXISTS board_rich_cell_require_object_update_permit
   BEFORE UPDATE OF payload, created_revision, deleted, board_id, id ON board_objects
@@ -97,6 +112,9 @@ export function createBoardRichTableCells(db) {
     ON o.board_id = r.board_id AND o.id = r.object_id AND o.created_revision = r.created_revision
     WHERE r.board_id = ? AND o.deleted = 0 ORDER BY r.object_id`);
   const has = db.prepare('SELECT 1 FROM board_rich_table_cells WHERE board_id = ? LIMIT 1');
+  const competingWrite = db.prepare(`SELECT 1 FROM board_operations
+    WHERE board_id = ? AND ${journalObjectId} = ? AND revision > ? AND ${journalDataWrite}
+      AND (${journalCellKey} IS NULL OR ${journalCellKey} = ?) LIMIT 1`);
   const save = db.prepare(`INSERT INTO board_rich_table_cells (board_id, object_id, created_revision, format) VALUES (?, ?, ?, ?)
     ON CONFLICT (board_id, object_id, created_revision) DO UPDATE SET format = excluded.format`);
   const remove = db.prepare(`DELETE FROM board_rich_table_cells WHERE board_id = ? AND object_id = ? AND created_revision = ?`);
@@ -109,6 +127,10 @@ export function createBoardRichTableCells(db) {
       return active.all(boardId).map(row => ({ objectId: row.object_id, format: JSON.parse(row.format) }));
     },
     has(boardId) { return has.get(boardId) !== undefined; },
+    hasCompetingWrite(boardId, objectId, observedRevision, cellKey) {
+      // Old receipts and ordinary table data writes have no cell key, so either may have changed this cell.
+      return competingWrite.get(boardId, objectId, observedRevision, cellKey) !== undefined;
+    },
     write(boardId, objectId, generation, format) {
       if (!db.isTransaction) throw new Error('Rich cell changes require a transaction');
       if (format) save.run(boardId, objectId, generation, JSON.stringify(format));

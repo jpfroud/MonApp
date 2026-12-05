@@ -204,6 +204,44 @@ test('a guarded rich cell survives neighbour edits and row reorder while old cli
   assert.equal((await f.readScene()).revision, initialized + 5);
 });
 
+test('a concurrent cell or canvas move can precede a write, but a change and reversion of its target cannot', async t => {
+  const f = await fixture(t);
+  const owner = await f.open(f.owner);
+  const other = await f.open(f.editor);
+  const initialized = await f.initialize(owner);
+  const state = await f.readFields();
+  const first = cellCommand(f.table, initialized, state);
+  const second = cellCommand(f.table, initialized, state, { rowId: rowLayout.ids[1], expectedText: 'Voisin',
+    text: 'Autre cellule', textFormat: format('Autre cellule') });
+  const move = { id: randomUUID(), kind: 'update', objectId: f.table.id, patch: { x: 120 } };
+  send(owner, move, 'op');
+  assert.equal((await answer(owner, move)).revision, initialized + 1);
+  send(other, second);
+  const neighbour = await answer(other, second);
+  assert.equal(neighbour.type, 'op', neighbour.code);
+  assert.equal(neighbour.revision, initialized + 2);
+  send(owner, first);
+  const committed = await answer(owner, first);
+  assert.equal(committed.type, 'op', committed.code);
+  assert.equal(committed.revision, initialized + 3);
+  assert.equal(committed.tableTextFormat.cells.length, 2);
+
+  const inverse = update(first, { observedRevision: committed.revision, expectedText: 'Après',
+    expectedTextFormat: first.textFormat, text: 'Avant', textFormat: null });
+  send(owner, inverse);
+  const reversed = await answer(owner, inverse);
+  assert.equal(reversed.type, 'op', reversed.code);
+  assert.deepEqual(reversed.tableTextFormat.cells.map(cell => cell.rowId), [second.rowId]);
+
+  await f.restart();
+  const fresh = await f.open(f.owner);
+  await reject(fresh, update(first), 'rich_cell_changed');
+  const before = await f.readScene();
+  assert.equal(before.revision, initialized + 4);
+  assert.equal(before.objects[0].x, 120);
+  assert.deepEqual(parseTableText(before.objects[0].text).slice(1).map(row => row[1]), ['Avant', 'Autre cellule']);
+});
+
 const predecessor = process.env.MONAPP_T008_PREVIOUS_SERVER;
 test('the previous binary reads and moves the table but cannot discard a rich cell or its stable IDs', {
   skip: predecessor ? false : 'Set MONAPP_T008_PREVIOUS_SERVER to the exact predecessor server/index.mjs.',
