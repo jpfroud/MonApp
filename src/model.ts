@@ -13,7 +13,7 @@ import type { GridAreaEdit, GridAreaMarker, GridAreaPreview } from './grid-area'
 import type { CanvasWheelMode } from './canvas-navigation-settings';
 import type { BpmnShapeKind } from './bpmn-shape';
 import type { BreakoutSession } from './BreakoutFrames';
-import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
+import type { BoardCellTextFormat, BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import type { BoardRichTextStyleSample } from './board-rich-text-selection';
 import type { TableRowLayout } from '../server/table-row-layout.mjs';
 import type { TableFieldLayout, TableFieldState } from '../server/table-field-data.mjs';
@@ -259,9 +259,23 @@ export type BoardRichTextOperation = {
   textFormat: BoardLabelTextFormat | null;
 };
 
+export type BoardRichCellOperation = {
+  id: string;
+  objectId: string;
+  observedRevision: number;
+  expectedTableFields: TableFieldState;
+  rowId: string;
+  columnId: string;
+  expectedText: string;
+  expectedTextFormat: BoardLabelTextFormat | null;
+  text: string;
+  textFormat: BoardLabelTextFormat | null;
+};
+
 type BoardRichTextSnapshot = {
-  richText: { version: 1; labelTypes: BoardRichTextLabelType[]; lists?: boolean; links?: boolean; createBatch?: boolean; deleteBatch?: boolean };
+  richText: { version: 1; labelTypes: BoardRichTextLabelType[]; lists?: boolean; links?: boolean; createBatch?: boolean; deleteBatch?: boolean; cells?: boolean };
   textFormats: { objectId: string; format: BoardLabelTextFormat }[];
+  tableTextFormats?: { objectId: string; format: BoardCellTextFormat }[];
 };
 
 export interface WorkshopTimerState {
@@ -338,7 +352,7 @@ export type BoardCallAction = OutgoingCallSignal
   | ({ type: 'call-group-screen' } & GroupScreenRequest);
 
 type CommittedOperation = { op: BoardOperation; revision: number; userId: string; tableFields?: TableFieldState; tableRowLayout?: TableRowLayout;
-  textFormat?: BoardLabelTextFormat | null };
+  textFormat?: BoardLabelTextFormat | null; tableTextFormat?: BoardCellTextFormat | null };
 
 export type ServerMessage = BoardCallStatus | BoardCallEvent
   | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean } & Snapshot & Partial<BoardRichTextSnapshot>)
@@ -353,7 +367,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent
   | { type: 'document-suggestions-changed'; objectId: string }
   | ({ type: 'op'; textFormat?: BoardLabelTextFormat | null } & CommittedOperation)
   | { type: 'ops'; operations: CommittedOperation[] }
-  | { type: 'ack'; opId: string; revision: number; richTextTargetCurrent?: boolean }
+  | { type: 'ack'; opId: string; revision: number; richTextTargetCurrent?: boolean; richCellTargetCurrent?: boolean }
   | { type: 'presence'; peers: Presence[] }
   | { type: 'cursor-chat-policy'; epoch: string | null }
   | { type: 'cursor-chat'; updates: CursorChatUpdate[]; removed: string[] }

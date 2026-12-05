@@ -105,15 +105,15 @@ import { orderedPresentationFrames, projectPresentationFrames, type Presentation
 import { shapeVertices } from './shape-geometry';
 import { stickyTagKey, stickyTagLength } from './sticky-tags';
 import { maximumSummaryNotes } from './note-summary';
-import { tableFromCsv, tableFromNotes } from './table';
+import { parseTableText, tableFromCsv, tableFromNotes } from './table';
 import { atomicLifecycleMessageLimit, atomicUpdateMessageLimit, detachVideoAttachment } from '../server/validation.mjs';
 import { facilitatorLockV1, facilitatorLockV2, isFacilitatorLockTarget } from '../server/facilitator-lock-contract.mjs';
 import { canBePrototypeHotspot, detachUnavailablePrototypeBranch } from '../server/prototype-targets.mjs';
 import { maximumClusterNotes } from '../server/note-cluster-layout.mjs';
 import type { BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, BoardOperation, BoardReaction, BoardStatus, BoardSummary, BoardVersion, BoardView, CameraCommand, CanvasContextRequest, Comment, CursorOverlay, InboxNotification, InboxPage, LineArrow, LinePattern, LineRoute, Member, Point, Presence, PrototypeCanvasLink, ReactionKind, Role, ScenePositionChanges, ServerMessage, ShapeKind, SharedPresentation, SharedPresentationOffer, Snapshot, Tool, User } from './model';
 import { applyBoardObjectPatch } from './model';
-import type { BoardRichTextLabelType, BoardRichTextOperation, CanvasProps, FrameDropGuard } from './model';
-import { richTextShapeLabelTypes, type BoardLabelTextFormat } from '../server/board-rich-text.mjs';
+import type { BoardRichCellOperation, BoardRichTextLabelType, BoardRichTextOperation, CanvasProps, FrameDropGuard } from './model';
+import { richTextShapeLabelTypes, type BoardCellTextFormat, type BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { boardRichTextLinks } from './board-rich-text-links';
 import { nativeRichTextImportScene, normalizeNativeRichTextFormats } from '../server/board-native-rich-text.mjs';
 import { normalizeNativeGridAreas } from '../server/board-native-grid-areas.mjs';
@@ -1440,12 +1440,15 @@ type RichTextAttempt = {
   scope: string; op: BoardRichTextOperation; before: RichTextValue; after: RichTextValue; intent: RichTextIntent; order: number;
 };
 type RichTextWrite = { attempt: RichTextAttempt; timer: number; finish: (result?: RichTextReceipt | RichTextConflict) => void };
+type RichCellResult = 'confirmed' | 'conflict' | 'retry';
+type RichCellWrite = { op: BoardRichCellOperation; timer: number; finish: (result: RichCellResult) => void };
 const richTextConflictNotice: Record<RichTextConflict, string> = {
   rich_text_changed: 'Le texte ou sa mise en forme a changé.',
   object_replaced: 'L’objet d’origine a été remplacé.',
   object_not_found: 'L’objet d’origine a été supprimé.',
 };
 const emptyRichTextFormats: ReadonlyMap<string, BoardLabelTextFormat> = new Map();
+const emptyTableTextFormats: ReadonlyMap<string, BoardCellTextFormat> = new Map();
 const staleRichSelectionCodes = new Set(['rich_text_changed', 'object_replaced', 'object_not_found', 'object_exists', 'synced_copy_read_only']);
 const gridClipboardUnavailable = 'Ce serveur ne permet pas de coller ou de dupliquer une zone en grille.';
 const gridCutUnavailable = 'Ce serveur ne permet pas de couper une zone en grille.';
@@ -1595,6 +1598,10 @@ interface SyncState {
   richTextLinks: boolean;
   richCopyBatches: boolean;
   richDeleteBatches: boolean;
+  richTextCells: boolean;
+  tableTextFormats: ReadonlyMap<string, BoardCellTextFormat>;
+  publishedTableTextFormats: ReadonlyMap<string, BoardCellTextFormat>;
+  richCellWrite?: RichCellWrite;
   richTextFormats: ReadonlyMap<string, BoardLabelTextFormat>;
   publishedRichTextFormats: ReadonlyMap<string, BoardLabelTextFormat>;
   richTextEpoch: number;
@@ -1630,7 +1637,8 @@ interface SyncState {
 type PrototypeScene = { epoch: number; incarnations: ReadonlyMap<string, number> };
 const emptyPrototypeScene: PrototypeScene = { epoch: 0, incarnations: new Map() };
 type BoardScene = { objects: BoardObject[]; positionChanges?: ScenePositionChanges; prototype?: PrototypeScene;
-  richTextFormats?: ReadonlyMap<string, BoardLabelTextFormat>; observedRevision?: number };
+  richTextFormats?: ReadonlyMap<string, BoardLabelTextFormat>; tableTextFormats?: ReadonlyMap<string, BoardCellTextFormat>;
+  observedRevision?: number };
 
 function finishRichTextWrite(state: SyncState, result?: RichTextReceipt | RichTextConflict, { retainAttempt = false } = {}) {
   const write = state.richTextWrite;
@@ -1639,6 +1647,24 @@ function finishRichTextWrite(state: SyncState, result?: RichTextReceipt | RichTe
   if (!retainAttempt && state.richTextAttempt === write.attempt) state.richTextAttempt = undefined;
   window.clearTimeout(write.timer);
   write.finish(result);
+}
+
+function finishRichCellWrite(state: SyncState, result: RichCellResult) {
+  const write = state.richCellWrite;
+  if (!write) return;
+  state.richCellWrite = undefined;
+  window.clearTimeout(write.timer);
+  write.finish(result);
+}
+
+function confirmedRichCell(state: SyncState, op: BoardRichCellOperation, fields: TableFieldState | undefined) {
+  const object = state.objects.get(op.objectId);
+  if (object?.type !== 'table' || fields?.generation !== op.expectedTableFields.generation || !fields.rowLayout || !fields.fields) return false;
+  const row = fields.rowLayout.ids.indexOf(op.rowId);
+  const column = fields.fields.findIndex(field => field.id === op.columnId && field.kind === 'text' && !field.formula);
+  if (row < 0 || column < 0 || parseTableText(object.text)[row + 1]?.[column] !== op.text) return false;
+  const entry = state.tableTextFormats.get(op.objectId)?.cells.find(cell => cell.rowId === op.rowId && cell.columnId === op.columnId);
+  return sameRichTextFormat(entry ? { version: 1, label: entry.format } : null, op.textFormat);
 }
 
 function richTextScopeKey(state: SyncState) {
@@ -2843,6 +2869,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     gridAreaCopyBatches: false, gridAreaCutBatches: false,
     frameDropsSent: new Set(),
     richTextTypes: [], richTextLists: false, richTextLinks: false, richCopyBatches: false, richDeleteBatches: false,
+    richTextCells: false, tableTextFormats: emptyTableTextFormats, publishedTableTextFormats: emptyTableTextFormats,
     richTextFormats: emptyRichTextFormats, publishedRichTextFormats: emptyRichTextFormats,
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), historyOrder: 0,
@@ -2859,6 +2886,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     richTextDraftDirty.current = false;
     sync.richTextAttempt = undefined;
     finishRichTextWrite(sync);
+    finishRichCellWrite(sync, 'conflict');
     setRichTextEditRequest(undefined);
   }, [sync]);
 
@@ -3124,7 +3152,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     return { ...object, x: point.x - object.w / 2, y: point.y - object.h / 2 };
   }), [readLocalFile]);
   const publishScene = useCallback(() => {
-    const formatsChanged = sync.richTextFormats !== sync.publishedRichTextFormats;
+    const formatsChanged = sync.richTextFormats !== sync.publishedRichTextFormats
+      || sync.tableTextFormats !== sync.publishedTableTextFormats;
     if (!sync.objectsDirty && !formatsChanged) return;
     const previous = sync.publishedObjects;
     const projection = sync.objectsDirty ? publishProjection(sync) : { objects: previous };
@@ -3144,7 +3173,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
     if (projection.objects !== previous || formatsChanged) {
       sync.publishedRichTextFormats = sync.richTextFormats;
-      setScene({ ...projection, prototype: prototypeProjection.current, richTextFormats: sync.richTextFormats, observedRevision: sync.revision });
+      sync.publishedTableTextFormats = sync.tableTextFormats;
+      setScene({ ...projection, prototype: prototypeProjection.current, richTextFormats: sync.richTextFormats,
+        tableTextFormats: sync.tableTextFormats, observedRevision: sync.revision });
     }
     sync.framesDirty = false;
   }, [sync]);
@@ -3418,6 +3449,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       state.richTextLinks = false;
       state.richCopyBatches = false;
       state.richDeleteBatches = false;
+      state.richTextCells = false;
+      state.tableTextFormats = emptyTableTextFormats;
+      state.publishedTableTextFormats = emptyTableTextFormats;
       state.gridAreaCopyBatches = false;
       state.gridAreaCutBatches = false;
       state.richTextFormats = emptyRichTextFormats;
@@ -3489,7 +3523,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const liveQuery = new URLSearchParams({
         account: user.id, presentationVeil: '1', presentationComments: '1', presentationCommentPosting: '1',
-        richText: '1', richTextLists: '1', richTextLinks: '1', richTextShapeLabels: '1', richCopy: '1', gridAreaCopy: '1', gridAreaCut: '1',
+        richText: '1', richTextLists: '1', richTextLinks: '1', richTextShapeLabels: '1', richTextCells: '1', richCopy: '1', gridAreaCopy: '1', gridAreaCut: '1',
         noteStyleResets: '1', noteTextStyleResets: '1',
       });
       const handshakeStarted = { monotonic: performance.now(), wall: Date.now() };
@@ -3677,6 +3711,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       async function leave(event: CloseEvent) {
         if (!alive || socket.current !== connection) return;
         finishRichTextWrite(state, undefined, { retainAttempt: true });
+        finishRichCellWrite(state, 'retry');
         window.clearTimeout(renewalSnapshotTimer);
         const sessionRenewed = event.code === 1008 && event.reason === 'Session renewed';
         if (sessionRenewed) {
@@ -3783,7 +3818,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         delay = Math.min(delay * 2, 8000);
       }
 
-      function commit(operation: BoardOperation, revision: number, fields?: TableFieldState, textFormat?: BoardLabelTextFormat | null) {
+      function commit(operation: BoardOperation, revision: number, fields?: TableFieldState, textFormat?: BoardLabelTextFormat | null,
+        tableTextFormat?: BoardCellTextFormat | null) {
         if (revision > state.revision) {
           const objectId = operationObjectId(operation);
           if (operation.kind !== 'update') {
@@ -3852,6 +3888,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             if (nextFormat) formats.set(objectId, nextFormat);
             else formats.delete(objectId);
             state.richTextFormats = formats.size ? formats : emptyRichTextFormats;
+          }
+          const previousCells = state.tableTextFormats.get(objectId);
+          const nextCells = tableTextFormat === undefined && operation.kind === 'update' ? previousCells : tableTextFormat ?? undefined;
+          if (previousCells !== nextCells) {
+            const formats = new Map(state.tableTextFormats);
+            if (nextCells) formats.set(objectId, nextCells);
+            else formats.delete(objectId);
+            state.tableTextFormats = formats.size ? formats : emptyTableTextFormats;
           }
           if (operation.kind === 'create' && operation.object.type === 'frame') setSequenceRefresh(value => value + 1);
           if (operation.kind === 'delete' && state.objects.get(operation.objectId)?.type === 'frame') {
@@ -3958,6 +4002,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.richTextLinks = richTextLinks;
             state.richCopyBatches = richTextLists && richTextLinks && data.richText?.createBatch === true;
             state.richDeleteBatches = state.richCopyBatches && data.richText?.deleteBatch === true;
+            state.richTextCells = data.richText?.version === 1 && data.richText.cells === true && Array.isArray(data.tableTextFormats);
+            if (state.richTextCells && data.tableTextFormats?.length) {
+              const tables = new Set(data.objects.filter(object => object.type === 'table').map(object => object.id));
+              state.tableTextFormats = new Map(data.tableTextFormats.filter(entry => tables.has(entry.objectId))
+                .map(entry => [entry.objectId, entry.format]));
+            } else {
+              state.tableTextFormats = emptyTableTextFormats;
+            }
             if (richTextTypes.length && data.textFormats?.length) {
               const labels = new Set(data.objects.filter(object => richTextLabel(object) && richTextTypes.includes(object.type)).map(object => object.id));
               state.richTextFormats = new Map(data.textFormats.filter(entry => labels.has(entry.objectId)).map(entry => [entry.objectId, entry.format]));
@@ -4033,8 +4085,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           }
           case 'op':
             commit(data.op, data.revision, data.tableFields && { ...data.tableFields,
-              ...(data.tableRowLayout && { rowLayout: data.tableRowLayout }) }, data.textFormat);
+              ...(data.tableRowLayout && { rowLayout: data.tableRowLayout }) }, data.textFormat, data.tableTextFormat);
             if (data.userId === user.id) {
+              const cellWrite = state.richCellWrite;
+              if (cellWrite?.op.id === data.op.id && data.tableTextFormat !== undefined) {
+                const watch = tableFieldWatch.current;
+                const fields = watch?.objectId === cellWrite.op.objectId ? watch.fields : undefined;
+                finishRichCellWrite(state, data.revision === state.revision && confirmedRichCell(state, cellWrite.op, fields)
+                  ? 'confirmed' : 'conflict');
+              }
               const attempt = state.richTextWrite?.attempt;
               if (attempt?.op.id === data.op.id && data.textFormat !== undefined) {
                 const object = state.objects.get(attempt.op.objectId);
@@ -4049,7 +4108,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           case 'ops':
             for (const entry of data.operations) {
               commit(entry.op, entry.revision, entry.tableFields && { ...entry.tableFields,
-                ...(entry.tableRowLayout && { rowLayout: entry.tableRowLayout }) }, entry.textFormat);
+                ...(entry.tableRowLayout && { rowLayout: entry.tableRowLayout }) }, entry.textFormat, entry.tableTextFormat);
               if (entry.userId === user.id) {
                 confirmRecovery(entry.op, entry.revision);
                 finishPending(state, entry.op.id, entry.revision);
@@ -4057,6 +4116,19 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             }
             break;
           case 'ack': {
+            const cellWrite = state.richCellWrite;
+            if (cellWrite?.op.id === data.opId) {
+              if (!Number.isSafeInteger(data.revision) || data.revision < 0 || data.revision > state.revision
+                || data.richCellTargetCurrent === undefined) {
+                finishRichCellWrite(state, 'retry');
+              } else {
+                const watch = tableFieldWatch.current;
+                const fields = watch?.objectId === cellWrite.op.objectId ? watch.fields : undefined;
+                finishRichCellWrite(state, data.richCellTargetCurrent && confirmedRichCell(state, cellWrite.op, fields)
+                  ? 'confirmed' : 'conflict');
+              }
+              break;
+            }
             const attempt = state.richTextWrite?.attempt;
             if (attempt?.op.id === data.opId) {
               if (!Number.isSafeInteger(data.revision) || data.revision < 0 || data.revision > state.revision
@@ -4280,6 +4352,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               connection.close();
               break;
             }
+            if (data.opId && state.richCellWrite?.op.id === data.opId) {
+              finishRichCellWrite(state, data.code === 'rate_limited' || data.code === 'internal_error' ? 'retry' : 'conflict');
+              setNotice(data.message);
+              break;
+            }
             if (data.opId && state.richTextWrite?.attempt.op.id === data.opId) {
               const { code } = data;
               if (code === 'rich_text_changed' || code === 'object_replaced' || code === 'object_not_found') finishRichTextWrite(state, code);
@@ -4346,6 +4423,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     return () => {
       alive = false;
       finishRichTextWrite(state);
+      finishRichCellWrite(state, 'conflict');
       clearPresence();
       window.removeEventListener('focus', scheduleProofCheck);
       window.removeEventListener('pageshow', scheduleProofCheck);
