@@ -49,12 +49,14 @@ async function scene(page, board) {
   return { ...snapshot, objects: new Map(snapshot.objects.map(entry => [entry.id, entry])) };
 }
 
-async function drag(page, canvas, from, to) {
+async function canvasPoint(canvas, { x, y }) {
   const box = await canvas.boundingBox();
   expect(box).toBeTruthy();
-  const screen = ({ x, y }) => ({ x: box.x + box.width / 2 + x - startView.x, y: box.y + box.height / 2 + y - startView.y });
-  const start = screen(from);
-  const end = screen(to);
+  return { x: box.x + box.width / 2 + x - startView.x, y: box.y + box.height / 2 + y - startView.y };
+}
+
+async function drag(page, canvas, from, to) {
+  const [start, end] = await Promise.all([canvasPoint(canvas, from), canvasPoint(canvas, to)]);
   expect(await canvas.evaluate((surface, point) => document.elementFromPoint(point.x, point.y) === surface, start)).toBe(true);
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
@@ -148,14 +150,45 @@ test('a member creates a blank grid, drops and reorders notes, compacts on exit 
         && Math.abs(position.y - freeDestination.y) <= 1, frame: objects.get(freeform.id) };
     }).toEqual({ parent: freeform.id, atDrop: true, frame: before.objects.get(freeform.id) });
 
-    await openBoard(page, board.id, grid.id);
-    await expect(width(page)).toBeEditable();
-    await expect(height(page)).not.toBeEditable();
-    await width(page).fill('300');
-    await width(page).press('Tab');
+    const header = { x: grid.x + 210, y: grid.y + 2 };
+    const title = await canvasPoint(board.canvas, header);
+    await page.mouse.click(title.x, title.y);
+    await expect(width(page)).toHaveValue('420');
+    const east = { x: grid.x + 425, y: grid.y + 92 };
+    const grip = await canvasPoint(board.canvas, east);
+    await page.mouse.move(grip.x, grip.y);
+    await expect(board.canvas).toHaveCSS('cursor', 'ew-resize');
+    await drag(page, board.canvas, east, { x: east.x - 120, y: east.y + 24 });
     await gridState(reader, board, grid, reorderedNotes, 300);
     await expect(width(reader)).toHaveValue('300');
     await expect(height(reader)).toHaveValue('268');
     await expect(width(reader)).toBeDisabled();
+
+    await expect(width(page)).toBeEditable();
+    await expect(height(page)).not.toBeEditable();
+    await width(page).fill('420');
+    await width(page).press('Tab');
+    await gridState(reader, board, grid, reorderedNotes, 420);
+    await expect(height(reader)).toHaveValue('184');
+
+    await openBoard(page, board.id, notes[1].id);
+    const up = button(page, 'Monter dans la zone');
+    const down = button(page, 'Descendre dans la zone');
+    const remove = button(page, 'Retirer de la zone');
+    await expect(down).toBeDisabled();
+    await expect(up).toBeEnabled();
+    await up.focus();
+    await page.keyboard.press('Enter');
+    await gridState(reader, board, grid, [notes[2], notes[1], notes[0]], 420);
+    await expect(down).toBeEnabled();
+    await down.focus();
+    await page.keyboard.press('Space');
+    await gridState(reader, board, grid, reorderedNotes, 420);
+    await expect(remove).toBeEnabled();
+    await remove.focus();
+    await page.keyboard.press('Enter');
+    const keyboardCompact = await gridState(reader, board, grid, [notes[2], notes[0]], 420);
+    expect(keyboardCompact.objects.get(notes[1].id).frameParentId ?? null).toBeNull();
+    await expect(height(reader)).toHaveValue('100');
   } finally { await readerContext.close(); }
 });
