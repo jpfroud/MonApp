@@ -7,15 +7,17 @@ const sceneKeys = ['objects', 'textFormats', 'revision', 'description', 'status'
   'presentationSequence', 'timelineMilestones', 'tableFields', 'tableFormulas', 'tableRowLayouts'];
 
 export function nativeRichTextImportScene(input) {
-  const richMarker = input.version === 2 || (input.format === archiveFormat && input.version !== 1)
-    || ['scene', 'textFormats', 'archiveVersion'].some(key => Object.hasOwn(input, key));
+  const gridVersion = input.version === 3;
+  const richMarker = input.version === 2 || gridVersion || (input.format === archiveFormat && input.version !== 1)
+    || ['scene', 'textFormats', 'gridAreas', 'archiveVersion'].some(key => Object.hasOwn(input, key));
   if (!richMarker) return undefined;
-  if (input.format !== archiveFormat || input.version !== 2 || Object.keys(input).some(key => !envelopeKeys.includes(key))) {
+  if (input.format !== archiveFormat || (input.version !== 2 && !gridVersion) || Object.keys(input).some(key => !envelopeKeys.includes(key))) {
     throw invalid('L’enveloppe de l’archive native est invalide.');
   }
   const scene = requireRecord(input.scene);
   if (!Object.hasOwn(scene, 'objects') || !Object.hasOwn(scene, 'textFormats')
-    || Object.keys(scene).some(key => !sceneKeys.includes(key))
+    || Object.hasOwn(scene, 'gridAreas') !== gridVersion
+    || Object.keys(scene).some(key => !sceneKeys.includes(key) && !(gridVersion && key === 'gridAreas'))
     || (Object.hasOwn(scene, 'revision') && (!Number.isSafeInteger(scene.revision) || scene.revision < 0))) {
     throw invalid('La scène de l’archive native est invalide.');
   }

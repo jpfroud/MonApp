@@ -17,6 +17,7 @@ import { boardRichTextSchema, createBoardRichTextStore, richTextPermitRequired }
 import { normalizeNativeRichTextFormats } from './board-native-rich-text.mjs';
 import { layoutGridArea } from './grid-area-layout.mjs';
 import { createGridAreaStore, gridAreaNoteUndoField, gridAreaPermitRequired, gridAreaSchema, withoutGridArea } from './grid-area-store.mjs';
+import { attachNativeGridAreas, nativeGridAreasFromObjects, normalizeNativeGridAreas } from './board-native-grid-areas.mjs';
 import { anchoredConnector, connectedShapePair, isConnectedShapeSource } from './connected-shape.mjs';
 import { connectorStepAnchor, connectorStepEndpointAnchor, connectorStepPlan, connectorStepReason } from './connector-step-layout.mjs';
 import { connectorStepConflict, connectorStepDigest, connectorStepReceiptSchema, createConnectorStepReceipts } from './connector-step-receipts.mjs';
@@ -1925,10 +1926,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const searchableImportedObject = object => object.text || object.tags?.length || object.cardDescription || object.imageAlt;
 
   function boardWithObjects(userId, name, payloads, { thumbnailColor, organizationId, placement = organizationId && { organizationId }, auditType, details, presentationSequence, background,
-    copyAttachmentsFrom, classificationSourceId, bulkSearchIndex = false, columnLayouts, richTextFormats, allowMissingBranches = true } = {}) {
+    copyAttachmentsFrom, classificationSourceId, bulkSearchIndex = false, columnLayouts, richTextFormats,
+    gridAreas: importedGridAreas, allowMissingBranches = true } = {}) {
     const sources = payloads.map(payload => JSON.parse(payload));
-    const objects = sources.map(withoutGridArea);
-    validateArchiveObjects(objects, { allowMissingBranches });
+    const portableObjects = sources.map(withoutGridArea);
+    validateArchiveObjects(portableObjects, { allowMissingBranches });
+    const grids = importedGridAreas === undefined ? [] : normalizeNativeGridAreas(importedGridAreas, portableObjects);
+    const gridObjectIds = new Set(grids.flatMap(({ objectId, noteIds }) => [objectId, ...noteIds]));
+    const objects = grids.length ? attachNativeGridAreas(portableObjects, grids) : portableObjects;
     const sourceClassification = organizationId && classificationSourceId
       ? boardClassification.read(classificationSourceId, organizationId) : undefined;
     const board = createBoardRows(userId, name, { thumbnailColor, placement, details, background,
@@ -1944,7 +1949,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const attachmentId = portable.type === 'video' ? attachmentIds.get(portable.attachmentId) : undefined;
       const object = attachmentId ? { ...portable, attachmentId } : detachVideoAttachment(portable);
       const generation = index - objects.length;
-      statement.insertObject.run(board.id, object.id, object === sources[index] ? payloads[index] : JSON.stringify(object), generation);
+      const payload = object === sources[index] ? payloads[index] : JSON.stringify(object);
+      if (gridObjectIds.has(object.id)) {
+        gridAreas.withPermits(board.id, [object.id], () => statement.insertObject.run(board.id, object.id, payload, generation));
+      } else {
+        statement.insertObject.run(board.id, object.id, payload, generation);
+      }
       const layout = columnLayouts?.get(object.id);
       if (layout) tableFields.write(board.id, object.id, generation, object.text, layout.fields, layout.rowLayout);
       const format = richTextFormats?.get(object.id);
@@ -2945,6 +2955,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       frameObjectDropBatches: true,
       gridAreas: true,
       gridAreaNoteCreation: true,
+      nativeGridAreaArchive: true,
       ...(board.role === 'owner' && versionEmbeds.eligible(boardId) ? { versionEmbeds: true } : {}),
       ...(board.role === 'owner' && liveBoardEmbeds.eligible(boardId) ? { liveBoardEmbeds: true } : {}),
       ...(boardNoteGrants && board.role === 'owner' && !board.organization_id ? { boardNoteGrants: true } : {}),
@@ -3434,11 +3445,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }),
     importBoard(userId, name, objects, options, requestId, principal) {
       const textFormats = options?.textFormats === undefined ? undefined : normalizeNativeRichTextFormats(options.textFormats, objects);
+      const importedGrids = options?.gridAreas === undefined ? undefined : normalizeNativeGridAreas(options.gridAreas, objects);
       const digest = requestId && createHash('sha256').update(signature({
-        name, objects, ...options, ...(textFormats && { textFormats }),
+        name, objects, ...options, ...(textFormats && { textFormats }), ...(importedGrids && { gridAreas: importedGrids }),
       })).digest('hex');
       return transaction(() => {
-        if (textFormats) requireCurrentSession(userId, principal?.sessionHash, Date.now());
+        if (textFormats || importedGrids) requireCurrentSession(userId, principal?.sessionHash, Date.now());
         if (requestId) {
           const previous = statement.readBoardImport.get(userId, requestId);
           if (previous) {
@@ -3453,7 +3465,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const payloads = normalizeMindMapArchive(objects).map(object => JSON.stringify(object));
         const columnLayouts = options?.tableFields && new Map(options.tableFields.map(({ objectId, ...layout }) => [objectId, layout]));
         const richTextFormats = textFormats?.length ? new Map(textFormats.map(({ objectId, format }) => [objectId, format])) : undefined;
-        const board = boardWithObjects(userId, name, payloads, { ...options, columnLayouts, richTextFormats, allowMissingBranches: false });
+        const board = boardWithObjects(userId, name, payloads, {
+          ...options, columnLayouts, richTextFormats, gridAreas: importedGrids, allowMissingBranches: false,
+        });
         if (options?.timelineMilestones !== undefined) {
           timelineMilestones.restoreSnapshot(board.id, JSON.stringify(options.timelineMilestones));
         }
@@ -3591,7 +3605,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     },
     nativeArchiveScene(boardId, userId, principal, version = 1, { links = false } = {}) {
       return transaction(() => {
-        if (version === 2) requireCurrentSession(userId, principal?.sessionHash, Date.now());
+        if (version >= 2) requireCurrentSession(userId, principal?.sessionHash, Date.now());
         const board = requireBoard(boardId, userId);
         requireOrganizationSso(board.organization_id, userId, principal);
         requireReplication(board);
@@ -3600,13 +3614,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const objects = scene.map(object => withoutGridArea(detachVideoAttachment(stripCardAssignee(byId
           ? detachUnavailablePrototypeBranch(object, id => byId.get(id)) : object))));
         const layouts = tableFields.active(boardId);
-        const formats = version === 2 ? boardTextFormatsForSnapshot(boardId, objects) : undefined;
+        const formats = version >= 2 ? boardTextFormatsForSnapshot(boardId, objects) : undefined;
         if (formats && !links && formats.some(({ format }) => hasRichTextLinks(format))) {
           throw new RequestError(409, 'native_archive_links_required', 'Ouvrez une version de Canevif qui exporte les liens de sélection.');
         }
         return { revision: board.revision, objects,
           ...portableTableFields(Array.from(layouts, ([objectId, layout]) => ({ objectId, ...layout }))),
-          ...(formats && { archiveVersion: 2, textFormats: normalizeNativeRichTextFormats(formats, objects) }) };
+          ...(formats && { archiveVersion: version, textFormats: normalizeNativeRichTextFormats(formats, objects) }),
+          ...(version === 3 && { gridAreas: normalizeNativeGridAreas(nativeGridAreasFromObjects(scene), objects) }) };
       }, 'DEFERRED');
     },
     organizationSsoActive: Boolean(organizationSsoGate),
@@ -4095,11 +4110,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const source = requireBoardWithSso(boardId, userId, (role) => role === 'owner', principal);
         const copyName = name ?? `${source.name.slice(0, 111)} (copie)`;
         const payloads = statement.boardObjects.all(boardId).map(({ payload }) => payload);
+        const objects = payloads.map(payload => JSON.parse(payload));
+        const richTextFormats = new Map(boardTextFormatsForSnapshot(boardId, objects).map(({ objectId, format }) => [objectId, format]));
         const copy = boardWithObjects(userId, copyName, payloads, {
           thumbnailColor: source.thumbnail_color, organizationId: source.organization_id,
           auditType: 'board.duplicated', details: boardDetails.read(boardId),
           background: boardAppearance.read(boardId), copyAttachmentsFrom: boardId,
           classificationSourceId: boardId, columnLayouts: tableFields.active(boardId),
+          richTextFormats, gridAreas: nativeGridAreasFromObjects(objects),
         });
         presentationSequences.copy(boardId, copy.id);
         timelineMilestones.copy(boardId, copy.id);
