@@ -49,6 +49,20 @@ Après sélection d’un connecteur autorisé, le double-clic ou **Entrée** ouv
 
 La parité couvre encore les autres familles d’objets. La qualification d’atelier mesure les droits, la fluidité et la convergence sous une adresse d’ingress partagée. Les invitations aux activités gardent leur portée sur l’activité. [Spécification de contribution](../../specs/015-contribution-visiteur/spec.md) · [Tâches](../../specs/015-contribution-visiteur/tasks.md)
 
+## Écarts à traiter avant de proposer la version fonctionnelle
+
+La revue des parcours officiels et du code `303746e` donne les développements suivants. Chaque parcours reste ouvert jusqu’à l’intégration de son point d’entrée et d’un essai ciblé.
+
+- **Collage externe**. Transformer les cellules ou lignes copiées en post-it, en grille ou en texte selon le choix au dépôt. Le collage externe multiligne arrive aujourd’hui dans un bloc. [Collage dans Mural](https://support.mural.co/s/article/paste-from-and-to-spreadsheets-and-documents)
+- **Présentation des post-it**. Choisir les formes, revenir aux dimensions d’origine et basculer le contour. Le rendu actuel utilise des coins arrondis. [Personnalisation dans Mural](https://support.mural.co/s/article/Customize-sticky-notes)
+- **Croquis et réactions sur un post-it**. Dessiner dans la note, ajouter et retirer une réaction attachée à la note et voir le compteur. Le stylo crée actuellement un objet indépendant et les réactions d’atelier passent par la salle. [Dessin sur un post-it](https://support.mural.co/s/article/draw-on-a-sticky-note) · [Réactions sur un post-it](https://support.mural.co/s/article/React-to-a-sticky-note)
+- **Recherche et attribution**. Filtrer par couleur et par dernier éditeur, avec un affichage facultatif qui respecte l’anonymat du tableau. [Recherche dans Mural](https://support.mural.co/s/article/find-content-in-a-mural) · [Affichage du dernier éditeur](https://support.mural.co/s/article/show-or-hide-the-last-editor-on-sticky-notes)
+- **Dimensions et zones du canevas**. Partager des dimensions bornées, choisir l’affichage du titre et le style de bordure d’une zone. [Dimensions](https://support.mural.co/s/article/change-canvas-size) · [Apparence des zones](https://support.mural.co/s/article/Customize-an-area)
+- **Animation**. Permettre à l’animateur de régler les outils proposés aux participants pendant l’atelier. [Barre d’outils personnalisée](https://support.mural.co/s/article/custom-toolbar)
+- **Contribution sans compte**. Étendre les actions aux objets et compositions éligibles, selon les permissions du lien et la classification. Le lien sans compte et les familles de base ont déjà leurs parcours. [Droits de contribution](https://support.mural.co/s/article/introduction-to-collaborator-types) · [Tâches visiteurs](../../specs/015-contribution-visiteur/tasks.md)
+
+Le texte enrichi dans les cellules de type texte poursuit son intégration, avec le transport natif, les versions et l’annulation. Le rendu des libellés des copies liées est intégré. [Tâches du texte enrichi](../../specs/014-texte-enrichi/tasks.md)
+
 ## Recette de parité
 
 Vérifier le parcours complet avec souris, clavier et tactile sur les moteurs pris en charge. Comparer les contrôles réellement accessibles depuis la sélection avec ceux décrits dans la documentation. Pour chaque famille d’objets, relever les actions acceptées par un éditeur, un lecteur, un objet verrouillé et un tableau partagé. Vérifier les résultats confirmés après rechargement et depuis une seconde session. Conserver les liens vers les tests et les lacunes dans l’inventaire global. [Périmètre global](feature-parity.md)
