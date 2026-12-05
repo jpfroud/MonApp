@@ -797,6 +797,7 @@ function drawObject(
   zoom = 1,
   surfaceInk?: string,
   richTextFormat?: BoardLabelTextFormat,
+  noteEditor?: string,
 ) {
   const object = item.type === 'card' ? resolveCardMirror(item, objects) : item;
   const box = bounds(object);
@@ -940,6 +941,24 @@ function drawObject(
       if (tag.count) {
         context.textAlign = 'right';
         context.fillText(tag.count, tag.x + tag.w - 7, tag.y + tag.h / 2);
+      }
+    }
+    if (!editing && isSticky && noteEditor) {
+      const { padding, width } = stickyTextBox(object);
+      const size = Math.min(11, padding - 2);
+      if (size * zoom >= 7 && width * zoom >= 48) {
+        const x = box.x + padding;
+        const y = box.y + padding - size - 1;
+        const label = `Édition · ${noteEditor}`;
+        context.font = `650 ${size}px ${BOARD_FONT}`;
+        context.textAlign = 'left';
+        context.textBaseline = 'top';
+        const available = Math.min(context.measureText(label).width + 8, width);
+        roundedRect(context, { x, y, width: available, height: size + 2 }, 3);
+        context.fillStyle = '#f5f2ff';
+        context.fill();
+        context.fillStyle = '#433667';
+        context.fillText(label, x + 4, y + 1, available - 8);
       }
     }
   }
@@ -1807,7 +1826,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           const copy = syncedCopies?.get(placed.id);
           const format = copy ? (copy.type === 'frame' ? undefined : copy.textFormat) : richTextFormats?.get(object.id);
           drawObject(context, draft ? { ...object, text: draft.value } : object, objects, editingId === object.id && !draft, makeImage, camera.zoom, surfaceInk,
-            draft ? draft.rich?.format ?? undefined : format);
+            draft ? draft.rich?.format ?? undefined : format, current.current.noteEditorLabels?.get(placed.id));
           if (copy?.type === 'frame') drawSyncedFramePreview(context, object, copy.framePreview, camera.zoom);
         }
       }
@@ -2564,7 +2583,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   useEffect(() => {
     requestDraw();
   }, [props.selectedIds, props.gridStyle, props.background, props.showMinimap, props.showShapeDimensions, props.canEdit, props.color, props.shape,
-    props.richTextFormats, props.tool, props.prototypeLink, props.notePlacement, props.gridAreaPreview, stickyResizeAvailable]);
+    props.richTextFormats, props.noteEditorLabels, props.tool, props.prototypeLink, props.notePlacement, props.gridAreaPreview, stickyResizeAvailable]);
 
   useEffect(() => {
     if (!document.fonts) return;

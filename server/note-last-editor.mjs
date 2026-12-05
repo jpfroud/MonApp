@@ -19,6 +19,19 @@ export const noteLastEditorSchema = `
     PRIMARY KEY (board_id, object_id),
     FOREIGN KEY (board_id, object_id) REFERENCES board_objects(board_id, id) ON DELETE CASCADE
   ) STRICT, WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS board_note_last_editor_badges (
+    board_id TEXT NOT NULL,
+    object_id TEXT NOT NULL,
+    generation INTEGER NOT NULL,
+    PRIMARY KEY (board_id, object_id),
+    FOREIGN KEY (board_id, object_id) REFERENCES board_objects(board_id, id) ON DELETE CASCADE
+  ) STRICT, WITHOUT ROWID;
+  CREATE TRIGGER IF NOT EXISTS retire_last_note_editor_on_replacement
+    AFTER UPDATE OF deleted, created_revision ON board_objects
+    WHEN NEW.deleted = 1 OR OLD.created_revision <> NEW.created_revision BEGIN
+      DELETE FROM board_note_last_editor_proofs WHERE board_id = NEW.board_id AND object_id = NEW.id;
+      DELETE FROM board_note_last_editor_badges WHERE board_id = NEW.board_id AND object_id = NEW.id;
+    END;
   CREATE TRIGGER IF NOT EXISTS forget_unattested_member_note_editor
     AFTER INSERT ON board_operations WHEN ${journalEdit('richTextHash')} BEGIN
       DELETE FROM board_note_last_editor_proofs WHERE board_id = NEW.board_id
@@ -62,9 +75,15 @@ export function createNoteLastEditor(db, activeName) {
       WHEN generation = excluded.generation THEN editor_revision ELSE NULL END,
     generation = excluded.generation, through_revision = excluded.through_revision
     WHERE through_revision < excluded.through_revision`);
+  const badgeRows = `FROM board_note_last_editor_badges AS badge JOIN board_objects AS current ON current.board_id = badge.board_id
+    AND current.id = badge.object_id AND current.created_revision = badge.generation AND current.deleted = 0`;
+  const hasBadge = db.prepare(`SELECT 1 ${badgeRows} WHERE badge.board_id = ? LIMIT 1`);
+  const setBadge = db.prepare(`INSERT INTO board_note_last_editor_badges (board_id, object_id, generation) VALUES (?, ?, ?)
+    ON CONFLICT(board_id, object_id) DO UPDATE SET generation = excluded.generation WHERE generation <> excluded.generation`);
+  const clearBadge = db.prepare('DELETE FROM board_note_last_editor_badges WHERE board_id = ? AND object_id = ? AND generation = ?');
   const notesWithEvidence = db.prepare(`SELECT n.id, a.object_id IS NOT NULL AS anonymous,
           member.user_id AS memberId, visitor.author_id AS visitorId,
-          'Visiteur ' || upper(substr(visitor.author_id, 1, 8)) AS visitorName
+          'Visiteur ' || upper(substr(visitor.author_id, 1, 8)) AS visitorName, badge.generation IS NOT NULL AS shown
     FROM board_objects n LEFT JOIN board_anonymous_note_attributions a ON a.board_id = n.board_id AND a.object_id = n.id
     LEFT JOIN board_note_last_editor_proofs proof ON proof.board_id = n.board_id AND proof.object_id = n.id
       AND proof.generation = n.created_revision AND proof.through_revision <= ?
@@ -72,8 +91,10 @@ export function createNoteLastEditor(db, activeName) {
       AND a.object_id IS NULL
     LEFT JOIN board_visitor_operations visitor ON visitor.board_id = proof.board_id AND visitor.revision = proof.editor_revision
       AND a.object_id IS NULL
+    LEFT JOIN board_note_last_editor_badges badge ON badge.board_id = n.board_id AND badge.object_id = n.id
+      AND badge.generation = n.created_revision
     WHERE n.board_id = ? AND n.deleted = 0 AND json_extract(n.payload, '$.type') = 'sticky'
-      AND (a.object_id IS NOT NULL OR proof.editor_revision IS NOT NULL)`);
+      AND (badge.generation IS NOT NULL OR (? = 0 AND (a.object_id IS NOT NULL OR proof.editor_revision IS NOT NULL)))`);
 
   return {
     remember(boardId, id, generation, revision, changed) {
@@ -81,21 +102,29 @@ export function createNoteLastEditor(db, activeName) {
       // The scene writer records the observation before inserting the corresponding journal entry.
       save.run(boardId, id, generation, revision, changed ? revision : null);
     },
-    read(boardId, revision) {
+    hasBadges: boardId => Boolean(hasBadge.get(boardId)),
+    setBadge(boardId, id, generation, show) {
+      if (!db.isTransaction) throw new Error('Un réglage de post-it exige une transaction SQLite.');
+      return (show ? setBadge : clearBadge).run(boardId, id, generation).changes > 0;
+    },
+    read(boardId, revision, badgesOnly = false) {
       const names = new Map();
       const result = [];
-      for (const { id, anonymous, memberId, visitorId, visitorName } of notesWithEvidence.iterate(revision, boardId)) {
+      for (const { id, anonymous, memberId, visitorId, visitorName, shown } of notesWithEvidence.iterate(revision, boardId, Number(badgesOnly))) {
+        const badge = shown ? { badge: true } : {};
         if (anonymous) {
-          result.push({ objectId: id, kind: 'anonymous' });
+          result.push({ objectId: id, kind: 'anonymous', ...badge });
           continue;
         }
         if (!memberId) {
-          if (visitorId) result.push({ objectId: id, kind: 'visitor', name: visitorName, key: key(boardId, 'visitor', visitorId) });
+          if (visitorId) result.push({ objectId: id, kind: 'visitor', name: visitorName, key: key(boardId, 'visitor', visitorId), ...badge });
+          else if (shown) result.push({ objectId: id, kind: 'unknown', ...badge });
           continue;
         }
         if (!names.has(memberId)) names.set(memberId, activeName(boardId, memberId));
         const name = names.get(memberId);
-        if (name) result.push({ objectId: id, kind: 'member', name, key: key(boardId, 'member', memberId) });
+        if (name) result.push({ objectId: id, kind: 'member', name, key: key(boardId, 'member', memberId), ...badge });
+        else if (shown) result.push({ objectId: id, kind: 'unknown', ...badge });
       }
       return result;
     },

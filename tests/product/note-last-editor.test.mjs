@@ -124,11 +124,11 @@ test('Board members see confirmed note edits through a pinned private read and a
   await share(editor, 'editor');
   await share(viewer, 'viewer');
   async function connect(actor) {
-    const live = connectBoard(app.url, id, actor.cookie, [['account', actor.id], ['richText', '1']]);
+    const live = connectBoard(app.url, id, actor.cookie, [['account', actor.id], ['richText', '1'], ['noteEditors', '1']]);
     sockets.push(live);
     await live.open;
-    const { draftScope, revision } = await live.next(event => event.type === 'snapshot');
-    return { live, draftScope, revision };
+    const { draftScope, revision, noteEditorBadges } = await live.next(event => event.type === 'snapshot');
+    return { live, draftScope, revision, noteEditorBadges };
   }
   async function edit(client, objectId, patch, rich = false) {
     const op = { id: randomUUID(), kind: 'update', objectId, patch, ...(rich && rich) };
@@ -139,6 +139,8 @@ test('Board members see confirmed note edits through a pinned private read and a
   }
   const own = await connect(owner);
   const editing = await connect(editor);
+  const observing = await connect(viewer);
+  assert.equal(observing.noteEditorBadges, false);
   assert.deepEqual(await request(viewer, endpoint, 200), { revision: own.revision, editors: [] });
   await request(null, endpoint, 401);
   await request(outsider, endpoint, 404);
@@ -169,6 +171,25 @@ test('Board members see confirmed note edits through a pinned private read and a
   assert.deepEqual(final.editors.find(entry => entry.objectId === anonymous.id), { objectId: anonymous.id, kind: 'anonymous' });
   assert.equal(JSON.stringify(final).includes('Jo'), false);
   assert.equal(JSON.stringify(scene).includes('noteLastEditor'), false);
+  const badge = (actor, status, ids, show = true) => request(actor, endpoint, status, { method: 'PUT',
+    body: { ids, show, observedRevision: finalRevision, draftScope: own.draftScope } });
+  await badge(viewer, 403, [anonymous.id]);
+  await badge(owner, 409, [note.id, 'missing']);
+  const badgesOnly = `${endpoint}?badges=1`;
+  assert.deepEqual(await request(viewer, badgesOnly, 200), { revision: finalRevision, editors: [] });
+  assert.deepEqual(await badge(owner, 200, [note.id, anonymous.id]), { hasBadges: true });
+  assert.deepEqual(await observing.live.next(event => event.type === 'note-editor-badges-changed' && event.hasBadges === true),
+    { type: 'note-editor-badges-changed', hasBadges: true });
+  const visible = await request(viewer, badgesOnly, 200);
+  assert.equal(visible.revision, finalRevision);
+  assert.deepEqual(withoutKeys(visible.editors).sort((a, b) => a.kind.localeCompare(b.kind)), [
+    { objectId: anonymous.id, kind: 'anonymous', badge: true },
+    { objectId: note.id, kind: 'member', name: 'Aude', badge: true },
+  ]);
+  assert.deepEqual(await badge(owner, 200, [note.id, anonymous.id], false), { hasBadges: false });
+  assert.deepEqual(await observing.live.next(event => event.type === 'note-editor-badges-changed' && event.hasBadges === false),
+    { type: 'note-editor-badges-changed', hasBadges: false });
+  assert.deepEqual(await request(viewer, badgesOnly, 200), { revision: finalRevision, editors: [] });
   await request(owner, `${board}/share?email=${encodeURIComponent(viewer.email)}`, 200, { method: 'DELETE' });
   await request(viewer, endpoint, 404);
 });

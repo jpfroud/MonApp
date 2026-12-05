@@ -1708,12 +1708,29 @@ export function createMonAppServer({
         break;
       }
       case 'note-last-editors': {
-        if (method !== 'GET' || itemId || url.search) break;
+        if (itemId || (method !== 'GET' && method !== 'PUT')) break;
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
         if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
           throw new RequestError(403, 'note_editor_account_changed', 'Rouvrez le tableau avec le compte actif.');
         }
-        return json(response, 200, store.readNoteLastEditors(boardId, user.id, principal));
+        if (method === 'GET') {
+          const badgesOnly = url.search === '?badges=1';
+          if (url.search && !badgesOnly) break;
+          return json(response, 200, store.readNoteLastEditors(boardId, user.id, principal, badgesOnly));
+        }
+        if (url.search) break;
+        const input = requireRecord(await readJson(request, false, 32 * 1024));
+        const { ids, show, observedRevision, draftScope } = input;
+        if (Object.keys(input).length !== 4 || !Array.isArray(ids) || ids.length < 1 || ids.length > 200
+          || new Set(ids).size !== ids.length || typeof show !== 'boolean'
+          || !Number.isSafeInteger(observedRevision) || observedRevision < 0 || typeof draftScope !== 'string') {
+          throw invalid('Réglage d’attribution invalide.');
+        }
+        requirePrincipalSession(request, principal);
+        const { changed, hasBadges } = store.setNoteLastEditorBadges(boardId, user.id, principal,
+          { ids: ids.map(id => identifier(id)), show, observedRevision, draftScope: identifier(draftScope) });
+        if (changed) live.publishNoteLastEditorBadges(boardId, hasBadges);
+        return json(response, 200, { hasBadges });
       }
       case 'history':
         if (method === 'GET' && !itemId) return json(response, 200, { history: store.history(boardId, user.id, historyFilter(url.searchParams), organizationMemberPrincipal(request, user, hash)) });

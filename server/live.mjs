@@ -145,6 +145,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.gridAreaCopy && { gridAreaCopyBatches: true }),
       ...(client.gridAreaCut && { gridAreaCutBatches: true }),
       ...(client.stickyReactions && { stickyReactions: true }),
+      ...(client.noteEditors && { noteEditorBadges: store.hasNoteLastEditorBadges(client.boardId) }),
       boardNoteGrants: client.noteGrantsAvailable ? snapshot.boardNoteGrants : undefined,
       ...(richText && { richText: { version: 1, labelTypes: client.richTextFeatures.shapeLabels
         ? [...editableRichTextLabelTypes, ...richTextShapeLabelTypes] : editableRichTextLabelTypes,
@@ -1261,6 +1262,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const noteStyleResets = url.searchParams.getAll('noteStyleResets');
       const noteTextStyleResets = url.searchParams.getAll('noteTextStyleResets');
       const stickyReactions = url.searchParams.getAll('stickyReactions');
+      const noteEditors = url.searchParams.getAll('noteEditors');
       const richTextSupported = accounts.length === 1 && richText.length === 1 && richText[0] === '1';
       const lists = richTextSupported && richTextLists.length === 1 && richTextLists[0] === '1';
       const links = richTextSupported && richTextLinks.length === 1 && richTextLinks[0] === '1';
@@ -1279,6 +1281,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         noteStyleResets: noteStyleResets.length === 1 && noteStyleResets[0] === '1',
         noteTextStyleResets: noteTextStyleResets.length === 1 && noteTextStyleResets[0] === '1',
         stickyReactions: accounts.length === 1 && stickyReactions.length === 1 && stickyReactions[0] === '1',
+        noteEditors: accounts.length === 1 && noteEditors.length === 1 && noteEditors[0] === '1',
         richTextSupported,
         richTextFeatures: { lists, links, shapeLabels, cells },
         richCopy: canCopyRichText,
@@ -1432,6 +1435,14 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (!room?.clients.size) return;
       const hint = JSON.stringify({ type: 'document-suggestions-changed', objectId });
       for (const client of room.clients) if (canReceiveContribution(client, canEdit)) send(client, hint);
+    },
+    publishNoteLastEditorBadges(boardId, hasBadges) {
+      const room = rooms.get(boardId);
+      if (!room?.clients.size) return;
+      const hint = JSON.stringify({ type: 'note-editor-badges-changed', hasBadges });
+      for (const client of room.clients) {
+        if (client.noteEditors && hasPresentationSession(client) && canReceiveContribution(client)) send(client, hint);
+      }
     },
     publishAccessRequests(userId, boardId) { sendToUser(userId, '{"type":"access-requests-changed"}', boardId); },
     publishOrganizationChange(userId) { publishAccountHint(userId, 'organizations-changed'); },

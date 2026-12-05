@@ -4862,12 +4862,36 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (result.rejection) throw result.rejection;
       return result;
     },
-    readNoteLastEditors(boardId, userId, principal) {
+    hasNoteLastEditorBadges: noteLastEditor.hasBadges,
+    readNoteLastEditors(boardId, userId, principal, badgesOnly) {
       return transaction(() => {
         requireCurrentSession(userId, principal.sessionHash, Date.now());
         const board = requireBoardWithSso(boardId, userId, undefined, principal);
-        return { revision: board.revision, editors: noteLastEditor.read(boardId, board.revision) };
+        return { revision: board.revision, editors: noteLastEditor.read(boardId, board.revision, badgesOnly) };
       }, 'DEFERRED');
+    },
+    setNoteLastEditorBadges(boardId, userId, principal, { ids, show, observedRevision, draftScope }) {
+      return transaction(() => {
+        requireCurrentSession(userId, principal.sessionHash, Date.now());
+        const board = requireWriteBoardWithSso(boardId, userId, draftScope, principal);
+        if (privateWorkshop.isActive(boardId)) {
+          throw new RequestError(409, 'private_workshop_active', 'Terminez le tour privé pour modifier ces post-it.');
+        }
+        if (observedRevision > board.revision) throw objectReplaced();
+        let changed = false;
+        for (const id of ids) {
+          const row = statement.objectById.get(boardId, id);
+          if (!row || row.deleted) throw missingObject();
+          if (row.created_revision > observedRevision) throw objectReplaced();
+          const object = JSON.parse(row.payload);
+          if (object.type !== 'sticky') throw invalid('Sélectionnez uniquement des post-it.');
+          if (object.locked) throw new RequestError(409, 'object_locked', 'Un post-it de la sélection est verrouillé.');
+          if (boardSyncedCopies.isLinked(boardId, id, row.created_revision)) throw syncedCopyReadOnly();
+          facilitatorLocks.requireMutable(boardId, id);
+          changed = noteLastEditor.setBadge(boardId, id, row.created_revision, show) || changed;
+        }
+        return { changed, hasBadges: noteLastEditor.hasBadges(boardId) };
+      });
     },
     history(boardId, userId, deletedOnly = false, principal) {
       return transaction(() => {

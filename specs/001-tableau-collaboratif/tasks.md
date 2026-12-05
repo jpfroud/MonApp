@@ -332,5 +332,5 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 ## Retrouver les post-it selon leur couleur et leur dernier éditeur
 
 - [x] TRN01 Ajouter le filtre de couleur au Plan. Comparer les fonds visibles et combiner le filtre avec le texte et les étiquettes. [Recette avec un lecteur et une recoloration en direct](../../tests/browser/sticky-search-color.spec.mjs)
-- [ ] TRN02 Confirmer la dernière modification attribuable à l’incarnation courante, en distinguant membre autorisé, visiteur, note anonyme et édition inconnue. Vérifier les retours sur une version historique et la révocation.
-- [ ] TRN03 Ajouter le filtre auteur et la commande d’affichage par post-it. Vérifier accessibilité, modifications concurrentes, rechargement et séparation des sorties publiques.
+- [x] TRN02 Confirmer la dernière modification attribuable à l’incarnation courante, en distinguant membre autorisé, visiteur, note anonyme et édition inconnue. Vérifier le retour sur une version historique et le retrait d’accès. [Recette privée HTTP, WebSocket et SQLite](../../tests/product/note-last-editor.test.mjs)
+- [x] TRN03 Ajouter le filtre auteur et la commande d’affichage sur un ou plusieurs post-it. Vérifier le parcours clavier, les modifications distantes, le rechargement et la persistance du réglage à la même révision. [Recette du Plan et du badge sur trois moteurs](../../tests/browser/sticky-search-editor.spec.mjs)

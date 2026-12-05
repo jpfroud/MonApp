@@ -68,7 +68,7 @@ import { forgetParticipationIntent, participationBoard, participationLink, remem
 import { forgetReplayIntent, rememberReplayIntent, replayFromUrl, replayLink, takeReplayIntent } from './version-replay-link';
 import type { ActivityResultAttemptCache } from './ActivityResultActions';
 import { matchesObjectText, replaceObjectText, searchableObjectTypes, stickySearchColor, textSearchPattern, type TextSearchType } from './board-find';
-import { useNoteLastEditors, type NoteEditorSnapshot } from './use-note-last-editors';
+import { noteEditorName, useNoteLastEditors, type NoteEditorSnapshot } from './use-note-last-editors';
 import { placeExternalBoardPaste, prepareExternalBoardPaste, type ExternalBoardPaste } from './external-board-paste';
 import { boardBackgrounds, defaultBoardBackground, isBoardBackground, type BoardBackground } from './board-background';
 import { isBoardCanvasBoundsState, type BoardCanvasBounds, type BoardCanvasBoundsState } from '../server/board-canvas-bounds.mjs';
@@ -2217,9 +2217,10 @@ function subscribeToCompactBoard(listener: () => void) {
   return () => media.removeEventListener('change', listener);
 }
 
-const OutlineRow = memo(function OutlineRow({ object, selected, select, reveal, play }: {
+const OutlineRow = memo(function OutlineRow({ object, selected, select, reveal, play, editorLabel }: {
   object: BoardObject; selected: boolean; select: (id: string) => void; reveal: (id: string) => void;
   play: (object: BoardObject, trigger: HTMLElement) => void;
+  editorLabel?: string;
 }) {
   const type = objectLabel(object);
   const label = object.type === 'image' && object.imageAlt != null ? object.imageAlt || 'Image décorative'
@@ -2230,7 +2231,8 @@ const OutlineRow = memo(function OutlineRow({ object, selected, select, reveal, 
   return <li className={`outline-row${canPlay ? ' outline-video' : ''}`}>
     <button type="button" className={selected ? 'is-selected' : ''} onClick={() => select(object.id)}>
       <span className="outline-icon" style={object.fill && object.type === 'sticky' ? { backgroundColor: object.fill } : undefined}><Icon name={objectIcons[object.type]} size={16}/></span>
-      <span className="outline-label"><strong>{label}</strong><span>{type}</span></span>
+      <span className="outline-label"><strong>{label}</strong><span>{type}</span>
+        {editorLabel && <span>Dernier éditeur : {editorLabel}</span>}</span>
       <Icon name="chevron" size={13}/>
     </button>
     <button type="button" className="outline-reveal" aria-label={`Afficher ${label} sur le canevas`} title="Afficher sur le canevas"
@@ -2778,6 +2780,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [outlineTag, setOutlineTag] = useState('');
   const [outlineColor, setOutlineColor] = useState('');
   const [outlineEditor, setOutlineEditor] = useState('');
+  const [noteEditorBadges, setNoteEditorBadges] = useState<boolean>();
   const [replaceVisible, showReplace] = useState(false);
   const [replacement, setReplacement] = useState('');
   const [outlineFocusRequest, setOutlineFocusRequest] = useState<{ target: OutlineFocus }>();
@@ -3061,16 +3064,38 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }
 
   const canEdit = !accessLost && !loggingOut && !renewingSession && contentReady && editingReady && editorRole;
-  const noteEditorScope = !accessLost && !loggingOut && !renewingSession && contentReady && status === 'live' && !presenting
-    && !privateRoundActive && panel === 'outline' && (outlineFilters || outlineEditor) && (outlineType === 'all' || outlineType === 'sticky')
-    ? `${board.id}/${user.id}/${board.role}` : undefined;
+  const noteEditorFiltersActive = panel === 'outline' && (outlineFilters || outlineEditor) && (outlineType === 'all' || outlineType === 'sticky');
+  const noteEditorSurface = !accessLost && !loggingOut && !renewingSession && contentReady && status === 'live' && !presenting
+    && !privateRoundActive && noteEditorBadges !== undefined;
+  const noteEditorScope = noteEditorSurface && (noteEditorBadges || noteEditorFiltersActive)
+    ? `${board.id}/${user.id}/${board.role}/${noteEditorFiltersActive ? 'all' : 'badges'}` : undefined;
   const loadNoteEditors = useCallback((signal: AbortSignal) =>
     request<NoteEditorSnapshot>(
-      `/boards/${encodeURIComponent(board.id)}/note-last-editors`, 'GET', undefined, signal, { 'X-MonApp-Account': user.id }),
-  [board.id, user.id]);
+      `/boards/${encodeURIComponent(board.id)}/note-last-editors${noteEditorFiltersActive ? '' : '?badges=1'}`,
+      'GET', undefined, signal, { 'X-MonApp-Account': user.id }),
+  [board.id, noteEditorFiltersActive, user.id]);
   const authorizeNoteEditor = useCallback(() => !logoutPending.current && checkOrganizationProof.current(), [logoutPending]);
   const { editors: latestNoteEditors, invalidate: noteEditorChange } = useNoteLastEditors(noteEditorScope, loadNoteEditors, authorizeNoteEditor);
   const noteEditorSnapshot = latestNoteEditors && latestNoteEditors.revision <= revision ? latestNoteEditors : undefined;
+  const noteEditorLabels = useMemo(() => {
+    if (noteEditorBadges && noteEditorSnapshot) {
+      return new Map(noteEditorSnapshot.editors.filter(editor => editor.badge)
+        .map(editor => [editor.objectId, noteEditorName(editor)]));
+    }
+  }, [noteEditorBadges, noteEditorSnapshot]);
+  async function changeNoteEditorBadges(ids: string[], show: boolean) {
+    const connection = socket.current;
+    const scope = sync.draftScope;
+    if (!noteEditorSurface || !canEdit || !scope || !sync.ready || !sync.writeAllowed
+      || connection?.readyState !== WebSocket.OPEN || !authorizeNoteEditor()) return;
+    try {
+      await request(`/boards/${encodeURIComponent(board.id)}/note-last-editors`, 'PUT',
+        { ids, show, observedRevision: sync.revision, draftScope: scope }, AbortSignal.timeout(8_000),
+        { 'X-MonApp-Account': user.id });
+    } catch (error) {
+      if (socket.current === connection && sync.draftScope === scope && authorizeNoteEditor()) setNotice(errorText(error));
+    }
+  }
   const canInsertDiagram = canEdit && status === 'live' && !presenting && !privateRoundActive;
   const canInsertWordDocument = canInsertDiagram;
   const canInsertSyncedCopy = canEdit && status === 'live' && !presenting && Boolean(sync.draftScope);
@@ -3588,7 +3613,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         canvasBounds: '1',
         account: user.id, presentationVeil: '1', presentationComments: '1', presentationCommentPosting: '1',
         richText: '1', richTextLists: '1', richTextLinks: '1', richTextShapeLabels: '1', richTextCells: '1', richCopy: '1', gridAreaCopy: '1', gridAreaCut: '1',
-        noteStyleResets: '1', noteTextStyleResets: '1', stickyReactions: '1',
+        noteStyleResets: '1', noteTextStyleResets: '1', stickyReactions: '1', noteEditors: '1',
       });
       const handshakeStarted = { monotonic: performance.now(), wall: Date.now() };
       const connection = new WebSocket(`${protocol}//${window.location.host}/api/boards/${encodeURIComponent(initialBoard.id)}/live?${liveQuery}`);
@@ -4123,6 +4148,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               applyCardAssignees(state, assignments);
             }
             setVisitorCommentObjectId(current => current && state.objects.get(current)?.type === 'sticky' ? current : undefined);
+            setNoteEditorBadges(data.noteEditorBadges);
             noteEditorChange.current?.(data.revision);
             backgroundChanges.current++;
             setCanvasBounds(isBoardCanvasBoundsState(data.canvasBounds) ? data.canvasBounds : undefined);
@@ -4331,6 +4357,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             }
             return;
           case 'members': {
+            noteEditorChange.current?.();
             const currentMember = data.members.find(member => member.userId === user.id);
             applyPresentationCommentRole(currentMember?.role);
             if (!currentMember) discardPresentationCommentContext();
@@ -4383,6 +4410,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             setBoard(current => ({ ...current, classification: data.label ?? undefined }));
             return;
           case 'board-visitor-links-changed': setVisitorAccessRevision(value => value + 1); return;
+          case 'note-editor-badges-changed':
+            setNoteEditorBadges(data.hasBadges);
+            noteEditorChange.current?.();
+            return;
           case 'presentation-sequence-changed': setSequenceRefresh(value => value + 1); return;
           case 'document-suggestions-changed': {
             const subscription = documentSuggestionsRead.current;
@@ -8025,17 +8056,17 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const activeOutlineTag = panel === 'outline' ? stickyTagKey(outlineTag.trim()) : '';
   const canFilterNoteColor = activeOutlineType === 'all' || activeOutlineType === 'sticky';
   const activeOutlineColor = panel === 'outline' && canFilterNoteColor ? outlineColor : '';
-  const activeOutlineEditor = noteEditorScope ? outlineEditor : '';
+  const activeOutlineEditor = noteEditorScope && noteEditorFiltersActive ? outlineEditor : '';
   const [noteEditorIds, outlineEditors] = useMemo(() => {
     const ids = new Map<string, string>();
     const choices = new Map<string, { name: string; count: number }>();
-    if (noteEditorSnapshot) {
+    if (noteEditorSnapshot && noteEditorFiltersActive) {
       const editors = new Map(noteEditorSnapshot.editors.map(editor => [editor.objectId, editor]));
       for (const object of mindMapView.objects) {
         if (object.type !== 'sticky') continue;
         const editor = editors.get(object.id);
-        const key = !editor ? 'unknown' : editor.kind === 'anonymous' ? 'anonymous' : editor.key;
-        const name = !editor ? 'Attribution indisponible' : editor.kind === 'anonymous' ? 'Anonyme' : editor.name;
+        const key = editor && 'key' in editor ? editor.key : editor?.kind ?? 'unknown';
+        const name = noteEditorName(editor);
         ids.set(object.id, key);
         const choice = choices.get(key);
         if (choice) choice.count++;
@@ -8043,7 +8074,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
     }
     return [ids, choices] as const;
-  }, [mindMapView.objects, noteEditorSnapshot]);
+  }, [mindMapView.objects, noteEditorFiltersActive, noteEditorSnapshot]);
   const outlineColors = useMemo(() => {
     const counts = new Map<string, number>();
     if (panel !== 'outline' || !outlineFilters || !canFilterNoteColor) return counts;
@@ -8679,6 +8710,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         if (!sticky.locked && !sticky.groupId && canPlaceNote) add('Objet', 'Déplacer la note', 'move', () => startNotePlacement(sticky));
         add('Objet', sticky.locked ? 'Déverrouiller la note' : 'Verrouiller la note', sticky.locked ? 'unlock' : 'lock', () => void toggleNoteLock(sticky));
       }
+      if (canEdit && noteEditorSurface && selection.length <= 200 && (!noteEditorBadges || noteEditorSnapshot)
+        && selection.every(object => object.type === 'sticky' && !object.locked && !linkedCopyIds.has(object.id)
+          && !sync.pendingByObject.has(object.id))) {
+        const show = selection.some(object => !noteEditorLabels?.has(object.id));
+        add('Objet', show ? 'Afficher le dernier éditeur' : 'Masquer le dernier éditeur', 'people',
+          () => void changeNoteEditorBadges(selection.map(object => object.id), show));
+      }
       if (canEdit && selection.every(object => !object.locked)) {
         add('Ordre', 'Mettre au premier plan', 'layers', () => executeArrangement('front'));
         add('Ordre', 'Mettre à l’arrière-plan', 'layers', () => executeArrangement('back'));
@@ -8944,6 +8982,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           if (event.target instanceof HTMLCanvasElement) setCanvasTouchInput(event.pointerType === 'touch');
         }}>
         <Canvas objects={canvasObjects} layoutObjects={canvasObjects === objects ? undefined : objects}
+          noteEditorLabels={sharedCanvas ? undefined : noteEditorLabels}
           richTextFormats={scene.richTextFormats ?? emptyRichTextFormats} richTextScope={richTextScope}
           richTextLists={sync.richTextLists}
           richTextLinks={sync.richTextLinks}
@@ -9211,7 +9250,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             <IconButton icon="chevron" label="Page suivante" disabled={currentOutlinePage === outlinePageCount} onClick={() => setOutlinePage(currentOutlinePage + 1)}/>
           </nav>}
           <ul className="outline-list">{outlineObjects.slice((currentOutlinePage - 1) * outlinePageSize, currentOutlinePage * outlinePageSize).map(object =>
-             <OutlineRow key={object.id} object={resolveCardMirror(object, cardLookup)} selected={outlineSelection.has(object.id)} select={replacing ? id => selectAndCenter(id, 'outline') : selectAndCenter} reveal={revealOutlineResult} play={openVideo}/>)}</ul>
+             <OutlineRow key={object.id} object={resolveCardMirror(object, cardLookup)} selected={outlineSelection.has(object.id)} select={replacing ? id => selectAndCenter(id, 'outline') : selectAndCenter} reveal={revealOutlineResult} play={openVideo}
+               editorLabel={noteEditorLabels?.get(object.id)}/>)}</ul>
         </div>}
         {panel === 'properties' && <ObjectProperties object={selected && resolveCardMirror(selected, cardLookup)} members={members} selectionCount={selectedIds.length} canEdit={canEdit} color={color} update={updateObject} setColor={setColor} remove={removeSelected} duplicate={duplicateSelection}
           hasRichTextFormat={Boolean(selected && scene.richTextFormats?.has(selected.id))}

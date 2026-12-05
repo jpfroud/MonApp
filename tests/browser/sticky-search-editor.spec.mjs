@@ -10,10 +10,17 @@ test('a reader combines the latest confirmed editor and color filters without an
   try {
     const reader = await readerContext.newPage();
     const editor = await editorContext.newPage();
+    await reader.addInitScript(() => {
+      const { fillText } = CanvasRenderingContext2D.prototype;
+      CanvasRenderingContext2D.prototype.fillText = function (text, ...coordinates) {
+        fillText.call(this, text, ...coordinates);
+        if (text === 'Édition · Jules Propriétaire') document.documentElement.dataset.fixtureNoteEditorPainted = '1';
+      };
+    });
     const [, readerEmail, editorEmail] = await Promise.all([
       registerByApi(page, 'Jules Propriétaire'), registerByApi(reader, 'Camille Lecture'), registerByApi(editor, 'Malo Édition'),
     ]);
-    const note = (text, x, color) => ({ id: randomUUID(), type: 'sticky', text, x, y: 0, w: 230, h: 130, ...(color && { color }) });
+    const note = (text, x, color) => ({ id: randomUUID(), type: 'sticky', text, x, y: 0, w: 230, h: 180, ...(color && { color }) });
     const edited = note('À actualiser', 0, '#ff0000');
     const imported = note('Note issue d’une archive', 260, '#ff0000');
     const other = note('La note jaune', 520);
@@ -67,6 +74,33 @@ test('a reader combines the latest confirmed editor and color filters without an
     await lastEditor.selectOption({ label: 'Jules Propriétaire · 1' });
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText('Idée révisée');
+
+    await page.goto(`/?board=${board.id}`);
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    await page.bringToFront();
+    const canvas = page.getByTestId('board-canvas');
+    await canvas.press('ControlOrMeta+f');
+    const ownerRows = page.getByRole('complementary', { name: 'Plan du tableau', exact: true }).locator('.outline-list li');
+    await ownerRows.filter({ hasText: 'Idée révisée' }).getByRole('button').first().click();
+    await canvas.press('Shift+F10');
+    const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+    const setting = name => menu.getByRole('menuitem', { name, exact: true });
+    const ownerRevision = (await (await page.request.get(`/api/boards/${board.id}`)).json()).revision;
+    await setting('Afficher le dernier éditeur').press('Enter');
+    const badge = rows.first().getByText('Dernier éditeur : Jules Propriétaire', { exact: true });
+    await expect(badge).toBeVisible();
+    await expect(reader.locator('html')).toHaveAttribute('data-fixture-note-editor-painted', '1');
+    await reader.reload();
+    await expect(reader.locator('#connection-status')).toContainText('En direct');
+    await reader.bringToFront();
+    await reader.getByTestId('board-canvas').press('ControlOrMeta+f');
+    await expect(rows.filter({ hasText: 'Idée révisée' }).getByText('Dernier éditeur : Jules Propriétaire', { exact: true })).toBeVisible();
+    await expect(reader.locator('html')).toHaveAttribute('data-fixture-note-editor-painted', '1');
+    await page.bringToFront();
+    await canvas.press('Shift+F10');
+    await setting('Masquer le dernier éditeur').press('Enter');
+    await expect(rows.filter({ hasText: 'Idée révisée' }).getByText('Dernier éditeur : Jules Propriétaire', { exact: true })).toHaveCount(0);
+    expect((await (await page.request.get(`/api/boards/${board.id}`)).json()).revision).toBe(ownerRevision);
     const revoke = await page.request.delete(`/api/boards/${board.id}/share?email=${encodeURIComponent(readerEmail)}`);
     expect(revoke.ok()).toBe(true);
     await expect(lastEditor).toHaveCount(0);

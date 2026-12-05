@@ -298,6 +298,7 @@ export interface Snapshot {
   visitorLinks?: boolean;
   visitorContribution?: true;
   visitorNoteComments?: true;
+  noteEditorBadges?: boolean;
   activityAudience?: boolean;
   audienceQuizRanking?: boolean;
   versionEmbeds?: boolean;
@@ -367,6 +368,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent
   | { type: 'board-classification-changed'; label: ClassificationLabel | null }
   | { type: 'board-classification-invalidated'; label: ClassificationLabel | null }
   | { type: 'board-visitor-links-changed' }
+  | { type: 'note-editor-badges-changed'; hasBadges: boolean }
   | { type: 'synced-copies-added' | 'synced-copies-invalidated' }
   | { type: 'presentation-sequence-changed' }
   | { type: 'document-suggestions-changed'; objectId: string }
@@ -430,6 +432,7 @@ export type CanvasTextLinkRange = { start: number; end: number; href: string };
 export type BoardRichTextLabelType = 'sticky' | 'text' | 'rect' | 'ellipse';
 
 export interface CanvasProps {
+  noteEditorLabels?: ReadonlyMap<string, string>;
   objects: BoardObject[];
   richTextFormats?: ReadonlyMap<string, BoardLabelTextFormat>;
   richTextLists?: boolean;

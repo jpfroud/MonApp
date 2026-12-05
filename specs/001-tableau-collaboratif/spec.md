@@ -58,6 +58,8 @@ Dans les filtres du **Plan du tableau**, le membre peut limiter les résultats a
 
 Le filtre par dernier éditeur et le badge de post-it suivent une modification de texte ou d’apparence effectivement confirmée sur l’incarnation courante. Une création, un déplacement, un verrouillage ou la bascule du badge ne changent pas cette attribution. Le badge reste masqué par défaut. La projection nomme un membre encore autorisé ou utilise le pseudonyme déjà publié dans l’historique membre. Une note marquée anonyme demeure anonyme après récupération. En l’absence de preuve suffisante, le dernier éditeur reste inconnu. Le tableau partagé, l’export et l’archive n’exposent aucune identité supplémentaire. [Dernier éditeur dans Mural](https://support.mural.co/s/article/show-or-hide-the-last-editor-on-sticky-notes)
 
+Le menu de sélection permet d’afficher ou de masquer le badge sur un ou plusieurs post-it modifiables. Le réglage s’applique aux membres du tableau et suit l’incarnation du post-it. Le Plan fournit la même information sous forme de texte, y compris si le zoom ou la taille de l’objet ne laissent pas la place à un badge lisible sur le canevas. Une ancienne version peut continuer à modifier les notes. À la réouverture sur la version courante, une écriture ancienne non attestée retire l’attribution connue jusqu’à la prochaine modification vérifiée.
+
 ### Reprendre le travail
 
 Après une coupure ou un redémarrage, les opérations acquittées sont encore présentes. Une opération rejouée ne s’applique qu’une fois. Les deux clients retrouvent le même état. Les opérations en attente et le retour de la connexion sont perceptibles.
