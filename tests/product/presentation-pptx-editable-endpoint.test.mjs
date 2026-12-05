@@ -244,3 +244,22 @@ test('the modern editable export accepts a post-it as an editable object', async
   assert.equal(modern.data.objects[1].color, note.color);
   assert.deepEqual(modern.data.textFormats, []);
 });
+
+test('editable scene counts UTF-8 format bytes against the existing scene limit', async t => {
+  const f = await fixture(t);
+  const root = frame('Cadre de grande taille');
+  const text = 'é'.repeat(7600);
+  const labels = Array.from({ length: 150 }, () => ({ ...shape(text, root), type: 'text' }));
+  const format = { version: 1, label: { basis: text, runs: [{ start: 0, end: 1, bold: true }] } };
+  const imported = await f.call(f.owner, '/api/boards/import', 'POST', {
+    format: 'canevif-board', version: 2, name: 'Taille de la présentation',
+    scene: { objects: [root, ...labels], textFormats: labels.map(({ id }) => ({ objectId: id, format })) },
+  });
+  assert.equal(imported.status, 201, imported.data?.code);
+  const id = imported.data.board.id;
+  assert.equal((await f.exportScene(f.owner, id)).data.objects.length, labels.length + 1);
+  const rich = await f.exportScene(f.owner, id, f.owner.id, richExport);
+  assert.equal(rich.status, 409);
+  assert.equal(rich.data.code, 'editable_presentation_limit');
+  assert.equal(Object.hasOwn(rich.data, 'textFormats'), false);
+});
