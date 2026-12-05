@@ -3,9 +3,9 @@ import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
 import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
 
-const originalLabel = 'Quartz secret';
-const delayedLabel = 'Quartz retenu';
-const ordinaryLabel = 'Repère local';
+const originalLabel = 'Quartz';
+const delayedLabel = 'Ambre';
+const ordinaryLabel = 'Agate';
 const names = [originalLabel, delayedLabel, ordinaryLabel];
 
 function observeReader({ path, names }) {
