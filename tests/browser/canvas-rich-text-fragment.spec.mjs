@@ -145,5 +145,26 @@ test('classification protects selected text and clears a copied style held by th
     await classify(ordinary.id);
     await expect(boardLabel).toHaveText('Interne');
     await expect(applyStyle).toBeDisabled();
+
+    await selectRange(editor, 0, 7);
+    await member.getByRole('button', { name: 'Souligner', exact: true }).click();
+    await member.getByRole('button', { name: 'Terminer', exact: true }).click();
+    await expect(editor).toHaveCount(0);
+    async function readArchive() {
+      return json(await page.request.get(`${boardPath}/native-archive`, { headers: {
+        ...headers, 'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Links': '1',
+      } }));
+    }
+    const saved = await readArchive();
+    const note = saved.objects.find(object => object.text === 'Exemple synthétique');
+    const savedFormat = saved.textFormats.find(entry => entry.objectId === note.id);
+    expect(savedFormat.format.label.runs[0]).toMatchObject({ start: 0, end: 7, underline: true });
+    await classify(restricted.id);
+    await expect(boardLabel).toHaveText('Restreint');
+    const canvas = member.getByTestId('board-canvas');
+    await canvas.press('Delete');
+    await expect.poll(async () => (await readArchive()).objects.some(object => object.id === note.id)).toBe(false);
+    await canvas.press('ControlOrMeta+z');
+    await expect.poll(async () => (await readArchive()).textFormats.find(entry => entry.objectId === note.id)).toEqual(savedFormat);
   } finally { await memberContext.close(); }
 });

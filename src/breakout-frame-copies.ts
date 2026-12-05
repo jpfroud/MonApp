@@ -1,6 +1,7 @@
-import { copyObjects, detachExternalLinks } from './clipboard.ts';
+import { copyClipboardScene, detachExternalLinks, type ClipboardScene } from './clipboard.ts';
 import { connectionLineBounds, isConnectionLine } from './connection-line.ts';
 import { frameContentSelection } from './frame-layout.ts';
+import { staticGridArea } from './grid-area.ts';
 import type { BoardObject, Point } from './model';
 
 type Extents = { left: number; top: number; right: number; bottom: number };
@@ -62,8 +63,9 @@ function groupTitle(title: string | undefined, number: number) {
   return source.slice(0, maxTitleLength - suffix.length).replace(/[\ud800-\udbff]$/u, '').trimEnd() + suffix;
 }
 
-export function buildBreakoutFrameCopies(scene: readonly BoardObject[], sourceId: string, count: number): {
-  objects: BoardObject[]; frameIds: string[];
+export function buildBreakoutFrameCopies(scene: readonly BoardObject[], sourceId: string, count: number,
+  { textFormats = [], shapeLabels = false }: { textFormats?: ClipboardScene['textFormats']; shapeLabels?: boolean } = {}): {
+  objects: BoardObject[]; frameIds: string[]; textFormats: ClipboardScene['textFormats'];
 } {
   if (!Number.isInteger(count) || count < 2 || count > maxGroups) {
     throw new Error(`Choisissez entre 2 et ${maxGroups} groupes.`);
@@ -89,13 +91,16 @@ export function buildBreakoutFrameCopies(scene: readonly BoardObject[], sourceId
   const placements = groupGrid(extents(scene, indexed), footprint, count);
   const origin = { x: (raw.left + raw.right) / 2 - footprint.left, y: (raw.top + raw.bottom) / 2 - footprint.top };
   const objects: BoardObject[] = [];
+  const copiedFormats: ClipboardScene['textFormats'] = [];
   const frameIds: string[] = [];
+  const portable = { objects: detached.map(staticGridArea), textFormats };
   for (const [index, placement] of placements.entries()) {
-    const copies = copyObjects(detached, { x: placement.x + origin.x, y: placement.y + origin.y });
-    const frame = copies.find(object => object.type === 'frame' && object.frameParentId == null)!;
+    const copies = copyClipboardScene(portable, { x: placement.x + origin.x, y: placement.y + origin.y }, { shapeLabels });
+    const frame = copies.objects.find(object => object.type === 'frame' && object.frameParentId == null)!;
     frame.text = groupTitle(source.text, index + 1);
     frameIds.push(frame.id);
-    objects.push(...copies);
+    objects.push(...copies.objects);
+    copiedFormats.push(...copies.textFormats);
   }
-  return { objects, frameIds };
+  return { objects, frameIds, textFormats: copiedFormats };
 }

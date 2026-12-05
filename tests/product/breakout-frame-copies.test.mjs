@@ -51,6 +51,25 @@ test('copies each explicit branch with independent identities and existing nativ
   assert.ok(groups[1].x > groups[0].x + root.w);
 });
 
+test('workshop copies remap rich shape labels to each group without copying the outside scene', () => {
+  const shape = { id: '35736a88-548f-43bf-8eb9-2fd823d0ac72', type: 'ellipse', x: 65, y: 112, w: 105, h: 64,
+    text: 'Repère', frameParentId: nested.id };
+  const format = { version: 1, label: { basis: shape.text,
+    runs: [{ start: 0, end: 6, underline: true, link: 'https://example.test/repere' }] } };
+  const textFormats = [{ objectId: shape.id, format }];
+  const { objects, frameIds, textFormats: copied } = buildBreakoutFrameCopies([root, nested, shape, outside], root.id, 2,
+    { textFormats, shapeLabels: true });
+
+  assert.equal(objects.length, 6);
+  assert.equal(copied.length, 2);
+  assert.ok(copied.every(entry => entry.objectId !== shape.id && entry.format.label.basis === shape.text));
+  for (const [index, frameId] of frameIds.entries()) {
+    const subframe = objects.find(object => object.frameParentId === frameId);
+    const label = objects.find(object => object.frameParentId === subframe.id);
+    assert.deepEqual(copied[index], { objectId: label.id, format });
+  }
+});
+
 test('placement is deterministic and switches to available space at the world boundary', () => {
   const nearEdge = { ...root, x: 99_999_600, text: `\u202e${'Équipe 🙂 '.repeat(40)}` };
   const scene = [nearEdge];

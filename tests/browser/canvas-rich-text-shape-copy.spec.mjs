@@ -114,4 +114,17 @@ test('duplicate, paste and undo cut preserve the selected shape label and leave 
   });
   await canvas.press('ControlOrMeta+z');
   await expect.poll(async () => contents(await archive(page, source))).toEqual(baseline);
+
+  const clipboardBeforeDelete = await page.evaluate(() => navigator.clipboard.readText());
+  await selectShape(canvas, shape);
+  await canvas.press('Delete');
+  const removed = { objects: [unrelated], textFormats: [unrelatedMark] };
+  await expect.poll(async () => contents(await archive(page, source))).toEqual(removed);
+  await canvas.press('ControlOrMeta+z');
+  await expect.poll(async () => contents(await archive(page, source))).toEqual(baseline);
+  await canvas.press('ControlOrMeta+Shift+z');
+  await expect.poll(async () => contents(await archive(page, source))).toEqual(removed);
+  await canvas.press('ControlOrMeta+z');
+  await expect.poll(async () => contents(await archive(page, source))).toEqual(baseline);
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(clipboardBeforeDelete);
 });

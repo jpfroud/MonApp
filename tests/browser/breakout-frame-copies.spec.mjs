@@ -39,6 +39,43 @@ function fixtureObjects() {
   return { root, nested, from, to, connector, elsewhere };
 }
 
+test('workshop copies keep the labels of formatted shapes in both new frames', async ({ page }) => {
+  await registerByApi(page, 'Nora Atelier enrichi');
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Native-Archive-Shape-Labels': '1' };
+  const fixture = fixtureObjects();
+  const format = { version: 1, label: { basis: fixture.to.text, runs: [{ start: 0, end: 8, family: 'serif', bold: true }] } };
+  const imported = await page.request.post('/api/boards/import', { headers, data: {
+    format: 'canevif-board', version: 2, name: 'Atelier des libellés',
+    scene: { objects: Object.values(fixture), textFormats: [{ objectId: fixture.to.id, format }] },
+  } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  const wire = watchBoard(page, board.id);
+  await page.goto(`/?board=${board.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+
+  await button(page, 'Groupes d’atelier').click();
+  const host = groups(page);
+  await host.getByText('Créer des copies d’un cadre', { exact: true }).click();
+  await host.getByRole('combobox', { name: 'Cadre à copier', exact: true }).selectOption(fixture.root.id);
+  await host.getByRole('spinbutton', { name: 'Nombre de copies', exact: true }).fill('2');
+  await button(host, 'Créer les copies').click();
+  await expect.poll(() => wire.commits.length).toBe(1);
+  expect(wire.sent.map(message => message.type)).toEqual(['op-batch-create-rich-text']);
+  expect(wire.commits[0].operations).toHaveLength(10);
+
+  const archive = await page.request.get(`/api/boards/${board.id}/native-archive`, { headers: {
+    ...headers, 'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Links': '1',
+  } });
+  expect(archive.status()).toBe(200);
+  const { objects, textFormats } = await archive.json();
+  const labels = objects.filter(object => object.type === 'rect' && object.text === fixture.to.text);
+  expect(labels).toHaveLength(3);
+  expect(textFormats).toHaveLength(3);
+  expect(textFormats).toEqual(expect.arrayContaining(labels.map(object => ({ objectId: object.id, format }))));
+});
+
 function geometry({ x, y, w, h }) {
   return { x, y, w, h };
 }
