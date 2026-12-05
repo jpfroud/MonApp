@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { serializeTableText } from '../../server/table-text.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const capabilities = ['richText', 'richTextLists', 'richTextLinks', 'richCopy'];
+const cutCapabilities = [...capabilities, 'gridAreaCopy', 'gridAreaCut'];
 const first = { id: 'b', type: 'sticky', x: 120, y: 120, w: 90, h: 65, text: 'Première note', frameParentId: 'grid' };
 const second = { id: 'a', type: 'sticky', x: 234, y: 120, w: 90, h: 65, text: 'Seconde note', frameParentId: 'grid' };
 const frame = { id: 'grid', type: 'frame', x: 100, y: 100, w: 250, h: 105, text: 'Zone de recette' };
@@ -27,15 +29,19 @@ function undo(scope, created, commits) {
       objects: created.operations.map(({ object }) => object), textFormats: created.textFormats, gridAreas: created.gridAreas } };
 }
 
-async function fixture(t) {
+async function fixture(t, { source, now } = {}) {
   const db = await temporaryDatabase();
-  let app = await startServer(db.path, { staticDir: null });
+  const options = { staticDir: null, ...(now && { versionOptions: { now }, deletedObjectOptions: { now } }) };
+  let app = await startServer(db.path, options);
   t.after(async () => { try { await app.close(); } finally { await db.close(); } });
   const [owner, reader] = await Promise.all(['Lou Grille', 'Camille Lecture'].map(name => account(app.url, name)));
   const call = (path, method, body, headers) => request(app.url, path, {
     cookie: owner.cookie, method, body, headers: { 'X-MonApp-Account': owner.id, ...headers },
   });
-  const { data: { board } } = await call('/api/boards', 'POST', { name: 'Destination synthétique' });
+  const created = source ? await call('/api/boards/import', 'POST', { format: 'canevif-board', version: 3,
+    name: 'Source synthétique', scene: source }) : await call('/api/boards', 'POST', { name: 'Destination synthétique' });
+  assert.equal(created.status, 201, created.data.message);
+  const { board } = created.data;
   const path = `/api/boards/${board.id}`;
   assert.equal((await call(`${path}/share`, 'POST', { email: reader.email, role: 'viewer' })).status, 200);
   async function connect(actor = owner, opts = [...capabilities, 'gridAreaCopy'], pin = true) {
@@ -52,7 +58,7 @@ async function fixture(t) {
     assert.equal(status, 200);
     return data;
   }
-  return { reader, connect, archive, call, path, async restart() { await app.close(); app = await startServer(db.path, { staticDir: null }); } };
+  return { reader, connect, archive, call, path, async restart() { await app.close(); app = await startServer(db.path, options); } };
 }
 
 async function result(client, packet) {
@@ -75,6 +81,138 @@ async function rejected(client, packet, code) {
   assert.equal(reply.type, 'batch-error');
   assert.equal(reply.code, code);
 }
+
+function cut(scope, revision, scene) {
+  const operations = scene.objects.toReversed().map(({ id }) => ({ id: randomUUID(), kind: 'delete', objectId: id }));
+  return { type: 'op-batch-cut-grid-areas', id: operations[0].id, draftScope: scope, operations,
+    expectedScene: { observedRevision: revision, objects: scene.objects, textFormats: scene.textFormats, gridAreas: scene.gridAreas } };
+}
+
+const deletionReceipts = commits => commits.map(({ op, revision }) => ({ objectId: op.objectId, revision }));
+
+test('cutting an existing grid is recoverable as a whole and an old receipt cannot cut its restored incarnation', { timeout: 15000 }, async t => {
+  const source = { objects, gridAreas, textFormats };
+  const secondGrid = { ...frame, id: 'remain-grid', y: 430, h: 80 };
+  const remain = { objects: [secondGrid], gridAreas: [{ objectId: secondGrid.id, noteIds: [] }], textFormats: [] };
+  const f = await fixture(t, { source: { objects: [...objects, secondGrid], gridAreas: [...gridAreas, ...remain.gridAreas], textFormats } });
+  const { client: author, snapshot } = await f.connect(undefined, cutCapabilities);
+  assert.equal(snapshot.gridAreaCutBatches, true);
+  const before = await f.archive();
+  const packet = cut(snapshot.draftScope, before.revision, source);
+  const deleted = await publish(author, packet);
+  assert.equal(deleted.length, objects.length);
+  assert.ok(deleted.every(({ op }) => !Object.hasOwn(op, 'expectedCreatedRevision') && !Object.hasOwn(op, 'gridAreaClipboard')));
+  assert.deepEqual((await f.archive()).objects, remain.objects);
+  assert.deepEqual((await f.call(f.path + '/history?kind=deleted')).data.history, []);
+
+  const opened = await f.call(f.path + '/private-workshop', 'POST', { action: 'start', anonymous: true, allowOthersToClose: false });
+  assert.equal(opened.status, 200);
+  const duringWorkshop = await f.connect(undefined, cutCapabilities);
+  duringWorkshop.client.send(packet);
+  const workshopAcks = await Promise.all(packet.operations.map(({ id }) => duringWorkshop.client.next(reply => reply.type === 'ack' && reply.opId === id)));
+  assert.deepEqual(workshopAcks.map(ack => ack.revision), deleted.map(({ revision }) => revision));
+  await rejected(duringWorkshop.client, cut(snapshot.draftScope, deleted.at(-1).revision, remain), 'rich_copy_private_workshop');
+  assert.deepEqual((await f.archive()).objects, remain.objects);
+  const closed = await f.call(f.path + '/private-workshop', 'POST', { action: 'close', roundId: opened.data.round.id });
+  assert.equal(closed.status, 200);
+
+  await f.restart();
+  const { client: reconnected } = await f.connect(undefined, cutCapabilities);
+  const restore = await publish(reconnected, create(snapshot.draftScope, source, deletionReceipts(deleted)));
+  const after = await f.archive();
+  assert.deepEqual(after.gridAreas, [...gridAreas, ...remain.gridAreas]);
+  assert.deepEqual(after.textFormats, textFormats);
+  reconnected.send(packet);
+  const acks = await Promise.all(packet.operations.map(({ id }) => reconnected.next(reply => reply.type === 'ack' && reply.opId === id)));
+  assert.deepEqual(acks.map(ack => ack.revision), deleted.map(({ revision }) => revision));
+  assert.deepEqual(await f.archive(), after);
+  await rejected(reconnected, cut(snapshot.draftScope, before.revision, source), 'object_replaced');
+  assert.deepEqual(await f.archive(), after);
+  const redo = await publish(reconnected, cut(snapshot.draftScope, restore.at(-1).revision, source));
+  assert.equal(redo[0].revision, after.revision + 1);
+  assert.deepEqual((await f.archive()).objects, remain.objects);
+});
+
+test('cut refuses unsupported clients, external dependencies and a lock without changing the source', { timeout: 15000 }, async t => {
+  const source = { objects, gridAreas, textFormats };
+  const f = await fixture(t, { source });
+  const { client: author, snapshot } = await f.connect(undefined, cutCapabilities);
+  const { client: legacy, snapshot: legacySnapshot } = await f.connect();
+  const { client: reader } = await f.connect(f.reader, cutCapabilities);
+  const scope = snapshot.draftScope;
+  const revision = (await f.archive()).revision;
+  assert.equal(legacySnapshot.gridAreaCutBatches, undefined);
+  await rejected(legacy, cut(scope, revision, source), 'invalid_request');
+  await rejected(reader, cut(scope, revision, source), 'write_scope_changed');
+  await rejected(author, cut(scope, revision, { ...source, objects: [frame, first],
+    gridAreas: [{ objectId: frame.id, noteIds: [first.id] }] }), 'rich_text_changed');
+  const connector = { id: 'outside-connector', type: 'connector', x: 120, y: 120, w: 114, h: 10, fromId: first.id, toId: second.id };
+  const write = async command => {
+    const op = { id: randomUUID(), ...command };
+    author.send({ type: 'op', draftScope: scope, op });
+    await author.next(reply => reply.type === 'op' && reply.op.id === op.id);
+  };
+  await write({ kind: 'create', object: connector });
+  const withConnector = await f.archive();
+  await rejected(author, cut(scope, revision, source), 'rich_copy_referenced');
+  assert.deepEqual(await f.archive(), withConnector);
+  await write({ kind: 'delete', objectId: connector.id });
+  await write({ kind: 'update', objectId: frame.id, patch: { locked: true } });
+  const locked = await f.archive();
+  await rejected(author, cut(scope, revision, source), 'object_locked');
+  assert.deepEqual(await f.archive(), locked);
+});
+
+test('a full cut recovers 199 notes and its frame before the deadline and expires as one unit', { timeout: 15000 }, async t => {
+  let time = Date.now();
+  const source = fullGrid();
+  const f = await fixture(t, { source, now: () => time });
+  const { client: author, snapshot } = await f.connect(undefined, cutCapabilities);
+  const scope = snapshot.draftScope;
+  const firstCut = await publish(author, cut(scope, snapshot.revision, source));
+  assert.equal(firstCut.length, 200);
+  assert.deepEqual((await f.archive()).objects, []);
+  time += 30 * 60 * 1000 - 1;
+  const restored = await publish(author, create(scope, source, deletionReceipts(firstCut)));
+  assert.equal(restored.length, 200);
+  assert.deepEqual((await f.archive()).gridAreas, source.gridAreas);
+
+  await f.restart();
+  const { client: reconnected } = await f.connect(undefined, cutCapabilities);
+  const secondCut = await publish(reconnected, cut(scope, restored.at(-1).revision, source));
+  time += 30 * 60 * 1000;
+  await rejected(reconnected, create(scope, source, deletionReceipts(secondCut)), 'grid_cut_recovery_expired');
+  assert.deepEqual((await f.archive()).objects, []);
+});
+
+test('a mixed cut retains nonportable layouts and only the original editing scope can restore the cut', { timeout: 15000 }, async t => {
+  const free = { id: 'outside-note', type: 'sticky', text: 'Note libre', x: -160, y: 120, w: 90, h: 65 };
+  const mixed = { objects: [...objects, free], gridAreas, textFormats };
+  const typed = { id: 'outside-table', type: 'table', x: -500, y: 120, w: 240, h: 140,
+    text: serializeTableText([['Montant'], ['1,25']]) };
+  const source = { ...mixed, objects: [...mixed.objects, typed], tableFields: [{ objectId: typed.id, fields: [{ id: randomUUID(), kind: 'decimal' }] }] };
+  const f = await fixture(t, { source });
+  const grant = async role => assert.equal((await f.call(f.path + '/share', 'POST', { email: f.reader.email, role })).status, 200);
+  await grant('editor');
+  const { client: editor, snapshot } = await f.connect(f.reader, cutCapabilities);
+  const before = await f.archive();
+  await rejected(editor, cut(snapshot.draftScope, snapshot.revision, source), 'grid_cut_nonportable_object');
+  assert.deepEqual(await f.archive(), before);
+  const removed = await publish(editor, cut(snapshot.draftScope, snapshot.revision, mixed));
+  const remainder = await f.archive();
+  assert.equal(removed.length, mixed.objects.length);
+  assert.deepEqual(remainder.objects, [typed]);
+  assert.deepEqual(remainder.tableFields, before.tableFields);
+
+  const { client: owner, snapshot: ownerBoard } = await f.connect(undefined, cutCapabilities);
+  await rejected(owner, create(ownerBoard.draftScope, mixed, deletionReceipts(removed)), 'object_replaced');
+  await grant('viewer');
+  await grant('editor');
+  const { client: renewed, snapshot: renewedBoard } = await f.connect(f.reader, cutCapabilities);
+  assert.notEqual(renewedBoard.draftScope, snapshot.draftScope);
+  await rejected(renewed, create(renewedBoard.draftScope, mixed, deletionReceipts(removed)), 'object_replaced');
+  assert.deepEqual(await f.archive(), remainder);
+});
 
 test('a clipboard grid publishes atomically, is undone and redone as a complete grid, and replays after restart', { timeout: 15000 }, async t => {
   const f = await fixture(t);
@@ -166,14 +304,18 @@ test('clipboard grids require a capable editor and reject an incomplete scene or
   assert.equal((await f.archive()).revision, data.receipt.lastRevision);
 });
 
+function fullGrid() {
+  const notes = Array.from({ length: 199 }, (_, index) => ({ id: `note-${index}`, type: 'sticky', text: '',
+    frameParentId: frame.id, x: 120 + 114 * (index % 2), y: 120 + 89 * Math.floor(index / 2), w: 90, h: 65 }));
+  return { objects: [{ ...frame, h: 105 + 89 * 99 }, ...notes], textFormats: [],
+    gridAreas: [{ objectId: frame.id, noteIds: notes.map(({ id }) => id) }] };
+}
+
 test('a complete grid can exceed the ordinary recovery quota while a mixed selection retains its independently editable objects', { timeout: 15000 }, async t => {
   const f = await fixture(t);
   const { client: author, snapshot } = await f.connect();
   const scope = snapshot.draftScope;
-  const notes = Array.from({ length: 199 }, (_, index) => ({ id: `note-${index}`, type: 'sticky', text: '',
-    frameParentId: frame.id, x: 120 + 114 * (index % 2), y: 120 + 89 * Math.floor(index / 2), w: 90, h: 65 }));
-  const full = { objects: [{ ...frame, h: 105 + 89 * 99 }, ...notes], textFormats: [],
-    gridAreas: [{ objectId: frame.id, noteIds: notes.map(({ id }) => id) }] };
+  const full = fullGrid();
   const createFull = create(scope, full);
   const committed = await publish(author, createFull);
   assert.equal(committed.length, 200);

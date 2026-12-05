@@ -1,6 +1,6 @@
 import { identifier, invalid, requireRecord } from './validation.mjs';
 
-const recoverableForMs = 30 * 60 * 1000;
+export const deletedObjectRecoveryWindowMs = 30 * 60 * 1000;
 const maxItemBytes = 8 * 1024 * 1024;
 const retention = { boardCount: 100, boardBytes: 32 * 1024 * 1024, totalCount: 4096, totalBytes: 256 * 1024 * 1024 };
 const expiryBatchCount = 64;
@@ -96,7 +96,7 @@ export function createDeletedObjectRecovery(db, transaction, { now = Date.now, l
       if (forBoard !== undefined) trimBoard.run(boardId, forBoard);
       const forGlobal = evictionBoundary(totals.get(), bytes, limits.totalCount, limits.totalBytes, () => globalOldest.iterate());
       if (forGlobal !== undefined) trimGlobal.run(forGlobal);
-      insert.run(boardId, objectId, deleteRevision, now() + recoverableForMs, bytes, payload);
+      insert.run(boardId, objectId, deleteRevision, now() + deletedObjectRecoveryWindowMs, bytes, payload);
     },
     find(boardId, deleteRevision, cutoff = now()) { return find.get(boardId, deleteRevision, cutoff); },
     latestRevision(boardId, objectId, cutoff = now()) { return latest.get(boardId, objectId, cutoff)?.delete_revision; },
