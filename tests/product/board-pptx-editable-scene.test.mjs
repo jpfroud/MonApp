@@ -133,6 +133,27 @@ test('presentation and scene budgets are bounded before serialization', () => {
   assert.throws(() => project(scene), /512 objets/u);
 });
 
+test('modern export keeps the global label styles of native rectangles and ellipses', async () => {
+  const opening = frame('A');
+  const first = child('bold-shape', opening.id, { text: 'Rectangle gras', fontWeight: 'bold' });
+  const second = child('italic-shape', opening.id, { type: 'ellipse', shape: 'ellipse', text: 'Ellipse italique', fontStyle: 'italic' });
+  const slides = buildEditablePowerPointScene([opening, first, second], undefined, new Set(), []);
+  const archive = await renderEditableBoardPresentationPptx(slides);
+  const slide = strFromU8(unzipSync(new Uint8Array(await archive.arrayBuffer()))['ppt/slides/slide1.xml']);
+  assert.match(slide, /<a:rPr sz="\d+" b="1">[^]*?<a:t>Rectangle gras<\/a:t>/u);
+  assert.match(slide, /<a:rPr sz="\d+" i="1">[^]*?<a:t>Ellipse italique<\/a:t>/u);
+});
+
+test('editable PowerPoint rejects a list margin beyond DrawingML on a very small frame', async () => {
+  const opening = frame('A', { x: 0, y: 0, w: 60, h: 45 });
+  const text = 'Un\nDeux\nTrois';
+  const label = child('deep-list', opening.id, { type: 'text', shape: undefined, x: 5, y: 5, w: 50, h: 35, text, fontSize: 128 });
+  const format = { version: 1, label: { basis: text,
+    list: [0, 3, 8].map((start, index) => ({ start, kind: 'bullet', depth: index + 1 })) } };
+  const slides = buildEditablePowerPointScene([opening, label], undefined, new Set(), [{ objectId: label.id, format }]);
+  await assert.rejects(renderEditableBoardPresentationPptx(slides), /L’indentation dépasse la plage PowerPoint/u);
+});
+
 
 test('modern export projects a sticky and free text as editable runs, lists and user-activated relationships', async () => {
   const opening = frame('A');

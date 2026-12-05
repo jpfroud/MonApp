@@ -79,11 +79,11 @@ function projectShape(object: BoardObject, frame: BoardObject, linkedCopyIds: Re
   verifyObject(object, linkedCopyIds, refuse);
   const kind = shapeKind(object, formats !== undefined, refuse);
   const sticky = object.type === 'sticky';
-  const supportsRichLabel = formats !== undefined && (sticky || object.type === 'text');
+  const supportsStyledProjection = formats !== undefined;
   const text = object.text ?? '';
   if (text.length > limits.textUnits || forbiddenXmlText.test(text)) refuse('un texte est trop long ou contient un caractère incompatible.');
   if (kind === 'text' && blankText.test(text)) refuse('un objet texte est vide.');
-  if (!supportsRichLabel && ((object.fontWeight ?? 'normal') !== 'normal' || (object.fontStyle ?? 'normal') !== 'normal')) {
+  if (!supportsStyledProjection && ((object.fontWeight ?? 'normal') !== 'normal' || (object.fontStyle ?? 'normal') !== 'normal')) {
     refuse('un style de texte n’est pas pris en charge.');
   }
 
@@ -113,7 +113,7 @@ function projectShape(object: BoardObject, frame: BoardObject, linkedCopyIds: Re
     return refuse('le style rend le texte invisible ou illisible.');
   }
   const rawFormat = formats?.get(object.id);
-  if (!supportsRichLabel || (!rawFormat && !sticky && object.fontWeight !== 'bold' && object.fontStyle !== 'italic')) {
+  if (!supportsStyledProjection || (!rawFormat && !sticky && object.fontWeight !== 'bold' && object.fontStyle !== 'italic')) {
     return { ...shape, text, textColor, fontSize: style.fontSize, textAlign: style.textAlign };
   }
 

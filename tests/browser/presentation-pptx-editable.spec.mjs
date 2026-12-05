@@ -166,6 +166,61 @@ test('editable PowerPoint downloads the confirmed rich runs and refuses a legacy
   expect(laterFiles).toHaveLength(0);
 });
 
+test('a late legacy PowerPoint response cannot flatten formatting confirmed during the request', async ({ page }) => {
+  await page.addInitScript(() => {
+    const fillText = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text, ...coordinates) {
+      if (text === 'Équipe' && this.fillStyle === '#b31c40') window.pptxFormatSeen = true;
+      return Reflect.apply(fillText, this, [text, ...coordinates]);
+    };
+  });
+  await registerByApi(page, 'Ciel Collaborateur');
+  const { user } = await json(await page.request.get('/api/auth/me'));
+  const model = scene();
+  const label = model.objects.find(object => object.text === caption);
+  const board = await importScene(page, 'Export pendant une édition', model);
+  await openBoard(page, board.id);
+  const endpoint = `/api/boards/${board.id}/presentation-sequence/editable-export`;
+  const received = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  await page.route('**' + endpoint, async route => {
+    const response = await route.fetch();
+    const { textFormats: _formats, ...legacy } = await response.json();
+    received.resolve();
+    await release.promise;
+    await route.fulfill({ response, json: legacy });
+  });
+  const downloads = [];
+  page.on('download', downloaded => downloads.push(downloaded));
+  await (await exportAction(page)).click();
+  try {
+    await received.promise;
+    await page.evaluate(({ boardId, account, label }) => new Promise((resolve, reject) => {
+      const url = new URL(`/api/boards/${boardId}/live`, location.href);
+      url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      url.search = new URLSearchParams({ account, richText: '1', richTextLists: '1', richTextLinks: '1' }).toString();
+      const live = new WebSocket(url);
+      const id = 'rich-format-during-pptx';
+      live.onerror = () => reject(new Error('Connexion de recette indisponible.'));
+      live.onmessage = event => {
+        const message = JSON.parse(event.data);
+        if (message.type === 'snapshot') live.send(JSON.stringify({ type: 'op-rich-text', draftScope: message.draftScope,
+          op: { id, kind: 'update', objectId: label.id, observedRevision: message.revision, expectedText: label.text,
+            expectedTextFormat: null, textFormat: { version: 1, label: { basis: label.text,
+              runs: [{ start: 0, end: 'Équipe'.length, color: '#b31c40' }] } }, patch: {} } }));
+        if (message.op?.id === id || message.opId === id) {
+          live.close();
+          if (message.type === 'op') resolve();
+          else reject(new Error(message.code));
+        }
+      };
+    }), { boardId: board.id, account: user.id, label });
+    await expect.poll(() => page.evaluate(() => window.pptxFormatSeen)).toBe(true);
+  } finally { release.resolve(); }
+  await expect(page.getByText('Ce serveur ne confirme pas la mise en forme enrichie. Vous pouvez exporter la présentation en images.')).toBeVisible();
+  expect(downloads).toHaveLength(0);
+});
+
 test('editable PowerPoint refuses a frame with incompatible attached objects and raster export stays available', async ({ page }) => {
   await registerByApi(page, 'Lou Export');
   const model = scene();

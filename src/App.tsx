@@ -7235,14 +7235,18 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             { 'X-MonApp-Account': user.id, 'X-MonApp-Pptx-Text-Formats': '1' }),
         ]);
         assertEditableAccess();
-        if (snapshot.textFormats === undefined && snapshot.objects.some(object => formats?.has(object.id))) {
-          throw new Error('Ce serveur ne confirme pas la mise en forme enrichie. Vous pouvez exporter la présentation en images.');
-        }
+        const requireConfirmedFormats = () => {
+          if (snapshot.textFormats === undefined && snapshot.objects.some(({ id }) => formats?.has(id) || sync.richTextFormats.has(id))) {
+            throw new Error('Ce serveur ne confirme pas la mise en forme enrichie. Vous pouvez exporter la présentation en images.');
+          }
+        };
+        requireConfirmedFormats();
         const slides = await selector.prepareEditablePowerPointScene(snapshot.objects, snapshot.sequence,
           new Set(snapshot.linkedCopyIds), snapshot.textFormats);
         assertEditableAccess();
         const file = await module.renderEditableBoardPresentationPptx(slides, controller.signal);
         assertEditableAccess();
+        requireConfirmedFormats();
         downloadBoardContent(epoch, file, board.name + '-modifiable.pptx');
         return;
       }

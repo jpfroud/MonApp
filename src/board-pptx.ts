@@ -229,6 +229,7 @@ export async function renderBoardPresentationPptx(slides: readonly BoardPresenta
 const editablePresets = { text: 'rect', rect: 'rect', ellipse: 'ellipse', diamond: 'diamond', triangle: 'triangle' } as const;
 const paragraphAlignment = { left: 'l', center: 'ctr', right: 'r' } as const;
 const invalidXmlText = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/u;
+const drawingMlTextMarginLimit = 51_206_400;
 
 function solidFill(color: string | null | undefined, allowAlpha = true) {
   if (allowAlpha && (color == null || color === 'transparent')) return '';
@@ -275,7 +276,11 @@ function editableParagraphProperties(list: BoardRichTextListParagraph | undefine
   let bullet = '<a:buNone/>';
   if (list) {
     const indent = Math.round(fontSize * 127 * 1.1);
-    properties += ` lvl="${list.depth - 1}" marL="${list.depth * indent}" indent="${-indent}"`;
+    const margin = list.depth * indent;
+    if (margin > drawingMlTextMarginLimit) {
+      throw new Error('L’indentation dépasse la plage PowerPoint. Vous pouvez exporter la présentation en images.');
+    }
+    properties += ` lvl="${list.depth - 1}" marL="${margin}" indent="${-indent}"`;
     bullet = list.kind === 'bullet' ? '<a:buChar char="•"/>'
       : `<a:buAutoNum type="arabicPeriod"${list.marker === '1.' ? ' startAt="1"' : ''}/>`;
   }
