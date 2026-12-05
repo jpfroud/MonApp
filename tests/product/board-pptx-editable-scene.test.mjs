@@ -164,7 +164,9 @@ test('modern export projects a sticky and free text as editable runs, lists and 
   assert.match(markup, /<a:prstGeom prst="rect">.*?<a:srgbClr val="FEED99"/u);
   assert.match(markup, /<a:buAutoNum type="arabicPeriod" startAt="1"\/>/u);
   assert.match(markup, /<a:pPr[^>]*lvl="1"[^>]*><a:buChar char="•"\/>/u);
-  assert.match(markup, /<a:pPr[^>]*lvl="1"[^>]*><a:buNone\/>/u);
+  const paragraphs = [...markup.matchAll(/<a:p>.*?<\/a:p>/gu)].map(match => match[0]);
+  assert.equal(paragraphs.length, 4);
+  assert.match(paragraphs[1], /<a:buChar char="•"\/>.*?<a:t>Détail<\/a:t><\/a:r><a:br\/><a:r>.*?<a:t>Suite<\/a:t>/u);
   assert.match(markup, /<a:buAutoNum type="arabicPeriod"\/>/u);
   assert.match(markup, /<a:rPr[^>]*b="1" i="1" u="sng" strike="sngStrike">.*?<a:srgbClr val="123456"\/>.*?<a:latin typeface="Georgia"\/>.*?<a:hlinkClick r:id="rId2"\/>.*?<a:t>Déjà<\/a:t>/u);
   assert.match(markup, /<a:latin typeface="Courier New"\/><a:hlinkClick r:id="rId2"\/><\/a:rPr><a:t>Vérifier/u);

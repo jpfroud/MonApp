@@ -269,20 +269,17 @@ function editableRun(run: EditableBoardPresentationParagraph['runs'][number], fo
     + `<a:t>${escapeXml(run.text)}</a:t></a:r>`;
 }
 
-function editableParagraph(paragraph: EditableBoardPresentationParagraph, align: keyof typeof paragraphAlignment,
-  fontSize: number, links: Map<string, string>) {
-  const list = paragraph.list;
+function editableParagraphProperties(list: BoardRichTextListParagraph | undefined, align: keyof typeof paragraphAlignment,
+  fontSize: number) {
   let properties = `algn="${paragraphAlignment[align]}"`;
   let bullet = '<a:buNone/>';
   if (list) {
     const indent = Math.round(fontSize * 127 * 1.1);
-    properties += ` lvl="${list.depth - 1}" marL="${list.depth * indent}" indent="${list.marker ? -indent : 0}"`;
-    if (list.marker) {
-      bullet = list.kind === 'bullet' ? '<a:buChar char="•"/>'
-        : `<a:buAutoNum type="arabicPeriod"${list.marker === '1.' ? ' startAt="1"' : ''}/>`;
-    }
+    properties += ` lvl="${list.depth - 1}" marL="${list.depth * indent}" indent="${-indent}"`;
+    bullet = list.kind === 'bullet' ? '<a:buChar char="•"/>'
+      : `<a:buAutoNum type="arabicPeriod"${list.marker === '1.' ? ' startAt="1"' : ''}/>`;
   }
-  return `<a:p><a:pPr ${properties}>${bullet}</a:pPr>${paragraph.runs.map(run => editableRun(run, fontSize, links)).join('')}</a:p>`;
+  return `<a:pPr ${properties}>${bullet}</a:pPr>`;
 }
 
 function editableTextBody(shape: EditableBoardPresentationShape, scale: number, links: Map<string, string>) {
@@ -310,10 +307,17 @@ function editableTextBody(shape: EditableBoardPresentationShape, scale: number, 
       if (paragraph.runs.map(run => run.text).join('') !== lines[markup.length]) {
         throw new Error('Le texte mis en forme ne correspond pas au texte de la forme.');
       }
-      markup.push(editableParagraph(paragraph, align, fontSize, links));
+      const runs = paragraph.runs.map(run => editableRun(run, fontSize, links)).join('');
+      if (paragraph.list && !paragraph.list.marker) {
+        if (!markup.length) throw new Error('Une continuation de liste doit suivre un paragraphe.');
+        markup.push('<a:br/>' + runs);
+      } else {
+        const previous = markup.length ? '</a:p>' : '';
+        markup.push(previous + '<a:p>' + editableParagraphProperties(paragraph.list, align, fontSize) + runs);
+      }
     }
     if (markup.length !== lines.length) throw new Error('Un paragraphe PowerPoint est manquant.');
-    paragraphs = markup.join('');
+    paragraphs = markup.join('') + '</a:p>';
   } else {
     paragraphs = text.split('\n').map(line => `<a:p><a:pPr algn="${paragraphAlignment[align]}"/><a:r>`
       + `<a:rPr sz="${fontSize}">${ink}</a:rPr><a:t>${escapeXml(line).replaceAll('\r', '&#13;')}</a:t></a:r></a:p>`).join('');
