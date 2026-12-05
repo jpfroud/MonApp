@@ -205,6 +205,66 @@ test('a lost grid receipt reuses the same command after another text save and op
   }
 });
 
+test('a late receipt leaves the colleague’s edited successor alone and allows another insertion', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport, reducedMotion: 'reduce' });
+  const release = Promise.withResolvers();
+  try {
+    const peer = await context.newPage();
+    const f = await fixture(page, peer, { role: 'editor' });
+    const initial = await expectGrid(f, [f.source.text, f.tail.text]);
+    const requests = [];
+    const receipts = [];
+    await page.route(url => url.pathname === f.gridPath, async route => {
+      const request = route.request();
+      if (request.method() !== 'POST') return route.continue();
+      const attempt = requests.push(request.postDataJSON());
+      const response = await route.fetch();
+      receipts.push({ status: response.status(), ...(await response.json()) });
+      if (attempt === 1) await release.promise;
+      await route.fulfill({ response });
+    });
+
+    const field = await editNote(page, f.canvas, initial.ordered[0]);
+    const sourceText = 'Piste enregistrée avant la collaboration';
+    await field.fill(sourceText);
+    await field.press('Tab');
+    await expect.poll(() => receipts[0]?.status).toBe(200);
+    const committed = await expectGrid(f, [sourceText, '', f.tail.text]);
+    const firstSuccessor = committed.ordered[1];
+    expect(receipts[0].receipt.noteChange.id).toBe(firstSuccessor.id);
+    await expect(field).toHaveValue(sourceText);
+
+    const peerField = await editNote(peer, f.peerCanvas, firstSuccessor);
+    const peerText = 'Idée saisie par le collègue';
+    await peerField.fill(peerText);
+    await peerField.press('Control+Enter');
+    await expect(peerField).toHaveCount(0);
+    const withPeerEdit = await expectGrid(f, [sourceText, peerText, f.tail.text]);
+    expect(withPeerEdit.revision).toBe(committed.revision + 1);
+    release.resolve();
+    await expect(f.canvas).toBeFocused();
+    await expect(field).toHaveCount(0);
+    expect(await expectGrid(f, [sourceText, peerText, f.tail.text])).toEqual(withPeerEdit);
+
+    await editNote(page, f.canvas, withPeerEdit.ordered[0]);
+    await field.evaluate(input => input.setSelectionRange(input.value.length, input.value.length));
+    await field.press('Tab');
+    await expect.poll(() => receipts[1]?.status).toBe(200);
+    expect(requests[1].id).not.toBe(requests[0].id);
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue('');
+    const finished = await expectGrid(f, [sourceText, '', peerText, f.tail.text]);
+    expect(finished.ordered.map(({ id }) => id)).toEqual([
+      f.source.id, receipts[1].receipt.noteChange.id, firstSuccessor.id, f.tail.id,
+    ]);
+    expect(finished.revision).toBeGreaterThan(withPeerEdit.revision);
+    expect(f.ordinaryCreates).toEqual([]);
+  } finally {
+    release.resolve();
+    await context.close();
+  }
+});
+
 test('locking the grid in another session during continuation prevents both a grid successor and a free note', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, viewport, reducedMotion: 'reduce' });
   const release = Promise.withResolvers();
