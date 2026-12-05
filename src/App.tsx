@@ -66,6 +66,7 @@ import { forgetParticipationIntent, participationBoard, participationLink, remem
 import { forgetReplayIntent, rememberReplayIntent, replayFromUrl, replayLink, takeReplayIntent } from './version-replay-link';
 import type { ActivityResultAttemptCache } from './ActivityResultActions';
 import { matchesObjectText, replaceObjectText, searchableObjectTypes, textSearchPattern, type TextSearchType } from './board-find';
+import { placeExternalBoardPaste, prepareExternalBoardPaste, type ExternalBoardPaste } from './external-board-paste';
 import { boardBackgrounds, defaultBoardBackground, isBoardBackground, type BoardBackground } from './board-background';
 import { boardStylePatch, copyBoardObjectStyle, type BoardObjectStyle } from './board-style-clipboard';
 import type { BoardRichTextStyleSample } from './board-rich-text-selection';
@@ -120,6 +121,7 @@ import { normalizeNativeGridAreas } from '../server/board-native-grid-areas.mjs'
 type PrototypeLinkSession = PrototypeCanvasLink & { connection: WebSocket; draftScope: string; role: Role };
 type BoardContext = CanvasContextRequest & { invalidated?: boolean } & ({ anchor?: undefined }
   | { anchor: HTMLButtonElement; selectedIds: readonly string[]; scope?: string; frameId?: string });
+type ExternalPasteDraft = { plan: ExternalBoardPaste; point: Point; anchor: Point; session: symbol; scope: string; frame?: BoardObject };
 type CanvasModule = typeof import('./Canvas');
 type BoardOpening = Omit<Snapshot, 'members'> & { members?: Member[] };
 const boardOpeningQuery = '?metadata=1&members=0';
@@ -2653,6 +2655,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const CommentPreferences = commentPreferencesModule?.default;
   const [menu, setMenu] = useState(false);
   const [boardContext, setBoardContext] = useState<BoardContext | null>(null);
+  const [externalPaste, setExternalPaste] = useState<ExternalPasteDraft>();
   const [canvasTouchInput, setCanvasTouchInput] = useState(false);
   const [placingNote, setPlacingNote] = useState<BoardObject | null>(null);
   const [quickDestination, setQuickDestination] = useState<{ id: string; scope: string } | null>(null);
@@ -6717,8 +6720,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     finally { gridCutWriting.current = false; }
   }, [enqueueOperations, gridAreaScope, linkedCopyIds, sync]);
 
-  const pasteBoardContent = useCallback((data: DataTransfer, point: Point, stillCurrent?: () => boolean) => {
+  const pasteBoardContent = useCallback((data: DataTransfer, point: Point, stillCurrent?: () => boolean, anchor?: Point) => {
     const text = data.getData('text/plain');
+    setExternalPaste(undefined);
     try {
       const clipboardOptions = { shapeLabels: supportsShapeLabels(sync) };
       const selection = readClipboardScene(data, text, clipboardOptions);
@@ -6744,6 +6748,24 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         return true;
       }
       if (!text.trim()) return false;
+      const plan = prepareExternalBoardPaste(text);
+      if (plan) {
+        const session = contextWriteSession.current;
+        const scope = sync.draftScope;
+        if (!session || !scope || !sync.ready || !sync.writeAllowed || !checkOrganizationProof.current()) {
+          throw new Error('Rouvrez le tableau en édition pour choisir un format de collage.');
+        }
+        if (cursorChatPrivate.current) throw new Error('Terminez la réflexion privée avant de coller des données dans le tableau.');
+        const frame = navigationFrame ? sync.objects.get(navigationFrame.id) : undefined;
+        if (navigationFrame && (frame?.type !== 'frame' || frame.locked)) throw new Error('Le cadre d’atelier ne peut pas recevoir ce collage.');
+        const area = canvasArea.current?.getBoundingClientRect();
+        setBoardContext(null);
+        setAddMenuAnchor(null);
+        setMenu(false);
+        setExternalPaste({ plan, point, anchor: anchor ?? { x: area ? area.left + area.width / 2 : 8,
+          y: area ? area.top + area.height / 2 : 8 }, session, scope, frame });
+        return true;
+      }
       if (text.length > 8192) throw new Error('Le texte dépasse les 8 192 caractères disponibles par objet.');
       const width = 320;
       const height = Math.max(64, text.split(/\r?\n/).reduce((lines, line) => lines + Math.max(1, Math.ceil(line.length / 24)), 0) * 32 + 20);
@@ -6752,7 +6774,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       setNotice(errorText(error));
     }
     return true;
-  }, [canInsertSyncedCopy, createObjects, readImage, sync]);
+  }, [canInsertSyncedCopy, createObjects, navigationFrame, readImage, sync]);
 
   const authorizeTextLink = useCallback<NonNullable<CanvasProps['authorizeTextLink']>>((objectId, range) => {
     if (accessLost || logoutPending.current || replication.current.revoked || sync.terminal || !checkOrganizationProof.current()) return false;
@@ -8054,9 +8076,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [addMenuEnabled]);
 
   useLayoutEffect(() => {
+    setExternalPaste(undefined);
     contextWriteSession.current = contextMenuEnabled && canEdit ? Symbol() : undefined;
     return () => { contextWriteSession.current = undefined; };
   }, [contextMenuEnabled, canEdit, status, navigationFrame?.id, sync.draftScope]);
+  useLayoutEffect(() => {
+    if (privateRoundActive) setExternalPaste(undefined);
+  }, [privateRoundActive]);
 
   function openBoardContext(request: CanvasContextRequest) {
     const object = request.objectId ? getProjectedObject(sync, request.objectId) : undefined;
@@ -8105,7 +8131,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }
 
-  async function pasteBoardContext(point: Point) {
+  async function pasteBoardContext({ point, clientX, clientY }: CanvasContextRequest) {
     const activeSession = contextWriteSession.current;
     const scope = sync.draftScope;
     if (!activeSession || !sync.writeAllowed) return;
@@ -8127,7 +8153,41 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       return;
     }
     if (!stillCurrent()) return;
-    if (!pasteBoardContent(data, point, stillCurrent)) setNotice('Le presse-papiers est vide.');
+    if (!pasteBoardContent(data, point, stillCurrent, { x: clientX, y: clientY })) setNotice('Le presse-papiers est vide.');
+  }
+
+  const closeExternalPaste = useCallback((restoreFocus: boolean) => {
+    setExternalPaste(undefined);
+    if (restoreFocus) focusBoardSurface();
+  }, [focusBoardSurface]);
+
+  function applyExternalPaste(draft: ExternalPasteDraft, mode: ExternalBoardPaste['modes'][number]) {
+    const stillCurrent = () => contextWriteSession.current === draft.session && sync.draftScope === draft.scope
+      && sync.ready && sync.writeAllowed && !cursorChatPrivate.current && checkOrganizationProof.current()
+      && (!draft.frame || sync.objects.get(draft.frame.id) === draft.frame);
+    if (!stillCurrent()) {
+      setNotice('Le tableau ou le cadre a changé. Collez de nouveau après vérification.');
+      return;
+    }
+    try {
+      const { objects, bounds } = placeExternalBoardPaste(mode, draft.point, color, draft.frame);
+      const operations = objects.map(object => newOperation({ kind: 'create', object }));
+      const selectionScope = selectionContext.current;
+      if (enqueueOperations(operations, true, {
+        accept: () => {
+          if (!stillCurrent() || selectionContext.current !== selectionScope) return;
+          resumeNavigation();
+          onSelection(objects.map(object => object.id));
+          setTool('select');
+          setCameraCommand(current => ({ action: 'center', bounds, token: (current?.token ?? 0) + 1 }));
+        },
+        reject: message => { if (stillCurrent()) setNotice(message || 'Le collage n’a pas été confirmé.'); },
+      })) return;
+      setNotice('Le tableau n’est pas prêt à recevoir ce collage. Réessayez après la synchronisation.');
+    } catch (error) {
+      setNotice(errorText(error));
+      if (stillCurrent()) setExternalPaste(draft);
+    }
   }
 
   function insertContextSticky(point: Point) {
@@ -8271,7 +8331,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         add('Presse-papiers', 'Couper', 'edit', () => void copyBoardContext(true));
       }
       if (canEdit) {
-        add('Presse-papiers', 'Coller ici', 'copy', () => void pasteBoardContext(context.point));
+        add('Presse-papiers', 'Coller ici', 'copy', () => void pasteBoardContext(context));
         add('Presse-papiers', 'Dupliquer', 'layers', duplicateSelection);
       }
       if (single) add('Presse-papiers', 'Copier le lien', 'link', () => void copyContextObjectLink(single.id));
@@ -8284,7 +8344,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (canEdit) {
       actions.push(
         { label: 'Ajouter une note', icon: <Icon name="note" size={16}/>, run: () => insertContextSticky(context.point) },
-        { label: 'Coller ici', icon: <Icon name="copy" size={16}/>, run: () => void pasteBoardContext(context.point) },
+        { label: 'Coller ici', icon: <Icon name="copy" size={16}/>, run: () => void pasteBoardContext(context) },
       );
     }
     actions.push(
@@ -8555,6 +8615,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           {...(boardContext.anchor ? { anchor: boardContext.anchor } : { x: boardContext.clientX, y: boardContext.clientY })}
           label={boardContext.objectId ? 'Actions de la sélection' : 'Actions du tableau'}
           actions={availableContextActions} close={closeBoardContext}/>}
+        {externalPaste && contextMenuEnabled && canEdit && !privateRoundActive && <BoardContextMenu
+          x={externalPaste.anchor.x} y={externalPaste.anchor.y} label="Collage externe" preview={externalPaste.plan.preview}
+          actions={externalPaste.plan.modes.map(mode => ({
+            label: { table: 'Coller en grille', 'cell-notes': 'Un post-it par cellule', 'row-notes': 'Un post-it par ligne',
+              paragraphs: 'Paragraphes séparés', block: 'Un bloc de texte' }[mode.kind],
+            icon: <Icon name={mode.kind === 'table' ? 'boards' : mode.kind.endsWith('notes') ? 'note' : 'document'} size={16}/>,
+            run: () => applyExternalPaste(externalPaste, mode),
+          }))} close={closeExternalPaste}/>}
         {notePlacement && <div className={`board-attention${focusOffer || following ? ' board-attention--second' : ''}`}>
           <Icon name="move" size={16}/><span role="status">Indiquez la nouvelle position ou utilisez les flèches.</span>
           <button type="button" className="button button-secondary" onClick={() => {

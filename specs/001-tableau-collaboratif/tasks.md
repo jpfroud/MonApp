@@ -323,4 +323,4 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 ## Choisir le format d’un collage externe
 
 - [x] TCE01 Préparer les modes et leurs limites à partir du texte externe, puis produire les objets natifs sans interpréter le contenu. Couvrir les données tabulées citées, les cellules vides, les formules littérales et le cadre d’atelier. [Tests produit](../../tests/product/external-board-paste.test.mjs)
-- [ ] TCE02 Ajouter le choix près du point de collage, préserver les éditeurs et formats existants, puis confirmer dans une création atomique liée au contexte courant. Vérifier Échap, le rechargement, une seconde session et l’annulation groupée.
+- [x] TCE02 Ajouter le choix près du point de collage, préserver les éditeurs et formats existants, puis confirmer dans une création atomique liée au contexte courant. Vérifier Échap, le rechargement, une seconde session et l’annulation groupée. [Tests Chromium, Firefox et WebKit](../../tests/browser/external-board-paste.spec.mjs)

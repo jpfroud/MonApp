@@ -56,6 +56,19 @@
   border-top: 1px solid var(--border);
 }
 
+.board-context-menu__preview {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-bottom: 4px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  color: #48606e;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
 .board-context-menu .board-context-menu__danger {
   margin-top: 4px;
   color: #974339;

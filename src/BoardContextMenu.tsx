@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import './board-context-menu.css';
 
@@ -13,12 +13,14 @@ export type BoardContextAction = {
 type BoardContextMenuPosition = { x: number; y: number; anchor?: undefined }
   | { anchor: HTMLButtonElement; x?: undefined; y?: undefined };
 
-export default function BoardContextMenu({ x, y, anchor, label, actions, close }: BoardContextMenuPosition & {
+export default function BoardContextMenu({ x, y, anchor, label, preview, actions, close }: BoardContextMenuPosition & {
   label: string;
+  preview?: string;
   actions: BoardContextAction[];
   close: (restoreFocus: boolean) => void;
 }) {
   const menu = useRef<HTMLDivElement>(null);
+  const previewId = useId();
   const actionLabels = actions.map(action => `${action.group ?? ''}|${action.label}`).join('\n');
   const groups: { label?: string; actions: BoardContextAction[] }[] = [];
   for (const action of actions) {
@@ -53,7 +55,7 @@ export default function BoardContextMenu({ x, y, anchor, label, actions, close }
     if (!element.contains(document.activeElement)) {
       element.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
     }
-  }, [x, y, anchor, label, actionLabels]);
+  }, [x, y, anchor, label, preview, actionLabels]);
 
   useEffect(() => {
     const dismissOutside = (event: PointerEvent) => {
@@ -92,11 +94,12 @@ export default function BoardContextMenu({ x, y, anchor, label, actions, close }
     }
   }
 
-  return createPortal(<div className="board-context-menu" ref={menu} role="menu" aria-label={label}
+  return createPortal(<div className="board-context-menu" ref={menu} role="menu" aria-label={label} aria-describedby={preview ? previewId : undefined}
     onKeyDown={navigate} onBlur={event => {
       if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)
         && !anchor?.contains(event.relatedTarget)) close(false);
     }} onContextMenu={event => event.preventDefault()}>
+    {preview && <div id={previewId} className="board-context-menu__preview">{preview}</div>}
     {groups.map(({ label: group, actions: items }, index) => {
       const buttons = items.map(action => <button key={action.label} type="button" role="menuitem" tabIndex={-1}
         className={action.danger ? 'board-context-menu__danger' : undefined}
