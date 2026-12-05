@@ -267,7 +267,7 @@ test('a linked frame paints only its published visible branch and keeps the targ
 });
 
 test('a linked frame falls back one negotiated version at a time and paints the legacy response', async ({ page: owner, browser, baseURL }) => {
-  const context = await browser.newContext({ baseURL, viewport: { width: 1260, height: 820 }, reducedMotion: 'reduce' });
+  const context = await browser.newContext({ baseURL, viewport: { width: 1260, height: 820 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
   try {
     const reader = await context.newPage();
     const [, email] = await Promise.all([registerByApi(owner, 'Source des aperçus'), registerByApi(reader, 'Lecture des aperçus')]);
@@ -287,7 +287,7 @@ test('a linked frame falls back one negotiated version at a time and paints the 
     const labels = [frame.text, nested.text, first.text];
     await reader.addInitScript(observeFramePaint, { labels, colors: [] });
     const versions = [];
-    await reader.route(`**${copiesPath}`, async route => {
+    await context.route(`**${copiesPath}`, async route => {
       const version = route.request().headers()['x-monapp-frame-projection'];
       versions.push(version);
       if (version === '1') await route.continue();
