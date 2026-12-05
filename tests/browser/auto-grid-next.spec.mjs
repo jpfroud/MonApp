@@ -28,12 +28,13 @@ async function openBoard(page, boardId, observeOperation) {
   return page.getByTestId('board-canvas');
 }
 
-async function fixture(page, peer, role = 'viewer') {
+async function fixture(page, peer, { role = 'viewer', extra = 0 } = {}) {
   const [, email] = await Promise.all([registerByApi(page, 'Anne Saisie en grille'), registerByApi(peer, 'Camille Collaboration')]);
   const makeNote = (text, y) => ({ id: randomUUID(), type: 'sticky', text, x: -124, y, w: 164, h: 60, fill: color });
   const source = makeNote('Première piste', 120);
   const tail = makeNote('Note déjà suivante', 260);
-  const imported = await page.request.post('/api/boards/import', { data: { name: 'Saisie enchaînée en grille', objects: [source, tail] } });
+  const notes = [source, tail, ...Array.from({ length: extra }, (_, index) => makeNote(`Repère ${index + 1}`, 400 + index * 64))];
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Saisie enchaînée en grille', objects: notes } });
   expect(imported.status()).toBe(201);
   const { board } = await imported.json();
   const path = `/api/boards/${board.id}`;
@@ -47,8 +48,8 @@ async function fixture(page, peer, role = 'viewer') {
   const grid = { id: randomUUID(), x: 150, y: 185, w: 420, text: 'Zone de recette' };
   const create = await page.request.post(gridPath, { headers: { 'X-MonApp-Account': board.ownerId }, data: {
     id: randomUUID(), draftScope: initial.draftScope, observedRevision: initial.revision,
-    areas: [{ id: grid.id, expected: null, next: { x: grid.x, y: grid.y, w: grid.w, text: grid.text, noteIds: [source.id, tail.id] } }],
-    notes: [source, tail].map(({ id, x, y, w, h }) => ({ id, expected: { x, y, w, h, parentId: null } })),
+    areas: [{ id: grid.id, expected: null, next: { x: grid.x, y: grid.y, w: grid.w, text: grid.text, noteIds: notes.map(({ id }) => id) } }],
+    notes: notes.map(({ id, x, y, w, h }) => ({ id, expected: { x, y, w, h, parentId: null } })),
   } });
   expect(create.status()).toBe(200);
   expect((await page.request.put(path + '/start-view', { data: view })).status()).toBe(200);
@@ -197,7 +198,7 @@ test('locking the grid in another session during continuation prevents both a gr
   const release = Promise.withResolvers();
   try {
     const peer = await context.newPage();
-    const f = await fixture(page, peer, 'editor');
+    const f = await fixture(page, peer, { role: 'editor' });
     const initial = await expectGrid(f, [f.source.text, f.tail.text]);
     let submitted = false;
     let result;
@@ -231,4 +232,26 @@ test('locking the grid in another session during continuation prevents both a gr
     release.resolve();
     await context.close();
   }
+});
+
+test('continuation at the grid capacity saves the source without creating a free sticky', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport, reducedMotion: 'reduce' });
+  try {
+    const reader = await context.newPage();
+    const f = await fixture(page, reader, { extra: 197 });
+    const before = await f.snapshot();
+    const fullGrid = before.objects.find(item => item.id === f.grid.id);
+    expect(fullGrid.gridArea.noteIds).toHaveLength(199);
+    const note = before.objects.find(item => item.id === f.source.id);
+    const field = await editNote(page, f.canvas, note);
+    const text = 'Piste enregistrée dans une zone pleine';
+    await field.fill(text);
+    await field.press('Tab');
+    await expect.poll(async () => (await f.snapshot()).objects.find(item => item.id === note.id)?.text).toBe(text);
+    await expect(field).toHaveCount(0);
+    const after = await f.snapshot();
+    expect(after.revision).toBe(before.revision + 1);
+    expect(after.objects).toEqual(before.objects.map(item => item.id === note.id ? { ...item, text } : item));
+    expect(f.ordinaryCreates).toEqual([]);
+  } finally { await context.close(); }
 });
