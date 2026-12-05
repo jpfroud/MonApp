@@ -405,12 +405,14 @@ export type ScenePositionChanges = { before: BoardObject[]; after: BoardObject[]
 export type PrototypeCanvasLink = { source: BoardObject; frames: ReadonlyMap<string, BoardObject> };
 export type CanvasContextRequest = { clientX: number; clientY: number; objectId?: string; point: Point };
 export type CanvasRichTextResult = boolean | 'conflict';
+export type CanvasTextLinkRange = { start: number; end: number; href: string };
 
 export interface CanvasProps {
   objects: BoardObject[];
   richTextFormats?: ReadonlyMap<string, BoardLabelTextFormat>;
   richTextLists?: boolean;
   richTextLinks?: boolean;
+  authorizeTextLink?: (objectId: string, range?: CanvasTextLinkRange) => boolean;
   authorizeTextClipboardCopy?: () => boolean;
   textStyleClipboard?: {
     hasStyle: boolean;

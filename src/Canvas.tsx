@@ -30,7 +30,7 @@ import { snapGridMove, snapGridPoint, visibleGridSpacing, type GridStyle } from 
 import { deriveMindMapBranches, isMindMapNode } from './mind-map';
 import { stickyTagBadge, stickyTagBadgeStyle } from './sticky-tag-badge';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout';
-import { clearRichCanvasLayouts, drawRichCanvasText, preloadRichCanvasFonts } from './board-rich-text-canvas';
+import { clearRichCanvasLayouts, drawRichCanvasText, preloadRichCanvasFonts, readRichCanvasTextLinkRegions } from './board-rich-text-canvas';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import BoardRichTextLinks from './BoardRichTextLinks';
 import { BoardRichTextToolbar } from './BoardRichTextToolbar';
@@ -1118,6 +1118,9 @@ type TouchGesture = {
 };
 
 type TextSelection = { start: number; end: number };
+type CanvasTextLink = TextSelection & { objectId: string; href: string };
+const linkPressTravel = 3;
+const linkPressDuration = 600;
 type RichEdit = {
   session: { scope: string; submit: NonNullable<CanvasProps['submitRichText']>; expectedFormat: BoardLabelTextFormat | null;
     textReadOnly?: true };
@@ -1498,6 +1501,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }, [props.layoutObjects]);
   const surface = useRef<HTMLCanvasElement>(null);
   const cursorSurface = useRef<HTMLCanvasElement>(null);
+  const [textLinkPreview, setTextLinkPreview] = useState<{ link: CanvasTextLink; object: BoardObject; point: Vector } | null>(null);
+  const textLinkPress = useRef<{ link: CanvasTextLink; screen: Vector; at: number; object: BoardObject; chooseObject: boolean } | null>(null);
   const selectedTextLinks = useMemo(() => {
     if (!props.richTextLinks || props.selectedIds.length !== 1) return undefined;
     const [id] = props.selectedIds;
@@ -1506,8 +1511,15 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const object = props.objects.find(candidate => candidate.id === id);
     if (!object || (object.type !== 'sticky' && object.type !== 'text')) return undefined;
     const links = boardRichTextLinks(object.text ?? '', format);
-    return links.length ? { id, links } : undefined;
+    return links.length ? { id, object, links } : undefined;
   }, [props.richTextLinks, props.richTextFormats, props.selectedIds, props.linkedCopyIds, props.objects]);
+  const displayedTextLink = textLinkPreview && selectedTextLinks?.object === textLinkPreview.object
+    ? selectedTextLinks.links.find(link => link.start === textLinkPreview.link.start && link.end === textLinkPreview.link.end
+      && link.href === textLinkPreview.link.href)
+    : undefined;
+  useLayoutEffect(() => {
+    if (textLinkPreview && !displayedTextLink) setTextLinkPreview(null);
+  }, [textLinkPreview, displayedTextLink]);
   const selectionToolbar = useRef<HTMLDivElement>(null);
   const selectionToolbarSize = useRef({ width: 0, height: 0, topInset: 0, bottomInset: 0 });
   const hasSelectionToolbar = Boolean(props.selectionToolbar || selectedTextLinks);
@@ -2797,16 +2809,43 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return { x: event.clientX - box.left, y: event.clientY - box.top };
   }
 
-  function hitTest(point: Vector, omitLines = false, omitStrokes = false) {
+  function hitTest(point: Vector, omitLines = false, omitStrokes = false, paintedOnly = false) {
     const objects = orderedObjects.current;
     const context = surface.current?.getContext('2d');
     for (let index = objects.length - 1; index >= 0; index -= 1) {
       const object = objects[index];
+      if (paintedOnly && object.opacity === 0) continue;
       if (omitStrokes && object.type === 'pen') continue;
       if (omitLines && (lineObject(object) || object.type === 'pen' || object.type === 'frame')) continue;
       if (hitObject(object, point, viewport.current.zoom, objectsById.current, context)) return object;
     }
     return undefined;
+  }
+
+  function textLinkAt(object: BoardObject, point: Vector): CanvasTextLink | undefined {
+    const { richTextLinks, richTextFormats, linkedCopyIds, background, tool, authorizeTextLink } = current.current;
+    if (!richTextLinks || tool !== 'select' || editing.current || linkedCopyIds?.has(object.id)
+      || (object.type !== 'sticky' && object.type !== 'text') || object.opacity === 0) return;
+    const format = richTextFormats?.get(object.id);
+    const text = object.text;
+    if (!format || !text) return;
+    const appearance = boardBackgrounds[background ?? defaultBoardBackground];
+    const surfaceInk = object.type === 'text' && 'ink' in appearance ? appearance.ink : undefined;
+    const style = textStyle(object);
+    const { padding, width, height } = object.type === 'sticky' ? stickyTextBox(object)
+      : { padding: style.padding, width: object.w - style.padding * 2, height: object.h - style.padding * 2 };
+    const labelBox = { x: object.x + padding, y: object.y + padding, width, height };
+    const zoom = viewport.current.zoom;
+    if (object.type === 'text' && style.fontSize * zoom < 7) return;
+    const hit = readRichCanvasTextLinkRegions(object, text, format, labelBox,
+      renderedLabelColor(object, style.textColor, surfaceInk), zoom).find(link => contains(link.box, point));
+    if (hit && authorizeTextLink?.(object.id, hit) !== false) return { objectId: object.id, start: hit.start, end: hit.end, href: hit.href };
+  }
+
+  function confirmTextLink(expected: CanvasTextLink, source: BoardObject, point: Vector) {
+    const target = hitTest(point, false, false, true);
+    const link = target === source ? textLinkAt(source, point) : undefined;
+    return link?.start === expected.start && link.end === expected.end && link.href === expected.href;
   }
 
   function connectorGestureCurrent(gesture: { epoch: symbol; from: VisitorConnectorAnchor; to?: VisitorConnectorAnchor }) {
@@ -3744,6 +3783,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const active = activePointer.current;
     if (active !== null && !(touching && touch.points.has(active))) return;
     if (touching ? touch.points.has(event.pointerId) : touch.points.size > 0) return;
+    textLinkPress.current = null;
+    if (textLinkPreview) setTextLinkPreview(null);
     backgroundClick.current = false;
     const canvas = event.currentTarget;
     try { canvas.setPointerCapture(event.pointerId); }
@@ -3878,6 +3919,15 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const target = hitTest(start);
     if (target) {
       const ids = selectTarget(target, selectedIds, event.shiftKey);
+      if (event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+        const painted = target.opacity === 0 ? hitTest(start, false, false, true) : target;
+        const link = painted && textLinkAt(painted, start);
+        if (painted && link) {
+          textLinkPress.current = { link, screen, at: performance.now(), object: painted,
+            chooseObject: ids.length !== 1 || ids[0] !== painted.id };
+          if (touching) event.preventDefault();
+        }
+      }
       if (touching) touch.selection = ids;
       else onSelection(ids);
       if (canEdit && ids.includes(target.id) && canMove(target)) {
@@ -3923,6 +3973,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (event.pointerType === 'touch' && !trackedTouch) return;
     if (activePointer.current !== null && activePointer.current !== event.pointerId) return;
     const screen = localPoint(event, event.currentTarget);
+    if (textLinkPress.current && distance(textLinkPress.current.screen, screen) > linkPressTravel) textLinkPress.current = null;
     let action = interaction.current;
     if (isSecondaryGesture(action) && event.type !== 'pointerup' && !(event.buttons & 2)) {
       finishPointer(event, false);
@@ -4046,6 +4097,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (activePointer.current !== pointerId) return;
     if (isSecondaryGesture(interaction.current) && event.button !== 2) save = false;
     if (save) onPointerMove(event);
+    const textPress = textLinkPress.current;
+    textLinkPress.current = null;
     activePointer.current = null;
     const action = interaction.current;
     interaction.current = null;
@@ -4061,6 +4114,19 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (!save || touching) placeEraserCursor();
     refreshResizeCursor(canvas);
     if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
+    if (save && textPress && performance.now() - textPress.at <= linkPressDuration) {
+      const screen = localPoint(event, canvas);
+      const { width, height } = dimensions.current;
+      if (contains({ x: 0, y: 0, width, height }, screen)) {
+        const point = toWorld(screen, viewport.current);
+        if (confirmTextLink(textPress.link, textPress.object, point)) {
+          if (textPress.chooseObject) current.current.onSelection([textPress.link.objectId]);
+          setTextLinkPreview({ link: textPress.link, object: textPress.object, point });
+          requestDraw();
+          return;
+        }
+      }
+    }
     if (action?.kind === 'context-menu') {
       const { width, height } = dimensions.current;
       if (save && contains({ x: 0, y: 0, width, height }, localPoint(event, canvas))) {
@@ -4363,6 +4429,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           current.current.onPresence(null);
         }}
         onContextMenu={event => {
+          textLinkPress.current = null;
           // A native contextmenu can arrive before or after pointerup.
           if (current.current.onContextMenu) event.preventDefault();
         }}
@@ -4370,6 +4437,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           if (event.detail === 1) doubleClickStartedOnBackground.current = backgroundClick.current;
         }}
         onDoubleClick={(event) => {
+          if (textLinkPreview) setTextLinkPreview(null);
           // Both clicks must be available to select the background. The first can place an object and switch tools.
           const clickedBackgroundTwice = doubleClickStartedOnBackground.current && backgroundClick.current;
           doubleClickStartedOnBackground.current = false;
@@ -4420,7 +4488,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       <canvas className="monapp-canvas__surface" aria-hidden="true" ref={cursorSurface} style={{ pointerEvents: 'none' }}/>
       {hasSelectionToolbar && <div className="monapp-canvas__selection-toolbar" ref={setSelectionToolbar}>
         {props.selectionToolbar}
-        {selectedTextLinks && <BoardRichTextLinks key={selectedTextLinks.id} links={selectedTextLinks.links}/>}
+        {selectedTextLinks && <BoardRichTextLinks key={selectedTextLinks.id} links={selectedTextLinks.links}
+          authorize={range => props.authorizeTextLink?.(selectedTextLinks.id, range) !== false}
+          preview={displayedTextLink}
+          authorizePreview={textLinkPreview ? () => confirmTextLink(textLinkPreview.link, textLinkPreview.object, textLinkPreview.point) : undefined}
+          onClosePreview={textLinkPreview ? () => setTextLinkPreview(null) : undefined}/>}
       </div>}
       {props.showShapeDimensions && <span className="monapp-canvas__dimensions" ref={shapeDimensionsLabel}
         data-testid="shape-dimensions" aria-hidden="true" hidden/>}

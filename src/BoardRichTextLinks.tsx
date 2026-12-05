@@ -1,36 +1,62 @@
 import { Link2 } from 'lucide-react';
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import type { boardRichTextLinks } from './board-rich-text-links';
+import type { CanvasTextLinkRange } from './model';
 
-export default function BoardRichTextLinks({ links }: { links: ReturnType<typeof boardRichTextLinks> }) {
+type TextLinks = ReturnType<typeof boardRichTextLinks>;
+
+export default function BoardRichTextLinks({ links, preview, onClosePreview, authorize, authorizePreview }: {
+  links: TextLinks;
+  preview?: TextLinks[number];
+  onClosePreview?: () => void;
+  authorize?: (range?: CanvasTextLinkRange) => boolean;
+  authorizePreview?: () => boolean;
+}) {
   const listId = useId();
   const list = useRef<HTMLUListElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const keyboardOpening = useRef(false);
   const [open, setOpen] = useState(false);
+  const expanded = open || Boolean(preview);
+  const previewKey = preview ? `${preview.start}:${preview.end}:${preview.href}` : null;
 
   useLayoutEffect(() => {
-    if (open && keyboardOpening.current) list.current?.querySelector('a')?.focus();
+    if (previewKey) trigger.current?.focus({ preventScroll: true });
+    else if (open && keyboardOpening.current) list.current?.querySelector('a')?.focus();
     keyboardOpening.current = false;
-  }, [open]);
+  }, [open, previewKey]);
+
+  function close() {
+    setOpen(false);
+    onClosePreview?.();
+  }
+
+  function followLink(event: MouseEvent<HTMLAnchorElement>, range: CanvasTextLinkRange) {
+    if (authorize?.(range) === false || (preview && authorizePreview?.() === false)) {
+      event.preventDefault();
+      close();
+    }
+  }
 
   return <div className="monapp-text-links" onBlur={event => {
-    if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+    if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) close();
   }} onKeyDown={event => {
-    if (event.key !== 'Escape' || !open) return;
+    if (event.key !== 'Escape' || !expanded) return;
     event.preventDefault();
     event.stopPropagation();
     trigger.current?.focus();
-    setOpen(false);
+    close();
   }}>
     <button ref={trigger} className="button button-secondary monapp-text-links__trigger" type="button"
-      aria-controls={listId} aria-expanded={open} onClick={event => {
+      aria-controls={listId} aria-expanded={expanded} onClick={event => {
+        if (authorize?.() === false) { close(); return; }
         keyboardOpening.current = !open && event.detail === 0;
+        onClosePreview?.();
         setOpen(!open);
       }}>
       <Link2 aria-hidden="true" size={16}/> Liens du texte
     </button>
-    <ul ref={list} className="monapp-text-links__list" id={listId} aria-label="Destinations du texte" hidden={!open} onKeyDown={event => {
+    <ul ref={list} className="monapp-text-links__list" id={listId} aria-label="Destinations du texte" hidden={!expanded} onKeyDown={event => {
       if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
       const anchors = Array.from(event.currentTarget.querySelectorAll('a'));
       const index = anchors.findIndex(anchor => anchor === event.target);
@@ -39,9 +65,12 @@ export default function BoardRichTextLinks({ links }: { links: ReturnType<typeof
       event.stopPropagation();
       anchors[index + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
     }}>
-      {open && links.map(({ start, end, href, label }) => <li key={`${start}:${end}`}>
-        <a href={href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{label.trim() || 'Passage lié'}</a>
-        <span className="monapp-text-links__destination">{href}</span>
+      {expanded && (preview ? [preview] : links).map(link => <li key={`${link.start}:${link.end}`}>
+        <a href={link.href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" onClick={event => followLink(event, link)}
+          onAuxClick={event => followLink(event, link)} onPointerDown={event => {
+            if (event.button === 0) event.preventDefault();
+          }}>{link.label.trim() || 'Passage lié'}</a>
+        <span className="monapp-text-links__destination">{link.href}</span>
       </li>)}
     </ul>
   </div>;

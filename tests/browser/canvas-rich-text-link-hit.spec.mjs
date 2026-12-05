@@ -5,9 +5,9 @@ import { grantByApi, registerByApi } from './support.mjs';
 const origin = 'https://canevif-text-links.example.test';
 const labels = ['guide', 'bilan'];
 
-test('a reader opens only the link drawn on the canvas at the clicked word', async ({ page, browser, baseURL }) => {
+test('a reader opens only the destination painted at the clicked or tapped word', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({
-    baseURL, viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block',
+    baseURL, viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block', hasTouch: true,
   });
   try {
     const requests = [];
@@ -41,13 +41,14 @@ test('a reader opens only the link drawn on the canvas at the clicked word', asy
     const headers = { 'X-MonApp-Account': user.id };
     const text = 'Consulter le guide puis le bilan';
     const note = { id: randomUUID(), type: 'sticky', text, x: -145, y: -70, w: 290, h: 140 };
+    const cover = { id: randomUUID(), type: 'rect', x: note.x, y: note.y, w: note.w, h: note.h, layer: 9, opacity: 0 };
     const runs = labels.map(label => {
       const start = text.indexOf(label);
       return { start, end: start + label.length, link: `${origin}/${label}` };
     });
     const imported = await page.request.post('/api/boards/import', { headers, data: {
       format: 'canevif-board', version: 2, name: 'Liens actifs dans le texte',
-      scene: { objects: [note], textFormats: [{ objectId: note.id, format: { version: 1, label: { basis: text, runs } } }] },
+      scene: { objects: [note, cover], textFormats: [{ objectId: note.id, format: { version: 1, label: { basis: text, runs } } }] },
     } });
     expect(imported.status()).toBe(201);
     const { board: { id } } = await imported.json();
@@ -80,5 +81,20 @@ test('a reader opens only the link drawn on the canvas at the clicked word', asy
     await expect(destinations.getByRole('link', { name: 'bilan', exact: true })).toHaveCount(0);
     expect(requests).toEqual([]);
     expect(context.pages()).toEqual([reader]);
+
+    const [external] = await Promise.all([
+      context.waitForEvent('page', { timeout: 7_500 }), destinations.getByRole('link', { name: 'guide', exact: true }).click(),
+    ]);
+    await expect(external).toHaveURL(runs[0].link);
+    expect(requests).toEqual([runs[0].link]);
+    await external.close();
+    await reader.bringToFront();
+    const second = await reader.evaluate(() => window.paintedLinks.bilan);
+    await reader.touchscreen.tap(second.x, second.y);
+    await expect(destinations.getByRole('link', { name: 'bilan', exact: true })).toHaveAttribute('href', runs[1].link);
+    await expect(destinations.getByRole('link')).toHaveCount(1);
+    expect(requests).toEqual([runs[0].link]);
+    await trigger.press('Escape');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
   } finally { await context.close(); }
 });

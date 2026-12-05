@@ -113,6 +113,7 @@ import type { BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, Boa
 import { applyBoardObjectPatch } from './model';
 import type { BoardRichTextOperation, CanvasProps, FrameDropGuard } from './model';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
+import { boardRichTextLinks } from './board-rich-text-links';
 import { nativeRichTextImportScene, normalizeNativeRichTextFormats } from '../server/board-native-rich-text.mjs';
 import { normalizeNativeGridAreas } from '../server/board-native-grid-areas.mjs';
 
@@ -6669,6 +6670,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     return true;
   }, [canInsertSyncedCopy, createObjects, readImage]);
 
+  const authorizeTextLink = useCallback<NonNullable<CanvasProps['authorizeTextLink']>>((objectId, range) => {
+    if (accessLost || logoutPending.current || replication.current.revoked || sync.terminal || !checkOrganizationProof.current()) return false;
+    const object = sync.objects.get(objectId);
+    const format = sync.richTextFormats.get(objectId);
+    if (!object || !format) return false;
+    return boardRichTextLinks(object.text ?? '', format).some(link => !range
+      || (link.start === range.start && link.end === range.end && link.href === range.href));
+  }, [accessLost, sync]);
+
   const authorizeTextClipboardCopy = useCallback(() => {
     if (replication.current.allowed) {
       if (checkOrganizationProof.current()) return true;
@@ -8409,6 +8419,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           richTextFormats={scene.richTextFormats ?? emptyRichTextFormats} richTextScope={richTextScope}
           richTextLists={sync.richTextLists}
           richTextLinks={sync.richTextLinks}
+          authorizeTextLink={authorizeTextLink}
           authorizeTextClipboardCopy={authorizeTextClipboardCopy}
           textStyleClipboard={richTextScope && canReplicateSelection ? { hasStyle: Boolean(textStyleClipboard),
             copy: copySelectionTextStyle, read: readSelectionTextStyle } : undefined}

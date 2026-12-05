@@ -20,6 +20,8 @@ La voie des listes s’annonce avec `richTextLists=1` sur la connexion épinglé
 
 Les liens s’annoncent avec `richTextLinks=1` et se confirment par `richText.links` sur la même connexion épinglée. Les capacités des liens et des listes se négocient indépendamment. Le serveur retire les destinations pour les clients sans cette capacité et refuse leurs réécritures incompatibles. Les projections publiques ne transmettent pas les destinations de sélection.
 
+Sur un tableau membre, un appui bref sur les mots liés d’un post-it ou d’un texte libre affiche l’adresse correspondant au passage peint. La boîte suit les lignes visibles et le rognage du texte. Un glissement garde son action habituelle. Les objets recouvrants peints ont la priorité. Le menu **Liens du texte** donne aussi accès aux destinations au clavier. Canevif relit le format confirmé et les droits avant d’ouvrir l’adresse, puis laisse le navigateur suivre le lien sur action explicite.
+
 Après validation du compte et de la portée, le serveur relit le reçu exact. Un rejeu identique retourne le même résultat et un identifiant réutilisé avec un autre contenu est rejeté. Une tentative nouvelle vérifie l’existence, l’incarnation, les droits et verrous de l’objet dans la transaction, puis compare le texte et le format effectivement confirmés. Un refus ne modifie aucun texte, format ou numéro de révision. La même opération d’un lecteur ou d’une portée révoquée échoue avant mutation.
 
 ## Brouillon, historique et interruption
