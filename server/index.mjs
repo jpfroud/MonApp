@@ -1747,11 +1747,15 @@ export function createMonAppServer({
           if (pins && (pins.length !== 1 || pins[0] !== user.id)) throw new RequestError(403, 'version_account_changed', 'Le compte actif a changé. Rouvrez la version.');
           const formats = request.headersDistinct['x-monapp-version-text-formats'];
           const textFormats = formats?.length === 1 && formats[0] === '1';
+          const shapes = request.headersDistinct['x-monapp-version-shape-labels'];
+          if (shapes && (!textFormats || shapes.length !== 1 || shapes[0] !== '1')) {
+            throw invalid('Les libellés de forme exigent les formats de texte de la version.');
+          }
           if (textFormats && pins?.length !== 1) {
             throw new RequestError(403, 'version_account_changed', 'Le compte actif a changé. Rouvrez la version.');
           }
           if (textFormats) requirePrincipalSession(request, principal);
-          return json(response, 200, store.versions.preview(boardId, user.id, segment(itemId), principal, { textFormats }));
+          return json(response, 200, store.versions.preview(boardId, user.id, segment(itemId), principal, { textFormats, shapeLabels: Boolean(shapes) }));
         }
         if (itemId && method === 'PATCH' && !url.search) {
           const pin = request.headersDistinct['x-monapp-account'];

@@ -54,3 +54,15 @@ test('detects changes to grid data without putting serialized cells in a label',
   assert.deepEqual(compareVersionObjects([table], scene(revised), describe).modified,
     [{ id: 'grid', before: 'table', after: 'table' }]);
 });
+
+test('compares shape styles only when both historical and live scenes attest them', () => {
+  const shape = object('shape', { type: 'rect', text: 'Libellé' });
+  const format = { version: 1, label: { basis: shape.text, runs: [{ start: 0, end: 4, bold: true }] } };
+  const formats = { saved: new Map(), current: new Map([[shape.id, format]]) };
+  assert.deepEqual(compareVersionObjects([shape], scene(shape), describe, formats).modified, []);
+  assert.deepEqual(compareVersionObjects([shape], scene({ ...shape, x: 45 }), describe, formats).modified,
+    [{ id: shape.id, before: shape.text, after: shape.text }]);
+  assert.deepEqual(compareVersionObjects([shape], scene(shape), describe, { ...formats, shapeLabels: true }).modified,
+    [{ id: shape.id, before: shape.text, after: shape.text, noteFormatChanged: true }]);
+  assert.deepEqual(compareVersionObjects([shape], scene(shape), describe, { ...formats, saved: formats.current, shapeLabels: true }).modified, []);
+});

@@ -17,7 +17,7 @@ export type VersionComparisonAccess = {
   canRead: () => boolean;
   restoreNote: (input: VersionNoteRestore, signal: AbortSignal) => Promise<void>;
   read: () => { revision: number; objects: ReadonlyMap<string, BoardObject>;
-    textFormats?: ReadonlyMap<string, BoardLabelTextFormat> } | undefined;
+    textFormats?: ReadonlyMap<string, BoardLabelTextFormat>; shapeLabels?: boolean } | undefined;
 };
 
 type ComparisonProps = {
@@ -25,15 +25,16 @@ type ComparisonProps = {
   objects: readonly BoardObject[];
   describe: (object: BoardObject) => string;
   savedFormats?: ReadonlyMap<string, BoardLabelTextFormat>;
+  savedShapeLabels?: boolean;
 };
 
-export default function VersionComparison({ access, objects, describe, savedFormats }: ComparisonProps) {
+export default function VersionComparison({ access, objects, describe, savedFormats, savedShapeLabels }: ComparisonProps) {
   if (!access.available) return <p className="field-hint">La comparaison est disponible sur un tableau en direct, hors atelier privé.</p>;
-  return <AvailableComparison access={access} objects={objects} describe={describe} savedFormats={savedFormats}/>;
+  return <AvailableComparison access={access} objects={objects} describe={describe} savedFormats={savedFormats} savedShapeLabels={savedShapeLabels}/>;
 }
 
-function AvailableComparison({ access, objects, describe, savedFormats }: ComparisonProps) {
-  const [result, setResult] = useState<{ revision: number; changes: VersionChanges }>();
+function AvailableComparison({ access, objects, describe, savedFormats, savedShapeLabels }: ComparisonProps) {
+  const [result, setResult] = useState<{ revision: number; changes: VersionChanges; shapeStylesUnavailable: boolean }>();
   const [category, setCategory] = useState<Category>('added');
   const [page, setPage] = useState(0);
   const [unavailable, setUnavailable] = useState(false);
@@ -62,9 +63,12 @@ function AvailableComparison({ access, objects, describe, savedFormats }: Compar
       setResult(undefined);
       return;
     }
-    const formats = savedFormats && scene.textFormats ? { saved: savedFormats, current: scene.textFormats } : undefined;
+    const shapeLabels = Boolean(savedShapeLabels && scene.shapeLabels && savedFormats && scene.textFormats);
+    const formats = savedFormats && scene.textFormats ? { saved: savedFormats, current: scene.textFormats, shapeLabels } : undefined;
     const changes = compareVersionObjects(objects, scene.objects, describe, formats);
-    setResult({ revision: scene.revision, changes });
+    const shapeStylesUnavailable = !shapeLabels && objects.some(({ id, type }) =>
+      (type === 'rect' || type === 'ellipse') && scene.objects.get(id)?.type === type);
+    setResult({ revision: scene.revision, changes, shapeStylesUnavailable });
     setCategory(categories.find(({ id }) => changes[id].length)?.id ?? 'added');
     setPage(0);
   }
@@ -120,6 +124,7 @@ function AvailableComparison({ access, objects, describe, savedFormats }: Compar
       <p className="field-hint" role="status">Révision comparée {result.revision}
         {access.liveRevision > result.revision && ' · Le tableau a changé depuis cette comparaison.'}
       </p>
+      {result.shapeStylesUnavailable && <p className="field-hint">La comparaison des styles des libellés de forme est indisponible sur ce serveur.</p>}
       {noChanges ? <p>Aucun changement d’objet.</p> : <>
         <div className="version-comparison-filters" role="group" aria-label="Types de changement">
           {categories.map(({ id, label }) => <button key={id} type="button" className="button button-secondary"

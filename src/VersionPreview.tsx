@@ -16,7 +16,7 @@ import './version-preview-playback.css';
 
 type Preview = { version: BoardVersion; objects: BoardObject[]; presentation?: { frameIds: string[]; background: BoardBackground };
   timelineMilestones?: TimelineMilestone[]; tableFields?: TableFieldArchive;
-  textFormats?: { objectId: string; format: BoardLabelTextFormat }[] };
+  textFormats?: { objectId: string; format: BoardLabelTextFormat }[]; shapeLabels?: true };
 type Replay = { id: string; versionId: string; name: string; createdAt: string; frameCount: number };
 type SharedPreview = Preview & { replay: Replay };
 type Playback = { index: number; playing: boolean };
@@ -245,7 +245,9 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
     const controller = new AbortController();
     const endpoint = replayId === undefined ? `versions/${encodeURIComponent(versionId ?? '')}` : `replays/${encodeURIComponent(replayId)}`;
     const path = `/boards/${encodeURIComponent(boardId)}/${endpoint}`;
-    const headers = { 'X-MonApp-Account': accountId, ...(!shared && { 'X-MonApp-Version-Text-Formats': '1' }) };
+    const headers = { 'X-MonApp-Account': accountId, ...(!shared && {
+      'X-MonApp-Version-Text-Formats': '1', 'X-MonApp-Version-Shape-Labels': '1',
+    }) };
     let timer: number | undefined;
     let loaded = false;
     let pending = false;
@@ -285,7 +287,7 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
           }
           loaded = true;
           setPreview(!shared && data.textFormats !== undefined
-            ? { ...data, textFormats: normalizeNativeRichTextFormats(data.textFormats, data.objects) } : data);
+            ? { ...data, textFormats: normalizeNativeRichTextFormats(data.textFormats, data.objects, { shapeLabels: data.shapeLabels === true }) } : data);
         }
         if (!controller.signal.aborted) setCheckError(false);
       } catch (failure) {
@@ -467,7 +469,8 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
       </div>
       {onRestore && <button className="button button-primary" type="button" onClick={onRestore}>Restaurer en copie privée</button>}
     </div>
-    {versionId !== undefined && comparison && <VersionComparison access={comparison} objects={objects} describe={describe} savedFormats={richTextFormats}/>}
+    {versionId !== undefined && comparison && <VersionComparison access={comparison} objects={objects} describe={describe}
+      savedFormats={richTextFormats} savedShapeLabels={preview.shapeLabels === true}/>}
     {versionId !== undefined && frames.length > 0 && <ReplaySharing boardId={boardId} accountId={accountId} versionId={versionId} request={request}/>}
     {versionEmbeds && versionId !== undefined && preview.version.kind !== 'automatic' && <VersionEmbedControls
       boardId={boardId} accountId={accountId} versionId={versionId} versionObjects={preview.objects} request={request}/>}

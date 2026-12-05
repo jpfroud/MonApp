@@ -240,9 +240,9 @@ export function createVersions(db, {
     return normalizeNativeRichTextFormats(formats, objects, { shapeLabels: true });
   }
 
-  function previewRichText(boardId, version, objects) {
+  function previewRichText(boardId, version, objects, shapeLabels) {
     const formats = versionRichText(boardId, version, objects);
-    if (!formats.length) return formats;
+    if (shapeLabels || !formats.length) return formats;
     const visible = new Set(objects.filter(({ type }) => editableRichTextLabelTypes.includes(type)).map(({ id }) => id));
     return formats.filter(({ objectId }) => visible.has(objectId));
   }
@@ -309,7 +309,7 @@ export function createVersions(db, {
         return versions.map(versionSummary);
       }, 'DEFERRED');
     },
-    preview(boardId, userId, versionId, principal, { textFormats = false } = {}) {
+    preview(boardId, userId, versionId, principal, { textFormats = false, shapeLabels = false } = {}) {
       return transaction(() => {
         const board = requireBoard(boardId, userId, isOwner, principal);
         const version = versionForBoard(boardId, versionId);
@@ -319,7 +319,7 @@ export function createVersions(db, {
           ...(stored && { presentation: JSON.parse(stored.presentation) }),
           ...(typeof version.table_fields === 'string' && { tableFields: versionTableFields(version.table_fields) }),
           ...(typeof version.timeline_milestones === 'string' && { timelineMilestones: JSON.parse(version.timeline_milestones) }),
-          ...(textFormats && { textFormats: previewRichText(boardId, version, objects) }) };
+          ...(textFormats && { textFormats: previewRichText(boardId, version, objects, shapeLabels), ...(shapeLabels && { shapeLabels }) }) };
         requireOrganizationSso(board.organization_id, userId, principal);
         return result;
       }, 'DEFERRED');

@@ -1,7 +1,7 @@
 import type { BoardObject } from './model';
 import { decodeBoardChart } from '../server/board-chart.mjs';
 import { decodeBoardDocument } from '../server/board-document.mjs';
-import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
+import { isEditableRichTextLabelType, type BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 
 export const versionChangesPageSize = 20;
 export type VersionChange = { id: string; before?: string; after?: string; expectedNoteText?: string | null;
@@ -45,7 +45,7 @@ function label(object: BoardObject, describe: (object: BoardObject) => string) {
 }
 
 export function compareVersionObjects(saved: readonly BoardObject[], confirmed: ReadonlyMap<string, BoardObject>,
-  describe: (object: BoardObject) => string, formats?: { saved: TextFormats; current: TextFormats }): VersionChanges {
+  describe: (object: BoardObject) => string, formats?: { saved: TextFormats; current: TextFormats; shapeLabels?: boolean }): VersionChanges {
   const changes: VersionChanges = { added: [], modified: [], removed: [] };
   const savedIds = new Set<string>();
   for (const before of saved) {
@@ -54,7 +54,8 @@ export function compareVersionObjects(saved: readonly BoardObject[], confirmed: 
     if (!after) changes.removed.push({ id: before.id, before: label(before, describe) });
     else {
       const currentFormat = formats?.current.get(after.id) ?? null;
-      const noteFormatChanged = Boolean(formats && !equalJson(formats.saved.get(before.id) ?? null, currentFormat));
+      const noteFormatChanged = Boolean(formats && before.type === after.type && isEditableRichTextLabelType(after.type, formats.shapeLabels)
+        && !equalJson(formats.saved.get(before.id) ?? null, currentFormat));
       if (!noteFormatChanged && sameObject(before, after)) continue;
       const canRestore = before.type === 'sticky' && after.type === 'sticky' && !after.locked
         && (noteFormatChanged || (before.text ?? '') !== (after.text ?? ''));

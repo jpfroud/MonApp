@@ -123,3 +123,54 @@ test('the private version preview paints the saved range formatting', async ({ p
   expect(restored.request().postDataJSON().expectedTextFormat).toEqual(updated);
   await expect(dialog.getByText('Texte de la note rétabli.')).toBeVisible();
 });
+
+test('a private version paints a saved ellipse label and reports when shape styles cannot be compared', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.versionShapeColors = [];
+    const fillText = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text, ...coordinates) {
+      if (text === 'Étiquette' && this.canvas.closest('.version-preview-canvas')) window.versionShapeColors.push(this.fillStyle);
+      return Reflect.apply(fillText, this, [text, ...coordinates]);
+    };
+    const network = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      if (!window.readLegacyVersion || !new Headers(init?.headers).has('X-MonApp-Version-Shape-Labels')) return network(input, init);
+      const headers = new Headers(init.headers);
+      headers.delete('X-MonApp-Version-Shape-Labels');
+      return network(input, { ...init, headers });
+    };
+  });
+  await register(page, 'Kim Version de forme');
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const headers = { 'X-MonApp-Account': user.id };
+  const shape = { id: randomUUID(), type: 'ellipse', text: 'Étiquette', x: -110, y: -70, w: 220, h: 140 };
+  const textFormats = [{ objectId: shape.id, format: { version: 1, label: { basis: shape.text,
+    runs: [{ start: 0, end: shape.text.length, color: '#6238a6' }],
+  } } }];
+  const imported = await page.request.post('/api/boards/import', {
+    headers: { ...headers, 'X-MonApp-Native-Archive-Shape-Labels': '1' },
+    data: { name: 'Historique de forme', format: 'canevif-board', version: 2, scene: { objects: [shape], textFormats } },
+  });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  const name = 'Palette de la forme';
+  const saved = await page.request.post(`/api/boards/${board.id}/versions`, { headers, data: { name } });
+  expect(saved.status()).toBe(201);
+  await page.goto(`/?board=${board.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await page.getByRole('button', { name: 'Historique', exact: true }).click();
+  const open = page.getByRole('button', { name: `Aperçu de la version ${name}`, exact: true });
+  await open.click();
+  const dialog = page.getByRole('dialog', { name, exact: true });
+  await expect.poll(() => page.evaluate(() => window.versionShapeColors)).toContain('#6238a6');
+  const compare = dialog.getByRole('button', { name: 'Comparer au tableau actuel', exact: true });
+  await compare.click();
+  await expect(dialog.getByText('Aucun changement d’objet.', { exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Fermer', exact: true }).click();
+
+  await page.evaluate(() => { window.readLegacyVersion = true; });
+  await open.click();
+  await compare.click();
+  await expect(dialog.getByText('La comparaison des styles des libellés de forme est indisponible sur ce serveur.', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('Aucun changement d’objet.', { exact: true })).toBeVisible();
+});

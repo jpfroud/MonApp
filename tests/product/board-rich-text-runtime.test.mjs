@@ -211,6 +211,20 @@ test('native label archives require the shape capability and preserve portable r
   });
   assert.equal(preview.status, 200);
   assert.deepEqual(preview.data.textFormats, []);
+  assert.equal(preview.data.shapeLabels, undefined);
+  const shapePreview = { 'X-MonApp-Version-Text-Formats': '1', 'X-MonApp-Version-Shape-Labels': '1' };
+  const modernPreview = await f.call(f.owner, versionPath, 'GET', undefined, { ...accountPin, ...shapePreview });
+  assert.equal(modernPreview.status, 200);
+  assert.equal(modernPreview.data.shapeLabels, true);
+  assert.deepEqual(modernPreview.data.textFormats, textFormats);
+  assert.equal((await f.call(f.owner, versionPath, 'GET', undefined, shapePreview)).status, 403);
+  assert.equal((await f.call(f.owner, versionPath, 'GET', undefined, {
+    ...accountPin, 'X-MonApp-Version-Shape-Labels': '1',
+  })).status, 400);
+  await f.share(board, f.viewer, 'viewer');
+  assert.equal((await f.call(f.viewer, versionPath, 'GET', undefined, {
+    'X-MonApp-Account': f.viewer.id, ...shapePreview,
+  })).status, 403);
   const copy = await f.call(f.owner, versionPath, 'POST', {});
   assert.equal(copy.status, 201);
   assert.deepEqual((await f.open(copy.data.board, f.owner, true, true)).snapshot.textFormats, textFormats);

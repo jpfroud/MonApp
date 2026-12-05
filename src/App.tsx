@@ -2954,7 +2954,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   function readConfirmedVersionScene() {
     if (!canReadVersionComparison()) return;
     return { revision: sync.revision, objects: sync.objects,
-      ...(sync.richTextLists && sync.richTextLinks && { textFormats: sync.richTextFormats }) };
+      ...(sync.richTextLists && sync.richTextLinks && { textFormats: sync.richTextFormats,
+        shapeLabels: richTextShapeLabelTypes.every(type => sync.richTextTypes.includes(type)) }) };
   }
   async function restoreVersionNote(versionId: string, input: { operationId: string; objectId: string; expectedText: string | null;
     expectedTextFormat?: BoardLabelTextFormat | null }, signal: AbortSignal) {
