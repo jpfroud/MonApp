@@ -7505,6 +7505,26 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [authorizeTextClipboardCopy, canEdit, coverPicking, cutGridSelection, cutRichSelection, dialog, getSelection, pasteBoardContent,
     presenting, removeSelected, sync, writeBoardSelection]);
 
+  const insertHeading = useCallback((point: Point) => {
+    if (!canEdit || sharedCanvas || prototypeLink || accessLost || loggingOut) return;
+    if (hasRichTextWork()) {
+      setNotice('Terminez la saisie en cours avant d’ajouter un titre.');
+      return;
+    }
+    const spacing = grid.snap && grid.style !== 'none' ? visibleGridSpacing(viewCenter.current.zoom) : 0;
+    const title = canvasModule.createCanvasHeading(point, spacing);
+    const visibleBounds = navigationFrame ?? (showOutsideCanvas ? undefined : declaredCanvasBounds);
+    if (visibleBounds && !canvasBoundsContainPoint(visibleBounds, title)) {
+      setNotice('Choisissez un point dans la zone visible pour ajouter le titre.');
+      return;
+    }
+    if (!enqueueCanvasOperation(newOperation({ kind: 'create', object: title }))) return;
+    onSelection([title.id]);
+    setTool('select');
+    setNodeToEdit(title.id);
+  }, [accessLost, canEdit, canvasModule, declaredCanvasBounds, enqueueCanvasOperation, grid.snap, grid.style, hasRichTextWork,
+    loggingOut, navigationFrame, onSelection, prototypeLink, sharedCanvas, showOutsideCanvas]);
+
   useEffect(() => {
     const shortcuts = (event: KeyboardEvent) => {
       if (activeDiagram.current) {
@@ -7516,8 +7536,22 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
       if (event.target instanceof Element && event.target.closest('.board-call-panel, .board-call-loading, .board-call-trigger')) return;
       if (dialog || presenting || coverPicking || event.defaultPrevented || (event.target instanceof HTMLElement && (event.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)))) return;
+      const canvasFocused = event.target instanceof HTMLCanvasElement && event.target.classList.contains('monapp-canvas__surface');
+      if (canvasFocused && event.ctrlKey && event.altKey && !event.metaKey && !event.shiftKey && !event.isComposing
+        && !event.getModifierState('AltGraph')) {
+        if (event.code === 'Digit0') {
+          event.preventDefault();
+          if (!event.repeat) command('reset');
+          return;
+        }
+        if (event.code === 'KeyH' && canEdit) {
+          event.preventDefault();
+          if (!event.repeat) insertHeading(getViewCenter());
+          return;
+        }
+      }
       if (canReplicateSelection && (event.ctrlKey || event.metaKey) && event.altKey && !event.shiftKey && !event.isComposing
-        && !event.getModifierState('AltGraph') && event.target instanceof HTMLCanvasElement && event.target.classList.contains('monapp-canvas__surface')) {
+        && !event.getModifierState('AltGraph') && canvasFocused) {
         const key = event.code === 'KeyC' ? 'c' : event.code === 'KeyV' ? 'v' : event.key.toLowerCase();
         if (key === 'c' || key === 'v') {
           event.preventDefault();
@@ -7560,8 +7594,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         return;
       }
       if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.isComposing
-        && (event.code === 'Digit1' || event.code === 'Digit2')
-        && event.target instanceof HTMLCanvasElement && event.target.classList.contains('monapp-canvas__surface')) {
+        && (event.code === 'Digit1' || event.code === 'Digit2') && canvasFocused) {
         if (event.code === 'Digit1') {
           event.preventDefault();
           if (!event.repeat) command('fit');
@@ -7595,7 +7628,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     window.addEventListener('keydown', shortcuts);
     return () => window.removeEventListener('keydown', shortcuts);
   }, [applySelectionStyle, canChat, canEdit, canReplicateSelection, closeDiagram, command, copySelectionStyle, coverPicking, cutGridSelection,
-    dialog, duplicateSelection, executeArrangement, getSelection, presenting, onSelection, openCursorChat, openOutline, performRedo, performUndo,
+    dialog, duplicateSelection, executeArrangement, getSelection, getViewCenter, insertHeading, presenting, onSelection, openCursorChat, openOutline, performRedo, performUndo,
     removeSelected, resumeNavigation, selectedIds.length, workshopCreationAllowed]);
 
   useEffect(() => {
@@ -9083,24 +9116,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setNodeToEdit(note.id);
   }
 
-  function insertContextHeading(point: Point) {
-    if (hasRichTextWork()) {
-      setNotice('Terminez la saisie en cours avant d’ajouter un titre.');
-      return;
-    }
-    const spacing = grid.snap && grid.style !== 'none' ? visibleGridSpacing(viewCenter.current.zoom) : 0;
-    const title = canvasModule.createCanvasHeading(point, spacing);
-    const visibleBounds = navigationFrame ?? (showOutsideCanvas ? undefined : declaredCanvasBounds);
-    if (visibleBounds && !canvasBoundsContainPoint(visibleBounds, title)) {
-      setNotice('Choisissez un point dans la zone visible pour ajouter le titre.');
-      return;
-    }
-    if (!enqueueCanvasOperation(newOperation({ kind: 'create', object: title }))) return;
-    onSelection([title.id]);
-    setTool('select');
-    setNodeToEdit(title.id);
-  }
-
   async function copyContextObjectLink(objectId: string) {
     try {
       await navigator.clipboard.writeText(objectLink(board.id, objectId).href);
@@ -9261,7 +9276,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (canEdit) {
       actions.push(
         { label: 'Ajouter une note', icon: <Icon name="note" size={16}/>, run: () => insertContextSticky(context.point) },
-        { label: 'Ajouter un titre', icon: <Icon name="text" size={16}/>, run: () => insertContextHeading(context.point) },
+        { label: 'Ajouter un titre', icon: <Icon name="text" size={16}/>, run: () => insertHeading(context.point) },
         { label: 'Coller ici', icon: <Icon name="copy" size={16}/>, run: () => void pasteBoardContext(context) },
       );
     }
@@ -11695,7 +11710,22 @@ function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDr
   ] : [];
   const toolShortcuts = commandTools.flatMap(tool => tool.shortcut && workshopCanvasToolVisible(tool.id, workshopDrawingAllowed, workshopShapesAllowed)
     ? [{ label: tool.label, key: tool.shortcut }] : []);
-  const shortcuts = [...toolShortcuts, { label: 'Palette de commandes', key: 'Ctrl / ⌘ + K' }, { label: 'Rechercher un objet', key: 'Ctrl / ⌘ + F' }, { label: 'Ajuster au contenu', key: '0 ou Alt + 1' }, { label: 'Ajuster à la sélection', key: 'Alt + 2' }, clipboard, ...style, { label: 'Dupliquer la sélection', key: 'Ctrl / ⌘ + D' }, { label: 'Grouper', key: 'Ctrl / ⌘ + G' }, { label: 'Dissocier', key: 'Ctrl / ⌘ + Maj + G' }, { label: 'Annuler', key: 'Ctrl / ⌘ + Z' }, { label: 'Rétablir', key: 'Ctrl / ⌘ + Maj + Z' }, { label: 'Supprimer la sélection', key: 'Suppr' }];
+  const shortcuts = [
+    ...toolShortcuts,
+    { label: 'Palette de commandes', key: 'Ctrl / ⌘ + K' },
+    { label: 'Rechercher un objet', key: 'Ctrl / ⌘ + F' },
+    { label: 'Ajuster au contenu', key: '0 ou Alt + 1' },
+    { label: 'Ajuster à la sélection', key: 'Alt + 2' },
+    { label: 'Revenir à la taille réelle', key: 'Ctrl + Alt + 0' },
+    { label: 'Ajouter un titre', key: 'Ctrl + Alt + H' },
+    clipboard, ...style,
+    { label: 'Dupliquer la sélection', key: 'Ctrl / ⌘ + D' },
+    { label: 'Grouper', key: 'Ctrl / ⌘ + G' },
+    { label: 'Dissocier', key: 'Ctrl / ⌘ + Maj + G' },
+    { label: 'Annuler', key: 'Ctrl / ⌘ + Z' },
+    { label: 'Rétablir', key: 'Ctrl / ⌘ + Maj + Z' },
+    { label: 'Supprimer la sélection', key: 'Suppr' },
+  ];
   return <Dialog title="Raccourcis clavier" icon="keyboard" onClose={close}><dl className="shortcut-list">{shortcuts.map(shortcut => <div key={shortcut.label}><dt>{shortcut.label}</dt><dd><kbd>{shortcut.key}</kbd></dd></div>)}</dl></Dialog>;
 }
 

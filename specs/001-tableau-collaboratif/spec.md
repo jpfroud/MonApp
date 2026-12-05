@@ -14,7 +14,7 @@ Deux éditeurs ajoutent et modifient des notes, du texte et des formes au clavie
 
 En mode sélection, un éditeur double-clique sur le fond pour créer une note et saisir son texte immédiatement. Un double-clic sur un objet conserve le comportement de cet objet. En lecture seule, ces gestes respectent les droits du membre. À la fin d’un déplacement, le prochain dessin du canevas conserve la position locale du dépôt pendant l’envoi. Un refus ou un changement d’accès applique ensuite l’état autorisé.
 
-Le menu du fond propose **Ajouter un titre** à un éditeur. Il crée un objet texte natif au point visé, applique une taille de titre et le gras, puis ouvre la saisie. Le clic droit et le menu clavier utilisent la même commande. [Ajout de titres dans Mural](https://support.mural.co/s/article/add-text-to-your-canvas)
+Le menu du fond propose **Ajouter un titre** à un éditeur. Il crée un objet texte natif au point visé, applique une taille de titre et le gras, puis ouvre la saisie. Le clic droit et le menu clavier utilisent la même commande. **Ctrl+Alt+H** crée un titre au centre de la vue depuis le canevas. [Ajout de titres dans Mural](https://support.mural.co/s/article/add-text-to-your-canvas) · [Raccourcis](https://support.mural.co/s/article/keyboard-shortcuts)
 
 La taille automatique d’un post-it privilégie le retour à la ligne entre mots pendant la saisie et à l’affichage. Une chaîne sans espace peut se répartir entre plusieurs lignes lorsque garder ses mots entiers imposerait une réduction de plus d’un tiers. Les suites de caractères chinois, japonais et coréens conservent leurs retours entre caractères. La saisie préserve le texte exact et ses sauts de ligne. Une taille manuelle reste celle choisie par l’éditeur. [Conventions de retour à la ligne](https://www.w3.org/International/articles/css3-text/index)
 
@@ -46,7 +46,7 @@ En mode souris, la molette verticale zoome autour du pointeur. En mode pavé tac
 
 Pendant un zoom animé, le pourcentage suit la vue affichée. Un nouveau cran part du point visible sous le pointeur. Si la molette a déjà changé la vue lors de l’ouverture, l’arrivée des premiers objets conserve ce cadrage. L’indication d’un tableau vide laisse le canevas recevoir le double-clic.
 
-Un membre peut cadrer les objets sélectionnés depuis leur menu, la palette de commandes ou **Alt+2** sur le canevas. La commande ajuste la vue personnelle et conserve la sélection et la scène confirmée. **0** et **Alt+1** cadrent le contenu du tableau ou du cadre de navigation. [Raccourcis de navigation dans Mural](https://support.mural.co/s/article/keyboard-shortcuts)
+Un membre peut cadrer les objets sélectionnés depuis leur menu, la palette de commandes ou **Alt+2** sur le canevas. La commande ajuste la vue personnelle et conserve la sélection et la scène confirmée. **0** et **Alt+1** cadrent le contenu du tableau ou du cadre de navigation. **Ctrl+Alt+0** ramène le zoom à la taille réelle, dans les limites de la vue active. [Raccourcis de navigation dans Mural](https://support.mural.co/s/article/keyboard-shortcuts)
 
 Un clic droit court propose les actions de l’objet visé ou celles du tableau sur le fond. Un glisser au bouton droit déplace la vue, sans modifier ni sélectionner les objets franchis. Le menu s’ouvre aussi au clavier et rend le focus au canevas à la fermeture avec Échap. Sur un fond libre, la note créée depuis le menu ouvre la saisie au point demandé. Dupliquer, coller et supprimer utilisent les mêmes opérations qu’au clavier et suivent les droits et les protections du tableau.
 

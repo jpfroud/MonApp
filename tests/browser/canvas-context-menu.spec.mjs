@@ -191,6 +191,9 @@ test('adding a heading from the background menu opens native text at the pointer
     await readBoard.canvas.press('Shift+F10');
     await expect(action(boardActions(reader), 'Ajuster au contenu')).toBeVisible();
     await expect(action(boardActions(reader), 'Ajouter un titre')).toHaveCount(0);
+    await reader.keyboard.press('Escape');
+    await readBoard.canvas.press('Control+Alt+KeyH');
+    await expect(reader.getByTestId('canvas-text-editor')).toHaveCount(0);
     expect(readBoard.writes).toEqual([]);
 
     await rightAt(canvas, view(), { x: 365, y: 0 });
@@ -207,6 +210,21 @@ test('adding a heading from the background menu opens native text at the pointer
     await expect(page.getByText('Choisissez un point dans la zone visible pour ajouter le titre.', { exact: true })).toBeVisible();
     expect(await snapshot(page, boardId)).toEqual({ revision, objects: [title] });
   } finally { await readerContext.close(); }
+});
+
+test('the title shortcut opens native text at the center without interrupting an active compose field', async ({ page }) => {
+  await registerByApi(page, 'Titres clavier');
+  const boardId = await makeBoard(page, 'Titre près du centre');
+  const { canvas } = await openBoard(page, boardId);
+  await canvas.press('Control+Alt+KeyH');
+  const editor = page.getByTestId('canvas-text-editor');
+  await expect(editor).toBeFocused();
+  await editor.fill('Ordre du jour');
+  await editor.press('Control+Alt+KeyH');
+  await expect(editor).toHaveValue('Ordre du jour');
+  await editor.press('Control+Enter');
+  await expect.poll(async () => (await snapshot(page, boardId)).objects)
+    .toMatchObject([{ type: 'text', x: 0, y: 0, text: 'Ordre du jour', fontSize: 30, fontWeight: 'bold' }]);
 });
 
 test('a reader fits the selection from its menu and Alt+2 without changing the board', async ({ page, browser, baseURL }) => {
@@ -236,6 +254,8 @@ test('a reader fits the selection from its menu and Alt+2 without changing the b
     await canvas.press('Alt+Digit2');
     await expect.poll(() => Math.abs(view().x - center)).toBeLessThan(3);
     await expect.poll(() => view().zoom).toBeGreaterThan(1.2);
+    await canvas.press('Control+Alt+Digit0');
+    await expect.poll(() => view().zoom).toBeCloseTo(1, 3);
     await canvas.press('0');
     await expect.poll(() => view().zoom).toBeLessThan(0.5);
     expect(await snapshot(page, boardId)).toEqual(before);
