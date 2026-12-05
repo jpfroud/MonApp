@@ -2870,11 +2870,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   useLayoutEffect(() => {
     const action = interaction.current;
-    if (props.workshopDrawing?.enabled === false && action?.kind === 'create' && (action.type === 'pen' || action.type === 'highlight') && surface.current) {
+    if (action?.kind === 'create' && props.workshopCreation?.allows(action.type) === false && surface.current) {
       resetCameraGesture(surface.current);
       requestDraw();
     }
-  }, [props.workshopDrawing?.enabled]);
+  }, [props.workshopCreation?.drawing, props.workshopCreation?.shapes, props.workshopCreation?.allows]);
 
   useEffect(() => {
     const id = props.nodeToEdit;
@@ -4083,7 +4083,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return;
     }
     if (tool !== 'select' && tool !== 'eraser' && tool !== 'laser' && canEdit) {
-      if ((tool === 'pen' || tool === 'highlight') && current.current.workshopDrawing?.allows() === false) {
+      if (current.current.workshopCreation?.allows(tool) === false) {
         resetCameraGesture(canvas);
         return;
       }
@@ -4292,8 +4292,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return;
     }
     if (activePointer.current !== pointerId) return;
-    const drawing = interaction.current;
-    if (drawing?.kind === 'create' && (drawing.type === 'pen' || drawing.type === 'highlight') && current.current.workshopDrawing?.allows() === false) save = false;
+    const creation = interaction.current;
+    if (creation?.kind === 'create' && current.current.workshopCreation?.allows(creation.type) === false) save = false;
     if (isSecondaryGesture(interaction.current) && event.button !== 2) save = false;
     if (save) onPointerMove(event);
     const textPress = textLinkPress.current;
@@ -4459,7 +4459,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         }
         return;
       }
-      const recognized = action.assistedDrawing && action.path.length < drawingPointLimit
+      const recognized = action.assistedDrawing && current.current.workshopCreation?.allows('rect') !== false && action.path.length < drawingPointLimit
         ? recognizeSmartStroke(action.path, viewport.current.zoom) : null;
       let object: BoardObject;
       if (recognized) {

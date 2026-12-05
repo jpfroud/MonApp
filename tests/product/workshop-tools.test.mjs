@@ -13,9 +13,9 @@ const pen = () => object('pen', { points: [{ x: 0, y: 0 }, { x: 24, y: 35 }, { x
 const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAScARwcAAAAASUVORK5CYII=';
 const create = object => ({ id: randomUUID(), kind: 'create', object });
 
-async function fixture(t) {
+async function fixture(t, factory = startServer) {
   const db = await temporaryDatabase();
-  let app = await startServer(db.path, { staticDir: null });
+  let app = await factory(db.path, { staticDir: null });
   const connections = new Set();
   async function stop() {
     await Promise.all([...connections].map(connection => connection.close()));
@@ -38,7 +38,7 @@ async function fixture(t) {
     assert.equal((await call(owner, `${board}/share`, 'POST', { email: member.email, role })).status, 200);
   }
   async function open(actor, capable = true) {
-    const connection = connectBoard(app.url, id, actor.cookie, capable ? [['account', actor.id], ['workshopTools', '1']] : []);
+    const connection = connectBoard(app.url, id, actor.cookie, capable ? [['account', actor.id], ['workshopTools', '1'], ...(capable === 'shapes' ? [['workshopShapeTools', '1']] : [])] : []);
     connections.add(connection);
     await connection.open;
     return { connection, snapshot: await connection.next(item => item.type === 'snapshot') };
@@ -54,6 +54,7 @@ async function fixture(t) {
   }
   return { owner, editor, viewer, outsider, image, endpoint, call, open, scene, send,
     save: (actor, scope, expectedVersion, settings) => call(actor, endpoint, 'PATCH', { ...settings, expectedVersion, draftScope: scope }),
+    saveShapes: (actor, scope, expectedVersion, settings) => call(actor, endpoint + '?shapeTools=1', 'PATCH', { ...settings, expectedVersion, draftScope: scope }),
     async restart(factory = startServer) { await stop(); app = await factory(db.path, { staticDir: null }); },
   };
 }
@@ -100,6 +101,14 @@ test('workshop tools restrict actual writes, preserve earlier receipts and retai
   assert.equal((await f.send(currentEditor, create(pen()))).type, 'op');
 });
 
+async function startPrevious(entrypoint, dbPath, options) {
+  const { createMonAppServer } = await import(pathToFileURL(entrypoint).href);
+  const app = createMonAppServer({ dbPath, ...options });
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  return { url: `http://127.0.0.1:${app.server.address().port}`, close: app.close };
+}
+
 const previous = process.env.MONAPP_WORKSHOP_TOOLS_PREVIOUS;
 
 test('the previous binary cannot commit restricted scene changes while an atelier is active', {
@@ -109,13 +118,7 @@ test('the previous binary cannot commit restricted scene changes while an atelie
   const { snapshot } = await f.open(f.owner);
   assert.deepEqual((await f.save(f.owner, snapshot.draftScope, 0, running)).data.workshopTools, { ...running, version: 1 });
   const initial = await f.scene();
-  const { createMonAppServer } = await import(pathToFileURL(previous).href);
-  await f.restart(async (dbPath, options) => {
-    const app = createMonAppServer({ dbPath, ...options });
-    app.server.listen(0, '127.0.0.1');
-    await once(app.server, 'listening');
-    return { url: `http://127.0.0.1:${app.server.address().port}`, close: app.close };
-  });
+  await f.restart((dbPath, options) => startPrevious(previous, dbPath, options));
   const oldEditor = await f.open(f.editor);
   assert.equal(Object.hasOwn(oldEditor.snapshot, 'workshopTools'), false);
   assert.equal((await f.call(f.owner, f.endpoint)).status, 404);
@@ -128,5 +131,84 @@ test('the previous binary cannot commit restricted scene changes while an atelie
   assert.equal((await f.send(oldEditor, create(object('sticky', { text: 'Outil conservé' })))).type, 'op');
   await f.restart();
   assert.deepEqual((await f.call(f.viewer, f.endpoint)).data.workshopTools, { ...running, version: 1 });
+  assert.equal((await f.scene()).objects.filter(item => item.type === 'sticky').length, 1);
+});
+
+test('shape tools are negotiated and restrict new shapes without blocking existing scene actions', async t => {
+  const f = await fixture(t);
+  const [owner, editor, legacy] = await Promise.all([f.open(f.owner, 'shapes'), f.open(f.editor, 'shapes'), f.open(f.editor)]);
+  const shapesOn = { ...allowed, shapes: true, version: 0 };
+  assert.deepEqual(owner.snapshot.workshopTools, shapesOn);
+  assert.deepEqual(legacy.snapshot.workshopTools, { ...allowed, version: 0 });
+  const existing = create(object('rect', { shape: 'rectangle', text: 'Repère' }));
+  const receipt = await f.send(editor, existing);
+  assert.equal(receipt.type, 'op');
+  const disabled = { ...allowed, active: true, shapes: false };
+  assert.equal((await f.save(f.owner, owner.snapshot.draftScope, 0, disabled)).status, 400);
+  assert.equal((await f.saveShapes(f.owner, owner.snapshot.draftScope, 0, allowed)).status, 400);
+  assert.equal((await f.call(f.owner, f.endpoint + '?shapeTools=1&shapeTools=1')).status, 404);
+  assert.equal((await f.saveShapes(f.editor, editor.snapshot.draftScope, 0, disabled)).status, 403);
+  assert.deepEqual((await f.saveShapes(f.owner, owner.snapshot.draftScope, 0, disabled)).data.workshopTools,
+    { ...disabled, version: 1 });
+  assert.deepEqual((await editor.connection.next(item => item.type === 'workshop-tools')).workshopTools, { ...disabled, version: 1 });
+  assert.deepEqual((await legacy.connection.next(item => item.type === 'workshop-tools')).workshopTools, { ...allowed, active: true, version: 1 });
+  assert.equal((await f.saveShapes(f.owner, owner.snapshot.draftScope, 0, disabled)).status, 409);
+  assert.equal((await f.send(editor, existing, item => item.type === 'ack' && item.opId === existing.id)).revision, receipt.revision);
+  const attempted = [create(object('rect')), create(object('ellipse')), create(object('line')), create(object('arrow')), create(object('connector'))];
+  for (const op of attempted) assert.equal((await f.send(editor, op)).code, 'workshop_tool_restricted');
+  const before = await f.scene();
+  const batch = [create(object('sticky', { text: 'Lot atomique' })), create(object('ellipse'))];
+  editor.connection.send({ type: 'op-batch-create', id: batch[0].id, draftScope: editor.snapshot.draftScope, operations: batch });
+  assert.equal((await editor.connection.next(item => item.type === 'batch-error' && item.id === batch[0].id)).code, 'workshop_tool_restricted');
+  assert.deepEqual(await f.scene(), before);
+  assert.equal((await f.send(editor, { id: randomUUID(), kind: 'update', objectId: existing.object.id,
+    patch: { x: 200, text: 'Modification du repère' } })).type, 'op');
+  assert.equal((await f.send(editor, { id: randomUUID(), kind: 'delete', objectId: existing.object.id })).type, 'op');
+  for (const type of ['sticky', 'text', 'frame']) assert.equal((await f.send(editor, create(object(type)))).type, 'op');
+  assert.equal((await f.send(owner, create(object('rect')))).type, 'op');
+  assert.equal((await f.save(f.owner, owner.snapshot.draftScope, 1, { ...allowed, active: true, images: false })).status, 200);
+  await f.restart();
+  assert.deepEqual((await f.call(f.viewer, f.endpoint + '?shapeTools=1')).data.workshopTools,
+    { ...disabled, images: false, version: 2 });
+  const newerOwner = await f.open(f.owner, 'shapes');
+  const newerEditor = await f.open(f.editor, 'shapes');
+  assert.equal((await f.saveShapes(f.owner, newerOwner.snapshot.draftScope, 2, { ...disabled, active: false })).status, 200);
+  assert.equal((await f.send(newerEditor, attempted[0])).code, 'workshop_tool_restricted');
+  assert.equal((await f.send(newerEditor, create(object('rect')))).type, 'op');
+});
+
+const previousShapes = process.env.MONAPP_WORKSHOP_SHAPES_PREVIOUS;
+
+test('the previous workshop binary still enforces shape restrictions and preserves the setting on write', {
+  skip: previousShapes ? false : 'Set MONAPP_WORKSHOP_SHAPES_PREVIOUS to server/index.mjs of the exact workshop predecessor.',
+}, async t => {
+  const openPrevious = (dbPath, options) => startPrevious(previousShapes, dbPath, options);
+  const f = await fixture(t, openPrevious);
+  const initialOwner = await f.open(f.owner);
+  const beforeUpgrade = { ...allowed, images: false };
+  assert.deepEqual((await f.save(f.owner, initialOwner.snapshot.draftScope, 0, beforeUpgrade)).data.workshopTools,
+    { ...beforeUpgrade, version: 1 });
+  await f.restart();
+  const owner = await f.open(f.owner, 'shapes');
+  assert.deepEqual(owner.snapshot.workshopTools, { ...beforeUpgrade, shapes: true, version: 1 });
+  const disabled = { ...beforeUpgrade, active: true, shapes: false };
+  assert.deepEqual((await f.saveShapes(f.owner, owner.snapshot.draftScope, 1, disabled)).data.workshopTools,
+    { ...disabled, version: 2 });
+  const scene = await f.scene();
+  await f.restart(openPrevious);
+  const [oldOwner, oldEditor] = await Promise.all([f.open(f.owner, 'shapes'), f.open(f.editor, 'shapes')]);
+  assert.deepEqual(oldOwner.snapshot.workshopTools, { ...beforeUpgrade, active: true, version: 2 });
+  assert.equal((await f.call(f.owner, f.endpoint + '?shapeTools=1')).status, 404);
+  assert.equal((await f.send(oldEditor, create(object('rect')))).code, 'internal_error');
+  const batch = [create(object('sticky')), create(object('ellipse'))];
+  oldEditor.connection.send({ type: 'op-batch-create', id: batch[0].id, draftScope: oldEditor.snapshot.draftScope, operations: batch });
+  assert.equal((await oldEditor.connection.next(item => item.type === 'batch-error' && item.id === batch[0].id)).code, 'internal_error');
+  assert.deepEqual(await f.scene(), scene);
+  assert.equal((await f.send(oldEditor, create(object('sticky', { text: 'Contribution historique' })))).type, 'op');
+  const legacyChanges = { ...beforeUpgrade, active: true, drawing: false };
+  assert.deepEqual((await f.save(f.owner, oldOwner.snapshot.draftScope, 2, legacyChanges)).data.workshopTools,
+    { ...legacyChanges, version: 3 });
+  await f.restart();
+  assert.deepEqual((await f.open(f.editor, 'shapes')).snapshot.workshopTools, { ...legacyChanges, shapes: false, version: 3 });
   assert.equal((await f.scene()).objects.filter(item => item.type === 'sticky').length, 1);
 });

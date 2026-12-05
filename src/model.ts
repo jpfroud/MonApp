@@ -480,7 +480,7 @@ export interface CanvasProps {
   peers?: readonly Presence[];
   cursorOverlay?: CursorOverlay;
   canEdit: boolean;
-  workshopDrawing?: { enabled: boolean; allows: () => boolean };
+  workshopCreation?: { drawing: boolean; shapes: boolean; allows: (tool: Tool) => boolean };
   color: string;
   brushPresets: BrushPresets;
   assistedDrawing?: boolean;

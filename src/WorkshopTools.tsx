@@ -14,7 +14,8 @@ export default function WorkshopTools({ state, canSet, save }: WorkshopToolsProp
   const [error, setError] = useState('');
   const displayed = draft ?? state;
   const stale = displayed.version !== state.version;
-  const changed = displayed.active !== state.active || displayed.images !== state.images || displayed.drawing !== state.drawing;
+  const changed = displayed.active !== state.active || displayed.images !== state.images || displayed.drawing !== state.drawing
+    || displayed.shapes !== state.shapes;
 
   function edit(key: keyof WorkshopToolsSelection, enabled: boolean) {
     setDraft({ ...displayed, [key]: enabled });
@@ -23,10 +24,10 @@ export default function WorkshopTools({ state, canSet, save }: WorkshopToolsProp
 
   async function submit() {
     if (!canSet || !changed || stale || busy) return;
-    const { active, images, drawing, version } = displayed;
+    const { active, images, drawing, shapes, version } = displayed;
     setBusy(true);
     setError('');
-    try { await save({ active, images, drawing }, version); setDraft(undefined); }
+    try { await save({ active, images, drawing, ...(shapes !== undefined && { shapes }) }, version); setDraft(undefined); }
     catch (failure) { setError(failure instanceof Error ? failure.message : 'Les outils de l’atelier n’ont pas pu être enregistrés.'); }
     finally { setBusy(false); }
   }
@@ -41,6 +42,8 @@ export default function WorkshopTools({ state, canSet, save }: WorkshopToolsProp
         onChange={event => edit('images', event.target.checked)}/> Ajouter ou remplacer des images</label>
       <label className="checkbox-field"><input type="checkbox" checked={displayed.drawing}
         onChange={event => edit('drawing', event.target.checked)}/> Dessiner au crayon ou au surligneur</label>
+      {displayed.shapes !== undefined && <label className="checkbox-field"><input type="checkbox" checked={displayed.shapes}
+        onChange={event => edit('shapes', event.target.checked)}/> Ajouter des formes, des lignes ou des connecteurs</label>}
       <p className="field-hint">Les choix sont conservés lorsque les limites sont levées.</p>
       {stale && <p className="field-hint" role="status">Le réglage a changé. <button className="text-button" type="button"
         onClick={() => { setDraft(undefined); setError(''); }}>Relire les outils</button></p>}
@@ -48,8 +51,8 @@ export default function WorkshopTools({ state, canSet, save }: WorkshopToolsProp
         {busy ? 'Enregistrement…' : 'Enregistrer les outils'}
       </button>
       {error && <p className="form-error" role="alert">{error}</p>}
-    </fieldset> : <p className="field-hint">{state.active && (!state.images || !state.drawing)
-      ? `Outils retirés pendant l’atelier · ${[!state.images && 'Images', !state.drawing && 'Crayon et surligneur'].filter(Boolean).join(', ')}`
+    </fieldset> : <p className="field-hint">{state.active && (!state.images || !state.drawing || state.shapes === false)
+      ? `Outils retirés pendant l’atelier · ${[!state.images && 'Images', !state.drawing && 'Crayon et surligneur', state.shapes === false && 'Formes, lignes et connecteurs'].filter(Boolean).join(', ')}`
       : 'Les outils suivent les droits habituels du tableau.'}</p>}
   </details>;
 }

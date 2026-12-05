@@ -7,7 +7,7 @@ import { atomicLifecycleMessageLimit, boardObjectInput, coordinate, detachVideoA
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLineStyleTarget } from './validation.mjs';
 import { createVisitorLinks, visitorSchema } from './visitor-links.mjs';
 import { createVisitorComments } from './visitor-comments.mjs';
-import { createWorkshopTools, workshopToolRestriction, workshopToolsSchema } from './workshop-tools.mjs';
+import { createWorkshopTools, initializeWorkshopTools, workshopToolRestriction } from './workshop-tools.mjs';
 import { createStickyReactions, stickyReactionsSchema } from './sticky-reactions.mjs';
 import { isVisitorBasicShape, isVisitorBasicShapeType, isVisitorConnectorAnchor, isVisitorConnectorStyleField, isVisitorNoteTextStyleField,
   isVisitorRemovableNote, isVisitorShapeColorField, isVisitorStyledConnector, visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField }
@@ -413,7 +413,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     transaction(() => db.exec(stickyReactionsSchema));
     transaction(() => {
       initializeFacilitatorLocks(db);
-      db.exec(workshopToolsSchema);
+      initializeWorkshopTools(db);
     });
     const hasAuthMethod = db.prepare("SELECT 1 FROM pragma_table_info('session_metadata') WHERE name = 'auth_method'");
     if (!hasAuthMethod.get()) transaction(() => {

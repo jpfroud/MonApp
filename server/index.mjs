@@ -81,7 +81,7 @@ import { visitorCommentInput } from './visitor-comments.mjs';
 import { visitorNoteOperation } from './visitor-note-operations.mjs';
 import { createVisitorPasswordVerifier } from './visitor-passwords.mjs';
 import { liveWorkshopTimer, workshopAction } from './workshop.mjs';
-import { workshopToolsInput } from './workshop-tools.mjs';
+import { workshopToolsInput, workshopToolsProjection } from './workshop-tools.mjs';
 
 const defaultStaticDir = fileURLToPath(new URL('../dist/', import.meta.url));
 const bodyLimit = 32 * 1024;
@@ -2149,16 +2149,17 @@ export function createMonAppServer({
         break;
       case 'workshop': {
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
-        if (itemId === 'tools' && !url.search && (method === 'GET' || method === 'PATCH')) {
+        const shapeTools = url.search === '?shapeTools=1';
+        if (itemId === 'tools' && (!url.search || shapeTools) && (method === 'GET' || method === 'PATCH')) {
           if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
             throw new RequestError(403, 'workshop_tools_account_changed', 'Rouvrez le tableau avec le compte actif.');
           }
-          if (method === 'GET') return json(response, 200, { workshopTools: store.workshopTools.get(boardId, user.id, principal) });
-          const input = workshopToolsInput(await readJson(request, false, 512));
+          if (method === 'GET') return json(response, 200, { workshopTools: workshopToolsProjection(store.workshopTools.get(boardId, user.id, principal), shapeTools) });
+          const input = workshopToolsInput(await readJson(request, false, 512), shapeTools);
           requirePrincipalSession(request, principal);
           const { state, changed } = store.workshopTools.update(boardId, user.id, input, principal);
           if (changed) live.publishWorkshopTools(boardId, state);
-          return json(response, 200, { workshopTools: state });
+          return json(response, 200, { workshopTools: workshopToolsProjection(state, shapeTools) });
         }
         const pauseSupported = url.searchParams.get('timerPause') === '1';
         if (method === 'GET' && !itemId) return json(response, 200, store.workshop.read(boardId, user.id, principal, pauseSupported));
