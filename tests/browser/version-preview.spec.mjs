@@ -3,8 +3,18 @@ import { expect, test } from '@playwright/test';
 import { register } from './support.mjs';
 
 test('opening a saved version shows its frozen objects in a read-only canvas before restore', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.versionSketchPaints = 0;
+    const stroke = CanvasRenderingContext2D.prototype.stroke;
+    CanvasRenderingContext2D.prototype.stroke = function (...args) {
+      const result = Reflect.apply(stroke, this, args);
+      if (this.strokeStyle === '#23475a' && this.canvas.closest('.version-preview-canvas')) window.versionSketchPaints++;
+      return result;
+    };
+  });
   await register(page, 'Maya Legros');
-  const memo = { id: randomUUID(), type: 'sticky', x: 0, y: 0, w: 210, h: 145, color: '#f9e1a9', text: 'Compte rendu initial' };
+  const memo = { id: randomUUID(), type: 'sticky', x: 0, y: 0, w: 210, h: 145, color: '#f9e1a9', text: 'Compte rendu initial',
+    stickySketch: [[[200, 300], [720, 340]], [[640, 800]]] };
   const guide = { id: randomUUID(), type: 'text', x: -300, y: 0, w: 190, h: 80, text: 'Préparation de la revue' };
   const importResult = await page.request.post('/api/boards/import', { data: { name: 'Versions de revue', objects: [memo, guide] } });
   expect(importResult.status()).toBe(201);
@@ -30,6 +40,7 @@ test('opening a saved version shows its frozen objects in a read-only canvas bef
   await expect(dialog.getByText(/Révision 0.*2 objets.*Lecture seule/)).toBeVisible();
   const canvas = dialog.getByRole('region', { name: 'Canevas de la version' }).getByTestId('board-canvas');
   expect((await canvas.boundingBox())?.height ?? 0).toBeGreaterThan(100);
+  await expect.poll(() => page.evaluate(() => window.versionSketchPaints)).toBeGreaterThan(0);
   await expect(dialog.getByText('Compte rendu corrigé', { exact: true })).toHaveCount(0);
   const filter = dialog.getByRole('searchbox', { name: 'Rechercher dans la version' });
   await filter.fill('compte rendu');
