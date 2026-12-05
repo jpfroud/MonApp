@@ -17,26 +17,29 @@ async function archive(page, boardId, owner) {
   return response.json();
 }
 
-async function fixture(page, { withFree = false } = {}) {
+async function fixture(page, { withFree = false, withPrototype = false } = {}) {
   await registerByApi(page, 'Anne Copie en grille');
   const { user } = await (await page.request.get('/api/auth/me')).json();
   const owner = { 'X-MonApp-Account': user.id };
   const frame = { id: randomUUID(), type: 'frame', text: 'Atelier', x: -178.1, y: 120, w: 420, h: 100 };
   const note = (text, offset) => ({ id: randomUUID(), type: 'sticky', text, x: frame.x + 20 + offset,
     y: frame.y + 20, w: 164, h: 60, frameParentId: frame.id });
-  const first = note('Idée Z', 0);
+  const target = withPrototype
+    ? { id: randomUUID(), type: 'frame', text: 'Écran de destination', x: 368, y: 120, w: 200, h: 140 }
+    : undefined;
+  const first = { ...note('Idée Z', 0), ...(target && { prototypeTargetId: target.id }) };
   const second = note('Idée A', 188);
   const free = withFree ? { id: randomUUID(), type: 'sticky', text: 'Post-it libre', x: 368, y: 145, w: 164, h: 60 } : undefined;
   const gridAreas = [{ objectId: frame.id, noteIds: [first.id, second.id] }];
   const format = { version: 1, label: { basis: first.text, runs: [{ start: 0, end: 4, bold: true, family: 'serif' }] } };
-  const scene = { objects: [frame, second, first, ...(free ? [free] : [])], gridAreas, textFormats: [{ objectId: first.id, format }] };
+  const scene = { objects: [frame, second, first, ...(free ? [free] : []), ...(target ? [target] : [])], gridAreas, textFormats: [{ objectId: first.id, format }] };
   const imported = await page.request.post('/api/boards/import', { headers: owner, data: {
     format: 'canevif-board', version: 3, name: 'Source de grille', scene,
   } });
   expect(imported.status()).toBe(201);
   const source = (await imported.json()).board.id;
   const destination = await createBoardByApi(page, 'Destination de grille');
-  return { frame, first, second, free, source, destination, owner, format };
+  return { frame, first, second, free, target, source, destination, owner, format };
 }
 
 async function open(page, id, objectId) {
@@ -239,6 +242,58 @@ test('cut waits for the clipboard, then undo and redo only affect the original g
       expect(await archive(receiving, f.destination, f.owner)).toEqual(destination);
     } finally { await receiving.close(); }
   } finally { release.resolve(); }
+});
+
+test('undo cut restores the original grid and its prototype target before its hotspot', async ({ page }) => {
+  const f = await fixture(page, { withPrototype: true });
+  const startView = { x: f.frame.x + f.frame.w / 2, y: f.frame.y + f.frame.h / 2, zoom: 1 };
+  expect((await page.request.put(`/api/boards/${f.source}/start-view`, { data: startView })).status()).toBe(200);
+  const before = await archive(page, f.source, f.owner);
+  const ids = before.objects.map(({ id }) => id);
+  expect(ids.indexOf(f.first.id)).toBeLessThan(ids.indexOf(f.target.id));
+  expect(before.objects.find(({ id }) => id === f.first.id)?.prototypeTargetId).toBe(f.target.id);
+  const packets = [];
+  let view;
+  page.on('websocket', socket => {
+    if (new URL(socket.url()).pathname !== `/api/boards/${f.source}/live`) return;
+    socket.on('framesent', ({ payload }) => {
+      const packet = JSON.parse(String(payload));
+      if (packet.type === 'view') view = packet.view;
+      if (packet.type === 'op-batch-cut-grid-areas' || packet.type === 'op-batch-create-grid-areas') packets.push(packet);
+    });
+  });
+  await open(page, f.source, f.frame.id);
+  await expect.poll(() => view?.zoom === startView.zoom && Math.abs(view.x - startView.x) < 0.001
+    && Math.abs(view.y - startView.y) < 0.001).toBe(true);
+  const surface = canvas(page);
+  const bounds = await surface.boundingBox();
+  expect(bounds).toBeTruthy();
+  await surface.click({ modifiers: ['Shift'], position: {
+    x: bounds.width / 2 + (f.target.x + f.target.w / 2 - view.x) * view.zoom,
+    y: bounds.height / 2 + (f.target.y - 12 - view.y) * view.zoom,
+  } });
+  await expect(page.getByText('2 objets', { exact: true })).toBeVisible();
+  await page.evaluate(() => {
+    Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: async () => {} });
+  });
+
+  await surface.press('ControlOrMeta+x');
+  await expect(page.getByText('Zone en grille coupée.', { exact: true })).toBeVisible();
+  await expect.poll(async () => (await archive(page, f.source, f.owner)).objects).toEqual([]);
+
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(async () => (await archive(page, f.source, f.owner)).objects.length).toBe(ids.length);
+  const restored = await archive(page, f.source, f.owner);
+  expect(Object.fromEntries(restored.objects.map(object => [object.id, object])))
+    .toEqual(Object.fromEntries(before.objects.map(object => [object.id, object])));
+  expect(restored.gridAreas).toEqual(before.gridAreas);
+  expect(restored.textFormats).toEqual(before.textFormats);
+  expect(packets.map(({ type }) => type)).toEqual(['op-batch-cut-grid-areas', 'op-batch-create-grid-areas']);
+  const restoredIds = packets[1].operations.map(({ object }) => object.id);
+  expect(restoredIds.indexOf(f.target.id)).toBeLessThan(restoredIds.indexOf(f.first.id));
+  expect(packets[1].expectedDeletions).toEqual(packets[0].operations.map(({ objectId }, index) => ({
+    objectId, revision: before.revision + index + 1,
+  })));
 });
 
 test('contextual cut leaves a complete grid untouched if clipboard permission is denied', async ({ page }) => {
