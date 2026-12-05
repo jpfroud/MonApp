@@ -28,10 +28,11 @@ async function expectStrictVisitorCookie(response) {
   expect(attributes.some(value => value.startsWith('domain='))).toBe(false);
 }
 
-function makeVisitorApp(origin, dbPath) {
+function makeVisitorApp(origin, dbPath, { contribution = false } = {}) {
   const settings = {
     MONAPP_PUBLIC_ORIGIN: origin,
     MONAPP_VISITOR_LINKS: '1',
+    ...(contribution && { MONAPP_VISITOR_CONTRIBUTION: '1' }),
     MONAPP_TRUSTED_PROXY_IPS: undefined,
     MONAPP_OIDC_ISSUER: undefined,
     MONAPP_OIDC_CLIENT_ID: undefined,
@@ -291,6 +292,109 @@ test('a loopback HTTPS visitor link gives a separate read-only session and revok
     expect((await guest.request.get(publicBoard)).status()).toBe(401);
   } finally {
     await Promise.all([ownerContext?.close(), guestContext?.close()]);
+    tls.closeAllConnections();
+    await Promise.all([new Promise(resolve => tls.close(resolve)), app?.close()]);
+    await database.close();
+  }
+});
+
+test('a guest reads a member grid over HTTPS without a writable session', async ({ browser }) => {
+  test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+  const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
+  const database = await temporaryDatabase();
+  let app;
+  let ownerContext;
+  let visitorContext;
+  const tls = createServer({ key, cert }, (request, response) => app.server.emit('request', request, response));
+  try {
+    const listening = once(tls, 'listening');
+    tls.listen(0, '127.0.0.1');
+    await listening;
+    const origin = `https://127.0.0.1:${tls.address().port}`;
+    app = makeVisitorApp(origin, database.path, { contribution: true });
+    tls.on('upgrade', (request, socket, head) => app.server.emit('upgrade', request, socket, head));
+    ownerContext = await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
+    visitorContext = await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true, reducedMotion: 'reduce' });
+    const owner = await ownerContext.newPage();
+    const visitor = await visitorContext.newPage();
+    await registerByApi(owner, 'Lou Grille visiteur');
+    const notes = [
+      { id: randomUUID(), type: 'sticky', text: 'Plan A', x: 30, y: 50, w: 100, h: 64, fill: '#bde9e1' },
+      { id: randomUUID(), type: 'sticky', text: 'Plan B', x: 45, y: 150, w: 100, h: 76, fill: '#f9de84' },
+    ];
+    const title = 'Tableau de visite en grille';
+    const imported = await owner.request.post('/api/boards/import', { data: { name: title, objects: notes } });
+    expect(imported.status()).toBe(201);
+    const { board } = await imported.json();
+    const memberPath = `/api/boards/${board.id}`;
+    const snapshot = async () => {
+      const response = await owner.request.get(memberPath);
+      expect(response.status()).toBe(200);
+      return response.json();
+    };
+    const initial = await snapshot();
+    const areaId = randomUUID();
+    const area = { x: 300, y: 100, w: 320, text: 'Zone de visite', noteIds: notes.map(({ id }) => id) };
+    const createGrid = {
+      id: randomUUID(), draftScope: initial.draftScope, observedRevision: initial.revision,
+      areas: [{ id: areaId, expected: null, next: area }],
+      notes: notes.map(({ id, x, y, w, h }) => ({ id, expected: { x, y, w, h, parentId: null } })),
+    };
+    const created = await owner.request.post(`${memberPath}/grid-areas`, {
+      headers: { 'X-MonApp-Account': board.ownerId }, data: createGrid,
+    });
+    expect(created.status()).toBe(200);
+    const { receipt } = await created.json();
+    await owner.goto(`/?board=${board.id}`);
+    await owner.locator('#share-board').click();
+    const share = owner.getByRole('dialog', { name: 'Partager le tableau', exact: true });
+    const links = share.getByRole('region', { name: 'Lien visiteur sans compte', exact: true });
+    await links.getByRole('button', { name: 'Créer un lien visiteur', exact: true }).click();
+    const url = await links.getByRole('textbox', { name: 'Lien de lecture seule', exact: true }).inputValue();
+
+    await visitor.addInitScript(labels => {
+      window.visitorGridLabels = [];
+      const context = CanvasRenderingContext2D.prototype;
+      const { fillText } = context;
+      context.fillText = function (text, ...args) {
+        if (this.canvas.dataset?.testid === 'board-canvas' && labels.includes(text) && !window.visitorGridLabels.includes(text)) {
+          window.visitorGridLabels.push(text);
+        }
+        return Reflect.apply(fillText, this, [text, ...args]);
+      };
+    }, notes.map(({ text }) => text));
+    await visitor.goto(url);
+    const [redeemed] = await Promise.all([
+      visitor.waitForResponse(response => new URL(response.url()).pathname === redeemPath && response.request().method() === 'POST'),
+      visitor.getByRole('button', { name: 'Ouvrir en lecture seule', exact: true }).click(),
+    ]);
+    expect(redeemed.status()).toBe(200);
+    const { linkId } = await redeemed.json();
+    await expect(visitor.getByRole('heading', { name: title, exact: true })).toBeVisible();
+    await expect(visitor.getByText('Lecture seule', { exact: true })).toBeVisible();
+    await expect.poll(() => visitor.evaluate(() => [...window.visitorGridLabels].sort())).toEqual(['Plan A', 'Plan B']);
+    expect(await (await visitor.request.get('/api/auth/me')).json()).toEqual({ user: null });
+    const published = await visitor.request.get(publicBoard);
+    expect(published.status()).toBe(200);
+    const projection = await published.json();
+    const find = id => projection.objects.find(object => object.id === id);
+    expect(projection.revision).toBe(receipt.lastRevision);
+    expect(projection).not.toHaveProperty('contribution');
+    expect(find(areaId)).toMatchObject({ type: 'frame', x: 300, y: 100, w: 320, h: 116 });
+    expect(find(notes[0].id)).toMatchObject({ ...notes[0], x: 320, y: 120, frameParentId: areaId });
+    expect(find(notes[1].id)).toMatchObject({ ...notes[1], x: 444, y: 120, frameParentId: areaId });
+
+    const frameWrite = await visitor.request.post(`${memberPath}/grid-areas`, { data: {} });
+    expect(frameWrite.status()).toBe(401);
+    const noteWrite = await visitor.request.post('/api/visitors/notes', {
+      headers: { Origin: origin, 'X-MonApp-Visit': linkId },
+      data: { id: randomUUID(), kind: 'create', object: { id: randomUUID(), type: 'sticky', text: '', x: 0, y: 0, w: 200, h: 140 } },
+    });
+    expect(noteWrite.status()).toBe(403);
+    expect(await noteWrite.json()).toMatchObject({ code: 'visitor_read_only' });
+    expect((await snapshot()).revision).toBe(receipt.lastRevision);
+  } finally {
+    await Promise.all([ownerContext?.close(), visitorContext?.close()]);
     tls.closeAllConnections();
     await Promise.all([new Promise(resolve => tls.close(resolve)), app?.close()]);
     await database.close();
