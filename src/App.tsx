@@ -112,6 +112,7 @@ import { applyBoardObjectPatch } from './model';
 import type { BoardRichTextOperation, CanvasProps, FrameDropGuard } from './model';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { nativeRichTextImportScene, normalizeNativeRichTextFormats } from '../server/board-native-rich-text.mjs';
+import { normalizeNativeGridAreas } from '../server/board-native-grid-areas.mjs';
 
 type PrototypeLinkSession = PrototypeCanvasLink & { connection: WebSocket; draftScope: string; role: Role };
 type BoardContext = CanvasContextRequest & { invalidated?: boolean } & ({ anchor?: undefined }
@@ -1319,8 +1320,12 @@ function readBoardImport(input: unknown) {
     ...(timelineMilestones !== undefined ? { timelineMilestones } : {}) };
   if (!richScene) return { name, ...contents };
   const textFormats = normalizeNativeRichTextFormats(richScene.textFormats, objects);
-  return { format: nativeBoardFormat, version: 2 as const, name,
-    scene: { ...contents, textFormats, ...(richScene.revision !== undefined && { revision: richScene.revision }) } };
+  const archiveScene = { ...contents, textFormats, ...(richScene.revision !== undefined && { revision: richScene.revision }) };
+  if (input.version === 3) {
+    const gridAreas = normalizeNativeGridAreas(richScene.gridAreas, objects);
+    return { format: nativeBoardFormat, version: 3 as const, name, scene: { ...archiveScene, gridAreas } };
+  }
+  return { format: nativeBoardFormat, version: 2 as const, name, scene: archiveScene };
 }
 
 function BoardImportDialog({ accountId, close, openBoard, restoreFocus }: {
@@ -1579,6 +1584,7 @@ interface SyncState {
   tableRowFormulas: boolean;
   tableRowRelations: boolean;
   nativeTableFieldArchive: boolean;
+  nativeGridAreaArchive: boolean;
   peers: readonly BoardPeer[];
   ready: boolean;
   readyPublished: boolean;
@@ -2781,7 +2787,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), historyOrder: 0,
     sent: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
-    tableFieldEdits: false, tableRowFormulas: false, tableRowRelations: false, nativeTableFieldArchive: false,
+    tableFieldEdits: false, tableRowFormulas: false, tableRowRelations: false, nativeTableFieldArchive: false, nativeGridAreaArchive: false,
     peers: emptyPeerRoster, ready: false, readyPublished: false, terminal: false,
   }));
   const onRichTextDraftChange = useCallback((dirty: boolean) => {
@@ -3613,6 +3619,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.frameObjectDropBatches = false;
         state.gridAreas = false;
         state.gridAreaNoteCreation = false;
+        state.nativeGridAreaArchive = false;
         for (const [id, operation] of state.pending) {
           if (!isPrototypeBranchOperation(operation)) continue;
           finishPending(state, id, undefined, prototypeWriteInterrupted, 'prototype_branch_interrupted');
@@ -3832,6 +3839,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.tableRowFormulas = data.tableRowFormulas === true;
             state.tableRowRelations = data.tableRowRelations === true;
             state.nativeTableFieldArchive = data.nativeTableFieldArchive === true;
+            state.nativeGridAreaArchive = data.nativeGridAreaArchive === true;
             state.facilitatorLockShapes = data.facilitatorLockShapes === true;
             state.connectedShapeActions = data.connectedShapeActions === true;
             state.connectorStepActions = data.connectorStepActions === true;
@@ -6799,25 +6807,39 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const knownRichText = Boolean(sync.richTextFormats.size || scene.richTextFormats?.size || sync.richTextWrite || sync.richTextAttempt);
       if (!online && knownRichText) throw new Error('Reconnectez-vous pour exporter la mise en forme confirmée du tableau.');
       const richArchive = online && (sync.richTextTypes.length > 0 || knownRichText);
+      const gridArchive = online && sync.nativeGridAreaArchive;
+      const version = gridArchive ? 3 : richArchive ? 2 : undefined;
+      const connection = socket.current;
+      const requireGridArchiveSession = () => {
+        if (gridArchive && (connection !== socket.current || connection?.readyState !== WebSocket.OPEN
+          || !sync.ready || !sync.nativeGridAreaArchive || sync.terminal || logoutPending.current || !checkOrganizationProof.current())) {
+          throw new Error('Reconnectez-vous pour exporter les zones en grille confirmées du tableau.');
+        }
+      };
+      requireGridArchiveSession();
       const signal = AbortSignal.timeout(5000);
       const [current, calendar, archiveScene] = await Promise.all([
         hasFrames && online ? refreshSequence(signal) : presentationSequence,
         online ? readMilestones(signal) : knownMilestones.current,
-        online && (richArchive || sync.nativeTableFieldArchive)
-          ? request<{ revision: number; objects: BoardObject[]; archiveVersion?: unknown; textFormats?: unknown } & PortableTableFieldArchive>(
+        online && (version || sync.nativeTableFieldArchive)
+          ? request<{ revision: number; objects: BoardObject[]; archiveVersion?: unknown; textFormats?: unknown; gridAreas?: unknown } & PortableTableFieldArchive>(
             `/boards/${encodeURIComponent(board.id)}/native-archive`, 'GET', undefined, signal,
-            { 'X-MonApp-Account': user.id, ...(richArchive && { 'X-MonApp-Native-Archive-Version': '2' }),
-              ...(richArchive && sync.richTextLinks && { 'X-MonApp-Native-Archive-Links': '1' }) })
+            { 'X-MonApp-Account': user.id, ...(version && { 'X-MonApp-Native-Archive-Version': String(version) }),
+              ...(version && sync.richTextLinks && { 'X-MonApp-Native-Archive-Links': '1' }) })
           : undefined,
       ]);
       requireExportAccess(epoch);
+      requireGridArchiveSession();
       let textFormats: ReturnType<typeof normalizeNativeRichTextFormats> = [];
-      if (richArchive || archiveScene?.archiveVersion !== undefined || archiveScene?.textFormats !== undefined) {
-        if (archiveScene?.archiveVersion !== 2 || !Number.isSafeInteger(archiveScene.revision) || archiveScene.revision < observedRevision
+      let gridAreas: ReturnType<typeof normalizeNativeGridAreas> = [];
+      if (version || archiveScene?.archiveVersion !== undefined || archiveScene?.textFormats !== undefined || archiveScene?.gridAreas !== undefined) {
+        if (archiveScene?.archiveVersion !== (version ?? 2) || (!gridArchive && archiveScene.gridAreas !== undefined)
+          || !Number.isSafeInteger(archiveScene.revision) || archiveScene.revision < observedRevision
           || !Array.isArray(archiveScene.objects) || archiveScene.objects.length > 10_000) {
           throw new Error('Le serveur n’a pas confirmé une archive enrichie valide. Relancez l’export après reconnexion.');
         }
         textFormats = normalizeNativeRichTextFormats(archiveScene.textFormats, archiveScene.objects);
+        if (gridArchive) gridAreas = normalizeNativeGridAreas(archiveScene.gridAreas, archiveScene.objects);
       } else if (sync.richTextFormats.size || sync.richTextWrite) {
         throw new Error('Reconnectez-vous pour exporter la mise en forme confirmée du tableau.');
       }
@@ -6834,12 +6856,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         ...(archiveScene?.tableFields?.length && { tableFields: archiveScene.tableFields }), ...(archiveScene?.tableFormulas?.length && { tableFormulas: archiveScene.tableFormulas }),
         ...(archiveScene?.tableRowLayouts?.length && { tableRowLayouts: archiveScene.tableRowLayouts }), ...(customized && { presentationSequence: order }),
         ...(calendar?.milestones.length && { timelineMilestones: calendar.milestones }) };
-      const archive = textFormats.length ? { format: nativeBoardFormat, version: 2, name: board.name, scene: { ...archiveContents, textFormats } }
-        : { name: board.name, ...archiveContents };
+      const archive = gridAreas.length
+        ? { format: nativeBoardFormat, version: 3, name: board.name, scene: { ...archiveContents, textFormats, gridAreas } }
+        : textFormats.length ? { format: nativeBoardFormat, version: 2, name: board.name, scene: { ...archiveContents, textFormats } }
+          : { name: board.name, ...archiveContents };
       const data = new Blob([JSON.stringify(archive, null, 2)], { type: 'application/json' });
-      if (textFormats.length && data.size > nativeBoardFileLimit) throw new Error('L’archive enrichie dépasse la limite de 15 Mo.');
+      if ((gridAreas.length || textFormats.length) && data.size > nativeBoardFileLimit) throw new Error('L’archive enrichie dépasse la limite de 15 Mo.');
       downloadBoardContent(epoch, data, `${board.name}.monapp.json`);
-      if (objects.some(isGridArea)) setNotice('L’archive conserve la disposition des zones en grille dans des cadres libres.');
+      if (!gridArchive && objects.some(isGridArea)) setNotice('L’archive conserve la disposition des zones en grille dans des cadres libres.');
     } catch (error) { setNotice(errorText(error)); }
   }
 

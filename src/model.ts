@@ -292,6 +292,7 @@ export interface Snapshot {
   tableRowFormulas?: boolean;
   tableRowRelations?: boolean;
   nativeTableFieldArchive?: boolean;
+  nativeGridAreaArchive?: boolean;
   facilitatorLockShapes?: boolean;
   connectedShapeActions?: boolean;
   connectorStepActions?: boolean;
