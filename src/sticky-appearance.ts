@@ -1,0 +1,39 @@
+import type { BoardObject } from './model';
+
+export type StickyFormat = 'rectangle' | 'square' | 'round';
+export type StickySize = 'small' | 'medium' | 'large' | 'original';
+export type StickyAppearancePatch = Partial<Pick<BoardObject, 'w' | 'h' | 'shape' | 'strokeWidth'>>;
+
+export const defaultStickyDimensions = { w: 188, h: 160 };
+
+export function roundedSticky(object: Pick<BoardObject, 'type' | 'shape'>) {
+  return object.type === 'sticky' && object.shape === 'ellipse';
+}
+
+export function stickyFormat(object: BoardObject): StickyFormat {
+  return roundedSticky(object) ? 'round' : object.w === object.h ? 'square' : 'rectangle';
+}
+
+export function stickySize(format: StickyFormat, preset: StickySize) {
+  const scale = preset === 'small' ? 0.75 : preset === 'medium' ? 1.125 : preset === 'large' ? 1.5 : 1;
+  const { w, h } = defaultStickyDimensions;
+  return { w: Math.round((format === 'rectangle' ? w : h) * scale), h: Math.round(h * scale) };
+}
+
+export function stickyFormatPatch(object: BoardObject, format: StickyFormat): StickyAppearancePatch {
+  const shape = format === 'round' ? 'ellipse' : 'rounded-rectangle';
+  const side = Math.max(16, Math.min(object.w, object.h));
+  const geometry = format === 'rectangle'
+    ? { w: side * defaultStickyDimensions.w / defaultStickyDimensions.h, h: side }
+    : { w: side, h: side };
+  return { shape, ...(geometry.w !== object.w || geometry.h !== object.h ? geometry : {}) };
+}
+
+export function stickyBorderEnabled(object: Pick<BoardObject, 'stroke' | 'strokeWidth'>) {
+  const width = object.strokeWidth ?? 1;
+  return width > 1 || (width > 0 && Boolean(object.stroke));
+}
+
+export function stickyBorderInk(object: Pick<BoardObject, 'stroke' | 'strokeWidth'>) {
+  return object.stroke ?? (stickyBorderEnabled(object) ? '#534761' : '#25244614');
+}

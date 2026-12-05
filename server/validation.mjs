@@ -164,7 +164,12 @@ export function operationInput(input, allowStickyResize = false) {
           throw invalid('Indiquez les cadres de départ et de destination pour ce dépôt.');
         }
       }
-      if (frameLayout && !frameLayout.stickyResize && !assignsFrame && !Object.hasOwn(fields, 'x') && !Object.hasOwn(fields, 'y')) {
+      if (frameLayout?.stickyAppearance && (!Object.keys(fields).length || Object.keys(fields).some(key => !stickyAppearanceFields.has(key))
+        || Object.hasOwn(fields, 'w') !== Object.hasOwn(fields, 'h'))) {
+        throw invalid('Modification d’apparence du post-it invalide.');
+      }
+      if (frameLayout && !frameLayout.stickyResize && !frameLayout.stickyAppearance
+        && !assignsFrame && !Object.hasOwn(fields, 'x') && !Object.hasOwn(fields, 'y')) {
         throw invalid('La position attendue doit accompagner un déplacement ou un rattachement.');
       }
       return { id, kind, objectId: identifier(objectId), patch: fields,
@@ -257,14 +262,25 @@ function frameLayoutComparison(input, allowStickyResize) {
   const guard = requireRecord(input);
   const resizing = Object.hasOwn(guard, 'stickyResize');
   const dropping = Object.hasOwn(guard, 'drop');
+  const styling = Object.hasOwn(guard, 'stickyAppearance');
   if ((resizing && allowStickyResize !== true)
     || (dropping && (resizing || allowStickyResize))
-    || Object.keys(guard).length !== (resizing || dropping ? 4 : 3)
+    || (styling && (dropping || resizing || allowStickyResize))
+    || Object.keys(guard).length !== (resizing || dropping || styling ? 4 : 3)
     || !['x', 'y', 'parentId'].every(key => Object.hasOwn(guard, key))) {
     throw invalid('Position de cadre attendue invalide.');
   }
   const layout = { x: coordinate(guard.x), y: coordinate(guard.y), parentId: guard.parentId === null ? null : identifier(guard.parentId) };
   if (dropping) return { ...layout, drop: frameDropComparison(guard.drop) };
+  if (styling) {
+    const appearance = requireRecord(guard.stickyAppearance);
+    const { w, h, shape, strokeWidth, observedRevision } = appearance;
+    if (Object.keys(appearance).length !== 5 || !Number.isSafeInteger(observedRevision) || observedRevision < 0) {
+      throw invalid('Apparence observée du post-it invalide.');
+    }
+    return { ...layout, stickyAppearance: { w: dimension(w), h: dimension(h), shape: styleOption(shape, shapes),
+      strokeWidth: styleNumber(strokeWidth, 32), observedRevision } };
+  }
   if (!resizing) return layout;
   const stickyResize = requireRecord(guard.stickyResize);
   const { w, h, observedRevision } = stickyResize;
@@ -499,6 +515,7 @@ export function detachVideoAttachment(input) {
 }
 
 const geometryFields = new Set(['x', 'y', 'w', 'h']);
+const stickyAppearanceFields = new Set(['w', 'h', 'shape', 'strokeWidth']);
 const arrangementFields = new Set([...geometryFields, 'layer', 'groupId']);
 const shapeFormattingFields = new Set(['fill', 'stroke', 'strokeWidth']);
 const formattingFields = new Set(['textColor', 'fontWeight', 'fontStyle', 'textAlign', 'fontSize', 'opacity', ...shapeFormattingFields]);

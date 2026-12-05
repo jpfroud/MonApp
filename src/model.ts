@@ -243,7 +243,8 @@ export type BoardOperation =
       expectedText?: string | null; expectedDocumentRevision?: number; expectedImageAlt?: string | null; expectedTags?: string[]; expectedCardDates?: CardDates; expectedCardDetails?: CardDetails;
       expectedFrameLayout?: { x: number; y: number; parentId: string | null;
         drop?: FrameDropGuard;
-        stickyResize?: { w: number; h: number; observedRevision: number } }; expectedDiagramMove?: DiagramMoveGuard;
+        stickyResize?: { w: number; h: number; observedRevision: number };
+        stickyAppearance?: { w: number; h: number; shape: ShapeKind; strokeWidth: number; observedRevision: number } }; expectedDiagramMove?: DiagramMoveGuard;
       expectedPrototypeTargetId?: string | null; expectedPrototypeBranch?: PrototypeBranch | null; expectedPrototypeRevision?: number;
       prototypeBranchVersion?: 2; expectedTableFields?: TableFieldState }
   | { id: string; kind: 'delete'; objectId: string; expectedCreatedRevision?: number };
@@ -314,6 +315,7 @@ export interface Snapshot {
   connectedShapeActions?: boolean;
   connectorStepActions?: boolean;
   stickyResizeBatches?: boolean;
+  stickyAppearance?: boolean;
   frameObjectDrops?: boolean;
   frameObjectDropBatches?: boolean;
   gridAreas?: boolean;

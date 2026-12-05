@@ -9,6 +9,7 @@ import { objectBodyFill, orderObjects, textStyle } from './canvas-object-style.t
 import { preloadRichCanvasFonts, stickyLabelFontSize } from './board-rich-text-canvas.ts';
 import { normalizeBoardRichTextLines, projectBoardRichTextLine, projectBoardRichTextList, type BoardRichTextLineBase } from './board-rich-text-layout.ts';
 import { stickyTextBox } from './sticky-text-layout.ts';
+import { roundedSticky, stickyBorderEnabled, stickyBorderInk } from './sticky-appearance.ts';
 import { frameContentSelection } from './frame-layout.ts';
 import { isMindMapNode } from './mind-map.ts';
 import type { BoardObject } from './model';
@@ -39,7 +40,7 @@ function normalizedColor(value: string, refuse: Refuse): string | null {
 
 function shapeKind(object: BoardObject, richLabels: boolean, refuse: Refuse): EditableBoardPresentationShape['kind'] {
   if (object.type === 'text') return 'text';
-  if (richLabels && object.type === 'sticky') return 'rect';
+  if (richLabels && object.type === 'sticky') return roundedSticky(object) ? 'ellipse' : 'rect';
   if (object.type === 'rect' || object.type === 'ellipse') {
     const shape = object.shape ?? (object.type === 'ellipse' ? 'ellipse' : 'rounded-rectangle');
     if (shape === 'rectangle') return 'rect';
@@ -91,9 +92,9 @@ function projectShape(object: BoardObject, frame: BoardObject, linkedCopyIds: Re
   const y = object.y - frame.y;
   const { w: width, h: height } = object;
   const fill = kind === 'text' ? null : normalizedColor(objectBodyFill(object), refuse);
-  const strokeWidth = kind === 'text' || sticky ? 0 : object.strokeWidth ?? 1.8;
+  const strokeWidth = kind === 'text' || sticky && !stickyBorderEnabled(object) ? 0 : object.strokeWidth ?? (sticky ? 1 : 1.8);
   if (!Number.isFinite(strokeWidth) || strokeWidth < 0 || strokeWidth > 32) refuse('une épaisseur de contour est invalide.');
-  const stroke = strokeWidth === 0 ? null : normalizedColor(object.stroke ?? object.color ?? '#8065e9', refuse);
+  const stroke = strokeWidth === 0 ? null : normalizedColor(sticky ? stickyBorderInk(object) : object.stroke ?? object.color ?? '#8065e9', refuse);
   const border = stroke === null ? 0 : strokeWidth / 2;
   if (x < border || y < border || x + width + border > frame.w || y + height + border > frame.h) {
     refuse('un objet rattaché dépasse les limites du cadre.');

@@ -74,7 +74,7 @@ async function fixture(t) {
     await socket.open;
     const initial = await socket.next(message => message.type === 'snapshot');
     assert.equal(initial.stickyResizeBatches, true);
-    return { socket, draftScope: initial.draftScope };
+    return { socket, draftScope: initial.draftScope, initial };
   }
   async function archive() {
     const response = await call(owner, path + '/native-archive', 'GET', undefined,
@@ -104,6 +104,68 @@ async function memberOperation(client, op) {
   await client.socket.next(message => (message.type === 'op' || message.type === 'ops') && (message.op?.id === op.id
     || message.operations?.some(({ op: operation }) => operation.id === op.id)));
 }
+
+test('sticky appearance guards the observed note and preserves the exact receipt and rich text', { timeout: 16_000 }, async t => {
+  const f = await fixture(t);
+  const [member, reader] = await Promise.all([f.open(f.editor), f.open(f.viewer)]);
+  assert.equal(member.initial.stickyAppearance, true);
+  const appearance = ({ revision, objects }, objectId, patch) => {
+    const object = objects.find(candidate => candidate.id === objectId);
+    return { ...update(objectId, patch), expectedFrameLayout: { x: object.x, y: object.y, parentId: object.frameParentId ?? null,
+      stickyAppearance: { w: object.w, h: object.h, shape: object.shape ?? 'rounded-rectangle', strokeWidth: object.strokeWidth ?? 1,
+        observedRevision: revision },
+    } };
+  };
+  const send = (client, op) => client.socket.send({ type: 'op', draftScope: client.draftScope, op });
+  const reject = (client, op) => client.socket.next(message => message.type === 'error' && message.opId === op.id);
+  const before = await f.snapshot();
+  const forward = appearance(before, first.id, { w: 142, h: 142, shape: 'ellipse', strokeWidth: 2 });
+  const stale = appearance(before, first.id, { strokeWidth: 0 });
+  assert.throws(() => operationInput(appearance(before, first.id, { text: 'Autre texte' })), invalid);
+  assert.throws(() => atomicUpdateOperations([forward]), invalid);
+  send(reader, forward);
+  assert.equal((await reject(reader, forward)).code, 'forbidden');
+  send(member, appearance(before, shape.id, { strokeWidth: 2 }));
+  const wrongType = await member.socket.next(message => message.type === 'error');
+  assert.equal(wrongType.code, 'invalid_request');
+  assert.deepEqual(await f.snapshot(), before);
+
+  await memberOperation(member, forward);
+  const event = await reader.socket.next(message => message.type === 'op' && message.op.id === forward.id);
+  assert.deepEqual(event.op, { id: forward.id, kind: 'update', objectId: first.id, patch: forward.patch });
+  const changed = await f.snapshot();
+  assert.equal(changed.revision, before.revision + 1);
+  assert.deepEqual(byId(changed, first.id), { ...byId(before, first.id), ...forward.patch });
+  assert.deepEqual((await f.archive()).textFormats, textFormats);
+  send(member, stale);
+  assert.equal((await reject(member, stale)).code, 'frame_layout_changed');
+  assert.deepEqual(await f.snapshot(), changed);
+
+  await f.restart();
+  const reconnected = await f.open(f.editor);
+  send(reconnected, forward);
+  const replay = await reconnected.socket.next(message => message.type === 'ack' && message.opId === forward.id);
+  assert.equal(replay.revision, changed.revision);
+  const different = { ...forward, expectedFrameLayout: { ...forward.expectedFrameLayout,
+    stickyAppearance: { ...forward.expectedFrameLayout.stickyAppearance, strokeWidth: 3 } } };
+  send(reconnected, different);
+  assert.equal((await reject(reconnected, different)).code, 'operation_id_conflict');
+  assert.deepEqual(await f.snapshot(), changed);
+
+  const originalAppearance = { w: first.w, h: first.h, shape: 'rounded-rectangle', strokeWidth: 1 };
+  const oldUndo = appearance(changed, first.id, originalAppearance);
+  const other = await f.open(f.owner);
+  await memberOperation(other, appearance(changed, first.id, { strokeWidth: 0 }));
+  const concurrent = await f.snapshot();
+  send(reconnected, oldUndo);
+  assert.equal((await reject(reconnected, oldUndo)).code, 'frame_layout_changed');
+  assert.deepEqual(await f.snapshot(), concurrent);
+  await memberOperation(other, appearance(concurrent, first.id, { strokeWidth: 2 }));
+  const undo = appearance(await f.snapshot(), first.id, originalAppearance);
+  await memberOperation(reconnected, undo);
+  assert.deepEqual(byId(await f.snapshot(), first.id), { ...byId(before, first.id), ...undo.patch });
+  assert.deepEqual((await f.archive()).textFormats, textFormats);
+});
 
 test('a live sticky resize publishes one batch and replays its exact receipt after restart', { timeout: 16_000 }, async t => {
   const f = await fixture(t);

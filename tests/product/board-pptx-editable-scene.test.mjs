@@ -200,3 +200,17 @@ test('modern export projects a sticky and free text as editable runs, lists and 
   const invalid = [{ ...formats[1], format: { ...formats[1].format, label: { basis: 'Texte périmé', defaults: { family: 'mono' } } } }];
   assert.throws(() => buildEditablePowerPointScene(scene, slideOrder, new Set(), invalid), /format|texte/u);
 });
+
+test('editable PowerPoint draws a round sticky with an optional border and editable text', async () => {
+  const opening = frame('A');
+  const note = child('note', opening.id, { type: 'sticky', shape: 'ellipse', w: 100, h: 100, text: 'Idée', color: '#feed99', strokeWidth: 2 });
+  const [outlined] = buildEditablePowerPointScene([opening, note], undefined, new Set(), []);
+  assert.equal(outlined.shapes[0].kind, 'ellipse');
+  assert.equal(outlined.shapes[0].stroke, '#534761');
+  const bytes = new Uint8Array(await (await renderEditableBoardPresentationPptx([outlined])).arrayBuffer());
+  const markup = strFromU8(unzipSync(bytes)['ppt/slides/slide1.xml']);
+  assert.match(markup, /<a:prstGeom prst="ellipse">.*?<a:srgbClr val="534761".*?<a:t>Idée<\/a:t>/u);
+  const [withoutBorder] = buildEditablePowerPointScene([opening, { ...note, strokeWidth: 0 }], undefined, new Set(), []);
+  assert.equal(withoutBorder.shapes[0].strokeWidth, 0);
+  assert.equal(withoutBorder.shapes[0].stroke, null);
+});

@@ -1,0 +1,182 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { WebSocket } from 'ws';
+import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+
+const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+const defaultSize = { w: 188, h: 160 };
+
+async function findNote(page, board, text) {
+  const response = await page.request.get(`/api/boards/${board}`);
+  expect(response.status()).toBe(200);
+  return (await response.json()).objects.find(item => item.type === 'sticky' && item.text === text);
+}
+
+async function addNote(page, board, canvas, position, text, size) {
+  await canvas.dblclick({ position });
+  const editor = page.getByTestId('canvas-text-editor');
+  await expect(editor).toBeFocused();
+  await editor.fill(text);
+  await editor.press('Control+Enter');
+  await expect.poll(() => findNote(page, board, text)).toMatchObject(size);
+}
+
+test('sticky size presets and the border change the existing note and preserve its text', async ({ page }) => {
+  await registerByApi(page, 'Anne Apparence');
+  const board = await createBoardByApi(page, 'Apparence du post-it');
+  await page.goto(`/?board=${board}`);
+  await expect(page.locator('#connection-status')).toHaveText('En direct');
+  const canvas = page.getByTestId('board-canvas');
+  const text = 'Préserver cette idée';
+  await addNote(page, board, canvas, { x: 290, y: 210 }, text, defaultSize);
+  const original = await findNote(page, board, text);
+
+  const appearance = button(page, 'Apparence du post-it');
+  await appearance.focus();
+  await appearance.press('Enter');
+  const controls = page.getByRole('group', { name: 'Apparence du post-it', exact: true });
+  await expect(controls).toBeVisible();
+  await button(controls, 'Grand').click();
+  await expect.poll(() => findNote(page, board, text)).toMatchObject({ id: original.id, w: 282, h: 240 });
+  await button(controls, 'Dimensions d’origine').click();
+  await expect.poll(() => findNote(page, board, text)).toMatchObject({ id: original.id, ...defaultSize });
+  await button(controls, 'Bordure').click();
+  await expect(button(controls, 'Bordure')).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => findNote(page, board, text)).toMatchObject({ id: original.id, strokeWidth: 2 });
+  await button(controls, 'Bordure').click();
+  await expect(button(controls, 'Bordure')).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(() => findNote(page, board, text)).toMatchObject({ id: original.id, strokeWidth: 0 });
+  await button(controls, 'Bordure').press('Escape');
+  await expect(controls).toHaveCount(0);
+  await expect(appearance).toBeFocused();
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(() => findNote(page, board, text)).toMatchObject({ id: original.id, strokeWidth: 2 });
+
+  await addNote(page, board, canvas, { x: 690, y: 430 }, 'Prochaine note', defaultSize);
+  await page.reload();
+  await expect(page.locator('#connection-status')).toHaveText('En direct');
+  expect(await findNote(page, board, text)).toMatchObject({ id: original.id, strokeWidth: 2, ...defaultSize });
+});
+
+test('square and round keep the same note, update the silhouette, and round resizing keeps equal sides', async ({ page }) => {
+  await registerByApi(page, 'Camille Formats');
+  const board = await createBoardByApi(page, 'Formats de post-it');
+  await page.goto(`/?board=${board}`);
+  await expect(page.locator('#connection-status')).toHaveText('En direct');
+  const canvas = page.getByTestId('board-canvas');
+  const position = { x: 290, y: 210 };
+  const text = 'Une note toujours éditable';
+  await addNote(page, board, canvas, position, text, defaultSize);
+  const { id } = await findNote(page, board, text);
+  await button(page, 'Apparence du post-it').click();
+  const controls = page.getByRole('group', { name: 'Apparence du post-it', exact: true });
+  await button(controls, 'Carré').click();
+  await expect(button(controls, 'Carré')).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => findNote(page, board, text)).toMatchObject({ id, w: 160, h: 160 });
+  const probe = () => canvas.evaluate((surface, at) => {
+    const ratio = surface.width / surface.getBoundingClientRect().width;
+    const pixel = (dx, dy) => Array.from(surface.getContext('2d').getImageData(
+      Math.round((at.x + dx) * ratio), Math.round((at.y + dy) * ratio), 1, 1,
+    ).data);
+    const same = (left, right) => left.every((value, index) => Math.abs(value - right[index]) < 4);
+    return { cornerPainted: same(pixel(9, 9), pixel(80, 19)), bodyPainted: !same(pixel(80, 19), pixel(174, 28)) };
+  }, position);
+  await expect.poll(probe).toEqual({ cornerPainted: true, bodyPainted: true });
+  await button(controls, 'Rond').click();
+  await expect(button(controls, 'Rond')).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => findNote(page, board, text)).toMatchObject({ id, shape: 'ellipse', w: 160, h: 160 });
+  await expect.poll(probe).toEqual({ cornerPainted: false, bodyPainted: true });
+  await button(controls, 'Rond').press('Escape');
+
+  const view = await canvas.boundingBox();
+  expect(view).toBeTruthy();
+  const east = { x: view.x + position.x + 160, y: view.y + position.y + 80 };
+  await page.mouse.move(east.x, east.y);
+  await expect(canvas).toHaveCSS('cursor', 'ew-resize');
+  await page.mouse.down();
+  await page.mouse.move(east.x + 24, east.y, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(() => findNote(page, board, text)).toMatchObject({ id, shape: 'ellipse', w: 184, h: 184 });
+  await canvas.dblclick({ position: { x: position.x + 85, y: position.y + 82 } });
+  await expect(page.getByTestId('canvas-text-editor')).toHaveValue(text);
+});
+
+test('a remote border change while the pointer is held does not reverse the requested toggle', async ({ page, browser, baseURL }) => {
+  const peer = await browser.newContext({ baseURL });
+  try {
+    const collaborator = await peer.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Anne Apparence'), registerByApi(collaborator, 'Élie Apparence')]);
+    const board = await createBoardByApi(page, 'Bordure concurrente');
+    await grantByApi(page, board, email, 'editor');
+    await page.goto(`/?board=${board}`);
+    await expect(page.locator('#connection-status')).toHaveText('En direct');
+    const text = 'Bordure à confirmer';
+    await addNote(page, board, page.getByTestId('board-canvas'), { x: 290, y: 210 }, text, defaultSize);
+    const { id } = await findNote(page, board, text);
+    await button(page, 'Apparence du post-it').click();
+    const border = button(page.getByRole('group', { name: 'Apparence du post-it', exact: true }), 'Bordure');
+    await border.focus();
+    await expect(border).toHaveAttribute('aria-pressed', 'false');
+    const hit = await border.boundingBox();
+    expect(hit).toBeTruthy();
+    await page.mouse.move(hit.x + hit.width / 2, hit.y + hit.height / 2);
+    await page.mouse.down();
+    const operationId = randomUUID();
+    const url = new URL(`/api/boards/${board}/live`, baseURL);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    const cookie = (await peer.cookies(baseURL)).map(({ name, value }) => `${name}=${value}`).join('; ');
+    const socket = new WebSocket(url, { origin: baseURL, headers: { Cookie: cookie }, handshakeTimeout: 7500 });
+    const revision = await new Promise((resolve, reject) => {
+      socket.once('error', reject);
+      socket.once('close', () => reject(new Error('Connexion de coédition fermée avant confirmation.')));
+      socket.on('message', buffer => {
+        const message = JSON.parse(buffer.toString());
+        if (message.type === 'snapshot') socket.send(JSON.stringify({ type: 'op', draftScope: message.draftScope,
+          op: { id: operationId, kind: 'update', objectId: id, patch: { strokeWidth: 2 } } }));
+        if (message.type === 'op' && message.op.id === operationId) {
+          resolve(message.revision);
+        }
+        if (message.type === 'error' && message.opId === operationId) {
+          reject(new Error(message.code));
+        }
+      });
+    }).finally(() => socket.close());
+    await expect(border).toHaveAttribute('aria-pressed', 'true');
+    await page.mouse.up();
+    await expect(page.getByText('Le post-it a changé. Vérifiez son apparence et réessayez.', { exact: true })).toBeVisible();
+    const saved = await page.request.get(`/api/boards/${board}`);
+    expect(saved.status()).toBe(200);
+    expect(await saved.json()).toMatchObject({ revision, objects: [expect.objectContaining({ id, strokeWidth: 2 })] });
+  } finally { await peer.close(); }
+});
+
+test.describe('compact touch controls', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test('appearance opens by touch and keeps every command inside the viewport', async ({ page }) => {
+    await registerByApi(page, 'Anne Apparence tactile');
+    const text = 'Note tactile';
+    const response = await page.request.post('/api/boards/import', { data: { name: 'Apparence tactile', objects: [
+      { id: randomUUID(), type: 'sticky', text, x: -94, y: -80, ...defaultSize },
+    ] } });
+    expect(response.status()).toBe(201);
+    const { board } = await response.json();
+    await page.goto(`/?board=${board.id}`);
+    await expect(page.locator('#connection-status')).toHaveText('En direct');
+    const close = button(page, 'Fermer le volet');
+    if (await close.isVisible()) await close.tap();
+    const canvas = page.getByTestId('board-canvas');
+    const surface = await canvas.boundingBox();
+    expect(surface).toBeTruthy();
+    await canvas.tap({ position: { x: surface.width / 2, y: surface.height / 2 } });
+    await button(page, 'Apparence du post-it').tap();
+    const controls = page.getByRole('group', { name: 'Apparence du post-it', exact: true });
+    await expect(controls).toBeVisible();
+    await expect.poll(() => controls.evaluate(panel => Array.from(panel.querySelectorAll('button')).every(control => {
+      const { left, right, top, bottom } = control.getBoundingClientRect();
+      return left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight;
+    }))).toBe(true);
+    await button(controls, 'Bordure').tap();
+    await expect.poll(() => findNote(page, board.id, text)).toMatchObject({ strokeWidth: 2 });
+  });
+});

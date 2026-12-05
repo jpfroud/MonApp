@@ -14,6 +14,7 @@ import { deriveMindMapBranches } from './mind-map';
 import { shapeLabelArea, shapeVertices } from './shape-geometry';
 import { stickyTagBadge, stickyTagBadgeStyle } from './sticky-tag-badge';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout.ts';
+import { roundedSticky, stickyBorderInk } from './sticky-appearance.ts';
 import { parseTableText } from './table';
 import { videoTileColors, videoTileLayout } from './board-video-tile';
 
@@ -176,7 +177,7 @@ function label(scene: Scene, object: BoardObject, text: string, box: Box, style:
 function stickyLabel(scene: Scene, object: BoardObject, text: string) {
   const layout = stickyTextLayout(object, text);
   if (!layout.lines.length) return '';
-  const box = { x: object.x + layout.padding, y: object.y + layout.padding, w: layout.width, h: layout.height };
+  const box = { x: object.x + layout.padding, y: object.y + layout.paddingTop, w: layout.width, h: layout.height };
   const anchor = layout.align === 'center' ? 'middle' : layout.align === 'right' ? 'end' : 'start';
   const x = n(box.x + (anchor === 'middle' ? box.w / 2 : anchor === 'end' ? box.w : 0));
   const baseline = box.y + layout.offset + layout.baseline;
@@ -188,7 +189,7 @@ function stickyLabel(scene: Scene, object: BoardObject, text: string) {
 function richObjectLabel(scene: Scene, object: BoardObject, text: string, format: BoardLabelTextFormat, area: Box) {
   const sticky = object.type === 'sticky';
   const stickyBox = sticky ? stickyTextBox(object) : undefined;
-  const box = stickyBox ? { x: object.x + stickyBox.padding, y: object.y + stickyBox.padding, width: stickyBox.width, height: stickyBox.height }
+  const box = stickyBox ? { x: object.x + stickyBox.padding, y: object.y + stickyBox.paddingTop, width: stickyBox.width, height: stickyBox.height }
     : { x: area.x, y: area.y, width: area.w, height: area.h };
   const { width, height } = box;
   const baseColor = paint(object.textColor, object.type === 'text' ? paint(object.color, ink) : ink);
@@ -305,7 +306,7 @@ function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObj
   const shape = type === 'rect' || type === 'ellipse';
   const bpmn = shape ? bpmnObjectGeometry(object) : undefined;
   const strokeWidth = object.strokeWidth ?? (line || pen ? 2.5 : sticky || frame ? 1 : 1.8);
-  const defaultStroke = frame ? '#cfd2e4' : sticky ? '#25244614'
+  const defaultStroke = frame ? '#cfd2e4' : sticky ? stickyBorderInk(object)
     : type === 'card' || type === 'table' || type === 'image' ? '#d7d9e9' : paint(object.color, '#8065e9');
   const stroke = paint(object.stroke, defaultStroke);
   const width = n(Math.max(strokeWidth, 0));
@@ -345,7 +346,7 @@ function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObj
       scene.hasShadow ||= shadow;
       const attrs = `fill="${fill}"${width ? ` stroke="${stroke}" stroke-width="${width}"` : ''}${shadow ? ' filter="url(#board-shadow)"' : ''}`;
       if (bpmn) content = bpmnElement(bpmn, fill, stroke, Math.max(0, strokeWidth));
-      else content = shape ? shapeElement(object, attrs) : `<rect ${rect(object, sticky ? 7 : frame ? 8 : 10)} ${attrs}/>`;
+      else content = shape || roundedSticky(object) ? shapeElement(object, attrs) : `<rect ${rect(object, sticky ? 7 : frame ? 8 : 10)} ${attrs}/>`;
     }
     if (source) {
       const alternative = object.imageAlt === '' ? ' aria-hidden="true"'

@@ -1,6 +1,7 @@
 import { textStyle } from './canvas-object-style.ts';
 import type { BoardObject } from './model';
 import { stickyTagBadge } from './sticky-tag-badge.ts';
+import { roundedSticky } from './sticky-appearance.ts';
 
 export const stickyTextFont = '"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif';
 
@@ -16,6 +17,7 @@ export function wrapsBetweenCharacters(text: string) {
 type TextLayout = {
   lines: string[];
   padding: number;
+  paddingTop: number;
   width: number;
   height: number;
   size: number;
@@ -27,15 +29,18 @@ type TextLayout = {
   align: 'left' | 'center' | 'right';
 };
 
-type CacheEntry = { text: string; width: number; height: number; tag: boolean; size?: number;
+type CacheEntry = { text: string; width: number; height: number; round: boolean; tag: boolean; size?: number;
   weight: number; italic: TextLayout['italic']; align: TextLayout['align']; layout: TextLayout };
 const layouts = new Map<string, CacheEntry>();
 
 export function stickyTextBox(object: BoardObject, tag = stickyTagBadge(object)) {
-  const padding = Math.max(0, Math.min(15, object.w * 0.09, object.h * 0.09));
+  const round = roundedSticky(object);
+  const rectangularPadding = Math.max(0, Math.min(15, object.w * 0.09, object.h * 0.09));
+  const padding = round ? object.w * 0.16 : rectangularPadding;
+  const paddingTop = round ? object.h * 0.16 : rectangularPadding;
   const width = Math.max(0, object.w - padding * 2);
-  const bottom = Math.min(object.h - padding, tag ? tag.y - object.y - 3 : object.h);
-  return { padding, width, height: Math.max(0, bottom - padding) };
+  const bottom = Math.min(object.h - paddingTop, tag ? tag.y - object.y - 3 : object.h);
+  return { padding, paddingTop, width, height: Math.max(0, bottom - paddingTop) };
 }
 
 export function fitStickyTextSize(text: string, width: number, height: number, size: number | undefined,
@@ -108,11 +113,12 @@ function wrapLines(paragraphs: string[][], width: number, limit: number, breakWo
 export function stickyTextLayout(object: BoardObject, text = object.text ?? ''): TextLayout {
   const { fontWeight: weight, fontStyle: italic, textAlign: align } = textStyle(object);
   const tag = stickyTagBadge(object);
+  const round = roundedSticky(object);
   const last = layouts.get(object.id);
-  if (last && last.text === text && last.width === object.w && last.height === object.h && last.tag === !!tag
+  if (last && last.text === text && last.width === object.w && last.height === object.h && last.round === round && last.tag === !!tag
     && last.size === object.fontSize && last.weight === weight && last.italic === italic && last.align === align) return last.layout;
 
-  const { padding, width, height } = stickyTextBox(object, tag);
+  const { padding, paddingTop, width, height } = stickyTextBox(object, tag);
   if (measureContext === undefined && typeof document !== 'undefined') measureContext = document.createElement('canvas').getContext('2d');
   const context = measureContext;
   const paragraphs = text.split(/\r\n?|\n/u).map(paragraph => paragraph.match(/[^ \t]+|[ \t]+/gu) ?? []);
@@ -128,7 +134,7 @@ export function stickyTextLayout(object: BoardObject, text = object.text ?? ''):
   const metrics = size > 0 ? context?.measureText('Égj') : undefined;
   const ascent = metrics?.fontBoundingBoxAscent ?? size * 0.8;
   const descent = metrics?.fontBoundingBoxDescent ?? size * 0.2;
-  const layout = { lines, padding, width, height, size, leading, weight, italic, align,
+  const layout = { lines, padding, paddingTop, width, height, size, leading, weight, italic, align,
     offset: complete ? Math.max(0, (height - lines.length * leading) / 2) : 0,
     baseline: ascent + (leading - ascent - descent) / 2,
   };
@@ -137,6 +143,6 @@ export function stickyTextLayout(object: BoardObject, text = object.text ?? ''):
     const oldest = layouts.keys().next().value;
     if (oldest !== undefined) layouts.delete(oldest);
   }
-  layouts.set(object.id, { text, width: object.w, height: object.h, tag: !!tag, size: object.fontSize, weight, italic, align, layout });
+  layouts.set(object.id, { text, width: object.w, height: object.h, round, tag: !!tag, size: object.fontSize, weight, italic, align, layout });
   return layout;
 }

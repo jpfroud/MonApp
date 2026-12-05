@@ -89,6 +89,13 @@ test('automatic sticky SVG preserves word boundaries at comfortable size', async
   assert.match(svg, /<tspan [^>]+>Nouvelle<\/tspan><tspan [^>]+>idée<\/tspan>/u);
 });
 
+test('a round sticky stays an editable text and ellipse with its explicit border in SVG', async () => {
+  const svg = await renderBoardSvg([object('sticky', 'note', { w: 160, h: 160, shape: 'ellipse',
+    text: 'Idée', fill: '#fff1a5', strokeWidth: 2 })]).text();
+  assert.match(svg, /<ellipse cx="80" cy="80" rx="80" ry="80" fill="#fff1a5" stroke="#534761" stroke-width="2"/u);
+  assert.match(svg, />Idée<\/tspan>/u);
+});
+
 test('SVG rejects an export above the document budget', () => {
   const nearLimit = png.slice(0, -1).padEnd(749_998, 'A');
   const images = Array.from({ length: 45 }, (_, i) => object('image', `image-${i}`, { url: nearLimit }));

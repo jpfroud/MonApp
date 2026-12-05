@@ -115,6 +115,36 @@
   height: 44px;
 }
 
+.sticky-appearance {
+  order: 1;
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px 1px 0;
+  border-top: 1px solid #e3eaf0;
+}
+
+.selection-formatting .sticky-appearance button {
+  width: auto;
+  padding-inline: 8px;
+  font-size: 0.85rem;
+}
+
+.sticky-appearance__hint {
+  flex-basis: 100%;
+  padding: 2px 6px;
+  font-size: 0.8rem;
+}
+
+@media (pointer: coarse) {
+  .selection-formatting .sticky-appearance button,
+  .selection-formatting .sticky-appearance-trigger {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
 .selection-formatting button:hover,
 .selection-formatting button[aria-pressed='true'] {
   background: #e8f4f3;

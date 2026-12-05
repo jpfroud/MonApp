@@ -30,6 +30,7 @@ import { snapGridMove, snapGridPoint, visibleGridSpacing, type GridStyle } from 
 import { deriveMindMapBranches, isMindMapNode } from './mind-map';
 import { stickyTagBadge, stickyTagBadgeStyle } from './sticky-tag-badge';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout';
+import { defaultStickyDimensions, roundedSticky, stickyBorderInk } from './sticky-appearance';
 import { clearRichCanvasLayouts, drawRichCanvasText, preloadRichCanvasFonts, readRichCanvasTextLinkRegions } from './board-rich-text-canvas';
 import { isEditableRichTextLabelType, type BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import BoardRichTextLinks from './BoardRichTextLinks';
@@ -250,8 +251,8 @@ function drawWrappedText(context: CanvasRenderingContext2D, text: string, box: B
 }
 
 function stickyLabelBox(object: BoardObject): Box {
-  const { padding, width, height } = stickyTextBox(object);
-  return { x: object.x + padding, y: object.y + padding, width, height };
+  const { padding, paddingTop, width, height } = stickyTextBox(object);
+  return { x: object.x + padding, y: object.y + paddingTop, width, height };
 }
 
 function insetShapeLabelBox(object: BoardObject, padding: number, bpmn?: FrameBounds): Box {
@@ -269,7 +270,7 @@ function drawStickyLabel(context: CanvasRenderingContext2D, object: BoardObject,
   const layout = stickyTextLayout(object, text);
   if (!layout.lines.length || layout.size * zoom < 4) return;
   const left = object.x + layout.padding;
-  const top = object.y + layout.padding;
+  const top = object.y + layout.paddingTop;
   const x = left + (layout.align === 'center' ? layout.width / 2 : layout.align === 'right' ? layout.width : 0);
   context.save();
   context.beginPath();
@@ -862,7 +863,7 @@ function drawObject(
   } else {
     if (object.type !== 'text') {
       if (bpmn) bpmnBodyPath(context, bpmn);
-      else if (isShape) shapePath(context, object, box);
+      else if (isShape || roundedSticky(object)) shapePath(context, object, box);
       else roundedRect(context, box, isSticky ? 7 : isFrame ? 8 : 10);
       if ((isSticky || object.type === 'card') && zoom >= 0.65 && box.width * zoom >= 55) {
         context.shadowColor = '#34365419';
@@ -874,7 +875,7 @@ function drawObject(
       context.shadowColor = 'transparent';
       if (!object.stroke) {
         if (isFrame) context.strokeStyle = object.gridArea ? '#78b8b2' : '#cfd2e4';
-        if (isSticky) context.strokeStyle = '#25244614';
+        if (isSticky) context.strokeStyle = stickyBorderInk(object);
         if (object.type === 'card' || object.type === 'table' || object.type === 'image') context.strokeStyle = '#d7d9e9';
       }
       if (strokeWidth) {
@@ -981,7 +982,7 @@ function hitObject(object: BoardObject, point: Vector, zoom: number, objects: Ma
     return !!label && contains(bounds(label), point);
   }
   const box = bounds(object);
-  const shape = object.type === 'rect' || object.type === 'ellipse' ? effectiveShape(object) : undefined;
+  const shape = object.type === 'rect' || object.type === 'ellipse' || roundedSticky(object) ? effectiveShape(object) : undefined;
   const geometry = bpmnObjectGeometry(object);
   if (geometry) {
     const margin = 7 / zoom + (object.strokeWidth ?? 1.8) * geometry.strokeFactor / 2;
@@ -1017,7 +1018,7 @@ function makeObject(tool: DrawableObjectType | 'highlight', id: string, start: V
   const type = tool === 'highlight' ? 'pen' : tool;
   const box = dragBox(start, end);
   const dimensions: Record<DrawableObjectType, [number, number]> = {
-    sticky: [188, 160], rect: [180, 106], ellipse: [155, 108], text: [260, 74], pen: [1, 1],
+    sticky: [defaultStickyDimensions.w, defaultStickyDimensions.h], rect: [180, 106], ellipse: [155, 108], text: [260, 74], pen: [1, 1],
     line: [162, 0], arrow: [162, 0], frame: [560, 340], image: [255, 155], connector: [162, 0], card: [228, 125], table: [280, 185], code: [410, 236], document: [405, 300], chart: [490, 300],
   };
   const [width, height] = dimensions[type];
@@ -1198,7 +1199,15 @@ function isRichShapeEdit(edit: Edit) {
   return Boolean(edit.rich && (edit.object.type === 'rect' || edit.object.type === 'ellipse'));
 }
 
-function resized({ anchor, end, handle }: Extract<Interaction, { kind: 'resize' }>): Partial<FrameBounds> {
+function resized({ anchor, end, handle, object }: Extract<Interaction, { kind: 'resize' }>): Partial<FrameBounds> {
+  if (roundedSticky(object)) {
+    const horizontal = handle.includes('e') ? end.x - anchor.x : handle.includes('w') ? anchor.x - end.x : undefined;
+    const vertical = handle.includes('s') ? end.y - anchor.y : handle.includes('n') ? anchor.y - end.y : undefined;
+    const side = clamp(horizontal === undefined ? vertical ?? object.h : vertical === undefined ? horizontal : (horizontal + vertical) / 2, 16, 1e6);
+    return { x: horizontal === undefined ? object.x + (object.w - side) / 2 : handle.includes('w') ? anchor.x - side : anchor.x,
+      y: vertical === undefined ? object.y + (object.h - side) / 2 : handle.includes('n') ? anchor.y - side : anchor.y,
+      w: side, h: side };
+  }
   const box = dragBox(anchor, end);
   if (handle === 'w' || handle === 'e') return { x: box.x, w: Math.max(16, box.width) };
   if (handle === 'n' || handle === 's') return { y: box.y, h: Math.max(16, box.height) };
@@ -1222,6 +1231,15 @@ function stickyResizeAxis(objects: BoardObject[], position: 'x' | 'y', size: 'w'
 function resizedStickySelection({ end, grip, handle }: Extract<Interaction, { kind: 'resize' }>, objects: BoardObject[]) {
   const west = handle.includes('w');
   const north = handle.includes('n');
+  if (objects.some(roundedSticky)) {
+    const horizontal = (end.x - grip.x) * (west ? -1 : 1);
+    const vertical = (end.y - grip.y) * (north ? -1 : 1);
+    const wanted = handle === 'w' || handle === 'e' ? horizontal : handle === 'n' || handle === 's' ? vertical : (horizontal + vertical) / 2;
+    const boundedW = stickyResizeAxis(objects, 'x', 'w', west, west ? -wanted : wanted);
+    const boundedH = stickyResizeAxis(objects, 'y', 'h', north, north ? -wanted : wanted);
+    const delta = wanted < 0 ? Math.max(boundedW, boundedH) : Math.min(boundedW, boundedH);
+    return { dw: delta, dh: delta, dx: west ? -delta : 0, dy: north ? -delta : 0 };
+  }
   const dw = handle === 'n' || handle === 's' ? 0 : stickyResizeAxis(objects, 'x', 'w', west, end.x - grip.x);
   const dh = handle === 'w' || handle === 'e' ? 0 : stickyResizeAxis(objects, 'y', 'h', north, end.y - grip.y);
   return { dw, dh, dx: west ? -dw : 0, dy: north ? -dh : 0 };
@@ -1264,8 +1282,8 @@ function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<strin
     const point = toScreen(object, viewport);
     const layout = stickyTextLayout(object, draft);
     const horizontal = layout.padding * zoom;
-    const top = (layout.padding + layout.offset) * zoom;
-    const bottom = (object.h - layout.padding - layout.height) * zoom;
+    const top = (layout.paddingTop + layout.offset) * zoom;
+    const bottom = (object.h - layout.paddingTop - layout.height) * zoom;
     return {
       left: point.x, top: point.y,
       width: Math.max(1, object.w * zoom), height: Math.max(1, object.h * zoom),
@@ -1273,7 +1291,7 @@ function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<strin
       fontFamily: stickyTextFont, fontSize: Math.max(1, layout.size * zoom), fontWeight: layout.weight, fontStyle: layout.italic,
       color: textStyle(object).textColor, textAlign: layout.align, lineHeight: `${Math.max(1, layout.leading * zoom)}px`,
       overflowWrap: 'anywhere', scrollbarWidth: 'none', tabSize: 4,
-      backgroundColor: objectBodyFill(object), outlineColor: SELECTED,
+      backgroundColor: objectBodyFill(object), outlineColor: SELECTED, ...(roundedSticky(object) && { borderRadius: '50%' }),
     };
   }
   if (lineObject(object)) {

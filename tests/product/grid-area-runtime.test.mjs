@@ -84,6 +84,45 @@ function expectPosition(snapshot, note, x, y, parentId) {
   assert.deepEqual({ ...item, frameParentId: item.frameParentId ?? null }, { ...note, x, y, frameParentId: parentId });
 }
 
+test('a post-it in a grid can change its outline without mutating the layout', async t => {
+  const note = sticky('apparence', 30, 50, 90, 90);
+  const f = await fixture(t, [note]);
+  const id = 'grille-apparence';
+  const initial = await f.snapshot(f.owner);
+  assert.equal((await f.apply(f.owner, { id: randomUUID(), draftScope: initial.draftScope, observedRevision: initial.revision,
+    areas: [changeArea(initial, id, { x: 120, y: 140, w: 240, text: 'Grille', noteIds: [note.id] })],
+    notes: [observeNote(initial, note.id)],
+  })).status, 200);
+  const owner = await f.open(f.owner);
+  const live = owner.initial;
+  const placed = find(live, note.id);
+  const patch = { shape: 'ellipse', strokeWidth: 2 };
+  const send = (scene, changes) => {
+    const object = find(scene, note.id);
+    const op = { id: randomUUID(), kind: 'update', objectId: note.id, patch: changes,
+      expectedFrameLayout: { x: object.x, y: object.y, parentId: id, stickyAppearance: { observedRevision: scene.revision,
+        w: object.w, h: object.h, shape: object.shape ?? 'rounded-rectangle', strokeWidth: object.strokeWidth ?? 1 },
+      },
+    };
+    owner.send({ type: 'op', draftScope: live.draftScope, op });
+    return op.id;
+  };
+  const change = send(live, patch);
+  await owner.next(message => message.type === 'op' && message.op.id === change);
+  const updated = await f.snapshot();
+  assert.equal(updated.revision, live.revision + 1);
+  assert.deepEqual(find(updated, id), find(live, id));
+  assert.deepEqual(find(updated, note.id), { ...placed, ...patch });
+
+  const resize = send(updated, { w: 112, h: 112 });
+  assert.equal((await owner.next(message => message.type === 'error' && message.opId === resize)).code, 'grid_area_managed');
+  assert.deepEqual(await f.snapshot(), updated);
+  const archived = await f.archive('3');
+  assert.equal(archived.status, 200);
+  assert.deepEqual(archived.data.gridAreas, [{ objectId: id, noteIds: [note.id] }]);
+  assert.deepEqual(find(archived.data, note.id), { ...placed, ...patch });
+});
+
 test('live grid areas grow, wrap, reorder, release notes and replay their committed receipt after restart', { timeout: 16_000 }, async t => {
   const a = sticky('a', 30, 50, 90, 65);
   const b = sticky('b', 170, 55, 100, 82);

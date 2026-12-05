@@ -293,6 +293,10 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 - [x] Confirmer position, taille, accès et incarnation du lot en une transaction. Vérifier ancien protocole, rejeu, verrouillage et refus concurrent sans sous-ensemble.
 - [x] Vérifier annulation et rétablissement, propagation à un second navigateur et rechargement. [Preuves Chromium, Firefox et WebKit](../../.local/RECU-918a1d4.json)
 
+## Apparence des post-it
+
+- [x] Ajouter l’action **Apparence du post-it** et vérifier la bordure, les tailles, les trois formats, le retour aux dimensions d’origine et la préférence individuelle après confirmation. Vérifier la lisibilité du texte, l’annulation face à une modification concurrente et la conservation du post-it dans sa zone avec les commandes compatibles. [Critères](spec.md) · [Recette navigateur](../../tests/browser/canvas-sticky-appearance.spec.mjs) · [Concurrence et rejeu](../../tests/product/sticky-selection-resize.test.mjs) · [Zone en grille](../../tests/product/grid-area-runtime.test.mjs)
+
 ## Rattachement des objets par dépôt dans un cadre libre
 
 - [x] Confirmer le parent et la position dans une action d’historique. Qualifier le post-it et le rectangle, la contenance complète, le passage entre cadres imbriqués, l’égalité de surface, le maintien volontaire du parent, le cadre verrouillé, le geste interrompu, le second compte, les conflits concurrents et l’annulation/rétablissement. [Critères](spec.md#entrer-dans-un-cadre-libre-ou-en-sortir-par-glisser-déposer) · [Recette](../../../.local/RECU-23e6715.json)

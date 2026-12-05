@@ -95,7 +95,7 @@ function outlineAnchor(node: BoardObject, toward: Point, middle = center(node), 
   const xRatio = Math.abs(2 * dx / node.w);
   const yRatio = Math.abs(2 * dy / node.h);
   let extent = Math.max(xRatio, yRatio);
-  if (node.type === 'ellipse' || (node.type === 'rect' && node.shape === 'ellipse')) extent = Math.hypot(xRatio, yRatio);
+  if (node.type === 'ellipse' || ((node.type === 'rect' || node.type === 'sticky') && node.shape === 'ellipse')) extent = Math.hypot(xRatio, yRatio);
   if (node.type === 'rect' && node.shape === 'diamond') extent = xRatio + yRatio;
   return { x: middle.x + dx / extent, y: middle.y + dy / extent };
 }
