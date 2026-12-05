@@ -80,6 +80,27 @@ function assertGrid(board, area, f) {
   expect(board.textFormats.find(entry => entry.objectId === notes[0].id)?.format).toEqual(f.format);
 }
 
+test('duplicating only the frame creates an empty independent grid with exact undo and redo', async ({ page }) => {
+  const f = await fixture(page);
+  await open(page, f.source, f.frame.id);
+  const before = await archive(page, f.source, f.owner);
+  await canvas(page).press('Shift+F10');
+  await page.getByRole('menuitem', { name: 'Dupliquer le cadre seul', exact: true }).click({ timeout: 5000 });
+  await expect.poll(async () => (await archive(page, f.source, f.owner)).gridAreas.length).toBe(2);
+  const duplicate = await archive(page, f.source, f.owner);
+  expect(duplicate.objects.filter(object => before.objects.some(source => source.id === object.id))).toEqual(before.objects);
+  expect(duplicate.textFormats).toEqual(before.textFormats);
+  const empty = duplicate.gridAreas.find(entry => entry.objectId !== f.frame.id);
+  expect(empty?.noteIds).toEqual([]);
+  expect(duplicate.objects.filter(object => !before.objects.some(source => source.id === object.id)))
+    .toMatchObject([{ id: empty.objectId, type: 'frame', text: f.frame.text, w: f.frame.w }]);
+
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(async () => (await archive(page, f.source, f.owner)).gridAreas).toEqual(before.gridAreas);
+  await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
+  await expect.poll(async () => (await archive(page, f.source, f.owner)).gridAreas).toEqual(duplicate.gridAreas);
+});
+
 test('copy and duplicate preserve native grid history and exact redo identities', async ({ page }) => {
   const f = await fixture(page);
   await open(page, f.source, f.frame.id);

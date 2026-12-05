@@ -103,7 +103,7 @@ import { colorInput } from './canvas-object-style';
 import { frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation } from './frame-layout';
 import { canOrganizeGridNote, gridAreaPlan, gridAreaVisual, isGridArea, staticGridArea,
   type GridAreaEdit, type GridAreaNoteChange, type GridAreaPlan, type GridAreaPreview, type GridAreaReceipt } from './grid-area';
-import { gridAreaLimit } from '../server/grid-area-layout.mjs';
+import { gridAreaLimit, layoutGridArea } from '../server/grid-area-layout.mjs';
 import { orderGridCutObjects } from '../server/board-grid-cut-order.mjs';
 import { clearLaserTrails, updateLaserTrails, type LaserOverlay } from './laser-trail';
 import { connectedShapeBatchType, connectedShapePair, isConnectedShapeSource,
@@ -7013,6 +7013,24 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [canEdit, createObjects, duplicateWorkshopShape, getSelection, initialSnapshot.revision, linkedCopyIds, scene.observedRevision,
     selectionReplicationAccess, sync, workshopToolAllowed]);
 
+  function duplicateFrameShell(frame: BoardObject) {
+    if (!selectionReplicationAccess() || cursorChatPrivate.current || frame.type !== 'frame' || frame.locked
+      || sync.objects.get(frame.id) !== frame || sync.pendingByObject.has(frame.id) || linkedCopyIds.has(frame.id)) return;
+    let shell = frame;
+    if (isGridArea(frame)) {
+      if (!sync.gridAreaCopyBatches || gridAreaWriting.current) {
+        setNotice('Attendez la synchronisation de la zone en grille avant de la dupliquer.');
+        return;
+      }
+      const { w, h } = layoutGridArea(frame, []);
+      shell = { ...frame, w, h, gridArea: { ...frame.gridArea, noteIds: [] } };
+    }
+    try {
+      const copy = copyClipboardScene({ objects: detachExternalLinks([shell], id => getProjectedObject(sync, id)), textFormats: [] });
+      createObjects(copy.objects, copy.textFormats, copy.gridAreas);
+    } catch (error) { setNotice(errorText(error)); }
+  }
+
   async function createBreakoutCopies(sourceId: string, count: number) {
     if (board.role !== 'owner' || !canEdit || status !== 'live') throw new Error('Ouvrez le tableau en tant que propriétaire pour préparer les copies.');
     const scene = projectObjects(sync);
@@ -9228,6 +9246,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (canEdit) {
         add('Presse-papiers', 'Coller ici', 'copy', () => void pasteBoardContext(context));
         add('Presse-papiers', 'Dupliquer', 'layers', duplicateSelection);
+        if (writable && single.type === 'frame' && canReplicateSelection && !cursorChatPrivate.current
+          && !sync.pendingByObject.has(single.id) && (!isGridArea(single) || sync.gridAreaCopyBatches && !gridAreaWriting.current)) {
+          add('Presse-papiers', 'Dupliquer le cadre seul', 'layers', () => duplicateFrameShell(single));
+        }
       }
       if (single) add('Presse-papiers', 'Copier le lien', 'link', () => void copyContextObjectLink(single.id));
       if (canEdit && selection.some(object => !object.locked)) {

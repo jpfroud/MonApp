@@ -245,6 +245,8 @@ Un éditeur peut choisir le cadre parent d’un cadre ou d’un objet et annuler
 
 ### Personnaliser l’apparence d’une zone
 
+Le menu **Dupliquer le cadre seul** crée à proximité un cadre distinct avec son titre et son apparence. Un cadre libre conserve ses dimensions. Une zone en grille conserve son mode et sa largeur et recalcule la hauteur d’une grille vide. Les objets imbriqués restent dans la zone d’origine. La commande exige un cadre déverrouillé et le droit de répliquer le contenu. L’annulation et le rétablissement portent sur le seul cadre créé. [Duplication de zone dans Mural](https://support.mural.co/s/article/keyboard-shortcuts)
+
 Un éditeur sélectionne un cadre libre ou une zone en grille et ouvre **Apparence de la zone**. Il choisit le fond, une bordure continue ou pointillée, la couleur et l’épaisseur du contour, et la taille ou la visibilité du titre. Le fond et la bordure peuvent devenir transparents. Le double-clic dans le titre ouvre son édition. Le titre caché reste le nom de la zone dans le Plan et dans les propriétés. Les actions de présentation peuvent toujours retrouver le cadre par ce nom. [Apparence des zones dans Mural](https://support.mural.co/s/article/Customize-an-area)
 
 Chaque réglage passe par l’historique de dessin et se confirme sous les droits actuels de la zone. La révision observée protège son incarnation. Un changement entre l’ouverture et la confirmation du même réglage déclenche un refus au lieu de l’écraser. Le style n’affecte ni la position des enfants ni l’organisation de la grille. Les lecteurs voient l’état confirmé et le SVG du tableau rend les mêmes contours et la même visibilité du titre. Les champs présents restent attachés à la zone dans le JSON et les versions privées.

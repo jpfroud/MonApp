@@ -243,6 +243,25 @@ test('a reader fits the selection from its menu and Alt+2 without changing the b
   } finally { await context.close(); }
 });
 
+test('duplicating a free frame alone keeps its appearance and leaves its child in the source', async ({ page }) => {
+  await registerByApi(page, 'Cadres de recette');
+  const frame = { id: randomUUID(), type: 'frame', x: -145, y: -120, w: 360, h: 230, text: 'Cadre libre',
+    stroke: '#345abc', fill: '#deedff', strokeWidth: 3, linePattern: 'dashed' };
+  const child = { ...rectangle('Contenu du cadre', -30), frameParentId: frame.id };
+  const boardId = await makeBoard(page, 'Copier le cadre sans le contenu', [frame, child]);
+  const { canvas, view } = await openBoard(page, boardId);
+  const before = await snapshot(page, boardId);
+  await rightAt(canvas, view(), { x: frame.x + 1, y: frame.y + 105 });
+  await action(objectActions(page), 'Dupliquer le cadre seul').click({ timeout: 5000 });
+  await expect.poll(async () => (await snapshot(page, boardId)).objects.length).toBe(3);
+  const copied = (await snapshot(page, boardId)).objects;
+  expect(copied.filter(object => object.id === frame.id || object.id === child.id)).toEqual(before.objects);
+  expect(copied.find(object => object.id !== frame.id && object.id !== child.id)).toMatchObject({
+    type: 'frame', text: frame.text, w: frame.w, h: frame.h, fill: frame.fill, stroke: frame.stroke,
+    strokeWidth: frame.strokeWidth, linePattern: frame.linePattern,
+  });
+});
+
 test('the keyboard opens the background or selected object menu and Escape restores canvas focus', async ({ page }) => {
   await registerByApi(page, 'Camille Clavier');
   const shape = rectangle('Repère clavier', -100);
