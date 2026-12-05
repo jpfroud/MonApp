@@ -117,10 +117,61 @@ test('editable PowerPoint contains native shapes in the confirmed frame order an
   ]);
 });
 
+test('editable PowerPoint downloads the confirmed rich runs and refuses a legacy response that would flatten them', async ({ page }, testInfo) => {
+  await registerByApi(page, 'Ciel Export');
+  const { user } = await json(await page.request.get('/api/auth/me'));
+  const model = scene();
+  const text = model.objects.find(object => object.text === caption);
+  const target = 'https://example.test/groupe?a=1&b=2';
+  const textFormats = [{ objectId: text.id, format: { version: 1, label: {
+    basis: text.text, defaults: { family: 'serif' },
+    runs: [{ start: 0, end: 'Équipe'.length, italic: true, underline: true, link: target }],
+  } } }];
+  const presentationSequence = [model.second, model.omitted, model.first].map(({ id }) =>
+    ({ id, omitted: id === model.omitted.id }));
+  const { board } = await json(await page.request.post('/api/boards/import', {
+    headers: { 'X-MonApp-Account': user.id },
+    data: { format: 'canevif-board', version: 2, name: 'Export enrichi',
+      scene: { objects: model.objects, presentationSequence, textFormats } },
+  }), 201);
+  await openBoard(page, board.id);
+
+  const endpoint = '/api/boards/' + board.id + '/presentation-sequence/editable-export';
+  const exportButton = await exportAction(page);
+  const [file, request] = await Promise.all([
+    page.waitForEvent('download'),
+    page.waitForRequest(request => new URL(request.url()).pathname === endpoint),
+    exportButton.click(),
+  ]);
+  expect((await request.allHeaders())['x-monapp-account']).toBe(user.id);
+  expect((await request.allHeaders())['x-monapp-pptx-text-formats']).toBe('1');
+  expect(file.suggestedFilename()).toBe('Export enrichi-modifiable.pptx');
+  await testInfo.attach('powerpoint-texte-enrichi', { path: await file.path(), contentType: deckMime });
+  const parts = unzipSync(await readFile(await file.path()));
+  const slide = strFromU8(parts['ppt/slides/slide2.xml']);
+  const rels = strFromU8(parts['ppt/slides/_rels/slide2.xml.rels']);
+  expect(slide).toMatch(/i="1" u="sng".*?<a:latin typeface="Georgia"\/><a:hlinkClick r:id="rId2"\/><\/a:rPr><a:t>Équipe/u);
+  expect(rels).toContain('Target="https://example.test/groupe?a=1&amp;b=2" TargetMode="External"');
+  expect(rels).not.toContain(internalUrl);
+
+  await page.route('**' + endpoint, async route => {
+    const response = await route.fetch();
+    const { textFormats: _formats, ...legacy } = await response.json();
+    await route.fulfill({ response, json: legacy });
+  });
+  const laterFiles = [];
+  page.on('download', downloaded => laterFiles.push(downloaded));
+  await (await exportAction(page)).click();
+  await expect(page.getByText('Ce serveur ne confirme pas la mise en forme enrichie. Vous pouvez exporter la présentation en images.')).toBeVisible();
+  expect(laterFiles).toHaveLength(0);
+});
+
 test('editable PowerPoint refuses a frame with incompatible attached objects and raster export stays available', async ({ page }) => {
   await registerByApi(page, 'Lou Export');
   const model = scene();
-  model.objects.find(object => object.text === outsideText).frameParentId = model.first.id;
+  const unsupported = model.objects.find(object => object.text === outsideText);
+  unsupported.frameParentId = model.first.id;
+  unsupported.rotation = 15;
   const name = 'Revue à rendre sous forme d’images';
   const board = await importScene(page, name, model);
   await openBoard(page, board.id);

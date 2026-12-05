@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { editableBoardPresentationPptxLimits as limits } from '../../src/board-pptx.ts';
+import { strFromU8, unzipSync } from 'fflate';
+import { editableBoardPresentationPptxLimits as limits, renderEditableBoardPresentationPptx } from '../../src/board-pptx.ts';
 import { buildEditablePowerPointScene } from '../../src/board-pptx-editable-scene.ts';
 
 const frame = (id, patch = {}) => ({ id, type: 'frame', text: 'Cadre repère', x: -40, y: 20, w: 340, h: 220, ...patch });
@@ -132,3 +133,47 @@ test('presentation and scene budgets are bounded before serialization', () => {
   assert.throws(() => project(scene), /512 objets/u);
 });
 
+
+test('modern export projects a sticky and free text as editable runs, lists and user-activated relationships', async () => {
+  const opening = frame('A');
+  const omitted = frame('B', { text: 'Cadre exclu' });
+  const note = child('note', opening.id, {
+    type: 'sticky', text: '  Déjà & Co\nDétail\nSuite\nRetour', color: '#feed99',
+  });
+  const text = child('text', opening.id, { type: 'text', text: 'Vérifier', layer: 1 });
+  const excluded = child('excluded-text', omitted.id, { type: 'text', text: 'Absent' });
+  const target = 'https://example.test/decisions?a=1&b=2';
+  const formats = [
+    { objectId: note.id, format: { version: 1, label: { basis: note.text, defaults: { family: 'serif' },
+      runs: [{ start: 2, end: 6, bold: true, italic: true, underline: true, strikethrough: true, color: '#123456', link: target }],
+      list: [{ start: 0, depth: 1, kind: 'ordered' }, { start: 12, depth: 2, kind: 'bullet' },
+        { start: 19, depth: 2, kind: 'bullet', continuation: true }, { start: 25, depth: 1, kind: 'ordered' }],
+    } } },
+    { objectId: text.id, format: { version: 1, label: { basis: text.text,
+      runs: [{ start: 0, end: text.text.length, family: 'mono', link: target }],
+    } } },
+  ];
+  const slideOrder = { version: 'v1', frames: [{ id: opening.id, omitted: false }, { id: omitted.id, omitted: true }] };
+  const scene = [opening, omitted, note, text, excluded];
+  const slides = buildEditablePowerPointScene(scene, slideOrder, new Set(), formats);
+  const bytes = new Uint8Array(await (await renderEditableBoardPresentationPptx(slides)).arrayBuffer());
+  const files = unzipSync(bytes);
+  const markup = strFromU8(files['ppt/slides/slide1.xml']);
+  const rels = strFromU8(files['ppt/slides/_rels/slide1.xml.rels']);
+  assert.equal(slides.length, 1);
+  assert.match(markup, /<a:prstGeom prst="rect">.*?<a:srgbClr val="FEED99"/u);
+  assert.match(markup, /<a:buAutoNum type="arabicPeriod" startAt="1"\/>/u);
+  assert.match(markup, /<a:pPr[^>]*lvl="1"[^>]*><a:buChar char="•"\/>/u);
+  assert.match(markup, /<a:pPr[^>]*lvl="1"[^>]*><a:buNone\/>/u);
+  assert.match(markup, /<a:buAutoNum type="arabicPeriod"\/>/u);
+  assert.match(markup, /<a:rPr[^>]*b="1" i="1" u="sng" strike="sngStrike">.*?<a:srgbClr val="123456"\/>.*?<a:latin typeface="Georgia"\/>.*?<a:hlinkClick r:id="rId2"\/>.*?<a:t>Déjà<\/a:t>/u);
+  assert.match(markup, /<a:latin typeface="Courier New"\/><a:hlinkClick r:id="rId2"\/><\/a:rPr><a:t>Vérifier/u);
+  assert.deepEqual([...markup.matchAll(/<a:t>(.*?)<\/a:t>/gu)].map(match => match[1]),
+    ['  ', 'Déjà', ' &amp; Co', 'Détail', 'Suite', 'Retour', 'Vérifier']);
+  assert.equal((rels.match(/TargetMode="External"/gu) ?? []).length, 1);
+  assert.match(rels, /Id="rId2"[^>]*\/hyperlink" Target="https:\/\/example\.test\/decisions\?a=1&amp;b=2" TargetMode="External"/u);
+  assert.doesNotMatch(markup, /Absent|<p:pic|hlinkMouseOver|action=/u);
+  assert.throws(() => buildEditablePowerPointScene(scene, slideOrder, new Set()), /objet rattaché/u);
+  const invalid = [{ ...formats[1], format: { ...formats[1].format, label: { basis: 'Texte périmé', defaults: { family: 'mono' } } } }];
+  assert.throws(() => buildEditablePowerPointScene(scene, slideOrder, new Set(), invalid), /format|texte/u);
+});

@@ -7086,7 +7086,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setMenu(false);
     setNotice('');
     setExportingPptx(true);
-    const scene = objects;
+    const exportObjects = objects;
+    const formats = scene.richTextFormats;
     try {
       const epoch = requireExportAccess();
       if (editable) {
@@ -7111,11 +7112,18 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         const [module, selector, snapshot] = await Promise.all([
           import('./board-pptx'),
           import('./board-pptx-editable-scene'),
-          request<{ sequence: PresentationSequence; objects: BoardObject[]; linkedCopyIds: string[] }>(
-            sequencePath + '/editable-export', 'GET', undefined, signal, { 'X-MonApp-Account': user.id }),
+          request<{ sequence: PresentationSequence; objects: BoardObject[]; linkedCopyIds: string[];
+            textFormats?: import('./board-pptx-editable-scene').EditablePowerPointTextFormat[] }>(
+            sequencePath + '/editable-export', 'GET', undefined, signal,
+            { 'X-MonApp-Account': user.id, 'X-MonApp-Pptx-Text-Formats': '1' }),
         ]);
         assertEditableAccess();
-        const slides = selector.buildEditablePowerPointScene(snapshot.objects, snapshot.sequence, new Set(snapshot.linkedCopyIds));
+        if (snapshot.textFormats === undefined && snapshot.objects.some(object => formats.has(object.id))) {
+          throw new Error('Ce serveur ne confirme pas la mise en forme enrichie. Vous pouvez exporter la présentation en images.');
+        }
+        const slides = await selector.prepareEditablePowerPointScene(snapshot.objects, snapshot.sequence,
+          new Set(snapshot.linkedCopyIds), snapshot.textFormats);
+        assertEditableAccess();
         const file = await module.renderEditableBoardPresentationPptx(slides, controller.signal);
         assertEditableAccess();
         downloadBoardContent(epoch, file, board.name + '-modifiable.pptx');
@@ -7126,15 +7134,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         hasFrames && status === 'live' ? refreshSequence(AbortSignal.any([AbortSignal.timeout(5000), controller.signal])) : presentationSequence,
       ]);
       const { slides: maxSlides, imageBytes: maxImageBytes } = module.boardPresentationPptxLimits;
-      const frames = orderedPresentationFrames(scene, sequence);
-      if (!frames.length && orderedPresentationFrames(scene).length) throw new Error('Aucun cadre n’est inclus dans cette présentation.');
+      const frames = orderedPresentationFrames(exportObjects, sequence);
+      if (!frames.length && orderedPresentationFrames(exportObjects).length) throw new Error('Aucun cadre n’est inclus dans cette présentation.');
       if (frames.length > maxSlides) throw new Error(`Réduisez la présentation à ${maxSlides} cadres pour l’export PowerPoint.`);
       const areas = frames.length ? frames : [undefined];
       const slides = [];
       let bytes = 0;
       for (const [index, frame] of areas.entries()) {
         controller.signal.throwIfAborted();
-        const rendered = await canvasModule.renderBoardPage(scene, frame);
+        requireExportAccess(epoch);
+        const rendered = await canvasModule.renderBoardPage(exportObjects, frame, undefined, formats);
         bytes += rendered.image.size;
         if (bytes > maxImageBytes) throw new Error('Les images dépassent la taille disponible pour cet export PowerPoint.');
         slides.push({ title: frame?.text?.trim() || (frame ? `Cadre ${index + 1}` : board.name), ...rendered });

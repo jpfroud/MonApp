@@ -1,9 +1,14 @@
+import { normalizeEditableLabelFormat, type BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import {
   editableBoardPresentationPptxLimits as limits,
+  type EditableBoardPresentationParagraph,
   type EditableBoardPresentationShape,
   type EditableBoardPresentationSlide,
 } from './board-pptx.ts';
 import { objectBodyFill, orderObjects, textStyle } from './canvas-object-style.ts';
+import { preloadRichCanvasFonts, stickyLabelFontSize } from './board-rich-text-canvas.ts';
+import { normalizeBoardRichTextLines, projectBoardRichTextLine, projectBoardRichTextList, type BoardRichTextLineBase } from './board-rich-text-layout.ts';
+import { stickyTextBox } from './sticky-text-layout.ts';
 import { frameContentSelection } from './frame-layout.ts';
 import { isMindMapNode } from './mind-map.ts';
 import type { BoardObject } from './model';
@@ -14,6 +19,7 @@ const blankText = /^[\s\p{Default_Ignorable_Code_Point}]*$/u;
 const titleLimit = 160;
 
 type Refuse = (reason: string) => never;
+export type EditablePowerPointTextFormat = { objectId: string; format: BoardLabelTextFormat };
 
 function validBounds({ x, y, w, h }: BoardObject) {
   return [x, y].every(Number.isFinite)
@@ -31,8 +37,9 @@ function normalizedColor(value: string, refuse: Refuse): string | null {
   return refuse('une couleur ou une transparence n’est pas prise en charge.');
 }
 
-function shapeKind(object: BoardObject, refuse: Refuse): EditableBoardPresentationShape['kind'] {
+function shapeKind(object: BoardObject, richLabels: boolean, refuse: Refuse): EditableBoardPresentationShape['kind'] {
   if (object.type === 'text') return 'text';
+  if (richLabels && object.type === 'sticky') return 'rect';
   if (object.type === 'rect' || object.type === 'ellipse') {
     const shape = object.shape ?? (object.type === 'ellipse' ? 'ellipse' : 'rounded-rectangle');
     if (shape === 'rectangle') return 'rect';
@@ -50,13 +57,33 @@ function verifyObject(object: BoardObject, linkedCopyIds: ReadonlySet<string>, r
   if (!validBounds(object) || !Number.isFinite(object.layer ?? 0)) refuse('un objet présente une géométrie invalide.');
 }
 
-function projectShape(object: BoardObject, frame: BoardObject, linkedCopyIds: ReadonlySet<string>, refuse: Refuse): EditableBoardPresentationShape {
+function* projectLabel(text: string, format: BoardLabelTextFormat | null, base: BoardRichTextLineBase,
+  refuse: Refuse): Iterable<EditableBoardPresentationParagraph> {
+  const source = normalizeBoardRichTextLines(text);
+  const list = projectBoardRichTextList(source, format?.label);
+  let start = 0;
+  for (const line of source.split('\n')) {
+    const end = start + line.length;
+    const projected = projectBoardRichTextLine(source, format?.label, { start, end }, base, () => 0);
+    if (!projected) return refuse('un format de texte est incompatible.');
+    yield {
+      list: list.get(start),
+      runs: projected.segments.map(segment => ({ text: source.slice(segment.start, segment.end), ...segment.style })),
+    };
+    start = end + 1;
+  }
+}
+
+function projectShape(object: BoardObject, frame: BoardObject, linkedCopyIds: ReadonlySet<string>,
+  formats: ReadonlyMap<string, BoardLabelTextFormat> | undefined, refuse: Refuse): EditableBoardPresentationShape {
   verifyObject(object, linkedCopyIds, refuse);
-  const kind = shapeKind(object, refuse);
+  const kind = shapeKind(object, formats !== undefined, refuse);
+  const sticky = object.type === 'sticky';
+  const supportsRichLabel = formats !== undefined && (sticky || object.type === 'text');
   const text = object.text ?? '';
   if (text.length > limits.textUnits || forbiddenXmlText.test(text)) refuse('un texte est trop long ou contient un caractère incompatible.');
   if (kind === 'text' && blankText.test(text)) refuse('un objet texte est vide.');
-  if ((object.fontWeight ?? 'normal') !== 'normal' || (object.fontStyle ?? 'normal') !== 'normal') {
+  if (!supportsRichLabel && ((object.fontWeight ?? 'normal') !== 'normal' || (object.fontStyle ?? 'normal') !== 'normal')) {
     refuse('un style de texte n’est pas pris en charge.');
   }
 
@@ -64,7 +91,7 @@ function projectShape(object: BoardObject, frame: BoardObject, linkedCopyIds: Re
   const y = object.y - frame.y;
   const { w: width, h: height } = object;
   const fill = kind === 'text' ? null : normalizedColor(objectBodyFill(object), refuse);
-  const strokeWidth = kind === 'text' ? 0 : object.strokeWidth ?? 1.8;
+  const strokeWidth = kind === 'text' || sticky ? 0 : object.strokeWidth ?? 1.8;
   if (!Number.isFinite(strokeWidth) || strokeWidth < 0 || strokeWidth > 32) refuse('une épaisseur de contour est invalide.');
   const stroke = strokeWidth === 0 ? null : normalizedColor(object.stroke ?? object.color ?? '#8065e9', refuse);
   const border = stroke === null ? 0 : strokeWidth / 2;
@@ -85,14 +112,32 @@ function projectShape(object: BoardObject, frame: BoardObject, linkedCopyIds: Re
     || (style.textAlign !== 'left' && style.textAlign !== 'center' && style.textAlign !== 'right')) {
     return refuse('le style rend le texte invisible ou illisible.');
   }
-  return { ...shape, text, textColor, fontSize: style.fontSize, textAlign: style.textAlign };
+  const rawFormat = formats?.get(object.id);
+  if (!supportsRichLabel || (!rawFormat && !sticky && object.fontWeight !== 'bold' && object.fontStyle !== 'italic')) {
+    return { ...shape, text, textColor, fontSize: style.fontSize, textAlign: style.textAlign };
+  }
+
+  let format = null;
+  if (rawFormat !== undefined) {
+    try { format = normalizeEditableLabelFormat(rawFormat, text, { lists: true, links: true }); }
+    catch { return refuse('le format de texte est invalide.'); }
+  }
+  const fontSize = sticky ? stickyLabelFontSize(object, format ?? undefined) : style.fontSize;
+  return {
+    ...shape, text, textColor, fontSize, textAlign: style.textAlign,
+    ...(sticky && { textInset: stickyTextBox(object).padding, textAnchor: 'center' }),
+    paragraphs: () => projectLabel(text, format, { ...style, fontSize, normalWeight: 550, textColor }, refuse),
+  };
 }
 
 export function buildEditablePowerPointScene(
   objects: readonly BoardObject[],
   sequence: PresentationSequence | undefined,
   linkedCopyIds: ReadonlySet<string>,
+  textFormats?: readonly EditablePowerPointTextFormat[],
 ): EditableBoardPresentationSlide[] {
+  const formats = textFormats && new Map(textFormats.map(({ objectId, format }) => [objectId, format]));
+  if (formats && formats.size !== textFormats?.length) throw new Error('Un format de texte est présent plusieurs fois.');
   // Presentation inherits a permissive root fallback for legacy dangling parents.
   const frames = orderedPresentationFrames(objects.filter(object => object.frameParentId == null), sequence);
   if (!frames.length) throw new Error('Aucun cadre principal inclus dans la présentation à exporter.');
@@ -116,8 +161,17 @@ export function buildEditablePowerPointScene(
     if (count > limits.objects) refuse('la présentation dépasse ' + limits.objects + ' objets, cadres compris.');
     if (new Set(branch.map(object => object.id)).size !== branch.length) refuse('la hiérarchie du cadre est invalide.');
     const shapes = branch.filter(object => object.id !== frame.id)
-      .sort(orderObjects).map(object => projectShape(object, frame, linkedCopyIds, refuse));
+      .sort(orderObjects).map(object => projectShape(object, frame, linkedCopyIds, formats, refuse));
     return { title, width: frame.w, height: frame.h, shapes };
   });
 }
 
+export async function prepareEditablePowerPointScene(
+  objects: readonly BoardObject[],
+  sequence: PresentationSequence | undefined,
+  linkedCopyIds: ReadonlySet<string>,
+  textFormats?: readonly EditablePowerPointTextFormat[],
+) {
+  if (textFormats?.length) await preloadRichCanvasFonts(new Map(textFormats.map(({ objectId, format }) => [objectId, format])));
+  return buildEditablePowerPointScene(objects, sequence, linkedCopyIds, textFormats);
+}

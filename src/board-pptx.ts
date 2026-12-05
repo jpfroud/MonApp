@@ -1,6 +1,13 @@
+import { normalizeObjectLink } from '../server/object-link.mjs';
 import { editablePresentationLimits } from '../server/presentation-limits.mjs';
+import type { BoardRichTextListParagraph, BoardRichTextSegmentStyle } from './board-rich-text-layout.ts';
 
 export interface BoardPresentationSlide { title: string; image: Blob; width: number; height: number }
+
+export interface EditableBoardPresentationParagraph {
+  runs: ReadonlyArray<BoardRichTextSegmentStyle & { text: string }>;
+  list?: BoardRichTextListParagraph;
+}
 
 export interface EditableBoardPresentationShape {
   kind: 'text' | 'rect' | 'ellipse' | 'diamond' | 'triangle';
@@ -15,6 +22,9 @@ export interface EditableBoardPresentationShape {
   textColor?: string;
   fontSize?: number;
   textAlign?: 'left' | 'center' | 'right';
+  textInset?: number;
+  textAnchor?: 'center';
+  paragraphs?: () => Iterable<EditableBoardPresentationParagraph>;
 }
 
 export interface EditableBoardPresentationSlide {
@@ -55,9 +65,9 @@ const group = `<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p
 const colorMapOverride = '<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>';
 const frameBackground = '<p:bg><p:bgPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>';
 
-function relationships(entries: Array<readonly [kind: string, target: string]>) {
-  return `${xml}<Relationships xmlns="${packageNamespace}/relationships">${entries.map(([kind, target], i) =>
-    `<Relationship Id="rId${i + 1}" Type="${office}/${kind}" Target="${target}"/>`).join('')}</Relationships>`;
+function relationships(entries: Array<readonly [kind: string, target: string, external?: true]>) {
+  return `${xml}<Relationships xmlns="${packageNamespace}/relationships">${entries.map(([kind, target, external], i) =>
+    `<Relationship Id="rId${i + 1}" Type="${office}/${kind}" Target="${escapeXml(target)}"${external ? ' TargetMode="External"' : ''}/>`).join('')}</Relationships>`;
 }
 
 function contentTypes(slideIds: number[], includesImages: boolean) {
@@ -168,14 +178,18 @@ function presentationParts(slideIds: number[], encode: EncodeXml, includesImages
   };
 }
 
-function addSlideParts(files: PresentationParts, number: number, markup: string, encode: EncodeXml, jpeg?: Uint8Array) {
-  const references: Array<readonly [string, string]> = [['slideLayout', '../slideLayouts/slideLayout1.xml']];
+function addSlideParts(files: PresentationParts, number: number, markup: string, encode: EncodeXml, jpeg?: Uint8Array,
+  links?: ReadonlyMap<string, string>) {
+  const references: Array<readonly [string, string, true?]> = [['slideLayout', '../slideLayouts/slideLayout1.xml']];
   if (jpeg) {
     files[`ppt/media/slide${number}.jpg`] = jpeg;
     references.push(['image', `../media/slide${number}.jpg`]);
   }
+  if (links) for (const target of links.keys()) references.push(['hyperlink', target, true]);
   files[`ppt/slides/slide${number}.xml`] = encode(markup);
-  files[`ppt/slides/_rels/slide${number}.xml.rels`] = encode(relationships(references));
+  const related = encode(relationships(references));
+  files[`ppt/slides/_rels/slide${number}.xml.rels`] = related;
+  return related.byteLength;
 }
 
 export async function renderBoardPresentationPptx(slides: readonly BoardPresentationSlide[], signal?: AbortSignal): Promise<Blob> {
@@ -232,7 +246,46 @@ function solidFill(color: string | null | undefined, allowAlpha = true) {
   return `<a:solidFill>${colorPart}</a:solidFill>`;
 }
 
-function editableTextBody(shape: EditableBoardPresentationShape, scale: number) {
+// Use the corresponding installed Office fonts so the runs remain editable.
+const editableTypefaces = { sans: 'Arial', serif: 'Georgia', mono: 'Courier New' } as const;
+
+function editableRun(run: EditableBoardPresentationParagraph['runs'][number], fontSize: number, links: Map<string, string>) {
+  const marks = `${run.fontWeight >= 700 ? ' b="1"' : ''}${run.fontStyle === 'italic' ? ' i="1"' : ''}`
+    + `${run.underline ? ' u="sng"' : ''}${run.strikethrough ? ' strike="sngStrike"' : ''}`;
+  const family = run.family && editableTypefaces[run.family];
+  const typeface = family ? `<a:latin typeface="${family}"/>` : '';
+  let hyperlink = '';
+  if (run.link !== undefined) {
+    const target = normalizeObjectLink(run.link);
+    if (!target) throw new Error('Un lien de texte est incompatible avec PowerPoint.');
+    let id = links.get(target);
+    if (id === undefined) {
+      id = `rId${links.size + 2}`; // rId1 is always the slide layout.
+      links.set(target, id);
+    }
+    hyperlink = `<a:hlinkClick r:id="${id}"/>`;
+  }
+  return `<a:r><a:rPr sz="${fontSize}"${marks}>${solidFill(run.color, false)}${typeface}${hyperlink}</a:rPr>`
+    + `<a:t>${escapeXml(run.text)}</a:t></a:r>`;
+}
+
+function editableParagraph(paragraph: EditableBoardPresentationParagraph, align: keyof typeof paragraphAlignment,
+  fontSize: number, links: Map<string, string>) {
+  const list = paragraph.list;
+  let properties = `algn="${paragraphAlignment[align]}"`;
+  let bullet = '<a:buNone/>';
+  if (list) {
+    const indent = Math.round(fontSize * 127 * 1.1);
+    properties += ` lvl="${list.depth - 1}" marL="${list.depth * indent}" indent="${list.marker ? -indent : 0}"`;
+    if (list.marker) {
+      bullet = list.kind === 'bullet' ? '<a:buChar char="•"/>'
+        : `<a:buAutoNum type="arabicPeriod"${list.marker === '1.' ? ' startAt="1"' : ''}/>`;
+    }
+  }
+  return `<a:p><a:pPr ${properties}>${bullet}</a:pPr>${paragraph.runs.map(run => editableRun(run, fontSize, links)).join('')}</a:p>`;
+}
+
+function editableTextBody(shape: EditableBoardPresentationShape, scale: number, links: Map<string, string>) {
   const text = shape.text ?? '';
   if (text.length > editableBoardPresentationPptxLimits.textUnits || invalidXmlText.test(text)) {
     throw new Error('Un texte dépasse la longueur permise ou contient un caractère interdit en XML.');
@@ -246,15 +299,31 @@ function editableTextBody(shape: EditableBoardPresentationShape, scale: number) 
   const align = shape.textAlign ?? 'left';
   if (!Object.hasOwn(paragraphAlignment, align)) throw new Error('Un alignement de texte est invalide.');
   const ink = solidFill(shape.textColor ?? '#29263d', false);
-  const inset = Math.round((shape.kind === 'text' ? 2 : 15) * scale);
-  if (!Number.isSafeInteger(inset) || inset > 2_147_483_647) throw new Error('Une marge de texte sort de la plage PowerPoint.');
-  const paragraphs = text.split('\n').map(line => `<a:p><a:pPr algn="${paragraphAlignment[align]}"/><a:r>`
-    + `<a:rPr sz="${fontSize}">${ink}</a:rPr><a:t>${escapeXml(line).replaceAll('\r', '&#13;')}</a:t></a:r></a:p>`).join('');
-  return `<p:txBody><a:bodyPr lIns="${inset}" tIns="${inset}" rIns="${inset}" bIns="${inset}" vertOverflow="clip" horzOverflow="clip"><a:noAutofit/></a:bodyPr><a:lstStyle/>${paragraphs}</p:txBody>`;
+  const inset = Math.round((shape.textInset ?? (shape.kind === 'text' ? 2 : 15)) * scale);
+  if (!Number.isSafeInteger(inset) || inset < 0 || inset > 2_147_483_647) throw new Error('Une marge de texte sort de la plage PowerPoint.');
+  let paragraphs: string;
+  if (shape.paragraphs) {
+    const source = text.replace(/\r\n?/gu, '\n');
+    const lines = source.split('\n');
+    const markup: string[] = [];
+    for (const paragraph of shape.paragraphs()) {
+      if (paragraph.runs.map(run => run.text).join('') !== lines[markup.length]) {
+        throw new Error('Le texte mis en forme ne correspond pas au texte de la forme.');
+      }
+      markup.push(editableParagraph(paragraph, align, fontSize, links));
+    }
+    if (markup.length !== lines.length) throw new Error('Un paragraphe PowerPoint est manquant.');
+    paragraphs = markup.join('');
+  } else {
+    paragraphs = text.split('\n').map(line => `<a:p><a:pPr algn="${paragraphAlignment[align]}"/><a:r>`
+      + `<a:rPr sz="${fontSize}">${ink}</a:rPr><a:t>${escapeXml(line).replaceAll('\r', '&#13;')}</a:t></a:r></a:p>`).join('');
+  }
+  const anchor = shape.textAnchor === 'center' ? ' anchor="ctr"' : '';
+  return `<p:txBody><a:bodyPr lIns="${inset}" tIns="${inset}" rIns="${inset}" bIns="${inset}"${anchor} vertOverflow="clip" horzOverflow="clip"><a:noAutofit/></a:bodyPr><a:lstStyle/>${paragraphs}</p:txBody>`;
 }
 
 function editableShapePart(shape: EditableBoardPresentationShape, slide: EditableBoardPresentationSlide,
-  geometry: ReturnType<typeof slideGeometry>, id: number) {
+  geometry: ReturnType<typeof slideGeometry>, id: number, links: Map<string, string>) {
   const { kind, x, y, width, height, fill, stroke } = shape;
   if (!Object.hasOwn(editablePresets, kind) || ![x, y, width, height].every(Number.isFinite)
     || x < 0 || y < 0 || width <= 0 || height <= 0 || x + width > slide.width || y + height > slide.height) {
@@ -278,7 +347,7 @@ function editableShapePart(shape: EditableBoardPresentationShape, slide: Editabl
   const textbox = kind === 'text' ? ' txBox="1"' : '';
   return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="Objet ${id - 1}"/><p:cNvSpPr${textbox}/><p:nvPr/></p:nvSpPr>`
     + `<p:spPr><a:xfrm><a:off x="${geometry.x + left}" y="${geometry.y + top}"/><a:ext cx="${w}" cy="${h}"/></a:xfrm>`
-    + `<a:prstGeom prst="${editablePresets[kind]}"><a:avLst/></a:prstGeom>${paint}${line}</p:spPr>${editableTextBody(shape, scale)}</p:sp>`;
+    + `<a:prstGeom prst="${editablePresets[kind]}"><a:avLst/></a:prstGeom>${paint}${line}</p:spPr>${editableTextBody(shape, scale, links)}</p:sp>`;
 }
 
 export async function renderEditableBoardPresentationPptx(
@@ -299,9 +368,12 @@ export async function renderEditableBoardPresentationPptx(
   const files = presentationParts(slideIds, strToU8, false);
   const encoder = new TextEncoder();
   let xmlBytes = 0;
-  function countXml(markup: string) {
-    xmlBytes += encoder.encode(markup).byteLength;
+  function addXmlBytes(size: number) {
+    xmlBytes += size;
     if (xmlBytes > limits.xmlBytes) throw new Error('Les diapositives dépassent la taille de l’export PowerPoint modifiable.');
+  }
+  function countXml(markup: string) {
+    addXmlBytes(encoder.encode(markup).byteLength);
     return markup;
   }
 
@@ -319,9 +391,11 @@ export async function renderEditableBoardPresentationPptx(
       const geometry = slideGeometry(slide.width, slide.height);
       if (!Number.isFinite(geometry.scale) || geometry.w < 1 || geometry.h < 1) throw new Error('Le cadre est trop étroit à l’échelle de la diapositive.');
       const open = countXml(`${xml}<p:sld ${namespaces}><p:cSld name="${escapeXml(name)}">${frameBackground}<p:spTree>${group}`);
-      const shapes = slide.shapes.map((shape, index) => countXml(editableShapePart(shape, slide, geometry, index + 2)));
+      const links = new Map<string, string>();
+      const shapes = slide.shapes.map((shape, index) => countXml(editableShapePart(shape, slide, geometry, index + 2, links)));
       const close = countXml(`</p:spTree></p:cSld>${colorMapOverride}</p:sld>`);
-      addSlideParts(files, number, open + shapes.join('') + close, strToU8);
+      const relationshipBytes = addSlideParts(files, number, open + shapes.join('') + close, strToU8, undefined, links);
+      if (links.size) addXmlBytes(relationshipBytes);
     } catch (error) {
       throw new Error(`Cadre « ${name} ». ${error instanceof Error ? error.message : 'Le rendu PowerPoint est indisponible.'}`);
     }
