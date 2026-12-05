@@ -345,13 +345,31 @@ test('a guest reads a member grid over HTTPS without a writable session', async 
     });
     expect(created.status()).toBe(200);
     const { receipt } = await created.json();
+    const view = { x: 400, y: 180, zoom: 1 };
+    const startView = await owner.request.put(`${memberPath}/start-view`, {
+      headers: { 'X-MonApp-Account': board.ownerId }, data: view,
+    });
+    expect(startView.status()).toBe(200);
+    let ownerView;
+    owner.on('websocket', socket => {
+      if (new URL(socket.url()).pathname !== `${memberPath}/live`) return;
+      socket.on('framesent', ({ payload }) => {
+        const message = JSON.parse(String(payload));
+        if (message.type === 'view') ownerView = message.view;
+      });
+    });
     await owner.goto(`/?board=${board.id}`);
+    await expect(owner.locator('#connection-status')).toContainText('En direct');
+    await expect.poll(() => ownerView).toEqual(view);
     await owner.locator('#share-board').click();
     const share = owner.getByRole('dialog', { name: 'Partager le tableau', exact: true });
     const links = share.getByRole('region', { name: 'Lien visiteur sans compte', exact: true });
     await links.getByRole('button', { name: 'Créer un lien visiteur', exact: true }).click();
     const url = await links.getByRole('textbox', { name: 'Lien de lecture seule', exact: true }).inputValue();
+    await share.getByRole('button', { name: 'Fermer', exact: true }).click();
+    await expect(share).toHaveCount(0);
 
+    const newText = 'Plan C';
     await visitor.addInitScript(labels => {
       window.visitorGridLabels = [];
       const context = CanvasRenderingContext2D.prototype;
@@ -362,7 +380,15 @@ test('a guest reads a member grid over HTTPS without a writable session', async 
         }
         return Reflect.apply(fillText, this, [text, ...args]);
       };
-    }, notes.map(({ text }) => text));
+    }, [...notes.map(({ text }) => text), newText]);
+    const visitReads = new Set();
+    visitor.on('response', async response => {
+      const address = new URL(response.url());
+      if (address.origin !== origin || address.pathname !== publicBoard || response.request().method() !== 'GET'
+        || response.status() !== 200) return;
+      const { revision } = await response.json().catch(() => ({}));
+      if (Number.isSafeInteger(revision)) visitReads.add(revision);
+    });
     await visitor.goto(url);
     const [redeemed] = await Promise.all([
       visitor.waitForResponse(response => new URL(response.url()).pathname === redeemPath && response.request().method() === 'POST'),
@@ -383,6 +409,8 @@ test('a guest reads a member grid over HTTPS without a writable session', async 
     expect(find(areaId)).toMatchObject({ type: 'frame', x: 300, y: 100, w: 320, h: 116 });
     expect(find(notes[0].id)).toMatchObject({ ...notes[0], x: 320, y: 120, frameParentId: areaId });
     expect(find(notes[1].id)).toMatchObject({ ...notes[1], x: 444, y: 120, frameParentId: areaId });
+    await expect.poll(() => visitReads.has(receipt.lastRevision)).toBe(true);
+    const activeDocument = await visitor.evaluate(() => performance.timeOrigin);
 
     const frameWrite = await visitor.request.post(`${memberPath}/grid-areas`, { data: {} });
     expect(frameWrite.status()).toBe(401);
@@ -393,6 +421,49 @@ test('a guest reads a member grid over HTTPS without a writable session', async 
     expect(noteWrite.status()).toBe(403);
     expect(await noteWrite.json()).toMatchObject({ code: 'visitor_read_only' });
     expect((await snapshot()).revision).toBe(receipt.lastRevision);
+
+    const canvas = owner.getByTestId('board-canvas');
+    const box = await canvas.boundingBox();
+    expect(box).toBeTruthy();
+    const click = { x: box.x + box.width / 2 + area.x + 280 - view.x,
+      y: box.y + box.height / 2 + area.y + 55 - view.y };
+    expect(await canvas.evaluate((surface, point) => document.elementFromPoint(point.x, point.y) === surface, click)).toBe(true);
+    await owner.mouse.dblclick(click.x, click.y);
+    const editor = owner.getByTestId('canvas-text-editor');
+    await expect(editor).toBeFocused();
+    await expect(editor).toHaveValue('');
+    const newNotes = ({ objects }) => objects.filter(item => item.type === 'sticky' && !area.noteIds.includes(item.id));
+    // The wider new note makes the grid wrap all three notes onto separate rows.
+    const newNoteY = area.y + 20 + notes.reduce((offset, item) => offset + item.h + 24, 0);
+    await expect.poll(async () => newNotes(await snapshot())).toMatchObject([
+      { type: 'sticky', text: '', x: 320, y: newNoteY, frameParentId: areaId },
+    ]);
+    const blankBoard = await snapshot();
+    const [blank] = newNotes(blankBoard);
+    expect(blankBoard.revision).toBeGreaterThan(receipt.lastRevision);
+    await editor.fill(newText);
+    await expect(editor).toHaveValue(newText);
+    await editor.press('Control+Enter');
+    await expect(editor).toHaveCount(0);
+    await expect.poll(async () => newNotes(await snapshot())).toEqual([{ ...blank, text: newText }]);
+    const after = await snapshot();
+    expect(after.revision).toBe(blankBoard.revision + 1);
+    expect(after.objects.find(item => item.id === areaId)).toMatchObject({
+      x: 300, y: 100, w: 320, h: newNoteY + blank.h + 20 - area.y, gridArea: { version: 1, noteIds: [...area.noteIds, blank.id] },
+    });
+
+    await expect.poll(() => visitReads.has(after.revision), { timeout: 15_000 }).toBe(true);
+    await expect.poll(() => visitor.evaluate(() => [...window.visitorGridLabels].sort())).toEqual(['Plan A', 'Plan B', newText]);
+    expect(await visitor.evaluate(() => performance.timeOrigin)).toBe(activeDocument);
+    const updated = await visitor.request.get(publicBoard);
+    expect(updated.status()).toBe(200);
+    const currentProjection = await updated.json();
+    expect(currentProjection.revision).toBe(after.revision);
+    expect(currentProjection).not.toHaveProperty('contribution');
+    expect(newNotes(currentProjection)).toMatchObject([
+      { id: blank.id, type: 'sticky', text: newText, x: blank.x, y: blank.y, frameParentId: areaId },
+    ]);
+    expect(await (await visitor.request.get('/api/auth/me')).json()).toEqual({ user: null });
   } finally {
     await Promise.all([ownerContext?.close(), visitorContext?.close()]);
     tls.closeAllConnections();
