@@ -163,6 +163,84 @@ test('a short right-click adds and edits a note at the pointer, then duplicates 
   await expect.poll(async () => (await snapshot(page, boardId)).objects).toEqual([original]);
 });
 
+test('adding a heading from the background menu opens native text at the pointer', async ({ page, browser, baseURL }) => {
+  const readerContext = await browser.newContext({ baseURL });
+  try {
+    const reader = await readerContext.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Titres du tableau'), registerByApi(reader, 'Lecture des titres')]);
+    const boardId = await makeBoard(page, 'Titre par menu contextuel');
+    await grantByApi(page, boardId, email, 'viewer');
+    const { canvas, view } = await openBoard(page, boardId);
+    const point = { x: -225, y: -82 };
+    await rightAt(canvas, view(), point);
+    await action(boardActions(page), 'Ajouter un titre').click();
+    const editor = page.getByTestId('canvas-text-editor');
+    await expect(editor).toBeFocused();
+    await editor.fill('Préparer la revue');
+    await editor.press('Control+Enter');
+    await expect.poll(async () => (await snapshot(page, boardId)).objects)
+      .toMatchObject([{ type: 'text', text: 'Préparer la revue', fontSize: 30, fontWeight: 'bold' }]);
+    const [title] = (await snapshot(page, boardId)).objects;
+    expect(Math.abs(title.x - point.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(title.y - point.y)).toBeLessThanOrEqual(1);
+
+    await page.reload();
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    expect((await snapshot(page, boardId)).objects).toEqual([title]);
+    const readBoard = await openBoard(reader, boardId);
+    await readBoard.canvas.press('Shift+F10');
+    await expect(action(boardActions(reader), 'Ajuster au contenu')).toBeVisible();
+    await expect(action(boardActions(reader), 'Ajouter un titre')).toHaveCount(0);
+    expect(readBoard.writes).toEqual([]);
+
+    await rightAt(canvas, view(), { x: 365, y: 0 });
+    const menu = boardActions(page);
+    await expect(action(menu, 'Ajouter un titre')).toBeVisible();
+    const { user } = await (await page.request.get('/api/auth/me')).json();
+    const { draftScope, revision } = await (await page.request.get(`/api/boards/${boardId}`)).json();
+    const bounded = await page.request.patch(`/api/boards/${boardId}/appearance/canvas-bounds`, {
+      headers: { 'X-MonApp-Account': user.id }, data: { expectedVersion: 0, bounds: { width: 420, height: 360 }, draftScope },
+    });
+    expect(bounded.status()).toBe(200);
+    await expect(page.getByText('420 × 360', { exact: true })).toBeVisible();
+    await action(menu, 'Ajouter un titre').click();
+    await expect(page.getByText('Choisissez un point dans la zone visible pour ajouter le titre.', { exact: true })).toBeVisible();
+    expect(await snapshot(page, boardId)).toEqual({ revision, objects: [title] });
+  } finally { await readerContext.close(); }
+});
+
+test('a reader fits the selection from its menu and Alt+2 without changing the board', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const reader = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Cadrage du tableau'), registerByApi(reader, 'Lecture du cadrage')]);
+    const first = rectangle('Premier objet', -210);
+    const second = rectangle('Deuxième objet', 70);
+    const farAway = rectangle('Objet éloigné', 8000);
+    const boardId = await makeBoard(page, 'Cadrage de la sélection', [first, second, farAway]);
+    await grantByApi(page, boardId, email, 'viewer');
+    const before = await snapshot(page, boardId);
+    const { canvas, view, writes } = await openBoard(reader, boardId);
+    const firstCenter = { x: first.x + first.w / 2, y: -10 };
+    const secondCenter = { x: second.x + second.w / 2, y: -10 };
+    await canvas.click({ position: await positionAt(canvas, view(), firstCenter) });
+    await canvas.click({ position: await positionAt(canvas, view(), secondCenter), modifiers: ['Shift'] });
+    await rightAt(canvas, view(), firstCenter);
+    await action(objectActions(reader), 'Ajuster à la sélection').click();
+    const center = (firstCenter.x + secondCenter.x) / 2;
+    await expect.poll(() => Math.abs(view().x - center)).toBeLessThan(3);
+    await expect.poll(() => view().zoom).toBeGreaterThan(1.2);
+
+    await canvas.press('0');
+    await expect.poll(() => view().zoom).toBeLessThan(0.5);
+    await canvas.press('Alt+Digit2');
+    await expect.poll(() => Math.abs(view().x - center)).toBeLessThan(3);
+    await expect.poll(() => view().zoom).toBeGreaterThan(1.2);
+    expect(await snapshot(page, boardId)).toEqual(before);
+    expect(writes).toEqual([]);
+  } finally { await context.close(); }
+});
+
 test('the keyboard opens the background or selected object menu and Escape restores canvas focus', async ({ page }) => {
   await registerByApi(page, 'Camille Clavier');
   const shape = rectangle('Repère clavier', -100);

@@ -86,6 +86,11 @@ test('a shared canvas is bounded for a reader and its older objects remain reach
     await button(viewer, 'Plan du tableau').click();
     await viewer.locator('.outline-list').getByRole('button', { name: /^Post-it distant/u }).click();
     await expect.poll(() => view()?.x).toBeGreaterThan(1800);
+    const zoomBeforeSelection = view()?.zoom;
+    await canvas.press('Alt+Digit2');
+    await expect.poll(() => view()?.zoom).toBeGreaterThan(zoomBeforeSelection);
+    await expect.poll(() => view()?.x).toBeGreaterThan(1800);
+    await expect(button(viewer, returnToBounds)).toBeVisible();
 
     const laterScene = await (await page.request.get(boardPath)).json();
     expect(laterScene.revision).toBe(initialScene.revision);

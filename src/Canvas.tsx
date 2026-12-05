@@ -1161,6 +1161,11 @@ export function createCanvasSticky(point: Point, color: string, spacing = 0): Bo
   return makeObject('sticky', crypto.randomUUID(), origin, origin, color, [], true);
 }
 
+export function createCanvasHeading(point: Point, spacing = 0): BoardObject {
+  const origin = spacing > 0 ? snapGridPoint(point, spacing) : point;
+  return { ...makeObject('text', crypto.randomUUID(), origin, origin, '', [], true), fontSize: 30, fontWeight: 'bold' };
+}
+
 type Corner = 'nw' | 'ne' | 'sw' | 'se';
 type ResizeHandle = Corner | 'n' | 's' | 'w' | 'e';
 type StickyResizeSelection = { objects: BoardObject[]; observedRevision: number };
@@ -1499,20 +1504,26 @@ function decodeExportImage(url: string) {
   return decoded;
 }
 
-function fullExportBounds(objects: BoardObject[], indexed: Map<string, BoardObject>): Box {
-  let left = objects.length ? Number.POSITIVE_INFINITY : 0;
+function enclosingObjectBounds(objects: readonly BoardObject[], indexed: Map<string, BoardObject>, frameTitleSpace = 0): Box | undefined {
+  if (!objects.length) return undefined;
+  let left = Number.POSITIVE_INFINITY;
   let top = left;
-  let right = objects.length ? Number.NEGATIVE_INFINITY : 640;
-  let bottom = objects.length ? Number.NEGATIVE_INFINITY : 360;
+  let right = Number.NEGATIVE_INFINITY;
+  let bottom = right;
   for (const object of objects) {
     const box = objectBounds(object, indexed);
     left = Math.min(left, box.x);
-    top = Math.min(top, box.y - (object.type === 'frame' ? 35 : 0));
+    top = Math.min(top, box.y - (object.type === 'frame' ? frameTitleSpace : 0));
     right = Math.max(right, box.x + box.width);
     bottom = Math.max(bottom, box.y + box.height);
   }
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+function fullExportBounds(objects: BoardObject[], indexed: Map<string, BoardObject>): Box {
+  const box = enclosingObjectBounds(objects, indexed, 35) ?? { x: 0, y: 0, width: 640, height: 360 };
   const padding = 32;
-  return { x: left - padding, y: top - padding, width: right - left + padding * 2, height: bottom - top + padding * 2 };
+  return { x: box.x - padding, y: box.y - padding, width: box.width + padding * 2, height: box.height + padding * 2 };
 }
 
 function boardRasterBleed(bounds: Box, scale: number) {
@@ -2386,22 +2397,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         animate ? 'command' : undefined);
       return;
     }
-    let first = true;
-    let left = 0;
-    let top = 0;
-    let right = 0;
-    let bottom = 0;
-    for (const object of orderedObjects.current) {
-      const box = objectBounds(object, objectsById.current);
-      left = first ? box.x : Math.min(left, box.x);
-      top = first ? box.y : Math.min(top, box.y);
-      right = first ? box.x + box.width : Math.max(right, box.x + box.width);
-      bottom = first ? box.y + box.height : Math.max(bottom, box.y + box.height);
-      first = false;
-    }
+    const box = enclosingObjectBounds(orderedObjects.current, objectsById.current) ?? { x: 0, y: 0, width: 0, height: 0 };
     const minZoom = current.current.canvasBounds && current.current.showOutsideCanvas ? MIN_FRAME_ZOOM : MIN_ZOOM;
-    const zoom = toScale ?? clamp(Math.min((width - 160) / Math.max(1, right - left), (height - 150) / Math.max(1, bottom - top)), minZoom, 1);
-    setCamera({ x: width / 2 - (left + right) * zoom / 2, y: height / 2 - (top + bottom) * zoom / 2, zoom }, animate ? 'command' : undefined);
+    const zoom = toScale ?? clamp(Math.min((width - 160) / Math.max(1, box.width), (height - 150) / Math.max(1, box.height)), minZoom, 1);
+    setCamera({ x: width / 2 - (box.x + box.width / 2) * zoom, y: height / 2 - (box.y + box.height / 2) * zoom, zoom }, animate ? 'command' : undefined);
   }
 
   function focusFrame(target: FrameBounds, animate: boolean) {
@@ -2911,6 +2910,16 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (command.bounds) centerObject(command.bounds);
       return;
     }
+    if (command.action === 'selection') {
+      const visibleArea = current.current.navigationFrame ?? activeBoardBounds();
+      const selected = (command.selectionIds ?? []).flatMap(id => {
+        const object = objectsById.current.get(id);
+        return object && (!visibleArea || intersects(objectBounds(object, objectsById.current), bounds(visibleArea))) ? [object] : [];
+      });
+      const box = enclosingObjectBounds(selected, objectsById.current, 35);
+      if (box) focusFrame({ x: box.x, y: box.y, w: box.width, h: box.height }, true);
+      return;
+    }
     const { width, height } = dimensions.current;
     if (command.action === 'fit') fit(undefined, true);
     else if (command.action === 'reset') fit(1, true);
@@ -2952,9 +2961,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const id = props.nodeToEdit;
     if (!id || id === editedRequest.current || !props.canEdit) return;
     const object = objectsById.current.get(id);
-    if (!isMindMapNode(object) && object?.type !== 'sticky') return;
+    if (!isMindMapNode(object) && object?.type !== 'sticky' && object?.type !== 'text') return;
+    if (object.type === 'text' && editing.current?.rich && editing.current.object.id !== id) return;
     editedRequest.current = id;
-    if (isMindMapNode(object) || gridAreaParent(object)) {
+    if (isMindMapNode(object) || gridAreaParent(object) || object.type === 'text') {
       if (isMindMapNode(object)) manualNavigation();
       const { width, height } = dimensions.current;
       const camera = viewport.current;
@@ -2964,7 +2974,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         || bottomRight.x > width - 16 || bottomRight.y > height - 16) centerObject(object);
     }
     beginEditing(object);
-  }, [props.nodeToEdit, props.objects, props.canEdit]);
+  }, [props.nodeToEdit, props.objects, props.canEdit, edit?.rich?.session]);
 
   useEffect(() => {
     const request = stickyToOpen.current;

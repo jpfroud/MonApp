@@ -1430,7 +1430,7 @@ const noteClusterNotice: Record<NoteClusterEndpoint, string> = {
 type ConnectorStepIntent = { action: 'insert'; connectorId: string; observedRevision: number; anchor: string }
   | { action: 'undo' | 'redo'; previousRequestId: string };
 type ConnectorStepReceipt = { requestId: string; connectorId: string; stepId: string; lastRevision: number };
-type BoardCameraCommand = CameraCommand & { propertyFocusFrom?: Element | null };
+type BoardCameraCommand = CameraCommand & { propertyFocusFrom?: Element | null; keepRevealedBounds?: boolean };
 type ConnectorStepAttempt = {
   input: ConnectorStepIntent & { requestId: string; draftScope: string };
   accept: (receipt: ConnectorStepReceipt, propertyFocusFrom: Element | null) => void;
@@ -2833,7 +2833,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const showOutsideCanvas = revealOutsideCanvas || Boolean(declaredCanvasBounds && cameraCommand && (
     (cameraCommand.action === 'center' || cameraCommand.action === 'focus') && cameraCommand.bounds
       && !canvasBoundsContainTarget(declaredCanvasBounds, cameraCommand.bounds)
-    || cameraCommand.action === 'follow' && cameraCommand.view && !canvasBoundsContainPoint(declaredCanvasBounds, cameraCommand.view)));
+    || cameraCommand.action === 'follow' && cameraCommand.view && !canvasBoundsContainPoint(declaredCanvasBounds, cameraCommand.view)
+    || cameraCommand.action === 'selection' && cameraCommand.keepRevealedBounds));
   const initialObjectOpening = useRef<{ link: NonNullable<ObjectLink>; open: () => boolean;
     focused?: { object: BoardObject; revision: number } } | null>(null);
   const [presentationOpen, setPresenting] = useState(false);
@@ -5159,10 +5160,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (outlineFocusRequest?.target === 'search') outlineSearchInput.current?.focus();
   }, [outlineFocusRequest]);
 
-  const command = useCallback((action: Exclude<CameraCommand['action'], 'focus' | 'center' | 'follow' | 'start'>) => {
+  const command = useCallback((action: Exclude<CameraCommand['action'], 'focus' | 'center' | 'follow' | 'start'>, selectionIds?: readonly string[]) => {
+    if (action === 'selection' && !selectionIds?.length) return;
+    const keepRevealedBounds = Boolean(action === 'selection' && showOutsideCanvas && declaredCanvasBounds && selectionIds?.some(id => {
+      const object = getProjectedObject(sync, id);
+      return object && !canvasBoundsContainTarget(declaredCanvasBounds, object);
+    }));
     resumeNavigation();
-    setCameraCommand(current => ({ action, token: (current?.token ?? 0) + 1 }));
-  }, [resumeNavigation]);
+    setCameraCommand(current => ({ action, selectionIds, keepRevealedBounds, token: (current?.token ?? 0) + 1 }));
+  }, [declaredCanvasBounds, resumeNavigation, showOutsideCanvas, sync]);
   const togglePanel = (value: Panel) => setPanel(current => current === value ? null : value);
 
   function requestFocus(participant?: BoardParticipant) {
@@ -7535,6 +7541,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         executeArrangement(event.shiftKey ? 'ungroup' : 'group');
         return;
       }
+      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.isComposing && event.code === 'Digit2'
+        && event.target instanceof HTMLCanvasElement && event.target.classList.contains('monapp-canvas__surface')) {
+        const ids = getSelection().map(object => object.id);
+        if (ids.length) {
+          event.preventDefault();
+          if (!event.repeat) command('selection', ids);
+        }
+        return;
+      }
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (event.key === ',' && canChat && !selectedIds.length && event.target instanceof HTMLCanvasElement && openCursorChat()) {
         event.preventDefault();
@@ -9044,6 +9059,24 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setNodeToEdit(note.id);
   }
 
+  function insertContextHeading(point: Point) {
+    if (hasRichTextWork()) {
+      setNotice('Terminez la saisie en cours avant d’ajouter un titre.');
+      return;
+    }
+    const spacing = grid.snap && grid.style !== 'none' ? visibleGridSpacing(viewCenter.current.zoom) : 0;
+    const title = canvasModule.createCanvasHeading(point, spacing);
+    const visibleBounds = navigationFrame ?? (showOutsideCanvas ? undefined : declaredCanvasBounds);
+    if (visibleBounds && !canvasBoundsContainPoint(visibleBounds, title)) {
+      setNotice('Choisissez un point dans la zone visible pour ajouter le titre.');
+      return;
+    }
+    if (!enqueueCanvasOperation(newOperation({ kind: 'create', object: title }))) return;
+    onSelection([title.id]);
+    setTool('select');
+    setNodeToEdit(title.id);
+  }
+
   async function copyContextObjectLink(objectId: string) {
     try {
       await navigator.clipboard.writeText(objectLink(board.id, objectId).href);
@@ -9152,6 +9185,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const writable = canEdit && !selectedSyncedCopy && single && !single.locked;
       const noteCommands = canEdit && sticky && !selectedSyncedCopy && !sync.pendingByObject.has(sticky.id);
       add('Objet', 'Propriétés', 'settings', () => setPanel('properties'));
+      add('Objet', 'Ajuster à la sélection', 'expand', () => command('selection', selection.map(object => object.id)));
       if (noteCommands) {
         if (!sticky.locked && !sticky.groupId && canPlaceNote) add('Objet', 'Déplacer la note', 'move', () => startNotePlacement(sticky));
         add('Objet', sticky.locked ? 'Déverrouiller la note' : 'Verrouiller la note', sticky.locked ? 'unlock' : 'lock', () => void toggleNoteLock(sticky));
@@ -9199,6 +9233,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (canEdit) {
       actions.push(
         { label: 'Ajouter une note', icon: <Icon name="note" size={16}/>, run: () => insertContextSticky(context.point) },
+        { label: 'Ajouter un titre', icon: <Icon name="text" size={16}/>, run: () => insertContextHeading(context.point) },
         { label: 'Coller ici', icon: <Icon name="copy" size={16}/>, run: () => void pasteBoardContext(context) },
       );
     }
@@ -10379,6 +10414,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         { icon: 'upload' as const, label: 'Importer un classeur Excel', action: () => setDialog('excel-grid') },
       ] : []),
       { icon: 'expand', label: 'Ajuster au contenu', action: () => command('fit') },
+      ...(selectedIds.length ? [{ icon: 'expand' as const, label: 'Ajuster à la sélection', action: () => command('selection', selectedIds) }] : []),
       { icon: 'map', label: showMinimap ? 'Masquer la vue d’ensemble' : 'Afficher la vue d’ensemble', action: () => setShowMinimap(value => !value) },
       { icon: 'layers', label: 'Plan du tableau', action: () => openOutline('heading') },
       { icon: 'search', label: 'Rechercher un objet', action: () => openOutline('search') },
@@ -11631,7 +11667,7 @@ function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDr
   ] : [];
   const toolShortcuts = commandTools.flatMap(tool => tool.shortcut && workshopCanvasToolVisible(tool.id, workshopDrawingAllowed, workshopShapesAllowed)
     ? [{ label: tool.label, key: tool.shortcut }] : []);
-  const shortcuts = [...toolShortcuts, { label: 'Palette de commandes', key: 'Ctrl / ⌘ + K' }, { label: 'Rechercher un objet', key: 'Ctrl / ⌘ + F' }, { label: 'Ajuster au contenu', key: '0' }, clipboard, ...style, { label: 'Dupliquer la sélection', key: 'Ctrl / ⌘ + D' }, { label: 'Grouper', key: 'Ctrl / ⌘ + G' }, { label: 'Dissocier', key: 'Ctrl / ⌘ + Maj + G' }, { label: 'Annuler', key: 'Ctrl / ⌘ + Z' }, { label: 'Rétablir', key: 'Ctrl / ⌘ + Maj + Z' }, { label: 'Supprimer la sélection', key: 'Suppr' }];
+  const shortcuts = [...toolShortcuts, { label: 'Palette de commandes', key: 'Ctrl / ⌘ + K' }, { label: 'Rechercher un objet', key: 'Ctrl / ⌘ + F' }, { label: 'Ajuster au contenu', key: '0' }, { label: 'Ajuster à la sélection', key: 'Alt + 2' }, clipboard, ...style, { label: 'Dupliquer la sélection', key: 'Ctrl / ⌘ + D' }, { label: 'Grouper', key: 'Ctrl / ⌘ + G' }, { label: 'Dissocier', key: 'Ctrl / ⌘ + Maj + G' }, { label: 'Annuler', key: 'Ctrl / ⌘ + Z' }, { label: 'Rétablir', key: 'Ctrl / ⌘ + Maj + Z' }, { label: 'Supprimer la sélection', key: 'Suppr' }];
   return <Dialog title="Raccourcis clavier" icon="keyboard" onClose={close}><dl className="shortcut-list">{shortcuts.map(shortcut => <div key={shortcut.label}><dt>{shortcut.label}</dt><dd><kbd>{shortcut.key}</kbd></dd></div>)}</dl></Dialog>;
 }
 
