@@ -7,6 +7,7 @@ import type { LaserOverlay, LaserTrail } from './laser-trail';
 import type { MindMapRelation } from './mind-map';
 import type { BoardBackground } from './board-background';
 import type { BoardCanvasBoundsState } from '../server/board-canvas-bounds.mjs';
+import type { WorkshopToolsState } from '../server/workshop-tools.mjs';
 import type { ClassificationLabel } from './board-classification';
 import type { CallRoster, CallSignal, CallTurnCredentials, GroupScreenRequest, OutgoingCallSignal } from './boardCallMedia';
 import type { GridStyle } from './grid-settings';
@@ -365,7 +366,7 @@ type CommittedOperation = { op: BoardOperation; revision: number; userId: string
 
 export type ServerMessage = BoardCallStatus | BoardCallEvent
   | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true;
-    canvasBounds?: BoardCanvasBoundsState } & Snapshot & Partial<BoardRichTextSnapshot>)
+    canvasBounds?: BoardCanvasBoundsState; workshopTools?: WorkshopToolsState } & Snapshot & Partial<BoardRichTextSnapshot>)
   | ({ type: 'board-details' } & Pick<BoardSummary, 'name' | 'description' | 'status' | 'updatedAt'>)
   | { type: 'board-background'; background: BoardBackground }
   | { type: 'board-canvas-bounds'; canvasBounds: BoardCanvasBoundsState }
@@ -393,6 +394,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent
   | { type: 'reactions'; reactions: BoardReaction[] }
   | { type: 'private-workshop-changed'; active: boolean }
   | { type: 'workshop-timer'; timer: WorkshopTimerState }
+  | { type: 'workshop-tools'; workshopTools: WorkshopToolsState }
   | { type: 'notifications-changed' }
   | { type: 'comment-follows-changed' }
   | { type: 'attachments-changed' }
@@ -473,6 +475,7 @@ export interface CanvasProps {
   peers?: readonly Presence[];
   cursorOverlay?: CursorOverlay;
   canEdit: boolean;
+  workshopDrawing?: { enabled: boolean; allows: () => boolean };
   color: string;
   brushPresets: BrushPresets;
   assistedDrawing?: boolean;

@@ -3,9 +3,10 @@ import ActivityAudienceControls from './ActivityAudienceControls';
 import type { ActivityResultAttemptCache } from './ActivityResultActions';
 import PrivateWorkshop from './PrivateWorkshop';
 import Workshop from './Workshop';
+import WorkshopTools, { type WorkshopToolsProps } from './WorkshopTools';
 import type { Point, Role } from './model';
 
-export default function BoardWorkshop({ boardId, role, accountId, privateRevision, allowActivityAudience, activityAudienceOrganization, draftScope, attemptCache, getCenter, onInserted }: {
+export default function BoardWorkshop({ boardId, role, accountId, privateRevision, allowActivityAudience, activityAudienceOrganization, draftScope, attemptCache, getCenter, onInserted, tools }: {
   boardId: string;
   role: Role;
   accountId: string;
@@ -16,8 +17,10 @@ export default function BoardWorkshop({ boardId, role, accountId, privateRevisio
   attemptCache: ActivityResultAttemptCache;
   getCenter: () => Point;
   onInserted: (ids: string[]) => void;
+  tools?: WorkshopToolsProps;
 }) {
   return <Workshop boardId={boardId} accountId={accountId} role={role}>
+    {tools && <WorkshopTools {...tools}/>}
     <PrivateWorkshop boardId={boardId} accountId={accountId} revision={privateRevision} getCenter={getCenter}/>
     <Activities boardId={boardId} role={role} accountId={accountId} draftScope={draftScope} attemptCache={attemptCache}
       audienceControls={allowActivityAudience ? activeActivityId => <ActivityAudienceControls

@@ -1,0 +1,5 @@
+.workshop-tool-options { margin-block: .4rem; border-block-end: 1px solid #dce5ed; padding-block-end: .6rem; }
+.workshop-tool-options summary { cursor: pointer; font-weight: 650; }
+.workshop-tool-options fieldset { display: grid; min-width: 0; gap: .55rem; margin-block-start: .55rem; padding: 0; border: 0; }
+.workshop-tool-options legend { margin-block-end: .4rem; font-size: .85rem; }
+.workshop-tool-options .checkbox-field { display: flex; align-items: flex-start; gap: .4rem; font-size: .85rem; }

@@ -2835,6 +2835,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     } else requestDraw();
   }, [props.canvasBounds, props.showOutsideCanvas]);
 
+  useLayoutEffect(() => {
+    const action = interaction.current;
+    if (props.workshopDrawing?.enabled === false && action?.kind === 'create' && (action.type === 'pen' || action.type === 'highlight') && surface.current) {
+      resetCameraGesture(surface.current);
+      requestDraw();
+    }
+  }, [props.workshopDrawing?.enabled]);
+
   useEffect(() => {
     const id = props.nodeToEdit;
     if (!id || id === editedRequest.current || !props.canEdit) return;
@@ -4042,6 +4050,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return;
     }
     if (tool !== 'select' && tool !== 'eraser' && tool !== 'laser' && canEdit) {
+      if ((tool === 'pen' || tool === 'highlight') && current.current.workshopDrawing?.allows() === false) {
+        resetCameraGesture(canvas);
+        return;
+      }
       initialViewEstablished.current = true;
       const strokeStyle = tool === 'pen' || tool === 'highlight' ? resolveBrushPreset(tool, brushPresets[tool], color) : undefined;
       const snap = spacing && !strokeStyle && tool !== 'connector' ? { pointer: start, rawEnd: start, spacing } : undefined;
@@ -4247,6 +4259,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return;
     }
     if (activePointer.current !== pointerId) return;
+    const drawing = interaction.current;
+    if (drawing?.kind === 'create' && (drawing.type === 'pen' || drawing.type === 'highlight') && current.current.workshopDrawing?.allows() === false) save = false;
     if (isSecondaryGesture(interaction.current) && event.button !== 2) save = false;
     if (save) onPointerMove(event);
     const textPress = textLinkPress.current;

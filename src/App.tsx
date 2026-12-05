@@ -73,6 +73,7 @@ import { placeExternalBoardPaste, prepareExternalBoardPaste, type ExternalBoardP
 import { boardBackgrounds, defaultBoardBackground, isBoardBackground, type BoardBackground } from './board-background';
 import { isBoardCanvasBoundsState, type BoardCanvasBounds, type BoardCanvasBoundsState } from '../server/board-canvas-bounds.mjs';
 import { boardCanvasRectangle, canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
+import { isWorkshopToolsState, type WorkshopToolsSelection, type WorkshopToolsState } from '../server/workshop-tools.mjs';
 import { boardStylePatch, copyBoardObjectStyle, type BoardObjectStyle } from './board-style-clipboard';
 import type { BoardRichTextStyleSample } from './board-rich-text-selection';
 import { chartSearchText, readBoardChart } from './board-chart-view';
@@ -1740,6 +1741,8 @@ const moreTools: Array<{ id: Tool; icon: IconName; label: string; shortcut?: str
   { id: 'laser', icon: 'laser', label: 'Pointeur laser' },
 ];
 const commandTools = [...tools, ...moreTools];
+const isDrawingTool = (tool: Tool) => tool === 'pen' || tool === 'highlight';
+const workshopToolUnavailable = 'L’animateur a retiré cet outil pendant l’atelier.';
 const dockAddTools = moreTools.filter(item => item.id === 'card' || item.id === 'table' || item.id === 'document');
 
 const objectLabels: Record<BoardObject['type'], string> = {
@@ -2468,6 +2471,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [reactionError, setReactionError] = useState('');
   const [privateRoundActive, setPrivateRoundActive] = useState(Boolean(initialSnapshot.privateRoundActive));
   const [workshopTimer, setWorkshopTimer] = useState<WorkshopLiveDeadline | null>(null);
+  const [workshopTools, setWorkshopTools] = useState<WorkshopToolsState>();
+  const workshopToolsRef = useRef<WorkshopToolsState | undefined>(undefined);
+  const receiveWorkshopTools = useCallback((value: unknown, fromSnapshot = false) => {
+    const next = isWorkshopToolsState(value) ? value : undefined;
+    if (!fromSnapshot && (!next || next.version <= (workshopToolsRef.current?.version ?? -1))) return;
+    workshopToolsRef.current = next;
+    setWorkshopTools(next);
+  }, []);
   const [breakoutSession, setBreakoutSession] = useState<BreakoutSession | null>(null);
   const liveBreakoutSession = useRef<BreakoutSession | null>(null);
   const [breakoutError, setBreakoutError] = useState('');
@@ -3126,6 +3137,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (socket.current === connection && sync.draftScope === scope && authorizeNoteEditor()) setNotice(errorText(error));
     }
   }
+  const workshopLimits = board.role !== 'owner' && workshopTools?.active ? workshopTools : undefined;
+  const workshopDrawingAllowed = workshopLimits?.drawing !== false;
+  const workshopImagesAllowed = workshopLimits?.images !== false;
+  const workshopToolAllowed = useCallback((tool: 'images' | 'drawing') => {
+    const state = workshopToolsRef.current;
+    return !state?.active || replication.current.role === 'owner' || state[tool];
+  }, []);
   const canInsertDiagram = canEdit && status === 'live' && !presenting && !privateRoundActive;
   const canInsertWordDocument = canInsertDiagram;
   const canInsertSyncedCopy = canEdit && status === 'live' && !presenting && Boolean(sync.draftScope);
@@ -3649,6 +3667,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const liveQuery = new URLSearchParams({
         canvasBounds: '1',
+        workshopTools: '1',
         account: user.id, presentationVeil: '1', presentationComments: '1', presentationCommentPosting: '1',
         richText: '1', richTextLists: '1', richTextLinks: '1', richTextShapeLabels: '1', richTextCells: '1', richCopy: '1', gridAreaCopy: '1', gridAreaCut: '1',
         noteStyleResets: '1', noteTextStyleResets: '1', stickyReactions: '1', noteEditors: '1',
@@ -4106,6 +4125,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             }
             window.clearTimeout(renewalSnapshotTimer);
             setWorkshopTimer(workshopLiveDeadline(data.workshopTimer));
+            receiveWorkshopTools(data.workshopTools, true);
             state.tableFieldEdits = data.tableFieldEdits === true;
             state.tableRowFormulas = data.tableRowFormulas === true;
             state.tableRowRelations = data.tableRowRelations === true;
@@ -4352,6 +4372,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             break;
           case 'workshop-timer':
             if (receivedSnapshot && !state.terminal) setWorkshopTimer(workshopLiveDeadline(data.timer));
+            return;
+          case 'workshop-tools':
+            if (receivedSnapshot && !state.terminal) receiveWorkshopTools(data.workshopTools);
             return;
           case 'cursor-chat-policy': applyCursorChatPolicy(data.epoch); return;
           case 'cursor-chat':
@@ -4614,7 +4637,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [initialBoard.id, user.id, refresh, publishScene, dispatchPending, publishView, changeFollowing, sync, warnDraftStorage, inbox.refresh, onSessionEnded, confirmRecovery, discardConnectorStep,
     discardPresentationCommentAttempt, discardPresentationCommentContext, closeDiagram,
     applyCursorChatPolicy, clearCursorChatMessages, receiveCursorChat, resetCursorChat, dismissBoardCall, sendBoardCall, updateReplicationAccess,
-    clearSyncedCopies, closeSyncedAction, refreshSyncedCopies, retireSyncedObject, onOrganizationVerificationRequired, resetRichTextDraft]);
+    clearSyncedCopies, closeSyncedAction, refreshSyncedCopies, retireSyncedObject, onOrganizationVerificationRequired, resetRichTextDraft, receiveWorkshopTools]);
 
   useEffect(() => {
     if (!notice) return;
@@ -4636,6 +4659,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, single?: PendingCompletion) => {
     if (!canEdit || replication.current.renewingSession || !sync.writeAllowed || !operations.length
       || !checkOrganizationProof.current()) return false;
+    if (operations.some(op => op.kind === 'create'
+      ? op.object.type === 'pen' && !workshopToolAllowed('drawing') || op.object.type === 'image' && !workshopToolAllowed('images')
+      : op.kind === 'update' && Object.hasOwn(op.patch, 'url') && getProjectedObject(sync, op.objectId)?.type === 'image' && !workshopToolAllowed('images'))) {
+      setNotice(workshopToolUnavailable);
+      return false;
+    }
     const richSelection = atomic?.richSelection;
     const gridSelection = richSelection?.scene.gridAreas?.length;
     const cutGrid = richSelection?.kind === 'delete' && richSelection.cutGrid;
@@ -4812,7 +4841,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     } else dispatchPending();
     refresh();
     return true;
-  }, [canEdit, dispatchPending, presentationOffer, presentationOpen, refresh, retireSyncedObject, sharedPresentation, sync, warnDraftStorage]);
+  }, [canEdit, dispatchPending, presentationOffer, presentationOpen, refresh, retireSyncedObject, sharedPresentation, sync, warnDraftStorage, workshopToolAllowed]);
 
   const enqueue = useCallback((operation: BoardOperation, track = true) => enqueueOperations([operation], track), [enqueueOperations]);
   const enqueueAtomic = useCallback((operations: BoardOperation[]) => enqueueOperations(operations, true, {}), [enqueueOperations]);
@@ -7084,6 +7113,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
       const image = Array.from(data.files).find(file => file.type.startsWith('image/'));
       if (image) {
+        if (!workshopToolAllowed('images')) { setNotice(workshopToolUnavailable); return true; }
         void readImage(image, point).then(object => {
           if (!stillCurrent || stillCurrent()) createObjects([object]);
         }).catch(error => {
@@ -7125,7 +7155,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       setNotice(errorText(error));
     }
     return true;
-  }, [canInsertSyncedCopy, createObjects, navigationFrame, readImage, sync]);
+  }, [canInsertSyncedCopy, createObjects, navigationFrame, readImage, sync, workshopToolAllowed]);
 
   const authorizeTextLink = useCallback<NonNullable<CanvasProps['authorizeTextLink']>>((objectId, range) => {
     if (accessLost || logoutPending.current || replication.current.revoked || sync.terminal || !checkOrganizationProof.current()) return false;
@@ -7272,7 +7302,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (event.key === '=' || event.key === '+') { event.preventDefault(); command('in'); return; }
       if (event.key === '-') { event.preventDefault(); command('out'); return; }
       const next = commandTools.find(item => item.shortcut?.toLowerCase() === event.key.toLowerCase());
-      if (next && (canEdit || next.id === 'select' || next.id === 'hand')) {
+      if (next && (!isDrawingTool(next.id) || workshopToolAllowed('drawing')) && (canEdit || next.id === 'select' || next.id === 'hand')) {
         if (next.id === 'rect') setShape('rounded-rectangle');
         setTool(next.id);
       }
@@ -7281,12 +7311,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     return () => window.removeEventListener('keydown', shortcuts);
   }, [applySelectionStyle, canChat, canEdit, canReplicateSelection, closeDiagram, command, copySelectionStyle, coverPicking, cutGridSelection,
     dialog, duplicateSelection, executeArrangement, getSelection, presenting, onSelection, openCursorChat, openOutline, performRedo, performUndo,
-    removeSelected, resumeNavigation, selectedIds.length]);
+    removeSelected, resumeNavigation, selectedIds.length, workshopToolAllowed]);
 
   useEffect(() => {
     if (tool === 'laser' ? !canLaser : !canEdit && tool !== 'select' && tool !== 'hand') setTool('select');
-    if (!canEdit && (dialog === 'shapes' || dialog === 'brushes')) setDialog(null);
-  }, [canEdit, canLaser, dialog, tool]);
+    if (!workshopDrawingAllowed && isDrawingTool(tool)) setTool('select');
+    if ((!canEdit && (dialog === 'shapes' || dialog === 'brushes')) || (!workshopDrawingAllowed && dialog === 'brushes')) setDialog(null);
+  }, [canEdit, canLaser, dialog, tool, workshopDrawingAllowed]);
 
   useEffect(() => {
     if ((dialog === 'sticky-batch' || dialog === 'note-cluster') && (!editorRole || accessLost || loggingOut || presenting)) setDialog(null);
@@ -7790,11 +7821,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }
 
   function chooseLocalImage(replace: BoardObject | null = null) {
+    if (!workshopToolAllowed('images')) { setNotice(workshopToolUnavailable); return; }
     replaceImage.current = replace;
     imageInput.current?.click();
   }
 
   async function addLocalImage(file: File, replace: BoardObject | null) {
+    if (!workshopToolAllowed('images')) { setNotice(workshopToolUnavailable); return; }
     try {
       const point = viewCenter.current;
       const object = await readImage(file, point);
@@ -7804,6 +7837,25 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         createObjects([object]);
       }
     } catch (error) { setNotice(errorText(error)); }
+  }
+
+  async function changeWorkshopTools(next: WorkshopToolsSelection, expectedVersion: number) {
+    const draftScope = sync.draftScope;
+    if (board.role !== 'owner' || !canEdit || !draftScope || status !== 'live') throw new Error('Rouvrez le tableau en direct pour modifier les outils.');
+    const endpoint = `/boards/${encodeURIComponent(board.id)}/workshop/tools`;
+    const headers = { 'X-MonApp-Account': user.id };
+    try {
+      const { workshopTools: confirmed } = await request<{ workshopTools: unknown }>(endpoint, 'PATCH',
+        { ...next, expectedVersion, draftScope }, AbortSignal.timeout(6500), headers);
+      if (!isWorkshopToolsState(confirmed)) throw new Error('Les outils de l’atelier n’ont pas pu être confirmés.');
+      receiveWorkshopTools(confirmed);
+    } catch (failure) {
+      if (failure instanceof ApiRequestError && failure.status === 409) {
+        const { workshopTools: current } = await request<{ workshopTools: unknown }>(endpoint, 'GET', undefined, AbortSignal.timeout(6500), headers);
+        receiveWorkshopTools(current);
+      }
+      throw failure;
+    }
   }
 
   async function addCsv(file: File) {
@@ -8998,7 +9050,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
                 setAttachmentTarget(undefined);
                 setDialog('attachments');
               }}><Icon name="document" size={16}/> Fichiers du tableau</button>
-              {canEdit && <button type="button" onClick={() => { setMenu(false); chooseLocalImage(); }}><Icon name="rectangle" size={16}/> Importer une image</button>}
+              {canEdit && workshopImagesAllowed && <button type="button" onClick={() => { setMenu(false); chooseLocalImage(); }}><Icon name="rectangle" size={16}/> Importer une image</button>}
               {canEdit && <button type="button" onClick={() => { setMenu(false); csvInput.current?.click(); }}><Icon name="upload" size={16}/> Importer un CSV</button>}
               {canEdit && <button type="button" onClick={() => { setMenu(false); setDialog('excel-grid'); }}><Icon name="upload" size={16}/> Importer un classeur Excel</button>}
               {canInsertWordDocument && <button type="button" onClick={() => {
@@ -9094,9 +9146,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           submitRichText={richTextScope ? submitRichText : undefined} beginRichText={richTextScope ? beginRichText : undefined}
           appendSticky={richTextScope && canEdit && status === 'live' && !dialog && !presenting ? appendSticky : undefined}
           prepareGridStickyFollower={prepareGridStickyFollower}
+          workshopDrawing={{ enabled: workshopDrawingAllowed, allows: () => workshopToolAllowed('drawing') }}
           richTextEditRequest={richTextScope ? richTextEditRequest : undefined}
           onRichTextDraftChange={onRichTextDraftChange}
-          positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={syncedCopies} linkedCopyIds={linkedCopyIds} selectedIds={presenting ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} color={color} brushPresets={brushPresets} assistedDrawing={assistedDrawing} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={addMindMapBranch} onSelection={onSelection} onToolChange={setTool} onOperation={enqueueCanvasOperation} onOperations={enqueueAtomic} onEraseStrokes={eraseStrokes} onDeleteSelection={removeSelected} onImageRequest={chooseLocalImage}
+          positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={syncedCopies} linkedCopyIds={linkedCopyIds} selectedIds={presenting ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} color={color} brushPresets={brushPresets} assistedDrawing={assistedDrawing} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={addMindMapBranch} onSelection={onSelection} onToolChange={setTool} onOperation={enqueueCanvasOperation} onOperations={enqueueAtomic} onEraseStrokes={eraseStrokes} onDeleteSelection={removeSelected} onImageRequest={workshopImagesAllowed ? chooseLocalImage : undefined}
           stickyResizeRevision={sync.stickyResizeBatches ? scene.observedRevision : undefined}
           frameDropRevision={sync.frameObjectDrops && status === 'live' && !privateRoundActive && !navigationFrame
             && !presenting && !presentationOffer ? scene.observedRevision : undefined}
@@ -9212,7 +9265,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             event.preventDefault();
             buttons[(index + (event.key === 'ArrowLeft' ? -1 : 1) + buttons.length) % buttons.length].focus();
           }}>
-            {tools.map((item, index) => <span className={index === 2 ? 'dock-separator' : 'dock-item'} key={item.id}><IconButton icon={item.icon} label={`${item.label} (${item.shortcut})`} onClick={() => {
+            {tools.filter(item => workshopDrawingAllowed || !isDrawingTool(item.id)).map((item, index) => <span className={index === 2 ? 'dock-separator' : 'dock-item'} key={item.id}><IconButton icon={item.icon} label={`${item.label} (${item.shortcut})`} onClick={() => {
               if (item.id === 'rect') setShape('rounded-rectangle');
               setTool(item.id);
             }} active={tool === item.id} disabled={!canEdit && item.id !== 'select' && item.id !== 'hand'}/>
@@ -9223,6 +9276,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
                 <Icon name="chevron"/>
               </button>}
             </span>)}
+            {canEdit && !workshopDrawingAllowed && <span className="dock-item"><IconButton icon="eraser" label="Gomme (E)"
+              active={tool === 'eraser'} onClick={() => setTool('eraser')}/></span>}
             {canEdit && !presenting && <span className="dock-item">
               <button type="button" className={`icon-button dock-add${addMenuAnchor ? ' is-active' : ''}`}
                 title="Ajouter" aria-label="Ajouter" aria-haspopup="menu" aria-expanded={Boolean(addMenuEnabled && addMenuAnchor)}
@@ -9489,7 +9544,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           stageOrigin.current = trigger;
           setStageFrameId(frame.id);
           setDialog('frame-stage');
-        } : undefined} onEditCard={object => openCardTable(object.id)} onOpenFormat={openTextFormat} onOpenVideo={openVideo} onChartGrid={openChartGrid} onMindMapBranch={addMindMapBranch} onReplaceImage={chooseLocalImage} onLink={object => {
+        } : undefined} onEditCard={object => openCardTable(object.id)} onOpenFormat={openTextFormat} onOpenVideo={openVideo} onChartGrid={openChartGrid} onMindMapBranch={addMindMapBranch} onReplaceImage={workshopImagesAllowed ? chooseLocalImage : undefined} onLink={object => {
           setObjectLinkId(object.id);
           setDialog('object-link');
         }}/>}
@@ -9507,6 +9562,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         {panel === 'workshop' && !loggingOut && (BoardWorkshop ? <BoardWorkshop key={`${board.id}/${user.id}`} boardId={board.id}
           role={board.role} accountId={user.id} privateRevision={privateWorkshopRevision}
           allowActivityAudience={allowActivityAudience && board.role === 'owner'} activityAudienceOrganization={Boolean(board.organizationId)}
+          tools={workshopTools && { state: workshopTools, canSet: board.role === 'owner' && canEdit && status === 'live', save: changeWorkshopTools }}
           draftScope={canEdit && status === 'live' ? sync.draftScope : undefined} attemptCache={activityResultAttempts}
           getCenter={getViewCenter} onInserted={onSelection}/>
           : workshopLoadError ? <p className="panel-empty" role="alert">L’atelier n’a pas pu être chargé.</p>
@@ -9717,7 +9773,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       onSaved={() => { setVersionListRevision(value => value + 1); setDialog(null); setNotice('Version enregistrée.'); }}
       openBoard={openBoard}
     />}
-    {dialog === 'shortcuts' && <ShortcutsDialog canReplicateContent={canReplicateContent} canUseStyleClipboard={canReplicateSelection} close={() => setDialog(null)}/>}
+    {dialog === 'shortcuts' && <ShortcutsDialog canReplicateContent={canReplicateContent} canUseStyleClipboard={canReplicateSelection}
+      workshopDrawingAllowed={workshopDrawingAllowed} close={() => setDialog(null)}/>}
     {dialog === 'shapes' && canEdit && <ShapePicker close={() => setDialog(null)} select={value => {
       setShape(value);
       setTool('rect');
@@ -9728,7 +9785,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       {wireframeError && <p className="form-error" role="alert">{wireframeError}</p>}
       <WireframePicker insert={createWireframe}/>
     </Dialog>}
-    {dialog === 'brushes' && canEdit && <Dialog title="Dessin à main levée" icon="pen" onClose={() => setDialog(null)}>
+    {dialog === 'brushes' && canEdit && workshopDrawingAllowed && <Dialog title="Dessin à main levée" icon="pen" onClose={() => setDialog(null)}>
       <div className="button-row drawing-tools" role="group" aria-label="Outil de dessin">
         <button type="button" className="button button-secondary" aria-pressed={brushTool === 'pen'} onClick={() => setTool('pen')}><Icon name="pen"/> Crayon</button>
         <button type="button" className="button button-secondary" aria-pressed={brushTool === 'highlight'} onClick={() => setTool('highlight')}><Icon name="marker"/> Surligneur</button>
@@ -9953,7 +10010,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           : <p role="status">Chargement de la préparation…</p>}
     </Dialog>}
     {dialog === 'commands' && <CommandDialog close={() => setDialog(null)} items={[
-      ...commandTools.filter(item => item.id === 'laser' ? canLaser : canEdit || item.id === 'select' || item.id === 'hand').map(item => ({ icon: item.icon, label: item.label, action: () => {
+      ...commandTools.filter(item => (workshopDrawingAllowed || !isDrawingTool(item.id))
+        && (item.id === 'laser' ? canLaser : canEdit || item.id === 'select' || item.id === 'hand')).map(item => ({ icon: item.icon, label: item.label, action: () => {
         if (item.id === 'rect') setShape('rounded-rectangle');
         setTool(item.id);
       } })),
@@ -9995,7 +10053,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       ...(canCopySelectionStyle ? [{ icon: 'copy' as const, label: 'Copier le style', action: copySelectionStyle }] : []),
       ...(canApplySelectionStyle ? [{ icon: 'edit' as const, label: 'Appliquer le style', action: applySelectionStyle }] : []),
       ...(canEdit && selectedIds.length ? [{ icon: 'copy' as const, label: 'Dupliquer la sélection', action: duplicateSelection }] : []),
-      ...(canEdit ? [{ icon: 'rectangle' as const, label: 'Importer une image', action: () => chooseLocalImage() }] : []),
+      ...(canEdit && workshopImagesAllowed ? [{ icon: 'rectangle' as const, label: 'Importer une image', action: () => chooseLocalImage() }] : []),
       ...(canEdit ? [
         { icon: 'upload' as const, label: 'Importer un CSV', action: () => csvInput.current?.click() },
         { icon: 'upload' as const, label: 'Importer un classeur Excel', action: () => setDialog('excel-grid') },
@@ -10253,7 +10311,7 @@ function FrameParentControl({ object, objects, frames, editable, update }: {
   </fieldset>;
 }
 
-function ObjectProperties({ object, gridManagedNote, hasRichTextFormat, onRichTextEdit, members, selectionCount, canEdit, canReplicateContent, syncedCopy, openSyncedSource, syncedTableView, linkedCopyActions, color, update, setColor, remove, duplicate, arrangement, styleActions, mindMapFold, connectedShapeActions, lockControl, stickyTags, imageAlternative, frameParent, prototypeTarget, cardActions, onPresenterNote, onStageFrame, frameDiagramAction, frameExportActions, onEditCard, onOpenFormat, onOpenVideo, onChartGrid, onMindMapBranch, onReplaceImage, onLink, confirmedTable, columnFields, richCells, rowFormulas, rowRelations, tableScope, tableResizeAnchor, tableViewContext, gridExpansion, saveTable }: { object: BoardObject | undefined; gridManagedNote?: boolean; hasRichTextFormat?: boolean; onRichTextEdit?: () => void; members: Member[]; selectionCount: number; canEdit: boolean; canReplicateContent: boolean; syncedCopy?: boolean; openSyncedSource?: () => void; syncedTableView?: ReactNode; linkedCopyActions?: ReactNode; color: string; update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean; setColor: (color: string) => void; remove: () => void; duplicate: () => void; arrangement: ReactNode; styleActions?: ReactNode; mindMapFold?: ReactNode; connectedShapeActions?: ReactNode; lockControl?: ReactNode; stickyTags: ReactNode; imageAlternative?: ReactNode; frameParent: ReactNode; prototypeTarget: ReactNode; cardActions?: { canEditContent: boolean; addMirror: () => void; openSource?: () => void }; onPresenterNote: (frame: BoardObject, trigger: HTMLButtonElement) => void; onStageFrame?: (frame: BoardObject, trigger: HTMLButtonElement) => void; frameDiagramAction?: ReactNode; frameExportActions?: ReactNode; onEditCard: (card: BoardObject) => void; onOpenFormat: (object: BoardObject, trigger: HTMLButtonElement) => void; onOpenVideo: (object: BoardObject, trigger: HTMLButtonElement) => void; onChartGrid: (object: BoardObject, trigger: HTMLButtonElement) => void; onMindMapBranch: (nodeId: string, relation: MindMapRelation) => boolean; onReplaceImage: (object: BoardObject) => void; onLink: (object: BoardObject) => void; confirmedTable?: BoardObject; columnFields?: TableFieldState; richCells?: TableEditorRichCells; rowFormulas: boolean; rowRelations: boolean; tableScope: string | null; tableResizeAnchor: (table: BoardObject, fields: TableFieldState) => TableTimelineResizeAnchor | undefined; tableViewContext: TableViewContext; gridExpansion?: TableEditorExpansion; saveTable: (id: string, text: string, expectedText: string | null, completion: PendingCompletion, fieldChange?: TableFieldChange) => boolean }) {
+function ObjectProperties({ object, gridManagedNote, hasRichTextFormat, onRichTextEdit, members, selectionCount, canEdit, canReplicateContent, syncedCopy, openSyncedSource, syncedTableView, linkedCopyActions, color, update, setColor, remove, duplicate, arrangement, styleActions, mindMapFold, connectedShapeActions, lockControl, stickyTags, imageAlternative, frameParent, prototypeTarget, cardActions, onPresenterNote, onStageFrame, frameDiagramAction, frameExportActions, onEditCard, onOpenFormat, onOpenVideo, onChartGrid, onMindMapBranch, onReplaceImage, onLink, confirmedTable, columnFields, richCells, rowFormulas, rowRelations, tableScope, tableResizeAnchor, tableViewContext, gridExpansion, saveTable }: { object: BoardObject | undefined; gridManagedNote?: boolean; hasRichTextFormat?: boolean; onRichTextEdit?: () => void; members: Member[]; selectionCount: number; canEdit: boolean; canReplicateContent: boolean; syncedCopy?: boolean; openSyncedSource?: () => void; syncedTableView?: ReactNode; linkedCopyActions?: ReactNode; color: string; update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean; setColor: (color: string) => void; remove: () => void; duplicate: () => void; arrangement: ReactNode; styleActions?: ReactNode; mindMapFold?: ReactNode; connectedShapeActions?: ReactNode; lockControl?: ReactNode; stickyTags: ReactNode; imageAlternative?: ReactNode; frameParent: ReactNode; prototypeTarget: ReactNode; cardActions?: { canEditContent: boolean; addMirror: () => void; openSource?: () => void }; onPresenterNote: (frame: BoardObject, trigger: HTMLButtonElement) => void; onStageFrame?: (frame: BoardObject, trigger: HTMLButtonElement) => void; frameDiagramAction?: ReactNode; frameExportActions?: ReactNode; onEditCard: (card: BoardObject) => void; onOpenFormat: (object: BoardObject, trigger: HTMLButtonElement) => void; onOpenVideo: (object: BoardObject, trigger: HTMLButtonElement) => void; onChartGrid: (object: BoardObject, trigger: HTMLButtonElement) => void; onMindMapBranch: (nodeId: string, relation: MindMapRelation) => boolean; onReplaceImage?: (object: BoardObject) => void; onLink: (object: BoardObject) => void; confirmedTable?: BoardObject; columnFields?: TableFieldState; richCells?: TableEditorRichCells; rowFormulas: boolean; rowRelations: boolean; tableScope: string | null; tableResizeAnchor: (table: BoardObject, fields: TableFieldState) => TableTimelineResizeAnchor | undefined; tableViewContext: TableViewContext; gridExpansion?: TableEditorExpansion; saveTable: (id: string, text: string, expectedText: string | null, completion: PendingCompletion, fieldChange?: TableFieldChange) => boolean }) {
   const activeColor = (object?.type === 'text' ? object.textColor : object?.fill) ?? object?.color ?? color;
   const canChange = canEdit && !object?.locked;
   const canChangeContent = canChange && cardActions?.canEditContent !== false;
@@ -10357,7 +10415,7 @@ function ObjectProperties({ object, gridManagedNote, hasRichTextFormat, onRichTe
     </form>}
     {frameParent}
     {prototypeTarget}
-    {object?.type === 'image' && canChange && <button className="button button-secondary replace-image-button" type="button" onClick={() => onReplaceImage(object)}><Icon name="upload" size={15}/> Remplacer l’image</button>}
+    {object?.type === 'image' && canChange && onReplaceImage && <button className="button button-secondary replace-image-button" type="button" onClick={() => onReplaceImage(object)}><Icon name="upload" size={15}/> Remplacer l’image</button>}
     {object?.type === 'image' && imageAlternative}
     {object && !syncedCopy && <ObjectDestination key={`destination:${object.id}`} url={object.linkUrl} editable={canChange} update={linkUrl => update({ linkUrl })}/>}
     {!syncedCopy && !format && object?.type !== 'video' && <fieldset className="swatch-field" disabled={!canChange}><legend>Couleur</legend><div className="swatch-grid">{swatches.map(swatch => <button type="button" className={`swatch ${activeColor.toLowerCase() === swatch.value ? 'is-active' : ''}`} key={swatch.value} title={swatch.label} aria-label={swatch.label} aria-pressed={activeColor.toLowerCase() === swatch.value} style={{ '--swatch': swatch.value } as CSSProperties} onClick={() => setSwatch(swatch.value)}/>)}</div></fieldset>}
@@ -11242,14 +11300,18 @@ function VersionDialog({ boardId, version, ready, canSubmit, close, onSaved, ope
   </Dialog>;
 }
 
-function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, close }: { canReplicateContent: boolean; canUseStyleClipboard: boolean; close: () => void }) {
+function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDrawingAllowed, close }: {
+  canReplicateContent: boolean; canUseStyleClipboard: boolean; workshopDrawingAllowed: boolean; close: () => void;
+}) {
   const clipboard = canReplicateContent ? { label: 'Copier, couper et coller', key: 'Ctrl / ⌘ + C, X, V' }
     : { label: 'Coller', key: 'Ctrl / ⌘ + V' };
   const style = canUseStyleClipboard ? [
     { label: 'Copier le style', key: 'Ctrl / ⌘ + Alt + C' },
     { label: 'Appliquer le style', key: 'Ctrl / ⌘ + Alt + V' },
   ] : [];
-  const shortcuts = [...commandTools.flatMap(tool => tool.shortcut ? [{ label: tool.label, key: tool.shortcut }] : []), { label: 'Palette de commandes', key: 'Ctrl / ⌘ + K' }, { label: 'Rechercher un objet', key: 'Ctrl / ⌘ + F' }, { label: 'Ajuster au contenu', key: '0' }, clipboard, ...style, { label: 'Dupliquer la sélection', key: 'Ctrl / ⌘ + D' }, { label: 'Grouper', key: 'Ctrl / ⌘ + G' }, { label: 'Dissocier', key: 'Ctrl / ⌘ + Maj + G' }, { label: 'Annuler', key: 'Ctrl / ⌘ + Z' }, { label: 'Rétablir', key: 'Ctrl / ⌘ + Maj + Z' }, { label: 'Supprimer la sélection', key: 'Suppr' }];
+  const toolShortcuts = commandTools.flatMap(tool => tool.shortcut && (workshopDrawingAllowed || !isDrawingTool(tool.id))
+    ? [{ label: tool.label, key: tool.shortcut }] : []);
+  const shortcuts = [...toolShortcuts, { label: 'Palette de commandes', key: 'Ctrl / ⌘ + K' }, { label: 'Rechercher un objet', key: 'Ctrl / ⌘ + F' }, { label: 'Ajuster au contenu', key: '0' }, clipboard, ...style, { label: 'Dupliquer la sélection', key: 'Ctrl / ⌘ + D' }, { label: 'Grouper', key: 'Ctrl / ⌘ + G' }, { label: 'Dissocier', key: 'Ctrl / ⌘ + Maj + G' }, { label: 'Annuler', key: 'Ctrl / ⌘ + Z' }, { label: 'Rétablir', key: 'Ctrl / ⌘ + Maj + Z' }, { label: 'Supprimer la sélection', key: 'Suppr' }];
   return <Dialog title="Raccourcis clavier" icon="keyboard" onClose={close}><dl className="shortcut-list">{shortcuts.map(shortcut => <div key={shortcut.label}><dt>{shortcut.label}</dt><dd><kbd>{shortcut.key}</kbd></dd></div>)}</dl></Dialog>;
 }
 

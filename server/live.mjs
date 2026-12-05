@@ -144,6 +144,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       prototypeBranchAnd: true,
       ...(client.gridAreaCopy && { gridAreaCopyBatches: true }),
       ...(client.gridAreaCut && { gridAreaCutBatches: true }),
+      ...(client.workshopTools && { workshopTools: store.workshopTools.read(client.boardId) }),
       ...(client.stickyReactions && { stickyReactions: true }),
       ...(client.noteEditors && { noteEditorBadges: store.hasNoteLastEditorBadges(client.boardId) }),
       boardNoteGrants: client.noteGrantsAvailable ? snapshot.boardNoteGrants : undefined,
@@ -1248,6 +1249,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       }
       const { user } = session;
       const canvasBounds = url.searchParams.getAll('canvasBounds');
+      const workshopTools = url.searchParams.getAll('workshopTools');
       const presentationVeil = url.searchParams.getAll('presentationVeil');
       const presentationComments = url.searchParams.getAll('presentationComments');
       const presentationCommentPosting = url.searchParams.getAll('presentationCommentPosting');
@@ -1274,6 +1276,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const client = {
         socket: websocket, room, boardId, session, role: snapshot.board.role, draftScope: snapshot.draftScope, ssoPrincipal,
         canvasBounds: accounts.length === 1 && canvasBounds.length === 1 && canvasBounds[0] === '1',
+        workshopTools: accounts.length === 1 && workshopTools.length === 1 && workshopTools[0] === '1',
         visitorCommentPrincipal: visitorComments && accounts.length === 1
           ? ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: session.hash, accountPins: accounts } : null,
         presentationVeil: presentationVeil.length === 1 && presentationVeil[0] === '1',
@@ -1398,6 +1401,12 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       }
     },
     broadcastContribution(boardId, message) { broadcastContribution(rooms.get(boardId), message); },
+    publishWorkshopTools(boardId, workshopTools) {
+      const message = JSON.stringify({ type: 'workshop-tools', workshopTools });
+      for (const client of rooms.get(boardId)?.clients ?? []) {
+        if (client.workshopTools && canReceiveContribution(client)) send(client, message);
+      }
+    },
     publishOperation(boardId, commit, textFormat) {
       const room = rooms.get(boardId);
       if (room) commitOperation(room, commit, textFormat);

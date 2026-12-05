@@ -7,6 +7,7 @@ import { atomicLifecycleMessageLimit, boardObjectInput, coordinate, detachVideoA
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLineStyleTarget } from './validation.mjs';
 import { createVisitorLinks, visitorSchema } from './visitor-links.mjs';
 import { createVisitorComments } from './visitor-comments.mjs';
+import { createWorkshopTools, workshopToolRestriction, workshopToolsSchema } from './workshop-tools.mjs';
 import { createStickyReactions, stickyReactionsSchema } from './sticky-reactions.mjs';
 import { isVisitorBasicShape, isVisitorBasicShapeType, isVisitorConnectorAnchor, isVisitorConnectorStyleField, isVisitorNoteTextStyleField,
   isVisitorRemovableNote, isVisitorShapeColorField, isVisitorStyledConnector, visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField }
@@ -409,7 +410,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       + noteClusterSchema + backfillDraftScopes + boardReadGrantSchema + boardNoteGrantSchema + visitorSchema + organizationVisitorPolicySchema
       + noteLastEditorSchema);
     transaction(() => db.exec(stickyReactionsSchema));
-    transaction(() => initializeFacilitatorLocks(db));
+    transaction(() => {
+      initializeFacilitatorLocks(db);
+      db.exec(workshopToolsSchema);
+    });
     const hasAuthMethod = db.prepare("SELECT 1 FROM pragma_table_info('session_metadata') WHERE name = 'auth_method'");
     if (!hasAuthMethod.get()) transaction(() => {
       if (!hasAuthMethod.get()) db.exec("ALTER TABLE session_metadata ADD COLUMN auth_method TEXT CHECK (auth_method IN ('password', 'oidc'))");
@@ -798,6 +802,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function previousRejection(code) {
+    if (code === 'workshop_tool_restricted') return workshopToolRestriction();
     if (code === 'rich_copy_recovery_unavailable') return richCopyRecoveryUnavailable();
     if (code === 'grid_cut_recovery_expired') return gridCutRecoveryExpired();
     if (code === 'grid_cut_nonportable_object') return gridCutNonportableObject();
@@ -837,7 +842,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function isTerminalFailure(error) {
-    return error instanceof RequestError && (terminalOperationErrors.has(error.code)
+    return error instanceof RequestError && (terminalOperationErrors.has(error.code) || error.code === 'workshop_tool_restricted'
       || error.code === 'frame_drop_private_workshop' || error.code === 'sticky_appearance_private_workshop' || error.code === 'grid_area_managed'
       || error.code === 'sticky_sketch_changed' || error.code === 'sticky_sketch_private_workshop'
       || error.code === 'rich_text_changed' || error.code === 'rich_text_list_required' || error.code === 'rich_text_link_required'
@@ -1247,6 +1252,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function writeOperation(boardId, userId, operation, payload, revision, time, options) {
+    workshopTools.requireOperation(boardId, userId, operation);
     try {
       const write = () => writeSceneOperation(boardId, userId, operation, revision, time, options);
       let permit = false;
@@ -1863,6 +1869,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const boardDetails = createBoardDetails(db);
   const boardAppearance = createBoardAppearance(db, { transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso });
   const boardCanvasBounds = createBoardCanvasBounds(db, { transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso });
+  const workshopTools = createWorkshopTools(db, { transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso });
   const timelineMilestones = createTimelineMilestones(db, { transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso });
   const boardCovers = createBoardCovers(db);
   const organizationDiscovery = createOrganizationDiscovery(db);
@@ -3398,6 +3405,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     accessRequests,
     boardAppearance,
     boardCanvasBounds,
+    workshopTools,
     boardReadGrants, boardNoteGrants,
     timelineMilestones,
     frameStages,
