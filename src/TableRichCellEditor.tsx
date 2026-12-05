@@ -25,7 +25,8 @@ export type TableEditorRichCells = {
   formats: BoardCellTextFormat | null;
   observedRevision: number;
   scope?: string;
-  save?: (command: TableRichCellCommand, signal: AbortSignal) => Promise<'confirmed' | 'conflict' | 'retry'>;
+  onDraftChange?: (dirty: boolean) => void;
+  save?: (command: TableRichCellCommand, signal: AbortSignal) => Promise<'confirmed' | 'blocked' | 'conflict' | 'retry'>;
 };
 
 export type TableRichCellAnchor = Omit<TableRichCellCommand, 'id' | 'text' | 'textFormat'>;
@@ -52,11 +53,13 @@ type Props = {
   anchor: TableRichCellAnchor;
   address: string;
   save: NonNullable<TableEditorRichCells['save']>;
+  onDraftChange?: TableEditorRichCells['onDraftChange'];
+  locked: boolean;
   canCopy: () => boolean;
   close: () => void;
 };
 
-export default function TableRichCellEditor({ anchor, address, save, canCopy, close }: Props) {
+export default function TableRichCellEditor({ anchor, address, save, onDraftChange, locked, canCopy, close }: Props) {
   const field = useRef<HTMLTextAreaElement>(null);
   const active = useRef<AbortController | null>(null);
   const composition = useRef<{ text: string; format: BoardLabelTextFormat | null } | null>(null);
@@ -68,8 +71,14 @@ export default function TableRichCellEditor({ anchor, address, save, canCopy, cl
   const [conflict, setConflict] = useState(false);
   const [composing, setComposing] = useState(false);
   const [error, setError] = useState('');
-  const canStyle = !attempt && !composing && Boolean(selection && selection.start < selection.end);
+  const canStyle = !locked && !attempt && !composing && Boolean(selection && selection.start < selection.end);
   const sample = canStyle && selection ? sampleBoardRichTextSelectionStyle(text, format, selection) : undefined;
+  const dirty = Boolean(attempt) || text !== anchor.expectedText || JSON.stringify(format) !== JSON.stringify(anchor.expectedTextFormat);
+
+  useLayoutEffect(() => {
+    onDraftChange?.(dirty);
+    return () => onDraftChange?.(false);
+  }, [dirty, onDraftChange]);
 
   useLayoutEffect(() => {
     field.current?.focus({ preventScroll: true });
@@ -90,8 +99,8 @@ export default function TableRichCellEditor({ anchor, address, save, canCopy, cl
   }
 
   async function finish() {
-    if (active.current || conflict || composition.current) return;
-    if (!attempt && text === anchor.expectedText && JSON.stringify(format) === JSON.stringify(anchor.expectedTextFormat)) {
+    if (active.current || locked || conflict || composition.current) return;
+    if (!dirty) {
       close();
       return;
     }
@@ -108,7 +117,10 @@ export default function TableRichCellEditor({ anchor, address, save, canCopy, cl
     active.current = null;
     setSaving(false);
     if (result === 'confirmed') close();
-    else if (result === 'conflict') {
+    else if (result === 'blocked') {
+      setAttempt(undefined);
+      setError('La cellule est temporairement indisponible. Réessayez lorsque son édition redevient possible.');
+    } else if (result === 'conflict') {
       setConflict(true);
       setError(canCopy() ? 'La cellule a changé. Vous pouvez copier votre brouillon avant de le fermer.'
         : 'La cellule ou ses droits ont changé. Fermez le brouillon pour relire la grille.');
@@ -124,7 +136,7 @@ export default function TableRichCellEditor({ anchor, address, save, canCopy, cl
       event.stopPropagation();
       if (!saving) close();
     }}>
-    <label>Cellule {address}<textarea ref={field} rows={3} maxLength={tableCellLimit} value={text} readOnly={Boolean(attempt)}
+    <label>Cellule {address}<textarea ref={field} rows={3} maxLength={tableCellLimit} value={text} readOnly={locked || Boolean(attempt)}
       onSelect={event => setSelection({ start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd })}
       onCompositionStart={() => {
         composition.current = { text, format };
@@ -144,7 +156,7 @@ export default function TableRichCellEditor({ anchor, address, save, canCopy, cl
     {format && !composing && <div className="table-rich-cell-preview" aria-label="Aperçu de la cellule">
       <TableRichCellText text={text} format={format.label}/>
     </div>}
-    <BoardRichTextToolbar selection={selection} text={text} format={format} disabled={saving || conflict}
+    <BoardRichTextToolbar selection={selection} text={text} format={format} disabled={locked || saving || conflict}
       styleDisabled={Boolean(attempt) || composing} onChange={next => {
         if (composition.current || attempt) return;
         setFormat(next);
@@ -159,11 +171,12 @@ export default function TableRichCellEditor({ anchor, address, save, canCopy, cl
           if (next.ok) { setFormat(next.format); setError(''); }
           else setError('Sélectionnez des caractères entiers pour changer leur couleur.');
         }}/></label>
-      {format && <button className="text-button" type="button" disabled={Boolean(attempt) || composing}
+      {format && <button className="text-button" type="button" disabled={locked || Boolean(attempt) || composing}
         onClick={() => { if (!composition.current) { setFormat(null); setError(''); } }}>Retirer la mise en forme de la cellule</button>}
       <button className="text-button" type="button" disabled={saving} onClick={close}>{conflict ? 'Fermer' : 'Annuler'}</button>
     </div>
     {saving && <p className="field-hint" role="status">Confirmation de la cellule…</p>}
+    {locked && <p className="field-hint" role="status">La grille est verrouillée. Le brouillon reste ouvert.</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
   </section>;
 }

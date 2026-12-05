@@ -133,6 +133,7 @@ test('a guarded rich cell survives neighbour edits and row reorder while old cli
     assert.deepEqual(applied.tableRowLayout, rowLayout);
     if (client === author || client === viewer) assert.deepEqual(applied.tableTextFormat, expected);
     else assert.equal(Object.hasOwn(applied, 'tableTextFormat'), false);
+    assert.equal(applied.richCellPreviousRevision, client === author ? initialized : undefined);
   }
   assert.deepEqual((await f.readScene()).objects[0], { ...f.table, text: after });
   const archived = await f.call(f.owner, `${f.path}/native-archive`, 'GET', undefined, { 'X-MonApp-Native-Archive-Version': '3' });
@@ -152,7 +153,7 @@ test('a guarded rich cell survives neighbour edits and row reorder while old cli
   assert.equal((await answer(author, rank)).revision, initialized + 2);
   send(author, operation);
   assert.deepEqual(await author.live.next(event => event.type === 'ack' && event.opId === operation.id), {
-    type: 'ack', opId: operation.id, revision: initialized + 1, richCellTargetCurrent: true,
+    type: 'ack', opId: operation.id, revision: initialized + 1, richCellTargetCurrent: true, richCellPreviousRevision: initialized,
   });
   await reject(author, { ...operation, text: 'Altéré', textFormat: format('Altéré') }, 'operation_id_conflict');
   await reject(author, update(operation), 'rich_cell_changed');
@@ -193,7 +194,7 @@ test('a guarded rich cell survives neighbour edits and row reorder while old cli
   await reject(reconnected, update(clearing, { observedRevision: initialized + 5, expectedTextFormat: null }), 'object_replaced');
   send(reconnected, operation);
   assert.deepEqual(await reconnected.live.next(event => event.type === 'ack' && event.opId === operation.id), {
-    type: 'ack', opId: operation.id, revision: initialized + 1, richCellTargetCurrent: false,
+    type: 'ack', opId: operation.id, revision: initialized + 1, richCellTargetCurrent: false, richCellPreviousRevision: initialized,
   });
   await f.grant(f.editor, 'viewer');
   const demoted = await f.open(f.editor);
@@ -217,10 +218,12 @@ test('a concurrent cell or canvas move can precede a write, but a change and rev
   const neighbour = await answer(other, second);
   assert.equal(neighbour.type, 'op', neighbour.code);
   assert.equal(neighbour.revision, initialized + 2);
+  assert.equal(neighbour.richCellPreviousRevision, initialized);
   send(owner, first);
   const committed = await answer(owner, first);
   assert.equal(committed.type, 'op', committed.code);
   assert.equal(committed.revision, initialized + 3);
+  assert.equal(committed.richCellPreviousRevision, initialized);
   assert.equal(committed.tableTextFormat.cells.length, 2);
 
   const inverse = update(first, { observedRevision: committed.revision, expectedText: 'Après',
@@ -228,6 +231,7 @@ test('a concurrent cell or canvas move can precede a write, but a change and rev
   send(owner, inverse);
   const reversed = await answer(owner, inverse);
   assert.equal(reversed.type, 'op', reversed.code);
+  assert.equal(reversed.richCellPreviousRevision, committed.revision);
   assert.deepEqual(reversed.tableTextFormat.cells.map(cell => cell.rowId), [second.rowId]);
 
   await f.restart();

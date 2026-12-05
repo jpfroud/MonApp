@@ -38,12 +38,27 @@ test('a typed text cell confirms stable row and column identities and paints its
     const { board } = await response.json();
     await grantByApi(page, board.id, readerEmail, 'viewer');
     const sent = [];
+    const ordinary = [];
+    let activeSocket;
+    let previousServer = false;
+    let previousSnapshotReceived = false;
     await page.routeWebSocket(url => url.pathname === `/api/boards/${board.id}/live`, route => {
+      activeSocket = route;
       const peer = route.connectToServer();
       route.onMessage(message => {
         const frame = JSON.parse(message.toString('utf8'));
         if (frame.type === 'op-rich-cell') sent.push(frame.op);
+        if (frame.type === 'op') ordinary.push(frame.op);
         peer.send(message);
+      });
+      peer.onMessage(message => {
+        const frame = JSON.parse(message.toString('utf8'));
+        if (previousServer && frame.type === 'snapshot') {
+          delete frame.richText.cells;
+          delete frame.tableTextFormats;
+          previousSnapshotReceived = true;
+          route.send(JSON.stringify(frame));
+        } else route.send(message);
       });
     });
 
@@ -60,6 +75,9 @@ test('a typed text cell confirms stable row and column identities and paints its
     await page.keyboard.press('Enter');
     await expect(composer(edit)).toBeVisible();
     await applyBold(composer(edit), 'Retrouver');
+    await page.locator('.breadcrumb-home').click();
+    await expect(page.getByText('Enregistrez ou annulez le brouillon de texte avant de quitter le tableau.', { exact: true })).toBeVisible();
+    await expect(composer(edit)).toBeVisible();
     await button(composer(edit), 'Terminer').click();
     await expect(composer(edit)).toHaveCount(0);
     await expect(button(edit, 'Modifier la cellule B2')).toBeFocused();
@@ -79,5 +97,41 @@ test('a typed text cell confirms stable row and column identities and paints its
     await expect(grid(reloaded).getByText('Retrouver la note', { exact: true })).toBeVisible();
     expect(sent).toHaveLength(2);
     expect(sent[1].textFormat).toBeNull();
+
+    const peer = await page.context().newPage();
+    await openGrid(peer, board.id, object.id);
+    const lock = peer.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true });
+    await lock.click();
+    await expect(lock).toBeChecked();
+    await expect(input(grid(edit), 'B2')).toHaveCount(0);
+    await button(page, 'Annuler (Ctrl+Z)').click();
+    await expect(page.getByText('L’historique de la cellule sera disponible quand la grille pourra être modifiée.', { exact: true })).toBeVisible();
+    expect(sent).toHaveLength(2);
+    await lock.click();
+    await expect(lock).not.toBeChecked();
+    await expect(input(grid(edit), 'B2')).toBeVisible();
+    await peer.close();
+
+    const views = page.getByRole('group', { name: 'Vues du tableau', exact: true });
+    await button(views, 'Plan du tableau').click();
+    await expect(edit).toHaveCount(0);
+    await button(page, 'Annuler (Ctrl+Z)').click();
+    await expect(grid(reloaded).getByText('Retrouver', { exact: true })).toHaveCSS('font-weight', '700');
+    await button(page, 'Annuler (Ctrl+Z)').click();
+    await expect(grid(reloaded).getByText('Retrouver la note', { exact: true })).toBeVisible();
+    await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
+    await expect(grid(reloaded).getByText('Retrouver', { exact: true })).toHaveCSS('font-weight', '700');
+    await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
+    await expect(grid(reloaded).getByText('Retrouver la note', { exact: true })).toBeVisible();
+    expect(sent.slice(2).map(op => Boolean(op.textFormat))).toEqual([true, false, true, false]);
+
+    const beforeDowngrade = ordinary.length;
+    previousServer = true;
+    await activeSocket.close({ code: 4001, reason: 'Reconnecter la recette' });
+    await expect.poll(() => previousSnapshotReceived).toBe(true);
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    await button(page, 'Annuler (Ctrl+Z)').click();
+    await expect.poll(() => ordinary.length).toBe(beforeDowngrade + 1);
+    expect(sent).toHaveLength(6);
   } finally { await readerContext.close(); }
 });

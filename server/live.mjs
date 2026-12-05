@@ -721,10 +721,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     }
   }
 
-  function commitOperation(room, commit, textFormat, shapeLabel = richTextShapeLabelTypes.includes(commit.op.object?.type), tableTextFormat) {
+  function commitOperation(room, commit, textFormat, shapeLabel = richTextShapeLabelTypes.includes(commit.op.object?.type), richCell) {
     const affectsPresentation = room.sharedPresentation && presentations.affects(room, commit.op);
     const affectsBreakout = room.breakoutSession && breakouts.affects(room, commit.op);
-    if (textFormat !== undefined || tableTextFormat !== undefined) {
+    if (textFormat !== undefined || richCell) {
       flushOperations(room);
       const applied = { type: 'op', ...publicCommit(commit) };
       const raw = JSON.stringify(applied);
@@ -734,8 +734,11 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (client.richTextSupported) {
           if (!hasPresentationSession(client) || !workshopRights(client)) continue;
           const features = client.richTextFeatures;
-          if (tableTextFormat !== undefined) {
-            send(client, features.cells ? (richCells ??= JSON.stringify({ ...applied, tableTextFormat })) : raw);
+          if (richCell) {
+            if (!features.cells) send(client, raw);
+            else if (client === richCell.author) send(client, JSON.stringify({ ...applied, tableTextFormat: richCell.format,
+              richCellPreviousRevision: richCell.previousRevision }));
+            else send(client, richCells ??= JSON.stringify({ ...applied, tableTextFormat: richCell.format }));
             continue;
           }
           if (shapeLabel && !features.shapeLabels) {
@@ -947,10 +950,14 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       flushOperations(client.room);
       send(client, JSON.stringify({ type: 'ack', opId: operation.id, revision: result.revision,
         ...(result.richTextTargetCurrent !== undefined && { richTextTargetCurrent: result.richTextTargetCurrent }),
-        ...(result.richCellTargetCurrent !== undefined && { richCellTargetCurrent: result.richCellTargetCurrent }) }));
+        ...(result.richCellTargetCurrent !== undefined && { richCellTargetCurrent: result.richCellTargetCurrent,
+          richCellPreviousRevision: result.richCellPreviousRevision }) }));
     } else {
+      const richCell = result.tableTextFormat === undefined ? undefined : {
+        author: client, format: result.tableTextFormat, previousRevision: result.richCellPreviousRevision,
+      };
       commitOperation(client.room, { op: publicOperation(operation), revision: result.revision, userId: client.session.user.id,
-        ...(result.tableFields && { tableFields: result.tableFields }) }, result.textFormat, result.shapeLabel, result.tableTextFormat);
+        ...(result.tableFields && { tableFields: result.tableFields }) }, result.textFormat, result.shapeLabel, richCell);
       publishNotifications(result.notificationRecipients, client.boardId);
     }
   }

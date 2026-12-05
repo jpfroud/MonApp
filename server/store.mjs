@@ -2892,9 +2892,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const object = row && !row.deleted ? JSON.parse(row.payload) : null;
       const state = object?.type === 'table' ? tableFields.read(boardId, objectId, row.created_revision, object.text) : null;
       const cell = state ? tableRichCellPosition(state.fields, state.rowLayout, rowId, columnId) : null;
+      const richCellPreviousRevision = boardRichCells.lastCompetingRevision(boardId, objectId, previous ? previous.revision - 1 : board.revision, richCellKey);
       if (previous) {
-        return { duplicate: true, revision: previous.revision,
-          richCellTargetCurrent: Boolean(cell && state.generation === expectedTableFields.generation) };
+        const sameCell = cell && state.generation === expectedTableFields.generation;
+        const stored = sameCell ? boardRichCells.read(boardId, objectId, row.created_revision) : null;
+        const entry = stored?.cells.find(item => item.rowId === rowId && item.columnId === columnId);
+        const currentFormat = entry ? { version: 1, label: entry.format } : null;
+        return { duplicate: true, revision: previous.revision, richCellPreviousRevision,
+          richCellTargetCurrent: Boolean(sameCell && parseTableText(object.text)[cell.row]?.[cell.column] === text
+            && signature(currentFormat) === signature(next)) };
       }
 
       const revision = board.revision + 1;
@@ -2905,8 +2911,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (!object) throw missingObject();
         if (row.created_revision !== expectedTableFields.generation || row.created_revision > observedRevision) throw objectReplaced();
         if (!state || boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)) throw richCellUnavailable();
-        if (observedRevision > board.revision || !sameTableFieldState(state, expectedTableFields)
-          || boardRichCells.hasCompetingWrite(boardId, objectId, observedRevision, richCellKey)) throw richCellChanged();
+        if (observedRevision > board.revision || observedRevision < richCellPreviousRevision
+          || !sameTableFieldState(state, expectedTableFields)) throw richCellChanged();
         if (!cell) throw richCellUnavailable();
         const rows = parseTableText(object.text);
         const stored = boardRichCells.read(boardId, objectId, row.created_revision);
@@ -2939,7 +2945,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return { rejection: error };
       }
       statement.updateRevision.run(revision, time, boardId);
-      return { duplicate: false, revision, op, tableTextFormat, ...(changes?.tableFields && { tableFields: changes.tableFields }) };
+      return { duplicate: false, revision, op, tableTextFormat, richCellPreviousRevision,
+        ...(changes?.tableFields && { tableFields: changes.tableFields }) };
     });
     if (result.rejection) throw result.rejection;
     return result;

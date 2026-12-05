@@ -244,8 +244,9 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
   const rowLayout = activeDraft ? activeDraft.rowLayout : confirmedColumns.state?.rowLayout;
   const cellFormats = linkedView ? undefined : richCells?.formats;
   const formatsByCell = useMemo(() => new Map(cellFormats?.cells.map(entry => [`${entry.rowId}/${entry.columnId}`, entry.format])), [cellFormats]);
-  const richScope = !linkedView && canEdit && richCells?.save ? richCells.scope : undefined;
-  const activeCellEditor = richCellDraft?.scope === richScope ? richCellDraft : undefined;
+  const richDraftScope = !linkedView && richCells?.save ? richCells.scope : undefined;
+  const richScope = canEdit ? richDraftScope : undefined;
+  const activeCellEditor = richCellDraft?.scope === richDraftScope ? richCellDraft : undefined;
   const draftColumnIds = activeDraft?.columnIds;
   const columnIds = draftColumnIds ?? confirmedColumnIds;
   const displayOrder = columnDisplayOrder
@@ -383,7 +384,7 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
   }
 
   useLayoutEffect(() => {
-    if (richCellDraft && richCellDraft.scope !== richScope) {
+    if (richCellDraft && richCellDraft.scope !== richDraftScope) {
       setRichCellDraft(undefined);
       richCellOrigin.current = null;
     }
@@ -1211,7 +1212,7 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
               readAnchor: () => readTimelineResizeAnchor(availableFields) } : undefined } : undefined}/>}
     {gridMode && <>
     {activeCellEditor && richCells?.save && <TableRichCellEditor anchor={activeCellEditor.anchor} address={activeCellEditor.address}
-      save={richCells.save} close={closeRichCell} canCopy={canExportCells}/>}
+      save={richCells.save} onDraftChange={richCells.onDraftChange} locked={!canEdit} close={closeRichCell} canCopy={canExportCells}/>}
     <div ref={gridScroll} className="table-editor-scroll" role="region" aria-label="Grille défilante" tabIndex={0}>
       <table className="table-editor-grid" aria-label="Cellules du tableau">
         <thead><tr><td className={canEdit ? 'table-editor-select-all' : undefined}>{canEdit && <label className="table-editor-row-select">

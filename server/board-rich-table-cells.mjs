@@ -116,9 +116,9 @@ export function createBoardRichTableCells(db) {
     WHERE board_id = ? AND object_id = ? AND created_revision = ?`);
   const active = prepareActiveTableTextFormatRows(db);
   const has = db.prepare('SELECT 1 FROM board_rich_table_cells WHERE board_id = ? LIMIT 1');
-  const competingWrite = db.prepare(`SELECT 1 FROM board_operations
-    WHERE board_id = ? AND ${journalObjectId} = ? AND revision > ? AND ${journalDataWrite}
-      AND (${journalCellKey} IS NULL OR ${journalCellKey} = ?) LIMIT 1`);
+  const competingWrite = db.prepare(`SELECT revision FROM board_operations
+    WHERE board_id = ? AND ${journalObjectId} = ? AND revision <= ? AND ${journalDataWrite}
+      AND (${journalCellKey} IS NULL OR ${journalCellKey} = ?) ORDER BY revision DESC LIMIT 1`);
   const save = db.prepare(`INSERT INTO board_rich_table_cells (board_id, object_id, created_revision, format) VALUES (?, ?, ?, ?)
     ON CONFLICT (board_id, object_id, created_revision) DO UPDATE SET format = excluded.format`);
   const remove = db.prepare(`DELETE FROM board_rich_table_cells WHERE board_id = ? AND object_id = ? AND created_revision = ?`);
@@ -131,9 +131,9 @@ export function createBoardRichTableCells(db) {
       return active.all(boardId).map(row => ({ objectId: row.object_id, format: JSON.parse(row.format) }));
     },
     has(boardId) { return has.get(boardId) !== undefined; },
-    hasCompetingWrite(boardId, objectId, observedRevision, cellKey) {
+    lastCompetingRevision(boardId, objectId, throughRevision, cellKey) {
       // Old receipts and ordinary table data writes have no cell key, so either may have changed this cell.
-      return competingWrite.get(boardId, objectId, observedRevision, cellKey) !== undefined;
+      return competingWrite.get(boardId, objectId, throughRevision, cellKey)?.revision ?? 0;
     },
     write(boardId, objectId, generation, format) {
       if (!db.isTransaction) throw new Error('Rich cell changes require a transaction');

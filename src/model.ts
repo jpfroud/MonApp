@@ -352,7 +352,7 @@ export type BoardCallAction = OutgoingCallSignal
   | ({ type: 'call-group-screen' } & GroupScreenRequest);
 
 type CommittedOperation = { op: BoardOperation; revision: number; userId: string; tableFields?: TableFieldState; tableRowLayout?: TableRowLayout;
-  textFormat?: BoardLabelTextFormat | null; tableTextFormat?: BoardCellTextFormat | null };
+  textFormat?: BoardLabelTextFormat | null; tableTextFormat?: BoardCellTextFormat | null; richCellPreviousRevision?: number };
 
 export type ServerMessage = BoardCallStatus | BoardCallEvent
   | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean } & Snapshot & Partial<BoardRichTextSnapshot>)
@@ -367,7 +367,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent
   | { type: 'document-suggestions-changed'; objectId: string }
   | ({ type: 'op'; textFormat?: BoardLabelTextFormat | null } & CommittedOperation)
   | { type: 'ops'; operations: CommittedOperation[] }
-  | { type: 'ack'; opId: string; revision: number; richTextTargetCurrent?: boolean; richCellTargetCurrent?: boolean }
+  | { type: 'ack'; opId: string; revision: number; richTextTargetCurrent?: boolean; richCellTargetCurrent?: boolean; richCellPreviousRevision?: number }
   | { type: 'presence'; peers: Presence[] }
   | { type: 'cursor-chat-policy'; epoch: string | null }
   | { type: 'cursor-chat'; updates: CursorChatUpdate[]; removed: string[] }
