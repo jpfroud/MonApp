@@ -181,6 +181,15 @@ function nativeArchiveShapeLabels(request, richArchive) {
   return true;
 }
 
+function nativeArchiveCellFormats(request, richArchive) {
+  const support = request.headersDistinct['x-monapp-native-archive-cell-formats'];
+  if (!support) return false;
+  if (!richArchive || support.length !== 1 || support[0] !== '1') {
+    throw invalid('Les formats enrichis des cellules exigent une archive native de version 2 ou 3.');
+  }
+  return true;
+}
+
 function libraryPrincipal(request, user, hash) {
   const principal = organizationMemberPrincipal(request, user, hash);
   const pins = principal.accountPins;
@@ -1184,11 +1193,15 @@ export function createMonAppServer({
       auth.requireSession(request);
       const richScene = nativeRichTextImportScene(input);
       const shapeLabels = nativeArchiveShapeLabels(request, Boolean(richScene));
+      const cellFormats = nativeArchiveCellFormats(request, Boolean(richScene));
       const scene = richScene ?? input;
       const { name, importId } = input;
       const { objects, presentationSequence, background, timelineMilestones } = scene;
       const requestId = importId === undefined ? undefined : identifier(importId);
       if (requestId || richScene) requireImportAccount(request, user.id);
+      if (richScene && Object.hasOwn(richScene, 'tableTextFormats') && !cellFormats) {
+        throw invalid('Confirmez la prise en charge des formats enrichis des cellules pour importer cette archive.');
+      }
       const details = boardDetailsInput(scene);
       const normalized = normalizeImportedObjects(objects);
       let tableFields;
@@ -1200,6 +1213,7 @@ export function createMonAppServer({
         ...(timelineMilestones !== undefined && { timelineMilestones: timelineMilestoneList(timelineMilestones) }),
         ...(tableFields && { tableFields }),
         ...(richScene && { textFormats: richScene.textFormats }),
+        ...(richScene && Object.hasOwn(richScene, 'tableTextFormats') && { tableTextFormats: richScene.tableTextFormats }),
         ...(shapeLabels && { shapeLabels }),
         ...(input.version === 3 && { gridAreas: scene.gridAreas }),
       }, requestId, organizationMemberPrincipal(request, user, hash, { requireAccountPin: Boolean(richScene) }));
@@ -1289,6 +1303,7 @@ export function createMonAppServer({
         }
         const version = versions ? Number(versions[0]) : 1;
         const shapeLabels = nativeArchiveShapeLabels(request, version >= 2);
+        const cellFormats = nativeArchiveCellFormats(request, version >= 2);
         const links = request.headersDistinct['x-monapp-native-archive-links'];
         if (links && (version < 2 || links.length !== 1 || links[0] !== '1')) {
           throw invalid('L’export des liens de sélection exige une archive native de version 2 ou 3.');
@@ -1298,7 +1313,7 @@ export function createMonAppServer({
           throw new RequestError(403, 'native_archive_account_changed', 'Rouvrez le tableau avec le compte actif.');
         }
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: version >= 2 });
-        return json(response, 200, store.nativeArchiveScene(boardId, user.id, principal, version, { links: Boolean(links), shapeLabels }));
+        return json(response, 200, store.nativeArchiveScene(boardId, user.id, principal, version, { links: Boolean(links), shapeLabels, cellFormats }));
       }
       case 'object-lock': {
         if (!itemId || url.search || (method !== 'GET' && method !== 'PUT')) break;

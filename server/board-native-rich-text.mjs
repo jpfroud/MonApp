@@ -5,12 +5,12 @@ import { identifier, invalid, requireRecord } from './validation.mjs';
 const archiveFormat = 'canevif-board';
 const envelopeKeys = ['format', 'version', 'name', 'scene', 'importId'];
 const sceneKeys = ['objects', 'textFormats', 'revision', 'description', 'status', 'background',
-  'presentationSequence', 'timelineMilestones', 'tableFields', 'tableFormulas', 'tableRowLayouts'];
+  'presentationSequence', 'timelineMilestones', 'tableFields', 'tableFormulas', 'tableRowLayouts', 'tableTextFormats'];
 
 export function nativeRichTextImportScene(input) {
   const gridVersion = input.version === 3;
   const richMarker = input.version === 2 || gridVersion || (input.format === archiveFormat && input.version !== 1)
-    || ['scene', 'textFormats', 'gridAreas', 'archiveVersion'].some(key => Object.hasOwn(input, key));
+    || ['scene', 'textFormats', 'tableTextFormats', 'gridAreas', 'archiveVersion'].some(key => Object.hasOwn(input, key));
   if (!richMarker) return undefined;
   if (input.format !== archiveFormat || (input.version !== 2 && !gridVersion) || Object.keys(input).some(key => !envelopeKeys.includes(key))) {
     throw invalid('L’enveloppe de l’archive native est invalide.');

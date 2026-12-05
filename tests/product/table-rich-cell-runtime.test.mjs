@@ -45,10 +45,10 @@ async function fixture(t) {
   await grant(editor, 'editor');
   await grant(viewer, 'viewer');
 
-  async function open(actor, { rich = true, cells = true, pin = true } = {}) {
+  async function open(actor, { rich = true, cells = true, pin = true, boardId = board.id } = {}) {
     const query = [...(pin ? [['account', actor.id]] : []), ...(rich ? [['richText', '1']] : []),
       ...(cells ? [['richTextCells', '1']] : [])];
-    const live = connectBoard(app.url, board.id, actor.cookie, query);
+    const live = connectBoard(app.url, boardId, actor.cookie, query);
     sockets.add(live);
     await live.open;
     const snapshot = await live.next(event => event.type === 'snapshot');
@@ -57,8 +57,8 @@ async function fixture(t) {
     return { live, snapshot, scope: snapshot.draftScope };
   }
 
-  async function readFields(actor = owner) {
-    const response = await call(actor, `${path}/table-fields/${table.id}`, 'GET', undefined, { 'X-MonApp-Table-Relations': '1' });
+  async function readFields(actor = owner, tableBoard = path) {
+    const response = await call(actor, `${tableBoard}/table-fields/${table.id}`, 'GET', undefined, { 'X-MonApp-Table-Relations': '1' });
     assert.equal(response.status, 200, response.data?.code);
     return response.data;
   }
@@ -142,9 +142,6 @@ test('a guarded rich cell survives neighbour edits and row reorder while old cli
   assert.equal(legacyArchive.status, 200);
   assert.equal(legacyArchive.data.objects[0].text, after);
   assert.equal(Object.hasOwn(legacyArchive.data, 'tableTextFormats'), false);
-  const copy = await f.call(f.owner, `${f.path}/duplicate`, 'POST', {});
-  assert.equal(copy.status, 409);
-  assert.equal(copy.data.code, 'rich_cell_copy_unavailable');
   const editedRows = parseTableText(after);
   editedRows[1][0] = 'Alpha modifié';
   const reordered = serializeTableText([editedRows[0], editedRows[2], editedRows[1]]);
@@ -242,6 +239,144 @@ test('a concurrent cell or canvas move can precede a write, but a change and rev
   assert.deepEqual(parseTableText(before.objects[0].text).slice(1).map(row => row[1]), ['Avant', 'Autre cellule']);
 });
 
+const cellFormatsHeader = { 'X-MonApp-Native-Archive-Cell-Formats': '1' };
+
+async function writeArchiveFixture(f) {
+  const owner = await f.open(f.owner);
+  const initialized = await f.initialize(owner);
+  const state = await f.readFields();
+  const initial = cellCommand(f.table, initialized, state);
+  send(owner, initial);
+  const first = await answer(owner, initial);
+  assert.equal(first.type, 'op', first.code);
+  const other = update(initial, { observedRevision: first.revision, rowId: rowLayout.ids[1],
+    expectedText: 'Voisin', text: 'Voisin', textFormat: format('Voisin', '#764432') });
+  send(owner, other);
+  const second = await answer(owner, other);
+  assert.equal(second.type, 'op', second.code);
+  return { owner, revision: second.revision, format: second.tableTextFormat };
+}
+
+test('native V2 and V3 and board duplication keep typed cell formats attached to their stable IDs', async t => {
+  const f = await fixture(t);
+  const archive = (actor = f.owner, version = '2', headers = cellFormatsHeader) => f.call(actor, f.path + '/native-archive', 'GET', undefined,
+    { 'X-MonApp-Native-Archive-Version': version, ...headers });
+  const before = await archive();
+  assert.equal(before.status, 200);
+  assert.deepEqual(before.data.tableTextFormats, []);
+  assert.equal(Object.hasOwn((await archive(f.owner, '2', {})).data, 'tableTextFormats'), false);
+  const { revision, format: confirmed } = await writeArchiveFixture(f);
+  const cellFormats = [{ objectId: f.table.id, format: confirmed }];
+  const legacy = await archive(f.owner, '2', {});
+  assert.equal(legacy.status, 409);
+  assert.equal(legacy.data.code, 'native_archive_rich_cells_unavailable');
+  assert.deepEqual(Object.keys(legacy.data).sort(), ['code', 'message']);
+  assert.equal((await archive(f.owner, '1')).status, 400);
+  assert.equal((await archive(f.owner, '2', { 'X-MonApp-Native-Archive-Cell-Formats': '1, 1' })).status, 400);
+  assert.equal((await archive(f.owner, '2', { ...cellFormatsHeader, 'X-MonApp-Account': f.viewer.id })).status, 403);
+  const allowedReader = await archive(f.viewer);
+  assert.equal(allowedReader.status, 200);
+  assert.deepEqual(allowedReader.data.tableTextFormats, cellFormats);
+
+  const makeFile = (name, payload) => {
+    const { archiveVersion, ...scene } = payload;
+    return { format: 'canevif-board', version: archiveVersion, name, scene, importId: randomUUID() };
+  };
+  const submit = (body, headers = cellFormatsHeader) => f.call(f.owner, '/api/boards/import', 'POST', body, headers);
+  const library = async () => (await f.call(f.owner, '/api/boards')).data.boards.length;
+  const initialCount = await library();
+  const file = makeFile('Copie native V2', allowedReader.data);
+  const missing = await submit(file, {});
+  assert.equal(missing.status, 400);
+  assert.equal((await submit({ ...file, version: 1 })).status, 400);
+  const formatGroup = file.scene.tableTextFormats[0];
+  const item = formatGroup.format.cells[0];
+  for (const tableTextFormats of [
+    [formatGroup, formatGroup], [null], [{ ...formatGroup, objectId: randomUUID() }],
+    [{ ...formatGroup, format: { ...formatGroup.format, cells: [null] } }],
+    [{ ...formatGroup, format: { ...formatGroup.format, cells: [{ ...item, rowId: randomUUID() }] } }],
+    [{ ...formatGroup, format: { ...formatGroup.format, cells: [{ ...item, columnId: fields[3].id }] } }],
+    [{ ...formatGroup, format: { ...formatGroup.format, cells: [{ ...item, format: { ...item.format, basis: 'Texte ancien' } }] } }],
+    [{ ...formatGroup, format: { ...formatGroup.format, cells: [{ ...item, format: { ...item.format,
+      runs: [{ ...item.format.runs[0], link: 'https://links.example.test/cellule' }],
+    } }] } }],
+  ]) {
+    assert.equal((await submit({ ...file, scene: { ...file.scene, tableTextFormats } })).status, 400);
+  }
+  const withoutRows = { ...file.scene };
+  delete withoutRows.tableRowLayouts;
+  assert.equal((await submit({ ...file, scene: withoutRows })).status, 400);
+  assert.equal(await library(), initialCount);
+
+  const imported = await submit(file);
+  assert.equal(imported.status, 201, imported.data.message);
+  const reversed = { ...formatGroup, format: { ...formatGroup.format, cells: formatGroup.format.cells.toReversed() } };
+  const replay = await submit({ ...file, scene: { ...file.scene, tableTextFormats: [reversed] } });
+  assert.equal(replay.status, 201, replay.data.message);
+  assert.equal(replay.data.board.id, imported.data.board.id);
+  assert.equal((await submit({ ...file, scene: { ...file.scene, tableTextFormats: [] } })).data.code, 'board_import_request_changed');
+  const v3 = await archive(f.owner, '3');
+  const importedV3 = await submit(makeFile('Copie native V3', v3.data));
+  assert.equal(importedV3.status, 201, importedV3.data.message);
+
+  assert.equal((await f.call(f.viewer, `${f.path}/duplicate`, 'POST', {})).status, 403);
+  const duplicate = await f.call(f.owner, `${f.path}/duplicate`, 'POST', {});
+  assert.equal(duplicate.status, 201, duplicate.data.message);
+  for (const receipt of [imported, importedV3, duplicate]) {
+    const boardId = receipt.data.board.id;
+    const revived = await f.open(f.owner, { boardId });
+    const newState = await f.readFields(f.owner, boardPath(boardId));
+    assert.deepEqual(revived.snapshot.tableTextFormats, cellFormats);
+    assert.equal(revived.snapshot.revision, 0);
+    assert.deepEqual(newState.rowLayout, rowLayout);
+    assert.deepEqual(newState.fields, fields);
+    // The same IDs are local to the destination board. Its own revision and generation can be written independently.
+    const before = confirmed.cells.find(cell => cell.rowId === rowLayout.ids[0]);
+    const op = cellCommand(f.table, revived.snapshot.revision, newState, { expectedText: 'Après',
+      expectedTextFormat: { version: 1, label: before.format }, text: 'Copie', textFormat: format('Copie') });
+    send(revived, op);
+    const committed = await answer(revived, op);
+    assert.equal(committed.type, 'op', committed.code);
+    assert.equal(committed.revision, 1);
+  }
+  assert.equal((await f.readScene()).revision, revision);
+  assert.deepEqual((await archive()).data.tableTextFormats, cellFormats);
+});
+
+async function startPrevious(modulePath) {
+  const { createMonAppServer } = await import(pathToFileURL(resolve(modulePath)).href);
+  return async (dbPath, options) => {
+    const app = createMonAppServer({ dbPath, ...options });
+    app.server.listen(0, '127.0.0.1');
+    await once(app.server, 'listening');
+    return { url: `http://127.0.0.1:${app.server.address().port}`, close: app.close };
+  };
+}
+
+const archivePredecessor = process.env.MONAPP_T008_PREVIOUS_ARCHIVE_SERVER;
+test('a predecessor archive parser refuses a formatted file before creating a board', {
+  skip: archivePredecessor ? false : 'Set MONAPP_T008_PREVIOUS_ARCHIVE_SERVER to the exact predecessor server/index.mjs.',
+}, async t => {
+  const f = await fixture(t);
+  await writeArchiveFixture(f);
+  const exported = await f.call(f.owner, f.path + '/native-archive', 'GET', undefined,
+    { 'X-MonApp-Native-Archive-Version': '3', ...cellFormatsHeader });
+  assert.equal(exported.status, 200);
+  const { archiveVersion, ...scene } = exported.data;
+  await f.restart(await startPrevious(archivePredecessor));
+  const count = async () => (await f.call(f.owner, '/api/boards')).data.boards.length;
+  const before = await count();
+  const rejected = await f.call(f.owner, '/api/boards/import', 'POST', {
+    format: 'canevif-board', version: archiveVersion, name: 'Fichier plus récent', scene,
+  }, cellFormatsHeader);
+  assert.equal(rejected.status, 400);
+  assert.equal(rejected.data.code, 'invalid_request');
+  assert.equal(await count(), before);
+  const plain = await f.call(f.owner, '/api/boards/import', 'POST', { name: 'Ancien fichier V1', objects: scene.objects });
+  assert.equal(plain.status, 201);
+  assert.equal(await count(), before + 1);
+});
+
 const predecessor = process.env.MONAPP_T008_PREVIOUS_SERVER;
 test('the previous binary reads and moves the table but cannot discard a rich cell or its stable IDs', {
   skip: predecessor ? false : 'Set MONAPP_T008_PREVIOUS_SERVER to the exact predecessor server/index.mjs.',
@@ -254,13 +389,7 @@ test('the previous binary reads and moves the table but cannot discard a rich ce
   send(owner, operation);
   const committed = await answer(owner, operation);
   assert.equal(committed.type, 'op', committed.code);
-  const { createMonAppServer } = await import(pathToFileURL(resolve(predecessor)).href);
-  await f.restart(async (dbPath, options) => {
-    const app = createMonAppServer({ dbPath, ...options });
-    app.server.listen(0, '127.0.0.1');
-    await once(app.server, 'listening');
-    return { url: `http://127.0.0.1:${app.server.address().port}`, close: app.close };
-  });
+  await f.restart(await startPrevious(predecessor));
   const old = await f.open(f.owner, { cells: false });
   assert.equal(old.snapshot.objects[0].text, committed.op.patch.text);
   const before = await f.readScene();

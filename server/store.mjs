@@ -16,7 +16,7 @@ import { hasRichTextLinks, isEditableRichTextLabelType, normalizeEditableLabelFo
 import { boardRichTextSchema, createBoardRichTextStore, richTextPermitRequired } from './board-rich-text-store.mjs';
 import { boardRichTableCellsSchema, createBoardRichTableCells, normalizeTableRichCellFormats, preservesTableRichCellFormats,
   tableRichCellKey, tableRichCellPosition } from './board-rich-table-cells.mjs';
-import { normalizeNativeRichTextFormats } from './board-native-rich-text.mjs';
+import { normalizeNativeRichTextFormats, normalizeNativeTableTextFormats } from './board-native-rich-text.mjs';
 import { layoutGridArea } from './grid-area-layout.mjs';
 import { createGridAreaStore, gridAreaNoteUndoField, gridAreaPermitRequired, gridAreaSchema, withoutGridArea } from './grid-area-store.mjs';
 import { gridCutDependencies } from './board-grid-cut-order.mjs';
@@ -1984,7 +1984,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const searchableImportedObject = object => object.text || object.tags?.length || object.cardDescription || object.imageAlt;
 
   function boardWithObjects(userId, name, payloads, { thumbnailColor, organizationId, placement = organizationId && { organizationId }, auditType, details, presentationSequence, background,
-    copyAttachmentsFrom, classificationSourceId, bulkSearchIndex = false, columnLayouts, richTextFormats,
+    copyAttachmentsFrom, classificationSourceId, bulkSearchIndex = false, columnLayouts, richTextFormats, richCellFormats,
     gridAreas: importedGridAreas, allowMissingBranches = true } = {}) {
     const sources = payloads.map(payload => JSON.parse(payload));
     const portableObjects = sources.map(withoutGridArea);
@@ -2002,6 +2002,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       attachmentTranscripts.copyActive(copyAttachmentsFrom, board.id, userId, attachmentIds);
     }
     const searchObjects = bulkSearchIndex ? [] : null;
+    let restoredCellFormats = 0;
     for (const [index, source] of objects.entries()) {
       const portable = stripCardAssignee(source);
       const attachmentId = portable.type === 'video' ? attachmentIds.get(portable.attachmentId) : undefined;
@@ -2017,11 +2018,18 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (layout) tableFields.write(board.id, object.id, generation, object.text, layout.fields, layout.rowLayout);
       const format = richTextFormats?.get(object.id);
       if (format) boardRichText.write(board.id, object.id, generation, format);
+      const cellFormat = richCellFormats?.get(object.id);
+      if (cellFormat) {
+        if (object.type !== 'table' || !layout?.rowLayout) throw invalid('Un format de cellule doit désigner une grille typée avec des identifiants de lignes.');
+        boardRichCells.write(board.id, object.id, generation, cellFormat);
+        restoredCellFormats++;
+      }
       if (searchableImportedObject(object)) {
         if (searchObjects) searchObjects.push(object);
         else librarySearch.setObject(board.id, object);
       }
     }
+    if (richCellFormats && restoredCellFormats !== richCellFormats.size) throw invalid('Une grille du tableau de formats est absente.');
     if (searchObjects?.length) librarySearch.addNewObjects(board.id, searchObjects);
     if (presentationSequence !== undefined) presentationSequences.import(board.id, presentationSequence);
     if (placement) recordBoardEvent(board.id, auditType, userId, { role: 'owner' });
@@ -3761,14 +3769,16 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (placement) recordBoardEvent(board.id, 'board.created', userId, { role: 'owner' });
       return boardSummary(board);
     }),
-    importBoard(userId, name, objects, { shapeLabels, ...options } = {}, requestId, principal) {
+    importBoard(userId, name, objects, { shapeLabels, tableTextFormats: cellInput, ...options } = {}, requestId, principal) {
       const textFormats = options.textFormats === undefined ? undefined : normalizeNativeRichTextFormats(options.textFormats, objects, { shapeLabels });
       const importedGrids = options?.gridAreas === undefined ? undefined : normalizeNativeGridAreas(options.gridAreas, objects);
+      const tableTextFormats = cellInput === undefined ? [] : normalizeNativeTableTextFormats(cellInput, objects, options.tableFields);
       const digest = requestId && createHash('sha256').update(signature({
         name, objects, ...options, ...(textFormats && { textFormats }), ...(importedGrids && { gridAreas: importedGrids }),
+        ...(tableTextFormats.length && { tableTextFormats }),
       })).digest('hex');
       return transaction(() => {
-        if (textFormats || importedGrids) requireCurrentSession(userId, principal?.sessionHash, Date.now());
+        if (textFormats || importedGrids || tableTextFormats.length) requireCurrentSession(userId, principal?.sessionHash, Date.now());
         if (requestId) {
           const previous = statement.readBoardImport.get(userId, requestId);
           if (previous) {
@@ -3783,8 +3793,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const payloads = normalizeMindMapArchive(objects).map(object => JSON.stringify(object));
         const columnLayouts = options?.tableFields && new Map(options.tableFields.map(({ objectId, ...layout }) => [objectId, layout]));
         const richTextFormats = textFormats?.length ? new Map(textFormats.map(({ objectId, format }) => [objectId, format])) : undefined;
+        const richCellFormats = tableTextFormats.length ? new Map(tableTextFormats.map(({ objectId, format }) => [objectId, format])) : undefined;
         const board = boardWithObjects(userId, name, payloads, {
-          ...options, columnLayouts, richTextFormats, gridAreas: importedGrids, allowMissingBranches: false,
+          ...options, columnLayouts, richTextFormats, richCellFormats, gridAreas: importedGrids, allowMissingBranches: false,
         });
         if (options?.timelineMilestones !== undefined) {
           timelineMilestones.restoreSnapshot(board.id, JSON.stringify(options.timelineMilestones));
@@ -3921,20 +3932,20 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return { text: object.text, etag };
       }, 'DEFERRED');
     },
-    nativeArchiveScene(boardId, userId, principal, version = 1, { links = false, shapeLabels = false } = {}) {
+    nativeArchiveScene(boardId, userId, principal, version = 1, { links = false, shapeLabels = false, cellFormats = false } = {}) {
       return transaction(() => {
         if (version >= 2) requireCurrentSession(userId, principal?.sessionHash, Date.now());
         const board = requireBoard(boardId, userId);
         requireOrganizationSso(board.organization_id, userId, principal);
         requireReplication(board);
-        if (version >= 2 && boardRichCells.has(boardId)) {
-          throw new RequestError(409, 'native_archive_rich_cells_unavailable', 'L’archive enrichie ne prend pas encore en charge les formats des cellules.');
+        if (version >= 2 && !cellFormats && boardRichCells.has(boardId)) {
+          throw new RequestError(409, 'native_archive_rich_cells_unavailable', 'Ouvrez une version de Canevif qui exporte les formats enrichis des cellules.');
         }
         const scene = snapshotObjects(board);
         const byId = scene.some(object => object.prototypeBranch != null) ? new Map(scene.map(object => [object.id, object])) : undefined;
         const objects = scene.map(object => withoutGridArea(detachVideoAttachment(stripCardAssignee(byId
           ? detachUnavailablePrototypeBranch(object, id => byId.get(id)) : object))));
-        const layouts = tableFields.active(boardId);
+        const layouts = Array.from(tableFields.active(boardId), ([objectId, layout]) => ({ objectId, ...layout }));
         const formats = version >= 2 ? boardTextFormatsForSnapshot(boardId, objects, { shapeLabels: true }) : undefined;
         if (!shapeLabels && formats?.length) {
           const formatted = new Set(formats.map(({ objectId }) => objectId));
@@ -3946,8 +3957,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           throw new RequestError(409, 'native_archive_links_required', 'Ouvrez une version de Canevif qui exporte les liens de sélection.');
         }
         return { revision: board.revision, objects,
-          ...portableTableFields(Array.from(layouts, ([objectId, layout]) => ({ objectId, ...layout }))),
+          ...portableTableFields(layouts),
           ...(formats && { archiveVersion: version, textFormats: normalizeNativeRichTextFormats(formats, objects, { shapeLabels }) }),
+          ...(version >= 2 && cellFormats && { tableTextFormats: normalizeNativeTableTextFormats(boardRichCells.active(boardId), objects, layouts) }),
           ...(version === 3 && { gridAreas: normalizeNativeGridAreas(nativeGridAreasFromObjects(scene), objects) }) };
       }, 'DEFERRED');
     },
@@ -4447,20 +4459,20 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     duplicateBoard(boardId, userId, name, principal) {
       return transaction(() => {
         const source = requireBoardWithSso(boardId, userId, (role) => role === 'owner', principal);
-        if (boardRichCells.has(boardId)) {
-          throw new RequestError(409, 'rich_cell_copy_unavailable', 'La duplication ne peut pas encore conserver les formats des cellules.');
-        }
         const copyName = name ?? `${source.name.slice(0, 111)} (copie)`;
         const payloads = statement.boardObjects.all(boardId).map(({ payload }) => payload);
         const objects = payloads.map(payload => JSON.parse(payload));
         const richTextFormats = new Map(boardTextFormatsForSnapshot(boardId, objects, { shapeLabels: true })
           .map(({ objectId, format }) => [objectId, format]));
+        const columnLayouts = tableFields.active(boardId);
+        const formats = normalizeNativeTableTextFormats(boardRichCells.active(boardId), objects,
+          Array.from(columnLayouts, ([objectId, layout]) => ({ objectId, ...layout })));
+        const richCellFormats = new Map(formats.map(({ objectId, format }) => [objectId, format]));
         const copy = boardWithObjects(userId, copyName, payloads, {
           thumbnailColor: source.thumbnail_color, organizationId: source.organization_id,
           auditType: 'board.duplicated', details: boardDetails.read(boardId),
           background: boardAppearance.read(boardId), copyAttachmentsFrom: boardId,
-          classificationSourceId: boardId, columnLayouts: tableFields.active(boardId),
-          richTextFormats, gridAreas: nativeGridAreasFromObjects(objects),
+          classificationSourceId: boardId, columnLayouts, richTextFormats, richCellFormats, gridAreas: nativeGridAreasFromObjects(objects),
         });
         presentationSequences.copy(boardId, copy.id);
         timelineMilestones.copy(boardId, copy.id);
