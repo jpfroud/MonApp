@@ -1453,23 +1453,25 @@ const sameRichTextValue = (a: RichTextValue, b: RichTextValue) => a.text === b.t
 const hasRichTextLink = (format: BoardLabelTextFormat | null) => format?.label.runs?.some(run => run.link !== undefined) === true;
 
 function selectionWithTextFormats(objects: BoardObject[], state: SyncState): ClipboardScene {
-  if (objects.some(object => object.type === 'sticky' || object.type === 'text') && (!state.richTextLists || !state.richTextLinks)) {
-    throw new Error('Rouvrez le tableau avec une version compatible pour vérifier la mise en forme de la sélection.');
-  }
-  if (objects.some(object => richTextShapeLabel(object) && state.richTextFormats.has(object.id))) {
-    throw new Error('La copie des libellés de forme enrichis est disponible via l’archive JSON du tableau.');
-  }
   const textFormats = objects.flatMap(object => {
     const format = state.richTextFormats.get(object.id);
     return format ? [{ objectId: object.id, format }] : [];
   });
+  const scene = { objects, textFormats };
+  if ((textFormats.length > 0 || objects.some(object => object.type === 'sticky' || object.type === 'text'))
+      && (!state.richTextLists || !state.richTextLinks)) {
+    throw new Error('Rouvrez le tableau avec une version compatible pour vérifier la mise en forme de la sélection.');
+  }
+  if (hasShapeTextFormats(scene) && !supportsShapeLabels(state)) {
+    throw new Error('Ce serveur ne peut pas conserver la mise en forme des libellés de formes.');
+  }
   const containsGrid = objects.some(isGridArea);
   if (objects.some(object => state.richTextAttempt?.op.objectId === object.id)
     || (textFormats.length || containsGrid) && (!state.ready || objects.some(object => state.pendingByObject.has(object.id)))) {
     if (containsGrid) throw new Error('Attendez la synchronisation de la zone en grille avant de la copier.');
     throw new Error('Attendez la synchronisation avant de copier la mise en forme de la sélection.');
   }
-  return { objects, textFormats };
+  return scene;
 }
 
 function richSelectionDeletionOrder(objects: BoardObject[], cutGrid = false) {
@@ -1645,6 +1647,16 @@ function richTextShapeLabel(object: BoardObject | undefined): object is BoardObj
 
 function richTextLabel(object: BoardObject | undefined): object is BoardObject & { type: BoardRichTextLabelType } {
   return object?.type === 'sticky' || object?.type === 'text' || richTextShapeLabel(object);
+}
+
+function supportsShapeLabels(state: SyncState) {
+  return richTextShapeLabelTypes.every(type => state.richTextTypes.includes(type));
+}
+
+function hasShapeTextFormats(scene: ClipboardScene) {
+  if (!scene.textFormats.length) return false;
+  const formattedIds = new Set(scene.textFormats.map(entry => entry.objectId));
+  return scene.objects.some(object => richTextShapeLabel(object) && formattedIds.has(object.id));
 }
 
 function missingShapeFormats(objects: readonly BoardObject[], known: { has: (id: string) => boolean },
@@ -3217,6 +3229,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         refresh();
         continue;
       }
+      if (batchId && atomic?.richSelection && !supportsShapeLabels(state) && hasShapeTextFormats(atomic.richSelection.scene)) {
+        const message = 'Ce serveur ne peut pas reprendre une action sur des libellés de formes enrichis.';
+        rejectBatch(state, batchId, message, 'rich_copy_unavailable');
+        setNotice(message);
+        refresh();
+        continue;
+      }
       if (batchId && atomic && gridSelection && !atomic.gridCopySent) {
         const { local, shared, offerId } = diagramPresentation.current;
         if (!replication.current.allowed || cursorChatPrivate.current || breakoutNavigation.current || local || shared || offerId) {
@@ -4383,6 +4402,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         : 'Rouvrez le tableau en édition avec un accès à la copie pour confirmer la sélection enrichie.');
       return false;
     }
+    if (richSelection && !supportsShapeLabels(sync) && hasShapeTextFormats(richSelection.scene)) {
+      setNotice('Ce serveur ne peut pas conserver la mise en forme des libellés de formes.');
+      return false;
+    }
     const stickyResize = operations.some(isStickyResize);
     if (stickyResize && (!atomic || !sync.stickyResizeBatches)) {
       setNotice('Le redimensionnement de plusieurs post-it exige une version compatible du tableau.');
@@ -4404,7 +4427,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       setNotice('Modifiez ce libellé dans l’éditeur de texte enrichi.');
       return false;
     }
-    if (operations.some(op => op.kind === 'delete' && richTextShapeLabel(sync.objects.get(op.objectId))
+    if (richSelection?.kind !== 'delete' && operations.some(op => op.kind === 'delete' && richTextShapeLabel(sync.objects.get(op.objectId))
       && (sync.richTextFormats.has(op.objectId) || sync.richTextAttempt?.op.objectId === op.objectId))) {
       setNotice('Retirez la mise en forme du libellé avant cette suppression afin de pouvoir restaurer la forme.');
       return false;
@@ -5525,7 +5548,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         const { objects } = scene;
         const x = (Math.min(...objects.map(object => object.x)) + Math.max(...objects.map(object => object.x + object.w))) / 2;
         const y = (Math.min(...objects.map(object => object.y)) + Math.max(...objects.map(object => object.y + object.h))) / 2;
-        scene = copyClipboardScene(scene, { x, y }, { restoreExternalFrameParents: true });
+        scene = copyClipboardScene(scene, { x, y }, { restoreExternalFrameParents: true, shapeLabels: supportsShapeLabels(sync) });
       }
       const deletionOrder = richSelectionDeletionOrder(scene.objects, selection.cutGrid);
       const operations = creating ? scene.objects.map(object => newOperation({ kind: 'create', object }))
@@ -6363,7 +6386,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         throw new Error('Attendez la synchronisation de la zone en grille avant de la dupliquer.');
       }
       const portable = selectionWithTextFormats(detachExternalLinks(content, id => getProjectedObject(sync, id)), sync);
-      const duplicate = copyClipboardScene(portable);
+      const duplicate = copyClipboardScene(portable, undefined, { shapeLabels: supportsShapeLabels(sync) });
       createObjects(duplicate.objects, duplicate.textFormats, duplicate.gridAreas);
     }
     catch (error) { setNotice(errorText(error)); }
@@ -6551,7 +6574,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (content.some(isGridArea) && gridAreaWriting.current) {
       throw new Error('Attendez la synchronisation de la zone en grille avant de la copier.');
     }
-    writeClipboardScene(data, selectionWithTextFormats(detachExternalLinks(content, id => getProjectedObject(sync, id)), sync));
+    writeClipboardScene(data, selectionWithTextFormats(detachExternalLinks(content, id => getProjectedObject(sync, id)), sync),
+      { shapeLabels: supportsShapeLabels(sync) });
   }, [sync]);
 
   const cutRichSelection = useCallback(async (selection: BoardObject[]) => {
@@ -6630,9 +6654,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (!matchesSelection()) throw new Error('Attendez la confirmation de tous les objets avant de les couper.');
 
       const clipboard = new DataTransfer();
-      writeClipboardScene(clipboard, portable);
+      const clipboardOptions = { shapeLabels: supportsShapeLabels(sync) };
+      writeClipboardScene(clipboard, portable, clipboardOptions);
       const text = clipboard.getData('text/plain');
-      const scene = readClipboardScene(clipboard, text);
+      const scene = readClipboardScene(clipboard, text, clipboardOptions);
       if (!scene?.gridAreas?.length) throw new Error('La zone sélectionnée doit être complète pour être coupée.');
       const operations = richSelectionDeleteOperations(richSelectionDeletionOrder(scene.objects, true));
       const richSelection: RichSelectionBatch = { kind: 'delete', scene, observedRevision: sync.revision, cutGrid: true };
@@ -6665,9 +6690,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const pasteBoardContent = useCallback((data: DataTransfer, point: Point, stillCurrent?: () => boolean) => {
     const text = data.getData('text/plain');
     try {
-      const selection = readClipboardScene(data, text);
+      const clipboardOptions = { shapeLabels: supportsShapeLabels(sync) };
+      const selection = readClipboardScene(data, text, clipboardOptions);
       if (selection) {
-        const pasted = copyClipboardScene(selection, point);
+        const pasted = copyClipboardScene(selection, point, clipboardOptions);
         createObjects(pasted.objects, pasted.textFormats, pasted.gridAreas);
         return true;
       }
@@ -6696,7 +6722,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       setNotice(errorText(error));
     }
     return true;
-  }, [canInsertSyncedCopy, createObjects, readImage]);
+  }, [canInsertSyncedCopy, createObjects, readImage, sync]);
 
   const authorizeTextLink = useCallback<NonNullable<CanvasProps['authorizeTextLink']>>((objectId, range) => {
     if (accessLost || logoutPending.current || replication.current.revoked || sync.terminal || !checkOrganizationProof.current()) return false;
@@ -7026,7 +7052,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (!online && knownRichText) throw new Error('Reconnectez-vous pour exporter la mise en forme confirmée du tableau.');
       const richArchive = online && (sync.richTextTypes.length > 0 || knownRichText);
       const gridArchive = online && sync.nativeGridAreaArchive;
-      const shapeLabels = online && richTextShapeLabelTypes.every(type => sync.richTextTypes.includes(type));
+      const shapeLabels = online && supportsShapeLabels(sync);
       const version = gridArchive ? 3 : richArchive ? 2 : undefined;
       const connection = socket.current;
       const requireGridArchiveSession = () => {
@@ -8028,7 +8054,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const forCut = selection[0];
     const formatted = sync.richTextFormats.has(forCut.id);
     if (cut && (!activeSession || selection.length !== 1 || forCut.locked || forCut.groupId
-      || (forCut.type !== 'sticky' && !(forCut.type === 'text' && formatted)))) return;
+      || (forCut.type !== 'sticky' && !(richTextLabel(forCut) && formatted)))) return;
     if (cut && formatted) { await cutRichSelection(selection); return; }
     try {
       const data = new DataTransfer();
@@ -8211,7 +8237,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (canReplicateContent) add('Presse-papiers', 'Copier', 'copy', () => void copyBoardContext());
       const gridCut = canEdit && canReplicateContent && sync.gridAreaCutBatches && selection.some(isGridArea)
         && selection.every(object => !object.locked);
-      if (gridCut || writable && !single.groupId && canReplicateContent && (sticky || (single.type === 'text' && sync.richTextFormats.has(single.id)))) {
+      if (gridCut || writable && !single.groupId && canReplicateContent && (sticky || (richTextLabel(single) && sync.richTextFormats.has(single.id)))) {
         add('Presse-papiers', 'Couper', 'edit', () => void copyBoardContext(true));
       }
       if (canEdit) {
@@ -8457,7 +8483,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           richTextFormats={scene.richTextFormats ?? emptyRichTextFormats} richTextScope={richTextScope}
           richTextLists={sync.richTextLists}
           richTextLinks={sync.richTextLinks}
-          richTextShapeLabels={richTextShapeLabelTypes.every(type => sync.richTextTypes.includes(type))}
+          richTextShapeLabels={supportsShapeLabels(sync)}
           authorizeTextLink={authorizeTextLink}
           authorizeTextClipboardCopy={authorizeTextClipboardCopy}
           textStyleClipboard={richTextScope && canReplicateSelection ? { hasStyle: Boolean(textStyleClipboard),
