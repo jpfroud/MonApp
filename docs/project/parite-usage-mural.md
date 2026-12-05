@@ -61,7 +61,7 @@ La revue des parcours officiels et du code `303746e` donne les développements s
 - **Animation**. Permettre à l’animateur de régler les outils proposés aux participants pendant l’atelier. [Barre d’outils personnalisée](https://support.mural.co/s/article/custom-toolbar)
 - **Contribution sans compte**. Étendre les actions aux objets et compositions éligibles, selon les permissions du lien et la classification. Le lien sans compte et les familles de base ont déjà leurs parcours. [Droits de contribution](https://support.mural.co/s/article/introduction-to-collaborator-types) · [Tâches visiteurs](../../specs/015-contribution-visiteur/tasks.md)
 
-Le texte enrichi dans les cellules de type texte poursuit son intégration, avec le transport natif, les versions et l’annulation. Le rendu des libellés des copies liées est intégré. [Tâches du texte enrichi](../../specs/014-texte-enrichi/tasks.md)
+Les cellules de type texte acceptent les styles de plage, l’annulation et le rétablissement. Les archives natives, la duplication de tableau et les versions privées conservent ces styles. Les listes et liens de cellule, la projection dans les grilles liées et la copie d’une sélection de tableaux restent à développer. [Tâches du texte enrichi](../../specs/014-texte-enrichi/tasks.md)
 
 ## Recette de parité
 

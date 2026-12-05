@@ -13,6 +13,8 @@ const cellName = 'Préparer';
 const savedColor = 'rgb(50, 22, 117)';
 const currentColor = 'rgb(50, 104, 55)';
 
+test.use({ serviceWorkers: 'block' });
+
 test('a private version shows and compares confirmed cell styles, then restores them in a separate board', async ({ baseURL, page }) => {
   await registerByApi(page, 'Noa Historique');
   const { user } = await (await page.request.get('/api/auth/me')).json();
@@ -35,6 +37,16 @@ test('a private version shows and compares confirmed cell styles, then restores 
   const { board } = await seeded.json();
   const boardPath = `/api/boards/${board.id}`;
   const versionName = 'Style avant réunion';
+  let simulatePreviousServer = false;
+  let legacyReads = 0;
+  await page.route(url => url.pathname.startsWith(`${boardPath}/versions/`) && !url.search, async route => {
+    if (!simulatePreviousServer || route.request().method() !== 'GET') return route.continue();
+    const original = await route.fetch();
+    const { tableTextFormats: supported, ...previous } = await original.json();
+    expect(Array.isArray(supported)).toBe(true);
+    legacyReads += 1;
+    await route.fulfill({ status: original.status(), headers: { 'Cache-Control': 'no-store' }, json: previous });
+  });
   await page.goto(`/?board=${board.id}#object=${table.id}`);
   await expect(liveStatus(page)).toContainText('En direct');
   const liveGrid = page.getByRole('region', { name: 'Données du tableau', exact: true });
@@ -90,15 +102,9 @@ test('a private version shows and compares confirmed cell styles, then restores 
   await expect(button(comparison, 'Rétablir le texte')).toHaveCount(0);
   await button(preview, 'Fermer').click();
 
-  const onlyVersion = url => url.pathname === versionPath && !url.search;
-  const omitCellFormats = async route => {
-    const original = await route.fetch();
-    const { tableTextFormats: unsupported, ...previous } = await original.json();
-    expect(Array.isArray(unsupported)).toBe(true);
-    await route.fulfill({ response: original, json: previous });
-  };
-  await page.route(onlyVersion, omitCellFormats);
+  simulatePreviousServer = true;
   await openVersion.click();
+  await expect.poll(() => legacyReads).toBe(1);
   await selectGrid();
   await expect(savedGrid.getByText('Les styles des cellules sont inconnus sur ce serveur.', { exact: true })).toBeVisible();
   await expect(savedGrid.getByText(cellName, { exact: true })).not.toHaveCSS('color', savedColor);
@@ -107,7 +113,7 @@ test('a private version shows and compares confirmed cell styles, then restores 
   await expect(comparison.getByText('Aucun changement d’objet.', { exact: true })).toBeVisible();
   await expect(comparison.getByText(changeLabel, { exact: true })).toHaveCount(0);
   await button(preview, 'Fermer').click();
-  await page.unroute(onlyVersion, omitCellFormats);
+  simulatePreviousServer = false;
 
   await openVersion.click();
   await button(preview, 'Restaurer en copie privée').click();
