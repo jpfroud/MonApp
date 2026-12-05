@@ -313,7 +313,7 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 - [ ] Recetter le paquet sur l’installation partagée, avec conservation du volume et retour par l’image précédente.
 - [ ] Conserver le mode grille, les rattachements, l’ordre et les styles dans le presse-papiers et la duplication de sélection. Vérifier la copie vers un autre tableau, les droits aux deux extrémités, l’annulation, le rétablissement et le refus d’un lot incomplet ou envoyé à une version incompatible.
 - [ ] Qualifier **Couper** puis **Coller** pour une zone complète, ainsi que l’annulation de la coupe après une confirmation perdue ou un collage refusé.
-- [ ] Capturer les formats de texte enrichi dans les versions de tableau et les restituer dans les copies autorisées. Vérifier les versions nommées et automatiques, les liens enrichis, les droits et la lecture des captures antérieures.
+- [ ] Vérifier les formats de texte enrichi des post-it en grille dans les copies restaurées après mise en œuvre du contrat de capture et de restauration des formats. [Tâche T014](../014-texte-enrichi/tasks.md)
 - [x] Qualifier la création par double-clic dans une zone en grille. Vérifier la saisie focalisée, la seconde vue, l’historique de création et de texte, les droits et le refus lorsque la zone est pleine. [Recette](../../.local/RECU-082dabf.json)
 - [x] Qualifier **Tab** et **Suivant** dans une grille, le retour à la ligne, le refus concurrent et le rejeu de la même création après modification du texte source. Vérifier la conservation de la saisie quand la zone est pleine. [Recette](../../.local/RECU-04b2538.json)
 - [ ] Étendre la recette de création depuis la sélection aux petits écrans et au tactile. Couvrir les gestes équivalents de contribution par lien.
