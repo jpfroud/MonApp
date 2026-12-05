@@ -1,0 +1,94 @@
+import { gridAreaLimit } from './grid-area-store.mjs';
+import { coordinate, identifier, invalid, requireRecord } from './validation.mjs';
+
+export const gridAreaRequestLimit = 256 * 1024;
+
+function record(value, required, optional = []) {
+  const values = requireRecord(value);
+  if (!required.every(key => Object.hasOwn(values, key)) || Object.keys(values).some(key => !required.includes(key) && !optional.includes(key))) {
+    throw invalid('Modifications de la zone en grille invalides.');
+  }
+  return values;
+}
+
+function revision(value) {
+  if (!Number.isSafeInteger(value) || value < 0) throw invalid('Révision de zone invalide.');
+  return value;
+}
+
+function size(value) {
+  const result = coordinate(value, 1e6);
+  if (result < 0) throw invalid('Dimension de zone invalide.');
+  return result;
+}
+
+const parentId = value => value === null ? null : identifier(value);
+
+function areaState(raw, expected) {
+  if (raw === null) return null;
+  const { x, y, w, h, text, noteIds } = record(raw, expected ? ['x', 'y', 'w', 'h', 'text', 'noteIds'] : ['x', 'y', 'w', 'text', 'noteIds']);
+  if (typeof text !== 'string' || text.length > 8192 || !Array.isArray(noteIds) || noteIds.length > gridAreaLimit) {
+    throw invalid('Titre ou contenu de zone invalide.');
+  }
+  const ids = noteIds.map(identifier);
+  if (new Set(ids).size !== ids.length) throw invalid('Une note apparaît plusieurs fois dans la zone.');
+  return { x: coordinate(x), y: coordinate(y), w: size(w), ...(expected && { h: size(h) }), text, noteIds: ids };
+}
+
+export function gridAreaPlanInput(input) {
+  const { id, draftScope, observedRevision, areas, notes } = record(input, ['id', 'draftScope', 'observedRevision', 'areas', 'notes']);
+  if (typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(id)
+    || !Array.isArray(areas) || areas.length < 1 || areas.length > 2
+    || !Array.isArray(notes) || notes.length > 2 * gridAreaLimit) {
+    throw invalid('Action de zone en grille invalide.');
+  }
+  const areaIds = new Set();
+  const priorNotes = new Map();
+  const nextNotes = new Map();
+  const normalizedAreas = areas.map(raw => {
+    const { id: value, expected, next, deletedRevision } = record(raw, ['id', 'expected', 'next'], ['deletedRevision']);
+    const areaId = identifier(value);
+    if (areaIds.has(areaId) || expected === null && next === null || deletedRevision !== undefined && expected !== null) {
+      throw invalid('Zone répétée ou absente.');
+    }
+    areaIds.add(areaId);
+    const before = areaState(expected, true);
+    const after = areaState(next, false);
+    for (const [area, map] of [[before, priorNotes], [after, nextNotes]]) {
+      for (const noteId of area?.noteIds ?? []) {
+        if (map.has(noteId)) throw invalid('Une note ne peut appartenir à deux zones.');
+        map.set(noteId, areaId);
+      }
+    }
+    return { id: areaId, expected: before, next: after, ...(deletedRevision !== undefined && { deletedRevision: revision(deletedRevision) }) };
+  });
+  const expectedIds = new Set([...priorNotes.keys(), ...nextNotes.keys()]);
+  if (notes.length !== expectedIds.size) throw invalid('Le plan doit inclure toutes les notes concernées.');
+  const normalizedNotes = notes.map(raw => {
+    const { id: value, expected, outside } = record(raw, ['id', 'expected'], ['outside']);
+    const noteId = identifier(value);
+    if (!expectedIds.delete(noteId) || areaIds.has(noteId) || nextNotes.has(noteId) !== (outside === undefined)) {
+      throw invalid('Note ou destination de zone invalide.');
+    }
+    const before = record(expected, ['x', 'y', 'w', 'h', 'parentId']);
+    const from = parentId(before.parentId);
+    if ((priorNotes.has(noteId) || areaIds.has(from)) && priorNotes.get(noteId) !== from) {
+      throw invalid('Parent de départ incompatible avec le plan de zone.');
+    }
+    let destination;
+    if (outside !== undefined) {
+      const after = record(outside, ['x', 'y', 'parentId'], ['frame']);
+      const parent = parentId(after.parentId);
+      if (areaIds.has(parent) || parent === null && after.frame !== undefined) {
+        throw invalid('Le parent extérieur est incompatible avec le plan.');
+      }
+      const frame = after.frame === undefined ? undefined : record(after.frame, ['x', 'y', 'w', 'h', 'parentId']);
+      destination = { x: coordinate(after.x), y: coordinate(after.y), parentId: parent,
+        ...(frame && { frame: { x: coordinate(frame.x), y: coordinate(frame.y), w: size(frame.w), h: size(frame.h),
+          parentId: parentId(frame.parentId) } }) };
+    }
+    return { id: noteId, expected: { x: coordinate(before.x), y: coordinate(before.y), w: size(before.w), h: size(before.h), parentId: from },
+      ...(destination && { outside: destination }) };
+  });
+  return { id, draftScope: identifier(draftScope), observedRevision: revision(observedRevision), areas: normalizedAreas, notes: normalizedNotes };
+}
