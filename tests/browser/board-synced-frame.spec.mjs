@@ -97,7 +97,7 @@ function waitForProjection(page, path, matches = () => true) {
 
 async function expectFrameHeaders(response) {
   expect(await response.request().headerValue('x-monapp-projection')).toBe('compact');
-  expect(await response.request().headerValue('x-monapp-frame-projection')).toBe('3');
+  expect(await response.request().headerValue('x-monapp-frame-projection')).toBe('4');
   expect(await response.headerValue('cache-control')).toBe('no-store');
 }
 
@@ -264,4 +264,41 @@ test('a linked frame paints only its published visible branch and keeps the targ
   } finally {
     await Promise.all([writer?.close(), context.close()]);
   }
+});
+
+test('a linked frame falls back one negotiated version at a time and paints the legacy response', async ({ page: owner, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 1260, height: 820 }, reducedMotion: 'reduce' });
+  try {
+    const reader = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(owner, 'Source des aperçus'), registerByApi(reader, 'Lecture des aperçus')]);
+    const { user } = await json(await owner.request.get('/api/auth/me'));
+    const { frame, nested, first } = frameFixture();
+    const { board: source } = await json(await owner.request.post('/api/boards/import', {
+      data: { name: 'Source des formats', objects: [frame, nested, first] },
+    }), 201);
+    const target = await createBoardByApi(owner, 'Aperçu compatible');
+    const targetPath = `/api/boards/${target}`;
+    const copiesPath = `${targetPath}/synced-copies`;
+    const { draftScope } = await json(await owner.request.get(targetPath));
+    await json(await owner.request.put(`${targetPath}/start-view`, { data: { x: 0, y: 0, zoom: 1 } }));
+    await Promise.all([grantByApi(owner, source.id, email, 'viewer'), grantByApi(owner, target, email, 'viewer')]);
+    await json(await owner.request.post(copiesPath, { headers: { 'X-MonApp-Account': user.id },
+      data: { id: randomUUID(), sourceBoardId: source.id, sourceObjectId: frame.id, draftScope, x: -265, y: -150 } }), 201);
+    const labels = [frame.text, nested.text, first.text];
+    await reader.addInitScript(observeFramePaint, { labels, colors: [] });
+    const versions = [];
+    await reader.route(`**${copiesPath}`, async route => {
+      const version = route.request().headers()['x-monapp-frame-projection'];
+      versions.push(version);
+      if (version === '1') await route.continue();
+      else await route.fulfill({ status: 400, json: { code: 'invalid_request', message: 'Format d’aperçu de cadre invalide.' } });
+    });
+    const rendered = waitForProjection(reader, copiesPath);
+    await reader.bringToFront();
+    await reader.goto(`/?board=${target}`);
+    const response = await rendered;
+    expect(await response.request().headerValue('x-monapp-frame-projection')).toBe('1');
+    expect(versions.slice(0, 4)).toEqual(['4', '3', '2', '1']);
+    await expectLabels(reader.getByTestId('board-canvas'), labels);
+  } finally { await context.close(); }
 });

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { account, connectBoard, startServer, temporaryDatabase } from './support.mjs';
 
@@ -61,7 +62,7 @@ async function fixture(t) {
 
   const share = (owner, reader, board) => call(owner, `${boardPath(board)}/share`, { method: 'POST', body: { email: reader.email, role: 'viewer' } });
   const revoke = (owner, reader, board) => call(owner, `${boardPath(board)}/share?email=${encodeURIComponent(reader.email)}`, { method: 'DELETE' });
-  return { call, importBoard, connect, share, revoke, actor: name => account(app.url, name) };
+  return { call, importBoard, connect, share, revoke, databasePath: database.path, actor: name => account(app.url, name) };
 }
 
 async function update({ live, snapshot }, object, patch) {
@@ -255,10 +256,82 @@ test('frame rank validation and negotiation fail closed for malformed layouts an
   assert.equal(scene.objects[1].id, 'linked-frame-item-010');
   assert.equal(scene.objects[9].id, 'linked-frame-item-002');
   assert.ok(scene.objects[9].id < scene.objects[1].id);
+  assert.equal(previousSyncedFrameProjection(400, 4), 3);
   assert.equal(previousSyncedFrameProjection(400, 3), 2);
   assert.equal(previousSyncedFrameProjection(400, 2), 1);
   assert.equal(previousSyncedFrameProjection(400, 1), undefined);
   for (const status of [200, 304, 401, 403, 404, 429, 500]) {
+    assert.equal(previousSyncedFrameProjection(status, 4), undefined);
     assert.equal(previousSyncedFrameProjection(status, 3), undefined);
   }
+});
+
+test('only V4 carries frame patterns while all negotiated versions omit hidden titles', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  const [owner, reader, destinationOnly] = await Promise.all(['Aude', 'Jo', 'Noor'].map(f.actor));
+  const root = shape('frame', 'Titre racine masqué', { x: 100, y: 200, w: 400, h: 300, stroke: '#834fcc', strokeWidth: 4 });
+  const nested = shape('frame', 'Titre enfant masqué', { x: 160, y: 260, w: 210, h: 150, stroke: '#426581', frameParentId: root.id });
+  const invalid = shape('frame', 'Titre visible', { x: 380, y: 330, w: 100, h: 95, frameParentId: root.id });
+  const normal = shape('rect', 'Objet visible', { x: 175, y: 280, frameParentId: nested.id });
+  const source = await f.importBoard(owner, 'Source styles', [root, nested, invalid, normal]);
+  const target = await f.importBoard(owner, 'Destination styles', []);
+  await Promise.all([f.share(owner, reader, source), f.share(owner, reader, target), f.share(owner, destinationOnly, target)]);
+  const { data: { draftScope } } = await f.call(owner, boardPath(target));
+  const id = randomUUID();
+  await f.call(owner, copiesPath(target), { method: 'POST', status: 201,
+    body: { id, sourceBoardId: source.id, sourceObjectId: root.id, draftScope, x: 60, y: 40 } });
+
+  // The write validator is delivered separately. Seed the committed source fields on this isolated database.
+  function style(changes) {
+    const database = new DatabaseSync(f.databasePath);
+    try {
+      const writeObject = database.prepare('UPDATE board_objects SET payload = ? WHERE board_id = ? AND id = ?');
+      database.exec('BEGIN IMMEDIATE');
+      for (const [object, fields] of changes) writeObject.run(JSON.stringify({ ...object, ...fields }), source.id, object.id);
+      database.prepare('UPDATE boards SET revision = revision + 1 WHERE id = ?').run(source.id);
+      database.exec('COMMIT');
+    } finally { database.close(); }
+  }
+  style([
+    [root, { linePattern: 'dashed', frameTitleHidden: true }],
+    [nested, { linePattern: 'dotted', frameTitleHidden: true }],
+    [invalid, { linePattern: 'invalid' }],
+    [normal, { linePattern: 'dotted', frameTitleHidden: true, linkUrl: 'https://example.test/hidden-marker' }],
+  ]);
+  const read = (frames, options) => f.call(reader, copiesPath(target), { frames, ...options });
+  const modern = await read('4');
+  assert.match(modern.tag, variantTag);
+  const current = modern.data.materials[0].content;
+  assert.equal(current.linePattern, 'dashed');
+  assert.equal(current.text, undefined);
+  assert.equal(current.frameTitleHidden, undefined);
+  assert.equal(current.framePreview.objects[0].linePattern, 'dotted');
+  assert.equal(current.framePreview.objects[0].text, undefined);
+  assert.deepEqual(current.framePreview.objects.slice(1).map(item => [item.text, item.linePattern]), [
+    ['Titre visible', undefined], ['Objet visible', undefined],
+  ]);
+  assert.equal(JSON.stringify(modern.data).includes('hidden-marker'), false);
+  assert.ok(readSyncedFrameIdRanks(current.framePreview.idRanks, 3));
+  const reused = await read('4', { tag: modern.tag, status: 304 });
+  assert.equal(reused.tag, modern.tag);
+  assert.equal(reused.bytes, 0);
+
+  const { linePattern, ...legacyRoot } = current;
+  const { idRanks, ...legacyPreview } = current.framePreview;
+  const legacyNodes = legacyPreview.objects.map(({ linePattern, ...item }) => item);
+  for (const frames of ['1', '2', '3']) {
+    const previous = await read(frames, { tag: modern.tag });
+    assert.notEqual(previous.tag, modern.tag);
+    assert.deepEqual(previous.data.materials[0].content, {
+      ...legacyRoot, framePreview: { ...legacyPreview, objects: legacyNodes, ...(frames === '3' && { idRanks }) },
+    });
+    assert.equal((await read(frames, { tag: previous.tag, status: 304 })).bytes, 0);
+  }
+  style([[root, { linePattern: 'dotted', frameTitleHidden: true }]]);
+  const changed = await read('4', { tag: modern.tag });
+  assert.notEqual(changed.tag, modern.tag);
+  assert.equal(changed.data.materials[0].content.linePattern, 'dotted');
+  assert.deepEqual((await f.call(destinationOnly, copiesPath(target), { frames: '4' })).data, { copies: [{ id }], materials: [] });
+  await f.revoke(owner, reader, source);
+  assert.deepEqual((await read('4', { tag: changed.tag })).data, { copies: [{ id }], materials: [] });
 });

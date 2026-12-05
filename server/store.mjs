@@ -4229,9 +4229,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             const version = includeTextFormats || row.sourceVersion === null ? ['board', revision] : ['scalar', row.sourceVersion];
             return { id, origin: accessScope, version, sourceBoardId, sourceObjectId: row.sourceObjectId, generation: row.sourceGeneration };
           });
-          const rankIds = frameVersion === '3';
+          const framePatterns = frameVersion === '4';
+          const rankIds = framePatterns || frameVersion === '3';
           const drawings = rankIds || frameVersion === '2';
-          const variant = rankIds ? 'linked-copy-projection/frames-v3' : drawings ? 'linked-copy-projection/frames-v2'
+          const variant = framePatterns ? 'linked-copy-projection/frames-v4' : rankIds ? 'linked-copy-projection/frames-v3' : drawings ? 'linked-copy-projection/frames-v2'
             : frameVersion ? 'linked-copy-projection/frames' : compact ? 'linked-copy-projection/compact' : 'linked-copy-projection/v1';
           const basis = [includeTextFormats ? `${variant}/text-formats-v1` : variant,
             userId, boardId, board.role, board.draft_scope, board.organization_id, visible];
@@ -4252,7 +4253,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             const frame = syncedFramePreview(original, descendants, available, child => {
               if (boardSyncedCopies.isLinked(boardId, child.id, child.generation)) return null;
               return boardSyncedCopies.sourcePayload(boardId, child.id, child.generation);
-            }, drawings, rankIds, includeTextFormats);
+            }, drawings, rankIds, includeTextFormats, framePatterns);
             frameBytes += frame.bytes;
             return frame;
           }
@@ -4262,7 +4263,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             if (!originsWithContent.has(key)) {
               const raw = boardSyncedCopies.sourcePayload(sourceBoardId, sourceObjectId, generation);
               const original = raw ? JSON.parse(raw) : null;
-              const content = syncedCopyContent(original);
+              const content = syncedCopyContent(original, false, framePatterns);
               const frame = content?.type === 'frame' && frameVersion ? projectFrame(sourceBoardId, original) : null;
               const projected = content?.type === 'frame'
                 ? (frame ? { ...content, framePreview: frame.preview } : null) : content;

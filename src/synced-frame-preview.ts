@@ -1,10 +1,11 @@
 import { isConnectionLine } from './connection-line.ts';
 import type { BoardObject, SyncedFramePreview } from './model.ts';
 
-export type FrameProjectionVersion = 1 | 2 | 3;
+export type FrameProjectionVersion = 1 | 2 | 3 | 4;
 
 export function previousSyncedFrameProjection(status: number, version: FrameProjectionVersion): FrameProjectionVersion | undefined {
   if (status !== 400) return;
+  if (version === 4) return 3;
   if (version === 3) return 2;
   if (version === 2) return 1;
 }

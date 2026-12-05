@@ -175,7 +175,7 @@ export function validateSyncedTableEditText(expectedText, text) {
   }
 }
 
-export function syncedCopyContent(raw, drawings = false) {
+export function syncedCopyContent(raw, drawings = false, framePatterns = false) {
   try {
     const original = typeof raw === 'string' ? JSON.parse(raw) : raw;
     if (!isRecord(original)) return null;
@@ -184,11 +184,14 @@ export function syncedCopyContent(raw, drawings = false) {
     if (original.type === 'frame' && ![original.w, original.h].every(value => Number.isFinite(value) && value > 0 && value <= 1e6)) return null;
     const visible = diagram ? [...contentFields, ...(original.type === 'pen' ? ['points'] : lineFields)] : contentFields;
     const fields = Object.fromEntries(visible.filter(key => Object.hasOwn(original, key)).map(key => [key, original[key]]));
-    if (original.type === 'frame' && original.frameTitleHidden) delete fields.text;
+    if (original.type === 'frame' && original.frameTitleHidden === true) delete fields.text;
     const { id, x, y, w, h, ...content } = boardObjectInput({
       id: 'linked-copy-projection', type: original.type, x: 0, y: 0, w: 1, h: 1, ...fields,
     });
     if (content.type === 'table' && !isPortableTableText(content.text)) return null;
+    if (framePatterns && content.type === 'frame' && ['solid', 'dashed', 'dotted'].includes(original.linePattern)) {
+      content.linePattern = original.linePattern;
+    }
     return content;
   } catch (error) {
     if (error instanceof SyntaxError || error instanceof RequestError) return null;
@@ -226,7 +229,7 @@ function drawingTouchesFrame(root, child, content) {
   return insideFrame(root, left, top, right, bottom, padding);
 }
 
-export function syncedFramePreview(root, descendants, availableBytes, readPayload, drawings, rankIds = false, includeNodes = false) {
+export function syncedFramePreview(root, descendants, availableBytes, readPayload, drawings, rankIds = false, includeNodes = false, framePatterns = false) {
   const preview = { width: root.w, height: root.h };
   if (availableBytes < 2) return { preview, bytes: 0 };
   const ordered = descendants.filter(child => sourceTypes.has(child.type) || (drawings && diagramType(child.type)))
@@ -244,7 +247,7 @@ export function syncedFramePreview(root, descendants, availableBytes, readPayloa
     const raw = readPayload(child);
     if (!raw) continue;
     const original = JSON.parse(raw);
-    const content = syncedCopyContent(original, drawings);
+    const content = syncedCopyContent(original, drawings, framePatterns);
     if (!content) continue;
     const fromId = line ? original.fromId : undefined;
     const toId = line ? original.toId : undefined;

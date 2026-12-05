@@ -171,7 +171,7 @@ export interface SyncedFramePreview {
   textFormats?: readonly { index: number; format: BoardLabelTextFormat }[];
 }
 export type SyncedCopyContent = SyncedDisplayFields & ({ type: SyncedPortableType; textFormat?: BoardLabelTextFormat }
-  | { type: 'frame'; framePreview: SyncedFramePreview });
+  | { type: 'frame'; framePreview: SyncedFramePreview; linePattern?: LinePattern });
 export interface SyncedCopySource { boardId: string; objectId: string }
 
 export interface Presence extends Point {

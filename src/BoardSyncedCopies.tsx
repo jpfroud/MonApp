@@ -14,6 +14,7 @@ const allowedTypes = new Set(['sticky', 'text', 'rect', 'ellipse', 'document', '
 const appearanceFields = ['type', 'text', 'color', 'fill', 'stroke', 'textColor', 'shape', 'strokeWidth', 'opacity',
   'fontWeight', 'fontStyle', 'textAlign', 'fontSize'] as const;
 const frameItemFields = new Set<string>([...appearanceFields, 'x', 'y', 'w', 'h']);
+const styledFrameItemFields = new Set([...frameItemFields, 'linePattern']);
 const penItemFields = new Set([...frameItemFields, 'points']);
 const lineStyleFields = ['lineRoute', 'lineAnchors', 'linePattern', 'lineStartArrow', 'lineEndArrow'] as const;
 const lineItemFields = new Set([...penItemFields, ...lineStyleFields, 'fromIndex', 'toIndex']);
@@ -67,12 +68,17 @@ function copyFrameItem(item: SyncedFrameItem, frameVersion: FrameProjectionVersi
   const line = lineTypes.has(type);
   const pen = type === 'pen';
   if (!allowedTypes.has(type) && (frameVersion === 1 || (!line && !pen))) return;
-  const fields = line ? lineItemFields : pen ? penItemFields : frameItemFields;
+  const styledFrame = type === 'frame' && frameVersion === 4;
+  const fields = line ? lineItemFields : pen ? penItemFields : styledFrame ? styledFrameItemFields : frameItemFields;
   if (Object.keys(item).some(key => !fields.has(key)) || !bounded(x, -2e8, 2e8) || !bounded(y, -2e8, 2e8)
     || !bounded(w, 0, 1e6) || !bounded(h, 0, 1e6)) return;
   const appearance = copyAppearance(item);
   if (!appearance) return;
   const object = { ...appearance, type, x, y, w, h };
+  if (styledFrame && item.linePattern !== undefined) {
+    if (!linePatterns.has(item.linePattern)) return;
+    return { ...object, linePattern: item.linePattern };
+  }
   const points = item.points === undefined ? undefined : copyPoints(item.points);
   if (item.points !== undefined && !points) return;
   if (!line) return points ? { ...object, points } : object;
@@ -109,7 +115,7 @@ function copyFramePreview(value: SyncedFramePreview, frameVersion: FrameProjecti
   if (!value || typeof value !== 'object' || Array.isArray(value) || !Object.hasOwn(value, 'width') || !Object.hasOwn(value, 'height')) return;
   const { width, height, objects } = value;
   const hasObjects = Object.hasOwn(value, 'objects');
-  const ranked = frameVersion === 3;
+  const ranked = frameVersion >= 3;
   const hasTextFormats = Object.hasOwn(value, 'textFormats');
   if (hasTextFormats && (!richText || !hasObjects)) return;
   const fields = (hasObjects ? (ranked ? 4 : 3) : 2) + Number(hasTextFormats);
@@ -139,12 +145,15 @@ function copyContent(value: SyncedCopyContent, frameVersion: FrameProjectionVers
   const appearance = copyAppearance(value);
   if (!appearance) return;
   if (value.type !== 'frame') return { ...appearance, type: value.type };
+  const linePattern = frameVersion === 4 ? value.linePattern : undefined;
+  if (linePattern !== undefined && !linePatterns.has(linePattern)) return;
   const framePreview = copyFramePreview(value.framePreview, frameVersion, richText);
-  if (framePreview) return { ...appearance, type: 'frame', framePreview };
+  if (framePreview) return { ...appearance, type: 'frame', framePreview, ...(linePattern !== undefined && { linePattern }) };
 }
 
 function sameAppearance(first: SyncedCopyContent | SyncedFrameItem, second: SyncedCopyContent | SyncedFrameItem) {
-  return appearanceFields.every(key => first[key] === second[key]);
+  return appearanceFields.every(key => first[key] === second[key])
+    && (first.type !== 'frame' || second.type !== 'frame' || first.linePattern === second.linePattern);
 }
 
 function samePoints(before: Point[] | undefined, after: Point[] | undefined) {
@@ -287,7 +296,7 @@ export function useSyncedBoardCopies(boardId: string, accountId: string, role: R
   useLayoutEffect(() => {
     setDisplay(undefined);
     const previousNegotiation = negotiation.current;
-    const selectedFormat = previousNegotiation?.scope === scope ? previousNegotiation : { scope, frameVersion: 3 as const };
+    const selectedFormat = previousNegotiation?.scope === scope ? previousNegotiation : { scope, frameVersion: 4 as const };
     negotiation.current = selectedFormat;
     if (!enabled) return;
     let open = true;
