@@ -52,6 +52,7 @@ import type { FrameStageDrafts } from './FrameStage';
 import StickyTags from './StickyTags';
 import type { StickyBatchSubmission } from './StickyBatch';
 import TableEditor, { type TableEditorExpansion, type TableFieldChange, type TableTimelineResizeAnchor } from './TableEditor';
+import type { TableEditorRichCells, TableRichCellCommand } from './TableRichCellEditor';
 import type { TableViewContext } from './table-saved-view-storage';
 import type { SharedTableViewAccess, SharedTableViewState } from './TableSharedView';
 import SyncedTableReader from './SyncedTableReader';
@@ -4091,8 +4092,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               if (cellWrite?.op.id === data.op.id && data.tableTextFormat !== undefined) {
                 const watch = tableFieldWatch.current;
                 const fields = watch?.objectId === cellWrite.op.objectId ? watch.fields : undefined;
-                finishRichCellWrite(state, data.revision === state.revision && confirmedRichCell(state, cellWrite.op, fields)
-                  ? 'confirmed' : 'conflict');
+                const confirmed = data.revision === state.revision && confirmedRichCell(state, cellWrite.op, fields);
+                if (confirmed) publishScene();
+                finishRichCellWrite(state, confirmed ? 'confirmed' : 'conflict');
               }
               const attempt = state.richTextWrite?.attempt;
               if (attempt?.op.id === data.op.id && data.textFormat !== undefined) {
@@ -4124,8 +4126,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               } else {
                 const watch = tableFieldWatch.current;
                 const fields = watch?.objectId === cellWrite.op.objectId ? watch.fields : undefined;
-                finishRichCellWrite(state, data.richCellTargetCurrent && confirmedRichCell(state, cellWrite.op, fields)
-                  ? 'confirmed' : 'conflict');
+                const confirmed = data.richCellTargetCurrent && confirmedRichCell(state, cellWrite.op, fields);
+                if (confirmed) publishScene();
+                finishRichCellWrite(state, confirmed ? 'confirmed' : 'conflict');
               }
               break;
             }
@@ -4450,7 +4453,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       socket.current?.close();
       socket.current = null;
     };
-  }, [initialBoard.id, user.id, refresh, dispatchPending, publishView, changeFollowing, sync, warnDraftStorage, inbox.refresh, onSessionEnded, confirmRecovery, discardConnectorStep,
+  }, [initialBoard.id, user.id, refresh, publishScene, dispatchPending, publishView, changeFollowing, sync, warnDraftStorage, inbox.refresh, onSessionEnded, confirmRecovery, discardConnectorStep,
     discardPresentationCommentAttempt, discardPresentationCommentContext, closeDiagram,
     applyCursorChatPolicy, clearCursorChatMessages, receiveCursorChat, resetCursorChat, dismissBoardCall, sendBoardCall, updateReplicationAccess,
     clearSyncedCopies, closeSyncedAction, refreshSyncedCopies, retireSyncedObject, onOrganizationVerificationRequired, resetRichTextDraft]);
@@ -5504,6 +5507,33 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     richTextView.current = { scope: richTextScope, epoch: richTextView.current.epoch + 1 };
     resetRichTextDraft();
   }, [richTextScope, resetRichTextDraft]);
+
+  function writeRichCell(objectId: string, scope: string, command: TableRichCellCommand, signal: AbortSignal): Promise<RichCellResult> {
+    const connection = socket.current;
+    const object = sync.objects.get(objectId);
+    const draftScope = sync.draftScope;
+    const role = replication.current.role;
+    if (signal.aborted || richTextView.current.scope !== scope || richTextScopeKey(sync) !== scope || !draftScope
+      || sync.terminal || (role !== 'owner' && role !== 'editor') || replication.current.revoked || logoutPending.current
+      || cursorChatPrivate.current || breakoutNavigation.current || activeDiagram.current || richTextLinkedCopies.current.has(objectId)
+      || object?.type !== 'table' || object.locked || !checkOrganizationProof.current()) return Promise.resolve('conflict');
+    if (!sync.ready || !sync.writeAllowed || !sync.richTextCells || replication.current.renewingSession
+      || sync.richCellWrite || sync.pendingByObject.has(objectId) || connection?.readyState !== WebSocket.OPEN
+      || tableFieldWatch.current?.objectId !== objectId || !tableFieldWatch.current.fields) return Promise.resolve('retry');
+
+    const op: BoardRichCellOperation = { ...command, objectId };
+    return new Promise(resolve => {
+      const onAbort = () => finishRichCellWrite(sync, 'conflict');
+      const timer = window.setTimeout(() => finishRichCellWrite(sync, 'retry'), 8000);
+      sync.richCellWrite = { op, timer, finish: result => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(result);
+      } };
+      signal.addEventListener('abort', onAbort, { once: true });
+      try { connection.send(JSON.stringify({ type: 'op-rich-cell', draftScope, op })); }
+      catch { finishRichCellWrite(sync, 'retry'); }
+    });
+  }
 
   const writeRichText = useCallback((
     scope: string, viewEpoch: number, objectId: string, observedRevision: number, before: RichTextValue, after: RichTextValue,
@@ -8916,6 +8946,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               }}/> : undefined}
           confirmedTable={selected?.type === 'table' ? sync.objects.get(selected.id) : undefined}
           columnFields={selectedFields?.objectId === selectedTableId ? selectedFields?.state : undefined}
+          richCells={selected?.type === 'table' && !selectedSyncedCopy && sync.richTextCells ? {
+            formats: scene.tableTextFormats?.get(selected.id) ?? null,
+            observedRevision: Math.max(scene.observedRevision ?? initialSnapshot.revision,
+              tableFieldWatch.current?.objectId === selected.id ? tableFieldWatch.current.revision : 0),
+            ...(richTextScope && canEdit && !selected.locked && { scope: richTextScope,
+              save: (command, signal) => writeRichCell(selected.id, richTextScope, command, signal) }),
+          } : undefined}
           gridExpansion={gridExpansion}
           rowFormulas={status === 'live' && sync.tableRowFormulas}
           rowRelations={status === 'live' && sync.tableRowRelations}
@@ -9768,7 +9805,7 @@ function FrameParentControl({ object, objects, frames, editable, update }: {
   </fieldset>;
 }
 
-function ObjectProperties({ object, gridManagedNote, hasRichTextFormat, onRichTextEdit, members, selectionCount, canEdit, canReplicateContent, syncedCopy, openSyncedSource, syncedTableView, linkedCopyActions, color, update, setColor, remove, duplicate, arrangement, styleActions, mindMapFold, connectedShapeActions, lockControl, stickyTags, imageAlternative, frameParent, prototypeTarget, cardActions, onPresenterNote, onStageFrame, frameDiagramAction, frameExportActions, onEditCard, onOpenFormat, onOpenVideo, onChartGrid, onMindMapBranch, onReplaceImage, onLink, confirmedTable, columnFields, rowFormulas, rowRelations, tableScope, tableResizeAnchor, tableViewContext, gridExpansion, saveTable }: { object: BoardObject | undefined; gridManagedNote?: boolean; hasRichTextFormat?: boolean; onRichTextEdit?: () => void; members: Member[]; selectionCount: number; canEdit: boolean; canReplicateContent: boolean; syncedCopy?: boolean; openSyncedSource?: () => void; syncedTableView?: ReactNode; linkedCopyActions?: ReactNode; color: string; update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean; setColor: (color: string) => void; remove: () => void; duplicate: () => void; arrangement: ReactNode; styleActions?: ReactNode; mindMapFold?: ReactNode; connectedShapeActions?: ReactNode; lockControl?: ReactNode; stickyTags: ReactNode; imageAlternative?: ReactNode; frameParent: ReactNode; prototypeTarget: ReactNode; cardActions?: { canEditContent: boolean; addMirror: () => void; openSource?: () => void }; onPresenterNote: (frame: BoardObject, trigger: HTMLButtonElement) => void; onStageFrame?: (frame: BoardObject, trigger: HTMLButtonElement) => void; frameDiagramAction?: ReactNode; frameExportActions?: ReactNode; onEditCard: (card: BoardObject) => void; onOpenFormat: (object: BoardObject, trigger: HTMLButtonElement) => void; onOpenVideo: (object: BoardObject, trigger: HTMLButtonElement) => void; onChartGrid: (object: BoardObject, trigger: HTMLButtonElement) => void; onMindMapBranch: (nodeId: string, relation: MindMapRelation) => boolean; onReplaceImage: (object: BoardObject) => void; onLink: (object: BoardObject) => void; confirmedTable?: BoardObject; columnFields?: TableFieldState; rowFormulas: boolean; rowRelations: boolean; tableScope: string | null; tableResizeAnchor: (table: BoardObject, fields: TableFieldState) => TableTimelineResizeAnchor | undefined; tableViewContext: TableViewContext; gridExpansion?: TableEditorExpansion; saveTable: (id: string, text: string, expectedText: string | null, completion: PendingCompletion, fieldChange?: TableFieldChange) => boolean }) {
+function ObjectProperties({ object, gridManagedNote, hasRichTextFormat, onRichTextEdit, members, selectionCount, canEdit, canReplicateContent, syncedCopy, openSyncedSource, syncedTableView, linkedCopyActions, color, update, setColor, remove, duplicate, arrangement, styleActions, mindMapFold, connectedShapeActions, lockControl, stickyTags, imageAlternative, frameParent, prototypeTarget, cardActions, onPresenterNote, onStageFrame, frameDiagramAction, frameExportActions, onEditCard, onOpenFormat, onOpenVideo, onChartGrid, onMindMapBranch, onReplaceImage, onLink, confirmedTable, columnFields, richCells, rowFormulas, rowRelations, tableScope, tableResizeAnchor, tableViewContext, gridExpansion, saveTable }: { object: BoardObject | undefined; gridManagedNote?: boolean; hasRichTextFormat?: boolean; onRichTextEdit?: () => void; members: Member[]; selectionCount: number; canEdit: boolean; canReplicateContent: boolean; syncedCopy?: boolean; openSyncedSource?: () => void; syncedTableView?: ReactNode; linkedCopyActions?: ReactNode; color: string; update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean; setColor: (color: string) => void; remove: () => void; duplicate: () => void; arrangement: ReactNode; styleActions?: ReactNode; mindMapFold?: ReactNode; connectedShapeActions?: ReactNode; lockControl?: ReactNode; stickyTags: ReactNode; imageAlternative?: ReactNode; frameParent: ReactNode; prototypeTarget: ReactNode; cardActions?: { canEditContent: boolean; addMirror: () => void; openSource?: () => void }; onPresenterNote: (frame: BoardObject, trigger: HTMLButtonElement) => void; onStageFrame?: (frame: BoardObject, trigger: HTMLButtonElement) => void; frameDiagramAction?: ReactNode; frameExportActions?: ReactNode; onEditCard: (card: BoardObject) => void; onOpenFormat: (object: BoardObject, trigger: HTMLButtonElement) => void; onOpenVideo: (object: BoardObject, trigger: HTMLButtonElement) => void; onChartGrid: (object: BoardObject, trigger: HTMLButtonElement) => void; onMindMapBranch: (nodeId: string, relation: MindMapRelation) => boolean; onReplaceImage: (object: BoardObject) => void; onLink: (object: BoardObject) => void; confirmedTable?: BoardObject; columnFields?: TableFieldState; richCells?: TableEditorRichCells; rowFormulas: boolean; rowRelations: boolean; tableScope: string | null; tableResizeAnchor: (table: BoardObject, fields: TableFieldState) => TableTimelineResizeAnchor | undefined; tableViewContext: TableViewContext; gridExpansion?: TableEditorExpansion; saveTable: (id: string, text: string, expectedText: string | null, completion: PendingCompletion, fieldChange?: TableFieldChange) => boolean }) {
   const activeColor = (object?.type === 'text' ? object.textColor : object?.fill) ?? object?.color ?? color;
   const canChange = canEdit && !object?.locked;
   const canChangeContent = canChange && cardActions?.canEditContent !== false;
@@ -9803,7 +9840,7 @@ function ObjectProperties({ object, gridManagedNote, hasRichTextFormat, onRichTe
     {frameExportActions}
     {object?.type === 'table' && <TableEditor key={`table:${object.id}:${tableScope ?? 'lecture'}`} text={confirmedTable && !syncedCopy ? confirmedTable.text : object.text}
       canEdit={canChange && !syncedCopy && confirmedTable?.type === 'table'}
-      canReplicateContent={canReplicateContent} expansion={gridExpansion} columnFields={columnFields} rowFormulas={rowFormulas} rowRelations={rowRelations}
+      canReplicateContent={canReplicateContent} expansion={gridExpansion} columnFields={columnFields} richCells={richCells} rowFormulas={rowFormulas} rowRelations={rowRelations}
       viewContext={syncedCopy ? undefined : { ...tableViewContext, objectId: object.id }}
       readTimelineResizeAnchor={confirmedTable && !syncedCopy ? fields => tableResizeAnchor(confirmedTable, fields) : undefined}
       onSave={(text, expectedText, completion, fieldChange) => saveTable(object.id, text, expectedText, completion, fieldChange)}/>}
