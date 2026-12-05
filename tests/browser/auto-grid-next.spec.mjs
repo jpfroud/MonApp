@@ -10,7 +10,7 @@ const nextNote = page => button(page, 'Enregistrer et ajouter le suivant');
 const editor = page => page.getByTestId('canvas-text-editor');
 const centre = ({ x, y, w, h }) => ({ x: x + w / 2, y: y + h / 2 });
 
-test.use({ viewport, reducedMotion: 'reduce' });
+test.use({ viewport, reducedMotion: 'reduce', serviceWorkers: 'block' });
 
 async function openBoard(page, boardId, observeOperation) {
   let publishedView;
@@ -152,7 +152,7 @@ test('Tab and the next-note button insert into the grid order and wrap with the 
   } finally { await context.close(); }
 });
 
-test('a late grid receipt reuses the full creation command and opens only the committed successor', async ({ page, browser, baseURL }) => {
+test('a lost grid receipt reuses the same command after another text save and opens its only successor', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, viewport, reducedMotion: 'reduce' });
   const release = Promise.withResolvers();
   try {
@@ -165,11 +165,11 @@ test('a late grid receipt reuses the full creation command and opens only the co
       const request = route.request();
       if (request.method() !== 'POST') return route.continue();
       requests.push(request.postDataJSON());
-      const first = requests.length === 1;
+      const attempt = requests.length;
       const response = await route.fetch();
       receipts.push({ status: response.status(), ...(await response.json()) });
-      if (!first) return route.fulfill({ response });
-      await release.promise;
+      if (attempt > 2) return route.fulfill({ response });
+      if (attempt === 1) await release.promise;
       await route.abort('failed');
     });
     const field = await editNote(page, f.canvas, initial.ordered[0]);
@@ -183,9 +183,21 @@ test('a late grid receipt reuses the full creation command and opens only the co
     await expect.poll(() => receipts.length).toBe(2);
     expect(requests[1]).toEqual(requests[0]);
     expect(receipts[1]).toEqual(receipts[0]);
+    await expect(field).toHaveCount(0);
+    expect(await expectGrid(f, [text, '', f.tail.text])).toEqual(committed);
+
+    await editNote(page, f.canvas, committed.ordered[0]);
+    const updatedText = 'Piste corrigée après la perte du reçu';
+    await field.fill(updatedText);
+    await field.press('Tab');
+    await expect.poll(() => receipts.length).toBe(3);
+    expect(requests[2]).toEqual(requests[0]);
+    expect(receipts[2]).toEqual(receipts[0]);
     await expect(field).toBeFocused();
     await expect(field).toHaveValue('');
-    expect(await expectGrid(f, [text, '', f.tail.text])).toEqual(committed);
+    const recovered = await expectGrid(f, [updatedText, '', f.tail.text]);
+    expect(recovered.ordered.map(({ id }) => id)).toEqual(committed.ordered.map(({ id }) => id));
+    expect(recovered.revision).toBe(committed.revision + 1);
     expect(f.ordinaryCreates).toEqual([]);
   } finally {
     release.resolve();
