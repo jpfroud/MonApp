@@ -3106,7 +3106,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     organizations,
     presentationSequences,
     presentationQuizzes,
-    editablePresentationScene(boardId, userId, principal) {
+    editablePresentationScene(boardId, userId, principal, { includeTextFormats = false } = {}) {
       return transaction(() => {
         const board = requireBoardWithSso(boardId, userId, undefined, principal);
         requireReplication(board);
@@ -3120,10 +3120,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         }
         const objects = [];
         const linkedCopyIds = [];
+        const textFormats = [];
         const fields = ['id', 'type', 'shape', 'x', 'y', 'w', 'h', 'frameParentId', 'groupId', 'mindMapParentId',
           'rotation', 'opacity', 'layer', 'text', 'fill', 'stroke', 'strokeWidth', 'color', 'textColor',
           'fontSize', 'fontWeight', 'fontStyle', 'textAlign'];
-        let bytes = 0;
+        let bytes = includeTextFormats ? Buffer.byteLength(',"textFormats":[]') : 0;
         for (const { id } of sequence.frames) {
           const row = statement.objectById.get(boardId, id);
           const frame = JSON.parse(row.payload);
@@ -3135,7 +3136,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           add(row, frame);
           for (const member of members) {
             // Only native candidate objects can contribute content to this projection.
-            if (member.type !== 'rect' && member.type !== 'ellipse' && member.type !== 'text') {
+            const supported = member.type === 'rect' || member.type === 'ellipse' || member.type === 'text'
+              || (includeTextFormats && member.type === 'sticky');
+            if (!supported) {
               const label = frame.text?.trim().slice(0, 160) || 'sans titre';
               throw new RequestError(409, 'editable_presentation_object', 'Le cadre « ' + label
                 + ' » ne peut pas être exporté en PowerPoint modifiable : un objet rattaché est incompatible.');
@@ -3143,16 +3146,29 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             add(statement.objectById.get(boardId, member.id));
           }
         }
-        return { sequence, objects, linkedCopyIds };
+        return { sequence, objects, linkedCopyIds, ...(includeTextFormats && { textFormats }) };
 
-        function add(row, object) {
-          bytes += Buffer.byteLength(row.payload);
+        function charge(cost) {
+          bytes += cost;
           if (bytes > sceneBytes) {
             throw new RequestError(409, 'editable_presentation_limit', 'La présentation dépasse la taille disponible pour l’export PowerPoint modifiable.');
           }
+        }
+
+        function add(row, object) {
+          charge(Buffer.byteLength(row.payload));
           const source = object ?? JSON.parse(row.payload);
-          if (boardSyncedCopies.isLinked(boardId, source.id, row.created_revision)) linkedCopyIds.push(source.id);
+          const linked = boardSyncedCopies.isLinked(boardId, source.id, row.created_revision);
+          if (linked) linkedCopyIds.push(source.id);
           objects.push(Object.fromEntries(fields.filter(field => Object.hasOwn(source, field)).map(field => [field, source[field]])));
+          if (includeTextFormats && !linked && richTextLabelTypes.includes(source.type)) {
+            const format = projectBoardTextFormat(source, boardRichText.read(boardId, source.id, row.created_revision));
+            if (format) {
+              const entry = { objectId: source.id, format };
+              charge(Buffer.byteLength(JSON.stringify(entry)) + (textFormats.length ? 1 : 0));
+              textFormats.push(entry);
+            }
+          }
         }
       }, 'DEFERRED');
     },

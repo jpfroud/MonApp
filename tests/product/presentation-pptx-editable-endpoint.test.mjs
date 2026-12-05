@@ -5,6 +5,7 @@ import { account, connectBoard, request, startServer, temporaryDatabase } from '
 
 const boardPath = id => '/api/boards/' + id;
 const exportPath = id => boardPath(id) + '/presentation-sequence/editable-export';
+const richExport = { 'X-MonApp-Pptx-Text-Formats': '1' };
 const frame = (text, x = 0) => ({ id: randomUUID(), type: 'frame', text, x, y: 0, w: 400, h: 300 });
 const shape = (text, parent) => ({ id: randomUUID(), type: 'rect', shape: 'rectangle', text,
   x: (parent?.x ?? 0) + 35, y: 45, w: 110, h: 80, frameParentId: parent?.id });
@@ -20,8 +21,8 @@ async function fixture(t) {
   });
   app = await startServer(database.path, { secureCookies: false, staticDir: null });
   const [owner, reader, outsider] = await Promise.all(['Lou', 'Yaël', 'Nora'].map(name => account(app.url, name)));
-  const call = (user, path, method = 'GET', body, pin = user?.id) => request(app.url, path, {
-    cookie: user?.cookie, method, body, headers: pin == null ? undefined : { 'X-MonApp-Account': pin },
+  const call = (user, path, method = 'GET', body, pin = user?.id, headers = {}) => request(app.url, path, {
+    cookie: user?.cookie, method, body, headers: { ...(pin != null && { 'X-MonApp-Account': pin }), ...headers },
   });
   async function importBoard(objects, presentationSequence) {
     const result = await call(owner, '/api/boards/import', 'POST', { name: 'Présentation de recette', objects, presentationSequence });
@@ -36,7 +37,7 @@ async function fixture(t) {
     return { socket, draftScope };
   }
   return { owner, reader, outsider, call, open, importBoard,
-    exportScene: (user, id, pin) => call(user, exportPath(id), 'GET', undefined, pin) };
+    exportScene: (user, id, pin, headers) => call(user, exportPath(id), 'GET', undefined, pin, headers) };
 }
 
 async function commit({ socket, draftScope }, body) {
@@ -192,7 +193,54 @@ test('classification permits board reads while restricting editable exports to i
   assert.equal(blocked.status, 403);
   assert.equal(blocked.data.code, 'board_replication_restricted');
   assert.equal(Object.hasOwn(blocked.data, 'sequence'), false);
+  assert.deepEqual(await f.exportScene(f.reader, boardId, f.reader.id, richExport), blocked);
   const allowed = await f.exportScene(f.owner, boardId);
   assert.equal(allowed.status, 200);
   assert.equal(allowed.data.objects[1].text, 'Texte à accès restreint');
+});
+
+test('an opted-in editable export includes only the format of a published object it can replicate', async t => {
+  const f = await fixture(t);
+  const root = frame('Cadre inclus');
+  const hidden = frame('Cadre omis', 500);
+  const target = { ...shape('Plan du jour', root), type: 'text', linkUrl: 'https://links.example.test/objet' };
+  const hiddenText = { ...shape('Données du cadre omis', hidden), type: 'text' };
+  const outside = { ...shape('Données du canevas libre'), type: 'text' };
+  const destination = 'https://links.example.test/document?a=1&b=2';
+  const entry = (object, link) => ({ objectId: object.id, format: { version: 1, label: { basis: object.text,
+    runs: [{ start: 0, end: 4, bold: true, link }] } } });
+  const expected = entry(target, destination);
+  const imported = await f.call(f.owner, '/api/boards/import', 'POST', {
+    format: 'canevif-board', version: 2, name: 'Présentation enrichie',
+    scene: { objects: [root, hidden, target, hiddenText, outside], presentationSequence: [rank(root), rank(hidden, true)],
+      textFormats: [expected, entry(hiddenText, 'https://links.example.test/omis'), entry(outside, 'https://links.example.test/libre')] },
+  });
+  assert.equal(imported.status, 201, imported.data?.code);
+  const id = imported.data.board.id;
+  const legacy = await f.exportScene(f.owner, id);
+  assert.equal(legacy.status, 200);
+  assert.equal(legacy.data.textFormats, undefined);
+  assert.equal(JSON.stringify(legacy.data).includes(destination), false);
+
+  const projected = await f.exportScene(f.owner, id, f.owner.id, richExport);
+  assert.equal(projected.status, 200, projected.data?.code);
+  assert.deepEqual(projected.data.textFormats, [expected]);
+  assert.deepEqual(projected.data.objects, legacy.data.objects);
+  assert.equal(JSON.stringify(projected.data).includes(target.linkUrl), false);
+  assert.equal((await f.exportScene(f.owner, id, null, richExport)).status, 403);
+  assert.equal((await f.exportScene(f.outsider, id, f.outsider.id, richExport)).status, 404);
+  assert.equal((await f.exportScene(f.owner, id, f.owner.id, { 'X-MonApp-Pptx-Text-Formats': '1, 1' })).status, 400);
+});
+
+test('the modern editable export accepts a post-it as an editable object', async t => {
+  const f = await fixture(t);
+  const root = frame('Atelier');
+  const note = { ...shape('Question', root), type: 'sticky', color: '#bde9e1' };
+  const board = await f.importBoard([root, note]);
+  assert.equal((await f.exportScene(f.owner, board.id)).data.code, 'editable_presentation_object');
+  const modern = await f.exportScene(f.owner, board.id, f.owner.id, richExport);
+  assert.equal(modern.status, 200, modern.data?.code);
+  assert.equal(modern.data.objects[1].type, 'sticky');
+  assert.equal(modern.data.objects[1].color, note.color);
+  assert.deepEqual(modern.data.textFormats, []);
 });

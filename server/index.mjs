@@ -1933,8 +1933,12 @@ export function createMonAppServer({
           if (pins?.length !== 1 || pins[0] !== user.id) {
             throw new RequestError(403, 'editable_presentation_account_changed', 'Rouvrez le tableau avec le compte actif.');
           }
+          const formats = request.headersDistinct['x-monapp-pptx-text-formats'];
+          if (formats && (formats.length !== 1 || formats[0] !== '1')) {
+            throw invalid('La version des formats du PowerPoint modifiable est invalide.');
+          }
           requirePrincipalSession(request, principal);
-          return json(response, 200, store.editablePresentationScene(boardId, user.id, principal));
+          return json(response, 200, store.editablePresentationScene(boardId, user.id, principal, { includeTextFormats: Boolean(formats) }));
         }
         if (!itemId && method === 'GET') return json(response, 200, { sequence: store.presentationSequences.read(boardId, user.id, principal) });
         if (!itemId && method === 'PATCH') {
