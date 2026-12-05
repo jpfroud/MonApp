@@ -51,7 +51,9 @@ async function open(page, id, objectId) {
 async function copy(page) {
   return canvas(page).evaluate((surface, type) => {
     const clipboardData = new DataTransfer();
-    surface.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData }));
+    const event = new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData });
+    if (event.clipboardData !== clipboardData) Object.defineProperty(event, 'clipboardData', { value: clipboardData });
+    surface.dispatchEvent(event);
     return clipboardData.getData(type);
   }, mime);
 }
@@ -60,7 +62,9 @@ async function paste(page, text) {
   await canvas(page).evaluate((surface, content) => {
     const clipboardData = new DataTransfer();
     clipboardData.setData('text/plain', content);
-    surface.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+    const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData });
+    if (event.clipboardData !== clipboardData) Object.defineProperty(event, 'clipboardData', { value: clipboardData });
+    surface.dispatchEvent(event);
   }, text);
 }
 
