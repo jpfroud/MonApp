@@ -54,7 +54,6 @@ La parité couvre encore les autres familles d’objets. La qualification d’at
 
 La revue des parcours officiels et du code `303746e` donne les développements suivants. Chaque parcours reste ouvert jusqu’à l’intégration de son point d’entrée et d’un essai ciblé.
 
-- **Collage externe**. Transformer les cellules ou lignes copiées en post-it, en grille ou en texte selon le choix au dépôt. Le collage externe multiligne arrive aujourd’hui dans un bloc. [Collage dans Mural](https://support.mural.co/s/article/paste-from-and-to-spreadsheets-and-documents)
 - **Présentation des post-it**. Choisir les formes, revenir aux dimensions d’origine et basculer le contour. Le rendu actuel utilise des coins arrondis. [Personnalisation dans Mural](https://support.mural.co/s/article/Customize-sticky-notes)
 - **Croquis et réactions sur un post-it**. Dessiner dans la note, ajouter et retirer une réaction attachée à la note et voir le compteur. Le stylo crée actuellement un objet indépendant et les réactions d’atelier passent par la salle. [Dessin sur un post-it](https://support.mural.co/s/article/draw-on-a-sticky-note) · [Réactions sur un post-it](https://support.mural.co/s/article/React-to-a-sticky-note)
 - **Recherche et attribution**. Filtrer par couleur et par dernier éditeur, avec un affichage facultatif qui respecte l’anonymat du tableau. [Recherche dans Mural](https://support.mural.co/s/article/find-content-in-a-mural) · [Affichage du dernier éditeur](https://support.mural.co/s/article/show-or-hide-the-last-editor-on-sticky-notes)
