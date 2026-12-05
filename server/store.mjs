@@ -2597,13 +2597,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const stickyReactions = createStickyReactions(db);
 
   function canReceiveStickyReactions(board) {
-    return Boolean(board && !privateWorkshop.isActive(board.id) && !replicationRestricted(board));
+    return Boolean(board && !privateWorkshop.isActive(board.id));
   }
 
   function readStickyReactionTarget(boardId, userId, principal, objectId, writing) {
     requireCurrentSession(userId, principal.sessionHash, Date.now());
     const board = requireBoardWithSso(boardId, userId, writing ? canComment : undefined, principal);
-    requireReplication(board);
     if (privateWorkshop.isActive(boardId)) {
       throw new RequestError(409, 'sticky_reactions_private_workshop', 'Les réactions aux post-it sont suspendues pendant l’atelier privé.');
     }

@@ -10,7 +10,7 @@ const watch = objectId => ({ type: 'sticky-reactions-watch', objectId });
 const changed = objectId => ({ type: 'sticky-reactions-changed', objectId });
 const reaction = (createdRevision, present = true) => ({ kind: 'approve', createdRevision, present });
 
-async function fixture(t) {
+async function fixture(t, restricted = false) {
   const db = await temporaryDatabase();
   let app = await startServer(db.path, { staticDir: null });
   const sockets = new Set();
@@ -22,16 +22,39 @@ async function fixture(t) {
   }
   t.after(async () => { try { await stop(); } finally { await db.close(); } });
   const [owner, commenter, viewer, outsider] = await Promise.all(['Lou', 'Jo', 'Ari', 'Léa'].map(name => account(app.url, name)));
-  const note = { id: randomUUID(), type: 'sticky', text: 'Réaction de recette', x: 0, y: 0, w: 200, h: 140 };
-  const shape = { id: randomUUID(), type: 'rect', x: 300, y: 0, w: 100, h: 100 };
-  const imported = await request(app.url, '/api/boards/import', { cookie: owner.cookie, method: 'POST', body: { name: 'Réactions', objects: [note, shape] } });
-  assert.equal(imported.status, 201);
-  const boardId = imported.data.board.id;
-  const board = `/api/boards/${boardId}`;
-  const endpoint = `${board}/sticky-reactions/`;
   const call = (actor, path, method = 'GET', body, headers = {}) => request(app.url, path, { cookie: actor?.cookie, method, body,
     headers: { ...(actor && { 'X-MonApp-Account': actor.id }), ...headers },
   });
+  let spaceId;
+  if (restricted) {
+    const org = await call(owner, '/api/organizations', 'POST', { name: 'Organisation de recette' });
+    assert.equal(org.status, 201);
+    const orgPath = `/api/organizations/${org.data.organization.id}`;
+    const space = await call(owner, `${orgPath}/spaces`, 'POST', { name: 'Espace de recette' });
+    assert.equal(space.status, 201);
+    spaceId = space.data.space.id;
+    for (const actor of [commenter, viewer]) {
+      const { data: { token } } = await call(owner, `${orgPath}/invites`, 'POST', {});
+      assert.equal((await call(actor, '/api/organization-invites/redeem', 'POST', { token })).status, 200);
+    }
+    const restrictedLabel = { id: 'interne', name: 'Interne', description: '', color: 'teal', guidelineUrl: null, restrictReplication: true };
+    const open = { id: 'ouvert', name: 'Diffusion libre', description: '', color: 'blue', guidelineUrl: null };
+    const catalog = await call(owner, `${orgPath}/classification`, 'PUT', {
+      expectedVersion: 0, catalog: { labels: [open, restrictedLabel], defaultId: restrictedLabel.id },
+    });
+    assert.equal(catalog.status, 200, catalog.data.message);
+    assert.equal((await call(owner, `${orgPath}/classification/publish`, 'POST', { expectedVersion: catalog.data.state.version })).status, 200);
+  }
+  const note = { id: randomUUID(), type: 'sticky', text: 'Réaction de recette', x: 0, y: 0, w: 200, h: 140 };
+  const shape = { id: randomUUID(), type: 'rect', x: 300, y: 0, w: 100, h: 100 };
+  const contents = { name: 'Réactions', objects: [note, shape] };
+  const imported = spaceId
+    ? await call(owner, '/api/boards/import-batch', 'POST', { spaceId, importId: randomUUID(), boards: [contents] })
+    : await call(owner, '/api/boards/import', 'POST', contents);
+  assert.equal(imported.status, 201);
+  const boardId = (imported.data.board ?? imported.data.boards[0]).id;
+  const board = `/api/boards/${boardId}`;
+  const endpoint = `${board}/sticky-reactions/`;
   for (const [member, role] of [[commenter, 'commenter'], [viewer, 'viewer']]) {
     assert.equal((await call(owner, `${board}/share`, 'POST', { email: member.email, role })).status, 200);
   }
@@ -113,6 +136,25 @@ test('sticky reactions invalidate a watched note, stay private per account and s
   await f.restart();
   assert.deepEqual((await read(f.commenter)).data.reactions, [{ kind: 'approve', count: 1, mine: true }]);
   assert.deepEqual((await read(f.owner)).data.reactions, [{ kind: 'approve', count: 1, mine: false }]);
+});
+
+test('authorized members can react inside a copy-restricted board while the archive remains unavailable', async t => {
+  const f = await fixture(t, true);
+  const archive = await f.call(f.commenter, `${f.board}/native-archive`);
+  assert.equal(archive.status, 403);
+  assert.equal(archive.data.code, 'board_replication_restricted');
+  const path = f.endpoint + f.note.id;
+  const read = await f.call(f.commenter, `${path}?revision=0`);
+  assert.equal(read.status, 200, read.data.message);
+  const watched = await f.open(f.viewer);
+  watched.connection.send(watch(f.note.id));
+  await watched.connection.next(message => message.type === 'sticky-reactions-changed');
+  const write = await f.call(f.commenter, path, 'PUT', reaction(read.data.createdRevision));
+  assert.equal(write.status, 200, write.data.message);
+  assert.deepEqual(await watched.connection.next(message => message.type === 'sticky-reactions-changed'), changed(f.note.id));
+  const viewer = await f.call(f.viewer, `${path}?revision=0`);
+  assert.deepEqual(viewer.data.reactions, [{ kind: 'approve', count: 1 }]);
+  assert.equal((await f.call(f.outsider, `${path}?revision=0`)).status, 404);
 });
 
 const previous = process.env.MONAPP_STICKY_REACTIONS_PREVIOUS;

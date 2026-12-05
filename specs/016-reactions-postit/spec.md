@@ -4,7 +4,7 @@
 
 Une personne ouvre les réactions d’un post-it depuis les actions de l’objet. Elle voit les émojis et leurs compteurs. Elle peut ajouter sa réaction ou retirer celle qu’elle a posée si son rôle permet de commenter. Les autres membres qui consultent les réactions du même post-it voient la mise à jour sans recharger le tableau.
 
-La lecture est réservée aux membres actifs autorisés à répliquer le tableau. Les lecteurs voient les compteurs. Les propriétaires, éditeurs et commentateurs voient aussi leurs propres choix et peuvent les modifier. Les visiteurs sans compte, les projections, les exports, les copies et les relectures ne reçoivent pas cette donnée. L’atelier privé suspend l’accès aux réactions. La présence d’une réaction est personnelle et les autres membres ne reçoivent aucun nom ni identifiant d’auteur.
+La lecture est réservée aux membres actifs autorisés à voir le tableau. Les lecteurs voient les compteurs, y compris dans un tableau dont la copie est restreinte. Les propriétaires, éditeurs et commentateurs voient aussi leurs propres choix et peuvent les modifier. Les visiteurs sans compte, les projections, les exports, les copies et les relectures ne reçoivent pas cette donnée. L’atelier privé suspend l’accès aux réactions. La présence d’une réaction est personnelle et les autres membres ne reçoivent aucun nom ni identifiant d’auteur.
 
 Ce premier parcours place les compteurs dans un panneau accessible attaché au post-it sélectionné. Les réactions affichées au survol de toutes les notes et les croquis dans les notes restent hors de ce périmètre. [Réactions sur un post-it dans Mural](https://support.mural.co/s/article/React-to-a-sticky-note)
 
