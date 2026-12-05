@@ -3372,9 +3372,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return;
     }
     const active = editing.current;
-    if (event.type !== 'copy' || !active?.rich || richComposition.current) return;
+    if (event.type !== 'copy' || !active?.rich?.format || richComposition.current) return;
     const result = createBoardRichTextFragment(active.value, active.rich.format, selection);
-    if (result.ok && result.fragment && writeRichTextFragment(event.clipboardData, result.fragment)) event.preventDefault();
+    if (!result.ok) {
+      event.preventDefault();
+      current.current.onInteractionError?.('Ce passage ne peut pas être copié avec sa mise en forme. Essayez une sélection plus courte.');
+      return;
+    }
+    if (result.fragment && writeRichTextFragment(event.clipboardData, result.fragment)) event.preventDefault();
   }
 
   function pasteEditorText(event: ReactClipboardEvent<HTMLTextAreaElement>) {

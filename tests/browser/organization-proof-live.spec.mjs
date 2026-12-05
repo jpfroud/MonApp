@@ -2,8 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { registerByApi } from './support.mjs';
 
-for (const clock of ['monotonic', 'wall', null]) {
-  const name = clock ? 'a protected scene expires by the ' + clock + ' clock without a server closure' : 'a personal scene remains editable offline';
+for (const clock of ['monotonic', 'wall', 'clipboard', null]) {
+  const name = clock === 'clipboard' ? 'copy refuses an expired organization proof before the timer runs'
+    : clock ? 'a protected scene expires by the ' + clock + ' clock without a server closure' : 'a personal scene remains editable offline';
   test(name, async ({ context, page }) => {
     await registerByApi(page, 'Recette tableau hors ligne');
     const { user } = await (await page.request.get('/api/auth/me')).json();
@@ -54,6 +55,26 @@ for (const clock of ['monotonic', 'wall', null]) {
     await page.goto('/?board=' + board.id);
     await expect(page.locator('#connection-status')).toContainText('En direct');
     await expect(page.getByTestId('board-canvas')).toBeVisible();
+    if (clock === 'clipboard') {
+      await page.getByTestId('board-canvas').dblclick({ position: { x: 225, y: 170 } });
+      const editor = page.getByTestId('canvas-text-editor');
+      await editor.fill(marker);
+      const result = await editor.evaluate((input, duration) => {
+        input.select();
+        const now = Date.now;
+        const data = new DataTransfer();
+        const event = new ClipboardEvent('copy', { bubbles: true, cancelable: true });
+        Object.defineProperty(event, 'clipboardData', { value: data });
+        try {
+          Date.now = () => now() + duration * 2;
+          input.dispatchEvent(event);
+          return { prevented: event.defaultPrevented, types: data.types };
+        } finally { Date.now = now; }
+      }, budget);
+      expect(result).toEqual({ prevented: true, types: [] });
+      await expect(page.getByRole('heading', { name: 'Vérifier l’identité d’organisation', exact: true })).toBeVisible();
+      return;
+    }
     const noteButton = page.locator('.outline-list').getByRole('button', { name: marker + ' Note', exact: true });
     await noteButton.click();
     const input = page.getByRole('textbox', { name: 'Texte', exact: true });

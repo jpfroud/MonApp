@@ -6654,7 +6654,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [canInsertSyncedCopy, createObjects, readImage]);
 
   const authorizeTextClipboardCopy = useCallback(() => {
-    if (replication.current.allowed) return true;
+    if (replication.current.allowed) {
+      if (checkOrganizationProof.current()) return true;
+      setNotice('Reconnectez-vous pour vérifier vos droits de copie.');
+      return false;
+    }
     setNotice(organizationBoard && status !== 'live' ? 'Reconnectez-vous pour vérifier vos droits de copie.'
       : 'La classification réserve la copie du contenu au propriétaire du tableau.');
     return false;
