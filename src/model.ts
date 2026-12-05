@@ -18,6 +18,7 @@ import type { BoardCellTextFormat, BoardLabelTextFormat } from '../server/board-
 import type { BoardRichTextStyleSample } from './board-rich-text-selection';
 import type { TableRowLayout } from '../server/table-row-layout.mjs';
 import type { TableFieldLayout, TableFieldState } from '../server/table-field-data.mjs';
+import type { StickySketch } from '../server/sticky-sketch.mjs';
 
 export type ApiRequest = <T>(path: string, method?: string, body?: unknown, signal?: AbortSignal,
   headers?: Record<string, string>, inspectHeaders?: (headers: Headers) => void) => Promise<T>;
@@ -128,6 +129,7 @@ export interface BoardObject extends CardFields, CardDetails {
   groupId?: string | null;
   locked?: boolean;
   points?: Point[];
+  stickySketch?: StickySketch;
   url?: string;
   imageAlt?: string | null;
   attachmentId?: string | null;
@@ -229,13 +231,14 @@ export interface FrameDropGuard {
 export type BoardNoteTextStyle = Pick<BoardObject, 'fontSize' | 'textAlign' | 'fontWeight' | 'fontStyle' | 'textColor'>;
 export type BoardNoteTextStylePatch = { [Field in keyof BoardNoteTextStyle]?: BoardNoteTextStyle[Field] | null };
 
-type BoardObjectChanges = Partial<Omit<BoardObject, 'id' | 'type' | 'mindMapParentId' | 'attachmentId' | 'cardMirrorOf' | 'prototypeControl'
+type BoardObjectChanges = Partial<Omit<BoardObject, 'id' | 'type' | 'mindMapParentId' | 'attachmentId' | 'cardMirrorOf' | 'prototypeControl' | 'stickySketch'
   | keyof BoardNoteTextStyle | 'color' | 'fill'>>;
 type BoardObjectPatch = BoardObjectChanges & BoardNoteTextStylePatch & {
   color?: string | null;
   fill?: string | null;
   tableFields?: TableFieldLayout;
   tableRowLayout?: TableRowLayout | null;
+  stickySketch?: StickySketch | null;
 };
 
 export type BoardOperation =
@@ -245,7 +248,8 @@ export type BoardOperation =
       expectedFrameLayout?: { x: number; y: number; parentId: string | null;
         drop?: FrameDropGuard;
         stickyResize?: { w: number; h: number; observedRevision: number };
-        stickyAppearance?: { w: number; h: number; shape: ShapeKind; strokeWidth: number; observedRevision: number } }; expectedDiagramMove?: DiagramMoveGuard;
+        stickyAppearance?: { w: number; h: number; shape: ShapeKind; strokeWidth: number; observedRevision: number };
+        stickySketch?: { observedRevision: number; strokes: StickySketch | null } }; expectedDiagramMove?: DiagramMoveGuard;
       expectedPrototypeTargetId?: string | null; expectedPrototypeBranch?: PrototypeBranch | null; expectedPrototypeRevision?: number;
       prototypeBranchVersion?: 2; expectedTableFields?: TableFieldState }
   | { id: string; kind: 'delete'; objectId: string; expectedCreatedRevision?: number };
@@ -318,6 +322,7 @@ export interface Snapshot {
   connectorStepActions?: boolean;
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;
+  stickySketches?: boolean;
   frameObjectDrops?: boolean;
   frameObjectDropBatches?: boolean;
   gridAreas?: boolean;
@@ -519,11 +524,11 @@ export interface CanvasProps {
 }
 
 export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPatch): BoardObject {
-  const { fontSize, textAlign, fontWeight, fontStyle, textColor, color, fill, ...fields } = patch;
+  const { fontSize, textAlign, fontWeight, fontStyle, textColor, color, fill, stickySketch, ...fields } = patch;
   const updated = { ...object, ...fields, ...(fontSize != null && { fontSize }),
     ...(textAlign != null && { textAlign }), ...(fontWeight != null && { fontWeight }),
     ...(fontStyle != null && { fontStyle }), ...(textColor != null && { textColor }),
-    ...(color != null && { color }), ...(fill != null && { fill }) };
+    ...(color != null && { color }), ...(fill != null && { fill }), ...(stickySketch != null && { stickySketch }) };
   if (object.type === 'sticky') {
     if (fontSize === null) delete updated.fontSize;
     if (textAlign === null) delete updated.textAlign;
@@ -532,6 +537,7 @@ export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPat
     if (textColor === null) delete updated.textColor;
     if (color === null) delete updated.color;
     if (fill === null) delete updated.fill;
+    if (stickySketch === null) delete updated.stickySketch;
   }
   return updated;
 }

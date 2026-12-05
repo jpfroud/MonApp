@@ -32,6 +32,7 @@ import { deriveMindMapBranches, isMindMapNode } from './mind-map';
 import { stickyTagBadge, stickyTagBadgeStyle } from './sticky-tag-badge';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout';
 import { defaultStickyDimensions, roundedSticky, stickyBorderInk } from './sticky-appearance';
+import { projectStickySketch, stickySketchInk, stickySketchStrokeWidth } from './sticky-sketch';
 import { clearRichCanvasLayouts, drawRichCanvasText, preloadRichCanvasFonts, readRichCanvasTextLinkRegions } from './board-rich-text-canvas';
 import { isEditableRichTextLabelType, type BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import BoardRichTextLinks from './BoardRichTextLinks';
@@ -898,6 +899,25 @@ function drawObject(
           context.restore();
         }
       }
+    }
+    if (isSticky && object.stickySketch?.length && box.width > 0 && box.height > 0) {
+      context.save();
+      if (roundedSticky(object)) shapePath(context, object, box);
+      else roundedRect(context, box, 7);
+      context.clip();
+      context.fillStyle = context.strokeStyle = stickySketchInk;
+      context.lineWidth = stickySketchStrokeWidth(object.w, object.h);
+      for (const stroke of projectStickySketch(object)) {
+        context.beginPath();
+        if (stroke.length === 1) {
+          context.arc(stroke[0].x, stroke[0].y, context.lineWidth / 2, 0, Math.PI * 2);
+          context.fill();
+        } else {
+          tracePolyline(context, stroke);
+          context.stroke();
+        }
+      }
+      context.restore();
     }
     const imageLabel = object.type === 'image' && (!object.url || !EMBEDDED_IMAGE.test(object.url)) ? 'Image non intégrée' : '';
     const text = object.type === 'table' ? '' : object.text || imageLabel;

@@ -1,0 +1,166 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { createBoardByApi, registerByApi } from './support.mjs';
+
+const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+const widget = page => page.getByRole('dialog', { name: 'Croquis du post-it', exact: true });
+const surface = dialog => dialog.getByRole('group', { name: 'Surface du croquis', exact: true });
+const ready = page => expect(page.locator('#connection-status')).toHaveText('En direct');
+
+async function findNote(page, board, text) {
+  const response = await page.request.get(`/api/boards/${board}`);
+  expect(response.status()).toBe(200);
+  return (await response.json()).objects.find(item => item.type === 'sticky' && item.text === text);
+}
+
+async function paintAt(canvas, position) {
+  return canvas.evaluate((surface, at) => {
+    const ratio = surface.width / surface.getBoundingClientRect().width;
+    const pixels = surface.getContext('2d').getImageData(
+      Math.round((at.x - 3) * ratio), Math.round((at.y - 3) * ratio), Math.ceil(6 * ratio), Math.ceil(6 * ratio),
+    ).data;
+    for (let index = 0; index < pixels.length; index += 4) {
+      if (Math.abs(pixels[index] - 35) <= 8 && Math.abs(pixels[index + 1] - 71) <= 8
+        && Math.abs(pixels[index + 2] - 90) <= 8) return true;
+    }
+    return false;
+  }, position);
+}
+
+async function openSketch(page) {
+  const trigger = button(page, 'Croquis du post-it');
+  await expect(trigger).toBeEnabled();
+  await trigger.press('Enter');
+  const dialog = widget(page);
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+test('sketch, resize and move preserve one native note, and the eraser is undoable', async ({ page }) => {
+  await registerByApi(page, 'Anne Croquis');
+  const board = await createBoardByApi(page, 'Croquis durable');
+  await page.goto(`/?board=${board}`);
+  await ready(page);
+  const canvas = page.getByTestId('board-canvas');
+  const origin = { x: 290, y: 210 };
+  const text = 'Conserver cette idée';
+  await canvas.dblclick({ position: origin });
+  const label = page.getByTestId('canvas-text-editor');
+  await expect(label).toBeFocused();
+  await label.fill(text);
+  await label.press('Control+Enter');
+  await expect.poll(() => findNote(page, board, text)).toMatchObject({ w: 188, h: 160 });
+  const original = await findNote(page, board, text);
+
+  let dialog = await openSketch(page);
+  const bounds = await surface(dialog).boundingBox();
+  expect(bounds).toBeTruthy();
+  await page.mouse.move(bounds.x + bounds.width * 0.2, bounds.y + bounds.height * 0.2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width * 0.75, bounds.y + bounds.height * 0.2, { steps: 12 });
+  await page.mouse.up();
+  await expect(surface(dialog).locator('polyline')).toHaveCount(1);
+  expect(await findNote(page, board, text)).not.toHaveProperty('stickySketch');
+  await button(dialog, 'Enregistrer le croquis').click();
+  await expect(dialog).toHaveCount(0);
+  await expect(button(page, 'Croquis du post-it')).toBeFocused();
+  const { stickySketch } = await findNote(page, board, text);
+  expect(stickySketch).toHaveLength(1);
+  expect(stickySketch[0].length).toBeGreaterThan(2);
+  const at = { x: origin.x, y: origin.y, w: 188, h: 160 };
+  const drawn = () => ({ x: at.x + at.w * 0.5, y: at.y + at.h * 0.2 });
+  await expect.poll(() => paintAt(canvas, drawn())).toBe(true);
+
+  const screen = await canvas.boundingBox();
+  expect(screen).toBeTruthy();
+  await page.mouse.move(screen.x + origin.x + 120, screen.y + origin.y + 120);
+  await page.mouse.down();
+  await page.mouse.move(screen.x + origin.x + 157, screen.y + origin.y + 145, { steps: 4 });
+  await page.mouse.up();
+  at.x += 37;
+  at.y += 25;
+  await expect.poll(() => findNote(page, board, text)).toMatchObject({ id: original.id, x: original.x + 37, y: original.y + 25, stickySketch });
+  await expect.poll(() => paintAt(canvas, drawn())).toBe(true);
+  const grip = { x: screen.x + at.x + at.w + 5, y: screen.y + at.y + at.h + 5 };
+  await page.mouse.move(grip.x, grip.y);
+  await expect(canvas).toHaveCSS('cursor', 'nwse-resize');
+  await page.mouse.down();
+  await page.mouse.move(grip.x + 30, grip.y + 25, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(async () => (await findNote(page, board, text))?.w).toBeGreaterThan(at.w);
+  const resized = await findNote(page, board, text);
+  expect(resized).toMatchObject({ id: original.id, stickySketch });
+  at.w = resized.w;
+  at.h = resized.h;
+  await expect.poll(() => paintAt(canvas, drawn())).toBe(true);
+
+  dialog = await openSketch(page);
+  const pad = surface(dialog);
+  await pad.focus();
+  await pad.press('Space');
+  await pad.press('Shift+ArrowRight');
+  await pad.press('Shift+ArrowDown');
+  await pad.press('Space');
+  await expect(pad.locator('polyline')).toHaveCount(2);
+  await button(dialog, 'Annuler').click();
+  await expect(dialog).toHaveCount(0);
+  expect((await findNote(page, board, text)).stickySketch).toEqual(stickySketch);
+
+  dialog = await openSketch(page);
+  await surface(dialog).focus();
+  await surface(dialog).press('Space');
+  await surface(dialog).press('Shift+ArrowLeft');
+  await surface(dialog).press('Space');
+  await button(dialog, 'Enregistrer le croquis').press('Enter');
+  await expect(dialog).toHaveCount(0);
+  expect((await findNote(page, board, text)).stickySketch).toEqual([...stickySketch, [[500, 500], [400, 500]]]);
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(async () => (await findNote(page, board, text)).stickySketch).toEqual(stickySketch);
+  await expect(button(page, 'Rétablir (Ctrl+Maj+Z)')).toBeEnabled();
+
+  dialog = await openSketch(page);
+  await button(dialog, 'Gomme').click();
+  const eraserBounds = await surface(dialog).boundingBox();
+  expect(eraserBounds).toBeTruthy();
+  await surface(dialog).click({ position: { x: eraserBounds.width * 0.5, y: eraserBounds.height * 0.2 } });
+  await expect(surface(dialog).locator('polyline')).toHaveCount(0);
+  await button(dialog, 'Enregistrer le croquis').click();
+  await expect(dialog).toHaveCount(0);
+  expect(await findNote(page, board, text)).not.toHaveProperty('stickySketch');
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(() => findNote(page, board, text)).toMatchObject({ id: original.id, stickySketch });
+  await page.reload();
+  await ready(page);
+  expect(await findNote(page, board, text)).toMatchObject({ id: original.id, stickySketch, text });
+});
+
+test.describe('touch input', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test('the sketch dialog accepts a touch mark on a narrow board', async ({ page }) => {
+    await registerByApi(page, 'Anne Croquis tactile');
+    const text = 'Post-it au doigt';
+    const source = await page.request.post('/api/boards/import', { data: { name: 'Croquis tactile', objects: [
+      { id: randomUUID(), type: 'sticky', text, x: -94, y: -80, w: 188, h: 160 },
+    ] } });
+    expect(source.status()).toBe(201);
+    const { board } = await source.json();
+    await page.goto(`/?board=${board.id}`);
+    await ready(page);
+    const close = button(page, 'Fermer le volet');
+    if (await close.isVisible()) await close.tap();
+    const canvas = page.getByTestId('board-canvas');
+    const area = await canvas.boundingBox();
+    expect(area).toBeTruthy();
+    await canvas.tap({ position: { x: area.width / 2, y: area.height / 2 } });
+    await button(page, 'Croquis du post-it').tap();
+    const dialog = widget(page);
+    await expect(dialog).toBeVisible();
+    await surface(dialog).tap({ position: { x: 54, y: 44 } });
+    await button(dialog, 'Enregistrer le croquis').tap();
+    await expect(dialog).toHaveCount(0);
+    const stored = await findNote(page, board.id, text);
+    expect(stored.stickySketch).toHaveLength(1);
+    expect(stored.stickySketch[0]).toHaveLength(1);
+  });
+});

@@ -123,6 +123,8 @@ import { boardRichTextLinks } from './board-rich-text-links';
 import { nativeRichTextImportScene, normalizeNativeRichTextFormats, normalizeNativeTableTextFormats } from '../server/board-native-rich-text.mjs';
 import { StickyAppearance } from './StickyAppearance';
 import type { StickyAppearancePatch } from './sticky-appearance';
+import { StickySketchEditor } from './StickySketchEditor';
+import type { StickySketch } from '../server/sticky-sketch.mjs';
 import { normalizeNativeGridAreas } from '../server/board-native-grid-areas.mjs';
 
 type PrototypeLinkSession = PrototypeCanvasLink & { connection: WebSocket; draftScope: string; role: Role };
@@ -1400,7 +1402,7 @@ function BoardImportDialog({ accountId, close, openBoard, restoreFocus }: {
 type LocaleStatus = 'connecting' | 'live' | 'offline';
 type Panel = 'outline' | 'properties' | 'comments' | 'discussion' | 'history' | 'workshop';
 type OutlineFocus = 'heading' | 'search';
-type DialogMode = 'share' | 'rename' | 'details' | 'appearance' | 'canvas-navigation' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'object-link' | 'quick-destination' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'shapes' | 'wireframe' | 'brushes' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-handoff' | 'frame-stage' | 'people' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
+type DialogMode = 'share' | 'rename' | 'details' | 'appearance' | 'canvas-navigation' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'sticky-sketch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'object-link' | 'quick-destination' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'shapes' | 'wireframe' | 'brushes' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-handoff' | 'frame-stage' | 'people' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
 type OperationBody = BoardOperation extends infer Operation ? Operation extends BoardOperation ? Omit<Operation, 'id'> : never : never;
 
 type NoteClusterReceipt = { requestId: string; frameId: string; firstRevision: number; lastRevision: number };
@@ -1595,6 +1597,7 @@ interface SyncState {
   connectorStepActions: boolean;
   stickyResizeBatches: boolean;
   stickyAppearance: boolean;
+  stickySketches: boolean;
   frameObjectDrops: boolean;
   frameObjectDropBatches: boolean;
   gridAreas: boolean;
@@ -1828,7 +1831,7 @@ function SelectionMenuButton({ label, expanded, large, onActivate }: {
     }}><Icon name="more" size={18}/></button>;
 }
 
-function SelectionFormatting({ object, color, update, rememberColor, focusCanvas, noteActions, noteAppearance, menuAction }: {
+function SelectionFormatting({ object, color, update, rememberColor, focusCanvas, noteActions, noteAppearance, sketchAction, menuAction }: {
   object?: BoardObject;
   color: string;
   update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean;
@@ -1836,6 +1839,7 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
   focusCanvas: () => void;
   noteActions?: ReactNode;
   noteAppearance?: ReactNode;
+  sketchAction?: ReactNode;
   menuAction?: ReactNode;
 }) {
   const activeColor = ((object?.type === 'text' ? object.textColor : object?.fill) ?? object?.color ?? color).toLowerCase();
@@ -1860,6 +1864,7 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
     </div></>}
     {noteActions && <div className="selection-formatting__note-actions">{noteActions}</div>}
     {noteAppearance}
+    {sketchAction}
     {menuAction}
   </div>;
 }
@@ -2021,6 +2026,14 @@ function isStickyResize(operation: BoardOperation | undefined) {
 
 function isStickyAppearance(operation: BoardOperation | undefined) {
   return operation?.kind === 'update' && operation.expectedFrameLayout?.stickyAppearance !== undefined;
+}
+
+function isStickySketchEdit(operation: BoardOperation) {
+  return operation.kind === 'update' && operation.expectedFrameLayout?.stickySketch !== undefined;
+}
+
+function usesStickySketch(operation: BoardOperation) {
+  return operation.kind === 'create' ? operation.object.stickySketch !== undefined : isStickySketchEdit(operation);
 }
 
 type ObjectUpdate = Extract<BoardOperation, { kind: 'update' }>;
@@ -2266,6 +2279,11 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
   if (operation.kind === 'create') return { kind: 'delete', objectId: operation.object.id };
   if (!previous) return null;
   if (operation.kind === 'delete') return { kind: 'create', object: previous };
+  if (operation.expectedFrameLayout?.stickySketch) {
+    const { stickySketch, ...geometry } = operation.expectedFrameLayout;
+    return { kind: 'update', objectId: operation.objectId, patch: { stickySketch: stickySketch.strokes },
+      expectedFrameLayout: { ...geometry, stickySketch: { ...stickySketch, strokes: operation.patch.stickySketch ?? null } } };
+  }
   if (isPrototypeBranchOperation(operation) && previous.prototypeTargetId != null && previous.prototypeBranch != null) return null;
   if (operation.expectedDocumentRevision !== undefined) {
     if (typeof operation.expectedText !== 'string' || typeof operation.patch.text !== 'string') return null;
@@ -2364,6 +2382,7 @@ function confirmsSingleOperation(operation: BoardOperation, previous?: BoardObje
     || isDiagramMove(operation)
     || isFrameDrop(operation)
     || isStickyAppearance(operation)
+    || isStickySketchEdit(operation)
     || (previous?.type === 'frame' && Object.keys(operation.patch).some(key => ['x', 'y', 'w', 'h', 'rotation', 'groupId'].includes(key)));
 }
 
@@ -2487,6 +2506,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const contextWriteSession = useRef<symbol | undefined>(undefined);
   useLayoutEffect(() => { selectionContext.current = { selectedIds, tool, panel }; }, [selectedIds, tool, panel]);
   const [dialog, setDialog] = useState<DialogMode | null>(linkedReplayId ? 'shared-replay' : linkedPrototypeId ? 'prototype' : null);
+  const [stickySketchTarget, setStickySketchTarget] = useState<{ note: BoardObject; scope: string; observedRevision: number }>();
+  const [stickySketchSaving, setStickySketchSaving] = useState(false);
+  const restoreStickySketchFocus = useRef(false);
+  const stickySketchFocusRequest = useRef<HTMLButtonElement | null>(null);
+  const stickySketchTrigger = useCallback((button: HTMLButtonElement | null) => {
+    if (button && restoreStickySketchFocus.current) {
+      stickySketchFocusRequest.current = button;
+      restoreStickySketchFocus.current = false;
+    }
+  }, []);
   const needsMemberList = dialog === 'share' || dialog === 'details';
   useEffect(() => {
     if (!needsMemberList || memberList || accessLost || loggingOut) return;
@@ -2907,6 +2936,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     revision: initialSnapshot.revision, pending: new Map(), pendingByObject: new Map(),
     editorUnlockNeedsCommit: initialBoard.role === 'editor', awaitingCommit: new Set(), facilitatorLockShapes: false, connectedShapeActions: false, connectorStepActions: false,
     diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false, prototypeBranchAnd: false, stickyResizeBatches: false, stickyAppearance: false,
+    stickySketches: false,
     frameObjectDrops: false, frameObjectDropBatches: false, gridAreas: false, gridAreaNoteCreation: false,
     gridAreaCopyBatches: false, gridAreaCutBatches: false,
     frameDropsSent: new Set(),
@@ -3379,6 +3409,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         refresh();
         continue;
       }
+      if (!state.stickySketches && (atomic ? atomic.operations.some(usesStickySketch) : usesStickySketch(op))) {
+        const message = 'Revenez à une version compatible pour reprendre ce croquis de post-it.';
+        if (batchId && atomic) rejectBatch(state, batchId, message, 'sticky_sketch_unavailable');
+        else finishPending(state, op.id, undefined, message, 'sticky_sketch_unavailable');
+        setNotice(message);
+        refresh();
+        continue;
+      }
       if (!state.prototypeBranchAnd && (atomic ? atomic.operations.some(usesCompoundPrototype) : usesCompoundPrototype(op))) {
         const reason = 'Cette version du serveur ne prend pas en charge les conditions à deux cases.';
         if (batchId && atomic) rejectBatch(state, batchId, reason, 'prototype_branch_unavailable');
@@ -3832,6 +3870,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.prototypeBranchAnd = false;
         state.stickyResizeBatches = false;
         state.stickyAppearance = false;
+        state.stickySketches = false;
         state.frameObjectDrops = false;
         state.frameObjectDropBatches = false;
         state.gridAreas = false;
@@ -4077,6 +4116,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.connectorStepActions = data.connectorStepActions === true;
             state.stickyResizeBatches = data.stickyResizeBatches === true;
             state.stickyAppearance = data.stickyAppearance === true;
+            state.stickySketches = data.stickySketches === true;
             state.frameObjectDrops = data.frameObjectDrops === true;
             state.frameObjectDropBatches = data.frameObjectDropBatches === true;
             state.gridAreas = data.gridAreas === true;
@@ -4626,6 +4666,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (stickyAppearance && (operations.length !== 1 || atomic || !sync.stickyAppearance || !sync.ready || !sync.draftScope
       || socket.current?.readyState !== WebSocket.OPEN || sync.pendingByObject.has(operationObjectId(operations[0]))
       || cursorChatPrivate.current || breakoutNavigation.current || presentationOpen || sharedPresentation || presentationOffer)) return false;
+    const stickySketch = operations.some(usesStickySketch);
+    if (stickySketch && (!sync.stickySketches || !sync.ready || !sync.draftScope || socket.current?.readyState !== WebSocket.OPEN)) {
+      setNotice('Reconnectez le tableau à un serveur compatible avec les croquis.');
+      return false;
+    }
+    if (operations.some(isStickySketchEdit) && (operations.length !== 1 || atomic
+      || sync.pendingByObject.has(operationObjectId(operations[0])) || cursorChatPrivate.current || breakoutNavigation.current
+      || presentationOpen || sharedPresentation || presentationOffer)) return false;
     const frameDrop = operations.some(isFrameDrop);
     const groupDrop = !!atomic;
     if (frameDrop && (!(groupDrop ? sync.frameObjectDropBatches && operations.length >= 2 : sync.frameObjectDrops && operations.length === 1)
@@ -4698,7 +4746,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const undo: OperationBody[] = [];
     const redo: OperationBody[] = [];
     // Keep commands that need a newer decoder out of the outbox shared by historical clients.
-    const outbox = connectedShape || diagramOperation || guardedDocument || guardedPrototype || compoundPrototype || stickyResize || stickyAppearance || richSelection || frameDrop
+    const outbox = connectedShape || diagramOperation || guardedDocument || guardedPrototype || compoundPrototype || stickyResize || stickyAppearance || stickySketch || richSelection || frameDrop
       ? null : sync.outbox;
     let confirmed = Boolean(single);
     for (const operation of operations) {
@@ -7483,7 +7531,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         : rich ? { format: nativeBoardFormat, version: 2, name: board.name, scene: richContents }
           : { name: board.name, ...archiveContents };
       const data = new Blob([JSON.stringify(archive, null, 2)], { type: 'application/json' });
-      if (rich && data.size > nativeBoardFileLimit) throw new Error('L’archive enrichie dépasse la limite de 15 Mo.');
+      if (data.size > nativeBoardFileLimit && (rich || archiveObjects.some(object => object.stickySketch?.length))) {
+        throw new Error('L’archive enrichie dépasse la limite de 15 Mo.');
+      }
       downloadBoardContent(epoch, data, `${board.name}.monapp.json`);
       if (!gridArchive && objects.some(isGridArea)) setNotice('L’archive conserve la disposition des zones en grille dans des cadres libres.');
     } catch (error) { setNotice(errorText(error)); }
@@ -7688,6 +7738,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         ]);
         assertEditableAccess();
         const requireConfirmedFormats = () => {
+          if (snapshot.objects.some(({ id }) => sync.objects.get(id)?.stickySketch?.length)) {
+            throw new Error('Un post-it dessiné exige un export de présentation en image.');
+          }
           const known = { has: (id: string) => Boolean(formats?.has(id) || sync.richTextFormats.has(id)) };
           const returned = new Set(snapshot.textFormats?.map(({ objectId }) => objectId));
           if ((snapshot.textFormats === undefined && snapshot.objects.some(({ id }) => known.has(id)))
@@ -8409,6 +8462,49 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (stickyReactionTarget && !activeStickyReactions) setStickyReactionTarget(undefined);
   }, [activeStickyReactions, stickyReactionTarget]);
   const canPlaceNote = contextMenuEnabled && canEdit && sync.ready && sync.writeAllowed && !privateRoundActive && !navigationFrame;
+  const closeStickySketch = useCallback(() => {
+    restoreStickySketchFocus.current = true;
+    setStickySketchTarget(undefined);
+    setDialog(current => current === 'sticky-sketch' ? null : current);
+  }, []);
+  useLayoutEffect(() => {
+    if (dialog !== 'sticky-sketch' && restoreStickySketchFocus.current) {
+      restoreStickySketchFocus.current = false;
+      focusBoardSurface();
+    }
+  }, [dialog, focusBoardSurface]);
+  const sketchSession = dialog === 'sticky-sketch' && stickySketchTarget && canEdit && !privateRoundActive
+    && !presenting && !sharedCanvas && !navigationFrame && stickySketchTarget.scope === sync.draftScope ? stickySketchTarget : undefined;
+  useEffect(() => {
+    if (dialog === 'sticky-sketch' && !sketchSession) closeStickySketch();
+  }, [closeStickySketch, dialog, sketchSession]);
+
+  function openStickySketch(id: string) {
+    const note = sync.objects.get(id);
+    if (!canPlaceNote || !sync.stickySketches || !sync.draftScope || note?.type !== 'sticky' || note.locked
+      || linkedCopyIds.has(id) || sync.pendingByObject.has(id)) return;
+    setStickySketchTarget({ note, scope: sync.draftScope, observedRevision: scene.observedRevision ?? sync.revision });
+    setDialog('sticky-sketch');
+  }
+
+  async function saveStickySketch(strokes: StickySketch | null) {
+    if (!sketchSession || sketchSession.scope !== sync.draftScope || !sync.ready || !sync.writeAllowed || sync.terminal) {
+      return 'Reconnectez le tableau pour enregistrer le croquis.';
+    }
+    const { note, observedRevision } = sketchSession;
+    setStickySketchSaving(true);
+    try {
+      return await new Promise<string | undefined>(resolve => {
+        const command = newOperation({ kind: 'update', objectId: note.id, patch: { stickySketch: strokes },
+          expectedFrameLayout: { ...frameLayoutGuard(note), stickySketch: { observedRevision, strokes: note.stickySketch ?? null } },
+        });
+        if (!enqueueOperations([command], true, undefined, { waitForCommit: true, notifyScopeLoss: true,
+          accept: () => resolve(undefined), reject: message => resolve(message ?? 'Le croquis n’a pas pu être enregistré.'),
+        })) resolve('Attendez la synchronisation du post-it avant d’enregistrer le croquis.');
+      });
+    } finally { setStickySketchSaving(false); }
+  }
+
   function changeStickyAppearance(note: BoardObject, patch: StickyAppearancePatch) {
     if (!canPlaceNote || !sync.stickyAppearance || note.locked || linkedCopyIds.has(note.id)
       || sync.pendingByObject.has(note.id)
@@ -8794,6 +8890,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       noteAppearance={toolbarNote && !toolbarNote.locked && canPlaceNote && sync.stickyAppearance
         && <StickyAppearance key={`${toolbarNote.id}:${sync.draftScope}`} note={toolbarNote} gridManaged={Boolean(selectedGridParent)}
           icon={<Icon name="settings" size={16}/>} change={patch => changeStickyAppearance(toolbarNote, patch)}/>}
+      sketchAction={toolbarNote && !toolbarNote.locked && canPlaceNote && sync.stickySketches &&
+        <button ref={stickySketchTrigger} type="button" className="sticky-sketch-trigger" aria-label="Croquis du post-it"
+          title="Croquis du post-it" aria-haspopup="dialog" disabled={sync.pendingByObject.has(toolbarNote.id)}
+          onClick={() => openStickySketch(toolbarNote.id)}><Icon name="edit" size={16}/></button>}
       menuAction={(toolbarNote || canvasTouchInput) && <SelectionMenuButton label={selectionMenuLabel}
         expanded={Boolean(boardContext?.anchor && selectionContextValid)} large={canvasTouchInput} onActivate={openSelectionMenu}/>}/>;
 
@@ -9020,6 +9120,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           canvasBounds={presenting || sharedCanvas ? undefined : declaredCanvasBounds} showOutsideCanvas={showOutsideCanvas}
           onContextMenu={contextMenuEnabled ? openBoardContext : undefined}
           selectionToolbar={selectionToolbar}
+          selectionToolbarFocus={stickySketchFocusRequest}
           selectionToolbarTopBoundary={canvasActions}
           selectionToolbarBottomBoundary={canvasControls}
           wheelMode={presenting || sharedCanvas ? undefined : canvasWheelMode}
@@ -9639,6 +9740,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         Convertir les tracés réguliers en formes
       </label>}
       <div className="dialog-actions"><button type="button" className="button button-primary" onClick={() => { setTool(brushTool); setDialog(null); }}>{brushTool === 'highlight' ? 'Utiliser le surligneur' : 'Utiliser le crayon'}</button></div>
+    </Dialog>}
+    {sketchSession && <Dialog title="Croquis du post-it" icon="edit" onClose={closeStickySketch} dismissible={!stickySketchSaving}>
+      <StickySketchEditor note={sketchSession.note} save={saveStickySketch} close={closeStickySketch}/>
     </Dialog>}
     {dialog === 'sticky-batch' && editorRole && !accessLost && !loggingOut && !presenting &&
       <Dialog title="Ajouter des notes en série" icon="note" restoreFocus={stickyBatchTrigger.current} onClose={() => setDialog(null)}>

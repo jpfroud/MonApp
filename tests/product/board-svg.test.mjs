@@ -96,6 +96,16 @@ test('a round sticky stays an editable text and ellipse with its explicit border
   assert.match(svg, />Idée<\/tspan>/u);
 });
 
+test('SVG projects a sticky sketch inside the same round silhouette while keeping the literal label', async () => {
+  const svg = await renderBoardSvg([object('sticky', 'sketch', { x: 10, y: 30, w: 160, h: 160, shape: 'ellipse',
+    text: 'Idée', stickySketch: [[[200, 300], [800, 650]], [[500, 300]]] })]).text();
+  const clip = /<clipPath id="(board-clip-\d+)"[^>]*><ellipse cx="90" cy="110" rx="80" ry="80"\/>/u.exec(svg);
+  assert.ok(clip);
+  assert.ok(svg.includes(`<g clip-path="url(#${clip[1]})"><path d="M 42 78 L 138 134" fill="none" stroke="#23475a" stroke-width="2.88"/>`));
+  assert.match(svg, /<circle cx="90" cy="78" r="1.44" fill="#23475a"\/>/u);
+  assert.match(svg, />Idée<\/tspan>/u);
+});
+
 test('SVG rejects an export above the document budget', () => {
   const nearLimit = png.slice(0, -1).padEnd(749_998, 'A');
   const images = Array.from({ length: 45 }, (_, i) => object('image', `image-${i}`, { url: nearLimit }));

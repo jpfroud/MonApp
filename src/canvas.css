@@ -139,10 +139,49 @@
 
 @media (pointer: coarse) {
   .selection-formatting .sticky-appearance button,
-  .selection-formatting .sticky-appearance-trigger {
+  .selection-formatting .sticky-appearance-trigger,
+  .selection-formatting .sticky-sketch-trigger {
     min-width: 44px;
     min-height: 44px;
   }
+}
+
+.sticky-sketch-editor {
+  display: grid;
+  gap: 12px;
+}
+
+.sticky-sketch-editor .dialog-actions {
+  margin: 0;
+}
+
+.sticky-sketch-editor button[aria-pressed='true'] {
+  border-color: #126a65;
+  background: #e8f4f3;
+}
+
+.sticky-sketch-editor__surface {
+  display: block;
+  justify-self: center;
+  width: min(100%, 400px);
+  max-height: min(42vh, 360px);
+  border: 1px solid #c5d6dd;
+  border-radius: 8px;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+
+.sticky-sketch-editor__surface[data-tool='eraser'] {
+  cursor: cell;
+}
+
+.sticky-sketch-editor__cursor {
+  opacity: 0;
+}
+
+.sticky-sketch-editor__surface:focus-visible .sticky-sketch-editor__cursor {
+  opacity: 1;
 }
 
 .selection-formatting button:hover,

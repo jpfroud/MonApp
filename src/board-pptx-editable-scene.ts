@@ -51,6 +51,7 @@ function shapeKind(object: BoardObject, richLabels: boolean, refuse: Refuse): Ed
 }
 
 function verifyObject(object: BoardObject, linkedCopyIds: ReadonlySet<string>, refuse: Refuse) {
+  if (object.stickySketch?.length) refuse('un post-it dessiné exige un export de présentation en image.');
   if (linkedCopyIds.has(object.id)) refuse('le cadre contient une copie liée ou est lui-même une copie liée.');
   if (isMindMapNode(object)) refuse('un nœud de carte mentale ne peut pas conserver ses relations.');
   if (object.groupId != null) refuse('un objet est groupé.');

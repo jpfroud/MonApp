@@ -87,7 +87,7 @@ async function fixture(t) {
     await app.close();
     app = await startServer(database.path);
   }
-  return { owner, editor, viewer, open, snapshot, archive, restart, database };
+  return { owner, editor, viewer, open, snapshot, archive, restart, database, call, path };
 }
 
 const sendBatch = (client, value) => client.socket.send({ ...value, draftScope: client.draftScope });
@@ -165,6 +165,90 @@ test('sticky appearance guards the observed note and preserves the exact receipt
   await memberOperation(reconnected, undo);
   assert.deepEqual(byId(await f.snapshot(), first.id), { ...byId(before, first.id), ...undo.patch });
   assert.deepEqual((await f.archive()).textFormats, textFormats);
+});
+
+test('a sticky sketch travels with the note and can be reverted without changing its text or format', { timeout: 16_000 }, async t => {
+  const f = await fixture(t);
+  const [member, reader] = await Promise.all([f.open(f.editor), f.open(f.viewer)]);
+  assert.equal(member.initial.stickySketches, true);
+  const sharp = [[[200, 300], [720, 340]], [[640, 800]]];
+  const note = (snapshot) => byId(snapshot, first.id);
+  const expected = (scene, strokes, previous = note(scene).stickySketch ?? null) => ({
+    ...update(first.id, { stickySketch: strokes }), expectedFrameLayout: {
+      x: note(scene).x, y: note(scene).y, parentId: note(scene).frameParentId ?? null,
+      stickySketch: { observedRevision: scene.revision, strokes: previous },
+    },
+  });
+  const send = (client, op) => client.socket.send({ type: 'op', draftScope: client.draftScope, op });
+  const refused = (client, op) => client.socket.next(message => message.type === 'error' && message.opId === op.id);
+  const powerpoint = () => f.call(f.owner, f.path + '/presentation-sequence/editable-export', 'GET', undefined,
+    { 'X-MonApp-Account': f.owner.id, 'X-MonApp-Pptx-Text-Formats': '1' });
+  const before = await f.snapshot();
+  assert.equal((await powerpoint()).status, 200);
+  const draw = expected(before, sharp);
+  assert.throws(() => operationInput(update(first.id, { stickySketch: sharp })), invalid);
+  assert.throws(() => operationInput(expected(before, [[[-1, 25]]])), invalid);
+  assert.throws(() => operationInput(expected(before, [Array.from({ length: 97 }, () => [0, 0])])), invalid);
+  assert.throws(() => operationInput({ ...draw, patch: { ...draw.patch, text: 'Texte interdit' } }), invalid);
+  send(reader, draw);
+  assert.equal((await refused(reader, draw)).code, 'forbidden');
+  assert.deepEqual(await f.snapshot(), before);
+
+  await memberOperation(member, draw);
+  const delivered = await reader.socket.next(message => message.type === 'op' && message.op.id === draw.id);
+  assert.deepEqual(delivered.op.patch, { stickySketch: sharp });
+  assert.equal(Object.hasOwn(delivered.op, 'expectedFrameLayout'), false);
+  const drawn = await f.snapshot();
+  assert.deepEqual(note(drawn), { ...note(before), stickySketch: sharp });
+  assert.deepEqual((await f.archive()).textFormats, textFormats);
+  assert.deepEqual(note(await f.archive()).stickySketch, sharp);
+  assert.equal((await powerpoint()).data.code, 'editable_presentation_object');
+  const { archiveVersion, ...scene } = await f.archive();
+  const restored = await f.call(f.owner, '/api/boards/import', 'POST', { format: 'canevif-board', version: archiveVersion,
+    name: 'Copie du croquis', scene }, { 'X-MonApp-Account': f.owner.id });
+  assert.equal(restored.status, 201);
+  const duplicated = await f.call(f.owner, f.path + '/duplicate', 'POST', {});
+  assert.equal(duplicated.status, 201);
+  for (const boardId of [restored.data.board.id, duplicated.data.board.id]) {
+    const copy = await f.call(f.owner, `/api/boards/${boardId}/native-archive`, 'GET', undefined,
+      { 'X-MonApp-Account': f.owner.id, 'X-MonApp-Native-Archive-Version': '2' });
+    assert.equal(copy.status, 200);
+    assert.deepEqual(note(copy.data), note(drawn));
+    assert.deepEqual(copy.data.textFormats, textFormats);
+  }
+  const competing = expected(drawn, [[[800, 900]]], null);
+  send(member, competing);
+  assert.equal((await refused(member, competing)).code, 'sticky_sketch_changed');
+
+  await memberOperation(member, update(first.id, { x: 64, w: 230, h: 130 }));
+  const positioned = await f.snapshot();
+  assert.deepEqual(note(positioned), { ...note(drawn), x: 64, w: 230, h: 130 });
+  await f.restart();
+  const reopened = await f.open(f.editor);
+  send(reopened, draw);
+  assert.equal((await reopened.socket.next(message => message.type === 'ack' && message.opId === draw.id)).revision, drawn.revision);
+  assert.deepEqual(await f.snapshot(), positioned);
+
+  await memberOperation(reopened, expected(positioned, null));
+  const erased = await f.snapshot();
+  assert.equal(Object.hasOwn(note(erased), 'stickySketch'), false);
+  assert.equal(note(erased).text, note(before).text);
+  assert.deepEqual((await f.archive()).textFormats, textFormats);
+  await memberOperation(reopened, expected(erased, sharp));
+  assert.deepEqual(note(await f.snapshot()), note(positioned));
+
+  const liveScene = await f.snapshot();
+  const replacement = byId(liveScene, second.id);
+  const obsolete = { ...update(second.id, { stickySketch: sharp }), expectedFrameLayout: {
+    x: replacement.x, y: replacement.y, parentId: null,
+    stickySketch: { observedRevision: liveScene.revision, strokes: null },
+  } };
+  await memberOperation(reopened, { id: randomUUID(), kind: 'delete', objectId: second.id });
+  await memberOperation(reopened, { id: randomUUID(), kind: 'create', object: replacement });
+  const replaced = await f.snapshot();
+  send(reopened, obsolete);
+  assert.equal((await refused(reopened, obsolete)).code, 'object_replaced');
+  assert.deepEqual(await f.snapshot(), replaced);
 });
 
 test('a live sticky resize publishes one batch and replays its exact receipt after restart', { timeout: 16_000 }, async t => {

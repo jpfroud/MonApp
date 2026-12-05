@@ -153,6 +153,8 @@ const frameStageProtected = () => new RequestError(409, 'frame_stage_protected',
 const frameLayoutChanged = () => new RequestError(409, 'frame_layout_changed', 'Un objet ou son rattachement a changé. Vérifiez la disposition avant de réessayer.');
 const frameDropPrivateWorkshop = () => new RequestError(409, 'frame_drop_private_workshop', 'Quittez l’atelier privé pour modifier ce rattachement.');
 const stickyAppearanceWorkshop = () => new RequestError(409, 'sticky_appearance_private_workshop', 'Quittez l’atelier privé pour modifier l’apparence de ce post-it.');
+const stickySketchChanged = () => new RequestError(409, 'sticky_sketch_changed', 'Le croquis de ce post-it a changé. Rouvrez l’éditeur pour le modifier.');
+const stickySketchWorkshop = () => new RequestError(409, 'sticky_sketch_private_workshop', 'Quittez l’atelier privé pour modifier le croquis du post-it.');
 const prototypeTargetChanged = () => new RequestError(409, 'prototype_target_changed', 'L’écran de cette interaction a changé. Relisez le lien avant de réessayer.');
 const prototypeBranchChanged = () => new RequestError(409, 'prototype_branch_changed', 'La condition de cette interaction a changé. Relisez sa navigation avant de réessayer.');
 const prototypeBranchPrivateWorkshop = () => new RequestError(409, 'prototype_branch_private_workshop', 'Terminez l’atelier privé avant de modifier cette navigation conditionnelle.');
@@ -818,6 +820,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (code === 'frame_layout_changed') return frameLayoutChanged();
     if (code === 'frame_drop_private_workshop') return frameDropPrivateWorkshop();
     if (code === 'sticky_appearance_private_workshop') return stickyAppearanceWorkshop();
+    if (code === 'sticky_sketch_changed') return stickySketchChanged();
+    if (code === 'sticky_sketch_private_workshop') return stickySketchWorkshop();
     if (code === 'grid_area_managed') return gridAreaManaged();
     if (code === 'prototype_target_changed') return prototypeTargetChanged();
     if (code === 'prototype_target_unavailable') return prototypeTargetUnavailable();
@@ -835,6 +839,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function isTerminalFailure(error) {
     return error instanceof RequestError && (terminalOperationErrors.has(error.code)
       || error.code === 'frame_drop_private_workshop' || error.code === 'sticky_appearance_private_workshop' || error.code === 'grid_area_managed'
+      || error.code === 'sticky_sketch_changed' || error.code === 'sticky_sketch_private_workshop'
       || error.code === 'rich_text_changed' || error.code === 'rich_text_list_required' || error.code === 'rich_text_link_required'
       || error.code === 'rich_cell_changed' || error.code === 'rich_cell_unavailable' || error.code === 'rich_cell_edit_required'
       || error.code === 'rich_copy_recovery_unavailable' || error.code === 'rich_copy_referenced'
@@ -1038,6 +1043,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const appearance = operation.expectedFrameLayout?.stickyAppearance;
       if (appearance && (!current || current.deleted || current.created_revision > appearance.observedRevision
         || appearance.observedRevision > previousBoardRevision)) throw objectReplaced();
+      const sketch = operation.expectedFrameLayout?.stickySketch;
+      if (sketch && (!current || current.deleted || current.created_revision > sketch.observedRevision
+        || sketch.observedRevision > previousBoardRevision)) throw objectReplaced();
       if (!current || current.deleted) throw missingObject();
       const object = JSON.parse(current.payload);
       if (appearance) {
@@ -1045,6 +1053,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (privateWorkshop.isActive(boardId)) throw stickyAppearanceWorkshop();
         if (object.w !== appearance.w || object.h !== appearance.h || (object.shape ?? 'rounded-rectangle') !== appearance.shape
           || (object.strokeWidth ?? 1) !== appearance.strokeWidth) throw frameLayoutChanged();
+      }
+      if (sketch) {
+        if (object.type !== 'sticky') throw invalid('Le croquis doit viser un post-it.');
+        if (privateWorkshop.isActive(boardId)) throw stickySketchWorkshop();
+        if (signature(object.stickySketch ?? null) !== signature(sketch.strokes)) throw stickySketchChanged();
       }
       if (observedDocument !== undefined && object.type !== 'document') throw invalid('La fusion doit viser un document.');
       if (operation.kind === 'update' && object.type === 'rect' && Object.keys(operation.patch).some(key => !syncedCopyLayoutFields.has(key))
@@ -1199,6 +1212,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (assignment === undefined || Object.keys(storedPatch).length) {
           const next = { ...object, ...storedPatch };
           if (resetsFontSize) delete next.fontSize;
+          if (sketch && storedPatch.stickySketch === null) delete next.stickySketch;
           if (visitorStyleField !== null && storedPatch[visitorStyleField] === null) delete next[visitorStyleField];
           if (visitorRichTextReset) delete next.text;
           if (hasCardDates(storedPatch)) validateCardDateRange(next);
@@ -3309,6 +3323,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       visitorNoteComments: true,
       stickyResizeBatches: true,
       stickyAppearance: true,
+      stickySketches: true,
       frameObjectDrops: true,
       frameObjectDropBatches: true,
       gridAreas: true,
@@ -3443,6 +3458,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         function add(row, object) {
           charge(Buffer.byteLength(row.payload));
           const source = object ?? JSON.parse(row.payload);
+          if (source.stickySketch?.length) {
+            throw new RequestError(409, 'editable_presentation_object', 'Un post-it dessiné exige un export de présentation en image.');
+          }
           const linked = boardSyncedCopies.isLinked(boardId, source.id, row.created_revision);
           if (linked) linkedCopyIds.push(source.id);
           objects.push(Object.fromEntries(fields.filter(field => Object.hasOwn(source, field)).map(field => [field, source[field]])));

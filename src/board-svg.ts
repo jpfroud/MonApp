@@ -15,6 +15,7 @@ import { shapeLabelArea, shapeVertices } from './shape-geometry';
 import { stickyTagBadge, stickyTagBadgeStyle } from './sticky-tag-badge';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout.ts';
 import { roundedSticky, stickyBorderInk } from './sticky-appearance.ts';
+import { projectStickySketch, stickySketchInk, stickySketchStrokeWidth } from './sticky-sketch.ts';
 import { parseTableText } from './table';
 import { videoTileColors, videoTileLayout } from './board-video-tile';
 
@@ -22,7 +23,7 @@ type Box = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;
 type Label = { size: number; weight: number; color: string; leading: number; align?: BoardObject['textAlign'] };
 type Scene = {
   include: (box: Box) => void;
-  clip: (box: Box, radius?: number) => string;
+  clip: (box: Box, outline?: number | 'ellipse') => string;
   measure: CanvasRenderingContext2D | null;
   hasShadow: boolean;
 };
@@ -348,6 +349,13 @@ function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObj
       if (bpmn) content = bpmnElement(bpmn, fill, stroke, Math.max(0, strokeWidth));
       else content = shape || roundedSticky(object) ? shapeElement(object, attrs) : `<rect ${rect(object, sticky ? 7 : frame ? 8 : 10)} ${attrs}/>`;
     }
+    if (sticky && object.stickySketch?.length && object.w > 0 && object.h > 0) {
+      const width = stickySketchStrokeWidth(object.w, object.h);
+      const strokes = projectStickySketch(object).map(stroke => stroke.length === 1
+        ? `<circle cx="${n(stroke[0].x)}" cy="${n(stroke[0].y)}" r="${n(width / 2)}" fill="${stickySketchInk}"/>`
+        : `<path d="${pathData([stroke])}" fill="none" stroke="${stickySketchInk}" stroke-width="${n(width)}"/>`);
+      content += `<g clip-path="${scene.clip(object, roundedSticky(object) ? 'ellipse' : 7)}">${strokes.join('')}</g>`;
+    }
     if (source) {
       const alternative = object.imageAlt === '' ? ' aria-hidden="true"'
         : object.imageAlt ? ` role="img" aria-label="${xml(object.imageAlt)}"` : '';
@@ -437,9 +445,12 @@ function serializeBoardSvg(objects: BoardObject[], { area, referenceScene = obje
       right = Math.max(right, x + w);
       bottom = Math.max(bottom, y + h);
     },
-    clip: (box, radius) => {
+    clip: (box, outline) => {
       const id = `board-clip-${definitions.length}`;
-      definitions.push(bounded(`<clipPath id="${id}" clipPathUnits="userSpaceOnUse"><rect ${rect(box, radius)}/></clipPath>`));
+      const shape = outline === 'ellipse'
+        ? `<ellipse cx="${n(box.x + box.w / 2)}" cy="${n(box.y + box.h / 2)}" rx="${n(box.w / 2)}" ry="${n(box.h / 2)}"/>`
+        : `<rect ${rect(box, outline)}/>`;
+      definitions.push(bounded(`<clipPath id="${id}" clipPathUnits="userSpaceOnUse">${shape}</clipPath>`));
       return `url(#${id})`;
     },
     measure: typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d'),
