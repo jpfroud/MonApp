@@ -42,10 +42,18 @@ export const noteLastEditorSchema = `
       DELETE FROM board_note_last_editor_proofs WHERE board_id = NEW.board_id
         AND object_id = NEW.object_id AND through_revision < NEW.revision;
     END;
+  CREATE TRIGGER IF NOT EXISTS forget_unattested_note_outline_or_sketch
+    AFTER UPDATE OF payload ON board_objects
+    WHEN OLD.deleted = 0 AND NEW.deleted = 0 AND OLD.created_revision = NEW.created_revision
+      AND json_extract(OLD.payload, '$.type') = 'sticky' AND json_extract(NEW.payload, '$.type') = 'sticky'
+      AND ((json_extract(OLD.payload, '$.shape') IS 'ellipse') <> (json_extract(NEW.payload, '$.shape') IS 'ellipse')
+        OR json_extract(OLD.payload, '$.stickySketch') IS NOT json_extract(NEW.payload, '$.stickySketch')) BEGIN
+      DELETE FROM board_note_last_editor_proofs WHERE board_id = NEW.board_id AND object_id = NEW.id;
+    END;
 `;
 
 export function isNoteEditorPatch(patch) {
-  return contentFields.some(field => Object.hasOwn(patch, field));
+  return contentFields.some(field => Object.hasOwn(patch, field)) || Object.hasOwn(patch, 'shape') || Object.hasOwn(patch, 'stickySketch');
 }
 
 function canonicalColor(color) {
@@ -58,7 +66,7 @@ function noteAppearance(object) {
   return [object.text ?? '', canonicalColor(object.fill ?? object.color ?? '#fff1a5'),
     canonicalColor(object.stroke ?? '#25244614'), object.strokeWidth ?? 1, canonicalColor(object.textColor ?? '#29263d'),
     object.fontSize ?? null, object.fontWeight ?? 'normal', object.fontStyle ?? 'normal', object.textAlign ?? 'center',
-    object.opacity ?? 1, object.tags ?? []];
+    object.opacity ?? 1, object.tags ?? [], object.shape === 'ellipse', object.stickySketch ?? null];
 }
 
 export function noteEditorChanged(before, after, formatChanged = false) {

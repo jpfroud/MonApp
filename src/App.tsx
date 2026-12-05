@@ -3954,7 +3954,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           if (noteEditorChange.current && (operation.kind === 'create' ? operation.object : state.objects.get(objectId))?.type === 'sticky'
             && (operation.kind !== 'update' || textFormat !== undefined || Object.keys(operation.patch).some(field =>
               ['text', 'fill', 'color', 'stroke', 'strokeWidth', 'textColor', 'fontSize', 'fontWeight', 'fontStyle',
-                'textAlign', 'opacity', 'tags'].includes(field)))) noteEditorChange.current(revision);
+                'textAlign', 'opacity', 'tags', 'shape', 'stickySketch'].includes(field)))) noteEditorChange.current(revision);
           if (operation.kind !== 'update') {
             for (const [sourceId, follower] of pendingGridStickyFollowers.current) {
               if (objectId === sourceId || objectId === follower.areaId || (objectId === follower.noteId && operation.kind === 'delete')) {

@@ -38,11 +38,12 @@ test('a reader combines the latest confirmed editor and color filters without an
       sockets.push(live);
       await live.open;
       const { draftScope } = await live.next(frame => frame.type === 'snapshot');
-      return async (objectId, patch) => {
-        const op = { id: randomUUID(), kind: 'update', objectId, patch };
+      return async (objectId, patch, expectedFrameLayout) => {
+        const op = { id: randomUUID(), kind: 'update', objectId, patch, ...(expectedFrameLayout && { expectedFrameLayout }) };
         live.send({ type: 'op', draftScope, op });
         const result = await live.next(frame => frame.op?.id === op.id || frame.opId === op.id);
         expect(result.type, result.message).toBe('op');
+        return result.revision;
       };
     }
     const write = await connect(editor);
@@ -68,6 +69,14 @@ test('a reader combines the latest confirmed editor and color filters without an
     await expect(rows.first()).toContainText('Nouvelle idée');
     await writeAsOwner(edited.id, { x: 8 });
     await expect(lastEditor.locator('option:checked')).toHaveText('Malo Édition · 2');
+    const shapeRevision = await writeAsOwner(edited.id, { shape: 'ellipse' });
+    await expect(lastEditor.locator('option:checked')).toHaveText('Malo Édition · 1');
+    await expect(rows).toHaveCount(0);
+    await write(edited.id, { stickySketch: [[[200, 320], [800, 570]]] }, {
+      x: 8, y: 0, parentId: null, stickySketch: { observedRevision: shapeRevision, strokes: null },
+    });
+    await expect(lastEditor.locator('option:checked')).toHaveText('Malo Édition · 2');
+    await expect(rows).toHaveCount(1);
     await writeAsOwner(edited.id, { text: 'Idée révisée' });
     await expect(lastEditor.locator('option:checked')).toHaveText('Malo Édition · 1');
     await expect(rows).toHaveCount(0);

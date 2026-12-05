@@ -20,6 +20,13 @@ test('Only effective note content or formatting changes identify the last editor
   assert.equal(noteEditorChanged(note, { ...note, x: 5, locked: true, color: '#000000', fill: '#FF0000FF' }), false);
   assert.equal(noteEditorChanged(note, { ...note, text: 'Autre idée' }), true);
   assert.equal(noteEditorChanged(note, { ...note, fontSize: 24 }), true);
+  assert.equal(isNoteEditorPatch({ shape: 'ellipse' }), true);
+  assert.equal(isNoteEditorPatch({ stickySketch: null }), true);
+  assert.equal(noteEditorChanged(note, { ...note, shape: 'rounded-rectangle' }), false);
+  assert.equal(noteEditorChanged(note, { ...note, shape: 'ellipse' }), true);
+  const drawn = { ...note, stickySketch: [[[10, 20], [20, 40]]] };
+  assert.equal(noteEditorChanged(note, drawn), true);
+  assert.equal(noteEditorChanged(drawn, structuredClone(drawn)), false);
   assert.equal(noteEditorChanged(note, note, true), true);
   assert.equal(noteEditorChanged({ ...note, type: 'shape' }, note), false);
 });
@@ -87,15 +94,28 @@ test('Latest confirmed editor is private, generation-specific and invalidated by
   patch(9, { fontSize: 24 }, { changed: true });
   assert.deepEqual(attribution.read('board', 9), first);
 
-  db.exec("UPDATE board_objects SET created_revision = 10 WHERE board_id = 'board' AND id = 'note'");
+  const writePayload = db.prepare("UPDATE board_objects SET payload = ? WHERE board_id = 'board' AND id = 'note'");
+  writePayload.run(JSON.stringify({ type: 'sticky', shape: 'rounded-rectangle' }));
+  assert.deepEqual(attribution.read('board', 9), first);
+  writePayload.run(JSON.stringify({ type: 'sticky', shape: 'ellipse' }));
+  assert.deepEqual(attribution.read('board', 9), []);
+  const drawn = { type: 'sticky', shape: 'ellipse', stickySketch: [[[50, 100]]] };
+  writePayload.run(JSON.stringify(drawn));
+  patch(10, { stickySketch: drawn.stickySketch }, { changed: true });
+  writePayload.run(JSON.stringify(structuredClone(drawn)));
+  assert.deepEqual(attribution.read('board', 10), first);
+  writePayload.run(JSON.stringify({ type: 'sticky', shape: 'ellipse' }));
   assert.deepEqual(attribution.read('board', 10), []);
+
+  db.exec("UPDATE board_objects SET created_revision = 11 WHERE board_id = 'board' AND id = 'note'");
+  assert.deepEqual(attribution.read('board', 11), []);
   db.exec("INSERT INTO board_anonymous_note_attributions VALUES('board','note')");
-  patch(11, { fill: '#ff0000' }, { changed: true, generation: 10 });
-  assert.deepEqual(attribution.read('board', 11), [anonymous]);
-  db.exec("UPDATE board_objects SET created_revision = 12 WHERE board_id = 'board' AND id = 'note'");
+  patch(12, { fill: '#ff0000' }, { changed: true, generation: 11 });
   assert.deepEqual(attribution.read('board', 12), [anonymous]);
+  db.exec("UPDATE board_objects SET created_revision = 13 WHERE board_id = 'board' AND id = 'note'");
+  assert.deepEqual(attribution.read('board', 13), [anonymous]);
   db.exec("UPDATE board_objects SET deleted = 1 WHERE board_id = 'board' AND id = 'note'");
-  assert.deepEqual(attribution.read('board', 13), []);
+  assert.deepEqual(attribution.read('board', 14), []);
 });
 
 test('Board members see confirmed note edits through a pinned private read and anonymous notes stay anonymous', { timeout: 15_000 }, async t => {
