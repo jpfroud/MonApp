@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { BoardObject } from './model';
 import { compareVersionObjects, versionChangesPageSize, type VersionChanges } from './version-comparison';
-import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
+import type { BoardCellTextFormat, BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 
 type Category = keyof VersionChanges;
 const categories: { id: Category; label: string }[] = [
@@ -17,7 +17,8 @@ export type VersionComparisonAccess = {
   canRead: () => boolean;
   restoreNote: (input: VersionNoteRestore, signal: AbortSignal) => Promise<void>;
   read: () => { revision: number; objects: ReadonlyMap<string, BoardObject>;
-    textFormats?: ReadonlyMap<string, BoardLabelTextFormat>; shapeLabels?: boolean } | undefined;
+    textFormats?: ReadonlyMap<string, BoardLabelTextFormat>; shapeLabels?: boolean;
+    tableTextFormats?: ReadonlyMap<string, BoardCellTextFormat> } | undefined;
 };
 
 type ComparisonProps = {
@@ -26,15 +27,17 @@ type ComparisonProps = {
   describe: (object: BoardObject) => string;
   savedFormats?: ReadonlyMap<string, BoardLabelTextFormat>;
   savedShapeLabels?: boolean;
+  savedCellFormats?: ReadonlyMap<string, BoardCellTextFormat>;
 };
 
-export default function VersionComparison({ access, objects, describe, savedFormats, savedShapeLabels }: ComparisonProps) {
+export default function VersionComparison(props: ComparisonProps) {
+  const { access } = props;
   if (!access.available) return <p className="field-hint">La comparaison est disponible sur un tableau en direct, hors atelier privé.</p>;
-  return <AvailableComparison access={access} objects={objects} describe={describe} savedFormats={savedFormats} savedShapeLabels={savedShapeLabels}/>;
+  return <AvailableComparison {...props}/>;
 }
 
-function AvailableComparison({ access, objects, describe, savedFormats, savedShapeLabels }: ComparisonProps) {
-  const [result, setResult] = useState<{ revision: number; changes: VersionChanges; shapeStylesUnavailable: boolean }>();
+function AvailableComparison({ access, objects, describe, savedFormats, savedShapeLabels, savedCellFormats }: ComparisonProps) {
+  const [result, setResult] = useState<{ revision: number; changes: VersionChanges; shapeStylesUnavailable: boolean; cellStylesUnavailable: boolean }>();
   const [category, setCategory] = useState<Category>('added');
   const [page, setPage] = useState(0);
   const [unavailable, setUnavailable] = useState(false);
@@ -65,10 +68,12 @@ function AvailableComparison({ access, objects, describe, savedFormats, savedSha
     }
     const shapeLabels = Boolean(savedShapeLabels && scene.shapeLabels && savedFormats && scene.textFormats);
     const formats = savedFormats && scene.textFormats ? { saved: savedFormats, current: scene.textFormats, shapeLabels } : undefined;
-    const changes = compareVersionObjects(objects, scene.objects, describe, formats);
+    const cellFormats = savedCellFormats && scene.tableTextFormats ? { saved: savedCellFormats, current: scene.tableTextFormats } : undefined;
+    const changes = compareVersionObjects(objects, scene.objects, describe, formats, cellFormats);
     const shapeStylesUnavailable = !shapeLabels && objects.some(({ id, type }) =>
       (type === 'rect' || type === 'ellipse') && scene.objects.get(id)?.type === type);
-    setResult({ revision: scene.revision, changes, shapeStylesUnavailable });
+    const cellStylesUnavailable = !cellFormats && objects.some(({ id, type }) => type === 'table' && scene.objects.get(id)?.type === type);
+    setResult({ revision: scene.revision, changes, shapeStylesUnavailable, cellStylesUnavailable });
     setCategory(categories.find(({ id }) => changes[id].length)?.id ?? 'added');
     setPage(0);
   }
@@ -125,18 +130,20 @@ function AvailableComparison({ access, objects, describe, savedFormats, savedSha
         {access.liveRevision > result.revision && ' · Le tableau a changé depuis cette comparaison.'}
       </p>
       {result.shapeStylesUnavailable && <p className="field-hint">La comparaison des styles des libellés de forme est indisponible sur ce serveur.</p>}
+      {result.cellStylesUnavailable && <p className="field-hint">La comparaison des styles des cellules est indisponible sur ce serveur.</p>}
       {noChanges ? <p>Aucun changement d’objet.</p> : <>
         <div className="version-comparison-filters" role="group" aria-label="Types de changement">
           {categories.map(({ id, label }) => <button key={id} type="button" className="button button-secondary"
             aria-pressed={category === id} disabled={restoring} onClick={() => showPage(id, 0)}>{label} ({result.changes[id].length})</button>)}
         </div>
         {entries.length ? <ul aria-label="Objets comparés">
-          {entries.slice(first, last).map(({ id, before, after, expectedNoteText, expectedNoteFormat, noteFormatChanged }) => <li key={id}>
+          {entries.slice(first, last).map(({ id, before, after, expectedNoteText, expectedNoteFormat, noteFormatChanged, cellFormatChanged }) => <li key={id}>
             {before !== undefined && after !== undefined && before !== after ? <>
               <div><small>Version enregistrée</small> <bdi>{before}</bdi></div>
               <div><small>Tableau actuel</small> <bdi>{after}</bdi></div>
             </> : <bdi>{after ?? before}</bdi>}
             {noteFormatChanged && <div><small>Mise en forme modifiée</small></div>}
+            {cellFormatChanged && <div><small>Mise en forme des cellules modifiée</small></div>}
             {expectedNoteText !== undefined && <>
               <button className="button button-secondary" type="button" disabled={restoring}
                 onClick={event => {

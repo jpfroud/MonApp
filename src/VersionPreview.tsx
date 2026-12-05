@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { normalizeNativeRichTextFormats } from '../server/board-native-rich-text.mjs';
-import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
+import { normalizeNativeRichTextFormats, normalizeNativeTableTextFormats } from '../server/board-native-rich-text.mjs';
+import type { BoardCellTextFormat, BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import type { TableFieldArchive } from '../server/table-field-data.mjs';
 import { isBoardBackground, type BoardBackground } from './board-background';
 import { defaultBrushPresets } from './brush-settings';
@@ -10,13 +10,15 @@ import { fieldKindLabels, parseTableText } from './table';
 import { formatTimelineDate, parseCalendarDay } from './timeline';
 import { timelineMilestoneColorLabels, type TimelineMilestone } from './timeline-milestone';
 import { replayLink } from './version-replay-link';
+import TableEditor from './TableEditor';
 import VersionEmbedControls from './VersionEmbedControls';
 import VersionComparison, { type VersionComparisonAccess } from './VersionComparison';
 import './version-preview-playback.css';
 
 type Preview = { version: BoardVersion; objects: BoardObject[]; presentation?: { frameIds: string[]; background: BoardBackground };
   timelineMilestones?: TimelineMilestone[]; tableFields?: TableFieldArchive;
-  textFormats?: { objectId: string; format: BoardLabelTextFormat }[]; shapeLabels?: true };
+  textFormats?: { objectId: string; format: BoardLabelTextFormat }[]; shapeLabels?: true;
+  tableTextFormats?: { objectId: string; format: BoardCellTextFormat }[] };
 type Replay = { id: string; versionId: string; name: string; createdAt: string; frameCount: number };
 type SharedPreview = Preview & { replay: Replay };
 type Playback = { index: number; playing: boolean };
@@ -218,6 +220,8 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
   const shared = replayId !== undefined;
   const richTextFormats = useMemo(() => shared || !preview?.textFormats ? undefined
     : new Map(preview.textFormats.map(({ objectId, format }) => [objectId, format])), [preview, shared]);
+  const tableTextFormats = useMemo(() => shared || !preview?.tableTextFormats ? undefined
+    : new Map(preview.tableTextFormats.map(({ objectId, format }) => [objectId, format])), [preview, shared]);
 
   const pause = useCallback(() => {
     window.clearTimeout(advanceTimer.current);
@@ -247,6 +251,7 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
     const path = `/boards/${encodeURIComponent(boardId)}/${endpoint}`;
     const headers = { 'X-MonApp-Account': accountId, ...(!shared && {
       'X-MonApp-Version-Text-Formats': '1', 'X-MonApp-Version-Shape-Labels': '1',
+      'X-MonApp-Version-Table-Text-Formats': '1',
     }) };
     let timer: number | undefined;
     let loaded = false;
@@ -286,8 +291,14 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
             return;
           }
           loaded = true;
-          setPreview(!shared && data.textFormats !== undefined
-            ? { ...data, textFormats: normalizeNativeRichTextFormats(data.textFormats, data.objects, { shapeLabels: data.shapeLabels === true }) } : data);
+          setPreview(shared ? data : { ...data,
+            ...(data.textFormats !== undefined && {
+              textFormats: normalizeNativeRichTextFormats(data.textFormats, data.objects, { shapeLabels: data.shapeLabels === true }),
+            }),
+            ...(data.tableTextFormats !== undefined && {
+              tableTextFormats: normalizeNativeTableTextFormats(data.tableTextFormats, data.objects, data.tableFields),
+            }),
+          });
         }
         if (!controller.signal.aborted) setCheckError(false);
       } catch (failure) {
@@ -386,7 +397,7 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
     const layout = preview?.tableFields?.find(({ objectId }) => objectId === selected[0]);
     if (!layout) return;
     const table = preview?.objects.find(object => object.id === layout.objectId && object.type === 'table');
-    if (table) return { fields: layout.fields, headings: parseTableText(table.text)[0] };
+    if (table) return { table, layout, headings: parseTableText(table.text)[0] };
   }, [preview, selected, shared]);
 
   function move(action: 'in' | 'out' | 'fit' | 'center', object?: BoardObject) {
@@ -442,11 +453,19 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
     {selectedTable && <section className="version-preview-table-fields" aria-label="Types des colonnes enregistrés">
       <h3>Types des colonnes enregistrés</h3>
       <dl>
-        {selectedTable.fields.map((field, index) => <div key={field.id}>
+        {selectedTable.layout.fields.map((field, index) => <div key={field.id}>
           <dt>{selectedTable.headings[index]?.trim() || `Colonne ${String.fromCharCode(65 + index)}`}</dt>
           <dd>{fieldKindLabels[field.kind]}</dd>
         </div>)}
       </dl>
+    </section>}
+    {selectedTable?.layout.rowLayout && <section className="version-preview-table-fields" aria-label="Grille enregistrée">
+      <h3>Grille enregistrée</h3>
+      {!tableTextFormats && <p className="field-hint">Les styles des cellules sont inconnus sur ce serveur.</p>}
+      <TableEditor key={selectedTable.table.id} text={selectedTable.table.text} canEdit={false} canReplicateContent={false}
+        columnFields={{ generation: 0, fields: selectedTable.layout.fields, rowLayout: selectedTable.layout.rowLayout }}
+        richCells={tableTextFormats && { observedRevision: version.revision, formats: tableTextFormats.get(selectedTable.table.id) ?? null }}
+        onSave={() => false}/>
     </section>}
     {timelineMilestones && <details className="version-preview-milestones">
       <summary>Jalons de la version <span>{timelineMilestones.length}</span></summary>
@@ -470,7 +489,7 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
       {onRestore && <button className="button button-primary" type="button" onClick={onRestore}>Restaurer en copie privée</button>}
     </div>
     {versionId !== undefined && comparison && <VersionComparison access={comparison} objects={objects} describe={describe}
-      savedFormats={richTextFormats} savedShapeLabels={preview.shapeLabels === true}/>}
+      savedFormats={richTextFormats} savedShapeLabels={preview.shapeLabels === true} savedCellFormats={tableTextFormats}/>}
     {versionId !== undefined && frames.length > 0 && <ReplaySharing boardId={boardId} accountId={accountId} versionId={versionId} request={request}/>}
     {versionEmbeds && versionId !== undefined && preview.version.kind !== 'automatic' && <VersionEmbedControls
       boardId={boardId} accountId={accountId} versionId={versionId} versionObjects={preview.objects} request={request}/>}

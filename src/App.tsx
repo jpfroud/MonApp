@@ -3004,6 +3004,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   function readConfirmedVersionScene() {
     if (!canReadVersionComparison()) return;
     return { revision: sync.revision, objects: sync.objects,
+      ...(sync.richTextCells && { tableTextFormats: sync.tableTextFormats }),
       ...(sync.richTextLists && sync.richTextLinks && { textFormats: sync.richTextFormats,
         shapeLabels: richTextShapeLabelTypes.every(type => sync.richTextTypes.includes(type)) }) };
   }
