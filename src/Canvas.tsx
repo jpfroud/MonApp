@@ -1170,7 +1170,7 @@ type Corner = 'nw' | 'ne' | 'sw' | 'se';
 type ResizeHandle = Corner | 'n' | 's' | 'w' | 'e';
 type StickyResizeSelection = { objects: BoardObject[]; observedRevision: number };
 type ResizeTarget = { object: BoardObject; handle: ResizeHandle; anchor: Vector; grip: Vector; selection?: StickyResizeSelection;
-  keepShapeProportions?: boolean };
+  keepProportions?: boolean };
 const resizeCursor: Record<ResizeHandle, string> = {
   nw: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', se: 'nwse-resize',
   n: 'ns-resize', s: 'ns-resize', w: 'ew-resize', e: 'ew-resize',
@@ -1302,8 +1302,8 @@ function isRichShapeEdit(edit: Edit) {
   return Boolean(edit.rich && (edit.object.type === 'rect' || edit.object.type === 'ellipse'));
 }
 
-function resized({ anchor, end, handle, object, keepShapeProportions }: Extract<Interaction, { kind: 'resize' }>): Partial<FrameBounds> {
-  if (keepShapeProportions) {
+function resized({ anchor, end, handle, object, keepProportions }: Extract<Interaction, { kind: 'resize' }>): Partial<FrameBounds> {
+  if (keepProportions) {
     const west = handle.includes('w');
     const north = handle.includes('n');
     const { w, h } = object;
@@ -3999,12 +3999,13 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const object = objectsById.current.get(selectedIds[0]);
     if (!object || gridAreaParent(object) || (isGridArea(object) && !current.current.gridAreaControls)
       || !canResizeSelection(object, notePermissions)) return;
-    const shapeProportions = !notePermissions && basicShape(object.type) && !object.groupId && !linkedCopyIds?.has(object.id)
+    const proportionalResize = !notePermissions && (basicShape(object.type) || object.type === 'frame' && !isGridArea(object))
+      && !object.groupId && !linkedCopyIds?.has(object.id)
       && object.w >= 16 && object.h >= 16;
-    if (shift && !shapeProportions || stickyOnly && !shift && object.type !== 'sticky' && !isGridArea(object)
+    if (shift && !proportionalResize || stickyOnly && !shift && object.type !== 'sticky' && !isGridArea(object)
       && !notePermissions?.resize?.target.objectType) return;
     const target = resizeTargetAt(point, object);
-    return target && (shapeProportions ? { ...target, keepShapeProportions: shift } : target);
+    return target && (proportionalResize ? { ...target, keepProportions: shift } : target);
   }
 
   function stickyReactionAt(screen: Vector) {
@@ -4034,10 +4035,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
   }
 
-  function changeShapeResizeModifier(shift: boolean) {
+  function changeResizeModifier(shift: boolean) {
     const action = interaction.current;
-    if (action?.kind !== 'resize' || action.keepShapeProportions === undefined || action.keepShapeProportions === shift) return;
-    action.keepShapeProportions = shift;
+    if (action?.kind !== 'resize' || action.keepProportions === undefined || action.keepProportions === shift) return;
+    action.keepProportions = shift;
     requestDraw();
   }
 
@@ -4366,7 +4367,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       action.end = snapGridPoint(point, action.snap.spacing);
     } else if (action.kind === 'resize') {
       const { handle, start, grip, spacing, object } = action;
-      if (action.keepShapeProportions !== undefined) action.keepShapeProportions = event.shiftKey;
+      if (action.keepProportions !== undefined) action.keepProportions = event.shiftKey;
       const dx = handle === 'n' || handle === 's' ? 0 : point.x - start.x;
       const dy = handle === 'w' || handle === 'e' ? 0 : point.y - start.y;
       const anchoredToGrip = object.type === 'sticky' || isGridArea(object) || Boolean(action.note?.objectType);
@@ -4561,10 +4562,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const object = objectsById.current.get(action.object.id);
       const permissions = current.current.notePermissions;
       if (!object || !canResizeSelection(object, permissions) || action.end === action.grip) return;
-      if (action.keepShapeProportions && (object.type !== action.object.type || object.x !== action.object.x || object.y !== action.object.y
+      if (action.keepProportions && (object.type !== action.object.type || object.x !== action.object.x || object.y !== action.object.y
         || object.w !== action.object.w || object.h !== action.object.h || object.groupId !== action.object.groupId
         || object.frameParentId !== action.object.frameParentId || current.current.linkedCopyIds?.has(object.id))) {
-        return current.current.onInteractionError?.('La forme a changé. Reprenez le redimensionnement.');
+        return current.current.onInteractionError?.('L’objet a changé. Reprenez le redimensionnement.');
       }
       if (isGridArea(object)) {
         const { gridAreaControls } = current.current;
@@ -4637,7 +4638,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (current.current.selectionToolbarFocus) current.current.selectionToolbarFocus.current = null;
     const { canEdit, selectedIds, onOperation, onSelection, onToolChange, onDeleteSelection, prototypeLink, notePlacement, onNotePlacementDone } = current.current;
     if (event.key === 'Shift') {
-      changeShapeResizeModifier(true);
+      changeResizeModifier(true);
       if (hoverResize.current) {
         hoverResize.current.shift = true;
         refreshResizeCursor(event.currentTarget);
@@ -4835,7 +4836,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         onKeyUp={(event) => {
           if (event.code === 'Space') clearSpace(event.currentTarget);
           if (event.key === 'Shift') {
-            changeShapeResizeModifier(false);
+            changeResizeModifier(false);
             if (hoverResize.current) {
               hoverResize.current.shift = false;
               refreshResizeCursor(event.currentTarget);

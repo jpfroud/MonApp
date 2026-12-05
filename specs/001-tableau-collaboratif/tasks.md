@@ -296,7 +296,8 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 ## Proportions des formes libres
 
 - [x] Vérifier le redimensionnement d’un rectangle et d’une ellipse avec Maj, la stabilité du coin opposé, le changement de l’aperçu pendant le geste, Échap, le dépôt, l’annulation, le rétablissement et la relecture. [Recette](../../tests/browser/canvas-shape-proportions.spec.mjs)
-- [ ] Étudier le redimensionnement proportionnel des zones et ses effets sur la disposition du contenu.
+- [x] Vérifier le redimensionnement proportionnel d’une zone libre et son annulation. Le contenu garde son rattachement et sa position même si la bordure se resserre autour de lui. [Recette](../../tests/browser/canvas-shape-proportions.spec.mjs)
+- [ ] Étudier si les zones en grille ont un geste proportionnel compatible avec leur disposition automatique.
 
 ## Apparence des post-it
 

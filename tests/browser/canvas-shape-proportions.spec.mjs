@@ -108,3 +108,55 @@ test('Shift keeps free shape proportions around the opposite corner through prev
   await expect(page.locator('#connection-status')).toContainText('En direct');
   expect((await snapshot(ellipse.id)).object).toEqual(resized);
 });
+
+test('Shift resizes a freeform frame without moving or detaching its note', async ({ page }) => {
+  await registerByApi(page, 'Lou Bordure et contenu');
+  const frame = { id: randomUUID(), type: 'frame', text: 'Zone témoin', x: -200, y: -120, w: 320, h: 160 };
+  const note = { id: randomUUID(), type: 'sticky', text: 'Note attachée', x: -180, y: -105, w: 90, h: 50, frameParentId: frame.id };
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Zone libre', objects: [frame, note] } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  const path = `/api/boards/${board.id}`;
+  const center = { x: frame.x + frame.w / 2, y: frame.y + frame.h / 2 };
+  expect((await page.request.put(path + '/start-view', { data: { ...center, zoom: 1 } })).status()).toBe(200);
+  await page.goto(`/?board=${board.id}#object=${frame.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await expect(page.locator('.zoom-percent')).toHaveText('100%');
+  await expect(page.getByRole('spinbutton', { name: 'Largeur', exact: true })).toHaveValue('320');
+
+  const canvas = page.getByTestId('board-canvas');
+  const box = await canvas.boundingBox();
+  expect(box).toBeTruthy();
+  const x = box.x + (box.width - frame.w) / 2;
+  const y = box.y + (box.height - frame.h) / 2;
+  const undo = page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true });
+  const redo = page.getByRole('button', { name: 'Rétablir (Ctrl+Maj+Z)', exact: true });
+  async function snapshot() {
+    const response = await page.request.get(path);
+    expect(response.status()).toBe(200);
+    const { revision, objects } = await response.json();
+    return { revision, zone: objects.find(item => item.id === frame.id), member: objects.find(item => item.id === note.id) };
+  }
+  const original = await snapshot();
+  await page.keyboard.down('Shift');
+  await page.mouse.move(x, y);
+  await expect(canvas).toHaveCSS('cursor', 'nwse-resize');
+  await page.mouse.down();
+  await page.mouse.move(x + 80, y, { steps: 4 });
+  expect(await snapshot()).toEqual(original);
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+
+  await expect.poll(async () => (await snapshot()).revision).toBe(original.revision + 1);
+  const resized = await snapshot();
+  expect(resized.zone.w).toBeCloseTo(256, 0);
+  expect(resized.zone.w / resized.zone.h).toBeCloseTo(frame.w / frame.h, 8);
+  expect(resized.zone.x + resized.zone.w).toBeCloseTo(frame.x + frame.w, 8);
+  expect(resized.zone.y + resized.zone.h).toBeCloseTo(frame.y + frame.h, 8);
+  expect(resized.zone.x).toBeGreaterThan(note.x);
+  expect(resized.member).toEqual(original.member);
+  await undo.click();
+  await expect.poll(snapshot).toEqual({ ...original, revision: original.revision + 2 });
+  await redo.click();
+  await expect.poll(snapshot).toEqual({ ...resized, revision: original.revision + 3 });
+});
