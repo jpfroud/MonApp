@@ -62,3 +62,25 @@ test('board and selection CSV exports preserve text and neutralize spreadsheet f
     await context.close();
   }
 });
+
+test('CSV preserves the literal rich label and announces the text-only format', async ({ page }) => {
+  await registerByApi(page, 'Noa Atelier');
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const name = 'Texte et formats';
+  const note = { id: randomUUID(), type: 'sticky', text: 'Budget\nÉchéance', x: 40, y: 50, w: 200, h: 150 };
+  const format = { version: 1, label: { basis: note.text,
+    runs: [{ start: 0, end: 6, bold: true, link: 'https://links.example.test/budget' }],
+    list: [{ start: 0, kind: 'bullet', depth: 1 }, { start: 7, kind: 'ordered', depth: 1 }] } };
+  const fixture = await page.request.post('/api/boards/import', { headers: { 'X-MonApp-Account': user.id }, data: {
+    name, format: 'canevif-board', version: 2, scene: { objects: [note], textFormats: [{ objectId: note.id, format }] },
+  } });
+  expect(fixture.status()).toBe(201);
+  const { board } = await fixture.json();
+  await page.goto(`/?board=${board.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await button(page, 'Options du tableau').click();
+  await showBoardOptionsGroup(page, 'Exporter');
+  expect(await readExport(page, 'Exporter en CSV', `${name}.csv`)).toEqual([[note.id, 'Note', note.text, '', '', '']]);
+  await expect(page.getByText('Le CSV contient le texte brut. L’archive JSON Canevif conserve la mise en forme et les liens enrichis.',
+    { exact: true })).toBeVisible();
+});

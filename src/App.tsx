@@ -6962,6 +6962,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const { boardTextCsv } = await import('./board-text-csv');
       const csv = new Blob([boardTextCsv(content)], { type: 'text/csv;charset=utf-8' });
       downloadBoardContent(epoch, csv, `${board.name}${selectionOnly ? '-selection' : ''}.csv`);
+      if (content.some(object => scene.richTextFormats?.has(object.id))) {
+        setNotice('Le CSV contient le texte brut. L’archive JSON Canevif conserve la mise en forme et les liens enrichis.');
+      }
     } catch (error) { setNotice(errorText(error)); }
   }
 
