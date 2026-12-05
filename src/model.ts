@@ -14,6 +14,7 @@ import type { CanvasWheelMode } from './canvas-navigation-settings';
 import type { BpmnShapeKind } from './bpmn-shape';
 import type { BreakoutSession } from './BreakoutFrames';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
+import type { BoardRichTextStyleSample } from './board-rich-text-selection';
 import type { TableRowLayout } from '../server/table-row-layout.mjs';
 import type { TableFieldLayout, TableFieldState } from '../server/table-field-data.mjs';
 
@@ -411,6 +412,11 @@ export interface CanvasProps {
   richTextLists?: boolean;
   richTextLinks?: boolean;
   authorizeTextClipboardCopy?: () => boolean;
+  textStyleClipboard?: {
+    hasStyle: boolean;
+    copy: (style: BoardRichTextStyleSample) => void;
+    read: () => BoardRichTextStyleSample | undefined;
+  };
   submitRichText?: (objectId: string, expectedText: string | null, expectedFormat: BoardLabelTextFormat | null,
     text: string, format: BoardLabelTextFormat | null, waitForCreation?: AbortSignal) => Promise<CanvasRichTextResult>;
   beginRichText?: (objectId: string) => NonNullable<CanvasProps['submitRichText']>;

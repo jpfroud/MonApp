@@ -1,4 +1,4 @@
-import { ArrowRight, Bold, Check, Italic, Link2, List, ListOrdered, Strikethrough, Underline } from 'lucide-react';
+import { ArrowRight, Bold, Check, Copy, Italic, Link2, List, ListOrdered, Paintbrush, Strikethrough, Underline } from 'lucide-react';
 import { useId, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import type { BoardLabelTextFormat, BoardRichTextFamily } from '../server/board-rich-text.mjs';
 import { maxObjectLinkLength, normalizeObjectLink } from '../server/object-link.mjs';
@@ -64,6 +64,10 @@ function keepTextFocus(event: PointerEvent<HTMLButtonElement>) {
   if (event.button === 0 && event.pointerType === 'mouse') event.preventDefault();
 }
 
+function keepTextFocusOnTap(event: PointerEvent<HTMLButtonElement>) {
+  if (event.button === 0) event.preventDefault();
+}
+
 function selectedListState(format: BoardLabelTextFormat | null, text: string, selection: TextSelection | undefined, kind: ListKind) {
   const entries = format?.label.list;
   if (!entries?.length) return false;
@@ -77,7 +81,7 @@ function selectedListState(format: BoardLabelTextFormat | null, text: string, se
 }
 
 export function BoardRichTextToolbar({ selection, text, format, disabled, style, baseMarks = {}, listEnabled, onListChange,
-  onLinkChange, onChange, onFinish, onContinue, continueDisabled, styleDisabled, finishLabel = 'Terminer' }: {
+  onLinkChange, styleClipboard, onChange, onFinish, onContinue, continueDisabled, styleDisabled, finishLabel = 'Terminer' }: {
   selection?: TextSelection;
   text: string;
   format: BoardLabelTextFormat | null;
@@ -89,6 +93,7 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
   listEnabled?: boolean;
   onListChange?: (kind: ListKind) => void;
   onLinkChange?: (previous: BoardRichTextLinkSelection, next: BoardLabelTextFormat | null) => boolean;
+  styleClipboard?: { hasStyle: boolean; copy: () => void; apply: () => void };
   onChange: (format: BoardLabelTextFormat | null) => void;
   onFinish: () => void;
   onContinue?: () => void;
@@ -149,6 +154,7 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
   return <div className="monapp-rich-text-toolbar" role="group" aria-label="Mise en forme du texte"
     data-link-open={Boolean(onLinkChange && linkDraft) || undefined}
     data-continuation={Boolean(onContinue) || undefined}
+    data-style-clipboard={Boolean(styleClipboard) || undefined}
     style={style} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}
     aria-describedby={feedback ? feedbackId : undefined}>
     <select aria-label="Police" title="Police" disabled={!available}
@@ -176,6 +182,17 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
       aria-controls={linkDraft ? linkFormId : undefined} aria-expanded={Boolean(linkDraft)} onPointerDown={keepTextFocus} onClick={toggleLink}>
       <Link2 aria-hidden="true" />
     </button>}
+    {styleClipboard && <div className="monapp-rich-text-toolbar__marks monapp-rich-text-toolbar__style-clipboard">
+      <button type="button" title="Copier le style du texte" aria-label="Copier le style du texte"
+        aria-keyshortcuts="Control+Alt+C Meta+Alt+C" disabled={!available} onPointerDown={keepTextFocusOnTap} onClick={styleClipboard.copy}>
+        <Copy aria-hidden="true" />
+      </button>
+      <button type="button" title="Appliquer le style du texte" aria-label="Appliquer le style du texte"
+        aria-keyshortcuts="Control+Alt+V Meta+Alt+V" disabled={!available || !styleClipboard.hasStyle} onPointerDown={keepTextFocusOnTap}
+        onClick={styleClipboard.apply}>
+        <Paintbrush aria-hidden="true" />
+      </button>
+    </div>}
     <div className="monapp-rich-text-toolbar__completion">
       <button className="monapp-rich-text-toolbar__finish" type="button" aria-label={finishLabel} title={finishLabel}
         disabled={disabled} onPointerDown={keepTextFocus} onClick={onFinish}>
@@ -184,9 +201,7 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
       </button>
       {onContinue && <button className="monapp-rich-text-toolbar__continue" type="button"
         aria-label="Enregistrer et ajouter le suivant" title="Enregistrer et ajouter le suivant"
-        disabled={disabled || continueDisabled} onPointerDown={event => {
-          if (event.button === 0) event.preventDefault();
-        }} onClick={onContinue}>
+        disabled={disabled || continueDisabled} onPointerDown={keepTextFocusOnTap} onClick={onContinue}>
         <ArrowRight aria-hidden="true" />
         <span>Suivant</span>
       </button>}

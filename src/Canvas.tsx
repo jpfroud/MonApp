@@ -38,6 +38,7 @@ import { boardRichTextLinks } from './board-rich-text-links';
 import { rebaseBoardRichTextDraft } from './board-rich-text-draft';
 import { createBoardRichTextFragment, pasteBoardRichTextFragment } from './board-rich-text-fragment';
 import { readRichTextFragment, writeRichTextFragment } from './board-rich-text-fragment-clipboard';
+import { applyBoardRichTextSelectionStyle, sampleBoardRichTextSelectionStyle } from './board-rich-text-selection';
 import { changeBoardRichTextListWithKey, pasteBoardRichTextList, toggleBoardRichTextList } from './board-rich-text-list-edit';
 import { shapeTextAreas, shapeVertices } from './shape-geometry';
 import { isCreationClick, shapeDimensionHint } from './shape-dimensions';
@@ -3405,6 +3406,48 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
   }
 
+  function transferEditorTextStyle(action: 'copy' | 'apply') {
+    const active = editing.current;
+    const textarea = editor.current;
+    const { textStyleClipboard, richTextScope, background, onInteractionError } = current.current;
+    if (!active?.rich || !textarea || !textStyleClipboard || textarea.readOnly || richComposition.current
+      || richTextScope !== active.rich.session.scope) return;
+    const selection = document.activeElement === textarea ? textSelection(textarea) : active.rich.selection;
+    if (!selection || selection.start === selection.end) return;
+    if (action === 'copy') {
+      const source = objectsById.current.get(active.object.id) ?? active.object;
+      const { textColor } = textStyle(source);
+      const appearance = boardBackgrounds[background ?? defaultBoardBackground];
+      const ink = source.type === 'text' && 'ink' in appearance ? appearance.ink : undefined;
+      let color = renderedLabelColor(source, textColor, ink);
+      const context = surface.current?.getContext('2d');
+      if (context) {
+        const previous = context.fillStyle;
+        // A rejected CSS value leaves fillStyle unchanged. Check against two starting colours.
+        context.fillStyle = '#000000';
+        context.fillStyle = color;
+        const first = context.fillStyle;
+        context.fillStyle = '#ffffff';
+        context.fillStyle = color;
+        if (typeof first === 'string' && context.fillStyle === first) color = first;
+        context.fillStyle = previous;
+      }
+      const sample = sampleBoardRichTextSelectionStyle(active.value, active.rich.format, selection, {
+        family: 'sans', color,
+        bold: source.fontWeight === 'bold', italic: source.fontStyle === 'italic',
+      });
+      if (sample.ok) textStyleClipboard.copy(sample.style);
+      else onInteractionError?.(sample.reason === 'mixed-style' ? 'Sélectionnez un passage avec une mise en forme uniforme.'
+        : 'La mise en forme de ce passage ne peut pas être copiée.');
+      return;
+    }
+    const style = textStyleClipboard.read();
+    if (!style) return;
+    const result = applyBoardRichTextSelectionStyle(active.value, active.rich.format, selection, style);
+    if (result.ok) updateRichEdit({ format: result.format, preview: true, error: undefined });
+    else onInteractionError?.('Cette mise en forme ne peut pas être appliquée à la sélection.');
+  }
+
   function keepsRichEditorOpen(target: EventTarget | null) {
     const toolbar = richToolbar.current;
     if (target instanceof Node && (target === editor.current || toolbar?.contains(target))) return true;
@@ -4284,9 +4327,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   const activeRichPermission = edit?.rich && props.notePermissions?.richTextWritable?.(edit.object.id);
+  const editedObject = edit && (props.objects.find(object => object.id === edit.object.id) ?? edit.object);
   const richEditorBlocked = Boolean(edit?.rich && (!props.canEdit
     || props.notePermissions && activeRichPermission === undefined
-    || props.objects.find(object => object.id === edit.object.id)?.locked));
+    || editedObject?.locked));
   const richTextReadOnly = Boolean(edit?.rich && (edit.rich.session.textReadOnly || activeRichPermission === false));
   const sequenceGrid = edit?.stickyGridId ?? (edit && gridAreaParent(objectsById.current.get(edit.object.id) ?? edit.object)?.id);
   const stickySequence = edit?.object.type === 'sticky' && props.selectedIds.length === 1 && props.selectedIds[0] === edit.object.id
@@ -4396,7 +4440,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           data-rich-preview={edit.rich?.preview || undefined}
           maxLength={8192}
           ref={editor}
-          style={{ ...editorStyle(edit.object, viewport.current, objectsById.current, dimensions.current, edit.value),
+          style={{ ...editorStyle(editedObject ?? edit.object, viewport.current, objectsById.current, dimensions.current, edit.value),
             ...(edit.rich?.preview && { color: 'transparent', backgroundColor: 'transparent' }) }}
           value={edit.value}
           readOnly={edit.rich?.saving || richEditorBlocked || richTextReadOnly || edit.rich?.conflicted}
@@ -4472,6 +4516,15 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
             if (event.nativeEvent.isComposing || richComposition.current) return;
             const active = editing.current;
             const { key, shiftKey } = event;
+            if (active?.rich && current.current.textStyleClipboard && !event.currentTarget.readOnly
+                && (event.ctrlKey || event.metaKey) && event.altKey && !shiftKey && !event.getModifierState('AltGraph')) {
+              const styleKey = event.code === 'KeyC' ? 'c' : event.code === 'KeyV' ? 'v' : key.toLowerCase();
+              if (styleKey === 'c' || styleKey === 'v') {
+                event.preventDefault();
+                transferEditorTextStyle(styleKey === 'c' ? 'copy' : 'apply');
+                return;
+              }
+            }
             if (current.current.richTextLists && active?.rich && !event.currentTarget.readOnly
                 && !event.ctrlKey && !event.metaKey && !event.altKey && (key === 'Enter' || key === 'Tab' || key === ' ')) {
               const result = changeBoardRichTextListWithKey(active.value, active.rich.format, textSelection(event.currentTarget), key, shiftKey);
@@ -4528,7 +4581,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
             disabled={edit.rich.saving || edit.rich.composing || (richEditorBlocked && !edit.rich.conflicted)}
             styleDisabled={edit.rich.conflicted} finishLabel={edit.rich.conflicted ? 'Fermer le brouillon' : undefined}
             style={{ left: 0, top: 0, pointerEvents: 'auto' }}
-            baseMarks={{ bold: edit.object.fontWeight === 'bold', italic: edit.object.fontStyle === 'italic' }}
+            baseMarks={{ bold: editedObject?.fontWeight === 'bold', italic: editedObject?.fontStyle === 'italic' }}
+            styleClipboard={props.textStyleClipboard && !richTextReadOnly ? { hasStyle: props.textStyleClipboard.hasStyle,
+              copy: () => transferEditorTextStyle('copy'), apply: () => transferEditorTextStyle('apply') } : undefined}
             listEnabled={props.richTextLists}
             onListChange={kind => {
               const active = editing.current;

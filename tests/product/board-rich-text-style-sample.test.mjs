@@ -58,4 +58,8 @@ test('the visual patch rejects link or list fields and refuses unsupported color
   }
   assert.deepEqual(sampleBoardRichTextSelectionStyle('X', null, range(0, 1), { color: '#11223380' }),
     { ok: false, reason: 'invalid-style' });
+  const explicit = label('XY', { runs: [{ start: 0, end: 1, color: '#445566' }] });
+  const legacyBase = { color: '#11223380' };
+  assert.equal(sampleBoardRichTextSelectionStyle('XY', explicit, range(0, 1), legacyBase).style.color, '#445566');
+  assert.deepEqual(sampleBoardRichTextSelectionStyle('XY', explicit, range(0, 2), legacyBase), { ok: false, reason: 'invalid-style' });
 });

@@ -57,25 +57,25 @@ export function sampleBoardRichTextSelectionStyle(text: string, format: BoardLab
     return { ok: false, reason: 'invalid-selection' };
   }
   const baseColor = base.color?.replace(/^#([\da-f])([\da-f])([\da-f])$/iu, '#$1$1$2$2$3$3').toLowerCase();
-  if (baseColor !== undefined && !color.test(baseColor)) return { ok: false, reason: 'invalid-style' };
 
   let style: BoardRichTextStyleSample | undefined;
   try {
     const label = normalizeBoardTextFormat(format, { kind: 'label', text: basis })?.label;
     const defaults = label?.defaults;
     function observe(left: number, right: number, run?: BoardRichTextRun) {
-      if (left >= right || !/[^\n]/u.test(basis.slice(left, right))) return true;
+      if (left >= right || !/[^\n]/u.test(basis.slice(left, right))) return;
+      const ink = run?.color ?? baseColor ?? null;
+      if (ink !== null && !color.test(ink)) return 'invalid-style' as const;
       const current: BoardRichTextStyleSample = {
         family: run?.family ?? defaults?.family ?? base.family ?? null,
-        color: run?.color ?? baseColor ?? null,
+        color: ink,
         bold: run?.bold ?? base.bold ?? false,
         italic: run?.italic ?? base.italic ?? false,
         underline: run?.underline ?? defaults?.underline ?? false,
         strikethrough: run?.strikethrough ?? defaults?.strikethrough ?? false,
       };
-      if (style) return visualStyles.every(key => style?.[key] === current[key]);
+      if (style && visualStyles.some(key => style?.[key] !== current[key])) return 'mixed-style' as const;
       style = current;
-      return true;
     }
 
     let cursor = start;
@@ -83,10 +83,12 @@ export function sampleBoardRichTextSelectionStyle(text: string, format: BoardLab
       const left = Math.max(start, run.start);
       const right = Math.min(end, run.end);
       if (left >= right) continue;
-      if (!observe(cursor, left) || !observe(left, right, run)) return { ok: false, reason: 'mixed-style' };
+      const reason = observe(cursor, left) ?? observe(left, right, run);
+      if (reason) return { ok: false, reason };
       cursor = right;
     }
-    if (!observe(cursor, end)) return { ok: false, reason: 'mixed-style' };
+    const reason = observe(cursor, end);
+    if (reason) return { ok: false, reason };
   } catch { return { ok: false, reason: 'invalid-format' }; }
   return style ? { ok: true, style } : { ok: false, reason: 'invalid-selection' };
 }

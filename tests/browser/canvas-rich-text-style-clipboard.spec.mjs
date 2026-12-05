@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import { connectBoard } from '../product/support.mjs';
 import { registerByApi } from './support.mjs';
 
-test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
+test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block', hasTouch: true });
 
 async function selectRange(editor, start, end) {
   await editor.focus();
@@ -10,12 +11,13 @@ async function selectRange(editor, start, end) {
   await editor.press('Shift');
 }
 
-test('copying a text style preserves the target text, link, and neighboring marks', async ({ page }) => {
+for (const activation of ['click', 'tap']) test(`copying a text style by ${activation} preserves the target text, link, and neighboring marks`, async ({ page, baseURL }) => {
   await registerByApi(page, 'Anne Style de plage');
   const { user } = await (await page.request.get('/api/auth/me')).json();
   const headers = { 'X-MonApp-Account': user.id };
-  const source = { id: randomUUID(), type: 'sticky', text: 'Le mot source demeure', x: -250, y: -130, w: 200, h: 130 };
-  const target = { id: randomUUID(), type: 'sticky', text: 'Avant Cible Après', x: 100, y: -130, w: 200, h: 130 };
+  const source = { id: randomUUID(), type: 'sticky', text: 'Le mot source demeure', x: -250, y: -130, w: 200, h: 130,
+    textColor: '#113355' };
+  const target = { id: randomUUID(), type: 'sticky', text: 'Avant Cible Apres', x: 100, y: -130, w: 200, h: 130 };
   const targetLink = 'https://example.test/destination';
   const sourceLink = 'https://example.test/source';
   const before = [
@@ -64,16 +66,27 @@ test('copying a text style preserves the target text, link, and neighboring mark
   };
 
   await edit(source);
+  const cookie = (await page.context().cookies(baseURL)).find(item => item.name === 'monapp_session');
+  expect(cookie).toBeDefined();
+  const peer = connectBoard(baseURL, boardId, `${cookie.name}=${cookie.value}`);
+  try {
+    await peer.open;
+    const { draftScope } = await peer.next(message => message.type === 'snapshot');
+    const op = { id: randomUUID(), kind: 'update', objectId: source.id, patch: { textColor: 'rgb(154, 38, 71)' } };
+    peer.send({ type: 'op', op, draftScope });
+    expect(await peer.next(message => message.op?.id === op.id || message.opId === op.id)).toMatchObject({ type: 'op' });
+  } finally { peer.close(); }
+  await expect(editor).toHaveCSS('color', 'rgb(154, 38, 71)');
   await selectRange(editor, 4, 8);
   const copy = toolbar.getByRole('button', { name: 'Copier le style du texte', exact: true });
   await expect(copy).toBeEnabled();
-  await copy.click();
+  await copy[activation]();
   await finish.click();
   await expect(editor).toHaveCount(0);
 
   await edit(target);
   await selectRange(editor, 6, 11);
-  await toolbar.getByRole('button', { name: 'Appliquer le style du texte', exact: true }).click();
+  await toolbar.getByRole('button', { name: 'Appliquer le style du texte', exact: true })[activation]();
   await expect(editor).toHaveValue(target.text);
   await finish.click();
   await expect(editor).toHaveCount(0);
@@ -81,7 +94,7 @@ test('copying a text style preserves the target text, link, and neighboring mark
   const { basis, runs } = updates[0].label;
   expect(basis).toBe(target.text);
   expect(runs.filter(run => 'link' in run)).toEqual([
-    expect.objectContaining({ start: 7, end: 10, link: targetLink, underline: true }),
+    expect.objectContaining({ start: 7, end: 10, link: targetLink, underline: true, color: '#9a2647' }),
   ]);
   expect(runs.filter(run => run.underline).map(({ start, end }) => [start, end])).toEqual([[6, 7], [7, 10], [10, 11]]);
   expect(runs.filter(run => run.end <= 6 || run.start >= 11)).toEqual([before[0], before[2]]);

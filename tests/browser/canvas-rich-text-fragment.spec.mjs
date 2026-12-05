@@ -81,7 +81,7 @@ test('a malformed rich fragment keeps the draft intact', async ({ page }) => {
   await expect(page.getByText('Ce fragment Canevif ne peut pas être collé.', { exact: true })).toBeVisible();
 });
 
-test('classification protects selected text from both copy and cut in the composer', async ({ page, browser, baseURL }) => {
+test('classification protects selected text and clears a copied style held by the composer', async ({ page, browser, baseURL }) => {
   const memberContext = await browser.newContext({ baseURL });
   const member = await memberContext.newPage();
   async function json(response, status = 200) {
@@ -96,9 +96,10 @@ test('classification protects selected text from both copy and cut in the compos
     const headers = { 'X-MonApp-Account': user.id };
     const { organization } = await json(await page.request.post('/api/organizations', { headers, data: { name: 'Équipe Fragment' } }), 201);
     const root = `/api/organizations/${organization.id}`;
-    const label = { id: 'restricted', name: 'Restreint', description: '', color: 'red', guidelineUrl: null, restrictReplication: true };
+    const ordinary = { id: 'ordinary', name: 'Interne', description: '', color: 'blue', guidelineUrl: null };
+    const restricted = { id: 'restricted', name: 'Restreint', description: '', color: 'red', guidelineUrl: null, restrictReplication: true };
     const { state: draft } = await json(await page.request.put(`${root}/classification`, { headers,
-      data: { expectedVersion: 0, catalog: { labels: [label], defaultId: label.id } },
+      data: { expectedVersion: 0, catalog: { labels: [ordinary, restricted], defaultId: ordinary.id } },
     }));
     await json(await page.request.post(`${root}/classification/publish`, { headers, data: { expectedVersion: draft.version } }));
     const { space } = await json(await page.request.post(`${root}/spaces`, { headers, data: { name: 'Atelier' } }), 201);
@@ -112,6 +113,23 @@ test('classification protects selected text from both copy and cut in the compos
     const editor = member.getByTestId('canvas-text-editor');
     await editor.fill('Exemple synthétique');
     await selectRange(editor, 0, 7);
+    const applyStyle = member.getByRole('button', { name: 'Appliquer le style du texte', exact: true });
+    await expect(applyStyle).toBeDisabled();
+    await editor.press('ControlOrMeta+Alt+c');
+    await expect(applyStyle).toBeEnabled();
+    const boardPath = `/api/boards/${board.id}`;
+    async function classify(labelId) {
+      const { draftScope } = await json(await page.request.get(boardPath, { headers }));
+      const { classification } = await json(await page.request.get(`${boardPath}/classification`, { headers }));
+      await json(await page.request.put(`${boardPath}/classification`, { headers, data: {
+        draftScope, expectedVersion: classification.version, catalogVersion: classification.catalogVersion, labelId,
+        reason: 'Changement vérifié dans la recette du composeur.',
+      } }));
+    }
+    const boardLabel = member.getByRole('banner').locator('.board-classification');
+    await classify(restricted.id);
+    await expect(boardLabel).toHaveText('Restreint');
+    await expect(applyStyle).toHaveCount(0);
     for (const type of ['copy', 'cut']) {
       const observed = await editor.evaluate((input, name) => {
         const data = new DataTransfer();
@@ -124,5 +142,8 @@ test('classification protects selected text from both copy and cut in the compos
     }
     await expect(editor).toHaveValue('Exemple synthétique');
     await expect(member.getByText('La classification réserve la copie du contenu au propriétaire du tableau.', { exact: true })).toBeVisible();
+    await classify(ordinary.id);
+    await expect(boardLabel).toHaveText('Interne');
+    await expect(applyStyle).toBeDisabled();
   } finally { await memberContext.close(); }
 });

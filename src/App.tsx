@@ -68,6 +68,7 @@ import type { ActivityResultAttemptCache } from './ActivityResultActions';
 import { matchesObjectText, replaceObjectText, searchableObjectTypes, textSearchPattern, type TextSearchType } from './board-find';
 import { boardBackgrounds, defaultBoardBackground, isBoardBackground, type BoardBackground } from './board-background';
 import { boardStylePatch, copyBoardObjectStyle, type BoardObjectStyle } from './board-style-clipboard';
+import type { BoardRichTextStyleSample } from './board-rich-text-selection';
 import { chartSearchText, readBoardChart } from './board-chart-view';
 import { boardDocumentPreview } from './board-document-preview';
 import type { BoardClassification, ClassificationLabel } from './board-classification';
@@ -2387,6 +2388,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const laserOverlay = useRef<LaserOverlay>({ trails: [] });
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [styleClipboard, setStyleClipboard] = useState<{ style: BoardObjectStyle; scope: string; epoch: number } | null>(null);
+  const [textStyleClipboard, setTextStyleClipboard] = useState<{ style: BoardRichTextStyleSample; scope: string; epoch: number } | null>(null);
   const compactBoard = useSyncExternalStore(subscribeToCompactBoard, isCompactBoard);
   const [panel, setPanel] = useState<Panel | null>(() => isCompactBoard() ? null : 'outline');
   const selectionContext = useRef({ selectedIds, tool, panel });
@@ -2889,8 +2891,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   // A server event can revoke access before React commits the corresponding controls.
   useLayoutEffect(() => {
     setReplicationAllowed(canReplicateContent && hasReplicationAccess());
-    if (styleClipboard && (!editorRole || status !== 'live' || !replication.current.allowed || !sync.writeAllowed
-      || styleClipboard.scope !== sync.draftScope || styleClipboard.epoch !== replication.current.epoch)) setStyleClipboard(null);
+    const invalid = (stored: { scope: string; epoch: number }) => !editorRole || status !== 'live' || !replication.current.allowed
+      || !sync.writeAllowed || stored.scope !== sync.draftScope || stored.epoch !== replication.current.epoch;
+    if (styleClipboard && invalid(styleClipboard)) setStyleClipboard(null);
+    if (textStyleClipboard && invalid(textStyleClipboard)) setTextStyleClipboard(null);
   });
   useLayoutEffect(() => () => setReplicationAllowed(false), [setReplicationAllowed]);
   const navigationFrame = !accessLost && !loggingOut && editorRole && breakoutSession?.lockNavigation && breakoutSession.frameId
@@ -5713,6 +5717,18 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     enqueueOperations(operations, true, { styleBackground: background, accept: () => setNotice('Style appliqué.') });
   }, [background, enqueueOperations, selectedIds, selectionReplicationAccess, styleClipboard, styleObject, sync]);
 
+  const copySelectionTextStyle = useCallback((style: BoardRichTextStyleSample) => {
+    const access = selectionReplicationAccess();
+    if (!access) return;
+    setTextStyleClipboard({ style, ...access });
+    setNotice('Style du texte copié.');
+  }, [selectionReplicationAccess]);
+
+  const readSelectionTextStyle = useCallback(() => {
+    const access = selectionReplicationAccess();
+    if (access && textStyleClipboard?.scope === access.scope && textStyleClipboard.epoch === access.epoch) return textStyleClipboard.style;
+  }, [selectionReplicationAccess, textStyleClipboard]);
+
   const closeNoteSummary = useCallback(() => {
     setNoteSummary(undefined);
     setDialog(null);
@@ -8394,6 +8410,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           richTextLists={sync.richTextLists}
           richTextLinks={sync.richTextLinks}
           authorizeTextClipboardCopy={authorizeTextClipboardCopy}
+          textStyleClipboard={richTextScope && canReplicateSelection ? { hasStyle: Boolean(textStyleClipboard),
+            copy: copySelectionTextStyle, read: readSelectionTextStyle } : undefined}
           submitRichText={richTextScope ? submitRichText : undefined} beginRichText={richTextScope ? beginRichText : undefined}
           appendSticky={richTextScope && canEdit && status === 'live' && !dialog && !presenting ? appendSticky : undefined}
           prepareGridStickyFollower={prepareGridStickyFollower}
