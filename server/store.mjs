@@ -11,7 +11,7 @@ import { isVisitorBasicShape, isVisitorBasicShapeType, isVisitorConnectorAnchor,
   isVisitorRemovableNote, isVisitorShapeColorField, isVisitorStyledConnector, visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField }
   from './visitor-note-operations.mjs';
 import { createOrganizationVisitorPolicy, organizationVisitorPolicySchema } from './organization-visitor-policy.mjs';
-import { editableRichTextLabelTypes as richTextLabelTypes, hasRichTextLinks, isEditableRichTextLabelType, normalizeEditableLabelFormat, projectEditableLabelFormat, richTextShapeLabelTypes,
+import { hasRichTextLinks, isEditableRichTextLabelType, normalizeEditableLabelFormat, projectEditableLabelFormat, richTextShapeLabelTypes,
   restoreEditableLabelLinks } from './board-rich-text.mjs';
 import { boardRichTextSchema, createBoardRichTextStore, richTextPermitRequired } from './board-rich-text-store.mjs';
 import { normalizeNativeRichTextFormats } from './board-native-rich-text.mjs';
@@ -3256,14 +3256,17 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const linked = boardSyncedCopies.isLinked(boardId, source.id, row.created_revision);
           if (linked) linkedCopyIds.push(source.id);
           objects.push(Object.fromEntries(fields.filter(field => Object.hasOwn(source, field)).map(field => [field, source[field]])));
-          if (includeTextFormats && !linked && richTextLabelTypes.includes(source.type)) {
-            const format = projectBoardTextFormat(source, boardRichText.read(boardId, source.id, row.created_revision));
-            if (format) {
-              const entry = { objectId: source.id, format };
-              charge(Buffer.byteLength(JSON.stringify(entry)) + (textFormats.length ? 1 : 0));
-              textFormats.push(entry);
-            }
+          const shapeLabel = richTextShapeLabelTypes.includes(source.type);
+          if (linked || (!shapeLabel && (!includeTextFormats || !isEditableRichTextLabelType(source.type)))) return;
+          const format = projectBoardTextFormat(source, boardRichText.read(boardId, source.id, row.created_revision), { shapeLabels: true });
+          if (!format) return;
+          if (!includeTextFormats) {
+            throw new RequestError(409, 'editable_presentation_shape_labels_required',
+              'Ouvrez une version de Canevif qui exporte les libellés enrichis des formes en PowerPoint modifiable.');
           }
+          const entry = { objectId: source.id, format };
+          charge(Buffer.byteLength(JSON.stringify(entry)) + (textFormats.length ? 1 : 0));
+          textFormats.push(entry);
         }
       }, 'DEFERRED');
     },

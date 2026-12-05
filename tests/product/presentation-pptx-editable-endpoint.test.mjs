@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { strFromU8, unzipSync } from 'fflate';
+import { buildEditablePowerPointScene } from '../../src/board-pptx-editable-scene.ts';
+import { renderEditableBoardPresentationPptx } from '../../src/board-pptx.ts';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const boardPath = id => '/api/boards/' + id;
@@ -243,6 +246,49 @@ test('the modern editable export accepts a post-it as an editable object', async
   assert.equal(modern.data.objects[1].type, 'sticky');
   assert.equal(modern.data.objects[1].color, note.color);
   assert.deepEqual(modern.data.textFormats, []);
+});
+
+test('editable PowerPoint preserves an enriched native ellipse and refuses a legacy projection', async t => {
+  const f = await fixture(t);
+  const root = frame('Cadre inclus');
+  const hidden = frame('Cadre omis', 500);
+  const target = { ...shape('Plan & suite\nAutre étape', root), type: 'ellipse', shape: 'ellipse' };
+  const ignored = shape('Données hors de la présentation', hidden);
+  const destination = 'https://links.example.test/plan?a=1&b=2';
+  const format = { version: 1, label: { basis: target.text, runs: [
+    { start: 0, end: 4, family: 'serif', bold: true, underline: true, link: destination },
+  ], list: [{ start: 0, kind: 'bullet', depth: 1 }, { start: target.text.indexOf('\n') + 1, kind: 'bullet', depth: 1 }] } };
+  const expected = { objectId: target.id, format };
+  const archived = await f.call(f.owner, '/api/boards/import', 'POST', {
+    format: 'canevif-board', version: 2, name: 'Présentation enrichie',
+    scene: { objects: [root, hidden, target, ignored], presentationSequence: [rank(root), rank(hidden, true)],
+      textFormats: [expected, { objectId: ignored.id, format: { ...format, label: {
+        basis: ignored.text, defaults: { strikethrough: true },
+      } } }] },
+  }, f.owner.id, { 'X-MonApp-Native-Archive-Shape-Labels': '1' });
+  assert.equal(archived.status, 201, archived.data?.code);
+  const id = archived.data.board.id;
+  const legacy = await f.exportScene(f.owner, id);
+  assert.equal(legacy.status, 409);
+  assert.equal(legacy.data.code, 'editable_presentation_shape_labels_required');
+  assert.deepEqual(Object.keys(legacy.data).sort(), ['code', 'message']);
+
+  const projected = await f.exportScene(f.owner, id, f.owner.id, richExport);
+  assert.equal(projected.status, 200, projected.data?.code);
+  const { sequence, objects, linkedCopyIds, textFormats } = projected.data;
+  assert.deepEqual(textFormats, [expected]);
+  assert.deepEqual(objects.map(object => object.id), [root.id, target.id]);
+  const presentation = buildEditablePowerPointScene(objects, sequence, new Set(linkedCopyIds), textFormats);
+  const file = await renderEditableBoardPresentationPptx(presentation);
+  const parts = unzipSync(new Uint8Array(await file.arrayBuffer()));
+  const slide = strFromU8(parts['ppt/slides/slide1.xml']);
+  const relationships = strFromU8(parts['ppt/slides/_rels/slide1.xml.rels']);
+  assert.match(slide, /<a:prstGeom prst="ellipse">/u);
+  assert.match(slide, /<a:rPr[^>]*b="1" u="sng">.*?<a:latin typeface="Georgia"\/><a:hlinkClick r:id="rId2"\/><\/a:rPr><a:t>Plan<\/a:t>/u);
+  assert.match(slide, /<a:buChar char="•"\/>/u);
+  assert.match(slide, /&amp; suite/u);
+  assert.doesNotMatch(slide, /<p:pic>|Données hors de la présentation/u);
+  assert.match(relationships, /Target="https:\/\/links\.example\.test\/plan\?a=1&amp;b=2" TargetMode="External"/u);
 });
 
 test('editable scene counts UTF-8 format bytes against the existing scene limit', async t => {
