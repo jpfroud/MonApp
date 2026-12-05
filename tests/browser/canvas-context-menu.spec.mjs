@@ -455,6 +455,46 @@ test('right-drag over objects only pans the camera and leaves the canvas unselec
   expect(writes).toEqual([]);
 });
 
+test('Shift locks a free drag to one axis and still toggles selection on a click', async ({ page }) => {
+  await registerByApi(page, 'Déplacement au clavier');
+  const shape = rectangle('Repère à déplacer', -140);
+  const boardId = await makeBoard(page, 'Déplacements sur un axe', [shape]);
+  const { canvas, view } = await openBoard(page, boardId);
+  const box = await canvas.boundingBox();
+  const target = async (x, y) => {
+    const point = await positionAt(canvas, view(), { x: x + 80, y: y + 50 });
+    return { x: box.x + point.x, y: box.y + point.y };
+  };
+  const from = await target(shape.x, shape.y);
+  await page.mouse.click(from.x, from.y);
+  await page.keyboard.down('Shift');
+  try {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 100, from.y + 43, { steps: 4 });
+    await page.mouse.up();
+  } finally { await page.keyboard.up('Shift'); }
+  const x = shape.x + 100;
+  await expect.poll(async () => (await snapshot(page, boardId)).objects[0]).toMatchObject({ x, y: shape.y });
+
+  const moved = await target(x, shape.y);
+  await page.mouse.move(moved.x, moved.y);
+  await page.mouse.down();
+  await page.mouse.move(moved.x + 22, moved.y + 120, { steps: 4 });
+  await page.keyboard.down('Shift');
+  try { await page.mouse.up(); }
+  finally { await page.keyboard.up('Shift'); }
+  const y = shape.y + 120;
+  await expect.poll(async () => (await snapshot(page, boardId)).objects[0]).toMatchObject({ x, y });
+
+  const selected = await target(x, y);
+  await page.keyboard.down('Shift');
+  try { await page.mouse.click(selected.x, selected.y); }
+  finally { await page.keyboard.up('Shift'); }
+  await canvas.press('Shift+F10');
+  await expect(boardActions(page)).toBeVisible();
+});
+
 test('a reader can open the contextual actions without acquiring any board mutation', async ({ page, browser, baseURL }) => {
   await registerByApi(page, 'Hôte Lecture');
   const shape = rectangle('Repère visiteur', -128);

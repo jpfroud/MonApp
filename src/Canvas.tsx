@@ -1193,6 +1193,7 @@ type Interaction =
   | { kind: 'duplicate-frame'; frame: BoardObject; size: Pick<FrameBounds, 'w' | 'h'>; start: Vector; end: Vector; place: (point: Point) => void }
   | { kind: 'move'; start: Vector; end: Vector; ids: string[]; snap?: { origin: Vector; spacing: number };
       frameLayout?: ReturnType<typeof frameMoveSelection>; nestingFrame?: BoardObject; notePlacement?: BoardObject;
+      lockMoveAxis?: true; axis?: 'x' | 'y'; pointer?: Vector; clickSelection?: string[];
       frameObject?: { source: BoardObject; revision: number };
       frameSelection?: FrameSelectionObservation;
       gridDrag?: GridDrag;
@@ -4275,7 +4276,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return;
     }
     if (target) {
-      const ids = selectTarget(target, selectedIds, event.shiftKey);
+      const lockMoveAxis = !touching && !current.current.notePermissions && !isGridArea(target) && !gridAreaParent(target);
+      const clickedIds = selectTarget(target, selectedIds, event.shiftKey);
+      const deferToggle = lockMoveAxis && event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey
+        && !clickedIds.includes(target.id) && canEdit && canMove(target);
+      const ids = deferToggle ? selectedIds : clickedIds;
       if (event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
         const painted = target.opacity === 0 ? hitTest(start, false, false, true) : target;
         const link = painted && textLinkAt(painted, start);
@@ -4286,7 +4291,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         }
       }
       if (touching) touch.selection = ids;
-      else onSelection(ids);
+      else if (!deferToggle) onSelection(ids);
       if (canEdit && ids.includes(target.id) && canMove(target)) {
         const nestingFrame = target.type === 'frame' && ids.length === 1 ? target : undefined;
         const frameLayout = current.current.notePermissions ? undefined : prepareFrameMove(ids, nestingFrame);
@@ -4303,6 +4308,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           movingIds = [...observations.keys()];
         }
         interaction.current = { kind: 'move', start, end: start, ids: movingIds, frameLayout, nestingFrame, observations,
+          ...(lockMoveAxis && { lockMoveAxis: true }), ...(deferToggle && { clickSelection: clickedIds }),
           frameObject: ids.length === 1 ? observeFrameObject(target) : undefined,
           frameSelection: observeFrameSelection(ids),
           gridDrag: observeGridDrag(target, ids),
@@ -4317,6 +4323,54 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       interaction.current = { kind: 'marquee', start, end: start, add: event.shiftKey };
     }
     requestDraw();
+  }
+
+  function updateMovePosition(action: Extract<Interaction, { kind: 'move' }>, point: Vector, shift: boolean) {
+    action.pointer = point;
+    const zoom = viewport.current.zoom;
+    const dragging = distance(action.start, point) * zoom > 3;
+    const { x, y } = action.start;
+    if (!shift || !action.lockMoveAxis) action.axis = undefined;
+    else if (dragging && !action.axis) action.axis = Math.abs(point.x - x) >= Math.abs(point.y - y) ? 'x' : 'y';
+    const axis = action.axis;
+    const target = axis === 'x' ? { x: point.x, y } : axis === 'y' ? { x, y: point.y } : point;
+    const snapped = dragging && action.snap ? snapGridMove(target, action.start, action.snap.origin, action.snap.spacing)
+      : dragging || (!action.snap && !action.alignment) ? target : action.start;
+    action.end = axis === 'x' ? { x: snapped.x, y } : axis === 'y' ? { x, y: snapped.y } : snapped;
+    if (action.alignment) {
+      const { box, targets } = action.alignment;
+      const delta = { x: target.x - x, y: target.y - y };
+      const aligned = dragging ? alignMovement(box, delta, targets, 6 / zoom) : null;
+      if (!aligned) {
+        action.alignment.guides = [];
+        return;
+      }
+      const guides = aligned.guides.filter(guide => !axis || guide.axis === axis);
+      for (const guide of guides) action.end = { ...action.end, [guide.axis]: action.start[guide.axis] + aligned.delta[guide.axis] };
+      action.alignment.guides = guides.map(guide => {
+        const other = guide.axis === 'x' ? 'y' : 'x';
+        const start = box[other] + action.end[other] - action.start[other];
+        const span = other === 'x' ? box.w : box.h;
+        return { ...guide, from: Math.min(guide.from, start), to: Math.max(guide.to, start + span) };
+      });
+    }
+  }
+
+  function updateGridMovePreview(action: Extract<Interaction, { kind: 'move' }>, keepParent: boolean) {
+    if (!action.gridDrag) return;
+    const dx = action.end.x - action.start.x;
+    const dy = action.end.y - action.start.y;
+    action.gridDrag.preview = Math.hypot(dx, dy) * viewport.current.zoom > 3
+      ? gridDropPreview(action.gridDrag, dx, dy, keepParent) : undefined;
+  }
+
+  function changeMoveModifier(shift: boolean, keepParent: boolean) {
+    const action = interaction.current;
+    if (action?.kind === 'move' && action.lockMoveAxis && action.pointer) {
+      updateMovePosition(action, action.pointer, shift);
+      updateGridMovePreview(action, keepParent);
+      requestDraw();
+    }
   }
 
   function onPointerMove(event: ReactPointerEvent<HTMLCanvasElement>) {
@@ -4409,35 +4463,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const end = anchoredToGrip ? { x: grip.x + dx, y: grip.y + dy } : point;
       action.end = (anchoredToGrip || spacing) && Math.hypot(dx, dy) * viewport.current.zoom <= 3 ? grip
         : spacing ? snapGridPoint(end, spacing) : end;
-    } else if (action.kind === 'move' && (action.snap || action.alignment)) {
-      const zoom = viewport.current.zoom;
-      const dragging = distance(action.start, point) * zoom > 3;
-      action.end = dragging && action.snap ? snapGridMove(point, action.start, action.snap.origin, action.snap.spacing)
-        : dragging ? point : action.start;
-      if (action.alignment) {
-        const { box, targets } = action.alignment;
-        const delta = { x: point.x - action.start.x, y: point.y - action.start.y };
-        const aligned = dragging ? alignMovement(box, delta, targets, 6 / zoom) : null;
-        action.alignment.guides = aligned?.guides ?? [];
-        if (aligned?.guides.length) {
-          const end = { ...action.end };
-          for (const guide of aligned.guides) end[guide.axis] = action.start[guide.axis] + aligned.delta[guide.axis];
-          action.end = end;
-          action.alignment.guides = aligned.guides.map(guide => {
-            const other = guide.axis === 'x' ? 'y' : 'x';
-            const start = box[other] + end[other] - action.start[other];
-            const span = other === 'x' ? box.w : box.h;
-            return { ...guide, from: Math.min(guide.from, start), to: Math.max(guide.to, start + span) };
-          });
-        }
-      }
-    } else if (action.kind !== 'pan') action.end = point;
-    if (action.kind === 'move' && action.gridDrag) {
-      const dx = action.end.x - action.start.x;
-      const dy = action.end.y - action.start.y;
-      action.gridDrag.preview = Math.hypot(dx, dy) * viewport.current.zoom > 3
-        ? gridDropPreview(action.gridDrag, dx, dy, event.ctrlKey || event.metaKey) : undefined;
-    }
+    } else if (action.kind === 'move') updateMovePosition(action, point, event.shiftKey);
+    else if (action.kind !== 'pan') action.end = point;
+    if (action.kind === 'move') updateGridMovePreview(action, event.ctrlKey || event.metaKey);
     if (action.kind === 'create' && (action.type === 'pen' || action.type === 'highlight') && action.path.length < drawingPointLimit && distance(action.path[action.path.length - 1], point) >= 1 / viewport.current.zoom) {
       action.path.push(point);
     }
@@ -4575,7 +4603,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     } else if (action.kind === 'move') {
       const dx = action.end.x - action.start.x;
       const dy = action.end.y - action.start.y;
-      if (Math.hypot(dx, dy) * viewport.current.zoom <= 3) return;
+      if (Math.hypot(dx, dy) * viewport.current.zoom <= 3) {
+        if (action.clickSelection && distance(action.start, action.pointer ?? action.start) * viewport.current.zoom <= 3) {
+          onSelection(action.clickSelection);
+        }
+        return;
+      }
       const autoParent = !event.ctrlKey && !event.metaKey;
       if (action.gridDrag && finishGridDrag(action.gridDrag, dx, dy, !autoParent)) {
         current.current.onMoveFinished?.();
@@ -4684,6 +4717,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (current.current.selectionToolbarFocus) current.current.selectionToolbarFocus.current = null;
     const { canEdit, selectedIds, onOperation, onSelection, onToolChange, onDeleteSelection, prototypeLink, notePlacement, onNotePlacementDone } = current.current;
     if (event.key === 'Shift') {
+      changeMoveModifier(true, event.ctrlKey || event.metaKey);
       changeResizeModifier(true);
       if (hoverResize.current) {
         hoverResize.current.shift = true;
@@ -4883,6 +4917,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         onKeyUp={(event) => {
           if (event.code === 'Space') clearSpace(event.currentTarget);
           if (event.key === 'Shift') {
+            changeMoveModifier(false, event.ctrlKey || event.metaKey);
             changeResizeModifier(false);
             if (hoverResize.current) {
               hoverResize.current.shift = false;
