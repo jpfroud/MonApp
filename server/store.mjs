@@ -820,10 +820,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       || isCardMirrorRejection(error.code) || isFrameHierarchyRejection(error.code));
   }
 
-  function operationEntry(boardId, userId, operation, scope, payload = operationSignature(operation)) {
+  function operationEntry(boardId, userId, operation, scope, payload = operationSignature(operation), previousPayload) {
     const previous = statement.operationById.get(boardId, userId, operation.id, scope, operation.id);
     if (previous?.code) throw previousRejection(previous.code);
-    if (previous && previous.payload !== payload) {
+    if (previous && previous.payload !== payload && previous.payload !== previousPayload) {
       throw new RequestError(409, 'operation_id_conflict', 'Cet identifiant désigne déjà une autre opération.');
     }
     return { payload, previous };
@@ -2277,9 +2277,6 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     AND json_extract(payload, '$.groupId') IN (SELECT value FROM json_each(?)) LIMIT 1`);
   const gridCutProtectedMetadata = db.prepare(`WITH targets AS (SELECT value AS id FROM json_each(@targets))
     SELECT 1 WHERE EXISTS (
-      SELECT 1 FROM targets JOIN board_presenter_notes note ON note.board_id = @boardId AND note.frame_id = targets.id
-      WHERE note.text IS NOT NULL AND note.text <> ''
-    ) OR EXISTS (
       SELECT 1 FROM targets JOIN board_document_suggestions proposal ON proposal.board_id = @boardId AND proposal.object_id = targets.id
     ) OR EXISTS (
       SELECT 1 FROM board_presentation_sequences manifest JOIN json_each(manifest.frames) rank
@@ -2642,7 +2639,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     },
   });
   const startViews = createStartViews(db, { requireBoard: requireBoardWithSso, transaction, recordBoardEvent });
-  const presenterNotes = createPresenterNotes(db, { requireBoard: requireBoardWithSso, transaction });
+  const presenterNotes = createPresenterNotes(db, { requireBoard: requireBoardWithSso, transaction, now: deletedObjects.now });
   const presentationSequences = createPresentationSequences(db, { requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso, transaction });
   const versionReplays = createVersionReplays(db, {
     requireBoard: requireBoardWithSso, requireOrganizationSso, transaction, recordEvent: recordBoardEvent,
@@ -2933,6 +2930,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const cutoff = deletions && deletedObjects.now();
     const scopeHash = gridIds && deletions && createHash('sha256').update(scope).digest('hex');
     if (gridIds) requireIndependentCopyGroups(boardId, operations.map(({ object }) => object));
+    const cutFrames = gridIds && deletions ? new Map() : undefined;
     let deletionBatch;
     operations.forEach(({ object }, index) => {
       const current = statement.objectById.get(boardId, object.id);
@@ -2946,13 +2944,18 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const deletion = gridCopyJournalEntry(boardId, userId, revision, 'delete', object.id, operations.length);
         deletionBatch ??= deletion.id;
         if (deletion.id !== deletionBatch) throw objectReplaced();
-        if (deletion.cutScopeHash !== undefined) {
+        if (deletion.cut !== undefined && deletion.cut?.version !== 2) throw objectReplaced();
+        const cut = deletion.cut ?? (deletion.cutScopeHash === undefined ? undefined : {
+          scopeHash: deletion.cutScopeHash, observedRevision: deletion.observedRevision, createdRevision: deletion.createdRevision,
+        });
+        if (cut) {
           // The recorded deletion ended the incarnation observed by the cut. Any subsequent incarnation starts after it.
-          if (deletion.cutScopeHash !== scopeHash || !Number.isSafeInteger(deletion.observedRevision)
-            || deletion.observedRevision >= revision || current.created_revision > deletion.observedRevision
-            || (deletion.createdRevision !== undefined && deletion.createdRevision !== current.created_revision)) throw objectReplaced();
+          if (cut.scopeHash !== scopeHash || !Number.isSafeInteger(cut.observedRevision)
+            || cut.observedRevision >= revision || current.created_revision > cut.observedRevision
+            || (cut.createdRevision !== undefined && cut.createdRevision !== current.created_revision)) throw objectReplaced();
           const cutTime = Date.parse(deletion.publishedAt);
           if (!Number.isFinite(cutTime) || cutoff >= cutTime + deletedObjectRecoveryWindowMs) throw gridCutRecoveryExpired();
+          if (deletion.cut && object.type === 'frame') cutFrames.set(object.id, revision);
         } else if (deletion.createdRevision !== current.created_revision) throw objectReplaced();
         if (deletion.digest !== gridCopyObjectDigest(object, formats.get(object.id))) throw richTextChanged();
         // Grid members use the exact compensating receipt rather than compete for the general recovery quota.
@@ -2965,6 +2968,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (signature(boardObjectInput(JSON.parse(saved.payload))) !== signature(object)
         || signature(savedFormat) !== signature(formats.get(object.id) ?? null)) throw richTextChanged();
     });
+    return cutFrames?.size ? { cutFrames, cutoff } : undefined;
   }
 
   function writeOperationBatch(board, userId, operations, id, scope, { connectedShape, richCopy, frameDropBatch } = {}) {
@@ -2981,14 +2985,20 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const cutScopeHash = richCopy?.gridCut && createHash('sha256').update(scope).digest('hex');
       const entries = operations.map((operation, index) => {
         const object = gridIds && (operation.object ?? richCopy.expected.objects[index]);
-        const gridAreaClipboard = object && { id, size: operations.length, digest: gridCopyObjectDigest(object, formats.get(object.id)),
-          ...(operation.expectedCreatedRevision !== undefined && { createdRevision: operation.expectedCreatedRevision }),
-          ...(cutScopeHash && { cutScopeHash, observedRevision: richCopy.expected.observedRevision }) };
-        const payload = richCopy ? operationSignature({ ...operation, richCopyHash: richCopy.digest,
+        const generation = operation.expectedCreatedRevision === undefined ? {} : { createdRevision: operation.expectedCreatedRevision };
+        // Older engines must refuse every new cut restoration, including cuts without private notes.
+        const cut = cutScopeHash && { version: 2, scopeHash: cutScopeHash, observedRevision: richCopy.expected.observedRevision, ...generation };
+        const gridProof = object && { id, size: operations.length, digest: gridCopyObjectDigest(object, formats.get(object.id)) };
+        const richPayload = gridAreaClipboard => operationSignature({ ...operation, richCopyHash: richCopy.digest,
           ...(gridAreaClipboard && { gridAreaClipboard }),
           ...(gridIds && operation.kind === 'delete' && { [gridAreaNoteUndoField]: true }),
-        }) : frameDropBatchHash ? operationSignature({ ...operation, frameDropBatchHash }) : undefined;
-        return operationEntry(boardId, userId, operation, scope, payload);
+        });
+        const payload = richCopy ? richPayload(gridProof && { ...gridProof, ...(cut ? { cut } : generation) })
+          : frameDropBatchHash ? operationSignature({ ...operation, frameDropBatchHash }) : undefined;
+        // Exact old receipts remain replayable, but every fresh cut publishes the new proof.
+        const previousPayload = cut ? richPayload({ ...gridProof, ...generation, cutScopeHash,
+          observedRevision: richCopy.expected.observedRevision }) : undefined;
+        return operationEntry(boardId, userId, operation, scope, payload, previousPayload);
       });
       const previousEntries = entries.filter(({ previous }) => previous);
       if (previousEntries.length === entries.length) {
@@ -3000,8 +3010,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }
       if (richCopy?.gridCut && privateWorkshop.isActive(boardId)) throw richCopyPrivateWorkshop();
       fresh = true;
+      let cutRecovery;
       if (richCopy?.expected) checkRichCopyDelete(board, userId, richCopy, formats);
-      else if (richCopy) checkRichCopyCreate(boardId, userId, scope, richCopy, formats);
+      else if (richCopy) cutRecovery = checkRichCopyCreate(boardId, userId, scope, richCopy, formats);
       if (connectedShape) {
         if (privateWorkshop.isActive(boardId)) throw connectedShapePrivateWorkshop();
         const { sourceId, sourceRevision, direction } = connectedShape;
@@ -3025,9 +3036,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       let fieldChanges;
       let notificationRecipients;
       const restoredFrameParents = gridIds && richCopy.deletions ? new Set() : undefined;
+      const cutExpiry = cutScopeHash ? Date.parse(time) + deletedObjectRecoveryWindowMs : undefined;
       const writeBatch = () => operations.map((operation, index) => {
         const revision = board.revision + index + 1;
         const format = operation.kind === 'create' ? formats?.get(operation.object.id) : undefined;
+        if (cutExpiry !== undefined && richCopy.expected.objects[index].type === 'frame') {
+          presenterNotes.captureCut(boardId, operation.objectId, revision, cutExpiry);
+        }
         const write = () => writeOperation(boardId, userId, operation, entries[index].payload, revision, time, {
           requireUnlocked: true, validatedFrameBatch, validatedFrameDrop: Boolean(frameDropBatch), previousBoardRevision: board.revision,
           restoredFrameParents, captureForRecovery: !gridIds?.has(operation.objectId),
@@ -3037,7 +3052,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           boardRichText.write(boardId, operation.object.id, revision, format);
           return written;
         }) : write();
-        if (operation.object?.type === 'frame') restoredFrameParents?.add(operation.object.id);
+        if (operation.object?.type === 'frame') {
+          restoredFrameParents?.add(operation.object.id);
+          const cutRevision = cutRecovery?.cutFrames.get(operation.object.id);
+          if (cutRevision !== undefined) presenterNotes.restoreCut(boardId, operation.object.id, cutRevision, cutRecovery.cutoff);
+        }
         if (changes?.tableFields) (fieldChanges ??= [])[index] = changes.tableFields;
         if (changes?.notificationRecipients) {
           notificationRecipients ??= new Set();
@@ -4666,7 +4685,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return { op, revision, userId, duplicate: false, ...(textFormat && { textFormat }) };
       });
     },
-    pruneDeletedObjects: deletedObjects.prune,
+    pruneDeletedObjects() {
+      deletedObjects.prune();
+      presenterNotes.pruneCuts();
+    },
     createComment(boardId, userId, { text, objectId, parentId, mentions = [], mentionBoard = false }, principal, presentation) {
       return transaction(() => {
         if (presentation) requireCurrentSession(userId, presentation.sessionHash, Date.now());

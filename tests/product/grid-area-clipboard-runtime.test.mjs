@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
 import { encodeBoardDocument } from '../../server/board-document.mjs';
+import { deletedObjectRecoveryWindowMs } from '../../server/deleted-objects.mjs';
+import { createStore } from '../../server/store.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
@@ -60,7 +63,7 @@ async function fixture(t, { source, now } = {}) {
     assert.equal(status, 200);
     return data;
   }
-  return { reader, connect, archive, call, callAs, path, async restart() { await app.close(); app = await startServer(db.path, options); } };
+  return { board, database: db, owner, reader, connect, archive, call, callAs, path, async restart() { await app.close(); app = await startServer(db.path, options); } };
 }
 
 async function result(client, packet) {
@@ -216,26 +219,106 @@ test('a mixed cut retains nonportable layouts and only the original editing scop
   assert.deepEqual(await f.archive(), remainder);
 });
 
-test('cut leaves another member’s private presenter note intact', async t => {
+test('cut and its exact undo keep presenter notes and cleared versions private after restart', async t => {
   const source = { objects, gridAreas, textFormats };
   const f = await fixture(t, { source });
   const { client: author, snapshot } = await f.connect(undefined, cutCapabilities);
+  const { client: observer } = await f.connect(f.reader, cutCapabilities);
   const endpoint = f.path + '/presenter-notes/' + frame.id;
+  const read = async actor => (await f.callAs(actor, endpoint)).data.note;
   const initial = await f.callAs(f.reader, endpoint);
   assert.equal(initial.status, 200);
-  const saved = await f.callAs(f.reader, endpoint, 'PUT', {
-    text: 'Repère oral privé', expectedVersion: null, frameRevision: initial.data.note.frameRevision,
+  const privateText = 'Repère oral privé';
+  const save = await f.callAs(f.reader, endpoint, 'PUT', {
+    text: privateText, expectedVersion: null, frameRevision: initial.data.note.frameRevision,
+  });
+  assert.equal(save.status, 200);
+  const ownFirst = await f.call(endpoint, 'PUT', {
+    text: 'Repère effacé', expectedVersion: null, frameRevision: initial.data.note.frameRevision,
+  });
+  const ownCleared = await f.call(endpoint, 'PUT', {
+    text: null, expectedVersion: ownFirst.data.note.version, frameRevision: initial.data.note.frameRevision,
+  });
+  assert.equal(ownCleared.status, 200);
+
+  const firstCut = cut(snapshot.draftScope, snapshot.revision, source);
+  const deleted = await publish(author, firstCut);
+  await observer.next(message => message.type === 'op' && message.revision === deleted.at(-1).revision);
+  for (const actor of [undefined, f.reader]) {
+    const response = actor ? await f.callAs(actor, endpoint) : await f.call(endpoint);
+    assert.equal(response.status, 404);
+  }
+  assert.deepEqual((await f.archive()).objects, []);
+  assert.deepEqual((await f.call(f.path + '/history?kind=deleted')).data.history, []);
+  function noPrivateFields(...values) {
+    for (const value of values) {
+      const encoded = JSON.stringify(value);
+      for (const secret of [privateText, save.data.note.version, ownCleared.data.note.version]) {
+        assert.ok(!encoded.includes(secret));
+      }
+    }
+  }
+  noPrivateFields(author.frames, observer.frames, await f.archive(), (await f.call(f.path + '/history')).data);
+  await f.restart();
+  const { client: resumed, snapshot: resume } = await f.connect(undefined, cutCapabilities);
+  assert.equal(resume.draftScope, snapshot.draftScope);
+  const restored = await publish(resumed, create(resume.draftScope, source, deletionReceipts(deleted)));
+  const restoredFrameRevision = restored.find(({ op }) => op.object.id === frame.id).revision;
+  assert.deepEqual(await read(f.reader), { ...save.data.note, frameRevision: restoredFrameRevision });
+  assert.deepEqual((await f.call(endpoint)).data.note, { ...ownCleared.data.note, frameRevision: restoredFrameRevision });
+  assert.equal((await f.callAs(f.reader, endpoint, 'PUT', {
+    text: 'Ancien brouillon', expectedVersion: save.data.note.version, frameRevision: initial.data.note.frameRevision,
+  })).data.code, 'presenter_frame_changed');
+  noPrivateFields(resumed.frames, await f.archive(), (await f.call(f.path + '/history')).data);
+
+  const recut = await publish(resumed, cut(resume.draftScope, restored.at(-1).revision, source));
+  assert.equal((await f.call(f.path + '/share?email=' + encodeURIComponent(f.reader.email), 'DELETE')).status, 200);
+  const undone = await publish(resumed, create(resume.draftScope, source, deletionReceipts(recut)));
+  const nextFrameRevision = undone.find(({ op }) => op.object.id === frame.id).revision;
+  assert.equal((await f.call(f.path + '/share', 'POST', { email: f.reader.email, role: 'viewer' })).status, 200);
+  assert.deepEqual(await read(f.reader), { text: null, version: null, frameRevision: nextFrameRevision });
+  assert.deepEqual((await f.call(endpoint)).data.note, { ...ownCleared.data.note, frameRevision: nextFrameRevision });
+  noPrivateFields(resumed.frames, await f.archive(), (await f.call(f.path + '/history')).data);
+});
+
+test('cut presenter notes reserve their existing slots and are pruned on expiry', async t => {
+  let time = Date.now();
+  const now = () => time;
+  const extras = Array.from({ length: 256 }, (_, index) => ({ ...frame, id: 'plain-' + index, y: 430 + index * 200 }));
+  const source = { objects, gridAreas, textFormats };
+  const f = await fixture(t, { source: { ...source, objects: [...objects, ...extras] }, now });
+  const { client: author, snapshot } = await f.connect(undefined, cutCapabilities);
+  const note = id => f.path + '/presenter-notes/' + id;
+  const version = (await f.call(note(frame.id))).data.note;
+  const saved = await f.call(note(frame.id), 'PUT', {
+    text: 'Repère à échéance', expectedVersion: null, frameRevision: version.frameRevision,
   });
   assert.equal(saved.status, 200);
-  assert.equal((await f.call(endpoint)).data.note.text, null);
-  const before = await f.archive();
-  await rejected(author, cut(snapshot.draftScope, snapshot.revision, source), 'grid_cut_nonportable_object');
-  assert.deepEqual(await f.archive(), before);
-  assert.deepEqual(await f.callAs(f.reader, endpoint), saved);
-  assert.equal((await f.callAs(f.reader, endpoint, 'PUT', {
-    text: null, expectedVersion: saved.data.note.version, frameRevision: initial.data.note.frameRevision,
-  })).status, 200);
-  await publish(author, cut(snapshot.draftScope, snapshot.revision, source));
+  const sql = new DatabaseSync(f.database.path);
+  try {
+    const insert = sql.prepare(`INSERT INTO board_presenter_notes (board_id, user_id, frame_id, version, text)
+      VALUES (?, ?, ?, ?, NULL)`);
+    sql.exec('BEGIN IMMEDIATE');
+    for (const extra of extras.slice(1)) insert.run(f.board.id, f.owner.id, extra.id, randomUUID());
+    sql.exec('COMMIT');
+    const deleted = await publish(author, cut(snapshot.draftScope, snapshot.revision, source));
+    const present = sql.prepare('SELECT COUNT(*) AS count FROM board_presenter_note_cuts WHERE board_id = ?');
+    assert.equal(present.get(f.board.id).count, 1);
+    const free = (await f.call(note(extras[0].id))).data.note;
+    const body = { text: 'Nouvelle note de cadre', expectedVersion: null, frameRevision: free.frameRevision };
+    const limited = await f.call(note(extras[0].id), 'PUT', body);
+    assert.equal(limited.data.code, 'presenter_note_limit');
+
+    time += deletedObjectRecoveryWindowMs;
+    const store = createStore(f.database.path, { now }, { now }, { now });
+    try { store.pruneDeletedObjects(); } finally { store.close(); }
+    assert.equal(present.get(f.board.id).count, 0);
+    assert.equal((await f.call(note(extras[0].id), 'PUT', body)).status, 200);
+    await rejected(author, create(snapshot.draftScope, source, deletionReceipts(deleted)), 'grid_cut_recovery_expired');
+    assert.equal((await f.call(note(frame.id))).status, 404);
+  } finally {
+    sql.close();
+  }
 });
 
 test('cut preserves the presentation manifest for included and omitted frames', async t => {

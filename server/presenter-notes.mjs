@@ -4,6 +4,7 @@ import { invalid, RequestError, requireRecord } from './validation.mjs';
 export const presenterNoteTextLimit = 2000;
 const memberSlotLimit = 256;
 const installationSlotLimit = 16_384;
+const cutExpiryBatch = 64;
 const versionFormat = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const controls = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u;
 
@@ -24,6 +25,25 @@ export const presenterNoteSchema = `
   BEGIN
     DELETE FROM board_presenter_notes WHERE board_id = OLD.board_id AND frame_id = OLD.id;
   END;
+  CREATE TABLE IF NOT EXISTS board_presenter_note_cuts (
+    board_id TEXT NOT NULL,
+    frame_id TEXT NOT NULL,
+    delete_revision INTEGER NOT NULL,
+    user_id TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    version TEXT NOT NULL CHECK (length(version) = 36),
+    text TEXT CHECK (text IS NULL OR length(CAST(text AS BLOB)) <= ${presenterNoteTextLimit * 3}),
+    PRIMARY KEY (board_id, frame_id, delete_revision, user_id),
+    FOREIGN KEY (board_id, user_id) REFERENCES board_members(board_id, user_id) ON DELETE CASCADE,
+    FOREIGN KEY (board_id, frame_id) REFERENCES board_objects(board_id, id) ON DELETE CASCADE
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS board_presenter_note_cuts_expiry ON board_presenter_note_cuts(expires_at);
+  CREATE INDEX IF NOT EXISTS board_presenter_note_cuts_member ON board_presenter_note_cuts(board_id, user_id, expires_at);
+  CREATE TRIGGER IF NOT EXISTS board_presenter_note_cuts_discard_archived_board
+  AFTER UPDATE OF archived ON boards WHEN NEW.archived <> 0 AND OLD.archived = 0
+  BEGIN
+    DELETE FROM board_presenter_note_cuts WHERE board_id = OLD.id;
+  END;
 `;
 
 export function presenterNoteInput(value) {
@@ -42,15 +62,32 @@ export function presenterNoteInput(value) {
   return { text, expectedVersion, frameRevision };
 }
 
-export function createPresenterNotes(db, { requireBoard, transaction }) {
+export function createPresenterNotes(db, { requireBoard, transaction, now = Date.now }) {
   const frame = db.prepare(`SELECT created_revision FROM board_objects
     WHERE board_id = ? AND id = ? AND deleted = 0 AND json_extract(payload, '$.type') = 'frame'`);
   const read = db.prepare('SELECT text, version FROM board_presenter_notes WHERE board_id = ? AND user_id = ? AND frame_id = ?');
   const slots = db.prepare(`SELECT
-    (SELECT COUNT(*) FROM board_presenter_notes WHERE board_id = ? AND user_id = ?) AS member_slots,
-    (SELECT COUNT(*) FROM board_presenter_notes) AS installation_slots`);
+    (SELECT COUNT(*) FROM board_presenter_notes WHERE board_id = :boardId AND user_id = :userId) +
+    (SELECT COUNT(*) FROM board_presenter_note_cuts WHERE board_id = :boardId AND user_id = :userId AND expires_at > :cutoff) AS member_slots,
+    (SELECT COUNT(*) FROM board_presenter_notes) +
+    (SELECT COUNT(*) FROM board_presenter_note_cuts WHERE expires_at > :cutoff) AS installation_slots`);
   const save = db.prepare(`INSERT INTO board_presenter_notes (board_id, user_id, frame_id, version, text) VALUES (?, ?, ?, ?, ?)
     ON CONFLICT(board_id, user_id, frame_id) DO UPDATE SET version = excluded.version, text = excluded.text`);
+  const captureCut = db.prepare(`INSERT INTO board_presenter_note_cuts
+    (board_id, frame_id, delete_revision, user_id, expires_at, version, text)
+    SELECT board_id, frame_id, :deleteRevision, user_id, :expiresAt, version, text
+    FROM board_presenter_notes WHERE board_id = :boardId AND frame_id = :frameId`);
+  const restoreCut = db.prepare(`INSERT INTO board_presenter_notes (board_id, user_id, frame_id, version, text)
+    SELECT board_id, user_id, frame_id, version, text FROM board_presenter_note_cuts
+    WHERE board_id = :boardId AND frame_id = :frameId AND delete_revision = :deleteRevision AND expires_at > :cutoff`);
+  const removeCut = db.prepare(`DELETE FROM board_presenter_note_cuts
+    WHERE board_id = ? AND frame_id = ? AND delete_revision = ?`);
+  const hasExpiredCut = db.prepare('SELECT 1 FROM board_presenter_note_cuts WHERE expires_at <= ? LIMIT 1');
+  const pruneCuts = db.prepare(`DELETE FROM board_presenter_note_cuts
+    WHERE (board_id, frame_id, delete_revision, user_id) IN (
+      SELECT board_id, frame_id, delete_revision, user_id FROM board_presenter_note_cuts WHERE expires_at <= ?
+      ORDER BY expires_at, board_id, frame_id, delete_revision, user_id LIMIT ?
+    )`);
 
   function currentNote(boardId, userId, frameId, principal) {
     requireBoard(boardId, userId, undefined, principal);
@@ -73,7 +110,7 @@ export function createPresenterNotes(db, { requireBoard, transaction }) {
         }
         if (current.text === text) return current;
         if (current.version === null) {
-          const { member_slots, installation_slots } = slots.get(boardId, userId);
+          const { member_slots, installation_slots } = slots.get({ boardId, userId, cutoff: now() });
           if (member_slots >= memberSlotLimit || installation_slots >= installationSlotLimit) {
             throw new RequestError(409, 'presenter_note_limit', 'La limite de notes de présentation a été atteinte.');
           }
@@ -83,6 +120,19 @@ export function createPresenterNotes(db, { requireBoard, transaction }) {
         save.run(boardId, userId, frameId, version, text);
         return { text, version, frameRevision };
       });
+    },
+    captureCut(boardId, frameId, deleteRevision, expiresAt) {
+      if (!db.isTransaction) throw new Error('Presenter note capture requires a transaction.');
+      captureCut.run({ boardId, frameId, deleteRevision, expiresAt });
+    },
+    restoreCut(boardId, frameId, deleteRevision, cutoff) {
+      if (!db.isTransaction) throw new Error('Presenter note recovery requires a transaction.');
+      restoreCut.run({ boardId, frameId, deleteRevision, cutoff });
+      removeCut.run(boardId, frameId, deleteRevision);
+    },
+    pruneCuts() {
+      const cutoff = now();
+      if (hasExpiredCut.get(cutoff)) transaction(() => pruneCuts.run(cutoff, cutExpiryBatch));
     },
   };
 }
