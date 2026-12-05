@@ -38,6 +38,7 @@ const richTextMessageLimit = 128 * 1024;
 const atomicOperationLimit = 400;
 const lifecycleBatchKinds = new Map([['op-batch-create', 'create'], ['op-batch-delete', 'delete']]);
 const richCopyBatchKinds = new Map([['op-batch-create-rich-text', 'create'], ['op-batch-delete-rich-text', 'delete']]);
+const gridCopyBatchKinds = new Map([['op-batch-create-grid-areas', 'create'], ['op-batch-delete-grid-areas', 'delete']]);
 const heartbeatInterval = 25_000;
 const ephemeralBufferLimit = 256 * 1024;
 const ephemeralBackpressure = Symbol('ephemeralBackpressure');
@@ -135,6 +136,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     send(client, encodeSnapshot({ type: 'snapshot', ...snapshot, tableFieldEdits: true, tableRowFormulas: true, tableRowRelations: true,
       nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorStepActions: true, diagramMoves: true, documentMerges: true,
       prototypeBranchAnd: true,
+      ...(client.gridAreaCopy && { gridAreaCopyBatches: true }),
       boardNoteGrants: client.noteGrantsAvailable ? snapshot.boardNoteGrants : undefined,
       ...(richText && { richText: { version: 1, labelTypes: editableRichTextLabelTypes,
         ...(client.richTextFeatures.lists && { lists: true }), ...(client.richTextFeatures.links && { links: true }),
@@ -879,8 +881,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     requireEditor(client);
     const byteLimit = lifecycleKind || frameDrop ? atomicLifecycleMessageLimit : atomicUpdateMessageLimit;
     if (byteLength > byteLimit) throw invalid('Cette action groupée est trop volumineuse.');
+    const gridCopy = gridCopyBatchKinds.has(input.type);
+    if (gridCopy && !client.gridAreaCopy) throw invalid('Cette connexion ne prend pas en charge les copies de zones en grille.');
     if (richCopyKind && !client.richCopy) throw invalid('Cette connexion ne prend pas en charge les copies enrichies.');
-    const richCopy = richCopyKind && richCopyBatchInput(input, id, richCopyKind);
+    const richCopy = richCopyKind && richCopyBatchInput(input, id, richCopyKind, gridCopy);
     const frameDropBatch = frameDrop ? frameDropBatchInput(input, id) : undefined;
     const operations = richCopy?.operations ?? frameDropBatch?.operations
       ?? (lifecycleKind ? atomicLifecycleOperations(input.operations, lifecycleKind) : atomicUpdateOperations(input.operations));
@@ -1083,7 +1087,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (raw.length > laserMessageLimit) throw invalid('Message du pointeur invalide.');
         return clearLaser(client, time);
       }
-      const richCopyKind = richCopyBatchKinds.get(input.type);
+      const richCopyKind = gridCopyBatchKinds.get(input.type) ?? richCopyBatchKinds.get(input.type);
       const lifecycleKind = input.type === connectedShapeBatchType ? 'create' : richCopyKind ?? lifecycleBatchKinds.get(input.type);
       if (input.type === 'op-batch' || lifecycleKind || input.type === frameDropBatchType) {
         batchId = identifier(input.id);
@@ -1191,11 +1195,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const richTextLists = url.searchParams.getAll('richTextLists');
       const richTextLinks = url.searchParams.getAll('richTextLinks');
       const richCopy = url.searchParams.getAll('richCopy');
+      const gridAreaCopy = url.searchParams.getAll('gridAreaCopy');
       const noteStyleResets = url.searchParams.getAll('noteStyleResets');
       const noteTextStyleResets = url.searchParams.getAll('noteTextStyleResets');
       const richTextSupported = accounts.length === 1 && richText.length === 1 && richText[0] === '1';
       const lists = richTextSupported && richTextLists.length === 1 && richTextLists[0] === '1';
       const links = richTextSupported && richTextLinks.length === 1 && richTextLinks[0] === '1';
+      const canCopyRichText = lists && links && richCopy.length === 1 && richCopy[0] === '1';
       const commentsSupported = presentationComments.length === 1 && presentationComments[0] === '1';
       const client = {
         socket: websocket, room, boardId, session, role: snapshot.board.role, draftScope: snapshot.draftScope, ssoPrincipal,
@@ -1207,7 +1213,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         noteTextStyleResets: noteTextStyleResets.length === 1 && noteTextStyleResets[0] === '1',
         richTextSupported,
         richTextFeatures: { lists, links },
-        richCopy: lists && links && richCopy.length === 1 && richCopy[0] === '1',
+        richCopy: canCopyRichText,
+        gridAreaCopy: canCopyRichText && gridAreaCopy.length === 1 && gridAreaCopy[0] === '1',
         presentationCommentPosting: accounts.length === 1 && commentsSupported
           && presentationCommentPosting.length === 1 && presentationCommentPosting[0] === '1',
         callsEnabled: allowsCalls?.(request) === true,

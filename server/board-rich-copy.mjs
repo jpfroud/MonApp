@@ -1,43 +1,74 @@
 import { createHash } from 'node:crypto';
+import { attachNativeGridAreas, normalizeNativeGridAreas } from './board-native-grid-areas.mjs';
 import { normalizeNativeRichTextFormats } from './board-native-rich-text.mjs';
 import { atomicLifecycleOperations, boardObjectInput, identifier, invalid, requireRecord, signature } from './validation.mjs';
 
 const createKeys = ['id', 'kind', 'object', 'prototypeBranchVersion'];
 const deleteKeys = ['id', 'kind', 'objectId', 'expectedCreatedRevision'];
 
-export function richCopyBatchInput(input, id, kind) {
+export function richCopyBatchInput(input, id, kind, gridCopy = false) {
   const field = kind === 'create' ? 'textFormats' : 'expectedScene';
   const restores = kind === 'create' && Object.hasOwn(input, 'expectedDeletions');
-  if (Object.keys(input).length !== (restores ? 6 : 5) || !Object.hasOwn(input, field)) throw invalid('Copie enrichie invalide.');
-  const operations = atomicLifecycleOperations(input.operations, kind, { requireDeleteGeneration: false });
+  if (Object.keys(input).length !== (restores ? 6 : 5) + Number(gridCopy && kind === 'create')
+    || !Object.hasOwn(input, field)) throw invalid('Copie enrichie invalide.');
+  const operations = atomicLifecycleOperations(input.operations, kind, { requireDeleteGeneration: gridCopy });
   if (operations[0].id !== id) throw invalid('L’identifiant du lot doit être celui de sa première opération.');
   const allowed = kind === 'create' ? createKeys : deleteKeys;
   if (input.operations.some(operation => Object.keys(operation).some(key => !allowed.includes(key)))) {
     throw invalid('Opération de copie enrichie invalide.');
   }
   if (kind === 'create') {
-    const textFormats = normalizeNativeRichTextFormats(input.textFormats, operations.map(({ object }) => object));
+    const objects = operations.map(({ object }) => object);
+    const textFormats = normalizeNativeRichTextFormats(input.textFormats, objects);
     const deletions = restores ? expectedDeletions(input.expectedDeletions, operations) : undefined;
+    if (gridCopy) {
+      const { gridIds, gridAreas } = checkedGridCopy(input.gridAreas, objects, kind);
+      const attached = attachNativeGridAreas(objects, gridAreas);
+      return { operations: operations.map((operation, index) => ({ ...operation, object: attached[index] })),
+        textFormats, deletions, gridIds, digest: fingerprint(id, kind, operations, { gridAreas, textFormats, deletions,
+          scope: identifier(input.draftScope) }) };
+    }
     return { operations, textFormats, deletions,
       digest: fingerprint(id, kind, operations, restores ? { textFormats, deletions } : textFormats) };
   }
   const scene = requireRecord(input.expectedScene);
   const { observedRevision } = scene;
   const requireRecovery = Object.hasOwn(scene, 'requireRecovery');
-  if (Object.keys(scene).length !== (requireRecovery ? 4 : 3) || (requireRecovery && scene.requireRecovery !== true)
+  if (Object.keys(scene).length !== (requireRecovery ? 4 : 3) + Number(gridCopy)
+    || (requireRecovery && (gridCopy || scene.requireRecovery !== true))
     || !Number.isSafeInteger(observedRevision) || observedRevision < 0
     || !Array.isArray(scene.objects) || scene.objects.length !== operations.length) {
-    throw invalid('Scène attendue de la coupe enrichie invalide.');
+    throw invalid(gridCopy ? 'Scène attendue pour annuler la copie de zones invalide.' : 'Scène attendue de la coupe enrichie invalide.');
   }
   const received = new Map(Array.from(scene.objects, raw => {
     const object = boardObjectInput(raw);
     return [object.id, object];
   }));
   const objects = operations.map(({ objectId }) => received.get(objectId));
-  if (objects.some(object => !object)) throw invalid('Indiquez les objets exacts de la coupe enrichie.');
+  if (objects.some(object => !object)) throw invalid(gridCopy ? 'Indiquez tous les objets de la copie.' : 'Indiquez les objets exacts de la coupe enrichie.');
   const textFormats = normalizeNativeRichTextFormats(scene.textFormats, objects);
   const expected = { observedRevision, objects, ...(requireRecovery && { requireRecovery: true }) };
+  if (gridCopy) {
+    const { gridIds, gridAreas } = checkedGridCopy(scene.gridAreas, objects, kind);
+    return { operations, textFormats, gridIds, expected: { ...expected, objects: attachNativeGridAreas(objects, gridAreas) },
+      digest: fingerprint(id, kind, operations, { ...expected, gridAreas, textFormats, scope: identifier(input.draftScope) }) };
+  }
   return { operations, textFormats, expected, digest: fingerprint(id, kind, operations, { ...expected, textFormats }) };
+}
+
+function checkedGridCopy(input, objects, kind) {
+  const gridAreas = normalizeNativeGridAreas(input, objects);
+  if (!gridAreas.length) throw invalid('La sélection doit contenir au moins une zone en grille complète.');
+  const indices = new Map(objects.map(({ id }, index) => [id, index]));
+  for (const { id, frameParentId } of objects) {
+    if (frameParentId == null) continue;
+    const member = indices.get(id);
+    const parent = indices.get(frameParentId);
+    if (parent === undefined || (kind === 'create' ? member <= parent : member >= parent)) {
+      throw invalid('Les cadres et leurs objets doivent faire partie du même lot dans l’ordre prévu.');
+    }
+  }
+  return { gridAreas, gridIds: new Set(gridAreas.flatMap(({ objectId, noteIds }) => [objectId, ...noteIds])) };
 }
 
 function expectedDeletions(input, operations) {
