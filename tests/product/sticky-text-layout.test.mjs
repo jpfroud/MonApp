@@ -47,3 +47,9 @@ test('automatic sizing keeps ordinary words intact and can still wrap an excepti
   assert.equal(manual.size, 41.25);
   assert.equal(withoutWhitespace(manual.lines.join('')), withoutWhitespace(phrase));
 });
+
+test('automatic sizing keeps the existing line breaks for an unspaced Han label', () => {
+  const layout = stickyTextLayout({ ...note, w: 100, h: 200 }, '你好世界');
+  assert.deepEqual(layout.lines, ['你好世', '界']);
+  assert.equal(layout.size, 45.75);
+});

@@ -99,3 +99,10 @@ test('automatic formatted stickies keep a whole word on one line even across sty
   assert.deepEqual([...lines.values()], ['Nouvelle', 'idée']);
   assert.ok(draws.some(({ value, font }) => value === 'Nou' && font.startsWith('normal 700 ')));
 });
+
+test('automatic formatted stickies keep line breaks between Han characters', () => {
+  const text = '你好世界';
+  const draws = paint(text, formatted(text, [], { family: 'sans' }), { width: 82, height: 182, fontSize: undefined, type: 'sticky' });
+  assert.deepEqual(draws.map(({ value }) => value), ['你好世', '界']);
+  assert.ok(draws.every(({ font }) => font.includes('45.75px')));
+});

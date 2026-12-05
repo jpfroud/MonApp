@@ -4,7 +4,8 @@ import { textStyle } from './canvas-object-style.ts';
 import { boardRichTextFontFamily, loadBoardRichTextFont, type BoardRichTextFontFamily } from './board-rich-text-fonts.ts';
 import { normalizeBoardRichTextLines, projectBoardRichTextLine, projectBoardRichTextList,
   type BoardRichTextLine, type BoardRichTextListParagraph, type BoardRichTextSegmentStyle } from './board-rich-text-layout.ts';
-import { fitStickyTextSize, stickyTextBox, stickyTextFont, stickyTextLayout, stickyTextLeading } from './sticky-text-layout.ts';
+import { fitStickyTextSize, stickyTextBox, stickyTextFont, stickyTextLayout, stickyTextLeading,
+  wrapsBetweenCharacters } from './sticky-text-layout.ts';
 
 type Box = { x: number; y: number; width: number; height: number };
 type Range = { start: number; end: number };
@@ -82,8 +83,9 @@ function wrapRichLines(source: string, paragraphs: Paragraph[], availableWidth: 
       start = end = whitespace ? to : from;
       if (start === to) continue;
       if (measure(paragraph, from, to) <= width) { end = to; continue; }
-      if (!breakWords) return { lines, complete: false };
-      breaksWord = true;
+      const splitsWord = !wrapsBetweenCharacters(source.slice(from, to));
+      if (splitsWord && !breakWords) return { lines, complete: false };
+      breaksWord ||= splitsWord;
       for (let index = 1; index < boundaries.length; index += 1) {
         const at = boundaries[index - 1], next = boundaries[index];
         if (end > start && measure(paragraph, start, next) > width) {

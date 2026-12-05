@@ -6,7 +6,12 @@ export const stickyTextFont = '"Segoe UI Variable Text", "Segoe UI", system-ui, 
 
 export const stickyTextLeading = 1.24;
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+const characterWrappingScripts = /^[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}\p{scx=Yi}]+$/u;
 let measureContext: CanvasRenderingContext2D | null | undefined;
+
+export function wrapsBetweenCharacters(text: string) {
+  return characterWrappingScripts.test(text);
+}
 
 type TextLayout = {
   lines: string[];
@@ -81,8 +86,9 @@ function wrapLines(paragraphs: string[][], width: number, limit: number, breakWo
         line = token;
         continue;
       }
-      if (!breakWords) return { lines, complete: false };
-      breaksWord = true;
+      const splitsWord = !wrapsBetweenCharacters(token);
+      if (splitsWord && !breakWords) return { lines, complete: false };
+      breaksWord ||= splitsWord;
       for (const { segment } of graphemes.segment(token)) {
         if (line && measure(line + segment) > width) {
           lines.push(line);
