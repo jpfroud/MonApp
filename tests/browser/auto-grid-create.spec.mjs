@@ -1,0 +1,151 @@
+import { expect, test } from '@playwright/test';
+import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+
+const viewport = { width: 1440, height: 900 };
+const startView = { x: 360, y: 240, zoom: 1 };
+const button = (page, name) => page.getByRole('button', { name, exact: true });
+const editor = page => page.getByTestId('canvas-text-editor');
+
+test.use({ viewport, reducedMotion: 'reduce' });
+
+async function openBoard(page, boardId) {
+  let publishedView;
+  const observeView = socket => {
+    if (new URL(socket.url()).pathname !== `/api/boards/${boardId}/live`) return;
+    socket.on('framesent', ({ payload }) => {
+      const { type, view } = JSON.parse(String(payload));
+      if (type === 'view') publishedView = view;
+    });
+  };
+  page.on('websocket', observeView);
+  try {
+    await page.goto(`/?board=${boardId}`);
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    await expect.poll(() => publishedView).toEqual(startView);
+  } finally { page.off('websocket', observeView); }
+  return page.getByTestId('board-canvas');
+}
+
+async function scene(page, boardId) {
+  const response = await page.request.get(`/api/boards/${boardId}`);
+  expect(response.status()).toBe(200);
+  return response.json();
+}
+
+async function canvasPoint(canvas, { x, y }) {
+  const box = await canvas.boundingBox();
+  expect(box).toBeTruthy();
+  return { x: box.x + box.width / 2 + x - startView.x, y: box.y + box.height / 2 + y - startView.y };
+}
+
+async function doubleClickAt(page, canvas, position) {
+  const point = await canvasPoint(canvas, position);
+  expect(await canvas.evaluate((surface, coord) => document.elementFromPoint(coord.x, coord.y) === surface, point)).toBe(true);
+  await page.mouse.dblclick(point.x, point.y);
+}
+
+function observeReader(page, boardId) {
+  const objects = new Map();
+  page.on('websocket', socket => {
+    if (new URL(socket.url()).pathname !== `/api/boards/${boardId}/live`) return;
+    socket.on('framereceived', ({ payload }) => {
+      const message = JSON.parse(String(payload));
+      const operations = message.type === 'ops' ? message.operations : message.type === 'op' ? [message] : [];
+      for (const { op } of operations) {
+        if (op.kind === 'create') objects.set(op.object.id, op.object);
+        if (op.kind === 'update' && objects.has(op.objectId)) objects.set(op.objectId, { ...objects.get(op.objectId), ...op.patch });
+        if (op.kind === 'delete') objects.delete(op.objectId);
+      }
+    });
+  });
+  return objects;
+}
+
+test('double-click creates a sticky at the grid slot, while an existing note and free background keep their own gestures', async ({ page, browser, baseURL }) => {
+  const readerContext = await browser.newContext({ baseURL, viewport, reducedMotion: 'reduce' });
+  try {
+    const reader = await readerContext.newPage();
+    const [, readerEmail] = await Promise.all([registerByApi(page, 'Anne Saisie en grille'), registerByApi(reader, 'Camille Lecture')]);
+    const boardId = await createBoardByApi(page, 'Saisie dans une zone');
+    expect((await page.request.put(`/api/boards/${boardId}/start-view`, { data: startView })).status()).toBe(200);
+    await grantByApi(page, boardId, readerEmail, 'viewer');
+    const readerObjects = observeReader(reader, boardId);
+    const [canvas] = await Promise.all([openBoard(page, boardId), openBoard(reader, boardId)]);
+    expect((await scene(reader, boardId)).board.role).toBe('viewer');
+
+    await button(page, 'Ajouter').click();
+    await page.getByRole('menuitem', { name: 'Zone en grille', exact: true }).click();
+    const readGrid = async () => (await scene(reader, boardId)).objects.find(item => item.gridArea?.version === 1);
+    await expect.poll(readGrid).toMatchObject({ type: 'frame', w: 420, h: 80, gridArea: { version: 1, noteIds: [] } });
+    const grid = await readGrid();
+    const click = { x: grid.x + 300, y: grid.y + 43 };
+    await doubleClickAt(page, canvas, click);
+    const field = editor(page);
+    await expect(field, 'Un double-clic dans la grille vide doit ouvrir le nouvel éditeur de post-it').toBeFocused();
+    await expect(field).toHaveValue('');
+    const slot = await canvasPoint(canvas, { x: grid.x + 20, y: grid.y + 20 });
+    const box = await field.boundingBox();
+    expect(box).toBeTruthy();
+    expect(Math.max(Math.abs(box.x - slot.x), Math.abs(box.y - slot.y)), 'L’éditeur doit s’ouvrir au premier emplacement de la grille').toBeLessThanOrEqual(2);
+
+    const text = 'Idée saisie dans la grille';
+    await field.fill(text);
+    await field.press('Control+Enter');
+    await expect(field).toHaveCount(0);
+    const readNotes = async () => (await scene(reader, boardId)).objects.filter(item => item.type === 'sticky');
+    await expect.poll(readNotes).toMatchObject([{ text, frameParentId: grid.id, x: grid.x + 20, y: grid.y + 20 }]);
+    const [note] = await readNotes();
+    await expect.poll(readGrid).toMatchObject({ h: note.h + 40, gridArea: { version: 1, noteIds: [note.id] } });
+    await expect.poll(() => readerObjects.get(note.id)).toMatchObject({ text, frameParentId: grid.id, x: note.x, y: note.y });
+
+    const confirmed = await scene(reader, boardId);
+    await doubleClickAt(page, canvas, { x: note.x + note.w / 2, y: note.y + note.h / 2 });
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue(text);
+    await field.press('Escape');
+    await expect(field).toHaveCount(0);
+    const afterEditGesture = await scene(reader, boardId);
+    expect({ revision: afterEditGesture.revision, objects: afterEditGesture.objects }).toEqual({ revision: confirmed.revision, objects: confirmed.objects });
+
+    const undo = button(page, 'Annuler (Ctrl+Z)');
+    const redo = button(page, 'Rétablir (Ctrl+Maj+Z)');
+    await expect(undo).toBeEnabled();
+    await undo.click();
+    await expect.poll(readNotes).toMatchObject([{ id: note.id, text: '', frameParentId: grid.id }]);
+    await expect(undo).toBeEnabled();
+    await undo.click();
+    await expect.poll(readNotes).toEqual([]);
+    await expect.poll(readGrid).toMatchObject({ h: 80, gridArea: { version: 1, noteIds: [] } });
+    await expect(redo).toBeEnabled();
+    await redo.click();
+    await expect.poll(readNotes).toMatchObject([{ id: note.id, text: '', frameParentId: grid.id }]);
+    await expect(redo).toBeEnabled();
+    await redo.click();
+    await expect.poll(readNotes).toEqual([note]);
+
+    await doubleClickAt(page, canvas, { x: -40, y: 382 });
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue('');
+    const outsideText = 'Idée libre hors de la grille';
+    await field.fill(outsideText);
+    await field.press('Control+Enter');
+    await expect.poll(async () => {
+      const notes = await readNotes();
+      return { total: notes.length, grid: (await readGrid()).gridArea.noteIds,
+        outsideParent: notes.find(item => item.text === outsideText)?.frameParentId ?? null,
+        outsideCount: notes.filter(item => item.text === outsideText).length };
+    }).toEqual({ total: 2, grid: [note.id], outsideParent: null, outsideCount: 1 });
+    await expect(field).toHaveCount(0);
+
+    const header = await canvasPoint(canvas, { x: grid.x + 210, y: grid.y + 2 });
+    await page.mouse.click(header.x, header.y);
+    await page.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true }).check();
+    await expect.poll(readGrid).toMatchObject({ locked: true });
+    const locked = await scene(reader, boardId);
+    await doubleClickAt(page, canvas, click);
+    await expect(field).toHaveCount(0);
+    const afterLockedGesture = await scene(reader, boardId);
+    expect({ revision: afterLockedGesture.revision, objects: afterLockedGesture.objects })
+      .toEqual({ revision: locked.revision, objects: locked.objects });
+  } finally { await readerContext.close(); }
+});
