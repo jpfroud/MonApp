@@ -310,5 +310,5 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 - [x] Éprouver l’entrée, l’ordre, la sortie, le transfert et leur annulation. Vérifier l’aperçu pendant la confirmation, le refus concurrent, le rejeu, les droits et la lecture via un lien sans compte. [Recette](../../.local/RECU-f78fa5c.json)
 - [x] Vérifier le rechargement, le réimport statique des archives V1 et V2 et la protection des écritures de géométrie avec le moteur précédent sur une copie SQLite synthétique.
 - [ ] Qualifier la portabilité rééditable pour les archives natives, les versions et les copies. Vérifier le retour par l’image précédente sur l’installation partagée.
-- [ ] Qualifier la création par double-clic dans une zone en grille. Vérifier la saisie focalisée, la seconde vue, l’historique de création et de texte, les droits et le refus lorsque la zone est pleine.
+- [x] Qualifier la création par double-clic dans une zone en grille. Vérifier la saisie focalisée, la seconde vue, l’historique de création et de texte, les droits et le refus lorsque la zone est pleine. [Recette](../../.local/RECU-082dabf.json)
 - [ ] Étendre la recette de création depuis la sélection aux petits écrans et au tactile. Couvrir les gestes équivalents de contribution par lien.
