@@ -60,6 +60,12 @@ Dans un tableau déjà ouvert, les opérations en attente sont conservées chiff
 
 Un membre sélectionne des objets et copie leur contenu. Un éditeur colle ou duplique la sélection. Les copies ont leurs propres identifiants, conservent leur disposition et relient les connecteurs aux copies des objets sélectionnés. Une liaison vers un objet absent conserve le tracé et devient indépendante. L’annulation porte sur l’action de copie ou de suppression groupée. Un éditeur peut aussi coller un texte ou une image dans le canevas. Les champs de texte conservent les commandes ordinaires du presse-papiers.
 
+### Choisir le format d’un collage externe
+
+Sur le canevas en édition, coller des données tabulées ou plusieurs lignes de texte ouvre un choix au point de dépôt. Un aperçu court montre le contenu avant toute écriture. L’éditeur peut conserver les cellules dans une grille, ajouter un post-it par cellule ou ligne renseignée, séparer les paragraphes ou conserver un seul bloc. La première ligne de la grille sert d’en-tête. Les cellules vides conservent leur position dans la grille et dans le placement des notes par cellule. Les textes, tabulations citées et formules restent littéraux. Le parcours garde la priorité des sélections natives, des images et des références de copies liées. Une saisie dans un champ ou un composeur reste locale à cet éditeur. [Collage dans Mural](https://support.mural.co/s/article/paste-from-and-to-spreadsheets-and-documents)
+
+La lecture du presse-papiers extérieur utilise le texte brut sous une limite de 65 536 unités UTF-16. Les limites des notes, des grilles et des libellés existants déterminent les choix proposés. Une plage tabulée mal formée peut rester un seul texte dans sa limite. Une annulation ou un changement de portée avant la confirmation ne publie rien. La confirmation revalide le tableau, la session et, dans un atelier à navigation limitée, le cadre accessible. Un seul **Annuler** retire les objets du collage confirmé. Le collage est relu depuis une seconde session et après rechargement.
+
 ### Retrouver une version enregistrée
 
 Le propriétaire nomme l’état courant du tableau depuis l’historique. Il retrouve la date, la révision et le nombre d’objets. Une restauration crée dans sa bibliothèque un tableau privé indépendant qui contient les objets de cette version et préserve leurs relations. Le tableau partagé, les droits et les discussions d’origine restent dans le tableau d’origine. Le propriétaire peut répéter l’opération sans écraser une copie existante.

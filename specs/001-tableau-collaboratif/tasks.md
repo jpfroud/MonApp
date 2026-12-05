@@ -319,3 +319,8 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 - [x] Qualifier la création par double-clic dans une zone en grille. Vérifier la saisie focalisée, la seconde vue, l’historique de création et de texte, les droits et le refus lorsque la zone est pleine. [Recette](../../.local/RECU-082dabf.json)
 - [x] Qualifier **Tab** et **Suivant** dans une grille, le retour à la ligne, le refus concurrent et le rejeu de la même création après modification du texte source. Vérifier la conservation de la saisie quand la zone est pleine. [Recette](../../.local/RECU-04b2538.json)
 - [ ] Étendre la recette de création depuis la sélection aux petits écrans et au tactile. Couvrir les gestes équivalents de contribution par lien.
+
+## Choisir le format d’un collage externe
+
+- [x] TCE01 Préparer les modes et leurs limites à partir du texte externe, puis produire les objets natifs sans interpréter le contenu. Couvrir les données tabulées citées, les cellules vides, les formules littérales et le cadre d’atelier. [Tests produit](../../tests/product/external-board-paste.test.mjs)
+- [ ] TCE02 Ajouter le choix près du point de collage, préserver les éditeurs et formats existants, puis confirmer dans une création atomique liée au contexte courant. Vérifier Échap, le rechargement, une seconde session et l’annulation groupée.
