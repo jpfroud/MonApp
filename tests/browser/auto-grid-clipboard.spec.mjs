@@ -157,6 +157,8 @@ test('pasting V3 on a connection without the grid capability does not create fre
 
 test('cut waits for the clipboard, then undo and redo only affect the original grid and its selected companion', async ({ page, context }) => {
   const f = await fixture(page, { withFree: true });
+  const startView = { x: f.frame.x + f.frame.w / 2, y: f.frame.y + f.frame.h / 2, zoom: 1 };
+  expect((await page.request.put(`/api/boards/${f.source}/start-view`, { data: startView })).status()).toBe(200);
   const before = await archive(page, f.source, f.owner);
   const release = Promise.withResolvers();
   const writes = [];
@@ -176,7 +178,8 @@ test('cut waits for the clipboard, then undo and redo only affect the original g
   });
   try {
     await open(page, f.source, f.frame.id);
-    await expect.poll(() => view?.zoom).toBeGreaterThan(0);
+    await expect.poll(() => view?.zoom === startView.zoom && Math.abs(view.x - startView.x) < 0.001
+      && Math.abs(view.y - startView.y) < 0.001).toBe(true);
     const surface = canvas(page);
     const bounds = await surface.boundingBox();
     expect(bounds).toBeTruthy();
@@ -184,6 +187,7 @@ test('cut waits for the clipboard, then undo and redo only affect the original g
       x: bounds.width / 2 + (f.free.x + f.free.w / 2 - view.x) * view.zoom,
       y: bounds.height / 2 + (f.free.y + f.free.h / 2 - view.y) * view.zoom,
     } });
+    await expect(page.getByText('2 objets', { exact: true })).toBeVisible();
     await page.evaluate(() => {
       Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: text => window.holdGridCutClipboard(text) });
     });
