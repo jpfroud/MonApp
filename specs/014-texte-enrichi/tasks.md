@@ -19,7 +19,7 @@ Les codes A01–A10 renvoient à la [recette](acceptance.md). Le [modèle](data-
   - [x] T008b Confirmer atomiquement les styles des cellules de texte locales par paire d’UUID. Vérifier lecture, historique, verrou, conflit avec retour aux mêmes valeurs, modifications voisines, rejeu, réordonnancement, réécriture ancienne et redémarrage. [Produit](../../tests/product/table-rich-cell-runtime.test.mjs) · [Composeur et historique](../../tests/browser/table-rich-cell.spec.mjs)
   - [x] T008c Conserver ces styles dans le JSON natif V2/V3, la duplication de tableau et les versions privées nommées ou automatiques. Exercer l’aperçu comparatif, la restauration indépendante et le repli historique. [Archives](../../tests/browser/table-rich-cell-archives.spec.mjs) · [Versions](../../tests/browser/version-rich-cells.spec.mjs)
   - [ ] T008d Raccorder les listes, liens et projections de cellules de la [matrice](plan.md#surfaces-et-ordonnancement). Couvrir les grilles liées et la portabilité des objets du tableau au niveau d’une sélection, selon leurs droits.
-    - [ ] T008d.1 Activer les listes dans les cellules de texte des grilles d’origine. Réutiliser les gestes du composeur, le codec de liste et les identifiants de cellule. Vérifier la négociation, le refus d’écraser une liste avec un client antérieur, l’annulation, la réouverture et l’archive native.
+    - [x] T008d.1 Activer les listes dans les cellules de texte des grilles d’origine. Réutiliser les gestes du composeur, le codec de liste et les identifiants de cellule. Vérifier la négociation, le refus d’écraser une liste avec un client antérieur, l’annulation, la réouverture et l’archive native.
 
 ## US2 · Structurer des listes
 

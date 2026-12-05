@@ -59,11 +59,11 @@ Le propriétaire peut fixer les dimensions partagées du canevas. Les objets res
 
 Les parcours suivants restent ouverts jusqu’à l’intégration de leur point d’entrée et d’un essai ciblé.
 
-- **Croquis et réactions sur le canevas**. Couvrir les transferts de croquis entre sélections et les copies liées. Rendre les compteurs de réactions repérables sur le canevas. Le panneau affiche déjà ces compteurs en direct. [Réactions sur un post-it](https://support.mural.co/s/article/React-to-a-sticky-note)
+- **Croquis et réactions sur le canevas**. La copie, la duplication, le collage et la coupe intégrale préservent les croquis des notes seules ou en grille. L’annulation de la coupe restaure le croquis. La transmission vers les copies liées et le transfert combiné d’une sélection contenant une grille aux cellules enrichies restent ouverts. Rendre les compteurs de réactions repérables sur le canevas. Le panneau affiche déjà ces compteurs en direct. [Réactions sur un post-it](https://support.mural.co/s/article/React-to-a-sticky-note)
 - **Animation**. Le propriétaire peut déjà limiter l’import et le remplacement d’images ainsi que le crayon et le surligneur pour les membres participants. Étendre le réglage aux autres outils pertinents de l’atelier. [Barre d’outils personnalisée](https://support.mural.co/s/article/custom-toolbar)
 - **Contribution sans compte**. Étendre les actions aux objets et compositions éligibles, selon les permissions du lien et la classification. Le lien sans compte et les familles de base ont déjà leurs parcours. [Droits de contribution](https://support.mural.co/s/article/introduction-to-collaborator-types) · [Tâches visiteurs](../../specs/015-contribution-visiteur/tasks.md)
 
-Les cellules de type texte acceptent les styles de plage, l’annulation et le rétablissement. Les archives natives, la duplication de tableau et les versions privées conservent ces styles. Les listes et liens de cellule, la projection dans les grilles liées et la copie d’une sélection de tableaux restent à développer. [Tâches du texte enrichi](../../specs/014-texte-enrichi/tasks.md)
+Les cellules de type texte acceptent les styles de plage, les listes à puces ou numérotées, l’annulation et le rétablissement. L’archive native conserve ces formats. Les liens de cellule, la projection dans les grilles liées et la copie d’une sélection de tableaux restent à développer. [Tâches du texte enrichi](../../specs/014-texte-enrichi/tasks.md)
 
 ## Recette de parité
 

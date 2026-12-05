@@ -32,14 +32,19 @@ test('a cell list continues and indents by keyboard and survives confirmation, u
     const reader = await readerContext.newPage();
     const [, readerEmail] = await Promise.all([registerByApi(page, 'Cellule avec liste'), registerByApi(reader, 'Lecteur de liste')]);
     const object = { id: randomUUID(), type: 'table', x: 35, y: 55, w: 540, h: 300,
-      text: serializeTableText([['Projet', 'Suivi'], ['Équipe Alpha', 'Préparer'], ['Équipe Bêta', 'Voisin intact']]) };
+      text: serializeTableText([['Projet', 'Suivi', 'Échéance'], ['Équipe Alpha', 'Préparer', '2026-12-05'], ['Équipe Bêta', 'Voisin intact', '']]) };
     const response = await page.request.post('/api/boards/import', { data: { name: 'Liste de cellule', objects: [object] } });
     expect(response.status()).toBe(201);
     const { board } = await response.json();
     await grantByApi(page, board.id, readerEmail, 'viewer');
     const [edit, view] = await Promise.all([openGrid(page, board.id, object.id), openGrid(reader, board.id, object.id)]);
+    await edit.getByText('Modifier les colonnes du tableau', { exact: true }).click();
+    await edit.getByRole('combobox', { name: 'Colonne à modifier dans le tableau' }).selectOption('2');
+    await edit.getByRole('combobox', { name: 'Type de la colonne C' }).selectOption('date');
+    await button(edit, 'Enregistrer les cellules').click();
+    await expect(grid(view).getByRole('columnheader').nth(1)).toHaveText(/^B\s*Texte$/u);
     await input(grid(edit), 'B2').focus();
-    await button(edit, 'Mettre en forme la cellule B2').click();
+    await button(edit, 'Mettre en forme la cellule B2').click({ timeout: 5000 });
     const draft = composer(edit);
     const field = input(draft, 'B2');
     await button(draft, 'Liste numérotée').click();
