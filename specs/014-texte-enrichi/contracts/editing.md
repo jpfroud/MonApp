@@ -45,6 +45,12 @@ Le fichier enrichi porte `format: "canevif-board"`, `version: 2`, `name` et `sce
 
 Le parcours restaure les styles et les listes disponibles pour les post-it et les zones de texte. Il refuse un format hors de sa capacité, une référence absente ou répétée et une base différente du texte. Le fichier reste borné à 15 Mio, la requête à 16 Mio et l’ensemble à 10 000 objets. Si le téléchargement ne peut pas obtenir les formats confirmés, il échoue explicitement. Les formats du modèle et la sécurité des projections suivent les mêmes règles que l’édition.
 
+## Exports PowerPoint et CSV
+
+Le PowerPoint modifiable demande les formats via `X-MonApp-Pptx-Text-Formats: 1` sur le compte actif épinglé. Le serveur lit les libellés de la présentation publiée et leurs formats confirmés à la même révision. Les 4 Mio de la scène couvrent aussi ce complément. Le post-it apparaît comme une forme éditable. Le PowerPoint visuel reprend le rendu du canevas, y compris les styles de plage et les listes.
+
+Dans la version modifiable, les polices correspondent aux familles de bureau disponibles sur le poste. Les liens de sélection autorisés utilisent des actions au clic. L’archive JSON Canevif permet de réimporter les libellés et les liens enrichis dans Canevif, dont l’importateur PowerPoint exige un paquet sans relations externes. Le CSV conserve les colonnes et le texte littéral. Le téléchargement signale l’usage du texte brut lorsque la sélection contient une mise en forme enrichie. [Hyperliens de texte DrawingML](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.drawing.hyperlinkonclick?view=openxml-3.0.1)
+
 ## Copier, dupliquer et couper les objets enrichis
 
 Le presse-papiers conserve le tableau V1 des objets simples. La variante enrichie garde le préfixe `MonApp/1` et porte une enveloppe `{version:2,objects,textFormats}`. Le lecteur précédent reconnaît le préfixe et refuse cette enveloppe. Un collage de la variante enrichie refuse le lot entier si le format, la base texte ou un identifiant est incohérent. L’action Copier respecte la politique de réplication de la source. Une fois la copie dans le presse-papiers système, le contenu a quitté le tableau. [Copier des objets entre tableaux](https://support.mural.co/s/topic/0TODn00000092zIOAQ/adjust-content-on-your-canvas)
