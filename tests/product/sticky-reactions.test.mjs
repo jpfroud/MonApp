@@ -59,8 +59,9 @@ async function fixture(t, restricted = false) {
     assert.equal((await call(owner, `${board}/share`, 'POST', { email: member.email, role })).status, 200);
   }
 
-  async function open(actor, capable = true) {
-    const connection = connectBoard(app.url, boardId, actor.cookie, capable ? [['account', actor.id], ['stickyReactions', '1']] : []);
+  async function open(actor, capable = true, counts = false) {
+    const connection = connectBoard(app.url, boardId, actor.cookie, capable
+      ? [['account', actor.id], ['stickyReactions', '1'], ...(counts ? [['stickyReactionCounts', '1']] : [])] : []);
     sockets.add(connection);
     await connection.open;
     const snapshot = await connection.next(item => item.type === 'snapshot');
@@ -136,6 +137,68 @@ test('sticky reactions invalidate a watched note, stay private per account and s
   await f.restart();
   assert.deepEqual((await read(f.commenter)).data.reactions, [{ kind: 'approve', count: 1, mine: true }]);
   assert.deepEqual((await read(f.owner)).data.reactions, [{ kind: 'approve', count: 1, mine: false }]);
+});
+
+test('visible note counts are scoped to one pinned board connection and carry only public totals', async t => {
+  const f = await fixture(t, true);
+  const path = f.endpoint + f.note.id;
+  const { data: { createdRevision } } = await f.call(f.owner, path + '?revision=0');
+  const reader = await f.open(f.viewer, true, true);
+  const older = await f.open(f.viewer);
+  assert.equal(older.snapshot.stickyReactionCounts, undefined);
+  assert.equal(reader.snapshot.stickyReactionCounts, true);
+  const olderMessages = [];
+  older.connection.socket.on('message', raw => olderMessages.push(JSON.parse(String(raw)).type));
+  const noticeIds = [];
+  reader.connection.socket.on('message', raw => {
+    const message = JSON.parse(String(raw));
+    if (message.type === 'sticky-reaction-counts-changed') noticeIds.push(message.watchId);
+  });
+
+  async function read(objectIds, observedRevision = 0) {
+    const watchId = randomUUID();
+    reader.connection.send({ type: 'sticky-reaction-counts-watch', watchId, objectIds, observedRevision });
+    const frame = await reader.connection.next(item => item.watchId === watchId);
+    return { watchId, frame };
+  }
+  const first = await read([f.note.id, f.shape.id]);
+  assert.deepEqual(first.frame, { type: 'sticky-reaction-counts', watchId: first.watchId, notes: [] });
+  assert.equal((await f.call(f.owner, path, 'PUT', reaction(createdRevision))).status, 200);
+  assert.deepEqual(await reader.connection.next(item => item.type === 'sticky-reaction-counts-changed'), {
+    type: 'sticky-reaction-counts-changed', watchId: first.watchId,
+  });
+  assert.equal((await f.call(f.commenter, path, 'PUT', { ...reaction(createdRevision), kind: 'celebrate' })).status, 200);
+  const second = await read([f.note.id, f.shape.id]);
+  assert.deepEqual(second.frame, { type: 'sticky-reaction-counts', watchId: second.watchId, notes: [
+    { objectId: f.note.id, reactions: [{ kind: 'approve', count: 1 }, { kind: 'celebrate', count: 1 }] },
+  ] });
+  assert.deepEqual(noticeIds, [first.watchId]);
+  reader.connection.send({ type: 'sticky-reaction-counts-watch', watchId: randomUUID(), observedRevision: 0,
+    objectIds: Array.from({ length: 121 }, () => randomUUID()) });
+  assert.equal((await reader.connection.next(item => item.type === 'error')).code, 'invalid_request');
+  const { data: scene } = await f.call(f.viewer, f.board);
+  assert.equal(scene.revision, 0);
+  assert.deepEqual(scene.objects.find(object => object.id === f.note.id), f.note);
+
+  const workshop = `${f.board}/private-workshop`;
+  const started = await f.call(f.owner, workshop, 'POST', { action: 'start', anonymous: true, allowOthersToClose: false });
+  assert.equal(started.status, 200);
+  const blocked = await read([f.note.id]);
+  assert.deepEqual(blocked.frame, { type: 'sticky-reaction-counts', watchId: blocked.watchId, notes: [] });
+  assert.equal((await f.call(f.owner, workshop, 'POST', { action: 'close', roundId: started.data.round.id })).status, 200);
+
+  const writer = await f.open(f.owner);
+  await f.edit(writer, { kind: 'delete', objectId: f.note.id });
+  const restored = await f.edit(writer, { kind: 'create', object: f.note });
+  const stale = await read([f.note.id]);
+  assert.deepEqual(stale.frame.notes, []);
+  assert.equal((await f.call(f.owner, path, 'PUT', reaction(restored.revision))).status, 200);
+  assert.deepEqual((await read([f.note.id])).frame.notes, []);
+  assert.deepEqual((await read([f.note.id], restored.revision)).frame.notes,
+    [{ objectId: f.note.id, reactions: [{ kind: 'approve', count: 1 }] }]);
+  assert.equal(noticeIds.includes(stale.watchId), false);
+  await older.connection.next(item => item.op?.id === restored.op.id);
+  assert.equal(olderMessages.some(type => type.startsWith('sticky-reaction-counts')), false);
 });
 
 test('authorized members can react inside a copy-restricted board while the archive remains unavailable', async t => {

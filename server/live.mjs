@@ -11,6 +11,7 @@ import { richCopyBatchInput } from './board-rich-copy.mjs';
 import { isVisitorCommentWatch } from './visitor-comment-live.mjs';
 import { visitorNoteTextStyleField } from './visitor-note-operations.mjs';
 import { createSharedPresentations, sharedPresentationTypes } from './shared-presentation.mjs';
+import { stickyReactionCountsInput, stickyReactionCountsMessageLimit } from './sticky-reactions.mjs';
 import { canComment, canEdit } from './store.mjs';
 import { atomicLifecycleMessageLimit, atomicLifecycleOperations, atomicUpdateMessageLimit, atomicUpdateOperations,
   coordinate, diagramMoveOperationInput, documentMergeOperationInput, frameDropBatchInput, frameDropBatchType,
@@ -26,6 +27,7 @@ const cursorChatBusyNotice = JSON.stringify({
 });
 const focusRequestInterval = 5_000;
 const reactionInterval = 800;
+const reactionCountReadsPerSecond = 8;
 const reactionKinds = new Set(['approve', 'love', 'laugh', 'surprise', 'think', 'celebrate']);
 const laserInterval = 50;
 const laserLifetime = 900;
@@ -153,6 +155,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.workshopTools && { workshopTools: workshopToolsProjection(store.workshopTools.read(client.boardId), client.workshopShapeTools) }),
       ...(client.stickySketchClipboard && { stickySketchClipboard: true }),
       ...(client.stickyReactions && { stickyReactions: true }),
+      ...(client.stickyReactionCountsPrincipal && { stickyReactionCounts: true }),
       ...(client.noteEditors && { noteEditorBadges: store.hasNoteLastEditorBadges(client.boardId) }),
       boardNoteGrants: client.noteGrantsAvailable ? snapshot.boardNoteGrants : undefined,
       ...(richText && { richText: { version: 1, labelTypes: client.richTextFeatures.shapeLabels
@@ -1110,6 +1113,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       client.messageWindow = time;
       client.messages = 0;
       client.atomicOperations = 0;
+      client.stickyReactionCountReads = 0;
     }
     if (++client.messages > 120) return disconnect(client, 'Message limit exceeded');
 
@@ -1150,6 +1154,20 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         client.stickyReactionObject = input.objectId === null ? null : identifier(input.objectId);
         notifyStickyReactions(client);
         return;
+      }
+      if (input.type === 'sticky-reaction-counts-watch' && client.stickyReactionCountsPrincipal) {
+        if (raw.length > stickyReactionCountsMessageLimit) throw invalid('Vue des réactions trop grande.');
+        const view = stickyReactionCountsInput(input);
+        if (view.objectIds.size && (client.stickyReactionCountReads ?? 0) >= reactionCountReadsPerSecond) {
+          return send(client, JSON.stringify({ type: 'sticky-reaction-counts-retry', watchId: view.watchId }));
+        }
+        client.stickyReactionCountsWatch = undefined;
+        if (!view.objectIds.size) return;
+        client.stickyReactionCountReads = (client.stickyReactionCountReads ?? 0) + 1;
+        const notes = store.stickyReactions.readView(client.boardId, client.session.user.id,
+          client.stickyReactionCountsPrincipal, view.objectIds, view.observedRevision);
+        if (notes) client.stickyReactionCountsWatch = { ...view, invalidated: false };
+        return send(client, JSON.stringify({ type: 'sticky-reaction-counts', watchId: view.watchId, notes: notes ?? [] }));
       }
       if (input.type === 'laser') return receiveLaser(client, input, raw.length, time);
       if (input.type === 'laser-clear') {
@@ -1291,6 +1309,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const noteStyleResets = url.searchParams.getAll('noteStyleResets');
       const noteTextStyleResets = url.searchParams.getAll('noteTextStyleResets');
       const stickyReactions = url.searchParams.getAll('stickyReactions');
+      const stickyReactionCounts = url.searchParams.getAll('stickyReactionCounts');
       const noteEditors = url.searchParams.getAll('noteEditors');
       const richTextSupported = accounts.length === 1 && richText.length === 1 && richText[0] === '1';
       const lists = richTextSupported && richTextLists.length === 1 && richTextLists[0] === '1';
@@ -1313,6 +1332,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         noteStyleResets: noteStyleResets.length === 1 && noteStyleResets[0] === '1',
         noteTextStyleResets: noteTextStyleResets.length === 1 && noteTextStyleResets[0] === '1',
         stickyReactions: accounts.length === 1 && stickyReactions.length === 1 && stickyReactions[0] === '1',
+        stickyReactionCountsPrincipal: accounts.length === 1 && stickyReactionCounts.length === 1 && stickyReactionCounts[0] === '1'
+          ? ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: session.hash, accountPins: accounts } : null,
         noteEditors: accounts.length === 1 && noteEditors.length === 1 && noteEditors[0] === '1',
         richTextSupported,
         richTextFeatures: { lists, links, shapeLabels, cells, cellLists },
@@ -1500,9 +1521,15 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       }
     },
     publishCommentFollowChange(userId, boardId) { sendToUser(userId, '{"type":"comment-follows-changed"}', boardId); },
-    publishStickyReactions(boardId, objectId) {
+    publishStickyReactions(boardId, objectId, createdRevision) {
       for (const client of rooms.get(boardId)?.clients ?? []) {
         if (client.stickyReactionObject === objectId) notifyStickyReactions(client);
+        const view = client.stickyReactionCountsWatch;
+        if (view && !view.invalidated && createdRevision <= view.observedRevision && view.objectIds.has(objectId)
+          && hasPresentationSession(client) && store.canReceiveStickyReactions(workshopRights(client))) {
+          view.invalidated = true;
+          send(client, JSON.stringify({ type: 'sticky-reaction-counts-changed', watchId: view.watchId }));
+        }
       }
     },
     disconnectMember(boardId, userId) {

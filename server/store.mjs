@@ -3513,6 +3513,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     visitorLinks,
     canReceiveStickyReactions,
     stickyReactions: {
+      readView(boardId, userId, principal, objectIds, observedRevision) {
+        return transaction(() => {
+          requireCurrentSession(userId, principal.sessionHash, Date.now());
+          const board = requireBoardWithSso(boardId, userId, undefined, principal);
+          if (!canReceiveStickyReactions(board) || observedRevision > board.revision) return null;
+          return stickyReactions.readView(boardId, objectIds, observedRevision);
+        }, 'DEFERRED');
+      },
       read(boardId, userId, principal, objectId, observedRevision) {
         return transaction(() => {
           const { board, generation } = readStickyReactionTarget(boardId, userId, principal, objectId, false);

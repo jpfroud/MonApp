@@ -73,6 +73,10 @@ export interface Point { x: number; y: number }
 export interface BoardView extends Point { zoom: number }
 export interface PresenterNote { text: string | null; version: string | null; frameRevision: number }
 export type ReactionKind = 'approve' | 'love' | 'laugh' | 'surprise' | 'think' | 'celebrate';
+export type StickyReactionCount = { kind: ReactionKind; count: number };
+export type StickyReactionCounts = ReadonlyMap<string, readonly StickyReactionCount[]>;
+export type StickyReactionCountMessage = { type: 'sticky-reaction-counts-changed' | 'sticky-reaction-counts-retry'; watchId: string }
+  | { type: 'sticky-reaction-counts'; watchId: string; notes: { objectId: string; reactions: StickyReactionCount[] }[] };
 export interface BoardReaction { id: string; userId: string; name: string; kind: ReactionKind }
 export interface SharedPresentation {
   id: string;
@@ -370,8 +374,8 @@ export type BoardCallAction = OutgoingCallSignal
 type CommittedOperation = { op: BoardOperation; revision: number; userId: string; tableFields?: TableFieldState; tableRowLayout?: TableRowLayout;
   textFormat?: BoardLabelTextFormat | null; tableTextFormat?: BoardCellTextFormat | null; richCellPreviousRevision?: number };
 
-export type ServerMessage = BoardCallStatus | BoardCallEvent
-  | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true;
+export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCountMessage
+  | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true; stickyReactionCounts?: true;
     canvasBounds?: BoardCanvasBoundsState; workshopTools?: WorkshopToolsState } & Snapshot & Partial<BoardRichTextSnapshot>)
   | ({ type: 'board-details' } & Pick<BoardSummary, 'name' | 'description' | 'status' | 'updatedAt'>)
   | { type: 'board-background'; background: BoardBackground }
@@ -445,6 +449,8 @@ export type CanvasTextLinkRange = { start: number; end: number; href: string };
 export type BoardRichTextLabelType = 'sticky' | 'text' | 'rect' | 'ellipse';
 
 export interface CanvasProps {
+  stickyReactionCounts?: StickyReactionCounts;
+  reportStickyReactionViewport?: (objectIds: readonly string[]) => void;
   noteEditorLabels?: ReadonlyMap<string, string>;
   objects: BoardObject[];
   richTextFormats?: ReadonlyMap<string, BoardLabelTextFormat>;

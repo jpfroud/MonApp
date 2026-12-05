@@ -2,7 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { ClipboardEvent as ReactClipboardEvent, CSSProperties, KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent } from 'react';
 import type { BoardObject, BoardOperation, CanvasProps, ObjectType, Point, Presence, ShapeKind,
-  PrototypeCanvasLink, SyncedCopyContent, SyncedFramePreview } from './model';
+  PrototypeCanvasLink, StickyReactionCount, SyncedCopyContent, SyncedFramePreview } from './model';
+import { reactionChoices } from './BoardReactions';
 import { videoTileColors, videoTileLayout } from './board-video-tile';
 import Minimap from './Minimap';
 import type { MinimapHandle } from './Minimap';
@@ -91,6 +92,9 @@ const ERASER_RADIUS = 7;
 const CAMERA_DURATION = { command: 180, wheel: 72, follow: 80 };
 const EMBEDDED_IMAGE = /^data:image\/(?:png|jpeg|gif|webp|avif);base64,/i;
 const OVERVIEW_ZOOM = 0.35;
+const reactionCountMinimumZoom = 0.55;
+const maximumReactionNotesInView = 120;
+const reactionEmoji = new Map(reactionChoices.map(({ kind, emoji }) => [kind, emoji]));
 const OVERVIEW_TILE_SIZE = 1024;
 const OVERVIEW_TILE_PIXELS = 256;
 const gridPatterns = new WeakMap<CanvasRenderingContext2D, { style: GridStyle; color: string; pattern: CanvasPattern }>();
@@ -1011,6 +1015,33 @@ function drawSyncedFramePreview(context: CanvasRenderingContext2D, placed: Board
   context.restore();
 }
 
+function drawStickyReactionCounts(context: CanvasRenderingContext2D, note: BoardObject,
+  reactions: readonly StickyReactionCount[], zoom: number) {
+  const fontSize = Math.min(12 / zoom, 16);
+  const height = fontSize + 5;
+  const y = note.y + note.h + 3;
+  let x = note.x;
+  context.save();
+  context.globalAlpha *= note.opacity ?? 1;
+  context.font = `650 ${fontSize}px ${BOARD_FONT}`;
+  context.textAlign = 'left';
+  context.textBaseline = 'middle';
+  for (const { kind, count } of reactions) {
+    const emoji = reactionEmoji.get(kind);
+    if (!emoji || count <= 0) continue;
+    const label = `${emoji} ${count}`;
+    const width = context.measureText(label).width + 10;
+    if (x + width > note.x + note.w) break;
+    roundedRect(context, { x, y, width, height }, height / 2);
+    context.fillStyle = '#f5f2fb';
+    context.fill();
+    context.fillStyle = '#433667';
+    context.fillText(label, x + 5, y + height / 2);
+    x += width + 3;
+  }
+  context.restore();
+}
+
 function hitFrameTitle(context: CanvasRenderingContext2D, object: BoardObject, point: Vector, zoom: number) {
   if (!object.text || object.frameTitleHidden) return false;
   const { fontSize, fontStyle, fontWeight, textAlign } = textStyle(object);
@@ -1786,7 +1817,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   function drawScene(context: CanvasRenderingContext2D, camera: Viewport, damage?: ReturnType<typeof overviewDamageClip>) {
     const { width, height, ratio } = dimensions.current;
-    const { color, shape, selectedIds, gridStyle = 'dots', background = defaultBoardBackground, canEdit, syncedCopies, richTextFormats } = current.current;
+    const { color, shape, selectedIds, gridStyle = 'dots', background = defaultBoardBackground, canEdit, syncedCopies, richTextFormats,
+      reportStickyReactionViewport, stickyReactionCounts, linkedCopyIds } = current.current;
     const appearance = boardBackgrounds[background];
     const surfaceInk = 'ink' in appearance ? appearance.ink : undefined;
     const action = interaction.current;
@@ -1828,6 +1860,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
     }
     const tiles = useOverview ? overview.current : null;
+    const reactionCandidates = reportStickyReactionViewport && camera.zoom >= reactionCountMinimumZoom ? [] as string[] : undefined;
     if (tiles) {
       drawMindMapBranches(context, mindMapBranches.current, objects, view, makeImage);
       const backing = !mindMapBranches.current.length && !current.current.canvasBounds ? overviewBackingView(context.canvas, camera, ratio) : undefined;
@@ -1848,6 +1881,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         const placed = previewingPosition ? objects.get(original.id) ?? original : original;
         if (!objectIsVisible(placed, view, objects, camera.zoom)) continue;
         const object = presentedObject(placed, syncedCopies);
+        const reactionNote = reactionCandidates && reactionCandidates.length < maximumReactionNotesInView && placed.type === 'sticky'
+          && placed.opacity !== 0 && placed.w * camera.zoom >= 56 && !linkedCopyIds?.has(placed.id);
+        if (reactionNote) reactionCandidates.push(placed.id);
         const simpleColor = distantFill(object, camera.zoom);
         if (simpleColor) {
           if (simpleColor !== fill) {
@@ -1871,8 +1907,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
             draft ? draft.rich?.format ?? undefined : format, current.current.noteEditorLabels?.get(placed.id));
           if (copy?.type === 'frame') drawSyncedFramePreview(context, object, copy.framePreview, camera.zoom);
         }
+        const reactions = reactionNote && editingId !== placed.id && stickyReactionCounts?.get(placed.id);
+        if (reactions) drawStickyReactionCounts(context, placed, reactions, camera.zoom);
       }
     }
+    reportStickyReactionViewport?.(reactionCandidates?.sort() ?? []);
     const dimensionsLabel = shapeDimensionsLabel.current;
     let measuredShape: BoardObject | undefined;
     if (action?.kind === 'create') {
@@ -2636,7 +2675,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   useEffect(() => {
     requestDraw();
   }, [props.selectedIds, props.gridStyle, props.background, props.showMinimap, props.showShapeDimensions, props.canEdit, props.color, props.shape,
-    props.richTextFormats, props.noteEditorLabels, props.tool, props.prototypeLink, props.notePlacement, props.gridAreaPreview, stickyResizeAvailable]);
+    props.richTextFormats, props.noteEditorLabels, props.stickyReactionCounts, props.reportStickyReactionViewport, props.tool,
+    props.prototypeLink, props.notePlacement, props.gridAreaPreview, stickyResizeAvailable]);
 
   useEffect(() => {
     if (!document.fonts) return;

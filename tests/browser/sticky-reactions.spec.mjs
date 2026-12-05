@@ -55,3 +55,81 @@ test('a reader sees the confirmed count as another board member adds and removes
     await expect(page.getByTestId('board-canvas')).toBeFocused();
   } finally { await context.close(); }
 });
+
+test('confirmed reaction chips are painted on visible notes before opening the accessible panel', async ({ browser, baseURL, page }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 1280, height: 820 }, reducedMotion: 'reduce' });
+  try {
+    const viewer = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Malo Atelier'), registerByApi(viewer, 'Camille Lecture')]);
+    const note = { id: randomUUID(), type: 'sticky', text: 'Préparer un retour', x: -110, y: -70, w: 220, h: 140 };
+    const distant = { ...note, id: randomUUID(), text: 'Autre partie du tableau', x: 15_000 };
+    const seeded = await page.request.post('/api/boards/import', { data: { name: 'Réactions visibles', objects: [note, distant] } });
+    expect(seeded.status()).toBe(201);
+    const { board } = await seeded.json();
+    const boardPath = `/api/boards/${board.id}`;
+    const { user } = await (await page.request.get('/api/auth/me')).json();
+    const headers = { 'X-MonApp-Account': user.id };
+    expect((await page.request.put(`${boardPath}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+    await grantByApi(page, board.id, email, 'viewer');
+    async function setReaction(objectId, kind, present = true) {
+      const path = `${boardPath}/sticky-reactions/${objectId}`;
+      const current = await page.request.get(`${path}?revision=0`, { headers });
+      expect(current.status()).toBe(200);
+      const { createdRevision } = await current.json();
+      expect((await page.request.put(path, { headers, data: { kind, createdRevision, present } })).status()).toBe(200);
+    }
+    await setReaction(note.id, 'approve');
+    await setReaction(distant.id, 'think');
+    await viewer.addInitScript(() => {
+      const prototype = CanvasRenderingContext2D.prototype;
+      const { clearRect, fillText } = prototype;
+      prototype.clearRect = function (...args) {
+        clearRect.apply(this, args);
+        if (this.canvas.dataset.testid === 'board-canvas') this.canvas.dataset.fixtureReactionPaint = '[]';
+      };
+      prototype.fillText = function (text, ...args) {
+        fillText.call(this, text, ...args);
+        if (this.canvas.dataset.testid !== 'board-canvas' || !/^[👍🎉🤔] \d+$/u.test(text)) return;
+        const values = JSON.parse(this.canvas.dataset.fixtureReactionPaint ?? '[]');
+        this.canvas.dataset.fixtureReactionPaint = JSON.stringify([...values, text]);
+      };
+    });
+    const viewportRequests = [];
+    viewer.on('websocket', socket => {
+      socket.on('framesent', ({ payload }) => {
+        const frame = JSON.parse(String(payload));
+        if (frame.type === 'sticky-reaction-counts-watch' && frame.objectIds.length) viewportRequests.push(frame.objectIds);
+      });
+    });
+    await viewer.bringToFront();
+    await viewer.goto(`/?board=${board.id}`);
+    await expect(viewer.locator('#connection-status')).toContainText('En direct');
+    const canvas = viewer.getByTestId('board-canvas');
+    const paint = (value) => expect(canvas).toHaveAttribute('data-fixture-reaction-paint', JSON.stringify(value));
+    await paint(['👍 1']);
+    expect(viewportRequests.at(-1)).toEqual([note.id]);
+    await setReaction(note.id, 'celebrate');
+    await paint(['👍 1', '🎉 1']);
+    await setReaction(note.id, 'approve', false);
+    await paint(['🎉 1']);
+
+    const position = await canvas.boundingBox();
+    await canvas.click({ position: { x: position.width / 2, y: position.height / 2 } });
+    const accessible = viewer.getByRole('button', { name: label, exact: true });
+    await expect(accessible).toHaveAttribute('aria-description', 'Célébrer 1');
+    await accessible.press('Enter');
+    const panel = viewer.getByRole('dialog', { name: label, exact: true });
+    await expect(panel.getByRole('status')).toHaveText('1 réaction');
+    await viewer.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+
+    const workshop = `${boardPath}/private-workshop`;
+    const started = await page.request.post(workshop, { headers, data: { action: 'start', anonymous: true, allowOthersToClose: false } });
+    expect(started.status()).toBe(200);
+    await paint([]);
+    await expect(accessible).toHaveCount(0);
+    const { round } = await started.json();
+    expect((await page.request.post(workshop, { headers, data: { action: 'close', roundId: round.id } })).status()).toBe(200);
+    await paint(['🎉 1']);
+  } finally { await context.close(); }
+});

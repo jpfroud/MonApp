@@ -1297,7 +1297,7 @@ export function createMonAppServer({
         const input = stickyReactionInput(await readJson(request, false, 256));
         requirePrincipalSession(request, principal);
         const { changed, state } = store.stickyReactions.write(boardId, user.id, principal, objectId, input);
-        if (changed) live.publishStickyReactions(boardId, objectId);
+        if (changed) live.publishStickyReactions(boardId, objectId, state.createdRevision);
         return json(response, 200, state);
       }
       case 'read-grants':
