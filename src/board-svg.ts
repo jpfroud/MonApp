@@ -1,7 +1,11 @@
 import type { BoardObject, Point } from './model';
+import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { chartSectorPath, chartStyle, layoutBoardChart } from './board-chart-geometry';
 import { readBoardChart } from './board-chart-view';
 import { documentPreviewStyle, layoutDocumentPreview } from './board-document-preview';
+import { clearRichCanvasLayouts, preloadRichCanvasFonts, readRichCanvasTextLayout, visitRichCanvasText } from './board-rich-text-canvas.ts';
+import { boardRichTextFontFamilies, boardRichTextFontFamily, type BoardRichTextFontFamily } from './board-rich-text-fonts.ts';
+import { normalizeBoardRichTextLines } from './board-rich-text-layout.ts';
 import { bpmnObjectGeometry, isBpmnShape, type BpmnGeometry } from './bpmn-shape.ts';
 import { codeBlockColors, codeBlockMetrics, layoutCodeBlock } from './code-block';
 import { resolveCardMirror } from './card-mirrors.ts';
@@ -9,7 +13,7 @@ import { connectionGeometry, connectionLabelArea, connectionLabelBackground, con
 import { deriveMindMapBranches } from './mind-map';
 import { shapeTextAreas, shapeVertices } from './shape-geometry';
 import { stickyTagBadge, stickyTagBadgeStyle } from './sticky-tag-badge';
-import { stickyTextFont, stickyTextLayout } from './sticky-text-layout.ts';
+import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout.ts';
 import { parseTableText } from './table';
 import { videoTileColors, videoTileLayout } from './board-video-tile';
 
@@ -181,7 +185,32 @@ function stickyLabel(scene: Scene, object: BoardObject, text: string) {
   return `<text xml:space="preserve" font-family="${xml(stickyTextFont)}" font-size="${n(layout.size)}" font-weight="${layout.weight}" font-style="${layout.italic}" text-anchor="${anchor}" fill="${paint(object.textColor, ink)}" clip-path="${scene.clip(box)}">${spans}</text>`;
 }
 
-function objectLabel(scene: Scene, object: BoardObject, text: string, bpmnLabel?: Box) {
+function richObjectLabel(scene: Scene, object: BoardObject, text: string, format: BoardLabelTextFormat) {
+  const sticky = object.type === 'sticky';
+  const { padding, width, height } = sticky ? stickyTextBox(object) : { padding: 2, width: object.w - 4, height: object.h - 4 };
+  const box = { x: object.x + padding, y: object.y + padding, width, height };
+  const baseColor = paint(object.textColor, sticky ? ink : paint(object.color, ink));
+  const layout = readRichCanvasTextLayout(object, text, format, box, baseColor);
+  if (!layout) return undefined;
+  if (width <= 0 || height <= 0 || layout.size < (sticky ? 4 : 7) || !layout.lines.length) return '';
+  const markup: string[] = [];
+  visitRichCanvasText(layout, box, {
+    text(value, x, baseline, style) {
+      const family = style.family ? boardRichTextFontFamily(style.family) : sticky ? stickyTextFont : fontFamily;
+      markup.push(`<text x="${n(x)}" y="${n(baseline)}" font-family="${xml(family)}" font-weight="${n(style.fontWeight)}" font-style="${style.fontStyle === 'italic' ? 'italic' : 'normal'}" fill="${paint(style.color, baseColor)}">${xml(value)}</text>`);
+    },
+    rule(x, y, w, h, color) {
+      markup.push(`<rect ${rect({ x, y, w, h })} fill="${paint(color, baseColor)}"/>`);
+    },
+  });
+  return `<g xml:space="preserve" font-size="${n(layout.size)}" clip-path="${scene.clip({ x: box.x, y: box.y, w: width, h: height })}">${markup.join('')}</g>`;
+}
+
+function objectLabel(scene: Scene, object: BoardObject, text: string, bpmnLabel?: Box, rich?: BoardLabelTextFormat) {
+  if (rich && (object.type === 'sticky' || object.type === 'text')) {
+    const markup = richObjectLabel(scene, object, text, rich);
+    if (markup !== undefined) return markup;
+  }
   if (!text) return '';
   if (object.type === 'sticky') return stickyLabel(scene, object, text);
   const frame = object.type === 'frame';
@@ -266,7 +295,7 @@ function chartPreview(scene: Scene, object: BoardObject) {
   return `${surface}<g clip-path="${scene.clip(object, radius)}" font-family="${fontFamily}">${lines}${bars}${slices}${dots}${labels}</g>`;
 }
 
-function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObject>) {
+function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObject>, rich?: BoardLabelTextFormat) {
   const object = item.type === 'card' ? resolveCardMirror(item, index) : item;
   const { type } = object;
   const line = isConnectionLine(object);
@@ -324,7 +353,7 @@ function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObj
       content += `<image ${rect(object)} clip-path="${scene.clip(object, 10)}" preserveAspectRatio="xMidYMid meet" xlink:href="${source}"${alternative}/>`;
     }
     content += type === 'table' ? table(scene, object, stroke, width)
-      : objectLabel(scene, object, object.text || (type === 'image' && !source ? 'Image non intégrée' : ''), bpmn?.label);
+      : objectLabel(scene, object, object.text || (type === 'image' && !source ? 'Image non intégrée' : ''), bpmn?.label, rich);
     if (tag) {
       const style = stickyTagBadgeStyle;
       const styleAttrs = `y="${n(tag.y + tag.h / 2)}" dominant-baseline="central" font-family="${fontFamily}" font-size="${style.size}" font-weight="650" fill="${style.ink}"`;
@@ -339,7 +368,52 @@ function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObj
 
 type BoardSvgOptions = { area?: Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>; referenceScene?: readonly BoardObject[] };
 
-export function renderBoardSvg(objects: BoardObject[], { area, referenceScene = objects }: BoardSvgOptions = {}): Blob {
+const svgFontFiles = {
+  sans: { normal: 'NotoSans-VF.woff2', italic: 'NotoSans-Italic-VF.woff2' },
+  serif: { normal: 'NotoSerif-VF.woff2', italic: 'NotoSerif-Italic-VF.woff2' },
+  mono: { normal: 'NotoSansMono-VF.woff2' },
+} as const;
+
+async function inlineSvgFonts(formats: ReadonlyMap<string, BoardLabelTextFormat>) {
+  const families = new Set<BoardRichTextFontFamily>();
+  for (const { label } of formats.values()) {
+    if (label.defaults?.family) families.add(label.defaults.family);
+    for (const run of label.runs ?? []) if (run.family) families.add(run.family);
+  }
+  const faces = await Promise.all([...families].flatMap(family => Object.entries(svgFontFiles[family]).map(async ([style, name]) => {
+    const response = await fetch(`/fonts/${name}`, { mode: 'same-origin', redirect: 'error' });
+    if (!response.ok) throw new Error('Une police du tableau est indisponible pour l’export SVG.');
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.length < 4 || bytes.length > 256 * 1024 || String.fromCharCode(...bytes.subarray(0, 4)) !== 'wOF2') {
+      throw new Error('Une police du tableau est invalide pour l’export SVG.');
+    }
+    let binary = '';
+    for (let offset = 0; offset < bytes.length; offset += 32_768) binary += String.fromCharCode(...bytes.subarray(offset, offset + 32_768));
+    return `@font-face{font-family:"${boardRichTextFontFamilies[family]}";font-style:${style};font-weight:100 900;src:url(data:font/woff2;base64,${btoa(binary)}) format("woff2");}`;
+  })));
+  return faces.length ? `<style>${faces.join('')}</style>` : '';
+}
+
+export async function renderRichBoardSvg(objects: BoardObject[], options: BoardSvgOptions = {}, formats?: ReadonlyMap<string, BoardLabelTextFormat>) {
+  if (!formats?.size) return renderBoardSvg(objects, options);
+  const available = new Map<string, BoardLabelTextFormat>();
+  for (const object of objects) {
+    if (object.type !== 'sticky' && object.type !== 'text') continue;
+    const format = formats.get(object.id);
+    if (format && format.label.basis === normalizeBoardRichTextLines(object.text ?? '')) available.set(object.id, format);
+  }
+  if (!available.size) return renderBoardSvg(objects, options);
+  const [fonts] = await Promise.all([inlineSvgFonts(available), preloadRichCanvasFonts(available)]);
+  clearRichCanvasLayouts();
+  return serializeBoardSvg(objects, options, available, fonts);
+}
+
+export function renderBoardSvg(objects: BoardObject[], options: BoardSvgOptions = {}): Blob {
+  return serializeBoardSvg(objects, options);
+}
+
+function serializeBoardSvg(objects: BoardObject[], { area, referenceScene = objects }: BoardSvgOptions,
+  formats?: ReadonlyMap<string, BoardLabelTextFormat>, fonts = ''): Blob {
   if (area && (![area.x, area.y, area.w, area.h].every(Number.isFinite) || area.w <= 0 || area.h <= 0)) {
     throw new Error('La zone à exporter en SVG est invalide.');
   }
@@ -373,7 +447,8 @@ export function renderBoardSvg(objects: BoardObject[], { area, referenceScene = 
   const index = new Map(referenceScene.map(object => [object.id, object]));
   const branches = deriveMindMapBranches(objects).map(branch => ({ ...branch, layer: Number.MIN_SAFE_INTEGER }));
   const ordered = [...objects, ...branches].sort((a, b) => Number(b.type === 'frame') - Number(a.type === 'frame') || (a.layer ?? 0) - (b.layer ?? 0));
-  const content = ordered.map(object => bounded(drawObject(scene, object, index)));
+  if (fonts) definitions.push(bounded(fonts));
+  const content = ordered.map(object => bounded(drawObject(scene, object, index, formats?.get(object.id))));
   if (scene.hasShadow) {
     definitions.push('<filter id="board-shadow" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="5" stdDeviation="6.5" flood-color="#343654" flood-opacity="0.098"/></filter>');
   }

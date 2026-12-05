@@ -227,40 +227,58 @@ export function stickyLabelFontSize(object: BoardObject, format?: BoardLabelText
   return stickyTextLayout(object).size;
 }
 
+export function readRichCanvasTextLayout(object: BoardObject, text: string, format: BoardLabelTextFormat, box: Box, ink: string) {
+  const source = normalizeBoardRichTextLines(text);
+  return format.label.basis === source ? richCanvasLayout(object, source, format, box, ink) : undefined;
+}
+
+type RichCanvasTextPainter = {
+  text: (value: string, x: number, baseline: number, style: BoardRichTextSegmentStyle) => void;
+  rule: (x: number, y: number, width: number, height: number, color: string) => void;
+};
+
+export function visitRichCanvasText(layout: Layout, box: Box, painter: RichCanvasTextPainter) {
+  const thickness = Math.max(.5, layout.size * .065);
+  for (const [index, line] of layout.lines.entries()) {
+    const bodyWidth = line.list ? layout.listWidths.get(line.list.groupStart) ?? line.width : line.width;
+    const spareWidth = line.list ? Math.max(0, box.width - bodyWidth) : box.width - bodyWidth;
+    const left = box.x + (layout.align === 'center' ? spareWidth / 2 : layout.align === 'right' ? spareWidth : 0);
+    const baseline = box.y + layout.offset + layout.baseline + index * layout.leading;
+    if (line.list?.marker) {
+      painter.text(line.list.marker.text, left + line.list.marker.x, baseline, layout.markerStyle);
+    }
+    const textLeft = left + (line.list?.indent ?? 0);
+    for (const { start, end, x, width, style } of line.segments) {
+      painter.text(layout.source.slice(start, end).replaceAll('\t', '    '), textLeft + x, baseline, style);
+      if (style.underline || style.link) painter.rule(textLeft + x, baseline + layout.size * .09, width, thickness, style.color);
+      if (style.strikethrough) painter.rule(textLeft + x, baseline - layout.size * .3, width, thickness, style.color);
+    }
+  }
+}
+
 export function drawRichCanvasText(context: CanvasRenderingContext2D, object: BoardObject, text: string,
   format: BoardLabelTextFormat, box: Box, ink: string, zoom: number) {
-  const source = normalizeBoardRichTextLines(text);
-  if (format.label.basis !== source) return false;
-  const layout = richCanvasLayout(object, source, format, box, ink);
+  const layout = readRichCanvasTextLayout(object, text, format, box, ink);
+  if (!layout) return false;
   const sticky = object.type === 'sticky';
   if (layout.size * zoom < (sticky ? 4 : 7) || !layout.lines.length) return true;
+  const fallback = sticky ? stickyTextFont : boardFont;
   context.save();
   context.beginPath();
   context.rect(box.x, box.y, box.width, box.height);
   context.clip();
   context.textAlign = 'left';
   context.textBaseline = 'alphabetic';
-  for (const [index, line] of layout.lines.entries()) {
-    const bodyWidth = line.list ? layout.listWidths.get(line.list.groupStart) ?? line.width : line.width;
-    const spareWidth = line.list ? Math.max(0, box.width - bodyWidth) : box.width - bodyWidth;
-    const left = box.x + (layout.align === 'center' ? spareWidth / 2 : layout.align === 'right' ? spareWidth : 0);
-    const baseline = box.y + layout.offset + layout.baseline + index * layout.leading;
-    const fallback = sticky ? stickyTextFont : boardFont;
-    if (line.list?.marker) {
-      context.font = canvasFont(layout.markerStyle, layout.size, fallback);
-      context.fillStyle = layout.markerStyle.color;
-      context.fillText(line.list.marker.text, left + line.list.marker.x, baseline);
-    }
-    const textLeft = left + (line.list?.indent ?? 0);
-    for (const { start, end, x, width, style } of line.segments) {
+  visitRichCanvasText(layout, box, {
+    text(value, x, baseline, style) {
       context.font = canvasFont(style, layout.size, fallback);
       context.fillStyle = style.color;
-      context.fillText(source.slice(start, end).replaceAll('\t', '    '), textLeft + x, baseline);
-      const thickness = Math.max(.5, layout.size * .065);
-      if (style.underline || style.link) context.fillRect(textLeft + x, baseline + layout.size * .09, width, thickness);
-      if (style.strikethrough) context.fillRect(textLeft + x, baseline - layout.size * .3, width, thickness);
-    }
-  }
+      context.fillText(value, x, baseline);
+    },
+    rule(x, y, width, height) {
+      context.fillRect(x, y, width, height);
+    },
+  });
   context.restore();
   return true;
 }

@@ -6883,7 +6883,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const epoch = requireExportAccess();
       const frameObjects = frameContentSelection(objects, [frame.id]);
       const image = format === 'svg'
-        ? (await import('./board-svg')).renderBoardSvg(frameObjects, { area: frame, referenceScene: objects })
+        ? await (await import('./board-svg')).renderRichBoardSvg(frameObjects, { area: frame, referenceScene: objects }, scene.richTextFormats)
         : (await canvasModule.renderBoardPage(frameObjects, frame, objects, scene.richTextFormats)).image;
       const title = Array.from(frame.text?.trim() || 'Cadre').slice(0, 100).join('');
       downloadBoardContent(epoch, image, `${title}.${format}`);
@@ -6894,8 +6894,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setMenu(false);
     try {
       const epoch = requireExportAccess();
-      const { renderBoardSvg } = await import('./board-svg');
-      downloadBoardContent(epoch, renderBoardSvg(objects), `${board.name}.svg`);
+      const { renderRichBoardSvg } = await import('./board-svg');
+      downloadBoardContent(epoch, await renderRichBoardSvg(objects, {}, scene.richTextFormats), `${board.name}.svg`);
     } catch (error) { setNotice(errorText(error)); }
   }
 
@@ -6997,7 +6997,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const [module, sequence] = await Promise.all([
         import('./board-pdf'), hasFrames && status === 'live' ? refreshSequence(AbortSignal.timeout(5000)) : presentationSequence,
       ]);
-      downloadBoardContent(epoch, await module.renderBoardPdf(objects, undefined, sequence ? orderedPresentationFrames(presentationFrames, sequence) : undefined), `${board.name}.pdf`);
+      const pdf = await module.renderBoardPdf(objects, (page, area, referenceScene) => {
+        requireExportAccess(epoch);
+        return canvasModule.renderBoardPage(page, area, referenceScene, scene.richTextFormats);
+      }, sequence ? orderedPresentationFrames(presentationFrames, sequence) : undefined);
+      downloadBoardContent(epoch, pdf, `${board.name}.pdf`);
     } catch (error) { setNotice(errorText(error)); }
     finally { setExportingPdf(false); }
   }
@@ -7010,7 +7014,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const { renderSelectedFramesPdf } = await import('./board-pdf');
       const pdf = await renderSelectedFramesPdf(objects, frames, (page, area, referenceScene) => {
         requireExportAccess(epoch);
-        return canvasModule.renderBoardPage(page, area, referenceScene);
+        return canvasModule.renderBoardPage(page, area, referenceScene, scene.richTextFormats);
       });
       downloadBoardContent(epoch, pdf, `${board.name}-cadres.pdf`);
     } catch (error) { setNotice(errorText(error)); }
