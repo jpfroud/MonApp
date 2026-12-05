@@ -171,8 +171,11 @@ export function createVersions(db, {
       COALESCE(SUM(v.byte_count + COALESCE(octet_length(p.presentation), 0) + COALESCE(octet_length(t.milestones), 0)
         + COALESCE(octet_length(f.layouts), 0)
         + COALESCE((SELECT SUM(octet_length(json_object('objectId', r.object_id, 'format', json(r.format)))) + COUNT(*) + 1
-          FROM board_version_rich_text r
-          WHERE r.board_id = v.board_id AND r.version_id = v.id), 0)), 0) AS bytes
+          FROM (
+            SELECT object_id, format FROM board_version_rich_text WHERE board_id = v.board_id AND version_id = v.id
+            UNION ALL
+            SELECT object_id, format FROM board_version_shape_rich_text WHERE board_id = v.board_id AND version_id = v.id
+          ) r), 0)), 0) AS bytes
     FROM board_versions v
     LEFT JOIN board_version_presentations p ON p.version_id = v.id
     LEFT JOIN board_version_timeline_milestones t ON t.version_id = v.id
@@ -190,13 +193,15 @@ export function createVersions(db, {
   const insertTableFields = db.prepare('INSERT INTO board_version_table_fields (version_id, layouts) VALUES (?, ?)');
   const insertPresentation = db.prepare('INSERT INTO board_version_presentations (version_id, presentation) VALUES (?, ?)');
   const findPresentation = db.prepare('SELECT presentation FROM board_version_presentations WHERE version_id = ?');
+  const findShapeFormats = db.prepare('SELECT object_id, format FROM board_version_shape_rich_text WHERE board_id = ? AND version_id = ?');
   const recordRestore = db.prepare('INSERT INTO board_version_restores (board_id, version_id) VALUES (?, ?)');
   const listAutos = db.prepare(`SELECT id, name, revision, created_at, object_count, 'automatic' AS kind
     FROM board_auto_versions WHERE board_id = ? AND created_at > ? ORDER BY ordinal DESC`);
   const findAuto = db.prepare(`SELECT a.id, a.name, a.revision, a.created_at, a.object_count, a.thumbnail_color, a.snapshot,
-      f.layouts AS table_fields, r.formats AS rich_text, 'automatic' AS kind
+      f.layouts AS table_fields, r.formats AS rich_text, s.formats AS shape_rich_text, 'automatic' AS kind
     FROM board_auto_versions a LEFT JOIN board_auto_version_table_fields f ON f.version_id = a.id
     LEFT JOIN board_auto_version_rich_text r ON r.version_id = a.id
+    LEFT JOIN board_auto_version_shape_rich_text s ON s.version_id = a.id
     WHERE a.board_id = ? AND a.id = ? AND a.created_at > ?`);
   const recordAutoRestore = db.prepare(`INSERT INTO board_auto_version_restores
     (board_id, source_board_id, source_version_id, source_revision, source_created_at) VALUES (?, ?, ?, ?, ?)`);
@@ -205,11 +210,14 @@ export function createVersions(db, {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const insertAutoTableFields = db.prepare('INSERT INTO board_auto_version_table_fields (version_id, layouts, byte_count) VALUES (?, ?, ?)');
   const insertAutoRichText = db.prepare('INSERT INTO board_auto_version_rich_text (version_id, formats, byte_count) VALUES (?, ?, ?)');
-  const autoSizes = db.prepare(`SELECT a.ordinal, a.board_id, a.byte_count + COALESCE(f.byte_count, 0) + COALESCE(r.byte_count, 0) AS byte_count,
+  const autoSizes = db.prepare(`SELECT a.ordinal, a.board_id, a.byte_count + COALESCE(f.byte_count, 0)
+    + COALESCE(r.byte_count, 0) + COALESCE(s.byte_count, 0)
+    - CASE WHEN r.byte_count IS NOT NULL AND s.byte_count IS NOT NULL THEN 1 ELSE 0 END AS byte_count,
     ${boardUnderRetentionHold('a.board_id')} AS held
     FROM board_auto_versions a INDEXED BY board_auto_versions_sizes
     LEFT JOIN board_auto_version_table_fields f ON f.version_id = a.id
     LEFT JOIN board_auto_version_rich_text r ON r.version_id = a.id
+    LEFT JOIN board_auto_version_shape_rich_text s ON s.version_id = a.id
     ORDER BY a.ordinal`);
   const deleteAuto = db.prepare('DELETE FROM board_auto_versions WHERE ordinal = ?');
   const findExpiredAuto = db.prepare(`SELECT ordinal, board_id FROM board_auto_versions WHERE created_at <= ?
@@ -235,8 +243,10 @@ export function createVersions(db, {
   }
 
   function versionRichText(boardId, version, objects) {
-    const formats = version.kind === 'automatic' ? JSON.parse(version.rich_text ?? '[]')
-      : Array.from(boardRichText.version(boardId, version.id), ([objectId, format]) => ({ objectId, format }));
+    const formats = version.kind === 'automatic'
+      ? [...JSON.parse(version.rich_text ?? '[]'), ...JSON.parse(version.shape_rich_text ?? '[]')]
+      : [...Array.from(boardRichText.version(boardId, version.id), ([objectId, format]) => ({ objectId, format })),
+        ...findShapeFormats.all(boardId, version.id).map(({ object_id: objectId, format }) => ({ objectId, format: JSON.parse(format) }))];
     return normalizeNativeRichTextFormats(formats, objects, { shapeLabels: true });
   }
 

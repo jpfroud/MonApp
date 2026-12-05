@@ -103,6 +103,7 @@ import { createSpaceGroupGrants, spaceGroupGrantsSchema } from './space-group-gr
 import { ScimError } from './scim-protocol.mjs';
 import { createStartViews, startViewSchema } from './start-view.mjs';
 import { createVersions, versionSchema } from './versions.mjs';
+import { initializeVersionShapeFormats } from './version-shape-formats.mjs';
 import { createVersionEmbeds, versionEmbedSchema } from './version-embeds.mjs';
 import { createLiveBoardEmbeds, liveBoardEmbedSchema } from './live-board-embeds.mjs';
 import { createVersionReplays, versionReplaySchema } from './version-replays.mjs';
@@ -434,7 +435,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     librarySearch.initialize();
     importStaging = createBoardBatchImportStaging(db, batchImportStageOptions);
     tableFields = createBoardTableFields(db);
-    transaction(() => db.exec(boardRichTextSchema + gridAreaSchema));
+    transaction(() => {
+      db.exec(boardRichTextSchema + gridAreaSchema);
+      initializeVersionShapeFormats(db);
+    });
     boardRichText = createBoardRichTextStore(db);
     gridAreas = createGridAreaStore(db);
   } catch (error) {

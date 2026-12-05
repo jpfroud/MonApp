@@ -6,11 +6,17 @@ import { account, connectBoard, request, startServer, temporaryDatabase } from '
 const hour = 60 * 60 * 1000;
 const text = 'Plan\nSuite';
 const note = { id: 'note', type: 'sticky', text, x: 30, y: 20, w: 200, h: 170 };
+const shape = { id: 'forme', type: 'ellipse', text: 'Revue', x: 260, y: 20, w: 180, h: 100 };
+const shapeLink = 'https://links.example.test/version-forme';
+const shapeEntry = { objectId: shape.id, format: { version: 1, label: { basis: shape.text,
+  runs: [{ start: 0, end: 5, italic: true, link: shapeLink }] } } };
 const privateLink = 'https://links.example.test/version-source';
 const saved = { version: 1, label: { basis: text,
   runs: [{ start: 0, end: 4, bold: true, link: privateLink }], list: [{ start: 5, kind: 'bullet', depth: 1 }] } };
 const later = { version: 1, label: { basis: text, runs: [{ start: 0, end: 4, italic: true }] } };
 const versionFormats = { 'X-MonApp-Version-Text-Formats': '1' };
+const versionShapes = { ...versionFormats, 'X-MonApp-Version-Shape-Labels': '1' };
+const nativeShapes = { 'X-MonApp-Native-Archive-Shape-Labels': '1' };
 const nativeFormats = { 'X-MonApp-Native-Archive-Version': '3', 'X-MonApp-Native-Archive-Links': '1' };
 
 for (const kind of ['named', 'automatic']) {
@@ -31,8 +37,9 @@ for (const kind of ['named', 'automatic']) {
       assert.equal(response.status, status, response.data?.code);
       return response.data;
     }
-    const { board } = await call('/api/boards/import', { method: 'POST', status: 201,
-      body: { name: 'Historique de mise en forme', objects: [note] } });
+    const { board } = await call('/api/boards/import', { method: 'POST', status: 201, headers: nativeShapes,
+      body: { format: 'canevif-board', version: 2, name: 'Historique de mise en forme',
+        scene: { objects: [note, shape], textFormats: [shapeEntry] } } });
     const path = `/api/boards/${board.id}`;
     await call(`${path}/share`, { method: 'POST', body: { email: reader.email, role: 'viewer' } });
     const client = connectBoard(app.url, board.id, owner.cookie, [['account', owner.id],
@@ -69,14 +76,19 @@ for (const kind of ['named', 'automatic']) {
     assert.equal(JSON.stringify(view).includes(privateLink), false);
     const preview = await call(versionPath, { headers: versionFormats });
     assert.deepEqual(preview.textFormats, [{ objectId: note.id, format: saved }]);
-    await call(versionPath, { headers: versionFormats, pin: false, status: 403 });
-    await call(versionPath, { headers: versionFormats, actor: reader, status: 403 });
+    assert.equal(JSON.stringify(preview).includes(shapeLink), false);
+    const modernPreview = await call(versionPath, { headers: versionShapes });
+    assert.equal(modernPreview.shapeLabels, true);
+    assert.deepEqual(modernPreview.textFormats, [shapeEntry, ...preview.textFormats]);
+    await call(versionPath, { headers: versionShapes, pin: false, status: 403 });
+    await call(versionPath, { headers: versionShapes, actor: reader, status: 403 });
     assert.equal(preview.objects[0].text, text);
 
     const { board: copy } = await call(versionPath, { method: 'POST', status: 201, body: { name: 'Copie de revue' } });
     assert.notEqual(copy.id, board.id);
-    assert.deepEqual((await call(`/api/boards/${copy.id}/native-archive`, { headers: nativeFormats })).textFormats, preview.textFormats);
-    assert.deepEqual((await call(`${path}/native-archive`, { headers: nativeFormats })).textFormats, [{ objectId: note.id, format: later }]);
+    const archiveHeaders = { ...nativeFormats, ...nativeShapes };
+    assert.deepEqual((await call(`/api/boards/${copy.id}/native-archive`, { headers: archiveHeaders })).textFormats, modernPreview.textFormats);
+    assert.deepEqual((await call(`${path}/native-archive`, { headers: archiveHeaders })).textFormats, [shapeEntry, { objectId: note.id, format: later }]);
 
     const restore = { operationId: randomUUID(), draftScope, objectId: note.id, expectedText: text };
     assert.equal((await call(versionPath, { method: 'PATCH', status: 409, body: restore })).code, 'version_rich_text_required');
@@ -89,7 +101,7 @@ for (const kind of ['named', 'automatic']) {
     assert.equal(commit.revision, result.revision);
     assert.deepEqual(commit.textFormat, saved);
     assert.deepEqual(await call(versionPath, { method: 'PATCH', body: confirmed }), result);
-    assert.deepEqual((await call(`${path}/native-archive`, { headers: nativeFormats })).textFormats, preview.textFormats);
+    assert.deepEqual((await call(`${path}/native-archive`, { headers: archiveHeaders })).textFormats, modernPreview.textFormats);
     await client.close();
   });
 }

@@ -80,6 +80,31 @@ test('named capture reads the scene and sidecars from one WAL snapshot and prese
   } finally { await executor.close(); }
 });
 
+test('a delayed named capture routes a shape format by the frozen scene after the live shape is removed', async t => {
+  const f = await fixture(t);
+  const shape = { id: randomUUID(), type: 'ellipse', text: 'Repère', x: 0, y: 0, w: 70, h: 40 };
+  const textFormats = [{ objectId: shape.id, format: { version: 1, label: { basis: shape.text,
+    runs: [{ start: 0, end: 6, bold: true }] } } }];
+  const { id } = f.store.importBoard(f.owner.id, 'Capture de forme', [shape], { shapeLabels: true, textFormats }, undefined,
+    { kind: 'member', accountId: f.owner.id, accountPins: [f.owner.id], sessionHash: f.owner.tokenHash });
+  const { anchor, byteBudget } = f.prepare(id);
+  const executor = createBoardVersionCaptureExecutor(f.database.path);
+  try {
+    const capture = await executor.capture(id, anchor, { byteBudget });
+    const deleted = f.store.applyOperation(id, f.owner.id, { id: randomUUID(), kind: 'delete', objectId: shape.id }, anchor.draftScope);
+    assert.ok(deleted.revision > capture.revision);
+    const version = f.commit(id, anchor, capture);
+    const preview = f.store.versions.preview(id, f.owner.id, version.id, undefined, { textFormats: true, shapeLabels: true });
+    assert.deepEqual(preview.objects, [shape]);
+    assert.deepEqual(preview.textFormats, textFormats);
+    const db = new DatabaseSync(f.database.path, { readOnly: true });
+    try {
+      assert.equal(db.prepare('SELECT count(*) AS count FROM board_version_rich_text WHERE version_id = ?').get(version.id).count, 0);
+      assert.equal(db.prepare('SELECT count(*) AS count FROM board_version_shape_rich_text WHERE version_id = ?').get(version.id).count, 1);
+    } finally { db.close(); }
+  } finally { await executor.close(); }
+});
+
 test('the writer rejects captures after an ownership round trip, archive and session revocation', { timeout: 12_000 }, async t => {
   const f = await fixture(t);
   const next = f.user('Autre propriétaire');
