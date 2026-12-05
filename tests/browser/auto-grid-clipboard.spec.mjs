@@ -17,7 +17,7 @@ async function archive(page, boardId, owner) {
   return response.json();
 }
 
-async function fixture(page) {
+async function fixture(page, { withFree = false } = {}) {
   await registerByApi(page, 'Anne Copie en grille');
   const { user } = await (await page.request.get('/api/auth/me')).json();
   const owner = { 'X-MonApp-Account': user.id };
@@ -26,16 +26,17 @@ async function fixture(page) {
     y: frame.y + 20, w: 164, h: 60, frameParentId: frame.id });
   const first = note('Idée Z', 0);
   const second = note('Idée A', 188);
+  const free = withFree ? { id: randomUUID(), type: 'sticky', text: 'Post-it libre', x: 368, y: 145, w: 164, h: 60 } : undefined;
   const gridAreas = [{ objectId: frame.id, noteIds: [first.id, second.id] }];
   const format = { version: 1, label: { basis: first.text, runs: [{ start: 0, end: 4, bold: true, family: 'serif' }] } };
-  const scene = { objects: [frame, second, first], gridAreas, textFormats: [{ objectId: first.id, format }] };
+  const scene = { objects: [frame, second, first, ...(free ? [free] : [])], gridAreas, textFormats: [{ objectId: first.id, format }] };
   const imported = await page.request.post('/api/boards/import', { headers: owner, data: {
     format: 'canevif-board', version: 3, name: 'Source de grille', scene,
   } });
   expect(imported.status()).toBe(201);
   const source = (await imported.json()).board.id;
   const destination = await createBoardByApi(page, 'Destination de grille');
-  return { frame, first, second, source, destination, owner, format };
+  return { frame, first, second, free, source, destination, owner, format };
 }
 
 async function open(page, id, objectId) {
@@ -152,4 +153,104 @@ test('pasting V3 on a connection without the grid capability does not create fre
   await expect(page.getByText('Ce serveur ne permet pas de coller ou de dupliquer une zone en grille.', { exact: true })).toBeVisible();
   expect((await archive(page, f.destination, f.owner)).objects).toEqual([]);
   expect(sent).toEqual([]);
+});
+
+test('cut waits for the clipboard, then undo and redo only affect the original grid and its selected companion', async ({ page, context }) => {
+  const f = await fixture(page, { withFree: true });
+  const before = await archive(page, f.source, f.owner);
+  const release = Promise.withResolvers();
+  const writes = [];
+  const packets = [];
+  let view;
+  await page.exposeFunction('holdGridCutClipboard', async text => {
+    writes.push(text);
+    await release.promise;
+  });
+  page.on('websocket', socket => {
+    if (new URL(socket.url()).pathname !== `/api/boards/${f.source}/live`) return;
+    socket.on('framesent', ({ payload }) => {
+      const packet = JSON.parse(String(payload));
+      if (packet.type === 'view') view = packet.view;
+      if (packet.type.endsWith('-grid-areas')) packets.push(packet);
+    });
+  });
+  try {
+    await open(page, f.source, f.frame.id);
+    await expect.poll(() => view?.zoom).toBeGreaterThan(0);
+    const surface = canvas(page);
+    const bounds = await surface.boundingBox();
+    expect(bounds).toBeTruthy();
+    await surface.click({ modifiers: ['Shift'], position: {
+      x: bounds.width / 2 + (f.free.x + f.free.w / 2 - view.x) * view.zoom,
+      y: bounds.height / 2 + (f.free.y + f.free.h / 2 - view.y) * view.zoom,
+    } });
+    await page.evaluate(() => {
+      Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: text => window.holdGridCutClipboard(text) });
+    });
+    await canvas(page).press('ControlOrMeta+x');
+    await expect.poll(() => writes.length).toBe(1);
+    expect(await archive(page, f.source, f.owner)).toEqual(before);
+    expect(packets).toEqual([]);
+    await expect(page.getByText('Zone en grille coupée.', { exact: true })).toHaveCount(0);
+    const encoded = writes[0];
+    const payload = JSON.parse(encoded.slice(header.length));
+    expect(payload).toMatchObject({
+      version: 3, gridAreas: before.gridAreas, textFormats: before.textFormats,
+    });
+    expect(payload.objects).toEqual(expect.arrayContaining([f.free]));
+
+    release.resolve();
+    await expect(page.getByText('Zone en grille coupée.', { exact: true })).toBeVisible();
+    await expect.poll(async () => (await archive(page, f.source, f.owner)).objects).toEqual([]);
+    expect(packets[0]).toMatchObject({ type: 'op-batch-cut-grid-areas', expectedScene: { observedRevision: before.revision } });
+    const deletedIds = packets[0].operations.map(({ objectId }) => objectId);
+    expect(deletedIds).toHaveLength(4);
+    for (const note of [f.first, f.second]) expect(deletedIds.indexOf(note.id)).toBeLessThan(deletedIds.indexOf(f.frame.id));
+
+    const receiving = await context.newPage();
+    try {
+      await open(receiving, f.destination);
+      await paste(receiving, encoded);
+      await expect.poll(async () => (await archive(receiving, f.destination, f.owner)).objects.length).toBe(4);
+      const destination = await archive(receiving, f.destination, f.owner);
+      assertGrid(destination, destination.gridAreas[0], f);
+      expect(destination.gridAreas[0].objectId).not.toBe(f.frame.id);
+      expect(destination.objects.find(object => object.text === f.free.text)?.frameParentId ?? null).toBeNull();
+
+      await button(page, 'Annuler (Ctrl+Z)').click();
+      await expect.poll(async () => (await archive(page, f.source, f.owner)).objects).toEqual(before.objects);
+      const restored = await archive(page, f.source, f.owner);
+      expect(restored.gridAreas).toEqual(before.gridAreas);
+      expect(restored.textFormats).toEqual(before.textFormats);
+      expect(packets[1].type).toBe('op-batch-create-grid-areas');
+      expect(packets[1].expectedDeletions).toEqual(packets[0].operations.map(({ objectId }, index) => ({
+        objectId, revision: before.revision + index + 1,
+      })));
+
+      await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
+      await expect.poll(async () => (await archive(page, f.source, f.owner)).objects).toEqual([]);
+      expect(packets[2].type).toBe('op-batch-cut-grid-areas');
+      expect(packets[2].operations.map(({ objectId }) => objectId)).toEqual(deletedIds);
+      expect(writes).toEqual([encoded]);
+      expect(await archive(receiving, f.destination, f.owner)).toEqual(destination);
+    } finally { await receiving.close(); }
+  } finally { release.resolve(); }
+});
+
+test('contextual cut leaves a complete grid untouched if clipboard permission is denied', async ({ page }) => {
+  const f = await fixture(page);
+  const before = await archive(page, f.source, f.owner);
+  await open(page, f.source, f.frame.id);
+  await page.evaluate(() => {
+    Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: async () => {
+      throw new DOMException('Permission refusée en recette', 'NotAllowedError');
+    } });
+  });
+  await canvas(page).press('Shift+F10');
+  const cut = page.getByRole('menu', { name: 'Actions de la sélection', exact: true }).getByRole('menuitem', { name: 'Couper', exact: true });
+  await expect(cut).toBeVisible();
+  await cut.click();
+  await expect(page.getByText('Le navigateur n’a pas autorisé l’écriture dans le presse-papiers. La zone est intacte.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Zone en grille coupée.', { exact: true })).toHaveCount(0);
+  expect(await archive(page, f.source, f.owner)).toEqual(before);
 });

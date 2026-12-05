@@ -302,6 +302,7 @@ export interface Snapshot {
   gridAreas?: boolean;
   gridAreaNoteCreation?: boolean;
   gridAreaCopyBatches?: boolean;
+  gridAreaCutBatches?: boolean;
   diagramMoves?: boolean;
   documentMerges?: boolean;
   prototypeBranchAnd?: boolean;
