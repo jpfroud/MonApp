@@ -1,0 +1,234 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { grantByApi, registerByApi } from './support.mjs';
+
+const viewport = { width: 1440, height: 900 };
+const view = { x: 360, y: 240, zoom: 1 };
+const color = '#bde9e1';
+const button = (page, name) => page.getByRole('button', { name, exact: true });
+const nextNote = page => button(page, 'Enregistrer et ajouter le suivant');
+const editor = page => page.getByTestId('canvas-text-editor');
+const centre = ({ x, y, w, h }) => ({ x: x + w / 2, y: y + h / 2 });
+
+test.use({ viewport, reducedMotion: 'reduce' });
+
+async function openBoard(page, boardId, observeOperation) {
+  let publishedView;
+  page.on('websocket', socket => {
+    if (new URL(socket.url()).pathname !== `/api/boards/${boardId}/live`) return;
+    socket.on('framesent', ({ payload }) => {
+      const message = JSON.parse(String(payload));
+      if (message.type === 'view') publishedView = message.view;
+      if (observeOperation) for (const op of message.operations ?? [message.op]) observeOperation(op);
+    });
+  });
+  await page.goto(`/?board=${boardId}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await expect.poll(() => publishedView).toEqual(view);
+  return page.getByTestId('board-canvas');
+}
+
+async function fixture(page, peer, role = 'viewer') {
+  const [, email] = await Promise.all([registerByApi(page, 'Anne Saisie en grille'), registerByApi(peer, 'Camille Collaboration')]);
+  const makeNote = (text, y) => ({ id: randomUUID(), type: 'sticky', text, x: -124, y, w: 164, h: 60, fill: color });
+  const source = makeNote('Première piste', 120);
+  const tail = makeNote('Note déjà suivante', 260);
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Saisie enchaînée en grille', objects: [source, tail] } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  const path = `/api/boards/${board.id}`;
+  const gridPath = `${path}/grid-areas`;
+  const snapshot = async (viewer = peer) => {
+    const response = await viewer.request.get(path);
+    expect(response.status()).toBe(200);
+    return response.json();
+  };
+  const initial = await snapshot(page);
+  const grid = { id: randomUUID(), x: 150, y: 185, w: 420, text: 'Zone de recette' };
+  const create = await page.request.post(gridPath, { headers: { 'X-MonApp-Account': board.ownerId }, data: {
+    id: randomUUID(), draftScope: initial.draftScope, observedRevision: initial.revision,
+    areas: [{ id: grid.id, expected: null, next: { x: grid.x, y: grid.y, w: grid.w, text: grid.text, noteIds: [source.id, tail.id] } }],
+    notes: [source, tail].map(({ id, x, y, w, h }) => ({ id, expected: { x, y, w, h, parentId: null } })),
+  } });
+  expect(create.status()).toBe(200);
+  expect((await page.request.put(path + '/start-view', { data: view })).status()).toBe(200);
+  await grantByApi(page, board.id, email, role);
+  const ordinaryCreates = [];
+  const [canvas, peerCanvas] = await Promise.all([openBoard(page, board.id, op => {
+    if (op?.kind === 'create' && op.object.type === 'sticky') ordinaryCreates.push(op.object.id);
+  }), openBoard(peer, board.id)]);
+  expect((await snapshot()).board.role).toBe(role);
+  return { grid, gridPath, source, tail, snapshot, canvas, peerCanvas, ordinaryCreates };
+}
+
+async function pointOnCanvas(canvas, { x, y }) {
+  const bounds = await canvas.boundingBox();
+  expect(bounds).toBeTruthy();
+  const point = { x: bounds.x + bounds.width / 2 + x - view.x, y: bounds.y + bounds.height / 2 + y - view.y };
+  expect(await canvas.evaluate((surface, point) => document.elementFromPoint(point.x, point.y) === surface, point)).toBe(true);
+  return point;
+}
+
+async function editNote(page, canvas, note) {
+  const point = await pointOnCanvas(canvas, centre(note));
+  await page.mouse.dblclick(point.x, point.y);
+  const field = editor(page);
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue(note.text);
+  return field;
+}
+
+async function expectGrid({ grid, snapshot }, texts) {
+  let current;
+  await expect.poll(async () => {
+    const { objects, revision } = await snapshot();
+    const frame = objects.find(item => item.id === grid.id);
+    const ordered = frame.gridArea.noteIds.map(id => objects.find(item => item.id === id));
+    current = { frame, ordered, revision };
+    return { texts: ordered.map(item => item?.text ?? ''), count: objects.filter(item => item.type === 'sticky').length };
+  }, { message: 'Chaque successeur doit rester dans la zone, à sa place, sans note libre' }).toEqual({ texts, count: texts.length });
+  expect(current.frame).toMatchObject({ x: grid.x, y: grid.y, w: 420, h: texts.length <= 2 ? 100 : 184 });
+  expect(new Set(current.ordered.map(({ id }) => id)).size).toBe(texts.length);
+  for (const [index, item] of current.ordered.entries()) {
+    expect(item).toMatchObject({ type: 'sticky', frameParentId: grid.id, x: grid.x + 20 + index % 2 * 188,
+      y: grid.y + 20 + Math.floor(index / 2) * 84, w: 164, h: 60 });
+    expect(item.fill ?? item.color).toBe(color);
+  }
+  return current;
+}
+
+test('Tab and the next-note button insert into the grid order and wrap with the same sticky size and color', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport, reducedMotion: 'reduce' });
+  try {
+    const reader = await context.newPage();
+    const f = await fixture(page, reader);
+    const initial = await expectGrid(f, [f.source.text, f.tail.text]);
+    const field = await editNote(page, f.canvas, initial.ordered[0]);
+    const first = 'Première idée confirmée';
+    await field.fill(first);
+    await field.press('Tab');
+    const afterTab = await expectGrid(f, [first, '', f.tail.text]);
+    const [saved, successor] = afterTab.ordered;
+    expect(saved.id).toBe(f.source.id);
+    expect(afterTab.ordered[2].id).toBe(f.tail.id);
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue('');
+
+    const second = 'Deuxième idée composée';
+    await field.fill(second);
+    const composingTab = await field.evaluate(input => {
+      input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+      const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Tab', isComposing: true });
+      input.dispatchEvent(event);
+      return event.defaultPrevented;
+    });
+    expect(composingTab).toBe(false);
+    await expect(nextNote(page)).toBeDisabled();
+    expect((await f.snapshot()).revision).toBe(afterTab.revision);
+    await field.evaluate(input => input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true })));
+    await expect(nextNote(page)).toBeEnabled();
+    await nextNote(page).click();
+    const afterButton = await expectGrid(f, [first, second, '', f.tail.text]);
+    expect(afterButton.ordered[1].id).toBe(successor.id);
+    expect(afterButton.ordered[3].id).toBe(f.tail.id);
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue('');
+
+    const peerPoint = await pointOnCanvas(f.peerCanvas, centre(afterButton.ordered[1]));
+    await reader.mouse.click(peerPoint.x, peerPoint.y);
+    const readerText = reader.getByRole('complementary', { name: 'Propriétés', exact: true })
+      .getByRole('textbox', { name: 'Texte', exact: true });
+    await expect(readerText).toHaveValue(second);
+    await expect(readerText).not.toBeEditable();
+
+    await field.press('Escape');
+    const undo = button(page, 'Annuler (Ctrl+Z)');
+    await expect(undo).toBeEnabled();
+    await undo.click();
+    const undone = await expectGrid(f, [first, second, f.tail.text]);
+    expect(undone.ordered.map(({ id }) => id)).toEqual([f.source.id, successor.id, f.tail.id]);
+    expect(f.ordinaryCreates).toEqual([]);
+  } finally { await context.close(); }
+});
+
+test('a late grid receipt reuses the full creation command and opens only the committed successor', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport, reducedMotion: 'reduce' });
+  const release = Promise.withResolvers();
+  try {
+    const reader = await context.newPage();
+    const f = await fixture(page, reader);
+    const initial = await expectGrid(f, [f.source.text, f.tail.text]);
+    const requests = [];
+    const receipts = [];
+    await page.route(url => url.pathname === f.gridPath, async route => {
+      const request = route.request();
+      if (request.method() !== 'POST') return route.continue();
+      requests.push(request.postDataJSON());
+      const first = requests.length === 1;
+      const response = await route.fetch();
+      receipts.push({ status: response.status(), ...(await response.json()) });
+      if (!first) return route.fulfill({ response });
+      await release.promise;
+      await route.abort('failed');
+    });
+    const field = await editNote(page, f.canvas, initial.ordered[0]);
+    const text = 'Piste enregistrée avant le reçu';
+    await field.fill(text);
+    await field.press('Tab');
+    await expect.poll(() => receipts[0]?.status).toBe(200);
+    const committed = await expectGrid(f, [text, '', f.tail.text]);
+    await expect(field).toHaveValue(text);
+    release.resolve();
+    await expect.poll(() => receipts.length).toBe(2);
+    expect(requests[1]).toEqual(requests[0]);
+    expect(receipts[1]).toEqual(receipts[0]);
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue('');
+    expect(await expectGrid(f, [text, '', f.tail.text])).toEqual(committed);
+    expect(f.ordinaryCreates).toEqual([]);
+  } finally {
+    release.resolve();
+    await context.close();
+  }
+});
+
+test('locking the grid in another session during continuation prevents both a grid successor and a free note', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport, reducedMotion: 'reduce' });
+  const release = Promise.withResolvers();
+  try {
+    const peer = await context.newPage();
+    const f = await fixture(page, peer, 'editor');
+    const initial = await expectGrid(f, [f.source.text, f.tail.text]);
+    let submitted = false;
+    let result;
+    await page.route(url => url.pathname === f.gridPath, async route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      submitted = true;
+      await release.promise;
+      const response = await route.fetch();
+      result = response.status();
+      await route.fulfill({ response });
+    });
+    const field = await editNote(page, f.canvas, initial.ordered[0]);
+    const text = 'Piste confirmée avant le verrou';
+    await field.fill(text);
+    await field.press('Tab');
+    await expect.poll(() => submitted).toBe(true);
+    const afterSave = await expectGrid(f, [text, f.tail.text]);
+    expect(afterSave.ordered[0].id).toBe(f.source.id);
+
+    const peerPoint = await pointOnCanvas(f.peerCanvas, { x: f.grid.x + 335, y: f.grid.y + 2 });
+    await peer.mouse.click(peerPoint.x, peerPoint.y);
+    await peer.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true }).click();
+    await expect.poll(async () => (await f.snapshot()).objects.find(item => item.id === f.grid.id)?.locked).toBe(true);
+    const locked = await expectGrid(f, [text, f.tail.text]);
+    release.resolve();
+    await expect.poll(() => result).toBe(409);
+    await expect(field).toHaveCount(0);
+    expect(await expectGrid(f, [text, f.tail.text])).toEqual(locked);
+    expect(f.ordinaryCreates).toEqual([]);
+  } finally {
+    release.resolve();
+    await context.close();
+  }
+});
