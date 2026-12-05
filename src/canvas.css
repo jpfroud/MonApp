@@ -137,6 +137,56 @@
   font-size: 0.8rem;
 }
 
+.selection-formatting--frame {
+  flex-wrap: wrap;
+  max-width: min(320px, 100%);
+}
+
+.frame-appearance {
+  order: 1;
+  flex: 1 1 100%;
+  display: grid;
+  gap: 5px;
+  padding: 5px 2px 2px;
+  border-top: 1px solid #e3eaf0;
+  font-size: 0.8rem;
+}
+
+.frame-appearance__row,
+.frame-appearance__title,
+.frame-appearance label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.frame-appearance__row {
+  justify-content: space-between;
+}
+
+.selection-formatting .frame-appearance button {
+  width: auto;
+  padding-inline: 8px;
+  white-space: nowrap;
+}
+
+.frame-appearance input[type='color'] {
+  width: 30px;
+  height: 28px;
+  padding: 1px;
+}
+
+@media (pointer: coarse) {
+  .selection-formatting .frame-appearance-trigger,
+  .selection-formatting .frame-appearance button,
+  .frame-appearance input[type='color'],
+  .frame-appearance select {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
 @media (pointer: coarse) {
   .selection-formatting .sticky-appearance button,
   .selection-formatting .sticky-appearance-trigger,

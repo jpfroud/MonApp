@@ -1,0 +1,28 @@
+export const frameAppearanceProperties = ['fill', 'stroke', 'strokeWidth', 'linePattern', 'fontSize', 'frameTitleHidden'];
+
+export function frameAppearance(object) {
+  return {
+    fill: object.fill ?? '#ffffffc9',
+    stroke: object.stroke ?? (object.gridArea ? '#78b8b2' : '#cfd2e4'),
+    strokeWidth: object.strokeWidth ?? 1,
+    linePattern: object.linePattern ?? 'solid',
+    fontSize: object.fontSize ?? 14,
+    frameTitleHidden: object.frameTitleHidden === true,
+  };
+}
+
+export function frameOutlineDash(pattern, strokeWidth) {
+  if (pattern === 'dashed') return [Math.max(5, strokeWidth * 3), Math.max(3, strokeWidth * 2)];
+  if (pattern === 'dotted') return [Math.max(1, strokeWidth), Math.max(4, strokeWidth * 2)];
+  return [];
+}
+
+export function frameTitleBox(object, fontSize) {
+  return { x: object.x + 8, y: object.y - fontSize - 8, width: Math.max(0, object.w - 16), height: fontSize + 4 };
+}
+
+export function omitDefaultFrameAppearance(object) {
+  if (object.type !== 'frame') return;
+  if (object.frameTitleHidden === false) delete object.frameTitleHidden;
+  if (object.linePattern === 'solid') delete object.linePattern;
+}

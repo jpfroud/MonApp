@@ -21,6 +21,7 @@ import { boardRichTableCellsSchema, createBoardRichTableCells, normalizeTableRic
 import { normalizeNativeRichTextFormats, normalizeNativeTableTextFormats } from './board-native-rich-text.mjs';
 import { layoutGridArea } from './grid-area-layout.mjs';
 import { createGridAreaStore, gridAreaNoteUndoField, gridAreaPermitRequired, gridAreaSchema, withoutGridArea } from './grid-area-store.mjs';
+import { frameAppearance, omitDefaultFrameAppearance } from './frame-appearance.mjs';
 import { gridCutDependencies } from './board-grid-cut-order.mjs';
 import { attachNativeGridAreas, nativeGridAreasFromObjects, normalizeNativeGridAreas } from './board-native-grid-areas.mjs';
 import { anchoredConnector, connectedShapePair, isConnectedShapeSource } from './connected-shape.mjs';
@@ -1051,8 +1052,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const sketch = operation.expectedFrameLayout?.stickySketch;
       if (sketch && (!current || current.deleted || current.created_revision > sketch.observedRevision
         || sketch.observedRevision > previousBoardRevision)) throw objectReplaced();
+      const zoneAppearance = operation.expectedFrameLayout?.frameAppearance;
+      if (zoneAppearance && (!current || current.deleted || current.created_revision > zoneAppearance.observedRevision
+        || zoneAppearance.observedRevision > previousBoardRevision)) throw objectReplaced();
       if (!current || current.deleted) throw missingObject();
       const object = JSON.parse(current.payload);
+      if (operation.kind === 'update' && object.type === 'frame' && !zoneAppearance
+        && (Object.hasOwn(operation.patch, 'frameTitleHidden') || Object.hasOwn(operation.patch, 'linePattern'))) {
+        throw invalid('Indiquez les réglages actuels de la zone.');
+      }
       if (appearance) {
         if (object.type !== 'sticky') throw invalid('L’apparence doit viser un post-it.');
         if (privateWorkshop.isActive(boardId)) throw stickyAppearanceWorkshop();
@@ -1063,6 +1071,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (object.type !== 'sticky') throw invalid('Le croquis doit viser un post-it.');
         if (privateWorkshop.isActive(boardId)) throw stickySketchWorkshop();
         if (signature(object.stickySketch ?? null) !== signature(sketch.strokes)) throw stickySketchChanged();
+      }
+      if (zoneAppearance) {
+        if (object.type !== 'frame') throw invalid('L’apparence doit viser une zone.');
+        if (privateWorkshop.isActive(boardId)) throw frameDropPrivateWorkshop();
+        if (boardSyncedCopies.isLinked(boardId, object.id, current.created_revision)) throw syncedCopyReadOnly();
+        const style = frameAppearance(object);
+        if (Object.entries(zoneAppearance.style).some(([field, value]) => style[field] !== value)) throw frameLayoutChanged();
       }
       if (observedDocument !== undefined && object.type !== 'document') throw invalid('La fusion doit viser un document.');
       if (operation.kind === 'update' && object.type === 'rect' && Object.keys(operation.patch).some(key => !syncedCopyLayoutFields.has(key))
@@ -1216,6 +1231,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           : assignment === undefined ? operation.patch : stripCardAssignee(operation.patch);
         if (assignment === undefined || Object.keys(storedPatch).length) {
           const next = { ...object, ...storedPatch };
+          omitDefaultFrameAppearance(next);
           if (resetsFontSize) delete next.fontSize;
           if (sketch && storedPatch.stickySketch === null) delete next.stickySketch;
           if (visitorStyleField !== null && storedPatch[visitorStyleField] === null) delete next[visitorStyleField];
@@ -3331,6 +3347,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       stickyResizeBatches: true,
       stickyAppearance: true,
       stickySketches: true,
+      frameAppearance: true,
       frameObjectDrops: true,
       frameObjectDropBatches: true,
       gridAreas: true,

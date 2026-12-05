@@ -1,5 +1,6 @@
 export type Role = 'owner' | 'editor' | 'commenter' | 'viewer';
 export type ObjectType = 'sticky' | 'rect' | 'ellipse' | 'text' | 'pen' | 'line' | 'arrow' | 'frame' | 'image' | 'connector' | 'card' | 'table' | 'code' | 'document' | 'chart' | 'video';
+import { omitDefaultFrameAppearance, type FrameAppearance } from '../server/frame-appearance.mjs';
 import type { ReactNode, RefObject } from 'react';
 import type { BrushPresets } from './brush-settings';
 import type { CardDates, CardDetails, CardFields } from './card-fields';
@@ -139,6 +140,7 @@ export interface BoardObject extends CardFields, CardDetails {
   toId?: string;
   mindMapParentId?: string | null;
   frameParentId?: string | null;
+  frameTitleHidden?: boolean;
   gridArea?: GridAreaMarker;
   prototypeTargetId?: string | null;
   prototypeBranch?: PrototypeBranch | null;
@@ -250,7 +252,8 @@ export type BoardOperation =
         drop?: FrameDropGuard;
         stickyResize?: { w: number; h: number; observedRevision: number };
         stickyAppearance?: { w: number; h: number; shape: ShapeKind; strokeWidth: number; observedRevision: number };
-        stickySketch?: { observedRevision: number; strokes: StickySketch | null } }; expectedDiagramMove?: DiagramMoveGuard;
+        stickySketch?: { observedRevision: number; strokes: StickySketch | null };
+        frameAppearance?: { observedRevision: number; style: Partial<FrameAppearance> } }; expectedDiagramMove?: DiagramMoveGuard;
       expectedPrototypeTargetId?: string | null; expectedPrototypeBranch?: PrototypeBranch | null; expectedPrototypeRevision?: number;
       prototypeBranchVersion?: 2; expectedTableFields?: TableFieldState }
   | { id: string; kind: 'delete'; objectId: string; expectedCreatedRevision?: number };
@@ -324,6 +327,7 @@ export interface Snapshot {
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;
   stickySketches?: boolean;
+  frameAppearance?: boolean;
   frameObjectDrops?: boolean;
   frameObjectDropBatches?: boolean;
   gridAreas?: boolean;
@@ -542,6 +546,7 @@ export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPat
     if (fill === null) delete updated.fill;
     if (stickySketch === null) delete updated.stickySketch;
   }
+  omitDefaultFrameAppearance(updated);
   return updated;
 }
 

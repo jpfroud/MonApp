@@ -18,6 +18,15 @@ hook.deregister();
 const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jvyoAAAAASUVORK5CYII=';
 const object = (type, id, settings = {}) => ({ type, id, x: 0, y: 0, w: 200, h: 100, ...settings });
 
+test('the SVG paints the dashed outline and respects a hidden zone title', async () => {
+  const styled = object('frame', 'zone', { text: 'Atelier', stroke: '#8459a2', strokeWidth: 4, linePattern: 'dashed', fill: '#00000000', fontSize: 22 });
+  const svg = await renderBoardSvg([styled]).text();
+  assert.match(svg, /fill="#00000000" stroke="#8459a2" stroke-width="4" stroke-dasharray="12 8"/u);
+  assert.match(svg, />Atelier<\/tspan>/u);
+  assert.match(svg, /font-size="22"/u);
+  assert.doesNotMatch(await renderBoardSvg([{ ...styled, frameTitleHidden: true }]).text(), /Atelier/u);
+});
+
 test('SVG bounds include the full scene and preserve an empty viewport', async () => {
   const blank = renderBoardSvg([]);
   assert.equal(blank.type, 'image/svg+xml');

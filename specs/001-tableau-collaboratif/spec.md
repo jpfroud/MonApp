@@ -231,6 +231,14 @@ Le registre durable associe le verrou à la génération de la note. Une copie t
 
 Un éditeur peut choisir le cadre parent d’un cadre ou d’un objet et annuler ce rattachement. Déplacer un cadre translate sa branche dans un seul lot. Le redimensionnement agit sur sa bordure. L’annulation de la translation utilise les positions encore courantes. Un cycle, une géométrie devenue obsolète ou un descendant protégé fait échouer le lot entier. Les cadres racines forment les pages de présentation. Le choix d’un parent, les liens entre objets et la mise en page survivent à un export et import JSON et à la copie d’une branche. [Cadres dans Miro](https://help.miro.com/hc/en-us/articles/360018261813-Frames)
 
+### Personnaliser l’apparence d’une zone
+
+Un éditeur sélectionne un cadre libre ou une zone en grille et ouvre **Apparence de la zone**. Il choisit le fond, une bordure continue ou pointillée, la couleur et l’épaisseur du contour, et la taille ou la visibilité du titre. Le fond et la bordure peuvent devenir transparents. Le double-clic dans le titre ouvre son édition. Le titre caché reste le nom de la zone dans le Plan et dans les propriétés. Les actions de présentation peuvent toujours retrouver le cadre par ce nom. [Apparence des zones dans Mural](https://support.mural.co/s/article/Customize-an-area)
+
+Chaque réglage passe par l’historique de dessin et se confirme sous les droits actuels de la zone. La révision observée protège son incarnation. Un changement entre l’ouverture et la confirmation du même réglage déclenche un refus au lieu de l’écraser. Le style n’affecte ni la position des enfants ni l’organisation de la grille. Les lecteurs voient l’état confirmé et le SVG du tableau rend les mêmes contours et la même visibilité du titre. Les champs présents restent attachés à la zone dans le JSON et les versions privées.
+
+L’application retire les champs du titre visible et du contour continu quand ces réglages retrouvent leurs valeurs historiques. Une version antérieure peut lire la scène du tableau mais ne restitue pas les nouveaux réglages. Son validateur d’archive ou de corbeille peut refuser un cadre qui les porte. Le retour à une version compatible rend de nouveau ces opérations disponibles.
+
 ### Entrer dans un cadre libre ou en sortir par glisser-déposer
 
 Sur un tableau membre, un éditeur peut rattacher un seul objet natif autonome à un cadre libre en le déplaçant. Ce geste concerne les post-it, textes, formes autonomes, images, cartes et miroirs de cartes, tableaux de données, documents, blocs de code, graphiques et vidéos. Il concerne aussi les traits et tracés aux dimensions propres qui se déplacent individuellement. Les connecteurs ancrés, nœuds de carte mentale et copies liées synchronisées gardent leurs gestes actuels. Les ateliers privés ou à navigation limitée, les présentations et les zones en grille suivent leurs parcours dédiés.

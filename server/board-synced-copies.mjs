@@ -184,6 +184,7 @@ export function syncedCopyContent(raw, drawings = false) {
     if (original.type === 'frame' && ![original.w, original.h].every(value => Number.isFinite(value) && value > 0 && value <= 1e6)) return null;
     const visible = diagram ? [...contentFields, ...(original.type === 'pen' ? ['points'] : lineFields)] : contentFields;
     const fields = Object.fromEntries(visible.filter(key => Object.hasOwn(original, key)).map(key => [key, original[key]]));
+    if (original.type === 'frame' && original.frameTitleHidden) delete fields.text;
     const { id, x, y, w, h, ...content } = boardObjectInput({
       id: 'linked-copy-projection', type: original.type, x: 0, y: 0, w: 1, h: 1, ...fields,
     });

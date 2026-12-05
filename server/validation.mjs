@@ -3,6 +3,7 @@ import { decodeBoardDocument } from './board-document.mjs';
 import { normalizeObjectLink } from './object-link.mjs';
 import { stickyTagKey, stickyTagLabel, stickyTagLength, stickyTagLimit } from './sticky-tags.mjs';
 import { normalizeStickySketch } from './sticky-sketch.mjs';
+import { frameAppearanceProperties, omitDefaultFrameAppearance } from './frame-appearance.mjs';
 import { normalizeTableRowLayout, validateLegacyRowColumns } from './table-row-layout.mjs';
 import { normalizeTableFieldLayout, normalizeTableFieldState, validateTableFieldCells } from './table-field-data.mjs';
 import { tableCellLimit } from './table-text.mjs';
@@ -173,7 +174,14 @@ export function operationInput(input, allowStickyResize = false) {
         || Object.hasOwn(fields, 'w') !== Object.hasOwn(fields, 'h'))) {
         throw invalid('Modification d’apparence du post-it invalide.');
       }
-      if (frameLayout && !frameLayout.stickyResize && !frameLayout.stickyAppearance && !frameLayout.stickySketch
+      if (frameLayout?.frameAppearance) {
+        const keys = Object.keys(fields);
+        const expected = frameLayout.frameAppearance.style;
+        if (keys.length !== Object.keys(expected).length || keys.some(key => !Object.hasOwn(expected, key))) {
+          throw invalid('Indiquez les valeurs actuelles des réglages de la zone à modifier.');
+        }
+      }
+      if (frameLayout && !frameLayout.stickyResize && !frameLayout.stickyAppearance && !frameLayout.stickySketch && !frameLayout.frameAppearance
         && !assignsFrame && !Object.hasOwn(fields, 'x') && !Object.hasOwn(fields, 'y')) {
         throw invalid('La position attendue doit accompagner un déplacement ou un rattachement.');
       }
@@ -269,11 +277,11 @@ function frameLayoutComparison(input, allowStickyResize) {
   const dropping = Object.hasOwn(guard, 'drop');
   const styling = Object.hasOwn(guard, 'stickyAppearance');
   const drawing = Object.hasOwn(guard, 'stickySketch');
-  if ((resizing && allowStickyResize !== true)
-    || (dropping && (resizing || allowStickyResize))
-    || (styling && (dropping || resizing || allowStickyResize))
-    || (drawing && (dropping || resizing || styling || allowStickyResize))
-    || Object.keys(guard).length !== (resizing || dropping || styling || drawing ? 4 : 3)
+  const stylingFrame = Object.hasOwn(guard, 'frameAppearance');
+  const modeCount = Number(resizing) + Number(dropping) + Number(styling) + Number(drawing) + Number(stylingFrame);
+  if ((resizing && allowStickyResize !== true) || modeCount > 1
+    || (allowStickyResize && (dropping || styling || drawing || stylingFrame))
+    || Object.keys(guard).length !== 3 + modeCount
     || !['x', 'y', 'parentId'].every(key => Object.hasOwn(guard, key))) {
     throw invalid('Position de cadre attendue invalide.');
   }
@@ -286,6 +294,16 @@ function frameLayoutComparison(input, allowStickyResize) {
       throw invalid('La révision observée du croquis est invalide.');
     }
     return { ...layout, stickySketch: { observedRevision, strokes: strokes === null ? null : stickySketch(strokes) } };
+  }
+  if (stylingFrame) {
+    const appearance = requireRecord(guard.frameAppearance);
+    const { observedRevision, style } = appearance;
+    const keys = Object.keys(requireRecord(style));
+    if (Object.keys(appearance).length !== 2 || !Number.isSafeInteger(observedRevision) || observedRevision < 0
+      || !keys.length || keys.some(key => !frameAppearanceProperties.includes(key))) {
+      throw invalid('Apparence observée de la zone invalide.');
+    }
+    return { ...layout, frameAppearance: { observedRevision, style: validateObjectFields(style) } };
   }
   if (styling) {
     const appearance = requireRecord(guard.stickyAppearance);
@@ -398,7 +416,7 @@ export function boardObjectInput(input) {
   if (type === 'card') validateCardDateRange(validated);
   if (type === 'document') validateDocumentText(validated.text);
   if (type === 'chart') validateChartText(validated.text);
-  return {
+  const object = {
     ...validated,
     id: identifier(id),
     type,
@@ -407,6 +425,8 @@ export function boardObjectInput(input) {
     w: dimension(fields.w),
     h: dimension(fields.h),
   };
+  omitDefaultFrameAppearance(object);
+  return object;
 }
 
 export function normalizePrototypeLabel(text) {
@@ -506,10 +526,15 @@ export function validateCardDateRange({ cardStartDate, cardDueDate }) {
 }
 
 export function validateLineStyleTarget(type, fields) {
-  const hasLineStyle = Object.hasOwn(fields, 'lineRoute') || Object.hasOwn(fields, 'linePattern')
-    || Object.hasOwn(fields, 'lineStartArrow') || Object.hasOwn(fields, 'lineEndArrow') || Object.hasOwn(fields, 'lineAnchors');
-  if (hasLineStyle && !lineTypes.has(type)) throw invalid('Ces propriétés sont réservées aux lignes, flèches et connecteurs.');
-  return hasLineStyle;
+  const hasLineGeometry = Object.hasOwn(fields, 'lineRoute') || Object.hasOwn(fields, 'lineStartArrow')
+    || Object.hasOwn(fields, 'lineEndArrow') || Object.hasOwn(fields, 'lineAnchors');
+  const hasPattern = Object.hasOwn(fields, 'linePattern');
+  const hasFrameTitle = Object.hasOwn(fields, 'frameTitleHidden');
+  if ((hasLineGeometry || hasPattern && type !== 'frame') && !lineTypes.has(type)) {
+    throw invalid('Ces propriétés sont réservées aux lignes, flèches et connecteurs.');
+  }
+  if (hasFrameTitle && type !== 'frame') throw invalid('La visibilité du titre est réservée aux zones.');
+  return hasLineGeometry || hasPattern || hasFrameTitle;
 }
 
 export function stripCardAssignee(input) {
@@ -835,6 +860,10 @@ const fieldValidators = new Map([
   ['linkUrl', objectLink],
   ['mindMapParentId', (value) => value === null ? null : identifier(value)],
   ['frameParentId', (value) => value === null ? null : identifier(value)],
+  ['frameTitleHidden', (value) => {
+    if (typeof value !== 'boolean') throw invalid('Visibilité du titre invalide.');
+    return value;
+  }],
   ['prototypeTargetId', (value) => value === null ? null : identifier(value)],
   ['prototypeBranch', prototypeBranchInput],
   ['prototypeControl', (value) => {

@@ -25,6 +25,7 @@ import { hiddenMembersOfSelectedGroups } from './arrange';
 import { frameDropParent, frameLayoutGuard, frameMoveSelection, frameObjectDropGuard, frameTranslation, selectionFrameDropParents } from './frame-layout';
 import { canOrganizeGridNote, gridAreaInsertionIndex, gridAreaSnapshot, isGridArea, type GridAreaObject } from './grid-area';
 import { layoutGridArea } from '../server/grid-area-layout.mjs';
+import { frameAppearance, frameOutlineDash, frameTitleBox } from '../server/frame-appearance.mjs';
 import { constrainFrameCamera, frameLockMinimumZoom } from './frame-camera-lock';
 import { canvasBoundsContainPoint } from './canvas-bounds';
 import { snapGridMove, snapGridPoint, visibleGridSpacing, type GridStyle } from './grid-settings';
@@ -877,13 +878,17 @@ function drawObject(
       context.fill();
       context.shadowColor = 'transparent';
       if (!object.stroke) {
-        if (isFrame) context.strokeStyle = object.gridArea ? '#78b8b2' : '#cfd2e4';
+        if (isFrame) context.strokeStyle = frameAppearance(object).stroke;
         if (isSticky) context.strokeStyle = stickyBorderInk(object);
         if (object.type === 'card' || object.type === 'table' || object.type === 'image') context.strokeStyle = '#d7d9e9';
       }
       if (strokeWidth) {
         if (bpmn) strokeBpmn(context, bpmn, strokeWidth);
-        else context.stroke();
+        else {
+          if (isFrame) context.setLineDash(frameOutlineDash(object.linePattern ?? 'solid', strokeWidth));
+          context.stroke();
+          if (isFrame) context.setLineDash([]);
+        }
       }
       if (object.type === 'table') drawTable(context, object, box, zoom);
       if (object.type === 'image' && object.url) {
@@ -920,7 +925,7 @@ function drawObject(
       context.restore();
     }
     const imageLabel = object.type === 'image' && (!object.url || !EMBEDDED_IMAGE.test(object.url)) ? 'Image non intégrée' : '';
-    const text = object.type === 'table' ? '' : object.text || imageLabel;
+    const text = object.type === 'table' || isFrame && object.frameTitleHidden ? '' : object.text || imageLabel;
     const tag = !editing && isSticky && stickyTagBadgeStyle.size * zoom >= 7 ? stickyTagBadge(object) : null;
     const hasRichList = Boolean(richTextFormat?.label.list?.length);
     if (!editing && (text || hasRichList) && isSticky) drawStickyLabel(context, object, text, zoom, richTextFormat);
@@ -932,11 +937,7 @@ function drawObject(
         context.font = `${fontStyle} ${fontWeight} ${fontSize}px ${BOARD_FONT}`;
         context.textBaseline = 'top';
         context.fillStyle = ink;
-        const labelBox = insetShapeLabelBox(object, padding, bpmn?.label);
-        if (isFrame) {
-          labelBox.y = box.y - fontSize - 8;
-          labelBox.height = fontSize + 4;
-        }
+        const labelBox = isFrame ? frameTitleBox(object, fontSize) : insetShapeLabelBox(object, padding, bpmn?.label);
         if (!richTextFormat || !drawRichCanvasText(context, object, text, richTextFormat, labelBox, ink, zoom)) {
           drawWrappedText(context, text, labelBox, fontSize * 1.35, textAlign);
         }
@@ -1010,6 +1011,26 @@ function drawSyncedFramePreview(context: CanvasRenderingContext2D, placed: Board
   context.restore();
 }
 
+function hitFrameTitle(context: CanvasRenderingContext2D, object: BoardObject, point: Vector, zoom: number) {
+  if (!object.text || object.frameTitleHidden) return false;
+  const { fontSize, fontStyle, fontWeight, textAlign } = textStyle(object);
+  if (fontSize * zoom < 7) return false;
+  const title = frameTitleBox(object, fontSize);
+  if (!contains(title, point)) return false;
+  context.save();
+  context.font = `${fontStyle} ${fontWeight} ${fontSize}px ${BOARD_FONT}`;
+  let line = '';
+  for (const word of object.text.split('\n', 1)[0].split(/\s+/)) {
+    const candidate = line ? `${line} ${word}` : word;
+    if (line && context.measureText(candidate).width > title.width) break;
+    line = candidate;
+  }
+  const width = Math.min(title.width, context.measureText(line).width);
+  context.restore();
+  const x = title.x + (textAlign === 'center' ? (title.width - width) / 2 : textAlign === 'right' ? title.width - width : 0);
+  return width > 0 && contains({ ...title, x, width }, point);
+}
+
 function hitObject(object: BoardObject, point: Vector, zoom: number, objects: Map<string, BoardObject>, context?: CanvasRenderingContext2D | null) {
   if (lineObject(object)) {
     const geometry = connectionGeometry(object, objects);
@@ -1029,7 +1050,7 @@ function hitObject(object: BoardObject, point: Vector, zoom: number, objects: Ma
     return bpmnContains(geometry, point, margin) || contains(bounds(geometry.label), point);
   }
   const margin = 7 / zoom + (object.type === 'pen' ? (object.strokeWidth ?? 2.5) / 2 : 0);
-  if (object.type === 'frame' && contains({ ...box, y: box.y - 25, height: 25 }, point, margin)) return true;
+  if (object.type === 'frame' && context && hitFrameTitle(context, object, point, zoom)) return true;
   if (!contains(box, point, margin)) return false;
   if (object.type === 'frame') {
     return Math.min(Math.abs(point.x - box.x), Math.abs(point.x - box.x - box.width), Math.abs(point.y - box.y), Math.abs(point.y - box.y - box.height)) <= margin;
@@ -1354,14 +1375,15 @@ function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<strin
   const box = bounds(labelArea.box);
   const { fontSize, padding, fontWeight, fontStyle, textColor, textAlign } = textStyle(object, !!bpmn);
   const inset = labelArea.bounded ? Math.min(padding, box.width * 0.1, box.height * 0.1) : padding;
-  const point = toScreen({ x: box.x, y: object.type === 'frame' ? box.y - 26 : box.y }, viewport);
+  const title = object.type === 'frame' ? frameTitleBox(object, fontSize) : undefined;
+  const point = toScreen(title ?? box, viewport);
   return {
     left: point.x,
     top: point.y,
-    width: Math.max(bpmn || richShape ? 1 : 80, box.width * viewport.zoom),
-    height: Math.max(bpmn || richShape ? 1 : 30, (object.type === 'frame' ? 29 : box.height) * viewport.zoom),
+    width: Math.max(bpmn || richShape ? 1 : 80, (title?.width ?? box.width) * viewport.zoom),
+    height: Math.max(bpmn || richShape ? 1 : 30, (title?.height ?? box.height) * viewport.zoom),
     ...(bpmn || richShape ? { minWidth: 0, minHeight: 0 } : {}),
-    padding: richShape ? inset * viewport.zoom : clamp(inset * viewport.zoom, bpmn ? 0 : 3, 35),
+    padding: title ? 0 : richShape ? inset * viewport.zoom : clamp(inset * viewport.zoom, bpmn ? 0 : 3, 35),
     fontSize: richShape ? Math.max(1, fontSize * viewport.zoom) : clamp(fontSize * viewport.zoom, 11, 72),
     ...(richShape && { lineHeight: `${Math.max(1, fontSize * 1.35 * viewport.zoom)}px` }),
     fontWeight,
@@ -1967,10 +1989,21 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           context.stroke();
         }
         if (showSelectionToolbar && intersects(paintedBounds, screen)) {
-          toolbarAnchor = selected.size === 1 ? paintedBounds : unionBoxes(toolbarAnchor, dragBox(
-            { x: Math.max(0, paintedBounds.x), y: Math.max(0, paintedBounds.y) },
-            { x: Math.min(width, paintedBounds.x + paintedBounds.width), y: Math.min(height, paintedBounds.y + paintedBounds.height) },
-          ));
+          if (selected.size === 1) {
+            toolbarAnchor = paintedBounds;
+            if (object.type === 'frame' && object.text && !object.frameTitleHidden) {
+              const { fontSize } = frameAppearance(object);
+              if (fontSize * camera.zoom >= 7) {
+                const titleTop = toScreen(frameTitleBox(object, fontSize), camera).y;
+                toolbarAnchor = { ...paintedBounds, y: titleTop, height: paintedBounds.height + paintedBounds.y - titleTop };
+              }
+            }
+          } else {
+            toolbarAnchor = unionBoxes(toolbarAnchor, dragBox(
+              { x: Math.max(0, paintedBounds.x), y: Math.max(0, paintedBounds.y) },
+              { x: Math.min(width, paintedBounds.x + paintedBounds.width), y: Math.min(height, paintedBounds.y + paintedBounds.height) },
+            ));
+          }
         }
       }
     }

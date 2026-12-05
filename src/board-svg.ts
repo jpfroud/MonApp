@@ -1,5 +1,6 @@
 import type { BoardObject, Point } from './model';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
+import { frameAppearance, frameOutlineDash, frameTitleBox } from '../server/frame-appearance.mjs';
 import { chartSectorPath, chartStyle, layoutBoardChart } from './board-chart-geometry';
 import { readBoardChart } from './board-chart-view';
 import { documentPreviewStyle, layoutDocumentPreview } from './board-document-preview';
@@ -212,12 +213,15 @@ function richObjectLabel(scene: Scene, object: BoardObject, text: string, format
 
 function objectLabel(scene: Scene, object: BoardObject, text: string, bpmnLabel?: Box, rich?: BoardLabelTextFormat) {
   const frame = object.type === 'frame';
+  if (frame && object.frameTitleHidden) return '';
   const textOnly = object.type === 'text';
   const size = object.fontSize ?? (textOnly ? 23 : frame ? 14 : 17);
   const { box, bounded } = shapeLabelArea(object, bpmnLabel);
   const padding = textOnly ? 2 : frame ? 8 : 15;
   const inset = bounded ? Math.min(padding, box.w * 0.1, box.h * 0.1) : padding;
-  const labelBox = { x: box.x + inset, y: frame ? object.y - size - 8 : box.y + inset, w: box.w - 2 * inset, h: frame ? size + 4 : box.h - 2 * inset };
+  const title = frame ? frameTitleBox(object, size) : undefined;
+  const labelBox = title ? { x: title.x, y: title.y, w: title.width, h: title.height }
+    : { x: box.x + inset, y: box.y + inset, w: box.w - 2 * inset, h: box.h - 2 * inset };
   if (rich) {
     const markup = richObjectLabel(scene, object, text, rich, labelBox);
     if (markup !== undefined) return markup;
@@ -307,7 +311,7 @@ function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObj
   const shape = type === 'rect' || type === 'ellipse';
   const bpmn = shape ? bpmnObjectGeometry(object) : undefined;
   const strokeWidth = object.strokeWidth ?? (line || pen ? 2.5 : sticky || frame ? 1 : 1.8);
-  const defaultStroke = frame ? '#cfd2e4' : sticky ? stickyBorderInk(object)
+  const defaultStroke = frame ? frameAppearance(object).stroke : sticky ? stickyBorderInk(object)
     : type === 'card' || type === 'table' || type === 'image' ? '#d7d9e9' : paint(object.color, '#8065e9');
   const stroke = paint(object.stroke, defaultStroke);
   const width = n(Math.max(strokeWidth, 0));
@@ -345,7 +349,9 @@ function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObj
       const fill = paint(object.fill, sticky ? paint(object.color, '#fff1a5') : frame ? '#ffffffc9' : '#fff');
       const shadow = (sticky || type === 'card') && object.w >= 55;
       scene.hasShadow ||= shadow;
-      const attrs = `fill="${fill}"${width ? ` stroke="${stroke}" stroke-width="${width}"` : ''}${shadow ? ' filter="url(#board-shadow)"' : ''}`;
+      const dash = frame && width ? frameOutlineDash(object.linePattern ?? 'solid', strokeWidth) : [];
+      const dashAttrs = dash.length ? ` stroke-dasharray="${dash.map(n).join(' ')}"` : '';
+      const attrs = `fill="${fill}"${width ? ` stroke="${stroke}" stroke-width="${width}"${dashAttrs}` : ''}${shadow ? ' filter="url(#board-shadow)"' : ''}`;
       if (bpmn) content = bpmnElement(bpmn, fill, stroke, Math.max(0, strokeWidth));
       else content = shape || roundedSticky(object) ? shapeElement(object, attrs) : `<rect ${rect(object, sticky ? 7 : frame ? 8 : 10)} ${attrs}/>`;
     }
