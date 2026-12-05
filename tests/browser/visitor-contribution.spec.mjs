@@ -478,15 +478,26 @@ test('a guest edits a live board over HTTPS without an account and immediately l
     await field.fill(staleDraft);
     const editorLeft = await field.evaluate(input => parseFloat(input.style.left));
     const replacement = { ...latest.objects[0], x: relocated.x + 52 };
-    const replacementRevision = await replaceThroughMember(owner, boardId, replacement);
-    expect(replacementRevision).toBe(latest.revision + 2);
+    // A refresh triggered by the deletion can already return the replacement's revision.
+    const [visitorSnapshot, replacementRevision] = await Promise.all([
+      guest.waitForResponse(async response => {
+        if (new URL(response.url()).pathname !== publicBoard || response.request().method() !== 'GET'
+          || response.status() !== 200) return false;
+        const snapshot = await response.json();
+        return snapshot.revision === latest.revision + 2;
+      }),
+      replaceThroughMember(owner, boardId, replacement),
+    ]);
     const finalScene = { revision: replacementRevision, objects: [replacement] };
+    const snapshot = await visitorSnapshot.json();
+    expect(snapshot).toMatchObject(finalScene);
+    expect(snapshot.contribution.notes).toContainEqual(expect.objectContaining({ id: objectId, createdRevision: replacementRevision }));
     await expect.poll(memberScene).toEqual(finalScene);
-    await expect.poll(() => events.some(event => event.connection === first && event.type === 'board-changed'
-      && event.revision === finalScene.revision)).toBe(true);
     await expect(field).toHaveValue(staleDraft);
     // The existing editor follows the confirmed geometry, so the client has already seen the replacement.
     await expect.poll(() => field.evaluate(input => parseFloat(input.style.left))).toBeCloseTo(editorLeft + 52, 0);
+    expect(events.filter(event => event.type === 'open' || event.type === 'close'))
+      .toEqual([expect.objectContaining({ type: 'open', connection: first })]);
     const staleResponse = writeResponse(guest, command => command.patch?.text === staleDraft);
     await field.press('Control+Enter');
     const rejected = await staleResponse;
