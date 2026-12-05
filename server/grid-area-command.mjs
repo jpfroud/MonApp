@@ -72,8 +72,8 @@ export function gridAreaPlanInput(input) {
   if (notes.length !== expectedIds.size) throw invalid('Le plan doit inclure toutes les notes concernées.');
   let noteChangeId;
   const normalizedNotes = notes.map(raw => {
-    const { id: value, expected, outside, create, remove, deletedRevision } = record(raw, ['id', 'expected'],
-      ['outside', 'create', 'remove', 'deletedRevision']);
+    const { id: value, expected, outside, create, remove, deletedRevision, expectedCreatedRevision } = record(raw, ['id', 'expected'],
+      ['outside', 'create', 'remove', 'deletedRevision', 'expectedCreatedRevision']);
     const noteId = identifier(value);
     const inNext = nextNotes.has(noteId);
     if (!expectedIds.delete(noteId) || areaIds.has(noteId)
@@ -82,7 +82,8 @@ export function gridAreaPlanInput(input) {
     }
     if (expected === null || remove !== undefined) {
       const [area] = normalizedAreas;
-      if (noteChangeId !== undefined || normalizedAreas.length !== 1 || area.expected === null || area.next === null) {
+      if (noteChangeId !== undefined || normalizedAreas.length !== 1 || area.expected === null || area.next === null
+        || expectedCreatedRevision !== undefined) {
         throw invalid('L’ajout ou l’annulation de création vise une seule note et une zone existante.');
       }
       noteChangeId = noteId;
@@ -117,6 +118,7 @@ export function gridAreaPlanInput(input) {
     }
     const removal = remove === undefined ? undefined : record(remove, ['createdRevision', 'requestId']);
     return { id: noteId, expected: { x: coordinate(before.x), y: coordinate(before.y), w: size(before.w), h: size(before.h), parentId: from },
+      ...(expectedCreatedRevision !== undefined && { expectedCreatedRevision: revision(expectedCreatedRevision) }),
       ...(removal && { remove: { createdRevision: revision(removal.createdRevision), requestId: requestId(removal.requestId) } }),
       ...(destination && { outside: destination }) };
   });

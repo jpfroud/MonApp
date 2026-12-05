@@ -1231,8 +1231,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }
     }
 
-    function editable(row, object) {
-      if (row.created_revision > observedRevision) throw gridAreaChanged();
+    function editable(row, object, expectedCreatedRevision) {
+      if (expectedCreatedRevision === undefined ? row.created_revision > observedRevision : row.created_revision !== expectedCreatedRevision) {
+        throw gridAreaChanged();
+      }
       if (object.locked) throw new RequestError(409, 'object_locked', 'Un objet de la zone est verrouillé.');
       facilitatorLocks.requireMutable(boardId, object.id);
       if (boardSyncedCopies.isLinked(boardId, object.id, row.created_revision)) throw syncedCopyReadOnly();
@@ -1272,11 +1274,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           || signature(gridAreaNext(gridAreaState(tombstone))) !== signature(next)) throw gridAreaChanged();
       }
     }
-    for (const { id, expected, outside, create, remove, deletedRevision } of plan.notes) {
+    for (const { id, expected, outside, create, remove, deletedRevision, expectedCreatedRevision } of plan.notes) {
       const row = statement.objectById.get(boardId, id);
       if (create) {
         if (row || deletedRevision !== undefined) {
-          if (!row?.deleted || deletedRevision === undefined || deletedRevision > observedRevision) throw gridAreaChanged();
+          if (!row?.deleted || deletedRevision === undefined || deletedRevision > observedRevision
+            || deletedObjects.latestRevision(boardId, id) !== deletedRevision) throw gridAreaChanged();
           const saved = deletedObjects.find(boardId, deletedRevision);
           const deletion = statement.operationAtRevision.get(boardId, deletedRevision);
           if (saved?.object_id !== id || deletion?.user_id !== userId || boardRichText.readDeleted(boardId, deletedRevision)) {
@@ -1289,7 +1292,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }
       if (!row || row.deleted) throw gridAreaChanged();
       const object = JSON.parse(row.payload);
-      editable(row, object);
+      editable(row, object, expectedCreatedRevision);
       if (object.type !== 'sticky' || object.groupId != null || (object.rotation ?? 0) !== 0
         || object.fromId || object.toId || Object.hasOwn(object, 'mindMapParentId')
         || signature(gridNoteState(object)) !== signature(expected)) throw gridAreaChanged();

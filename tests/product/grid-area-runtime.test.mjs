@@ -45,8 +45,8 @@ async function fixture(t, objects) {
     return reply.data;
   }
 
-  async function open(user) {
-    const connection = connectBoard(app.url, id, user.cookie, [['account', user.id]]);
+  async function open(user, capabilities = []) {
+    const connection = connectBoard(app.url, id, user.cookie, [['account', user.id], ...capabilities]);
     await connection.open;
     const initial = await connection.next(message => message.type === 'snapshot');
     return { ...connection, initial };
@@ -54,6 +54,8 @@ async function fixture(t, objects) {
 
   return { owner, editor, reader, snapshot, open,
     apply: (user, body, pin = user.id) => call(user, path + '/grid-areas', 'POST', body, pin),
+    workshop: body => call(owner, path + '/private-workshop', 'POST', body),
+    comment: (user, body) => call(user, path + '/comments', 'POST', body),
     archive: version => request(app.url, path + '/native-archive', {
       cookie: owner.cookie, headers: { 'X-MonApp-Account': owner.id, ...(version && { 'X-MonApp-Native-Archive-Version': version }) },
     }),
@@ -285,4 +287,238 @@ test('grid area commands guard the account and concurrent geometry and undo crea
   const redo = await f.apply(f.owner, { id: randomUUID(), draftScope, ...undo.data.receipt.inverse });
   assert.equal(redo.status, 200, JSON.stringify(redo.data));
   assert.deepEqual((await f.snapshot()).objects, created.objects);
+});
+
+const gridId = 'layout-with-creation';
+const newNoteStyle = { w: 140, h: 86, text: '', color: '#fbdd72' };
+
+async function createGrid(f, noteIds) {
+  const initial = await f.snapshot(f.owner);
+  const reply = await f.apply(f.owner, {
+    id: randomUUID(), draftScope: initial.draftScope, observedRevision: initial.revision,
+    areas: [changeArea(initial, gridId, { x: 300, y: 100, w: 320, text: 'Post-it de la zone', noteIds })],
+    notes: noteIds.map(id => observeNote(initial, id)),
+  });
+  assert.equal(reply.status, 200, JSON.stringify(reply.data));
+  return f.snapshot(f.owner);
+}
+
+function addGridNote(snapshot, id, index = 0) {
+  const before = find(snapshot, gridId).gridArea.noteIds;
+  const noteIds = [...before];
+  noteIds.splice(index, 0, id);
+  return {
+    id: randomUUID(), draftScope: snapshot.draftScope, observedRevision: snapshot.revision,
+    areas: [changeArea(snapshot, gridId, { noteIds })],
+    notes: [...before.map(member => observeNote(snapshot, member)), { id, expected: null, create: newNoteStyle }],
+  };
+}
+
+async function liveEdit(client, operation, type = 'op') {
+  const op = { id: randomUUID(), ...operation };
+  client.send({ type, draftScope: client.initial.draftScope, op });
+  const result = await client.next(message => message.op?.id === op.id || message.opId === op.id);
+  assert.equal(result.type, 'op', JSON.stringify(result));
+  return result;
+}
+
+test('a new grid note publishes in one durable range and can be recreated after undoing its rich text', { timeout: 16_000 }, async t => {
+  const existing = sticky('first', 10, 10, 90, 65);
+  const f = await fixture(t, [existing]);
+  const initial = await createGrid(f, [existing.id]);
+  const reader = await f.open(f.reader);
+  const modernOwner = await f.open(f.owner, [['richText', '1']]);
+  assert.equal(initial.gridAreaNoteCreation, true);
+  assert.equal(reader.initial.gridAreaNoteCreation, true);
+  assert.equal(reader.initial.draftScope, undefined);
+  const groups = [];
+  reader.socket.on('message', raw => {
+    const event = JSON.parse(String(raw));
+    if (event.type === 'ops') groups.push(event);
+  });
+
+  const id = randomUUID();
+  const plan = addGridNote(initial, id);
+  const granted = await f.apply(f.owner, plan);
+  assert.equal(granted.status, 200, JSON.stringify(granted.data));
+  const { receipt } = granted.data;
+  const { createdRevision } = receipt.noteChange;
+  assert.deepEqual(receipt.noteChange, { kind: 'create', id, createdRevision });
+  assert.equal(receipt.firstRevision, initial.revision + 1);
+  assert.equal(receipt.lastRevision, initial.revision + 3);
+  assert.equal((await reader.next(event => event.type === 'op' && event.op.object?.id === id)).revision, createdRevision);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].operations.length, 3);
+  assert.deepEqual(groups[0].operations.map(({ op }) => op.object?.id ?? op.objectId), [gridId, existing.id, id]);
+  assert.equal(groups[0].receipt, undefined);
+  assert.equal(groups[0].operations.some(({ op }) => 'expectedFrameLayout' in op || op.id === plan.id), false);
+
+  const committed = await f.snapshot();
+  assert.equal(committed.revision, receipt.lastRevision);
+  expectArea(committed, gridId, { x: 300, y: 100, w: 320, h: 215, text: 'Post-it de la zone' }, [id, existing.id]);
+  expectPosition(committed, { id, type: 'sticky', ...newNoteStyle }, 320, 120, gridId);
+  expectPosition(committed, existing, 320, 230, gridId);
+
+  const inverse = () => ({ id: randomUUID(), draftScope: initial.draftScope, ...receipt.inverse });
+  const text = 'Un texte collaboratif';
+  const format = { version: 1, label: { basis: text, runs: [{ start: 0, end: 2, bold: true }] } };
+  const edited = await liveEdit(modernOwner, { kind: 'update', objectId: id, observedRevision: committed.revision,
+    expectedText: '', expectedTextFormat: null, patch: { text }, textFormat: format }, 'op-rich-text');
+  const withText = await f.snapshot();
+  assert.equal(find(withText, id).text, text);
+  const refuse = await f.apply(f.owner, inverse());
+  assert.equal(refuse.status, 409);
+  assert.equal(refuse.data.code, 'grid_area_changed');
+  assert.deepEqual(await f.snapshot(), withText);
+
+  await liveEdit(modernOwner, { kind: 'update', objectId: id, observedRevision: edited.revision,
+    expectedText: text, expectedTextFormat: format, patch: { text: '' }, textFormat: null }, 'op-rich-text');
+  const undoPlan = inverse();
+  const undoReply = await f.apply(f.owner, undoPlan);
+  assert.equal(undoReply.status, 200, JSON.stringify(undoReply.data));
+  assert.deepEqual(undoReply.data.receipt.noteChange, { kind: 'delete', id, createdRevision });
+  const undone = await f.snapshot();
+  assert.deepEqual(undone.objects, initial.objects);
+
+  await f.restart();
+  assert.deepEqual(await f.apply(f.owner, plan), granted);
+  assert.deepEqual(await f.apply(f.owner, undoPlan), undoReply);
+  const different = structuredClone(plan);
+  different.notes.find(note => note.id === id).create.text = 'Contenu différent';
+  const conflicting = await f.apply(f.owner, different);
+  assert.equal(conflicting.status, 409);
+  assert.equal(conflicting.data.code, 'operation_id_conflict');
+  assert.deepEqual(await f.snapshot(), undone);
+  const redo = await f.apply(f.owner, { id: randomUUID(), draftScope: initial.draftScope, ...undoReply.data.receipt.inverse });
+  assert.equal(redo.status, 200, JSON.stringify(redo.data));
+  assert.equal(redo.data.receipt.noteChange.id, id);
+  assert.equal(redo.data.receipt.noteChange.kind, 'create');
+  assert.ok(redo.data.receipt.noteChange.createdRevision > createdRevision);
+  assert.deepEqual((await f.snapshot()).objects, committed.objects);
+  const obsolete = await f.apply(f.owner, inverse());
+  assert.equal(obsolete.status, 409);
+  assert.equal(obsolete.data.code, 'grid_area_changed');
+  assert.equal((await f.snapshot()).revision, redo.data.receipt.lastRevision);
+
+  const secondUndo = await f.apply(f.owner, { id: randomUUID(), draftScope: initial.draftScope, ...redo.data.receipt.inverse });
+  assert.equal(secondUndo.status, 200);
+  const twiceUndone = await f.snapshot();
+  const staleRecovery = await f.apply(f.owner, { id: randomUUID(), draftScope: initial.draftScope, ...undoReply.data.receipt.inverse });
+  assert.equal(staleRecovery.status, 409);
+  assert.equal(staleRecovery.data.code, 'grid_area_changed');
+  assert.deepEqual(await f.snapshot(), twiceUndone);
+  const currentRecovery = await f.apply(f.owner, { id: randomUUID(), draftScope: initial.draftScope, ...secondUndo.data.receipt.inverse });
+  assert.equal(currentRecovery.status, 200);
+  assert.deepEqual((await f.snapshot()).objects, committed.objects);
+});
+
+test('direct grid creation rejects stale state and access changes, and its inverse preserves attached comments', { timeout: 16_000 }, async t => {
+  const f = await fixture(t, []);
+  const initial = await createGrid(f, []);
+  const editor = await f.open(f.editor);
+  const id = randomUUID();
+  const creation = addGridNote(initial, id);
+  const malformed = structuredClone(creation);
+  malformed.notes[0].create.x = 50;
+  assert.equal((await f.apply(f.owner, malformed)).status, 400);
+  assert.equal((await f.apply(f.reader, creation)).status, 403);
+  assert.deepEqual(await f.snapshot(f.owner), initial);
+
+  const opened = await f.workshop({ action: 'start', anonymous: true, allowOthersToClose: false });
+  assert.equal(opened.status, 200, JSON.stringify(opened.data));
+  const suspended = await f.apply(f.owner, creation);
+  assert.equal(suspended.status, 409);
+  assert.equal(suspended.data.code, 'grid_area_context_unavailable');
+  assert.equal((await f.snapshot()).revision, initial.revision);
+  const closed = await f.workshop({ action: 'close', roundId: opened.data.round.id });
+  assert.equal(closed.status, 200);
+
+  await liveEdit(editor, { kind: 'update', objectId: gridId, patch: { locked: true } });
+  const locked = await f.snapshot();
+  assert.equal((await f.apply(f.owner, creation)).data.code, 'object_locked');
+  assert.deepEqual(await f.snapshot(), locked);
+  await liveEdit(editor, { kind: 'update', objectId: gridId, patch: { locked: false, text: 'Titre distant' } });
+  const moved = await f.snapshot(f.owner);
+  assert.equal((await f.apply(f.owner, creation)).data.code, 'grid_area_changed');
+  assert.deepEqual(await f.snapshot(f.owner), moved);
+  const fresh = await f.apply(f.owner, addGridNote(moved, id));
+  assert.equal(fresh.status, 200, JSON.stringify(fresh.data));
+  const valid = await f.snapshot();
+  const operation = { id: randomUUID(), draftScope: moved.draftScope, ...fresh.data.receipt.inverse };
+  const foreign = { ...operation, draftScope: editor.initial.draftScope };
+  assert.equal((await f.apply(f.editor, foreign)).data.code, 'grid_area_changed');
+  assert.deepEqual(await f.snapshot(), valid);
+
+  const comment = await f.comment(f.editor, { text: 'Commentaire conservé', objectId: id });
+  assert.equal(comment.status, 201);
+  const refused = await f.apply(f.owner, operation);
+  assert.equal(refused.status, 409);
+  assert.equal(refused.data.code, 'grid_area_changed');
+  assert.deepEqual((await f.snapshot()).objects, valid.objects);
+});
+
+test('a full grid rejects a 200th note without modifying the existing order', { timeout: 16_000 }, async t => {
+  const notes = Array.from({ length: 199 }, (_, index) => sticky(`item-${index}`, index, 0, 40, 40));
+  const f = await fixture(t, notes);
+  const full = await createGrid(f, notes.map(({ id }) => id));
+  const id = randomUUID();
+  const overflow = await f.apply(f.owner, addGridNote(full, id));
+  assert.equal(overflow.status, 400);
+  assert.deepEqual(await f.snapshot(f.owner), full);
+});
+
+test('redo of a grid layout can pin its recreated note without rebasing any other incarnation', { timeout: 16_000 }, async t => {
+  const other = sticky('already-here', 0, 0, 90, 65);
+  const f = await fixture(t, [other]);
+  const initial = await createGrid(f, [other.id]);
+  const id = randomUUID();
+  const submit = plan => f.apply(f.owner, { id: randomUUID(), draftScope: initial.draftScope, ...plan });
+  const committed = await f.apply(f.owner, addGridNote(initial, id));
+  assert.equal(committed.status, 200);
+  const afterAdd = await f.snapshot(f.owner);
+  const layout = { observedRevision: afterAdd.revision, areas: [changeArea(afterAdd, gridId, { w: 400 })],
+    notes: [observeNote(afterAdd, id), observeNote(afterAdd, other.id)] };
+  const changed = await submit(layout);
+  assert.equal(changed.status, 200, JSON.stringify(changed.data));
+  const revertedLayout = await submit(changed.data.receipt.inverse);
+  assert.equal(revertedLayout.status, 200);
+  const revertedCreation = await submit(committed.data.receipt.inverse);
+  assert.equal(revertedCreation.status, 200);
+  const recreated = await submit(revertedCreation.data.receipt.inverse);
+  assert.equal(recreated.status, 200);
+  const afterRedo = await f.snapshot(f.owner);
+  assert.deepEqual(afterRedo.objects, afterAdd.objects);
+
+  const exact = structuredClone(revertedLayout.data.receipt.inverse);
+  const rejected = await submit(exact);
+  assert.equal(rejected.status, 409);
+  assert.equal(rejected.data.code, 'grid_area_changed');
+  assert.deepEqual(await f.snapshot(f.owner), afterRedo);
+  const target = exact.notes.find(note => note.id === id);
+  target.expectedCreatedRevision = recreated.data.receipt.noteChange.createdRevision;
+  const allowed = await submit(exact);
+  assert.equal(allowed.status, 200, JSON.stringify(allowed.data));
+  assert.equal(find(await f.snapshot(), gridId).w, 400);
+  assert.equal((await submit(allowed.data.receipt.inverse)).status, 200);
+
+  const beforeReplacement = await f.snapshot(f.owner);
+  const { x, y } = find(beforeReplacement, other.id);
+  const detached = await submit({ observedRevision: beforeReplacement.revision,
+    areas: [changeArea(beforeReplacement, gridId, { noteIds: [id] })],
+    notes: [observeNote(beforeReplacement, id), observeNote(beforeReplacement, other.id, { x, y, parentId: null })] });
+  assert.equal(detached.status, 200);
+  const editor = await f.open(f.editor);
+  await liveEdit(editor, { kind: 'delete', objectId: other.id });
+  await liveEdit(editor, { kind: 'create', object: { ...other, x, y } });
+  const replaced = await f.snapshot(f.owner);
+  const attached = await submit({ observedRevision: replaced.revision,
+    areas: [changeArea(replaced, gridId, { noteIds: [id, other.id] })],
+    notes: [observeNote(replaced, id), observeNote(replaced, other.id)] });
+  assert.equal(attached.status, 200);
+  const sameGeometry = await f.snapshot(f.owner);
+  for (const object of afterRedo.objects) assert.deepEqual(find(sameGeometry, object.id), object);
+  const unaffectedGuard = await submit(exact);
+  assert.equal(unaffectedGuard.status, 409);
+  assert.equal(unaffectedGuard.data.code, 'grid_area_changed');
+  assert.deepEqual(await f.snapshot(f.owner), sameGeometry);
 });
