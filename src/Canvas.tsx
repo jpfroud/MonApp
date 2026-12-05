@@ -1130,6 +1130,7 @@ type Edit = {
   object: BoardObject;
   value: string;
   rich?: RichEdit;
+  stickyGridId?: string;
   noteObservation?: CanvasNoteObservation;
   connectorLabel?: { target: VisitorConnectorStyleTarget; preserve: (text: string) => void };
 };
@@ -3273,7 +3274,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const format = richTextFormats?.get(object.id) ?? null;
       rich = { session: { scope: richScope, submit, expectedFormat: format, ...(noteRichPermission === false && { textReadOnly: true }) }, format };
     }
-    updateEdit({ object, value: object.text ?? '', rich, ...(generation !== undefined && { noteObservation: { generation } }) });
+    const stickyGridId = rich && object.type === 'sticky' ? gridAreaParent(object)?.id : undefined;
+    updateEdit({ object, value: object.text ?? '', rich, stickyGridId, ...(generation !== undefined && { noteObservation: { generation } }) });
   }
 
   function hasEditableTextTarget(original: BoardObject) {
@@ -3362,6 +3364,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       || stickyContinuation.current || !active.value.trim()) return;
     const { object, value } = active;
     const { session, format } = rich;
+    const { gridAreaControls, prepareGridStickyFollower } = current.current;
+    const gridId = active.stickyGridId ?? gridAreaParent(objectsById.current.get(object.id) ?? object)?.id;
+    const gridFollower = gridId && gridAreaControls?.createNote
+      ? prepareGridStickyFollower?.(object.id, gridId, value, gridAreaControls.observedRevision) : undefined;
     const task = new AbortController();
     stickyContinuation.current = task;
     const sameDraft = () => stickyContinuation.current === task && editing.current?.rich?.session === session;
@@ -3378,15 +3384,27 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         : { saving: false, needsExplicitSave: true, error: 'Le brouillon est conservé. Réessayez pour confirmer la note.' });
       return;
     }
-    const next = !task.signal.aborted && current.current.appendSticky
-      ? await current.current.appendSticky(object.id, value, task.signal).catch(() => undefined) : undefined;
+    let next: BoardObject | undefined;
+    let failure = 'Le post-it est enregistré. La note suivante n’a pas pu être ouverte.';
+    if (!task.signal.aborted) {
+      try {
+        if (gridId) {
+          if (!gridFollower) throw new Error('Cette zone en grille ne permet pas d’ajouter une note suivante.');
+          next = await gridFollower(task.signal);
+        } else {
+          next = await current.current.appendSticky?.(object.id, value, task.signal);
+        }
+      } catch (error) {
+        if (gridId && error instanceof Error) failure = `Le post-it est enregistré. ${error.message}`;
+      }
+    }
     if (!sameDraft()) return;
     const cancelled = task.signal.aborted;
     stopEditing(false);
     if (cancelled) return;
     if (!next) {
       surface.current?.focus({ preventScroll: true });
-      current.current.onInteractionError?.('Le post-it est enregistré. La note suivante n’a pas pu être ouverte.');
+      current.current.onInteractionError?.(failure);
       return;
     }
     stickyToOpen.current = next.id;
@@ -4209,9 +4227,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     || props.notePermissions && activeRichPermission === undefined
     || props.objects.find(object => object.id === edit.object.id)?.locked));
   const richTextReadOnly = Boolean(edit?.rich && (edit.rich.session.textReadOnly || activeRichPermission === false));
+  const sequenceGrid = edit?.stickyGridId ?? (edit && gridAreaParent(objectsById.current.get(edit.object.id) ?? edit.object)?.id);
   const stickySequence = edit?.object.type === 'sticky' && props.selectedIds.length === 1 && props.selectedIds[0] === edit.object.id
     && Boolean(edit.rich && props.appendSticky && !richEditorBlocked
-    && !richTextReadOnly && !edit.rich.conflicted);
+    && !richTextReadOnly && !edit.rich.conflicted
+    && (!sequenceGrid || props.gridAreaControls?.createNote && props.prepareGridStickyFollower));
 
   return (
     <div className="monapp-canvas" style={props.background && props.background !== defaultBoardBackground ? { backgroundColor: boardBackgrounds[props.background].surface } : undefined}>

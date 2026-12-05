@@ -1468,6 +1468,18 @@ interface PendingCompletion {
   waitForCommit?: boolean;
 }
 type StickyFollower = { scope: string; sourceText: string; operationId: string; noteId: string };
+type GridStickyFollower = {
+  scope: string;
+  sourceText: string;
+  areaId: string;
+  requestId: string;
+  noteId: string;
+  plan: GridAreaPlan;
+  order?: number;
+  receipt?: GridAreaReceipt;
+  createdRevision?: number;
+  replaced?: true;
+};
 interface RecoveryAttempt { scope: string; order: number; committed: boolean }
 const connectedShapeDirections = [
   ['right', 'À droite'], ['down', 'En dessous'], ['left', 'À gauche'], ['up', 'Au-dessus'],
@@ -2344,6 +2356,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [assistedDrawing, setAssistedDrawing] = useState(false);
   const [nodeToEdit, setNodeToEdit] = useState<string | null>(null);
   const pendingStickyFollowers = useRef(new Map<string, StickyFollower>());
+  const pendingGridStickyFollowers = useRef(new Map<string, GridStickyFollower>());
+  const gridStickyCommit = useRef<(() => void) | undefined>(undefined);
   const laserOverlay = useRef<LaserOverlay>({ trails: [] });
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [styleClipboard, setStyleClipboard] = useState<{ style: BoardObjectStyle; scope: string; epoch: number } | null>(null);
@@ -3278,6 +3292,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       discardConnectorStep();
       activityResultAttempts.clear();
       recoveryAttempts.current.clear();
+      pendingGridStickyFollowers.current.clear();
       if (scope) void (previous ? previous.clear() : clearBoardDrafts(user.id, initialBoard.id, scope)).catch(() => {});
       if (!state.pending.size) return;
       clearPending(state);
@@ -3312,6 +3327,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       state.richTextFormats = emptyRichTextFormats;
       state.publishedRichTextFormats = emptyRichTextFormats;
       state.richTextLocalCreations.clear();
+      pendingGridStickyFollowers.current.clear();
       state.objects.clear();
       presenterDrafts.current.clear();
       clearPending(state);
@@ -3670,6 +3686,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       function commit(operation: BoardOperation, revision: number, fields?: TableFieldState, textFormat?: BoardLabelTextFormat | null) {
         if (revision > state.revision) {
           const objectId = operationObjectId(operation);
+          if (operation.kind !== 'update') {
+            for (const [sourceId, follower] of pendingGridStickyFollowers.current) {
+              if (objectId === sourceId || objectId === follower.areaId || (objectId === follower.noteId && operation.kind === 'delete')) {
+                follower.replaced = true;
+              } else if (objectId === follower.noteId) {
+                follower.createdRevision = revision;
+              }
+            }
+          }
           if (operation.kind === 'delete') {
             setVisitorCommentObjectId(current => current === objectId ? undefined : current);
             setBoardContext(current => current && (current.anchor ? current.selectedIds.includes(objectId) : current.objectId === objectId)
@@ -3736,6 +3761,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           }
         }
         commitOperation(state, operation, revision);
+        gridStickyCommit.current?.();
       }
 
       connection.addEventListener('message', event => {
@@ -3781,6 +3807,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             return;
           case 'snapshot': {
             if (data.board.id !== initialBoard.id) return;
+            // A snapshot has no per-object creation revisions. Keep the retry, but drop the proof used to open its editor.
+            for (const follower of pendingGridStickyFollowers.current.values()) follower.createdRevision = undefined;
             closeDiagram();
             liveOrganizationId = data.board.organizationId;
             const budget = data.organizationProofRemainingMs;
@@ -4969,6 +4997,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }, [gridAreaScope, noteClusterPath, sync, user.id]);
 
+  const recordGridAreaHistory = useCallback((receipt: GridAreaReceipt, draftScope: string, order: number) => {
+    const entry: HistoryEntry = { undo: [], redo: [], atomic: true, order, afterRevision: receipt.lastRevision,
+      gridArea: { draftScope, plan: receipt.inverse, noteChange: receipt.noteChange } };
+    setUndoHistory(history => [...history, entry].sort((a, b) => a.order - b.order).slice(-50));
+    setRedoHistory([]);
+  }, []);
+
   const editGridArea = useCallback((edit: GridAreaEdit) => {
     const draftScope = gridAreaScope();
     if (!draftScope || gridAreaWriting.current || (edit.kind === 'create-note' && !sync.gridAreaNoteCreation)) {
@@ -4986,10 +5021,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const selection = selectionContext.current;
       void writeGridArea(plan, draftScope, crypto.randomUUID()).then(receipt => {
         if (sync.draftScope !== draftScope || !sync.writeAllowed || sync.terminal) return;
-        const entry: HistoryEntry = { undo: [], redo: [], atomic: true, order, afterRevision: receipt.lastRevision,
-          gridArea: { draftScope, plan: receipt.inverse, noteChange: receipt.noteChange } };
-        setUndoHistory(history => [...history, entry].sort((a, b) => a.order - b.order).slice(-50));
-        setRedoHistory([]);
+        recordGridAreaHistory(receipt, draftScope, order);
         if (edit.kind === 'create') setCreatedGridArea({ id: edit.id, revision: receipt.lastRevision });
         if (edit.kind === 'create-note' && receipt.noteChange?.kind === 'create' && receipt.noteChange.id === edit.note.id) {
           setCreatedGridNote({ id: edit.note.id, areaId: edit.source.id, revision: receipt.lastRevision, draftScope, selection });
@@ -5000,7 +5032,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       setNotice(errorText(error));
       return false;
     }
-  }, [gridAreaScope, sync, writeGridArea]);
+  }, [gridAreaScope, recordGridAreaHistory, sync, writeGridArea]);
 
   const changeGridAreaHistory = useCallback(async (entry: HistoryEntry, direction: 'undo' | 'redo') => {
     const draftScope = gridAreaScope();
@@ -5987,6 +6019,100 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       })) { release(); finish(); }
     });
   }, [canvasModule, color, enqueueOperations, linkedCopyIds, sync]);
+
+  const prepareGridStickyFollower = useCallback<NonNullable<CanvasProps['prepareGridStickyFollower']>>((sourceId, areaId, savedText, observedRevision) => {
+    const scope = gridAreaScope();
+    const connection = socket.current;
+    const selection = selectionContext.current;
+    const view = richTextView.current;
+    const writeContext = contextWriteSession.current;
+    const pending = pendingGridStickyFollowers.current;
+    const previous = pending.get(sourceId);
+    const source = sync.objects.get(sourceId);
+    const area = sync.objects.get(areaId);
+    const unavailable = (message: string) => async () => { throw new Error(message); };
+    if (!scope || !sync.gridAreaNoteCreation || source?.type !== 'sticky' || source.frameParentId !== areaId || !isGridArea(area)) {
+      return unavailable('La zone ou le post-it a changé.');
+    }
+    let follower: GridStickyFollower;
+    if (previous?.scope === scope && previous.areaId === areaId && previous.sourceText === savedText) {
+      follower = previous;
+    } else {
+      if (previous?.scope === scope && !previous.receipt) {
+        return unavailable('Retrouvez la note suivante de la tentative précédente avant d’en ajouter une autre.');
+      }
+      const index = area.gridArea.noteIds.indexOf(sourceId);
+      if (index < 0 || area.locked || source.locked || linkedCopyIds.has(sourceId)) return unavailable('La zone ou le post-it est indisponible.');
+      if (area.gridArea.noteIds.length >= gridAreaLimit) return unavailable('Cette zone en grille est pleine.');
+      const note = { ...canvasModule.createCanvasSticky(source, source.fill ?? source.color ?? '#fff1a5'), w: source.w, h: source.h };
+      try {
+        const plan = gridAreaPlan(sync.objects, observedRevision, { kind: 'create-note', source: area, note, index: index + 1, observedRevision });
+        if (!plan) return unavailable('La zone a changé.');
+        follower = { scope, sourceText: savedText, areaId, requestId: crypto.randomUUID(), noteId: note.id, plan };
+      } catch (error) {
+        return unavailable(errorText(error));
+      }
+    }
+
+    return async signal => {
+      const stillCurrent = () => !signal.aborted && connection?.readyState === WebSocket.OPEN && socket.current === connection
+        && selectionContext.current === selection && selection.selectedIds.length === 1 && selection.selectedIds[0] === sourceId
+        && richTextView.current === view && writeContext !== undefined && contextWriteSession.current === writeContext
+        && gridAreaScope() === scope && sync.gridAreaNoteCreation;
+      if (!stillCurrent()) return undefined;
+      const saved = sync.objects.get(sourceId);
+      if (saved?.type !== 'sticky' || saved.frameParentId !== areaId || saved.locked || saved.text !== savedText
+        || linkedCopyIds.has(sourceId) || sync.pendingByObject.has(sourceId)) {
+        throw new Error('La source a changé.');
+      }
+      if (!follower.receipt) {
+        if (gridAreaWriting.current) throw new Error('Attendez la confirmation de la zone, puis réessayez.');
+        const order = follower.order ??= ++sync.historyOrder;
+        pending.set(sourceId, follower);
+        let receipt: GridAreaReceipt;
+        try {
+          receipt = await writeGridArea(follower.plan, scope, follower.requestId);
+        } catch (error) {
+          const code = error instanceof ApiRequestError && error.details && typeof error.details === 'object' && 'code' in error.details
+            ? error.details.code : undefined;
+          if (gridAreaScope() === scope && pending.get(sourceId) === follower
+            && (code === 'grid_area_changed' || code === 'object_locked' || code === 'invalid_request')) pending.delete(sourceId);
+          throw error;
+        }
+        if (pending.get(sourceId) !== follower || sync.draftScope !== scope || !sync.writeAllowed || sync.terminal) return undefined;
+        if (receipt.id !== follower.requestId || receipt.noteChange?.id !== follower.noteId || receipt.noteChange.kind !== 'create') {
+          throw new Error('La création de la note suivante n’a pas pu être confirmée.');
+        }
+        follower.receipt = receipt;
+        recordGridAreaHistory(receipt, scope, order);
+      }
+
+      const { lastRevision, noteChange } = follower.receipt;
+      if (stillCurrent() && sync.revision < lastRevision) {
+        await new Promise<void>(resolve => {
+          const finish = () => {
+            window.clearTimeout(timeout);
+            signal.removeEventListener('abort', finish);
+            if (gridStickyCommit.current === onCommit) gridStickyCommit.current = undefined;
+            resolve();
+          };
+          const onCommit = () => { if (sync.revision >= lastRevision || !stillCurrent()) finish(); };
+          const timeout = window.setTimeout(finish, 8000);
+          gridStickyCommit.current = onCommit;
+          signal.addEventListener('abort', finish, { once: true });
+        });
+      }
+      if (!stillCurrent()) return undefined;
+      const next = sync.objects.get(follower.noteId);
+      if (sync.revision < lastRevision || follower.replaced || follower.createdRevision !== noteChange?.createdRevision
+        || next?.type !== 'sticky' || next.frameParentId !== areaId || next.locked || next.text !== ''
+        || sync.richTextFormats.has(next.id) || linkedCopyIds.has(next.id) || sync.pendingByObject.has(next.id)) {
+        throw new Error('La note suivante n’a pas pu être ouverte dans la grille.');
+      }
+      if (pending.get(sourceId) === follower) pending.delete(sourceId);
+      return next;
+    };
+  }, [canvasModule, gridAreaScope, linkedCopyIds, recordGridAreaHistory, sync, writeGridArea]);
 
   function updateKanbanCard(id: string, patch: CardUpdate) {
     const card = getProjectedObject(sync, id);
@@ -8041,6 +8167,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           richTextLinks={sync.richTextLinks}
           submitRichText={richTextScope ? submitRichText : undefined} beginRichText={richTextScope ? beginRichText : undefined}
           appendSticky={richTextScope && canEdit && status === 'live' && !dialog && !presenting ? appendSticky : undefined}
+          prepareGridStickyFollower={prepareGridStickyFollower}
           richTextEditRequest={richTextScope ? richTextEditRequest : undefined}
           onRichTextDraftChange={onRichTextDraftChange}
           positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={syncedCopies} linkedCopyIds={linkedCopyIds} selectedIds={presenting ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} color={color} brushPresets={brushPresets} assistedDrawing={assistedDrawing} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={addMindMapBranch} onSelection={onSelection} onToolChange={setTool} onOperation={enqueueCanvasOperation} onOperations={enqueueAtomic} onEraseStrokes={eraseStrokes} onDeleteSelection={removeSelected} onImageRequest={chooseLocalImage}
