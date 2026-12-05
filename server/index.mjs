@@ -1403,14 +1403,17 @@ export function createMonAppServer({
           const validators = request.headersDistinct['if-none-match'];
           const formats = request.headersDistinct['x-monapp-projection'];
           const frames = request.headersDistinct['x-monapp-frame-projection'];
+          const richText = request.headersDistinct['x-monapp-synced-text-formats'];
           if (formats && (formats.length !== 1 || formats[0] !== 'compact')) throw invalid('Format de projection invalide.');
           if (frames && (!formats || frames.length !== 1 || !['1', '2', '3'].includes(frames[0]))) throw invalid('Format d’aperçu de cadre invalide.');
-          const { etag, copies, materials, ssoLease } = store.syncedCopies.read(boardId, user.id,
-            validators?.length === 1 ? validators[0] : undefined, Boolean(formats), frames?.[0], principal);
+          if (richText && (!formats || richText.length !== 1 || richText[0] !== '1')) throw invalid('Format de texte de copie liée invalide.');
+          const { etag, copies, materials, ssoLease, textFormatsOmitted } = store.syncedCopies.read(boardId, user.id,
+            validators?.length === 1 ? validators[0] : undefined, Boolean(formats), frames?.[0], principal, Boolean(richText));
           setSyncedCopyLease(response, ssoLease);
-          response.setHeader('Vary', formats ? 'X-MonApp-Projection, X-MonApp-Frame-Projection' : 'X-MonApp-Projection');
+          response.setHeader('Vary', formats ? 'X-MonApp-Projection, X-MonApp-Frame-Projection, X-MonApp-Synced-Text-Formats' : 'X-MonApp-Projection');
+          if (richText) response.setHeader('X-MonApp-Synced-Text-Formats', '1');
           if (etag) response.setHeader('ETag', etag);
-          if (copies) return json(response, 200, { copies, ...(materials && { materials }) });
+          if (copies) return json(response, 200, { copies, ...(materials && { materials }), ...(textFormatsOmitted && { textFormatsOmitted }) });
           response.writeHead(304, { 'Cache-Control': 'no-store' });
           response.end();
           return;

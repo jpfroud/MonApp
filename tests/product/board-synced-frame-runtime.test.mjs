@@ -24,13 +24,14 @@ function object(type, text, fields = {}) {
   return { id: randomUUID(), type, text, x: 150, y: 245, w: 80, h: 60, ...fields };
 }
 
-function callHttp(url, actor, path, { method = 'GET', body, mode, frames, tag, pin = actor.id } = {}) {
+function callHttp(url, actor, path, { method = 'GET', body, mode, frames, rich, tag, pin = actor.id } = {}) {
   const payload = body === undefined ? undefined : JSON.stringify(body);
   return new Promise((resolve, reject) => {
     const outgoing = httpRequest(url + path, { method, signal: AbortSignal.timeout(6_000), headers: {
       Cookie: actor.cookie, 'X-MonApp-Account': pin, ...(method !== 'GET' && { Origin: url }),
       ...(mode !== undefined && { 'X-MonApp-Projection': mode }),
       ...(frames !== undefined && { 'X-MonApp-Frame-Projection': frames }), ...(tag && { 'If-None-Match': tag }),
+      ...(rich !== undefined && { 'X-MonApp-Synced-Text-Formats': rich }),
       ...(payload !== undefined && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) }),
     } }, response => {
       const chunks = [];
@@ -70,6 +71,7 @@ async function fixture(t) {
     assert.equal(response.headers['cache-control'], 'no-store');
     if (code) assert.equal(response.data?.code, code);
     return { data: response.data, tag: response.headers.etag, bytes: response.bytes,
+      rich: response.headers['x-monapp-synced-text-formats'],
       vary: response.headers.vary?.toLowerCase().split(',').map(value => value.trim()) };
   }
 
@@ -78,8 +80,8 @@ async function fixture(t) {
     return board;
   }
 
-  async function observe(owner, board) {
-    const live = connectBoard(service.url, board.id, owner.cookie);
+  async function observe(owner, board, capabilities = []) {
+    const live = connectBoard(service.url, board.id, owner.cookie, [['account', owner.id], ...capabilities.map(name => [name, '1'])]);
     sockets.push(live);
     await live.open;
     const snapshot = await live.next(message => message.type === 'snapshot');
@@ -135,7 +137,7 @@ async function unchanged(f, actor, board, tag) {
   assert.equal(match.tag, tag);
   assert.equal(match.bytes, 0);
   assert.equal(match.data, undefined);
-  assert.deepEqual(match.vary, ['x-monapp-projection', 'x-monapp-frame-projection']);
+  assert.deepEqual(match.vary, ['x-monapp-projection', 'x-monapp-frame-projection', 'x-monapp-synced-text-formats']);
 }
 
 test('frame previews are negotiated, local and conditional over the currently visible explicit branch', { timeout: 24_000 }, async t => {
@@ -181,7 +183,7 @@ test('frame previews are negotiated, local and conditional over the currently vi
   assert.deepEqual(admitted.data, full([nested, first, second, partial]));
   assert.deepEqual(denied.data, { copies: unknown, materials: [] });
   assert.deepEqual(legacy.vary, ['x-monapp-projection']);
-  assert.deepEqual(admitted.vary, ['x-monapp-projection', 'x-monapp-frame-projection']);
+  assert.deepEqual(admitted.vary, ['x-monapp-projection', 'x-monapp-frame-projection', 'x-monapp-synced-text-formats']);
   for (const result of [legacy, ordinary, admitted, denied]) assert.match(result.tag, validator);
   assert.equal(new Set([legacy.tag, ordinary.tag, admitted.tag, denied.tag]).size, 4);
   await unchanged(f, reader, target, admitted.tag);
@@ -270,4 +272,121 @@ test('oversized branches keep their frame shell and distinct preview origins sha
   const extra = object('sticky', 'Deux-centième descendant', { x: roots[6].x + 10, y: 10, frameParentId: roots[6].id });
   await commit(writer, { kind: 'create', object: extra }, 'frame_hierarchy_limit');
   await unchanged(f, owner, target, result.tag);
+});
+
+const richCapabilities = ['richText', 'richTextLists', 'richTextLinks', 'richTextShapeLabels'];
+const format = (basis, label) => ({ version: 1, label: { basis, ...label } });
+
+async function writeRichLabel({ live, snapshot }, object, prior, next, observedRevision) {
+  const op = { id: randomUUID(), kind: 'update', objectId: object.id, observedRevision,
+    expectedText: object.text, expectedTextFormat: prior, textFormat: next, patch: {} };
+  live.send({ type: 'op-rich-text', draftScope: snapshot.draftScope, op });
+  const event = await live.next(message => message.op?.id === op.id || message.opId === op.id);
+  assert.equal(event.type, 'op', event.code);
+  assert.deepEqual(event.textFormat, next);
+  return event.revision;
+}
+
+test('negotiated scalar and frame copies project visible styles and lists under current dual grants', async t => {
+  const f = await fixture(t);
+  const [owner, reader, targetOnly] = await Promise.all(['Lou original', 'Sam deux accès', 'Noa destination'].map(f.actor));
+  const root = object('frame', 'Cadre publié', { x: 100, y: 200, w: 400, h: 300 });
+  const shape = object('ellipse', 'Repère public', { frameParentId: root.id, layer: 0 });
+  const note = object('sticky', 'Une idée\nAutre idée', { frameParentId: root.id, layer: 10 });
+  const outside = object('sticky', 'Note hors champ cachet', { x: 600, frameParentId: root.id });
+  const privateDestination = 'https://example.test/fiche-confidentielle';
+  const visibleShape = format(shape.text, { runs: [{ start: 0, end: 6, bold: true }] });
+  const shapeFormat = format(shape.text, { runs: [{ start: 0, end: 6, bold: true, link: privateDestination },
+    { start: 7, end: 13, link: 'https://example.test/autre-fiche' }] });
+  const noteFormat = format(note.text, { list: [{ start: 0, kind: 'ordered', depth: 1 }, { start: 9, kind: 'ordered', depth: 1 }] });
+  const source = await f.importBoard(owner, 'Source des libellés', [root, shape, note, outside]);
+  const target = await f.importBoard(owner, 'Destination neutre', []);
+  await Promise.all([f.share(owner, reader, source), f.share(owner, reader, target), f.share(owner, targetOnly, target)]);
+  const [sourceAuthor, targetAuthor] = await Promise.all([f.observe(owner, source, richCapabilities), f.observe(owner, target)]);
+  const copyShape = await link(f, owner, target, source, shape, targetAuthor.snapshot.draftScope);
+  const copyFrame = await link(f, owner, target, source, root, targetAuthor.snapshot.draftScope);
+  const read = (actor, options) => f.call(actor, copiesPath(target), options);
+  const negotiated = { mode: 'compact', frames: '3', rich: '1' };
+  const initial = await read(reader, negotiated);
+  assert.equal(initial.rich, '1');
+  assert.ok(initial.vary.includes('x-monapp-synced-text-formats'));
+  assert.deepEqual(initial.data.copies, [{ id: copyShape, material: 0 }, { id: copyFrame, material: 1 }]);
+  assert.equal(initial.data.materials[0].textFormat, undefined);
+  const scalarHistory = await read(reader, { mode: 'compact' });
+
+  let revision = await writeRichLabel(sourceAuthor, shape, null, shapeFormat, sourceAuthor.snapshot.revision);
+  revision = await writeRichLabel(sourceAuthor, note, null, noteFormat, revision);
+  revision = await writeRichLabel(sourceAuthor, outside, null, format(outside.text, { defaults: { underline: true } }), revision);
+  const updated = await read(reader, { ...negotiated, tag: initial.tag });
+  assert.notEqual(updated.tag, initial.tag);
+  assert.deepEqual(updated.data.materials[0].textFormat, visibleShape);
+  const preview = updated.data.materials[1].content.framePreview;
+  assert.deepEqual(preview.objects.map(child => child.text), [shape.text, note.text]);
+  assert.deepEqual(preview.textFormats, [{ index: 0, format: visibleShape }, { index: 1, format: noteFormat }]);
+  assertNeutral(updated.data, [shapeFormat.label.runs[1].link, privateDestination, outside.id, outside.text, note.id]);
+  await read(reader, { ...negotiated, tag: updated.tag, status: 304 });
+  assert.deepEqual((await read(reader, { mode: 'compact' })).data, scalarHistory.data);
+  const old = await read(reader, { mode: 'compact', frames: '3', tag: updated.tag });
+  assert.equal(old.rich, undefined);
+  assert.equal(old.data.materials[0].textFormat, undefined);
+  assert.equal(old.data.materials[1].content.framePreview.textFormats, undefined);
+  assert.deepEqual(old.data.materials[1].content.framePreview.objects, preview.objects);
+  for (const invalid of [{ rich: '1' }, { ...negotiated, rich: '0' }, { ...negotiated, rich: ['1', '1'] }]) {
+    await read(reader, { ...invalid, status: 400, code: 'invalid_request' });
+  }
+  await read(reader, { ...negotiated, pin: targetOnly.id, status: 403, code: 'synced_copy_account_changed' });
+  const hidden = { copies: [{ id: copyShape }, { id: copyFrame }], materials: [] };
+  assert.deepEqual((await read(targetOnly, { ...negotiated, tag: updated.tag })).data, hidden);
+  assertNeutral((await f.call(owner, boardPath(target))).data, [shape.text, note.text, privateDestination, outside.text]);
+
+  const stagePath = `${boardPath(source)}/frame-stages/${root.id}`;
+  const { data: { frameRevision } } = await f.call(owner, stagePath);
+  const prepared = 'Préparation réservée au propriétaire';
+  await f.call(owner, stagePath, { method: 'PUT', body: { draftScope: sourceAuthor.snapshot.draftScope,
+    frameRevision, expectedVersion: null, notes: [prepared] } });
+  await read(reader, { ...negotiated, tag: updated.tag, status: 304 });
+  await writeRichLabel(sourceAuthor, shape, shapeFormat, null, revision);
+  const cleared = await read(reader, { ...negotiated, tag: updated.tag });
+  assert.equal(cleared.data.materials[0].textFormat, undefined);
+  assert.deepEqual(cleared.data.materials[1].content.framePreview.textFormats, [{ index: 1, format: noteFormat }]);
+  const workshopPath = `${boardPath(source)}/private-workshop`;
+  const { data: { round } } = await f.call(owner, workshopPath, { method: 'POST',
+    body: { action: 'start', anonymous: true, allowOthersToClose: false } });
+  const draft = 'Brouillon de réflexion non publié';
+  await f.call(owner, workshopPath, { method: 'POST', body: { action: 'save-note', roundId: round.id,
+    noteId: randomUUID(), text: draft, x: root.x + 30, y: root.y + 30 } });
+  assertNeutral((await read(reader, negotiated)).data, [prepared, draft]);
+  await f.revoke(owner, reader, source);
+  assert.deepEqual((await read(reader, { ...negotiated, tag: cleared.tag })).data, hidden);
+  await f.revoke(owner, reader, target);
+  await read(reader, { ...negotiated, tag: cleared.tag, status: 404, code: 'board_not_found' });
+});
+
+test('the text format budget preserves every already-visible frame child and marks omitted formats', async t => {
+  const f = await fixture(t);
+  const owner = await f.actor('Lou budgets');
+  const root = object('frame', 'Aperçu temporaire', { x: 100, y: 200, w: 400, h: 300 });
+  const notes = Array.from({ length: 16 }, (_, index) => object('sticky', `${index}: ${'É'.repeat(3_300)}`, {
+    frameParentId: root.id, layer: index,
+  }));
+  const source = await f.importBoard(owner, 'Source des limites', [root, ...notes]);
+  const target = await f.importBoard(owner, 'Destination des limites', []);
+  const [writer, targetWriter] = await Promise.all([f.observe(owner, source, richCapabilities), f.observe(owner, target)]);
+  await link(f, owner, target, source, root, targetWriter.snapshot.draftScope);
+  let revision = writer.snapshot.revision;
+  for (const note of notes) {
+    revision = await writeRichLabel(writer, note, null, format(note.text, { defaults: { underline: true } }), revision);
+  }
+  const base = await f.call(owner, copiesPath(target), optedIn);
+  const rich = await f.call(owner, copiesPath(target), { ...optedIn, rich: '1' });
+  const preview = rich.data.materials[0].content.framePreview;
+  assert.deepEqual(preview.objects, base.data.materials[0].content.framePreview.objects);
+  assert.equal(preview.objects.length, notes.length);
+  assert.equal(rich.data.textFormatsOmitted, true);
+  assert.equal(base.data.textFormatsOmitted, undefined);
+  assert.ok(preview.textFormats.length > 0 && preview.textFormats.length < notes.length);
+  for (const { index, format } of preview.textFormats) assert.equal(preview.objects[index].text, format.label.basis);
+  const bytes = Buffer.byteLength(JSON.stringify(preview.objects)) + Buffer.byteLength(`,"textFormats":${JSON.stringify(preview.textFormats)}`);
+  assert.ok(bytes <= 128 * 1024);
+  await f.call(owner, copiesPath(target), { ...optedIn, rich: '1', tag: rich.tag, status: 304 });
 });

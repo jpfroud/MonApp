@@ -225,7 +225,7 @@ function drawingTouchesFrame(root, child, content) {
   return insideFrame(root, left, top, right, bottom, padding);
 }
 
-export function syncedFramePreview(root, descendants, availableBytes, readPayload, drawings, rankIds = false) {
+export function syncedFramePreview(root, descendants, availableBytes, readPayload, drawings, rankIds = false, includeNodes = false) {
   const preview = { width: root.w, height: root.h };
   if (availableBytes < 2) return { preview, bytes: 0 };
   const ordered = descendants.filter(child => sourceTypes.has(child.type) || (drawings && diagramType(child.type)))
@@ -269,7 +269,42 @@ export function syncedFramePreview(root, descendants, availableBytes, readPayloa
   const ranksBytes = idRanks ? Buffer.byteLength(`,"idRanks":${JSON.stringify(idRanks)}`) : 0;
   const bytes = Buffer.byteLength(JSON.stringify(objects)) + ranksBytes;
   if (bytes > availableBytes) return { preview, bytes: 0 };
-  return { preview: { ...preview, objects, ...(idRanks && { idRanks }) }, bytes };
+  return { preview: { ...preview, objects, ...(idRanks && { idRanks }) }, bytes, ...(includeNodes && { nodes: active }) };
+}
+
+const scalarFormatBytes = Buffer.byteLength(',"textFormat":');
+const frameFormatsBytes = Buffer.byteLength(',"textFormats":[]');
+
+// Compose the optional formats after ordinary frame geometry fits its budget.
+export function attachSyncedCopyTextFormats(sources, totalFrameBytes, readFormat) {
+  let room = syncedFrameLimits.totalBytes - totalFrameBytes;
+  let omitted = false;
+  for (const { body, boardId, objectId, generation, frame } of sources) {
+    if (!frame) {
+      const format = readFormat(boardId, objectId, generation, body.content);
+      if (!format) continue;
+      const bytes = scalarFormatBytes + Buffer.byteLength(JSON.stringify(format));
+      if (bytes > room) { omitted = true; continue; }
+      body.textFormat = format;
+      room -= bytes;
+      continue;
+    }
+    const preview = body.content.framePreview;
+    const textFormats = [];
+    let frameRoom = syncedFrameLimits.perFrameBytes - frame.bytes;
+    frame.nodes.forEach(({ id, generation }, index) => {
+      const format = readFormat(boardId, id, generation, preview.objects[index]);
+      if (!format) return;
+      const entry = { index, format };
+      const bytes = Buffer.byteLength(JSON.stringify(entry)) + (textFormats.length ? 1 : frameFormatsBytes);
+      if (bytes > room || bytes > frameRoom) { omitted = true; return; }
+      textFormats.push(entry);
+      room -= bytes;
+      frameRoom -= bytes;
+    });
+    if (textFormats.length) preview.textFormats = textFormats;
+  }
+  return omitted;
 }
 
 export function syncedCopyNavigationCursor(params) {

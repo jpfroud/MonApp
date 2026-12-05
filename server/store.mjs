@@ -52,7 +52,7 @@ import { boardCoversSchema, createBoardCovers } from './board-covers.mjs';
 import { boardDetailsSchema, createBoardDetails } from './board-details.mjs';
 import { boardSpaceMoveChanged, boardSpaceMoveImpact, boardSpaceMoveSchema, createBoardSpaceMoveReceipts } from './board-space-move.mjs';
 import { createSyncedTablePresentations, syncedTablePresentationSchema } from './board-synced-table-presentations.mjs';
-import { createBoardSyncedCopies, initializeBoardSyncedCopies, syncedCopyContent, syncedFrameLimits, syncedFramePreview,
+import { attachSyncedCopyTextFormats, createBoardSyncedCopies, initializeBoardSyncedCopies, syncedCopyContent, syncedFrameLimits, syncedFramePreview,
   validateSyncedTableEditText } from './board-synced-copies.mjs';
 import { cardAssigneeSchema, createCardAssignees } from './card-assignees.mjs';
 import { cardDependencyRejection, cardDependencySchema, createCardDependencies, isCardDependencyRejection, validateCardDependencyArchive } from './card-dependencies.mjs';
@@ -3962,7 +3962,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           return { original: { boardId: source.id, boardName: source.name, objectId: sourceObjectId }, ...items, ...(ssoLease && { ssoLease }) };
         }, 'DEFERRED');
       },
-      read(boardId, userId, validator, compact, frameVersion, principal) {
+      read(boardId, userId, validator, compact, frameVersion, principal, includeTextFormats = false) {
         return transaction(() => {
           const board = requireBoard(boardId, userId);
           const requireSso = syncedCopySso(userId, principal);
@@ -3996,33 +3996,36 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             const origin = origins.get(sourceBoardId);
             if (!origin || origin.organizationId !== row.organizationId || origin.personalOwnerId !== row.personalOwnerId) return { id, origin: null };
             const { revision, ...accessScope } = origin;
-            const version = row.sourceVersion === null ? ['board', revision] : ['scalar', row.sourceVersion];
+            // A format-only edit changes the board revision without changing the historical scalar projection.
+            const version = includeTextFormats || row.sourceVersion === null ? ['board', revision] : ['scalar', row.sourceVersion];
             return { id, origin: accessScope, version, sourceBoardId, sourceObjectId: row.sourceObjectId, generation: row.sourceGeneration };
           });
           const rankIds = frameVersion === '3';
           const drawings = rankIds || frameVersion === '2';
           const variant = rankIds ? 'linked-copy-projection/frames-v3' : drawings ? 'linked-copy-projection/frames-v2'
             : frameVersion ? 'linked-copy-projection/frames' : compact ? 'linked-copy-projection/compact' : 'linked-copy-projection/v1';
-          const basis = [variant, userId, boardId, board.role, board.draft_scope, board.organization_id, visible];
+          const basis = [includeTextFormats ? `${variant}/text-formats-v1` : variant,
+            userId, boardId, board.role, board.draft_scope, board.organization_id, visible];
           const digest = createHmac('sha256', syncedCopyValidatorKey).update(JSON.stringify(basis)).digest('hex');
           const etag = `"linked-${digest}"`;
           if (validator === etag) return { etag, ...(ssoLease && { ssoLease }) };
           const originsWithContent = new Map();
           const materials = [];
+          const formats = includeTextFormats ? [] : null;
           let projectedFrames = 0;
           let frameBytes = 0;
-          function frameContent(boardId, original, content) {
+          function projectFrame(boardId, original) {
             const available = Math.min(syncedFrameLimits.perFrameBytes, syncedFrameLimits.totalBytes - frameBytes);
             if (++projectedFrames > syncedFrameLimits.origins || available < 2) {
-              return { ...content, framePreview: { width: original.w, height: original.h } };
+              return { preview: { width: original.w, height: original.h } };
             }
             const descendants = frameHierarchy.publishedDescendants(boardId, original);
-            const { preview, bytes } = syncedFramePreview(original, descendants, available, child => {
+            const frame = syncedFramePreview(original, descendants, available, child => {
               if (boardSyncedCopies.isLinked(boardId, child.id, child.generation)) return null;
               return boardSyncedCopies.sourcePayload(boardId, child.id, child.generation);
-            }, drawings, rankIds);
-            frameBytes += bytes;
-            return { ...content, framePreview: preview };
+            }, drawings, rankIds, includeTextFormats);
+            frameBytes += frame.bytes;
+            return frame;
           }
           const copies = visible.map(({ id, origin, sourceBoardId, sourceObjectId, generation }) => {
             if (!origin) return { id };
@@ -4031,18 +4034,27 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
               const raw = boardSyncedCopies.sourcePayload(sourceBoardId, sourceObjectId, generation);
               const original = raw ? JSON.parse(raw) : null;
               const content = syncedCopyContent(original);
+              const frame = content?.type === 'frame' && frameVersion ? projectFrame(sourceBoardId, original) : null;
               const projected = content?.type === 'frame'
-                ? (frameVersion ? frameContent(sourceBoardId, original, content) : null) : content;
+                ? (frame ? { ...content, framePreview: frame.preview } : null) : content;
               const body = projected ? { content: projected, source: { boardId: sourceBoardId, objectId: sourceObjectId } } : null;
               originsWithContent.set(key, content ? { body, index: materials.length } : null);
               if (body && compact) materials.push(body);
+              if (formats && body && (frame?.nodes || isEditableRichTextLabelType(content.type, true))) {
+                formats.push({ body, boardId: sourceBoardId, objectId: sourceObjectId, generation, frame });
+              }
             }
             const material = originsWithContent.get(key);
             if (!material?.body) return { id };
             return compact ? { id, material: material.index } : { id, ...material.body };
           });
           const valid = [...originsWithContent.values()].every(Boolean);
-          return { etag: valid ? etag : undefined, copies, ...(compact && { materials }), ...(ssoLease && { ssoLease }) };
+          const textFormatsOmitted = formats && attachSyncedCopyTextFormats(formats, frameBytes, (id, objectId, generation, content) =>
+            isEditableRichTextLabelType(content.type, true)
+              ? projectBoardTextFormat(content, boardRichText.read(id, objectId, generation), { shapeLabels: true, lists: true, links: false })
+              : null);
+          return { etag: valid ? etag : undefined, copies, ...(compact && { materials }), ...(textFormatsOmitted && { textFormatsOmitted }),
+            ...(ssoLease && { ssoLease }) };
         }, 'DEFERRED');
       },
       create(boardId, userId, input, principal) {
