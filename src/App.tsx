@@ -6056,10 +6056,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
 
     return async signal => {
-      const stillCurrent = () => !signal.aborted && connection?.readyState === WebSocket.OPEN && socket.current === connection
-        && selectionContext.current === selection && selection.selectedIds.length === 1 && selection.selectedIds[0] === sourceId
+      const currentContext = () => connection?.readyState === WebSocket.OPEN && socket.current === connection
         && richTextView.current === view && writeContext !== undefined && contextWriteSession.current === writeContext
         && gridAreaScope() === scope && sync.gridAreaNoteCreation;
+      const stillCurrent = () => !signal.aborted && currentContext()
+        && selectionContext.current === selection && selection.selectedIds.length === 1 && selection.selectedIds[0] === sourceId;
+      const release = () => { if (pending.get(sourceId) === follower) pending.delete(sourceId); };
       if (!stillCurrent()) return undefined;
       const saved = sync.objects.get(sourceId);
       if (saved?.type !== 'sticky' || saved.frameParentId !== areaId || saved.locked || saved.text !== savedText
@@ -6076,8 +6078,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         } catch (error) {
           const code = error instanceof ApiRequestError && error.details && typeof error.details === 'object' && 'code' in error.details
             ? error.details.code : undefined;
-          if (gridAreaScope() === scope && pending.get(sourceId) === follower
-            && (code === 'grid_area_changed' || code === 'object_locked')) pending.delete(sourceId);
+          if (gridAreaScope() === scope && (code === 'grid_area_changed' || code === 'object_locked')) release();
           if (!(error instanceof ApiRequestError) || error.status >= 500) {
             throw new Error('La création de la note suivante reste à confirmer. Réessayez depuis cette note pour la retrouver.');
           }
@@ -6107,14 +6108,26 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         });
       }
       if (!stillCurrent()) return undefined;
-      const next = sync.objects.get(follower.noteId);
-      if (sync.revision < lastRevision || follower.replaced || follower.createdRevision !== noteChange?.createdRevision
-        || next?.type !== 'sticky' || next.frameParentId !== areaId || next.locked || next.text !== ''
-        || sync.richTextFormats.has(next.id) || linkedCopyIds.has(next.id) || sync.pendingByObject.has(next.id)) {
-        throw new Error('La note suivante n’a pas pu être ouverte dans la grille.');
+      const confirmedNote = () => {
+        const next = sync.objects.get(follower.noteId);
+        const grid = sync.objects.get(areaId);
+        if (!currentContext() || pending.get(sourceId) !== follower || sync.revision < lastRevision || follower.replaced
+          || follower.createdRevision !== noteChange?.createdRevision || sync.objects.get(sourceId)?.frameParentId !== areaId
+          || !isGridArea(grid) || !grid.gridArea.noteIds.includes(follower.noteId)
+          || next?.type !== 'sticky' || next.frameParentId !== areaId || next.locked || next.text !== ''
+          || sync.richTextFormats.has(next.id) || richTextLinkedCopies.current.has(next.id) || sync.pendingByObject.has(next.id)) return undefined;
+        return next;
+      };
+      const note = confirmedNote();
+      if (!note) {
+        release();
+        throw new Error('La note suivante est confirmée. Ouvrez-la dans la grille si elle est encore disponible.');
       }
-      if (pending.get(sourceId) === follower) pending.delete(sourceId);
-      return next;
+      return { note, revision: lastRevision, consume: () => {
+        const valid = confirmedNote() !== undefined;
+        release();
+        return valid;
+      } };
     };
   }, [canvasModule, gridAreaScope, linkedCopyIds, recordGridAreaHistory, sync, writeGridArea]);
 

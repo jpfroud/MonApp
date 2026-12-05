@@ -1564,7 +1564,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const initialViewEstablished = useRef(false);
   const editing = useRef<Edit | null>(null);
   const stickyContinuation = useRef<AbortController | null>(null);
-  const stickyToOpen = useRef<string | null>(null);
+  const stickyToOpen = useRef<{ id: string; receipt?: { revision: number; consume: () => boolean } } | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null);
   current.current = props;
 
@@ -2707,12 +2707,18 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }, [props.nodeToEdit, props.objects, props.canEdit]);
 
   useEffect(() => {
-    const id = stickyToOpen.current;
-    if (!id || props.selectedIds.length !== 1 || props.selectedIds[0] !== id) return;
+    const request = stickyToOpen.current;
+    if (!request || props.selectedIds.length !== 1 || props.selectedIds[0] !== request.id) return;
+    const { id, receipt } = request;
+    if (receipt && props.gridAreaControls && props.gridAreaControls.observedRevision < receipt.revision) return;
     const note = objectsById.current.get(id);
-    if (!note) return;
+    if (!note && !receipt) return;
     stickyToOpen.current = null;
-    if (!props.canEdit || !props.appendSticky || note.type !== 'sticky' || note.locked
+    if (receipt && (!receipt.consume() || !note)) {
+      current.current.onInteractionError?.('La note suivante a été confirmée. Ouvrez-la dans la grille si elle est encore disponible.');
+      return;
+    }
+    if (!note || !props.canEdit || !props.appendSticky || note.type !== 'sticky' || note.locked
       || (note.text ?? '') !== '' || props.richTextFormats?.has(id)) return;
     const ownerDocument = surface.current?.ownerDocument;
     if (ownerDocument && ownerDocument.activeElement !== ownerDocument.body && ownerDocument.activeElement !== surface.current) return;
@@ -2721,7 +2727,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const bottomRight = toScreen({ x: note.x + note.w, y: note.y + note.h }, viewport.current);
     if (topLeft.x < 16 || topLeft.y < 16 || bottomRight.x > width - 16 || bottomRight.y > height - 16) centerObject(note);
     beginEditing(note);
-  }, [props.appendSticky, props.canEdit, props.objects, props.selectedIds]);
+  }, [props.appendSticky, props.canEdit, props.gridAreaControls?.observedRevision, props.objects, props.selectedIds]);
 
   useLayoutEffect(() => {
     if (!props.appendSticky) stickyContinuation.current?.abort();
@@ -3385,12 +3391,17 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return;
     }
     let next: BoardObject | undefined;
+    let receipt: { revision: number; consume: () => boolean } | undefined;
     let failure = 'Le post-it est enregistré. La note suivante n’a pas pu être ouverte.';
     if (!task.signal.aborted) {
       try {
         if (gridId) {
           if (!gridFollower) throw new Error('Cette zone en grille ne permet pas d’ajouter une note suivante.');
-          next = await gridFollower(task.signal);
+          const prepared = await gridFollower(task.signal);
+          if (prepared) {
+            next = prepared.note;
+            receipt = prepared;
+          }
         } else {
           next = await current.current.appendSticky?.(object.id, value, task.signal);
         }
@@ -3407,7 +3418,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       current.current.onInteractionError?.(failure);
       return;
     }
-    stickyToOpen.current = next.id;
+    stickyToOpen.current = { id: next.id, receipt };
     current.current.onSelection([next.id]);
   }
 

@@ -412,7 +412,7 @@ export interface CanvasProps {
   beginRichText?: (objectId: string) => NonNullable<CanvasProps['submitRichText']>;
   appendSticky?: (sourceId: string, savedText: string, signal: AbortSignal) => Promise<BoardObject | undefined>;
   prepareGridStickyFollower?: (sourceId: string, areaId: string, savedText: string, observedRevision: number) =>
-    (signal: AbortSignal) => Promise<BoardObject | undefined>;
+    (signal: AbortSignal) => Promise<{ note: BoardObject; revision: number; consume: () => boolean } | undefined>;
   onRichTextDraftChange?: (dirty: boolean) => void;
   richTextScope?: string;
   richTextEditRequest?: { id: string };
