@@ -2,6 +2,7 @@ import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import type { BoardObject } from './model';
 import { textStyle } from './canvas-object-style.ts';
 import { boardRichTextFontFamily, loadBoardRichTextFont, type BoardRichTextFontFamily } from './board-rich-text-fonts.ts';
+import { boardRichTextLinks } from './board-rich-text-links.ts';
 import { normalizeBoardRichTextLines, projectBoardRichTextLine, projectBoardRichTextList,
   type BoardRichTextLine, type BoardRichTextListParagraph, type BoardRichTextSegmentStyle } from './board-rich-text-layout.ts';
 import { fitStickyTextSize, stickyTextBox, stickyTextFont, stickyTextLayout, stickyTextLeading,
@@ -15,7 +16,7 @@ type Line = { paragraph: Paragraph; start: number; end: number; marker?: string 
 type PaintedLine = BoardRichTextLine & { list?: { groupStart: number; indent: number; marker?: { text: string; x: number } } };
 
 type Layout = {
-  source: string; size: number; leading: number; baseline: number; offset: number;
+  source: string; size: number; leading: number; baseline: number; ascent: number; descent: number; offset: number;
   align: 'left' | 'center' | 'right'; lines: PaintedLine[];
   listWidths: ReadonlyMap<number, number>; markerStyle: BoardRichTextSegmentStyle;
 };
@@ -207,7 +208,7 @@ function richCanvasLayout(object: BoardObject, source: string, format: BoardLabe
     }
     return { width, segments, list: item };
   }) ?? [];
-  const layout = { source, lines: placed, size, leading, align: base.textAlign, listWidths, markerStyle,
+  const layout = { source, lines: placed, size, leading, ascent, descent, align: base.textAlign, listWidths, markerStyle,
     offset: sticky && wrapping?.complete ? Math.max(0, (box.height - placed.length * leading) / 2) : 0,
     baseline: ascent + (leading - ascent - descent) / 2 };
   if (!last && layouts.size >= 256) {
@@ -233,8 +234,9 @@ export function readRichCanvasTextLayout(object: BoardObject, text: string, form
 }
 
 type RichCanvasTextPainter = {
-  text: (value: string, x: number, baseline: number, style: BoardRichTextSegmentStyle) => void;
-  rule: (x: number, y: number, width: number, height: number, color: string) => void;
+  text?: (value: string, x: number, baseline: number, style: BoardRichTextSegmentStyle) => void;
+  rule?: (x: number, y: number, width: number, height: number, color: string) => void;
+  link?: (fragment: Range, measuredBox: Box) => void;
 };
 
 export function visitRichCanvasText(layout: Layout, box: Box, painter: RichCanvasTextPainter) {
@@ -243,17 +245,55 @@ export function visitRichCanvasText(layout: Layout, box: Box, painter: RichCanva
     const bodyWidth = line.list ? layout.listWidths.get(line.list.groupStart) ?? line.width : line.width;
     const spareWidth = line.list ? Math.max(0, box.width - bodyWidth) : box.width - bodyWidth;
     const left = box.x + (layout.align === 'center' ? spareWidth / 2 : layout.align === 'right' ? spareWidth : 0);
-    const baseline = box.y + layout.offset + layout.baseline + index * layout.leading;
+    const lineTop = box.y + layout.offset + index * layout.leading;
+    const baseline = lineTop + layout.baseline;
     if (line.list?.marker) {
-      painter.text(line.list.marker.text, left + line.list.marker.x, baseline, layout.markerStyle);
+      painter.text?.(line.list.marker.text, left + line.list.marker.x, baseline, layout.markerStyle);
     }
     const textLeft = left + (line.list?.indent ?? 0);
+    // Keep each target in its own line even when a font's bounds extend into adjacent lines.
+    const top = Math.max(lineTop, baseline - layout.ascent);
+    const bottom = Math.min(lineTop + layout.leading, baseline + layout.descent);
     for (const { start, end, x, width, style } of line.segments) {
-      painter.text(layout.source.slice(start, end).replaceAll('\t', '    '), textLeft + x, baseline, style);
-      if (style.underline || style.link) painter.rule(textLeft + x, baseline + layout.size * .09, width, thickness, style.color);
-      if (style.strikethrough) painter.rule(textLeft + x, baseline - layout.size * .3, width, thickness, style.color);
+      const left = textLeft + x;
+      painter.text?.(layout.source.slice(start, end).replaceAll('\t', '    '), left, baseline, style);
+      if (style.underline || style.link) painter.rule?.(left, baseline + layout.size * .09, width, thickness, style.color);
+      if (style.strikethrough) painter.rule?.(left, baseline - layout.size * .3, width, thickness, style.color);
+      if (style.link) painter.link?.({ start, end }, { x: left, y: top, width, height: bottom - top });
     }
   }
+}
+
+function richCanvasTextVisible(object: BoardObject, layout: Layout, zoom: number) {
+  return layout.size * zoom >= (object.type === 'sticky' ? 4 : 7) && layout.lines.length > 0;
+}
+
+type TextLink = ReturnType<typeof boardRichTextLinks>[number];
+export type RichCanvasTextLinkRegion = TextLink & { box: Box; fragmentStart: number; fragmentEnd: number };
+
+/** Measures painted text in the caller's unrotated label box, leaving scene visibility to the caller. */
+export function readRichCanvasTextLinkRegions(object: BoardObject, text: string,
+  format: BoardLabelTextFormat, box: Box, ink: string, zoom: number): RichCanvasTextLinkRegion[] {
+  const links = boardRichTextLinks(text, format);
+  if (!links.length) return [];
+  const layout = readRichCanvasTextLayout(object, text, format, box, ink);
+  if (!layout || !richCanvasTextVisible(object, layout, zoom)) return [];
+
+  const regions: RichCanvasTextLinkRegion[] = [];
+  let index = 0;
+  visitRichCanvasText(layout, box, {
+    link({ start, end }, measured) {
+      while (links[index] && links[index].end <= start) index += 1;
+      const link = links[index];
+      if (!link || link.start > start || link.end < end) return;
+      const x = Math.max(box.x, measured.x), y = Math.max(box.y, measured.y);
+      const right = Math.min(box.x + box.width, measured.x + measured.width);
+      const bottom = Math.min(box.y + box.height, measured.y + measured.height);
+      if (x >= right || y >= bottom) return;
+      regions.push({ ...link, box: { x, y, width: right - x, height: bottom - y }, fragmentStart: start, fragmentEnd: end });
+    },
+  });
+  return regions;
 }
 
 export function drawRichCanvasText(context: CanvasRenderingContext2D, object: BoardObject, text: string,
@@ -261,7 +301,7 @@ export function drawRichCanvasText(context: CanvasRenderingContext2D, object: Bo
   const layout = readRichCanvasTextLayout(object, text, format, box, ink);
   if (!layout) return false;
   const sticky = object.type === 'sticky';
-  if (layout.size * zoom < (sticky ? 4 : 7) || !layout.lines.length) return true;
+  if (!richCanvasTextVisible(object, layout, zoom)) return true;
   const fallback = sticky ? stickyTextFont : boardFont;
   context.save();
   context.beginPath();
