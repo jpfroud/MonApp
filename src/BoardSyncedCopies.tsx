@@ -3,7 +3,7 @@ import type { Point, Role, SyncedCopyContent, SyncedCopySource, SyncedFrameItem,
 import { isEditableRichTextLabelType, normalizeEditableLabelFormat, type BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 
 import { syncedCopyLeaseDuration } from './synced-copy-lease';
-import { previousSyncedFrameProjection, readSyncedFrameIdRanks, type FrameProjectionVersion } from './synced-frame-preview';
+import { previousSyncedFrameProjection, readSyncedFrameIdRanks, readSyncedFrameSketches, type FrameProjectionVersion } from './synced-frame-preview';
 
 const interval = 5_000;
 const leaseDuration = 6_500;
@@ -68,7 +68,7 @@ function copyFrameItem(item: SyncedFrameItem, frameVersion: FrameProjectionVersi
   const line = lineTypes.has(type);
   const pen = type === 'pen';
   if (!allowedTypes.has(type) && (frameVersion === 1 || (!line && !pen))) return;
-  const styledFrame = type === 'frame' && frameVersion === 4;
+  const styledFrame = type === 'frame' && frameVersion >= 4;
   const fields = line ? lineItemFields : pen ? penItemFields : styledFrame ? styledFrameItemFields : frameItemFields;
   if (Object.keys(item).some(key => !fields.has(key)) || !bounded(x, -2e8, 2e8) || !bounded(y, -2e8, 2e8)
     || !bounded(w, 0, 1e6) || !bounded(h, 0, 1e6)) return;
@@ -117,8 +117,10 @@ function copyFramePreview(value: SyncedFramePreview, frameVersion: FrameProjecti
   const hasObjects = Object.hasOwn(value, 'objects');
   const ranked = frameVersion >= 3;
   const hasTextFormats = Object.hasOwn(value, 'textFormats');
+  const hasSketches = Object.hasOwn(value, 'stickySketches');
   if (hasTextFormats && (!richText || !hasObjects)) return;
-  const fields = (hasObjects ? (ranked ? 4 : 3) : 2) + Number(hasTextFormats);
+  if (hasSketches && (frameVersion < 5 || !hasObjects)) return;
+  const fields = (hasObjects ? (ranked ? 4 : 3) : 2) + Number(hasTextFormats) + Number(hasSketches);
   if (Object.keys(value).length !== fields || !bounded(width, Number.MIN_VALUE, 1e6) || !bounded(height, Number.MIN_VALUE, 1e6)) return;
   if (!hasObjects) return { width, height };
   if (!Array.isArray(objects) || objects.length > 199) return;
@@ -137,7 +139,9 @@ function copyFramePreview(value: SyncedFramePreview, frameVersion: FrameProjecti
   }
   if (!nodes.every(node => validTarget(node.fromIndex) && validTarget(node.toIndex))) return;
   const textFormats = hasTextFormats ? readFrameTextFormats(value.textFormats, nodes) : undefined;
-  return { width, height, objects: nodes, ...(idRanks && { idRanks }), ...(textFormats && { textFormats }) };
+  const stickySketches = hasSketches ? readSyncedFrameSketches(value.stickySketches, nodes) : undefined;
+  return { width, height, objects: nodes, ...(idRanks && { idRanks }), ...(textFormats && { textFormats }),
+    ...(stickySketches && { stickySketches }) };
 }
 
 function copyContent(value: SyncedCopyContent, frameVersion: FrameProjectionVersion, richText: boolean): SyncedCopyContent | undefined {
@@ -145,7 +149,7 @@ function copyContent(value: SyncedCopyContent, frameVersion: FrameProjectionVers
   const appearance = copyAppearance(value);
   if (!appearance) return;
   if (value.type !== 'frame') return { ...appearance, type: value.type };
-  const linePattern = frameVersion === 4 ? value.linePattern : undefined;
+  const linePattern = frameVersion >= 4 ? value.linePattern : undefined;
   if (linePattern !== undefined && !linePatterns.has(linePattern)) return;
   const framePreview = copyFramePreview(value.framePreview, frameVersion, richText);
   if (framePreview) return { ...appearance, type: 'frame', framePreview, ...(linePattern !== undefined && { linePattern }) };
@@ -175,6 +179,8 @@ function sameFramePreview(first: SyncedFramePreview, second: SyncedFramePreview)
   const nextFormats = second.textFormats;
   if (formats !== nextFormats && (!formats || !nextFormats || formats.length !== nextFormats.length
     || formats.some(({ index, format }, slot) => index !== nextFormats[slot].index || !sameTextFormat(format, nextFormats[slot].format)))) return false;
+  if (first.stickySketches !== second.stickySketches
+    && JSON.stringify(first.stickySketches) !== JSON.stringify(second.stickySketches)) return false;
   const before = first.objects;
   const after = second.objects;
   if (before === after) return true;
@@ -296,7 +302,7 @@ export function useSyncedBoardCopies(boardId: string, accountId: string, role: R
   useLayoutEffect(() => {
     setDisplay(undefined);
     const previousNegotiation = negotiation.current;
-    const selectedFormat = previousNegotiation?.scope === scope ? previousNegotiation : { scope, frameVersion: 4 as const };
+    const selectedFormat = previousNegotiation?.scope === scope ? previousNegotiation : { scope, frameVersion: 5 as const };
     negotiation.current = selectedFormat;
     if (!enabled) return;
     let open = true;

@@ -1454,7 +1454,7 @@ export function createMonAppServer({
           const frames = request.headersDistinct['x-monapp-frame-projection'];
           const richText = request.headersDistinct['x-monapp-synced-text-formats'];
           if (formats && (formats.length !== 1 || formats[0] !== 'compact')) throw invalid('Format de projection invalide.');
-          if (frames && (!formats || frames.length !== 1 || !['1', '2', '3', '4'].includes(frames[0]))) throw invalid('Format d’aperçu de cadre invalide.');
+          if (frames && (!formats || frames.length !== 1 || !['1', '2', '3', '4', '5'].includes(frames[0]))) throw invalid('Format d’aperçu de cadre invalide.');
           if (richText && (!formats || richText.length !== 1 || richText[0] !== '1')) throw invalid('Format de texte de copie liée invalide.');
           const { etag, copies, materials, ssoLease, textFormatsOmitted } = store.syncedCopies.read(boardId, user.id,
             validators?.length === 1 ? validators[0] : undefined, Boolean(formats), frames?.[0], principal, Boolean(richText));

@@ -173,6 +173,7 @@ export interface SyncedFramePreview {
   objects?: readonly SyncedFrameItem[];
   idRanks?: readonly number[];
   textFormats?: readonly { index: number; format: BoardLabelTextFormat }[];
+  stickySketches?: readonly { index: number; strokes: StickySketch }[];
 }
 export type SyncedCopyContent = SyncedDisplayFields & ({ type: SyncedPortableType; textFormat?: BoardLabelTextFormat }
   | { type: 'frame'; framePreview: SyncedFramePreview; linePattern?: LinePattern });

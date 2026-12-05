@@ -59,7 +59,7 @@ import { boardCoversSchema, createBoardCovers } from './board-covers.mjs';
 import { boardDetailsSchema, createBoardDetails } from './board-details.mjs';
 import { boardSpaceMoveChanged, boardSpaceMoveImpact, boardSpaceMoveSchema, createBoardSpaceMoveReceipts } from './board-space-move.mjs';
 import { createSyncedTablePresentations, syncedTablePresentationSchema } from './board-synced-table-presentations.mjs';
-import { attachSyncedCopyTextFormats, createBoardSyncedCopies, initializeBoardSyncedCopies, syncedCopyContent, syncedFrameLimits, syncedFramePreview,
+import { attachSyncedCopyTextFormats, attachSyncedFrameSketches, createBoardSyncedCopies, initializeBoardSyncedCopies, syncedCopyContent, syncedFrameLimits, syncedFramePreview,
   validateSyncedTableEditText } from './board-synced-copies.mjs';
 import { cardAssigneeSchema, createCardAssignees } from './card-assignees.mjs';
 import { cardDependencyRejection, cardDependencySchema, createCardDependencies, isCardDependencyRejection, validateCardDependencyArchive } from './card-dependencies.mjs';
@@ -4325,10 +4325,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             const version = includeTextFormats || row.sourceVersion === null ? ['board', revision] : ['scalar', row.sourceVersion];
             return { id, origin: accessScope, version, sourceBoardId, sourceObjectId: row.sourceObjectId, generation: row.sourceGeneration };
           });
-          const framePatterns = frameVersion === '4';
+          const includeSketches = frameVersion === '5';
+          const framePatterns = includeSketches || frameVersion === '4';
           const rankIds = framePatterns || frameVersion === '3';
           const drawings = rankIds || frameVersion === '2';
-          const variant = framePatterns ? 'linked-copy-projection/frames-v4' : rankIds ? 'linked-copy-projection/frames-v3' : drawings ? 'linked-copy-projection/frames-v2'
+          const variant = includeSketches ? 'linked-copy-projection/frames-v5'
+            : framePatterns ? 'linked-copy-projection/frames-v4' : rankIds ? 'linked-copy-projection/frames-v3' : drawings ? 'linked-copy-projection/frames-v2'
             : frameVersion ? 'linked-copy-projection/frames' : compact ? 'linked-copy-projection/compact' : 'linked-copy-projection/v1';
           const basis = [includeTextFormats ? `${variant}/text-formats-v1` : variant,
             userId, boardId, board.role, board.draft_scope, board.organization_id, visible];
@@ -4338,6 +4340,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const originsWithContent = new Map();
           const materials = [];
           const formats = includeTextFormats ? [] : null;
+          const sketches = includeSketches ? [] : null;
           let projectedFrames = 0;
           let frameBytes = 0;
           function projectFrame(boardId, original) {
@@ -4349,7 +4352,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             const frame = syncedFramePreview(original, descendants, available, child => {
               if (boardSyncedCopies.isLinked(boardId, child.id, child.generation)) return null;
               return boardSyncedCopies.sourcePayload(boardId, child.id, child.generation);
-            }, drawings, rankIds, includeTextFormats, framePatterns);
+            }, drawings, rankIds, includeTextFormats || includeSketches, framePatterns, includeSketches);
             frameBytes += frame.bytes;
             return frame;
           }
@@ -4369,16 +4372,20 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
               if (formats && body && (frame?.nodes || isEditableRichTextLabelType(content.type, true))) {
                 formats.push({ body, boardId: sourceBoardId, objectId: sourceObjectId, generation, frame });
               }
+              if (sketches && frame?.sketchIndices?.length) sketches.push({ boardId: sourceBoardId, frame });
             }
             const material = originsWithContent.get(key);
             if (!material?.body) return { id };
             return compact ? { id, material: material.index } : { id, ...material.body };
           });
           const valid = [...originsWithContent.values()].every(Boolean);
-          const textFormatsOmitted = formats && attachSyncedCopyTextFormats(formats, frameBytes, (id, objectId, generation, content) =>
+          const textFormatBudget = formats && attachSyncedCopyTextFormats(formats, frameBytes, (id, objectId, generation, content) =>
             isEditableRichTextLabelType(content.type, true)
               ? projectBoardTextFormat(content, boardRichText.read(id, objectId, generation), { shapeLabels: true, lists: true, links: false })
               : null);
+          if (sketches?.length) attachSyncedFrameSketches(sketches, textFormatBudget?.room ?? syncedFrameLimits.totalBytes - frameBytes,
+            boardSyncedCopies.sourcePayload);
+          const textFormatsOmitted = textFormatBudget?.omitted;
           return { etag: valid ? etag : undefined, copies, ...(compact && { materials }), ...(textFormatsOmitted && { textFormatsOmitted }),
             ...(ssoLease && { ssoLease }) };
         }, 'DEFERRED');

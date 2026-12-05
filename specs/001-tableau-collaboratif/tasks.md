@@ -303,7 +303,7 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 - [ ] Porter ensemble la rotation du corps, des libellés, du croquis, des ancres et des poignées d’un post-it avant d’exposer une commande de rotation.
 - [x] Vérifier copie, collage intertableaux, duplication, coupe et compensation d’un post-it avec croquis, et compatibilité du presse-papiers V2/V3. Exercer le refus ancien du format et les gardes de coupe concurrente et de réplication. [Post-it](../../tests/browser/canvas-sticky-sketch.spec.mjs) · [Grille](../../tests/browser/auto-grid-clipboard.spec.mjs) · [Droits et récupération](../../tests/product/board-rich-copy-runtime.test.mjs)
 - [x] Vérifier l’aperçu propriétaire et la restauration en copie privée avec croquis pour les versions nommées et automatiques. Exercer l’édition indépendante des copies, le refus lecteur et une version sans croquis. [Produit](../../tests/product/sticky-sketch-versions.test.mjs) · [Aperçu peint](../../tests/browser/version-preview.spec.mjs)
-- [ ] Qualifier la projection d’une copie liée avec croquis et documenter ses droits et refus explicites.
+- [x] Projeter les croquis des post-it visibles d’un cadre lié avec la négociation V5, les droits des deux tableaux et le budget de l’aperçu. Vérifier le tracé, son retrait et le repli historique.
 
 ## Rattachement des objets par dépôt dans un cadre libre
 

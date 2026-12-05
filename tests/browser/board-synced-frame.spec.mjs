@@ -5,6 +5,7 @@ import { connectBoard } from '../product/support.mjs';
 import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const placeholder = 'Copie liée';
+const sketchInk = '#23475a';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const drawingColors = { connector: '#d13678', pen: '#125c91', crossing: '#815b27' };
 
@@ -78,7 +79,7 @@ function observeFramePaint({ labels, colors }) {
     const scene = state.get(this.canvas);
     const color = this.strokeStyle;
     if (scene && watchedColors.has(color) && !scene.strokes.has(color)) {
-      scene.strokes.set(color, { path: scene.path, width: this.lineWidth, dash: this.getLineDash() });
+      scene.strokes.set(color, { path: scene.path, width: Number(this.lineWidth.toFixed(6)), dash: this.getLineDash() });
       this.canvas.dataset.linkedFrameStrokes = JSON.stringify(Object.fromEntries(scene.strokes));
     }
     return result;
@@ -97,7 +98,7 @@ function waitForProjection(page, path, matches = () => true) {
 
 async function expectFrameHeaders(response) {
   expect(await response.request().headerValue('x-monapp-projection')).toBe('compact');
-  expect(await response.request().headerValue('x-monapp-frame-projection')).toBe('4');
+  expect(await response.request().headerValue('x-monapp-frame-projection')).toBe('5');
   expect(await response.headerValue('cache-control')).toBe('no-store');
 }
 
@@ -266,6 +267,59 @@ test('a linked frame paints only its published visible branch and keeps the targ
   }
 });
 
+test('a linked frame paints and clears its descendant sticky sketch', async ({ page: owner, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 1260, height: 820 }, reducedMotion: 'reduce' });
+  let writer;
+  try {
+    const reader = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(owner, 'Source des croquis'), registerByApi(reader, 'Lecture des croquis')]);
+    const { user } = await json(await owner.request.get('/api/auth/me'));
+    const { frame, nested } = frameFixture();
+    const note = { id: randomUUID(), type: 'sticky', text: 'Croquis', frameParentId: nested.id,
+      x: 1400, y: 1010, w: 100, h: 80, stickySketch: [[[200, 200], [800, 800]]] };
+    const { board: source } = await json(await owner.request.post('/api/boards/import', {
+      data: { name: 'Source des croquis', objects: [frame, nested, note] },
+    }), 201);
+    const target = await createBoardByApi(owner, 'Aperçu du croquis');
+    const targetPath = `/api/boards/${target}`;
+    const copiesPath = `${targetPath}/synced-copies`;
+    const { draftScope } = await json(await owner.request.get(targetPath));
+    await json(await owner.request.put(`${targetPath}/start-view`, { data: { x: 0, y: 0, zoom: 1 } }));
+    await Promise.all([grantByApi(owner, source.id, email, 'viewer'), grantByApi(owner, target, email, 'viewer')]);
+    await json(await owner.request.post(copiesPath, { headers: { 'X-MonApp-Account': user.id },
+      data: { id: randomUUID(), sourceBoardId: source.id, sourceObjectId: frame.id, draftScope, x: -265, y: -150 } }), 201);
+
+    const labels = [frame.text, nested.text, note.text];
+    await reader.addInitScript(observeFramePaint, { labels, colors: [sketchInk] });
+    await reader.bringToFront();
+    const rendered = waitForProjection(reader, copiesPath);
+    await reader.goto(`/?board=${target}`);
+    await expectFrameHeaders(await rendered);
+    const canvas = reader.getByTestId('board-canvas');
+    await expectLabels(canvas, labels);
+    await expectStrokes(canvas, { [sketchInk]: { path: [[120, 126], [180, 174]], width: 1.44, dash: [] } });
+
+    const cookie = (await owner.context().cookies(baseURL)).find(item => item.name === 'monapp_session');
+    expect(cookie).toBeTruthy();
+    writer = connectBoard(baseURL, source.id, `${cookie.name}=${cookie.value}`);
+    await writer.open;
+    const state = await writer.next(event => event.type === 'snapshot');
+    const op = { id: randomUUID(), kind: 'update', objectId: note.id, patch: { stickySketch: null },
+      expectedFrameLayout: { x: note.x, y: note.y, parentId: nested.id,
+        stickySketch: { observedRevision: state.revision, strokes: note.stickySketch } } };
+    const cleared = waitForProjection(reader, copiesPath, async response => {
+      const { materials } = await response.json();
+      const preview = materials?.[0]?.content?.framePreview;
+      return !!preview && !preview.stickySketches;
+    });
+    writer.send({ type: 'op', draftScope: state.draftScope, op });
+    expect((await writer.next(event => event.op?.id === op.id || event.opId === op.id)).type).toBe('op');
+    await expectFrameHeaders(await cleared);
+    await expectLabels(canvas, labels);
+    await expectStrokes(canvas, {});
+  } finally { await Promise.all([writer?.close(), context.close()]); }
+});
+
 test('a linked frame falls back one negotiated version at a time and paints the legacy response', async ({ page: owner, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, viewport: { width: 1260, height: 820 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
   try {
@@ -298,7 +352,7 @@ test('a linked frame falls back one negotiated version at a time and paints the 
     await reader.goto(`/?board=${target}`);
     const response = await rendered;
     expect(await response.request().headerValue('x-monapp-frame-projection')).toBe('1');
-    expect(versions.slice(0, 4)).toEqual(['4', '3', '2', '1']);
+    expect(versions.slice(0, 5)).toEqual(['5', '4', '3', '2', '1']);
     await expectLabels(reader.getByTestId('board-canvas'), labels);
   } finally { await context.close(); }
 });

@@ -6,7 +6,8 @@ import { account, connectBoard, startServer, temporaryDatabase } from './support
 
 
 import { connectionGeometry } from '../../src/connection-line.ts';
-import { framePreviewDrawing, previousSyncedFrameProjection, readSyncedFrameIdRanks } from '../../src/synced-frame-preview.ts';
+import { framePreviewDrawing, previousSyncedFrameProjection, readSyncedFrameIdRanks, readSyncedFrameSketches } from '../../src/synced-frame-preview.ts';
+import { attachSyncedCopyTextFormats, attachSyncedFrameSketches, syncedFrameLimits } from '../../server/board-synced-copies.mjs';
 
 const boardPath = board => `/api/boards/${board.id}`;
 const copiesPath = board => `${boardPath(board)}/synced-copies`;
@@ -79,6 +80,78 @@ function local(root, object, endpoints = {}) {
   const { id, frameParentId, groupId, linkUrl, fromId, toId, layer, ...appearance } = object;
   return { ...appearance, x: appearance.x - root.x, y: appearance.y - root.y, ...endpoints };
 }
+
+test('frame projection V5 only delivers sketches of visible descendant notes', async t => {
+  const f = await fixture(t);
+  const [owner, reader, targetOnly] = await Promise.all(['Origine Croquis', 'Lecture Croquis', 'Destination Croquis'].map(f.actor));
+  const root = shape('frame', 'Cadre à croquis', { x: 100, y: 200, w: 300, h: 240 });
+  const strokes = [[[25, 30], [930, 910]], [[360, 240]]];
+  const inside = shape('sticky', 'Note incluse', { frameParentId: root.id, stickySketch: strokes });
+  const outside = shape('sticky', 'Note extérieure', { x: 450, frameParentId: root.id, stickySketch: [[[999, 989]]] });
+  const free = shape('sticky', 'Note libre', { stickySketch: [[[998, 987]]] });
+  const source = await f.importBoard(owner, 'Source des croquis', [root, inside, outside, free]);
+  const target = await f.importBoard(owner, 'Copies des croquis', []);
+  await Promise.all([f.share(owner, reader, source), f.share(owner, reader, target), f.share(owner, targetOnly, target)]);
+  const { data: { draftScope } } = await f.call(owner, boardPath(target));
+  for (const object of [root, inside]) {
+    await f.call(owner, copiesPath(target), { method: 'POST', status: 201,
+      body: { id: randomUUID(), sourceBoardId: source.id, sourceObjectId: object.id, draftScope, x: 60, y: 40 } });
+  }
+  const read = (actor, frames, options) => f.call(actor, copiesPath(target), { frames, ...options });
+  const historical = await read(reader, '4');
+  const current = await read(reader, '5', { tag: historical.tag });
+  assert.notEqual(current.tag, historical.tag);
+  assert.equal((await read(reader, '5', { tag: current.tag, status: 304 })).tag, current.tag);
+  assert.ok(current.data.materials.every(material => !Object.hasOwn(material.content, 'stickySketch')));
+  const preview = current.data.materials.find(material => material.content.type === 'frame').content.framePreview;
+  assert.deepEqual(preview.objects, [{ type: 'sticky', text: inside.text, x: 50, y: 30, w: 60, h: 40 }]);
+  assert.deepEqual(preview.stickySketches, [{ index: 0, strokes }]);
+  assert.deepEqual(framePreviewDrawing(preview).objects[0].stickySketch, strokes);
+  const { stickySketches, ...oldPreview } = preview;
+  assert.deepEqual(historical.data.materials.find(material => material.content.type === 'frame').content.framePreview, oldPreview);
+  assert.deepEqual((await read(targetOnly, '5')).data.materials, []);
+
+  const { live, snapshot } = await f.connect(owner, source);
+  const op = { id: randomUUID(), kind: 'update', objectId: inside.id, patch: { stickySketch: null },
+    expectedFrameLayout: { x: inside.x, y: inside.y, parentId: root.id, stickySketch: { observedRevision: snapshot.revision, strokes } } };
+  live.send({ type: 'op', draftScope: snapshot.draftScope, op });
+  const removal = await live.next(message => message.op?.id === op.id || message.opId === op.id);
+  assert.equal(removal.type, 'op', removal.code);
+  const cleared = await read(reader, '5', { tag: current.tag });
+  assert.notEqual(cleared.tag, current.tag);
+  assert.deepEqual(cleared.data.materials.find(material => material.content.type === 'frame').content.framePreview, oldPreview);
+
+  await f.revoke(owner, reader, source);
+  assert.deepEqual((await read(reader, '5', { tag: cleared.tag })).data.materials, []);
+});
+
+test('frame sketches use only bytes left after label styling and validate each projected note', () => {
+  const [big, small, shapeId] = ['big', 'small', 'shape'];
+  const objects = [{ type: 'sticky' }, { type: 'sticky' }, { type: 'rect' }];
+  const nodes = [big, small, shapeId].map(id => ({ id, generation: 1 }));
+  const preview = { objects };
+  const frame = { nodes, preview, sketchIndices: [0, 1], bytes: syncedFrameLimits.perFrameBytes - 75 };
+  const body = { content: { framePreview: preview } };
+  const format = { version: 1, label: { basis: '' } };
+  const totalFrameBytes = syncedFrameLimits.totalBytes - 75;
+  const textFormatBudget = attachSyncedCopyTextFormats([{ body, frame, boardId: 'board' }], totalFrameBytes,
+    (_boardId, id) => id === big ? format : null);
+  assert.equal(textFormatBudget.omitted, false);
+  assert.deepEqual(preview.textFormats, [{ index: 0, format }]);
+  const smallEntry = { index: 1, strokes: [[[0, 0]]] };
+  const smallBytes = Buffer.byteLength(`,"stickySketches":${JSON.stringify([smallEntry])}`);
+  const readPayload = (_boardId, id) => JSON.stringify({ stickySketch: id === big ? [[[0, 0], [1000, 1000]]] : smallEntry.strokes });
+  attachSyncedFrameSketches([{ boardId: 'board', frame }], textFormatBudget.room, readPayload);
+  assert.equal(preview.stickySketches, undefined);
+  assert.ok(textFormatBudget.room < smallBytes);
+  const laterFrame = { ...frame, preview: { objects }, bytes: syncedFrameLimits.perFrameBytes - smallBytes };
+  attachSyncedFrameSketches([{ boardId: 'board', frame: laterFrame }], smallBytes, readPayload);
+  assert.deepEqual(laterFrame.preview.stickySketches, [smallEntry]);
+  assert.deepEqual(readSyncedFrameSketches([smallEntry], objects), [smallEntry]);
+  assert.equal(readSyncedFrameSketches([smallEntry, smallEntry], objects), undefined);
+  assert.equal(readSyncedFrameSketches([{ ...smallEntry, index: 2 }], objects), undefined);
+  assert.equal(readSyncedFrameSketches([{ ...smallEntry, strokes: [[[1001, 0]]] }], objects), undefined);
+});
 
 test('frame drawings preserve local paths and restrict anchors to the final visible preview nodes', { timeout: 22_000 }, async t => {
   const f = await fixture(t);
@@ -256,17 +329,19 @@ test('frame rank validation and negotiation fail closed for malformed layouts an
   assert.equal(scene.objects[1].id, 'linked-frame-item-010');
   assert.equal(scene.objects[9].id, 'linked-frame-item-002');
   assert.ok(scene.objects[9].id < scene.objects[1].id);
+  assert.equal(previousSyncedFrameProjection(400, 5), 4);
   assert.equal(previousSyncedFrameProjection(400, 4), 3);
   assert.equal(previousSyncedFrameProjection(400, 3), 2);
   assert.equal(previousSyncedFrameProjection(400, 2), 1);
   assert.equal(previousSyncedFrameProjection(400, 1), undefined);
   for (const status of [200, 304, 401, 403, 404, 429, 500]) {
+    assert.equal(previousSyncedFrameProjection(status, 5), undefined);
     assert.equal(previousSyncedFrameProjection(status, 4), undefined);
     assert.equal(previousSyncedFrameProjection(status, 3), undefined);
   }
 });
 
-test('only V4 carries frame patterns while all negotiated versions omit hidden titles', { timeout: 15_000 }, async t => {
+test('V4 and later carry frame patterns while all negotiated versions omit hidden titles', { timeout: 15_000 }, async t => {
   const f = await fixture(t);
   const [owner, reader, destinationOnly] = await Promise.all(['Aude', 'Jo', 'Noor'].map(f.actor));
   const root = shape('frame', 'Titre racine masqué', { x: 100, y: 200, w: 400, h: 300, stroke: '#834fcc', strokeWidth: 4 });
@@ -315,6 +390,9 @@ test('only V4 carries frame patterns while all negotiated versions omit hidden t
   const reused = await read('4', { tag: modern.tag, status: 304 });
   assert.equal(reused.tag, modern.tag);
   assert.equal(reused.bytes, 0);
+  const nextVersion = await read('5', { tag: modern.tag });
+  assert.notEqual(nextVersion.tag, modern.tag);
+  assert.deepEqual(nextVersion.data, modern.data);
 
   const { linePattern, ...legacyRoot } = current;
   const { idRanks, ...legacyPreview } = current.framePreview;

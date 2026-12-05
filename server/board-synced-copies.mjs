@@ -1,4 +1,5 @@
 import { normalizeTableFieldState } from './table-field-data.mjs';
+import { normalizeStickySketch } from './sticky-sketch.mjs';
 import { isPortableTableText, parseTableText, serializeTableText, tableTextLimit } from './table-text.mjs';
 import { boardObjectInput, coordinate, identifier, invalid, isRecord, RequestError, requireRecord } from './validation.mjs';
 
@@ -229,7 +230,7 @@ function drawingTouchesFrame(root, child, content) {
   return insideFrame(root, left, top, right, bottom, padding);
 }
 
-export function syncedFramePreview(root, descendants, availableBytes, readPayload, drawings, rankIds = false, includeNodes = false, framePatterns = false) {
+export function syncedFramePreview(root, descendants, availableBytes, readPayload, drawings, rankIds = false, includeNodes = false, framePatterns = false, includeSketches = false) {
   const preview = { width: root.w, height: root.h };
   if (availableBytes < 2) return { preview, bytes: 0 };
   const ordered = descendants.filter(child => sourceTypes.has(child.type) || (drawings && diagramType(child.type)))
@@ -256,7 +257,8 @@ export function syncedFramePreview(root, descendants, availableBytes, readPayloa
     const object = { ...content, x: x - root.x, y: y - root.y, w, h };
     estimatedBytes += Buffer.byteLength(JSON.stringify(object)) + (nodes.size ? 1 : 0);
     if (estimatedBytes > availableBytes) return { preview, bytes: 0 };
-    nodes.set(child.id, { object, fromId, toId });
+    nodes.set(child.id, { object, fromId, toId,
+      hasSketch: includeSketches && object.type === 'sticky' && Object.hasOwn(original, 'stickySketch') });
   }
   const active = ordered.filter(child => nodes.has(child.id));
   const indices = new Map(active.map((child, index) => [child.id, index]));
@@ -273,7 +275,8 @@ export function syncedFramePreview(root, descendants, availableBytes, readPayloa
   const ranksBytes = idRanks ? Buffer.byteLength(`,"idRanks":${JSON.stringify(idRanks)}`) : 0;
   const bytes = Buffer.byteLength(JSON.stringify(objects)) + ranksBytes;
   if (bytes > availableBytes) return { preview, bytes: 0 };
-  return { preview: { ...preview, objects, ...(idRanks && { idRanks }) }, bytes, ...(includeNodes && { nodes: active }) };
+  return { preview: { ...preview, objects, ...(idRanks && { idRanks }) }, bytes, ...(includeNodes && { nodes: active }),
+    ...(includeSketches && { sketchIndices: active.flatMap((child, index) => nodes.get(child.id).hasSketch ? [index] : []) }) };
 }
 
 const scalarFormatBytes = Buffer.byteLength(',"textFormat":');
@@ -305,10 +308,40 @@ export function attachSyncedCopyTextFormats(sources, totalFrameBytes, readFormat
       textFormats.push(entry);
       room -= bytes;
       frameRoom -= bytes;
+      frame.bytes += bytes;
     });
     if (textFormats.length) preview.textFormats = textFormats;
   }
-  return omitted;
+  return { omitted, room };
+}
+
+const frameSketchesBytes = Buffer.byteLength(',"stickySketches":[]');
+
+export function attachSyncedFrameSketches(sources, room, readPayload) {
+  for (const { boardId, frame } of sources) {
+    const stickySketches = [];
+    let frameRoom = syncedFrameLimits.perFrameBytes - frame.bytes;
+    for (const index of frame.sketchIndices) {
+      const overhead = stickySketches.length ? 1 : frameSketchesBytes;
+      if (overhead >= Math.min(room, frameRoom)) break;
+      const { id, generation } = frame.nodes[index];
+      const raw = readPayload(boardId, id, generation);
+      if (!raw) continue;
+      let strokes;
+      try { strokes = normalizeStickySketch(JSON.parse(raw).stickySketch); }
+      catch (error) {
+        if (error instanceof TypeError || error instanceof SyntaxError) continue;
+        throw error;
+      }
+      const entry = { index, strokes };
+      const bytes = overhead + Buffer.byteLength(JSON.stringify(entry));
+      if (bytes > Math.min(room, frameRoom)) continue;
+      stickySketches.push(entry);
+      room -= bytes;
+      frameRoom -= bytes;
+    }
+    if (stickySketches.length) frame.preview.stickySketches = stickySketches;
+  }
 }
 
 export function syncedCopyNavigationCursor(params) {
