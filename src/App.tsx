@@ -1906,12 +1906,13 @@ function isCanvasFocusShortcut(event: KeyboardEvent) {
     && !event.getModifierState('AltGraph') && (event.key === '=' || event.code === 'Equal');
 }
 
-function SelectionFormatting({ object, color, update, rememberColor, focusCanvas, noteActions, noteAppearance, sketchAction, frameControls, menuAction }: {
+function SelectionFormatting({ object, color, update, rememberColor, focusCanvas, formatText, noteActions, noteAppearance, sketchAction, frameControls, menuAction }: {
   object?: BoardObject;
   color: string;
   update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean;
   rememberColor: (color: string) => void;
   focusCanvas: () => void;
+  formatText?: () => void;
   noteActions?: ReactNode;
   noteAppearance?: ReactNode;
   sketchAction?: ReactNode;
@@ -1937,6 +1938,9 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
         aria-pressed={bold} onClick={() => update({ fontWeight: bold ? 'normal' : 'bold' })}>G</button>
       <button type="button" className="selection-formatting__italic" title="Italique" aria-label="Mettre la sélection en italique"
         aria-pressed={italic} onClick={() => update({ fontStyle: italic ? 'normal' : 'italic' })}>I</button>
+      {formatText && <button type="button" aria-label="Format du texte" title="Police, styles, listes et liens" onClick={formatText}>
+        <Icon name="text" size={16}/>
+      </button>}
     </div></>}
     {noteActions && <div className="selection-formatting__note-actions">{noteActions}</div>}
     {noteAppearance}
@@ -10342,6 +10346,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     };
   }
 
+  function canFormatObjectText(object: BoardObject | undefined): object is BoardObject & { type: BoardRichTextLabelType } {
+    return canEdit && Boolean(richTextScope) && richTextLabel(object) && sync.richTextTypes.includes(object.type)
+      && !object.locked && !linkedCopyIds.has(object.id);
+  }
+
   function contextActions(context: BoardContext): BoardContextAction[] {
     const selection = context.objectId ? getSelection().filter(object => !mindMapView.hidden.has(object.id)) : [];
     if (context.objectId) {
@@ -10389,6 +10398,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       });
       add('Objet', 'Ajuster à la sélection', 'expand', () => command('selection', selection.map(object => object.id)));
       if (canPackSelected) add('Objet', 'Ranger la sélection', 'boards', () => setBoardContext({ ...context, packing: true }));
+      if (canFormatObjectText(single)) add('Objet', 'Format du texte', 'text', () => setRichTextEditRequest({ id: single.id }));
       if (noteCommands) {
         if (!sticky.locked && !sticky.groupId && canPlaceNote) add('Objet', 'Déplacer la note', 'move', () => startNotePlacement(sticky));
         add('Objet', sticky.locked ? 'Déverrouiller la note' : 'Verrouiller la note', sticky.locked ? 'unlock' : 'lock', () => void toggleNoteLock(sticky));
@@ -10509,6 +10519,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     && (!boardContext || boardContext.anchor)
     && <SelectionFormatting object={formattingTarget} color={color} update={updateObject}
       rememberColor={setColor} focusCanvas={focusBoardSurface} noteActions={toolbarNoteActions}
+      formatText={canFormatObjectText(formattingTarget) ? () => setRichTextEditRequest({ id: formattingTarget.id }) : undefined}
       noteAppearance={toolbarNote && !toolbarNote.locked && canPlaceNote && sync.stickyAppearance
         && <StickyAppearance key={`${toolbarNote.id}:${sync.draftScope}`} note={toolbarNote} gridManaged={Boolean(selectedGridParent)}
           icon={<Icon name="settings" size={16}/>} change={patch => changeStickyAppearance(toolbarNote, patch)}/>}
@@ -11062,8 +11073,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         </div>}
         {panel === 'properties' && <ObjectProperties object={selected && resolveCardMirror(selected, cardLookup)} members={members} selectionCount={selectedIds.length} canEdit={canEdit} color={color} update={updateObject} setColor={setColor} remove={removeSelected} duplicate={duplicateSelection}
           hasRichTextFormat={Boolean(selected && scene.richTextFormats?.has(selected.id))}
-          onRichTextEdit={richTextScope && canEdit && richTextLabel(selected) && sync.richTextTypes.includes(selected.type) && !selectedSyncedCopy && !selected.locked
-            && sync.richTextTypes.includes(selected.type) ? () => setRichTextEditRequest({ id: selected.id }) : undefined}
+          onRichTextEdit={canFormatObjectText(selected) ? () => setRichTextEditRequest({ id: selected.id }) : undefined}
           canReplicateContent={canReplicateContent} mindMapFold={mindMapFold}
           connectedShapeActions={canShowConnectorStep ? <fieldset className="arrangement-controls">
             <legend>Modifier la liaison</legend>

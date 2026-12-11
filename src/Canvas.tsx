@@ -3397,9 +3397,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }, [connectorLabel, props.canEdit]);
 
   useEffect(() => {
-    if (!edit || !editor.current) return;
-    editor.current.focus();
-    editor.current.select();
+    const textarea = editor.current;
+    if (!edit || !textarea || editing.current?.object.id !== edit.object.id) return;
+    textarea.focus();
+    textarea.select();
+    if (edit.rich) updateRichEdit({ selection: textSelection(textarea) });
     requestDraw();
   }, [edit?.object.id]);
 

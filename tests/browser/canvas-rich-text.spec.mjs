@@ -70,6 +70,44 @@ async function publishedObject(page, boardId, type, text) {
   return find();
 }
 
+test('a selected sticky opens text formatting directly with the full label selected', async ({ page }, testInfo) => {
+  await registerByApi(page, 'Anne Format direct');
+  const noteText = 'Décisions et suites';
+  const note = { id: randomUUID(), type: 'sticky', text: noteText, x: -180, y: -70, w: 240, h: 150 };
+  const created = await page.request.post('/api/boards/import', {
+    data: { name: 'Format direct du post-it', objects: [note] },
+  });
+  expect(created.status()).toBe(201);
+  const { board } = await created.json();
+  const messages = await receiveRichText(page, board.id);
+  await page.goto(`/?board=${board.id}#object=${note.id}`);
+  await live(page);
+  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  await button(properties, 'Fermer le volet').click({ timeout: 5000 });
+  const selection = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+  await button(selection, 'Format du texte').press('Enter', { timeout: 5000 });
+  const text = editor(page);
+  await expect(text).toBeFocused();
+  await expect.poll(() => text.evaluate(input => input.value.slice(input.selectionStart, input.selectionEnd))).toBe(noteText);
+  await page.getByRole('combobox', { name: 'Police', exact: true }).selectOption({ label: 'Sérif' });
+  await button(page, 'Souligner').click();
+  await button(page, 'Liste à puces').click();
+  await page.screenshot({ path: testInfo.outputPath('format-depuis-selection.png') });
+  await button(page, 'Terminer').click();
+  await expect(text).toHaveCount(0);
+  await expect(properties).toHaveCount(0);
+  await expect.poll(() => messages.find(message => message.op?.objectId === note.id)?.textFormat?.label).toEqual({
+    basis: noteText,
+    runs: [{ start: 0, end: noteText.length, family: 'serif', underline: true }],
+    list: [{ start: 0, kind: 'bullet', depth: 1 }],
+  });
+  await canvas(page).press('Shift+F10');
+  const context = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+  await context.getByRole('menuitem', { name: 'Format du texte', exact: true }).press('Enter');
+  await expect(text).toBeFocused();
+  await expect(button(page, 'Souligner')).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('a sticky and a text selection keep their rich styles in the live reader and after reload', async ({ page, browser, baseURL }, testInfo) => {
   const context = await browser.newContext({ baseURL });
   const capture = process.env.CANEVIF_RICH_TEXT_CAPTURE === '1' && testInfo.project.name === 'chromium';
