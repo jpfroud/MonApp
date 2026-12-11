@@ -12,6 +12,51 @@ async function open(page, id) {
   await expect(page.locator('#connection-status')).toContainText('En direct');
 }
 
+test('D toggles the member pen with canvas focus and honors the active workshop', async ({ browser, baseURL, page }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const editor = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Régie du stylo'), registerByApi(editor, 'Édition au clavier')]);
+    const { user } = await (await page.request.get('/api/auth/me')).json();
+    const created = await page.request.post('/api/boards', { data: { name: 'Raccourci de dessin' } });
+    expect(created.status()).toBe(201);
+    const { board } = await created.json();
+    const path = `/api/boards/${board.id}`;
+    await grantByApi(page, board.id, email, 'editor');
+    await open(editor, board.id);
+    const canvas = editor.getByTestId('board-canvas');
+    const pen = button(editor, 'Crayon (P)');
+    const selection = button(editor, 'Sélection (V)');
+    await canvas.press('d');
+    await expect(pen).toHaveAttribute('aria-pressed', 'true');
+    await canvas.press('d');
+    await expect(selection).toHaveAttribute('aria-pressed', 'true');
+    await canvas.press('p');
+    await expect(pen).toHaveAttribute('aria-pressed', 'true');
+    await canvas.press('Alt+KeyD');
+    await expect(pen).toHaveAttribute('aria-pressed', 'true');
+    await canvas.press('d');
+    await canvas.press('Control+Alt+KeyT');
+    const composer = editor.getByTestId('canvas-text-editor');
+    await expect(composer).toBeFocused();
+    await composer.press('d');
+    await expect(composer).toHaveValue('d');
+    await expect(pen).toHaveAttribute('aria-pressed', 'false');
+    await composer.press('Control+Enter');
+    const scene = async () => (await page.request.get(path)).json();
+    await expect.poll(async () => (await scene()).objects[0]?.text).toBe('d');
+
+    const before = await scene();
+    const policy = await page.request.patch(`${path}/workshop/tools`, { headers: { 'X-MonApp-Account': user.id },
+      data: { draftScope: before.draftScope, expectedVersion: 0, active: true, images: true, drawing: false } });
+    expect(policy.status()).toBe(200);
+    await expect(pen).toHaveCount(0);
+    await canvas.press('d');
+    await expect(selection).toHaveAttribute('aria-pressed', 'true');
+    expect((await scene()).revision).toBe(before.revision);
+  } finally { await context.close(); }
+});
+
 test('an active atelier withdraws the pen, palette entries and image paste without blocking post-its', async ({ browser, baseURL, page }) => {
   const context = await browser.newContext({ baseURL });
   try {
@@ -45,10 +90,6 @@ test('an active atelier withdraws the pen, palette entries and image paste witho
     await canvas.focus();
     await editor.keyboard.press('p');
     await expect(button(editor, 'Crayon (P)')).toHaveAttribute('aria-pressed', 'true');
-    await canvas.press('d');
-    await expect(button(editor, 'Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
-    await canvas.press('d');
-    await expect(button(editor, 'Crayon (P)')).toHaveAttribute('aria-pressed', 'true');
     const bounds = await canvas.boundingBox();
     const start = { x: bounds.x + bounds.width * .72, y: bounds.y + bounds.height * .45 };
     await editor.mouse.move(start.x, start.y);
@@ -62,10 +103,9 @@ test('an active atelier withdraws the pen, palette entries and image paste witho
     await editor.mouse.up();
     await canvas.focus();
     await editor.keyboard.press('p');
-    await canvas.press('d');
     await expect(button(editor, 'Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
     await expect(button(editor, 'Gomme (E)')).toBeVisible();
-    await canvas.press('Control+k');
+    await button(editor, 'Palette de commandes (Ctrl+K)').click();
     const palette = editor.getByRole('dialog', { name: 'Palette de commandes', exact: true });
     await expect(button(palette, 'Gomme')).toBeVisible();
     await expect(button(palette, 'Crayon')).toHaveCount(0);
@@ -82,12 +122,8 @@ test('an active atelier withdraws the pen, palette entries and image paste witho
     expect((await scene()).revision).toBe(before.revision);
     await button(editor, 'Note (N)').click();
     await canvas.click({ position: { x: bounds.width * .72, y: bounds.height * .56 } });
-    const composer = editor.getByTestId('canvas-text-editor');
-    await composer.fill('Post-it du participant');
-    await composer.press('End');
-    await composer.press('d');
-    await expect(composer).toHaveValue('Post-it du participantd');
-    await composer.press('Control+Enter');
+    await editor.getByTestId('canvas-text-editor').fill('Post-it du participant');
+    await editor.getByTestId('canvas-text-editor').press('Control+Enter');
     await expect.poll(async () => (await scene()).objects.filter(item => item.type === 'sticky').length).toBe(2);
 
     await expect(check(form, 'Appliquer les limites de l’atelier')).toBeChecked();
