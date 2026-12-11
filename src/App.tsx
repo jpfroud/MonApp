@@ -9338,6 +9338,17 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [accessLost, canEdit, canvasModule, color, declaredCanvasBounds, enqueueCanvasOperation, grid.snap, grid.style, hasRichTextWork,
     loggingOut, navigationFrame, onSelection, prototypeLink, sharedCanvas, showOutsideCanvas, workshopCreationAllowed]);
 
+  const selected = selectedIds.length === 1 ? mindMapView.objects.find(object => object.id === selectedIds[0]) : undefined;
+  const selectedSyncedCopy = selected !== undefined && linkedCopyIds.has(selected.id);
+  const quickDestinationScope = sync.draftScope;
+  const quickDestinationTarget = canEdit && !presenting && !sharedCanvas && quickDestinationScope
+    && !selectedSyncedCopy && selected && !selected.locked ? selected : undefined;
+  const openQuickDestination = useCallback((object: BoardObject) => {
+    if (quickDestinationTarget?.id !== object.id || !quickDestinationScope) return;
+    setQuickDestination({ id: object.id, scope: quickDestinationScope });
+    setDialog('quick-destination');
+  }, [quickDestinationScope, quickDestinationTarget]);
+
   useLayoutEffect(() => {
     const shortcuts = (event: KeyboardEvent) => {
       if (activeDiagram.current) {
@@ -9361,6 +9372,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         if (event.code === 'Digit0') {
           event.preventDefault();
           if (!event.repeat) command('reset');
+          return;
+        }
+        if ((event.code === 'KeyK' || event.key.toLowerCase() === 'k') && quickDestinationTarget) {
+          event.preventDefault();
+          if (!event.repeat) openQuickDestination(quickDestinationTarget);
           return;
         }
         const placement = event.ctrlKey ? canvasPlacementShortcuts.get(event.code) : undefined;
@@ -9389,7 +9405,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           return;
         }
       }
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.isComposing && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         setDialog('commands');
         return;
@@ -9459,7 +9475,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     return () => window.removeEventListener('keydown', shortcuts);
   }, [accessLost, applySelectionStyle, canChat, canEdit, canReplicateSelection, closeDiagram, command, copySelectionStyle, coverPicking, cutGridSelection,
     dialog, duplicateSelection, executeArrangement, focusBoardSurface, getSelection, getViewCenter, insertCanvasObject, loggingOut, presenting,
-    onSelection, openCursorChat, openOutline, performRedo, performUndo, removeSelected, resumeNavigation, selectedIds.length, sharedCanvas, workshopCreationAllowed]);
+    onSelection, openCursorChat, openOutline, openQuickDestination, performRedo, performUndo, quickDestinationTarget, removeSelected,
+    resumeNavigation, selectedIds.length, sharedCanvas, workshopCreationAllowed]);
 
   useEffect(() => {
     if (tool === 'laser' ? !canLaser : !canEdit && tool !== 'select' && tool !== 'hand') setTool('select');
@@ -10229,7 +10246,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     } catch (error) { setNotice(errorText(error)); }
   }
 
-  const selected = selectedIds.length === 1 ? mindMapView.objects.find(object => object.id === selectedIds[0]) : undefined;
   const mindMapBranchId = isMindMapNode(selected) ? selected.id : undefined;
   const mindMapBranchSize = useMemo(() => mindMapBranchId ? mindMapDescendantCount(objects, mindMapBranchId) : 0, [objects, mindMapBranchId]);
   const mindMapBranchCollapsed = mindMapBranchId !== undefined && collapsedMindMapBranches.has(mindMapBranchId);
@@ -10466,7 +10482,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       return styleObject(target) && !target.locked;
     });
   const selectedSource = isCardMirror(selected) ? cardMirrorSource(selected, cardLookup) : undefined;
-  const selectedSyncedCopy = selected !== undefined && linkedCopyIds.has(selected.id);
   const canListSyncedCopies = Boolean(selected && supportsSyncedCopy(selected.type) && sync.objects.has(selected.id))
     && status === 'live' && !accessLost && !loggingOut && !presenting;
   const canCopyForSync = canListSyncedCopies && canInsertSyncedCopy && canReplicateContent && !selectedSyncedCopy
@@ -10919,8 +10934,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     else focusBoardSurface();
   }, [accessLost, closeDiagram, diagramProjection, diagramSession, dialog, focusBoardSurface]);
 
-  const destinationObject = canEdit && !accessLost && !loggingOut && !presenting && !sharedCanvas && dialog === 'quick-destination'
-    && quickDestination && quickDestination.scope === sync.draftScope && selected?.id === quickDestination.id && !selected.locked ? selected : undefined;
+  const destinationObject = dialog === 'quick-destination' && quickDestination && quickDestination.scope === quickDestinationScope
+    && quickDestinationTarget?.id === quickDestination.id ? quickDestinationTarget : undefined;
   const canEditQuickNoteTags = canEdit && status === 'live' && sync.ready && sync.writeAllowed && !sync.terminal
     && !presenting && !sharedCanvas && !privateRoundActive && !navigationFrame && !coverPicking && !prototypeLink;
   const quickTagsNote = dialog === 'sticky-tags' && canEditQuickNoteTags && quickNoteTags?.scope === sync.draftScope
@@ -11427,12 +11442,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     focusBoardSurface();
   }
 
-  function openQuickDestination(object: BoardObject) {
-    if (!canEdit || object.locked || !sync.draftScope || selected?.id !== object.id || selectedSyncedCopy) return;
-    setQuickDestination({ id: object.id, scope: sync.draftScope });
-    setDialog('quick-destination');
-  }
-
   function closeQuickDestination() {
     setQuickDestination(null);
     setDialog(null);
@@ -11889,7 +11898,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         if (sticky && allowVisitorNoteComments && !selectedSyncedCopy && !sync.pendingByObject.has(sticky.id)) {
           add('Échanges', 'Commentaires des invités', 'comment', () => setVisitorCommentObjectId(sticky.id));
         }
-        if (writable) add('Échanges', single.linkUrl ? 'Modifier le lien associé' : 'Ajouter un lien associé', 'link', () => openQuickDestination(single));
+        if (quickDestinationTarget?.id === single.id) {
+          add('Échanges', single.linkUrl ? 'Modifier le lien associé' : 'Ajouter un lien associé', 'link', () => openQuickDestination(single));
+        }
         const url = normalizeObjectLink(single.linkUrl);
         if (url) add('Échanges', 'Ouvrir le lien associé', 'link', () => { window.open(url, '_blank', 'noopener,noreferrer'); });
       }
@@ -12031,7 +12042,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         }}>Auto</button>
       {canPlaceNote && !toolbarNote.groupId && <IconButton icon="move" label="Déplacer la note"
         disabled={sync.pendingByObject.has(toolbarNote.id)} onClick={() => startNotePlacement(toolbarNote)}/>}
-      <IconButton icon="link" label={toolbarNote.linkUrl ? 'Modifier le lien associé' : 'Ajouter un lien associé'} onClick={() => openQuickDestination(toolbarNote)}/>
+      {quickDestinationTarget?.id === toolbarNote.id && <IconButton icon="link"
+        label={toolbarNote.linkUrl ? 'Modifier le lien associé' : 'Ajouter un lien associé'} onClick={() => openQuickDestination(toolbarNote)}/>}
       {canEditQuickNoteTags && toolbarNote.opacity !== 0 && <button type="button" ref={quickTagsButton}
         aria-label="Étiquettes du post-it" title="Étiquettes du post-it" aria-haspopup="dialog"
         onClick={() => openQuickNoteTags(toolbarNote)}><Icon name="tag" size={16}/></button>}
@@ -14718,6 +14730,7 @@ function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDr
   const shortcuts = [
     ...toolShortcuts,
     { label: 'Palette de commandes', key: 'Ctrl / ⌘ + K' },
+    ...(canReorder ? [{ label: 'Modifier le lien associé à la sélection', key: 'Ctrl / ⌘ + Alt + K' }] : []),
     { label: 'Rechercher un objet', key: 'Ctrl / ⌘ + F' },
     { label: 'Ajuster au contenu', key: '0 ou Alt + 1' },
     { label: 'Ajuster à la sélection', key: 'Alt + 2' },
