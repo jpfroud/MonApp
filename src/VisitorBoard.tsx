@@ -1,4 +1,4 @@
-import { Hand, Keyboard, MessageSquare, MousePointer2, Redo2, StickyNote, Trash2, Type, Undo2, Waypoints } from 'lucide-react';
+import { Hand, Keyboard, MessageSquare, MousePointer2, Pen, Redo2, StickyNote, Trash2, Type, Undo2, Waypoints } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type ComponentProps, type KeyboardEvent, type Ref } from 'react';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
@@ -175,7 +175,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const [noteMenu, setNoteMenu] = useState<VisitorNoteMenu | null>(null);
   const [commentTarget, setCommentTarget] = useState<VisitorCommentTarget | null>(null);
   const [commentDraft, setCommentDraft] = useState<VisitorCommentDraft>();
-  const [tool, setTool] = useState<'hand' | 'select' | 'sticky' | 'text' | 'connector' | VisitorBasicShapeType>('hand');
+  const [tool, setTool] = useState<'hand' | 'select' | 'sticky' | 'text' | 'connector' | 'pen' | VisitorBasicShapeType>('hand');
   const [connectorPickerEpoch, setConnectorPickerEpoch] = useState<symbol>();
   const [connectorLabelRequest, setConnectorLabelRequest] = useState<VisitorConnectorStyleTarget>();
   const [minimap, setMinimap] = useState(false);
@@ -244,13 +244,14 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const connectionEpoch = connection?.epoch;
   const noteCommentsAvailable = snapshot?.contribution?.noteComments === true;
   const connectorEpoch = notes.writable && notes.connectorsWritable ? connectionEpoch : undefined;
+  const penEpoch = notes.penWritable ? connectionEpoch : undefined;
   const negotiatedEpoch = notes.freeTextAvailable || notes.basicShapesAvailable || notes.connectorsAvailable
-    || notes.connectorStylesAvailable || noteCommentsAvailable || notes.noteRemovalAvailable
+    || notes.connectorStylesAvailable || noteCommentsAvailable || notes.noteRemovalAvailable || notes.penAvailable
     ? connectionEpoch : undefined;
   const scopedContribution = Boolean(snapshot?.contribution?.history || snapshot?.contribution?.noteColor
     || snapshot?.contribution?.noteResize || snapshot?.contribution?.noteTextStyle || snapshot?.contribution?.noteRichText
     || notes.freeTextAvailable || notes.basicShapesAvailable || notes.connectorsAvailable || notes.connectorStylesAvailable
-    || noteCommentsAvailable || notes.noteRemovalAvailable);
+    || noteCommentsAvailable || notes.noteRemovalAvailable || notes.penAvailable);
   const richTextScope = snapshot?.contribution?.noteRichText || notes.freeTextAvailable ? connectedScope ?? snapshotRead?.scope : undefined;
   const hasBoard = snapshot !== null;
   const hasReadable = useMemo(() => Boolean(snapshot?.objects.some(isReadable)), [snapshot]);
@@ -355,8 +356,8 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   useEffect(() => {
     setTool(current => (current === 'text' && !notes.freeTextAvailable
       || (current === 'rect' || current === 'ellipse') && !notes.basicShapesAvailable
-      || current === 'connector' && !notes.connectorsAvailable) ? 'select' : current);
-  }, [notes.freeTextAvailable, notes.basicShapesAvailable, notes.connectorsAvailable]);
+      || current === 'connector' && !notes.connectorsAvailable || current === 'pen' && !notes.penAvailable) ? 'select' : current);
+  }, [notes.freeTextAvailable, notes.basicShapesAvailable, notes.connectorsAvailable, notes.penAvailable]);
 
   useLayoutEffect(() => { readScope.current = connectedScope; }, [connectedScope]);
   useEffect(() => {
@@ -380,6 +381,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     let advertisedConnectorStyles = false;
     let advertisedNoteComments = false;
     let advertisedNoteRemoval = false;
+    let advertisedPen = false;
 
     async function load() {
       if (controller.signal.aborted || document.hidden) return;
@@ -417,7 +419,8 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
             || advertisedConnectors && !data.contribution?.connectors
             || advertisedConnectorStyles && !connectorStyles
             || advertisedNoteComments && !data.contribution?.noteComments
-            || advertisedNoteRemoval && !data.contribution?.noteRemoval;
+            || advertisedNoteRemoval && !data.contribution?.noteRemoval
+            || advertisedPen && !data.contribution?.pen;
           if (removesNegotiatedCapability && (!currentEpoch || read.connectionEpoch !== currentEpoch)) {
             // Only a read from the current socket can remove an advertised editing capability.
             if (currentEpoch) { fullSnapshot = true; queued = true; }
@@ -431,6 +434,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
           advertisedConnectorStyles = connectorStyles;
           advertisedNoteComments = data.contribution?.noteComments === true;
           advertisedNoteRemoval = Boolean(data.contribution?.noteRemoval);
+          advertisedPen = Boolean(data.contribution?.pen);
           if (before === null) {
             const view = data.startView;
             setCameraCommand(view ? { action: 'start', view, token: 0 } : { action: 'fit', token: 0 });
@@ -642,9 +646,10 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     const shapeTool = tool === 'rect' || tool === 'ellipse' ? tool : undefined;
     const shapeSuspended = shapeTool && notes.basicShapesAvailable && !notes.basicShapesWritable;
     const connectorSuspended = tool === 'connector' && notes.connectorsAvailable && !connectorEpoch;
+    const penSuspended = tool === 'pen' && notes.penAvailable && !penEpoch;
     const toolUnavailable = tool === 'text' && !notes.freeTextAvailable || shapeTool && !notes.basicShapesAvailable
-      || tool === 'connector' && !notes.connectorsAvailable;
-    const canvasTool = shapeSuspended || connectorSuspended ? 'hand' : toolUnavailable ? 'select' : tool;
+      || tool === 'connector' && !notes.connectorsAvailable || tool === 'pen' && !notes.penAvailable;
+    const canvasTool = shapeSuspended || connectorSuspended || penSuspended ? 'hand' : toolUnavailable ? 'select' : tool;
     const selectedObject = selectedIds.length === 1 ? findReadable(snapshot.objects, selectedIds[0]) : undefined;
     const selectedNote = tool === 'select' && selectedIds.length === 1 && snapshot.contribution
       ? notes.objects.find(object => object.id === selectedIds[0] && object.type === 'sticky' && !object.locked && !object.groupId)
@@ -696,7 +701,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
           selectionToolbarBottomBoundary={toolsAtTop ? navigationBar : controlsBar}
           notePermissions={contributionLink ? { canMove: notes.canMove, canEditText: notes.canEditText, generation: notes.generation,
             richTextWritable: notes.richTextWritable, freeTextAvailable: notes.freeTextAvailable, freeTextWritable: notes.freeTextWritable,
-            scope: connectedScope ?? snapshotRead?.scope, basicShapesEpoch: notes.basicShapesWritable ? connectionEpoch : undefined,
+            scope: connectedScope ?? snapshotRead?.scope, basicShapesEpoch: notes.basicShapesWritable ? connectionEpoch : undefined, penEpoch,
             connector: connectorEpoch ? { epoch: connectorEpoch, anchor: id => notes.connectorAnchors.get(id), commit: notes.connect } : undefined,
             connectorLabel: {
               request: connectorLabelRequest, target: notes.connectorStyleTarget, preserve: notes.preserveConnectorDraft,
@@ -714,6 +719,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
             if (next === 'hand' || next === 'select' || next === 'sticky' && notes.writable
               || next === 'text' && notes.writable && notes.freeTextWritable
               || next === 'connector' && connectorEpoch
+              || next === 'pen' && penEpoch
               || (next === 'rect' || next === 'ellipse') && notes.writable && notes.basicShapesWritable) setTool(next);
           }}
           onContextMenu={!commentTarget && !openedObject && (canOpenComments || notes.noteRemovalAvailable && notes.writable) ? showNoteMenu : undefined}
@@ -736,6 +742,10 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
             {notes.freeTextAvailable && <button type="button" className="button button-secondary" aria-label="Texte" title="Texte"
               aria-pressed={tool === 'text'} disabled={!notes.writable || !notes.freeTextWritable} onClick={() => setTool('text')}>
               <Type className="visitor-command-icon" aria-hidden="true" size={16}/><span className="visitor-command-label">Texte</span>
+            </button>}
+            {notes.penAvailable && <button type="button" className="button button-secondary" aria-label="Stylo" title="Stylo"
+              aria-pressed={tool === 'pen'} disabled={!penEpoch} onClick={() => { setTool('pen'); focusCanvas(); }}>
+              <Pen className="visitor-command-icon" aria-hidden="true" size={16}/><span className="visitor-command-label">Stylo</span>
             </button>}
             {notes.basicShapesAvailable && <select className="button button-secondary visitor-shapes-picker" aria-label="Formes"
               value={shapeTool ?? ''} data-active={shapeTool !== undefined} disabled={!notes.writable || !notes.basicShapesWritable}

@@ -24,9 +24,10 @@ export type VisitorShapeTarget = CanvasNoteResizeTarget & { objectType: VisitorB
 type ConfirmedStickySize = { boardId: string; scope: string; size: Pick<BoardObject, 'w' | 'h'> };
 type VisitorCreation = Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h'> &
   (({ text: string } & ({ type: 'sticky'; color?: string } | { type: 'text' }))
-    | { type: VisitorBasicShapeType; stroke: string; fill: string; shape?: BoardObject['shape'] });
+    | { type: VisitorBasicShapeType; stroke: string; fill: string; shape?: BoardObject['shape'] }
+    | { type: 'pen'; points: NonNullable<BoardObject['points']>; color: string; strokeWidth: number });
 type VisitorCommandTarget = { objectType?: VisitorObjectType; shapeColor?: VisitorShapeColor; connectorField?: VisitorConnectorField; removeNote?: true };
-type NegotiatedCapability = 'freeText' | 'basicShapes' | 'shapeColors' | 'connectors' | 'connectorStyles' | 'noteRemoval';
+type NegotiatedCapability = 'freeText' | 'basicShapes' | 'shapeColors' | 'connectors' | 'connectorStyles' | 'noteRemoval' | 'pen';
 type NoteCommand = { id: string; kind: 'create'; object: VisitorCreation }
   | ({ id: string; kind: 'update'; objectId: string; expectedCreatedRevision: number; expected: NoteExpected; patch: NotePatch } & VisitorCommandTarget);
 type RichTextCommand = { id: string; kind: 'rich-text'; objectId: string; expectedCreatedRevision: number;
@@ -102,6 +103,7 @@ function freshCapability(snapshot: VisitorSnapshot | null, connection: VisitorLi
 
 function objectCapability(objectType: VisitorObjectType) {
   if (objectType === 'connector') return 'connectors';
+  if (objectType === 'pen') return 'pen';
   return objectType === 'text' ? 'freeText' : 'basicShapes';
 }
 
@@ -113,6 +115,7 @@ function commandCapability({ objectType, shapeColor, connectorField, removeNote 
 
 function historyTarget(snapshot: VisitorSnapshot | null, kind: VisitorNoteHistoryAction): VisitorCommandTarget {
   const contribution = snapshot?.contribution;
+  if (contribution?.pen?.history[kind]) return { objectType: 'pen' };
   if (contribution?.noteRemoval?.history[kind]) return { removeNote: true };
   const connectorField = contribution?.connectorStyles?.history[kind];
   if (connectorField) return { objectType: 'connector', connectorField };
@@ -240,6 +243,12 @@ function noticeFor(error: VisitorRequestError, objectType?: VisitorObjectType) {
     if (error.status === 404 || error.status === 409) return 'La zone de texte a changé. Sélectionnez sa version actuelle pour reprendre.';
     return 'Cette modification de la zone de texte a été refusée.';
   }
+  if (objectType === 'pen') {
+    if (error.code === 'visitor_pen_unavailable') return 'Le stylo est désactivé pendant cet atelier.';
+    if (error.code === 'visitor_pen_bounds') return 'Le tracé doit rester à l’intérieur du tableau.';
+    if (error.code === 'object_locked') return 'Ce trait est verrouillé.';
+    return 'Le trait n’a pas pu être enregistré.';
+  }
   if (objectType === 'connector') {
     if (error.status === 404 || error.status === 409) return 'Les extrémités ont changé. Reliez de nouveau les objets.';
     return 'Le connecteur n’a pas pu être enregistré.';
@@ -287,6 +296,8 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
   const connectorsWritable = writable && freshCapability(snapshot, connection, snapshotRead, 'connectors');
   const connectorStylesWritable = writable && freshCapability(snapshot, connection, snapshotRead, 'connectorStyles');
   const noteRemovalWritable = writable && freshCapability(snapshot, connection, snapshotRead, 'noteRemoval');
+  const penAvailable = hasCapability(snapshot, 'pen');
+  const penWritable = writable && snapshot?.contribution?.pen?.writable === true && freshCapability(snapshot, connection, snapshotRead, 'pen');
 
   function publish() { setEntries([...runtime.current.entries]); }
 
@@ -308,7 +319,9 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     const granted = objectPermission(id);
     if (granted) return granted.objectType && !canWriteObject(granted.objectType) ? undefined : granted.permission;
     const created = localCreation(id);
-    if (created && (!created.objectType || canWriteObject(created.objectType))) return { textEditable: !created.objectType || created.objectType === 'text' };
+    if (created && created.objectType !== 'pen' && (!created.objectType || canWriteObject(created.objectType))) {
+      return { textEditable: !created.objectType || created.objectType === 'text' };
+    }
   }
 
   function canMove(id: string) { return Boolean(gesturePermission(id)); }
@@ -344,7 +357,8 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
   function canWriteCapability(capability: NegotiatedCapability) {
     const state = runtime.current;
     return state.connection?.epoch === readyEpoch.current
-      && freshCapability(state.snapshot, state.connection, state.snapshotRead, capability);
+      && freshCapability(state.snapshot, state.connection, state.snapshotRead, capability)
+      && (capability !== 'pen' || state.snapshot?.contribution?.pen?.writable === true);
   }
 
   function canWriteObject(objectType: VisitorObjectType) { return canWriteCapability(objectCapability(objectType)); }
@@ -451,23 +465,24 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     if (operation.kind === 'delete') return false;
     const objectId = operation.kind === 'create' ? operation.object.id : operation.objectId;
     const creationType = operation.kind === 'create' ? operation.object.type : undefined;
-    const objectType = creationType === 'text' || creationType === 'rect' || creationType === 'ellipse' ? creationType
+    const objectType = creationType === 'text' || creationType === 'rect' || creationType === 'ellipse' || creationType === 'pen' ? creationType
       : operation.kind === 'update' ? objectPermission(objectId)?.objectType ?? localCreation(objectId)?.objectType : undefined;
     if (objectType && !canWriteObject(objectType)) return false;
     const pending: PendingNote = { kind: 'note', operation, objectId, scope, objectType };
     if (operation.kind === 'create') {
-      const { id, type, x, y, w, h, text, color, stroke, fill, shape } = operation.object;
+      const { id, type, x, y, w, h, text, color, stroke, fill, shape, points, strokeWidth } = operation.object;
       const bounds = { id, x, y, w, h };
       let object: VisitorCreation;
       if (type === 'sticky') object = { ...bounds, type, text: text ?? '', ...(color && { color }) };
       else if (type === 'text') object = { ...bounds, type, text: text ?? '' };
       else if ((type === 'rect' || type === 'ellipse') && stroke && fill) object = { ...bounds, type, stroke, fill, shape };
+      else if (type === 'pen' && points?.length && color && strokeWidth === 2.5) object = { ...bounds, type, points, color, strokeWidth };
       else return false;
       pending.creation = { operationId: operation.id };
       pending.operation = { ...operation, object };
       pending.command = { id: operation.id, kind: 'create', object };
     } else {
-      if (!observed) return false;
+      if (!observed || objectType === 'pen') return false;
       const { generation, position, connectionEpoch, objectType: observedType } = observed;
       const shape = objectType === 'rect' || objectType === 'ellipse';
       if ((shape || observedType) && (objectType !== observedType || connectionEpoch !== runtime.current.connection?.epoch)) return false;
@@ -761,6 +776,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     function unavailable(entry: Pending) {
       const capability = commandCapability(entry);
       return capability && !entry.receipt && (!hasCapability(state.snapshot, capability)
+        || capability === 'pen' && state.snapshot?.contribution?.pen?.writable === false
         || entry.kind === 'connector' && endpointsCurrent && !validConnector(state.connectorAnchors, entry.command.from, entry.command.to)
         || entry.kind === 'connector-style' && connectorStylesCurrent
           && !validConnectorStyle(state.snapshot, state.connectorAnchors, entry.command));
@@ -842,7 +858,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     if (connection) state.scope = connection.scope;
     const length = state.entries.length;
     if (!snapshot?.contribution?.freeText || !snapshot?.contribution?.basicShapes || !snapshot.contribution.shapeColors
-      || state.entries.some(entry => entry.objectType === 'connector' || entry.removeNote)) discardUnavailableWrites();
+      || state.entries.some(entry => entry.objectType === 'connector' || entry.objectType === 'pen' || entry.removeNote)) discardUnavailableWrites();
     reconcile();
     if (length !== state.entries.length || !state.entries.length && entries.length) publish();
     void drain();
@@ -876,6 +892,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     if (capability === 'connectors') return connectorsWritable;
     if (capability === 'connectorStyles') return connectorStylesWritable;
     if (capability === 'noteRemoval') return noteRemovalWritable;
+    if (capability === 'pen') return penWritable;
     return capability !== 'freeText' || freeTextWritable;
   }
   const retryNeedsFreshProjection = !targetReady(entries.find(entry => !entry.receipt));
@@ -885,6 +902,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     connectorStylesAvailable, connectorStyleTarget, changeConnectorStyle, connectorDraft,
     preserveConnectorDraft: setConnectorDraft, clearConnectorDraft: () => setConnectorDraft(null),
     noteRemovalAvailable, noteRemovalTarget, removeNote,
+    penAvailable, penWritable,
     history, historyAction, canUndo: canUseHistory && Boolean(history?.undo) && targetReady(historyTarget(snapshot, 'undo')),
     canRedo: canUseHistory && Boolean(history?.redo) && targetReady(historyTarget(snapshot, 'redo')),
     noteStyleTarget, chooseColor, changeTextStyle,

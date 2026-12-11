@@ -1,5 +1,9 @@
 # Tâches · Contribution visiteur
 
+## Stylo visiteur
+
+- [x] Publier un trait natif autorisé, le lire dans les projections anciennes et courantes, puis vérifier un **Annuler** et **Rétablir** par son auteur. Couvrir les bornes, le lien lecture, le retrait du lien et la fermeture du dessin en atelier. [Contrat](contracts/contribution.md#stylo-visiteur) · [Vérification produit](../../tests/product/visitor-links.test.mjs) · [Vérification navigateur](../../tests/browser/visitor-connectors.spec.mjs)
+
 ## I1 · Parcours de post-it
 
 - [x] T001 [US1] Ajouter l’émission explicite et l’admission de contribution à la gestion des liens visiteurs. Préserver la lecture existante avec et sans phrase secrète et vérifier le refus du nouveau format sur l’ancien serveur. A01, A02, A04. [Tests produit](../../tests/product/visitor-links.test.mjs) · [Retour de version sur volume synthétique](../../.local/015-admission-retour.log)

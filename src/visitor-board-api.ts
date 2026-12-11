@@ -29,7 +29,7 @@ export interface VisitorNoteCommentPage {
 export type VisitorNoteHistoryAction = 'undo' | 'redo';
 export type VisitorBasicShapeType = 'rect' | 'ellipse';
 export type VisitorShapeColor = 'fill' | 'stroke';
-export type VisitorObjectType = 'text' | VisitorBasicShapeType | 'connector';
+export type VisitorObjectType = 'text' | VisitorBasicShapeType | 'connector' | 'pen';
 export interface VisitorConnectorAnchor { objectId: string; createdRevision: number }
 export const visitorConnectorFields = ['text', 'lineRoute', 'linePattern', 'lineStartArrow', 'lineEndArrow', 'stroke', 'strokeWidth'] as const;
 export type VisitorConnectorField = typeof visitorConnectorFields[number];
@@ -69,6 +69,7 @@ export interface VisitorSnapshot {
     noteRichText?: true;
     noteComments?: true;
     noteRemoval?: { history: Record<VisitorNoteHistoryAction, boolean> };
+    pen?: { writable: boolean; history: Record<VisitorNoteHistoryAction, boolean> };
     freeText?: {
       objects: VisitorNotePermission[];
       history: Record<VisitorNoteHistoryAction, boolean>;
@@ -113,6 +114,7 @@ export async function visitorRequest<T>(path: string, method = 'GET', body?: obj
       ...(negotiateEditing && {
         'X-MonApp-Visitor-Free-Text': '1', 'X-MonApp-Visitor-Basic-Shapes': '1', 'X-MonApp-Visitor-Shape-Colors': '1',
         'X-MonApp-Visitor-Connectors': '1', 'X-MonApp-Visitor-Connector-Styles': '1', 'X-MonApp-Visitor-Note-Removal': '1',
+        'X-MonApp-Visitor-Pen': '1',
       }),
     },
     ...(body && { body: JSON.stringify(body) }),

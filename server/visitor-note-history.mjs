@@ -3,7 +3,7 @@ import { isVisitorBasicShapeType, isVisitorConnectorStyleField, isVisitorNoteTex
   visitorNoteBounds, visitorNoteTextStyleField } from './visitor-note-operations.mjs';
 
 const historyLimit = 100;
-const historyTables = ['board_visitor_note_history_v11', 'board_visitor_note_history_v10', 'board_visitor_note_history_v9', 'board_visitor_note_history_v8', 'board_visitor_note_history_v7', 'board_visitor_note_history_v6', 'board_visitor_note_history_v5', 'board_visitor_note_history_v4', 'board_visitor_note_history_v3',
+const historyTables = ['board_visitor_note_history_v12', 'board_visitor_note_history_v11', 'board_visitor_note_history_v10', 'board_visitor_note_history_v9', 'board_visitor_note_history_v8', 'board_visitor_note_history_v7', 'board_visitor_note_history_v6', 'board_visitor_note_history_v5', 'board_visitor_note_history_v4', 'board_visitor_note_history_v3',
   'board_visitor_note_history_v2', 'board_visitor_note_history'];
 const historyColumns = 'board_id, author_id, original_revision, object_id, generation, before, undo_revision, redo_revision, discarded';
 const unavailable = () => new RequestError(409, 'visitor_history_unavailable', 'Cette action ne correspond plus à votre historique.');
@@ -213,12 +213,12 @@ function prepareHistoryTable(db, table, competingWrites) {
 export function createVisitorNoteHistory(db) {
   const competingWrites = prepareCompetingWrites(db);
   const histories = historyTables.map(table => prepareHistoryTable(db, table, competingWrites));
-  const [noteRemovalHistory, connectorStylesHistory, connectorHistory, colorHistory, shapeHistory, textHistory, stickyHistory] = histories;
+  const [penHistory, noteRemovalHistory, connectorStylesHistory, connectorHistory, colorHistory, shapeHistory, textHistory, stickyHistory] = histories;
   const latest = db.prepare(`SELECT revision FROM board_visitor_operations
     WHERE board_id = ? AND author_id = ? ORDER BY revision DESC LIMIT 1`);
   const previous = db.prepare(`SELECT revision FROM board_visitor_operations
     WHERE board_id = ? AND author_id = ? AND revision < ? ORDER BY revision DESC LIMIT 1`);
-  const imports = new Map([noteRemovalHistory, connectorStylesHistory, connectorHistory, colorHistory, shapeHistory, textHistory, stickyHistory]
+  const imports = new Map([penHistory, noteRemovalHistory, connectorStylesHistory, connectorHistory, colorHistory, shapeHistory, textHistory, stickyHistory]
     .map((target, targetIndex) => [target,
     new Map(histories.slice(targetIndex + 1).map((source, offset) => [source,
       db.prepare(`INSERT INTO ${historyTables[targetIndex]} (${historyColumns})
@@ -233,7 +233,7 @@ export function createVisitorNoteHistory(db) {
     const priorRevision = previous.get(boardId, authorId, revision)?.revision;
     const source = priorRevision === undefined ? undefined : histories.find(history => history.isCurrent(boardId, authorId, priorRevision));
     // Import forward only. A compatible stack stays on the earliest version that supports it.
-    const writtenHistory = removeNote ? noteRemovalHistory : connectorField ? connectorStylesHistory
+    const writtenHistory = objectType === 'pen' ? penHistory : removeNote ? noteRemovalHistory : connectorField ? connectorStylesHistory
       : objectType === 'connector' ? connectorHistory : shapeColor ? colorHistory
       : isVisitorBasicShapeType(objectType) ? shapeHistory : objectType === 'text' ? textHistory : stickyHistory;
     const target = histories.find(history => history === source || history === writtenHistory);
@@ -252,7 +252,7 @@ export function createVisitorNoteHistory(db) {
       return Boolean(competingWrites({ boardId, objectId, revision, field: 'all' }, null));
     },
     state(boardId, authorId, supportsFreeText, supportsBasicShapes, supportsShapeColors, supportsConnectors, supportsConnectorStyles,
-      supportsNoteRemoval = false) {
+      supportsNoteRemoval = false, supportsPen = false) {
       const { undo, redo } = (authorId && activeHistory(boardId, authorId)?.state(boardId, authorId)) || {};
       const text = head => head?.type === 'text';
       const colorHeadVisible = supportsBasicShapes && supportsShapeColors;
@@ -262,8 +262,9 @@ export function createVisitorNoteHistory(db) {
       const connector = head => head?.type === 'connector' && (!head.connectorField || supportsConnectorStyles);
       const connectorField = head => connector(head) ? head.connectorField : null;
       const removal = head => head?.removeNote === true;
+      const pen = head => head?.type === 'pen';
       const visible = head => (!removal(head) || supportsNoteRemoval) && (head?.type === 'sticky'
-        || (supportsFreeText && text(head)) || (supportsBasicShapes && shape(head)) || (supportsConnectors && connector(head)))
+        || (supportsFreeText && text(head)) || (supportsBasicShapes && shape(head)) || (supportsConnectors && connector(head)) || (supportsPen && pen(head)))
         ? head.id : null;
       return { heads: { undo: visible(undo), redo: visible(redo) },
         ...(supportsFreeText && { text: { undo: text(undo), redo: text(redo) } }),
@@ -271,7 +272,8 @@ export function createVisitorNoteHistory(db) {
         ...(colorHeadVisible && { colors: { undo: color(undo), redo: color(redo) } }),
         ...(supportsConnectors && { connectors: { undo: connector(undo), redo: connector(redo) } }),
         ...(supportsConnectorStyles && { connectorStyles: { undo: connectorField(undo), redo: connectorField(redo) } }),
-        ...(supportsNoteRemoval && { noteRemoval: { undo: removal(undo), redo: removal(redo) } }) };
+        ...(supportsNoteRemoval && { noteRemoval: { undo: removal(undo), redo: removal(redo) } }),
+        ...(supportsPen && { pen: { undo: pen(undo), redo: pen(redo) } }) };
     },
     remember(boardId, authorId, request, result, objectType) {
       const history = prepareWrite(boardId, authorId, result.revision, objectType, request.shapeColor, request.connectorField, request.removeNote);

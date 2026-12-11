@@ -13,6 +13,8 @@ const minimumResizedNoteDimension = 16;
 const noteTextStyleFields = new Set(['fontSize', 'textAlign', 'fontWeight', 'fontStyle', 'textColor']);
 const connectorStyleFields = new Set(['text', 'lineRoute', 'linePattern', 'lineStartArrow', 'lineEndArrow', 'stroke', 'strokeWidth']);
 const createFields = ['id', 'type', 'x', 'y', 'w', 'h', 'text'];
+const penFields = ['id', 'type', 'x', 'y', 'w', 'h', 'points', 'color', 'strokeWidth'];
+const visitorPenPointLimit = 1_800;
 const updateFields = ['id', 'kind', 'objectId', 'expectedCreatedRevision', 'expected', 'patch'];
 const richFields = ['id', 'kind', 'objectId', 'expectedCreatedRevision', 'observedRevision', 'expectedText', 'text', 'textFormat'];
 
@@ -162,8 +164,23 @@ function noteRemovalOperation(operation, supported) {
   throw invalid('Suppression de post-it invalide.');
 }
 
+function visitorPen(object) {
+  if (!exactFields(object, penFields) || !Array.isArray(object.points) || !object.points.length || object.points.length > visitorPenPointLimit
+    || object.strokeWidth !== 2.5 || typeof object.color !== 'string' || !noteColorHex.test(object.color)
+    || object.points.some(point => !exactFields(requireRecord(point), ['x', 'y']))) throw invalid('Tracé de stylo invalide.');
+  const { id, type, x, y, w, h, points, color, strokeWidth } = boardObjectInput({ ...object, id: operationId(object.id) });
+  const xs = points.map(point => point.x);
+  const ys = points.map(point => point.y);
+  if (Math.min(...xs) !== 0 || Math.min(...ys) !== 0 || Math.max(...xs) !== w || Math.max(...ys) !== h) {
+    throw invalid('La boîte du trait doit correspondre aux points confirmés.');
+  }
+  coordinate(x + w);
+  coordinate(y + h);
+  return { id, type, x, y, w, h, points, color, strokeWidth };
+}
+
 export function visitorNoteOperation(input, supportsFreeText = false, supportsBasicShapes = false, supportsShapeColors = false,
-  supportsConnectors = false, supportsConnectorStyles = false, supportsNoteRemoval = false) {
+  supportsConnectors = false, supportsConnectorStyles = false, supportsNoteRemoval = false, supportsPen = false) {
   const operation = requireRecord(input);
   if (operation.kind === 'delete' || Object.hasOwn(operation, 'removeNote')) return noteRemovalOperation(operation, supportsNoteRemoval);
   if (Object.hasOwn(operation, 'connectorField')) return connectorStyleOperation(operation, supportsConnectors && supportsConnectorStyles);
@@ -181,7 +198,8 @@ export function visitorNoteOperation(input, supportsFreeText = false, supportsBa
   const isText = objectType === 'text';
   const isShape = isVisitorBasicShapeType(objectType);
   const isConnector = objectType === 'connector';
-  if (typed && !((isText && supportsFreeText) || (isShape && supportsBasicShapes) || (isConnector && supportsConnectors))) {
+  const isPen = objectType === 'pen';
+  if (typed && !((isText && supportsFreeText) || (isShape && supportsBasicShapes) || (isConnector && supportsConnectors) || (isPen && supportsPen))) {
     throw invalid('Type de contribution invalide.');
   }
   const changesColor = Object.hasOwn(operation, 'shapeColor');
@@ -195,6 +213,7 @@ export function visitorNoteOperation(input, supportsFreeText = false, supportsBa
     return { id: operationId(operation.id), kind: operation.kind, targetOperationId: operationId(operation.targetOperationId), ...type };
   }
   if (isConnector) throw invalid('Seules la création et les actions d’historique sont disponibles pour ce connecteur.');
+  if (isPen) throw invalid('La visite permet de créer un trait ou de reprendre son historique.');
   if (operation.kind === 'rich-text' && !isShape && matches(richFields)) {
     const { expectedCreatedRevision, observedRevision } = operation;
     if (!Number.isSafeInteger(expectedCreatedRevision) || !Number.isSafeInteger(observedRevision) || observedRevision < 0) {
@@ -208,6 +227,7 @@ export function visitorNoteOperation(input, supportsFreeText = false, supportsBa
   }
   if (operation.kind === 'create' && exactFields(operation, ['id', 'kind', 'object'])) {
     const object = requireRecord(operation.object);
+    if (supportsPen && object.type === 'pen') return { id: operationId(operation.id), kind: 'create', object: visitorPen(object) };
     if (supportsBasicShapes && isVisitorBasicShapeType(object.type)) {
       return { id: operationId(operation.id), kind: 'create', object: basicShape(object) };
     }

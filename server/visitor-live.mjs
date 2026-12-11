@@ -223,13 +223,13 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       return null;
     }
     const { objects, history, freeTextHistory, basicShapesHistory, shapeColorsHistory, connectorsHistory, connectorStylesHistory,
-      noteRemovalHistory } = result.projection;
+      noteRemovalHistory, penHistory } = result.projection;
     const ack = projectionToken();
     const message = JSON.stringify({ type: 'projection-delta', fromRevision: basis.revision, revision: result.basis.revision,
       version: result.basis.version, objects, history, ...(caps.freeText && { freeTextHistory }),
       ...(caps.basicShapes && { basicShapesHistory }), ...(caps.basicShapes && caps.shapeColors && { shapeColorsHistory }),
       ...(caps.connectors && { connectorsHistory }), ...(caps.connectors && caps.connectorStyles && { connectorStylesHistory }),
-      ...(caps.noteRemoval && { noteRemovalHistory }), ack });
+      ...(caps.noteRemoval && { noteRemovalHistory }), ...(caps.pen && { penHistory }), ack });
     if (!fits(client.socket, message)) {
       resetProjection(client, true);
       return null;

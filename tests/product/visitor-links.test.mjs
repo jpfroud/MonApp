@@ -15,7 +15,7 @@ const environment = ['MONAPP_PUBLIC_ORIGIN', 'MONAPP_TRUSTED_PROXY_IPS', 'MONAPP
 const hour = 60 * 60 * 1000;
 const visitorBoard = '/api/visitors/board';
 
-function read(app, path, { cookie, account, method = 'GET', body, visit, scope, linkCapacity, requestOrigin = origin, requestHost = host } = {}) {
+function read(app, path, { cookie, account, method = 'GET', body, visit, scope, linkCapacity, pen, requestOrigin = origin, requestHost = host } = {}) {
   const json = body === undefined ? undefined : JSON.stringify(body);
   const headers = { Host: requestHost };
   if (requestOrigin !== null) headers.Origin = requestOrigin;
@@ -24,6 +24,7 @@ function read(app, path, { cookie, account, method = 'GET', body, visit, scope, 
   if (visit !== undefined) headers['X-MonApp-Visit'] = visit;
   if (scope !== undefined) headers['X-MonApp-Visit-Scope'] = scope;
   if (linkCapacity !== undefined) headers['X-MonApp-Visitor-Link-Capacity'] = linkCapacity;
+  if (pen !== undefined) headers['X-MonApp-Visitor-Pen'] = pen;
   if (json !== undefined) Object.assign(headers, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(json) });
   return new Promise((resolve, reject) => {
     const request = httpRequest(`${app.url}${path}`, { method, headers, timeout: 5000 }, response => {
@@ -143,6 +144,85 @@ async function member({ call }, owner, boardId, invitee) {
   const joined = await call('/api/invites/redeem', { cookie: invitee.cookie, method: 'POST', body: { token: invited.data.token } });
   assert.equal(joined.data.board.role, 'viewer');
 }
+
+test('a guest pen checks bounds and workshop policy while retaining an independent author history', async t => {
+  const f = await fixture(t, true, true);
+  const owner = await f.account('Membre de recette du stylo');
+  const identity = { account: owner.id, cookie: owner.cookie };
+  const board = await f.board(owner, 'Planche de traits visiteurs');
+  const readBoard = `/api/boards/${board.id}`;
+  const { draftScope } = (await f.call(readBoard, identity)).data;
+  const fixed = await f.call(`${readBoard}/appearance/canvas-bounds`, { ...identity, method: 'PATCH',
+    body: { expectedVersion: 0, draftScope, bounds: { width: 400, height: 400 } } });
+  assert.equal(fixed.status, 200);
+  const issued = await f.call(linkPath(board.id), { ...identity, method: 'POST', body: { durationHours: 1, role: 'contribute' } });
+  assert.equal(issued.status, 201);
+  async function openGuest() {
+    const admission = await redeem(f, issued.data.token);
+    assert.equal(admission.status, 200);
+    return { cookie: admission.cookie, visit: issued.data.link.id, scope: await f.contributionScope(admission.cookie, issued.data.link.id), pen: '1' };
+  }
+  const [writer, peer] = await Promise.all([openGuest(), openGuest()]);
+  const initial = (await f.call(visitorBoard, writer)).data;
+  assert.deepEqual(initial.contribution.pen, { writable: true, history: { undo: false, redo: false } });
+  const stroke = { id: randomUUID(), type: 'pen', x: -60, y: 30, w: 80, h: 25, strokeWidth: 2.5, color: '#8065e9',
+    points: [{ x: 0, y: 0 }, { x: 36, y: 18 }, { x: 80, y: 25 }] };
+  const command = { id: randomUUID(), kind: 'create', object: stroke };
+  const post = (body, actor = writer) => f.call('/api/visitors/notes', { ...actor, method: 'POST', body });
+  assert.equal((await post(command, { ...writer, pen: undefined })).status, 400);
+  for (const invalid of [{ points: [] }, { points: Array(1801).fill({ x: 0, y: 0 }) }, { w: 1 }, { points: [{ x: -1, y: 0 }] },
+    { strokeWidth: 16 }, { url: 'https://links.example.test/piece' }]) {
+    assert.equal((await post({ ...command, object: { ...stroke, ...invalid } })).status, 400);
+  }
+  assert.equal((await post({ ...command, object: { ...stroke, x: 180 } })).data.code, 'visitor_pen_bounds');
+  assert.equal((await f.call(visitorBoard, writer)).data.revision, initial.revision);
+
+  const created = await post(command);
+  assert.equal(created.status, 200);
+  assert.equal(created.data.revision, initial.revision + 1);
+  assert.deepEqual((await post(command)).data, { ...created.data, duplicate: true });
+  const legacy = (await f.call(visitorBoard, { ...writer, pen: undefined })).data;
+  assert.equal(Object.hasOwn(legacy.contribution, 'pen'), false);
+  assert.equal(legacy.contribution.history.undo, null);
+  assert.deepEqual(legacy.objects, [stroke]);
+  assert.deepEqual((await f.call(readBoard, identity)).data.objects, [stroke]);
+  const undo = { id: randomUUID(), kind: 'undo', objectType: 'pen', targetOperationId: command.id };
+  const redo = { ...undo, id: randomUUID(), kind: 'redo' };
+  assert.equal((await post(undo, peer)).status, 409);
+  assert.deepEqual((await f.call(visitorBoard, writer)).data.contribution.pen.history, { undo: true, redo: false });
+
+  const workshopPath = `${readBoard}/workshop/tools`;
+  const policy = { active: true, images: true, drawing: false, expectedVersion: 0, draftScope };
+  const changed = await f.call(workshopPath, { ...identity, method: 'PATCH', body: policy });
+  assert.equal(changed.status, 200);
+  assert.equal((await f.call(visitorBoard, writer)).data.contribution.pen.writable, false);
+  assert.equal((await post(undo)).data.code, 'visitor_pen_unavailable');
+  assert.equal((await post(command)).data.code, 'visitor_pen_unavailable');
+  assert.equal((await f.call(workshopPath, { ...identity, method: 'PATCH', body: { ...policy, drawing: true, expectedVersion: 1 } })).status, 200);
+  const round = await f.call(`${readBoard}/private-workshop`, { ...identity, method: 'POST',
+    body: { action: 'start', anonymous: true, allowOthersToClose: false } });
+  assert.equal(round.status, 200);
+  assert.equal((await post(undo)).data.code, 'visitor_private_workshop');
+  assert.equal((await f.call(`${readBoard}/private-workshop`, { ...identity, method: 'POST', body: { action: 'close', roundId: round.data.round.id } })).status, 200);
+
+  assert.equal((await post(undo)).status, 200);
+  assert.deepEqual((await f.call(visitorBoard, writer)).data.objects, []);
+  const restored = await post(redo);
+  assert.equal(restored.status, 200);
+  assert.ok(restored.data.createdRevision > created.data.createdRevision);
+  assert.deepEqual((await f.call(visitorBoard, peer)).data.objects, [stroke]);
+  assert.equal((await f.call(`${linkPath(board.id)}/${issued.data.link.id}`, { ...identity, method: 'DELETE' })).status, 200);
+  assert.equal((await post(command)).status, 401);
+
+  const readerGrant = await issue(f, board.id, owner);
+  assert.equal(readerGrant.status, 201);
+  const reader = await redeem(f, readerGrant.data.token);
+  const readerSession = { cookie: reader.cookie, visit: readerGrant.data.link.id, pen: '1' };
+  const readOnly = (await f.call(visitorBoard, readerSession)).data;
+  assert.equal(Object.hasOwn(readOnly, 'contribution'), false);
+  assert.deepEqual(readOnly.objects, [stroke]);
+  assert.equal((await post(command, readerSession)).data.code, 'visitor_read_only');
+});
 
 test('concurrent identical visitor comment requests publish one comment and one receipt', async t => {
   const f = await fixture(t, true, true);

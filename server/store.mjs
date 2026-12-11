@@ -1655,6 +1655,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       throw new RequestError(409, 'visitor_note_grouped', 'La contribution par lien ne modifie que les notes hors groupe.');
     }
     if (boardSyncedCopies.isLinked(boardId, objectId, generation)) throw syncedCopyReadOnly();
+    if (objectType === 'pen' && object.locked) throw new RequestError(409, 'object_locked', 'Ce trait est verrouillé.');
     if (isVisitorBasicShapeType(objectType)) {
       facilitatorLocks.requireMutable(boardId, objectId);
       if (object.locked) throw new RequestError(409, 'object_locked', 'Cette forme est verrouillée.');
@@ -1805,6 +1806,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
     if (request.kind === 'create') {
       if (statement.objectById.get(boardId, request.object.id)) throw objectReplaced();
+      if (request.object.type === 'pen') requireVisitorPenBounds(boardId, request.object);
       return commitVisitorScene(session, { id: request.id, kind: 'create', object: request.object }, session.revision + 1);
     }
     const { id, objectId, expectedCreatedRevision, expected, patch, shapeColor, connectorField } = request;
@@ -1849,6 +1851,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return commitVisitorScene(session, { id, kind: 'update', objectId, patch }, expectedCreatedRevision, before);
   }
 
+  function requireVisitorPenBounds(boardId, { x, y, w, h }) {
+    const { bounds } = boardCanvasBounds.read(boardId);
+    if (bounds && (x < -bounds.width / 2 || y < -bounds.height / 2 || x + w > bounds.width / 2 || y + h > bounds.height / 2)) {
+      throw new RequestError(409, 'visitor_pen_bounds', 'Déposez le trait entièrement dans le canevas.');
+    }
+  }
+
   function mutateVisitorNoteHistory(session, request, step) {
     const { id, kind, shapeColor, connectorField, removeNote } = request;
     const { objectId, generation, operation: source, before } = step;
@@ -1863,6 +1872,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       requireVisitorTombstone(session.id, objectId, generation);
       const connectorAnchors = source.visitorConnectorAnchors;
       if (request.objectType === 'connector') requireVisitorConnectorAnchors(session.id, connectorAnchors, source.object);
+      if (request.objectType === 'pen') requireVisitorPenBounds(session.id, source.object);
       const restored = commitVisitorScene(session, { id, kind: 'create', object: source.object }, session.revision + 1);
       return connectorAnchors ? { ...restored, connectorAnchors } : restored;
     }
@@ -3646,6 +3656,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     transaction, requireOwner: (boardId, userId) => requireBoard(boardId, userId, (role) => role === 'owner'),
     organizationPolicy: organizationVisitorPolicy, requireCurrentSession, contributionEnabled: visitorContributionEnabled,
     accountActive, privateRound: privateWorkshop.isActive,
+    allowPen: boardId => {
+      const tools = workshopTools.read(boardId);
+      return !tools.active || tools.drawing;
+    },
     mutateNote: mutateVisitorNote, mutateNoteHistory: mutateVisitorNoteHistory, requireReceiptTarget: requireVisitorReceiptTarget,
     visitorComments,
     requireCommentTarget: (boardId, objectId, generation) => requireVisitorReceiptTarget(boardId, objectId, generation, 'update', 'sticky'),

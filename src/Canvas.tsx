@@ -1357,7 +1357,7 @@ type Interaction =
   | { kind: 'erase'; start: Vector; end: Vector; candidates: string[]; hits: Map<string, BoardObject>; dragged: boolean; toggle: boolean }
   | { kind: 'laser'; last: Vector; points: Vector[]; lastSent: number; dirty: boolean }
   | { kind: 'create'; id: string; type: DrawableObjectType | 'highlight'; start: Vector; end: Vector; path: Vector[]; strokeStyle?: StrokeStyle;
-      assistedDrawing?: boolean; shapeEpoch?: symbol; rawLineEnd?: Vector;
+      assistedDrawing?: boolean; shapeEpoch?: symbol; penEpoch?: symbol; rawLineEnd?: Vector;
       connector?: { epoch: symbol; from: VisitorConnectorAnchor; hoveredId?: string; to?: VisitorConnectorAnchor };
       snap?: { pointer: Vector; rawEnd: Vector; spacing: number } };
 
@@ -1839,6 +1839,7 @@ type CanvasNotePermissions = {
   freeTextAvailable: boolean;
   freeTextWritable: boolean;
   basicShapesEpoch?: symbol;
+  penEpoch?: symbol;
   connector?: {
     epoch: symbol;
     anchor: (objectId: string) => VisitorConnectorAnchor | undefined;
@@ -1865,6 +1866,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const freeTextAvailable = props.notePermissions?.freeTextAvailable;
   const noteScope = props.notePermissions?.scope;
   const basicShapesEpoch = props.notePermissions?.basicShapesEpoch;
+  const penEpoch = props.notePermissions?.penEpoch;
   const connectorEpoch = props.notePermissions?.connector?.epoch;
   const connectorLabel = props.notePermissions?.connectorLabel;
   const connectorLabelRequest = useRef<VisitorConnectorStyleTarget | undefined>(undefined);
@@ -3244,7 +3246,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         observed.objectType && observed.connectionEpoch !== basicShapesEpoch);
     const obsoleteConnector = active?.kind === 'create' && active.connector
       && (!props.canEdit || props.tool !== 'connector' || !connectorGestureCurrent(active.connector));
-    if (obsoleteResize || obsoleteStickyResize || obsoleteShape || obsoleteConnector) {
+    const obsoletePen = active?.kind === 'create' && active.penEpoch && active.penEpoch !== penEpoch;
+    if (obsoleteResize || obsoleteStickyResize || obsoleteShape || obsoleteConnector || obsoletePen) {
       resetCameraGesture(canvas);
       if (obsoleteStickyResize && props.canEdit) props.onInteractionError?.('La sélection a changé pendant le redimensionnement. Réessayez.');
       requestDraw();
@@ -3252,7 +3255,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     refreshResizeCursor(canvas);
   }, [props.canEdit, props.tool, props.prototypeLink, props.notePlacement, props.selectedIds, props.objects, props.stickyResizeRevision, props.shapeRotationDrag?.objectId,
     noteResizeTarget?.id, noteResizeTarget?.scope, noteResizeTarget?.generation, noteResizeTarget?.objectType,
-    noteResizeTarget?.connectionEpoch, basicShapesEpoch, connectorEpoch, props.notePermissions?.connector]);
+    noteResizeTarget?.connectionEpoch, basicShapesEpoch, penEpoch, connectorEpoch, props.notePermissions?.connector]);
 
   useLayoutEffect(() => {
     if (current.current.notePermissions) requestDraw();
@@ -5112,6 +5115,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const snap = spacing && !strokeStyle && tool !== 'connector' ? { pointer: start, rawEnd: start, spacing } : undefined;
       const origin = snap ? snapGridPoint(start, spacing) : start;
       const shapeEpoch = basicShape(tool) ? current.current.notePermissions?.basicShapesEpoch : undefined;
+      const currentPenEpoch = tool === 'pen' ? current.current.notePermissions?.penEpoch : undefined;
+      if (tool === 'pen' && current.current.notePermissions && !currentPenEpoch) { resetCameraGesture(canvas); return; }
       const guestConnector = tool === 'connector' && current.current.notePermissions;
       const connector = guestConnector ? guestConnector.connector : undefined;
       const source = connector && hitTest(start, true);
@@ -5119,6 +5124,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (guestConnector && !from) { resetCameraGesture(canvas); return; }
       interaction.current = { kind: 'create', id: crypto.randomUUID(), type: tool, start: origin, end: origin, path: [start], strokeStyle, snap, shapeEpoch,
         ...(tool === 'line' || tool === 'arrow' ? { rawLineEnd: start } : {}),
+        penEpoch: currentPenEpoch,
         ...(connector && from && { connector: { epoch: connector.epoch, from } }),
         assistedDrawing: tool === 'pen' && assistedDrawing };
       requestDraw();
@@ -5683,6 +5689,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     } else {
       const permissions = current.current.notePermissions;
       if (permissions && basicShape(action.type) && (!action.shapeEpoch || action.shapeEpoch !== permissions.basicShapesEpoch)) return;
+      if (permissions && action.type === 'pen' && (!action.penEpoch || action.penEpoch !== permissions.penEpoch)) return;
       if (action.rawLineEnd) updateLineEnd(action, toWorld(localPoint(event, canvas), viewport.current), event.shiftKey);
       const click = isCreationClick(action, viewport.current.zoom);
       if (action.connector) {

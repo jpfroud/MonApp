@@ -1,5 +1,13 @@
 # Contrat de contribution visiteur
 
+## Stylo visiteur
+
+Le lien de contribution déjà autorisé donne accès au bouton **Stylo**. Un appui puis un glisser sur le canevas crée un trait natif `pen` au relâchement. Un appui simple peut créer un point. Le geste réutilise le stylo standard, sa largeur de 2,5 et les coordonnées relatives du canevas. Le trait est enregistré à largeur constante. Une visite peut annuler puis rétablir les traits qu’elle a confirmés. [Stylo des visiteurs en édition dans Miro](https://help.miro.com/hc/en-us/articles/360012524559-Collaboration-with-Visitors?source=search)
+
+`X-MonApp-Visitor-Pen: 1` négocie cette capacité sur le GET du tableau et le POST de contribution. `contribution.pen` contient `writable` et la tête typée `{history:{undo,redo}}`. Le delta déjà négocié porte `penHistory`. La création ou la suppression d’un trait demande la relecture complète existante pour garder un delta borné. Le trait confirmé fait partie de la scène native et reste lisible par les clients qui ne prennent pas le stylo en charge. La pile visiteur v12 importe les étapes compatibles des versions précédentes. Un ancien client ignore l’action stylo à la tête de la pile. L’activation conserve les liens de lecture et les octrois existants.
+
+La seule création ajoute `{id,type:'pen',x,y,w,h,points,color,strokeWidth}` à la commande `create`. La boîte ajustée correspond aux points, qui sont en nombre compris entre 1 et 1 800 et n’acceptent que des coordonnées finies. Le serveur compare les dimensions, les coordonnées du trait et les limites courantes du canevas. Il vérifie le lien de contribution, sa portée, la politique d’organisation, l’atelier privé et l’autorisation d’utiliser l’outil Dessin au moment de la publication et de l’historique. Une commande d’historique porte `objectType:'pen'` et le reçu d’origine. Elle ne s’applique qu’à la tête de la visite autorisée et refuse la suppression d’un trait modifié ou devenu référencé.
+
 ## Émission et admission
 
 Le propriétaire choisit le rôle à la création. La lecture seule reste le défaut compatible. Le mode de contribution demande un déploiement autorisé et un tableau éligible. Un changement de droit crée un nouveau lien après retrait de l’ancien. La phrase secrète est facultative et le jeton est protégé dans les deux modes. Le rôle apparaît dans les réponses propriétaire et visiteur quand il a été établi par le serveur. Le marqueur d’interface éventuel du fragment ne confère aucun droit.

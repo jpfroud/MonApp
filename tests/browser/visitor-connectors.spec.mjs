@@ -193,6 +193,47 @@ function paintedStroke(page, position, color, tolerance = 35) {
   }, { color, position, tolerance });
 }
 
+test('a guest draws a native pen stroke and can undo and redo it', async ({ browser }) => {
+  test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+  const cleanup = [];
+  try {
+    const f = await fixture(browser, cleanup);
+    const grant = await f.issue('contribute');
+    const { visitor: writer } = await f.openGuest(grant);
+    const { visitor: peer } = await f.openGuest(grant);
+    await writer.bringToFront();
+    await expect(button(writer, 'Stylo')).toBeEnabled();
+    await button(writer, 'Stylo').click();
+
+    const start = { x: -80, y: 30 };
+    const end = { x: 85, y: 86 };
+    const center = midpoint(start, end);
+    const createdResponse = commandResponse(writer, command => command.kind === 'create' && command.object.type === 'pen');
+    await drag(writer, start, end);
+    const created = await createdResponse;
+    expect(created.status()).toBe(200);
+    const { object: stroke } = created.request().postDataJSON();
+    expect(stroke.points.length).toBeGreaterThan(1);
+    await expect.poll(async () => (await f.snapshot()).objects.find(item => item.id === stroke.id)).toEqual(stroke);
+    await expect.poll(() => paintedStroke(peer, center, stroke.color)).toBe(true);
+    expect((await f.guestSnapshot(peer, grant, false)).objects).toContainEqual(stroke);
+    await expect(button(peer, 'Annuler')).toBeDisabled();
+
+    await writer.bringToFront();
+    const undoneResponse = commandResponse(writer, command => command.kind === 'undo' && command.objectType === 'pen');
+    await button(writer, 'Annuler').click();
+    expect((await undoneResponse).status()).toBe(200);
+    await expect.poll(() => paintedStroke(peer, center, stroke.color)).toBe(false);
+    await expect.poll(async () => (await f.snapshot()).objects.find(item => item.id === stroke.id)).toBeUndefined();
+
+    const restoredResponse = commandResponse(writer, command => command.kind === 'redo' && command.objectType === 'pen');
+    await button(writer, 'Rétablir').click();
+    expect((await restoredResponse).status()).toBe(200);
+    await expect.poll(() => paintedStroke(peer, center, stroke.color)).toBe(true);
+    await expect.poll(async () => (await f.snapshot()).objects.find(item => item.id === stroke.id)).toEqual(stroke);
+  } finally { await Promise.all(cleanup.map(callback => callback())); }
+});
+
 test('a guest connects published objects, sees native anchors follow a move and can undo and redo', async ({ browser }) => {
   test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
   const cleanup = [];
