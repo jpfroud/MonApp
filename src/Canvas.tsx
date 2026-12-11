@@ -1239,6 +1239,7 @@ type Interaction =
       snap?: { pointer: Vector; rawEnd: Vector; spacing: number } };
 
 const contextDragThreshold = 4;
+const keyboardResizeScale = 1.1;
 const memberCreationShortcuts = new Map<string, CanvasCreationShortcut>([
   ['l', 'line'], ['c', 'connector'], ['u', 'image'],
 ]);
@@ -4974,11 +4975,45 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
   }
 
+  function resizeSelectedFromKeyboard(object: BoardObject, scale: number) {
+    const { navigationFrame, onOperation } = current.current;
+    const frame = navigationFrame ?? activeBoardBounds();
+    const center = { x: object.x + object.w / 2, y: object.y + object.h / 2 };
+    const maxWidth = frame ? Math.min(1e6, 2 * Math.min(center.x - frame.x, frame.x + frame.w - center.x)) : 1e6;
+    const maxHeight = frame ? Math.min(1e6, 2 * Math.min(center.y - frame.y, frame.y + frame.h - center.y)) : 1e6;
+    const minScale = Math.max(16 / object.w, 16 / object.h);
+    const maxScale = Math.min(maxWidth / object.w, maxHeight / object.h);
+    if (minScale > maxScale) return;
+    const boundedScale = clamp(scale, minScale, maxScale);
+    if (scale > 1 ? boundedScale <= 1 : boundedScale >= 1) return;
+    const w = object.w * boundedScale;
+    const h = object.h * boundedScale;
+    const x = center.x - w / 2;
+    const y = center.y - h / 2;
+    if (Math.abs(x) > 1e8 || Math.abs(y) > 1e8) return;
+    onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: object.id, patch: { x, y, w, h } },
+      object.type === 'sticky' ? 'sticky-resize' : undefined);
+  }
+
   function onKeyboard(event: ReactKeyboardEvent<HTMLCanvasElement>) {
     if (current.current.selectionToolbarFocus) current.current.selectionToolbarFocus.current = null;
     const { canEdit, selectedIds, onOperation, onSelection, onToolChange, onDeleteSelection, prototypeLink, notePlacement, onNotePlacementDone } = current.current;
     const canvas = event.currentTarget;
     const key = event.key.toLowerCase();
+    const increase = key === '+' || event.code === 'NumpadAdd';
+    const decrease = key === '-' || key === '−' || event.code === 'NumpadSubtract' || (key === '_' && event.code === 'Minus');
+    if ((increase || decrease) && event.altKey && event.shiftKey && event.ctrlKey !== event.metaKey
+      && !event.nativeEvent.isComposing && !event.nativeEvent.getModifierState('AltGraph')) {
+      const { linkedCopyIds, notePermissions, tool } = current.current;
+      const object = selectedIds.length === 1 ? objectsById.current.get(selectedIds[0]) : undefined;
+      if (!canEdit || current.current.keyboardPan === false || notePermissions || tool !== 'select' || !object || !canResizeSelection(object)
+        || (object.type !== 'sticky' && !basicShape(object.type)) || object.groupId || object.rotation || gridAreaParent(object)
+        || linkedCopyIds?.has(object.id) || object.w <= 0 || object.h <= 0 || editing.current || prototypeLink || notePlacement
+        || space.current || zoomKey.current || activePointer.current !== null || touchGesture.current.navigating) return;
+      event.preventDefault();
+      if (!event.repeat) resizeSelectedFromKeyboard(object, increase ? keyboardResizeScale : 1 / keyboardResizeScale);
+      return;
+    }
     const preset = stickyCreationShortcuts.get(key);
     const shortcut = memberCreationShortcuts.get(key);
     // Ctrl+Alt+C still belongs to style copy when there is a selection.

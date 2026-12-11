@@ -4,6 +4,90 @@ import { registerByApi } from './support.mjs';
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
 
+test('keyboard resizing preserves the center, aspect ratio and confirmed post-it dimensions', async ({ page }) => {
+  await registerByApi(page, 'Taille au clavier');
+  const rectangle = { id: randomUUID(), type: 'rect', x: -210, y: -135, w: 160, h: 80, fill: '#e15a31' };
+  const note = { id: randomUUID(), type: 'sticky', text: 'Note redimensionnable', x: 70, y: 30, w: 140, h: 100, color: '#f7d96c' };
+  const locked = { id: randomUUID(), type: 'ellipse', locked: true, x: -210, y: 125, w: 140, h: 80, fill: '#22914b' };
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Redimensionnement clavier', objects: [rectangle, note, locked] } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  const path = `/api/boards/${board.id}`;
+  expect((await page.request.put(path + '/start-view', { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+  const writes = [];
+  page.on('websocket', socket => {
+    if (new URL(socket.url()).pathname !== path + '/live') return;
+    socket.on('framesent', ({ payload }) => {
+      const message = JSON.parse(String(payload));
+      if (message.type === 'op' || message.type.startsWith('op-batch')) writes.push(message.type);
+    });
+  });
+  await page.goto(`/?board=${board.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const canvas = page.getByTestId('board-canvas');
+  const select = async object => {
+    const box = await canvas.boundingBox();
+    await canvas.click({ position: { x: box.width / 2 + object.x + object.w / 2, y: box.height / 2 + object.y + object.h / 2 } });
+  };
+  const scene = async () => {
+    const response = await page.request.get(path);
+    expect(response.ok()).toBe(true);
+    return response.json();
+  };
+  const read = async id => (await scene()).objects.find(object => object.id === id);
+  const testSize = async (original, scale) => {
+    const actual = await read(original.id);
+    expect(actual.w).toBeCloseTo(original.w * scale, 4);
+    expect(actual.h).toBeCloseTo(original.h * scale, 4);
+    expect(actual.x + actual.w / 2).toBeCloseTo(original.x + original.w / 2, 4);
+    expect(actual.y + actual.h / 2).toBeCloseTo(original.y + original.h / 2, 4);
+  };
+
+  await select(rectangle);
+  const original = await scene();
+  await canvas.press('Control+Alt+Shift+Equal');
+  await expect.poll(async () => (await scene()).revision).toBe(original.revision + 1);
+  await testSize(rectangle, 1.1);
+  await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
+  await expect.poll(() => read(rectangle.id)).toMatchObject(rectangle);
+  await canvas.press('Control+Alt+Shift+Minus');
+  await expect.poll(async () => (await scene()).revision).toBe(original.revision + 3);
+  await testSize(rectangle, 1 / 1.1);
+
+  await select(locked);
+  const beforeLocked = writes.length;
+  await canvas.press('Control+Alt+Shift+Equal');
+  expect(writes).toHaveLength(beforeLocked);
+  expect(await read(locked.id)).toMatchObject(locked);
+
+  await select(note);
+  await canvas.press('Control+Alt+Shift+Equal');
+  await expect.poll(async () => (await read(note.id)).w).toBeCloseTo(note.w * 1.1, 4);
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const preference = `monapp.sticky-size.v1:${JSON.stringify([user.id, board.id])}`;
+  await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key))?.w, preference)).toBeCloseTo(154, 4);
+  await canvas.dblclick({ position: { x: 230, y: 195 } });
+  await expect(page.getByTestId('canvas-text-editor')).toBeFocused();
+  await expect.poll(async () => (await scene()).objects.find(object => object.type === 'sticky' && object.id !== note.id))
+    .toMatchObject({ h: expect.any(Number) });
+  const created = (await scene()).objects.find(object => object.type === 'sticky' && object.id !== note.id);
+  expect(created.w).toBeCloseTo(154, 4);
+  expect(created.h).toBeCloseTo(110, 4);
+
+  await page.getByTestId('canvas-text-editor').press('Escape');
+  await select(rectangle);
+  const { draftScope } = await scene();
+  const fixed = await page.request.patch(path + '/appearance/canvas-bounds', {
+    headers: { 'X-MonApp-Account': user.id }, data: { expectedVersion: 0, bounds: { width: 360, height: 360 }, draftScope },
+  });
+  expect(fixed.status()).toBe(200);
+  await expect(page.getByText('360 × 360', { exact: true })).toBeVisible();
+  const beforeBounded = writes.length;
+  await canvas.press('Control+Alt+Shift+Equal');
+  expect(writes).toHaveLength(beforeBounded);
+  await testSize(rectangle, 1 / 1.1);
+});
+
 test('Shift keeps free shape proportions around the opposite corner through preview, commit and undo', async ({ page }) => {
   await registerByApi(page, 'Lou Formes proportionnelles');
   const rectangle = { id: randomUUID(), type: 'rect', x: -210, y: -135, w: 160, h: 80, fill: '#e15a31' };

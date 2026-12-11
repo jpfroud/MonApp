@@ -12005,6 +12005,7 @@ function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDr
     { label: 'Ajouter un post-it carré', key: 'Ctrl + Alt + N' },
     { label: 'Ajouter un post-it large', key: 'Ctrl + Alt + M' },
     { label: 'Ajouter un post-it rond', key: 'Ctrl + Alt + X' },
+    { label: 'Redimensionner l’objet sélectionné', key: 'Ctrl / ⌘ + Alt + Maj avec + ou −' },
     { label: 'Ajouter un titre', key: 'Ctrl + Alt + H' },
     { label: 'Ajouter un paragraphe', key: 'Ctrl + Alt + T' },
     { label: 'Ajouter un rectangle', key: 'Ctrl + Alt + R' },
