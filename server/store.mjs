@@ -66,7 +66,7 @@ import { boardCoversSchema, createBoardCovers } from './board-covers.mjs';
 import { boardDetailsSchema, createBoardDetails } from './board-details.mjs';
 import { boardSpaceMoveChanged, boardSpaceMoveImpact, boardSpaceMoveSchema, createBoardSpaceMoveReceipts } from './board-space-move.mjs';
 import { createSyncedTablePresentations, syncedTablePresentationSchema } from './board-synced-table-presentations.mjs';
-import { attachSyncedCopyTextFormats, attachSyncedFrameSketches, attachSyncedFrameTableFormats, attachSyncedScalarTableFormats, createBoardSyncedCopies, initializeBoardSyncedCopies, syncedCopyContent, syncedFrameLimits, syncedFramePreview,
+import { attachSyncedCopyTextFormats, attachSyncedFrameSketches, attachSyncedFrameTableFormats, attachSyncedScalarSketches, attachSyncedScalarTableFormats, createBoardSyncedCopies, initializeBoardSyncedCopies, syncedCopyContent, syncedFrameLimits, syncedFramePreview,
   validateSyncedTableEditText } from './board-synced-copies.mjs';
 import { cardAssigneeSchema, createCardAssignees } from './card-assignees.mjs';
 import { cardDependencyRejection, cardDependencySchema, createCardDependencies, isCardDependencyRejection, validateCardDependencyArchive } from './card-dependencies.mjs';
@@ -4601,23 +4601,26 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
               }
             }
           }
+          const includeScalarSketches = frameVersion === '8';
           const visible = rows.map(row => {
             const { id, sourceBoardId } = row;
             if (!row.sourceAvailable) return { id, origin: null };
             const origin = origins.get(sourceBoardId);
             if (!origin || origin.organizationId !== row.organizationId || origin.personalOwnerId !== row.personalOwnerId) return { id, origin: null };
             const { revision, ...accessScope } = origin;
-            // A format-only edit changes the board revision without changing the historical scalar projection.
-            const version = includeTextFormats || row.sourceVersion === null ? ['board', revision] : ['scalar', row.sourceVersion];
+            // Formats and direct sketches can change without altering the historical scalar projection.
+            const version = includeTextFormats || includeScalarSketches || row.sourceVersion === null
+              ? ['board', revision] : ['scalar', row.sourceVersion];
             return { id, origin: accessScope, version, sourceBoardId, sourceObjectId: row.sourceObjectId, generation: row.sourceGeneration };
           });
-          const includeScalarTableFormats = frameVersion === '7' && includeTextFormats;
+          const includeScalarTableFormats = (includeScalarSketches || frameVersion === '7') && includeTextFormats;
           const includeTableFormats = includeScalarTableFormats || frameVersion === '6' && includeTextFormats;
-          const includeSketches = ['5', '6', '7'].includes(frameVersion);
+          const includeSketches = includeScalarSketches || ['5', '6', '7'].includes(frameVersion);
           const framePatterns = includeSketches || frameVersion === '4';
           const rankIds = framePatterns || frameVersion === '3';
           const drawings = rankIds || frameVersion === '2';
-          const variant = frameVersion === '7' ? 'linked-copy-projection/frames-v7'
+          const variant = includeScalarSketches ? 'linked-copy-projection/frames-v8'
+            : frameVersion === '7' ? 'linked-copy-projection/frames-v7'
             : frameVersion === '6' ? 'linked-copy-projection/frames-v6'
             : includeSketches ? 'linked-copy-projection/frames-v5'
             : framePatterns ? 'linked-copy-projection/frames-v4' : rankIds ? 'linked-copy-projection/frames-v3' : drawings ? 'linked-copy-projection/frames-v2'
@@ -4631,6 +4634,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const materials = [];
           const formats = includeTextFormats ? [] : null;
           const sketches = includeSketches ? [] : null;
+          const scalarSketches = includeScalarSketches ? [] : null;
           let projectedFrames = 0;
           let frameBytes = 0;
           function projectFrame(boardId, original) {
@@ -4664,6 +4668,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
                 formats.push({ body, boardId: sourceBoardId, objectId: sourceObjectId, generation, frame });
               }
               if (sketches && frame?.sketchIndices?.length) sketches.push({ boardId: sourceBoardId, frame });
+              if (scalarSketches && body && content.type === 'sticky' && Object.hasOwn(original, 'stickySketch')) {
+                scalarSketches.push({ body, boardId: sourceBoardId, objectId: sourceObjectId, generation });
+              }
             }
             const material = originsWithContent.get(key);
             if (!material?.body) return { id };
@@ -4688,9 +4695,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           };
           const frameTableBudget = includeTableFormats
             ? attachSyncedFrameTableFormats(formats.filter(source => source.frame?.nodes), room, readTableCells) : undefined;
-          const scalarTableFormatsOmitted = includeScalarTableFormats
-            && attachSyncedScalarTableFormats(formats, frameTableBudget.room, readTableCells);
-          const textFormatsOmitted = textFormatBudget?.omitted || frameTableBudget?.omitted || scalarTableFormatsOmitted;
+          const scalarTableBudget = includeScalarTableFormats
+            ? attachSyncedScalarTableFormats(formats, frameTableBudget.room, readTableCells) : undefined;
+          if (scalarSketches?.length) {
+            attachSyncedScalarSketches(scalarSketches, scalarTableBudget?.room ?? frameTableBudget?.room ?? room, boardSyncedCopies.sourcePayload);
+          }
+          const textFormatsOmitted = textFormatBudget?.omitted || frameTableBudget?.omitted || scalarTableBudget?.omitted;
           return { etag: valid ? etag : undefined, copies, ...(compact && { materials }), ...(textFormatsOmitted && { textFormatsOmitted }),
             ...(ssoLease && { ssoLease }) };
         }, 'DEFERRED');

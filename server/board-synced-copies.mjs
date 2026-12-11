@@ -317,6 +317,14 @@ export function attachSyncedCopyTextFormats(sources, totalFrameBytes, readFormat
 
 const frameSketchesBytes = Buffer.byteLength(',"stickySketches":[]');
 
+function readSyncedSketch(raw) {
+  if (!raw) return;
+  try { return normalizeStickySketch(JSON.parse(raw).stickySketch); }
+  catch (error) {
+    if (!(error instanceof TypeError || error instanceof SyntaxError)) throw error;
+  }
+}
+
 export function attachSyncedFrameSketches(sources, room, readPayload) {
   for (const { boardId, frame } of sources) {
     const stickySketches = [];
@@ -325,14 +333,8 @@ export function attachSyncedFrameSketches(sources, room, readPayload) {
       const overhead = stickySketches.length ? 1 : frameSketchesBytes;
       if (overhead >= Math.min(room, frameRoom)) break;
       const { id, generation } = frame.nodes[index];
-      const raw = readPayload(boardId, id, generation);
-      if (!raw) continue;
-      let strokes;
-      try { strokes = normalizeStickySketch(JSON.parse(raw).stickySketch); }
-      catch (error) {
-        if (error instanceof TypeError || error instanceof SyntaxError) continue;
-        throw error;
-      }
+      const strokes = readSyncedSketch(readPayload(boardId, id, generation));
+      if (!strokes) continue;
       const entry = { index, strokes };
       const bytes = overhead + Buffer.byteLength(JSON.stringify(entry));
       if (bytes > Math.min(room, frameRoom)) continue;
@@ -387,7 +389,21 @@ export function attachSyncedScalarTableFormats(sources, room, readCells) {
     body.content.tableTextFormats = cells;
     room -= bytes;
   }
-  return omitted;
+  return { room, omitted };
+}
+
+const scalarSketchBytes = Buffer.byteLength(',"stickySketch":');
+
+export function attachSyncedScalarSketches(sources, room, readPayload) {
+  for (const { body, boardId, objectId, generation } of sources) {
+    if (room <= scalarSketchBytes) break;
+    const strokes = readSyncedSketch(readPayload(boardId, objectId, generation));
+    if (!strokes) continue;
+    const bytes = scalarSketchBytes + Buffer.byteLength(JSON.stringify(strokes));
+    if (bytes > room) continue;
+    body.content.stickySketch = strokes;
+    room -= bytes;
+  }
 }
 
 export function syncedCopyNavigationCursor(params) {

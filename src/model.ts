@@ -180,7 +180,8 @@ export interface SyncedFramePreview {
   stickySketches?: readonly { index: number; strokes: StickySketch }[];
   tableTextFormats?: readonly { index: number; cells: readonly SyncedFrameCellTextFormat[] }[];
 }
-export type SyncedCopyContent = SyncedDisplayFields & ({ type: SyncedPortableType; textFormat?: BoardLabelTextFormat; tableTextFormats?: readonly SyncedFrameCellTextFormat[] }
+export type SyncedCopyContent = SyncedDisplayFields & ({ type: SyncedPortableType; textFormat?: BoardLabelTextFormat;
+  tableTextFormats?: readonly SyncedFrameCellTextFormat[]; stickySketch?: StickySketch }
   | { type: 'frame'; framePreview: SyncedFramePreview; linePattern?: LinePattern });
 export interface SyncedCopySource { boardId: string; objectId: string }
 

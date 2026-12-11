@@ -8,7 +8,7 @@ import { account, connectBoard, startServer, temporaryDatabase } from './support
 import { connectionGeometry } from '../../src/connection-line.ts';
 import { framePreviewDrawing, previousSyncedFrameProjection, readSyncedFrameIdRanks, readSyncedFrameSketches,
   readSyncedFrameTableFormats, readSyncedTableCellFormats } from '../../src/synced-frame-preview.ts';
-import { attachSyncedCopyTextFormats, attachSyncedFrameSketches, attachSyncedFrameTableFormats, attachSyncedScalarTableFormats,
+import { attachSyncedCopyTextFormats, attachSyncedFrameSketches, attachSyncedFrameTableFormats, attachSyncedScalarSketches, attachSyncedScalarTableFormats,
   syncedFrameLimits } from '../../server/board-synced-copies.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 
@@ -128,6 +128,60 @@ test('frame projection V5 only delivers sketches of visible descendant notes', a
 
   await f.revoke(owner, reader, source);
   assert.deepEqual((await read(reader, '5', { tag: cleared.tag })).data.materials, []);
+});
+
+test('projection V8 grants a direct note sketch only while the live original remains readable', async t => {
+  const f = await fixture(t);
+  const [owner, reader, targetOnly] = await Promise.all(['Origine V8', 'Lecture V8', 'Destination V8'].map(f.actor));
+  const strokes = [[[25, 30], [930, 910]], [[360, 240]]];
+  const updated = [[[12, 1000], [999, 13]]];
+  const note = shape('sticky', 'Note liée', { stickySketch: strokes, tags: ['interne'], linkUrl: 'https://example.test/prive' });
+  const source = await f.importBoard(owner, 'Source des croquis directs', [note]);
+  const target = await f.importBoard(owner, 'Copies des croquis directs', []);
+  await Promise.all([f.share(owner, reader, source), f.share(owner, reader, target), f.share(owner, targetOnly, target)]);
+  const { data: { draftScope } } = await f.call(owner, boardPath(target));
+  const ids = [randomUUID(), randomUUID()];
+  for (const [index, id] of ids.entries()) {
+    await f.call(owner, copiesPath(target), { method: 'POST', status: 201,
+      body: { id, sourceBoardId: source.id, sourceObjectId: note.id, draftScope, x: 60 + index * 90, y: 40 } });
+  }
+  const read = (actor, frames, options) => f.call(actor, copiesPath(target), { frames, ...options });
+  const v7 = await read(reader, '7');
+  const v8 = await read(reader, '8', { tag: v7.tag });
+  const base = { type: 'sticky', text: note.text };
+  const original = { boardId: source.id, objectId: note.id };
+  const material = content => [{ source: original, content }];
+  const copies = ids.map(id => ({ id, material: 0 }));
+  assert.notEqual(v8.tag, v7.tag);
+  assert.deepEqual(v7.data, { copies, materials: material(base) });
+  assert.deepEqual(v8.data, { copies, materials: material({ ...base, stickySketch: strokes }) });
+  assert.equal((await read(reader, '8', { tag: v8.tag, status: 304 })).tag, v8.tag);
+  const neutral = { copies: ids.map(id => ({ id })), materials: [] };
+  assert.deepEqual((await read(targetOnly, '8', { tag: v8.tag })).data, neutral);
+
+  const { live, snapshot } = await f.connect(owner, source);
+  async function edit(before, patch, observedRevision) {
+    const op = { id: randomUUID(), kind: 'update', objectId: note.id, patch: { stickySketch: patch },
+      expectedFrameLayout: { x: note.x, y: note.y, parentId: null, stickySketch: { observedRevision, strokes: before } } };
+    live.send({ type: 'op', draftScope: snapshot.draftScope, op });
+    const commit = await live.next(message => message.op?.id === op.id || message.opId === op.id);
+    assert.equal(commit.type, 'op', commit.code);
+    return commit.revision;
+  }
+  const updatedRevision = await edit(strokes, updated, snapshot.revision);
+  assert.equal((await read(reader, '7', { tag: v7.tag, status: 304 })).tag, v7.tag);
+  const changed = await read(reader, '8', { tag: v8.tag });
+  assert.notEqual(changed.tag, v8.tag);
+  assert.deepEqual(changed.data, { copies, materials: material({ ...base, stickySketch: updated }) });
+  await edit(updated, null, updatedRevision);
+  const cleared = await read(reader, '8', { tag: changed.tag, rich: true });
+  assert.deepEqual(cleared.data, { copies, materials: material(base) });
+  const archive = await f.call(owner, `${boardPath(target)}/native-archive`);
+  assert.equal(archive.data.objects.length, 2);
+  assert.ok(archive.data.objects.every(object => object.text === 'Copie liée' && !Object.hasOwn(object, 'stickySketch')));
+
+  await f.revoke(owner, reader, source);
+  assert.deepEqual((await read(reader, '8', { tag: cleared.tag, rich: true })).data, neutral);
 });
 
 test('frame sketches use only bytes left after label styling and validate each projected note', () => {
@@ -272,9 +326,9 @@ test('frame cells fit the remaining sketch budget and reject malformed positions
   const standalone = ['one', 'two'].map(objectId => ({ body: { content: { type: 'table', text } },
     boardId: 'board', objectId, generation: 1 }));
   const standaloneBytes = Buffer.byteLength(`,"tableTextFormats":${JSON.stringify(cells)}`);
-  assert.equal(attachSyncedScalarTableFormats(standalone, standaloneBytes - 1, () => cells), true);
+  assert.deepEqual(attachSyncedScalarTableFormats(standalone, standaloneBytes - 1, () => cells), { room: standaloneBytes - 1, omitted: true });
   assert.equal(standalone[0].body.content.tableTextFormats, undefined);
-  assert.equal(attachSyncedScalarTableFormats(standalone, standaloneBytes, () => cells), true);
+  assert.deepEqual(attachSyncedScalarTableFormats(standalone, standaloneBytes, () => cells), { room: 0, omitted: true });
   assert.deepEqual(standalone[0].body.content.tableTextFormats, cells);
   assert.equal(standalone[1].body.content.tableTextFormats, undefined);
   assert.deepEqual(readSyncedTableCellFormats(cells, text), cells);
@@ -284,6 +338,26 @@ test('frame cells fit the remaining sketch budget and reject malformed positions
     [{ ...entry, cells: [{ ...cells[0], format: { ...format, label: { ...format.label,
       runs: [{ ...format.label.runs[0], link: 'https://example.test/lien-confidentiel' }] } } }] }],
   ]) assert.throws(() => readSyncedFrameTableFormats(invalid, objects));
+});
+
+test('direct sketches use the exact remaining allowance and add only normalized points to a note', () => {
+  const cells = [{ row: 1, column: 0, format: { version: 1, label: { basis: 'Texte', runs: [] } } }];
+  const strokes = [[[0, 1000], [1000, 0]]];
+  const cellsBytes = Buffer.byteLength(`,"tableTextFormats":${JSON.stringify(cells)}`);
+  const sketchBytes = Buffer.byteLength(`,"stickySketch":${JSON.stringify(strokes)}`);
+  const table = { body: { content: { type: 'table' } }, boardId: 'source', objectId: 'table', generation: 1 };
+  const valid = { body: { content: { type: 'sticky' } }, boardId: 'source', objectId: 'valid', generation: 2 };
+  const invalid = { ...valid, objectId: 'invalid', body: { content: { type: 'sticky' } } };
+  const second = { ...valid, objectId: 'second', body: { content: { type: 'sticky' } } };
+  const read = (_boardId, id) => JSON.stringify({ stickySketch: id === 'invalid' ? [[[1001, 0]]] : strokes, secret: 'inutile' });
+  const sources = [invalid, valid, second];
+  const partial = attachSyncedScalarTableFormats([table], cellsBytes + sketchBytes - 1, () => cells);
+  attachSyncedScalarSketches(sources, partial.room, read);
+  assert.ok(sources.every(source => !Object.hasOwn(source.body.content, 'stickySketch')));
+  const exact = attachSyncedScalarTableFormats([table], cellsBytes + sketchBytes, () => cells);
+  attachSyncedScalarSketches(sources, exact.room, read);
+  assert.deepEqual(valid.body.content, { type: 'sticky', stickySketch: strokes });
+  assert.ok([invalid, second].every(source => !Object.hasOwn(source.body.content, 'stickySketch')));
 });
 
 test('frame drawings preserve local paths and restrict anchors to the final visible preview nodes', { timeout: 22_000 }, async t => {

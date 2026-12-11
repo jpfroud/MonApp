@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import type { Point, Role, SyncedCopyContent, SyncedCopySource, SyncedFrameItem, SyncedFramePreview } from './model';
 import { isEditableRichTextLabelType, normalizeEditableLabelFormat, type BoardLabelTextFormat } from '../server/board-rich-text.mjs';
+import { normalizeStickySketch } from '../server/sticky-sketch.mjs';
 
 import { syncedCopyLeaseDuration } from './synced-copy-lease';
 import { previousSyncedFrameProjection, readSyncedFrameIdRanks, readSyncedFrameSketches, readSyncedFrameTableFormats, readSyncedTableCellFormats, type FrameProjectionVersion } from './synced-frame-preview';
@@ -151,11 +152,14 @@ function copyContent(value: SyncedCopyContent, frameVersion: FrameProjectionVers
   if (!value || typeof value !== 'object' || Array.isArray(value) || !allowedTypes.has(value.type)) return;
   const appearance = copyAppearance(value);
   if (!appearance) return;
+  const hasSketch = Object.hasOwn(value, 'stickySketch');
+  if (hasSketch && (value.type !== 'sticky' || frameVersion < 8)) return;
   if (value.type !== 'frame') {
     const hasTableFormats = Object.hasOwn(value, 'tableTextFormats');
     if (hasTableFormats && (value.type !== 'table' || !richText || frameVersion < 7)) return;
     const tableTextFormats = hasTableFormats ? readSyncedTableCellFormats(value.tableTextFormats, appearance.text) : undefined;
-    return { ...appearance, type: value.type, ...(tableTextFormats && { tableTextFormats }) };
+    const stickySketch = hasSketch ? normalizeStickySketch(value.stickySketch) : undefined;
+    return { ...appearance, type: value.type, ...(tableTextFormats && { tableTextFormats }), ...(stickySketch && { stickySketch }) };
   }
   const linePattern = frameVersion >= 4 ? value.linePattern : undefined;
   if (linePattern !== undefined && !linePatterns.has(linePattern)) return;
@@ -277,6 +281,7 @@ function readCopies(payload: CopiesResponse, previousIds: ReadonlySet<string>, p
       }
     } else if (existing && existing.type !== 'frame' && content.type !== 'frame'
       && sameAppearance(existing, content) && sameTextFormat(existing.textFormat, content.textFormat)
+      && (existing.stickySketch === content.stickySketch || JSON.stringify(existing.stickySketch) === JSON.stringify(content.stickySketch))
       && (existing.tableTextFormats === content.tableTextFormats
         || JSON.stringify(existing.tableTextFormats) === JSON.stringify(content.tableTextFormats))) result = existing;
     contents.set(row.id, result);
@@ -314,7 +319,7 @@ export function useSyncedBoardCopies(boardId: string, accountId: string, role: R
   useLayoutEffect(() => {
     setDisplay(undefined);
     const previousNegotiation = negotiation.current;
-    const selectedFormat = previousNegotiation?.scope === scope ? previousNegotiation : { scope, frameVersion: 7 as const };
+    const selectedFormat = previousNegotiation?.scope === scope ? previousNegotiation : { scope, frameVersion: 8 as const };
     negotiation.current = selectedFormat;
     if (!enabled) return;
     let open = true;

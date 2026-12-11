@@ -279,7 +279,7 @@ test('format-only changes paint linked labels, frame grid lists and direct grid 
     const plainInk = paint(labels, '#283057');
     await expect.poll(ink).toEqual(plainInk);
     expect(await initial.request().headerValue('x-monapp-synced-text-formats')).toBe('1');
-    expect(await initial.request().headerValue('x-monapp-frame-projection')).toBe('7');
+    expect(await initial.request().headerValue('x-monapp-frame-projection')).toBe('8');
     expect(initial.headers()['x-monapp-synced-text-formats']).toBe('1');
 
     const session = (await owner.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
