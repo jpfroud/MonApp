@@ -2,7 +2,7 @@
 
 ## Stylo visiteur
 
-- [x] Publier un trait natif autorisé, le lire dans les projections anciennes et courantes, puis vérifier un **Annuler** et **Rétablir** par son auteur. Couvrir les bornes, le lien lecture, le retrait du lien et la fermeture du dessin en atelier. [Contrat](contracts/contribution.md#stylo-visiteur) · [Vérification produit](../../tests/product/visitor-links.test.mjs) · [Vérification navigateur](../../tests/browser/visitor-connectors.spec.mjs)
+- [x] Publier un trait natif autorisé, le lire dans les projections anciennes et courantes, puis vérifier un **Annuler** et **Rétablir** par son auteur. Couvrir les bornes, le lien lecture, le retrait du lien et la fermeture du dessin en atelier. [Contrat](contracts/contribution.md#stylo-visiteur) · [Vérification produit](../../tests/product/visitor-links.test.mjs) · [Vérification navigateur](../../tests/browser/visitor-connectors.spec.mjs) · [Retour de version sur SQLite synthétique](quickstart.md#stylo-visiteur-et-retour-de-version)
 
 ## I1 · Parcours de post-it
 

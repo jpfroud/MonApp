@@ -1851,9 +1851,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return commitVisitorScene(session, { id, kind: 'update', objectId, patch }, expectedCreatedRevision, before);
   }
 
-  function requireVisitorPenBounds(boardId, { x, y, w, h }) {
+  function requireVisitorPenBounds(boardId, { x, y, w, h, points, strokeWidth }) {
     const { bounds } = boardCanvasBounds.read(boardId);
-    if (bounds && (x < -bounds.width / 2 || y < -bounds.height / 2 || x + w > bounds.width / 2 || y + h > bounds.height / 2)) {
+    if (!bounds) return;
+    const inkRadius = strokeWidth / 2;
+    // Canvas draws a single point as a short horizontal segment with round caps.
+    const inkWidth = points.length === 1 ? 0.1 : w;
+    if (x - inkRadius < -bounds.width / 2 || y - inkRadius < -bounds.height / 2
+      || x + inkWidth + inkRadius > bounds.width / 2 || y + h + inkRadius > bounds.height / 2) {
       throw new RequestError(409, 'visitor_pen_bounds', 'Déposez le trait entièrement dans le canevas.');
     }
   }

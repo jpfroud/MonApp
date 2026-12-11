@@ -1,5 +1,19 @@
 # Recette d’un atelier avec un visiteur sans compte
 
+## Stylo visiteur et retour de version
+
+Exécuter le témoin sur un volume SQLite synthétique depuis la racine du dépôt avec Node.js 24 et les dépendances installées. L’ancien serveur `9bc7138` lit tour à tour le trait confirmé et son absence après annulation. Une autre visite y crée, annule et rétablit un post-it. De retour sur le candidat, la première visite retrouve le reçu d’annulation et rétablit le trait exact sans modifier le post-it.
+
+```powershell
+New-Item -ItemType Directory -Force .local | Out-Null
+git archive --format=zip --output=.local/stylo-visiteur-9bc7138.zip 9bc7138 server package.json
+Expand-Archive -LiteralPath .local/stylo-visiteur-9bc7138.zip -DestinationPath .local/stylo-visiteur-9bc7138 -Force
+$env:MONAPP_VISITOR_PEN_PREVIOUS_SERVER = (Resolve-Path .local/stylo-visiteur-9bc7138/server/index.mjs).Path
+node --test --test-name-pattern 'guest pen' tests/product/visitor-links.test.mjs
+```
+
+## Admission et contribution de base
+
 1. Utiliser une base synthétique et l’origine HTTPS locale de `tests/support/new-oidc-test-cert.ps1`. Activer explicitement les liens visiteurs et la contribution sur cette instance. Ouvrir un tableau personnel dans un navigateur membre.
 2. Créer successivement un lien lecture seule, un lien de contribution, puis un lien avec phrase secrète. Pour chaque lien, ouvrir un contexte de navigateur neuf. Observer les commandes accessibles, le rôle et la séparation des cookies. Un lien antérieur produit toujours sa vue de lecture seule.
 3. Créer un post-it au double-clic, saisir un texte et le déplacer. Vérifier la révision depuis le membre et la scène côté visiteur. Annuler puis rétablir le déplacement et retrouver les deux révisions dans l’historique membre sous le même pseudonyme. Faire une écriture membre visible chez le visiteur et vérifier qu’une annulation conflictuelle la préserve. Recharger et redémarrer le serveur avec le même volume pour contrôler la persistance.

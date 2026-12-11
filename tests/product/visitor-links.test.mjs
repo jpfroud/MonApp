@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { request as httpRequest } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { WebSocket } from 'ws';
 import { createVisitorRateLimits, visitorLinkOrigin } from '../../server/visitor-links.mjs';
 import { startServer, temporaryDatabase } from './support.mjs';
@@ -14,6 +16,7 @@ const environment = ['MONAPP_PUBLIC_ORIGIN', 'MONAPP_TRUSTED_PROXY_IPS', 'MONAPP
   'MONAPP_OIDC_ISSUER', 'MONAPP_OIDC_CLIENT_ID', 'MONAPP_OIDC_CLIENT_SECRET'];
 const hour = 60 * 60 * 1000;
 const visitorBoard = '/api/visitors/board';
+const previousPenServer = process.env.MONAPP_VISITOR_PEN_PREVIOUS_SERVER;
 
 function read(app, path, { cookie, account, method = 'GET', body, visit, scope, linkCapacity, pen, requestOrigin = origin, requestHost = host } = {}) {
   const json = body === undefined ? undefined : JSON.stringify(body);
@@ -95,14 +98,14 @@ async function fixture(t, enabled = true, contribution = false) {
   let app;
   t.after(async () => { await app?.close(); await database.close(); });
 
-  function start(allowContribution) {
+  function start(allowContribution, factory = startServer) {
     const previous = new Map(environment.map(name => [name, process.env[name]]));
     try {
       for (const name of environment) delete process.env[name];
       process.env.MONAPP_PUBLIC_ORIGIN = origin;
       if (enabled) process.env.MONAPP_VISITOR_LINKS = '1';
       if (allowContribution) process.env.MONAPP_VISITOR_CONTRIBUTION = '1';
-      return startServer(database.path, { secureCookies: true });
+      return factory(database.path, { secureCookies: true });
     } finally {
       for (const [name, value] of previous) {
         if (value === undefined) delete process.env[name];
@@ -117,7 +120,11 @@ async function fixture(t, enabled = true, contribution = false) {
     call, database: () => new DatabaseSync(database.path),
     upgrade: (boardId, cookie, readSnapshot = false) => upgrade(app, boardId, cookie, readSnapshot),
     contributionScope: (cookie, linkId) => contributionScope(app, cookie, linkId),
-    async restart(allowContribution = contribution) { await app.close(); app = await start(allowContribution); },
+    async restart(allowContribution = contribution, factory = startServer) {
+      await app.close();
+      app = undefined;
+      app = await start(allowContribution, factory);
+    },
     async account(name) {
       const response = await call('/api/auth/register', { method: 'POST', body: { name, email: `${randomUUID()}@visitors.example.test`, password: randomUUID() } });
       assert.equal(response.status, 201);
@@ -165,7 +172,7 @@ test('a guest pen checks bounds and workshop policy while retaining an independe
   const [writer, peer] = await Promise.all([openGuest(), openGuest()]);
   const initial = (await f.call(visitorBoard, writer)).data;
   assert.deepEqual(initial.contribution.pen, { writable: true, history: { undo: false, redo: false } });
-  const stroke = { id: randomUUID(), type: 'pen', x: -60, y: 30, w: 80, h: 25, strokeWidth: 2.5, color: '#8065e9',
+  const stroke = { id: randomUUID(), type: 'pen', x: 79, y: 30, w: 80, h: 25, strokeWidth: 2.5, color: '#8065e9',
     points: [{ x: 0, y: 0 }, { x: 36, y: 18 }, { x: 80, y: 25 }] };
   const command = { id: randomUUID(), kind: 'create', object: stroke };
   const post = (body, actor = writer) => f.call('/api/visitors/notes', { ...actor, method: 'POST', body });
@@ -174,7 +181,10 @@ test('a guest pen checks bounds and workshop policy while retaining an independe
     { strokeWidth: 16 }, { url: 'https://links.example.test/piece' }]) {
     assert.equal((await post({ ...command, object: { ...stroke, ...invalid } })).status, 400);
   }
-  assert.equal((await post({ ...command, object: { ...stroke, x: 180 } })).data.code, 'visitor_pen_bounds');
+  for (const outside of [{ x: 180 }, { x: 119 }, { x: -199 }, { y: 174 }, { y: -199 },
+    { x: 198.7, y: 30, w: 0, h: 0, points: [{ x: 0, y: 0 }] }]) {
+    assert.equal((await post({ ...command, object: { ...stroke, ...outside } })).data.code, 'visitor_pen_bounds');
+  }
   assert.equal((await f.call(visitorBoard, writer)).data.revision, initial.revision);
 
   const created = await post(command);
@@ -207,6 +217,13 @@ test('a guest pen checks bounds and workshop policy while retaining an independe
 
   assert.equal((await post(undo)).status, 200);
   assert.deepEqual((await f.call(visitorBoard, writer)).data.objects, []);
+  const resizeBounds = (expectedVersion, width) => f.call(`${readBoard}/appearance/canvas-bounds`, {
+    ...identity, method: 'PATCH', body: { expectedVersion, draftScope, bounds: { width, height: 400 } },
+  });
+  assert.equal((await resizeBounds(1, 320)).status, 200);
+  assert.equal((await post(redo)).data.code, 'visitor_pen_bounds');
+  assert.deepEqual((await f.call(visitorBoard, writer)).data.objects, []);
+  assert.equal((await resizeBounds(2, 400)).status, 200);
   const restored = await post(redo);
   assert.equal(restored.status, 200);
   assert.ok(restored.data.createdRevision > created.data.createdRevision);
@@ -222,6 +239,83 @@ test('a guest pen checks bounds and workshop policy while retaining an independe
   assert.equal(Object.hasOwn(readOnly, 'contribution'), false);
   assert.deepEqual(readOnly.objects, [stroke]);
   assert.equal((await post(command, readerSession)).data.code, 'visitor_read_only');
+});
+
+test('the previous binary reads guest pen changes and the current binary resumes the original history', {
+  skip: previousPenServer ? false : 'Set MONAPP_VISITOR_PEN_PREVIOUS_SERVER to the historical server/index.mjs.',
+}, async t => {
+  const { createMonAppServer } = await import(pathToFileURL(previousPenServer).href);
+  async function startPrevious(dbPath, options) {
+    const app = createMonAppServer({ dbPath, authRateLimit: false, ...options });
+    app.server.listen(0, '127.0.0.1');
+    await once(app.server, 'listening');
+    return { url: `http://127.0.0.1:${app.server.address().port}`, close: app.close };
+  }
+  const f = await fixture(t, true, true);
+  const owner = await f.account('Membre de reprise du stylo');
+  const board = await f.board(owner, 'Planche de reprise des traits');
+  const granted = await f.call(linkPath(board.id), { account: owner.id, cookie: owner.cookie, method: 'POST',
+    body: { durationHours: 1, role: 'contribute' } });
+  assert.equal(granted.status, 201);
+  const { link, token } = granted.data;
+  async function admit() {
+    const opened = await redeem(f, token);
+    assert.equal(opened.status, 200);
+    return { cookie: opened.cookie, visit: link.id, scope: await f.contributionScope(opened.cookie, link.id) };
+  }
+  const writer = { ...await admit(), pen: '1' };
+  const peer = await admit();
+  const readBoard = actor => f.call(visitorBoard, actor);
+  const post = (actor, body) => f.call('/api/visitors/notes', { ...actor, method: 'POST', body });
+  const stroke = { id: randomUUID(), type: 'pen', x: 100_000, y: -30, w: 40, h: 16,
+    points: [{ x: 0, y: 0 }, { x: 40, y: 16 }], color: '#8065e9', strokeWidth: 2.5 };
+  const create = { id: randomUUID(), kind: 'create', object: stroke };
+  const undo = { id: randomUUID(), kind: 'undo', objectType: 'pen', targetOperationId: create.id };
+  const redo = { ...undo, id: randomUUID(), kind: 'redo' };
+  const created = await post(writer, create);
+  assert.equal(created.status, 200);
+
+  await f.restart(true, startPrevious);
+  const visible = await readBoard(writer);
+  assert.equal(visible.status, 200);
+  assert.deepEqual(visible.data.objects, [stroke]);
+  assert.equal(Object.hasOwn(visible.data.contribution, 'pen'), false);
+  assert.deepEqual(visible.data.contribution.history, { undo: null, redo: null });
+  assert.equal((await post(writer, undo)).status, 400);
+  assert.equal((await readBoard(writer)).data.revision, visible.data.revision);
+
+  await f.restart();
+  assert.deepEqual((await post(writer, create)).data, { ...created.data, duplicate: true });
+  const undone = await post(writer, undo);
+  assert.equal(undone.status, 200);
+  assert.deepEqual((await readBoard(writer)).data.objects, []);
+
+  await f.restart(true, startPrevious);
+  const absent = await readBoard(writer);
+  assert.equal(absent.status, 200);
+  assert.deepEqual(absent.data.objects, []);
+  assert.equal(Object.hasOwn(absent.data.contribution, 'pen'), false);
+  assert.deepEqual(absent.data.contribution.history, { undo: null, redo: null });
+  assert.equal((await post(writer, redo)).status, 400);
+  const note = { id: randomUUID(), type: 'sticky', text: 'Post-it de la version précédente', x: 0, y: 0, w: 170, h: 140 };
+  const createNote = { id: randomUUID(), kind: 'create', object: note };
+  assert.equal((await post(peer, createNote)).status, 200);
+  assert.equal((await readBoard(peer)).data.contribution.history.undo, createNote.id);
+  assert.equal((await post(peer, { id: randomUUID(), kind: 'undo', targetOperationId: createNote.id })).status, 200);
+  assert.equal((await post(peer, { id: randomUUID(), kind: 'redo', targetOperationId: createNote.id })).status, 200);
+  assert.deepEqual((await readBoard(writer)).data.objects, [note]);
+
+  await f.restart();
+  const resumed = await readBoard(writer);
+  assert.deepEqual(resumed.data.contribution.pen.history, { undo: false, redo: true });
+  assert.equal(resumed.data.contribution.history.redo, create.id);
+  assert.deepEqual((await post(writer, undo)).data, { ...undone.data, duplicate: true });
+  const restored = await post(writer, redo);
+  assert.equal(restored.status, 200);
+  assert.equal(restored.data.revision, resumed.data.revision + 1);
+  assert.deepEqual((await readBoard(peer)).data.objects, [note, stroke]);
+  assert.equal((await readBoard(peer)).data.contribution.history.undo, createNote.id);
+  assert.deepEqual((await post(writer, redo)).data, { ...restored.data, duplicate: true });
 });
 
 test('concurrent identical visitor comment requests publish one comment and one receipt', async t => {
