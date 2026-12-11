@@ -65,7 +65,7 @@ import { boardCoversSchema, createBoardCovers } from './board-covers.mjs';
 import { boardDetailsSchema, createBoardDetails } from './board-details.mjs';
 import { boardSpaceMoveChanged, boardSpaceMoveImpact, boardSpaceMoveSchema, createBoardSpaceMoveReceipts } from './board-space-move.mjs';
 import { createSyncedTablePresentations, syncedTablePresentationSchema } from './board-synced-table-presentations.mjs';
-import { attachSyncedCopyTextFormats, attachSyncedFrameSketches, attachSyncedFrameTableFormats, createBoardSyncedCopies, initializeBoardSyncedCopies, syncedCopyContent, syncedFrameLimits, syncedFramePreview,
+import { attachSyncedCopyTextFormats, attachSyncedFrameSketches, attachSyncedFrameTableFormats, attachSyncedScalarTableFormats, createBoardSyncedCopies, initializeBoardSyncedCopies, syncedCopyContent, syncedFrameLimits, syncedFramePreview,
   validateSyncedTableEditText } from './board-synced-copies.mjs';
 import { cardAssigneeSchema, createCardAssignees } from './card-assignees.mjs';
 import { cardDependencyRejection, cardDependencySchema, createCardDependencies, isCardDependencyRejection, validateCardDependencyArchive } from './card-dependencies.mjs';
@@ -4603,12 +4603,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             const version = includeTextFormats || row.sourceVersion === null ? ['board', revision] : ['scalar', row.sourceVersion];
             return { id, origin: accessScope, version, sourceBoardId, sourceObjectId: row.sourceObjectId, generation: row.sourceGeneration };
           });
-          const includeTableFormats = frameVersion === '6' && includeTextFormats;
-          const includeSketches = frameVersion === '5' || frameVersion === '6';
+          const includeScalarTableFormats = frameVersion === '7' && includeTextFormats;
+          const includeTableFormats = includeScalarTableFormats || frameVersion === '6' && includeTextFormats;
+          const includeSketches = ['5', '6', '7'].includes(frameVersion);
           const framePatterns = includeSketches || frameVersion === '4';
           const rankIds = framePatterns || frameVersion === '3';
           const drawings = rankIds || frameVersion === '2';
-          const variant = frameVersion === '6' ? 'linked-copy-projection/frames-v6'
+          const variant = frameVersion === '7' ? 'linked-copy-projection/frames-v7'
+            : frameVersion === '6' ? 'linked-copy-projection/frames-v6'
             : includeSketches ? 'linked-copy-projection/frames-v5'
             : framePatterns ? 'linked-copy-projection/frames-v4' : rankIds ? 'linked-copy-projection/frames-v3' : drawings ? 'linked-copy-projection/frames-v2'
             : frameVersion ? 'linked-copy-projection/frames' : compact ? 'linked-copy-projection/compact' : 'linked-copy-projection/v1';
@@ -4649,7 +4651,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
               const body = projected ? { content: projected, source: { boardId: sourceBoardId, objectId: sourceObjectId } } : null;
               originsWithContent.set(key, content ? { body, index: materials.length } : null);
               if (body && compact) materials.push(body);
-              if (formats && body && (frame?.nodes || isEditableRichTextLabelType(content.type, true))) {
+              if (formats && body && (frame?.nodes || isEditableRichTextLabelType(content.type, true)
+                || includeScalarTableFormats && content.type === 'table')) {
                 formats.push({ body, boardId: sourceBoardId, objectId: sourceObjectId, generation, frame });
               }
               if (sketches && frame?.sketchIndices?.length) sketches.push({ boardId: sourceBoardId, frame });
@@ -4666,17 +4669,20 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const availableForSketches = textFormatBudget?.room ?? syncedFrameLimits.totalBytes - frameBytes;
           const room = sketches?.length ? attachSyncedFrameSketches(sketches, availableForSketches, boardSyncedCopies.sourcePayload)
             : availableForSketches;
-          const tableFormatsOmitted = includeTableFormats && attachSyncedFrameTableFormats(formats.filter(source => source.frame?.nodes), room,
-            (id, objectId, generation, text) => {
-              const format = projectTableRichCellFormat(boardRichCells.read(id, objectId, generation), { cellLists: true });
-              if (!format) return null;
-              const { fields, rowLayout } = tableFields.read(id, objectId, generation, text);
-              return format.cells.flatMap(({ rowId, columnId, format: label }) => {
-                const position = tableRichCellPosition(fields, rowLayout, rowId, columnId);
-                return position ? [{ ...position, format: { version: format.version, label } }] : [];
-              });
+          const readTableCells = (id, objectId, generation, text) => {
+            const format = projectTableRichCellFormat(boardRichCells.read(id, objectId, generation), { cellLists: true });
+            if (!format) return null;
+            const { fields, rowLayout } = tableFields.read(id, objectId, generation, text);
+            return format.cells.flatMap(({ rowId, columnId, format: label }) => {
+              const position = tableRichCellPosition(fields, rowLayout, rowId, columnId);
+              return position ? [{ ...position, format: { version: format.version, label } }] : [];
             });
-          const textFormatsOmitted = textFormatBudget?.omitted || tableFormatsOmitted;
+          };
+          const frameTableBudget = includeTableFormats
+            ? attachSyncedFrameTableFormats(formats.filter(source => source.frame?.nodes), room, readTableCells) : undefined;
+          const scalarTableFormatsOmitted = includeScalarTableFormats
+            && attachSyncedScalarTableFormats(formats, frameTableBudget.room, readTableCells);
+          const textFormatsOmitted = textFormatBudget?.omitted || frameTableBudget?.omitted || scalarTableFormatsOmitted;
           return { etag: valid ? etag : undefined, copies, ...(compact && { materials }), ...(textFormatsOmitted && { textFormatsOmitted }),
             ...(ssoLease && { ssoLease }) };
         }, 'DEFERRED');

@@ -22,7 +22,8 @@ Les codes A01–A10 renvoient à la [recette](acceptance.md). Le [modèle](data-
     - [x] T008d.1 Activer les listes dans les cellules de texte des grilles d’origine. Réutiliser les gestes du composeur, le codec de liste et les identifiants de cellule. Vérifier la négociation, le refus d’écraser une liste avec un client antérieur, l’annulation, la réouverture et l’archive native.
     - [x] T008d.2 Ajouter et retirer un lien sur une plage d’une cellule de texte. Vérifier la destination confirmée et les droits lors de l’ouverture, protéger la valeur contre une réécriture ancienne et conserver les destinations dans les archives compatibles.
     - [x] T008d.3 Afficher les styles et listes des cellules visibles dans l’aperçu d’un cadre lié. Vérifier les droits des deux tableaux, la révision du format, le retour à l’aperçu historique et le budget partagé avec les libellés et les croquis. [Produit](../../tests/product/board-synced-frame-drawings-runtime.test.mjs) · [Navigateurs](../../tests/browser/board-synced-copies-rich.spec.mjs)
-    - [ ] T008d.4 Projeter les formats dans la copie liée d’une grille autonome et préparer l’ouverture explicite des liens depuis une vue liée avec revalidation des droits et de la cellule source.
+    - [x] T008d.4 Projeter les styles et les listes dans la copie liée d’une grille autonome.
+    - [ ] T008d.5 Ouvrir les liens depuis une vue liée avec revalidation des droits et de la cellule source.
 
 ## US2 · Structurer des listes
 

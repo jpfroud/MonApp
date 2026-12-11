@@ -7,8 +7,9 @@ import { account, connectBoard, startServer, temporaryDatabase } from './support
 
 import { connectionGeometry } from '../../src/connection-line.ts';
 import { framePreviewDrawing, previousSyncedFrameProjection, readSyncedFrameIdRanks, readSyncedFrameSketches,
-  readSyncedFrameTableFormats } from '../../src/synced-frame-preview.ts';
-import { attachSyncedCopyTextFormats, attachSyncedFrameSketches, attachSyncedFrameTableFormats, syncedFrameLimits } from '../../server/board-synced-copies.mjs';
+  readSyncedFrameTableFormats, readSyncedTableCellFormats } from '../../src/synced-frame-preview.ts';
+import { attachSyncedCopyTextFormats, attachSyncedFrameSketches, attachSyncedFrameTableFormats, attachSyncedScalarTableFormats,
+  syncedFrameLimits } from '../../server/board-synced-copies.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 
 const boardPath = board => `/api/boards/${board.id}`;
@@ -157,7 +158,7 @@ test('frame sketches use only bytes left after label styling and validate each p
   assert.equal(readSyncedFrameSketches([{ ...smallEntry, strokes: [[[1001, 0]]] }], objects), undefined);
 });
 
-test('frame projection V6 negotiates cell styles and lists with current grants and no link destinations', async t => {
+test('frame projections V6 and V7 negotiate nested and direct cell formats with current grants', async t => {
   const f = await fixture(t);
   const [owner, reader, targetOnly] = await Promise.all(['Origine Grille', 'Lecture Grille', 'Destination Grille'].map(f.actor));
   const root = shape('frame', 'Cadre à cellules', { x: 100, y: 200, w: 360, h: 270 });
@@ -176,6 +177,7 @@ test('frame projection V6 negotiates cell styles and lists with current grants a
   }
   const read = (actor, options = {}) => f.call(actor, copiesPath(target), { frames: '6', rich: true, ...options });
   const frame = result => result.data.materials.find(material => material.content.type === 'frame').content.framePreview;
+  const direct = result => result.data.materials.find(material => material.content.type === 'table').content;
   const initial = await read(reader);
   assert.equal(frame(initial).tableTextFormats, undefined);
   const { live, snapshot } = await f.connect(owner, source, [['account', owner.id], ['richText', '1'], ['richTextCells', '1'],
@@ -209,14 +211,21 @@ test('frame projection V6 negotiates cell styles and lists with current grants a
   const current = await read(reader, { tag: initial.tag });
   assert.notEqual(current.tag, initial.tag);
   assert.equal((await read(reader, { tag: current.tag, status: 304 })).tag, current.tag);
-  assert.equal(current.data.materials.find(material => material.content.type === 'table').content.tableTextFormats, undefined);
+  assert.equal(direct(current).tableTextFormats, undefined);
   const index = frame(current).objects.findIndex(item => item.type === 'table');
   const expected = [{ index, cells: [{ row: 1, column: 0, format: { version: 1, label } }] }];
   const { tableTextFormats, ...plainPreview } = frame(current);
   assert.deepEqual(tableTextFormats, expected);
   assert.deepEqual(readSyncedFrameTableFormats(expected, frame(current).objects), expected);
-  const previewPayload = JSON.stringify(frame(current));
-  for (const hidden of [destination, rowId, columnId, table.id, outside.id]) assert.equal(previewPayload.includes(hidden), false);
+  const v7 = await read(reader, { frames: '7', tag: current.tag });
+  assert.notEqual(v7.tag, current.tag);
+  assert.equal((await read(reader, { frames: '7', tag: v7.tag, status: 304 })).tag, v7.tag);
+  assert.deepEqual(frame(v7), frame(current));
+  assert.deepEqual(direct(v7).tableTextFormats, expected[0].cells);
+  assert.equal(direct(await read(reader, { frames: '7', rich: false })).tableTextFormats, undefined);
+  for (const payload of [frame(v7), direct(v7)]) {
+    for (const hidden of [destination, rowId, columnId, table.id, outside.id]) assert.equal(JSON.stringify(payload).includes(hidden), false);
+  }
   const historical = await read(reader, { frames: '5', tag: current.tag });
   const withoutRich = await read(reader, { rich: false, tag: current.tag });
   for (const unsupported of [historical, withoutRich]) {
@@ -224,6 +233,7 @@ test('frame projection V6 negotiates cell styles and lists with current grants a
     assert.deepEqual(frame(unsupported), plainPreview);
   }
   assert.deepEqual((await read(targetOnly)).data.materials, []);
+  assert.deepEqual((await read(targetOnly, { frames: '7' })).data.materials, []);
   const recolored = { ...label, runs: [{ ...label.runs[0], color: '#7624bb' }] };
   await send('op-rich-cell', { id: randomUUID(), objectId: table.id, observedRevision, expectedTableFields: await tableState(table),
     rowId, columnId, expectedText: basis, expectedTextFormat: withLink, text: basis, textFormat: { version: 1, label: recolored } });
@@ -231,8 +241,13 @@ test('frame projection V6 negotiates cell styles and lists with current grants a
   assert.notEqual(updated.tag, current.tag);
   assert.deepEqual(frame(updated).objects, frame(current).objects);
   assert.deepEqual(frame(updated).tableTextFormats[0].cells[0].format.label, recolored);
+  const directUpdate = await read(reader, { frames: '7', tag: v7.tag });
+  assert.notEqual(directUpdate.tag, v7.tag);
+  assert.equal(direct(directUpdate).text, direct(v7).text);
+  assert.deepEqual(direct(directUpdate).tableTextFormats[0].format.label, recolored);
   await f.revoke(owner, reader, source);
   assert.deepEqual((await read(reader, { tag: updated.tag })).data.materials, []);
+  assert.deepEqual((await read(reader, { frames: '7', tag: directUpdate.tag })).data.materials, []);
 });
 
 test('frame cells fit the remaining sketch budget and reject malformed positions and link metadata', () => {
@@ -248,12 +263,21 @@ test('frame cells fit the remaining sketch budget and reject malformed positions
   const sources = [{ boardId: 'board', frame }];
   const remaining = attachSyncedFrameSketches(sources, bytes, () => JSON.stringify({ stickySketch: [[[0, 0]]] }));
   assert.ok(remaining < bytes);
-  assert.equal(attachSyncedFrameTableFormats(sources, bytes, () => cells), true);
+  assert.equal(attachSyncedFrameTableFormats(sources, bytes, () => cells).omitted, true);
   assert.equal(frame.preview.tableTextFormats, undefined);
   frame.bytes = syncedFrameLimits.perFrameBytes - bytes;
-  assert.equal(attachSyncedFrameTableFormats(sources, remaining, () => cells), true);
-  assert.equal(attachSyncedFrameTableFormats(sources, bytes, () => cells), false);
+  assert.equal(attachSyncedFrameTableFormats(sources, remaining, () => cells).omitted, true);
+  assert.equal(attachSyncedFrameTableFormats(sources, bytes, () => cells).omitted, false);
   assert.deepEqual(frame.preview.tableTextFormats, [entry]);
+  const standalone = ['one', 'two'].map(objectId => ({ body: { content: { type: 'table', text } },
+    boardId: 'board', objectId, generation: 1 }));
+  const standaloneBytes = Buffer.byteLength(`,"tableTextFormats":${JSON.stringify(cells)}`);
+  assert.equal(attachSyncedScalarTableFormats(standalone, standaloneBytes - 1, () => cells), true);
+  assert.equal(standalone[0].body.content.tableTextFormats, undefined);
+  assert.equal(attachSyncedScalarTableFormats(standalone, standaloneBytes, () => cells), true);
+  assert.deepEqual(standalone[0].body.content.tableTextFormats, cells);
+  assert.equal(standalone[1].body.content.tableTextFormats, undefined);
+  assert.deepEqual(readSyncedTableCellFormats(cells, text), cells);
   for (const invalid of [[entry, entry], [{ ...entry, index: 0 }], [{ ...entry, cells: [...cells, ...cells] }],
     [{ ...entry, cells: [{ ...cells[0], row: 0 }] }],
     [{ ...entry, cells: [{ ...cells[0], format: { ...format, label: { ...format.label, basis: 'Texte ancien' } } }] }],

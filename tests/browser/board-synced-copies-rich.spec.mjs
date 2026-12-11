@@ -231,7 +231,7 @@ test('rich linked copies render native previews and keep their persistent scene 
   }
 });
 
-test('format-only changes paint linked labels and frame grid lists until authorization is revoked', async ({ page: owner, browser, baseURL }) => {
+test('format-only changes paint linked labels, frame grid lists and direct grid lists until authorization is revoked', async ({ page: owner, browser, baseURL }) => {
   const readerContext = await browser.newContext({ baseURL, viewport: { width: 1390, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
   let writer;
   try {
@@ -243,12 +243,16 @@ test('format-only changes paint linked labels and frame grid lists until authori
     const cell = lines.join('\n');
     const grid = { id: randomUUID(), type: 'table', text: serializeTableText([['Ordre'], [cell]]),
       x: 68, y: 76, w: 220, h: 128, frameParentId: frame.id, textColor: '#283057', fontSize: 16 };
-    await readerContext.addInitScript(observeLinkedTextInk, { labels: [shape.text, inner.text, ...lines, '1.', '2.'], neutralLabel: neutral });
+    const directLines = ['Écrire', 'Vérifier'];
+    const direct = { id: randomUUID(), type: 'table', text: serializeTableText([['Actions'], [directLines.join('\n')]]),
+      x: -340, y: 85, w: 220, h: 128, textColor: '#283057', fontSize: 16 };
+    const labels = [shape.text, inner.text, ...lines, ...directLines];
+    await readerContext.addInitScript(observeLinkedTextInk, { labels: [...labels, '1.', '2.'], neutralLabel: neutral });
     const reader = await readerContext.newPage();
     const [, email] = await Promise.all([registerByApi(owner, 'Sacha Original'), registerByApi(reader, 'Camille Destination')]);
     const { user } = await json(await owner.request.get('/api/auth/me'));
     const { board: source } = await json(await owner.request.post('/api/boards/import', { data: {
-      name: 'Tableau source', objects: [shape, frame, inner, grid],
+      name: 'Tableau source', objects: [shape, frame, inner, grid, direct],
     } }), 201);
     const target = await createBoardByApi(owner, 'Tableau de destination');
     const sourcePath = `/api/boards/${source.id}`;
@@ -259,7 +263,7 @@ test('format-only changes paint linked labels and frame grid lists until authori
     await json(await owner.request.put(`${targetPath}/start-view`, { data: { x: 0, y: 0, zoom: 1 } }));
     const { draftScope, revision: initialRevision } = await json(await owner.request.get(targetPath));
     const copyIds = [];
-    for (const original of [shape, frame]) {
+    for (const original of [shape, frame, direct]) {
       const { copyId } = await json(await owner.request.post(copiesPath, { headers: { 'X-MonApp-Account': user.id }, data: {
         id: randomUUID(), sourceBoardId: source.id, sourceObjectId: original.id, draftScope, x: original.x, y: original.y,
       } }), 201);
@@ -271,9 +275,11 @@ test('format-only changes paint linked labels and frame grid lists until authori
     const initial = await initialProjection;
     const canvas = reader.getByTestId('board-canvas');
     const ink = () => canvas.getAttribute('data-linked-text-paint').then(value => JSON.parse(value ?? '{}'));
-    const plainInk = { [shape.text]: '#283057', [inner.text]: '#283057', [lines[0]]: '#283057', [lines[1]]: '#283057' };
+    const paint = (entries, color) => Object.fromEntries(entries.map(label => [label, color]));
+    const plainInk = paint(labels, '#283057');
     await expect.poll(ink).toEqual(plainInk);
     expect(await initial.request().headerValue('x-monapp-synced-text-formats')).toBe('1');
+    expect(await initial.request().headerValue('x-monapp-frame-projection')).toBe('7');
     expect(initial.headers()['x-monapp-synced-text-formats']).toBe('1');
 
     const session = (await owner.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
@@ -296,27 +302,29 @@ test('format-only changes paint linked labels and frame grid lists until authori
       expect(applied.op.patch).toEqual({});
       revision = applied.revision;
     }
-    const fields = [{ id: randomUUID(), kind: 'text' }];
-    const rowLayout = { ids: [randomUUID()], edges: [] };
-    const gridFields = async () => json(await owner.request.get(`${sourcePath}/table-fields/${grid.id}`, {
-      headers: { 'X-MonApp-Table-Relations': '1' },
-    }));
-    const initialize = { id: randomUUID(), kind: 'update', objectId: grid.id, expectedText: grid.text,
-      expectedTableFields: await gridFields(), patch: { text: grid.text, tableFields: fields, tableRowLayout: rowLayout } };
-    writer.send({ type: 'op', draftScope: snapshot.draftScope, op: initialize });
-    const initialized = await writer.next(message => message.op?.id === initialize.id || message.opId === initialize.id);
-    expect(initialized.type).toBe('op');
-    const styleCell = { id: randomUUID(), objectId: grid.id, observedRevision: initialized.revision,
-      expectedTableFields: await gridFields(), rowId: rowLayout.ids[0], columnId: fields[0].id,
-      expectedText: cell, expectedTextFormat: null, text: cell, textFormat: { version: 1, label: { basis: cell,
-        runs: [{ start: 0, end: cell.length, color: negotiatedColor, link: destination }],
-        list: [{ start: 0, kind: 'ordered', depth: 1 }, { start: lines[0].length + 1, kind: 'ordered', depth: 1 }],
-      } } };
-    writer.send({ type: 'op-rich-cell', draftScope: snapshot.draftScope, op: styleCell });
-    const styled = await writer.next(message => message.op?.id === styleCell.id || message.opId === styleCell.id);
-    expect(styled.type).toBe('op');
-    const richInk = { [shape.text]: negotiatedColor, [inner.text]: negotiatedColor, [lines[0]]: negotiatedColor, [lines[1]]: negotiatedColor,
-      '1.': '#283057', '2.': '#283057' };
+    for (const [table, bodyLines] of [[grid, lines], [direct, directLines]]) {
+      const basis = bodyLines.join('\n');
+      const fields = [{ id: randomUUID(), kind: 'text' }];
+      const rowLayout = { ids: [randomUUID()], edges: [] };
+      const gridFields = async () => json(await owner.request.get(`${sourcePath}/table-fields/${table.id}`, {
+        headers: { 'X-MonApp-Table-Relations': '1' },
+      }));
+      const initialize = { id: randomUUID(), kind: 'update', objectId: table.id, expectedText: table.text,
+        expectedTableFields: await gridFields(), patch: { text: table.text, tableFields: fields, tableRowLayout: rowLayout } };
+      writer.send({ type: 'op', draftScope: snapshot.draftScope, op: initialize });
+      const initialized = await writer.next(message => message.op?.id === initialize.id || message.opId === initialize.id);
+      expect(initialized.type).toBe('op');
+      const styleCell = { id: randomUUID(), objectId: table.id, observedRevision: initialized.revision,
+        expectedTableFields: await gridFields(), rowId: rowLayout.ids[0], columnId: fields[0].id,
+        expectedText: basis, expectedTextFormat: null, text: basis, textFormat: { version: 1, label: { basis,
+          runs: [{ start: 0, end: basis.length, color: negotiatedColor, link: destination }],
+          list: [{ start: 0, kind: 'ordered', depth: 1 }, { start: bodyLines[0].length + 1, kind: 'ordered', depth: 1 }],
+        } } };
+      writer.send({ type: 'op-rich-cell', draftScope: snapshot.draftScope, op: styleCell });
+      const styled = await writer.next(message => message.op?.id === styleCell.id || message.opId === styleCell.id);
+      expect(styled.type).toBe('op');
+    }
+    const richInk = { ...paint(labels, negotiatedColor), '1.': '#283057', '2.': '#283057' };
     await expect.poll(ink, { timeout: 16_000 }).toEqual(richInk);
     const area = await canvas.boundingBox();
     await canvas.click({ position: { x: Math.round(area.width / 2 + shape.x + shape.w / 2),
@@ -341,7 +349,7 @@ test('format-only changes paint linked labels and frame grid lists until authori
     await json(await owner.request.delete(`${sourcePath}/share?email=${encodeURIComponent(email)}`));
     expect(await (await neutralResponse).json()).toEqual({ copies: copyIds.map(id => ({ id })), materials: [] });
     await expect.poll(ink).toEqual({});
-    await expect(canvas).toHaveAttribute('data-linked-text-placeholders', '2');
+    await expect(canvas).toHaveAttribute('data-linked-text-placeholders', '3');
     await expect(button(reader, 'Ouvrir l’original')).toHaveCount(0);
     const persisted = await json(await reader.request.get(targetPath));
     expect(persisted.revision).toBe(initialRevision + copyIds.length);

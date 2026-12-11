@@ -370,6 +370,23 @@ export function attachSyncedFrameTableFormats(sources, room, readCells) {
     }
     if (tableTextFormats.length) frame.preview.tableTextFormats = tableTextFormats;
   }
+  return { room, omitted };
+}
+
+export function attachSyncedScalarTableFormats(sources, room, readCells) {
+  let omitted = false;
+  for (const { body, boardId, objectId, generation } of sources) {
+    if (body.content.type !== 'table') continue;
+    const cells = readCells(boardId, objectId, generation, body.content.text);
+    if (!cells?.length) continue;
+    const bytes = frameTableFormatsBytes + Buffer.byteLength(JSON.stringify(cells)) - 2;
+    if (bytes > Math.min(room, syncedFrameLimits.perFrameBytes)) {
+      omitted = true;
+      continue;
+    }
+    body.content.tableTextFormats = cells;
+    room -= bytes;
+  }
   return omitted;
 }
 

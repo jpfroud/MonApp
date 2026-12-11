@@ -20,7 +20,7 @@ import { alignMovement, buildAlignmentTargets, type AlignmentGuide, type Alignme
 import { connectionGeometry, connectionLabelArea, connectionLabelBackground, connectionLabelStyle, connectionLanePair,
   connectionLineBounds, connectionMidpoint, connectionStrokeHit, invalidateConnectionLanes, isConnectionLine as lineObject,
   layoutConnectionLabel, reuseConnectionLanes } from './connection-line';
-import { framePreviewDrawing } from './synced-frame-preview';
+import { framePreviewDrawing, syncedCellFormatMap } from './synced-frame-preview';
 import { laserBatchInterval, laserPointLimit, laserTrailOpacity, pruneLaserTrails, updateLaserTrails, type VisibleLaserTrail } from './laser-trail';
 import { hiddenMembersOfSelectedGroups } from './arrange';
 import { frameDropParent, frameLayoutGuard, frameMoveSelection, frameObjectDropGuard, frameTranslation, selectionFrameDropParents } from './frame-layout';
@@ -656,6 +656,17 @@ function drawConnectionLabel(context: CanvasRenderingContext2D, object: BoardObj
 }
 
 type TableCellTextFormats = { scope: string; formats: ReadonlyMap<string, BoardLabelTextFormat> };
+
+const syncedTableFormatMaps = new WeakMap<SyncedCopyContent, ReadonlyMap<string, BoardLabelTextFormat>>();
+function syncedTableFormats(copy: SyncedCopyContent | undefined, scope: string): TableCellTextFormats | undefined {
+  if (copy?.type !== 'table' || !copy.tableTextFormats) return;
+  let formats = syncedTableFormatMaps.get(copy);
+  if (!formats) {
+    formats = syncedCellFormatMap(copy.tableTextFormats);
+    syncedTableFormatMaps.set(copy, formats);
+  }
+  return { scope, formats };
+}
 
 function drawTable(context: CanvasRenderingContext2D, object: BoardObject, box: Box, zoom: number, richCells?: TableCellTextFormats) {
   let rows = tableLayouts.get(object);
@@ -2039,7 +2050,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           const copy = syncedCopies?.get(placed.id);
           const format = copy ? (copy.type === 'frame' ? undefined : copy.textFormat) : richTextFormats?.get(object.id);
           drawObject(context, draft ? { ...object, text: draft.value } : object, objects, editingId === object.id && !draft, makeImage, camera.zoom, surfaceInk,
-            draft ? draft.rich?.format ?? undefined : format, current.current.noteEditorLabels?.get(placed.id));
+            draft ? draft.rich?.format ?? undefined : format, current.current.noteEditorLabels?.get(placed.id), syncedTableFormats(copy, placed.id));
           if (copy?.type === 'frame') drawSyncedFramePreview(context, object, copy.framePreview, camera.zoom);
         }
         const reactions = reactionNote && editingId !== placed.id && stickyReactionCounts?.get(placed.id);
@@ -2968,7 +2979,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         for (const { index, cells } of copy.framePreview.tableTextFormats ?? []) {
           for (const { row, column, format } of cells) formats.set(`${id}:${index}:${row}:${column}`, format);
         }
-      } else if (copy.textFormat) formats.set(id, copy.textFormat);
+      } else {
+        if (copy.textFormat) formats.set(id, copy.textFormat);
+        for (const { row, column, format } of copy.tableTextFormats ?? []) formats.set(`${id}:${row}:${column}`, format);
+      }
     }
     if (!formats.size) return;
     let active = true;

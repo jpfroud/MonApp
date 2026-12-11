@@ -3,7 +3,7 @@ import type { Point, Role, SyncedCopyContent, SyncedCopySource, SyncedFrameItem,
 import { isEditableRichTextLabelType, normalizeEditableLabelFormat, type BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 
 import { syncedCopyLeaseDuration } from './synced-copy-lease';
-import { previousSyncedFrameProjection, readSyncedFrameIdRanks, readSyncedFrameSketches, readSyncedFrameTableFormats, type FrameProjectionVersion } from './synced-frame-preview';
+import { previousSyncedFrameProjection, readSyncedFrameIdRanks, readSyncedFrameSketches, readSyncedFrameTableFormats, readSyncedTableCellFormats, type FrameProjectionVersion } from './synced-frame-preview';
 
 const interval = 5_000;
 const leaseDuration = 6_500;
@@ -151,7 +151,12 @@ function copyContent(value: SyncedCopyContent, frameVersion: FrameProjectionVers
   if (!value || typeof value !== 'object' || Array.isArray(value) || !allowedTypes.has(value.type)) return;
   const appearance = copyAppearance(value);
   if (!appearance) return;
-  if (value.type !== 'frame') return { ...appearance, type: value.type };
+  if (value.type !== 'frame') {
+    const hasTableFormats = Object.hasOwn(value, 'tableTextFormats');
+    if (hasTableFormats && (value.type !== 'table' || !richText || frameVersion < 7)) return;
+    const tableTextFormats = hasTableFormats ? readSyncedTableCellFormats(value.tableTextFormats, appearance.text) : undefined;
+    return { ...appearance, type: value.type, ...(tableTextFormats && { tableTextFormats }) };
+  }
   const linePattern = frameVersion >= 4 ? value.linePattern : undefined;
   if (linePattern !== undefined && !linePatterns.has(linePattern)) return;
   const framePreview = copyFramePreview(value.framePreview, frameVersion, richText);
@@ -271,7 +276,9 @@ function readCopies(payload: CopiesResponse, previousIds: ReadonlySet<string>, p
         comparedFrames.set(content, { before: existing, result });
       }
     } else if (existing && existing.type !== 'frame' && content.type !== 'frame'
-      && sameAppearance(existing, content) && sameTextFormat(existing.textFormat, content.textFormat)) result = existing;
+      && sameAppearance(existing, content) && sameTextFormat(existing.textFormat, content.textFormat)
+      && (existing.tableTextFormats === content.tableTextFormats
+        || JSON.stringify(existing.tableTextFormats) === JSON.stringify(content.tableTextFormats))) result = existing;
     contents.set(row.id, result);
     sources.set(row.id, source);
   }
@@ -307,7 +314,7 @@ export function useSyncedBoardCopies(boardId: string, accountId: string, role: R
   useLayoutEffect(() => {
     setDisplay(undefined);
     const previousNegotiation = negotiation.current;
-    const selectedFormat = previousNegotiation?.scope === scope ? previousNegotiation : { scope, frameVersion: 6 as const };
+    const selectedFormat = previousNegotiation?.scope === scope ? previousNegotiation : { scope, frameVersion: 7 as const };
     negotiation.current = selectedFormat;
     if (!enabled) return;
     let open = true;
