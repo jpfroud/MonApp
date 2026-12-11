@@ -659,6 +659,8 @@ Une sauvegarde en attente d’acquittement et les opérations qui la suivent ret
 
 Le propriétaire duplique un tableau et retrouve les cellules et les champs actifs dans la copie. La copie a ses propres générations, droits et révisions. Une modification suivante de type dans la copie garde la grille d’origine intacte. Les champs suspendus restent absents de la copie.
 
+Le [contrat de duplication d’une seule grille](contracts/table-independent-duplicate.md) définit le parcours à venir sur le même tableau, avec conservation du texte enrichi, des types de champs et de l’historique.
+
 ### Archiver des grilles typées au format JSON
 
 Un membre autorisé exporte le tableau connecté avec les cellules et les champs actifs de la même révision confirmée. Le fichier associe à chaque grille ses identifiants et ses types de colonnes. L’import vérifie chaque association et chaque cellule typée avant publication. Il conserve les identifiants de colonnes et crée les générations du nouveau tableau. Un fichier historique retrouve ses grilles de texte. Une tentative d’import répétée avec le même contenu canonique retrouve le reçu d’origine.

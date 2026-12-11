@@ -113,6 +113,37 @@ function listedCell(value) {
   return { version: 1, label: { ...format(value).label, list } };
 }
 
+test('ordinary object creation only copies the grid body and ordinary deletion protects rich cells', async t => {
+  const f = await fixture(t);
+  const current = await f.open(f.owner, { lists: true, links: true });
+  const initialized = await f.initialize(current);
+  const cell = cellCommand(f.table, initialized, await f.readFields());
+  send(current, cell);
+  const formatted = await answer(current, cell);
+  assert.equal(formatted.type, 'op', formatted.code);
+  assert.ok(formatted.tableTextFormat.cells.length > 0);
+
+  const old = await f.open(f.owner, { rich: false });
+  const body = old.snapshot.objects.find(object => object.id === f.table.id);
+  assert.equal(Object.hasOwn(body, 'tableFields'), false);
+  assert.equal(Object.hasOwn(body, 'tableTextFormats'), false);
+  const copy = { ...body, id: randomUUID(), x: body.x + 28, y: body.y + 28, locked: false };
+  const creation = { id: randomUUID(), kind: 'create', object: copy };
+  send(old, creation, 'op');
+  const created = await answer(old, creation);
+  assert.equal(created.revision, formatted.revision + 1);
+  assert.equal(created.op.object.text, body.text);
+  const copied = await f.call(f.owner, `${f.path}/table-fields/${copy.id}`, 'GET', undefined, { 'X-MonApp-Table-Relations': '1' });
+  assert.equal(copied.status, 200);
+  assert.deepEqual(copied.data, { generation: created.revision, fields: null });
+  const after = await f.open(f.owner, { lists: true, links: true });
+  assert.deepEqual(after.snapshot.tableTextFormats, [{ objectId: body.id, format: formatted.tableTextFormat }]);
+
+  const deletion = { id: randomUUID(), kind: 'delete', objectId: body.id };
+  await reject(old, deletion, 'rich_cell_edit_required', 'op');
+  assert.equal((await f.readScene()).revision, created.revision);
+});
+
 test('cell lists are negotiated on live reads while a historical editor cannot flatten a listed cell', async t => {
   const f = await fixture(t);
   const owner = await f.open(f.owner, { lists: true });

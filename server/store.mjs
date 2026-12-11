@@ -2159,6 +2159,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   const searchableImportedObject = object => object.text || object.tags?.length || object.cardDescription || object.imageAlt;
 
+  function writeTableCellSidecars(boardId, object, generation, layout, cellFormat) {
+    if (cellFormat && (object.type !== 'table' || !layout?.rowLayout)) {
+      throw invalid('Un format de cellule doit désigner une grille typée avec des identifiants de lignes.');
+    }
+    if (layout) tableFields.write(boardId, object.id, generation, object.text, layout.fields, layout.rowLayout);
+    if (cellFormat) boardRichCells.write(boardId, object.id, generation, cellFormat);
+  }
+
   function boardWithObjects(userId, name, payloads, { thumbnailColor, organizationId, placement = organizationId && { organizationId }, auditType, details, presentationSequence, background,
     copyAttachmentsFrom, classificationSourceId, bulkSearchIndex = false, columnLayouts, richTextFormats, richCellFormats,
     gridAreas: importedGridAreas, allowMissingBranches = true } = {}) {
@@ -2190,16 +2198,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       } else {
         statement.insertObject.run(board.id, object.id, payload, generation);
       }
-      const layout = columnLayouts?.get(object.id);
-      if (layout) tableFields.write(board.id, object.id, generation, object.text, layout.fields, layout.rowLayout);
+      const cellFormat = richCellFormats?.get(object.id);
+      writeTableCellSidecars(board.id, object, generation, columnLayouts?.get(object.id), cellFormat);
       const format = richTextFormats?.get(object.id);
       if (format) boardRichText.write(board.id, object.id, generation, format);
-      const cellFormat = richCellFormats?.get(object.id);
-      if (cellFormat) {
-        if (object.type !== 'table' || !layout?.rowLayout) throw invalid('Un format de cellule doit désigner une grille typée avec des identifiants de lignes.');
-        boardRichCells.write(board.id, object.id, generation, cellFormat);
-        restoredCellFormats++;
-      }
+      if (cellFormat) restoredCellFormats++;
       if (searchableImportedObject(object)) {
         if (searchObjects) searchObjects.push(object);
         else librarySearch.setObject(board.id, object);
