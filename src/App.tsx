@@ -8117,7 +8117,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [accessLost, canEdit, canvasModule, color, declaredCanvasBounds, enqueueCanvasOperation, grid.snap, grid.style, hasRichTextWork,
     loggingOut, navigationFrame, onSelection, prototypeLink, sharedCanvas, showOutsideCanvas, workshopCreationAllowed]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const shortcuts = (event: KeyboardEvent) => {
       if (activeDiagram.current) {
         if (event.key === 'Escape' && !event.isComposing) {
