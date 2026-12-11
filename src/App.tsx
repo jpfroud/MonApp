@@ -2392,6 +2392,19 @@ function outlineObjectLabel(object: BoardObject) {
     : object.type === 'table' ? type : object.text?.trim() || type;
 }
 
+function accessibleCanvasSummary(objects: ReadonlyArray<BoardObject>) {
+  if (!objects.length) return 'Aucun objet accessible dans cette vue.';
+  const counts = new Map<string, number>();
+  for (const object of objects) {
+    const label = objectLabels[object.type];
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  const details = new Intl.ListFormat('fr', { style: 'long', type: 'conjunction' })
+    .format([...counts.entries()].sort(([a], [b]) => a.localeCompare(b, 'fr')).map(([label, count]) => `${label} (${count})`));
+  const total = objects.length === 1 ? '1 objet accessible' : `${objects.length} objets accessibles`;
+  return `${total} dans cette vue. ${details}.`;
+}
+
 const OutlineRow = memo(function OutlineRow({ object, selected, select, reveal, play, editorLabel, unavailableCopy }: {
   object: BoardObject; selected: boolean; select: (id: string) => void; reveal: (id: string) => void;
   play: (object: BoardObject, trigger: HTMLElement) => void;
@@ -11242,6 +11255,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           onCreationShortcut={runCanvasCreationShortcut}
           containerNavigationScope={containerNavigationScope}
           onKeyboardNavigationAnnouncement={text => setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text }))}
+          onSummarizeCanvas={scope => {
+            const text = accessibleCanvasSummary(scope);
+            setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text }));
+          }}
           onNavigateToObject={(id, scoped) => {
             if (scoped) {
               if (!containerNavigationScope || sync.terminal || !getProjectedObject(sync, id)) return false;
@@ -11256,13 +11273,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             if (selectAndCenter(id, panel ?? { frame: navigationFrame })) setTool('select');
           }}
           background={board.background} gridStyle={presenting ? 'none' : grid.style} snapToGrid={!presenting && grid.snap} alignObjects={!presenting && grid.align} showCursors={!presenting && showCursors} showMinimap={!presenting && !canvasOnlyActive && showMinimap}
-          onAnnounceObject={object => {
+          onAnnounceObject={(object, content) => {
             let text = 'Aucun objet accessible sélectionné.';
             if (object) {
               const displayed = resolveCardMirror(object, cardLookup);
               const type = objectLabel(displayed);
-              const label = outlineObjectLabel(displayed).replace(/\s+/gu, ' ').trim().slice(0, 120);
-              text = label && label !== type ? `${type} · ${label}` : type;
+              const label = outlineObjectLabel(displayed).replace(/\s+/gu, ' ').trim();
+              text = label && label !== type ? `${type} · ${content ? label : label.slice(0, 120)}` : type;
             }
             setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text }));
           }}
@@ -13530,6 +13547,8 @@ function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDr
     { label: 'Parcourir les objets du canevas', key: 'Alt + ← / →' },
     { label: 'Changer l’ordre de lecture des objets', key: 'Alt + R' },
     { label: 'Alterner le parcours à plat et par niveau', key: 'Alt + N' },
+    { label: 'Annoncer le nombre et les types d’objets accessibles', key: 'Alt + I' },
+    { label: 'Annoncer le contenu du libellé sélectionné', key: 'Alt + C' },
     { label: 'Entrer dans le cadre ou le groupe sélectionné', key: 'Alt + H' },
     { label: 'Revenir au niveau précédent', key: 'Alt + Maj + H' },
     { label: 'Sélectionner le premier ou le dernier objet', key: 'Alt + Origine / Fin' },

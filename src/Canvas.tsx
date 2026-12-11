@@ -3781,11 +3781,17 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     else onNavigateToObject?.(objects[next].id);
   }
 
-  function announceCanvasObject() {
+  function summarizeCanvas() {
+    const all = navigableCanvasObjects();
+    const level = currentKeyboardContainer(all);
+    current.current.onSummarizeCanvas?.(level?.children ?? all);
+  }
+
+  function announceCanvasObject(content = false) {
     const { selectedIds, syncedCopies, onAnnounceObject } = current.current;
     const selected = selectedIds.length === 1 ? objectsById.current.get(selectedIds[0]) : undefined;
     const visible = selected && presentedObject(selected, syncedCopies);
-    onAnnounceObject?.(visible && canvasObjectNavigable(visible) ? visible : undefined);
+    onAnnounceObject?.(visible && canvasObjectNavigable(visible) ? visible : undefined, content);
   }
 
   function showKeyboardContextMenu(canvas: HTMLCanvasElement) {
@@ -5801,7 +5807,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
     }
     const objectStep = objectNavigationShortcuts.get(event.key);
-    const announceObject = key === 'd' && current.current.onAnnounceObject;
+    const announceContent = event.code === 'KeyC' || key === 'c';
+    const announceObject = (announceContent || event.code === 'KeyD' || key === 'd') && current.current.onAnnounceObject;
+    const announceSummary = (event.code === 'KeyI' || key === 'i') && current.current.onSummarizeCanvas;
     const changeOrder = (event.code === 'KeyR' || key === 'r') && current.current.onKeyboardNavigationAnnouncement;
     const changeContainer = event.code === 'KeyH' || key === 'h';
     const changeLevel = !event.shiftKey && (event.code === 'KeyN' || key === 'n');
@@ -5817,7 +5825,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
       return;
     }
-    if ((objectStep && current.current.onNavigateToObject || announceObject || changeOrder) && current.current.keyboardPan !== false
+    if ((objectStep && current.current.onNavigateToObject || announceObject || announceSummary || changeOrder)
+      && current.current.keyboardPan !== false
       && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
       && !event.nativeEvent.isComposing && !event.nativeEvent.getModifierState('AltGraph')) {
       event.preventDefault();
@@ -5825,7 +5834,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         && activePointer.current === null && !touchGesture.current.navigating) {
         if (objectStep) moveToCanvasObject(objectStep);
         else if (!event.repeat && changeOrder) cycleReadingOrder();
-        else if (!event.repeat) announceCanvasObject();
+        else if (!event.repeat && announceSummary) summarizeCanvas();
+        else if (!event.repeat && announceObject) announceCanvasObject(announceContent);
       }
       return;
     }

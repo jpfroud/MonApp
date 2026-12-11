@@ -591,7 +591,8 @@ export interface CanvasProps {
   onNavigateToObject?: (objectId: string, scoped?: { announcement?: string }) => void | boolean;
   containerNavigationScope?: string;
   onKeyboardNavigationAnnouncement?: (announcement: string) => void;
-  onAnnounceObject?: (object?: BoardObject) => void;
+  onSummarizeCanvas?: (objects: ReadonlyArray<BoardObject>) => void;
+  onAnnounceObject?: (object?: BoardObject, content?: boolean) => void;
   navigationFrame?: Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h'>;
   canvasBounds?: NonNullable<CameraCommand['bounds']>;
   showOutsideCanvas?: boolean;
