@@ -232,7 +232,7 @@ test('rich linked copies render native previews and keep their persistent scene 
 });
 
 test('format-only changes paint linked labels and frame grid lists until authorization is revoked', async ({ page: owner, browser, baseURL }) => {
-  const readerContext = await browser.newContext({ baseURL, viewport: { width: 1390, height: 900 }, reducedMotion: 'reduce' });
+  const readerContext = await browser.newContext({ baseURL, viewport: { width: 1390, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
   let writer;
   try {
     const shape = { id: randomUUID(), type: 'ellipse', text: 'Repère', x: -340, y: -120, w: 230, h: 150, textColor: '#283057', fontSize: 20 };
@@ -328,12 +328,9 @@ test('format-only changes paint linked labels and frame grid lists until authori
 
     // Let the real endpoint serve its historical representation while the same reader stays open.
     await reader.route(url => url.pathname === copiesPath, async route => {
-      const request = route.request();
-      const response = await reader.request.get(request.url(), { headers: {
-        'X-MonApp-Account': await request.headerValue('x-monapp-account'),
-        'X-MonApp-Projection': 'compact',
-        'X-MonApp-Frame-Projection': '6',
-      } });
+      const headers = await route.request().allHeaders();
+      delete headers['x-monapp-synced-text-formats'];
+      const response = await route.fetch({ headers });
       await route.fulfill({ response });
     });
     await expect.poll(ink, { timeout: 16_000 }).toEqual(plainInk);
