@@ -124,6 +124,34 @@ async function rightAt(canvas, view, point) {
   await canvas.click({ button: 'right', position: await positionAt(canvas, view, point) });
 }
 
+test('Alt+M lets a reader pan over an object and return to selection without changing the scene', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const reader = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Anne Navigation'), registerByApi(reader, 'Raoul Lecture')]);
+    const object = rectangle('Repère à saisir', -80);
+    const id = await makeBoard(page, 'Basculer les outils de navigation', [object]);
+    await grantByApi(page, id, email, 'viewer');
+    const initial = await snapshot(page, id);
+    const { canvas, view, writes } = await openBoard(reader, id);
+    const center = { x: object.x + object.w / 2, y: object.y + object.h / 2 };
+    const local = await positionAt(canvas, view(), center);
+    const box = await canvas.boundingBox();
+    await canvas.press('Alt+KeyM');
+    await expect(canvas).toHaveCSS('cursor', 'grab');
+    await reader.mouse.move(box.x + local.x, box.y + local.y);
+    await reader.mouse.down();
+    await reader.mouse.move(box.x + local.x + 95, box.y + local.y + 32, { steps: 4 });
+    await reader.mouse.up();
+    await expect.poll(() => view().x).toBeLessThan(-80);
+    await canvas.press('Alt+KeyM');
+    await expect(canvas).not.toHaveCSS('cursor', 'grab');
+    await expect(canvas).toBeFocused();
+    expect(await snapshot(page, id)).toEqual(initial);
+    expect(writes).toEqual([]);
+  } finally { await context.close(); }
+});
+
 test('a short right-click adds and edits a note at the pointer, then duplicates and undoes it', async ({ page }) => {
   await registerByApi(page, 'Anne Menu');
   const boardId = await makeBoard(page, 'Note par menu contextuel');

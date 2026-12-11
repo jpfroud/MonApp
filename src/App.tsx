@@ -13683,6 +13683,7 @@ function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDr
     { label: 'Dézoomer au pointeur ou depuis une zone', key: 'Maintenir Alt + Z + clic ou glisser' },
     { label: 'Revenir au canevas', key: 'Alt + =' },
     { label: 'Déplacer la vue sans objet modifiable sélectionné', key: 'Flèches, plus vite avec Maj' },
+    { label: 'Alterner la main et la sélection', key: 'Alt + M' },
     { label: 'Parcourir les objets du canevas', key: 'Alt + ← / →' },
     { label: 'Changer l’ordre de lecture des objets', key: 'Alt + R' },
     { label: 'Alterner le parcours à plat et par niveau', key: 'Alt + N' },

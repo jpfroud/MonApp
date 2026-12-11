@@ -5820,14 +5820,17 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const changeOrder = (event.code === 'KeyR' || key === 'r') && current.current.onKeyboardNavigationAnnouncement;
     const changeContainer = event.code === 'KeyH' || key === 'h';
     const changeLevel = !event.shiftKey && (event.code === 'KeyN' || key === 'n');
-    if (current.current.containerNavigationScope && current.current.keyboardPan !== false && (changeContainer || changeLevel)
+    const changeMoveTool = !event.shiftKey && (event.code === 'KeyM' || key === 'm');
+    if ((changeMoveTool || current.current.containerNavigationScope && (changeContainer || changeLevel))
+      && current.current.keyboardPan !== false
       && event.altKey && !event.ctrlKey && !event.metaKey
       && !event.nativeEvent.isComposing && !event.nativeEvent.getModifierState('AltGraph')) {
       event.preventDefault();
       event.stopPropagation();
       if (!event.repeat && !editing.current && !prototypeLink && !notePlacement && !space.current && !zoomKey.current
         && activePointer.current === null && !touchGesture.current.navigating) {
-        if (changeLevel) toggleKeyboardLevel();
+        if (changeMoveTool) onToolChange(tool === 'hand' ? 'select' : 'hand');
+        else if (changeLevel) toggleKeyboardLevel();
         else changeKeyboardContainer(event.shiftKey);
       }
       return;
