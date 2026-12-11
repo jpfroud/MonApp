@@ -92,8 +92,11 @@ const MAX_INTERACTION_CHANGES = 200;
 const ERASER_RADIUS = 7;
 const CAMERA_DURATION = { command: 180, wheel: 72, follow: 80, keyboard: 125 };
 const KEYBOARD_PAN_STEP = 48;
-const objectNavigationShortcuts = new Map<string, 'previous' | 'next' | 'first' | 'last'>([
-  ['ArrowLeft', 'previous'], ['ArrowRight', 'next'], ['Home', 'first'], ['End', 'last'],
+type ObjectNavigationStep = { direction: 'previous' | 'next' | 'first' | 'last'; byType?: true };
+const objectNavigationShortcuts = new Map<string, ObjectNavigationStep>([
+  ['ArrowLeft', { direction: 'previous' }], ['ArrowRight', { direction: 'next' }],
+  ['Home', { direction: 'first' }], ['End', { direction: 'last' }],
+  ['ArrowUp', { direction: 'previous', byType: true }], ['ArrowDown', { direction: 'next', byType: true }],
 ]);
 const ARROW_DIRECTIONS = new Map<string, Vector>([
   ['ArrowLeft', { x: -1, y: 0 }], ['ArrowRight', { x: 1, y: 0 }],
@@ -3373,23 +3376,41 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     });
   }
 
-  function moveToCanvasObject(step: 'previous' | 'next' | 'first' | 'last') {
-    const { navigationFrame, selectedIds, onNavigateToObject } = current.current;
-    const area = navigationFrame ?? activeBoardBounds();
-    const eligible = orderedObjects.current.filter(object => {
-      if (object.opacity === 0) return false;
-      if (!area) return true;
-      const box = objectBounds(object, objectsById.current, viewport.current.zoom);
-      return canvasBoundsContainPoint(area, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
-    });
+  function canvasObjectNavigable(object: BoardObject) {
+    if (object.opacity === 0) return false;
+    const area = current.current.navigationFrame ?? activeBoardBounds();
+    if (!area) return true;
+    const box = objectBounds(object, objectsById.current, viewport.current.zoom);
+    return canvasBoundsContainPoint(area, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+  }
+
+  function moveToCanvasObject({ direction, byType }: ObjectNavigationStep) {
+    const { selectedIds, syncedCopies, onNavigateToObject } = current.current;
+    const eligible = orderedObjects.current.map(object => presentedObject(object, syncedCopies)).filter(canvasObjectNavigable);
     if (!eligible.length) return;
-    const index = selectedIds.length === 1 ? eligible.findIndex(object => object.id === selectedIds[0]) : -1;
-    const last = eligible.length - 1;
+    const selected = selectedIds.length === 1 ? eligible.find(object => object.id === selectedIds[0]) : undefined;
+    const firstOfType = new Map<ObjectType, BoardObject>();
+    if (byType) {
+      for (const object of eligible) {
+        if (!firstOfType.has(object.type)) firstOfType.set(object.type, object);
+      }
+    }
+    const objects = byType ? [...firstOfType.values()] : eligible;
+    const anchor = byType && selected ? firstOfType.get(selected.type) : selected;
+    const index = anchor ? objects.indexOf(anchor) : -1;
+    const last = objects.length - 1;
     let next = 0;
-    if (step === 'last') next = last;
-    else if (step === 'previous') next = index <= 0 ? last : index - 1;
-    else if (step === 'next' && index < last) next = index + 1;
-    onNavigateToObject?.(eligible[next].id);
+    if (direction === 'last') next = last;
+    else if (direction === 'previous') next = index <= 0 ? last : index - 1;
+    else if (direction === 'next' && index < last) next = index + 1;
+    onNavigateToObject?.(objects[next].id);
+  }
+
+  function announceCanvasObject() {
+    const { selectedIds, syncedCopies, onAnnounceObject } = current.current;
+    const selected = selectedIds.length === 1 ? objectsById.current.get(selectedIds[0]) : undefined;
+    const visible = selected && presentedObject(selected, syncedCopies);
+    onAnnounceObject?.(visible && canvasObjectNavigable(visible) ? visible : undefined);
   }
 
   function showKeyboardContextMenu(canvas: HTMLCanvasElement) {
@@ -5169,12 +5190,16 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
     }
     const objectStep = objectNavigationShortcuts.get(event.key);
-    if (objectStep && current.current.onNavigateToObject && current.current.keyboardPan !== false
+    const announceObject = key === 'd' && current.current.onAnnounceObject;
+    if ((objectStep && current.current.onNavigateToObject || announceObject) && current.current.keyboardPan !== false
       && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
       && !event.nativeEvent.isComposing && !event.nativeEvent.getModifierState('AltGraph')) {
       event.preventDefault();
       if (!editing.current && !prototypeLink && !notePlacement && !space.current && !zoomKey.current
-        && activePointer.current === null && !touchGesture.current.navigating) moveToCanvasObject(objectStep);
+        && activePointer.current === null && !touchGesture.current.navigating) {
+        if (objectStep) moveToCanvasObject(objectStep);
+        else if (!event.repeat) announceCanvasObject();
+      }
       return;
     }
     const keyboardContext = event.key === 'Enter' && event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey

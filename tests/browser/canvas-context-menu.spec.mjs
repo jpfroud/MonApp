@@ -805,6 +805,57 @@ test('accessible canvas objects are navigable in layer order with focus retained
   } finally { await context.close(); }
 });
 
+test('a reader browses visible object types and can announce the focused selection without editing', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const reader = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Navigation types'), registerByApi(reader, 'Lecture des types')]);
+    const back = { ...rectangle('Forme du fond', -360), layer: -3 };
+    const note = { id: randomUUID(), type: 'sticky', text: 'Note du parcours', x: -110, y: 120, w: 170, h: 110, layer: -2 };
+    const front = { ...rectangle('Forme de premier plan', 80), layer: 6 };
+    const label = { id: randomUUID(), type: 'text', text: 'Titre du parcours', x: 280, y: 100, w: 160, h: 70, layer: 8 };
+    const hidden = { id: randomUUID(), type: 'ellipse', text: 'Ellipse invisible', x: 400, y: -70, w: 110, h: 80, opacity: 0, layer: 100 };
+    const boardId = await makeBoard(page, 'Types et annonce au clavier', [front, hidden, back, label, note]);
+    await grantByApi(page, boardId, email, 'viewer');
+    const before = await snapshot(page, boardId);
+    const { canvas, view, writes } = await openBoard(reader, boardId);
+    const live = reader.getByTestId('canvas-object-announcement');
+    const plan = reader.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+    const row = (object, type) => plan.getByRole('button', { name: object.text + ' ' + type, exact: true });
+
+    await canvas.press('Alt+KeyD');
+    await expect(live).toHaveAttribute('aria-live', 'polite');
+    await expect(live).toHaveText('Aucun objet accessible sélectionné.');
+    const steps = [['Alt+ArrowDown', back, 'Rectangle'], ['Alt+ArrowDown', note, 'Note'], ['Alt+ArrowDown', label, 'Texte'],
+      ['Alt+ArrowDown', back, 'Rectangle'], ['Alt+ArrowUp', label, 'Texte'], ['Alt+ArrowLeft', front, 'Rectangle'],
+      ['Alt+ArrowDown', note, 'Note']];
+    for (const [shortcut, expected, type] of steps) {
+      await canvas.press(shortcut);
+      await expect(row(expected, type)).toHaveClass('is-selected');
+      await expect.poll(() => view().x).toBeCloseTo(expected.x + expected.w / 2, 0);
+      await expect(canvas).toBeFocused();
+    }
+
+    const currentView = view();
+    await canvas.press('Alt+KeyD');
+    await expect(live).toHaveText('Note · Note du parcours');
+    await live.locator('span').evaluate(node => { node.dataset.beforeSecondAnnouncement = 'true'; });
+    await canvas.press('Alt+KeyD');
+    await expect(live.locator('[data-before-second-announcement]')).toHaveCount(0);
+    await expect(live).toHaveText('Note · Note du parcours');
+    await expect(canvas).toBeFocused();
+    const query = plan.getByRole('searchbox', { name: 'Rechercher un objet', exact: true });
+    await query.focus();
+    expect(await query.evaluate(input => ['d', 'ArrowDown'].every(key => input.dispatchEvent(new KeyboardEvent('keydown', {
+      key, altKey: true, cancelable: true, bubbles: true,
+    }))))).toBe(true);
+    await expect(query).toBeFocused();
+    expect(view()).toEqual(currentView);
+    expect(await snapshot(page, boardId)).toEqual(before);
+    expect(writes).toEqual([]);
+  } finally { await context.close(); }
+});
+
 test('a reader returns to the canvas from the outline and pans without writing', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
   try {

@@ -145,8 +145,10 @@ test('locked breakout navigation clamps the editor viewport until leaving and do
       registerByApi(page, 'Nora Animation'), registerByApi(editor, 'Lina Édition'), registerByApi(reader, 'Sacha Lecture'),
     ]);
     const [first, second] = separatedFrames();
+    const otherType = { id: randomUUID(), type: 'sticky', text: 'Note de l’autre groupe', frameParentId: second.id,
+      x: second.x + 120, y: second.y + 120, w: 150, h: 100 };
     const created = await page.request.post('/api/boards/import', { data: {
-      name: 'Atelier à navigation limitée', objects: [first, second],
+      name: 'Atelier à navigation limitée', objects: [first, second, otherType],
     } });
     expect(created.status()).toBe(201);
     const { board } = await created.json();
@@ -183,6 +185,10 @@ test('locked breakout navigation clamps the editor viewport until leaving and do
     await expect(outside).not.toHaveClass('is-selected');
     await canvas(editor).press('Alt+ArrowRight');
     await expect(assigned).toHaveClass('is-selected');
+    await canvas(editor).press('Alt+ArrowDown');
+    await expect(assigned).toHaveClass('is-selected');
+    await canvas(editor).press('Alt+KeyD');
+    await expect(editor.getByTestId('canvas-object-announcement')).toHaveText('Cadre · ' + first.text);
     await expect(canvas(editor)).toBeFocused();
     expect(viewFits(wire.latest(), first, initialScreen)).toBe(true);
     await canvas(editor).press('Escape');
@@ -208,6 +214,8 @@ test('locked breakout navigation clamps the editor viewport until leaving and do
     }, view => view.x < edge.x - 30 && view.y < edge.y - 20);
 
     await lockedMove(editor, wire, first, () => openFromOutline(editor, second), view => view.zoom < zoomed.zoom / 2);
+    await canvas(editor).press('Alt+KeyD');
+    await expect(editor.getByTestId('canvas-object-announcement')).toHaveText('Aucun objet accessible sélectionné.');
     await lockedMove(editor, wire, first, () => editor.getByRole('button', { name: /Réinitialiser le zoom$/u }).click(), view => view.zoom === 1);
     await lockedMove(editor, wire, first, () => button(editor, 'Augmenter le zoom').click(), view => view.zoom > 1);
     await lockedMove(editor, wire, first, () => button(editor, 'Réduire le zoom').click(), view => Math.abs(view.zoom - 1) < 0.001);

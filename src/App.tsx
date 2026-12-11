@@ -2301,16 +2301,21 @@ function subscribeToCompactBoard(listener: () => void) {
   return () => media.removeEventListener('change', listener);
 }
 
+function outlineObjectLabel(object: BoardObject) {
+  const type = objectLabel(object);
+  return object.type === 'image' && object.imageAlt != null ? object.imageAlt || 'Image décorative'
+    : object.type === 'document' ? boardDocumentPreview(object).title
+    : object.type === 'chart' ? readBoardChart(object)?.title.trim() || type
+    : object.type === 'table' ? type : object.text?.trim() || type;
+}
+
 const OutlineRow = memo(function OutlineRow({ object, selected, select, reveal, play, editorLabel }: {
   object: BoardObject; selected: boolean; select: (id: string) => void; reveal: (id: string) => void;
   play: (object: BoardObject, trigger: HTMLElement) => void;
   editorLabel?: string;
 }) {
   const type = objectLabel(object);
-  const label = object.type === 'image' && object.imageAlt != null ? object.imageAlt || 'Image décorative'
-    : object.type === 'document' ? boardDocumentPreview(object).title
-    : object.type === 'chart' ? readBoardChart(object)?.title.trim() || type
-    : object.type === 'table' ? type : object.text?.trim() || type;
+  const label = outlineObjectLabel(object);
   const canPlay = object.type === 'video' && !!object.attachmentId;
   return <li className={`outline-row${canPlay ? ' outline-video' : ''}`}>
     <button type="button" className={selected ? 'is-selected' : ''} onClick={() => select(object.id)}>
@@ -2898,6 +2903,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const handoffIntent = useRef(false);
   const handoffOrigin = useRef<HTMLButtonElement | null>(null);
   const [notice, setNotice] = useState('');
+  const [canvasObjectAnnouncement, setCanvasObjectAnnouncement] = useState<{ attempt: number; text: string }>();
   const [undoHistory, setUndoHistory] = useState<HistoryEntry[]>([]);
   const recoveryAttempts = useRef(new Map<string, RecoveryAttempt>());
   const [redoHistory, setRedoHistory] = useState<HistoryEntry[]>([]);
@@ -10014,7 +10020,20 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             if (selectAndCenter(id, panel ?? { frame: navigationFrame })) setTool('select');
           }}
           background={board.background} gridStyle={presenting ? 'none' : grid.style} snapToGrid={!presenting && grid.snap} alignObjects={!presenting && grid.align} showCursors={!presenting && showCursors} showMinimap={!presenting && showMinimap}
+          onAnnounceObject={object => {
+            let text = 'Aucun objet accessible sélectionné.';
+            if (object) {
+              const displayed = resolveCardMirror(object, cardLookup);
+              const type = objectLabel(displayed);
+              const label = outlineObjectLabel(displayed).replace(/\s+/gu, ' ').trim().slice(0, 120);
+              text = label && label !== type ? `${type} · ${label}` : type;
+            }
+            setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text }));
+          }}
           showShapeDimensions={canEdit && !presenting && showShapeDimensions}/>
+        <span className="sr-only" aria-live="polite" aria-atomic="true" data-testid="canvas-object-announcement">
+          {!accessLost && !loggingOut && canvasObjectAnnouncement && <span key={canvasObjectAnnouncement.attempt}>{canvasObjectAnnouncement.text}</span>}
+        </span>
         {boardContext && availableContextActions.length > 0 && <BoardContextMenu
           {...(boardContext.anchor ? { anchor: boardContext.anchor } : { x: boardContext.clientX, y: boardContext.clientY })}
           label={boardContext.shapeTargetSource ? 'Convertir en forme' : boardContext.objectId ? 'Actions de la sélection' : 'Actions du tableau'}
@@ -12191,6 +12210,8 @@ function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDr
     { label: 'Déplacer la vue sans objet modifiable sélectionné', key: 'Flèches, plus vite avec Maj' },
     { label: 'Parcourir les objets du canevas', key: 'Alt + ← / →' },
     { label: 'Sélectionner le premier ou le dernier objet', key: 'Alt + Origine / Fin' },
+    { label: 'Passer au type d’objet précédent ou suivant', key: 'Alt + ↑ / ↓' },
+    { label: 'Annoncer le type et le libellé de la sélection', key: 'Alt + D' },
     { label: 'Ouvrir les actions contextuelles du canevas', key: 'Ctrl + Entrée ou Maj + F10' },
     { label: 'Agrandir temporairement un objet', key: 'Maintenir X et survoler' },
     { label: 'Ajouter un post-it carré', key: 'Ctrl + Alt + N' },
