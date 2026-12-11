@@ -40,6 +40,7 @@ import { commentDeleteVersion, commentVersion } from './comment-revisions.mjs';
 import { deletedObjectRestoreInput, historyFilter } from './deleted-objects.mjs';
 import { documentSuggestionBodyLimit, documentSuggestionInput } from './document-suggestions.mjs';
 import { facilitatorLockChange, requireFacilitatorLockPrincipal } from './facilitator-locks.mjs';
+import { stickyLockBatchInput } from './sticky-lock-batch.mjs';
 import { frameStageBodyLimit, frameStageRevealInput, frameStageSaveInput } from './frame-stages.mjs';
 import { createLive, publicOperation } from './live.mjs';
 import { commentMentions, notificationQuery } from './notifications.mjs';
@@ -1365,6 +1366,15 @@ export function createMonAppServer({
         return json(response, 200, store.nativeArchiveScene(boardId, user.id, principal, version, { links: Boolean(links), shapeLabels, cellFormats }));
       }
       case 'object-lock': {
+        if (!itemId && !url.search && method === 'POST') {
+          const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+          requireFacilitatorLockPrincipal(user.id, principal);
+          const input = stickyLockBatchInput(await readJson(request, false, 8192));
+          requirePrincipalSession(request, principal);
+          const { receipt, commits } = store.changeStickyLocks(boardId, user.id, input, principal, live.hasActiveBreakout(boardId));
+          if (commits) live.publishOperations(boardId, commits);
+          return json(response, commits ? 201 : 200, { receipt });
+        }
         if (!itemId || url.search || (method !== 'GET' && method !== 'PUT')) break;
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
         requireFacilitatorLockPrincipal(user.id, principal);

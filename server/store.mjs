@@ -341,6 +341,9 @@ const schema = `
     WHERE json_extract(payload, '$.objectTypeConversion.previousId') IS NOT NULL;
   CREATE INDEX IF NOT EXISTS board_object_conversion_revision ON board_operations
     (board_id, json_extract(payload, '$.objectId'), revision) WHERE json_type(payload, '$.objectTypeConversion') = 'object';
+  CREATE INDEX IF NOT EXISTS board_sticky_lock_change_revision ON board_operations
+    (board_id, json_extract(payload, '$.objectId'), revision)
+    WHERE json_type(payload, '$.patch.locked') IS NOT NULL OR json_type(payload, '$.patch.type') IS NOT NULL;
   CREATE TABLE IF NOT EXISTS comments (
     id TEXT PRIMARY KEY, board_id TEXT NOT NULL REFERENCES boards(id), object_id TEXT,
     parent_id TEXT REFERENCES comments(id), user_id TEXT NOT NULL REFERENCES users(id),
@@ -583,6 +586,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       ${visitorObjectFormats}
       WHERE object.board_id = :boardId AND object.id = touched.value AND object.deleted = 0`,
     objectById: 'SELECT payload, deleted, created_revision FROM board_objects WHERE board_id = ? AND id = ?',
+    stickyLockChangedSince: `SELECT 1 FROM board_operations
+      WHERE board_id = ? AND json_extract(payload, '$.objectId') = ? AND revision > ?
+        AND (json_type(payload, '$.patch.locked') IS NOT NULL OR json_type(payload, '$.patch.type') IS NOT NULL) LIMIT 1`,
     operationAtRevision: 'SELECT payload, user_id, created_at FROM board_operations WHERE board_id = ? AND revision = ?',
     authorName: 'SELECT name FROM users WHERE id = ?',
     insertObject: 'INSERT INTO board_objects (board_id, id, payload, created_revision) VALUES (?, ?, ?, ?)',
@@ -3360,10 +3366,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return createHash('sha256').update(signature([object, format ?? null])).digest('hex');
   }
 
-  function requireIndependentCopyGroups(boardId, objects) {
+  function requireIndependentCopyGroups(boardId, objects, incomplete = richCopyReferenced) {
     const groups = new Set(objects.flatMap(({ groupId }) => groupId == null ? [] : [groupId]));
     if (groups.size && externalGroupMember.get(boardId, JSON.stringify(objects.map(({ id }) => id)), JSON.stringify([...groups]))) {
-      throw richCopyReferenced();
+      throw incomplete();
     }
   }
 
@@ -4325,6 +4331,57 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     },
     access,
     members,
+    changeStickyLocks(boardId, userId, input, principal, breakoutActive) {
+      return transaction(() => {
+        requireFacilitatorLockPrincipal(userId, principal);
+        requireCurrentSession(userId, principal.sessionHash, Date.now());
+        const { requestId, draftScope, observedRevision, items } = input;
+        const board = requireWriteBoardWithSso(boardId, userId, draftScope, principal);
+        if (privateWorkshop.isActive(boardId) || breakoutActive) {
+          throw new RequestError(409, 'sticky_lock_workshop', 'Terminez le tour privé ou l’atelier en sous-groupes pour modifier ces verrous.');
+        }
+        const digest = createHash('sha256').update(signature(input)).digest('hex');
+        const previous = statement.operationById.get(boardId, userId, requestId, draftScope, requestId);
+        const changes = items.filter(({ locked, expectedLocked }) => locked !== expectedLocked);
+        const firstRevision = previous?.revision ?? board.revision + 1;
+        const receipt = { requestId, firstRevision, lastRevision: firstRevision + changes.length - 1 };
+        if (previous) {
+          if (previous.code || JSON.parse(previous.payload).stickyLockBatchDigest !== digest) {
+            throw new RequestError(409, 'operation_id_conflict', 'Cet identifiant désigne déjà une autre opération.');
+          }
+          return { receipt };
+        }
+        const changed = () => new RequestError(409, 'sticky_lock_changed', 'Un post-it ou son verrou a changé. Relisez la sélection.');
+        if (observedRevision > board.revision) throw changed();
+        const sources = items.map(({ objectId, expectedLocked }) => {
+          const row = statement.objectById.get(boardId, objectId);
+          if (!row || row.deleted || row.created_revision > observedRevision) throw changed();
+          const source = JSON.parse(row.payload);
+          if (source.type !== 'sticky' || boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)) throw changed();
+          facilitatorLocks.requireMutable(boardId, objectId);
+          if (Boolean(source.locked) !== expectedLocked || statement.stickyLockChangedSince.get(boardId, objectId, observedRevision)) {
+            throw changed();
+          }
+          return source;
+        });
+        requireIndependentCopyGroups(boardId, sources, () =>
+          new RequestError(409, 'sticky_lock_incomplete_group', 'Sélectionnez tous les post-it de chaque groupe.'));
+        const time = revisionTime();
+        const commits = changes.map(({ locked, objectId }, index) => {
+          const revision = firstRevision + index;
+          const op = { id: index === 0 ? requestId : randomUUID(), kind: 'update', objectId, patch: { locked } };
+          const payload = index === 0 ? operationSignature({ ...op, stickyLockBatchDigest: digest }) : operationSignature(op);
+          const entry = operationEntry(boardId, userId, op, draftScope, payload);
+          if (entry.previous) throw changed();
+          writeOperation(boardId, userId, op, entry.payload, revision, time);
+          return { op, revision, userId };
+        });
+        statement.updateRevision.run(receipt.lastRevision, time, boardId);
+        requireCurrentSession(userId, principal.sessionHash, Date.now());
+        requireOrganizationSso(board.organization_id, userId, principal);
+        return { receipt, commits };
+      });
+    },
     facilitatorLock(boardId, userId, objectId, principal, change, editorDraftScopes) {
       return transaction(() => {
         requireFacilitatorLockPrincipal(userId, principal);

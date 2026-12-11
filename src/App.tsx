@@ -123,6 +123,7 @@ import { maximumSummaryNotes } from './note-summary';
 import { parseTableText, tableFromCsv, tableFromNotes } from './table';
 import { atomicLifecycleMessageLimit, atomicUpdateMessageLimit, detachVideoAttachment } from '../server/validation.mjs';
 import { facilitatorLockV1, facilitatorLockV2, isFacilitatorLockTarget } from '../server/facilitator-lock-contract.mjs';
+import { stickyLockBatchLimit, type StickyLockBatchInput, type StickyLockBatchReceipt, type StickyLockTarget } from '../server/sticky-lock-batch.mjs';
 import { canBePrototypeHotspot, detachUnavailablePrototypeBranch } from '../server/prototype-targets.mjs';
 import { maximumClusterNotes } from '../server/note-cluster-layout.mjs';
 import type { BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, BoardOperation, BoardReaction, BoardStatus, BoardSummary, BoardVersion, BoardView, CameraCommand, CanvasContextRequest, Comment, CursorOverlay, InboxNotification, InboxPage, LineArrow, LinePattern, LineRoute, Member, Point, Presence, PrototypeCanvasLink, ReactionKind, Role, ScenePositionChanges, ServerMessage, ShapeKind, SharedPresentation, SharedPresentationOffer, Snapshot, Tool, User } from './model';
@@ -1456,6 +1457,7 @@ interface HistoryEntry {
   copiedStyle?: true;
   connectedShape?: ConnectedShapeGuard;
   connectorStep?: { requestId: string; draftScope: string };
+  stickyLockBatch?: { draftScope: string; items: StickyLockTarget[] };
   workshopShapeCopy?: { requestId: string; draftScope: string; sourceIds: string[]; observedRevision: number; mixed?: true };
   objectConversion?: { requestId: string; draftScope: string; objectId: string; type: ConversionObject['type'];
     previousType: ConversionObject['type']; shapeTargetConversion?: true };
@@ -1639,6 +1641,7 @@ interface SyncState {
   workshopShapeCopy: boolean;
   workshopShapeBatch: boolean;
   workshopShapeBatchMixed: boolean;
+  stickyLockBatches: boolean;
   objectTypeConversions: boolean;
   objectShapeConversions: boolean;
   objectShapeConversionTargets: boolean;
@@ -3072,6 +3075,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false, prototypeBranchAnd: false, stickyResizeBatches: false, stickyAppearance: false,
     shapeRotation: false, labelRotation: false, presentationOutline: false,
     stickySketches: false, stickySketchClipboard: false, workshopShapeCopy: false, workshopShapeBatch: false, workshopShapeBatchMixed: false,
+    stickyLockBatches: false,
     objectTypeConversions: false,
     objectShapeConversions: false,
     objectShapeConversionTargets: false,
@@ -3796,6 +3800,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       state.workshopShapeCopy = false;
       state.workshopShapeBatch = false;
       state.workshopShapeBatchMixed = false;
+      state.stickyLockBatches = false;
       state.objectTypeConversions = false;
       state.objectShapeConversions = false;
       state.objectShapeConversionTargets = false;
@@ -3871,7 +3876,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const liveQuery = new URLSearchParams({
         canvasBounds: '1',
-        workshopTools: '1', workshopShapeTools: '1', workshopShapeCopy: '1', workshopShapeBatch: '1', workshopShapeBatchMixed: '1',
+        workshopTools: '1', workshopShapeTools: '1', workshopShapeCopy: '1', workshopShapeBatch: '1', workshopShapeBatchMixed: '1', stickyLockBatches: '1',
         account: user.id, presentationVeil: '1', presentationComments: '1', presentationCommentPosting: '1',
         richText: '1', richTextLists: '1', richTextLinks: '1', richTextShapeLabels: '1', richTextCells: '1', richTextCellLists: '1',
         richTextCellLinks: '1',
@@ -4106,6 +4111,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.workshopShapeCopy = false;
         state.workshopShapeBatch = false;
         state.workshopShapeBatchMixed = false;
+        state.stickyLockBatches = false;
         state.objectTypeConversions = false;
         state.objectShapeConversions = false;
         state.objectShapeConversionTargets = false;
@@ -4371,6 +4377,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.workshopShapeCopy = data.workshopShapeCopy === true;
             state.workshopShapeBatch = data.workshopShapeBatch === true;
             state.workshopShapeBatchMixed = data.workshopShapeBatchMixed === true;
+            state.stickyLockBatches = data.stickyLockBatches === true;
             state.objectTypeConversions = data.objectTypeConversions === true;
             state.objectShapeConversions = data.objectShapeConversions === true;
             state.objectShapeConversionTargets = data.objectShapeConversionTargets === true;
@@ -6569,9 +6576,89 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }, [canEdit, hasRichTextWork, linkedCopyIds, navigationFrame, noteClusterPath, presenting, sync, user.id, workshopToolAllowed]);
 
+  const stickyLockFlight = useRef<AbortController | undefined>(undefined);
+  const stickyLockAttempt = useRef<{ input: StickyLockBatchInput; order: number; history?: HistoryEntry } | undefined>(undefined);
+  useEffect(() => () => { stickyLockFlight.current?.abort(); }, []);
+
+  const changeStickyLocks = useCallback(async (items: StickyLockTarget[], observedRevision: number,
+    history?: HistoryEntry, direction?: 'undo' | 'redo') => {
+    const scope = sync.draftScope;
+    const connection = socket.current;
+    if (!canEdit || !sync.stickyLockBatches || !scope || !sync.ready || !sync.writeAllowed || sync.terminal
+      || cursorChatPrivate.current || breakoutSession || presenting || navigationFrame || !checkOrganizationProof.current()
+      || connection?.readyState !== WebSocket.OPEN || (history && history.stickyLockBatch?.draftScope !== scope)) {
+      setNotice('Rouvrez le tableau en édition pour modifier les verrous des post-it.');
+      return;
+    }
+    if (stickyLockFlight.current) return;
+    let attempt = stickyLockAttempt.current;
+    if (attempt?.input.draftScope !== scope) attempt = undefined;
+    if (attempt && (attempt.history !== history || attempt.input.items.length !== items.length
+      || attempt.input.items.some(target => !items.some(({ objectId }) => target.objectId === objectId)))) {
+      setNotice('Confirmez d’abord le dernier changement de verrou de la sélection.');
+      return;
+    }
+    attempt ??= { input: { requestId: crypto.randomUUID(), draftScope: scope, observedRevision, items }, order: ++sync.historyOrder, history };
+    const { input, order } = attempt;
+    const controller = new AbortController();
+    const roundEpoch = privateRoundEpoch.current;
+    stickyLockAttempt.current = attempt;
+    stickyLockFlight.current = controller;
+    const current = () => !controller.signal.aborted && stickyLockAttempt.current === attempt && socket.current === connection
+      && sync.draftScope === scope && !sync.terminal && sync.writeAllowed && !logoutPending.current && privateRoundEpoch.current === roundEpoch;
+    const from = direction === 'undo' ? setUndoHistory : setRedoHistory;
+    try {
+      for (let retry = true; ; retry = false) {
+        try {
+          const { receipt } = await request<{ receipt: StickyLockBatchReceipt }>(noteClusterPath + '/object-lock', 'POST', input,
+            AbortSignal.any([controller.signal, AbortSignal.timeout(7000)]), { 'X-MonApp-Account': user.id });
+          if (!current()) return;
+          const changedCount = input.items.filter(({ locked, expectedLocked }) => locked !== expectedLocked).length;
+          if (receipt?.requestId !== input.requestId || !Number.isSafeInteger(receipt.firstRevision)
+            || receipt.firstRevision <= input.observedRevision || receipt.lastRevision !== receipt.firstRevision + changedCount - 1) {
+            throw new Error('Le changement de verrou n’a pas pu être confirmé.');
+          }
+          stickyLockAttempt.current = undefined;
+          const entry: HistoryEntry = { order, afterRevision: receipt.lastRevision, atomic: true, undo: [], redo: [],
+            stickyLockBatch: { draftScope: scope, items: input.items } };
+          if (history) from(entries => entries.filter(item => item !== history));
+          if (direction === 'undo') {
+            if (sync.historyOrder === order) setRedoHistory(entries => [...entries, entry]);
+          } else {
+            setUndoHistory(entries => [...entries, entry].sort((a, b) => a.order - b.order).slice(-50));
+            if (!direction && sync.historyOrder === order) setRedoHistory([]);
+          }
+          return;
+        } catch (error) {
+          if (!current()) return;
+          const definitive = error instanceof ApiRequestError && error.status < 500;
+          if (definitive) {
+            stickyLockAttempt.current = undefined;
+            if (history && error.details && typeof error.details === 'object' && 'code' in error.details
+              && error.details.code === 'sticky_lock_changed') from(entries => entries.filter(item => item !== history));
+          }
+          if (definitive || !retry) {
+            setNotice(errorText(error));
+            return;
+          }
+        }
+      }
+    } finally {
+      if (stickyLockFlight.current === controller) stickyLockFlight.current = undefined;
+    }
+  }, [breakoutSession, canEdit, navigationFrame, noteClusterPath, presenting, sync, user.id]);
+
+  const changeStickyLockHistory = useCallback((entry: HistoryEntry, direction: 'undo' | 'redo') => {
+    if (!entry.stickyLockBatch || entry.afterRevision === undefined) return;
+    const items = entry.stickyLockBatch.items.map(({ objectId, locked, expectedLocked }) =>
+      ({ objectId, locked: expectedLocked, expectedLocked: locked }));
+    void changeStickyLocks(items, entry.afterRevision, entry, direction);
+  }, [changeStickyLocks]);
+
   const performUndo = useCallback(() => {
     const entry = undoHistory.at(-1);
-    if (!canEdit || !entry || shapeCopyFlight.current || conversionFlight.current || sync.pendingBatches.size || sync.pendingCompletions.size || sync.richTextWrite || sync.richCellWrite
+    if (!canEdit || !entry || shapeCopyFlight.current || conversionFlight.current || stickyLockFlight.current
+      || sync.pendingBatches.size || sync.pendingCompletions.size || sync.richTextWrite || sync.richCellWrite
       || noteClusterWriting.current || connectorStepWriting.current || gridAreaWriting.current) return;
     if (entry.copiedStyle && (!replication.current.allowed || !sync.ready || breakoutNavigation.current)) {
       setNotice('L’annulation du style exige un accès courant à la copie du tableau.');
@@ -6583,6 +6670,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       return;
     }
     if (entry.noteCluster) { void changeNoteClusterHistory(entry, 'undo'); return; }
+    if (entry.stickyLockBatch) { changeStickyLockHistory(entry, 'undo'); return; }
     if (entry.gridArea) { void changeGridAreaHistory(entry, 'undo'); return; }
     if (entry.connectorStep) { void changeConnectorStepHistory(entry, 'undo'); return; }
     if (entry.richText) { void changeRichTextHistory(entry, 'undo'); return; }
@@ -6625,18 +6713,24 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const queued = enqueueOperations(operations, false, entry.atomic ? completion : undefined, guarded ? completion : undefined);
     if (queued && !entry.atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour annuler ce déplacement.');
-  }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory, convertSelectedObject,
+  }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
+    changeStickyLockHistory, convertSelectedObject,
     enqueueOperations, members, sync, undoHistory]);
 
   const performRedo = useCallback(() => {
     const entry = redoHistory.at(-1);
-    if (!canEdit || !entry || shapeCopyFlight.current || conversionFlight.current || sync.pendingBatches.size || sync.pendingCompletions.size || sync.richTextWrite || sync.richCellWrite
+    if (!canEdit || !entry || shapeCopyFlight.current || conversionFlight.current || stickyLockFlight.current
+      || sync.pendingBatches.size || sync.pendingCompletions.size || sync.richTextWrite || sync.richCellWrite
       || noteClusterWriting.current || connectorStepWriting.current || gridAreaWriting.current) return;
     if (entry.copiedStyle && (!replication.current.allowed || !sync.ready || breakoutNavigation.current)) {
       setNotice('Le rétablissement du style exige un accès courant à la copie du tableau.');
       return;
     }
     if (entry.noteCluster) { void changeNoteClusterHistory(entry, 'redo'); return; }
+    if (entry.stickyLockBatch) {
+      if ((entry.afterRevision ?? 0) <= sync.revision) changeStickyLockHistory(entry, 'redo');
+      return;
+    }
     if (entry.gridArea) {
       if ((entry.afterRevision ?? 0) <= sync.revision) void changeGridAreaHistory(entry, 'redo');
       return;
@@ -6707,7 +6801,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (queued && !entry.atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour rétablir ce déplacement.');
   }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
-    convertSelectedObject, duplicateWorkshopShape, enqueueOperations, linkedCopyIds, members, navigationFrame, presenting, privateRoundActive, redoHistory, sync]);
+    changeStickyLockHistory, convertSelectedObject, duplicateWorkshopShape, enqueueOperations, linkedCopyIds, members, navigationFrame,
+    presenting, privateRoundActive, redoHistory, sync]);
 
   async function recoverHistoryObject(entry: HistoryRevision, operationId: string) {
     const draftScope = sync.draftScope;
@@ -9848,6 +9943,21 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (applyShapeRotation(shape, observedRevision, angle)) closeShapeRotation();
   }
 
+  function stickySelectionLockAction(selection: BoardObject[]) {
+    if (!canPlaceNote || !sync.stickyLockBatches || breakoutSession || selection.length !== selectedIds.length
+      || selection.length < 2 || selection.length > stickyLockBatchLimit
+      || selection.some(note => note.type !== 'sticky' || linkedCopyIds.has(note.id) || mindMapView.hidden.has(note.id)
+        || sync.objects.get(note.id) !== note || sync.pendingByObject.has(note.id))) return;
+    const locked = !selection.every(note => note.locked);
+    const observedRevision = sync.revision;
+    const items = selection.map(note => ({ objectId: note.id, locked, expectedLocked: Boolean(note.locked) }));
+    return {
+      label: locked ? 'Verrouiller les post-it' : 'Déverrouiller les post-it',
+      icon: locked ? 'lock' as const : 'unlock' as const,
+      run: () => void changeStickyLocks(items, observedRevision),
+    };
+  }
+
   function contextActions(context: BoardContext): BoardContextAction[] {
     const selection = context.objectId ? getSelection().filter(object => !mindMapView.hidden.has(object.id)) : [];
     if (context.objectId) {
@@ -9889,6 +9999,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         if (!sticky.locked && !sticky.groupId && canPlaceNote) add('Objet', 'Déplacer la note', 'move', () => startNotePlacement(sticky));
         add('Objet', sticky.locked ? 'Déverrouiller la note' : 'Verrouiller la note', sticky.locked ? 'unlock' : 'lock', () => void toggleNoteLock(sticky));
       }
+      const locks = stickySelectionLockAction(selection);
+      if (locks) add('Objet', locks.label, locks.icon, locks.run);
       if (sticky && stickySketchSource(sticky.id)) {
         add('Objet', 'Croquis du post-it', 'edit', () => openStickySketch(sticky.id));
       }
@@ -9961,7 +10073,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const zoneStyleScope = sync.draftScope;
   const zoneStyleRevision = scene.observedRevision ?? sync.revision;
   const toolbarNote = formattingTarget?.type === 'sticky' ? formattingTarget : undefined;
-  const toolbarNoteActions = toolbarNote && <>
+  const stickySelectionLock = stickySelectionLockAction(getSelection());
+  const toolbarNoteActions = stickySelectionLock
+    ? <IconButton icon={stickySelectionLock.icon} label={stickySelectionLock.label} onClick={stickySelectionLock.run}/>
+    : toolbarNote && <>
     {!toolbarNote.locked && <>
       {([-2, 2] as const).map(step => {
         const label = step > 0 ? 'Augmenter la taille du texte' : 'Réduire la taille du texte';
@@ -9985,7 +10100,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const selectedReactionCounts = selectedIds.length === 1 && selected?.type === 'sticky' && stickyReactionCounts.get(selected.id);
   const selectedReactionSummary = selectedReactionCounts ? selectedReactionCounts.map(({ kind, count }) =>
     `${reactionChoices.find(choice => choice.kind === kind)?.label ?? ''} ${count}`).join(', ') : '';
-  const selectionToolbar = selectionToolbarEnabled && (formattingTarget || toolbarFrame || canvasTouchInput || selectedReactionSummary) && (!boardContext || boardContext.anchor)
+  const selectionToolbar = selectionToolbarEnabled && (formattingTarget || toolbarFrame || stickySelectionLock || canvasTouchInput || selectedReactionSummary)
+    && (!boardContext || boardContext.anchor)
     && <SelectionFormatting object={formattingTarget} color={color} update={updateObject}
       rememberColor={setColor} focusCanvas={focusBoardSurface} noteActions={toolbarNoteActions}
       noteAppearance={toolbarNote && !toolbarNote.locked && canPlaceNote && sync.stickyAppearance

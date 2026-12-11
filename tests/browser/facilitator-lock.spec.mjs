@@ -9,6 +9,48 @@ const releaseLabel = 'Lever le verrou d’animation';
 
 test.use({ serviceWorkers: 'block' });
 
+test('ordinary sticky lock batches work from both selection surfaces and round-trip through history', async ({ page }) => {
+  await registerByApi(page, 'Anne Verrous groupés');
+  const groupId = randomUUID();
+  const first = { id: randomUUID(), groupId, type: 'sticky', text: 'Première idée', x: -180, y: -70, w: 150, h: 115 };
+  const second = { ...first, id: randomUUID(), text: 'Deuxième idée', x: 70, locked: true };
+  const outside = { ...second, id: randomUUID(), groupId: null, x: -180, y: 170, text: 'Note hors sélection' };
+  const imported = await page.request.post('/api/boards/import', {
+    data: { name: 'Verrous du groupe', objects: [first, second, outside] },
+  });
+  expect(imported.status()).toBe(201);
+  const { board: { id } } = await imported.json();
+  const path = `/api/boards/${id}`;
+  expect((await page.request.put(path + '/start-view', { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+  await page.goto(`/?board=${id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const canvas = page.getByTestId('board-canvas');
+  const bounds = await canvas.boundingBox();
+  const position = { x: bounds.width / 2 + first.x + 25, y: bounds.height / 2 + first.y + 35 };
+  const read = async () => (await (await page.request.get(path)).json());
+  const lockState = async () => {
+    const { objects } = await read();
+    return [first, second, outside].map(source => Boolean(objects.find(({ id }) => source.id === id).locked));
+  };
+  const { revision, objects } = await read();
+  await canvas.click({ position });
+  await button(page, 'Verrouiller les post-it').click();
+  await expect.poll(lockState).toEqual([true, true, true]);
+  expect((await read()).revision).toBe(revision + 1);
+  await expect(button(page, 'Déverrouiller les post-it')).toBeVisible();
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(lockState).toEqual([false, true, true]);
+  await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
+  await expect.poll(lockState).toEqual([true, true, true]);
+
+  await canvas.click({ position, button: 'right' });
+  const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+  await menu.getByRole('menuitem', { name: 'Déverrouiller les post-it', exact: true }).click();
+  await expect.poll(lockState).toEqual([false, false, true]);
+  expect((await read()).objects).toEqual(objects.map(object =>
+    object.groupId === groupId ? { ...object, locked: false } : object));
+});
+
 test('only the owner manages the protected lock and rereads it after a conflict or lost response', async ({ page, browser, baseURL }) => {
   const viewport = { width: 1200, height: 760 };
   const editorContext = await browser.newContext({ baseURL, viewport, serviceWorkers: 'block' });

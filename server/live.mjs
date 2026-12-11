@@ -69,6 +69,10 @@ function rejectUpgrade(socket, status, reason) {
 }
 
 export function publicOperation(operation) {
+  if (operation.stickyLockBatchDigest !== undefined) {
+    const { stickyLockBatchDigest, ...applied } = operation;
+    return applied;
+  }
   if (operation.expectedTableFields !== undefined) {
     const { expectedText, expectedTableFields, patch, ...applied } = operation;
     return { ...applied, patch: { text: patch.text } };
@@ -150,6 +154,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     send(client, encodeSnapshot({ type: 'snapshot', ...snapshot, tableFieldEdits: true, tableRowFormulas: true, tableRowRelations: true,
       ...(client.canvasBounds && { canvasBounds: store.boardCanvasBounds.read(client.boardId) }),
       nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorStepActions: true, diagramMoves: true, documentMerges: true,
+      ...(client.stickyLockBatches && { stickyLockBatches: true }),
       prototypeBranchAnd: true,
       objectTypeConversions: true, shapeRotation: true, labelRotation: true,
       ...(client.presentationOutline && { presentationOutline: true }),
@@ -1305,6 +1310,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const workshopShapeCopy = url.searchParams.getAll('workshopShapeCopy');
       const workshopShapeBatch = url.searchParams.getAll('workshopShapeBatch');
       const workshopShapeBatchMixed = url.searchParams.getAll('workshopShapeBatchMixed');
+      const stickyLockBatches = url.searchParams.getAll('stickyLockBatches');
       const canUseWorkshopTools = accounts.length === 1 && workshopTools.length === 1 && workshopTools[0] === '1';
       const presentationVeil = url.searchParams.getAll('presentationVeil');
       const presentationComments = url.searchParams.getAll('presentationComments');
@@ -1349,6 +1355,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         workshopShapeCopy: canUseWorkshopTools && workshopShapeCopy.length === 1 && workshopShapeCopy[0] === '1',
         workshopShapeBatch: canUseWorkshopShapeBatch,
         workshopShapeBatchMixed: canUseWorkshopShapeBatch && workshopShapeBatchMixed.length === 1 && workshopShapeBatchMixed[0] === '1',
+        stickyLockBatches: accounts.length === 1 && stickyLockBatches.length === 1 && stickyLockBatches[0] === '1',
         visitorCommentPrincipal: visitorComments && accounts.length === 1
           ? ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: session.hash, accountPins: accounts } : null,
         presentationVeil: presentationVeil.length === 1 && presentationVeil[0] === '1',
@@ -1513,6 +1520,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     publishWorkshopShapeBatch(boardId, operations, formats) {
       broadcastRichCopy(rooms.get(boardId), operations, formats);
     },
+    hasActiveBreakout(boardId) { return Boolean(rooms.get(boardId)?.breakoutSession); },
     publishOperations(boardId, operations) { broadcastOperationBatch(rooms.get(boardId), operations); },
     publishContributionOperations(boardId, operations) {
       broadcastOperationBatch(rooms.get(boardId), operations, broadcastContribution);
