@@ -8254,18 +8254,23 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     } catch (error) { setNotice(errorText(error)); }
   }
 
-  async function exportTextCsv(selectionOnly = false) {
+  function exportTextCsv(selectionOnly = false) {
     setMenu(false);
     const chosen = selectionOnly ? getSelection() : [];
     if (selectionOnly && !chosen.length) return;
     const boardObjects = projectObjects(sync);
     const content = selectionOnly ? frameContentSelection(boardObjects, chosen.map(object => object.id))
       .map(object => resolveCardMirror(object, cardLookup)) : boardObjects;
+    void downloadTextCsv(content, selectionOnly ? 'selection' : undefined);
+  }
+
+  async function downloadTextCsv(content: readonly BoardObject[], suffix?: 'selection' | 'post-it') {
     try {
       const epoch = requireExportAccess();
-      const { boardTextCsv } = await import('./board-text-csv');
-      const csv = new Blob([boardTextCsv(content)], { type: 'text/csv;charset=utf-8' });
-      downloadBoardContent(epoch, csv, `${board.name}${selectionOnly ? '-selection' : ''}.csv`);
+      const { boardTextCsv, stickyNotesCsv } = await import('./board-text-csv');
+      const serialize = suffix === 'post-it' ? stickyNotesCsv : boardTextCsv;
+      const csv = new Blob([serialize(content)], { type: 'text/csv;charset=utf-8' });
+      downloadBoardContent(epoch, csv, `${board.name}${suffix ? `-${suffix}` : ''}.csv`);
       if (content.some(object => scene.richTextFormats?.has(object.id))) {
         setNotice('Le CSV contient le texte brut. L’archive JSON Canevif conserve la mise en forme et les liens enrichis.');
       }
@@ -9271,11 +9276,17 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (dialog === 'sticky-sketch' && !sketchSession) closeStickySketch();
   }, [closeStickySketch, dialog, sketchSession]);
 
-  function openStickySketch(id: string) {
+  function stickySketchSource(id: string) {
     const note = sync.objects.get(id);
     if (!canPlaceNote || !sync.stickySketches || !sync.draftScope || note?.type !== 'sticky' || note.locked
       || linkedCopyIds.has(id) || sync.pendingByObject.has(id)) return;
-    setStickySketchTarget({ note, scope: sync.draftScope, observedRevision: scene.observedRevision ?? sync.revision });
+    return { note, scope: sync.draftScope, observedRevision: scene.observedRevision ?? sync.revision };
+  }
+
+  function openStickySketch(id: string) {
+    const source = stickySketchSource(id);
+    if (!source) return;
+    setStickySketchTarget(source);
     setDialog('sticky-sketch');
   }
 
@@ -9712,6 +9723,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         if (!sticky.locked && !sticky.groupId && canPlaceNote) add('Objet', 'Déplacer la note', 'move', () => startNotePlacement(sticky));
         add('Objet', sticky.locked ? 'Déverrouiller la note' : 'Verrouiller la note', sticky.locked ? 'unlock' : 'lock', () => void toggleNoteLock(sticky));
       }
+      if (sticky && stickySketchSource(sticky.id)) {
+        add('Objet', 'Croquis du post-it', 'edit', () => openStickySketch(sticky.id));
+      }
       if (canEdit && noteEditorSurface && selection.length <= 200 && (!noteEditorBadges || noteEditorSnapshot)
         && selection.every(object => object.type === 'sticky' && !object.locked && !linkedCopyIds.has(object.id)
           && !sync.pendingByObject.has(object.id))) {
@@ -9750,6 +9764,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         }
       }
       if (single) add('Presse-papiers', 'Copier le lien', 'link', () => void copyContextObjectLink(single.id));
+      if (canReplicateContent && selection.every(object => object.type === 'sticky')) {
+        add('Export', 'Exporter les post-it en CSV', 'download', () => void downloadTextCsv(selection, 'post-it'));
+      }
       if (canEdit && selection.some(object => !object.locked)) {
         add('Suppression', 'Supprimer', 'trash', removeSelected, true);
       }
@@ -9810,7 +9827,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           icon={<Icon name="settings" size={16}/>} change={patch => changeStickyAppearance(toolbarNote, patch)}/>}
       sketchAction={toolbarNote && !toolbarNote.locked && canPlaceNote && sync.stickySketches &&
         <button ref={stickySketchTrigger} type="button" className="sticky-sketch-trigger" aria-label="Croquis du post-it"
-          title="Croquis du post-it" aria-haspopup="dialog" disabled={sync.pendingByObject.has(toolbarNote.id)}
+          title="Croquis du post-it" aria-haspopup="dialog" disabled={!stickySketchSource(toolbarNote.id)}
           onClick={() => openStickySketch(toolbarNote.id)}><Icon name="edit" size={16}/></button>}
       frameControls={toolbarFrame && <FrameAppearance key={`${toolbarFrame.id}:${zoneStyleScope}`} frame={toolbarFrame}
         icon={<Icon name="settings" size={16}/>} busy={sync.pendingByObject.has(toolbarFrame.id)}

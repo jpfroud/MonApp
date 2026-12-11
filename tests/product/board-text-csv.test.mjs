@@ -11,7 +11,7 @@ const hook = registerHooks({
     return nextResolve(useSource ? './table.ts' : specifier, context);
   },
 });
-const { boardTextCsv } = await import('../../src/board-text-csv.ts');
+const { boardTextCsv, stickyNotesCsv } = await import('../../src/board-text-csv.ts');
 hook.deregister();
 
 const header = ['Identifiant', 'Type', 'Texte', 'Description', 'Lien', 'Étiquettes'];
@@ -73,4 +73,21 @@ test('board CSV projects grids, Markdown, code and charts into readable cells', 
   ]);
   assert.ok(!/monapp-(?:table|document|chart)\/|internal-block-identity/u.test(csv));
   assert.equal(boardTextCsv(rich.slice(5)), tableToCsv([header]));
+});
+
+test('sticky notes CSV exports the rendered fill and measured dimensions without attribution', () => {
+  const csv = stickyNotesCsv([
+    item('styled', 'sticky', { text: '=Du texte, « ici »\nDeuxième ligne', w: 80.5, h: 142, fill: '#35cf87', color: '#ffffff',
+      linkUrl: 'https://example.test/guide', tags: ['+Action', 'Équipe'], lastEditor: 'attribution-hors-export' }),
+    item('legacy', 'sticky', { color: '#f11234', linkUrl: 'javascript:void(0)' }),
+    item('blank', 'sticky'),
+    item('excluded', 'text', { text: 'Pas une note' }),
+  ]);
+  assert.deepEqual(parseTableCsv(csv), [
+    ['Identifiant', 'Texte', 'Couleur', 'Largeur', 'Hauteur', 'Lien', 'Étiquettes'],
+    ['styled', "'=Du texte, « ici »\nDeuxième ligne", '#35cf87', '80.5', '142', 'https://example.test/guide', "'+Action, Équipe"],
+    ['legacy', '', '#f11234', '210', '120', '', ''],
+    ['blank', '', '#fff1a5', '210', '120', '', ''],
+  ]);
+  assert.doesNotMatch(csv, /attribution-hors-export|Pas une note|javascript:/u);
 });

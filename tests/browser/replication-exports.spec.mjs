@@ -172,6 +172,15 @@ test('classification changes cancel in-flight SVG, CSV and frame JPEG exports wh
     await editorContext.unroute(isSvgModule);
     const allowedDraft = await saveCatalog(restrictedCatalog.version, level);
     const allowedCatalog = await publishCatalog(allowedDraft.version);
+    const notePosition = { x: Math.round(bounds.width * .78), y: Math.round(bounds.height * .28) };
+    await canvas.dblclick({ position: notePosition });
+    const labelEditor = editor.getByTestId('canvas-text-editor');
+    await labelEditor.fill('Note de diffusion');
+    await labelEditor.press('Control+Enter');
+    await expect.poll(async () => (await snapshot()).objects.some(object => object.type === 'sticky' && object.text === 'Note de diffusion')).toBe(true);
+    const openNoteMenu = () => canvas.click({ button: 'right', position: { x: notePosition.x + 45, y: notePosition.y + 35 } });
+    const noteMenu = editor.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+    const noteExport = noteMenu.getByRole('menuitem', { name: 'Exporter les post-it en CSV', exact: true });
     const isCsvModule = url => url.origin === new URL(baseURL).origin && /^\/assets\/board-text-csv-[\w-]+\.js$/u.test(url.pathname);
     const retryHeld = Promise.withResolvers();
     await editorContext.route(isCsvModule, async route => {
@@ -179,18 +188,21 @@ test('classification changes cancel in-flight SVG, CSV and frame JPEG exports wh
       await releaseRetriedModule.promise;
       await route.continue();
     });
-    await button(editor, 'Options du tableau').click();
-    await showBoardOptionsGroup(editor, 'Exporter');
-    await expect(button(editor, csvCommand)).toBeEnabled();
+    await openNoteMenu();
+    await expect(noteExport).toBeEnabled();
     const [retryStarted] = await Promise.all([
       editor.waitForRequest(request => isCsvModule(new URL(request.url())), { timeout: 12_000 }),
-      button(editor, csvCommand).click(),
+      noteExport.click(),
     ]);
     const retryUrl = await retryHeld.promise;
     expect(retryUrl).toBe(retryStarted.url());
 
     const secondRestrictedDraft = await saveCatalog(allowedCatalog.version, { ...level, restrictReplication: true });
     const secondRestricted = await publishCatalog(secondRestrictedDraft.version);
+    await openNoteMenu();
+    await expect(noteMenu).toBeVisible();
+    await expect(noteExport).toHaveCount(0);
+    await editor.keyboard.press('Escape');
     await button(editor, 'Options du tableau').click();
     await showBoardOptionsGroup(editor, 'Exporter');
     await expect(editor.getByText('Exports réservés au propriétaire du tableau.', { exact: true })).toBeVisible();

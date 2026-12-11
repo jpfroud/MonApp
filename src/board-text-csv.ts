@@ -1,6 +1,7 @@
 import { decodeBoardChart } from '../server/board-chart.mjs';
 import { boardDocumentMarkdown, boardDocumentText, decodeBoardDocument } from '../server/board-document.mjs';
 import { normalizeObjectLink } from '../server/object-link.mjs';
+import { objectBodyFill } from './canvas-object-style.ts';
 import type { BoardObject } from './model';
 import { parseTableText, tableToCsv, type TableRows } from './table';
 
@@ -58,6 +59,16 @@ export function boardTextCsv(objects: readonly BoardObject[]): string {
     if (hasText(text) || hasText(description) || link || tags) {
       rows.push([object.id, typeLabels[object.type], text, description, link, tags]);
     }
+  }
+  return tableToCsv(rows);
+}
+
+export function stickyNotesCsv(objects: readonly BoardObject[]): string {
+  const rows: TableRows = [['Identifiant', 'Texte', 'Couleur', 'Largeur', 'Hauteur', 'Lien', 'Étiquettes']];
+  for (const note of objects) {
+    if (note.type !== 'sticky') continue;
+    rows.push([note.id, note.text ?? '', objectBodyFill(note), String(note.w), String(note.h),
+      normalizeObjectLink(note.linkUrl) ?? '', note.tags?.filter(hasText).join(', ') ?? '']);
   }
   return tableToCsv(rows);
 }

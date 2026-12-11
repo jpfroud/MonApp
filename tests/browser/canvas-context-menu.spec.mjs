@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
 
@@ -161,6 +162,46 @@ test('a short right-click adds and edits a note at the pointer, then duplicates 
 
   await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
   await expect.poll(async () => (await snapshot(page, boardId)).objects).toEqual([original]);
+});
+
+test('the context menu downloads only the selected post-its, including their appearance', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, acceptDownloads: true });
+  try {
+    const viewer = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Anne Export'), registerByApi(viewer, 'Lou Lecture')]);
+    const groupId = randomUUID();
+    const first = { id: randomUUID(), groupId, type: 'sticky', text: '=Sujet "libre"', x: -250, y: -130,
+      w: 180, h: 140, fill: '#35cf87', tags: ['Priorité'], linkUrl: 'https://example.test/guide' };
+    const second = { id: randomUUID(), groupId, type: 'sticky', x: -40, y: -130, w: 128, h: 98 };
+    const locked = { id: randomUUID(), type: 'sticky', text: 'Autre note', locked: true, x: -170, y: 120, w: 180, h: 110 };
+    const shape = rectangle('Forme hors export', 130);
+    const boardId = await makeBoard(page, 'Post-it au menu', [first, second, locked, shape]);
+    await grantByApi(page, boardId, email, 'viewer');
+    const ownerBoard = await openBoard(page, boardId);
+    const { canvas, view } = await openBoard(viewer, boardId);
+    const before = await snapshot(page, boardId);
+    const selectNote = async (target, position, note) => rightAt(target, position, { x: note.x + 30, y: note.y + 35 });
+    await selectNote(ownerBoard.canvas, ownerBoard.view(), locked);
+    await expect(action(objectActions(page), 'Exporter les post-it en CSV')).toBeVisible();
+    await expect(action(objectActions(page), 'Croquis du post-it')).toHaveCount(0);
+
+    await selectNote(canvas, view(), first);
+    const menu = objectActions(viewer);
+    await expect(action(menu, 'Croquis du post-it')).toHaveCount(0);
+    const [download] = await Promise.all([
+      viewer.waitForEvent('download'), action(menu, 'Exporter les post-it en CSV').click(),
+    ]);
+    expect(download.suggestedFilename()).toBe('Post-it au menu-post-it.csv');
+    const csv = await readFile(await download.path(), 'utf8');
+    expect(csv.startsWith('\uFEFF"Identifiant","Texte","Couleur","Largeur","Hauteur","Lien","Étiquettes"\r\n')).toBe(true);
+    expect(csv).toContain(`"${first.id}","'=Sujet ""libre""","#35cf87","180","140","https://example.test/guide","Priorité"`);
+    expect(csv).toContain(`"${second.id}","","#fff1a5","128","98","",""`);
+    expect(csv).not.toContain('Autre note');
+    expect(csv).not.toContain('Forme hors export');
+    expect(await snapshot(page, boardId)).toEqual(before);
+    await selectNote(canvas, view(), shape);
+    await expect(action(menu, 'Exporter les post-it en CSV')).toHaveCount(0);
+  } finally { await context.close(); }
 });
 
 test('adding a heading from the background menu opens native text at the pointer', async ({ page, browser, baseURL }) => {

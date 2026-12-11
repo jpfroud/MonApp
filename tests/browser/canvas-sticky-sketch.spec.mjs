@@ -52,7 +52,11 @@ test('sketch, resize and move preserve one native note, and the eraser is undoab
   await expect.poll(() => findNote(page, board, text)).toMatchObject({ w: 188, h: 160 });
   const original = await findNote(page, board, text);
 
-  let dialog = await openSketch(page);
+  await canvas.click({ button: 'right', position: { x: origin.x + 80, y: origin.y + 75 } });
+  const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+  await menu.getByRole('menuitem', { name: 'Croquis du post-it', exact: true }).click();
+  let dialog = widget(page);
+  await expect(dialog).toBeVisible();
   const bounds = await surface(dialog).boundingBox();
   expect(bounds).toBeTruthy();
   await page.mouse.move(bounds.x + bounds.width * 0.2, bounds.y + bounds.height * 0.2);
