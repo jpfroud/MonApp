@@ -77,7 +77,7 @@ test('one palette changes compatible notes together and restores their exact mix
   await pick(first);
   await pick(other, true);
   await expect(palette).toHaveAttribute('aria-description', mixed);
-  await expect(palette.getByRole('button', { pressed: true })).toHaveCount(0);
+  await expect(palette.getByRole('button', { name: /^Appliquer la couleur /u, pressed: true })).toHaveCount(0);
   await lilac.press('Enter');
   await expect(lilac).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(scene).toEqual(fills('#d8d2fc', 2));

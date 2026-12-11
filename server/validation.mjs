@@ -163,6 +163,9 @@ export function operationInput(input, allowStickyBatch = false) {
       if (frameLayout?.stickyFill && (Object.keys(fields).length !== 1 || !Object.hasOwn(fields, 'fill'))) {
         throw invalid('Indiquez le fond observé avant de modifier uniquement la couleur de fond.');
       }
+      if (frameLayout?.stickyTextSize && (Object.keys(fields).length !== 1 || !Object.hasOwn(fields, 'fontSize'))) {
+        throw invalid('Indiquez la taille observée avant de modifier uniquement la taille du texte.');
+      }
       if (Boolean(frameLayout?.shapeRotation) !== Object.hasOwn(fields, 'rotationActive')
         || frameLayout?.shapeRotation && (Object.keys(fields).length !== 2 || !Object.hasOwn(fields, 'rotation')
           || fields.rotationActive && (fields.rotation === 0 || Math.abs(fields.rotation) > 180))) throw invalid('Rotation attendue de la forme invalide.');
@@ -189,7 +192,7 @@ export function operationInput(input, allowStickyBatch = false) {
           throw invalid('Indiquez les valeurs actuelles des réglages de la zone à modifier.');
         }
       }
-      if (frameLayout && !frameLayout.stickyResize && !frameLayout.stickyAppearance && !frameLayout.stickySketch && !frameLayout.stickyFill
+      if (frameLayout && !frameLayout.stickyResize && !frameLayout.stickyAppearance && !frameLayout.stickySketch && !frameLayout.stickyFill && !frameLayout.stickyTextSize
         && !frameLayout.frameAppearance && !frameLayout.shapeRotation
         && !assignsFrame && !Object.hasOwn(fields, 'x') && !Object.hasOwn(fields, 'y')) {
         throw invalid('La position attendue doit accompagner un déplacement ou un rattachement.');
@@ -287,10 +290,12 @@ function frameLayoutComparison(input, allowStickyBatch) {
   const styling = Object.hasOwn(guard, 'stickyAppearance');
   const drawing = Object.hasOwn(guard, 'stickySketch');
   const filling = Object.hasOwn(guard, 'stickyFill');
+  const sizingText = Object.hasOwn(guard, 'stickyTextSize');
   const stylingFrame = Object.hasOwn(guard, 'frameAppearance');
   const rotating = Object.hasOwn(guard, 'shapeRotation');
-  const modeCount = Number(resizing) + Number(dropping) + Number(styling) + Number(drawing) + Number(filling) + Number(stylingFrame) + Number(rotating);
-  if (((resizing || filling) && !allowStickyBatch) || modeCount > 1
+  const modeCount = Number(resizing) + Number(dropping) + Number(styling) + Number(drawing)
+    + Number(filling) + Number(sizingText) + Number(stylingFrame) + Number(rotating);
+  if (((resizing || filling || sizingText) && !allowStickyBatch) || modeCount > 1
     || (allowStickyBatch && (dropping || styling || drawing || stylingFrame || rotating))
     || Object.keys(guard).length !== 3 + modeCount
     || !['x', 'y', 'parentId'].every(key => Object.hasOwn(guard, key))) {
@@ -320,6 +325,13 @@ function frameLayoutComparison(input, allowStickyBatch) {
     }
     return { ...layout, stickyFill: { observedRevision, fill: fill === null ? null : color(fill),
       color: fallback === null ? null : color(fallback) } };
+  }
+  if (sizingText) {
+    const { observedRevision, fontSize } = requireRecord(guard.stickyTextSize);
+    if (Object.keys(guard.stickyTextSize).length !== 2 || !Number.isSafeInteger(observedRevision) || observedRevision < 0) {
+      throw invalid('La révision observée de la taille du texte est invalide.');
+    }
+    return { ...layout, stickyTextSize: { observedRevision, fontSize: fontSize === null ? null : dimension(fontSize) } };
   }
   if (stylingFrame) {
     const appearance = requireRecord(guard.frameAppearance);
@@ -625,17 +637,20 @@ export function stickyResizeBatchRevision(operations) {
   return observedRevision;
 }
 
-export function stickyFillBatchRevision(operations) {
-  const fill = operations.find(operation => operation.expectedFrameLayout?.stickyFill !== undefined)?.expectedFrameLayout.stickyFill;
-  if (fill === undefined) return undefined;
-  const { observedRevision } = fill;
+export function stickyFormattingBatch(operations) {
+  const layout = operations.find(operation => operation.expectedFrameLayout?.stickyFill || operation.expectedFrameLayout?.stickyTextSize)?.expectedFrameLayout;
+  if (!layout) return undefined;
+  const guard = layout.stickyFill ? 'stickyFill' : 'stickyTextSize';
+  const field = guard === 'stickyFill' ? 'fill' : 'fontSize';
+  const { observedRevision } = layout[guard];
   if (operations.length < 2 || operations.length > 200 || !Number.isSafeInteger(observedRevision) || observedRevision < 0
     || new Set(operations.map(operation => operation.objectId)).size !== operations.length
-    || operations.some(operation => operation.kind !== 'update' || operation.expectedFrameLayout?.stickyFill?.observedRevision !== observedRevision
-      || Object.keys(operation.patch).length !== 1 || !Object.hasOwn(operation.patch, 'fill'))) {
-    throw invalid('Appliquez le fond à au moins deux post-it distincts depuis la même révision.');
+    || operations.some(operation => operation.kind !== 'update' || operation.expectedFrameLayout?.[guard]?.observedRevision !== observedRevision
+      || Object.keys(operation.patch).length !== 1 || !Object.hasOwn(operation.patch, field))) {
+    throw invalid(guard === 'stickyFill' ? 'Appliquez le fond à au moins deux post-it distincts depuis la même révision.'
+      : 'Appliquez la taille de texte à au moins deux post-it distincts depuis la même révision.');
   }
-  return observedRevision;
+  return { guard, observedRevision };
 }
 
 export function atomicUpdateOperations(input) {
@@ -652,7 +667,7 @@ export function atomicUpdateOperations(input) {
     return operation;
   });
   stickyResizeBatchRevision(operations);
-  const stickyFillBatch = stickyFillBatchRevision(operations) !== undefined;
+  const stickyFormat = stickyFormattingBatch(operations);
   const comparesText = operations[0].expectedText !== undefined;
   const formatting = isFormattingPatch(operations[0].patch);
   const guardedFrameMove = operations.some(operation => operation.expectedFrameLayout !== undefined);
@@ -670,7 +685,7 @@ export function atomicUpdateOperations(input) {
       }
       objects.add(operation.objectId);
     } else if (formatting) {
-      if (guardedFrameMove && !stickyFillBatch || !isFormattingPatch(operation.patch) || objects.has(operation.objectId)) {
+      if (guardedFrameMove && !stickyFormat || !isFormattingPatch(operation.patch) || objects.has(operation.objectId)) {
         throw invalid('Une mise en forme groupée exige des styles seuls et des objets distincts.');
       }
       objects.add(operation.objectId);

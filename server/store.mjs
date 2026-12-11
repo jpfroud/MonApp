@@ -3,7 +3,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setImmediate as yieldImportTurn } from 'node:timers/promises';
-import { atomicLifecycleMessageLimit, boardObjectInput, coordinate, detachVideoAttachment, hasCardDates, hasCardFields, invalid, isFormattingUpdate, operationInput, RequestError, signature, stickyFillBatchRevision, stickyResizeBatchRevision, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
+import { atomicLifecycleMessageLimit, boardObjectInput, coordinate, detachVideoAttachment, hasCardDates, hasCardFields, invalid, isFormattingUpdate, operationInput, RequestError, signature, stickyFormattingBatch, stickyResizeBatchRevision, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLineStyleTarget } from './validation.mjs';
 import { createVisitorLinks, visitorSchema } from './visitor-links.mjs';
 import { prepareCompetingWrites } from './visitor-note-history.mjs';
@@ -165,6 +165,7 @@ const frameLayoutChanged = () => new RequestError(409, 'frame_layout_changed', '
 const frameDropPrivateWorkshop = () => new RequestError(409, 'frame_drop_private_workshop', 'Quittez l’atelier privé pour modifier ce rattachement.');
 const stickyAppearanceWorkshop = () => new RequestError(409, 'sticky_appearance_private_workshop', 'Quittez l’atelier privé pour modifier l’apparence de ce post-it.');
 const stickyFillChanged = () => new RequestError(409, 'sticky_fill_changed', 'Le fond d’un post-it a changé. Vérifiez la sélection avant de réessayer.');
+const stickyTextSizeChanged = () => new RequestError(409, 'sticky_text_size_changed', 'La taille de texte d’un post-it a changé. Vérifiez la sélection avant de réessayer.');
 const stickySketchChanged = () => new RequestError(409, 'sticky_sketch_changed', 'Le croquis de ce post-it a changé. Rouvrez l’éditeur pour le modifier.');
 const stickySketchWorkshop = () => new RequestError(409, 'sticky_sketch_private_workshop', 'Quittez l’atelier privé pour modifier le croquis du post-it.');
 const prototypeTargetChanged = () => new RequestError(409, 'prototype_target_changed', 'L’écran de cette interaction a changé. Relisez le lien avant de réessayer.');
@@ -852,6 +853,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (code === 'frame_drop_private_workshop') return frameDropPrivateWorkshop();
     if (code === 'sticky_appearance_private_workshop') return stickyAppearanceWorkshop();
     if (code === 'sticky_fill_changed') return stickyFillChanged();
+    if (code === 'sticky_text_size_changed') return stickyTextSizeChanged();
     if (code === 'sticky_sketch_changed') return stickySketchChanged();
     if (code === 'sticky_sketch_private_workshop') return stickySketchWorkshop();
     if (code === 'grid_area_managed') return gridAreaManaged();
@@ -871,7 +873,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function isTerminalFailure(error) {
     return error instanceof RequestError && (terminalOperationErrors.has(error.code) || error.code === 'workshop_tool_restricted'
       || error.code === 'frame_drop_private_workshop' || error.code === 'sticky_appearance_private_workshop' || error.code === 'grid_area_managed'
-      || error.code === 'sticky_fill_changed' || error.code === 'sticky_sketch_changed' || error.code === 'sticky_sketch_private_workshop'
+      || error.code === 'sticky_fill_changed' || error.code === 'sticky_text_size_changed'
+      || error.code === 'sticky_sketch_changed' || error.code === 'sticky_sketch_private_workshop'
       || error.code === 'rich_text_changed' || error.code === 'rich_text_list_required' || error.code === 'rich_text_link_required'
       || error.code === 'rich_cell_changed' || error.code === 'rich_cell_unavailable' || error.code === 'rich_cell_edit_required'
       || error.code === 'rich_copy_recovery_unavailable' || error.code === 'rich_copy_referenced'
@@ -970,29 +973,33 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return row && !row.deleted ? JSON.parse(row.payload) : undefined;
   }
 
-  function checkFrameBatch(board, operations, stickyFillObservedRevision) {
+  function checkFrameBatch(board, operations, stickyFormat) {
     if (!operations.some(operation => operation.expectedFrameLayout)) return false;
     const boardId = board.id;
     const observedRevision = stickyResizeBatchRevision(operations);
-    const batchRevision = stickyFillObservedRevision ?? observedRevision;
+    const batchRevision = stickyFormat?.observedRevision ?? observedRevision;
     if (batchRevision !== undefined && batchRevision > board.revision) throw objectReplaced();
-    const fixedBounds = stickyFillObservedRevision === undefined ? undefined : boardCanvasBounds.read(boardId).bounds;
+    const fixedBounds = stickyFormat ? boardCanvasBounds.read(boardId).bounds : undefined;
     const updates = operations.filter(operation => operation.kind === 'update');
     const batch = new Map(updates.map(operation => [operation.objectId, operation]));
     if (batch.size !== updates.length) throw invalid('Un déplacement de cadre exige des objets distincts.');
     for (const operation of updates) {
       const current = statement.objectById.get(boardId, operation.objectId);
-      if (!current || current.deleted) throw stickyFillObservedRevision === undefined ? missingObject() : objectReplaced();
+      if (!current || current.deleted) throw stickyFormat ? objectReplaced() : missingObject();
       const object = JSON.parse(current.payload);
-      if (stickyFillObservedRevision !== undefined) {
-        if (current.created_revision > stickyFillObservedRevision) throw objectReplaced();
+      if (stickyFormat) {
+        if (current.created_revision > stickyFormat.observedRevision) throw objectReplaced();
         if (boardSyncedCopies.isLinked(boardId, operation.objectId, current.created_revision)) throw syncedCopyReadOnly();
         if (object.type !== 'sticky' || object.opacity === 0 || object.w <= 0 || object.h <= 0 || (fixedBounds
           && (Math.abs(object.x + object.w / 2) > fixedBounds.width / 2 || Math.abs(object.y + object.h / 2) > fixedBounds.height / 2))) {
           throw frameLayoutChanged();
         }
-        const { fill, color } = operation.expectedFrameLayout.stickyFill;
-        if ((object.fill ?? null) !== fill || (object.color ?? null) !== color) throw stickyFillChanged();
+        if (stickyFormat.guard === 'stickyFill') {
+          const { fill, color } = operation.expectedFrameLayout.stickyFill;
+          if ((object.fill ?? null) !== fill || (object.color ?? null) !== color) throw stickyFillChanged();
+        } else if ((object.fontSize ?? null) !== operation.expectedFrameLayout.stickyTextSize.fontSize) {
+          throw stickyTextSizeChanged();
+        }
       }
       if (observedRevision !== undefined) {
         if (current.created_revision > observedRevision) throw objectReplaced();
@@ -1088,7 +1095,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (appearance && (!current || current.deleted || current.created_revision > appearance.observedRevision
         || appearance.observedRevision > previousBoardRevision)) throw objectReplaced();
       const stickyFill = operation.expectedFrameLayout?.stickyFill;
-      if (stickyFill && !validatedFrameBatch) throw invalid('Modifiez le fond par le lot de post-it.');
+      const stickyTextSize = operation.expectedFrameLayout?.stickyTextSize;
+      if ((stickyFill || stickyTextSize) && !validatedFrameBatch) throw invalid('Appliquez le format par le lot de post-it.');
       const sketch = operation.expectedFrameLayout?.stickySketch;
       if (sketch && (!current || current.deleted || current.created_revision > sketch.observedRevision
         || sketch.observedRevision > previousBoardRevision)) throw objectReplaced();
@@ -1196,7 +1204,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const imageAltPatch = Object.hasOwn(operation.patch, 'imageAlt');
         if (imageAltPatch && object.type !== 'image') throw invalid('Le texte alternatif est réservé aux images.');
         const lineStylePatch = validateLineStyleTarget(object.type, operation.patch);
-        if (requireUnlocked && visitorStyleField === null && !stickyFill) validateGroupedFormattingTarget(object, operation.patch);
+        if (requireUnlocked && visitorStyleField === null && !stickyFill && !stickyTextSize) validateGroupedFormattingTarget(object, operation.patch);
         const comparesText = operation.expectedText !== undefined;
         const textPatch = Object.hasOwn(operation.patch, 'text');
         if (!richTextEdit && textPatch && operation.patch.text !== object.text
@@ -3598,7 +3606,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function writeOperationBatch(board, userId, operations, id, scope, { connectedShape, richCopy, frameDropBatch } = {}) {
     const boardId = board.id;
-    const stickyFillObservedRevision = stickyFillBatchRevision(operations);
+    const stickyFormat = stickyFormattingBatch(operations);
     // A frame drop uses the first operation ID as its batch ID. Its per-operation receipts also hold terminal rejections.
     const rejected = !frameDropBatch && statement.batchRejection.get(scope, id);
     if (rejected) throw previousRejection(rejected.code);
@@ -3606,8 +3614,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     db.exec('SAVEPOINT arrangement');
     try {
       const frameDropBatchHash = frameDropBatch && createHash('sha256').update(signature([id, operations])).digest('hex');
-      const stickyFillBatchHash = stickyFillObservedRevision === undefined ? undefined
-        : createHash('sha256').update(signature([id, operations])).digest('hex');
+      const stickyFormatHash = stickyFormat && {
+        [stickyFormat.guard === 'stickyFill' ? 'stickyFillBatchHash' : 'stickyTextSizeBatchHash']:
+          createHash('sha256').update(signature([id, operations])).digest('hex'),
+      };
       const formats = richCopy && new Map(richCopy.textFormats.map(({ objectId, format }) => [objectId, format]));
       const gridIds = richCopy?.gridIds;
       const cutScopeHash = richCopy?.gridCut && createHash('sha256').update(scope).digest('hex');
@@ -3629,7 +3639,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         });
         const payload = richCopy ? richPayload(gridProof && { ...gridProof, ...(cut ? { cut } : generation) })
           : frameDropBatchHash ? operationSignature({ ...operation, frameDropBatchHash })
-            : stickyFillBatchHash ? operationSignature({ ...operation, stickyFillBatchHash }) : undefined;
+            : stickyFormatHash ? operationSignature({ ...operation, ...stickyFormatHash }) : undefined;
         // Exact old receipts remain replayable, but every fresh cut publishes the new proof.
         const previousPayload = cut ? richPayload({ ...gridProof, ...generation, cutScopeHash,
           observedRevision: richCopy.expected.observedRevision }) : undefined;
@@ -3667,7 +3677,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }
       if (isFormattingUpdate(operations[0]) && replicationRestricted(board)) throw formattingRestricted();
       if (frameDropBatch) checkFrameDropBatch(board, frameDropBatch);
-      const validatedFrameBatch = !frameDropBatch && checkFrameBatch(board, operations, stickyFillObservedRevision);
+      const validatedFrameBatch = !frameDropBatch && checkFrameBatch(board, operations, stickyFormat);
       const time = revisionTime();
       let fieldChanges;
       let notificationRecipients;
@@ -3755,6 +3765,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       visitorNoteComments: true,
       stickyResizeBatches: true,
       stickyFillBatches: true,
+      stickyTextSizeBatches: true,
       stickyAppearance: true,
       stickySketches: true,
       frameAppearance: true,
@@ -5252,7 +5263,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (result.rejection) throw result.rejection;
       return result;
     },
-    applyStickyFillBatch(boardId, userId, operations, id, scope, sessionHash, principal) {
+    applyStickyFormattingBatch(boardId, userId, operations, id, scope, sessionHash, principal) {
       const result = transaction(() => {
         requireCurrentSession(userId, sessionHash, Date.now());
         const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);

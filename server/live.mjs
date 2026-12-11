@@ -80,9 +80,11 @@ export function publicOperation(operation) {
   if (operation.expectedText !== undefined || operation.expectedImageAlt !== undefined || operation.expectedTags !== undefined || operation.expectedCardDates !== undefined
     || operation.expectedCardDetails !== undefined || operation.expectedFrameLayout !== undefined || operation.expectedPrototypeTargetId !== undefined
     || operation.expectedPrototypeBranch !== undefined || operation.expectedPrototypeRevision !== undefined || operation.prototypeBranchVersion !== undefined
-    || operation.expectedDocumentRevision !== undefined || operation.stickyFillBatchHash !== undefined) {
+    || operation.expectedDocumentRevision !== undefined || operation.stickyFillBatchHash !== undefined
+    || operation.stickyTextSizeBatchHash !== undefined) {
     const { expectedText, expectedImageAlt, expectedTags, expectedCardDates, expectedCardDetails, expectedFrameLayout, expectedPrototypeTargetId,
-      expectedPrototypeBranch, expectedPrototypeRevision, prototypeBranchVersion, expectedDocumentRevision, stickyFillBatchHash, ...applied } = operation;
+      expectedPrototypeBranch, expectedPrototypeRevision, prototypeBranchVersion, expectedDocumentRevision,
+      stickyFillBatchHash, stickyTextSizeBatchHash, ...applied } = operation;
     return applied;
   }
   if (operation.expectedCreatedRevision !== undefined) {
@@ -987,12 +989,15 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const operations = richCopy?.operations ?? frameDropBatch?.operations
       ?? (lifecycleKind ? atomicLifecycleOperations(input.operations, lifecycleKind) : atomicUpdateOperations(input.operations));
     const stickyFillBatch = operations[0].expectedFrameLayout?.stickyFill !== undefined;
-    if (stickyFillBatch) {
+    const stickyTextSizeBatch = operations[0].expectedFrameLayout?.stickyTextSize !== undefined;
+    if (stickyFillBatch || stickyTextSizeBatch) {
       if (input.draftScope === undefined || Object.keys(input).length !== 4) {
-        throw invalid('Indiquez la portée d’édition pour modifier le fond des post-it.');
+        throw invalid('Indiquez la portée d’édition pour mettre en forme les post-it.');
       }
       if (client.room.breakoutSession || client.room.sharedPresentation) {
-        throw new RequestError(409, 'sticky_fill_unavailable', 'Quittez l’atelier en sous-groupes ou la présentation avant de changer ces fonds.');
+        throw stickyFillBatch
+          ? new RequestError(409, 'sticky_fill_unavailable', 'Quittez l’atelier en sous-groupes ou la présentation avant de changer ces fonds.')
+          : new RequestError(409, 'sticky_text_size_unavailable', 'Quittez l’atelier en sous-groupes ou la présentation avant de changer ces tailles de texte.');
       }
     }
     if (client.atomicOperations + operations.length > atomicOperationLimit) {
@@ -1005,8 +1010,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       result = store.applyRichCopyBatch(client.boardId, userId, richCopy, id, scope, client.session.hash, client.ssoPrincipal);
     } else if (frameDropBatch) {
       result = store.applyFrameDropBatch(client.boardId, userId, frameDropBatch, id, scope, client.session.hash, client.ssoPrincipal);
-    } else if (stickyFillBatch) {
-      result = store.applyStickyFillBatch(client.boardId, userId, operations, id, scope, client.session.hash, client.ssoPrincipal);
+    } else if (stickyFillBatch || stickyTextSizeBatch) {
+      result = store.applyStickyFormattingBatch(client.boardId, userId, operations, id, scope, client.session.hash, client.ssoPrincipal);
     } else if (input.type === connectedShapeBatchType) {
       result = store.applyConnectedShapeBatch(client.boardId, userId, operations, id, scope, client.ssoPrincipal, connectedShapeGuardInput(input.connectedShape));
     } else {

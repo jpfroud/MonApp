@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const previous = process.env.MONAPP_STICKY_FILL_PREVIOUS_SERVER;
+const previousTextSize = process.env.MONAPP_STICKY_TEXT_SIZE_PREVIOUS_SERVER;
 const note = (text, fields) => ({ id: randomUUID(), type: 'sticky', text, x: -130, y: 30, w: 160, h: 100, ...fields });
 
 function batch(scene, changes) {
@@ -13,6 +14,14 @@ function batch(scene, changes) {
     id: randomUUID(), kind: 'update', objectId: object.id, patch: { fill },
     expectedFrameLayout: { x: object.x, y: object.y, parentId: object.frameParentId ?? null,
       stickyFill: { observedRevision: scene.revision, fill: object.fill ?? null, color: object.color ?? null } },
+  })) };
+}
+
+function textSizeBatch(scene, changes) {
+  return { type: 'op-batch', id: randomUUID(), draftScope: scene.draftScope, operations: changes.map(([object, fontSize]) => ({
+    id: randomUUID(), kind: 'update', objectId: object.id, patch: { fontSize },
+    expectedFrameLayout: { x: object.x, y: object.y, parentId: object.frameParentId ?? null,
+      stickyTextSize: { observedRevision: scene.revision, fontSize: object.fontSize ?? null } },
   })) };
 }
 
@@ -69,6 +78,95 @@ async function rejected(client, command, code) {
   const result = await client.next(message => message.type === 'batch-error' && message.id === command.id);
   assert.equal(result.code, code, result.message);
 }
+
+async function restartWithServer(fixture, serverPath) {
+  const { createMonAppServer } = await import(pathToFileURL(serverPath).href);
+  await fixture.restart(async (dbPath, options) => {
+    const app = createMonAppServer({ dbPath, ...options });
+    app.server.listen(0, '127.0.0.1');
+    await once(app.server, 'listening');
+    return { url: 'http://127.0.0.1:' + app.server.address().port, close: app.close };
+  });
+}
+
+test('one text-size batch sets exact sizes, restores Auto, and replays its receipts', async t => {
+  const first = note('Ajustement automatique', { fill: '#f5eff2' });
+  const second = note('Taille manuelle', { x: 85, fontSize: 24, textAlign: 'left', textColor: '#29263d' });
+  const f = await fixture(t, [first, second]);
+  const { client: author, snapshot } = await f.open();
+  const { client: reader } = await f.open(f.reader);
+  assert.equal(snapshot.stickyTextSizeBatches, true);
+  const initial = await f.scene();
+  const command = textSizeBatch(initial, [[first, 42], [second, 42]]);
+  const read = command.operations.map(({ id }) => reader.next(message => message.op?.id === id));
+  const result = await commit(author, command, initial.revision);
+  assert.deepEqual(await Promise.all(read), result);
+  const fixed = await f.scene();
+  assert.deepEqual(fixed.objects, [{ ...first, fontSize: 42 }, { ...second, fontSize: 42 }]);
+  const clear = textSizeBatch(fixed, fixed.objects.map(object => [object, null]));
+  await commit(author, clear, fixed.revision);
+  const automatic = await f.scene();
+  const { fontSize, ...secondAutomatic } = second;
+  assert.equal(automatic.revision, initial.revision + 4);
+  assert.deepEqual(automatic.objects, [first, secondAutomatic]);
+  author.send(clear);
+  for (const [index, operation] of clear.operations.entries()) {
+    const ack = await author.next(message => message.type === 'ack' && message.opId === operation.id);
+    assert.equal(ack.revision, fixed.revision + index + 1);
+  }
+  await rejected(author, { ...clear, id: randomUUID(), operations: clear.operations.toReversed() }, 'operation_id_conflict');
+  assert.deepEqual(await f.scene(), automatic);
+});
+
+test('text-size batches refuse stale, non-sticky, locked, unscoped and mixed cohorts atomically', async t => {
+  const first = note('Première idée', {});
+  const second = note('Deuxième idée', { x: 60, fontSize: 24 });
+  const locked = note('Note verrouillée', { x: 210, locked: true });
+  const paragraph = { ...note('Paragraphe', { x: 380 }), type: 'text' };
+  const f = await fixture(t, [first, second, locked, paragraph]);
+  const [{ client: author }, { client: remote }, { client: reader }] = await Promise.all([f.open(), f.open(), f.open(f.reader)]);
+  const before = await f.scene();
+  const stale = textSizeBatch(before, [[first, 42], [second, 42]]);
+  const op = { id: randomUUID(), kind: 'update', objectId: second.id, patch: { fontSize: 38 } };
+  remote.send({ type: 'op', draftScope: before.draftScope, op });
+  await author.next(message => message.op?.id === op.id);
+  const current = await f.scene();
+  const currentSecond = current.objects.find(({ id }) => id === second.id);
+  await rejected(author, stale, 'sticky_text_size_changed');
+  await rejected(author, stale, 'sticky_text_size_changed');
+  await rejected(author, textSizeBatch(current, [[first, 42], [locked, 42]]), 'object_locked');
+  await rejected(author, textSizeBatch(current, [[first, 42], [paragraph, 42]]), 'frame_layout_changed');
+  const unscoped = textSizeBatch(current, [[first, 42], [currentSecond, 42]]);
+  delete unscoped.draftScope;
+  await rejected(author, unscoped, 'invalid_request');
+  await rejected(reader, unscoped, 'forbidden');
+  const mixed = textSizeBatch(current, [[first, 42], [currentSecond, 42]]);
+  mixed.operations[1] = batch(current, [[currentSecond, '#fceed8']]).operations[0];
+  await rejected(author, mixed, 'invalid_request');
+  assert.deepEqual(await f.scene(), current);
+});
+
+test('a predecessor reads the committed size and refuses a guarded text-size batch', {
+  skip: previousTextSize ? false : 'Set MONAPP_STICKY_TEXT_SIZE_PREVIOUS_SERVER to the exact predecessor server/index.mjs.',
+}, async t => {
+  const first = note('Première idée', {});
+  const second = note('Deuxième idée', { x: 65, fontSize: 24 });
+  const f = await fixture(t, [first, second]);
+  const { client } = await f.open();
+  const initial = await f.scene();
+  await commit(client, textSizeBatch(initial, [[first, 42], [second, 42]]), initial.revision);
+  const fixed = await f.scene();
+  await restartWithServer(f, previousTextSize);
+  const legacy = await f.open();
+  assert.equal(legacy.snapshot.stickyTextSizeBatches, undefined);
+  assert.deepEqual(legacy.snapshot.objects, fixed.objects);
+  assert.equal(legacy.snapshot.revision, fixed.revision);
+  const legacyScene = await f.scene();
+  await rejected(legacy.client, textSizeBatch(fixed, fixed.objects.map(object => [object, 35])), 'invalid_request');
+  assert.deepEqual(await f.scene(), legacyScene);
+  await f.restart();
+  assert.deepEqual(await f.scene(), fixed);
+});
 
 test('two sticky backgrounds commit, clear and replay with plain legacy-readable scene deltas', async t => {
   const first = note('Repli miel', { color: '#eed383' });
@@ -162,13 +260,7 @@ test('a predecessor reads confirmed fills and refuses the guarded batch', {
   await commit(client, batch(before, [[first, '#b9d1f6'], [second, null]]), before.revision);
   const confirmed = await f.scene();
 
-  const { createMonAppServer } = await import(pathToFileURL(previous).href);
-  await f.restart(async (dbPath, options) => {
-    const app = createMonAppServer({ dbPath, ...options });
-    app.server.listen(0, '127.0.0.1');
-    await once(app.server, 'listening');
-    return { url: 'http://127.0.0.1:' + app.server.address().port, close: app.close };
-  });
+  await restartWithServer(f, previous);
   const { client: old, snapshot } = await f.open();
   assert.equal(snapshot.stickyFillBatches, undefined);
   assert.deepEqual(snapshot.objects, confirmed.objects);

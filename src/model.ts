@@ -270,6 +270,7 @@ export type BoardOperation =
         drop?: FrameDropGuard;
         stickyResize?: { w: number; h: number; observedRevision: number };
         stickyFill?: { observedRevision: number; fill: string | null; color: string | null };
+        stickyTextSize?: { observedRevision: number; fontSize: number | null };
         stickyAppearance?: { w: number; h: number; shape: ShapeKind; strokeWidth: number; observedRevision: number };
         stickySketch?: { observedRevision: number; strokes: StickySketch | null };
         frameAppearance?: { observedRevision: number; style: Partial<FrameAppearance> } }; expectedDiagramMove?: DiagramMoveGuard;
@@ -347,6 +348,7 @@ export interface Snapshot {
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;
   stickyFillBatches?: boolean;
+  stickyTextSizeBatches?: boolean;
   shapeRotation?: boolean;
   labelRotation?: boolean;
   presentationOutline?: boolean;
