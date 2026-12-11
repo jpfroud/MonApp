@@ -47,7 +47,7 @@ test('reattaches a member connector with a grip or the keyboard and restores the
   }, path + '/connector-attachments');
   let view;
   let observedRevision = 0;
-  let delayed;
+  const delayed = new Map();
   await page.routeWebSocket(url => url.pathname === path + '/live', downstream => {
     const upstream = downstream.connectToServer();
     downstream.onMessage(raw => {
@@ -63,8 +63,11 @@ test('reattaches a member connector with a grip or the keyboard and restores the
         for (const { revision } of operations) observedRevision = Math.max(observedRevision, revision);
         downstream.send(raw);
       };
-      if (!delayed && operations.some(({ op }) => op.objectId === edge.id && op.patch?.fromId === alternativeStart.id)) {
-        delayed = { release: forward, revision: operations.at(-1).revision };
+      const changed = operations.find(({ op }) => op.objectId === edge.id);
+      const key = changed?.op.patch?.toId === alternativeFinish.id ? 'drag'
+        : changed?.op.patch?.fromId === alternativeStart.id ? 'keyboard' : undefined;
+      if (key && !delayed.has(key)) {
+        delayed.set(key, { release: forward, revision: operations.at(-1).revision });
       } else {
         forward();
       }
@@ -98,7 +101,46 @@ test('reattaches a member connector with a grip or the keyboard and restores the
   await moveTo(center(finish));
   await page.mouse.down();
   await moveTo(center(alternativeFinish));
-  await page.mouse.up();
+  const bands = await Promise.all([[-160, -85, -90, -73], [-160, -61, -90, -12]].map(async ([left, top, right, bottom]) => {
+    const start = await coordinates({ x: left, y: top });
+    const end = await coordinates({ x: right, y: bottom });
+    return { x: start.x, y: start.y, w: end.x - start.x, h: end.y - start.y };
+  }));
+  const ink = await canvas.evaluateHandle((surface, bands) => {
+    const context = surface.getContext('2d');
+    const scale = surface.width / surface.getBoundingClientRect().width;
+    const sampler = { active: true, frames: [] };
+    const close = (byte, value) => Math.abs(byte - value) < 15;
+    function frame() {
+      if (!sampler.active || sampler.frames.length >= 90) return;
+      sampler.frames.push(bands.map(({ x, y, w, h }) => {
+        const { data } = context.getImageData(Math.round(x * scale), Math.round(y * scale),
+          Math.round(w * scale), Math.round(h * scale));
+        for (let i = 0; i < data.length; i += 4) {
+          if (close(data[i], 22) && close(data[i + 1], 112) && close(data[i + 2], 109)) return true;
+        }
+        return false;
+      }));
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+    return sampler;
+  }, bands);
+  try {
+    await expect.poll(() => ink.evaluate(sampler => sampler.frames.at(-1))).toEqual([false, true]);
+    await ink.evaluate(sampler => { sampler.frames.length = 0; });
+    await page.mouse.up();
+    await expect.poll(() => delayed.get('drag')?.revision).not.toBeUndefined();
+    await expect.poll(() => page.evaluate(() => window.__attachmentHttpRevision)).toBe(delayed.get('drag').revision);
+    expect(observedRevision).toBeLessThan(delayed.get('drag').revision);
+    const frames = await ink.evaluate(sampler => sampler.frames);
+    expect(frames.length).toBeGreaterThan(0);
+    expect(frames.every(([oldPosition, newPosition]) => !oldPosition && newPosition)).toBe(true);
+  } finally {
+    await ink.evaluate(sampler => { sampler.active = false; });
+    await ink.dispose();
+    delayed.get('drag')?.release();
+  }
   await expect.poll(confirmedEdge).toMatchObject({ ...original, x: expect.any(Number), y: expect.any(Number), w: expect.any(Number),
     h: expect.any(Number), points: expect.any(Array), toId: alternativeFinish.id });
 
@@ -110,12 +152,12 @@ test('reattaches a member connector with a grip or the keyboard and restores the
   await expect(undo).toBeEnabled();
   await dialog.getByRole('button', { name: 'Raccorder', exact: true }).press('Enter');
   try {
-    await expect.poll(() => delayed?.revision).not.toBeUndefined();
-    await expect.poll(() => page.evaluate(() => window.__attachmentHttpRevision)).toBe(delayed.revision);
-    expect(observedRevision).toBeLessThan(delayed.revision);
+    await expect.poll(() => delayed.get('keyboard')?.revision).not.toBeUndefined();
+    await expect.poll(() => page.evaluate(() => window.__attachmentHttpRevision)).toBe(delayed.get('keyboard').revision);
+    expect(observedRevision).toBeLessThan(delayed.get('keyboard').revision);
     await expect(undo).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Rétablir (Ctrl+Maj+Z)', exact: true })).toBeDisabled();
-  } finally { delayed?.release(); }
+  } finally { delayed.get('keyboard')?.release(); }
   await expect(dialog).toHaveCount(0);
   await expect.poll(confirmedEdge).toMatchObject({ fromId: alternativeStart.id, toId: alternativeFinish.id, text: original.text });
 
