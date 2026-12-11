@@ -39,6 +39,7 @@ export type TableEditorRichCells = {
 export type TableRichCellAnchor = Omit<TableRichCellCommand, 'id' | 'text' | 'textFormat'>;
 
 const baseStyle = { fontSize: 13, fontWeight: 400, normalWeight: 400, fontStyle: 'normal', textColor: 'inherit' } as const;
+const cellInk = { foreground: '#33495d', background: '#ffffff', surface: '#ffffff' };
 
 export function TableRichCellText({ text, format }: { text: string; format: BoardRichTextLabel }) {
   const source = normalizeBoardRichTextLines(text);
@@ -84,7 +85,7 @@ export default function TableRichCellEditor({ anchor, address, save, onDraftChan
   const [conflict, setConflict] = useState(false);
   const [composing, setComposing] = useState(false);
   const [error, setError] = useState('');
-  const canStyle = !locked && !attempt && !composing && Boolean(selection && selection.start < selection.end);
+  const canStyle = !locked && !attempt && !conflict && !composing && Boolean(selection && selection.start < selection.end);
   const canEditList = lists && !locked && !attempt && !composing && !conflict;
   const sample = canStyle && selection ? sampleBoardRichTextSelectionStyle(text, format, selection) : undefined;
   const dirty = Boolean(attempt) || text !== anchor.expectedText || JSON.stringify(format) !== JSON.stringify(anchor.expectedTextFormat);
@@ -200,7 +201,7 @@ export default function TableRichCellEditor({ anchor, address, save, onDraftChan
     {format && !composing && <div className="table-rich-cell-preview" aria-label="Aperçu de la cellule">
       <TableRichCellText text={text} format={format.label}/>
     </div>}
-    <BoardRichTextToolbar selection={selection} text={text} format={format} disabled={locked || saving || conflict}
+    <BoardRichTextToolbar selection={selection} text={text} format={format} textInk={cellInk} disabled={locked || saving || conflict}
       listEnabled={lists} onListChange={kind => {
         const input = field.current;
         if (!input || !canEditList || composition.current) return;
@@ -219,7 +220,7 @@ export default function TableRichCellEditor({ anchor, address, save, onDraftChan
         setError('');
       }} onFinish={() => void finish()} finishLabel={attempt && !saving && !conflict ? 'Réessayer' : 'Terminer'}/>
     <div className="table-rich-cell-controls">
-      <label>Couleur du texte<input type="color" disabled={!canStyle}
+      <label>Couleur personnalisée<input type="color" disabled={!canStyle}
         value={sample?.ok && sample.style.color ? sample.style.color : '#33495d'}
         onChange={event => {
           if (!selection || !canStyle || composition.current) return;

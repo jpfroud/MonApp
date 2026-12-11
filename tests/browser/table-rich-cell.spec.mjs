@@ -109,13 +109,19 @@ test('a reader opens only the confirmed cell link and sees its removal in the sa
     });
     const selectPortail = async () => { await field.press('Home'); await field.press('Shift+End'); };
     const readerLinks = button(view, 'Liens de la cellule B2');
+    const confirmedText = grid(view).locator('.table-rich-cell-value').getByText('Portail', { exact: true });
+    const palette = draft.getByRole('combobox', { name: 'Couleur du texte', exact: true });
     await selectPortail();
+    await palette.selectOption({ label: 'Bleu' });
+    await expect(draft.locator('.table-rich-cell-preview').getByText('Portail', { exact: true }))
+      .toHaveCSS('color', 'rgb(23, 75, 134)');
     await button(draft, 'Lien du texte').click();
     await draft.getByRole('textbox', { name: 'Adresse du lien' }).fill(href);
     await button(draft, 'Appliquer le lien').click();
     await expect(readerLinks).toHaveCount(0);
     await button(draft, 'Terminer').click();
     await expect(readerLinks).toBeVisible();
+    await expect(confirmedText).toHaveCSS('color', 'rgb(23, 75, 134)');
     await expect(view.getByRole('link', { name: 'Portail' })).toHaveCount(0);
     await readerLinks.press('Enter');
     const link = view.getByRole('link', { name: 'Portail', exact: true });
@@ -124,6 +130,14 @@ test('a reader opens only the confirmed cell link and sees its removal in the sa
     expect(requests).toEqual([]);
     await link.press('Enter');
     await expect.poll(() => requests).toEqual([{ href, referer: '' }]);
+
+    await button(edit, 'Modifier la cellule B2').click();
+    await selectPortail();
+    await palette.selectOption({ label: 'Par défaut' });
+    await button(draft, 'Terminer').click();
+    await expect(draft).toHaveCount(0);
+    await expect(readerLinks).toBeVisible();
+    await expect(confirmedText).not.toHaveCSS('color', 'rgb(23, 75, 134)');
 
     await button(edit, 'Modifier la cellule B2').click();
     await selectPortail();
