@@ -275,6 +275,106 @@ test('a reader fits the selection from its menu and Alt+2 without changing the b
   } finally { await context.close(); }
 });
 
+test('a reader zooms an arbitrary area in and out without changing the board', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const reader = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Cadrage libre'), registerByApi(reader, 'Lecture du zoom')]);
+    const object = rectangle('Repère du cadrage', -130);
+    const boardId = await makeBoard(page, 'Zoom par zone', [object]);
+    await grantByApi(page, boardId, email, 'viewer');
+    const before = await snapshot(page, boardId);
+    const { canvas, view, writes } = await openBoard(reader, boardId);
+    const box = await canvas.boundingBox();
+    await canvas.focus();
+    await reader.keyboard.down('z');
+    await expect(canvas).toHaveCSS('cursor', 'zoom-in');
+    await reader.mouse.move(box.x + box.width / 2 - 240, box.y + box.height / 2 - 160);
+    await reader.mouse.down();
+    await reader.mouse.move(box.x + box.width / 2 + 120, box.y + box.height / 2 + 100);
+    expect(view()).toMatchObject({ x: 0, y: 0, zoom: 1 });
+    await reader.mouse.up();
+    await reader.keyboard.up('z');
+    await expect.poll(() => Math.abs(view().x - (-60))).toBeLessThanOrEqual(1);
+    await expect.poll(() => Math.abs(view().y - (-30))).toBeLessThanOrEqual(1);
+    await expect.poll(() => view().zoom).toBeGreaterThan(1.9);
+
+    await reader.keyboard.down('Alt');
+    await reader.keyboard.down('z');
+    await expect(canvas).toHaveCSS('cursor', 'zoom-out');
+    await reader.mouse.move(box.x + box.width / 2 + 100, box.y + box.height / 2 + 130);
+    await reader.mouse.down();
+    await reader.mouse.move(box.x + box.width / 2 - 260, box.y + box.height / 2 - 130);
+    await reader.mouse.up();
+    await reader.keyboard.up('z');
+    await reader.keyboard.up('Alt');
+    await expect.poll(() => view().zoom).toBeCloseTo(1, 2);
+    expect(view().x).toBeLessThan(-65);
+    expect(await snapshot(page, boardId)).toEqual(before);
+    expect(writes).toEqual([]);
+  } finally { await context.close(); }
+});
+
+test('zoom clicks keep the pointer anchored and canceled drags leave the selection intact', async ({ page }) => {
+  await registerByApi(page, 'Zoom au pointeur');
+  const object = rectangle('Repère sélectionné', 135);
+  const boardId = await makeBoard(page, 'Gestes de zoom annulables', [object]);
+  const before = await snapshot(page, boardId);
+  const { canvas, view, writes } = await openBoard(page, boardId);
+  const point = { x: 190, y: -30 };
+  const position = await positionAt(canvas, view(), point);
+  const box = await canvas.boundingBox();
+  const x = box.x + position.x;
+  const y = box.y + position.y;
+  await canvas.click({ position });
+  for (const cancel of ['escape', 'blur', 'window-blur']) {
+    await canvas.focus();
+    await page.keyboard.down('z');
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 160, y + 100);
+    if (cancel === 'escape') await page.keyboard.press('Escape');
+    else if (cancel === 'blur') await canvas.evaluate(element => element.blur());
+    else await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await page.mouse.up();
+    await page.keyboard.up('z');
+    await expect(canvas).not.toHaveCSS('cursor', 'zoom-in');
+    expect(view()).toMatchObject({ x: 0, y: 0, zoom: 1 });
+  }
+  await canvas.focus();
+  await page.keyboard.down('z');
+  await page.mouse.move(x, y);
+  await page.mouse.down({ button: 'right' });
+  await page.keyboard.press('Escape');
+  await page.mouse.up({ button: 'right' });
+  await page.keyboard.up('z');
+  await expect(objectActions(page)).toHaveCount(0);
+  await expect(boardActions(page)).toHaveCount(0);
+  await canvas.press('Alt+Digit2');
+  await expect.poll(() => view().x).toBeCloseTo(object.x + object.w / 2, 0);
+  await canvas.press('Control+Alt+Digit0');
+  await expect.poll(() => view().zoom).toBeCloseTo(1, 3);
+
+  const anchor = await positionAt(canvas, view(), point);
+  await page.keyboard.down('z');
+  await page.mouse.dblclick(box.x + anchor.x, box.y + anchor.y);
+  await page.keyboard.up('z');
+  await expect.poll(() => view().zoom).toBeCloseTo(1.44, 2);
+  const after = await positionAt(canvas, view(), point);
+  expect(Math.abs(after.x - anchor.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(after.y - anchor.y)).toBeLessThanOrEqual(1);
+  await expect(page.getByTestId('canvas-text-editor')).toHaveCount(0);
+
+  await page.keyboard.down('Alt');
+  await page.keyboard.down('z');
+  await page.mouse.click(box.x + anchor.x, box.y + anchor.y);
+  await page.keyboard.up('z');
+  await page.keyboard.up('Alt');
+  await expect.poll(() => view().zoom).toBeCloseTo(1.2, 2);
+  expect(await snapshot(page, boardId)).toEqual(before);
+  expect(writes).toEqual([]);
+});
+
 test('duplicating a free frame alone keeps its appearance and leaves its child in the source', async ({ page }) => {
   await registerByApi(page, 'Cadres de recette');
   const frame = { id: randomUUID(), type: 'frame', x: -145, y: -120, w: 360, h: 230, text: 'Cadre libre',

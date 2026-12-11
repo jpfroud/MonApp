@@ -11743,6 +11743,8 @@ function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDr
     { label: 'Ajuster au contenu', key: '0 ou Alt + 1' },
     { label: 'Ajuster à la sélection', key: 'Alt + 2' },
     { label: 'Revenir à la taille réelle', key: 'Ctrl + Alt + 0' },
+    { label: 'Zoomer au pointeur ou cadrer une zone', key: 'Maintenir Z + clic ou glisser' },
+    { label: 'Dézoomer au pointeur ou depuis une zone', key: 'Maintenir Alt + Z + clic ou glisser' },
     { label: 'Ajouter un titre', key: 'Ctrl + Alt + H' },
     { label: 'Ajouter un paragraphe', key: 'Ctrl + Alt + T' },
     { label: 'Ajouter un rectangle', key: 'Ctrl + Alt + R' },

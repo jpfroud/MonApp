@@ -1192,6 +1192,7 @@ type Interaction =
   | { kind: 'pan'; screen: Vector; origin: Viewport; secondary?: true }
   | { kind: 'context-menu'; screen: Vector }
   | { kind: 'marquee'; start: Vector; end: Vector; add: boolean }
+  | { kind: 'zoom-area'; start: Vector; end: Vector; out: boolean }
   | { kind: 'prototype-link'; link: PrototypeCanvasLink; frames: BoardObject[]; start: Vector; end: Vector }
   | { kind: 'duplicate-frame'; frame: BoardObject; size: Pick<FrameBounds, 'w' | 'h'>; start: Vector; end: Vector; place: (point: Point) => void }
   | { kind: 'move'; start: Vector; end: Vector; ids: string[]; snap?: { origin: Vector; spacing: number };
@@ -1742,6 +1743,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const activePointer = useRef<number | null>(null);
   const backgroundClick = useRef(false);
   const doubleClickStartedOnBackground = useRef(false);
+  const zoomKey = useRef<{ code: string; out: boolean } | null>(null);
+  const logicalZCode = useRef('KeyZ');
+  const zoomClick = useRef(false);
+  const doubleClickStartedOnZoom = useRef(false);
   const touchGesture = useRef<TouchGesture>({
     points: new Map(), navigating: false, anchor: null, selection: null, zoomDirty: false, suppressDoubleClick: false,
   });
@@ -2128,6 +2133,17 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       context.strokeRect(origin.x, origin.y, action.size.w * camera.zoom, action.size.h * camera.zoom);
       context.restore();
     }
+    if (action?.kind === 'zoom-area' && distance(action.start, action.end) > contextDragThreshold) {
+      const box = dragBox(action.start, action.end);
+      context.save();
+      context.fillStyle = '#007c7819';
+      context.strokeStyle = SELECTED;
+      context.lineWidth = 2;
+      if (action.out) context.setLineDash([6, 4]);
+      context.fillRect(box.x, box.y, box.width, box.height);
+      context.strokeRect(box.x, box.y, box.width, box.height);
+      context.restore();
+    }
     if (action?.kind === 'marquee') {
       const box = dragBox(toScreen(action.start, camera), toScreen(action.end, camera));
       context.fillStyle = '#007c7819';
@@ -2482,6 +2498,23 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     setCamera({ x: point.x - world.x * zoom, y: point.y - world.y * zoom, zoom }, kind);
   }
 
+  function finishAreaZoom({ start, end, out }: Extract<Interaction, { kind: 'zoom-area' }>) {
+    initialViewEstablished.current = true;
+    if (distance(start, end) <= contextDragThreshold) {
+      zoomAt(start, out ? 1 / 1.2 : 1.2, 'command');
+      return;
+    }
+    const { width, height } = dimensions.current;
+    const box = dragBox(start, end);
+    const availableWidth = width - 2 * Math.min(40, width * 0.1);
+    const availableHeight = height - 2 * Math.min(40, height * 0.1);
+    const factor = Math.max(1, Math.min(availableWidth / Math.max(1, box.width), availableHeight / Math.max(1, box.height)));
+    const camera = viewport.current;
+    const center = toWorld({ x: box.x + box.width / 2, y: box.y + box.height / 2 }, camera);
+    const zoom = clamp(camera.zoom * (out ? 1 / factor : factor), navigationMinimumZoom(MIN_ZOOM), MAX_ZOOM);
+    setCamera({ x: width / 2 - center.x * zoom, y: height / 2 - center.y * zoom, zoom }, 'command');
+  }
+
   function stopCameraMotion() {
     if (!cameraMotion.current) return;
     cameraMotion.current = null;
@@ -2714,10 +2747,13 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const observer = new ResizeObserver(resize);
     observer.observe(canvas);
     canvas.addEventListener('wheel', wheel, { passive: false });
+    const onWindowBlur = () => clearAreaZoom(canvas);
+    window.addEventListener('blur', onWindowBlur);
     resize();
     return () => {
       observer.disconnect();
       canvas.removeEventListener('wheel', wheel);
+      window.removeEventListener('blur', onWindowBlur);
       cancelAnimationFrame(pendingFrame.current);
       pendingFrame.current = 0;
     };
@@ -4057,8 +4093,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (activePointer.current !== null || touchGesture.current.navigating) return;
     const hover = hoverResize.current;
     const target = !space.current && hover && selectedResizeTarget(toWorld(hover.screen, viewport.current), hover.shift, true);
-    const cursor = space.current ? 'grab' : target ? resizeCursor[target.handle]
-      : hover && stickyReactionAt(hover.screen) ? 'pointer' : toolCursor(current.current);
+    const cursor = space.current ? 'grab' : zoomKey.current ? (zoomKey.current.out ? 'zoom-out' : 'zoom-in')
+      : target ? resizeCursor[target.handle] : hover && stickyReactionAt(hover.screen) ? 'pointer' : toolCursor(current.current);
     if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
   }
 
@@ -4119,6 +4155,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     textLinkPress.current = null;
     reactionPress.current = null;
     reactionClick.current = false;
+    zoomClick.current = false;
     if (textLinkPreview) setTextLinkPreview(null);
     backgroundClick.current = false;
     const canvas = event.currentTarget;
@@ -4172,6 +4209,15 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const start = toWorld(screen, viewport.current);
     const spacing = snapToGrid && gridStyle !== 'none' ? visibleGridSpacing(viewport.current.zoom) : 0;
     activePointer.current = event.pointerId;
+    if (zoomKey.current && !touching && !space.current && event.button === 0 && !event.ctrlKey && !event.metaKey) {
+      const out = event.altKey;
+      interaction.current = { kind: 'zoom-area', start: screen, end: screen, out };
+      zoomClick.current = true;
+      placeEraserCursor();
+      canvas.style.cursor = out ? 'zoom-out' : 'zoom-in';
+      event.preventDefault();
+      return;
+    }
     if (tool === 'hand' || space.current || event.button === 1) {
       interaction.current = { kind: 'pan', screen, origin: viewport.current };
       placeEraserCursor();
@@ -4407,7 +4453,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       interaction.current = action;
       event.currentTarget.style.cursor = 'grabbing';
     }
-    if (eraserCursor.current) placeEraserCursor(action?.kind === 'erase' || (action?.kind !== 'pan' && !space.current) ? screen : undefined);
+    if (action?.kind === 'zoom-area') {
+      if (event.pointerType === 'mouse') hoverResize.current = { screen, shift: event.shiftKey };
+      const { width, height } = dimensions.current;
+      action.end = { x: clamp(screen.x, 0, width), y: clamp(screen.y, 0, height) };
+      requestDraw();
+      return;
+    }
+    if (eraserCursor.current) placeEraserCursor(action?.kind === 'erase' || (action?.kind !== 'pan' && !space.current && !zoomKey.current) ? screen : undefined);
     if (action?.kind === 'pan') {
       viewport.current = limitNavigation({ ...action.origin, x: action.origin.x + screen.x - action.screen.x, y: action.origin.y + screen.y - action.screen.y });
     }
@@ -4548,6 +4601,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return;
     }
     requestDraw();
+    if (action?.kind === 'zoom-area') {
+      if (save && event.button === 0) finishAreaZoom(action);
+      return;
+    }
     if (action?.kind === 'duplicate-frame') {
       const { width, height } = dimensions.current;
       if (save && current.current.canEdit && current.current.tool === 'select'
@@ -4719,6 +4776,33 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   function onKeyboard(event: ReactKeyboardEvent<HTMLCanvasElement>) {
     if (current.current.selectionToolbarFocus) current.current.selectionToolbarFocus.current = null;
     const { canEdit, selectedIds, onOperation, onSelection, onToolChange, onDeleteSelection, prototypeLink, notePlacement, onNotePlacementDone } = current.current;
+    const canvas = event.currentTarget;
+    const key = event.key.toLowerCase();
+    if (key === 'z') logicalZCode.current = event.code;
+    const zoomLetter = key === 'z' || (event.altKey && event.code === logicalZCode.current && !/^[a-z]$/i.test(key));
+    if (zoomLetter && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.nativeEvent.isComposing
+      && !editing.current && activePointer.current === null && !touchGesture.current.navigating) {
+      zoomKey.current = { code: event.code, out: event.altKey };
+      placeEraserCursor();
+      refreshResizeCursor(canvas);
+      event.preventDefault();
+      return;
+    }
+    if (event.key === 'Alt' && zoomKey.current) {
+      zoomKey.current.out = true;
+      refreshResizeCursor(canvas);
+      event.preventDefault();
+      return;
+    }
+    if (event.key === 'Escape' && (zoomKey.current || interaction.current?.kind === 'zoom-area')) {
+      const areaZoom = !interaction.current || interaction.current.kind === 'zoom-area';
+      clearAreaZoom(canvas);
+      if (areaZoom) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+    }
     if (event.key === 'Shift') {
       changeMoveModifier(true, event.ctrlKey || event.metaKey);
       changeResizeModifier(true);
@@ -4821,6 +4905,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
   }
 
+  function clearAreaZoom(canvas: HTMLCanvasElement) {
+    zoomKey.current = null;
+    if (interaction.current?.kind === 'zoom-area') {
+      resetCameraGesture(canvas);
+      requestDraw();
+    } else refreshResizeCursor(canvas);
+  }
+
   function clearSpace(canvas: HTMLCanvasElement) {
     space.current = false;
     refreshResizeCursor(canvas);
@@ -4871,6 +4963,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           if (event.detail === 1) {
             doubleClickStartedOnBackground.current = backgroundClick.current;
             doubleClickStartedOnReaction.current = reactionClick.current;
+            doubleClickStartedOnZoom.current = zoomClick.current;
           }
         }}
         onDoubleClick={(event) => {
@@ -4880,7 +4973,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           doubleClickStartedOnBackground.current = false;
           const usedReaction = doubleClickStartedOnReaction.current || reactionClick.current;
           doubleClickStartedOnReaction.current = false;
-          if (usedReaction) return;
+          const usedZoom = doubleClickStartedOnZoom.current || zoomClick.current;
+          doubleClickStartedOnZoom.current = false;
+          if (usedReaction || usedZoom) return;
           const { tool, canEdit, color, snapToGrid, gridStyle, prototypeLink, onOperation, onSelection,
             getStickySizeForDoubleClick, gridAreaControls, onInteractionError } = current.current;
           if (touchGesture.current.suppressDoubleClick || prototypeLink || tool === 'laser' || (tool === 'eraser' && canEdit)) return;
@@ -4919,6 +5014,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         onKeyDown={onKeyboard}
         onKeyUp={(event) => {
           if (event.code === 'Space') clearSpace(event.currentTarget);
+          const zoom = zoomKey.current;
+          if (zoom && (event.code === zoom.code || event.key === 'Alt')) {
+            if (event.code === zoom.code) zoomKey.current = null;
+            else zoom.out = false;
+            refreshResizeCursor(event.currentTarget);
+          }
           if (event.key === 'Shift') {
             changeMoveModifier(false, event.ctrlKey || event.metaKey);
             changeResizeModifier(false);
@@ -4928,7 +5029,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
             }
           }
         }}
-        onBlur={(event) => clearSpace(event.currentTarget)}
+        onBlur={event => {
+          clearSpace(event.currentTarget);
+          clearAreaZoom(event.currentTarget);
+        }}
       />
       <canvas className="monapp-canvas__surface" aria-hidden="true" ref={cursorSurface} style={{ pointerEvents: 'none' }}/>
       {hasSelectionToolbar && <div className="monapp-canvas__selection-toolbar" ref={setSelectionToolbar}>
