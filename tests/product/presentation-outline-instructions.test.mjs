@@ -3,10 +3,12 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
-import { account, request, startServer, temporaryDatabase } from './support.mjs';
+import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const previous = process.env.MONAPP_OUTLINE_INSTRUCTIONS_PREVIOUS_SERVER;
+const previousParagraphs = process.env.MONAPP_OUTLINE_PARAGRAPHS_PREVIOUS_SERVER;
 const negotiated = { 'X-MonApp-Outline-Instructions': '1' };
+const mixed = { 'X-MonApp-Outline-Paragraphs': '1' };
 
 async function status(promise, expected, code) {
   const result = await promise;
@@ -15,7 +17,7 @@ async function status(promise, expected, code) {
   return result.data;
 }
 
-async function fixture(t) {
+async function fixture(t, withParagraph = false) {
   const database = await temporaryDatabase();
   const options = { staticDir: null, secureCookies: false, authRateLimit: false };
   let app = await startServer(database.path, options);
@@ -28,7 +30,11 @@ async function fixture(t) {
   const notes = ['Imaginer', 'Décider'].map((text, index) => ({
     id: randomUUID(), type: 'sticky', text, x: index * 190, y: 30, w: 158, h: 110,
   }));
-  const { board } = await status(call(owner, '/api/boards/import', 'POST', { name: 'Consignes de recette', objects: notes }), 201);
+  const paragraph = withParagraph ? { id: randomUUID(), type: 'text', text: 'Préparer le compte rendu', x: -210, y: 0, w: 190, h: 90 } : undefined;
+  const hidden = withParagraph ? { ...paragraph, id: randomUUID(), text: 'Hors du Plan', opacity: 0 } : undefined;
+  const { board } = await status(call(owner, '/api/boards/import', 'POST', {
+    name: 'Consignes de recette', objects: paragraph ? [...notes, paragraph, hidden] : notes,
+  }), 201);
   const path = '/api/boards/' + board.id;
   await Promise.all([[editor, 'editor'], [viewer, 'viewer']].map(([actor, role]) =>
     status(call(owner, path + '/share', 'POST', { email: actor.email, role }), 200)));
@@ -40,11 +46,11 @@ async function fixture(t) {
   const read = (actor, step, headers) => call(actor, instructionPath + '?' + new URLSearchParams({
     objectId: step.id, generation: step.generation,
   }), 'GET', undefined, headers);
-  const change = (actor, body) => call(actor, instructionPath, 'PATCH', body);
-  const outlineCommand = (actor, boardScene, manifest, action, id, fields = {}) => call(actor, outlinePath, 'PATCH', {
+  const change = (actor, body, headers) => call(actor, instructionPath, 'PATCH', body, headers);
+  const outlineCommand = (actor, boardScene, manifest, action, id, fields = {}, headers) => call(actor, outlinePath, 'PATCH', {
     action, objectId: id, observedRevision: boardScene.revision,
     expectedVersion: manifest.version, draftScope: boardScene.draftScope, ...fields,
-  });
+  }, headers);
   const editorScene = await scene(editor);
   let { outline } = await status(readOutline(editor), 200);
   for (const note of notes) {
@@ -61,7 +67,31 @@ async function fixture(t) {
     await current.close();
     app = await factory(database.path, options);
   }
-  return { owner, editor, viewer, outsider, outline, editorScene, call, scene, outlineCommand, readOutline, read, change, instruction, restart };
+  async function applyOperation(operation) {
+    const socket = connectBoard(app.url, board.id, owner.cookie, [['account', owner.id]]);
+    try {
+      await socket.open;
+      const { draftScope } = await socket.next(message => message.type === 'snapshot');
+      const op = { id: randomUUID(), ...operation };
+      socket.send({ type: 'op', op, draftScope });
+      const result = await socket.next(message => message.op?.id === op.id || message.opId === op.id);
+      assert.equal(result.type, 'op');
+      return result;
+    } finally { await socket.close(); }
+  }
+  const updateObject = (objectId, patch) => applyOperation({ kind: 'update', objectId, patch });
+  return { owner, editor, viewer, outsider, outline, editorScene, paragraph, hidden, call, scene, outlineCommand, readOutline, read,
+    change, instruction, restart, updateObject, applyOperation, path };
+}
+
+async function oldServer(path) {
+  const { createMonAppServer } = await import(pathToFileURL(path).href);
+  return async (dbPath, options) => {
+    const app = createMonAppServer({ dbPath, ...options });
+    app.server.listen(0, '127.0.0.1');
+    await once(app.server, 'listening');
+    return { url: 'http://127.0.0.1:' + app.server.address().port, close: app.close };
+  };
 }
 
 test('speaker instructions have independent concurrent versions and only the authorized opt-in preview', async t => {
@@ -119,13 +149,7 @@ test('the previous binary can reorder pins without erasing instructions or resur
   const kept = await status(f.change(f.editor, f.instruction(first, 'Garder cette consigne.')), 200);
   await status(f.change(f.editor, f.instruction(second, 'Retirer cette consigne.')), 200);
 
-  const { createMonAppServer } = await import(pathToFileURL(previous).href);
-  await f.restart(async (dbPath, options) => {
-    const app = createMonAppServer({ dbPath, ...options });
-    app.server.listen(0, '127.0.0.1');
-    await once(app.server, 'listening');
-    return { url: 'http://127.0.0.1:' + app.server.address().port, close: app.close };
-  });
+  await f.restart(await oldServer(previous));
   await status(f.read(f.viewer, first), 404);
   assert.deepEqual(await status(f.readOutline(f.viewer, negotiated), 200), { outline: f.outline });
   const moved = await status(f.outlineCommand(f.editor, f.editorScene, f.outline, 'move', first.id,
@@ -145,4 +169,99 @@ test('the previous binary can reorder pins without erasing instructions or resur
       steps: [{ ...first, instructionPreview: kept.instruction.text }, second] },
   });
   assert.deepEqual(await f.scene(f.editor), f.editorScene);
+});
+
+test('a mixed outline exposes only native visible paragraphs and a legacy client preserves their rank and instructions', async t => {
+  const f = await fixture(t, true);
+  const { editor, viewer, editorScene, paragraph, hidden } = f;
+  const [first, second] = f.outline.steps;
+  const { outline: initial } = await status(f.readOutline(viewer, mixed), 200);
+  assert.deepEqual(initial, { ...f.outline, paragraphsSupported: true });
+  const add = (actor, note, kind) => f.outlineCommand(actor, editorScene, initial, 'add', note.id, { kind }, mixed);
+  await status(add(viewer, paragraph, 'text'), 403);
+  await status(add(editor, hidden, 'text'), 409, 'presentation_outline_object_changed');
+  await status(add(editor, paragraph, 'sticky'), 409, 'presentation_outline_object_changed');
+  await status(f.outlineCommand(editor, editorScene, f.outline, 'add', paragraph.id), 409, 'presentation_outline_object_changed');
+
+  const { outline: added } = await status(add(editor, paragraph, 'text'), 200);
+  const step = added.steps.at(-1);
+  assert.deepEqual(step, { id: paragraph.id, generation: -2, kind: 'text' });
+  const { outline: arranged } = await status(f.outlineCommand(editor, editorScene, added, 'move', step.id,
+    { anchorId: second.id, side: 'before' }, mixed), 200);
+  assert.deepEqual(arranged.steps, [first, step, second]);
+  const saved = await status(f.change(editor, f.instruction(step, 'Préparer les décisions.', null, arranged), mixed), 200);
+  await status(f.read(viewer, step), 409, 'presentation_outline_object_changed');
+  await status(f.read(f.outsider, step, mixed), 404);
+  assert.deepEqual(await status(f.read(viewer, step, mixed), 200), saved);
+  assert.deepEqual(await status(f.readOutline(viewer), 200), { outline: f.outline });
+
+  const keptOrder = await status(f.outlineCommand(editor, editorScene, f.outline, 'move', first.id,
+    { anchorId: second.id, side: 'before' }), 200);
+  assert.deepEqual(keptOrder, { outline: f.outline });
+  assert.deepEqual((await status(f.readOutline(viewer, mixed), 200)).outline.steps, [first, step, second]);
+  const { outline: legacyMove } = await status(f.outlineCommand(editor, editorScene, f.outline, 'move', second.id,
+    { anchorId: first.id, side: 'before' }), 200);
+  assert.deepEqual(legacyMove.steps, [second, first]);
+  assert.deepEqual((await status(f.readOutline(viewer, mixed), 200)).outline.steps, [second, first, step]);
+  assert.deepEqual(await f.scene(editor), editorScene);
+
+  await f.updateObject(paragraph.id, { opacity: 0 });
+  await status(f.read(viewer, step, mixed), 409, 'presentation_outline_object_changed');
+  const { outline: masked } = await status(f.readOutline(viewer, { ...mixed, ...negotiated }), 200);
+  assert.deepEqual(masked.steps, [second, first]);
+  const whileHidden = await f.scene(editor);
+  const { outline: movedWhileHidden } = await status(f.outlineCommand(editor, whileHidden, masked, 'move', first.id,
+    { anchorId: second.id, side: 'before' }, mixed), 200);
+  assert.deepEqual(movedWhileHidden.steps, [first, second]);
+  const { outline: legacyWhileHidden } = await status(f.readOutline(viewer), 200);
+  await status(f.outlineCommand(editor, whileHidden, legacyWhileHidden, 'move', second.id, { anchorId: first.id, side: 'before' }), 200);
+  await f.updateObject(paragraph.id, { opacity: 1 });
+  const { outline: restored } = await status(f.readOutline(viewer, { ...mixed, ...negotiated }), 200);
+  assert.deepEqual(restored.steps, [second, first, { ...step, instructionPreview: saved.instruction.text }]);
+  assert.deepEqual((await status(f.read(viewer, step, mixed), 200)).instruction, saved.instruction);
+
+  const deletion = await f.applyOperation({ kind: 'delete', objectId: paragraph.id });
+  await status(f.read(viewer, step, mixed), 409, 'presentation_outline_object_changed');
+  const { draftScope } = await f.scene(f.owner);
+  await status(f.call(f.owner, `${f.path}/history/${deletion.revision}`, 'POST', { draftScope, operationId: randomUUID() }), 200);
+  const { outline: afterRecovery } = await status(f.readOutline(viewer, mixed), 200);
+  assert.deepEqual(afterRecovery.steps, [second, first]);
+  const { outline: repinned } = await status(f.outlineCommand(editor, await f.scene(editor), afterRecovery, 'add', paragraph.id,
+    { kind: 'text' }, mixed), 200);
+  const fresh = repinned.steps.at(-1);
+  assert.ok(fresh.generation > step.generation);
+  assert.deepEqual((await status(f.read(viewer, fresh, mixed), 200)).instruction, { text: null, version: null });
+});
+
+test('historical server can edit the scene while an atomic database guard protects the mixed outline on rollback', {
+  skip: previousParagraphs ? false : 'Set MONAPP_OUTLINE_PARAGRAPHS_PREVIOUS_SERVER to the 8e84a1b server/index.mjs.',
+}, async t => {
+  const f = await fixture(t, true);
+  const { editor, viewer, owner, editorScene, paragraph } = f;
+  const [first, second] = f.outline.steps;
+  const { outline: added } = await status(f.outlineCommand(editor, editorScene, f.outline, 'add', paragraph.id, { kind: 'text' }, mixed), 200);
+  const step = added.steps.at(-1);
+  const { outline: ordered } = await status(f.outlineCommand(editor, editorScene, added, 'move', step.id,
+    { anchorId: first.id, side: 'before' }, mixed), 200);
+  const saved = await status(f.change(editor, f.instruction(step, 'Consigne intacte après retour.', null, ordered), mixed), 200);
+
+  await f.restart(await oldServer(previousParagraphs));
+  assert.deepEqual(await status(f.readOutline(viewer, mixed), 200), { outline: f.outline });
+  await status(f.outlineCommand(editor, editorScene, f.outline, 'move', first.id, { anchorId: second.id, side: 'after' }), 500);
+  await f.updateObject(paragraph.id, { text: 'Paragraphe édité sous le binaire précédent' });
+  const sticky = { id: randomUUID(), type: 'sticky', text: 'Post-it seul', x: 0, y: 0, w: 158, h: 110 };
+  const { board: historicalBoard } = await status(f.call(owner, '/api/boards/import', 'POST', { name: 'Plan historique', objects: [sticky] }), 201);
+  const legacyPath = `/api/boards/${historicalBoard.id}`;
+  const legacyScene = await status(f.call(owner, legacyPath), 200);
+  const { outline: legacyOutline } = await status(f.call(owner, `${legacyPath}/presentation-outline`), 200);
+  await status(f.call(owner, `${legacyPath}/presentation-outline`, 'PATCH', { action: 'add', objectId: sticky.id,
+    draftScope: legacyScene.draftScope, observedRevision: legacyScene.revision, expectedVersion: legacyOutline.version }), 200);
+  assert.deepEqual((await status(f.readOutline(viewer), 200)).outline.steps, [first, second]);
+
+  await f.restart();
+  assert.deepEqual((await status(f.readOutline(viewer, mixed), 200)).outline.steps, [step, first, second]);
+  assert.deepEqual(await status(f.read(viewer, step, mixed), 200), saved);
+  const after = await f.scene(editor);
+  assert.equal(after.revision, editorScene.revision + 1);
+  assert.equal(after.objects.find(item => item.id === paragraph.id).text, 'Paragraphe édité sous le binaire précédent');
 });

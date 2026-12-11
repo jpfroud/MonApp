@@ -2089,6 +2089,9 @@ export function createMonAppServer({
         if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
           throw new RequestError(403, 'presentation_outline_account_changed', 'Rouvrez le tableau avec le compte actif.');
         }
+        const paragraphHeaders = request.headersDistinct['x-monapp-outline-paragraphs'];
+        if (paragraphHeaders && (paragraphHeaders.length !== 1 || paragraphHeaders[0] !== '1')) throw invalid('Format de repère invalide.');
+        const paragraphs = Boolean(paragraphHeaders);
         if (itemId === 'instructions') {
           if (method === 'GET') {
             const generation = url.searchParams.get('generation');
@@ -2097,22 +2100,24 @@ export function createMonAppServer({
             }
             const target = outlineInstructionTarget(url.searchParams.get('objectId'), Number(generation));
             requirePrincipalSession(request, principal);
-            return json(response, 200, store.presentationOutline.readInstruction(boardId, user.id, target, principal, live.hasActiveBreakout(boardId)));
+            return json(response, 200, store.presentationOutline.readInstruction(boardId, user.id, target, principal,
+              live.hasActiveBreakout(boardId), paragraphs));
           }
           const input = outlineInstructionInput(await readJson(request, false, outlineInstructionBodyLimit));
           requirePrincipalSession(request, principal);
-          const { changed, ...result } = store.presentationOutline.setInstruction(boardId, user.id, input, principal, live.hasActiveBreakout(boardId));
+          const { changed, ...result } = store.presentationOutline.setInstruction(boardId, user.id, input, principal,
+            live.hasActiveBreakout(boardId), paragraphs);
           if (changed) live.publishPresentationOutline(boardId, { instructionsOnly: true });
           return json(response, 200, result);
         }
         const previewHeaders = request.headersDistinct['x-monapp-outline-instructions'];
         if (previewHeaders && (previewHeaders.length !== 1 || previewHeaders[0] !== '1')) throw invalid('Format de consigne invalide.');
-        const input = method === 'PATCH' ? presentationOutlineInput(await readJson(request, false, 1024)) : undefined;
+        const input = method === 'PATCH' ? presentationOutlineInput(await readJson(request, false, 1024), paragraphs) : undefined;
         requirePrincipalSession(request, principal);
         const breakoutActive = live.hasActiveBreakout(boardId);
-        const includeInstructions = Boolean(previewHeaders);
-        if (!input) return json(response, 200, { outline: store.presentationOutline.read(boardId, user.id, principal, breakoutActive, includeInstructions) });
-        const { outline, changed } = store.presentationOutline.set(boardId, user.id, input, principal, breakoutActive, includeInstructions);
+        const outlineOptions = { showInstructions: Boolean(previewHeaders), paragraphs };
+        if (!input) return json(response, 200, { outline: store.presentationOutline.read(boardId, user.id, principal, breakoutActive, outlineOptions) });
+        const { outline, changed } = store.presentationOutline.set(boardId, user.id, input, principal, breakoutActive, outlineOptions);
         if (changed) live.publishPresentationOutline(boardId);
         return json(response, 200, { outline });
       }

@@ -11,29 +11,55 @@ export const presentationOutlineSchema = `
     steps TEXT NOT NULL CHECK (length(CAST(steps AS BLOB)) <= ${storedOutlineLimit}
       AND json_valid(steps) AND json_type(steps) = 'array' AND json_array_length(steps) <= ${stepLimit})
   ) STRICT, WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS board_presentation_outline_paragraph_writes (
+    board_id TEXT PRIMARY KEY REFERENCES boards(id) ON DELETE CASCADE
+  ) STRICT, WITHOUT ROWID;
+  CREATE TRIGGER IF NOT EXISTS board_outline_guard_legacy_update
+  BEFORE UPDATE OF steps ON board_presentation_outlines
+  WHEN NOT EXISTS (SELECT 1 FROM board_presentation_outline_paragraph_writes WHERE board_id = OLD.board_id)
+    AND EXISTS (SELECT 1 FROM json_each(OLD.steps) WHERE json_extract(value, '$.kind') = 'text')
+  BEGIN
+    SELECT RAISE(ABORT, 'presentation_outline_paragraph_client_required');
+  END;
+  CREATE TRIGGER IF NOT EXISTS board_outline_guard_legacy_delete
+  BEFORE DELETE ON board_presentation_outlines
+  WHEN EXISTS (SELECT 1 FROM boards WHERE id = OLD.board_id)
+    AND NOT EXISTS (SELECT 1 FROM board_presentation_outline_paragraph_writes WHERE board_id = OLD.board_id)
+    AND EXISTS (SELECT 1 FROM json_each(OLD.steps) WHERE json_extract(value, '$.kind') = 'text')
+  BEGIN
+    SELECT RAISE(ABORT, 'presentation_outline_paragraph_client_required');
+  END;
 ` + outlineInstructionSchema;
 
-export function presentationOutlineInput(value) {
-  const { expectedVersion, draftScope, observedRevision, objectId, action, anchorId, side } = requireRecord(value);
-  if (Object.keys(value).length !== (action === 'move' ? 7 : 5) || typeof expectedVersion !== 'string' || !/^[0-9a-f]{64}$/u.test(expectedVersion)
+export function presentationOutlineInput(value, paragraphs = false) {
+  const { expectedVersion, draftScope, observedRevision, objectId, action, anchorId, side, kind } = requireRecord(value);
+  const typedAdd = paragraphs && action === 'add';
+  if (Object.keys(value).length !== (action === 'move' ? 7 : typedAdd ? 6 : 5)
+    || (typedAdd && kind !== 'sticky' && kind !== 'text') || typeof expectedVersion !== 'string' || !/^[0-9a-f]{64}$/u.test(expectedVersion)
     || !Number.isSafeInteger(observedRevision) || observedRevision < 0 || !['add', 'remove', 'move'].includes(action)) {
     throw invalid('Modification du plan de présentation invalide.');
   }
   const command = { expectedVersion, draftScope: identifier(draftScope), observedRevision, objectId: identifier(objectId), action };
+  if (typedAdd) return { ...command, kind };
   if (action !== 'move') return command;
   const anchor = identifier(anchorId);
   if (anchor === command.objectId || (side !== 'before' && side !== 'after')) throw invalid('Indiquez un repère distinct pour le déplacement.');
   return { ...command, anchorId: anchor, side };
 }
 
-function publicOutline(boardId, steps) {
-  const references = steps.map(({ id, generation }) => [id, generation]);
+function publicOutline(boardId, steps, paragraphs) {
+  const visible = paragraphs ? steps : steps.filter(step => step.kind !== 'text');
+  const references = visible.map(({ id, generation, kind }) => kind ? [id, generation, kind] : [id, generation]);
   const version = createHash('sha256').update(JSON.stringify([boardId, references])).digest('hex');
-  return { version, steps: references.map(([id, generation]) => ({ id, generation })) };
+  return { version, steps: visible, ...(paragraphs && { paragraphsSupported: true }) };
 }
 
-const eligibleNote = `
-  item.deleted = 0 AND json_extract(item.payload, '$.type') = 'sticky'
+const objectType = `json_extract(item.payload, '$.type')`;
+const stepType = `COALESCE(json_extract(rank.value, '$.kind'), 'sticky')`;
+const stepColumns = `item.id, item.created_revision AS generation, CASE WHEN ${objectType} = 'text' THEN 'text' END AS kind`;
+const eligibleObject = `
+  item.deleted = 0 AND (${objectType} = 'sticky' OR (${objectType} = 'text'
+    AND json_type(item.payload, '$.mindMapParentId') IS NULL))
   AND json_extract(item.payload, '$.opacity') IS NOT 0
   AND json_extract(item.payload, '$.groupId') IS NULL
   AND json_extract(item.payload, '$.frameParentId') IS NULL
@@ -49,30 +75,34 @@ const outlineChanged = () => new RequestError(409, 'presentation_outline_changed
 
 export function createPresentationOutline(db, { transaction, requireBoard, requireWriteBoard, replicationRestricted, privateRoundActive, linkedCopy }) {
   const currentSteps = db.prepare(`
-    SELECT item.id, item.created_revision AS generation
+    SELECT ${stepColumns}, (${eligibleObject}) AS eligible
     FROM board_presentation_outlines outline
     JOIN json_each(outline.steps) rank
     JOIN board_objects item ON item.board_id = outline.board_id AND item.id = json_extract(rank.value, '$.id')
       AND item.created_revision = json_extract(rank.value, '$.generation')
-    WHERE outline.board_id = ? AND ${eligibleNote}
+    WHERE outline.board_id = ? AND item.deleted = 0 AND ${stepType} = ${objectType}
     ORDER BY rank.key
   `);
   const oneStep = db.prepare(`
-    SELECT item.id, item.created_revision AS generation FROM board_objects item
-    WHERE item.board_id = ? AND item.id = ? AND ${eligibleNote}
+    SELECT ${stepColumns} FROM board_objects item
+    WHERE item.board_id = ? AND item.id = ? AND ${eligibleObject}
   `);
   const pinnedNote = db.prepare(`
     SELECT item.payload FROM board_presentation_outlines outline
     JOIN json_each(outline.steps) rank
     JOIN board_objects item ON item.board_id = outline.board_id AND item.id = json_extract(rank.value, '$.id')
       AND item.created_revision = json_extract(rank.value, '$.generation')
-    WHERE outline.board_id = ? AND item.id = ? AND item.created_revision = ? AND ${eligibleNote}
+    WHERE outline.board_id = ? AND item.id = ? AND item.created_revision = ?
+      AND ${eligibleObject} AND ${objectType} = 'sticky' AND ${stepType} = 'sticky'
   `);
   const write = db.prepare(`
     INSERT INTO board_presentation_outlines (board_id, steps) VALUES (?, ?)
     ON CONFLICT(board_id) DO UPDATE SET steps = excluded.steps
   `);
   const clear = db.prepare('DELETE FROM board_presentation_outlines WHERE board_id = ?');
+  const stored = db.prepare('SELECT steps FROM board_presentation_outlines WHERE board_id = ?');
+  const grantWrite = db.prepare('INSERT INTO board_presentation_outline_paragraph_writes (board_id) VALUES (?)');
+  const endWrite = db.prepare('DELETE FROM board_presentation_outline_paragraph_writes WHERE board_id = ?');
   const instructions = createOutlineInstructions(db);
 
   function requireAvailable(boardId, breakoutActive) {
@@ -81,9 +111,23 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
     }
   }
 
-  function outlineFor(boardId) {
-    const steps = currentSteps.all(boardId).filter(({ id, generation }) => !linkedCopy(boardId, id, generation));
-    return publicOutline(boardId, steps);
+  const reference = ({ id, generation, kind }) => kind ? { id, generation, kind } : { id, generation };
+
+  function liveSteps(boardId) {
+    return currentSteps.all(boardId).filter(({ id, generation }) => !linkedCopy(boardId, id, generation));
+  }
+
+  function activeSteps(boardId) {
+    return liveSteps(boardId).filter(step => step.eligible).map(reference);
+  }
+
+  function saveOutline(boardId, steps) {
+    // Historical binaries rewrite their filtered list. The persistent guard preserves paragraph data across rollback.
+    grantWrite.run(boardId);
+    try {
+      if (steps.length) write.run(boardId, JSON.stringify(steps));
+      else clear.run(boardId);
+    } finally { endWrite.run(boardId); }
   }
 
   function writeBoard(boardId, userId, draftScope, principal, breakoutActive) {
@@ -108,66 +152,74 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
       const row = pinnedNote.get(boardId, id, generation);
       return row && !linkedCopy(boardId, id, generation) ? JSON.parse(row.payload) : null;
     },
-    read(boardId, userId, principal, breakoutActive, includeInstructions) {
+    read(boardId, userId, principal, breakoutActive, { showInstructions, paragraphs } = {}) {
       return transaction(() => {
         requireBoard(boardId, userId, undefined, principal);
         requireAvailable(boardId, breakoutActive);
-        return projectedOutline(boardId, outlineFor(boardId), includeInstructions);
+        return projectedOutline(boardId, publicOutline(boardId, activeSteps(boardId), paragraphs), showInstructions);
       }, 'DEFERRED');
     },
-    readInstruction(boardId, userId, target, principal, breakoutActive) {
+    readInstruction(boardId, userId, target, principal, breakoutActive, paragraphs) {
       return transaction(() => {
         requireBoard(boardId, userId, undefined, principal);
         requireAvailable(boardId, breakoutActive);
-        const outline = outlineFor(boardId);
+        const outline = publicOutline(boardId, activeSteps(boardId), paragraphs);
         requireOutlinedStep(outline, target);
         return { instruction: instructions.read(boardId, target.objectId, target.generation), outlineVersion: outline.version };
       }, 'DEFERRED');
     },
-    setInstruction(boardId, userId, input, principal, breakoutActive) {
+    setInstruction(boardId, userId, input, principal, breakoutActive, paragraphs) {
       return transaction(() => {
         const board = writeBoard(boardId, userId, input.draftScope, principal, breakoutActive);
-        const outline = outlineFor(boardId);
+        const outline = publicOutline(boardId, activeSteps(boardId), paragraphs);
         if (outline.version !== input.expectedOutlineVersion) throw outlineChanged();
         requireOutlinedStep(outline, input);
         if (input.generation > input.observedRevision || input.observedRevision > board.revision) throw outlineObjectChanged();
         return { ...instructions.change(boardId, input), outlineVersion: outline.version };
       });
     },
-    set(boardId, userId, { expectedVersion, draftScope, observedRevision, objectId, action, anchorId, side }, principal,
-      breakoutActive, includeInstructions) {
+    set(boardId, userId, { expectedVersion, draftScope, observedRevision, objectId, action, anchorId, side, kind }, principal,
+      breakoutActive, { showInstructions, paragraphs } = {}) {
       return transaction(() => {
         const board = writeBoard(boardId, userId, draftScope, principal, breakoutActive);
-        const current = outlineFor(boardId);
+        const live = liveSteps(boardId);
+        const active = live.filter(step => step.eligible).map(reference);
+        const current = publicOutline(boardId, active, paragraphs);
         if (current.version !== expectedVersion) throw outlineChanged();
-        const result = (outline, changed) => ({ outline: projectedOutline(boardId, outline, includeInstructions), changed });
+        const result = (changed, outline = current) => ({ outline: projectedOutline(boardId, outline, showInstructions), changed });
+        const save = steps => {
+          saveOutline(boardId, steps);
+          return result(true, publicOutline(boardId, activeSteps(boardId), paragraphs));
+        };
         const candidate = oneStep.get(boardId, objectId);
         if (!candidate || candidate.generation > observedRevision || observedRevision > board.revision
+          || (!paragraphs && candidate.kind) || (kind && kind !== (candidate.kind ?? 'sticky'))
           || linkedCopy(boardId, objectId, candidate.generation)) {
           throw outlineObjectChanged();
         }
+        // A live paragraph can be temporarily hidden or nested. Preserve its pin and instruction while editing other steps.
+        const steps = live.filter(step => step.eligible || step.kind === 'text').map(reference);
         if (action === 'move') {
-          const steps = current.steps.slice();
+          const visibleFrom = current.steps.findIndex(step => step.id === objectId);
+          const visibleAnchor = current.steps.findIndex(step => step.id === anchorId && step.generation <= observedRevision);
+          if (visibleFrom < 0 || visibleAnchor < 0) throw outlineObjectChanged();
+          if (visibleFrom === visibleAnchor + (side === 'after' ? 1 : -1)) return result(false);
           const from = steps.findIndex(step => step.id === objectId);
-          if (from < 0) throw outlineObjectChanged();
           const [step] = steps.splice(from, 1);
-          const anchor = steps.findIndex(item => item.id === anchorId && item.generation <= observedRevision);
-          if (anchor < 0) throw outlineObjectChanged();
-          const destination = anchor + Number(side === 'after');
-          if (destination === from) return result(current, false);
-          steps.splice(destination, 0, step);
-          write.run(boardId, JSON.stringify(steps));
-          return result(publicOutline(boardId, steps), true);
+          const anchor = steps.findIndex(item => item.id === anchorId && item.kind === current.steps[visibleAnchor].kind);
+          steps.splice(anchor + Number(side === 'after'), 0, step);
+          return save(steps);
         }
         const included = current.steps.some(step => step.id === objectId);
-        if (included === (action === 'add')) return result(current, false);
-        if (action === 'add' && current.steps.length >= stepLimit) {
-          throw new RequestError(409, 'presentation_outline_limit', 'Le plan de présentation accepte jusqu’à 10 000 post-it.');
+        if (included === (action === 'add')) return result(false);
+        if (action === 'add' && steps.length >= stepLimit) {
+          throw new RequestError(409, 'presentation_outline_limit', 'Le plan de présentation accepte jusqu’à 10 000 repères.');
         }
-        const steps = action === 'add' ? [...current.steps, candidate] : current.steps.filter(step => step.id !== objectId);
-        if (steps.length) write.run(boardId, JSON.stringify(steps));
-        else clear.run(boardId);
-        return result(publicOutline(boardId, steps), true);
+        if (action === 'remove') return save(steps.filter(step => step.id !== objectId));
+        const saved = JSON.parse(stored.get(boardId)?.steps ?? '[]');
+        if (saved.some(step => step.id === objectId && step.generation === candidate.generation
+          && step.kind !== (candidate.kind ?? undefined))) instructions.discard(boardId, objectId, candidate.generation);
+        return save([...steps, reference(candidate)]);
       });
     },
   };

@@ -61,6 +61,7 @@ export function createOutlineInstructions(db) {
   const count = db.prepare('SELECT count(*) AS total FROM board_outline_instructions WHERE board_id = ? AND text IS NOT NULL');
   const put = db.prepare(`INSERT INTO board_outline_instructions (board_id, object_id, generation, version, text)
     VALUES (?, ?, ?, ?, ?) ON CONFLICT(board_id, object_id, generation) DO UPDATE SET version = excluded.version, text = excluded.text`);
+  const discard = db.prepare('DELETE FROM board_outline_instructions WHERE board_id = ? AND object_id = ? AND generation = ?');
 
   function read(boardId, objectId, generation) {
     return get.get(boardId, objectId, generation) ?? { text: null, version: null };
@@ -68,6 +69,7 @@ export function createOutlineInstructions(db) {
 
   return {
     read,
+    discard(boardId, objectId, generation) { discard.run(boardId, objectId, generation); },
     list(boardId, outline) {
       const byId = new Map(previews.all(boardId).map(row => [row.id, row]));
       return { ...outline, instructionsSupported: true, steps: outline.steps.map(step => {

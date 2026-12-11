@@ -5,7 +5,7 @@ import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs'
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const actions = page => page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
 const addToOutline = page => actions(page).getByRole('menuitem', { name: 'Ajouter au plan de présentation', exact: true });
-const emptyPlan = 'Aucun post-it dans le plan de présentation.';
+const emptyPlan = 'Aucun repère dans le plan de présentation.';
 
 async function openPlan(page) {
   await button(page, 'Options du tableau').click();
@@ -137,6 +137,81 @@ async function rightClickNote(page, view, center) {
   } });
   await expect(actions(page)).toBeVisible();
 }
+
+test('a native paragraph joins a sticky note in the outline and can be framed from its thumbnail', async ({ browser, baseURL, page: owner }, testInfo) => {
+  const readerContext = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
+  try {
+    const reader = await readerContext.newPage();
+    const [, email] = await Promise.all([registerByApi(owner, 'Sacha Paragraphes'), registerByApi(reader, 'Camille Lecture du paragraphe')]);
+    const sticky = { id: randomUUID(), type: 'sticky', text: 'Post-it de décision', x: 90, y: 30, w: 158, h: 110 };
+    const paragraph = { id: randomUUID(), type: 'text', text: 'Introduire le sujet\nPuis rappeler les décisions', x: -250, y: 25,
+      w: 180, h: 88, textColor: '#1b5f54', fontSize: 24, textAlign: 'left', fontStyle: 'italic' };
+    const title = 'Introduire le sujet Puis rappeler les décisions';
+    const center = { x: paragraph.x + paragraph.w / 2, y: paragraph.y + paragraph.h / 2 };
+    const imported = await owner.request.post('/api/boards/import', { data: { name: 'Plan mixte', objects: [sticky, paragraph] } });
+    expect(imported.status()).toBe(201);
+    const { board } = await imported.json();
+    const path = `/api/boards/${board.id}`;
+    const outlinePath = `${path}/presentation-outline`;
+    const url = `/?board=${board.id}`;
+    await grantByApi(owner, board.id, email, 'viewer');
+    expect((await owner.request.put(path + '/start-view', { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+    const { user } = await (await owner.request.get('/api/auth/me')).json();
+    const headers = { 'X-MonApp-Account': user.id };
+    const scene = async () => {
+      const { revision, draftScope, objects } = await (await owner.request.get(path)).json();
+      return { revision, draftScope, objects };
+    };
+    const before = await scene();
+    const { outline } = await (await owner.request.get(outlinePath, { headers })).json();
+    expect((await owner.request.patch(outlinePath, { headers, data: {
+      action: 'add', objectId: sticky.id, observedRevision: before.revision, expectedVersion: outline.version, draftScope: before.draftScope,
+    } })).status()).toBe(200);
+
+    const ownership = watchBoard(owner, path);
+    const reading = watchBoard(reader, path);
+    await Promise.all([owner.goto(url), reader.goto(url)]);
+    await Promise.all([owner, reader].map(page => expect(page.locator('#connection-status')).toContainText('En direct')));
+    await Promise.all([ownership, reading].map(board => expect.poll(board.view).toMatchObject({ x: 0, y: 0, zoom: 1 })));
+    await rightClickNote(owner, ownership.view(), center);
+    const [added] = await Promise.all([
+      owner.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === outlinePath),
+      addToOutline(owner).click(),
+    ]);
+    expect(added.status()).toBe(200);
+    expect(added.request().postDataJSON().kind).toBe('text');
+    expect((await added.json()).outline.steps.at(-1)).toMatchObject({ id: paragraph.id, kind: 'text' });
+    await rightClickNote(reader, reading.view(), center);
+    await expect(addToOutline(reader)).toHaveCount(0);
+    await reader.keyboard.press('Escape');
+
+    const [editorPlan, readerPlan] = await Promise.all([openPlan(owner), openPlan(reader)]);
+    await button(editorPlan, `Monter ${title}`).press('Enter');
+    await expect(readerPlan.getByRole('listitem').first()).toContainText(title);
+    await button(editorPlan, `Ajouter la consigne de ${title}`).click();
+    await editorPlan.getByRole('textbox', { name: 'Texte de la consigne' }).fill('Présenter le contexte.');
+    await button(editorPlan, 'Enregistrer la consigne').click();
+    await expect(readerPlan.getByText('Présenter le contexte.')).toBeVisible();
+
+    await button(readerPlan, 'Tuiles').press('Enter');
+    const tile = button(readerPlan, `Cadrer ${title}`);
+    const thumbnail = tile.locator('.presentation-outline-paragraph');
+    await expect(thumbnail).toHaveCSS('color', 'rgb(27, 95, 84)');
+    await expect(thumbnail).toHaveCSS('font-style', 'italic');
+    expect(await thumbnail.textContent()).toBe(paragraph.text);
+    await expect(readerPlan.locator('.presentation-outline-note')).toHaveCount(1);
+    if (testInfo.project.name === 'chromium') await reader.screenshot({ path: testInfo.outputPath('plan-paragraphe-et-post-it.png') });
+    await tile.press('Enter');
+    await expect(readerPlan).toHaveCount(0);
+    await expect(reader.getByTestId('board-canvas')).toBeFocused();
+    await expect.poll(() => {
+      const { x, y, zoom } = reading.view();
+      return Math.hypot(x - center.x, y - center.y) * zoom;
+    }).toBeLessThan(32);
+    expect(await scene()).toEqual(before);
+    expect(reading.writes).toEqual([]);
+  } finally { await readerContext.close(); }
+});
 
 test('a reader can frame a pinned sticky note without changing the board', async ({ browser, baseURL, page: owner }, testInfo) => {
   const readerContext = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
@@ -313,7 +388,7 @@ test('reorders pinned notes by keyboard and projects the same order to the reade
     const [editorPlan, readerPlan] = await Promise.all([openPlan(owner), openPlan(reader)]);
 
     async function expectOrder(plan, expected) {
-      const rows = plan.getByRole('list', { name: 'Post-it du plan de présentation' });
+      const rows = plan.getByRole('list', { name: 'Repères du plan de présentation' });
       const entries = rows.getByRole('button', { name: /^Cadrer / });
       await expect(entries).toHaveCount(expected.length);
       for (const [index, label] of expected.entries()) await expect(entries.nth(index)).toHaveAccessibleName('Cadrer ' + label);

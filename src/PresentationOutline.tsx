@@ -9,7 +9,8 @@ import './presentation.css';
 export type PresentationOutlineState = {
   version: string;
   instructionsSupported?: boolean;
-  steps: { id: string; generation: number; instructionPreview?: string }[];
+  paragraphsSupported?: boolean;
+  steps: { id: string; generation: number; kind?: 'text'; instructionPreview?: string }[];
 };
 
 type Props = {
@@ -27,13 +28,14 @@ type Props = {
   onRetry: () => void;
 };
 
-function outlineLabel(text?: string) {
-  const label = text?.trim().replace(/\s+/gu, ' ') || 'Post-it sans texte';
+function outlineLabel(note: BoardObject) {
+  const label = note.text?.trim().replace(/\s+/gu, ' ') || (note.type === 'text' ? 'Paragraphe sans texte' : 'Post-it sans texte');
   const excerpt = label.match(/^.{1,112}/u)?.[0] ?? label;
   return excerpt === label ? label : `${excerpt.trimEnd()}…`;
 }
 
-function NotePreview({ note, label }: { note: BoardObject; label: string }) {
+function StepPreview({ note, label }: { note: BoardObject; label: string }) {
+  const paragraph = note.type === 'text';
   const rotation = note.rotationActive ? note.rotation ?? 0 : 0;
   const angle = rotation * Math.PI / 180;
   const horizontal = Math.abs(Math.cos(angle));
@@ -41,13 +43,15 @@ function NotePreview({ note, label }: { note: BoardObject; label: string }) {
   const width = Math.max(1, note.w);
   const height = Math.max(1, note.h);
   const scale = Math.min(128 / (width * horizontal + height * vertical), 86 / (width * vertical + height * horizontal));
-  const { textAlign, textColor, fontStyle, fontWeight } = textStyle(note);
-  const sketch = projectStickySketch({ x: 0, y: 0, w: width, h: height, stickySketch: note.stickySketch });
+  const { textAlign, textColor, fontSize, fontStyle, fontWeight } = textStyle(note);
+  const sketch = paragraph ? [] : projectStickySketch({ x: 0, y: 0, w: width, h: height, stickySketch: note.stickySketch });
   const strokeWidth = stickySketchStrokeWidth(width, height);
-  const borderWidth = note.strokeWidth ?? 1;
-  return <span className="presentation-outline-note" aria-hidden="true" style={{
+  const borderWidth = paragraph ? 0 : note.strokeWidth ?? 1;
+  const excerpt = paragraph ? note.text?.trim().match(/^[\s\S]{1,180}/u)?.[0] ?? label : label;
+  const scaledFontSize = (paragraph ? fontSize : stickyTextLayout(note, label).size) * scale;
+  return <span className={paragraph ? 'presentation-outline-paragraph' : 'presentation-outline-note'} aria-hidden="true" style={{
     width: width * scale, height: height * scale, backgroundColor: objectBodyFill(note),
-    color: textColor, fontWeight, fontStyle, textAlign, fontSize: Math.min(20, Math.max(9, stickyTextLayout(note, label).size * scale)),
+    color: textColor, fontWeight, fontStyle, textAlign, fontSize: Math.min(20, Math.max(9, scaledFontSize)),
     borderRadius: note.shape === 'ellipse' ? '50%' : 6, borderColor: note.stroke ?? '#25244614',
     borderWidth: borderWidth ? Math.max(1, borderWidth * scale) : 0, opacity: note.opacity ?? 1, transform: `rotate(${rotation}deg)`,
   }}>
@@ -57,7 +61,7 @@ function NotePreview({ note, label }: { note: BoardObject; label: string }) {
         : <polyline key={index} points={stroke.map(({ x, y }) => `${x},${y}`).join(' ')} fill="none" stroke={stickySketchInk}
           strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round"/>)}
     </svg>}
-    <span className="presentation-outline-note-label">{label}</span>
+    <span className="presentation-outline-note-label">{excerpt}</span>
   </span>;
 }
 
@@ -107,7 +111,7 @@ export default function PresentationOutline({ rows, loading, busy, canEdit, pres
     {busy && <p className="field-hint" role="status">Mise à jour du plan…</p>}
     {orderStatus && <p className="field-hint" role="status">{orderStatus}</p>}
     {instructionAccess && instructionNote && <OutlineInstruction key={JSON.stringify([instructionNote.id, instructionNote.generation])}
-      id={instructionNote.id} generation={instructionNote.generation} label={outlineLabel(instructionNote.note.text)}
+      id={instructionNote.id} generation={instructionNote.generation} label={outlineLabel(instructionNote.note)}
       access={instructionAccess} onClose={closeInstruction}/>}
     {rows.length ? <>
       <div className="presentation-outline-view" role="group" aria-label="Affichage du plan de présentation">
@@ -115,13 +119,13 @@ export default function PresentationOutline({ rows, loading, busy, canEdit, pres
         <button type="button" className="button button-secondary" aria-pressed={tiles} onClick={() => setTiles(true)}>Tuiles</button>
       </div>
       <ol className={tiles ? 'presentation-sequence-list presentation-outline-tiles' : 'presentation-sequence-list'} role="list"
-        aria-label="Post-it du plan de présentation" aria-busy={busy}>
+        aria-label="Repères du plan de présentation" aria-busy={busy}>
         {rows.map(({ id, generation, note, instructionPreview }, index) => {
-          const label = outlineLabel(note.text);
+          const label = outlineLabel(note);
           const instructionAction = instructionAccess?.save ? instructionPreview ? 'Modifier' : 'Ajouter' : 'Lire';
           return <li key={JSON.stringify([id, generation])}>
             {tiles ? <button type="button" className="presentation-outline-tile" aria-label={`${action} ${label}`}
-              disabled={busy} onClick={() => onOpen(id, generation)}><NotePreview note={note} label={label}/></button>
+              disabled={busy} onClick={() => onOpen(id, generation)}><StepPreview note={note} label={label}/></button>
               : <div className="presentation-sequence-name"><strong>{label}</strong>
                 {instructionPreview && <span className="presentation-outline-instruction-preview">{instructionPreview}</span>}
               </div>}
@@ -149,6 +153,6 @@ export default function PresentationOutline({ rows, loading, busy, canEdit, pres
           </li>;
         })}
       </ol>
-    </> : !busy && <p className="field-hint" role="status">Aucun post-it dans le plan de présentation.</p>}
+    </> : !busy && <p className="field-hint" role="status">Aucun repère dans le plan de présentation.</p>}
   </div>;
 }

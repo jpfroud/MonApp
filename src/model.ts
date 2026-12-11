@@ -351,6 +351,7 @@ export interface Snapshot {
   labelRotation?: boolean;
   presentationOutline?: boolean;
   presentationOutlineOrder?: boolean;
+  presentationOutlineParagraphs?: boolean;
   presentationOutlineFocus?: boolean;
   stickySketches?: boolean;
   stickySketchClipboard?: boolean;
