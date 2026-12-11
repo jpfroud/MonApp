@@ -9004,6 +9004,56 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     downloadFile(blob, name);
   }
 
+  function captureVisualExport() {
+    const epoch = requireExportAccess();
+    const roundEpoch = privateRoundEpoch.current;
+    const scope = sync.draftScope;
+    const connection = socket.current;
+    const roomAvailable = () => {
+      const { local, shared, offerId } = diagramPresentation.current;
+      return sync.draftScope === scope && !sync.terminal && !logoutPending.current && privateRoundEpoch.current === roundEpoch
+        && !cursorChatPrivate.current && !breakoutNavigation.current && !local && !shared && !offerId;
+    };
+    const backgroundAccess = () => roomAvailable() && !liveBreakoutSession.current && sync.ready
+      && connection === socket.current && connection?.readyState === WebSocket.OPEN && checkOrganizationProof.current();
+    const snapshotBackgrounds = scene.textBackgrounds?.size && backgroundAccess() ? scene.textBackgrounds : undefined;
+    const includedBackgrounds = new Map<string, string>();
+    const requireCurrent = () => {
+      requireExportAccess(epoch);
+      if (includedBackgrounds.size && (!backgroundAccess()
+        || [...includedBackgrounds].some(([id, color]) => color !== sync.textBackgrounds.get(id)))) {
+        throw new Error('Le tableau ou ses fonds de texte ont changé pendant cet export. Relancez-le depuis le canevas.');
+      }
+    };
+    return {
+      roomAvailable,
+      textBackgroundsFor(targets: readonly BoardObject[], area?: Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>) {
+        if (!snapshotBackgrounds) {
+          requireCurrent();
+          return undefined;
+        }
+        const backgrounds = new Map<string, string>();
+        for (const object of targets) {
+          if (object.type !== 'text' || object.opacity === 0 || linkedCopyIds.has(object.id)) continue;
+          const color = snapshotBackgrounds.get(object.id);
+          if (!color) continue;
+          if (area) {
+            const box = rotatedShapeBounds(object);
+            if (box.x >= area.x + area.w || box.y >= area.y + area.h || box.x + box.w <= area.x || box.y + box.h <= area.y) continue;
+          }
+          backgrounds.set(object.id, color);
+          includedBackgrounds.set(object.id, color);
+        }
+        requireCurrent();
+        return backgrounds.size ? backgrounds : undefined;
+      },
+      download(blob: Blob, name: string) {
+        requireCurrent();
+        downloadFile(blob, name);
+      },
+    };
+  }
+
   async function exportPublishedDocumentPdf() {
     const identity = documentEditIdentity.current;
     const connection = socket.current;
@@ -9167,23 +9217,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   async function exportImage() {
     setMenu(false);
     try {
-      const epoch = requireExportAccess();
-      downloadBoardContent(epoch, await renderBoardImage(objects, scene.richTextFormats), `${board.name}.png`);
+      const output = captureVisualExport();
+      output.download(await renderBoardImage(objects, scene.richTextFormats, objects, undefined, output.textBackgroundsFor(objects)), `${board.name}.png`);
     }
     catch (error) { setNotice(errorText(error)); }
   }
 
   async function exportSelectionImage(ids: readonly string[], format: 'png' | 'svg') {
     try {
-      const epoch = requireExportAccess();
-      const roundEpoch = privateRoundEpoch.current;
-      const scope = sync.draftScope;
-      const roomAvailable = () => {
-        const { local, shared, offerId } = diagramPresentation.current;
-        return sync.draftScope === scope && !sync.terminal && !logoutPending.current && privateRoundEpoch.current === roundEpoch
-          && !cursorChatPrivate.current && !breakoutNavigation.current && !local && !shared && !offerId;
-      };
-      if (!roomAvailable()) return;
+      const output = captureVisualExport();
+      if (!output.roomAvailable()) return;
       let selection = frameContentSelection(mindMapView.objects, ids).filter(object => object.opacity !== 0);
       let area: Pick<BoardObject, 'x' | 'y' | 'w' | 'h'> | undefined;
       if (declaredCanvasBounds && !showOutsideCanvas) {
@@ -9204,33 +9247,36 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         }
       }
       if (!selection.length) throw new Error('Aucun objet visible à exporter.');
+      const textBackgrounds = output.textBackgroundsFor(selection, area);
       const image = format === 'svg'
         ? await (await import('./board-svg')).renderRichBoardSvg(selection,
-          { area, referenceScene: objects, textBackgrounds: scene.textBackgrounds }, scene.richTextFormats)
-        : await renderBoardImage(selection, scene.richTextFormats, objects, area);
-      if (!roomAvailable()) throw new Error('Le tableau a changé de mode pendant cet export. Relancez-le depuis le canevas.');
-      downloadBoardContent(epoch, image, `${board.name}-selection.${format}`);
+          { area, referenceScene: objects, textBackgrounds }, scene.richTextFormats)
+        : await renderBoardImage(selection, scene.richTextFormats, objects, area, textBackgrounds);
+      if (!output.roomAvailable()) throw new Error('Le tableau a changé de mode pendant cet export. Relancez-le depuis le canevas.');
+      output.download(image, `${board.name}-selection.${format}`);
     } catch (error) { setNotice(errorText(error)); }
   }
 
   async function exportFrameImage(frame: BoardObject, format: 'jpg' | 'svg' = 'jpg') {
     try {
-      const epoch = requireExportAccess();
+      const output = captureVisualExport();
       const frameObjects = frameContentSelection(objects, [frame.id]);
+      const textBackgrounds = output.textBackgroundsFor(frameObjects, frame);
       const image = format === 'svg'
-        ? await (await import('./board-svg')).renderRichBoardSvg(frameObjects, { area: frame, referenceScene: objects }, scene.richTextFormats)
-        : (await canvasModule.renderBoardPage(frameObjects, frame, objects, scene.richTextFormats)).image;
+        ? await (await import('./board-svg')).renderRichBoardSvg(frameObjects,
+          { area: frame, referenceScene: objects, textBackgrounds }, scene.richTextFormats)
+        : (await canvasModule.renderBoardPage(frameObjects, frame, objects, scene.richTextFormats, textBackgrounds)).image;
       const title = Array.from(frame.text?.trim() || 'Cadre').slice(0, 100).join('');
-      downloadBoardContent(epoch, image, `${title}.${format}`);
+      output.download(image, `${title}.${format}`);
     } catch (error) { setNotice(errorText(error)); }
   }
 
   async function exportSvg() {
     setMenu(false);
     try {
-      const epoch = requireExportAccess();
+      const output = captureVisualExport();
       const { renderRichBoardSvg } = await import('./board-svg');
-      downloadBoardContent(epoch, await renderRichBoardSvg(objects, {}, scene.richTextFormats), `${board.name}.svg`);
+      output.download(await renderRichBoardSvg(objects, { textBackgrounds: output.textBackgroundsFor(objects) }, scene.richTextFormats), `${board.name}.svg`);
     } catch (error) { setNotice(errorText(error)); }
   }
 
@@ -9336,15 +9382,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setMenu(false);
     setExportingPdf(true);
     try {
-      const epoch = requireExportAccess();
+      const output = captureVisualExport();
       const [module, sequence] = await Promise.all([
         import('./board-pdf'), hasFrames && status === 'live' ? refreshSequence(AbortSignal.timeout(5000)) : presentationSequence,
       ]);
       const pdf = await module.renderBoardPdf(objects, (page, area, referenceScene) => {
-        requireExportAccess(epoch);
-        return canvasModule.renderBoardPage(page, area, referenceScene, scene.richTextFormats);
+        return canvasModule.renderBoardPage(page, area, referenceScene, scene.richTextFormats, output.textBackgroundsFor(page, area));
       }, sequence ? orderedPresentationFrames(presentationFrames, sequence) : undefined);
-      downloadBoardContent(epoch, pdf, `${board.name}.pdf`);
+      output.download(pdf, `${board.name}.pdf`);
     } catch (error) { setNotice(errorText(error)); }
     finally { setExportingPdf(false); }
   }
@@ -9353,13 +9398,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (exportingPdf || pptxExport.current) return;
     setExportingPdf(true);
     try {
-      const epoch = requireExportAccess();
+      const output = captureVisualExport();
       const { renderSelectedFramesPdf } = await import('./board-pdf');
       const pdf = await renderSelectedFramesPdf(objects, frames, (page, area, referenceScene) => {
-        requireExportAccess(epoch);
-        return canvasModule.renderBoardPage(page, area, referenceScene, scene.richTextFormats);
+        return canvasModule.renderBoardPage(page, area, referenceScene, scene.richTextFormats, output.textBackgroundsFor(page, area));
       });
-      downloadBoardContent(epoch, pdf, `${board.name}-cadres.pdf`);
+      output.download(pdf, `${board.name}-cadres.pdf`);
     } catch (error) { setNotice(errorText(error)); }
     finally { setExportingPdf(false); }
   }

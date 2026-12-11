@@ -1753,7 +1753,8 @@ export function sameBoardPageRaster(before: readonly BoardObject[], after: reado
 }
 
 async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'image/jpeg', maxSide: number, area?: FrameBounds,
-  referenceScene: readonly BoardObject[] = objects, formats?: ReadonlyMap<string, BoardLabelTextFormat>) {
+  referenceScene: readonly BoardObject[] = objects, formats?: ReadonlyMap<string, BoardLabelTextFormat>,
+  textBackgrounds?: ReadonlyMap<string, string>) {
   if (area && (![area.x, area.y, area.w, area.h].every(Number.isFinite) || area.w <= 0 || area.h <= 0)) {
     throw new Error('La zone d’export doit avoir une largeur et une hauteur positives.');
   }
@@ -1784,7 +1785,8 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
     context.clip();
   }
   for (const object of [...visible].sort(orderObjects)) {
-    drawObject(context, object, indexed, false, (url) => images.get(url), 1, undefined, formats?.get(object.id));
+    drawObject(context, object, indexed, false, (url) => images.get(url), 1, undefined, formats?.get(object.id),
+      undefined, undefined, textBackgrounds?.get(object.id));
   }
   const image = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((blob) => {
@@ -1797,13 +1799,14 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
 }
 
 export async function renderBoardImage(objects: BoardObject[], formats?: ReadonlyMap<string, BoardLabelTextFormat>,
-  referenceScene: readonly BoardObject[] = objects, area?: FrameBounds): Promise<Blob> {
-  return (await renderBoardRaster(objects, 'image/png', 4_096, area, referenceScene, formats)).image;
+  referenceScene: readonly BoardObject[] = objects, area?: FrameBounds, textBackgrounds?: ReadonlyMap<string, string>): Promise<Blob> {
+  return (await renderBoardRaster(objects, 'image/png', 4_096, area, referenceScene, formats, textBackgrounds)).image;
 }
 
 export function renderBoardPage(objects: BoardObject[], area?: FrameBounds,
-  referenceScene?: readonly BoardObject[], formats?: ReadonlyMap<string, BoardLabelTextFormat>): Promise<{ image: Blob; width: number; height: number }> {
-  return renderBoardRaster(objects, 'image/jpeg', 2_048, area, referenceScene, formats);
+  referenceScene?: readonly BoardObject[], formats?: ReadonlyMap<string, BoardLabelTextFormat>,
+  textBackgrounds?: ReadonlyMap<string, string>): Promise<{ image: Blob; width: number; height: number }> {
+  return renderBoardRaster(objects, 'image/jpeg', 2_048, area, referenceScene, formats, textBackgrounds);
 }
 
 export type CanvasNoteGeneration = number | { readonly operationId: string };
