@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 ARG MONAPP_NODE_IMAGE=node:24-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143
 
-ARG MONAPP_RUNTIME_IMAGE=gcr.io/distroless/base-nossl-debian13@sha256:53a5a5cc22b83de59e09e321429f952426c71aabcb7b57628faa7a5acbb264cd
+ARG MONAPP_RUNTIME_IMAGE=gcr.io/distroless/base-nossl-debian13@sha256:aab9cf53da97798026be648b5437aedac7ea65ef03cdc43b2a5f362e07f4f603
 
 FROM ${MONAPP_NODE_IMAGE} AS base
 ARG TARGETPLATFORM
