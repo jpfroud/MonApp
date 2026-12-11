@@ -159,6 +159,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.workshopTools && { workshopTools: workshopToolsProjection(store.workshopTools.read(client.boardId), client.workshopShapeTools) }),
       ...(client.workshopShapeCopy && { workshopShapeCopy: true }),
       ...(client.workshopShapeBatch && { workshopShapeBatch: true }),
+      ...(client.workshopShapeBatchMixed && { workshopShapeBatchMixed: true }),
       ...(client.richCopy && { noteDragCopies: true }),
       ...(client.stickySketchClipboard && { stickySketchClipboard: true }),
       ...(client.stickyReactions && { stickyReactions: true }),
@@ -1302,6 +1303,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const workshopShapeTools = url.searchParams.getAll('workshopShapeTools');
       const workshopShapeCopy = url.searchParams.getAll('workshopShapeCopy');
       const workshopShapeBatch = url.searchParams.getAll('workshopShapeBatch');
+      const workshopShapeBatchMixed = url.searchParams.getAll('workshopShapeBatchMixed');
       const canUseWorkshopTools = accounts.length === 1 && workshopTools.length === 1 && workshopTools[0] === '1';
       const presentationVeil = url.searchParams.getAll('presentationVeil');
       const presentationComments = url.searchParams.getAll('presentationComments');
@@ -1333,6 +1335,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const cellLists = cells && richTextCellLists.length === 1 && richTextCellLists[0] === '1';
       const cellLinks = cells && richTextCellLinks.length === 1 && richTextCellLinks[0] === '1';
       const canCopyRichText = lists && links && richCopy.length === 1 && richCopy[0] === '1';
+      const canUseWorkshopShapeBatch = canUseWorkshopTools && canCopyRichText && shapeLabels
+        && workshopShapeBatch.length === 1 && workshopShapeBatch[0] === '1';
       const canCopyGridArea = canCopyRichText && gridAreaCopy.length === 1 && gridAreaCopy[0] === '1';
       const commentsSupported = presentationComments.length === 1 && presentationComments[0] === '1';
       const client = {
@@ -1341,8 +1345,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         workshopTools: canUseWorkshopTools,
         workshopShapeTools: canUseWorkshopTools && workshopShapeTools.length === 1 && workshopShapeTools[0] === '1',
         workshopShapeCopy: canUseWorkshopTools && workshopShapeCopy.length === 1 && workshopShapeCopy[0] === '1',
-        workshopShapeBatch: canUseWorkshopTools && canCopyRichText && shapeLabels
-          && workshopShapeBatch.length === 1 && workshopShapeBatch[0] === '1',
+        workshopShapeBatch: canUseWorkshopShapeBatch,
+        workshopShapeBatchMixed: canUseWorkshopShapeBatch && workshopShapeBatchMixed.length === 1 && workshopShapeBatchMixed[0] === '1',
         visitorCommentPrincipal: visitorComments && accounts.length === 1
           ? ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: session.hash, accountPins: accounts } : null,
         presentationVeil: presentationVeil.length === 1 && presentationVeil[0] === '1',

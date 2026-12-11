@@ -8,7 +8,8 @@ import { atomicLifecycleMessageLimit, boardObjectInput, coordinate, detachVideoA
 import { createVisitorLinks, visitorSchema } from './visitor-links.mjs';
 import { prepareCompetingWrites } from './visitor-note-history.mjs';
 import { createVisitorComments } from './visitor-comments.mjs';
-import { createWorkshopTools, initializeWorkshopTools, isWorkshopCopySource, workshopToolRestriction } from './workshop-tools.mjs';
+import { createWorkshopTools, initializeWorkshopTools, isWorkshopCopySource, isWorkshopMixedCopyGroup,
+  isWorkshopMixedCopySource, workshopToolRestriction } from './workshop-tools.mjs';
 import { createStickyReactions, stickyReactionsSchema } from './sticky-reactions.mjs';
 import { isVisitorBasicShape, isVisitorBasicShapeType, isVisitorConnectorAnchor, isVisitorConnectorStyleField, isVisitorNoteTextStyleField,
   isVisitorRemovableNote, isVisitorShapeColorField, isVisitorStyledConnector, visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField }
@@ -2810,16 +2811,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   const workshopCopyConflict = () => new RequestError(409, 'workshop_shape_copy_changed', 'La sélection a changé ou la duplication a déjà été reprise.');
 
-  function workshopCopySource(board, { sourceId, observedRevision, objectId }, allowGroup) {
+  function workshopCopySource(board, { sourceId, observedRevision, objectId }, mode = 'single') {
     const { id: boardId } = board;
     const current = statement.objectById.get(boardId, sourceId);
     if (!current || current.deleted || current.created_revision > observedRevision || observedRevision > board.revision
       || statement.objectById.get(boardId, objectId)) throw workshopCopyConflict();
     const source = JSON.parse(current.payload);
     facilitatorLocks.requireMutable(boardId, sourceId);
-    if (source.locked) throw new RequestError(409, 'object_locked', 'Déverrouillez les formes avant de les dupliquer.');
-    if (!isWorkshopCopySource(source, allowGroup) || boardSyncedCopies.isLinked(boardId, sourceId, current.created_revision)) {
-      throw new RequestError(409, 'workshop_shape_copy_unavailable', 'Sélectionnez des rectangles ou des ellipses sans rattachement externe.');
+    if (source.locked) throw new RequestError(409, 'object_locked', 'Déverrouillez les objets avant de les dupliquer.');
+    const compatible = mode === 'mixed' ? isWorkshopMixedCopySource(source) : isWorkshopCopySource(source, mode === 'batch');
+    if (!compatible || boardSyncedCopies.isLinked(boardId, sourceId, current.created_revision)) {
+      throw new RequestError(409, 'workshop_shape_copy_unavailable', mode === 'mixed'
+        ? 'Sélectionnez un groupe de rectangles, d’ellipses, de post-it sans croquis et de paragraphes simples.'
+        : 'Sélectionnez des rectangles ou des ellipses sans rattachement externe.');
     }
     return { source, generation: current.created_revision };
   }
@@ -2888,7 +2892,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function duplicateWorkshopShapeBatch(boardId, userId, input, principal) {
     return transaction(() => {
       requireCurrentSession(userId, principal.sessionHash, Date.now());
-      const { draftScope, items, previousId, observedRevision, workshopVersion } = input;
+      const { draftScope, items, previousId, observedRevision, workshopVersion, mixed } = input;
       const { requestId } = items[0];
       const board = requireWriteBoardWithSso(boardId, userId, draftScope, principal);
       requireReplication(board);
@@ -2908,8 +2912,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const previous = previousId && workshopTools.shapeBatchReceipt(boardId, userId, previousId);
       if (previousId && (!previous || previous.draftScope !== draftScope || previous.size !== items.length)) throw workshopCopyConflict();
 
-      const origins = items.map(item => workshopCopySource(board, { ...item, observedRevision }, true));
-      requireIndependentCopyGroups(boardId, origins.map(({ source }) => source));
+      const origins = items.map(item => workshopCopySource(board, { ...item, observedRevision }, mixed ? 'mixed' : 'batch'));
+      const sources = origins.map(({ source }) => source);
+      if (mixed && !isWorkshopMixedCopyGroup(sources)) {
+        throw new RequestError(409, 'workshop_shape_copy_unavailable', 'Sélectionnez un seul groupe mixte complet.');
+      }
+      requireIndependentCopyGroups(boardId, sources);
       const newGroups = new Map();
       const copies = items.map((item, index) => {
         const { source, generation } = origins[index];
@@ -2917,8 +2925,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const prior = revision === undefined ? undefined : statement.operationAtRevision.get(boardId, revision);
         const priorId = prior?.user_id === userId ? JSON.parse(prior.payload).id : undefined;
         if (previous && !priorId) throw workshopCopyConflict();
-        // A batch receipt cannot restore one shape through the legacy single-shape route, even after rollback.
-        const entry = { ...item, sourceId: `batch/${item.sourceId}`, draftScope, previousId: priorId };
+        // Keep receipts specific to their mode, including on server rollback.
+        const entry = { ...item, sourceId: `batch/${mixed ? 'mixed/' : ''}${item.sourceId}`, draftScope, previousId: priorId };
         const { object, textFormat } = previous ? restoreWorkshopCopy(boardId, userId, priorId, entry, generation, { ...previous, revision }) : {
           object: { ...source, id: item.objectId, x: source.x + 28, y: source.y + 28, locked: false },
           textFormat: boardRichText.read(boardId, source.id, generation),

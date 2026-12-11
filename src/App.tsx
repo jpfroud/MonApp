@@ -75,7 +75,8 @@ import { boardBackgrounds, defaultBoardBackground, isBoardBackground, type Board
 import { isBoardCanvasBoundsState, type BoardCanvasBounds, type BoardCanvasBoundsState } from '../server/board-canvas-bounds.mjs';
 import { boardCanvasRectangle, canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
 import { isShapeRotationTarget, shapeRotationDegrees } from '../server/shape-rotation.mjs';
-import { isWorkshopCopySource, isWorkshopShapeTool, isWorkshopToolsState, workshopShapeBatchLimit, type WorkshopShapeBatchInput,
+import { isWorkshopCopySource, isWorkshopMixedCopyGroup, isWorkshopMixedCopySource, isWorkshopShapeTool, isWorkshopToolsState,
+  workshopShapeBatchLimit, type WorkshopShapeBatchInput,
   type WorkshopShapeBatchReceipt, type WorkshopShapeCopyInput, type WorkshopShapeCopyReceipt, type WorkshopToolsSelection,
   type WorkshopToolsState } from '../server/workshop-tools.mjs';
 import { isConversionShapeType, isConvertibleBoardObject, isShapeConversionSource, type BoardObjectConversionInput, type BoardObjectConversionReceipt,
@@ -1454,7 +1455,7 @@ interface HistoryEntry {
   copiedStyle?: true;
   connectedShape?: ConnectedShapeGuard;
   connectorStep?: { requestId: string; draftScope: string };
-  workshopShapeCopy?: { requestId: string; draftScope: string; sourceIds: string[]; observedRevision: number };
+  workshopShapeCopy?: { requestId: string; draftScope: string; sourceIds: string[]; observedRevision: number; mixed?: true };
   objectConversion?: { requestId: string; draftScope: string; objectId: string; type: ConversionObject['type'];
     previousType: ConversionObject['type']; shapeTargetConversion?: true };
   noteCluster?: { requestId: string; draftScope: string; endpoint: NoteClusterEndpoint };
@@ -1634,6 +1635,7 @@ interface SyncState {
   stickySketchClipboard: boolean;
   workshopShapeCopy: boolean;
   workshopShapeBatch: boolean;
+  workshopShapeBatchMixed: boolean;
   objectTypeConversions: boolean;
   objectShapeConversions: boolean;
   objectShapeConversionTargets: boolean;
@@ -3043,7 +3045,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     revision: initialSnapshot.revision, pending: new Map(), pendingByObject: new Map(),
     editorUnlockNeedsCommit: initialBoard.role === 'editor', awaitingCommit: new Set(), facilitatorLockShapes: false, connectedShapeActions: false, connectorStepActions: false,
     diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false, prototypeBranchAnd: false, stickyResizeBatches: false, stickyAppearance: false, shapeRotation: false,
-    stickySketches: false, stickySketchClipboard: false, workshopShapeCopy: false, workshopShapeBatch: false, objectTypeConversions: false,
+    stickySketches: false, stickySketchClipboard: false, workshopShapeCopy: false, workshopShapeBatch: false, workshopShapeBatchMixed: false,
+    objectTypeConversions: false,
     objectShapeConversions: false,
     objectShapeConversionTargets: false,
     frameAppearance: false,
@@ -3729,6 +3732,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       state.stickySketchClipboard = false;
       state.workshopShapeCopy = false;
       state.workshopShapeBatch = false;
+      state.workshopShapeBatchMixed = false;
       state.objectTypeConversions = false;
       state.objectShapeConversions = false;
       state.objectShapeConversionTargets = false;
@@ -3802,7 +3806,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const liveQuery = new URLSearchParams({
         canvasBounds: '1',
-        workshopTools: '1', workshopShapeTools: '1', workshopShapeCopy: '1', workshopShapeBatch: '1',
+        workshopTools: '1', workshopShapeTools: '1', workshopShapeCopy: '1', workshopShapeBatch: '1', workshopShapeBatchMixed: '1',
         account: user.id, presentationVeil: '1', presentationComments: '1', presentationCommentPosting: '1',
         richText: '1', richTextLists: '1', richTextLinks: '1', richTextShapeLabels: '1', richTextCells: '1', richTextCellLists: '1',
         richTextCellLinks: '1',
@@ -4033,6 +4037,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.stickySketchClipboard = false;
         state.workshopShapeCopy = false;
         state.workshopShapeBatch = false;
+        state.workshopShapeBatchMixed = false;
         state.objectTypeConversions = false;
         state.objectShapeConversions = false;
         state.objectShapeConversionTargets = false;
@@ -4291,6 +4296,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             receiveWorkshopTools(data.workshopTools, true);
             state.workshopShapeCopy = data.workshopShapeCopy === true;
             state.workshopShapeBatch = data.workshopShapeBatch === true;
+            state.workshopShapeBatchMixed = data.workshopShapeBatchMixed === true;
             state.objectTypeConversions = data.objectTypeConversions === true;
             state.objectShapeConversions = data.objectShapeConversions === true;
             state.objectShapeConversionTargets = data.objectShapeConversionTargets === true;
@@ -6221,12 +6227,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }, [onSelection, placedShapeCopy, revision, sync]);
 
-  const duplicateWorkshopShape = useCallback(async (sourceIds: string[], observedRevision: number, redo?: HistoryEntry) => {
+  const duplicateWorkshopShape = useCallback(async (sourceIds: string[], observedRevision: number,
+    { redo, mixedSelection = false }: { redo?: HistoryEntry; mixedSelection?: boolean } = {}) => {
     const history = redo?.workshopShapeCopy;
+    const mixed = history ? history.mixed === true : mixedSelection;
     const draftScope = sync.draftScope;
     const batch = sourceIds.length > 1;
     const workshopVersion = workshopToolsRef.current?.version;
-    const supported = batch ? sync.workshopShapeBatch && sync.richDeleteBatches && workshopVersion !== undefined : sync.workshopShapeCopy;
+    const supported = batch ? sync.workshopShapeBatch && sync.richDeleteBatches && workshopVersion !== undefined
+      && (!mixed || sync.workshopShapeBatchMixed) : sync.workshopShapeCopy;
     if (!canEdit || !supported || !sync.ready || !sync.writeAllowed || !draftScope || sync.terminal
       || !replication.current.allowed || socket.current?.readyState !== WebSocket.OPEN || !checkOrganizationProof.current()
       || cursorChatPrivate.current || navigationFrame || presenting || logoutPending.current || (history && history.draftScope !== draftScope)) {
@@ -6244,7 +6253,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (!attempt) {
       const items = sourceIds.map(sourceId => ({ requestId: crypto.randomUUID(), sourceId, objectId: crypto.randomUUID() }));
       const scope = { draftScope, observedRevision, ...(history && { previousId: history.requestId }) };
-      const input = batch && workshopVersion !== undefined ? { ...scope, items, workshopVersion } : { ...scope, ...items[0] };
+      const input = batch && workshopVersion !== undefined
+        ? { ...scope, items, workshopVersion, ...(mixed && { mixed: true as const }) } : { ...scope, ...items[0] };
       attempt = { order: ++sync.historyOrder, sourceIds, input };
     }
     const { input, order } = attempt;
@@ -6279,7 +6289,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           const entry: HistoryEntry = { undo: objectIds.map((objectId, index) =>
             ({ kind: 'delete', objectId, expectedCreatedRevision: firstRevision + index })),
             redo: [], order, afterRevision, atomic: batch,
-            workshopShapeCopy: { requestId, draftScope, sourceIds: attempt.sourceIds, observedRevision: input.observedRevision } };
+            workshopShapeCopy: { requestId, draftScope, sourceIds: attempt.sourceIds, observedRevision: input.observedRevision,
+              ...('items' in input && input.mixed && { mixed: true }) } };
           setUndoHistory(entries => [...entries, entry].sort((a, b) => a.order - b.order).slice(-50));
           if (redo) setRedoHistory(entries => entries.filter(item => item !== redo));
           else if (sync.historyOrder === order) setRedoHistory([]);
@@ -6472,7 +6483,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       return;
     }
     if (entry.workshopShapeCopy) {
-      void duplicateWorkshopShape(entry.workshopShapeCopy.sourceIds, entry.workshopShapeCopy.observedRevision, entry);
+      void duplicateWorkshopShape(entry.workshopShapeCopy.sourceIds, entry.workshopShapeCopy.observedRevision, { redo: entry });
       return;
     }
     if (entry.richText) { void changeRichTextHistory(entry, 'redo'); return; }
@@ -7248,13 +7259,21 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const retry = attempt && attempt.input.draftScope === sync.draftScope
       && sourceIds.length === attempt.sourceIds.length && sourceIds.every(id => attempt.sourceIds.includes(id));
     if (retry || !workshopToolAllowed('shapes') && selection.some(({ type }) => isWorkshopShapeTool(type))) {
-      if (!selectionReplicationAccess() || selection.length > workshopShapeBatchLimit
-        || selection.some(shape => !isWorkshopCopySource(shape, selection.length > 1) || linkedCopyIds.has(shape.id)
-          || sync.pendingByObject.has(shape.id))) {
-        setNotice('Sélectionnez des rectangles ou des ellipses déverrouillés, avec tous les membres de leur groupe.');
+      const mixed = retry && 'items' in attempt.input ? attempt.input.mixed === true
+        : selection.some(({ type }) => type === 'sticky' || type === 'text');
+      if (mixed && !sync.workshopShapeBatchMixed) {
+        setNotice('La duplication d’un groupe mixte demande une version du serveur compatible.');
         return;
       }
-      void duplicateWorkshopShape(sourceIds, scene.observedRevision ?? initialSnapshot.revision);
+      if (!selectionReplicationAccess() || selection.length > workshopShapeBatchLimit
+        || (mixed && !isWorkshopMixedCopyGroup(selection))
+        || selection.some(object => !(mixed ? isWorkshopMixedCopySource(object) : isWorkshopCopySource(object, selection.length > 1))
+          || linkedCopyIds.has(object.id) || sync.pendingByObject.has(object.id))) {
+        setNotice(mixed ? 'Sélectionnez le groupe complet, avec des formes et des textes simples ou des post-it sans croquis.'
+          : 'Sélectionnez des rectangles ou des ellipses déverrouillés, avec tous les membres de leur groupe.');
+        return;
+      }
+      void duplicateWorkshopShape(sourceIds, scene.observedRevision ?? initialSnapshot.revision, { mixedSelection: mixed });
       return;
     }
     const content = selection.some(object => object.type === 'frame')

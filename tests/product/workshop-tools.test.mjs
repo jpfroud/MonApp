@@ -39,9 +39,12 @@ async function fixture(t, factory = startServer) {
   }
   async function open(actor, capable = true) {
     const connection = connectBoard(app.url, id, actor.cookie, capable ? [['account', actor.id], ['workshopTools', '1'],
-      ...(['shapes', 'duplicate', 'duplicate-batch'].includes(capable) ? [['workshopShapeTools', '1']] : []),
-      ...(['duplicate', 'duplicate-batch'].includes(capable) ? [['workshopShapeCopy', '1'], ['richText', '1'], ['richTextShapeLabels', '1']] : []),
-      ...(capable === 'duplicate-batch' ? [['workshopShapeBatch', '1'], ['richTextLists', '1'], ['richTextLinks', '1'], ['richCopy', '1']] : [])] : []);
+      ...(['shapes', 'duplicate', 'duplicate-batch', 'duplicate-mixed'].includes(capable) ? [['workshopShapeTools', '1']] : []),
+      ...(['duplicate', 'duplicate-batch', 'duplicate-mixed'].includes(capable)
+        ? [['workshopShapeCopy', '1'], ['richText', '1'], ['richTextShapeLabels', '1']] : []),
+      ...(['duplicate-batch', 'duplicate-mixed'].includes(capable)
+        ? [['workshopShapeBatch', '1'], ['richTextLists', '1'], ['richTextLinks', '1'], ['richCopy', '1']] : []),
+      ...(capable === 'duplicate-mixed' ? [['workshopShapeBatchMixed', '1']] : [])] : []);
     connections.add(connection);
     await connection.open;
     return { connection, snapshot: await connection.next(item => item.type === 'snapshot') };
@@ -218,6 +221,7 @@ test('the previous workshop binary still enforces shape restrictions and preserv
 
 const previousDuplicate = process.env.MONAPP_WORKSHOP_DUPLICATE_PREVIOUS;
 const previousBatch = process.env.MONAPP_WORKSHOP_SHAPE_BATCH_PREVIOUS;
+const previousMixed = process.env.MONAPP_WORKSHOP_SHAPE_MIXED_PREVIOUS;
 
 test('a pinned member duplicates exactly one confirmed shape and can redo its original marks', async t => {
   const f = await fixture(t);
@@ -455,4 +459,121 @@ test('a pinned member duplicates a complete group with an atomic receipt across 
   assert.notEqual(redone[0].groupId, copies[0].groupId);
   assert.equal(redone[0].text, rectangle.text);
   assert.equal(final.objects.some(object => receipt.objectIds.includes(object.id)), false);
+});
+
+test('workshop duplication preserves one complete mixed group and refuses incompatible sources atomically', async t => {
+  const f = await fixture(t);
+  const [owner, editor, viewer, legacy] = await Promise.all([f.open(f.owner, 'duplicate-mixed'), f.open(f.editor, 'duplicate-mixed'),
+    f.open(f.viewer, 'duplicate-mixed'), f.open(f.viewer, 'duplicate-batch')]);
+  assert.equal(editor.snapshot.workshopShapeBatchMixed, true);
+  assert.equal(legacy.snapshot.workshopShapeBatch, true);
+  assert.equal(legacy.snapshot.workshopShapeBatchMixed, undefined);
+  const groupId = randomUUID();
+  const url = 'https://example.test/atelier';
+  const rectangle = object('rect', { groupId, shape: 'rounded-rectangle', fill: '#f5e488', text: 'Repère' });
+  const ellipse = object('ellipse', { groupId, x: 310 });
+  const note = object('sticky', { groupId, text: 'Note', color: '#b5e3d5', textAlign: 'center', tags: ['atelier'], linkUrl: url, x: 540 });
+  const paragraph = object('text', { groupId, text: 'Paragraphe', fontSize: 24, x: 780 });
+  const triangle = object('rect', { groupId: randomUUID(), shape: 'triangle' });
+  const triangleNote = object('sticky', { groupId: triangle.groupId });
+  const sketchShape = object('ellipse', { groupId: randomUUID() });
+  const sketchNote = object('sticky', { groupId: sketchShape.groupId, stickySketch: [[[200, 300], [720, 340]]] });
+  const loose = object('sticky');
+  const sources = [rectangle, ellipse, note, paragraph];
+  for (const source of [...sources, triangle, triangleNote, sketchShape, sketchNote, loose]) {
+    assert.equal((await f.send(owner, create(source))).type, 'op');
+  }
+  const formats = [rectangle, note, paragraph].map(({ id, text }) =>
+    ({ objectId: id, format: { version: 1, label: { basis: text, runs: [{ start: 0, end: text.length, bold: true, link: url }] } } }));
+  for (const { objectId, format } of formats) {
+    const id = randomUUID();
+    const committed = editor.connection.next(item => item.op?.id === id || item.opId === id);
+    editor.connection.send({ type: 'op-rich-text', draftScope: editor.snapshot.draftScope, op: {
+      id, kind: 'update', objectId, observedRevision: (await f.scene()).revision, expectedText: format.label.basis,
+      expectedTextFormat: null, patch: {}, textFormat: format,
+    } });
+    assert.equal((await committed).type, 'op');
+  }
+  const disabled = { ...allowed, active: true, shapes: false };
+  assert.equal((await f.saveShapes(f.owner, owner.snapshot.draftScope, 0, disabled)).status, 200);
+  const route = f.endpoint.replace(/tools$/, 'duplicate-shapes');
+  const copy = (data, actor = f.editor) => f.call(actor, route, 'POST', data);
+  const items = objects => objects.map(({ id }) => ({ sourceId: id, requestId: randomUUID(), objectId: randomUUID() }));
+  const before = await f.scene();
+  const input = { draftScope: editor.snapshot.draftScope, observedRevision: before.revision, workshopVersion: 1, mixed: true, items: items(sources) };
+  const { mixed, ...shapesOnly } = input;
+  assert.equal((await copy(shapesOnly)).data.code, 'workshop_shape_copy_unavailable');
+  assert.equal((await copy({ ...input, mixed: false })).status, 400);
+  assert.equal((await copy(input, f.viewer)).status, 403);
+  assert.equal((await copy(input, f.outsider)).status, 404);
+  assert.equal((await copy({ ...input, observedRevision: 0 })).data.code, 'workshop_shape_copy_changed');
+  assert.equal((await copy({ ...input, items: items([rectangle, note]) })).data.code, 'rich_copy_referenced');
+  assert.equal((await copy({ ...input, items: items([note, paragraph]) })).data.code, 'workshop_shape_copy_unavailable');
+  assert.equal((await copy({ ...input, items: items([...sources, loose]) })).data.code, 'workshop_shape_copy_unavailable');
+  assert.equal((await copy({ ...input, items: items([triangle, triangleNote]) })).data.code, 'workshop_shape_copy_unavailable');
+  assert.equal((await copy({ ...input, items: items([sketchShape, sketchNote]) })).data.code, 'workshop_shape_copy_unavailable');
+  assert.deepEqual(await f.scene(), before);
+
+  const updateNote = patch => f.send(owner, { id: randomUUID(), kind: 'update', objectId: note.id, patch });
+  assert.equal((await updateNote({ locked: true })).type, 'op');
+  const locked = await f.scene();
+  assert.equal((await copy(input)).data.code, 'object_locked');
+  assert.deepEqual(await f.scene(), locked);
+  assert.equal((await updateNote({ locked: false, x: note.x + 14 })).type, 'op');
+  const ready = await f.scene();
+  const copyReceived = [viewer, legacy].map(client => {
+    const frames = [];
+    client.connection.socket.on('message', raw => frames.push(JSON.parse(raw.toString())));
+    return client.connection.next(item => item.op?.id === input.items.at(-1).requestId)
+      .then(() => frames.find(({ type, operations }) => type === 'ops' && operations[0]?.op.id === input.items[0].requestId)?.operations);
+  });
+  const copied = await copy(input);
+  assert.equal(copied.status, 201);
+  const receipt = copied.data.receipt;
+  assert.equal(receipt.firstRevision, ready.revision + 1);
+  const [received, legacyReceived] = await Promise.all(copyReceived);
+  assert.deepEqual(legacyReceived, received);
+  const objects = received.map(({ op }) => op.object);
+  const copiedFormats = received.flatMap(({ op, textFormat }) => textFormat ? [{ objectId: op.object.id, format: textFormat }] : []);
+  assert.deepEqual(copiedFormats.map(({ format }) => format), formats.map(({ format }) => format));
+  assert.ok(objects[0].groupId && objects[0].groupId !== groupId);
+  assert.deepEqual(objects, sources.map(({ id }, index) => {
+    const source = ready.objects.find(item => item.id === id);
+    return { ...source, id: receipt.objectIds[index], groupId: objects[0].groupId, x: source.x + 28, y: source.y + 28, locked: false };
+  }));
+  const confirmed = await f.scene();
+  if (previousMixed) {
+    await f.restart((dbPath, options) => startPrevious(previousMixed, dbPath, options));
+    const old = await f.open(f.editor, 'duplicate-mixed');
+    assert.equal(old.snapshot.workshopShapeBatch, true);
+    assert.equal(old.snapshot.workshopShapeBatchMixed, undefined);
+    assert.equal((await copy(input)).status, 400);
+    assert.equal((await f.send(old, create(object('rect')))).code, 'workshop_tool_restricted');
+    assert.deepEqual(await f.scene(), confirmed);
+  }
+  await f.restart();
+  assert.deepEqual((await copy(input)).data.receipt, receipt);
+  const current = await f.open(f.editor, 'duplicate-mixed');
+  assert.deepEqual(current.snapshot.textFormats.filter(item => receipt.objectIds.includes(item.objectId)), copiedFormats);
+  const operations = objects.map(({ id }, index) => ({
+    id: randomUUID(), kind: 'delete', objectId: id, expectedCreatedRevision: receipt.firstRevision + index,
+  }));
+  const removal = current.connection.next(item => item.op?.id === operations[0].id || item.id === operations[0].id);
+  current.connection.send({ type: 'op-batch-remove-with-text-formats', id: operations[0].id, operations,
+    draftScope: current.snapshot.draftScope, expectedScene: { observedRevision: confirmed.revision, objects,
+      textFormats: copiedFormats, requireRecovery: true, workshopCopyUndo: receipt.requestId } });
+  assert.equal((await removal).type, 'op');
+  assert.deepEqual((await f.scene()).objects, ready.objects);
+  const redo = { ...input, items: items(sources), previousId: receipt.requestId };
+  assert.equal((await copy({ ...redo, items: items([rectangle, note, ellipse, paragraph]) })).status, 409);
+  assert.equal((await f.saveShapes(f.owner, owner.snapshot.draftScope, 1, { ...disabled, shapes: true })).status, 200);
+  assert.equal((await copy(redo)).data.code, 'workshop_tools_changed');
+  const restored = await copy({ ...redo, workshopVersion: 2 });
+  assert.equal(restored.status, 201);
+  const final = await f.scene();
+  const restoredObjects = restored.data.receipt.objectIds.map(id => final.objects.find(item => item.id === id));
+  assert.ok(restoredObjects[0].groupId && restoredObjects[0].groupId !== objects[0].groupId);
+  assert.deepEqual(restoredObjects, objects.map((item, index) => ({
+    ...item, id: restoredObjects[index].id, groupId: restoredObjects[0].groupId,
+  })));
 });

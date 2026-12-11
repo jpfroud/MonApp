@@ -238,7 +238,7 @@ test('the menu and shortcut duplicate an existing shape while its creation tool 
   } finally { await context.close(); }
 });
 
-test('a participant duplicates and undoes a complete shape group while the shape tool is withdrawn', async ({ browser, baseURL, page }) => {
+for (const mixed of [false, true]) test(`a participant duplicates and undoes a complete ${mixed ? 'mixed' : 'shape'} group while the shape tool is withdrawn`, async ({ browser, baseURL, page }) => {
   const context = await browser.newContext({ baseURL });
   try {
     const editor = await context.newPage();
@@ -247,11 +247,19 @@ test('a participant duplicates and undoes a complete shape group while the shape
     const groupId = randomUUID();
     const rectangle = { id: randomUUID(), groupId, type: 'rect', text: 'Repère groupé', x: -250, y: -70, w: 200, h: 140 };
     const ellipse = { id: randomUUID(), groupId, type: 'ellipse', text: 'Autre repère', x: 70, y: -70, w: 160, h: 100 };
-    const format = { version: 1, label: { basis: rectangle.text, runs: [{ start: 0, end: 6, underline: true, link: 'https://example.test/repere' }] } };
+    const url = 'https://example.test/repere';
+    const textObjects = mixed ? [
+      { id: randomUUID(), groupId, type: 'sticky', text: 'Post-it de groupe', x: -250, y: 120, w: 200, h: 140,
+        fill: '#ddf4a0', textAlign: 'center', linkUrl: url },
+      { id: randomUUID(), groupId, type: 'text', text: 'Paragraphe de groupe', x: 70, y: 120, w: 200, h: 110, fontSize: 26 },
+    ] : [];
+    const sources = [rectangle, ellipse, ...textObjects];
+    const textFormats = [rectangle, ...textObjects].map(({ id, text }) =>
+      ({ objectId: id, format: { version: 1, label: { basis: text, runs: [{ start: 0, end: 6, underline: true, link: url }] } } }));
     const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Native-Archive-Shape-Labels': '1', 'X-MonApp-Native-Archive-Links': '1' };
     const imported = await page.request.post('/api/boards/import', { headers, data: {
       format: 'canevif-board', version: 2, name: 'Duplication de groupe en atelier',
-      scene: { objects: [rectangle, ellipse], textFormats: [{ objectId: rectangle.id, format }] },
+      scene: { objects: sources, textFormats },
     } });
     expect(imported.status()).toBe(201);
     const { board } = await imported.json();
@@ -275,27 +283,33 @@ test('a participant duplicates and undoes a complete shape group while the shape
     const position = { x: bounds.width / 2 + rectangle.x + 12, y: bounds.height / 2 + rectangle.y + 12 };
     await canvas.click({ position });
     await editor.keyboard.press('Control+d');
-    await expect.poll(async () => (await scene()).objects.length).toBe(4);
+    await expect.poll(async () => (await scene()).objects.length).toBe(sources.length * 2);
     const copied = (await scene()).objects.filter(item => item.groupId !== groupId);
     expect(copied[0].groupId).toBeTruthy();
-    expect(copied[0].groupId).toBe(copied[1].groupId);
-    expect(copied).toEqual(expect.arrayContaining([rectangle, ellipse].map(shape => expect.objectContaining({
-      type: shape.type, x: shape.x + 28, y: shape.y + 28, text: shape.text,
-    }))));
-    expect(await readFormats()).toContainEqual({ objectId: copied.find(item => item.type === 'rect').id, format });
+    for (const source of sources) expect(copied.find(({ type }) => type === source.type)).toMatchObject({
+      ...source, id: expect.any(String), groupId: copied[0].groupId, x: source.x + 28, y: source.y + 28,
+    });
+    const expectFormats = async (group) => {
+      const archive = await readFormats();
+      for (const { objectId, format } of textFormats) {
+        const type = sources.find(item => item.id === objectId).type;
+        expect(archive).toContainEqual({ objectId: group.find(item => item.type === type).id, format });
+      }
+    };
+    await expectFormats(copied);
 
     await button(editor, 'Annuler (Ctrl+Z)').click();
     await expect.poll(async () => (await scene()).objects).toEqual(before.objects);
     await button(editor, 'Rétablir (Ctrl+Maj+Z)').click();
-    await expect.poll(async () => (await scene()).objects.length).toBe(4);
+    await expect.poll(async () => (await scene()).objects.length).toBe(sources.length * 2);
     const restored = (await scene()).objects.filter(item => item.groupId !== groupId);
-    expect(restored[0].groupId).toBe(restored[1].groupId);
+    expect(new Set(restored.map(({ groupId }) => groupId)).size).toBe(1);
     expect(restored[0].groupId).not.toBe(copied[0].groupId);
-    expect(await readFormats()).toContainEqual({ objectId: restored.find(item => item.type === 'rect').id, format });
+    await expectFormats(restored);
 
     await canvas.click({ button: 'right', position });
     const menu = editor.getByRole('menu', { name: 'Actions de la sélection', exact: true });
     await menu.getByRole('menuitem', { name: 'Dupliquer', exact: true }).click();
-    await expect.poll(async () => (await scene()).objects.length).toBe(6);
+    await expect.poll(async () => (await scene()).objects.length).toBe(sources.length * 3);
   } finally { await context.close(); }
 });

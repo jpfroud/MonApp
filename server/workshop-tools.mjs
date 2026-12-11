@@ -98,10 +98,29 @@ export function workshopToolsInput(value, includeShapes) {
   return { expectedVersion, draftScope: identifier(draftScope), ...selection };
 }
 
-export function isWorkshopCopySource(object, allowGroup = false) {
-  return Boolean(object && (object.type === 'rect' || object.type === 'ellipse') && (allowGroup || !object.groupId) && !object.frameParentId
+function isLocalCopySource(object) {
+  return Boolean(object && !object.frameParentId
     && !object.fromId && !object.toId && !Object.hasOwn(object, 'mindMapParentId') && !object.prototypeTargetId && !object.prototypeBranch
     && object.prototypeControl === undefined && !object.locked);
+}
+
+export function isWorkshopCopySource(object, allowGroup = false) {
+  return isLocalCopySource(object) && (object.type === 'rect' || object.type === 'ellipse') && (allowGroup || !object.groupId);
+}
+
+export function isWorkshopMixedCopySource(object) {
+  if (!isLocalCopySource(object) || !object.groupId || object.rotation || object.rotationActive) return false;
+  if (object.type === 'sticky') return !object.stickySketch?.length;
+  if (object.type === 'text') return true;
+  if (object.type === 'rect') return object.shape == null || ['rectangle', 'rounded-rectangle'].includes(object.shape);
+  return object.type === 'ellipse' && (object.shape == null || object.shape === 'ellipse');
+}
+
+export function isWorkshopMixedCopyGroup(objects) {
+  const groupId = objects[0]?.groupId;
+  return Boolean(groupId && objects.every(object => object.groupId === groupId)
+    && objects.some(({ type }) => type === 'rect' || type === 'ellipse')
+    && objects.some(({ type }) => type === 'sticky' || type === 'text'));
 }
 
 export function workshopShapeCopyInput(value) {
@@ -115,11 +134,12 @@ export function workshopShapeCopyInput(value) {
 }
 
 export function workshopShapeBatchInput(value) {
-  const { draftScope, observedRevision, workshopVersion, items, previousId } = requireRecord(value);
+  const { draftScope, observedRevision, workshopVersion, items, previousId, mixed } = requireRecord(value);
   if (!Number.isSafeInteger(observedRevision) || observedRevision < 0
     || !Number.isSafeInteger(workshopVersion) || workshopVersion < 0
     || !Array.isArray(items) || items.length < 2 || items.length > workshopShapeBatchLimit
-    || Object.keys(value).length !== (previousId === undefined ? 4 : 5)) {
+    || (Object.hasOwn(value, 'mixed') && mixed !== true)
+    || Object.keys(value).length !== 4 + Number(previousId !== undefined) + Number(mixed === true)) {
     throw invalid('La commande de duplication est invalide.');
   }
   const normalized = items.map(item => {
@@ -130,7 +150,7 @@ export function workshopShapeBatchInput(value) {
   if (new Set(normalized.flatMap(({ requestId, sourceId, objectId }) => [requestId, sourceId, objectId])).size !== 3 * items.length
     || normalized.some(({ requestId }) => requestId === previousId)) throw invalid('La commande de duplication est invalide.');
   return { draftScope: identifier(draftScope), observedRevision, workshopVersion, items: normalized,
-    ...(previousId === undefined ? {} : { previousId: identifier(previousId) }) };
+    ...(previousId === undefined ? {} : { previousId: identifier(previousId) }), ...(mixed && { mixed: true }) };
 }
 
 export function workshopToolRestriction() {
