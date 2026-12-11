@@ -67,8 +67,7 @@ test('packing is available from the selection toolbar and context menu without o
   const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
   await button(properties, 'Fermer le volet').click();
   await expect(properties).toHaveCount(0);
-  const bar = page.getByRole('group', { name: 'Commandes de la sélection', exact: true });
-  const trigger = button(bar, 'Ranger la sélection');
+  const trigger = button(page, 'Ranger la sélection');
   await trigger.press('Enter', { timeout: 5000 });
   const menu = page.getByRole('menu', { name: 'Ranger la sélection', exact: true });
   const choices = menu.getByRole('menuitem');
@@ -103,7 +102,7 @@ test('alignment and spacing are accessible on the canvas and undo as a single ac
   const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
   await button(properties, 'Fermer le volet').click();
   await expect(properties).toHaveCount(0);
-  const trigger = button(page.getByRole('group', { name: 'Commandes de la sélection', exact: true }), 'Aligner la sélection');
+  const trigger = button(page, 'Aligner la sélection');
   await trigger.press('Enter', { timeout: 5000 });
   const alignment = page.getByRole('menu', { name: 'Aligner la sélection', exact: true });
   await expect(alignment.getByRole('group', { name: 'Horizontal', exact: true }).getByRole('menuitem')).toHaveCount(4);
