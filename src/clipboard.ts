@@ -211,6 +211,15 @@ export function readClipboardScene(data: DataTransfer, text: string, options?: C
 
 type CopyOptions = { restoreExternalFrameParents?: boolean };
 
+export function clipboardSelectionCenter(objects: readonly BoardObject[]): Point {
+  const areas = objects.map(object => rotatedShapeBounds(object));
+  const left = Math.min(...areas.map(({ x }) => x));
+  const right = Math.max(...areas.map(({ x, w }) => x + w));
+  const top = Math.min(...areas.map(({ y }) => y));
+  const bottom = Math.max(...areas.map(({ y, h }) => y + h));
+  return { x: (left + right) / 2, y: (top + bottom) / 2 };
+}
+
 export function copyObjects(selection: BoardObject[], point?: Point, options?: CopyOptions): BoardObject[] {
   withinObjectLimit(selection.length);
   return copySelectionObjects(selection, point, options).objects;
@@ -254,13 +263,9 @@ function copySelectionObjects(selection: BoardObject[], point?: Point, { restore
     ? new Map(selection.map(object => [object.id, object.frameParentId])) : undefined;
   const cards = new Set(selection.filter(isPlanningCard).map(object => object.id));
   const groups = new Map<string, string>();
-  const areas = selection.map(object => rotatedShapeBounds(object));
-  const left = Math.min(...areas.map(({ x }) => x));
-  const right = Math.max(...areas.map(({ x, w }) => x + w));
-  const top = Math.min(...areas.map(({ y }) => y));
-  const bottom = Math.max(...areas.map(({ y, h }) => y + h));
-  const dx = point ? point.x - (left + right) / 2 : 28;
-  const dy = point ? point.y - (top + bottom) / 2 : 28;
+  const origin = point && clipboardSelectionCenter(selection);
+  const dx = point && origin ? point.x - origin.x : 28;
+  const dy = point && origin ? point.y - origin.y : 28;
   const copies = ordered.map(({ fromId, toId, cardDependency, cardMirrorOf, groupId, mindMapParentId, frameParentId,
     prototypeTargetId, prototypeBranch, ...object }) => {
     const from = fromId ? ids.get(fromId) : undefined;

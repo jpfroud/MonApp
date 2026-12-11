@@ -264,7 +264,7 @@ export type BoardOperation =
   | { id: string; kind: 'update'; objectId: string; patch: BoardObjectPatch;
       expectedText?: string | null; expectedDocumentRevision?: number; expectedImageAlt?: string | null; expectedTags?: string[]; expectedCardDates?: CardDates; expectedCardDetails?: CardDetails;
       expectedFrameLayout?: { x: number; y: number; parentId: string | null;
-        shapeRotation?: { observedRevision: number; w: number; h: number; type: 'rect' | 'ellipse'; shape: ShapeKind | null;
+        shapeRotation?: { observedRevision: number; w: number; h: number; type: 'rect' | 'ellipse' | 'sticky' | 'text'; shape: ShapeKind | null;
           rotation: number; active: boolean };
         drop?: FrameDropGuard;
         stickyResize?: { w: number; h: number; observedRevision: number };
@@ -345,6 +345,7 @@ export interface Snapshot {
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;
   shapeRotation?: boolean;
+  labelRotation?: boolean;
   stickySketches?: boolean;
   stickySketchClipboard?: boolean;
   noteDragCopies?: boolean;

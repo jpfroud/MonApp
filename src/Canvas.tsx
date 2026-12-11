@@ -1061,8 +1061,9 @@ function drawStickyReactionCounts(context: CanvasRenderingContext2D, note: Board
   reactions: readonly StickyReactionCount[], zoom: number, record?: (kind: ReactionKind, box: Box) => void) {
   const fontSize = Math.min(12 / zoom, 16);
   const height = fontSize + 5;
-  const y = note.y + note.h + 3;
-  let x = note.x;
+  const area = rotatedShapeBounds(note);
+  const y = area.y + area.h + 3;
+  let x = area.x;
   context.save();
   context.globalAlpha *= note.opacity ?? 1;
   context.font = `650 ${fontSize}px ${BOARD_FONT}`;
@@ -1073,7 +1074,7 @@ function drawStickyReactionCounts(context: CanvasRenderingContext2D, note: Board
     if (!emoji || count <= 0) continue;
     const label = `${emoji} ${count}`;
     const width = context.measureText(label).width + 10;
-    if (x + width > note.x + note.w) break;
+    if (x + width > area.x + area.w) break;
     const box = { x, y, width, height };
     roundedRect(context, box, height / 2);
     context.fillStyle = '#f5f2fb';
@@ -1278,11 +1279,11 @@ const resizeCursor: Record<ResizeHandle, string> = {
   nw: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', se: 'nwse-resize',
   n: 'ns-resize', s: 'ns-resize', w: 'ew-resize', e: 'ew-resize',
 };
+const resizeHandleAngles = { w: 0, e: 0, nw: 45, se: 45, n: 90, s: 90, ne: 135, sw: 135 } satisfies Record<ResizeHandle, number>;
 function resizeTargetCursor({ object, handle }: ResizeTarget) {
   const angle = shapeRotationDegrees(object);
   if (!angle) return resizeCursor[handle];
-  const diagonal = handle === 'nw' || handle === 'se' ? 45 : 135;
-  return ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'][(Math.round((diagonal + angle) / 45) + 4) % 4];
+  return ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'][(Math.round((resizeHandleAngles[handle] + angle) / 45) + 4) % 4];
 }
 const oppositeCorner: Record<Corner, Corner> = { nw: 'se', ne: 'sw', sw: 'ne', se: 'nw' };
 type FrameSelectionObservation = { sources: BoardObject[]; revision: number };
@@ -1434,16 +1435,27 @@ function resized({ anchor, end, handle, object, keepProportions }: Extract<Inter
   if (shapeRotationDegrees(object)) {
     const fixed = rotateShapePoint(object, anchor, true);
     const local = rotateShapePoint(object, end, true);
+    const changesWidth = /[we]/u.test(handle);
+    const changesHeight = /[ns]/u.test(handle);
     const horizontal = handle.includes('w') ? -1 : 1;
     const vertical = handle.includes('n') ? -1 : 1;
-    const dx = (local.x - fixed.x) * horizontal;
-    const dy = (local.y - fixed.y) * vertical;
     const { w: previousWidth, h: previousHeight } = object;
-    const scale = clamp((dx * previousWidth + dy * previousHeight) / (previousWidth ** 2 + previousHeight ** 2),
-      Math.max(16 / previousWidth, 16 / previousHeight), Math.min(1e6 / previousWidth, 1e6 / previousHeight));
-    const w = clamp(keepProportions ? previousWidth * scale : dx, 16, 1e6);
-    const h = clamp(keepProportions ? previousHeight * scale : dy, 16, 1e6);
-    const center = rotateShapePoint(object, { x: fixed.x + horizontal * w / 2, y: fixed.y + vertical * h / 2 });
+    const dx = changesWidth ? (local.x - fixed.x) * horizontal : previousWidth;
+    const dy = changesHeight ? (local.y - fixed.y) * vertical : previousHeight;
+    let w = dx;
+    let h = dy;
+    if (roundedSticky(object)) {
+      w = h = changesWidth && changesHeight ? (dx + dy) / 2 : changesWidth ? dx : dy;
+    } else if (keepProportions) {
+      const scale = clamp((dx * previousWidth + dy * previousHeight) / (previousWidth ** 2 + previousHeight ** 2),
+        Math.max(16 / previousWidth, 16 / previousHeight), Math.min(1e6 / previousWidth, 1e6 / previousHeight));
+      w = previousWidth * scale;
+      h = previousHeight * scale;
+    }
+    w = clamp(w, 16, 1e6);
+    h = clamp(h, 16, 1e6);
+    const center = rotateShapePoint(object, { x: fixed.x + (changesWidth ? horizontal * w / 2 : 0),
+      y: fixed.y + (changesHeight ? vertical * h / 2 : 0) });
     return { x: clamp(center.x - w / 2, -1e8, 1e8), y: clamp(center.y - h / 2, -1e8, 1e8), w, h };
   }
   if (keepProportions) {
@@ -1556,6 +1568,7 @@ function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<strin
       fontFamily: stickyTextFont, fontSize: Math.max(1, layout.size * zoom), fontWeight: layout.weight, fontStyle: layout.italic,
       color: textStyle(object).textColor, textAlign: layout.align, lineHeight: `${Math.max(1, layout.leading * zoom)}px`,
       overflowWrap: 'anywhere', scrollbarWidth: 'none', tabSize: 4,
+      ...(shapeRotationDegrees(object) && { transform: `rotate(${shapeRotationDegrees(object)}deg)`, transformOrigin: 'center' }),
       backgroundColor: objectBodyFill(object), outlineColor: SELECTED, ...(roundedSticky(object) && { borderRadius: '50%' }),
     };
   }
@@ -2609,9 +2622,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   function noteDragTranslation({ sources, start, end }: Extract<Interaction, { kind: 'duplicate-notes' }>) {
     const translation = { x: end.x - start.x, y: end.y - start.y };
     const bounds = activeBoardBounds();
-    if (!bounds || sources.every(source => canvasBoundsContainTarget(bounds, {
-      x: source.x + translation.x, y: source.y + translation.y, w: source.w, h: source.h,
-    }))) return translation;
+    if (!bounds || sources.every(source => {
+      const { x, y, w, h } = rotatedShapeBounds(source);
+      return canvasBoundsContainTarget(bounds, { x: x + translation.x, y: y + translation.y, w, h });
+    })) return translation;
   }
 
   function limitNavigation(view: Viewport) {
@@ -4379,6 +4393,23 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (corner) return { object, handle: corner, anchor: handles[oppositeCorner[corner]], grip: handles[corner] };
     if (object.type !== 'sticky') return;
 
+    if (shapeRotationDegrees(object)) {
+      const local = rotateShapePoint(object, point, true);
+      const { x, y, w, h } = object;
+      const tolerance = (selectionOutlinePadding + 2) / zoom;
+      const edge = (handle: ResizeHandle, anchor: Vector, grip: Vector) =>
+        ({ object, handle, anchor: rotateShapePoint(object, anchor), grip: rotateShapePoint(object, grip) });
+      if (local.y >= y && local.y <= y + h) {
+        if (Math.abs(local.x - x) <= tolerance) return edge('w', { x: x + w, y: y + h / 2 }, { x, y: local.y });
+        if (Math.abs(local.x - x - w) <= tolerance) return edge('e', { x, y: y + h / 2 }, { x: x + w, y: local.y });
+      }
+      if (local.x >= x && local.x <= x + w) {
+        if (Math.abs(local.y - y) <= tolerance) return edge('n', { x: x + w / 2, y: y + h }, { x: local.x, y });
+        if (Math.abs(local.y - y - h) <= tolerance) return edge('s', { x: x + w / 2, y }, { x: local.x, y: y + h });
+      }
+      return;
+    }
+
     const { nw, se } = handles;
     const tolerance = (selectionOutlinePadding + 2) / zoom;
     if (point.y >= nw.y && point.y <= se.y) {
@@ -4939,9 +4970,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     } else if (action.kind === 'resize') {
       const { handle, start, grip, spacing, object } = action;
       if (action.keepProportions !== undefined) action.keepProportions = event.shiftKey;
-      const dx = handle === 'n' || handle === 's' ? 0 : point.x - start.x;
-      const dy = handle === 'w' || handle === 'e' ? 0 : point.y - start.y;
-      const anchoredToGrip = object.type === 'sticky' || isGridArea(object) || Boolean(action.note?.objectType) || shapeRotationDegrees(object) !== 0;
+      const rotated = shapeRotationDegrees(object) !== 0;
+      const dx = !rotated && (handle === 'n' || handle === 's') ? 0 : point.x - start.x;
+      const dy = !rotated && (handle === 'w' || handle === 'e') ? 0 : point.y - start.y;
+      const anchoredToGrip = object.type === 'sticky' || isGridArea(object) || Boolean(action.note?.objectType) || rotated;
       const end = anchoredToGrip ? { x: grip.x + dx, y: grip.y + dy } : point;
       action.end = (anchoredToGrip || spacing) && Math.hypot(dx, dy) * viewport.current.zoom <= 3 ? grip
         : spacing ? snapGridPoint(end, spacing) : end;

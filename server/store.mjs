@@ -1082,12 +1082,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           || (operation.patch.rotationActive && boardCanvasBounds.read(boardId).bounds)
           || boardSyncedCopies.isLinked(boardId, object.id, current.created_revision)
           || (operation.patch.rotationActive && boardSyncedCopies.isActiveOrigin(boardId, object.id, current.created_revision))) {
-          throw invalid('La rotation est réservée aux formes autonomes sur un canevas libre.');
+          throw invalid('La rotation est réservée aux objets compatibles sur un canevas libre.');
         }
       } else if (object.rotationActive === true && operation.kind === 'update') {
         const next = { ...object, ...operation.patch };
-        if (!isShapeRotationTarget(next) || next.rotation !== object.rotation || next.shape !== object.shape) {
-          throw invalid('Remettez la forme à zéro degré avant de modifier sa silhouette ou son rattachement.');
+        if (!isShapeRotationTarget(next) || next.rotation !== object.rotation
+          || next.shape !== object.shape && !(object.type === 'sticky' && appearance)) {
+          throw invalid('Remettez l’objet à zéro degré avant de modifier sa silhouette ou son rattachement.');
         }
       }
       if (operation.kind === 'update' && object.type === 'frame' && !zoneAppearance
@@ -1316,7 +1317,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     workshopTools.requireOperation(boardId, userId, operation, options?.workshopShapeCopy);
     try {
       const write = () => writeSceneOperation(boardId, userId, operation, revision, time, options);
-      let permit = Boolean(operation.expectedFrameLayout?.shapeRotation);
+      let permit = Boolean(operation.expectedFrameLayout?.shapeRotation
+        || operation.expectedFrameLayout?.stickyAppearance && Object.hasOwn(operation.patch, 'shape'));
       if (!options?.richCellEdit && operation.kind === 'update' && Object.hasOwn(operation.patch, 'tableFields')) {
         const row = statement.objectById.get(boardId, operation.objectId);
         const format = row && !row.deleted && boardRichCells.read(boardId, operation.objectId, row.created_revision);

@@ -644,7 +644,8 @@ test('Alt drag places copies of the selected notes without moving either source 
   await registerByApi(page, 'Duplication de notes');
   const note = (text, x, fill) => ({ id: randomUUID(), type: 'sticky', x, y: -110, w: 130, h: 120, text, fill,
     stickySketch: [[[30, 30], [940, 930]]] });
-  const sources = [note('Décision', -245, '#ecc2ff'), note('Action', -60, '#e5f57e')];
+  const sources = [note('Décision', -245, '#ecc2ff'),
+    { ...note('Action', -60, '#e5f57e'), rotation: 40, rotationActive: true }];
   const boardId = await makeBoard(page, 'Notes à déplacer en copie', sources);
   const { canvas, view, writes } = await openBoard(page, boardId);
   const before = await snapshot(page, boardId);
@@ -687,7 +688,8 @@ test('Alt drag places copies of the selected notes without moving either source 
   await expect.poll(read).toHaveLength(4);
   expect((await read()).slice(0, 2)).toEqual(before.objects);
   const copies = sources.map(source => expect.objectContaining({ type: 'sticky', text: source.text, fill: source.fill,
-    stickySketch: source.stickySketch, x: source.x + delta.x, y: source.y + delta.y, w: source.w, h: source.h }));
+    stickySketch: source.stickySketch, x: source.x + delta.x, y: source.y + delta.y, w: source.w, h: source.h,
+    ...(source.rotationActive && { rotation: source.rotation, rotationActive: true }) }));
   expect((await read()).slice(2)).toEqual(copies);
   expect(writes).toEqual(['op-batch-duplicate-notes']);
   await expect(page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true })).toBeEnabled();
@@ -727,7 +729,7 @@ test('losing editing rights during an Alt drag cancels the note copy', async ({ 
 test('Alt drag keeps the entire selection inside a fixed canvas with its outside hidden', async ({ page }) => {
   await registerByApi(page, 'Duplication avec limites');
   const note = x => ({ id: randomUUID(), type: 'sticky', text: 'Source', x, y: -70, w: 130, h: 120 });
-  const sources = [note(-245), note(-60)];
+  const sources = [note(-245), { ...note(-60), rotation: 45, rotationActive: true }];
   const boardId = await makeBoard(page, 'Canevas fini', sources);
   const { user } = await (await page.request.get('/api/auth/me')).json();
   const { draftScope } = await (await page.request.get(`/api/boards/${boardId}`)).json();
@@ -739,6 +741,7 @@ test('Alt drag keeps the entire selection inside a fixed canvas with its outside
   const before = await snapshot(page, boardId);
   const first = await positionAt(canvas, view(), { x: -180, y: -30 });
   const second = await positionAt(canvas, view(), { x: 0, y: -30 });
+  const destination = await positionAt(canvas, view(), { x: -180 + 219, y: -30 + 42 });
   const box = await canvas.boundingBox();
   await canvas.click({ position: first });
   await canvas.click({ position: second, modifiers: ['Shift'] });
@@ -746,7 +749,7 @@ test('Alt drag keeps the entire selection inside a fixed canvas with its outside
   try {
     await page.mouse.move(box.x + first.x, box.y + first.y);
     await page.mouse.down();
-    await page.mouse.move(box.x + first.x + 325, box.y + first.y + 55, { steps: 4 });
+    await page.mouse.move(box.x + destination.x, box.y + destination.y, { steps: 4 });
     await page.mouse.up();
   } finally { await page.keyboard.up('Alt'); }
   await expect(page.getByText('Placez tous les post-it dans les limites visibles du tableau.', { exact: true })).toBeVisible();

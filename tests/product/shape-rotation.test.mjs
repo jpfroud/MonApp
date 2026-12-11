@@ -24,6 +24,8 @@ test('only an explicitly adopted angle changes shape bounds and connection ancho
 
   const orientedEllipse = { ...ellipse, rotation: 45, rotationActive: true };
   near(rotatedShapeBounds(orientedEllipse).h, Math.hypot(130, 90) / Math.SQRT2);
+  const oblongNote = { ...orientedEllipse, type: 'sticky', shape: 'ellipse' };
+  assert.deepEqual(rotatedShapeBounds(oblongNote), rotatedShapeBounds(orientedEllipse));
   const connector = { id: 'connection', type: 'connector', x: 0, y: 0, w: 1, h: 1,
     fromId: rect.id, toId: ellipse.id, lineAnchors: 'outline' };
   const [a, b] = connectionEndpoints(connector, new Map([[rect.id, active], [ellipse.id, orientedEllipse]]));
@@ -57,8 +59,11 @@ test('shape rotation is read-only for viewers and rejects stale geometry or unsu
   const locked = { ...ellipse, id: 'locked', locked: true };
   const grouped = { ...ellipse, id: 'grouped', groupId: 'group' };
   const linkSource = { ...rect, id: 'linked-source' };
+  const note = { id: 'note', type: 'sticky', x: -250, y: 120, w: 200, h: 130,
+    text: 'Note', stickySketch: [[[200, 320], [800, 620]]] };
+  const paragraph = { id: 'paragraph', type: 'text', x: -300, y: -160, w: 250, h: 110, text: 'Paragraphe' };
   const imported = await call(owner, '/api/boards/import', 'POST',
-    { name: 'Rotation de recette', objects: [rect, ellipse, frame, child, locked, grouped, linkSource] });
+    { name: 'Rotation de recette', objects: [rect, ellipse, frame, child, locked, grouped, linkSource, note, paragraph] });
   assert.equal(imported.status, 201);
   const { board } = imported.data;
   const path = `/api/boards/${board.id}`;
@@ -71,6 +76,7 @@ test('shape rotation is read-only for viewers and rejects stale geometry or unsu
     await socket.open;
     const snapshot = await socket.next(message => message.type === 'snapshot');
     assert.equal(snapshot.shapeRotation, true);
+    assert.equal(snapshot.labelRotation, true);
     return { socket, scope: snapshot.draftScope };
   }
   const [author, peer, reader] = await Promise.all([open(owner), open(editor), open(viewer)]);
@@ -124,16 +130,75 @@ test('shape rotation is read-only for viewers and rejects stale geometry or unsu
   const rotatedEllipse = await send(peer, command(ellipse, -55, 2));
   assert.equal(rotatedEllipse.revision, 3);
   assert.equal((await call(viewer, path)).data.objects.find(object => object.id === ellipse.id).rotation, -55);
+  assert.equal((await send(author, command(note, 65, 3))).revision, 4);
+  assert.equal((await send(peer, command(note, -61, 3))).code, 'frame_layout_changed');
+  assert.equal((await send(peer, command(paragraph, -61, 3))).revision, 5);
+  const appearance = { id: randomUUID(), kind: 'update', objectId: note.id, patch: { shape: 'ellipse', w: 165, h: 165 },
+    expectedFrameLayout: { x: note.x, y: note.y, parentId: null,
+      stickyAppearance: { observedRevision: 5, w: note.w, h: note.h, shape: 'rounded-rectangle', strokeWidth: 1 } } };
+  assert.equal((await send(author, appearance)).revision, 6);
+  const liveArchive = await call(owner, `${path}/native-archive`, 'GET', undefined, { 'X-MonApp-Native-Archive-Version': '2' });
+  assert.deepEqual(liveArchive.data.objects.find(object => object.id === note.id), {
+    ...note, ...appearance.patch, rotationActive: true, rotation: 65,
+  });
+  assert.deepEqual(liveArchive.data.objects.find(object => object.id === paragraph.id), {
+    ...paragraph, rotationActive: true, rotation: -61,
+  });
   const fixed = await call(owner, `${path}/appearance/canvas-bounds`, 'PATCH',
     { bounds: { width: 1000, height: 1000 }, expectedVersion: 0, draftScope: author.scope });
   assert.equal(fixed.status, 200);
   assert.equal((await send(author, command(rect, 40, 3))).code, 'invalid_request');
   const fixedEllipse = { ...ellipse, rotation: -55, rotationActive: true };
   assert.equal((await send(author, command(fixedEllipse, 40, 3))).code, 'invalid_request');
-  assert.equal((await send(author, command(fixedEllipse, 0, 3))).revision, 4);
+  assert.equal((await send(author, command(fixedEllipse, 0, 3))).revision, 7);
   const restored = await call(owner, versionPath, 'POST');
   assert.equal(restored.status, 201);
   assert.deepEqual((await call(owner, `/api/boards/${restored.data.board.id}`)).data.objects.find(object => object.id === rect.id), styled);
+});
+
+const previousLabels = process.env.MONAPP_LABEL_ROTATION_PREVIOUS;
+
+test('a shapes-only binary preserves rotated sticky notes while refusing unsupported angle changes', {
+  skip: previousLabels ? false : 'Set MONAPP_LABEL_ROTATION_PREVIOUS to server/index.mjs of the shapes-only release.',
+}, async t => {
+  const database = await temporaryDatabase();
+  const note = { id: 'note', type: 'sticky', x: 10, y: 10, w: 160, h: 160,
+    rotation: 40, rotationActive: true, text: 'Orientation' };
+  let app = await startServer(database.path, { staticDir: null });
+  let socket;
+  t.after(async () => {
+    try { await socket?.close(); }
+    finally { try { await app?.close(); } finally { await database.close(); } }
+  });
+  const owner = await account(app.url, 'Réouverture');
+  const call = (path, method = 'GET', body) => request(app.url, path, {
+    cookie: owner.cookie, headers: { 'X-MonApp-Account': owner.id }, method, body,
+  });
+  const stored = await call('/api/boards/import', 'POST', { name: 'Post-it orienté', objects: [note] });
+  assert.equal(stored.status, 201);
+  const boardId = stored.data.board.id;
+  await app.close();
+  app = undefined;
+  const { createMonAppServer } = await import(pathToFileURL(previousLabels).href);
+  const old = createMonAppServer({ dbPath: database.path, staticDir: null, authRateLimit: false });
+  old.server.listen(0, '127.0.0.1');
+  await once(old.server, 'listening');
+  app = { url: `http://127.0.0.1:${old.server.address().port}`, close: old.close };
+  socket = connectBoard(app.url, boardId, owner.cookie, [['account', owner.id]]);
+  await socket.open;
+  const snapshot = await socket.next(message => message.type === 'snapshot');
+  assert.equal(snapshot.shapeRotation, true);
+  assert.equal(snapshot.labelRotation, undefined);
+  assert.deepEqual(snapshot.objects, [note]);
+  const op = command(note, 58, snapshot.revision);
+  socket.send({ type: 'op', op, draftScope: snapshot.draftScope });
+  assert.equal((await socket.next(message => message.opId === op.id || message.op?.id === op.id)).code, 'invalid_request');
+  assert.deepEqual((await call(`/api/boards/${boardId}`)).data.objects, [note]);
+  await socket.close();
+  socket = undefined;
+  await app.close();
+  app = await startServer(database.path, { staticDir: null });
+  assert.deepEqual((await call(`/api/boards/${boardId}`)).data.objects, [note]);
 });
 
 const previous = process.env.MONAPP_SHAPE_ROTATION_PREVIOUS;

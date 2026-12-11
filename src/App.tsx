@@ -74,7 +74,7 @@ import { placeExternalBoardPaste, prepareExternalBoardPaste, type ExternalBoardP
 import { boardBackgrounds, defaultBoardBackground, isBoardBackground, type BoardBackground } from './board-background';
 import { isBoardCanvasBoundsState, type BoardCanvasBounds, type BoardCanvasBoundsState } from '../server/board-canvas-bounds.mjs';
 import { boardCanvasRectangle, canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
-import { isShapeRotationTarget, shapeRotationDegrees } from '../server/shape-rotation.mjs';
+import { isLabelRotationType, isShapeRotationTarget, shapeRotationDegrees, type RotatableObject } from '../server/shape-rotation.mjs';
 import { isWorkshopCopySource, isWorkshopMixedCopyGroup, isWorkshopMixedCopySource, isWorkshopShapeTool, isWorkshopToolsState,
   workshopShapeBatchLimit, type WorkshopShapeBatchInput,
   type WorkshopShapeBatchReceipt, type WorkshopShapeCopyInput, type WorkshopShapeCopyReceipt, type WorkshopToolsSelection,
@@ -99,7 +99,7 @@ import { cardMirrorSource, isCardMirror, isPlanningCard, mirroredCardFields, res
 import { BoardOutbox, clearBoardDrafts, forgetDraftKey, usesRowFormula, usesRowRelations, type DraftEntry } from './board-outbox';
 import { BoardLocalDataKeyError, requestBoardLocalDataKey, type ProtectedBoardLocalDataKey } from './board-local-data-key';
 import { arrange, arrangementUnitCount, isPackingArrangement, selectionWithGroups, type Arrangement, type PackingArrangement } from './arrange';
-import { containsStickySketch, copyClipboardScene, copyObjects, detachExternalLinks, readClipboardScene, writeClipboardScene, type ClipboardScene } from './clipboard';
+import { clipboardSelectionCenter, containsStickySketch, copyClipboardScene, copyObjects, detachExternalLinks, readClipboardScene, writeClipboardScene, type ClipboardScene } from './clipboard';
 import { connectionLabelFontSize, connectionLanePair, connectionLineBounds, connectionStyle, isConnectionLine } from './connection-line';
 import { readGridPreferences, saveGridPreferences, visibleGridSpacing, type GridPreferences } from './grid-settings';
 import { readCanvasWheelMode, saveCanvasWheelMode } from './canvas-navigation-settings';
@@ -1631,6 +1631,7 @@ interface SyncState {
   stickyResizeBatches: boolean;
   stickyAppearance: boolean;
   shapeRotation: boolean;
+  labelRotation: boolean;
   stickySketches: boolean;
   stickySketchClipboard: boolean;
   workshopShapeCopy: boolean;
@@ -2095,6 +2096,21 @@ function isStickyAppearance(operation: BoardOperation | undefined) {
 
 function isShapeRotation(operation: BoardOperation | OperationBody | undefined) {
   return operation?.kind === 'update' && operation.expectedFrameLayout?.shapeRotation !== undefined;
+}
+
+function rotationAvailable(state: Pick<SyncState, 'shapeRotation' | 'labelRotation'>, type: BoardObject['type']) {
+  return state.shapeRotation && (!isLabelRotationType(type) || state.labelRotation);
+}
+
+function isUnsupportedRotation(state: SyncState, operation: BoardOperation | OperationBody) {
+  if (state.labelRotation) return false;
+  if (operation.kind === 'create') return operation.object.rotationActive === true && isLabelRotationType(operation.object.type);
+  const rotation = operation.kind === 'update' ? operation.expectedFrameLayout?.shapeRotation : undefined;
+  return rotation !== undefined && !rotationAvailable(state, rotation.type);
+}
+
+function objectRotationLabel(object: RotatableObject) {
+  return object.type === 'sticky' ? 'Rotation du post-it' : object.type === 'text' ? 'Rotation du texte' : 'Rotation de la forme';
 }
 
 function isStickySketchEdit(operation: BoardOperation) {
@@ -2609,7 +2625,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   useLayoutEffect(() => { selectionContext.current = { selectedIds, tool, panel }; }, [selectedIds, tool, panel]);
   const [dialog, setDialog] = useState<DialogMode | null>(linkedReplayId ? 'shared-replay' : linkedPrototypeId ? 'prototype' : null);
   const [stickySketchTarget, setStickySketchTarget] = useState<{ note: BoardObject; scope: string; observedRevision: number }>();
-  const [shapeRotationTarget, setShapeRotationTarget] = useState<{ shape: BoardObject; scope: string; observedRevision: number; trigger?: HTMLElement }>();
+  const [shapeRotationTarget, setShapeRotationTarget] = useState<{ shape: RotatableObject; scope: string; observedRevision: number; trigger?: HTMLElement }>();
   const shapeRotationInput = useRef<HTMLInputElement>(null);
   const [stickySketchSaving, setStickySketchSaving] = useState(false);
   const restoreStickySketchFocus = useRef(false);
@@ -3044,7 +3060,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     publishedIndices: new Map(initialSnapshot.objects.map((object, index) => [object.id, index])),
     revision: initialSnapshot.revision, pending: new Map(), pendingByObject: new Map(),
     editorUnlockNeedsCommit: initialBoard.role === 'editor', awaitingCommit: new Set(), facilitatorLockShapes: false, connectedShapeActions: false, connectorStepActions: false,
-    diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false, prototypeBranchAnd: false, stickyResizeBatches: false, stickyAppearance: false, shapeRotation: false,
+    diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false, prototypeBranchAnd: false, stickyResizeBatches: false, stickyAppearance: false,
+    shapeRotation: false, labelRotation: false,
     stickySketches: false, stickySketchClipboard: false, workshopShapeCopy: false, workshopShapeBatch: false, workshopShapeBatchMixed: false,
     objectTypeConversions: false,
     objectShapeConversions: false,
@@ -3547,9 +3564,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         refresh();
         continue;
       }
-      if (isShapeRotation(op) && !state.shapeRotation) {
-        const message = 'Reconnectez le tableau à un serveur compatible avec la rotation des formes.';
-        finishPending(state, op.id, undefined, message, 'shape_rotation_unavailable');
+      if (atomic ? atomic.operations.some(operation => isUnsupportedRotation(state, operation)) : isUnsupportedRotation(state, op)) {
+        const message = 'Reconnectez le tableau à un serveur compatible avec la rotation de cet objet.';
+        if (batchId && atomic) rejectBatch(state, batchId, message, 'shape_rotation_unavailable');
+        else finishPending(state, op.id, undefined, message, 'shape_rotation_unavailable');
         setNotice(message);
         refresh();
         continue;
@@ -3737,6 +3755,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       state.objectShapeConversions = false;
       state.objectShapeConversionTargets = false;
       state.shapeRotation = false;
+      state.labelRotation = false;
       state.richTextFormats = emptyRichTextFormats;
       state.publishedRichTextFormats = emptyRichTextFormats;
       state.richTextLocalCreations.clear();
@@ -4033,6 +4052,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.stickyResizeBatches = false;
         state.stickyAppearance = false;
         state.shapeRotation = false;
+        state.labelRotation = false;
         state.stickySketches = false;
         state.stickySketchClipboard = false;
         state.workshopShapeCopy = false;
@@ -4311,9 +4331,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.stickyResizeBatches = data.stickyResizeBatches === true;
             state.stickyAppearance = data.stickyAppearance === true;
             state.shapeRotation = data.shapeRotation === true;
-            if (!state.shapeRotation) {
-              setUndoHistory(entries => entries.filter(entry => !entry.undo.some(isShapeRotation)));
-              setRedoHistory(entries => entries.filter(entry => !entry.redo.some(isShapeRotation)));
+            state.labelRotation = state.shapeRotation && data.labelRotation === true;
+            if (!state.labelRotation) {
+              const compatible = (entry: HistoryEntry) => [...entry.undo, ...entry.redo].every(op => !isUnsupportedRotation(state, op));
+              setUndoHistory(entries => entries.filter(compatible));
+              setRedoHistory(entries => entries.filter(compatible));
             }
             state.stickySketches = data.stickySketches === true;
             state.stickySketchClipboard = state.stickySketches && data.stickySketchClipboard === true;
@@ -4902,11 +4924,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const stickyAppearance = operations.some(isStickyAppearance);
     const shapeRotation = operations.some(isShapeRotation);
     const zoneAppearance = operations.some(isFrameAppearance);
+    if (operations.some(operation => isUnsupportedRotation(sync, operation))) {
+      setNotice('Reconnectez le tableau à un serveur compatible avec la rotation de cet objet.');
+      return false;
+    }
     if ((stickyAppearance || zoneAppearance) && (operations.length !== 1 || atomic
       || (zoneAppearance ? !sync.frameAppearance : !sync.stickyAppearance) || !sync.ready || !sync.draftScope
       || socket.current?.readyState !== WebSocket.OPEN || sync.pendingByObject.has(operationObjectId(operations[0]))
       || cursorChatPrivate.current || breakoutNavigation.current || presentationOpen || sharedPresentation || presentationOffer)) return false;
-    if (shapeRotation && (operations.length !== 1 || atomic || !sync.shapeRotation || !sync.ready || !sync.draftScope
+    if (shapeRotation && (operations.length !== 1 || atomic || !sync.ready || !sync.draftScope
       || socket.current?.readyState !== WebSocket.OPEN || sync.pendingByObject.has(operationObjectId(operations[0]))
       || cursorChatPrivate.current || breakoutNavigation.current || presentationOpen || sharedPresentation || presentationOffer)) return false;
     const stickySketch = operations.some(usesStickySketch) || Boolean(richSelection && containsStickySketch(richSelection.scene.objects));
@@ -6168,10 +6194,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     try {
       let scene = selection.scene;
       if (creating && direction === 'redo' && !gridSelection) {
-        const { objects } = scene;
-        const x = (Math.min(...objects.map(object => object.x)) + Math.max(...objects.map(object => object.x + object.w))) / 2;
-        const y = (Math.min(...objects.map(object => object.y)) + Math.max(...objects.map(object => object.y + object.h))) / 2;
-        scene = copyClipboardScene(scene, { x, y }, { restoreExternalFrameParents: true, shapeLabels: supportsShapeLabels(sync) });
+        scene = copyClipboardScene(scene, clipboardSelectionCenter(scene.objects),
+          { restoreExternalFrameParents: true, shapeLabels: supportsShapeLabels(sync) });
       }
       const deletionOrder = richSelectionDeletionOrder(scene.objects, selection.cutGrid || selection.cutSketch || selection.localRecovery);
       const operations = creating ? scene.objects.map(object => newOperation({ kind: 'create', object }))
@@ -6511,10 +6535,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       } catch (error) { setNotice(errorText(error)); return; }
     } else if (creationBatch) {
       const objects = replayed.map(operation => operation.object);
-      const x = (Math.min(...objects.map(object => object.x)) + Math.max(...objects.map(object => object.x + object.w))) / 2;
-      const y = (Math.min(...objects.map(object => object.y)) + Math.max(...objects.map(object => object.y + object.h))) / 2;
       try {
-        operations = copyObjects(objects, { x, y }, { restoreExternalFrameParents: true })
+        operations = copyObjects(objects, clipboardSelectionCenter(objects), { restoreExternalFrameParents: true })
           .map(object => newOperation({ kind: 'create', object }));
       } catch (error) { setNotice(errorText(error)); return; }
     }
@@ -7345,8 +7367,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     return { current, place: (translation: Point) => {
       if (!current()) return;
       try {
-        const x = (Math.min(...sources.map(source => source.x)) + Math.max(...sources.map(source => source.x + source.w))) / 2;
-        const y = (Math.min(...sources.map(source => source.y)) + Math.max(...sources.map(source => source.y + source.h))) / 2;
+        const { x, y } = clipboardSelectionCenter(sources);
         const portable = selectionWithTextFormats(sources, sync);
         const copy = copyClipboardScene(portable, {
           x: x + translation.x, y: y + translation.y,
@@ -9620,8 +9641,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       && workshopShapesAllowed && isShapeConversionSource(object) && canConvertObject(object);
   }
 
-  function canRotateShape(object: BoardObject | undefined): object is BoardObject & { type: 'rect' | 'ellipse' } {
-    return Boolean(object && canEdit && sync.shapeRotation && sync.ready && sync.writeAllowed && !sync.terminal
+  function canRotateShape(object: BoardObject | undefined): object is RotatableObject {
+    return Boolean(object && canEdit && rotationAvailable(sync, object.type) && sync.ready && sync.writeAllowed && !sync.terminal
       && !privateRoundActive && !navigationFrame && (!declaredCanvasBounds || object.rotationActive === true)
       && !object.locked && !linkedCopyIds.has(object.id) && !sync.pendingByObject.has(object.id)
       && isShapeRotationTarget(object));
@@ -9638,7 +9659,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setShapeRotationTarget(undefined);
   }
 
-  function applyShapeRotation(shape: BoardObject & { type: 'rect' | 'ellipse' }, observedRevision: number, angle: number) {
+  function applyShapeRotation(shape: RotatableObject, observedRevision: number, angle: number) {
     if (angle === shapeRotationDegrees(shape)) return true;
     const operation = newOperation({ kind: 'update', objectId: shape.id, patch: { rotation: angle, rotationActive: angle !== 0 },
       expectedFrameLayout: { ...frameLayoutGuard(shape), shapeRotation: {
@@ -9660,7 +9681,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const roundEpoch = privateRoundEpoch.current;
     const current = () => selectionContext.current === selection && privateRoundEpoch.current === roundEpoch
       && socket.current === connection && connection?.readyState === WebSocket.OPEN
-      && sync.draftScope === scope && sync.shapeRotation && sync.ready && sync.writeAllowed && !sync.terminal
+      && sync.draftScope === scope && rotationAvailable(sync, shape.type) && sync.ready && sync.writeAllowed && !sync.terminal
       && sync.objects.get(shape.id) === shape && !sync.pendingByObject.has(shape.id);
     if (!current()) return;
     return { current, place: (angle: number) => {
@@ -9677,7 +9698,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (angle === undefined || !Number.isFinite(angle) || Math.abs(angle) > 180) return;
     if (sync.draftScope !== scope || sync.objects.get(shape.id) !== shape || !canRotateShape(shape)
       || selectedIds.length !== 1 || selectedIds[0] !== shape.id) {
-      setNotice('La forme ou vos droits ont changé. Rouvrez la rotation.');
+      setNotice('L’objet ou vos droits ont changé. Rouvrez la rotation.');
       closeShapeRotation();
       return;
     }
@@ -9708,7 +9729,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const noteCommands = canEdit && sticky && !selectedSyncedCopy && !sync.pendingByObject.has(sticky.id);
       add('Objet', 'Propriétés', 'settings', () => setPanel('properties'));
       if (single && context.announceSelection) add('Objet', 'Annoncer la sélection', 'keyboard', context.announceSelection);
-      if (canRotateShape(single)) add('Objet', 'Rotation de la forme', 'redo', () => openShapeRotation(single));
+      if (canRotateShape(single)) add('Objet', objectRotationLabel(single), 'redo', () => openShapeRotation(single));
       if (canConvertObject(single)) {
         const note = single.type === 'sticky';
         add('Objet', note ? 'Convertir en paragraphe' : 'Convertir en post-it', note ? 'text' : 'note',
@@ -9834,7 +9855,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         change={patch => changeFrameAppearance(toolbarFrame, patch, zoneStyleRevision, zoneStyleScope)}/>}
       menuAction={<>
         {selectedIds.length === 1 && canRotateShape(formattingTarget) &&
-          <IconButton icon="redo" label="Rotation de la forme" onClick={event => openShapeRotation(formattingTarget, event.currentTarget)}/>}
+          <IconButton icon="redo" label={objectRotationLabel(formattingTarget)} onClick={event => openShapeRotation(formattingTarget, event.currentTarget)}/>}
         {selectedIds.length === 1 && canConvertObject(formattingTarget) &&
           <IconButton icon={formattingTarget.type === 'sticky' ? 'text' : 'note'}
             label={formattingTarget.type === 'sticky' ? 'Convertir en paragraphe' : 'Convertir en post-it'} onClick={() => {
@@ -10546,7 +10567,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       event.currentTarget.value = '';
       if (file && canEdit) void addCsv(file);
     }}/>
-    {shapeRotationTarget && <Dialog title="Rotation de la forme" icon="redo" initialFocus={shapeRotationInput}
+    {shapeRotationTarget && <Dialog title={objectRotationLabel(shapeRotationTarget.shape)} icon="redo" initialFocus={shapeRotationInput}
       restoreFocus={shapeRotationTarget.trigger} onClose={closeShapeRotation}>
       <form className="stack-form" onSubmit={saveShapeRotation}>
         <label>Angle en degrés
@@ -10554,7 +10575,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             min={declaredCanvasBounds ? 0 : -180} max={declaredCanvasBounds ? 0 : 180} step="any" required
             defaultValue={declaredCanvasBounds ? 0 : shapeRotationDegrees(shapeRotationTarget.shape)} />
         </label>
-        {declaredCanvasBounds && <p>Sur ce canevas de dimensions fixes, la forme peut être remise à zéro degré.</p>}
+        {declaredCanvasBounds && <p>Sur ce canevas de dimensions fixes, l’objet peut être remis à zéro degré.</p>}
         <div className="dialog-actions">
           <button type="button" className="button button-secondary" onClick={closeShapeRotation}>Annuler</button>
           <button className="button button-primary">Appliquer</button>

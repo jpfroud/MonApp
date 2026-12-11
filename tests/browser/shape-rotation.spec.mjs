@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { rotateShapePoint } from '../../server/shape-rotation.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const watchCanvas = page => page.addInitScript(() => {
@@ -18,6 +19,68 @@ const watchCanvas = page => page.addInitScript(() => {
     }
     return fill.apply(this, args);
   };
+});
+
+test('a rotated sticky keeps its sketch, editable text and handle geometry', async ({ page }) => {
+  await registerByApi(page, 'Anne Post-it');
+  await watchCanvas(page);
+  const note = { id: randomUUID(), type: 'sticky', text: 'Noter les décisions', x: -130, y: -80, w: 260, h: 140,
+    color: '#f65a4f', stickySketch: [[[200, 320], [800, 620]]] };
+  const response = await page.request.post('/api/boards/import', { data: { name: 'Rotation avec croquis', objects: [note] } });
+  expect(response.status()).toBe(201);
+  const { board } = await response.json();
+  const readNote = async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects.find(item => item.id === note.id);
+  await page.goto(`/?board=${board.id}#object=${note.id}`);
+  const surface = page.getByTestId('board-canvas');
+  const rotate = button(page, 'Rotation du post-it');
+  await expect(rotate).toBeVisible();
+  await rotate.press('Enter');
+  const angle = page.getByRole('dialog', { name: 'Rotation du post-it' }).getByLabel('Angle en degrés');
+  await angle.fill('60');
+  await angle.press('Enter');
+  const rotated = { ...note, rotation: 60, rotationActive: true };
+  await expect.poll(readNote).toEqual(rotated);
+  const painting = () => page.evaluate(() => window.__rotationPaint);
+  await expect.poll(async () => (await painting())?.b ?? 0).toBeGreaterThan(0.35);
+
+  await surface.press('Enter');
+  const input = page.getByTestId('canvas-text-editor');
+  await expect(input).toHaveCSS('transform', /^matrix\(0\.5, 0\.866/);
+  await input.fill('Décisions confirmées');
+  await input.press('Control+Enter');
+  const edited = { ...rotated, text: 'Décisions confirmées' };
+  await expect.poll(readNote).toEqual(edited);
+
+  const frame = await surface.boundingBox();
+  const transform = await painting();
+  const bodyPoint = (x, y) => ({
+    x: frame.x + (transform.a * x + transform.c * y + transform.e) * transform.ratio,
+    y: frame.y + (transform.b * x + transform.d * y + transform.f) * transform.ratio,
+  });
+  const handle = bodyPoint(note.x + note.w, note.y + note.h / 2);
+  const destination = bodyPoint(note.x + note.w + 42, note.y + note.h / 2);
+  await page.mouse.move(handle.x, handle.y);
+  await expect(surface).toHaveCSS('cursor', 'nwse-resize');
+  await page.mouse.down();
+  await page.mouse.move(destination.x, destination.y, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(async () => (await readNote()).w).toBeCloseTo(note.w + 42, 0);
+  const resized = await readNote();
+  expect(resized).toMatchObject({ rotation: 60, rotationActive: true, h: note.h, stickySketch: note.stickySketch, text: edited.text });
+  const oppositeEdge = object => rotateShapePoint(object, { x: object.x, y: object.y + object.h / 2 });
+  expect(oppositeEdge(resized).x).toBeCloseTo(oppositeEdge(rotated).x, 3);
+  expect(oppositeEdge(resized).y).toBeCloseTo(oppositeEdge(rotated).y, 3);
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(readNote).toEqual(edited);
+
+  await button(page, 'Options du tableau').click();
+  const exports = await showBoardOptionsGroup(page, 'Exporter');
+  const [file] = await Promise.all([page.waitForEvent('download'), button(exports, 'Exporter en SVG').click()]);
+  const svg = await readFile(await file.path(), 'utf8');
+  expect(svg).toContain('transform="rotate(60 0 -10)"');
+  expect(svg).toContain('>Décisions</tspan>');
+  expect(svg).toContain('>confirmées</tspan>');
+  expect(svg).toContain('<path d="M -78 -35.2 L 78 6.8"');
 });
 
 test('a keyboard command rotates a shape for both roles and preserves it in SVG and PNG', async ({ browser, baseURL, page }, testInfo) => {

@@ -294,7 +294,7 @@ function frameLayoutComparison(input, allowStickyResize) {
   if (rotating) {
     const { observedRevision, w, h, type, shape, rotation, active } = requireRecord(guard.shapeRotation);
     if (Object.keys(guard.shapeRotation).length !== 7 || !Number.isSafeInteger(observedRevision) || observedRevision < 0
-      || typeof active !== 'boolean' || !['rect', 'ellipse'].includes(type)) throw invalid('La rotation observée est invalide.');
+      || typeof active !== 'boolean' || !['rect', 'ellipse', 'sticky', 'text'].includes(type)) throw invalid('La rotation observée est invalide.');
     return { ...layout, shapeRotation: { observedRevision, w: dimension(w), h: dimension(h), type,
       shape: shape === null ? null : styleOption(shape, shapes), rotation: coordinate(rotation), active } };
   }

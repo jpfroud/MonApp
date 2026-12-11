@@ -1,9 +1,11 @@
 import type { BoardObject, Point } from '../src/model';
 
 type Rectangle = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;
-type RotationShape = Rectangle & Pick<BoardObject, 'rotation' | 'rotationActive'> & { type?: string };
+type RotationShape = Rectangle & Pick<BoardObject, 'rotation' | 'rotationActive' | 'shape'> & { type?: string };
+export type RotatableObject = BoardObject & { type: 'rect' | 'ellipse' | 'sticky' | 'text' };
 
-export function isShapeRotationTarget(object: BoardObject | undefined): object is BoardObject & { type: 'rect' | 'ellipse' };
+export function isLabelRotationType(type: unknown): type is 'sticky' | 'text';
+export function isShapeRotationTarget(object: BoardObject | undefined): object is RotatableObject;
 export function shapeRotationDegrees(object: Pick<BoardObject, 'rotation' | 'rotationActive'>): number;
 export function rotateShapePoint(object: RotationShape, point: Point, inverse?: boolean): Point;
 export function rotatedShapeBounds(object: RotationShape, box?: Rectangle): Rectangle;

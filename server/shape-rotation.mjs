@@ -1,6 +1,12 @@
+export function isLabelRotationType(type) {
+  return type === 'sticky' || type === 'text';
+}
+
 export function isShapeRotationTarget(object) {
   const simple = object?.type === 'ellipse' ? object.shape === undefined || object.shape === 'ellipse'
-    : object?.type === 'rect' && (object.shape === undefined || object.shape === 'rectangle' || object.shape === 'rounded-rectangle');
+    : object?.type === 'text' ? object.shape === undefined
+      : (object?.type === 'rect' || object?.type === 'sticky') && (object.shape === undefined || object.shape === 'rectangle'
+        || object.shape === 'rounded-rectangle' || object.type === 'sticky' && object.shape === 'ellipse');
   return Boolean(simple && object.w > 0 && object.h > 0 && object.groupId == null && object.frameParentId == null
     && object.prototypeTargetId == null && object.prototypeBranch == null && object.prototypeControl === undefined
     && !Object.hasOwn(object, 'mindMapParentId'));
@@ -30,7 +36,7 @@ export function rotatedShapeBounds(object, box = object) {
   const cos = Math.abs(Math.cos(radians));
   const sin = Math.abs(Math.sin(radians));
   const center = rotateShapePoint(object, { x: box.x + box.w / 2, y: box.y + box.h / 2 });
-  const ellipse = box === object && object.type === 'ellipse';
+  const ellipse = box === object && (object.type === 'ellipse' || object.type === 'sticky' && object.shape === 'ellipse');
   const w = ellipse ? Math.hypot(box.w * cos, box.h * sin) : box.w * cos + box.h * sin;
   const h = ellipse ? Math.hypot(box.h * cos, box.w * sin) : box.h * cos + box.w * sin;
   return { x: center.x - w / 2, y: center.y - h / 2, w, h };
