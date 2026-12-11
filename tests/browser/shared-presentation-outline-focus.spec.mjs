@@ -1,11 +1,45 @@
 import { randomUUID } from 'node:crypto';
+import { readdir, readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
+const previousAssets = process.env.MONAPP_PARAGRAPH_FOCUS_PREVIOUS_DIST;
+
+async function useHistoricalClient(page, baseURL) {
+  if (previousAssets) {
+    const assets = resolve(previousAssets, 'assets');
+    const legacy = new Set(await readdir(assets));
+    const entry = html => /src="\/assets\/(index-[\w-]+\.js)"/u.exec(html)?.[1];
+    const previousEntry = entry(await readFile(resolve(previousAssets, 'index.html'), 'utf8'));
+    const currentEntry = entry(await (await page.request.get(baseURL)).text());
+    expect(legacy.has(previousEntry)).toBe(true);
+    expect(currentEntry).toBeTruthy();
+    // Keep the main document on the real loopback response. Chromium checks its network origin for the WebSocket.
+    await page.route(url => url.origin === baseURL && /^\/assets\/[\w.-]+$/u.test(url.pathname), async route => {
+      const requested = new URL(route.request().url()).pathname.slice('/assets/'.length);
+      if (requested === currentEntry && previousEntry !== currentEntry) {
+        await route.fulfill({ contentType: 'text/javascript', body: `import ${JSON.stringify(`/assets/${previousEntry}`)};` });
+      } else if (legacy.has(requested)) await route.fulfill({ path: resolve(assets, requested) });
+      else await route.continue();
+    });
+    return;
+  }
+  await page.addInitScript(() => {
+    const Socket = window.WebSocket;
+    window.WebSocket = class extends Socket {
+      constructor(url, protocols) {
+        const legacy = new URL(url, location.href);
+        legacy.searchParams.delete('presentationOutlineParagraphFocus');
+        super(legacy, protocols);
+      }
+    };
+  });
+}
 
 function watchPresentation(page, path) {
-  const live = { writes: [] };
+  const live = { writes: [], focusCommands: [] };
   page.on('websocket', socket => {
     const url = new URL(socket.url());
     if (url.pathname !== path + '/live') return;
@@ -19,23 +53,25 @@ function watchPresentation(page, path) {
       const message = JSON.parse(String(payload));
       if (message.type === 'view') live.view = message.view;
       if (message.type.startsWith('op')) live.writes.push(message.type);
+      if (message.type.includes('outline') && message.type.endsWith('-focus')) live.focusCommands.push(message);
     });
   });
   return live;
 }
 
-test('only joined participants frame a pinned sticky during the live canvas interlude', async ({ browser, baseURL, page: owner }, testInfo) => {
+const joinedInterlude = (kind, capableObserver) => async ({ browser, baseURL, page: owner }, testInfo) => {
   const contexts = await Promise.all([
     browser.newContext({ baseURL, reducedMotion: 'reduce' }),
-    browser.newContext({ baseURL, reducedMotion: 'reduce' }),
+    browser.newContext({ baseURL, reducedMotion: 'reduce', ...(!capableObserver && previousAssets && { serviceWorkers: 'block' }) }),
   ]);
   try {
     const [reader, observer] = await Promise.all(contexts.map(context => context.newPage()));
     const [, readerEmail, observerEmail] = await Promise.all([
       registerByApi(owner, 'Sacha Animation'), registerByApi(reader, 'Camille Lecture'), registerByApi(observer, 'Dany Observation'),
     ]);
+    if (!capableObserver) await useHistoricalClient(observer, baseURL);
     const frame = { id: randomUUID(), type: 'frame', text: 'Introduction', x: -850, y: -350, w: 360, h: 240 };
-    const note = { id: randomUUID(), type: 'sticky', text: 'Point de décision', x: 700, y: 430, w: 220, h: 110,
+    const note = { id: randomUUID(), type: kind, text: kind === 'text' ? 'Rappel des décisions' : 'Point de décision', x: 700, y: 430, w: 220, h: 110,
       rotation: 40, rotationActive: true };
     const center = { x: note.x + note.w / 2, y: note.y + note.h / 2 };
     const imported = await owner.request.post('/api/boards/import', { data: { name: 'Présentation commune', objects: [frame, note] } });
@@ -58,14 +94,16 @@ test('only joined participants frame a pinned sticky during the live canvas inte
     await owner.emulateMedia({ reducedMotion: 'reduce' });
     await Promise.all([owner, reader, observer].map(page => page.goto(url)));
     await expect.poll(() => hosting.snapshot?.presentationOutlineFocus).toBe(true);
-    const headers = { 'X-MonApp-Account': hosting.account };
+    await expect.poll(() => hosting.snapshot?.presentationOutlineParagraphFocus).toBe(true);
+    await expect.poll(() => reading.snapshot?.presentationOutlineParagraphFocus).toBe(true);
+    const headers = { 'X-MonApp-Account': hosting.account, ...(kind === 'text' && { 'X-MonApp-Outline-Paragraphs': '1' }) };
     const outlinePath = path + '/presentation-outline';
     const outlineResponse = await owner.request.get(outlinePath, { headers });
     expect(outlineResponse.status()).toBe(200);
     const { outline } = await outlineResponse.json();
     const added = await owner.request.patch(outlinePath, { headers, data: {
       action: 'add', objectId: note.id, observedRevision: before.revision, expectedVersion: outline.version,
-      draftScope: hosting.snapshot.draftScope,
+      draftScope: hosting.snapshot.draftScope, ...(kind === 'text' && { kind }),
     } });
     expect(added.status()).toBe(200);
     await expect.poll(() => observing.view).toMatchObject({ x: 0, y: 0, zoom: 1 });
@@ -86,19 +124,33 @@ test('only joined participants frame a pinned sticky during the live canvas inte
     await target.press('Enter');
     await expect(plan).toHaveCount(0);
     await expect.poll(() => reading.presentation?.outlineTarget).toEqual({ id: note.id,
-      generation: expect.any(Number), sourceRevision: before.revision });
+      generation: expect.any(Number), sourceRevision: before.revision, ...(kind === 'text' && { kind }) });
+    expect(hosting.focusCommands).toEqual([{ type: kind === 'text' ? 'shared-presentation-outline-paragraph-focus' : 'shared-presentation-outline-focus',
+      id: reading.presentation.id, step: reading.presentation.step - 1, generation: expect.any(Number), objectId: note.id,
+      draftScope: hosting.snapshot.draftScope }]);
     const cameraError = live => live.view && Math.hypot(live.view.x - center.x, live.view.y - center.y) * live.view.zoom;
     await expect.poll(() => cameraError(reading)).toBeLessThan(32);
     await expect.poll(() => cameraError(hosting)).toBeLessThan(32);
-    await expect.poll(() => observing.presentation?.outlineTarget?.id).toBe(note.id);
+    await expect.poll(() => observing.presentation?.step).toBe(reading.presentation.step);
+    expect(observing.presentation.canvas).toBe(true);
+    expect(observing.presentation.outlineTarget?.id).toBe(capableObserver ? note.id : undefined);
     expect(observing.view).toEqual(beforeInvitation);
     if (testInfo.project.name === 'chromium') await reader.screenshot({ path: testInfo.outputPath('repere-cadre-en-direct.png') });
     await button(observer, 'Rejoindre la présentation').click();
-    await expect.poll(() => cameraError(observing)).toBeLessThan(32);
+    if (capableObserver) await expect.poll(() => cameraError(observing)).toBeLessThan(32);
+    else {
+      await expect(button(observer, 'Quitter la présentation')).toBeVisible();
+      expect(observing.snapshot.presentationOutlineFocus).toBe(true);
+      expect(observing.snapshot.presentationOutlineParagraphFocus).toBeUndefined();
+      expect(observing.view).toEqual(beforeInvitation);
+    }
     await button(owner, 'Revenir aux cadres').click();
     await expect(reader.getByRole('combobox', { name: 'Cadre présenté', exact: true })).toHaveValue(frame.id);
     await expect.poll(() => reading.presentation?.outlineTarget).toBeUndefined();
     expect([hosting.writes, reading.writes, observing.writes]).toEqual([[], [], []]);
     expect(await scene()).toEqual(before);
   } finally { await Promise.all(contexts.map(context => context.close())); }
-});
+};
+
+test('only joined participants frame a pinned sticky during the live canvas interlude', joinedInterlude('sticky', true));
+test('the live canvas interlude frames a paragraph for capable viewers and stays neutral for legacy viewers', joinedInterlude('text', false));

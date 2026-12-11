@@ -3846,19 +3846,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     organizations,
     presentationSequences,
     presentationOutline,
-    resolvePresentationOutlineFocus(boardId, userId, scope, id, generation, principal) {
+    resolvePresentationOutlineFocus(boardId, userId, scope, id, generation, principal, kind = 'sticky') {
       return transaction(() => {
         const board = requireWriteBoardWithSso(boardId, userId, scope, principal);
         if (privateWorkshop.isActive(boardId) || replicationRestricted(board)) return null;
-        const note = presentationOutline.pinnedNote(boardId, id, generation);
-        if (!note || note.w <= 0 || note.h <= 0) return null;
+        const source = presentationOutline.pinnedObject(boardId, id, generation, kind);
+        if (!source || source.w <= 0 || source.h <= 0) return null;
         const limits = boardCanvasBounds.read(boardId).bounds;
         if (limits) {
-          const box = rotatedShapeBounds(note);
+          const box = rotatedShapeBounds(source);
           const { width, height } = limits;
           if (box.x < -width / 2 || box.y < -height / 2 || box.x + box.w > width / 2 || box.y + box.h > height / 2) return null;
         }
-        return { id, generation, sourceRevision: board.revision };
+        return { id, generation, sourceRevision: board.revision, ...(kind === 'text' && { kind }) };
       }, 'DEFERRED');
     },
     presentationQuizzes,

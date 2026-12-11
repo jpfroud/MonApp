@@ -87,13 +87,13 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
     SELECT ${stepColumns} FROM board_objects item
     WHERE item.board_id = ? AND item.id = ? AND ${eligibleObject}
   `);
-  const pinnedNote = db.prepare(`
+  const pinnedObject = db.prepare(`
     SELECT item.payload FROM board_presentation_outlines outline
     JOIN json_each(outline.steps) rank
     JOIN board_objects item ON item.board_id = outline.board_id AND item.id = json_extract(rank.value, '$.id')
       AND item.created_revision = json_extract(rank.value, '$.generation')
     WHERE outline.board_id = ? AND item.id = ? AND item.created_revision = ?
-      AND ${eligibleObject} AND ${objectType} = 'sticky' AND ${stepType} = 'sticky'
+      AND ${eligibleObject} AND ${objectType} = ? AND ${stepType} = ${objectType}
   `);
   const write = db.prepare(`
     INSERT INTO board_presentation_outlines (board_id, steps) VALUES (?, ?)
@@ -148,8 +148,8 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
   }
 
   return {
-    pinnedNote(boardId, id, generation) {
-      const row = pinnedNote.get(boardId, id, generation);
+    pinnedObject(boardId, id, generation, kind) {
+      const row = pinnedObject.get(boardId, id, generation, kind);
       return row && !linkedCopy(boardId, id, generation) ? JSON.parse(row.payload) : null;
     },
     read(boardId, userId, principal, breakoutActive, { showInstructions, paragraphs } = {}) {

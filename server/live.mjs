@@ -162,6 +162,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.presentationOutlineOrder && { presentationOutlineOrder: true }),
       ...(client.presentationOutlineParagraphs && { presentationOutlineParagraphs: true }),
       ...(client.presentationOutlineFocus && { presentationOutlineFocus: true }),
+      ...(client.presentationOutlineParagraphFocus && { presentationOutlineParagraphFocus: true }),
       ...(client.objectShapeConversions && { objectShapeConversions: true }),
       ...(client.objectShapeConversionTargets && { objectShapeConversionTargets: true }),
       ...(client.gridAreaCopy && { gridAreaCopyBatches: true }),
@@ -224,12 +225,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       return client.presentationOutlineFocus && !client.room.privateRoundActive && !client.room.breakoutSession
         && hasPresentationSession(client) && Boolean(workshopRights(client));
     },
-    resolveOutlineTarget(client, id, generation) {
+    resolveOutlineTarget(client, id, generation, kind) {
       if (!client.presentationOutlineFocus || client.room.privateRoundActive || client.room.breakoutSession
+        || (kind === 'text' && !client.presentationOutlineParagraphFocus)
         || !hasPresentationSession(client)) return null;
       const { user, hash } = client.session;
       const principal = client.ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: hash, accountPins: [user.id] };
-      try { return store.resolvePresentationOutlineFocus(client.boardId, user.id, client.draftScope, id, generation, principal); }
+      try { return store.resolvePresentationOutlineFocus(client.boardId, user.id, client.draftScope, id, generation, principal, kind); }
       catch (error) {
         if (error instanceof RequestError) return null;
         throw error;
@@ -1368,6 +1370,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const presentationOutlineOrder = url.searchParams.getAll('presentationOutlineOrder');
       const presentationOutlineParagraphs = url.searchParams.getAll('presentationOutlineParagraphs');
       const presentationOutlineFocus = url.searchParams.getAll('presentationOutlineFocus');
+      const presentationOutlineParagraphFocus = url.searchParams.getAll('presentationOutlineParagraphFocus');
       const stickyReactions = url.searchParams.getAll('stickyReactions');
       const stickyReactionCounts = url.searchParams.getAll('stickyReactionCounts');
       const noteEditors = url.searchParams.getAll('noteEditors');
@@ -1384,6 +1387,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const canCopyGridArea = canCopyRichText && gridAreaCopy.length === 1 && gridAreaCopy[0] === '1';
       const commentsSupported = presentationComments.length === 1 && presentationComments[0] === '1';
       const outlineSupported = accounts.length === 1 && presentationOutline.length === 1 && presentationOutline[0] === '1';
+      const outlineParagraphs = outlineSupported && presentationOutlineParagraphs.length === 1 && presentationOutlineParagraphs[0] === '1';
+      const outlineFocus = outlineSupported && presentationOutlineFocus.length === 1 && presentationOutlineFocus[0] === '1';
       const client = {
         socket: websocket, room, boardId, session, role: snapshot.board.role, draftScope: snapshot.draftScope, ssoPrincipal,
         canvasBounds: accounts.length === 1 && canvasBounds.length === 1 && canvasBounds[0] === '1',
@@ -1400,8 +1405,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         presentationComments: commentsSupported,
         presentationOutline: outlineSupported,
         presentationOutlineOrder: outlineSupported && presentationOutlineOrder.length === 1 && presentationOutlineOrder[0] === '1',
-        presentationOutlineParagraphs: outlineSupported && presentationOutlineParagraphs.length === 1 && presentationOutlineParagraphs[0] === '1',
-        presentationOutlineFocus: outlineSupported && presentationOutlineFocus.length === 1 && presentationOutlineFocus[0] === '1',
+        presentationOutlineParagraphs: outlineParagraphs,
+        presentationOutlineFocus: outlineFocus,
+        presentationOutlineParagraphFocus: outlineParagraphs && outlineFocus && presentationOutlineParagraphFocus.length === 1
+          && presentationOutlineParagraphFocus[0] === '1',
         noteStyleResets: noteStyleResets.length === 1 && noteStyleResets[0] === '1',
         noteTextStyleResets: noteTextStyleResets.length === 1 && noteTextStyleResets[0] === '1',
         objectConversionTagReset: objectConversionTagReset.length === 1 && objectConversionTagReset[0] === '1',

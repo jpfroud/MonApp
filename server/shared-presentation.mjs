@@ -5,6 +5,7 @@ const commandFields = new Map([
   ['shared-presentation-start', 2],
   ['shared-presentation-frame', 5],
   ['shared-presentation-outline-focus', 6],
+  ['shared-presentation-outline-paragraph-focus', 6],
   ['shared-presentation-mode', 5],
   ['shared-presentation-veil', 5],
   ['shared-presentation-comments', 5],
@@ -20,7 +21,7 @@ const stopped = JSON.stringify({ type: 'shared-presentation', presentation: null
 const offerCleared = JSON.stringify({ type: 'shared-presentation-offer', offer: null });
 const changed = () => new RequestError(409, 'shared_presentation_changed', 'Cette présentation a changé. Actualisez le cadre avant de réessayer.');
 const unavailable = () => new RequestError(409, 'shared_presentation_frame_unavailable', 'Ce cadre ne figure plus dans cette présentation.');
-const outlineUnavailable = () => new RequestError(409, 'shared_presentation_outline_unavailable', 'Ce post-it ne peut plus être présenté depuis le plan.');
+const outlineUnavailable = () => new RequestError(409, 'shared_presentation_outline_unavailable', 'Ce repère ne peut plus être présenté depuis le plan.');
 const offerChanged = () => new RequestError(409, 'shared_presentation_offer_changed', 'Cette invitation au pilotage n’est plus disponible.');
 const veilIncompatible = () => new RequestError(409, 'shared_presentation_veil_incompatible', 'Tous les onglets du tableau doivent prendre en charge le voile.');
 const canReceiveState = (client, state) => !state.veiled || client.presentationVeil === true;
@@ -68,11 +69,11 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
     return false;
   }
 
-  function readOutlineTarget(client, id, generation) {
-    const target = resolveOutlineTarget(client, id, generation);
-    if (target?.id !== id || target.generation !== generation
+  function readOutlineTarget(client, id, generation, kind) {
+    const target = resolveOutlineTarget(client, id, generation, kind);
+    if (target?.id !== id || target.generation !== generation || (target.kind ?? 'sticky') !== kind
       || !Number.isSafeInteger(target.sourceRevision) || target.sourceRevision < 0) return null;
-    return { id, generation, sourceRevision: target.sourceRevision };
+    return { id, generation, sourceRevision: target.sourceRevision, ...(kind === 'text' && { kind }) };
   }
 
   function refreshOutlineTarget(state) {
@@ -86,7 +87,7 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
       return false;
     }
     const target = state.mode === 'canvas' && !state.veiled && !room.privateRoundActive && !room.breakoutSession
-      ? readOutlineTarget(host, outlineTarget.id, outlineTarget.generation) : null;
+      ? readOutlineTarget(host, outlineTarget.id, outlineTarget.generation, outlineTarget.kind ?? 'sticky') : null;
     if (room.sharedPresentation !== state) return false;
     state.outlineTarget = target ?? undefined;
     if (target) return false;
@@ -95,8 +96,9 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
   }
 
   function outlineForClient(client, state) {
-    return state.outlineTarget && client.presentationOutlineFocus === true && canReceiveOutlineTarget(client)
-      ? state.outlineTarget : undefined;
+    const target = state.outlineTarget;
+    return target && client.presentationOutlineFocus === true && (target.kind !== 'text' || client.presentationOutlineParagraphFocus === true)
+      && canReceiveOutlineTarget(client) ? target : undefined;
   }
 
   function sendCheckedState(client, state, includeFrames) {
@@ -330,13 +332,15 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
       if (!Number.isSafeInteger(input.step) || input.step < 0) throw invalid('Étape de présentation invalide.');
       if (input.step !== state.step) { sendState(client, state, true); throw changed(); }
       if (type === 'shared-presentation-handoff') return offerControl(state, identifier(input.targetUserId));
-      if (type === 'shared-presentation-outline-focus') {
+      if (type === 'shared-presentation-outline-focus' || type === 'shared-presentation-outline-paragraph-focus') {
         const objectId = identifier(input.objectId);
         const { generation } = input;
-        if (!Number.isSafeInteger(generation)) throw invalid('Incarnation du post-it invalide.');
+        const paragraph = type === 'shared-presentation-outline-paragraph-focus';
+        if (!Number.isSafeInteger(generation)) throw invalid('Incarnation du repère invalide.');
         if (client.presentationOutlineFocus !== true || state.mode !== 'canvas' || state.veiled
+          || (paragraph && client.presentationOutlineParagraphFocus !== true)
           || room.privateRoundActive || room.breakoutSession) throw outlineUnavailable();
-        const target = readOutlineTarget(client, objectId, generation);
+        const target = readOutlineTarget(client, objectId, generation, paragraph ? 'text' : 'sticky');
         if (!target || room.sharedPresentation !== state) throw outlineUnavailable();
         state.outlineTarget = target;
         state.step++;
