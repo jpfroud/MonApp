@@ -155,6 +155,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.canvasBounds && { canvasBounds: store.boardCanvasBounds.read(client.boardId) }),
       nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorStepActions: true, diagramMoves: true, documentMerges: true,
       ...(client.stickyLockBatches && { stickyLockBatches: true }),
+      ...(client.stickyUnlockAll && { stickyUnlockAll: true }),
       prototypeBranchAnd: true,
       objectTypeConversions: true, shapeRotation: true, labelRotation: true,
       ...(client.presentationOutline && { presentationOutline: true }),
@@ -1328,6 +1329,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const workshopShapeBatch = url.searchParams.getAll('workshopShapeBatch');
       const workshopShapeBatchMixed = url.searchParams.getAll('workshopShapeBatchMixed');
       const stickyLockBatches = url.searchParams.getAll('stickyLockBatches');
+      const stickyUnlockAll = url.searchParams.getAll('stickyUnlockAll');
       const canUseWorkshopTools = accounts.length === 1 && workshopTools.length === 1 && workshopTools[0] === '1';
       const presentationVeil = url.searchParams.getAll('presentationVeil');
       const presentationComments = url.searchParams.getAll('presentationComments');
@@ -1376,6 +1378,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         workshopShapeBatch: canUseWorkshopShapeBatch,
         workshopShapeBatchMixed: canUseWorkshopShapeBatch && workshopShapeBatchMixed.length === 1 && workshopShapeBatchMixed[0] === '1',
         stickyLockBatches: accounts.length === 1 && stickyLockBatches.length === 1 && stickyLockBatches[0] === '1',
+        stickyUnlockAll: accounts.length === 1 && stickyUnlockAll.length === 1 && stickyUnlockAll[0] === '1',
         visitorCommentPrincipal: visitorComments && accounts.length === 1
           ? ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: session.hash, accountPins: accounts } : null,
         presentationVeil: presentationVeil.length === 1 && presentationVeil[0] === '1',
@@ -1550,7 +1553,6 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     publishWorkshopShapeBatch(boardId, operations, formats) {
       broadcastRichCopy(rooms.get(boardId), operations, formats);
     },
-    hasActiveBreakout(boardId) { return Boolean(rooms.get(boardId)?.breakoutSession); },
     publishOperations(boardId, operations) { broadcastOperationBatch(rooms.get(boardId), operations); },
     publishContributionOperations(boardId, operations) {
       broadcastOperationBatch(rooms.get(boardId), operations, broadcastContribution);

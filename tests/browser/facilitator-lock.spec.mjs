@@ -9,6 +9,149 @@ const releaseLabel = 'Lever le verrou d’animation';
 
 test.use({ serviceWorkers: 'block' });
 
+test('board-wide sticky unlock previews without writing and keeps facilitator locks through history', async ({ page, browser, baseURL }, testInfo) => {
+  const editorContext = await browser.newContext({ baseURL });
+  try {
+    const editor = await editorContext.newPage();
+    const [, editorEmail] = await Promise.all([registerByApi(page, 'Anne Verrous'), registerByApi(editor, 'Lou Édition')]);
+    const { user: owner } = await (await page.request.get('/api/auth/me')).json();
+    const note = { id: randomUUID(), groupId: randomUUID(), type: 'sticky', text: 'Première idée', x: -180, y: -70, w: 150, h: 115, locked: true };
+    const other = { ...note, id: randomUUID(), text: 'Autre idée', x: 70 };
+    const protectedNote = { ...note, id: randomUUID(), groupId: null, text: 'Consigne réservée', y: 120, locked: false };
+    const paragraph = { ...note, id: randomUUID(), groupId: null, type: 'text', text: 'Paragraphe verrouillé', x: 70, y: 120 };
+    const imported = await page.request.post('/api/boards/import', {
+      data: { name: 'Déverrouillage du tableau', objects: [note, other, protectedNote, paragraph] },
+    });
+    expect(imported.status()).toBe(201);
+    const { board: { id } } = await imported.json();
+    const path = `/api/boards/${id}`;
+    const headers = { 'X-MonApp-Account': owner.id };
+    const snapshot = async () => {
+      const response = await page.request.get(path, { headers });
+      expect(response.status()).toBe(200);
+      return response.json();
+    };
+    await grantByApi(page, id, editorEmail, 'editor');
+    expect((await page.request.put(path + '/start-view', { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+    const lockPath = `${path}/object-lock/${protectedNote.id}`;
+    const lockDetails = await page.request.get(lockPath, { headers });
+    expect(lockDetails.status()).toBe(200);
+    const { generation, token } = await lockDetails.json();
+    expect((await page.request.put(lockPath, { headers, data: {
+      operationId: randomUUID(), draftScope: (await snapshot()).draftScope,
+      expectedGeneration: generation, expectedToken: token, mode: 'facilitator',
+    } })).status()).toBe(200);
+    const before = await snapshot();
+    const revisionAndLocks = async () => {
+      const { revision, objects } = await snapshot();
+      return { revision, locks: [note, other, protectedNote, paragraph]
+        .map(object => objects.find(source => source.id === object.id)?.locked) };
+    };
+    const commands = [];
+    editor.on('request', request => {
+      const url = new URL(request.url());
+      if (request.method() === 'POST' && url.pathname === path + '/object-lock' && url.searchParams.get('all') === '1') {
+        commands.push(request.postDataJSON().action);
+      }
+    });
+    await editor.goto(`/?board=${id}`);
+    await expect(editor.locator('#connection-status')).toContainText('En direct');
+    const canvas = editor.getByTestId('board-canvas');
+    const bounds = await canvas.boundingBox();
+    const position = { x: bounds.width / 2 + note.x + 25, y: bounds.height / 2 + note.y + 35 };
+    const unlockLabel = 'Déverrouiller tous les post-it';
+    const dialog = editor.getByRole('dialog', { name: unlockLabel, exact: true });
+    async function openPreview() {
+      await canvas.click({ button: 'right', position });
+      const menu = editor.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+      await menu.getByRole('menuitem', { name: unlockLabel, exact: true }).click();
+      await expect(dialog.getByText('2 post-it à déverrouiller.', { exact: true })).toBeVisible();
+      await expect(dialog.getByText(/^1 post-it .*verrou d’animation\.$/u)).toBeVisible();
+      await expect(button(dialog, 'Confirmer le déverrouillage')).toBeEnabled();
+    }
+
+    await openPreview();
+    if (testInfo.project.name === 'chromium') await editor.screenshot({ path: testInfo.outputPath('apercu-deverrouillage-global.png') });
+    expect(await revisionAndLocks()).toEqual({ revision: before.revision, locks: [true, true, true, true] });
+    await button(dialog, 'Annuler').click();
+    await expect(dialog).toHaveCount(0);
+    expect(await revisionAndLocks()).toEqual({ revision: before.revision, locks: [true, true, true, true] });
+    expect(commands).toEqual([]);
+
+    await openPreview();
+    await button(dialog, 'Confirmer le déverrouillage').press('Enter');
+    await expect(dialog).toHaveCount(0);
+    await expect.poll(revisionAndLocks).toEqual({ revision: before.revision + 2, locks: [false, false, true, true] });
+    await button(editor, 'Annuler (Ctrl+Z)').click();
+    await expect.poll(revisionAndLocks).toEqual({ revision: before.revision + 4, locks: [true, true, true, true] });
+    await button(editor, 'Rétablir (Ctrl+Maj+Z)').click();
+    await expect.poll(revisionAndLocks).toEqual({ revision: before.revision + 6, locks: [false, false, true, true] });
+    expect(commands).toEqual(['apply', 'undo', 'redo']);
+    const final = await snapshot();
+    expect(final.objects).toEqual(before.objects.map(object =>
+      object.id === note.id || object.id === other.id ? { ...object, locked: false } : object));
+  } finally { await editorContext.close(); }
+});
+
+test('board-wide sticky unlock recovers its history after two lost confirmations', async ({ page }) => {
+  await registerByApi(page, 'Anne Reprise du déverrouillage');
+  const note = { id: randomUUID(), type: 'sticky', text: 'Note verrouillée', x: -180, y: -70, w: 150, h: 115, locked: true };
+  const created = await page.request.post('/api/boards/import', {
+    data: { name: 'Confirmation de déverrouillage perdue', objects: [note] },
+  });
+  expect(created.status()).toBe(201);
+  const { board: { id } } = await created.json();
+  const path = `/api/boards/${id}`;
+  expect((await page.request.put(path + '/start-view', { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+  const read = async () => {
+    const response = await page.request.get(path);
+    expect(response.status()).toBe(200);
+    const { revision, objects } = await response.json();
+    return { revision, locked: objects.find(object => object.id === note.id)?.locked };
+  };
+  const { revision } = await read();
+  const attempts = [];
+  await page.route(url => url.pathname === path + '/object-lock' && url.searchParams.get('all') === '1', async route => {
+    const request = route.request();
+    if (request.method() !== 'POST') return route.continue();
+    const command = request.postDataJSON();
+    if (command.action !== 'apply') return route.continue();
+    const result = await route.fetch();
+    attempts.push({ command, status: result.status() });
+    if (attempts.length <= 2) await route.abort('failed');
+    else await route.fulfill({ response: result });
+  });
+  await page.goto(`/?board=${id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const canvas = page.getByTestId('board-canvas');
+  const bounds = await canvas.boundingBox();
+  const unlockLabel = 'Déverrouiller tous les post-it';
+  const dialog = page.getByRole('dialog', { name: unlockLabel, exact: true });
+  await canvas.click({ button: 'right', position: { x: bounds.width / 2 + note.x + 25, y: bounds.height / 2 + note.y + 35 } });
+  await page.getByRole('menu', { name: 'Actions de la sélection', exact: true })
+    .getByRole('menuitem', { name: unlockLabel, exact: true }).click();
+  await expect(dialog.getByText('1 post-it à déverrouiller.', { exact: true })).toBeVisible();
+  await button(dialog, 'Confirmer le déverrouillage').click();
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  expect(attempts.map(({ status }) => status)).toEqual([201, 200]);
+  expect(attempts[1].command).toEqual(attempts[0].command);
+  expect(await read()).toEqual({ revision: revision + 1, locked: false });
+  await expect(button(page, 'Annuler (Ctrl+Z)')).toBeDisabled();
+  await button(dialog, 'Annuler').click();
+  await expect(dialog).toHaveCount(0);
+
+  await canvas.click({ button: 'right', position: { x: bounds.width / 2 + 130, y: bounds.height / 2 + 100 } });
+  await page.getByRole('menu', { name: 'Actions du tableau', exact: true })
+    .getByRole('menuitem', { name: 'Reprendre le déverrouillage global', exact: true }).click();
+  await button(dialog, 'Reprendre la confirmation').click();
+  await expect(dialog).toHaveCount(0);
+  expect(attempts.map(({ status }) => status)).toEqual([201, 200, 200]);
+  expect(attempts[2].command).toEqual(attempts[0].command);
+  expect(await read()).toEqual({ revision: revision + 1, locked: false });
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(read).toEqual({ revision: revision + 2, locked: true });
+});
+
 test('ordinary sticky lock batches work from the shortcut, toolbar and menu and round-trip through history', async ({ page }) => {
   await registerByApi(page, 'Anne Verrous groupés');
   const groupId = randomUUID();

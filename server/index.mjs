@@ -41,6 +41,7 @@ import { deletedObjectRestoreInput, historyFilter } from './deleted-objects.mjs'
 import { documentSuggestionBodyLimit, documentSuggestionInput } from './document-suggestions.mjs';
 import { facilitatorLockChange, requireFacilitatorLockPrincipal } from './facilitator-locks.mjs';
 import { stickyLockBatchInput } from './sticky-lock-batch.mjs';
+import { stickyUnlockAllInput } from './sticky-unlock-all.mjs';
 import { frameStageBodyLimit, frameStageRevealInput, frameStageSaveInput } from './frame-stages.mjs';
 import { createLive, publicOperation } from './live.mjs';
 import { commentMentions, notificationQuery } from './notifications.mjs';
@@ -1366,6 +1367,22 @@ export function createMonAppServer({
         return json(response, 200, store.nativeArchiveScene(boardId, user.id, principal, version, { links: Boolean(links), shapeLabels, cellFormats }));
       }
       case 'object-lock': {
+        if (!itemId && url.search === '?all=1' && (method === 'GET' || method === 'POST')) {
+          const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+          requireFacilitatorLockPrincipal(user.id, principal);
+          const input = method === 'POST' ? stickyUnlockAllInput(await readJson(request, false, 1024)) : undefined;
+          requirePrincipalSession(request, principal);
+          const breakoutActive = live.hasActiveBreakout(boardId);
+          if (!input) {
+            const scopes = request.headersDistinct['x-monapp-draft-scope'];
+            if (scopes?.length !== 1) throw new RequestError(403, 'write_scope_changed', 'Rouvrez le tableau en édition.');
+            const preview = store.previewStickyUnlockAll(boardId, user.id, identifier(scopes[0]), principal, breakoutActive);
+            return json(response, 200, { preview });
+          }
+          const { receipt, commits } = store.applyStickyUnlockAll(boardId, user.id, input, principal, breakoutActive);
+          if (commits) live.publishOperations(boardId, commits);
+          return json(response, commits ? 201 : 200, { receipt });
+        }
         if (!itemId && !url.search && method === 'POST') {
           const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
           requireFacilitatorLockPrincipal(user.id, principal);

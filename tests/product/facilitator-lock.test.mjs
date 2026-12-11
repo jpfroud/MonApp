@@ -31,8 +31,8 @@ async function fixture(t) {
     request(app.url, `/api/boards/${boardId}${suffix}`, { cookie: user.cookie, method, body, headers });
   assert.equal((await call(owner, '/share', 'POST', { email: editor.email, role: 'editor' })).status, 200);
   assert.equal((await call(owner, '/share', 'POST', { email: reader.email, role: 'viewer' })).status, 200);
-  async function connect(user, batch = false) {
-    const live = connectBoard(app.url, boardId, user.cookie, batch ? [['account', user.id], ['stickyLockBatches', '1']] : []);
+  async function connect(user, capability) {
+    const live = connectBoard(app.url, boardId, user.cookie, capability ? [['account', user.id], [capability, '1']] : []);
     sockets.push(live);
     await live.open;
     const snapshot = await live.next(frame => frame.type === 'snapshot');
@@ -62,7 +62,7 @@ async function fixture(t) {
 
 test('ordinary sticky lock batches apply minimally with a durable receipt and preserve every facilitator lock', async t => {
   const f = await fixture(t);
-  const reader = await f.connect(f.reader, true);
+  const reader = await f.connect(f.reader, 'stickyLockBatches');
   assert.equal(reader.snapshot.stickyLockBatches, true);
   assert.equal(f.editorLive.snapshot.stickyLockBatches, undefined);
   const scene = async () => (await f.call(f.owner)).data;
@@ -145,6 +145,118 @@ test('ordinary sticky lock batches apply minimally with a durable receipt and pr
 
   assert.equal((await f.call(f.owner, '/share', 'POST', { email: f.editor.email, role: 'viewer' })).status, 200);
   assert.equal((await apply(current)).status, 403);
+});
+
+test('unlock all confirms only the previewed ordinary notes and reverses the durable transaction exactly', async t => {
+  const f = await fixture(t);
+  const actor = await f.connect(f.editor, 'stickyUnlockAll');
+  assert.equal(actor.snapshot.stickyUnlockAll, true);
+  assert.equal(f.editorLive.snapshot.stickyUnlockAll, undefined);
+  const create = (details = {}) => ({ ...f.note, id: randomUUID(), x: -300, locked: true, ...details });
+  const ordinary = create();
+  const outside = create({ x: 2000 });
+  const groupId = randomUUID();
+  const mixed = create({ groupId });
+  for (const note of [ordinary, outside, mixed]) {
+    assert.equal((await f.write(f.ownerLive, { id: randomUUID(), kind: 'create', object: note })).type, 'op');
+  }
+  assert.equal((await f.write(f.ownerLive, update(f.rectangle.id, { groupId }))).type, 'op');
+  assert.equal((await f.write(f.ownerLive, update(f.note.id, { locked: true }))).type, 'op');
+  const protectedPath = `/object-lock/${f.sibling.id}`;
+  assert.equal((await f.call(f.owner, protectedPath, 'PUT', f.change(await f.objectState(f.sibling.id), 'facilitator'))).status, 200);
+  assert.equal((await f.call(f.owner, '/appearance/canvas-bounds', 'PATCH',
+    { draftScope: f.ownerLive.scope, expectedVersion: 0, bounds: { width: 1800, height: 900 } })).status, 200);
+  const current = async () => (await f.call(f.owner)).data;
+  const states = async () => [f.note.id, ordinary.id, f.sibling.id, outside.id, mixed.id]
+    .map(id => Boolean(snapshot.objects.find(object => object.id === id).locked));
+  let snapshot = await current();
+  const path = '/object-lock?all=1';
+  const preview = (user = f.editor, scope = actor.scope) => f.call(user, path, 'GET', undefined,
+    { 'X-MonApp-Account': user.id, 'X-MonApp-Draft-Scope': scope });
+  const apply = body => f.call(f.editor, path, 'POST', body);
+  const command = (version) => ({ action: 'apply', draftScope: actor.scope, requestId: randomUUID(), expectedVersion: version });
+  const history = (action, previousId) => ({ action, draftScope: actor.scope, requestId: randomUUID(), previousId });
+  assert.equal((await preview(f.reader)).status, 403);
+  assert.equal((await preview(f.outsider)).status, 404);
+  assert.equal((await preview(f.editor, randomUUID())).data.code, 'write_scope_changed');
+  assert.equal((await f.call(f.editor, path, 'GET', undefined,
+    { 'X-MonApp-Account': f.owner.id, 'X-MonApp-Draft-Scope': actor.scope })).data.code, 'facilitator_lock_account_changed');
+  const start = await preview();
+  assert.equal(start.status, 200);
+  assert.deepEqual(start.data.preview, { count: 2, protectedCount: 1, skippedCount: 1, limit: 32, version: start.data.preview.version });
+  assert.match(start.data.preview.version, /^[0-9a-f]{64}$/u);
+  assert.deepEqual(await current(), snapshot);
+  assert.deepEqual(await states(), [true, true, true, true, true]);
+  assert.equal((await apply({ ...command(start.data.preview.version), items: [f.sibling.id] })).status, 400);
+
+  await f.write(f.ownerLive, update(f.note.id, { locked: false }));
+  await f.write(f.ownerLive, update(f.note.id, { locked: true }));
+  const before = await current();
+  const stale = await apply(command(start.data.preview.version));
+  assert.equal(stale.data.code, 'sticky_unlock_all_changed');
+  assert.deepEqual(await current(), before);
+  const fresh = (await preview()).data.preview;
+  assert.equal(fresh.count, start.data.preview.count);
+  assert.notEqual(fresh.version, start.data.preview.version);
+  const input = command(fresh.version);
+  const publicEdit = f.editorLive.next(frame => frame.op?.id === input.requestId);
+  const accepted = await apply(input);
+  assert.equal(accepted.status, 201);
+  const { receipt } = accepted.data;
+  assert.deepEqual(receipt, { requestId: input.requestId, firstRevision: before.revision + 1, lastRevision: before.revision + 2, count: 2 });
+  const { op } = await publicEdit;
+  assert.deepEqual(op, update(op.objectId, { locked: false }, input.requestId));
+  snapshot = await current();
+  assert.deepEqual(await states(), [false, false, true, true, true]);
+
+  await f.restart();
+  assert.equal((await apply(input)).status, 200);
+  assert.deepEqual((await apply(input)).data.receipt, receipt);
+  assert.deepEqual(await current(), snapshot);
+  const undo = history('undo', receipt.requestId);
+  const undone = await apply(undo);
+  assert.equal(undone.status, 201);
+  snapshot = await current();
+  assert.deepEqual(await states(), [true, true, true, true, true]);
+  assert.equal((await apply(history('undo', receipt.requestId))).data.code, 'sticky_unlock_all_changed');
+  const redone = await apply(history('redo', undone.data.receipt.requestId));
+  assert.equal(redone.status, 201);
+  snapshot = await current();
+  assert.deepEqual(await states(), [false, false, true, true, true]);
+
+  const owner = await f.connect(f.owner);
+  await f.write(owner, update(ordinary.id, { locked: true }));
+  const competing = await current();
+  assert.equal((await apply(history('undo', redone.data.receipt.requestId))).data.code, 'sticky_unlock_all_changed');
+  assert.deepEqual(await current(), competing);
+  const workshop = await f.call(f.owner, '/private-workshop', 'POST', { action: 'start', anonymous: true, allowOthersToClose: false });
+  assert.equal(workshop.status, 200);
+  assert.equal((await preview()).data.code, 'sticky_lock_workshop');
+  assert.equal((await apply(input)).data.code, 'sticky_lock_workshop');
+  assert.equal((await f.call(f.owner, '/private-workshop', 'POST', { action: 'close', roundId: workshop.data.round.id })).status, 200);
+  assert.equal((await f.call(f.owner, '/share', 'POST', { email: f.editor.email, role: 'viewer' })).status, 200);
+  assert.equal((await apply(input)).status, 403);
+});
+
+test('unlock all applies no part of a preview when more than 32 ordinary locks become eligible', async t => {
+  const f = await fixture(t);
+  const addLocked = () => f.write(f.ownerLive, { id: randomUUID(), kind: 'create',
+    object: { ...f.note, id: randomUUID(), locked: true } });
+  for (let index = 0; index < 32; index++) assert.equal((await addLocked()).type, 'op');
+  const path = '/object-lock?all=1';
+  const preview = () => f.call(f.owner, path, 'GET', undefined, { 'X-MonApp-Account': f.owner.id, 'X-MonApp-Draft-Scope': f.ownerLive.scope });
+  const eligible = (await preview()).data.preview;
+  assert.equal(eligible.count, 32);
+  assert.ok(eligible.version);
+  assert.equal((await addLocked()).type, 'op');
+  const overloaded = (await preview()).data.preview;
+  assert.equal(overloaded.count, 33);
+  assert.equal(overloaded.version, null);
+  const before = (await f.call(f.owner)).data;
+  const rejected = await f.call(f.owner, path, 'POST',
+    { action: 'apply', draftScope: f.ownerLive.scope, requestId: randomUUID(), expectedVersion: eligible.version });
+  assert.equal(rejected.data.code, 'sticky_unlock_all_changed');
+  assert.deepEqual((await f.call(f.owner)).data, before);
 });
 
 test('only the owner can read the complete state or change the facilitator lock; the editor reads only the ordinary unlock', async t => {

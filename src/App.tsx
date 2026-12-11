@@ -124,6 +124,7 @@ import { parseTableText, tableFromCsv, tableFromNotes } from './table';
 import { atomicLifecycleMessageLimit, atomicUpdateMessageLimit, detachVideoAttachment } from '../server/validation.mjs';
 import { facilitatorLockV1, facilitatorLockV2, isFacilitatorLockTarget } from '../server/facilitator-lock-contract.mjs';
 import { stickyLockBatchLimit, type StickyLockBatchInput, type StickyLockBatchReceipt, type StickyLockTarget } from '../server/sticky-lock-batch.mjs';
+import type { StickyUnlockAllInput, StickyUnlockAllPreview, StickyUnlockAllReceipt } from '../server/sticky-unlock-all.mjs';
 import { canBePrototypeHotspot, detachUnavailablePrototypeBranch } from '../server/prototype-targets.mjs';
 import { maximumClusterNotes } from '../server/note-cluster-layout.mjs';
 import type { BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, BoardOperation, BoardReaction, BoardStatus, BoardSummary, BoardVersion, BoardView, CameraCommand, CanvasContextRequest, Comment, CursorOverlay, InboxNotification, InboxPage, LineArrow, LinePattern, LineRoute, Member, Point, Presence, PrototypeCanvasLink, ReactionKind, Role, ScenePositionChanges, ServerMessage, ShapeKind, SharedPresentation, SharedPresentationOffer, Snapshot, Tool, User } from './model';
@@ -1458,6 +1459,7 @@ interface HistoryEntry {
   connectedShape?: ConnectedShapeGuard;
   connectorStep?: { requestId: string; draftScope: string };
   stickyLockBatch?: { draftScope: string; items: StickyLockTarget[] };
+  stickyUnlockAll?: { draftScope: string; requestId: string };
   workshopShapeCopy?: { requestId: string; draftScope: string; sourceIds: string[]; observedRevision: number; mixed?: true };
   objectConversion?: { requestId: string; draftScope: string; objectId: string; type: ConversionObject['type'];
     previousType: ConversionObject['type']; shapeTargetConversion?: true };
@@ -1643,6 +1645,7 @@ interface SyncState {
   workshopShapeBatch: boolean;
   workshopShapeBatchMixed: boolean;
   stickyLockBatches: boolean;
+  stickyUnlockAll: boolean;
   objectTypeConversions: boolean;
   objectShapeConversions: boolean;
   objectShapeConversionTargets: boolean;
@@ -2638,7 +2641,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const selectionContext = useRef({ selectedIds, tool, panel });
   const contextWriteSession = useRef<symbol | undefined>(undefined);
   useLayoutEffect(() => { selectionContext.current = { selectedIds, tool, panel }; }, [selectedIds, tool, panel]);
-  const [dialog, setDialog] = useState<DialogMode | null>(linkedReplayId ? 'shared-replay' : linkedPrototypeId ? 'prototype' : null);
+  const [dialog, setDialog] = useState<DialogMode | 'sticky-unlock-all' | null>(linkedReplayId ? 'shared-replay' : linkedPrototypeId ? 'prototype' : null);
   const [stickySketchTarget, setStickySketchTarget] = useState<{ note: BoardObject; scope: string; observedRevision: number }>();
   const [shapeRotationTarget, setShapeRotationTarget] = useState<{ shape: RotatableObject; scope: string; observedRevision: number; trigger?: HTMLElement }>();
   const shapeRotationInput = useRef<HTMLInputElement>(null);
@@ -3083,6 +3086,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     shapeRotation: false, labelRotation: false, presentationOutline: false, presentationOutlineFocus: false,
     stickySketches: false, stickySketchClipboard: false, workshopShapeCopy: false, workshopShapeBatch: false, workshopShapeBatchMixed: false,
     stickyLockBatches: false,
+    stickyUnlockAll: false,
     objectTypeConversions: false,
     objectShapeConversions: false,
     objectShapeConversionTargets: false,
@@ -3820,6 +3824,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       state.workshopShapeBatch = false;
       state.workshopShapeBatchMixed = false;
       state.stickyLockBatches = false;
+      state.stickyUnlockAll = false;
       state.objectTypeConversions = false;
       state.objectShapeConversions = false;
       state.objectShapeConversionTargets = false;
@@ -3897,7 +3902,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const liveQuery = new URLSearchParams({
         canvasBounds: '1',
-        workshopTools: '1', workshopShapeTools: '1', workshopShapeCopy: '1', workshopShapeBatch: '1', workshopShapeBatchMixed: '1', stickyLockBatches: '1',
+        workshopTools: '1', workshopShapeTools: '1', workshopShapeCopy: '1', workshopShapeBatch: '1', workshopShapeBatchMixed: '1',
+        stickyLockBatches: '1', stickyUnlockAll: '1',
         account: user.id, presentationVeil: '1', presentationComments: '1', presentationCommentPosting: '1',
         richText: '1', richTextLists: '1', richTextLinks: '1', richTextShapeLabels: '1', richTextCells: '1', richTextCellLists: '1',
         richTextCellLinks: '1',
@@ -4136,6 +4142,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.workshopShapeBatch = false;
         state.workshopShapeBatchMixed = false;
         state.stickyLockBatches = false;
+        state.stickyUnlockAll = false;
         state.objectTypeConversions = false;
         state.objectShapeConversions = false;
         state.objectShapeConversionTargets = false;
@@ -4402,6 +4409,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.workshopShapeBatch = data.workshopShapeBatch === true;
             state.workshopShapeBatchMixed = data.workshopShapeBatchMixed === true;
             state.stickyLockBatches = data.stickyLockBatches === true;
+            state.stickyUnlockAll = data.stickyUnlockAll === true;
             state.objectTypeConversions = data.objectTypeConversions === true;
             state.objectShapeConversions = data.objectShapeConversions === true;
             state.objectShapeConversionTargets = data.objectShapeConversionTargets === true;
@@ -6740,9 +6748,127 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     void changeStickyLocks(items, entry.afterRevision, entry, direction);
   }, [changeStickyLocks]);
 
+  const [unlockAllPreview, setUnlockAllPreview] = useState<StickyUnlockAllPreview>();
+  const [unlockAllError, setUnlockAllError] = useState('');
+  const [unlockAllRefresh, setUnlockAllRefresh] = useState(0);
+  const [unlockAllBusy, setUnlockAllBusy] = useState(false);
+  const unlockAllFlight = useRef<AbortController | undefined>(undefined);
+  const unlockAllAttempt = useRef<{ input: StickyUnlockAllInput; order: number; history?: HistoryEntry } | undefined>(undefined);
+  const unlockAllPath = noteClusterPath + '/object-lock?all=1';
+  const unlockAllScope = canEdit && status === 'live' && sync.stickyUnlockAll && sync.ready && sync.writeAllowed
+    && !presenting && !sharedCanvas && !privateRoundActive && !breakoutSession && !navigationFrame ? sync.draftScope : undefined;
+  const resumeUnlockAll = Boolean(unlockAllScope && unlockAllAttempt.current?.input.action === 'apply'
+    && unlockAllAttempt.current.input.draftScope === unlockAllScope);
+  const unlockAllCurrentScope = useRef(unlockAllScope);
+  unlockAllCurrentScope.current = unlockAllScope;
+
+  useLayoutEffect(() => () => { unlockAllFlight.current?.abort(); }, [unlockAllScope]);
+  useEffect(() => {
+    if (dialog !== 'sticky-unlock-all') return;
+    if (!unlockAllScope) {
+      setDialog(null);
+      return;
+    }
+    if (resumeUnlockAll) return;
+    const controller = new AbortController();
+    setUnlockAllPreview(undefined);
+    const current = () => !controller.signal.aborted && unlockAllCurrentScope.current === unlockAllScope;
+    void request<{ preview: StickyUnlockAllPreview }>(unlockAllPath, 'GET', undefined,
+      AbortSignal.any([controller.signal, AbortSignal.timeout(7000)]),
+      { 'X-MonApp-Account': user.id, 'X-MonApp-Draft-Scope': unlockAllScope }).then(result => {
+      if (current()) setUnlockAllPreview(result.preview);
+    }, error => {
+      if (current()) setUnlockAllError(errorText(error));
+    });
+    return () => controller.abort();
+  }, [dialog, resumeUnlockAll, unlockAllPath, unlockAllRefresh, unlockAllScope, user.id]);
+
+  function openStickyUnlockAll() {
+    setUnlockAllPreview(undefined);
+    setUnlockAllError('');
+    setDialog('sticky-unlock-all');
+  }
+
+  const changeStickyUnlockAll = useCallback(async (action: 'apply' | 'undo' | 'redo', history?: HistoryEntry) => {
+    const scope = unlockAllScope;
+    const connection = socket.current;
+    if (!scope || scope !== unlockAllCurrentScope.current || unlockAllFlight.current || stickyLockFlight.current
+      || sync.terminal || connection?.readyState !== WebSocket.OPEN || !checkOrganizationProof.current()
+      || (history && history.stickyUnlockAll?.draftScope !== scope)) return;
+    let attempt = unlockAllAttempt.current;
+    if (attempt?.input.draftScope !== scope) attempt = undefined;
+    if (attempt && (attempt.input.action !== action || attempt.history !== history)) {
+      setNotice('Confirmez d’abord la dernière commande de déverrouillage global.');
+      return;
+    }
+    if (!attempt) {
+      const base = { requestId: crypto.randomUUID(), draftScope: scope };
+      const input: StickyUnlockAllInput | undefined = action === 'apply'
+        ? unlockAllPreview?.version ? { ...base, action, expectedVersion: unlockAllPreview.version } : undefined
+        : history?.stickyUnlockAll && { ...base, action, previousId: history.stickyUnlockAll.requestId };
+      if (!input) return;
+      attempt = { input, order: ++sync.historyOrder, history };
+    }
+    const { input, order } = attempt;
+    const controller = new AbortController();
+    unlockAllAttempt.current = attempt;
+    unlockAllFlight.current = controller;
+    setUnlockAllBusy(true);
+    setUnlockAllError('');
+    const current = () => !controller.signal.aborted && unlockAllCurrentScope.current === scope && !sync.terminal
+      && sync.writeAllowed && !logoutPending.current && socket.current === connection;
+    const from = action === 'undo' ? setUndoHistory : setRedoHistory;
+    try {
+      for (let retry = true; ; retry = false) {
+        try {
+          const { receipt } = await request<{ receipt: StickyUnlockAllReceipt }>(unlockAllPath, 'POST', input,
+            AbortSignal.any([controller.signal, AbortSignal.timeout(7000)]), { 'X-MonApp-Account': user.id });
+          if (!current()) return;
+          if (receipt?.requestId !== input.requestId || !Number.isSafeInteger(receipt.firstRevision) || !Number.isSafeInteger(receipt.count)
+            || receipt.count < 1 || receipt.count > stickyLockBatchLimit || receipt.lastRevision !== receipt.firstRevision + receipt.count - 1) {
+            throw new Error('Le déverrouillage n’a pas pu être confirmé.');
+          }
+          unlockAllAttempt.current = undefined;
+          const entry: HistoryEntry = { order, afterRevision: receipt.lastRevision, atomic: true, undo: [], redo: [],
+            stickyUnlockAll: { draftScope: scope, requestId: receipt.requestId } };
+          if (history) from(entries => entries.filter(item => item !== history));
+          if (action === 'undo') {
+            if (sync.historyOrder === order) setRedoHistory(entries => [...entries, entry]);
+          } else {
+            setUndoHistory(entries => [...entries, entry].sort((a, b) => a.order - b.order).slice(-50));
+            if (action === 'apply' && sync.historyOrder === order) setRedoHistory([]);
+          }
+          if (action === 'apply') setDialog(mode => mode === 'sticky-unlock-all' ? null : mode);
+          return;
+        } catch (error) {
+          if (!current()) return;
+          const definitive = error instanceof ApiRequestError && error.status < 500;
+          const changed = definitive && error.details && typeof error.details === 'object' && 'code' in error.details
+            && error.details.code === 'sticky_unlock_all_changed';
+          if (definitive) {
+            unlockAllAttempt.current = undefined;
+            if (history && changed) from(entries => entries.filter(item => item !== history));
+          }
+          if (definitive || !retry) {
+            if (action === 'apply') {
+              setUnlockAllError(errorText(error));
+              if (changed) setUnlockAllRefresh(value => value + 1);
+            } else setNotice(errorText(error));
+            return;
+          }
+        }
+      }
+    } finally {
+      if (unlockAllFlight.current === controller) {
+        unlockAllFlight.current = undefined;
+        setUnlockAllBusy(false);
+      }
+    }
+  }, [sync, unlockAllPath, unlockAllPreview, unlockAllScope, user.id]);
+
   const performUndo = useCallback(() => {
     const entry = undoHistory.at(-1);
-    if (!canEdit || !entry || shapeCopyFlight.current || conversionFlight.current || stickyLockFlight.current
+    if (!canEdit || !entry || shapeCopyFlight.current || conversionFlight.current || stickyLockFlight.current || unlockAllFlight.current
       || sync.pendingBatches.size || sync.pendingCompletions.size || sync.richTextWrite || sync.richCellWrite
       || noteClusterWriting.current || connectorStepWriting.current || gridAreaWriting.current) return;
     if (entry.copiedStyle && (!replication.current.allowed || !sync.ready || breakoutNavigation.current)) {
@@ -6756,6 +6882,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
     if (entry.noteCluster) { void changeNoteClusterHistory(entry, 'undo'); return; }
     if (entry.stickyLockBatch) { changeStickyLockHistory(entry, 'undo'); return; }
+    if (entry.stickyUnlockAll) { void changeStickyUnlockAll('undo', entry); return; }
     if (entry.gridArea) { void changeGridAreaHistory(entry, 'undo'); return; }
     if (entry.connectorStep) { void changeConnectorStepHistory(entry, 'undo'); return; }
     if (entry.richText) { void changeRichTextHistory(entry, 'undo'); return; }
@@ -6799,12 +6926,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (queued && !entry.atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour annuler ce déplacement.');
   }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
-    changeStickyLockHistory, convertSelectedObject,
+    changeStickyLockHistory, changeStickyUnlockAll, convertSelectedObject,
     enqueueOperations, members, sync, undoHistory]);
 
   const performRedo = useCallback(() => {
     const entry = redoHistory.at(-1);
-    if (!canEdit || !entry || shapeCopyFlight.current || conversionFlight.current || stickyLockFlight.current
+    if (!canEdit || !entry || shapeCopyFlight.current || conversionFlight.current || stickyLockFlight.current || unlockAllFlight.current
       || sync.pendingBatches.size || sync.pendingCompletions.size || sync.richTextWrite || sync.richCellWrite
       || noteClusterWriting.current || connectorStepWriting.current || gridAreaWriting.current) return;
     if (entry.copiedStyle && (!replication.current.allowed || !sync.ready || breakoutNavigation.current)) {
@@ -6814,6 +6941,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (entry.noteCluster) { void changeNoteClusterHistory(entry, 'redo'); return; }
     if (entry.stickyLockBatch) {
       if ((entry.afterRevision ?? 0) <= sync.revision) changeStickyLockHistory(entry, 'redo');
+      return;
+    }
+    if (entry.stickyUnlockAll) {
+      if ((entry.afterRevision ?? 0) <= sync.revision) void changeStickyUnlockAll('redo', entry);
       return;
     }
     if (entry.gridArea) {
@@ -6886,7 +7017,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (queued && !entry.atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour rétablir ce déplacement.');
   }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
-    changeStickyLockHistory, convertSelectedObject, duplicateWorkshopShape, enqueueOperations, linkedCopyIds, members, navigationFrame,
+    changeStickyLockHistory, changeStickyUnlockAll, convertSelectedObject, duplicateWorkshopShape, enqueueOperations, linkedCopyIds, members, navigationFrame,
     presenting, privateRoundActive, redoHistory, sync]);
 
   async function recoverHistoryObject(entry: HistoryRevision, operationId: string) {
@@ -9321,7 +9452,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const pendingGridPreview = gridAreaAvailable && gridAreaPreview && gridAreaPreview.draftScope === sync.draftScope
     && (gridAreaPreview.revision === undefined || revision < gridAreaPreview.revision) ? gridAreaPreview.changes : undefined;
   const gridAreaSettling = gridAreaBusy || pendingGridPreview !== undefined;
-  const historyBusy = syncingBatch || sync.pendingCompletions.size > 0 || richTextWriting || richCellWriting || noteClusterBusy || gridAreaSettling;
+  const historyBusy = syncingBatch || sync.pendingCompletions.size > 0 || richTextWriting || richCellWriting || noteClusterBusy || gridAreaSettling || unlockAllBusy;
   const statusLabel = status === 'live' ? recoveringDrafts ? 'Récupération des brouillons…' : pendingCount || processingFiles ? 'Synchronisation' : 'En direct' : status === 'offline' ? 'Hors ligne' : 'Connexion…';
   const zoomLabel = `${zoomPercent}%`;
   const panelTitles: Record<Panel, string> = { outline: 'Plan du tableau', properties: 'Propriétés', comments: 'Commentaires', discussion: 'Discussion du tableau', history: 'Historique', workshop: 'Atelier' };
@@ -10090,7 +10221,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   function contextActions(context: BoardContext): BoardContextAction[] {
     const selection = context.objectId ? getSelection().filter(object => !mindMapView.hidden.has(object.id)) : [];
     if (context.objectId) {
-      if (!selection.some(object => object.id === context.objectId)) return [];
+      const target = selection.find(object => object.id === context.objectId);
+      if (!target) return [];
       const single = selection.length === 1 ? selection[0] : undefined;
       if (context.exportImages) {
         if (!canExportSelectionImages) return [];
@@ -10135,6 +10267,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
       const locks = stickySelectionLockAction(selection);
       if (locks) add('Objet', locks.label, locks.icon, locks.run);
+      if (resumeUnlockAll) add('Objet', 'Reprendre le déverrouillage global', 'unlock', openStickyUnlockAll);
+      else if (target.type === 'sticky' && target.locked && unlockAllScope) add('Objet', 'Déverrouiller tous les post-it', 'unlock', openStickyUnlockAll);
       if (sticky && stickySketchSource(sticky.id)) {
         add('Objet', 'Croquis du post-it', 'edit', () => openStickySketch(sticky.id));
       }
@@ -10186,6 +10320,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       return actions;
     }
     const actions: BoardContextAction[] = [];
+    if (resumeUnlockAll) {
+      actions.push({ label: 'Reprendre le déverrouillage global', icon: <Icon name="unlock" size={16}/>, run: openStickyUnlockAll });
+    }
     if (canEdit) {
       actions.push(
         { label: 'Ajouter une note', icon: <Icon name="note" size={16}/>, run: () => insertContextSticky(context.point) },
@@ -11203,6 +11340,27 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         Convertir les tracés réguliers en formes
       </label>}
       <div className="dialog-actions"><button type="button" className="button button-primary" onClick={() => { setTool(brushTool); setDialog(null); }}>{brushTool === 'highlight' ? 'Utiliser le surligneur' : 'Utiliser le crayon'}</button></div>
+    </Dialog>}
+    {dialog === 'sticky-unlock-all' && unlockAllScope && <Dialog title="Déverrouiller tous les post-it" icon="unlock"
+      dismissible={!unlockAllBusy} onClose={() => setDialog(null)}>
+      {unlockAllPreview && <div className="stack-form">
+        <p>{unlockAllPreview.count === 0 ? 'Aucun verrou ordinaire de post-it à lever.'
+          : `${unlockAllPreview.count} post-it à déverrouiller.`}</p>
+        {unlockAllPreview.protectedCount > 0 && <p>{unlockAllPreview.protectedCount} post-it {unlockAllPreview.protectedCount === 1 ? 'protégé' : 'protégés'} par un verrou d’animation.</p>}
+        {unlockAllPreview.skippedCount > 0 && <p>{unlockAllPreview.skippedCount} post-it {unlockAllPreview.skippedCount === 1
+          ? 'lié ou dans un groupe incompatible' : 'liés ou dans des groupes incompatibles'}.</p>}
+        {unlockAllPreview.count > unlockAllPreview.limit && <p>La commande est limitée à {unlockAllPreview.limit} post-it. Utilisez le verrouillage de la sélection pour les déverrouiller par lots.</p>}
+      </div>}
+      {resumeUnlockAll && !unlockAllBusy && <p>Reprenez la confirmation pour retrouver le reçu et pouvoir annuler le déverrouillage.</p>}
+      {!unlockAllPreview && !unlockAllError && !resumeUnlockAll && <p role="status">Recherche des post-it verrouillés…</p>}
+      {unlockAllError && <p className="form-error" role="alert">{unlockAllError}</p>}
+      <div className="dialog-actions">
+        <button type="button" className="button button-secondary" disabled={unlockAllBusy} onClick={() => setDialog(null)}>Annuler</button>
+        <button type="button" className="button button-primary" disabled={unlockAllBusy || (!unlockAllPreview?.version && !resumeUnlockAll)}
+          onClick={() => void changeStickyUnlockAll('apply')}>
+          {unlockAllBusy ? 'Déverrouillage…' : resumeUnlockAll ? 'Reprendre la confirmation' : 'Confirmer le déverrouillage'}
+        </button>
+      </div>
     </Dialog>}
     {sketchSession && <Dialog title="Croquis du post-it" icon="edit" onClose={closeStickySketch} dismissible={!stickySketchSaving}>
       <StickySketchEditor note={sketchSession.note} save={saveStickySketch} close={closeStickySketch}/>

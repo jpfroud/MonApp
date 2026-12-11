@@ -31,6 +31,7 @@ import { anchoredConnector, connectedShapePair, isConnectedShapeSource } from '.
 import { connectorStepAnchor, connectorStepEndpointAnchor, connectorStepPlan, connectorStepReason } from './connector-step-layout.mjs';
 import { connectorStepConflict, connectorStepDigest, connectorStepReceiptSchema, createConnectorStepReceipts } from './connector-step-receipts.mjs';
 import { createFacilitatorLocks, initializeFacilitatorLocks, requireFacilitatorLockPrincipal } from './facilitator-locks.mjs';
+import { createStickyUnlockAll, stickyUnlockAllSchema } from './sticky-unlock-all.mjs';
 import { accessRequestSchema, createAccessRequests } from './access-requests.mjs';
 import { activitiesSchema, createActivities, migrateActivities } from './activities.mjs';
 import { createPresentationQuizzes, createPresentationQuizTiming, migratePresentationQuizTiming, presentationQuizSchema }
@@ -450,7 +451,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     initializeNoteAuthorAttribution(db);
     migrateNotificationKinds(db);
     db.exec(commentRevisionSchema);
-    db.exec(boardDetailsSchema + librarySearchSchema + boardArchiveSchema + startViewSchema + boardAppearanceSchema + boardCanvasBoundsSchema + boardCoversSchema
+    db.exec(boardDetailsSchema + librarySearchSchema + boardArchiveSchema + startViewSchema + boardAppearanceSchema + boardCanvasBoundsSchema + boardCoversSchema + stickyUnlockAllSchema
       + timelineMilestoneSchema + boardBatchImportStagingSchema + boardTableFieldsSchema + boardTableSharedViewSchema);
     db.exec(cardAssigneeSchema + deletedObjectSchema + documentSuggestionsSchema + presenterNoteSchema + presentationSequenceSchema + presentationOutlineSchema + roomChatSchema);
     db.exec(cardDependencySchema + cardMirrorSchema + frameStageSchema + activitiesSchema + boardAttachmentsSchema + attachmentPageReceiptSchema
@@ -1941,6 +1942,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const boardDetails = createBoardDetails(db);
   const boardAppearance = createBoardAppearance(db, { transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso });
   const boardCanvasBounds = createBoardCanvasBounds(db, { transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso });
+  const stickyUnlockAll = createStickyUnlockAll(db, {
+    canvasBounds: boardCanvasBounds.read, linkedCopy: (boardId, id, generation) => boardSyncedCopies.isLinked(boardId, id, generation),
+  });
+
+  function requireStickyLockBoard(boardId, userId, scope, principal, breakoutActive) {
+    requireFacilitatorLockPrincipal(userId, principal);
+    requireCurrentSession(userId, principal.sessionHash, Date.now());
+    const board = requireWriteBoardWithSso(boardId, userId, scope, principal);
+    if (privateWorkshop.isActive(boardId) || breakoutActive) {
+      throw new RequestError(409, 'sticky_lock_workshop', 'Terminez le tour privé ou l’atelier en sous-groupes pour modifier ces verrous.');
+    }
+    return board;
+  }
   const workshopTools = createWorkshopTools(db, { transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso });
   const timelineMilestones = createTimelineMilestones(db, { transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso });
   const boardCovers = createBoardCovers(db);
@@ -4347,15 +4361,40 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     },
     access,
     members,
+    previewStickyUnlockAll(boardId, userId, draftScope, principal, breakoutActive) {
+      return transaction(() => {
+        requireStickyLockBoard(boardId, userId, draftScope, principal, breakoutActive);
+        return stickyUnlockAll.preview(boardId, userId, draftScope);
+      }, 'DEFERRED');
+    },
+    applyStickyUnlockAll(boardId, userId, input, principal, breakoutActive) {
+      return transaction(() => {
+        const { requestId, draftScope, action } = input;
+        const board = requireStickyLockBoard(boardId, userId, draftScope, principal, breakoutActive);
+        const prepared = stickyUnlockAll.prepare(boardId, userId, input, board.revision);
+        const { receipt, targets } = prepared;
+        if (!targets) return { receipt };
+        const time = revisionTime();
+        const commits = targets.map(({ id }, index) => {
+          facilitatorLocks.requireMutable(boardId, id);
+          const revision = receipt.firstRevision + index;
+          const op = { id: index === 0 ? requestId : randomUUID(), kind: 'update', objectId: id, patch: { locked: action === 'undo' } };
+          const entry = operationEntry(boardId, userId, op, draftScope);
+          if (entry.previous) throw new RequestError(409, 'operation_id_conflict', 'Cet identifiant désigne déjà une autre opération.');
+          writeOperation(boardId, userId, op, entry.payload, revision, time);
+          return { op, revision, userId };
+        });
+        stickyUnlockAll.record(boardId, userId, input, prepared);
+        statement.updateRevision.run(receipt.lastRevision, time, boardId);
+        requireCurrentSession(userId, principal.sessionHash, Date.now());
+        requireOrganizationSso(board.organization_id, userId, principal);
+        return { receipt, commits };
+      });
+    },
     changeStickyLocks(boardId, userId, input, principal, breakoutActive) {
       return transaction(() => {
-        requireFacilitatorLockPrincipal(userId, principal);
-        requireCurrentSession(userId, principal.sessionHash, Date.now());
         const { requestId, draftScope, observedRevision, items } = input;
-        const board = requireWriteBoardWithSso(boardId, userId, draftScope, principal);
-        if (privateWorkshop.isActive(boardId) || breakoutActive) {
-          throw new RequestError(409, 'sticky_lock_workshop', 'Terminez le tour privé ou l’atelier en sous-groupes pour modifier ces verrous.');
-        }
+        const board = requireStickyLockBoard(boardId, userId, draftScope, principal, breakoutActive);
         const digest = createHash('sha256').update(signature(input)).digest('hex');
         const previous = statement.operationById.get(boardId, userId, requestId, draftScope, requestId);
         const changes = items.filter(({ locked, expectedLocked }) => locked !== expectedLocked);

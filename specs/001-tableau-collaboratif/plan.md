@@ -123,12 +123,12 @@ Les commandes en attente restent dans l’onglet et peuvent reprendre sur une co
 
 Vérifier le curseur, le rendu et l’ancrage aux bords et aux coins, le retour arrière, le refus atomique en cas de modification concurrente, le rechargement et la préférence de création individuelle. Rejouer le parcours depuis une seconde session sur les trois moteurs. Le test serveur doit aussi couvrir le rejeu et le remplacement d’une note au même identifiant.
 
-## Plan proposé pour Tout déverrouiller
+## Tout déverrouiller dans le périmètre des post-it
 
 - Ouvrir la commande depuis le clic droit d’un post-it verrouillé. La confirmation indique le nombre de post-it à déverrouiller et le nombre d’objets laissés protégés ou hors périmètre. La première tranche porte sur les verrous ordinaires des post-it natifs du tableau, hors atelier privé et sous-groupes. Les verrous d’animation restent gérés individuellement par le propriétaire dans les propriétés. [Déverrouillage global dans Mural](https://support.mural.co/s/article/lock-and-unlock-objects#unlock-objects)
 - Calculer le plan côté serveur sous les droits courants du tableau. Inclure les notes visibles et les groupes complets compatibles. Écarter les copies liées et les groupes comprenant des objets incompatibles. Le navigateur confirme une empreinte qui lie le compte et le mandat à la liste ordonnée des cibles, à leurs incarnations et à la dernière révision de leurs verrous. Le serveur établit la liste des objets à modifier.
 - Confirmer avec une commande distincte du lot de sélection. Vérifier la session, le compte épinglé, le mandat d’édition, la preuve SSO éventuelle, le contexte d’atelier, la visibilité et les droits de déverrouillage ordinaires. Recalculer le plan et comparer l’empreinte dans la transaction. Un verrou ajouté, retiré ou reposé depuis l’aperçu demande de relire la confirmation. Enregistrer ensemble les mises à jour ordinaires et le reçu de reprise. Après commit, publier une mise à jour groupée dans la limite de taille ou demander une resynchronisation du tableau.
-- Vérifier le refus en lecture seule et après révocation, l’absence d’effet sur les objets protégés ou invisibles, la concurrence avec une pose de verrou d’animation, le rejeu après redémarrage, la borne de taille, l’annulation atomique et le retour à un client historique. Valider la charge des grands tableaux avant d’arrêter le nombre maximal de cibles par transaction.
+- Réutiliser la borne de 32 post-it du lot sur sélection. Vérifier le refus en lecture seule et après révocation, l’absence d’effet sur les objets protégés ou invisibles, la concurrence, le rejeu après redémarrage, le refus intégral à 33 cibles, l’annulation atomique et la projection native des mises à jour aux anciens clients. Qualifier la charge des grands tableaux avant tout élargissement de la borne.
 
 ## Ajustement direct des bornes d’une grille
 
