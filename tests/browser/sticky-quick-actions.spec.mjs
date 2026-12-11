@@ -137,6 +137,33 @@ for (const width of [390, 1280]) {
   });
 }
 
+test('a sticky label can be aligned from its selection without opening Properties', async ({ page }) => {
+  await registerByApi(page, 'Autrice de note');
+  const sticky = note();
+  const boardId = await install(page, [sticky]);
+  const canvas = await open(page, boardId);
+  await at(canvas, center(sticky));
+  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  if (await properties.isVisible()) await button(properties, 'Fermer le volet').click();
+  const quick = toolbar(page);
+  const align = button(quick, 'Alignement du texte');
+  const menu = page.getByRole('menu', { name: 'Alignement du texte', exact: true });
+  const option = name => menu.getByRole('menuitemradio', { name, exact: true });
+  await align.press('Enter', { timeout: 5000 });
+  await expect(option('Centrer le texte')).toHaveAttribute('aria-checked', 'true');
+  await option('Aligner le texte à gauche').press('Enter');
+  await expect.poll(() => placed(page, boardId, sticky)).toMatchObject({ textAlign: 'left', text: sticky.text, fontSize: sticky.fontSize });
+  await expect(properties).toHaveCount(0);
+  await expect(align).toBeFocused();
+  await canvas.press('Control+z');
+  await expect.poll(async () => (await placed(page, boardId, sticky)).textAlign ?? 'center').toBe('center');
+  await canvas.press('Shift+F10');
+  await item(page, 'Alignement du texte').press('Enter');
+  await expect(option('Centrer le texte')).toHaveAttribute('aria-checked', 'true');
+  await option('Aligner le texte à droite').press('Enter');
+  await expect.poll(() => placed(page, boardId, sticky)).toMatchObject({ textAlign: 'right', text: sticky.text });
+});
+
 test('right-click gives each account the permitted sticky actions and comments the selected note', async ({ page, browser, baseURL }) => {
   await registerByApi(page, 'Autrice de note');
   const sticky = note();

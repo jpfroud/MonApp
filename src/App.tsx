@@ -147,7 +147,7 @@ import { normalizeNativeGridAreas } from '../server/board-native-grid-areas.mjs'
 
 type PrototypeLinkSession = PrototypeCanvasLink & { connection: WebSocket; draftScope: string; role: Role };
 type BoardContext = CanvasContextRequest & {
-  invalidated?: boolean; shapeTargetSource?: 'text' | 'sticky'; exportImages?: true; arrangement?: 'packing' | 'align';
+  invalidated?: boolean; shapeTargetSource?: 'text' | 'sticky'; exportImages?: true; arrangement?: 'packing' | 'align'; textAlignment?: true;
 } & ({ anchor?: undefined }
   | { anchor: HTMLButtonElement; selectedIds: readonly string[]; scope?: string; frameId?: string });
 type ExternalPasteDraft = { plan: ExternalBoardPaste; point: Point; anchor: Point; session: symbol; scope: string; frame?: BoardObject };
@@ -211,10 +211,11 @@ function useBoardModule<T>(open: boolean, load: () => Promise<T>) {
   return [module, failed] as const;
 }
 
-type IconName = 'boards' | 'chevron' | 'chevrons' | 'plus' | 'minus' | 'close' | 'undo' | 'redo' | 'share' | 'more' | 'select' | 'hand' | 'note' | 'text' | 'rectangle' | 'ellipse' | 'connector' | 'pen' | 'comment' | 'discussion' | 'frame' | 'layers' | 'settings' | 'history' | 'search' | 'expand' | 'keyboard' | 'arrow' | 'link' | 'logout' | 'check' | 'trash' | 'download' | 'upload' | 'copy' | 'edit' | 'people' | 'spark' | 'panel' | 'play' | 'star' | 'map' | 'bell' | 'marker' | 'eraser' | 'laser' | 'code' | 'document' | 'chart' | 'video' | 'ruler' | 'move' | 'lock' | 'unlock';
+type IconName = 'boards' | 'chevron' | 'chevrons' | 'plus' | 'minus' | 'close' | 'undo' | 'redo' | 'share' | 'more' | 'select' | 'hand' | 'note' | 'text' | 'alignText' | 'rectangle' | 'ellipse' | 'connector' | 'pen' | 'comment' | 'discussion' | 'frame' | 'layers' | 'settings' | 'history' | 'search' | 'expand' | 'keyboard' | 'arrow' | 'link' | 'logout' | 'check' | 'trash' | 'download' | 'upload' | 'copy' | 'edit' | 'people' | 'spark' | 'panel' | 'play' | 'star' | 'map' | 'bell' | 'marker' | 'eraser' | 'laser' | 'code' | 'document' | 'chart' | 'video' | 'ruler' | 'move' | 'lock' | 'unlock';
 
 const iconPaths: Record<IconName, ReactNode> = {
   move: <path d="M12 3v18M3 12h18M9 6l3-3 3 3m-6 12 3 3 3-3M6 9l-3 3 3 3m12-6 3 3-3 3"/>,
+  alignText: <path d="M4 5h16M4 10h10M4 15h16M4 20h10"/>,
   lock: <><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v2"/></>,
   unlock: <><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 7.5-2m-3.5 9v2"/></>,
   code: <path d="m7 7-5 5 5 5m10-10 5 5-5 5m-3-13-4 16"/>,
@@ -10198,6 +10199,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     && (!boardContext.exportImages || canExportSelectionImages)
     && (boardContext.arrangement !== 'packing' || canPackSelected)
     && (boardContext.arrangement !== 'align' || canAlignSelected)
+    && (!boardContext.textAlignment || (boardContext.objectId === selected?.id && canFormatObjectText(selected)))
     && (boardContext.anchor
     ? selectionToolbarEnabled && boardContext.scope === sync.draftScope && boardContext.frameId === navigationFrame?.id
       && boardContext.selectedIds.length === selectedIds.length && boardContext.selectedIds.every((id, index) =>
@@ -10435,13 +10437,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }
 
-  function openSelectionMenu(anchor: HTMLButtonElement, category?: 'shape' | 'packing' | 'align') {
+  function openSelectionMenu(anchor: HTMLButtonElement, category?: 'shape' | 'packing' | 'align' | 'text-alignment') {
     if (boardContext?.anchor === anchor) { closeBoardContext(true); return; }
     const selection = getSelection().filter(object => !mindMapView.hidden.has(object.id));
     const first = selection[0];
     if (!first || selection.length !== selectedIds.length
       || (category === 'shape' && (selection.length !== 1 || !canConvertToShape(first)))
-      || (category === 'packing' && !canPackSelected) || (category === 'align' && !canAlignSelected)) return;
+      || (category === 'packing' && !canPackSelected) || (category === 'align' && !canAlignSelected)
+      || (category === 'text-alignment' && (selection.length !== 1 || !canFormatObjectText(first)))) return;
     const view = viewCenter.current;
     const halfWidth = (canvasArea.current?.clientWidth ?? 0) / view.zoom / 2;
     const halfHeight = (canvasArea.current?.clientHeight ?? 0) / view.zoom / 2;
@@ -10464,7 +10467,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setBoardContext({ objectId: first.id, point,
       clientX: bounds.left, clientY: bounds.bottom, anchor, selectedIds, scope: sync.draftScope, frameId: navigationFrame?.id,
       ...(category === 'shape' && canConvertToShape(first) && { shapeTargetSource: first.type }),
-      ...((category === 'packing' || category === 'align') && { arrangement: category }) });
+      ...((category === 'packing' || category === 'align') && { arrangement: category }),
+      ...(category === 'text-alignment' && { textAlignment: true }) });
   }
 
   function canConvertObject(object: BoardObject | undefined): object is ConversionObject {
@@ -10570,6 +10574,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const target = selection.find(object => object.id === context.objectId);
       if (!target) return [];
       const single = selection.length === 1 ? selection[0] : undefined;
+      if (context.textAlignment) {
+        if (!canFormatObjectText(single)) return [];
+        const alignment = single.textAlign ?? (single.type === 'sticky' ? 'center' : 'left');
+        return textAlignmentCommands.map(([textAlign, label]) => ({
+          label, icon: <Icon name={textAlign === alignment ? 'check' : 'alignText'} size={16}/>, checked: textAlign === alignment,
+          run: () => { if (textAlign !== alignment) updateObject({ textAlign }); },
+        }));
+      }
       if (context.arrangement === 'packing') return canPackSelected ? packingCommands.map(([command, label]) => ({
         label, icon: <Icon name="boards" size={16}/>, run: () => executeArrangement(command),
       })) : [];
@@ -10618,7 +10630,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       add('Objet', 'Ajuster à la sélection', 'expand', () => command('selection', selection.map(object => object.id)));
       if (canPackSelected) add('Objet', 'Ranger la sélection', 'boards', () => setBoardContext({ ...context, arrangement: 'packing' }));
       if (canAlignSelected) add('Objet', 'Aligner la sélection', 'move', () => setBoardContext({ ...context, arrangement: 'align' }));
-      if (canFormatObjectText(single)) add('Objet', 'Format du texte', 'text', () => setRichTextEditRequest({ id: single.id }));
+      if (canFormatObjectText(single)) {
+        add('Objet', 'Format du texte', 'text', () => setRichTextEditRequest({ id: single.id }));
+        add('Objet', 'Alignement du texte', 'alignText', () => setBoardContext({ ...context, textAlignment: true }));
+      }
       if (noteCommands) {
         if (!sticky.locked && !sticky.groupId && canPlaceNote) add('Objet', 'Déplacer la note', 'move', () => startNotePlacement(sticky));
         add('Objet', sticky.locked ? 'Déverrouiller la note' : 'Verrouiller la note', sticky.locked ? 'unlock' : 'lock', () => void toggleNoteLock(sticky));
@@ -10781,6 +10796,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         icon={<Icon name="settings" size={16}/>} busy={sync.pendingByObject.has(toolbarFrame.id)}
         change={patch => changeFrameAppearance(toolbarFrame, patch, zoneStyleRevision, zoneStyleScope)}/>}
       menuAction={<>
+        {canFormatObjectText(formattingTarget) && <SelectionMenuButton label="Alignement du texte" icon="alignText" large={canvasTouchInput}
+          expanded={Boolean(boardContext?.anchor && boardContext.textAlignment && selectionContextValid)}
+          onActivate={anchor => openSelectionMenu(anchor, 'text-alignment')}/>}
         {packingAvailable && <SelectionMenuButton label="Ranger la sélection" icon="boards" large={canvasTouchInput} disabled={!canPackSelected}
           expanded={Boolean(boardContext?.anchor && boardContext.arrangement === 'packing' && selectionContextValid)}
           onActivate={anchor => openSelectionMenu(anchor, 'packing')}/>}
@@ -10805,7 +10823,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           <Icon name="spark" size={16}/>
         </button>}
         {(toolbarNote || toolbarFrame || canvasTouchInput) && <SelectionMenuButton label={selectionMenuLabel}
-          expanded={Boolean(boardContext?.anchor && !boardContext.shapeTargetSource && !boardContext.arrangement && selectionContextValid)}
+          expanded={Boolean(boardContext?.anchor && !boardContext.shapeTargetSource && !boardContext.arrangement
+            && !boardContext.textAlignment && selectionContextValid)}
           large={canvasTouchInput} onActivate={openSelectionMenu}/>}
       </>}/>;
 
@@ -11097,7 +11116,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           {...(boardContext.anchor ? { anchor: boardContext.anchor } : { x: boardContext.clientX, y: boardContext.clientY })}
           label={boardContext.exportImages ? 'Exporter la sélection en image' : boardContext.shapeTargetSource ? 'Convertir en forme'
             : boardContext.arrangement === 'packing' ? 'Ranger la sélection' : boardContext.arrangement === 'align' ? 'Aligner la sélection'
-            : boardContext.objectId ? 'Actions de la sélection' : 'Actions du tableau'}
+            : boardContext.textAlignment ? 'Alignement du texte' : boardContext.objectId ? 'Actions de la sélection' : 'Actions du tableau'}
           actions={availableContextActions} close={closeBoardContext}/>}
         {externalPaste && contextMenuEnabled && canEdit && !privateRoundActive && <BoardContextMenu
           x={externalPaste.anchor.x} y={externalPaste.anchor.y} label="Collage externe" preview={externalPaste.plan.preview}
@@ -12431,6 +12450,10 @@ function ObjectProperties({ object, gridManagedNote, hasRichTextFormat, onRichTe
     {!object && selectionCount > 1 && canEdit && <div className="property-actions"><button type="button" className="button button-secondary" onClick={duplicate}><Icon name="copy" size={15}/> Dupliquer la sélection</button><button type="button" className="button button-danger" onClick={remove}><Icon name="trash" size={15}/> Supprimer la sélection</button></div>}
   </div>;
 }
+
+const textAlignmentCommands = [
+  ['left', 'Aligner le texte à gauche'], ['center', 'Centrer le texte'], ['right', 'Aligner le texte à droite'],
+] as const;
 
 const selectionAlignmentCommands: ReadonlyArray<[Arrangement, string, string]> = [
   ['left', 'Aligner à gauche', 'Horizontal'], ['center', 'Aligner au centre', 'Horizontal'],

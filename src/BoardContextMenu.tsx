@@ -8,6 +8,7 @@ export type BoardContextAction = {
   run: () => void;
   danger?: boolean;
   group?: string;
+  checked?: boolean;
 };
 
 type BoardContextMenuPosition = { x: number; y: number; anchor?: undefined }
@@ -101,7 +102,8 @@ export default function BoardContextMenu({ x, y, anchor, label, preview, actions
     }} onContextMenu={event => event.preventDefault()}>
     {preview && <div id={previewId} className="board-context-menu__preview">{preview}</div>}
     {groups.map(({ label: group, actions: items }, index) => {
-      const buttons = items.map(action => <button key={action.label} type="button" role="menuitem" tabIndex={-1}
+      const buttons = items.map(action => <button key={action.label} type="button"
+        role={action.checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={action.checked} tabIndex={-1}
         className={action.danger ? 'board-context-menu__danger' : undefined}
         onClick={() => { close(true); action.run(); }}>
         {action.icon}<span>{action.label}</span>
