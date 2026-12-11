@@ -90,6 +90,8 @@ La sélection d’une note, d’un texte ou d’une forme modifiable affiche la 
 
 Au format compact, **Voir** ramène le résultat du Plan sur le canevas et referme le volet. La recherche et les filtres sont retrouvés à la réouverture. En atelier, un résultat hors du cadre laisse le Plan ouvert et indique la limite. Le bandeau du tableau indique le mode **Lecture seule** ou **Commentaire** selon le rôle actif. Sur les cartes de la bibliothèque, le menu propose de copier l’adresse privée et donne le renommage au propriétaire.
 
+Quand le canevas a le focus, **Ctrl/⌘+A** sélectionne les objets déverrouillés de la scène accessible. **Ctrl/⌘+Maj+A** inclut les objets verrouillés pour les membres du tableau. Les objets masqués, transparents et hors des limites actives et les groupes incomplets restent exclus. Une sélection ne change ni les verrous, ni les droits de modification. [Raccourcis de sélection dans Mural](https://support.mural.co/s/article/keyboard-shortcuts)
+
 La recette de prise en main part d’un compte neuf, aux largeurs 1280 et 390 pixels. Elle enchaîne création du tableau, navigation, création, déplacement, mise en forme, recherche et partage. Une seconde session vérifie l’accès et le rôle accordés. La recette relève les détours nécessaires pour trouver une action, l’ordre du focus et les effets visibles des gestes pendant les animations. [Navigation et barres d’outils Miro](https://help.miro.com/hc/en-us/articles/360017730553-Toolbars) · [Prise en main Mural](https://support.mural.co/s/article/how-to-use-mural-your-quickstart-guide)
 
 ### Retrouver et partager un objet

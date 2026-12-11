@@ -9450,6 +9450,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }
   const arrangementSelection = panel === 'properties' && canEdit ? selectionWithGroups(objects, selectedIds) : [];
   const arrangementPending = arrangementSelection.some(object => sync.pendingByObject.has(object.id));
+  const packingLayout = arrangementSelection.some(object => object.type === 'frame')
+    ? frameMoveSelection(objects, arrangementSelection.map(object => object.id)) : undefined;
   const canClusterNotes = canEdit && status === 'live' && !presenting && !navigationFrame && !noteClusterBusy &&
     selectedIds.length >= 2 && selectedIds.length <= maximumClusterNotes && selectedIds.every(id => {
       const object = getProjectedObject(sync, id);
@@ -10675,6 +10677,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         }}>
         <Canvas objects={canvasObjects} layoutObjects={canvasObjects === objects ? undefined : objects}
           searchMatchIds={searchMatchIds}
+          selectAllIncludesLocked
           stickyReactionCounts={stickyReactionCounts}
           stickyReactionAction={stickyReactionAction}
           reportStickyReactionViewport={stickyReactionCountsAvailable && stickyReactionConnection && !coverPicking ? reportStickyReactionViewport : undefined}
@@ -11121,7 +11124,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             startCanvasLink={canLinkPrototypeOnCanvas ? startPrototypeLink : undefined}
             cancelCanvasLink={prototypeLink ? () => finishPrototypeLink(prototypeLink) : undefined}/> : null}
           arrangement={arrangementSelection.length ? <>
-            <ArrangementControls selection={arrangementSelection} pending={arrangementPending} run={executeArrangement}/>
+            <ArrangementControls selection={arrangementSelection} pending={arrangementPending}
+              packingIssue={packingLayout?.ok === false ? packingLayout.error.message : undefined} run={executeArrangement}/>
             {canClusterNotes && <button type="button" className="button button-secondary" aria-haspopup="dialog"
               onClick={event => openNoteCluster(event.currentTarget)}><Icon name="frame" size={15}/> Regrouper dans un cadre</button>}
             {canSummarizeNotes && <button type="button" className="button button-secondary" aria-haspopup="dialog"
@@ -12086,7 +12090,9 @@ const packingCommands: ReadonlyArray<[PackingArrangement, string]> = [
   ['pack-grid', 'Ranger en grille'], ['pack-type', 'Ranger par type'],
 ];
 
-function ArrangementControls({ selection, pending, run }: { selection: BoardObject[]; pending: boolean; run: (command: Arrangement) => void }) {
+function ArrangementControls({ selection, pending, packingIssue, run }: {
+  selection: BoardObject[]; pending: boolean; packingIssue?: string; run: (command: Arrangement) => void;
+}) {
   const units = arrangementUnitCount(selection);
   const grouped = selection.some(object => !!object.groupId);
   const locked = selection.some(object => object.locked);
@@ -12103,8 +12109,11 @@ function ArrangementControls({ selection, pending, run }: { selection: BoardObje
       {units > 1 && <button type="button" className="button button-secondary" onClick={() => run('group')}>Grouper</button>}
       {grouped && <button type="button" className="button button-secondary" onClick={() => run('ungroup')}>Dissocier</button>}
     </div>}
-    {units > 1 && <div className="arrangement-buttons" role="group" aria-label="Ranger la sélection">{packingCommands.map(([command, label]) =>
-      <button key={command} type="button" className="button button-secondary" onClick={() => run(command)}>{label}</button>)}</div>}
+    {units > 1 && <>
+      {packingIssue && !locked && <p className="field-hint">{packingIssue}</p>}
+      <div className="arrangement-buttons" role="group" aria-label="Ranger la sélection">{packingCommands.map(([command, label]) =>
+        <button key={command} type="button" className="button button-secondary" disabled={Boolean(packingIssue)} onClick={() => run(command)}>{label}</button>)}</div>
+    </>}
     {units > 1 && <div className="arrangement-align" role="group" aria-label="Aligner la sélection">{alignments.map(([command, label]) => <button key={command} type="button" className="button button-secondary" onClick={() => run(command)}>{label}</button>)}</div>}
     {units > 2 && <div className="arrangement-buttons" role="group" aria-label="Répartir la sélection">
       <button type="button" className="button button-secondary" onClick={() => run('spread-x')}>Espacer horizontalement</button>
@@ -12978,6 +12987,8 @@ function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDr
     { label: 'Déplacer la vue sans objet modifiable sélectionné', key: 'Flèches, plus vite avec Maj' },
     { label: 'Parcourir les objets du canevas', key: 'Alt + ← / →' },
     { label: 'Sélectionner le premier ou le dernier objet', key: 'Alt + Origine / Fin' },
+    { label: 'Sélectionner les objets déverrouillés', key: 'Ctrl / ⌘ + A' },
+    { label: 'Inclure les objets verrouillés dans la sélection', key: 'Ctrl / ⌘ + Maj + A' },
     { label: 'Passer au type d’objet précédent ou suivant', key: 'Alt + ↑ / ↓' },
     { label: 'Annoncer la sélection (aussi dans le menu contextuel clavier)', key: 'Alt + D' },
     { label: 'Ouvrir les actions contextuelles du canevas', key: 'Ctrl + Entrée ou Maj + F10' },

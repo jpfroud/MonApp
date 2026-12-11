@@ -3505,6 +3505,17 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return canvasBoundsContainPoint(area, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
   }
 
+  function selectAllCanvasObjects(includeLocked: boolean) {
+    const { objects, layoutObjects, onSelection } = current.current;
+    const visible = objects.filter(object => (includeLocked || !object.locked) && canvasObjectNavigable(object));
+    const visibleIds = new Set(visible.map(object => object.id));
+    const incompleteGroups = new Set<string>();
+    for (const object of layoutObjects ?? objects) {
+      if (object.groupId && !visibleIds.has(object.id)) incompleteGroups.add(object.groupId);
+    }
+    onSelection(visible.filter(object => !object.groupId || !incompleteGroups.has(object.groupId)).map(object => object.id));
+  }
+
   function moveToCanvasObject({ direction, byType }: ObjectNavigationStep) {
     const { selectedIds, syncedCopies, onNavigateToObject } = current.current;
     const eligible = orderedObjects.current.map(object => presentedObject(object, syncedCopies)).filter(canvasObjectNavigable);
@@ -5607,9 +5618,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       onSelection([]);
       onToolChange('select');
       requestDraw();
-    } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
+    } else if ((event.ctrlKey || event.metaKey) && key === 'a' && !event.altKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
-      onSelection(current.current.objects.map(object => object.id));
+      if (activePointer.current === null && !touchGesture.current.navigating && !editing.current
+        && (!event.shiftKey || current.current.selectAllIncludesLocked)) {
+        selectAllCanvasObjects(event.shiftKey);
+      }
     } else if (event.key === 'Enter' && selectedIds.length === 1) {
       const object = objectsById.current.get(selectedIds[0]);
       if (object && (canEdit || object.type === 'code' || object.type === 'document' || object.type === 'chart' || object.type === 'video')) {
