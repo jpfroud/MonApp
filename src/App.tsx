@@ -116,6 +116,7 @@ import { connectedShapeBatchType, connectedShapePair, isConnectedShapeSource,
   type ConnectedShapeDirection, type ConnectedShapeGuard } from '../server/connected-shape.mjs';
 import { createMindMapBranch, createMindMapRoot, isMindMapNode, mindMapAncestors, mindMapDescendantCount, projectMindMapView, type MindMapNode, type MindMapRelation } from './mind-map';
 import { orderedPresentationFrames, projectPresentationFrames, type PresentationSequence } from './presentation-sequence';
+import PresentationOutline, { type PresentationOutlineState } from './PresentationOutline';
 import { shapeVertices } from './shape-geometry';
 import { stickyTagKey, stickyTagLength } from './sticky-tags';
 import { maximumSummaryNotes } from './note-summary';
@@ -1417,7 +1418,7 @@ function BoardImportDialog({ accountId, close, openBoard, restoreFocus }: {
 type LocaleStatus = 'connecting' | 'live' | 'offline';
 type Panel = 'outline' | 'properties' | 'comments' | 'discussion' | 'history' | 'workshop';
 type OutlineFocus = 'heading' | 'search';
-type DialogMode = 'share' | 'rename' | 'details' | 'appearance' | 'canvas-navigation' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'sticky-sketch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'object-link' | 'quick-destination' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'shapes' | 'wireframe' | 'brushes' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-handoff' | 'frame-stage' | 'people' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
+type DialogMode = 'share' | 'rename' | 'details' | 'appearance' | 'canvas-navigation' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'sticky-sketch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'object-link' | 'quick-destination' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'shapes' | 'wireframe' | 'brushes' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-outline' | 'presentation-handoff' | 'frame-stage' | 'people' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
 type OperationBody = BoardOperation extends infer Operation ? Operation extends BoardOperation ? Omit<Operation, 'id'> : never : never;
 
 type NoteClusterReceipt = { requestId: string; frameId: string; firstRevision: number; lastRevision: number };
@@ -1632,6 +1633,7 @@ interface SyncState {
   stickyAppearance: boolean;
   shapeRotation: boolean;
   labelRotation: boolean;
+  presentationOutline: boolean;
   stickySketches: boolean;
   stickySketchClipboard: boolean;
   workshopShapeCopy: boolean;
@@ -2566,6 +2568,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const mindMapView = useMemo(() => projectMindMapView(objects, collapsedMindMapBranches), [objects, collapsedMindMapBranches]);
   const [presentationFrames, setPresentationFrames] = useState(() => initialSnapshot.objects.filter(object => object.type === 'frame'));
   const [presentationSequence, setPresentationSequence] = useState<PresentationSequence>();
+  const [presentationOutline, setPresentationOutline] = useState<PresentationOutlineState>();
+  const [outlineRefresh, setOutlineRefresh] = useState(0);
+  const [outlineError, setOutlineError] = useState('');
+  const [outlineBusy, setOutlineBusy] = useState(false);
+  const outlineAction = useRef<{ controller: AbortController; dialogBound: boolean } | undefined>(undefined);
+  const outlineScope = useRef<string | undefined>(undefined);
+  const outlineCanvasFocus = useRef(false);
   const [sequenceRefresh, setSequenceRefresh] = useState(0);
   const [sequenceError, setSequenceError] = useState('');
   const sequenceRead = useRef(0);
@@ -3061,7 +3070,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     revision: initialSnapshot.revision, pending: new Map(), pendingByObject: new Map(),
     editorUnlockNeedsCommit: initialBoard.role === 'editor', awaitingCommit: new Set(), facilitatorLockShapes: false, connectedShapeActions: false, connectorStepActions: false,
     diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false, prototypeBranchAnd: false, stickyResizeBatches: false, stickyAppearance: false,
-    shapeRotation: false, labelRotation: false,
+    shapeRotation: false, labelRotation: false, presentationOutline: false,
     stickySketches: false, stickySketchClipboard: false, workshopShapeCopy: false, workshopShapeBatch: false, workshopShapeBatchMixed: false,
     objectTypeConversions: false,
     objectShapeConversions: false,
@@ -3304,6 +3313,42 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     && (!sharedMode || sharedCanvas || (sharedPresentation?.id === sharedMode && Boolean(sharedPresentation.canControl)));
   const canChat = cursorChatAllowed && canEdit && status === 'live' && !privateRoundActive && !presenting;
   const sequencePath = `/boards/${encodeURIComponent(initialBoard.id)}/presentation-sequence`;
+  const presentationOutlinePath = `/boards/${encodeURIComponent(initialBoard.id)}/presentation-outline`;
+  const outlineAvailable = contentReady && status === 'live' && sync.presentationOutline && !accessLost && !loggingOut && !renewingSession
+    && !privateRoundActive && !breakoutSession && !navigationFrame && !presentationOpen && !sharedMode;
+  const activeOutlineScope = outlineAvailable
+    ? JSON.stringify([initialBoard.id, user.id, board.role, sync.draftScope, canReplicateContent, declaredCanvasBounds, showOutsideCanvas])
+    : undefined;
+  outlineScope.current = activeOutlineScope;
+  const canEditOutline = outlineAvailable && canEdit && canReplicateContent && sync.writeAllowed && !!sync.draftScope;
+  const readPresentationOutline = useCallback((signal: AbortSignal) =>
+    request<{ outline: PresentationOutlineState }>(presentationOutlinePath, 'GET', undefined,
+      AbortSignal.any([signal, AbortSignal.timeout(8000)]), { 'X-MonApp-Account': user.id }),
+  [presentationOutlinePath, user.id]);
+
+  useLayoutEffect(() => () => { outlineAction.current?.controller.abort(); }, [activeOutlineScope]);
+
+  useLayoutEffect(() => {
+    if (dialog !== 'presentation-outline' && outlineAction.current?.dialogBound) outlineAction.current.controller.abort();
+  }, [dialog]);
+
+  useEffect(() => {
+    if (dialog !== 'presentation-outline') return;
+    if (!activeOutlineScope) {
+      setPresentationOutline(undefined);
+      setDialog(null);
+      return;
+    }
+    const controller = new AbortController();
+    setPresentationOutline(undefined);
+    setOutlineError('');
+    void readPresentationOutline(controller.signal).then(result => {
+      if (!controller.signal.aborted && outlineScope.current === activeOutlineScope) setPresentationOutline(result.outline);
+    }, error => {
+      if (!controller.signal.aborted && outlineScope.current === activeOutlineScope) setOutlineError(errorText(error));
+    });
+    return () => controller.abort();
+  }, [activeOutlineScope, dialog, outlineRefresh, readPresentationOutline]);
   const milestonePath = `/boards/${encodeURIComponent(initialBoard.id)}/timeline-milestones`;
   const readMilestones = useCallback(async (signal: AbortSignal) => {
     const epoch = milestoneReadEpoch.current;
@@ -3756,6 +3801,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       state.objectShapeConversionTargets = false;
       state.shapeRotation = false;
       state.labelRotation = false;
+      state.presentationOutline = false;
       state.richTextFormats = emptyRichTextFormats;
       state.publishedRichTextFormats = emptyRichTextFormats;
       state.richTextLocalCreations.clear();
@@ -3832,6 +3878,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         richCopy: '1', gridAreaCopy: '1', gridAreaCut: '1', stickySketchClipboard: '1',
         noteStyleResets: '1', noteTextStyleResets: '1', objectConversionTagReset: '1', objectShapeConversions: '1',
         objectShapeConversionTargets: '1',
+        presentationOutline: '1',
         stickyReactions: '1', stickyReactionCounts: '1', noteEditors: '1',
       });
       const handshakeStarted = { monotonic: performance.now(), wall: Date.now() };
@@ -4053,6 +4100,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.stickyAppearance = false;
         state.shapeRotation = false;
         state.labelRotation = false;
+        state.presentationOutline = false;
         state.stickySketches = false;
         state.stickySketchClipboard = false;
         state.workshopShapeCopy = false;
@@ -4239,6 +4287,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             setPresentationSequence(current => current && ({ ...current, frames: current.frames.filter(frame => frame.id !== operation.objectId) }));
             setSequenceRefresh(value => value + 1);
           }
+          if (operation.kind !== 'update') {
+            setPresentationOutline(current => {
+              if (!current?.steps.some(step => step.id === objectId)) return current;
+              return { ...current, steps: current.steps.filter(step => step.id !== objectId) };
+            });
+          }
         }
         commitOperation(state, operation, revision);
         gridStickyCommit.current?.();
@@ -4332,6 +4386,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.stickyAppearance = data.stickyAppearance === true;
             state.shapeRotation = data.shapeRotation === true;
             state.labelRotation = state.shapeRotation && data.labelRotation === true;
+            state.presentationOutline = data.presentationOutline === true;
             if (!state.labelRotation) {
               const compatible = (entry: HistoryEntry) => [...entry.undo, ...entry.redo].every(op => !isUnsupportedRotation(state, op));
               setUndoHistory(entries => entries.filter(compatible));
@@ -4703,6 +4758,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             noteEditorChange.current?.();
             return;
           case 'presentation-sequence-changed': setSequenceRefresh(value => value + 1); return;
+          case 'presentation-outline-changed': setOutlineRefresh(value => value + 1); return;
           case 'document-suggestions-changed': {
             const subscription = documentSuggestionsRead.current;
             if (subscription?.id === data.objectId) subscription.notify();
@@ -5237,6 +5293,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true });
   }, []);
 
+  useLayoutEffect(() => {
+    if (dialog !== 'presentation-outline' && outlineCanvasFocus.current) {
+      outlineCanvasFocus.current = false;
+      focusBoardSurface();
+    }
+  }, [dialog, focusBoardSurface]);
+
   const revealOutlineResult = useCallback((id: string) => {
     if (selectAndCenter(id, { frame: navigationFrame })) focusBoardSurface();
   }, [focusBoardSurface, navigationFrame, selectAndCenter]);
@@ -5428,6 +5491,85 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (failure instanceof ApiRequestError && failure.status === 409) setSequenceRefresh(value => value + 1);
       throw failure;
     }
+  }
+
+  function presentationOutlineNote(id: string) {
+    const note = sync.objects.get(id);
+    if (note?.type !== 'sticky' || note.opacity === 0 || note.groupId || note.frameParentId || linkedCopyIds.has(id)
+      || note.prototypeTargetId || note.prototypeBranch || note.prototypeControl) return;
+    if (declaredCanvasBounds && !showOutsideCanvas
+      && !canvasBoundsContainPoint(declaredCanvasBounds, { x: note.x + note.w / 2, y: note.y + note.h / 2 })) return;
+    return note;
+  }
+
+  function openPresentationOutline() {
+    if (!outlineAvailable) return;
+    setPresentationOutline(undefined);
+    setOutlineError('');
+    setMenu(false);
+    setDialog('presentation-outline');
+  }
+
+  async function runPresentationOutlineAction(dialogBound: boolean, work: (signal: AbortSignal, current: () => boolean) => Promise<void>) {
+    const scope = outlineScope.current;
+    if (!scope || outlineAction.current || !checkOrganizationProof.current()) return;
+    const pending = { controller: new AbortController(), dialogBound };
+    const { controller } = pending;
+    const current = () => !controller.signal.aborted && outlineScope.current === scope && !sync.terminal
+      && checkOrganizationProof.current();
+    outlineAction.current = pending;
+    setOutlineBusy(true);
+    try { await work(controller.signal, current); }
+    catch (error) {
+      if (current()) {
+        setNotice(errorText(error));
+        if (error instanceof ApiRequestError && error.status === 409) setOutlineRefresh(value => value + 1);
+      }
+    } finally {
+      if (outlineAction.current === pending) {
+        outlineAction.current = undefined;
+        setOutlineBusy(false);
+      }
+    }
+  }
+
+  function changePresentationOutline(action: 'add' | 'remove', id: string) {
+    const note = presentationOutlineNote(id);
+    const draftScope = sync.draftScope;
+    const observedRevision = sync.revision;
+    if (!canEditOutline || !note || !draftScope || sync.pendingByObject.has(id)) return;
+    void runPresentationOutlineAction(action === 'remove', async (signal, current) => {
+      const expectedVersion = action === 'remove' ? presentationOutline?.version
+        : (await readPresentationOutline(signal)).outline.version;
+      if (!current() || !expectedVersion || !replication.current.allowed || sync.draftScope !== draftScope
+        || !sync.ready || !sync.writeAllowed || sync.objects.get(id) !== note || sync.pendingByObject.has(id)) return;
+      await request<{ outline: PresentationOutlineState }>(presentationOutlinePath, 'PATCH',
+        { action, objectId: id, observedRevision, expectedVersion, draftScope },
+        AbortSignal.any([signal, AbortSignal.timeout(8000)]), { 'X-MonApp-Account': user.id });
+      if (current()) {
+        setOutlineRefresh(value => value + 1);
+        setNotice(action === 'add' ? 'Post-it ajouté au plan de présentation.' : 'Repère retiré du plan de présentation.');
+      }
+    });
+  }
+
+  function focusPresentationOutlineNote(id: string, generation: number) {
+    const note = presentationOutlineNote(id);
+    if (!note) return;
+    void runPresentationOutlineAction(true, async (signal, current) => {
+      const { outline } = await readPresentationOutline(signal);
+      if (!current()) return;
+      if (!outline.steps.some(step => step.id === id && step.generation === generation) || sync.objects.get(id) !== note) {
+        setPresentationOutline(outline);
+        setNotice('Le post-it a changé. Vérifiez le plan de présentation.');
+        return;
+      }
+      outlineCanvasFocus.current = true;
+      setDialog(null);
+      setTool('select');
+      onSelection([id]);
+      command('selection', [id]);
+    });
   }
 
   const focusPresentationFrame = useCallback((frame: BoardObject) => {
@@ -9729,6 +9871,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const noteCommands = canEdit && sticky && !selectedSyncedCopy && !sync.pendingByObject.has(sticky.id);
       add('Objet', 'Propriétés', 'settings', () => setPanel('properties'));
       if (single && context.announceSelection) add('Objet', 'Annoncer la sélection', 'keyboard', context.announceSelection);
+      if (canEditOutline && sticky && presentationOutlineNote(sticky.id) && !sync.pendingByObject.has(sticky.id)) {
+        add('Objet', 'Ajouter au plan de présentation', 'layers', () => changePresentationOutline('add', sticky.id));
+      }
       if (canRotateShape(single)) add('Objet', objectRotationLabel(single), 'redo', () => openShapeRotation(single));
       if (canConvertObject(single)) {
         const note = single.type === 'sticky';
@@ -10009,6 +10154,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               <button type="button" onClick={() => { setMenu(false); setDialog('timeline'); }}><Icon name="history" size={16}/> Chronologie du tableau</button>
               <button type="button" onClick={() => { setMenu(false); openCardTable(); }}><Icon name="boards" size={16}/> Table des cartes</button>
               {hasFrames && <button type="button" onClick={() => { setMenu(false); setSequenceRefresh(value => value + 1); setDialog('presentation-sequence'); }}><Icon name="layers" size={16}/> Ordre de présentation</button>}
+              {outlineAvailable && <button type="button" onClick={openPresentationOutline}><Icon name="layers" size={16}/> Plan de présentation</button>}
               {hasFrames && <button type="button" onClick={() => {
                 setMenu(false);
                 setPrototypeStart(selected?.type === 'frame' ? selected.id : selected?.frameParentId ?? undefined);
@@ -10672,6 +10818,18 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         : sequenceEditorLoadError ? <p className="form-error" role="alert">L’éditeur de présentation n’a pas pu être chargé.</p>
           : !sequenceError && <p className="muted" role="status">Chargement de l’ordre de présentation…</p>}
     </Dialog>}
+    {dialog === 'presentation-outline' && outlineAvailable && <Dialog title="Plan de présentation" icon="layers"
+      restoreFocus={boardOptionsButton.current} onClose={() => {
+        if (outlineAction.current?.dialogBound) outlineAction.current.controller.abort();
+        setDialog(null);
+      }}>
+      <PresentationOutline rows={presentationOutline?.steps.flatMap(step => {
+        const note = presentationOutlineNote(step.id);
+        return note ? [{ ...step, text: note.text }] : [];
+      }) ?? []} loading={!presentationOutline && !outlineError} busy={outlineBusy} canEdit={canEditOutline}
+        error={outlineError || undefined} onOpen={focusPresentationOutlineNote} onRemove={id => changePresentationOutline('remove', id)}
+        onRetry={() => setOutlineRefresh(value => value + 1)}/>
+    </Dialog>}
     {dialog === 'presentation-handoff' && activeShared && canDriveShared && <Dialog title="Passer la main" icon="people" restoreFocus={handoffOrigin.current} onClose={() => setDialog(null)}>
       <form className="presentation-handoff-form" onSubmit={event => {
         event.preventDefault();
@@ -11057,6 +11215,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       { icon: 'bell', label: 'Activité', action: () => setDialog('inbox') },
       ...(canComment && status === 'live' ? [{ icon: 'spark' as const, label: 'Réagir', action: openReactions }] : []),
       ...(hasFrames ? [{ icon: 'layers' as const, label: 'Ordre de présentation', action: () => { setSequenceRefresh(value => value + 1); setDialog('presentation-sequence'); } }] : []),
+      ...(outlineAvailable ? [{ icon: 'layers' as const, label: 'Plan de présentation', action: openPresentationOutline }] : []),
       ...(presentationFrames.length ? [{ icon: 'play' as const, label: 'Présenter les cadres', action: startPresentation }] : []),
       ...(canReplicateContent ? [
         { icon: 'download' as const, label: 'Exporter en PNG', action: () => void exportImage() },

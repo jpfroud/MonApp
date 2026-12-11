@@ -104,6 +104,7 @@ import { openOrganizationSsoPolicyRegistry } from './organization-sso-policy.mjs
 import { isOrganizationSsoFingerprint, organizationSsoSubjectFingerprint } from './organization-sso-proof.mjs';
 import { requireOrganizationSsoRuntimeRegistry, organizationSsoStartupError } from './organization-sso-runtime.mjs';
 import { createPresentationSequences, presentationSequenceSchema } from './presentation-sequence.mjs';
+import { createPresentationOutline, presentationOutlineSchema } from './presentation-outline.mjs';
 import { editablePresentationLimits } from './presentation-limits.mjs';
 import { createTimelineMilestones, timelineMilestoneSchema } from './timeline-milestones.mjs';
 import { createPresenterNotes, presenterNoteSchema } from './presenter-notes.mjs';
@@ -448,7 +449,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     db.exec(commentRevisionSchema);
     db.exec(boardDetailsSchema + librarySearchSchema + boardArchiveSchema + startViewSchema + boardAppearanceSchema + boardCanvasBoundsSchema + boardCoversSchema
       + timelineMilestoneSchema + boardBatchImportStagingSchema + boardTableFieldsSchema + boardTableSharedViewSchema);
-    db.exec(cardAssigneeSchema + deletedObjectSchema + documentSuggestionsSchema + presenterNoteSchema + presentationSequenceSchema + roomChatSchema);
+    db.exec(cardAssigneeSchema + deletedObjectSchema + documentSuggestionsSchema + presenterNoteSchema + presentationSequenceSchema + presentationOutlineSchema + roomChatSchema);
     db.exec(cardDependencySchema + cardMirrorSchema + frameStageSchema + activitiesSchema + boardAttachmentsSchema + attachmentPageReceiptSchema
       + attachmentTranscriptSchema + frameHierarchySchema);
     transaction(() => db.exec(boardRetentionSchema));
@@ -3076,6 +3077,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const startViews = createStartViews(db, { requireBoard: requireBoardWithSso, transaction, recordBoardEvent });
   const presenterNotes = createPresenterNotes(db, { requireBoard: requireBoardWithSso, transaction, now: deletedObjects.now });
   const presentationSequences = createPresentationSequences(db, { requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso, transaction });
+  const presentationOutline = createPresentationOutline(db, {
+    transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso, replicationRestricted,
+    privateRoundActive: boardId => privateWorkshop.isActive(boardId),
+    linkedCopy: (boardId, id, generation) => boardSyncedCopies.isLinked(boardId, id, generation),
+  });
   const versionReplays = createVersionReplays(db, {
     requireBoard: requireBoardWithSso, requireOrganizationSso, transaction, recordEvent: recordBoardEvent,
   });
@@ -3796,6 +3802,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     cardAssignees: cardAssignees.list,
     organizations,
     presentationSequences,
+    presentationOutline,
     presentationQuizzes,
     editablePresentationScene(boardId, userId, principal, { includeTextFormats = false } = {}) {
       return transaction(() => {

@@ -1,0 +1,157 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+
+const button = (where, name) => where.getByRole('button', { name, exact: true });
+const actions = page => page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+const addToOutline = page => actions(page).getByRole('menuitem', { name: 'Ajouter au plan de présentation', exact: true });
+const emptyPlan = 'Aucun post-it dans le plan de présentation.';
+
+async function openPlan(page) {
+  await button(page, 'Options du tableau').click();
+  const views = await showBoardOptionsGroup(page, 'Vues et présentation');
+  await button(views, 'Plan de présentation').click();
+  const dialog = page.getByRole('dialog', { name: 'Plan de présentation', exact: true });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+function watchBoard(page, path) {
+  let view;
+  const writes = [];
+  page.on('websocket', socket => {
+    if (new URL(socket.url()).pathname !== path + '/live') return;
+    socket.on('framesent', ({ payload }) => {
+      const { type, view: nextView } = JSON.parse(String(payload));
+      if (type === 'view') view = nextView;
+      if (type === 'op' || type.startsWith('op-batch')) writes.push(type);
+    });
+  });
+  page.on('request', request => {
+    if (request.method() === 'PATCH' && new URL(request.url()).pathname === path + '/presentation-outline') {
+      writes.push('presentation-outline');
+    }
+  });
+  return { view: () => view, writes };
+}
+
+async function rightClickNote(page, view, center) {
+  const surface = page.getByTestId('board-canvas');
+  const bounds = await surface.boundingBox();
+  expect(bounds).toBeTruthy();
+  await surface.click({ button: 'right', position: {
+    x: Math.round(bounds.width / 2 + (center.x - view.x) * view.zoom),
+    y: Math.round(bounds.height / 2 + (center.y - view.y) * view.zoom),
+  } });
+  await expect(actions(page)).toBeVisible();
+}
+
+test('a reader can frame a pinned sticky note without changing the board', async ({ browser, baseURL, page: owner }, testInfo) => {
+  const readerContext = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
+  try {
+    const reader = await readerContext.newPage();
+    const [, email] = await Promise.all([registerByApi(owner, 'Sacha Propriétaire'), registerByApi(reader, 'Camille Lecture')]);
+    const note = { id: randomUUID(), type: 'sticky', text: 'Point de décision', x: 80, y: 40, w: 160, h: 110 };
+    const center = { x: note.x + note.w / 2, y: note.y + note.h / 2 };
+    const fixture = await owner.request.post('/api/boards/import', { data: { name: 'Plan de recette', objects: [note] } });
+    expect(fixture.status()).toBe(201);
+    const { board } = await fixture.json();
+    const path = `/api/boards/${board.id}`;
+    const url = `/?board=${board.id}`;
+    await grantByApi(owner, board.id, email, 'viewer');
+    expect((await owner.request.put(path + '/start-view', { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+    const scene = async () => {
+      const response = await owner.request.get(path);
+      expect(response.status()).toBe(200);
+      const { revision, objects } = await response.json();
+      return { revision, objects };
+    };
+    const initial = await scene();
+    const ownership = watchBoard(owner, path);
+    const reading = watchBoard(reader, path);
+    await owner.emulateMedia({ reducedMotion: 'reduce' });
+    await owner.goto(url);
+    await expect(owner.locator('#connection-status')).toContainText('En direct');
+    await expect.poll(ownership.view).toMatchObject({ x: 0, y: 0, zoom: 1 });
+    const empty = await openPlan(owner);
+    await expect(empty.getByRole('status')).toHaveText(emptyPlan);
+    await button(empty, 'Fermer').click();
+
+    await rightClickNote(owner, ownership.view(), center);
+    const [added] = await Promise.all([
+      owner.waitForResponse(response => response.request().method() === 'PATCH'
+        && new URL(response.url()).pathname === path + '/presentation-outline', { timeout: 8000 }),
+      addToOutline(owner).click(),
+    ]);
+    expect(added.status()).toBe(200);
+    expect((await added.json()).outline.steps).toEqual([{ id: note.id, generation: expect.any(Number) }]);
+    expect(await scene()).toEqual(initial);
+
+    await reader.goto(url);
+    await expect(reader.locator('#connection-status')).toContainText('En direct');
+    await expect.poll(reading.view).toMatchObject({ x: 0, y: 0, zoom: 1 });
+    await rightClickNote(reader, reading.view(), center);
+    await expect(addToOutline(reader)).toHaveCount(0);
+    await reader.keyboard.press('Escape');
+    const panel = await openPlan(reader);
+    await expect(button(panel, `Retirer ${note.text}`)).toHaveCount(0);
+    const frame = button(panel, `Cadrer ${note.text}`);
+    await expect(frame).toBeEnabled();
+    if (testInfo.project.name === 'chromium') await reader.screenshot({ path: testInfo.outputPath('plan-de-presentation.png') });
+    await frame.press('Enter');
+    await expect(panel).toHaveCount(0);
+    await expect(reader.getByTestId('board-canvas')).toBeFocused();
+    await expect.poll(() => reading.view().zoom).toBeGreaterThan(1.2);
+    await expect.poll(() => {
+      const { x, y, zoom } = reading.view();
+      return Math.hypot(x - center.x, y - center.y) * zoom;
+    }).toBeLessThan(32);
+    expect(reading.writes).toEqual([]);
+    expect(await scene()).toEqual(initial);
+
+    await reader.reload();
+    await expect(reader.locator('#connection-status')).toContainText('En direct');
+    await expect.poll(reading.view).toMatchObject({ x: 0, y: 0, zoom: 1 });
+    const reopened = await openPlan(reader);
+    await expect(button(reopened, `Cadrer ${note.text}`)).toBeEnabled();
+    const beforeClose = reading.view();
+    await reader.evaluate(outlinePath => {
+      const fetch = window.fetch.bind(window);
+      const probe = window.__presentationOutlineRead = {};
+      window.fetch = async function (url, init) {
+        if (typeof url !== 'string' || new URL(url, location.href).pathname !== outlinePath || init?.method !== 'GET') {
+          return fetch(url, init);
+        }
+        window.fetch = fetch;
+        probe.signal = init.signal;
+        const response = await fetch(url, init);
+        probe.status = response.status;
+        await new Promise(resolve => { probe.release = resolve; });
+        probe.released = true;
+        return response;
+      };
+    }, path + '/presentation-outline');
+    const readWasCanceled = () => reader.evaluate(() => window.__presentationOutlineRead.signal?.aborted);
+    try {
+      await button(reopened, `Cadrer ${note.text}`).press('Enter');
+      await expect.poll(() => reader.evaluate(() => window.__presentationOutlineRead.status)).toBe(200);
+      expect(await readWasCanceled()).toBe(false);
+      await button(reopened, 'Fermer').click();
+      await expect(reopened).toHaveCount(0);
+      await expect.poll(readWasCanceled, { timeout: 2500 }).toBe(true);
+    } finally { await reader.evaluate(() => window.__presentationOutlineRead.release?.()); }
+    await expect.poll(() => reader.evaluate(() => window.__presentationOutlineRead.released)).toBe(true);
+    await expect(button(reader, 'Options du tableau')).toBeFocused();
+    expect(reading.view()).toEqual(beforeClose);
+    expect(reading.writes).toEqual([]);
+
+    const finalPlan = await openPlan(reader);
+    await expect(button(finalPlan, `Cadrer ${note.text}`)).toBeEnabled();
+    const editor = await openPlan(owner);
+    await button(editor, `Retirer ${note.text}`).click();
+    await expect(editor.getByRole('status')).toHaveText(emptyPlan);
+    await expect(finalPlan.getByRole('status')).toHaveText(emptyPlan);
+    expect(await scene()).toEqual(initial);
+    expect(reading.writes).toEqual([]);
+  } finally { await readerContext.close(); }
+});

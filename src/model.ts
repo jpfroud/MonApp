@@ -346,6 +346,7 @@ export interface Snapshot {
   stickyAppearance?: boolean;
   shapeRotation?: boolean;
   labelRotation?: boolean;
+  presentationOutline?: boolean;
   stickySketches?: boolean;
   stickySketchClipboard?: boolean;
   noteDragCopies?: boolean;
@@ -405,7 +406,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
   | { type: 'board-visitor-links-changed' }
   | { type: 'note-editor-badges-changed'; hasBadges: boolean }
   | { type: 'synced-copies-added' | 'synced-copies-invalidated' }
-  | { type: 'presentation-sequence-changed' }
+  | { type: 'presentation-sequence-changed' | 'presentation-outline-changed' }
   | { type: 'document-suggestions-changed'; objectId: string }
   | ({ type: 'op'; textFormat?: BoardLabelTextFormat | null } & CommittedOperation)
   | { type: 'ops'; operations: CommittedOperation[] }

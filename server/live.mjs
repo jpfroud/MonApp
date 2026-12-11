@@ -152,6 +152,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorStepActions: true, diagramMoves: true, documentMerges: true,
       prototypeBranchAnd: true,
       objectTypeConversions: true, shapeRotation: true, labelRotation: true,
+      ...(client.presentationOutline && { presentationOutline: true }),
       ...(client.objectShapeConversions && { objectShapeConversions: true }),
       ...(client.objectShapeConversionTargets && { objectShapeConversionTargets: true }),
       ...(client.gridAreaCopy && { gridAreaCopyBatches: true }),
@@ -1324,6 +1325,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const objectConversionTagReset = url.searchParams.getAll('objectConversionTagReset');
       const objectShapeConversions = url.searchParams.getAll('objectShapeConversions');
       const objectShapeConversionTargets = url.searchParams.getAll('objectShapeConversionTargets');
+      const presentationOutline = url.searchParams.getAll('presentationOutline');
       const stickyReactions = url.searchParams.getAll('stickyReactions');
       const stickyReactionCounts = url.searchParams.getAll('stickyReactionCounts');
       const noteEditors = url.searchParams.getAll('noteEditors');
@@ -1351,6 +1353,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           ? ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: session.hash, accountPins: accounts } : null,
         presentationVeil: presentationVeil.length === 1 && presentationVeil[0] === '1',
         presentationComments: commentsSupported,
+        presentationOutline: accounts.length === 1 && presentationOutline.length === 1 && presentationOutline[0] === '1',
         noteStyleResets: noteStyleResets.length === 1 && noteStyleResets[0] === '1',
         noteTextStyleResets: noteTextStyleResets.length === 1 && noteTextStyleResets[0] === '1',
         objectConversionTagReset: objectConversionTagReset.length === 1 && objectConversionTagReset[0] === '1',
@@ -1461,6 +1464,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       groupScreenTransportLost: calls.screenTransportLost,
     }),
     upgrade,
+    hasActiveBreakout(boardId) { return Boolean(rooms.get(boardId)?.breakoutSession); },
+    publishPresentationOutline(boardId) {
+      const message = JSON.stringify({ type: 'presentation-outline-changed' });
+      for (const client of rooms.get(boardId)?.clients ?? []) {
+        if (client.presentationOutline && canDeliver(client) && canReceiveContribution(client)) send(client, message);
+      }
+    },
     presentationQuizContext(boardId, { presentation, frame, step }) {
       const room = rooms.get(boardId);
       const current = room?.sharedPresentation;
