@@ -581,7 +581,12 @@ test('the owner keeps the object keyboard step after navigating with arrows', as
   expect(writes).toEqual([]);
 
   await canvas.click({ position: await positionAt(canvas, view(), { x: movable.x + 60, y: movable.y + 60 }) });
-  await canvas.press('ArrowRight');
+  const bold = page.getByRole('button', { name: 'Mettre la sélection en gras', exact: true });
+  await bold.focus();
+  await expect(bold).toBeFocused();
+  await page.keyboard.press('Alt+Equal');
+  await expect(canvas).toBeFocused();
+  await page.keyboard.press('ArrowRight');
   await expect.poll(async () => (await snapshot(page, boardId)).objects.find(object => object.id === movable.id)?.x).toBe(movable.x + 1);
   await canvas.press('Shift+ArrowUp');
   await expect.poll(async () => (await snapshot(page, boardId)).objects.find(object => object.id === movable.id)?.y).toBe(movable.y - 10);

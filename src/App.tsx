@@ -1868,6 +1868,11 @@ function SelectionMenuButton({ label, expanded, large, onActivate }: {
     }}><Icon name="more" size={18}/></button>;
 }
 
+function isCanvasFocusShortcut(event: KeyboardEvent) {
+  return event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.isComposing
+    && !event.getModifierState('AltGraph') && (event.key === '=' || event.code === 'Equal');
+}
+
 function SelectionFormatting({ object, color, update, rememberColor, focusCanvas, noteActions, noteAppearance, sketchAction, frameControls, menuAction }: {
   object?: BoardObject;
   color: string;
@@ -1885,7 +1890,7 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
   const italic = object?.fontStyle === 'italic';
   return <div className={`selection-formatting selection-formatting--member${noteActions ? ' selection-formatting--note' : ''}${frameControls ? ' selection-formatting--frame' : ''}`} role="group"
     aria-label={!object ? 'Commandes de la sélection' : object.locked ? 'Actions de la note verrouillée' : 'Mise en forme de la sélection'} onKeyDown={event => {
-    if (!event.ctrlKey && !event.metaKey) event.stopPropagation();
+    if (!event.ctrlKey && !event.metaKey && !isCanvasFocusShortcut(event.nativeEvent)) event.stopPropagation();
     if (event.key === 'Escape') {
       event.preventDefault();
       focusCanvas();
@@ -7589,9 +7594,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
       if (event.target instanceof Element && event.target.closest('.board-call-panel, .board-call-loading, .board-call-trigger')) return;
       if (dialog || presenting || coverPicking || event.defaultPrevented || (event.target instanceof HTMLElement && (event.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)))) return;
-      if (!sharedCanvas && !accessLost && !loggingOut && event.altKey && !event.ctrlKey && !event.metaKey
-        && !event.shiftKey && !event.isComposing && !event.getModifierState('AltGraph')
-        && (event.key === '=' || event.code === 'Equal')
+      if (!sharedCanvas && !accessLost && !loggingOut && isCanvasFocusShortcut(event)
         && !(event.target instanceof Element && event.target.closest('form, dialog, [role="dialog"]'))) {
         event.preventDefault();
         if (!event.repeat) focusBoardSurface();
