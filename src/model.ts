@@ -343,6 +343,7 @@ export interface Snapshot {
   frameObjectDropBatches?: boolean;
   gridAreas?: boolean;
   gridAreaNoteCreation?: boolean;
+  gridAreaRoundNotes?: boolean;
   gridAreaCopyBatches?: boolean;
   gridAreaCutBatches?: boolean;
   diagramMoves?: boolean;
@@ -507,7 +508,7 @@ export interface CanvasProps {
   stickyResizeRevision?: number;
   frameDropRevision?: number;
   frameDropBatches?: boolean;
-  gridAreaControls?: { observedRevision: number; edit: (edit: GridAreaEdit) => boolean; busy: boolean; createNote: boolean };
+  gridAreaControls?: { observedRevision: number; edit: (edit: GridAreaEdit) => boolean; busy: boolean; createNote: boolean; roundNotes: boolean };
   gridAreaPreview?: GridAreaPreview;
   onInteractionError?: (message: string) => void;
   onOperations?: (operations: BoardOperation[]) => void;
@@ -536,6 +537,7 @@ export interface CanvasProps {
   cameraCommand?: CameraCommand;
   wheelMode?: CanvasWheelMode;
   keyboardPan?: boolean;
+  keyboardStickyCreation?: boolean;
   navigationFrame?: Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h'>;
   canvasBounds?: NonNullable<CameraCommand['bounds']>;
   showOutsideCanvas?: boolean;

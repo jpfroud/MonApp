@@ -33,7 +33,7 @@ import { snapGridMove, snapGridPoint, visibleGridSpacing, type GridStyle } from 
 import { deriveMindMapBranches, isMindMapNode } from './mind-map';
 import { stickyTagBadge, stickyTagBadgeStyle } from './sticky-tag-badge';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout';
-import { defaultStickyDimensions, roundedSticky, stickyBorderInk } from './sticky-appearance';
+import { defaultStickyDimensions, roundedSticky, stickyBorderInk, stickySize } from './sticky-appearance';
 import { projectStickySketch, stickySketchInk, stickySketchStrokeWidth } from './sticky-sketch';
 import { clearRichCanvasLayouts, drawRichCanvasText, preloadRichCanvasFonts, readRichCanvasTextLinkRegions } from './board-rich-text-canvas';
 import { isEditableRichTextLabelType, type BoardLabelTextFormat } from '../server/board-rich-text.mjs';
@@ -1232,6 +1232,9 @@ type Interaction =
       snap?: { pointer: Vector; rawEnd: Vector; spacing: number } };
 
 const contextDragThreshold = 4;
+const stickyCreationShortcuts = new Map<string, 'square' | 'wide' | 'round'>([
+  ['n', 'square'], ['m', 'wide'], ['x', 'round'],
+] as const);
 const inspectableCanvasTypes = new Set<BoardObject['type']>(['sticky', 'text', 'rect', 'ellipse', 'image', 'document', 'video']);
 
 function frameShellOrigin(action: Extract<Interaction, { kind: 'duplicate-frame' }>): Vector {
@@ -3430,6 +3433,31 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
   }
 
+  function createStickyOnCanvas(point: Vector, note: BoardObject) {
+    const { gridAreaControls, onOperation, onSelection, onInteractionError } = current.current;
+    const area = gridAreaAt(point);
+    if (area) {
+      if (area.locked) onInteractionError?.('Cette zone en grille est verrouillée.');
+      else if (!gridAreaControls?.createNote || gridAreaControls.busy) {
+        onInteractionError?.('La zone en grille n’est pas prête à recevoir un nouveau post-it.');
+      } else if (note.shape === 'ellipse' && !gridAreaControls.roundNotes) {
+        onInteractionError?.('Cette version du tableau crée les post-it ronds hors des zones en grille.');
+      } else {
+        const index = gridAreaInsertionIndex(gridAreaNotes(area), point);
+        if (gridAreaControls.edit({ kind: 'create-note', source: area, note, index, observedRevision: gridAreaControls.observedRevision })) {
+          initialViewEstablished.current = true;
+          return true;
+        }
+      }
+      return false;
+    }
+    if (onOperation({ id: crypto.randomUUID(), kind: 'create', object: note }) === false) return false;
+    initialViewEstablished.current = true;
+    onSelection([note.id]);
+    beginEditing(note);
+    return true;
+  }
+
   function gridAreaNotes(area: GridAreaObject, excludedId?: string) {
     return area.gridArea.noteIds.flatMap(id => {
       const note = id === excludedId ? undefined : objectsById.current.get(id);
@@ -4879,6 +4907,28 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const { canEdit, selectedIds, onOperation, onSelection, onToolChange, onDeleteSelection, prototypeLink, notePlacement, onNotePlacementDone } = current.current;
     const canvas = event.currentTarget;
     const key = event.key.toLowerCase();
+    const preset = stickyCreationShortcuts.get(key);
+    if (preset && canEdit && current.current.keyboardStickyCreation && event.ctrlKey && event.altKey
+      && !event.metaKey && !event.shiftKey && !event.nativeEvent.isComposing && !event.nativeEvent.getModifierState('AltGraph')) {
+      event.preventDefault();
+      if (!event.repeat && !prototypeLink && !notePlacement && !editing.current && !space.current && !zoomKey.current
+        && activePointer.current === null && !touchGesture.current.navigating) {
+        const { width, height } = dimensions.current;
+        const { color, snapToGrid, gridStyle } = current.current;
+        const camera = viewport.current;
+        const point = toWorld({ x: width / 2, y: height / 2 }, camera);
+        const { h } = stickySize('square', 'original');
+        const w = preset === 'wide' ? Math.round(h * 5 / 3) : h;
+        const spacing = snapToGrid && gridStyle !== 'none' ? visibleGridSpacing(camera.zoom) : 0;
+        const note = { ...createCanvasSticky({ x: point.x - w / 2, y: point.y - h / 2 }, color, spacing), w, h,
+          ...(preset === 'round' && { shape: 'ellipse' as const }) };
+        if (pointInCanvas(point) && createStickyOnCanvas(point, note)) {
+          manualNavigation();
+          onToolChange('select');
+        }
+      }
+      return;
+    }
     if (key === 'x' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !event.repeat
       && !event.nativeEvent.isComposing && !editing.current && activePointer.current === null
       && !touchGesture.current.navigating && !space.current && !zoomKey.current) {
@@ -5118,8 +5168,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           const usedZoom = doubleClickStartedOnZoom.current || zoomClick.current;
           doubleClickStartedOnZoom.current = false;
           if (usedReaction || usedZoom) return;
-          const { tool, canEdit, color, snapToGrid, gridStyle, prototypeLink, onOperation, onSelection,
-            getStickySizeForDoubleClick, gridAreaControls, onInteractionError } = current.current;
+          const { tool, canEdit, color, snapToGrid, gridStyle, prototypeLink, onSelection, getStickySizeForDoubleClick } = current.current;
           if (touchGesture.current.suppressDoubleClick || prototypeLink || tool === 'laser' || (tool === 'eraser' && canEdit)) return;
           const point = toWorld(localPoint(event, event.currentTarget), viewport.current);
           if (!pointInCanvas(point)) return;
@@ -5135,23 +5184,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           const note = createCanvasSticky(point, color, spacing);
           const size = getStickySizeForDoubleClick?.();
           if (size) Object.assign(note, size);
-          const area = gridAreaAt(point);
-          if (area) {
-            if (area.locked) onInteractionError?.('Cette zone en grille est verrouillée.');
-            else if (!gridAreaControls?.createNote || gridAreaControls.busy) {
-              onInteractionError?.('La zone en grille n’est pas prête à recevoir un nouveau post-it.');
-            } else {
-              const index = gridAreaInsertionIndex(gridAreaNotes(area), point);
-              if (gridAreaControls.edit({ kind: 'create-note', source: area, note, index, observedRevision: gridAreaControls.observedRevision })) {
-                initialViewEstablished.current = true;
-              }
-            }
-            return;
-          }
-          if (onOperation({ id: crypto.randomUUID(), kind: 'create', object: note }) === false) return;
-          initialViewEstablished.current = true;
-          onSelection([note.id]);
-          beginEditing(note);
+          createStickyOnCanvas(point, note);
         }}
         onKeyDown={onKeyboard}
         onKeyUp={(event) => {

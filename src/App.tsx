@@ -1630,6 +1630,7 @@ interface SyncState {
   frameObjectDropBatches: boolean;
   gridAreas: boolean;
   gridAreaNoteCreation: boolean;
+  gridAreaRoundNotes: boolean;
   gridAreaCopyBatches: boolean;
   gridAreaCutBatches: boolean;
   frameDropsSent: Set<string>;
@@ -3009,7 +3010,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false, prototypeBranchAnd: false, stickyResizeBatches: false, stickyAppearance: false,
     stickySketches: false, stickySketchClipboard: false, workshopShapeCopy: false, workshopShapeBatch: false, objectTypeConversions: false,
     frameAppearance: false,
-    frameObjectDrops: false, frameObjectDropBatches: false, gridAreas: false, gridAreaNoteCreation: false,
+    frameObjectDrops: false, frameObjectDropBatches: false, gridAreas: false, gridAreaNoteCreation: false, gridAreaRoundNotes: false,
     gridAreaCopyBatches: false, gridAreaCutBatches: false,
     frameDropsSent: new Set(),
     richTextTypes: [], richTextLists: false, richTextLinks: false, richCopyBatches: false, richDeleteBatches: false,
@@ -3979,6 +3980,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.frameObjectDropBatches = false;
         state.gridAreas = false;
         state.gridAreaNoteCreation = false;
+        state.gridAreaRoundNotes = false;
         state.gridAreaCopyBatches = false;
         state.gridAreaCutBatches = false;
         state.nativeGridAreaArchive = false;
@@ -4249,6 +4251,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.frameObjectDropBatches = data.frameObjectDropBatches === true;
             state.gridAreas = data.gridAreas === true;
             state.gridAreaNoteCreation = state.gridAreas && data.gridAreaNoteCreation === true;
+            state.gridAreaRoundNotes = state.gridAreaNoteCreation && data.gridAreaRoundNotes === true;
             state.gridAreaCopyBatches = state.gridAreas && data.gridAreaCopyBatches === true;
             state.gridAreaCutBatches = state.gridAreaCopyBatches && data.gridAreaCutBatches === true;
             state.diagramMoves = data.diagramMoves === true;
@@ -5518,6 +5521,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [gridAreaAvailable, sync]);
 
   const writeGridArea = useCallback(async (plan: GridAreaPlan, draftScope: string, id: string, canRetry?: () => boolean) => {
+    const roundNoteChange = plan.notes.some(note => note.create?.shape === 'ellipse'
+      || (note.remove && sync.objects.get(note.id)?.shape === 'ellipse'));
+    if (roundNoteChange && !sync.gridAreaRoundNotes) {
+      throw new Error('Reconnectez-vous à une version qui prend en charge les post-it ronds en grille.');
+    }
     const pending = { draftScope, changes: gridAreaVisual(plan, sync.objects) };
     gridAreaWriting.current = true;
     setGridAreaBusy(true);
@@ -5531,7 +5539,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           return receipt;
         } catch (error) {
           if (!retry || gridAreaScope() !== draftScope || canRetry?.() === false
-            || (error instanceof ApiRequestError && error.status < 500)) throw error;
+            || (roundNoteChange && !sync.gridAreaRoundNotes) || (error instanceof ApiRequestError && error.status < 500)) throw error;
         }
       }
     } catch (error) {
@@ -9726,7 +9734,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             && !presenting && !presentationOffer ? scene.observedRevision : undefined}
           frameDropBatches={sync.frameObjectDropBatches}
           gridAreaControls={gridAreaAvailable && scene.observedRevision !== undefined
-            ? { observedRevision: scene.observedRevision, edit: editGridArea, busy: gridAreaSettling, createNote: sync.gridAreaNoteCreation } : undefined}
+            ? { observedRevision: scene.observedRevision, edit: editGridArea, busy: gridAreaSettling,
+              createNote: sync.gridAreaNoteCreation, roundNotes: sync.gridAreaRoundNotes } : undefined}
           gridAreaPreview={pendingGridPreview}
           prototypeLink={prototypeLink ?? undefined} onPrototypeLinkFinish={finishPrototypeLink} onMoveFinished={finishCanvasMove}
           prepareFrameShellDrag={privateRoundActive ? undefined : prepareFrameShellDrag}
@@ -9750,6 +9759,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           selectionToolbarBottomBoundary={canvasControls}
           wheelMode={presenting || sharedCanvas ? undefined : canvasWheelMode}
           keyboardPan={!presenting && !sharedCanvas && !coverPicking && !dialog && !accessLost && !loggingOut}
+          keyboardStickyCreation={!presenting && !sharedCanvas && !coverPicking && !dialog && !accessLost && !loggingOut}
           background={board.background} gridStyle={presenting ? 'none' : grid.style} snapToGrid={!presenting && grid.snap} alignObjects={!presenting && grid.align} showCursors={!presenting && showCursors} showMinimap={!presenting && showMinimap}
           showShapeDimensions={canEdit && !presenting && showShapeDimensions}/>
         {boardContext && availableContextActions.length > 0 && <BoardContextMenu
@@ -11899,6 +11909,9 @@ function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDr
     { label: 'Revenir au canevas', key: 'Alt + =' },
     { label: 'Déplacer la vue sans objet modifiable sélectionné', key: 'Flèches, plus vite avec Maj' },
     { label: 'Agrandir temporairement un objet', key: 'Maintenir X et survoler' },
+    { label: 'Ajouter un post-it carré', key: 'Ctrl + Alt + N' },
+    { label: 'Ajouter un post-it large', key: 'Ctrl + Alt + M' },
+    { label: 'Ajouter un post-it rond', key: 'Ctrl + Alt + X' },
     { label: 'Ajouter un titre', key: 'Ctrl + Alt + H' },
     { label: 'Ajouter un paragraphe', key: 'Ctrl + Alt + T' },
     { label: 'Ajouter un rectangle', key: 'Ctrl + Alt + R' },

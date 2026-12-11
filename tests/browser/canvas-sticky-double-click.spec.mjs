@@ -126,6 +126,49 @@ test('a double click creates and focuses one sticky, and reopens it without crea
   }
 });
 
+test('note creation shortcuts use distinct presets and leave the double-click size preference intact', async ({ page }) => {
+  await registerByApi(page, 'Raccourcis post-it');
+  const board = await createBoardByApi(page, 'Formats de post-it');
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  await page.addInitScript(({ userId, boardId }) => {
+    localStorage.setItem(`monapp.sticky-size.v1:${JSON.stringify([userId, boardId])}`, JSON.stringify({ w: 215, h: 128 }));
+  }, { userId: user.id, boardId: board });
+  expect((await page.request.put(`/api/boards/${board}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+  const canvas = await openBoard(page, board);
+  const editor = page.getByTestId('canvas-text-editor');
+  await canvas.focus();
+  await canvas.dispatchEvent('keydown', { key: ',', code: 'KeyM', ctrlKey: true, altKey: true });
+  await expect(editor).toHaveCount(0);
+  expect(await objects(page, board)).toEqual([]);
+  const samples = [
+    { shortcut: 'KeyN', text: 'Post-it carré', w: 160, h: 160 },
+    { shortcut: 'KeyM', text: 'Post-it large', w: 267, h: 160 },
+    { shortcut: 'KeyX', text: 'Post-it rond', w: 160, h: 160, shape: 'ellipse' },
+  ];
+  for (const { shortcut, text, w, h, shape } of samples) {
+    if (shortcut === 'KeyM') {
+      await canvas.focus();
+      await canvas.dispatchEvent('keydown', { key: 'm', code: 'Semicolon', ctrlKey: true, altKey: true });
+    } else await canvas.press(`Control+Alt+${shortcut}`);
+    await expect(editor).toBeFocused();
+    await editor.fill(text);
+    await editor.press('Control+Alt+KeyX');
+    await expect(editor).toHaveValue(text);
+    await editor.press('Control+Enter');
+    await expect(editor).toHaveCount(0);
+    await expect.poll(async () => (await objects(page, board)).find(note => note.text === text))
+      .toMatchObject({ type: 'sticky', text, x: -w / 2, y: -h / 2, w, h, ...(shape && { shape }) });
+  }
+  expect(await objects(page, board)).toHaveLength(3);
+
+  await canvas.dblclick({ position: { x: 230, y: 170 } });
+  await expect(editor).toBeFocused();
+  await editor.fill('Taille mémorisée');
+  await editor.press('Control+Enter');
+  await expect.poll(async () => (await objects(page, board)).find(note => note.text === 'Taille mémorisée'))
+    .toMatchObject({ type: 'sticky', w: 215, h: 128 });
+});
+
 test('sticky text fits the draft and painted note at the same size, while manual and ordinary text styles stay fixed', async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 820 });
   await page.emulateMedia({ reducedMotion: 'reduce' });

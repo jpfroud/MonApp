@@ -10,7 +10,7 @@ type NoteSnapshot = NotePlacement & { w: number; h: number };
 type GridNotePlan = { id: string } & (
   | { expected: NoteSnapshot; outside?: OutsidePlacement; remove?: { createdRevision: number; requestId: string };
       expectedCreatedRevision?: number; create?: never }
-  | { expected: null; create: { w: number; h: number; text: string; color?: string }; deletedRevision?: number;
+  | { expected: null; create: { w: number; h: number; text: string; color?: string; shape?: 'ellipse' }; deletedRevision?: number;
       outside?: never; remove?: never; expectedCreatedRevision?: never }
 );
 export type GridAreaPlan = {
@@ -143,8 +143,8 @@ export function gridAreaPlan(objects: ReadonlyMap<string, BoardObject>, sceneRev
   const ids = new Set(areas.flatMap(({ expected, next }) => [...(expected?.noteIds ?? []), ...(next?.noteIds ?? [])]));
   const notes = [...ids].map<GridNotePlan>(id => {
     if (edit.kind === 'create-note' && id === edit.note.id) {
-      const { w, h, color } = edit.note;
-      return { id, expected: null, create: { w, h, text: '', color } };
+      const { w, h, color, shape } = edit.note;
+      return { id, expected: null, create: { w, h, text: '', color, ...(shape === 'ellipse' && { shape }) } };
     }
     const outside = leaving.get(id);
     return { id, expected: expectNote(readNote(objects, id)), ...(outside && { outside }) };

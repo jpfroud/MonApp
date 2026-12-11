@@ -1525,8 +1525,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             next: expected === null ? null : gridAreaNext(expected), ...(deleted.has(id) && { deletedRevision: deleted.get(id) }) })),
           notes: plan.notes.map(({ id, expected, create, remove }) => {
             if (remove) {
-              const { w, h, text, color } = notesById.get(id);
-              return { id, expected: null, create: { w, h, text, ...(color !== undefined && { color }) }, deletedRevision: deleted.get(id) };
+              const { w, h, text, color, shape } = notesById.get(id);
+              const create = { w, h, text, ...(color !== undefined && { color }), ...(shape === 'ellipse' && { shape }) };
+              return { id, expected: null, create, deletedRevision: deleted.get(id) };
             }
             if (create) {
               const { x, y, frameParentId } = placed.get(id);
@@ -3606,6 +3607,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       frameObjectDropBatches: true,
       gridAreas: true,
       gridAreaNoteCreation: true,
+      gridAreaRoundNotes: true,
       nativeGridAreaArchive: true,
       ...(board.role === 'owner' && versionEmbeds.eligible(boardId) ? { versionEmbeds: true } : {}),
       ...(board.role === 'owner' && liveBoardEmbeds.eligible(boardId) ? { liveBoardEmbeds: true } : {}),

@@ -44,6 +44,43 @@ async function doubleClickAt(page, canvas, position) {
   await page.mouse.dblclick(point.x, point.y);
 }
 
+test('a centered note shortcut obeys the grid layout and lock in the same path as double-click', async ({ page }) => {
+  await registerByApi(page, 'Clavier dans sa grille');
+  const boardId = await createBoardByApi(page, 'Format de post-it en grille');
+  expect((await page.request.put(`/api/boards/${boardId}/start-view`, { data: startView })).status()).toBe(200);
+  const canvas = await openBoard(page, boardId);
+  await button(page, 'Ajouter').click();
+  await page.getByRole('menuitem', { name: 'Zone en grille', exact: true }).click();
+  const readGrid = async () => (await scene(page, boardId)).objects.find(item => item.gridArea?.version === 1);
+  await expect.poll(readGrid).toMatchObject({ gridArea: { noteIds: [] } });
+  const area = await readGrid();
+  await expect(page.getByRole('spinbutton', { name: 'Largeur', exact: true })).toHaveValue('420');
+
+  await canvas.press('Control+Alt+KeyX');
+  const field = editor(page);
+  await expect(field).toBeFocused();
+  const readNote = async () => (await scene(page, boardId)).objects.find(item => item.type === 'sticky');
+  const first = await readNote();
+  await field.press('Escape');
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(readNote).toBeUndefined();
+  await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
+  await expect.poll(readNote).toMatchObject({ id: first.id, frameParentId: area.id, w: 160, h: 160, shape: 'ellipse' });
+  expect(first).toMatchObject({ x: area.x + 20, y: area.y + 20, text: '' });
+  await expect.poll(readGrid).toMatchObject({ gridArea: { noteIds: [first.id] } });
+
+  await button(page, 'Plan du tableau').click();
+  await page.locator('.outline-list').getByRole('button', { name: /^Zone en grille/ }).click();
+  await expect(page.getByRole('spinbutton', { name: 'Largeur', exact: true })).toHaveValue('420');
+  const lock = page.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true });
+  await lock.click();
+  await expect.poll(readGrid).toMatchObject({ locked: true });
+  const before = await scene(page, boardId);
+  await canvas.press('Control+Alt+KeyN');
+  await expect(page.getByText('Cette zone en grille est verrouillée.', { exact: true })).toBeVisible();
+  expect((await scene(page, boardId)).revision).toBe(before.revision);
+});
+
 test('double-click creates a sticky at the grid slot, while an existing note and free background keep their own gestures', async ({ page, browser, baseURL }) => {
   const readerContext = await browser.newContext({ baseURL, viewport, reducedMotion: 'reduce' });
   try {
