@@ -46,8 +46,10 @@ export function richCopyBatchInput(input, id, kind, gridMode, { shapeLabels = fa
   const scene = requireRecord(input.expectedScene);
   const { observedRevision } = scene;
   const requireRecovery = Object.hasOwn(scene, 'requireRecovery');
-  if (Object.keys(scene).length !== (requireRecovery ? 4 : 3) + Number(gridCopy)
+  const workshopCopyUndo = Object.hasOwn(scene, 'workshopCopyUndo') ? identifier(scene.workshopCopyUndo) : undefined;
+  if (Object.keys(scene).length !== (requireRecovery ? 4 : 3) + Number(gridCopy) + Number(Boolean(workshopCopyUndo))
     || (localRemoval && !requireRecovery)
+    || (workshopCopyUndo && (!localRemoval || sketchCut))
     || (requireRecovery && (gridCopy || scene.requireRecovery !== true))
     || !Number.isSafeInteger(observedRevision) || observedRevision < 0
     || !Array.isArray(scene.objects) || scene.objects.length !== operations.length) {
@@ -61,7 +63,8 @@ export function richCopyBatchInput(input, id, kind, gridMode, { shapeLabels = fa
   if (objects.some(object => !object)) throw invalid(gridCopy ? 'Indiquez tous les objets du lot.' : 'Indiquez les objets exacts de la coupe enrichie.');
   if (sketchCut) requireSketch(objects);
   const textFormats = normalizeNativeRichTextFormats(scene.textFormats, objects, { shapeLabels });
-  const expected = { observedRevision, objects, ...(requireRecovery && { requireRecovery: true }) };
+  const expected = { observedRevision, objects, ...(requireRecovery && { requireRecovery: true }),
+    ...(workshopCopyUndo && { workshopCopyUndo }) };
   if (localRemoval) {
     const restoreOrder = objects.toReversed();
     if (orderGridCutObjects(restoreOrder, { allowExternalFrames: true }).some((object, index) => object !== restoreOrder[index])) {

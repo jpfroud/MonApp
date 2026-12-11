@@ -74,8 +74,9 @@ import { placeExternalBoardPaste, prepareExternalBoardPaste, type ExternalBoardP
 import { boardBackgrounds, defaultBoardBackground, isBoardBackground, type BoardBackground } from './board-background';
 import { isBoardCanvasBoundsState, type BoardCanvasBounds, type BoardCanvasBoundsState } from '../server/board-canvas-bounds.mjs';
 import { boardCanvasRectangle, canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
-import { isWorkshopCopySource, isWorkshopShapeTool, isWorkshopToolsState, type WorkshopShapeCopyInput, type WorkshopShapeCopyReceipt,
-  type WorkshopToolsSelection, type WorkshopToolsState } from '../server/workshop-tools.mjs';
+import { isWorkshopCopySource, isWorkshopShapeTool, isWorkshopToolsState, workshopShapeBatchLimit, type WorkshopShapeBatchInput,
+  type WorkshopShapeBatchReceipt, type WorkshopShapeCopyInput, type WorkshopShapeCopyReceipt, type WorkshopToolsSelection,
+  type WorkshopToolsState } from '../server/workshop-tools.mjs';
 import { boardStylePatch, copyBoardObjectStyle, type BoardObjectStyle } from './board-style-clipboard';
 import type { BoardRichTextStyleSample } from './board-rich-text-selection';
 import { chartSearchText, readBoardChart } from './board-chart-view';
@@ -1448,7 +1449,7 @@ interface HistoryEntry {
   copiedStyle?: true;
   connectedShape?: ConnectedShapeGuard;
   connectorStep?: { requestId: string; draftScope: string };
-  workshopShapeCopy?: { requestId: string; draftScope: string; sourceId: string; observedRevision: number };
+  workshopShapeCopy?: { requestId: string; draftScope: string; sourceIds: string[]; observedRevision: number };
   noteCluster?: { requestId: string; draftScope: string; endpoint: NoteClusterEndpoint };
   gridArea?: { draftScope: string; plan: GridAreaPlan; noteChange?: GridAreaNoteChange };
   richText?: { objectId: string; observedRevision: number; draftScope: string; before: RichTextValue; after: RichTextValue };
@@ -1559,7 +1560,7 @@ function samePeerRoster(before: readonly BoardPeer[], next: readonly Presence[])
 }
 type TimedReaction = BoardReaction & { expiresAt: number };
 type RichSelectionBatch = ({ kind: 'create'; scene: ClipboardScene; expectedDeletions?: { objectId: string; revision: number }[] }
-  | { kind: 'delete'; scene: ClipboardScene; observedRevision: number; requireRecovery?: true; cutGrid?: true }) & {
+  | { kind: 'delete'; scene: ClipboardScene; observedRevision: number; requireRecovery?: true; cutGrid?: true; workshopCopyUndo?: string }) & {
   localRecovery?: true; cutSketch?: true;
 };
 interface PendingBatch extends PendingCompletion {
@@ -1585,7 +1586,8 @@ function atomicBatchMessage(id: string, operations: BoardOperation[], draftScope
       : richSelection.cutGrid ? 'op-batch-cut-grid-areas'
       : gridAreas?.length ? 'op-batch-delete-grid-areas' : 'op-batch-delete-rich-text', id, draftScope, operations,
     expectedScene: { ...richSelection.scene, observedRevision: richSelection.observedRevision,
-      ...(richSelection.requireRecovery && { requireRecovery: true }) } });
+      ...(richSelection.requireRecovery && { requireRecovery: true }),
+      ...(richSelection.workshopCopyUndo && { workshopCopyUndo: richSelection.workshopCopyUndo }) } });
   if (connectedShape) return JSON.stringify({ type: connectedShapeBatchType, id, operations, draftScope, connectedShape });
   if (operations.every(isFrameDrop)) {
     const witnesses = new Map<string, FrameDropGuard['frames'][number]>();
@@ -1619,6 +1621,7 @@ interface SyncState {
   stickySketches: boolean;
   stickySketchClipboard: boolean;
   workshopShapeCopy: boolean;
+  workshopShapeBatch: boolean;
   frameAppearance: boolean;
   frameObjectDrops: boolean;
   frameObjectDropBatches: boolean;
@@ -2996,7 +2999,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     revision: initialSnapshot.revision, pending: new Map(), pendingByObject: new Map(),
     editorUnlockNeedsCommit: initialBoard.role === 'editor', awaitingCommit: new Set(), facilitatorLockShapes: false, connectedShapeActions: false, connectorStepActions: false,
     diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false, prototypeBranchAnd: false, stickyResizeBatches: false, stickyAppearance: false,
-    stickySketches: false, stickySketchClipboard: false, workshopShapeCopy: false,
+    stickySketches: false, stickySketchClipboard: false, workshopShapeCopy: false, workshopShapeBatch: false,
     frameAppearance: false,
     frameObjectDrops: false, frameObjectDropBatches: false, gridAreas: false, gridAreaNoteCreation: false,
     gridAreaCopyBatches: false, gridAreaCutBatches: false,
@@ -3664,6 +3667,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       state.gridAreaCutBatches = false;
       state.stickySketchClipboard = false;
       state.workshopShapeCopy = false;
+      state.workshopShapeBatch = false;
       state.richTextFormats = emptyRichTextFormats;
       state.publishedRichTextFormats = emptyRichTextFormats;
       state.richTextLocalCreations.clear();
@@ -3733,7 +3737,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const liveQuery = new URLSearchParams({
         canvasBounds: '1',
-        workshopTools: '1', workshopShapeTools: '1', workshopShapeCopy: '1',
+        workshopTools: '1', workshopShapeTools: '1', workshopShapeCopy: '1', workshopShapeBatch: '1',
         account: user.id, presentationVeil: '1', presentationComments: '1', presentationCommentPosting: '1',
         richText: '1', richTextLists: '1', richTextLinks: '1', richTextShapeLabels: '1', richTextCells: '1', richTextCellLists: '1',
         richTextCellLinks: '1',
@@ -3960,6 +3964,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.stickySketches = false;
         state.stickySketchClipboard = false;
         state.workshopShapeCopy = false;
+        state.workshopShapeBatch = false;
         state.frameObjectDrops = false;
         state.frameObjectDropBatches = false;
         state.gridAreas = false;
@@ -4209,6 +4214,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             setWorkshopTimer(workshopLiveDeadline(data.workshopTimer));
             receiveWorkshopTools(data.workshopTools, true);
             state.workshopShapeCopy = data.workshopShapeCopy === true;
+            state.workshopShapeBatch = data.workshopShapeBatch === true;
             state.tableFieldEdits = data.tableFieldEdits === true;
             state.tableRowFormulas = data.tableRowFormulas === true;
             state.tableRowRelations = data.tableRowRelations === true;
@@ -6092,47 +6098,55 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     } catch (error) { setNotice(errorText(error)); }
   }, [enqueueOperations, sync]);
 
-  const shapeCopyAttempt = useRef<{ input: WorkshopShapeCopyInput; order: number } | undefined>(undefined);
+  const shapeCopyAttempt = useRef<{ input: WorkshopShapeCopyInput | WorkshopShapeBatchInput; sourceIds: string[]; order: number } | undefined>(undefined);
   const shapeCopyFlight = useRef<AbortController | undefined>(undefined);
   const [placedShapeCopy, setPlacedShapeCopy] = useState<{
-    receipt: WorkshopShapeCopyReceipt; scope: string; epoch: number; selection: typeof selectionContext.current;
+    objectIds: string[]; revision: number; scope: string; epoch: number; selection: typeof selectionContext.current;
   }>();
   useEffect(() => () => {
     shapeCopyAttempt.current = undefined;
     shapeCopyFlight.current?.abort();
   }, []);
   useEffect(() => {
-    if (!placedShapeCopy || revision < placedShapeCopy.receipt.revision) return;
+    if (!placedShapeCopy || revision < placedShapeCopy.revision) return;
     setPlacedShapeCopy(undefined);
     if (sync.draftScope === placedShapeCopy.scope && replication.current.epoch === placedShapeCopy.epoch
-      && selectionContext.current === placedShapeCopy.selection && sync.objects.has(placedShapeCopy.receipt.objectId)) {
-      onSelection([placedShapeCopy.receipt.objectId]);
+      && selectionContext.current === placedShapeCopy.selection && placedShapeCopy.objectIds.every(id => sync.objects.has(id))) {
+      onSelection(placedShapeCopy.objectIds);
       setTool('select');
     }
   }, [onSelection, placedShapeCopy, revision, sync]);
 
-  const duplicateWorkshopShape = useCallback(async (sourceId: string, observedRevision: number, redo?: HistoryEntry) => {
+  const duplicateWorkshopShape = useCallback(async (sourceIds: string[], observedRevision: number, redo?: HistoryEntry) => {
     const history = redo?.workshopShapeCopy;
     const draftScope = sync.draftScope;
-    if (!canEdit || !sync.workshopShapeCopy || !sync.ready || !sync.writeAllowed || !draftScope || sync.terminal
+    const batch = sourceIds.length > 1;
+    const workshopVersion = workshopToolsRef.current?.version;
+    const supported = batch ? sync.workshopShapeBatch && sync.richDeleteBatches && workshopVersion !== undefined : sync.workshopShapeCopy;
+    if (!canEdit || !supported || !sync.ready || !sync.writeAllowed || !draftScope || sync.terminal
       || !replication.current.allowed || socket.current?.readyState !== WebSocket.OPEN || !checkOrganizationProof.current()
       || cursorChatPrivate.current || navigationFrame || presenting || logoutPending.current || (history && history.draftScope !== draftScope)) {
-      setNotice('Rouvrez le tableau en édition pour dupliquer cette forme.');
+      setNotice('Rouvrez le tableau en édition pour dupliquer la sélection.');
       return;
     }
     if (shapeCopyFlight.current) return;
     let attempt = shapeCopyAttempt.current;
     if (attempt?.input.draftScope !== draftScope) attempt = undefined;
-    if (attempt && (attempt.input.sourceId !== sourceId || attempt.input.previousId !== history?.requestId)) {
-      setNotice('Confirmez d’abord la dernière duplication de forme.');
+    if (attempt && (attempt.sourceIds.length !== sourceIds.length || attempt.sourceIds.some(id => !sourceIds.includes(id))
+      || attempt.input.previousId !== history?.requestId)) {
+      setNotice('Confirmez d’abord la dernière duplication.');
       return;
     }
     if (!attempt) {
-      attempt = { order: ++sync.historyOrder, input: { requestId: crypto.randomUUID(), draftScope, sourceId,
-        observedRevision, objectId: crypto.randomUUID(),
-        ...(history && { previousId: history.requestId }) } };
+      const items = sourceIds.map(sourceId => ({ requestId: crypto.randomUUID(), sourceId, objectId: crypto.randomUUID() }));
+      const scope = { draftScope, observedRevision, ...(history && { previousId: history.requestId }) };
+      const input = batch && workshopVersion !== undefined ? { ...scope, items, workshopVersion } : { ...scope, ...items[0] };
+      attempt = { order: ++sync.historyOrder, sourceIds, input };
     }
     const { input, order } = attempt;
+    const requested = 'items' in input ? input.items : [input];
+    const { requestId } = requested[0];
+    const objectIds = requested.map(({ objectId }) => objectId);
     const selection = selectionContext.current;
     const epoch = replication.current.epoch;
     const flight = new AbortController();
@@ -6143,21 +6157,29 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     try {
       for (let retry = true; ; retry = false) {
         try {
-          const { receipt } = await request<{ receipt: WorkshopShapeCopyReceipt }>(noteClusterPath + '/workshop/duplicate-shape', 'POST',
-            input, AbortSignal.any([flight.signal, AbortSignal.timeout(6500)]), { 'X-MonApp-Account': user.id });
+          const signal = AbortSignal.any([flight.signal, AbortSignal.timeout(6500)]);
+          const headers = { 'X-MonApp-Account': user.id };
+          const { receipt } = 'items' in input
+            ? await request<{ receipt: WorkshopShapeBatchReceipt }>(noteClusterPath + '/workshop/duplicate-shapes', 'POST', input, signal, headers)
+            : await request<{ receipt: WorkshopShapeCopyReceipt }>(noteClusterPath + '/workshop/duplicate-shape', 'POST', input, signal, headers);
           if (!current()) return;
-          if (!receipt || receipt.requestId !== input.requestId || receipt.objectId !== input.objectId
-            || !Number.isSafeInteger(receipt.revision) || receipt.revision <= input.observedRevision) {
+          const firstRevision = receipt && ('firstRevision' in receipt ? receipt.firstRevision : receipt.revision);
+          const confirmed = receipt && ('objectIds' in receipt ? receipt.objectIds : [receipt.objectId]);
+          if (!receipt || receipt.requestId !== requestId || !Array.isArray(confirmed) || confirmed.length !== objectIds.length
+            || objectIds.some((id, index) => confirmed[index] !== id)
+            || typeof firstRevision !== 'number' || !Number.isSafeInteger(firstRevision) || firstRevision <= input.observedRevision) {
             throw new Error('La duplication n’a pas pu être confirmée.');
           }
           shapeCopyAttempt.current = undefined;
-          const entry: HistoryEntry = { undo: [{ kind: 'delete', objectId: receipt.objectId, expectedCreatedRevision: receipt.revision }],
-            redo: [], order, afterRevision: receipt.revision, atomic: false,
-            workshopShapeCopy: { requestId: input.requestId, draftScope, sourceId, observedRevision: input.observedRevision } };
+          const afterRevision = firstRevision + objectIds.length - 1;
+          const entry: HistoryEntry = { undo: objectIds.map((objectId, index) =>
+            ({ kind: 'delete', objectId, expectedCreatedRevision: firstRevision + index })),
+            redo: [], order, afterRevision, atomic: batch,
+            workshopShapeCopy: { requestId, draftScope, sourceIds: attempt.sourceIds, observedRevision: input.observedRevision } };
           setUndoHistory(entries => [...entries, entry].sort((a, b) => a.order - b.order).slice(-50));
           if (redo) setRedoHistory(entries => entries.filter(item => item !== redo));
           else if (sync.historyOrder === order) setRedoHistory([]);
-          setPlacedShapeCopy({ receipt, scope: draftScope, epoch, selection });
+          setPlacedShapeCopy({ objectIds, revision: afterRevision, scope: draftScope, epoch, selection });
           return;
         } catch (error) {
           if (!current()) return;
@@ -6209,13 +6231,17 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     } : undefined;
     const completion = { accept, reject, waitForCommit: Boolean(entry.connectedShape) };
     const [undo] = operations;
-    if (entry.workshopShapeCopy && undo.kind === 'delete' && sync.richTextFormats.has(undo.objectId)) {
-      const confirmed = sync.objects.get(undo.objectId);
-      if (!confirmed || sync.draftScope !== entry.workshopShapeCopy.draftScope || !entry.afterRevision) return;
+    if (entry.workshopShapeCopy && undo.kind === 'delete' && (entry.atomic || sync.richTextFormats.has(undo.objectId))) {
+      const confirmed = operations.flatMap(operation => {
+        const object = operation.kind === 'delete' && sync.objects.get(operation.objectId);
+        return object ? [object] : [];
+      });
+      if (confirmed.length !== operations.length || sync.draftScope !== entry.workshopShapeCopy.draftScope || !entry.afterRevision) return;
       try {
-        const scene = selectionWithTextFormats([confirmed], sync);
+        const scene = selectionWithTextFormats(confirmed, sync);
         enqueueOperations(operations, false, { accept, waitForCommit: true,
-          richSelection: { kind: 'delete', scene, observedRevision: entry.afterRevision, requireRecovery: true, localRecovery: true } });
+          richSelection: { kind: 'delete', scene, observedRevision: entry.afterRevision, requireRecovery: true, localRecovery: true,
+            ...(entry.atomic && { workshopCopyUndo: entry.workshopShapeCopy.requestId }) } });
       } catch (error) { setNotice(errorText(error)); }
       return;
     }
@@ -6240,7 +6266,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
     if (entry.connectorStep) { void changeConnectorStepHistory(entry, 'redo'); return; }
     if (entry.workshopShapeCopy) {
-      void duplicateWorkshopShape(entry.workshopShapeCopy.sourceId, entry.workshopShapeCopy.observedRevision, entry);
+      void duplicateWorkshopShape(entry.workshopShapeCopy.sourceIds, entry.workshopShapeCopy.observedRevision, entry);
       return;
     }
     if (entry.richText) { void changeRichTextHistory(entry, 'redo'); return; }
@@ -6994,15 +7020,18 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const duplicateSelection = useCallback(() => {
     const selection = getSelection();
     if (!canEdit || !selection.length) return;
-    const [shape] = selection;
-    if (selection.length === 1 && (shape.type === 'rect' || shape.type === 'ellipse')
-      && (!workshopToolAllowed('shapes') || shapeCopyAttempt.current?.input.sourceId === shape.id
-        && shapeCopyAttempt.current.input.draftScope === sync.draftScope)) {
-      if (!selectionReplicationAccess() || !isWorkshopCopySource(shape) || linkedCopyIds.has(shape.id) || sync.pendingByObject.has(shape.id)) {
-        setNotice('Sélectionnez une seule forme autonome et déverrouillée pour la dupliquer.');
+    const sourceIds = selection.map(({ id }) => id);
+    const attempt = shapeCopyAttempt.current;
+    const retry = attempt && attempt.input.draftScope === sync.draftScope
+      && sourceIds.length === attempt.sourceIds.length && sourceIds.every(id => attempt.sourceIds.includes(id));
+    if (retry || !workshopToolAllowed('shapes') && selection.some(({ type }) => isWorkshopShapeTool(type))) {
+      if (!selectionReplicationAccess() || selection.length > workshopShapeBatchLimit
+        || selection.some(shape => !isWorkshopCopySource(shape, selection.length > 1) || linkedCopyIds.has(shape.id)
+          || sync.pendingByObject.has(shape.id))) {
+        setNotice('Sélectionnez des rectangles ou des ellipses déverrouillés, avec tous les membres de leur groupe.');
         return;
       }
-      void duplicateWorkshopShape(shape.id, scene.observedRevision ?? initialSnapshot.revision);
+      void duplicateWorkshopShape(sourceIds, scene.observedRevision ?? initialSnapshot.revision);
       return;
     }
     const content = selection.some(object => object.type === 'frame')

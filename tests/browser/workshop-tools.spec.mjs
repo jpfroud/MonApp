@@ -228,3 +228,65 @@ test('the menu and shortcut duplicate an existing shape while its creation tool 
     await expect(button(editor, 'Rectangle (R)')).toHaveCount(0);
   } finally { await context.close(); }
 });
+
+test('a participant duplicates and undoes a complete shape group while the shape tool is withdrawn', async ({ browser, baseURL, page }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const editor = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Noa Atelier groupe'), registerByApi(editor, 'Jo Atelier groupe')]);
+    const { user } = await (await page.request.get('/api/auth/me')).json();
+    const groupId = randomUUID();
+    const rectangle = { id: randomUUID(), groupId, type: 'rect', text: 'Repère groupé', x: -250, y: -70, w: 200, h: 140 };
+    const ellipse = { id: randomUUID(), groupId, type: 'ellipse', text: 'Autre repère', x: 70, y: -70, w: 160, h: 100 };
+    const format = { version: 1, label: { basis: rectangle.text, runs: [{ start: 0, end: 6, underline: true, link: 'https://example.test/repere' }] } };
+    const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Native-Archive-Shape-Labels': '1', 'X-MonApp-Native-Archive-Links': '1' };
+    const imported = await page.request.post('/api/boards/import', { headers, data: {
+      format: 'canevif-board', version: 2, name: 'Duplication de groupe en atelier',
+      scene: { objects: [rectangle, ellipse], textFormats: [{ objectId: rectangle.id, format }] },
+    } });
+    expect(imported.status()).toBe(201);
+    const { board } = await imported.json();
+    const path = `/api/boards/${board.id}`;
+    await grantByApi(page, board.id, email, 'editor');
+    await Promise.all([open(page, board.id), open(editor, board.id)]);
+    const scene = async () => (await page.request.get(path)).json();
+    const readFormats = async () => {
+      const archive = await page.request.get(path + '/native-archive', { headers: { ...headers, 'X-MonApp-Native-Archive-Version': '2' } });
+      expect(archive.status()).toBe(200);
+      return (await archive.json()).textFormats;
+    };
+    const before = await scene();
+    const activated = await page.request.patch(path + '/workshop/tools?shapeTools=1', { headers: { 'X-MonApp-Account': user.id },
+      data: { draftScope: before.draftScope, expectedVersion: 0, active: true, images: true, drawing: true, shapes: false } });
+    expect(activated.status()).toBe(200);
+    await expect(button(editor, 'Rectangle (R)')).toHaveCount(0);
+
+    const canvas = editor.getByTestId('board-canvas');
+    const bounds = await canvas.boundingBox();
+    const position = { x: bounds.width / 2 + rectangle.x + 12, y: bounds.height / 2 + rectangle.y + 12 };
+    await canvas.click({ position });
+    await editor.keyboard.press('Control+d');
+    await expect.poll(async () => (await scene()).objects.length).toBe(4);
+    const copied = (await scene()).objects.filter(item => item.groupId !== groupId);
+    expect(copied[0].groupId).toBeTruthy();
+    expect(copied[0].groupId).toBe(copied[1].groupId);
+    expect(copied).toEqual(expect.arrayContaining([rectangle, ellipse].map(shape => expect.objectContaining({
+      type: shape.type, x: shape.x + 28, y: shape.y + 28, text: shape.text,
+    }))));
+    expect(await readFormats()).toContainEqual({ objectId: copied.find(item => item.type === 'rect').id, format });
+
+    await button(editor, 'Annuler (Ctrl+Z)').click();
+    await expect.poll(async () => (await scene()).objects).toEqual(before.objects);
+    await button(editor, 'Rétablir (Ctrl+Maj+Z)').click();
+    await expect.poll(async () => (await scene()).objects.length).toBe(4);
+    const restored = (await scene()).objects.filter(item => item.groupId !== groupId);
+    expect(restored[0].groupId).toBe(restored[1].groupId);
+    expect(restored[0].groupId).not.toBe(copied[0].groupId);
+    expect(await readFormats()).toContainEqual({ objectId: restored.find(item => item.type === 'rect').id, format });
+
+    await canvas.click({ button: 'right', position });
+    const menu = editor.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+    await menu.getByRole('menuitem', { name: 'Dupliquer', exact: true }).click();
+    await expect.poll(async () => (await scene()).objects.length).toBe(6);
+  } finally { await context.close(); }
+});

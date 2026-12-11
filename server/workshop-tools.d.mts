@@ -2,6 +2,10 @@ export type WorkshopToolsSelection = { active: boolean; images: boolean; drawing
 export type WorkshopToolsState = WorkshopToolsSelection & { version: number };
 export type WorkshopShapeCopyInput = { requestId: string; draftScope: string; sourceId: string; observedRevision: number; objectId: string; previousId?: string };
 export type WorkshopShapeCopyReceipt = { requestId: string; objectId: string; revision: number };
-export function isWorkshopCopySource(object: unknown): boolean;
+export type WorkshopShapeCopyItem = Pick<WorkshopShapeCopyInput, 'requestId' | 'sourceId' | 'objectId'>;
+export type WorkshopShapeBatchInput = { draftScope: string; observedRevision: number; workshopVersion: number; items: WorkshopShapeCopyItem[]; previousId?: string };
+export type WorkshopShapeBatchReceipt = { requestId: string; objectIds: string[]; firstRevision: number };
+export const workshopShapeBatchLimit: number;
+export function isWorkshopCopySource(object: unknown, allowGroup?: boolean): boolean;
 export function isWorkshopShapeTool(type: unknown): boolean;
 export function isWorkshopToolsState(value: unknown): value is WorkshopToolsState;

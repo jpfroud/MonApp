@@ -2655,68 +2655,148 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return format ? createHash('sha256').update(signature(format)).digest('hex') : null;
   }
 
+  const workshopCopyConflict = () => new RequestError(409, 'workshop_shape_copy_changed', 'La sélection a changé ou la duplication a déjà été reprise.');
+
+  function workshopCopySource(board, { sourceId, observedRevision, objectId }, allowGroup) {
+    const { id: boardId } = board;
+    const current = statement.objectById.get(boardId, sourceId);
+    if (!current || current.deleted || current.created_revision > observedRevision || observedRevision > board.revision
+      || statement.objectById.get(boardId, objectId)) throw workshopCopyConflict();
+    const source = JSON.parse(current.payload);
+    facilitatorLocks.requireMutable(boardId, sourceId);
+    if (source.locked) throw new RequestError(409, 'object_locked', 'Déverrouillez les formes avant de les dupliquer.');
+    if (!isWorkshopCopySource(source, allowGroup) || boardSyncedCopies.isLinked(boardId, sourceId, current.created_revision)) {
+      throw new RequestError(409, 'workshop_shape_copy_unavailable', 'Sélectionnez des rectangles ou des ellipses sans rattachement externe.');
+    }
+    return { source, generation: current.created_revision };
+  }
+
+  function restoreWorkshopCopy(boardId, userId, previousId, input, generation, batch) {
+    const previous = workshopTools.shapeCopyReceipt(boardId, userId, previousId);
+    if (!previous || previous.draftScope !== input.draftScope || previous.sourceId !== input.sourceId
+      || previous.sourceGeneration !== generation) throw workshopCopyConflict();
+    if (batch && (previous.digest !== batch.digest || previous.revision !== batch.revision)) throw workshopCopyConflict();
+    const tombstone = statement.objectById.get(boardId, previous.objectId);
+    const created = statement.operationAtRevision.get(boardId, previous.revision);
+    if (!tombstone?.deleted || tombstone.created_revision !== previous.revision || created?.user_id !== userId) throw workshopCopyConflict();
+    const original = JSON.parse(created.payload);
+    if (original.kind !== 'create' || original.id !== previousId || original.object.id !== previous.objectId) throw workshopCopyConflict();
+    let textFormat;
+    if (previous.formatDigest !== null) {
+      const deletion = deletedObjects.latestRevision(boardId, previous.objectId);
+      textFormat = deletion === undefined ? undefined : boardRichText.readDeleted(boardId, deletion, deletedObjects.now());
+      if (!textFormat || digestCopyFormat(textFormat) !== previous.formatDigest) throw workshopCopyConflict();
+    }
+    return { object: { ...original.object, id: input.objectId }, textFormat };
+  }
+
+  function writeWorkshopCopy(boardId, userId, input, digest, revision, time, generation, object, textFormat) {
+    const op = { id: input.requestId, kind: 'create', object };
+    const { payload, previous } = operationEntry(boardId, userId, op, input.draftScope);
+    if (previous || !workshopTools.recordShapeCopy(boardId, userId, input, digest, revision, generation, digestCopyFormat(textFormat))) {
+      throw workshopCopyConflict();
+    }
+    const write = () => writeOperation(boardId, userId, op, payload, revision, time, { workshopShapeCopy: true });
+    if (textFormat) {
+      boardRichText.withPermit(boardId, object.id, () => {
+        write();
+        boardRichText.write(boardId, object.id, revision, textFormat);
+      });
+    } else write();
+    return { op, revision, userId };
+  }
+
   function duplicateWorkshopShape(boardId, userId, input, principal) {
     return transaction(() => {
       requireCurrentSession(userId, principal.sessionHash, Date.now());
-      const { requestId, draftScope, sourceId, observedRevision, objectId, previousId } = input;
+      const { requestId, draftScope, sourceId, objectId, previousId } = input;
       const board = requireWriteBoardWithSso(boardId, userId, draftScope, principal);
       requireReplication(board);
       if (privateWorkshop.isActive(boardId)) throw richCopyPrivateWorkshop();
       const digest = createHash('sha256').update(signature(input)).digest('hex');
       const existing = workshopTools.shapeCopyReceipt(boardId, userId, requestId);
-      const conflict = () => new RequestError(409, 'workshop_shape_copy_changed', 'La forme a changé ou la duplication a déjà été reprise.');
       if (existing) {
-        if (existing.draftScope !== draftScope || existing.digest !== digest) throw conflict();
+        if (existing.draftScope !== draftScope || existing.digest !== digest) throw workshopCopyConflict();
         return { receipt: { requestId, objectId, revision: existing.revision } };
       }
-
-      const current = statement.objectById.get(boardId, sourceId);
-      if (!current || current.deleted || current.created_revision > observedRevision || observedRevision > board.revision
-        || statement.objectById.get(boardId, objectId)) throw conflict();
-      const source = JSON.parse(current.payload);
-      facilitatorLocks.requireMutable(boardId, sourceId);
-      if (source.locked) throw new RequestError(409, 'object_locked', 'Déverrouillez la forme avant de la dupliquer.');
-      if (!isWorkshopCopySource(source) || boardSyncedCopies.isLinked(boardId, sourceId, current.created_revision)) {
-        throw new RequestError(409, 'workshop_shape_copy_unavailable', 'Sélectionnez une seule forme autonome pour la dupliquer.');
-      }
-
-      let object;
-      let textFormat;
-      if (previousId) {
-        const previous = workshopTools.shapeCopyReceipt(boardId, userId, previousId);
-        if (!previous || previous.draftScope !== draftScope || previous.sourceId !== sourceId
-          || previous.sourceGeneration !== current.created_revision) throw conflict();
-        const tombstone = statement.objectById.get(boardId, previous.objectId);
-        const created = statement.operationAtRevision.get(boardId, previous.revision);
-        if (!tombstone?.deleted || tombstone.created_revision !== previous.revision || created?.user_id !== userId) throw conflict();
-        const original = JSON.parse(created.payload);
-        if (original.kind !== 'create' || original.id !== previousId || original.object.id !== previous.objectId) throw conflict();
-        object = boardObjectInput({ ...original.object, id: objectId });
-        if (previous.formatDigest !== null) {
-          const deletion = deletedObjects.latestRevision(boardId, previous.objectId);
-          textFormat = deletion === undefined ? undefined : boardRichText.readDeleted(boardId, deletion, deletedObjects.now());
-          if (!textFormat || digestCopyFormat(textFormat) !== previous.formatDigest) throw conflict();
-        }
-      } else {
-        object = boardObjectInput({ ...source, id: objectId, x: source.x + 28, y: source.y + 28, locked: false });
-        textFormat = boardRichText.read(boardId, sourceId, current.created_revision);
-      }
-
-      const operation = { id: requestId, kind: 'create', object };
-      const { payload, previous } = operationEntry(boardId, userId, operation, draftScope);
-      if (previous) throw conflict();
+      const { source, generation } = workshopCopySource(board, input);
+      const { object, textFormat } = previousId ? restoreWorkshopCopy(boardId, userId, previousId, input, generation) : {
+        object: { ...source, id: objectId, x: source.x + 28, y: source.y + 28, locked: false },
+        textFormat: boardRichText.read(boardId, sourceId, generation),
+      };
       const revision = board.revision + 1;
       const time = revisionTime();
-      if (!workshopTools.recordShapeCopy(boardId, userId, input, digest, revision, current.created_revision, digestCopyFormat(textFormat))) throw conflict();
-      const write = () => writeOperation(boardId, userId, operation, payload, revision, time, { workshopShapeCopy: true });
-      if (textFormat) {
-        boardRichText.withPermit(boardId, objectId, () => {
-          write();
-          boardRichText.write(boardId, objectId, revision, textFormat);
-        });
-      } else write();
+      const commit = writeWorkshopCopy(boardId, userId, input, digest, revision, time, generation, boardObjectInput(object), textFormat);
       statement.updateRevision.run(revision, time, boardId);
-      return { receipt: { requestId, objectId, revision }, commit: { op: operation, revision, userId }, textFormat: textFormat ?? undefined };
+      return { receipt: { requestId, objectId, revision }, commit, textFormat: textFormat ?? undefined };
+    });
+  }
+
+  function duplicateWorkshopShapeBatch(boardId, userId, input, principal) {
+    return transaction(() => {
+      requireCurrentSession(userId, principal.sessionHash, Date.now());
+      const { draftScope, items, previousId, observedRevision, workshopVersion } = input;
+      const { requestId } = items[0];
+      const board = requireWriteBoardWithSso(boardId, userId, draftScope, principal);
+      requireReplication(board);
+      if (privateWorkshop.isActive(boardId)) throw richCopyPrivateWorkshop();
+      const digest = createHash('sha256').update(signature(input)).digest('hex');
+      const existing = workshopTools.shapeBatchReceipt(boardId, userId, requestId);
+      const firstRevision = existing?.firstRevision ?? board.revision + 1;
+      const receipt = { requestId, objectIds: items.map(({ objectId }) => objectId), firstRevision };
+      if (existing) {
+        if (existing.draftScope !== draftScope || existing.digest !== digest) throw workshopCopyConflict();
+        return { receipt };
+      }
+      const policy = workshopTools.read(boardId);
+      if (policy.version !== workshopVersion || (!previousId && (!policy.active || policy.shapes || board.role === 'owner'))) {
+        throw new RequestError(409, 'workshop_tools_changed', 'Rouvrez la sélection avec les outils actuels de l’atelier.');
+      }
+      const previous = previousId && workshopTools.shapeBatchReceipt(boardId, userId, previousId);
+      if (previousId && (!previous || previous.draftScope !== draftScope || previous.size !== items.length)) throw workshopCopyConflict();
+
+      const origins = items.map(item => workshopCopySource(board, { ...item, observedRevision }, true));
+      requireIndependentCopyGroups(boardId, origins.map(({ source }) => source));
+      const newGroups = new Map();
+      const copies = items.map((item, index) => {
+        const { source, generation } = origins[index];
+        const revision = previous ? previous.firstRevision + index : undefined;
+        const prior = revision === undefined ? undefined : statement.operationAtRevision.get(boardId, revision);
+        const priorId = prior?.user_id === userId ? JSON.parse(prior.payload).id : undefined;
+        if (previous && !priorId) throw workshopCopyConflict();
+        // A batch receipt cannot restore one shape through the legacy single-shape route, even after rollback.
+        const entry = { ...item, sourceId: `batch/${item.sourceId}`, draftScope, previousId: priorId };
+        const { object, textFormat } = previous ? restoreWorkshopCopy(boardId, userId, priorId, entry, generation, { ...previous, revision }) : {
+          object: { ...source, id: item.objectId, x: source.x + 28, y: source.y + 28, locked: false },
+          textFormat: boardRichText.read(boardId, source.id, generation),
+        };
+        if (object.groupId) {
+          if (!newGroups.has(object.groupId)) newGroups.set(object.groupId, randomUUID());
+          object.groupId = newGroups.get(object.groupId);
+        }
+        return { entry, generation, object: boardObjectInput(object), textFormat };
+      });
+      const formats = copies.flatMap(({ object, textFormat }) => textFormat ? [{ objectId: object.id, format: textFormat }] : []);
+      const lastRevision = firstRevision + items.length - 1;
+      const undoId = '00000000-0000-0000-0000-000000000000';
+      // Measure the normal history packet, using the same fixed-size UUIDs for every generated deletion ID.
+      const undoSize = Buffer.byteLength(JSON.stringify({
+        type: 'op-batch-remove-with-text-formats', id: undoId, draftScope,
+        operations: copies.map(({ object }, index) => ({
+          id: undoId, kind: 'delete', objectId: object.id, expectedCreatedRevision: firstRevision + index,
+        })),
+        expectedScene: { observedRevision: lastRevision, objects: copies.map(({ object }) => object), textFormats: formats,
+          requireRecovery: true, workshopCopyUndo: requestId },
+      }));
+      if (undoSize > atomicLifecycleMessageLimit) throw invalid('La sélection dépasse la taille que le tableau peut annuler en une fois.');
+      const time = revisionTime();
+      if (!workshopTools.recordShapeBatch(boardId, userId, requestId, draftScope, digest, firstRevision, items.length, previousId)) {
+        throw workshopCopyConflict();
+      }
+      const commits = copies.map(({ entry, generation, object, textFormat }, index) =>
+        writeWorkshopCopy(boardId, userId, entry, digest, firstRevision + index, time, generation, object, textFormat));
+      statement.updateRevision.run(lastRevision, time, boardId);
+      return { receipt, commits, formats };
     });
   }
 
@@ -3165,6 +3245,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function checkRichCopyDelete(board, userId, { operations, expected, gridIds, gridCut, localRemoval, sketchCut }, formats) {
     if (expected.observedRevision > board.revision) throw objectReplaced();
+    const workshopUndo = expected.workshopCopyUndo;
+    const workshopBatch = workshopUndo && workshopTools.shapeBatchReceipt(board.id, userId, workshopUndo);
+    if (workshopUndo && (!workshopBatch || workshopBatch.draftScope !== board.draft_scope || workshopBatch.size !== operations.length
+      || workshopBatch.firstRevision + workshopBatch.size - 1 !== expected.observedRevision)) throw workshopCopyConflict();
     let creationBatch;
     const targets = operations.map(({ objectId, expectedCreatedRevision }, index) => {
       const current = statement.objectById.get(board.id, objectId);
@@ -3191,6 +3275,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const currentFormat = boardRichText.read(board.id, objectId, current.created_revision);
       const format = formats.get(objectId) ?? null;
       if (signature(object) !== signature(expected.objects[index]) || signature(currentFormat) !== signature(format)) throw richTextChanged();
+      if (workshopBatch) {
+        const revision = workshopBatch.firstRevision + index;
+        const created = statement.operationAtRevision.get(board.id, revision);
+        const prior = created && JSON.parse(created.payload);
+        const proof = prior && workshopTools.shapeCopyReceipt(board.id, userId, prior.id);
+        if (created?.user_id !== userId || prior?.kind !== 'create' || prior.object?.id !== objectId || current.created_revision !== revision
+          || proof?.digest !== workshopBatch.digest || signature(prior.object) !== signature(object)
+          || proof.formatDigest !== digestCopyFormat(currentFormat)) throw workshopCopyConflict();
+      }
       if (gridIds && !gridCut) {
         const origin = gridCopyJournalEntry(board.id, userId, current.created_revision, 'create', objectId, operations.length);
         creationBatch ??= origin.id;
@@ -3202,9 +3295,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       requireReversibleRemoval(board.id, expected.objects, targets,
         JSON.stringify(targets.map(({ objectId }) => objectId)), richCopyRecoveryUnavailable);
     }
-    if (!expected.requireRecovery || sketchCut) {
+    if (!expected.requireRecovery || sketchCut || workshopBatch) {
       const ids = JSON.stringify(targets.map(({ objectId }) => objectId));
-      if (gridIds || sketchCut) requireIndependentCopyGroups(board.id, expected.objects);
+      if (gridIds || sketchCut || workshopBatch) requireIndependentCopyGroups(board.id, expected.objects);
       if (gridCut) requireReversibleRemoval(board.id, expected.objects, targets, ids);
       if (externalObjectLinks.get({ targets: ids, boardId: board.id, excluded: ids, structures: 1 })
         || clusterComment.get(board.id, ids)
@@ -3501,6 +3594,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     boardCanvasBounds,
     workshopTools,
     duplicateWorkshopShape,
+    duplicateWorkshopShapeBatch,
     boardReadGrants, boardNoteGrants,
     timelineMilestones,
     frameStages,

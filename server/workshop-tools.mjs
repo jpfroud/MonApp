@@ -1,6 +1,7 @@
 import { identifier, invalid, requireRecord, RequestError } from './validation.mjs';
 
 const shapeTools = ['rect', 'ellipse', 'line', 'arrow', 'connector'];
+export const workshopShapeBatchLimit = 32;
 
 export function isWorkshopShapeTool(type) {
   return shapeTools.includes(type);
@@ -54,6 +55,14 @@ export function initializeWorkshopTools(db) {
     `);
   }
   db.exec(`
+    CREATE TABLE IF NOT EXISTS board_workshop_shape_batches (
+      board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      request_id TEXT NOT NULL, draft_scope TEXT NOT NULL, digest TEXT NOT NULL,
+      first_revision INTEGER NOT NULL, object_count INTEGER NOT NULL, previous_id TEXT,
+      PRIMARY KEY (board_id, user_id, request_id), UNIQUE (board_id, user_id, previous_id)
+    ) STRICT, WITHOUT ROWID;
+
     CREATE TRIGGER IF NOT EXISTS board_workshop_shape_tools_guard
     BEFORE INSERT ON board_operations
     WHEN json_extract(NEW.payload, '$.kind') = 'create'
@@ -89,8 +98,8 @@ export function workshopToolsInput(value, includeShapes) {
   return { expectedVersion, draftScope: identifier(draftScope), ...selection };
 }
 
-export function isWorkshopCopySource(object) {
-  return Boolean(object && (object.type === 'rect' || object.type === 'ellipse') && !object.groupId && !object.frameParentId
+export function isWorkshopCopySource(object, allowGroup = false) {
+  return Boolean(object && (object.type === 'rect' || object.type === 'ellipse') && (allowGroup || !object.groupId) && !object.frameParentId
     && !object.fromId && !object.toId && !Object.hasOwn(object, 'mindMapParentId') && !object.prototypeTargetId && !object.prototypeBranch
     && object.prototypeControl === undefined && !object.locked);
 }
@@ -103,6 +112,25 @@ export function workshopShapeCopyInput(value) {
   }
   return { requestId: identifier(requestId), draftScope: identifier(draftScope), sourceId: identifier(sourceId),
     observedRevision, objectId: identifier(objectId), ...(previousId === undefined ? {} : { previousId: identifier(previousId) }) };
+}
+
+export function workshopShapeBatchInput(value) {
+  const { draftScope, observedRevision, workshopVersion, items, previousId } = requireRecord(value);
+  if (!Number.isSafeInteger(observedRevision) || observedRevision < 0
+    || !Number.isSafeInteger(workshopVersion) || workshopVersion < 0
+    || !Array.isArray(items) || items.length < 2 || items.length > workshopShapeBatchLimit
+    || Object.keys(value).length !== (previousId === undefined ? 4 : 5)) {
+    throw invalid('La commande de duplication est invalide.');
+  }
+  const normalized = items.map(item => {
+    const { requestId, sourceId, objectId } = requireRecord(item);
+    if (Object.keys(item).length !== 3) throw invalid('La commande de duplication est invalide.');
+    return { requestId: identifier(requestId), sourceId: identifier(sourceId), objectId: identifier(objectId) };
+  });
+  if (new Set(normalized.flatMap(({ requestId, sourceId, objectId }) => [requestId, sourceId, objectId])).size !== 3 * items.length
+    || normalized.some(({ requestId }) => requestId === previousId)) throw invalid('La commande de duplication est invalide.');
+  return { draftScope: identifier(draftScope), observedRevision, workshopVersion, items: normalized,
+    ...(previousId === undefined ? {} : { previousId: identifier(previousId) }) };
 }
 
 export function workshopToolRestriction() {
@@ -125,6 +153,11 @@ export function createWorkshopTools(db, { transaction, requireBoard, requireWrit
   const recordShapeCopy = db.prepare(`INSERT INTO board_workshop_shape_copies
     (board_id, user_id, request_id, draft_scope, digest, source_id, source_generation, object_id, revision, format_digest, previous_id)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (board_id, user_id, previous_id) DO NOTHING`);
+  const shapeBatchReceipt = db.prepare(`SELECT draft_scope AS draftScope, digest, first_revision AS firstRevision, object_count AS size
+    FROM board_workshop_shape_batches WHERE board_id = ? AND user_id = ? AND request_id = ?`);
+  const recordShapeBatch = db.prepare(`INSERT INTO board_workshop_shape_batches
+    (board_id, user_id, request_id, draft_scope, digest, first_revision, object_count, previous_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (board_id, user_id, previous_id) DO NOTHING`);
 
   function read(boardId) {
     const row = before.get(boardId);
@@ -154,6 +187,10 @@ export function createWorkshopTools(db, { transaction, requireBoard, requireWrit
       });
     },
     shapeCopyReceipt: (boardId, actor, requestId) => shapeCopyReceipt.get(boardId, actor, requestId),
+    shapeBatchReceipt: (boardId, actor, requestId) => shapeBatchReceipt.get(boardId, actor, requestId),
+    recordShapeBatch(boardId, actor, requestId, draftScope, digest, firstRevision, size, previousId) {
+      return recordShapeBatch.run(boardId, actor, requestId, draftScope, digest, firstRevision, size, previousId ?? null).changes === 1;
+    },
     recordShapeCopy(boardId, actor, { requestId, draftScope, sourceId, objectId, previousId }, digest, revision, sourceGeneration, formatDigest) {
       return recordShapeCopy.run(boardId, actor, requestId, draftScope, digest, sourceId, sourceGeneration, objectId, revision,
         formatDigest, previousId ?? null).changes === 1;

@@ -81,7 +81,7 @@ import { visitorCommentInput } from './visitor-comments.mjs';
 import { visitorNoteOperation } from './visitor-note-operations.mjs';
 import { createVisitorPasswordVerifier } from './visitor-passwords.mjs';
 import { liveWorkshopTimer, workshopAction } from './workshop.mjs';
-import { workshopShapeCopyInput, workshopToolsInput, workshopToolsProjection } from './workshop-tools.mjs';
+import { workshopShapeBatchInput, workshopShapeCopyInput, workshopToolsInput, workshopToolsProjection } from './workshop-tools.mjs';
 
 const defaultStaticDir = fileURLToPath(new URL('../dist/', import.meta.url));
 const bodyLimit = 32 * 1024;
@@ -2160,9 +2160,16 @@ export function createMonAppServer({
         break;
       case 'workshop': {
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
-        if (itemId === 'duplicate-shape' && !url.search && method === 'POST') {
+        if ((itemId === 'duplicate-shape' || itemId === 'duplicate-shapes') && !url.search && method === 'POST') {
           if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
             throw new RequestError(403, 'workshop_tools_account_changed', 'Rouvrez le tableau avec le compte actif.');
+          }
+          if (itemId === 'duplicate-shapes') {
+            const input = workshopShapeBatchInput(await readJson(request, false, 16_384));
+            requirePrincipalSession(request, principal);
+            const { receipt, commits, formats } = store.duplicateWorkshopShapeBatch(boardId, user.id, input, principal);
+            if (commits) live.publishWorkshopShapeBatch(boardId, commits, formats);
+            return json(response, commits ? 201 : 200, { receipt });
           }
           const input = workshopShapeCopyInput(await readJson(request, false, 1024));
           requirePrincipalSession(request, principal);

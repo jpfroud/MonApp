@@ -18,10 +18,17 @@ Le réglage des formes est visible via `workshopShapeTools=1` en plus de `worksh
 
 ## Duplication interne et parité restante
 
-Mural conserve la duplication des objets déverrouillés et le collage de contenu externe quand une catégorie est masquée. Dans Canevif, **Dupliquer** et **Ctrl/⌘ + D** restent disponibles pour une seule forme autonome déverrouillée (rectangle, ellipse et variantes), sur le même tableau. Le lecteur garde les droits habituels. Les liens sans compte, la duplication de groupes et le collage gardent leurs parcours actuels.
+Mural conserve la duplication des objets déverrouillés et le collage de contenu externe quand une catégorie est masquée. Dans Canevif, **Dupliquer** et **Ctrl/⌘ + D** restent disponibles pour les formes déverrouillées compatibles (rectangle, ellipse et variantes), sur le même tableau. Le lecteur et les liens sans compte gardent leurs droits habituels.
 
 Le client négocie cette commande par `workshopShapeCopy=1` avec le compte épinglé. Il fournit le mandat, la source, une borne de révision qui exclut sa recréation, et les identifiants de demande et de copie. Le serveur relit la forme et les droits en transaction, y compris les verrous, la classification et l’atelier privé. Il produit la copie et son format enrichi depuis la dernière version confirmée de cette incarnation, avec le décalage habituel de 28 unités. SQLite associe l’exception à l’opération et à la révision de ce reçu. Le retour à un binaire historique conserve la règle de refus des créations ordinaires.
 
 Annuler supprime cette incarnation. Rétablir repart du reçu et des valeurs confirmées de la copie, avec un nouvel identifiant. Le format enrichi reste récupérable selon la durée de conservation de l’historique, tant que son empreinte correspond. Une source supprimée, recréée ou verrouillée bloque une nouvelle duplication et le rétablissement.
 
-La duplication par lots et le collage pendant la restriction restent ouverts. Le collage intertableaux demanderait une preuve de provenance du contenu, avec revalidation des droits sur la source au moment de coller.
+### Sélection de formes
+
+- En atelier, le menu **Dupliquer** et **Ctrl/⌘ + D** copient ensemble jusqu’à 32 rectangles ou ellipses déverrouillés. Pour un groupe de formes, la sélection contient tous ses membres et la copie forme un groupe indépendant. Chaque géométrie reste relative aux autres et chaque libellé conserve ses styles. [Duplication d’objets dans Mural](https://support.mural.co/s/article/duplicate-objects-within-and-between-murals)
+- Si un membre de la sélection est verrouillé, lié, remplacé ou rattaché à un objet incompatible, toute la commande est refusée. Le serveur vérifie le compte, le mandat, la classification, l’atelier privé, la version de la restriction et les incarnations du tableau. La première commande fait référence à la restriction des formes active. Le rétablissement vérifie la version courante même lorsque la restriction a été levée.
+- La commande contient des identifiants seulement. Les copies, le reçu racine et les permis individuels pour le journal sont atomiques. Le destinataire peut recevoir le lot d’un coup. Le rejeu exact retrouve son reçu, y compris après redémarrage. L’annulation retire toutes les copies et refuse une modification ou une dépendance ajoutée après la copie. Le rétablissement préserve leurs valeurs confirmées avec de nouveaux identifiants. Le serveur vérifie que le contenu du lot tient dans la commande d’annulation avant toute écriture.
+- Le collage, les autres familles et les groupes mixtes pendant la restriction restent ouverts. Le collage intertableaux demanderait une preuve de provenance du contenu, avec revalidation des droits sur la source au moment de coller.
+
+[Parcours navigateur](../../tests/browser/workshop-tools.spec.mjs) · [Droits, refus atomique et reprise](../../tests/product/workshop-tools.test.mjs)
