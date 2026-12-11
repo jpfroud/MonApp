@@ -57,6 +57,24 @@ test('D toggles the member pen with canvas focus and honors the active workshop'
   } finally { await context.close(); }
 });
 
+test('the command palette stays clickable with the board outline open', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await registerByApi(page, 'Canevas et palette');
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Commandes du canevas', objects: [
+    { id: randomUUID(), type: 'sticky', text: 'Repère', x: -110, y: -70, w: 200, h: 140 },
+  ] } });
+  expect(imported.status()).toBe(201);
+  await open(page, (await imported.json()).board.id);
+  await expect(page.getByRole('complementary', { name: 'Plan du tableau', exact: true })).toBeVisible();
+  await button(page, 'Palette de commandes (Ctrl+K)').click();
+  await expect(page.getByRole('dialog', { name: 'Palette de commandes', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  const zoom = page.getByRole('button', { name: /Réinitialiser le zoom/u });
+  const originalZoom = Number.parseInt(await zoom.innerText(), 10);
+  await button(page, 'Augmenter le zoom').click();
+  await expect.poll(async () => Number.parseInt(await zoom.innerText(), 10)).toBeGreaterThan(originalZoom);
+});
+
 test('an active atelier withdraws the pen, palette entries and image paste without blocking post-its', async ({ browser, baseURL, page }) => {
   const context = await browser.newContext({ baseURL });
   try {

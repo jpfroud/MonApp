@@ -317,7 +317,7 @@ a { color: inherit; }
 .canvas-empty h2 { color: #34495a; font-size: 24px; letter-spacing: -.045em; }
 .canvas-empty p { font-size: 13px; }
 .canvas-area[data-dark='true'] .canvas-empty, .canvas-area[data-dark='true'] .canvas-empty h2 { color: #e2e9f2; }
-.canvas-bottom { position: absolute; z-index: 4; inset: auto 15px 15px; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 8px; pointer-events: none; }
+.canvas-bottom { position: absolute; z-index: 4; inset: auto 15px 15px; container: canvas-controls / inline-size; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 8px; pointer-events: none; }
 .canvas-bottom > * { pointer-events: auto; }
 .tool-dock { display: flex; align-items: center; gap: 3px; justify-self: center; padding: 5px; border: 1px solid #2e414f; border-radius: 13px; background: #263440; color: #cde1ea; box-shadow: 0 13px 27px #182b433c, 0 2px 7px #182b4333; }
 .tool-dock .icon-button { width: 36px; height: 36px; border-radius: 7px; color: #d2e1e8; }
@@ -637,6 +637,8 @@ kbd { padding: 3px 5px; border: 1px solid #d9e3eb; border-radius: 4px; backgroun
 @media (max-width: 1080px) {
   .canvas-bottom { grid-template-columns: 1fr auto 1fr; bottom: 14px; }
   .tool-dock { grid-column: 2; }
+}
+@container canvas-controls (max-width: 1120px) {
   .zoom-control { position: absolute; right: 0; bottom: 55px; }
 }
 @media (max-width: 860px) {
