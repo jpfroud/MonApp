@@ -78,6 +78,7 @@ import { commentFollowSchema, createCommentFollows } from './comment-follows.mjs
 import { changedComment, commentRevisionSchema, deletedComment } from './comment-revisions.mjs';
 import { createDeletedObjectRecovery, deletedObjectRecoveryWindowMs, deletedObjectSchema } from './deleted-objects.mjs';
 import { createTableCopyRecovery, tableCopyRecoverySchema } from './table-copy-recovery.mjs';
+import { createImageCropStore, imageCropStoreSchema, imageCropVisibleDigest, validateImageCropMetadata } from './image-crop-store.mjs';
 import { createDocumentSuggestions, documentSuggestionsSchema } from './document-suggestions.mjs';
 import { decodeBoardDocument } from './board-document.mjs';
 import { createFrameStages, frameStageSchema } from './frame-stages.mjs';
@@ -486,7 +487,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     importStaging = createBoardBatchImportStaging(db, batchImportStageOptions);
     tableFields = createBoardTableFields(db);
     transaction(() => {
-      db.exec(boardRichTextSchema + boardRichTableCellsSchema + tableCopyRecoverySchema + gridAreaSchema + shapeRotationSchema);
+      db.exec(boardRichTextSchema + boardRichTableCellsSchema + tableCopyRecoverySchema + imageCropStoreSchema + gridAreaSchema + shapeRotationSchema);
       initializeVersionShapeFormats(db);
     });
     boardRichText = createBoardRichTextStore(db);
@@ -3048,6 +3049,83 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
   }
 
+  const imageCrops = createImageCropStore(db);
+  const imageCropConflict = () => new RequestError(409, 'image_crop_changed', 'L’image ou son cadrage a changé. Rouvrez l’image.');
+
+  function imageCropBoard(boardId, userId, draftScope, principal) {
+    if (principal?.kind !== 'member' || principal.accountId !== userId || principal.accountPins?.length !== 1
+      || principal.accountPins[0] !== userId) throw new RequestError(403, 'image_crop_account_changed', 'Rouvrez le tableau avec le compte actif.');
+    requireCurrentSession(userId, principal.sessionHash, Date.now());
+    const board = requireWriteBoardWithSso(boardId, userId, draftScope, principal);
+    requireReplication(board);
+    if (privateWorkshop.isActive(boardId)) throw new RequestError(409, 'image_crop_workshop', 'Quittez l’atelier privé avant de recadrer cette image.');
+    return board;
+  }
+
+  function imageCropTarget(boardId, objectId) {
+    const row = statement.objectById.get(boardId, objectId);
+    if (!row || row.deleted) throw missingObject();
+    const object = JSON.parse(row.payload);
+    if (object.type !== 'image' || !object.url || object.opacity === 0 || object.w <= 0 || object.h <= 0
+      || object.groupId != null || object.frameParentId != null || boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)) {
+      throw invalid('Sélectionnez une image autonome et visible.');
+    }
+    if (object.locked) throw new RequestError(409, 'object_locked', 'Cette image est verrouillée.');
+    facilitatorLocks.requireMutable(boardId, objectId);
+    return { object, generation: row.created_revision };
+  }
+
+  function readImageCropSource(boardId, userId, objectId, draftScope, principal) {
+    return transaction(() => {
+      const board = imageCropBoard(boardId, userId, draftScope, principal);
+      const { object, generation } = imageCropTarget(boardId, objectId);
+      const crop = imageCrops.read(boardId, objectId, generation, object.url);
+      return { object, generation, observedRevision: board.revision, visibleDigest: imageCropVisibleDigest(object.url), crop };
+    }, 'DEFERRED');
+  }
+
+  // The command boundary prepares and validates the raster and its geometry outside the write transaction.
+  function savePreparedImageCrop(boardId, userId, input, principal) {
+    const { id, objectId, draftScope, generation, observedRevision, expectedCropRevision, visibleDigest, patch, crop } = input;
+    if (!Number.isSafeInteger(generation) || !Number.isSafeInteger(observedRevision) || observedRevision < 0
+      || (expectedCropRevision !== null && (!Number.isSafeInteger(expectedCropRevision) || expectedCropRevision <= 0))
+      || typeof visibleDigest !== 'string' || !/^[0-9a-f]{64}$/u.test(visibleDigest)) throw invalid('Référence de recadrage invalide.');
+    const projection = requireRecord(patch);
+    if (Object.keys(projection).length !== 5 || !['x', 'y', 'w', 'h', 'url'].every(key => Object.hasOwn(projection, key))) {
+      throw invalid('Projection de recadrage invalide.');
+    }
+    validateImageCropMetadata(requireRecord(crop));
+    const operation = operationInput({ id, objectId, kind: 'update', patch: projection });
+    const bounds = operation.patch;
+    if (bounds.w <= 0 || bounds.h <= 0) throw invalid('La zone de recadrage est vide.');
+    coordinate(bounds.x + bounds.w);
+    coordinate(bounds.y + bounds.h);
+    const proof = createHash('sha256').update(signature([draftScope, generation, observedRevision, expectedCropRevision, visibleDigest, crop])).digest('hex');
+    return transaction(() => {
+      const board = imageCropBoard(boardId, userId, draftScope, principal);
+      const { payload, previous } = operationEntry(boardId, userId, operation, draftScope, signature({ ...operation, imageCropDigest: proof }));
+      if (previous) return { receipt: { id, generation, revision: previous.revision } };
+      const target = imageCropTarget(boardId, objectId);
+      if (target.generation !== generation || generation > observedRevision || observedRevision > board.revision
+        || board.revision - observedRevision > 2048 || visibleDigest !== imageCropVisibleDigest(target.object.url)
+        || competingObjectChanges({ boardId, objectId, revision: observedRevision, field: 'all' }, null)) throw imageCropConflict();
+      const current = imageCrops.read(boardId, objectId, generation, target.object.url);
+      if ((current?.cropRevision ?? null) !== expectedCropRevision || (current &&
+        (current.sourceWidth !== crop.sourceWidth || current.sourceHeight !== crop.sourceHeight))) throw imageCropConflict();
+      const canvas = boardCanvasBounds.read(boardId).bounds;
+      if (canvas && (bounds.x < -canvas.width / 2 || bounds.y < -canvas.height / 2
+        || bounds.x + bounds.w > canvas.width / 2 || bounds.y + bounds.h > canvas.height / 2)) throw imageCropConflict();
+      const revision = board.revision + 1;
+      const time = revisionTime();
+      // The URL write invalidates the old sidecar. Publish its successor before committing the transaction.
+      writeOperation(boardId, userId, operation, payload, revision, time, { requireUnlocked: true });
+      imageCrops.write(boardId, objectId, generation, revision, current?.sourceRevision ?? revision,
+        current?.originalUrl ?? target.object.url, bounds.url, crop);
+      statement.updateRevision.run(revision, time, boardId);
+      return { receipt: { id, generation, revision }, commit: { op: operation, revision, userId } };
+    });
+  }
+
   const tableCopyConflict = () => new RequestError(409, 'table_copy_changed', 'La grille ou son historique a changé. Relisez le tableau.');
   const tableCopyRecovery = createTableCopyRecovery(db, transaction, {
     now: deletedObjects.now,
@@ -4101,6 +4179,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     duplicateWorkshopShape,
     duplicateWorkshopShapeBatch,
     changeIndependentTableCopy,
+    readImageCropSource,
+    savePreparedImageCrop,
     convertBoardObject,
     boardReadGrants, boardNoteGrants,
     timelineMilestones,
