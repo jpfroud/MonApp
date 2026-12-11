@@ -91,6 +91,9 @@ const MAX_INTERACTION_CHANGES = 200;
 const ERASER_RADIUS = 7;
 const CAMERA_DURATION = { command: 180, wheel: 72, follow: 80, keyboard: 125 };
 const KEYBOARD_PAN_STEP = 48;
+const objectNavigationShortcuts = new Map<string, 'previous' | 'next' | 'first' | 'last'>([
+  ['ArrowLeft', 'previous'], ['ArrowRight', 'next'], ['Home', 'first'], ['End', 'last'],
+]);
 const ARROW_DIRECTIONS = new Map<string, Vector>([
   ['ArrowLeft', { x: -1, y: 0 }], ['ArrowRight', { x: 1, y: 0 }],
   ['ArrowUp', { x: 0, y: -1 }], ['ArrowDown', { x: 0, y: 1 }],
@@ -3324,6 +3327,25 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     });
   }
 
+  function moveToCanvasObject(step: 'previous' | 'next' | 'first' | 'last') {
+    const { navigationFrame, selectedIds, onNavigateToObject } = current.current;
+    const area = navigationFrame ?? activeBoardBounds();
+    const eligible = orderedObjects.current.filter(object => {
+      if (object.opacity === 0) return false;
+      if (!area) return true;
+      const box = objectBounds(object, objectsById.current, viewport.current.zoom);
+      return canvasBoundsContainPoint(area, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+    });
+    if (!eligible.length) return;
+    const index = selectedIds.length === 1 ? eligible.findIndex(object => object.id === selectedIds[0]) : -1;
+    const last = eligible.length - 1;
+    let next = 0;
+    if (step === 'last') next = last;
+    else if (step === 'previous') next = index <= 0 ? last : index - 1;
+    else if (step === 'next' && index < last) next = index + 1;
+    onNavigateToObject?.(eligible[next].id);
+  }
+
   function showKeyboardContextMenu(canvas: HTMLCanvasElement) {
     const { width, height } = dimensions.current;
     if (!width || !height) return;
@@ -3336,6 +3358,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     const box = objectBounds(selected, objectsById.current, camera.zoom);
     const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const frame = current.current.navigationFrame;
+    if (frame && !canvasBoundsContainPoint(frame, point)) return;
     const screen = toScreen(point, camera);
     showContextMenu(canvas, { x: clamp(screen.x, 0, width - 1), y: clamp(screen.y, 0, height - 1) }, point, selected.id);
   }
@@ -5091,7 +5115,18 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         refreshResizeCursor(event.currentTarget);
       }
     }
-    if (current.current.onContextMenu && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
+    const objectStep = objectNavigationShortcuts.get(event.key);
+    if (objectStep && current.current.onNavigateToObject && current.current.keyboardPan !== false
+      && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+      && !event.nativeEvent.isComposing && !event.nativeEvent.getModifierState('AltGraph')) {
+      event.preventDefault();
+      if (!editing.current && !prototypeLink && !notePlacement && !space.current && !zoomKey.current
+        && activePointer.current === null && !touchGesture.current.navigating) moveToCanvasObject(objectStep);
+      return;
+    }
+    const keyboardContext = event.key === 'Enter' && event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey
+      && !event.nativeEvent.isComposing && !editing.current;
+    if (current.current.onContextMenu && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10') || keyboardContext)) {
       event.preventDefault();
       event.stopPropagation();
       if (!event.repeat && activePointer.current === null && !touchGesture.current.navigating) {

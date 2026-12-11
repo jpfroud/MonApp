@@ -175,6 +175,18 @@ test('locked breakout navigation clamps the editor viewport until leaving and do
     await expect.poll(() => readerWire.latest()?.x).toBeCloseTo(second.x + second.w / 2, 1);
     expect(readerWire.sessions).toEqual([]);
 
+    const plan = editor.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+    const assigned = plan.getByRole('button', { name: first.text + ' Cadre', exact: true });
+    const outside = plan.getByRole('button', { name: second.text + ' Cadre', exact: true });
+    await canvas(editor).press('Alt+End');
+    await expect(assigned).toHaveClass('is-selected');
+    await expect(outside).not.toHaveClass('is-selected');
+    await canvas(editor).press('Alt+ArrowRight');
+    await expect(assigned).toHaveClass('is-selected');
+    await expect(canvas(editor)).toBeFocused();
+    expect(viewFits(wire.latest(), first, initialScreen)).toBe(true);
+    await canvas(editor).press('Escape');
+    await expect(assigned).not.toHaveClass('is-selected');
     const point = await centerOfCanvas(editor);
     const zoomed = await lockedMove(editor, wire, first, async () => {
       await editor.mouse.move(point.x, point.y);

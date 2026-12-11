@@ -542,6 +542,7 @@ export interface CanvasProps {
   keyboardPan?: boolean;
   keyboardCreation?: boolean;
   onCreationShortcut?: (action: CanvasCreationShortcut, point: Point) => void;
+  onNavigateToObject?: (objectId: string) => void;
   navigationFrame?: Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h'>;
   canvasBounds?: NonNullable<CameraCommand['bounds']>;
   showOutsideCanvas?: boolean;

@@ -224,6 +224,8 @@ test('the title shortcut opens native text at the center without interrupting an
   await editor.press('Control+Alt+KeyH');
   await expect(editor).toHaveValue('Ordre du jour');
   await editor.press('Control+Enter');
+  await expect(boardActions(page)).toHaveCount(0);
+  await expect(objectActions(page)).toHaveCount(0);
   await expect.poll(async () => (await snapshot(page, boardId)).objects)
     .toMatchObject([{ type: 'text', x: 0, y: 0, text: 'Ordre du jour', fontSize: 30, fontWeight: 'bold' }]);
   await expect(editor).toHaveCount(0);
@@ -757,6 +759,50 @@ test('the keyboard opens the background or selected object menu and Escape resto
   await expect(canvas).toBeFocused();
   expect(await snapshot(page, boardId)).toEqual(before);
   expect(writes).toEqual([]);
+});
+
+test('accessible canvas objects are navigable in layer order with focus retained', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const reader = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Navigation objets'), registerByApi(reader, 'Lecture objets')]);
+    const front = { ...rectangle('Repère du premier plan', 260), layer: 15 };
+    const back = { ...rectangle('Repère du fond', -300), layer: -3 };
+    const middle = rectangle('Repère intermédiaire', 20);
+    const invisible = { ...rectangle('Repère transparent', 440), opacity: 0, layer: 100 };
+    const boardId = await makeBoard(page, 'Objets au clavier', [front, back, middle, invisible]);
+    await grantByApi(page, boardId, email, 'viewer');
+    const before = await snapshot(page, boardId);
+    const { canvas, view, writes } = await openBoard(reader, boardId);
+    const plan = reader.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+    const row = object => plan.getByRole('button', { name: object.text + ' Rectangle', exact: true });
+    await canvas.press('Control+Enter');
+    await expect(boardActions(reader)).toBeVisible();
+    await reader.keyboard.press('Escape');
+
+    for (const [shortcut, expected] of [['Alt+Home', back], ['Alt+ArrowRight', middle], ['Alt+End', front],
+      ['Alt+ArrowRight', back], ['Alt+ArrowLeft', front]]) {
+      await canvas.press(shortcut);
+      await expect(row(expected)).toHaveClass('is-selected');
+      await expect.poll(() => view().x).toBeCloseTo(expected.x + expected.w / 2, 0);
+      await expect(canvas).toBeFocused();
+    }
+    await canvas.press('Control+Enter');
+    await expect(objectActions(reader)).toBeVisible();
+    await expect(objectActions(reader).locator('[role="menuitem"]:focus')).toHaveCount(1);
+    await reader.keyboard.press('Escape');
+    await expect(canvas).toBeFocused();
+    const currentView = view();
+    const query = plan.getByRole('searchbox', { name: 'Rechercher un objet', exact: true });
+    await query.focus();
+    expect(await query.evaluate(input => input.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'ArrowLeft', altKey: true, cancelable: true, bubbles: true,
+    })))).toBe(true);
+    await expect(query).toBeFocused();
+    expect(view()).toEqual(currentView);
+    expect(await snapshot(page, boardId)).toEqual(before);
+    expect(writes).toEqual([]);
+  } finally { await context.close(); }
 });
 
 test('a reader returns to the canvas from the outline and pans without writing', async ({ page, browser, baseURL }) => {

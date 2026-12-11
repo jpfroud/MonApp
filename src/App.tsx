@@ -9840,6 +9840,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           keyboardPan={!presenting && !sharedCanvas && !coverPicking && !dialog && !accessLost && !loggingOut}
           keyboardCreation={!presenting && !sharedCanvas && !coverPicking && !dialog && !accessLost && !loggingOut}
           onCreationShortcut={runCanvasCreationShortcut}
+          onNavigateToObject={id => {
+            if (selectAndCenter(id, panel ?? { frame: navigationFrame })) setTool('select');
+          }}
           background={board.background} gridStyle={presenting ? 'none' : grid.style} snapToGrid={!presenting && grid.snap} alignObjects={!presenting && grid.align} showCursors={!presenting && showCursors} showMinimap={!presenting && showMinimap}
           showShapeDimensions={canEdit && !presenting && showShapeDimensions}/>
         {boardContext && availableContextActions.length > 0 && <BoardContextMenu
@@ -12001,6 +12004,9 @@ function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDr
     { label: 'Dézoomer au pointeur ou depuis une zone', key: 'Maintenir Alt + Z + clic ou glisser' },
     { label: 'Revenir au canevas', key: 'Alt + =' },
     { label: 'Déplacer la vue sans objet modifiable sélectionné', key: 'Flèches, plus vite avec Maj' },
+    { label: 'Parcourir les objets du canevas', key: 'Alt + ← / →' },
+    { label: 'Sélectionner le premier ou le dernier objet', key: 'Alt + Origine / Fin' },
+    { label: 'Ouvrir les actions contextuelles du canevas', key: 'Ctrl + Entrée ou Maj + F10' },
     { label: 'Agrandir temporairement un objet', key: 'Maintenir X et survoler' },
     { label: 'Ajouter un post-it carré', key: 'Ctrl + Alt + N' },
     { label: 'Ajouter un post-it large', key: 'Ctrl + Alt + M' },
