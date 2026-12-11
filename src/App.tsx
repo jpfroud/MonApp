@@ -5,6 +5,7 @@ import { normalizeTableFieldArchive, normalizeTableFieldState, portableTableFiel
   type PortableTableFieldArchive, type TableFieldState } from '../server/table-field-data.mjs';
 import ImageAltEditor from './ImageAltEditor';
 import type { AttachmentPageAttempts } from './AttachmentPdfPages';
+import type { EditablePowerPointTextFormat } from './board-pptx-editable-scene';
 import type { BoardSpaceMoveOptions, BoardSpaceMovePreview, BoardSpaceMoveResult } from './BoardSpaceMove';
 import { timelineMilestoneLimit, type TimelineMilestone, type TimelineMilestoneAccess, type TimelineMilestoneState } from './timeline-milestone';
 import AccountSessions from './AccountSessions';
@@ -9015,7 +9016,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           import('./board-pptx'),
           import('./board-pptx-editable-scene'),
           request<{ sequence: PresentationSequence; objects: BoardObject[]; linkedCopyIds: string[];
-            textFormats?: import('./board-pptx-editable-scene').EditablePowerPointTextFormat[] }>(
+            textFormats?: EditablePowerPointTextFormat[] }>(
             sequencePath + '/editable-export', 'GET', undefined, signal,
             { 'X-MonApp-Account': user.id, 'X-MonApp-Pptx-Text-Formats': '1' }),
         ]);
