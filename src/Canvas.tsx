@@ -5288,6 +5288,16 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return;
     }
     const key = event.key.toLowerCase();
+    const { onUnlockStickySelection, tool } = current.current;
+    if (key === 'l' && event.shiftKey && event.ctrlKey !== event.metaKey && !event.altKey && !event.defaultPrevented
+      && !event.nativeEvent.isComposing && !event.nativeEvent.getModifierState('AltGraph')
+      && onUnlockStickySelection && canEdit && tool === 'select' && !prototypeLink && !notePlacement && !editing.current
+      && !space.current && !zoomKey.current && activePointer.current === null && !touchGesture.current.navigating) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) onUnlockStickySelection();
+      return;
+    }
     const increase = key === '+' || event.code === 'NumpadAdd';
     const decrease = key === '-' || key === '−' || event.code === 'NumpadSubtract' || (key === '_' && event.code === 'Minus');
     if ((increase || decrease) && event.altKey && event.shiftKey && event.ctrlKey !== event.metaKey

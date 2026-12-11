@@ -9,7 +9,7 @@ const releaseLabel = 'Lever le verrou d’animation';
 
 test.use({ serviceWorkers: 'block' });
 
-test('ordinary sticky lock batches work from both selection surfaces and round-trip through history', async ({ page }) => {
+test('ordinary sticky lock batches work from the shortcut, toolbar and menu and round-trip through history', async ({ page }) => {
   await registerByApi(page, 'Anne Verrous groupés');
   const groupId = randomUUID();
   const first = { id: randomUUID(), groupId, type: 'sticky', text: 'Première idée', x: -180, y: -70, w: 150, h: 115 };
@@ -34,21 +34,81 @@ test('ordinary sticky lock batches work from both selection surfaces and round-t
   };
   const { revision, objects } = await read();
   await canvas.click({ position });
+  await canvas.press('Meta+Shift+l');
+  await expect.poll(lockState).toEqual([false, false, true]);
+  expect((await read()).revision).toBe(revision + 1);
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(lockState).toEqual([false, true, true]);
   await button(page, 'Verrouiller les post-it').click();
   await expect.poll(lockState).toEqual([true, true, true]);
-  expect((await read()).revision).toBe(revision + 1);
+  expect((await read()).revision).toBe(revision + 3);
   await expect(button(page, 'Déverrouiller les post-it')).toBeVisible();
   await button(page, 'Annuler (Ctrl+Z)').click();
   await expect.poll(lockState).toEqual([false, true, true]);
   await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
   await expect.poll(lockState).toEqual([true, true, true]);
 
-  await canvas.click({ position, button: 'right' });
+  await canvas.press('Shift+F10');
   const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
   await menu.getByRole('menuitem', { name: 'Déverrouiller les post-it', exact: true }).click();
   await expect.poll(lockState).toEqual([false, false, true]);
   expect((await read()).objects).toEqual(objects.map(object =>
     object.groupId === groupId ? { ...object, locked: false } : object));
+});
+
+test('the canvas unlock shortcut respects focus and the facilitator lock of a single post-it', async ({ page, browser, baseURL }) => {
+  const editorContext = await browser.newContext({ baseURL });
+  try {
+    const editor = await editorContext.newPage();
+    const [, editorEmail] = await Promise.all([registerByApi(page, 'Anne Verrou clavier'), registerByApi(editor, 'Lou Verrou clavier')]);
+    const { user: owner } = await (await page.request.get('/api/auth/me')).json();
+    const note = { id: randomUUID(), type: 'sticky', text: 'Post-it ordinaire', x: -180, y: -70, w: 150, h: 115, locked: true };
+    const protectedNote = { ...note, id: randomUUID(), text: 'Réserve animateur', x: 70, locked: false };
+    const imported = await page.request.post('/api/boards/import', {
+      data: { name: 'Raccourci de verrou', objects: [note, protectedNote] },
+    });
+    expect(imported.status()).toBe(201);
+    const { board: { id } } = await imported.json();
+    const path = `/api/boards/${id}`;
+    const headers = { 'X-MonApp-Account': owner.id };
+    expect((await page.request.put(path + '/start-view', { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+    await grantByApi(page, id, editorEmail, 'editor');
+    const lockPath = `${path}/object-lock/${protectedNote.id}`;
+    const initial = await page.request.get(lockPath, { headers });
+    expect(initial.status()).toBe(200);
+    const { generation, token } = await initial.json();
+    const snapshot = async () => (await (await page.request.get(path, { headers })).json());
+    const { draftScope } = await snapshot();
+    const protectedResponse = await page.request.put(lockPath, { headers,
+      data: { operationId: randomUUID(), draftScope, expectedGeneration: generation, expectedToken: token, mode: 'facilitator' } });
+    expect(protectedResponse.status()).toBe(200);
+    await editor.goto(`/?board=${id}`);
+    await expect(editor.locator('#connection-status')).toContainText('En direct');
+    const canvas = editor.getByTestId('board-canvas');
+    const bounds = await canvas.boundingBox();
+    const select = object => canvas.click({ position: { x: bounds.width / 2 + object.x + 25, y: bounds.height / 2 + object.y + 35 } });
+    const isLocked = async target => (await snapshot()).objects.find(({ id }) => id === target.id).locked;
+    await select(protectedNote);
+    const protectedRevision = (await snapshot()).revision;
+    await canvas.press('Control+Shift+l');
+    await expect(editor.getByText('Le verrou d’animation se gère dans les propriétés.', { exact: true })).toBeVisible();
+    expect(await isLocked(protectedNote)).toBe(true);
+    expect((await snapshot()).revision).toBe(protectedRevision);
+
+    await editor.reload();
+    await expect(editor.locator('#connection-status')).toContainText('En direct');
+    await select(note);
+    await canvas.press('Control+f');
+    const search = editor.getByRole('searchbox', { name: 'Rechercher un objet', exact: true });
+    await expect(search).toBeFocused();
+    await editor.keyboard.press('Control+Shift+l');
+    expect(await isLocked(note)).toBe(true);
+    await canvas.focus();
+    await expect(canvas).toBeFocused();
+    await canvas.press('Control+Shift+l');
+    await expect.poll(() => isLocked(note)).toBe(false);
+
+  } finally { await editorContext.close(); }
 });
 
 test('only the owner manages the protected lock and rereads it after a conflict or lost response', async ({ page, browser, baseURL }) => {

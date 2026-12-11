@@ -559,6 +559,7 @@ export interface CanvasProps {
   keyboardPan?: boolean;
   keyboardCreation?: boolean;
   onCreationShortcut?: (action: CanvasCreationShortcut, point: Point) => void;
+  onUnlockStickySelection?: () => void;
   onNavigateToObject?: (objectId: string) => void;
   onAnnounceObject?: (object?: BoardObject) => void;
   navigationFrame?: Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h'>;

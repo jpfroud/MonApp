@@ -9985,12 +9985,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (applyShapeRotation(shape, observedRevision, angle)) closeShapeRotation();
   }
 
-  function stickySelectionLockAction(selection: BoardObject[]) {
+  function stickySelectionLockAction(selection: BoardObject[], desiredLock?: boolean) {
     if (!canPlaceNote || !sync.stickyLockBatches || breakoutSession || selection.length !== selectedIds.length
       || selection.length < 2 || selection.length > stickyLockBatchLimit
       || selection.some(note => note.type !== 'sticky' || linkedCopyIds.has(note.id) || mindMapView.hidden.has(note.id)
         || sync.objects.get(note.id) !== note || sync.pendingByObject.has(note.id))) return;
-    const locked = !selection.every(note => note.locked);
+    const locked = desiredLock ?? !selection.every(note => note.locked);
+    if (selection.every(note => Boolean(note.locked) === locked)) return;
     const observedRevision = sync.revision;
     const items = selection.map(note => ({ objectId: note.id, locked, expectedLocked: Boolean(note.locked) }));
     return {
@@ -10121,7 +10122,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const zoneStyleScope = sync.draftScope;
   const zoneStyleRevision = scene.observedRevision ?? sync.revision;
   const toolbarNote = formattingTarget?.type === 'sticky' ? formattingTarget : undefined;
-  const stickySelectionLock = stickySelectionLockAction(getSelection());
+  const lockSelection = getSelection();
+  const stickySelectionLock = stickySelectionLockAction(lockSelection);
+  const unlockStickySelection = canPlaceNote && !boardContext && !breakoutSession
+    ? toolbarNote?.locked ? () => void toggleNoteLock(toolbarNote) : stickySelectionLockAction(lockSelection, false)?.run
+    : undefined;
   const toolbarNoteActions = stickySelectionLock
     ? <IconButton icon={stickySelectionLock.icon} label={stickySelectionLock.label} onClick={stickySelectionLock.run}/>
     : toolbarNote && <>
@@ -10406,6 +10411,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             ? { objectId: selected.id, prepare: prepareShapeRotationDrag } : undefined}
           getStickySizeForDoubleClick={getStickySizeForDoubleClick}
           notePlacement={notePlacement} onNotePlacementDone={finishNotePlacement}
+          onUnlockStickySelection={unlockStickySelection}
           onCodeRequest={presenting ? undefined : openTextFormat} onDocumentRequest={presenting ? undefined : openTextFormat}
           onChartRequest={presenting ? undefined : openTextFormat} onVideoRequest={presenting ? undefined : openVideo} onInteractionError={setNotice}
           onPresence={presenting ? ignorePresence : handlePresence} onViewCenter={rememberViewCenter} onManualNavigate={() => {
@@ -12658,6 +12664,7 @@ function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDr
     { label: 'Placer une copie des post-it sélectionnés', key: 'Alt + glisser' },
     { label: 'Grouper', key: 'Ctrl / ⌘ + G' },
     { label: 'Dissocier', key: 'Ctrl / ⌘ + Maj + G' },
+    { label: 'Déverrouiller les post-it sélectionnés', key: 'Ctrl / ⌘ + Maj + L' },
     { label: 'Annuler', key: 'Ctrl / ⌘ + Z' },
     { label: 'Rétablir', key: 'Ctrl / ⌘ + Maj + Z' },
     { label: 'Supprimer la sélection', key: 'Suppr' },
