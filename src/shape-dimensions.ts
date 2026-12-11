@@ -8,9 +8,9 @@ const height = 24;
 const halfWidth = 80;
 let numberFormat: Intl.NumberFormat | undefined;
 
-export function isCreationClick(gesture: { start: Point; end: Point; snap?: { pointer: Point; rawEnd: Point } }, zoom: number) {
+export function isCreationClick(gesture: { start: Point; end: Point; rawLineEnd?: Point; snap?: { pointer: Point; rawEnd: Point } }, zoom: number) {
   const start = gesture.snap?.pointer ?? gesture.start;
-  const end = gesture.snap?.rawEnd ?? gesture.end;
+  const end = gesture.snap?.rawEnd ?? gesture.rawLineEnd ?? gesture.end;
   return Math.hypot(end.x - start.x, end.y - start.y) * zoom < 5;
 }
 

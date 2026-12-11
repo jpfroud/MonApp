@@ -124,6 +124,56 @@ async function rightAt(canvas, view, point) {
   await canvas.click({ button: 'right', position: await positionAt(canvas, view, point) });
 }
 
+test('Shift constrains a standalone line or arrow without moving its starting point', async ({ page }) => {
+  await registerByApi(page, 'Anne Tracé');
+  const boardId = await makeBoard(page, 'Angles des lignes');
+  const { canvas, view } = await openBoard(page, boardId);
+  const before = await snapshot(page, boardId);
+  const palette = page.getByRole('dialog', { name: 'Palette de commandes', exact: true });
+  const start = { x: -180, y: -108 };
+  const end = { x: -58, y: -84 };
+  async function draw(label, from, to, modifier) {
+    await canvas.press('Control+k');
+    await palette.getByRole('searchbox', { name: 'Rechercher une commande', exact: true }).fill(label);
+    await palette.getByRole('button', { name: label, exact: true }).click();
+    const board = await canvas.boundingBox();
+    const a = await positionAt(canvas, view(), from);
+    const b = await positionAt(canvas, view(), to);
+    await page.mouse.move(board.x + a.x, board.y + a.y);
+    await page.mouse.down();
+    await page.mouse.move(board.x + b.x, board.y + b.y, { steps: 4 });
+    await modifier();
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
+  }
+
+  await draw('Ligne', start, end, async () => {
+    await page.keyboard.down('Shift');
+    expect(await snapshot(page, boardId)).toEqual(before);
+  });
+  await expect.poll(async () => (await snapshot(page, boardId)).objects).toHaveLength(1);
+  const line = (await snapshot(page, boardId)).objects[0];
+  expect(line).toMatchObject({ type: 'line', h: 0 });
+  expect(Math.abs(line.x + line.points[0].x - start.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(line.y + line.points[0].y - start.y)).toBeLessThanOrEqual(1);
+  expect(line.points[1].y).toBe(line.points[0].y);
+
+  await draw('Flèche', { x: -30, y: -35 }, { x: 65, y: 31 }, () => page.keyboard.down('Shift'));
+  await expect.poll(async () => (await snapshot(page, boardId)).objects).toHaveLength(2);
+  const arrow = (await snapshot(page, boardId)).objects.find(object => object.type === 'arrow');
+  expect(arrow.w).toBeCloseTo(arrow.h, 7);
+
+  await draw('Ligne', { x: -190, y: 60 }, { x: -72, y: 81 }, async () => {
+    await page.keyboard.down('Shift');
+    await page.keyboard.up('Shift');
+  });
+  await expect.poll(async () => (await snapshot(page, boardId)).objects).toHaveLength(3);
+  const free = (await snapshot(page, boardId)).objects.find(object => object.type === 'line' && object.id !== line.id);
+  expect(free.h).toBeCloseTo(21, 0);
+  await canvas.press('Control+z');
+  await expect.poll(async () => (await snapshot(page, boardId)).objects).toHaveLength(2);
+});
+
 test('a letter finds and cycles matching context actions without invoking them', async ({ page }) => {
   await registerByApi(page, 'Anne Menus');
   const object = rectangle('Repère du menu', -80);

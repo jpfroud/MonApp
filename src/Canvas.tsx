@@ -1174,6 +1174,24 @@ function pointerAngle(center: Vector, pointer: Vector) {
   return Math.atan2(pointer.y - center.y, pointer.x - center.x) * 180 / Math.PI;
 }
 
+function lineEndAtAngle(start: Vector, pointer: Vector, spacing: number, bounds?: FrameBounds): Vector {
+  const dx = pointer.x - start.x;
+  const dy = pointer.y - start.y;
+  const step = Math.PI / 4;
+  const angle = Math.round(Math.atan2(dy, dx) / step) * step;
+  const x = Math.round(Math.cos(angle));
+  const y = Math.round(Math.sin(angle));
+  let travel = (dx * x + dy * y) / (x * x + y * y);
+  if (spacing) travel = Math.round(travel / spacing) * spacing;
+  if (bounds) {
+    const alongX = x ? (x > 0 ? bounds.x + bounds.w - start.x : start.x - bounds.x) : Infinity;
+    const alongY = y ? (y > 0 ? bounds.y + bounds.h - start.y : start.y - bounds.y) : Infinity;
+    const limit = Math.max(0, Math.min(alongX, alongY));
+    if (travel > limit) travel = spacing ? Math.floor(limit / spacing) * spacing : limit;
+  }
+  return { x: start.x + x * travel, y: start.y + y * travel };
+}
+
 function hitObject(object: BoardObject, point: Vector, zoom: number, objects: Map<string, BoardObject>, context?: CanvasRenderingContext2D | null) {
   if (lineObject(object)) {
     const geometry = connectionGeometry(object, objects);
@@ -1339,7 +1357,7 @@ type Interaction =
   | { kind: 'erase'; start: Vector; end: Vector; candidates: string[]; hits: Map<string, BoardObject>; dragged: boolean; toggle: boolean }
   | { kind: 'laser'; last: Vector; points: Vector[]; lastSent: number; dirty: boolean }
   | { kind: 'create'; id: string; type: DrawableObjectType | 'highlight'; start: Vector; end: Vector; path: Vector[]; strokeStyle?: StrokeStyle;
-      assistedDrawing?: boolean; shapeEpoch?: symbol;
+      assistedDrawing?: boolean; shapeEpoch?: symbol; rawLineEnd?: Vector;
       connector?: { epoch: symbol; from: VisitorConnectorAnchor; hoveredId?: string; to?: VisitorConnectorAnchor };
       snap?: { pointer: Vector; rawEnd: Vector; spacing: number } };
 
@@ -5100,6 +5118,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const from = source && connector?.anchor(source.id);
       if (guestConnector && !from) { resetCameraGesture(canvas); return; }
       interaction.current = { kind: 'create', id: crypto.randomUUID(), type: tool, start: origin, end: origin, path: [start], strokeStyle, snap, shapeEpoch,
+        ...(tool === 'line' || tool === 'arrow' ? { rawLineEnd: start } : {}),
         ...(connector && from && { connector: { epoch: connector.epoch, from } }),
         assistedDrawing: tool === 'pen' && assistedDrawing };
       requestDraw();
@@ -5269,6 +5288,21 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
   }
 
+  function updateLineEnd(action: Extract<Interaction, { kind: 'create' }>, pointer: Vector, constrain: boolean) {
+    action.rawLineEnd = pointer;
+    const spacing = action.snap?.spacing ?? 0;
+    if (action.snap) action.snap.rawEnd = pointer;
+    action.end = constrain ? lineEndAtAngle(action.start, pointer, spacing, current.current.navigationFrame ?? activeBoardBounds())
+      : spacing ? snapGridPoint(pointer, spacing) : pointer;
+  }
+
+  function changeLineModifier(constrain: boolean) {
+    const action = interaction.current;
+    if (action?.kind !== 'create' || !action.rawLineEnd) return;
+    updateLineEnd(action, action.rawLineEnd, constrain);
+    requestDraw();
+  }
+
   function onPointerMove(event: ReactPointerEvent<HTMLCanvasElement>) {
     const sketch = current.current.stickySketchMode;
     if (sketch) {
@@ -5384,7 +5418,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
       return;
     }
-    if (action.kind === 'create' && action.snap) {
+    if (action.kind === 'create' && action.rawLineEnd) {
+      updateLineEnd(action, point, event.shiftKey);
+    } else if (action.kind === 'create' && action.snap) {
       action.snap.rawEnd = point;
       action.end = snapGridPoint(point, action.snap.spacing);
     } else if (action.kind === 'resize') {
@@ -5647,6 +5683,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     } else {
       const permissions = current.current.notePermissions;
       if (permissions && basicShape(action.type) && (!action.shapeEpoch || action.shapeEpoch !== permissions.basicShapesEpoch)) return;
+      if (action.rawLineEnd) updateLineEnd(action, toWorld(localPoint(event, canvas), viewport.current), event.shiftKey);
       const click = isCreationClick(action, viewport.current.zoom);
       if (action.connector) {
         const { epoch, from, to } = action.connector;
@@ -5821,6 +5858,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (event.key === 'Shift') {
       changeMoveModifier(true, event.ctrlKey || event.metaKey);
       changeResizeModifier(true);
+      changeLineModifier(true);
       if (hoverResize.current) {
         hoverResize.current.shift = true;
         refreshResizeCursor(event.currentTarget);
@@ -6106,6 +6144,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           if (event.key === 'Shift') {
             changeMoveModifier(false, event.ctrlKey || event.metaKey);
             changeResizeModifier(false);
+            changeLineModifier(false);
             if (hoverResize.current) {
               hoverResize.current.shift = false;
               refreshResizeCursor(event.currentTarget);
