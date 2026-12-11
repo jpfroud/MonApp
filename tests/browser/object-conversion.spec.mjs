@@ -107,3 +107,59 @@ test('a sticky becomes a paragraph from the context menu and history restores it
   await page.keyboard.press('Control+d');
   await expect.poll(async () => (await scene()).objects.map(({ type }) => type)).toEqual(['text', 'text']);
 });
+
+for (const type of ['rect', 'ellipse']) {
+  test(`a simple ${type} becomes a sticky and history restores its native outline and label`, async ({ page }) => {
+    await registerByApi(page, 'Noa forme');
+    const { user } = await (await page.request.get('/api/auth/me')).json();
+    const object = { id: randomUUID(), type, text: 'Repère à transformer', color: '#5739a5', linkUrl: 'https://example.test/forme',
+      strokeWidth: 3, x: -110, y: -70, w: 230, h: 140 };
+    const format = { version: 1, label: { basis: object.text,
+      runs: [{ start: 0, end: 6, underline: true, link: 'https://example.test/repere' }] } };
+    const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Links': '1',
+      'X-MonApp-Native-Archive-Shape-Labels': '1' };
+    const imported = await page.request.post('/api/boards/import', { headers, data: {
+      format: 'canevif-board', version: 2, name: 'Tableau de conversion',
+      scene: { objects: [object], textFormats: [{ objectId: object.id, format }] },
+    } });
+    expect(imported.status()).toBe(201);
+    const { board } = await imported.json();
+    const path = `/api/boards/${board.id}`;
+    const scene = async () => (await page.request.get(path)).json();
+    const before = await scene();
+    const sticky = { ...before.objects[0], type: 'sticky', textAlign: 'left', fill: '#fff1a5', stroke: object.color,
+      ...(type === 'ellipse' && { shape: 'ellipse' }) };
+    const archive = async () => {
+      const request = await page.request.get(path + '/native-archive', { headers });
+      expect(request.status()).toBe(200);
+      return request.json();
+    };
+    await page.goto(`/?board=${board.id}`);
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    const canvas = page.getByTestId('board-canvas');
+    const bounds = await canvas.boundingBox();
+    const point = { x: bounds.width / 2 + object.x + object.w / 2, y: bounds.height / 2 + object.y + object.h / 2 };
+    if (type === 'rect') {
+      await canvas.click({ position: point });
+      await button(page, 'Convertir en post-it').click();
+    } else {
+      await canvas.click({ button: 'right', position: point });
+      const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+      await menu.getByRole('menuitem', { name: 'Convertir en post-it', exact: true }).click();
+    }
+    await expect(button(page, 'Convertir en paragraphe')).toBeVisible();
+    await expect.poll(async () => (await scene()).objects).toEqual([sticky]);
+    expect((await archive()).textFormats).toEqual([{ objectId: object.id, format }]);
+    await button(page, 'Annuler (Ctrl+Z)').click();
+    await expect(button(page, 'Convertir en post-it')).toBeVisible();
+    await expect.poll(async () => (await scene()).objects).toEqual(before.objects);
+    expect((await archive()).textFormats).toEqual([{ objectId: object.id, format }]);
+    await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
+    await expect.poll(async () => (await scene()).objects).toEqual([sticky]);
+    await button(page, 'Annuler (Ctrl+Z)').click();
+    await expect.poll(async () => (await scene()).objects).toEqual(before.objects);
+    await canvas.focus();
+    await page.keyboard.press('Control+d');
+    await expect.poll(async () => (await scene()).objects.map(({ type }) => type)).toEqual([type, type]);
+  });
+}
