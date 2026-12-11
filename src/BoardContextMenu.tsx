@@ -14,6 +14,8 @@ export type BoardContextAction = {
 type BoardContextMenuPosition = { x: number; y: number; anchor?: undefined }
   | { anchor: HTMLButtonElement; x?: undefined; y?: undefined };
 
+const menuInitial = (label: string) => label.trimStart().normalize('NFD').replace(/\p{Mark}/gu, '').toLocaleLowerCase('fr').at(0);
+
 export default function BoardContextMenu({ x, y, anchor, label, preview, actions, close }: BoardContextMenuPosition & {
   label: string;
   preview?: string;
@@ -82,11 +84,23 @@ export default function BoardContextMenu({ x, y, anchor, label, preview, actions
       close(true);
       return;
     }
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    const navigationKey = ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key);
+    const initial = !navigationKey && !event.altKey && !event.ctrlKey && !event.metaKey && !event.nativeEvent.isComposing
+      && /^[\p{Letter}\p{Number}]$/u.test(event.key) ? menuInitial(event.key) : undefined;
+    if (!navigationKey && !initial) return;
     const items = Array.from(event.currentTarget.querySelectorAll('button'));
     if (!items.length) return;
-    event.preventDefault();
     const index = items.findIndex(item => item === document.activeElement);
+    if (initial) {
+      const match = [...items.slice(index + 1), ...items.slice(0, index + 1)]
+        .find(item => !item.disabled && menuInitial(item.textContent ?? '') === initial);
+      if (match) {
+        event.preventDefault();
+        match.focus();
+      }
+      return;
+    }
+    event.preventDefault();
     if (event.key === 'Home') items[0].focus();
     else if (event.key === 'End') items[items.length - 1].focus();
     else {

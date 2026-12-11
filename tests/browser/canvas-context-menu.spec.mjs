@@ -124,6 +124,31 @@ async function rightAt(canvas, view, point) {
   await canvas.click({ button: 'right', position: await positionAt(canvas, view, point) });
 }
 
+test('a letter finds and cycles matching context actions without invoking them', async ({ page }) => {
+  await registerByApi(page, 'Anne Menus');
+  const object = rectangle('Repère du menu', -80);
+  const boardId = await makeBoard(page, 'Parcourir les commandes du canevas', [object]);
+  const { canvas, view, writes } = await openBoard(page, boardId);
+  const initial = await snapshot(page, boardId);
+  await rightAt(canvas, view(), { x: 0, y: 0 });
+  const selection = objectActions(page);
+  const labels = await selection.getByRole('menuitem').allTextContents();
+  const matches = labels.map(label => label.trim()).filter(label => label.startsWith('C'));
+  expect(matches.length).toBeGreaterThan(1);
+  const focused = selection.locator('[role="menuitem"]:focus');
+  const previous = (await focused.textContent()).trim();
+  const ordered = [...matches.slice(matches.indexOf(previous) + 1), ...matches.slice(0, matches.indexOf(previous) + 1)];
+  for (const [index, label] of [...ordered, ordered[0]].entries()) {
+    await page.keyboard.press(index === 0 ? 'Shift+C' : 'c');
+    await expect(focused).toHaveText(label);
+  }
+  await page.keyboard.press('Escape');
+  await expect(selection).toHaveCount(0);
+  await expect(canvas).toBeFocused();
+  expect(await snapshot(page, boardId)).toEqual(initial);
+  expect(writes).toEqual([]);
+});
+
 test('layer shortcuts reorder a focused canvas selection and leave viewers and text fields alone', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
   try {
