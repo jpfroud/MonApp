@@ -1,6 +1,9 @@
 import type { BoardObject, Point } from './model';
 
 const supportedTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif']);
+export const localImageFileLimit = 12 * 1024 * 1024;
+export const localImageDropBatchLimit = 6;
+const encodedImageLimit = 750_000;
 
 export function isLocalImageType(type: string): boolean {
   return supportedTypes.has(type);
@@ -15,8 +18,8 @@ export function downloadFile(blob: Blob, name: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-export async function imageFromFile(file: File, point: Point = { x: 40, y: 40 }): Promise<BoardObject> {
-  if (!isLocalImageType(file.type) || file.size > 12 * 1024 * 1024) {
+export async function imageFromFile(file: File, point: Point = { x: 40, y: 40 }, encodedLimit = encodedImageLimit): Promise<BoardObject> {
+  if (!isLocalImageType(file.type) || file.size > localImageFileLimit) {
     throw new Error('Choisissez une image PNG, JPEG, GIF, WebP ou AVIF de 12 Mo maximum.');
   }
   const source = URL.createObjectURL(file);
@@ -37,10 +40,10 @@ export async function imageFromFile(file: File, point: Point = { x: 40, y: 40 })
       canvas.height = Math.max(1, Math.round(nativeHeight * scale));
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
       url = canvas.toDataURL('image/webp', 0.84);
-      if (url.length <= 750_000) break;
+      if (url.length <= encodedLimit) break;
       scale *= 0.68;
     }
-    if (url.length > 750_000 || url === 'data:,') throw new Error('L’image dépasse la taille disponible pour le tableau.');
+    if (url.length > encodedLimit || url === 'data:,') throw new Error('L’image dépasse la taille disponible pour le tableau.');
     const objectScale = Math.min(1, 360 / Math.max(nativeWidth, nativeHeight));
     return {
       id: crypto.randomUUID(), type: 'image', x: point.x, y: point.y,
@@ -50,4 +53,21 @@ export async function imageFromFile(file: File, point: Point = { x: 40, y: 40 })
   } finally {
     URL.revokeObjectURL(source);
   }
+}
+
+export function placeImageDropBatch(images: readonly BoardObject[], point: Point): BoardObject[] {
+  const columns = Math.ceil(Math.sqrt(images.length));
+  const stepX = Math.max(...images.map(image => image.w)) + 24;
+  const stepY = Math.max(...images.map(image => image.h)) + 24;
+  const tiles = images.map((image, index) => {
+    const row = Math.floor(index / columns);
+    const column = index % columns;
+    const rowLength = Math.min(columns, images.length - row * columns);
+    return { ...image, x: (column - (rowLength - 1) / 2) * stepX - image.w / 2, y: row * stepY - image.h / 2 };
+  });
+  const left = Math.min(...tiles.map(tile => tile.x));
+  const top = Math.min(...tiles.map(tile => tile.y));
+  const right = Math.max(...tiles.map(tile => tile.x + tile.w));
+  const bottom = Math.max(...tiles.map(tile => tile.y + tile.h));
+  return tiles.map(tile => ({ ...tile, x: tile.x + point.x - (left + right) / 2, y: tile.y + point.y - (top + bottom) / 2 }));
 }

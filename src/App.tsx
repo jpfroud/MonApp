@@ -64,7 +64,7 @@ import WireframePicker from './WireframePicker';
 import { wireframeObjects, type WireframeKind } from './wireframe-components';
 import WorkshopLiveTimer, { workshopLiveDeadline, type WorkshopLiveDeadline } from './WorkshopLiveTimer';
 import type { SpaceSelection } from './WorkspaceLibrary';
-import { downloadFile, imageFromFile } from './board-files';
+import { downloadFile, imageFromFile, isLocalImageType, localImageDropBatchLimit, localImageFileLimit, placeImageDropBatch } from './board-files';
 import { boardSelectionMermaid } from './board-mermaid-export';
 import { boardMindmapSelectionMermaid } from './board-mindmap-mermaid-export';
 import { forgetParticipationIntent, participationBoard, participationLink, rememberParticipationIntent, takeParticipationIntent } from './activity-participation';
@@ -3567,7 +3567,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     return () => { unregister(); window.removeEventListener('beforeunload', beforeUnload); };
   }, [canLeave, hasConnectorStepWork, hasPresenterDraft, hasRichTextWork, registerLeaveGuard, sync]);
 
-  const readLocalFile = useCallback(async (load: () => Promise<BoardObject>) => {
+  const readLocalFile = useCallback(async <T,>(load: () => Promise<T>) => {
     fileJobs.current++;
     setProcessingFiles(fileJobs.current);
     try { return await load(); }
@@ -9294,7 +9294,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     } catch (error) { setNotice(errorText(error)); }
   }
 
-  async function dropLocalImage(file: File, point: Point) {
+  async function dropLocalImages(files: readonly File[], point: Point) {
     const session = contextWriteSession.current;
     const connection = socket.current;
     const scope = sync.draftScope;
@@ -9303,6 +9303,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const frameId = breakout?.lockNavigation ? breakout.frameId : undefined;
     const parent = frameId ? sync.objects.get(frameId) : undefined;
     const privateEpoch = privateRoundEpoch.current;
+    const batch = files.length > 1;
     const stillCurrent = () => {
       const { revoked, renewingSession, role: currentRole } = replication.current;
       const presentation = diagramPresentation.current;
@@ -9317,12 +9318,46 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         && latestBreakout?.frameId === breakout?.frameId
         && (!parent || sync.objects.get(parent.id) === parent && !sync.pendingByObject.has(parent.id));
     };
-    if (!session || !scope || (role !== 'owner' && role !== 'editor') || fileJobs.current || !stillCurrent()) return;
+    if (!files.length || !session || !scope || (role !== 'owner' && role !== 'editor') || fileJobs.current || !stillCurrent()) return;
+    if (batch && breakout) return;
     if (frameId && (navigationFrame?.id !== frameId || parent?.type !== 'frame' || parent.locked)) return;
     const bounds = parent ?? declaredCanvasBoundsRef.current;
     if (bounds && !canvasBoundsContainPoint(bounds, point)) return;
     try {
-      const object = await readImage(file, point);
+      if (batch) {
+        if (files.length > localImageDropBatchLimit || files.some(file => !isLocalImageType(file.type))
+          || files.reduce((total, file) => total + file.size, 0) > localImageFileLimit) {
+          throw new Error(`Déposez jusqu’à ${localImageDropBatchLimit} images PNG, JPEG, GIF, WebP ou AVIF, pour un total de 12 Mo maximum.`);
+        }
+        // The atomic creation message also carries operation identifiers, scope and geometry.
+        const encodedLimit = Math.floor((atomicLifecycleMessageLimit - 4096) / files.length);
+        const images = await readLocalFile(async () => {
+          const decoded: BoardObject[] = [];
+          for (const file of files) {
+            if (!stillCurrent()) return [];
+            decoded.push(await imageFromFile(file, point, encodedLimit));
+          }
+          return decoded;
+        });
+        if (!images.length || !stillCurrent()) return;
+        const placements = placeImageDropBatch(images, point);
+        const latestBounds = declaredCanvasBoundsRef.current;
+        if (latestBounds && placements.some(image => !canvasBoundsContainTarget(latestBounds, image))) {
+          setNotice('Toutes les images doivent tenir dans le canevas. Déposez-les plus près du centre.');
+          return;
+        }
+        const selection = selectionContext.current;
+        enqueueOperations(placements.map(object => newOperation({ kind: 'create', object })), true, {
+          waitForCommit: true,
+          accept: () => {
+            if (selectionContext.current !== selection) return;
+            onSelection(placements.map(image => image.id));
+            setTool('select');
+          },
+        });
+        return;
+      }
+      const object = await readImage(files[0], point);
       if (!stillCurrent()) return;
       const latestBounds = parent ?? declaredCanvasBoundsRef.current;
       if (latestBounds && !canvasBoundsContainTarget(latestBounds, object)) {
@@ -11209,7 +11244,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={syncedCopies} linkedCopyIds={linkedCopyIds} selectedIds={presenting ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} color={color} brushPresets={brushPresets} assistedDrawing={assistedDrawing && workshopShapesAllowed} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={workshopShapesAllowed ? addMindMapBranch : undefined} onSelection={onSelection} onToolChange={setTool} onOperation={enqueueCanvasOperation} onOperations={enqueueAtomic} onEraseStrokes={eraseStrokes} onDeleteSelection={removeSelected} onImageRequest={workshopImagesAllowed ? chooseLocalImage : undefined}
           stickyResizeRevision={sync.stickyResizeBatches ? scene.observedRevision : undefined}
           onDropLocalImage={contextMenuEnabled && canEdit && status === 'live' && workshopImagesAllowed && !privateRoundActive
-            && !navigationFrame?.locked ? dropLocalImage : undefined}
+            && !navigationFrame?.locked ? (file, point) => void dropLocalImages([file], point) : undefined}
+          onDropLocalImageBatch={contextMenuEnabled && canEdit && status === 'live' && workshopImagesAllowed && !privateRoundActive
+            && !breakoutSession ? dropLocalImages : undefined}
           onDropLocalPdf={contextMenuEnabled && canDropPdf ? dropLocalPdf : undefined}
           frameDropRevision={sync.frameObjectDrops && status === 'live' && !privateRoundActive && !navigationFrame
             && !presenting && !presentationOffer ? scene.observedRevision : undefined}

@@ -5,13 +5,14 @@ import { grantByApi, registerByApi } from './support.mjs';
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGPQWlb/HwAEnAJP5k9yaQAAAABJRU5ErkJggg==';
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 
-async function watchDrops(page, path) {
+async function watchDrops(page, path, writes) {
   let view;
   page.on('websocket', socket => {
     if (new URL(socket.url()).pathname !== path + '/live') return;
     socket.on('framesent', ({ payload }) => {
       const command = JSON.parse(String(payload));
       if (command.type === 'view') view = command.view;
+      if (writes && command.type.startsWith('op')) writes.push(command);
     });
   });
   await page.addInitScript(() => {
@@ -71,14 +72,38 @@ async function drag(canvas, type, kind, fraction) {
   return canvas.evaluate(async (surface, payload) => {
     const dataTransfer = new DataTransfer();
     const pngBytes = Uint8Array.from(atob(payload.png), character => character.charCodeAt(0));
+    function generatedImage(name, w, h, mime) {
+      const sample = document.createElement('canvas');
+      sample.width = w;
+      sample.height = h;
+      const context = sample.getContext('2d');
+      context.fillStyle = '#4580A0';
+      context.fillRect(0, 0, w, h);
+      const encoded = sample.toDataURL(mime).split(',')[1];
+      const bytes = Uint8Array.from(atob(encoded), character => character.charCodeAt(0));
+      dataTransfer.items.add(new File([bytes], name, { type: mime }));
+    }
+    function addPng(bytes, suffix) {
+      dataTransfer.items.add(new File([bytes], 'recette-depot-' + suffix + '.png', { type: 'image/png' }));
+    }
     if (payload.kind === 'urls') {
       dataTransfer.setData('text/uri-list', 'https://example.test/illustration.png');
       dataTransfer.setData('text/html', '<img src="https://example.test/illustration.png">');
       dataTransfer.setData('text/plain', 'https://example.test/illustration.png');
     } else {
-      const content = payload.kind === 'oversize' ? new Uint8Array(12 * 1024 * 1024 + 1) : pngBytes;
-      dataTransfer.items.add(new File([content], 'recette-depot-a.png', { type: 'image/png' }));
-      if (payload.kind === 'multiple') dataTransfer.items.add(new File([pngBytes], 'recette-depot-b.png', { type: 'image/png' }));
+      const content = payload.kind === 'oversize' ? new Uint8Array(12 * 1024 * 1024 + 1)
+        : payload.kind === 'totalOversize' ? new Uint8Array(6 * 1024 * 1024 + 1) : pngBytes;
+      addPng(content, 'a');
+      if (payload.kind === 'batch') {
+        generatedImage('recette-depot-b.jpg', 64, 30, 'image/jpeg');
+        generatedImage('recette-depot-c.png', 24, 40, 'image/png');
+      }
+      if (payload.kind === 'corrupt') addPng(new Uint8Array([0x42, 0x41, 0x44]), 'corrompue');
+      if (payload.kind === 'totalOversize') addPng(content, 'b');
+      if (payload.kind === 'mixed') dataTransfer.items.add(new File(['%PDF-1.4'], 'recette-depot-note.pdf', { type: 'application/pdf' }));
+      if (payload.kind === 'tooMany') {
+        for (let index = 1; index < 7; index += 1) addPng(pngBytes, String(index));
+      }
     }
     if (payload.type === 'dragover') {
       Object.defineProperty(dataTransfer, 'files', { value: new DataTransfer().files });
@@ -142,6 +167,83 @@ test('drops a local image at the pointer under a displaced zoom and saves one un
   await expect.poll(fixture.scene).toEqual({ ...confirmed, revision: confirmed.revision + 2 });
 });
 
+test('drops a batch of images as one centered, non-overlapping and undoable group', async ({ page }) => {
+  await registerByApi(page, 'Anne Dépôt en lot');
+  const startView = { x: 310, y: -235, zoom: 1.65 };
+  const fixture = await board(page, 'Déposer plusieurs images sous le pointeur', startView);
+  const writes = [];
+  const view = await watchDrops(page, fixture.path, writes);
+  const canvas = await open(page, fixture.url, view);
+  await expect.poll(view).toMatchObject(startView);
+  const before = await fixture.scene();
+  const fraction = { x: 0.72, y: 0.60 };
+  const undo = button(page, 'Annuler (Ctrl+Z)');
+  const redo = button(page, 'Rétablir (Ctrl+Maj+Z)');
+  await expect(undo).toBeDisabled();
+
+  const hover = await drag(canvas, 'dragover', 'batch', fraction);
+  expect(hover.handled).toBe(true);
+  expect(hover.decodes).toBe(0);
+  expect(writes).toEqual([]);
+  expect(await fixture.scene()).toEqual(before);
+
+  const corrupt = await drag(canvas, 'drop', 'corrupt', fraction);
+  expect(corrupt.handled).toBe(true);
+  expect(corrupt.decodes).toBeGreaterThanOrEqual(1);
+  await expect.poll(() => page.evaluate(() => window.__testPendingDrops.size)).toBe(0);
+  expect(await fixture.scene()).toEqual(before);
+  expect(writes).toEqual([]);
+  await expect(undo).toBeDisabled();
+
+  const camera = view();
+  const drop = await drag(canvas, 'drop', 'batch', fraction);
+  expect(drop.handled).toBe(true);
+  const center = worldPoint(camera, drop);
+  await expect.poll(async () => (await fixture.scene()).revision).toBe(before.revision + 3);
+  const added = await fixture.scene();
+  expect(added.objects).toHaveLength(before.objects.length + 3);
+  expect(added.objects.slice(0, before.objects.length)).toEqual(before.objects);
+  const images = added.objects.slice(before.objects.length);
+  expect(images).toMatchObject([
+    { type: 'image', w: 20, h: 20 }, { type: 'image', w: 64, h: 30 }, { type: 'image', w: 24, h: 40 },
+  ]);
+  expect(await page.evaluate(() => window.__testDropDecodes)).toBeGreaterThanOrEqual(4);
+  const left = Math.min(...images.map(({ x }) => x));
+  const top = Math.min(...images.map(({ y }) => y));
+  const right = Math.max(...images.map(({ x, w }) => x + w));
+  const bottom = Math.max(...images.map(({ y, h }) => y + h));
+  expect((left + right) / 2).toBeCloseTo(center.x, 0);
+  expect((top + bottom) / 2).toBeCloseTo(center.y, 0);
+  for (const [index, a] of images.entries()) {
+    expect(a.url).toMatch(/^data:image\//u);
+    for (const b of images.slice(index + 1)) {
+      const intersects = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+      expect(intersects).toBe(false);
+    }
+  }
+
+  await expect(undo).toBeEnabled();
+  await undo.click();
+  await expect.poll(fixture.scene).toEqual({ ...before, revision: added.revision + 3 });
+  await expect(undo).toBeDisabled();
+  await expect(redo).toBeEnabled();
+  await redo.click();
+  await expect.poll(async () => (await fixture.scene()).revision).toBe(added.revision + 6);
+  const restored = await fixture.scene();
+  expect(restored.objects.slice(0, before.objects.length)).toEqual(before.objects);
+  const redone = restored.objects.slice(before.objects.length);
+  const appearance = ({ type, x, y, w, h, url }) => ({ type, x, y, w, h, url });
+  expect(redone.map(appearance)).toEqual(images.map(appearance));
+  const imageIds = images.map(({ id }) => id).sort();
+  const redoneIds = redone.map(({ id }) => id).sort();
+  expect(writes).toHaveLength(3);
+  for (const [index, request] of writes.entries()) {
+    expect(request.type).toBe(index === 1 ? 'op-batch-delete' : 'op-batch-create');
+    expect(request.operations.map(op => op.object?.id ?? op.objectId).sort()).toEqual(index === 2 ? redoneIds : imageIds);
+    expect(request.operations.map(op => op.kind)).toEqual(Array(3).fill(index === 1 ? 'delete' : 'create'));
+  }
+});
+
 test('rejects unsupported, unauthorized and out of bounds drops without decoding or writing', async ({ page: owner, browser, baseURL }) => {
   const editorContext = await browser.newContext({ baseURL });
   const readerContext = await browser.newContext({ baseURL });
@@ -178,7 +280,7 @@ test('rejects unsupported, unauthorized and out of bounds drops without decoding
     const [ownerCanvas, editorCanvas, readerCanvas] = await Promise.all(pages.map((page, index) => open(page, fixture.url, cameras[index])));
 
     const center = { x: 0.5, y: 0.5 };
-    for (const kind of ['multiple', 'urls', 'oversize']) {
+    for (const kind of ['tooMany', 'mixed', 'urls', 'oversize', 'totalOversize']) {
       const result = await drag(ownerCanvas, 'drop', kind, center);
       expect(result.handled).toBe(true);
       expect(result.decodes).toBe(0);
@@ -204,6 +306,12 @@ test('rejects unsupported, unauthorized and out of bounds drops without decoding
     expect(crossing.decodes).toBe(1);
     await expect(owner.getByText('L’image doit tenir entièrement dans le canevas.', { exact: true })).toBeVisible();
     await expect.poll(() => owner.evaluate(() => window.__testPendingDrops.size)).toBe(0);
+
+    const groupedCrossing = await drag(ownerCanvas, 'drop', 'batch', { x: edgeX, y: 0.47 });
+    expect(groupedCrossing.handled).toBe(true);
+    expect(groupedCrossing.decodes).toBeGreaterThanOrEqual(1);
+    await expect(owner.getByText('Toutes les images doivent tenir dans le canevas. Déposez-les plus près du centre.', { exact: true })).toBeVisible();
+    await expect.poll(() => owner.evaluate(() => window.__testPendingDrops.size)).toBe(0);
     await expect(button(owner, 'Annuler (Ctrl+Z)')).toBeDisabled();
     await expect(button(editor, 'Annuler (Ctrl+Z)')).toBeDisabled();
     expect(await fixture.scene()).toEqual(before);
@@ -215,9 +323,9 @@ test('rejects unsupported, unauthorized and out of bounds drops without decoding
     await expect.poll(() => editorTools?.images).toBe(true);
     await editor.evaluate(() => { window.__testHoldNextDrop = true; });
     try {
-      const held = await drag(editorCanvas, 'drop', 'image', center);
+      const held = await drag(editorCanvas, 'drop', 'batch', center);
       expect(held.handled).toBe(true);
-      expect(held.decodes).toBe(1);
+      expect(held.decodes).toBeGreaterThanOrEqual(1);
       await expect.poll(() => editor.evaluate(() => typeof window.__testReleaseDrop)).toBe('function');
       const competing = await drag(editorCanvas, 'drop', 'image', { x: 0.53, y: 0.52 });
       expect(competing.handled).toBe(true);
@@ -255,6 +363,10 @@ test('attaches a drop inside the assigned workshop frame and refuses a partial c
     await expect(editor.getByText('Navigation limitée au cadre du groupe.', { exact: true })).toBeVisible();
     await expect.poll(() => editorView()?.x).toBeGreaterThan(frame.x);
     const before = await fixture.scene();
+    const grouped = await drag(canvas, 'drop', 'batch', { x: 0.53, y: 0.51 });
+    expect(grouped.handled).toBe(true);
+    expect(grouped.decodes).toBe(0);
+    expect(await fixture.scene()).toEqual(before);
 
     const camera = editorView();
     const result = await drag(canvas, 'drop', 'image', { x: 0.53, y: 0.51 });

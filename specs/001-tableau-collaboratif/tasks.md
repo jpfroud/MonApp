@@ -369,6 +369,7 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 ## Déposer une image locale sur le canevas
 
 - [x] Déposer un fichier image au pointeur à différentes échelles, puis annuler et rétablir l’insertion. Vérifier le survol sans lecture, les limites, le cadre attribué, le rôle et la perte d’autorisation en cours de décodage. [Tests Chromium, Firefox et WebKit](../../tests/browser/board-image-drop.spec.mjs)
+- [x] Déposer un lot de deux à six images, centrer son enveloppe sur le pointeur et vérifier un seul **Annuler** et **Rétablir**. Vérifier les refus atomiques pour un fichier corrompu, un mélange de formats image et non image, le dépassement de taille, les limites du canevas et le groupe d’atelier. [Tests Chromium, Firefox et WebKit](../../tests/browser/board-image-drop.spec.mjs)
 
 ## Déposer un PDF local sur le canevas
 

@@ -30,7 +30,7 @@ import { frameAppearance, frameOutlineDash, frameTitleBox } from '../server/fram
 import { rotatedShapeBounds, rotateShapePoint, shapeRotationDegrees } from '../server/shape-rotation.mjs';
 import { constrainFrameCamera, frameLockMinimumZoom } from './frame-camera-lock';
 import { canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
-import { isLocalImageType } from './board-files';
+import { isLocalImageType, localImageDropBatchLimit } from './board-files';
 import { snapGridMove, snapGridPoint, visibleGridSpacing, type GridStyle } from './grid-settings';
 import { deriveMindMapBranches, isMindMapNode } from './mind-map';
 import { stickyTagBadge, stickyTagBadgeStyle } from './sticky-tag-badge';
@@ -3479,21 +3479,28 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const data = event.dataTransfer;
     // The browser hides the File objects until the drop. Hover checks only the advertised items.
     const files = Array.from(data.items).filter(item => item.kind === 'file');
-    const { onDropLocalImage, onDropLocalPdf } = current.current;
+    const { onDropLocalImage, onDropLocalImageBatch, onDropLocalPdf } = current.current;
     const type = files[0]?.type;
     const singleFile = files.length === 1 || (files.length === 0 && data.types.includes('Files'));
     const acceptsType = type ? type === 'application/pdf' ? onDropLocalPdf : isLocalImageType(type) && onDropLocalImage
       : onDropLocalImage || onDropLocalPdf;
-    data.dropEffect = singleFile && acceptsType && localFileDropPoint(event) ? 'copy' : 'none';
+    const acceptsBatch = files.length > 1 && files.length <= localImageDropBatchLimit && onDropLocalImageBatch
+      && files.every(item => !item.type || isLocalImageType(item.type));
+    data.dropEffect = ((singleFile && acceptsType) || acceptsBatch) && localFileDropPoint(event) ? 'copy' : 'none';
   }
 
   function onLocalFileDrop(event: ReactDragEvent<HTMLCanvasElement>) {
     // A refused file or URL must not replace the board in this tab.
     event.preventDefault();
-    if (event.dataTransfer.files.length !== 1) return;
-    const file = event.dataTransfer.files[0];
+    const { files } = event.dataTransfer;
+    if (!files.length) return;
     const point = localFileDropPoint(event);
     if (!point) return;
+    if (files.length > 1) {
+      current.current.onDropLocalImageBatch?.(Array.from(files), point);
+      return;
+    }
+    const file = files[0];
     if (file.type === 'application/pdf') current.current.onDropLocalPdf?.(file, point);
     else current.current.onDropLocalImage?.(file, point);
   }
