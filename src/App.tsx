@@ -10698,7 +10698,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       return object ? [object] : [];
     }).sort((a, b) => a.y - b.y || a.x - b.x);
     const width = 420;
-    const emptyHeight = 80;
+    const { h: emptyHeight } = layoutGridArea({ x: 0, y: 0, w: width }, []);
     const x = notes.length ? Math.min(...notes.map(note => note.x)) - 20 : point?.x ?? center.x - width / 2;
     const y = notes.length ? notes[0].y - 20 : point?.y ?? center.y - emptyHeight / 2;
     if (point && declaredCanvasBounds && !canvasBoundsContainTarget(declaredCanvasBounds, { x, y, w: width, h: emptyHeight })) {
