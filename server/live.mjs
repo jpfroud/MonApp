@@ -153,6 +153,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       prototypeBranchAnd: true,
       objectTypeConversions: true,
       ...(client.objectShapeConversions && { objectShapeConversions: true }),
+      ...(client.objectShapeConversionTargets && { objectShapeConversionTargets: true }),
       ...(client.gridAreaCopy && { gridAreaCopyBatches: true }),
       ...(client.gridAreaCut && { gridAreaCutBatches: true }),
       ...(client.workshopTools && { workshopTools: workshopToolsProjection(store.workshopTools.read(client.boardId), client.workshopShapeTools) }),
@@ -1320,6 +1321,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const noteTextStyleResets = url.searchParams.getAll('noteTextStyleResets');
       const objectConversionTagReset = url.searchParams.getAll('objectConversionTagReset');
       const objectShapeConversions = url.searchParams.getAll('objectShapeConversions');
+      const objectShapeConversionTargets = url.searchParams.getAll('objectShapeConversionTargets');
       const stickyReactions = url.searchParams.getAll('stickyReactions');
       const stickyReactionCounts = url.searchParams.getAll('stickyReactionCounts');
       const noteEditors = url.searchParams.getAll('noteEditors');
@@ -1349,6 +1351,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         noteTextStyleResets: noteTextStyleResets.length === 1 && noteTextStyleResets[0] === '1',
         objectConversionTagReset: objectConversionTagReset.length === 1 && objectConversionTagReset[0] === '1',
         objectShapeConversions: shapeLabels && objectShapeConversions.length === 1 && objectShapeConversions[0] === '1',
+        objectShapeConversionTargets: shapeLabels && objectShapeConversionTargets.length === 1 && objectShapeConversionTargets[0] === '1',
         stickyReactions: accounts.length === 1 && stickyReactions.length === 1 && stickyReactions[0] === '1',
         stickyReactionCountsPrincipal: accounts.length === 1 && stickyReactionCounts.length === 1 && stickyReactionCounts[0] === '1'
           ? ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: session.hash, accountPins: accounts } : null,
@@ -1481,11 +1484,12 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const room = rooms.get(boardId);
       if (room) commitOperation(room, commit, textFormat);
     },
-    publishObjectConversion(boardId, commit, shapeConversion) {
+    publishObjectConversion(boardId, commit, { shapeConversion, shapeTargetConversion }) {
       const room = rooms.get(boardId);
       if (!room) return;
       if (shapeConversion) {
-        return broadcastOperationBatch(room, [commit], (target, message) => broadcastNoteStyleReset(target, message, 'objectShapeConversions'));
+        const capability = shapeTargetConversion ? 'objectShapeConversionTargets' : 'objectShapeConversions';
+        return broadcastOperationBatch(room, [commit], (target, message) => broadcastNoteStyleReset(target, message, capability));
       }
       if (commit.op.patch.type === 'text' && commit.op.patch.tags?.length === 0) {
         return broadcastOperationBatch(room, [commit], (target, message) => broadcastNoteStyleReset(target, message, 'objectConversionTagReset'));

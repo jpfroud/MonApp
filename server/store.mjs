@@ -43,7 +43,8 @@ import { attachmentPageOperations, attachmentPageReceiptLimits, attachmentPageRe
 import { attachmentTranscriptSchema, createAttachmentTranscripts } from './attachment-transcripts.mjs';
 import { boardAppearanceSchema, createBoardAppearance, defaultBoardBackground } from './board-appearance.mjs';
 import { boardCanvasBoundsSchema, createBoardCanvasBounds } from './board-canvas-bounds.mjs';
-import { isConversionShapeType, isConvertibleBoardObject, noteParagraphStyle, paragraphNoteStyle, shapeNoteStyle } from './board-object-conversion.mjs';
+import { formatAsShape, isConversionShapeType, isConvertibleBoardObject, isShapeConversionSource, noteParagraphStyle,
+  paragraphNoteStyle, shapeNoteStyle } from './board-object-conversion.mjs';
 import { isNoteDragSource } from './note-drag.mjs';
 import { archiveRecoveryWindow, boardArchiveSchema, createBoardArchive } from './board-archive.mjs';
 import { boardRetentionSchema, boardUnderRetentionHold, createBoardRetention } from './board-retention.mjs';
@@ -1254,10 +1255,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             if (storedPatch.color === null) delete next.color;
             if (storedPatch.fill === null) delete next.fill;
             if (storedPatch.stroke === null) delete next.stroke;
+            if (storedPatch.strokeWidth === null) delete next.strokeWidth;
             if (storedPatch.textColor === null) delete next.textColor;
             if (storedPatch.textAlign === null) delete next.textAlign;
             if (storedPatch.shape === null) delete next.shape;
-            if (next.type === 'text' && storedPatch.tags?.length === 0) delete next.tags;
+            if (next.type !== 'sticky' && storedPatch.tags?.length === 0) delete next.tags;
           }
           if (hasCardDates(storedPatch)) validateCardDateRange(next);
           if (editsPrototypeControl || linksPrototype) validatePrototypeControl(next);
@@ -2737,6 +2739,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
       const shapeConversion = isConversionShapeType(original.type) || isConversionShapeType(target);
       if (shapeConversion) {
+        if (isConversionShapeType(target) && !isShapeConversionSource(original)) {
+          throw new RequestError(409, 'object_conversion_unavailable', 'Sélectionnez un paragraphe ou un post-it sans rotation pour le convertir.');
+        }
         const limits = workshopTools.read(boardId);
         if (board.role !== 'owner' && limits.active && !limits.shapes) throw workshopToolRestriction();
         const ids = JSON.stringify([objectId]);
@@ -2747,6 +2752,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
       const scopeHash = createHash('sha256').update(draftScope).digest('hex');
       const stateDigest = object => createHash('sha256').update(signature([object, format])).digest('hex');
+      let shapeTargetConversion = isConversionShapeType(target);
       let style;
       if (previousId) {
         const previous = statement.operationById.get(boardId, userId, previousId, draftScope, previousId);
@@ -2757,7 +2763,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           || preceding.patch.type !== original.type || proof.afterDigest !== stateDigest(original)
           || statement.conversionContinued.get(boardId, userId, previousId)) throw conversionChanged();
         style = proof.inverseStyle;
-      } else if (original.type === 'sticky') style = noteParagraphStyle(original);
+        shapeTargetConversion = proof.shapeTargetConversion === true;
+      } else if (shapeTargetConversion) style = formatAsShape(original, target);
+      else if (original.type === 'sticky') style = noteParagraphStyle(original);
       else if (shapeConversion) style = shapeNoteStyle(original);
       else style = paragraphNoteStyle(original);
       const patch = { type: target, ...style };
@@ -2765,18 +2773,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const inverseStyle = {};
       for (const field of Object.keys(style)) {
         inverseStyle[field] = original[field] ?? (field === 'tags' ? [] : null);
-        if (next[field] === null || (target === 'text' && field === 'tags')) delete next[field];
+        if (next[field] === null || (target !== 'sticky' && field === 'tags')) delete next[field];
       }
       const approved = boardObjectInput(next);
       const op = { id: requestId, kind: 'update', objectId, patch };
       const payload = signature({ ...op, objectTypeConversion: { requestDigest, scopeHash, sourceType: original.type, inverseStyle,
-        generation: row.created_revision, afterDigest: stateDigest(approved), ...(previousId && { previousId }) } });
+        generation: row.created_revision, afterDigest: stateDigest(approved), ...(previousId && { previousId }),
+        ...(shapeTargetConversion && { shapeTargetConversion: true }) } });
       const time = revisionTime();
       const revision = board.revision + 1;
       boardRichText.withPermit(boardId, objectId, () =>
         writeOperation(boardId, userId, op, payload, revision, time, { requireUnlocked: true, objectTypeConversion: true }));
       statement.updateRevision.run(revision, time, boardId);
-      return { receipt: { requestId, objectId, revision, type: target }, commit: { op, revision, userId }, shapeConversion };
+      return { receipt: { requestId, objectId, revision, type: target }, commit: { op, revision, userId }, shapeConversion, shapeTargetConversion };
     });
   }
 

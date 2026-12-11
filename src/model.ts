@@ -244,13 +244,14 @@ export type BoardNoteTextStyle = Pick<BoardObject, 'fontSize' | 'textAlign' | 'f
 export type BoardNoteTextStylePatch = { [Field in keyof BoardNoteTextStyle]?: BoardNoteTextStyle[Field] | null };
 
 type BoardObjectChanges = Partial<Omit<BoardObject, 'id' | 'type' | 'mindMapParentId' | 'attachmentId' | 'cardMirrorOf' | 'prototypeControl' | 'stickySketch'
-  | keyof BoardNoteTextStyle | 'color' | 'fill' | 'shape' | 'stroke'>>;
+  | keyof BoardNoteTextStyle | 'color' | 'fill' | 'shape' | 'stroke' | 'strokeWidth'>>;
 type BoardObjectPatch = BoardObjectChanges & BoardNoteTextStylePatch & {
   type?: 'text' | 'sticky' | 'rect' | 'ellipse'; // Authoritative conversion events only.
   color?: string | null;
   fill?: string | null;
   shape?: ShapeKind | null;
   stroke?: string | null;
+  strokeWidth?: number | null;
   tableFields?: TableFieldLayout;
   tableRowLayout?: TableRowLayout | null;
   stickySketch?: StickySketch | null;
@@ -388,7 +389,7 @@ type CommittedOperation = { op: BoardOperation; revision: number; userId: string
 export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCountMessage
   | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true; stickyReactionCounts?: true; stickyReactionToggle?: true;
     canvasBounds?: BoardCanvasBoundsState; workshopTools?: WorkshopToolsState; workshopShapeCopy?: true; workshopShapeBatch?: true;
-    objectTypeConversions?: true; objectShapeConversions?: true } & Snapshot & Partial<BoardRichTextSnapshot>)
+    objectTypeConversions?: true; objectShapeConversions?: true; objectShapeConversionTargets?: true } & Snapshot & Partial<BoardRichTextSnapshot>)
   | ({ type: 'board-details' } & Pick<BoardSummary, 'name' | 'description' | 'status' | 'updatedAt'>)
   | { type: 'board-background'; background: BoardBackground }
   | { type: 'board-canvas-bounds'; canvasBounds: BoardCanvasBoundsState }
@@ -559,13 +560,13 @@ export interface CanvasProps {
 }
 
 export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPatch): BoardObject {
-  const { fontSize, textAlign, fontWeight, fontStyle, textColor, color, fill, shape, stroke, stickySketch, ...fields } = patch;
+  const { fontSize, textAlign, fontWeight, fontStyle, textColor, color, fill, shape, stroke, strokeWidth, stickySketch, ...fields } = patch;
   const updated = { ...object, ...fields, ...(fontSize != null && { fontSize }),
     ...(textAlign != null && { textAlign }), ...(fontWeight != null && { fontWeight }),
     ...(fontStyle != null && { fontStyle }), ...(textColor != null && { textColor }),
     ...(color != null && { color }), ...(fill != null && { fill }), ...(shape != null && { shape }), ...(stroke != null && { stroke }),
-    ...(stickySketch != null && { stickySketch }) };
-  if (object.type === 'sticky') {
+    ...(strokeWidth != null && { strokeWidth }), ...(stickySketch != null && { stickySketch }) };
+  if (object.type === 'sticky' || patch.type !== undefined) {
     if (fontSize === null) delete updated.fontSize;
     if (textAlign === null) delete updated.textAlign;
     if (fontWeight === null) delete updated.fontWeight;
@@ -575,8 +576,9 @@ export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPat
     if (fill === null) delete updated.fill;
     if (patch.type !== undefined && shape === null) delete updated.shape;
     if (patch.type !== undefined && stroke === null) delete updated.stroke;
+    if (patch.type !== undefined && strokeWidth === null) delete updated.strokeWidth;
     if (stickySketch === null) delete updated.stickySketch;
-    if (patch.type === 'text' && patch.tags?.length === 0) delete updated.tags;
+    if (patch.type !== undefined && patch.type !== 'sticky' && patch.tags?.length === 0) delete updated.tags;
   }
   omitDefaultFrameAppearance(updated);
   return updated;

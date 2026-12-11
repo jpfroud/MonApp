@@ -14,6 +14,11 @@ export function isConvertibleBoardObject(object) {
     : object.shape === 'rectangle' || object.shape === 'rounded-rectangle');
 }
 
+export function isShapeConversionSource(object) {
+  return isConvertibleBoardObject(object) && (object.type === 'text' || object.type === 'sticky')
+    && !object.rotation && !object.rotationActive;
+}
+
 export function paragraphNoteStyle(object) {
   if (!object.color) return {};
   return { ...(object.textColor === undefined && { textColor: object.color }),
@@ -35,6 +40,21 @@ export function shapeNoteStyle(object) {
   };
 }
 
+export function formatAsShape(object, target) {
+  const shape = target === 'ellipse' ? 'ellipse' : 'rectangle';
+  if (object.type === 'text') {
+    return { shape, ...(object.color !== undefined && { color: null }),
+      ...(object.color && object.textColor === undefined && { textColor: object.color }) };
+  }
+  const width = object.strokeWidth ?? 1;
+  return { shape, ...(object.fill === undefined && { fill: object.color ?? '#fff1a5' }),
+    ...(object.color !== undefined && { color: null }),
+    ...(object.stroke === undefined && { stroke: width > 1 ? '#534761' : '#25244614' }),
+    ...(object.strokeWidth === undefined && { strokeWidth: width }),
+    ...(object.textAlign === undefined && { textAlign: 'center' }),
+    ...(object.tags !== undefined && { tags: [] }) };
+}
+
 export function objectConversionInput(value) {
   const { requestId, draftScope, observedRevision, currentObject, currentFormat, target, previousId } = requireRecord(value);
   if (Object.keys(value).length !== (previousId === undefined ? 6 : 7)
@@ -42,8 +62,9 @@ export function objectConversionInput(value) {
     throw invalid('La commande de conversion est invalide.');
   }
   const object = boardObjectInput(currentObject);
-  const permitted = object.type === 'sticky' ? target === 'text' || (previousId !== undefined && isConversionShapeType(target))
-    : target === 'sticky' && (object.type === 'text' || isConversionShapeType(object.type));
+  const permitted = object.type === 'sticky' ? target === 'text' || isConversionShapeType(target)
+    : object.type === 'text' ? target === 'sticky' || isConversionShapeType(target)
+      : isConversionShapeType(object.type) && (target === 'sticky' || (target === 'text' && previousId !== undefined));
   if (!permitted) throw invalid('Ce changement de type est invalide.');
   const format = normalizeEditableLabelFormat(currentFormat, object.text ?? null, { lists: true, links: true });
   return { requestId: identifier(requestId), draftScope: identifier(draftScope), observedRevision, currentObject: object, currentFormat: format, target,

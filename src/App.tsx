@@ -77,7 +77,7 @@ import { boardCanvasRectangle, canvasBoundsContainPoint, canvasBoundsContainTarg
 import { isWorkshopCopySource, isWorkshopShapeTool, isWorkshopToolsState, workshopShapeBatchLimit, type WorkshopShapeBatchInput,
   type WorkshopShapeBatchReceipt, type WorkshopShapeCopyInput, type WorkshopShapeCopyReceipt, type WorkshopToolsSelection,
   type WorkshopToolsState } from '../server/workshop-tools.mjs';
-import { isConversionShapeType, isConvertibleBoardObject, type BoardObjectConversionInput, type BoardObjectConversionReceipt,
+import { isConversionShapeType, isConvertibleBoardObject, isShapeConversionSource, type BoardObjectConversionInput, type BoardObjectConversionReceipt,
   type ConversionObject } from '../server/board-object-conversion.mjs';
 import { isNoteDragSource, noteDragBatchType } from '../server/note-drag.mjs';
 import { boardStylePatch, copyBoardObjectStyle, type BoardObjectStyle } from './board-style-clipboard';
@@ -138,7 +138,7 @@ import { frameAppearance, frameAppearanceProperties, type FrameAppearance as Fra
 import { normalizeNativeGridAreas } from '../server/board-native-grid-areas.mjs';
 
 type PrototypeLinkSession = PrototypeCanvasLink & { connection: WebSocket; draftScope: string; role: Role };
-type BoardContext = CanvasContextRequest & { invalidated?: boolean } & ({ anchor?: undefined }
+type BoardContext = CanvasContextRequest & { invalidated?: boolean; shapeTargetSource?: 'text' | 'sticky' } & ({ anchor?: undefined }
   | { anchor: HTMLButtonElement; selectedIds: readonly string[]; scope?: string; frameId?: string });
 type ExternalPasteDraft = { plan: ExternalBoardPaste; point: Point; anchor: Point; session: symbol; scope: string; frame?: BoardObject };
 type CanvasModule = typeof import('./Canvas');
@@ -1454,7 +1454,8 @@ interface HistoryEntry {
   connectedShape?: ConnectedShapeGuard;
   connectorStep?: { requestId: string; draftScope: string };
   workshopShapeCopy?: { requestId: string; draftScope: string; sourceIds: string[]; observedRevision: number };
-  objectConversion?: { requestId: string; draftScope: string; objectId: string; type: ConversionObject['type']; previousType: ConversionObject['type'] };
+  objectConversion?: { requestId: string; draftScope: string; objectId: string; type: ConversionObject['type'];
+    previousType: ConversionObject['type']; shapeTargetConversion?: true };
   noteCluster?: { requestId: string; draftScope: string; endpoint: NoteClusterEndpoint };
   gridArea?: { draftScope: string; plan: GridAreaPlan; noteChange?: GridAreaNoteChange };
   richText?: { objectId: string; observedRevision: number; draftScope: string; before: RichTextValue; after: RichTextValue };
@@ -1633,6 +1634,7 @@ interface SyncState {
   workshopShapeBatch: boolean;
   objectTypeConversions: boolean;
   objectShapeConversions: boolean;
+  objectShapeConversionTargets: boolean;
   frameAppearance: boolean;
   frameObjectDrops: boolean;
   frameObjectDropBatches: boolean;
@@ -1843,11 +1845,12 @@ function swatchPatch(type: BoardObject['type'], value: string): Extract<BoardOpe
   return { color: value, fill: value };
 }
 
-function SelectionMenuButton({ label, expanded, large, onActivate }: {
+function SelectionMenuButton({ label, expanded, large, onActivate, icon = 'more' }: {
   label: string;
   expanded: boolean;
   large: boolean;
   onActivate: (button: HTMLButtonElement) => void;
+  icon?: IconName;
 }) {
   const touch = useRef<{ id: number; x: number; y: number; frame?: number; opened?: boolean } | null>(null);
   return <button type="button" className="selection-formatting__menu" data-touch-target={large || undefined} aria-label={label} title={label}
@@ -1879,7 +1882,7 @@ function SelectionMenuButton({ label, expanded, large, onActivate }: {
         press.frame = undefined;
       }
       if (event.detail === 0 || !press?.opened) onActivate(event.currentTarget);
-    }}><Icon name="more" size={18}/></button>;
+    }}><Icon name={icon} size={18}/></button>;
 }
 
 function isCanvasFocusShortcut(event: KeyboardEvent) {
@@ -3020,6 +3023,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false, prototypeBranchAnd: false, stickyResizeBatches: false, stickyAppearance: false,
     stickySketches: false, stickySketchClipboard: false, workshopShapeCopy: false, workshopShapeBatch: false, objectTypeConversions: false,
     objectShapeConversions: false,
+    objectShapeConversionTargets: false,
     frameAppearance: false,
     frameObjectDrops: false, frameObjectDropBatches: false, gridAreas: false, gridAreaNoteCreation: false, gridAreaRoundNotes: false, gridAreaNoteAppearance: false,
     gridAreaCopyBatches: false, gridAreaCutBatches: false,
@@ -3698,6 +3702,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       state.workshopShapeBatch = false;
       state.objectTypeConversions = false;
       state.objectShapeConversions = false;
+      state.objectShapeConversionTargets = false;
       state.richTextFormats = emptyRichTextFormats;
       state.publishedRichTextFormats = emptyRichTextFormats;
       state.richTextLocalCreations.clear();
@@ -3773,6 +3778,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         richTextCellLinks: '1',
         richCopy: '1', gridAreaCopy: '1', gridAreaCut: '1', stickySketchClipboard: '1',
         noteStyleResets: '1', noteTextStyleResets: '1', objectConversionTagReset: '1', objectShapeConversions: '1',
+        objectShapeConversionTargets: '1',
         stickyReactions: '1', stickyReactionCounts: '1', noteEditors: '1',
       });
       const handshakeStarted = { monotonic: performance.now(), wall: Date.now() };
@@ -3998,6 +4004,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.workshopShapeBatch = false;
         state.objectTypeConversions = false;
         state.objectShapeConversions = false;
+        state.objectShapeConversionTargets = false;
         state.frameObjectDrops = false;
         state.frameObjectDropBatches = false;
         state.gridAreas = false;
@@ -4255,6 +4262,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.workshopShapeBatch = data.workshopShapeBatch === true;
             state.objectTypeConversions = data.objectTypeConversions === true;
             state.objectShapeConversions = data.objectShapeConversions === true;
+            state.objectShapeConversionTargets = data.objectShapeConversionTargets === true;
             state.tableFieldEdits = data.tableFieldEdits === true;
             state.tableRowFormulas = data.tableRowFormulas === true;
             state.tableRowRelations = data.tableRowRelations === true;
@@ -6251,10 +6259,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }, [canEdit, navigationFrame, noteClusterPath, presenting, sync, user.id]);
 
-  const convertSelectedObject = useCallback(async (objectId: string, expectedType: ConversionObject['type'], direction?: 'undo' | 'redo', history?: HistoryEntry) => {
+  const convertSelectedObject = useCallback(async (objectId: string, expectedType: ConversionObject['type'],
+    { direction, history, shapeTarget }: { direction?: 'undo' | 'redo'; history?: HistoryEntry; shapeTarget?: 'rect' | 'ellipse' } = {}) => {
     const saved = history?.objectConversion;
     const scope = sync.draftScope;
-    const target = saved?.previousType ?? (expectedType === 'sticky' ? 'text' : 'sticky');
+    const target = saved?.previousType ?? shapeTarget ?? (expectedType === 'sticky' ? 'text' : 'sticky');
+    const shapeTargetConversion = Boolean(shapeTarget || saved?.shapeTargetConversion);
     const shapeConversion = isConversionShapeType(expectedType) || isConversionShapeType(target);
     if (!canEdit || !sync.objectTypeConversions || !sync.ready || !sync.writeAllowed || !scope || sync.terminal
       || cursorChatPrivate.current || navigationFrame || presenting || breakoutNavigation.current || logoutPending.current
@@ -6262,7 +6272,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       setNotice('Rouvrez le tableau en édition pour changer le type de l’objet.');
       return;
     }
-    if (shapeConversion && (!sync.objectShapeConversions || !sync.richTextLists || !sync.richTextLinks || !workshopToolAllowed('shapes'))) {
+    if (shapeConversion && (!sync.objectShapeConversions || !sync.richTextLists || !sync.richTextLinks || !workshopToolAllowed('shapes')
+      || (shapeTargetConversion && !sync.objectShapeConversionTargets))) {
       setNotice('Rouvrez le tableau avec les outils de formes et le texte enrichi pour convertir cet objet.');
       return;
     }
@@ -6275,12 +6286,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const moveFrom = direction === 'undo' ? setUndoHistory : setRedoHistory;
     let attempt = conversionAttempt.current;
     if (attempt?.input.draftScope !== scope) attempt = undefined;
-    if (attempt && (attempt.input.currentObject.id !== objectId || attempt.input.previousId !== saved?.requestId)) {
+    if (attempt && (attempt.input.currentObject.id !== objectId || attempt.input.previousId !== saved?.requestId || attempt.input.target !== target)) {
       setNotice('Confirmez d’abord la dernière conversion.');
       return;
     }
     if (!attempt) {
-      if (!isConvertibleBoardObject(currentObject) || currentObject.type !== expectedType || linkedCopyIds.has(currentObject.id)) {
+      if (!isConvertibleBoardObject(currentObject) || currentObject.type !== expectedType || linkedCopyIds.has(currentObject.id)
+        || (isConversionShapeType(target) && !isShapeConversionSource(currentObject))) {
         setNotice('L’objet a changé ou ne peut plus être converti.');
         return;
       }
@@ -6309,7 +6321,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           conversionAttempt.current = undefined;
           const entry: HistoryEntry = { order, afterRevision: receipt.revision, undo: [], redo: [], atomic: false,
             objectConversion: { requestId: input.requestId, draftScope: scope, objectId, type: receipt.type,
-              previousType: input.currentObject.type } };
+              previousType: input.currentObject.type, ...(shapeTargetConversion && { shapeTargetConversion: true }) } };
           if (history) moveFrom(entries => entries.filter(item => item !== history));
           if (direction === 'undo') {
             if (sync.historyOrder === order) setRedoHistory(entries => [...entries, entry]);
@@ -6348,7 +6360,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       return;
     }
     if ((entry.afterRevision ?? 0) > sync.revision) { setNotice('Attendez la synchronisation de l’objet avant d’annuler.'); return; }
-    if (entry.objectConversion) { void convertSelectedObject(entry.objectConversion.objectId, entry.objectConversion.type, 'undo', entry); return; }
+    if (entry.objectConversion) {
+      void convertSelectedObject(entry.objectConversion.objectId, entry.objectConversion.type, { direction: 'undo', history: entry });
+      return;
+    }
     if (entry.noteCluster) { void changeNoteClusterHistory(entry, 'undo'); return; }
     if (entry.gridArea) { void changeGridAreaHistory(entry, 'undo'); return; }
     if (entry.connectorStep) { void changeConnectorStepHistory(entry, 'undo'); return; }
@@ -6410,7 +6425,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
     if (entry.connectorStep) { void changeConnectorStepHistory(entry, 'redo'); return; }
     if (entry.objectConversion) {
-      if ((entry.afterRevision ?? 0) <= sync.revision) void convertSelectedObject(entry.objectConversion.objectId, entry.objectConversion.type, 'redo', entry);
+      if ((entry.afterRevision ?? 0) <= sync.revision) {
+        void convertSelectedObject(entry.objectConversion.objectId, entry.objectConversion.type, { direction: 'redo', history: entry });
+      }
       return;
     }
     if (entry.workshopShapeCopy) {
@@ -9226,7 +9243,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     && sync.objects.get(placingNote.id) === placingNote && !sync.pendingByObject.has(placingNote.id) ? placingNote : undefined;
   const selectionToolbarEnabled = contextMenuEnabled && tool === 'select' && selectedIds.length > 0
     && !notePlacement && !menu && !addMenuAnchor && !(compactBoard && showBoardPanel);
-  const selectionContextValid = !boardContext || (!boardContext.invalidated && (boardContext.anchor
+  const shapeMenuTarget = boardContext?.shapeTargetSource && boardContext.objectId ? getProjectedObject(sync, boardContext.objectId) : undefined;
+  const selectionContextValid = !boardContext || (!boardContext.invalidated
+    && (!boardContext.shapeTargetSource || (canConvertToShape(shapeMenuTarget) && shapeMenuTarget.type === boardContext.shapeTargetSource))
+    && (boardContext.anchor
     ? selectionToolbarEnabled && boardContext.scope === sync.draftScope && boardContext.frameId === navigationFrame?.id
       && boardContext.selectedIds.length === selectedIds.length && boardContext.selectedIds.every((id, index) =>
         id === selectedIds[index] && !mindMapView.hidden.has(id) && getProjectedObject(sync, id))
@@ -9463,11 +9483,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }
 
-  function openSelectionMenu(anchor: HTMLButtonElement) {
+  function openSelectionMenu(anchor: HTMLButtonElement, shapesOnly = false) {
     if (boardContext?.anchor === anchor) { closeBoardContext(true); return; }
     const selection = getSelection().filter(object => !mindMapView.hidden.has(object.id));
     const first = selection[0];
-    if (!first || selection.length !== selectedIds.length) return;
+    if (!first || selection.length !== selectedIds.length
+      || (shapesOnly && (selection.length !== 1 || !canConvertToShape(first)))) return;
     const view = viewCenter.current;
     const halfWidth = (canvasArea.current?.clientWidth ?? 0) / view.zoom / 2;
     const halfHeight = (canvasArea.current?.clientHeight ?? 0) / view.zoom / 2;
@@ -9488,7 +9509,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setAddMenuAnchor(null);
     const bounds = anchor.getBoundingClientRect();
     setBoardContext({ objectId: first.id, point,
-      clientX: bounds.left, clientY: bounds.bottom, anchor, selectedIds, scope: sync.draftScope, frameId: navigationFrame?.id });
+      clientX: bounds.left, clientY: bounds.bottom, anchor, selectedIds, scope: sync.draftScope, frameId: navigationFrame?.id,
+      ...(shapesOnly && canConvertToShape(first) && { shapeTargetSource: first.type }) });
   }
 
   function canConvertObject(object: BoardObject | undefined): object is ConversionObject {
@@ -9497,11 +9519,25 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       && (!isConversionShapeType(object.type) || (sync.objectShapeConversions && sync.richTextLists && sync.richTextLinks && workshopShapesAllowed));
   }
 
-  function contextActions(context: CanvasContextRequest): BoardContextAction[] {
+  function canConvertToShape(object: BoardObject | undefined): object is BoardObject & { type: 'text' | 'sticky' } {
+    return sync.objectShapeConversionTargets && sync.objectShapeConversions && sync.richTextLists && sync.richTextLinks
+      && workshopShapesAllowed && isShapeConversionSource(object) && canConvertObject(object);
+  }
+
+  function contextActions(context: BoardContext): BoardContextAction[] {
     const selection = context.objectId ? getSelection().filter(object => !mindMapView.hidden.has(object.id)) : [];
     if (context.objectId) {
       if (!selection.some(object => object.id === context.objectId)) return [];
       const single = selection.length === 1 ? selection[0] : undefined;
+      if (context.shapeTargetSource) {
+        if (!canConvertToShape(single) || single.type !== context.shapeTargetSource) return [];
+        return ([['rect', 'Rectangle', 'rectangle'], ['ellipse', 'Ellipse', 'ellipse']] as const).map(([shapeTarget, label, icon]) => ({
+          label, icon: <Icon name={icon} size={16}/>, run: () => {
+            focusBoardSurface();
+            void convertSelectedObject(single.id, single.type, { shapeTarget });
+          },
+        }));
+      }
       const actions: BoardContextAction[] = [];
       const add = (group: string, label: string, name: IconName, run: () => void, danger?: boolean) => {
         actions.push({ group, label, icon: <Icon name={name} size={16}/>, run, danger });
@@ -9515,6 +9551,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         add('Objet', note ? 'Convertir en paragraphe' : 'Convertir en post-it', note ? 'text' : 'note',
           () => void convertSelectedObject(single.id, single.type));
       }
+      if (canConvertToShape(single)) add('Objet', 'Convertir en forme', 'rectangle', () => {
+        const { objectId, point, clientX, clientY } = context;
+        setBoardContext({ objectId, point, clientX, clientY, shapeTargetSource: single.type });
+      });
       add('Objet', 'Ajuster à la sélection', 'expand', () => command('selection', selection.map(object => object.id)));
       if (noteCommands) {
         if (!sticky.locked && !sticky.groupId && canPlaceNote) add('Objet', 'Déplacer la note', 'move', () => startNotePlacement(sticky));
@@ -9630,13 +9670,18 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             focusBoardSurface();
             void convertSelectedObject(formattingTarget.id, formattingTarget.type);
           }}/>}
+        {selectedIds.length === 1 && canConvertToShape(formattingTarget) &&
+          <SelectionMenuButton label="Convertir en forme" icon="rectangle" large={canvasTouchInput}
+            expanded={Boolean(boardContext?.anchor && boardContext.shapeTargetSource && selectionContextValid)}
+            onActivate={anchor => openSelectionMenu(anchor, true)}/>}
         {selectedReactionSummary && selected && <button className="icon-button" type="button" aria-label="Réactions du post-it"
           title={selectedReactionSummary} aria-description={selectedReactionSummary}
           onClick={() => setStickyReactionTarget({ id: selected.id, observedRevision: scene.observedRevision ?? sync.revision })}>
           <Icon name="spark" size={16}/>
         </button>}
         {(toolbarNote || toolbarFrame || canvasTouchInput) && <SelectionMenuButton label={selectionMenuLabel}
-          expanded={Boolean(boardContext?.anchor && selectionContextValid)} large={canvasTouchInput} onActivate={openSelectionMenu}/>}
+          expanded={Boolean(boardContext?.anchor && !boardContext.shapeTargetSource && selectionContextValid)}
+          large={canvasTouchInput} onActivate={openSelectionMenu}/>}
       </>}/>;
 
   if (accessLost) return <main className="loading-page"><Mark large/><p role="alert">{renewingSession ? 'La connexion à ce tableau n’a pas pu reprendre.' : 'Vous n’avez plus accès à ce tableau.'}</p><button type="button" ref={lostAccessReturn} className="button button-primary" onClick={openLibrary}>Mes tableaux</button></main>;
@@ -9883,7 +9928,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           showShapeDimensions={canEdit && !presenting && showShapeDimensions}/>
         {boardContext && availableContextActions.length > 0 && <BoardContextMenu
           {...(boardContext.anchor ? { anchor: boardContext.anchor } : { x: boardContext.clientX, y: boardContext.clientY })}
-          label={boardContext.objectId ? 'Actions de la sélection' : 'Actions du tableau'}
+          label={boardContext.shapeTargetSource ? 'Convertir en forme' : boardContext.objectId ? 'Actions de la sélection' : 'Actions du tableau'}
           actions={availableContextActions} close={closeBoardContext}/>}
         {externalPaste && contextMenuEnabled && canEdit && !privateRoundActive && <BoardContextMenu
           x={externalPaste.anchor.x} y={externalPaste.anchor.y} label="Collage externe" preview={externalPaste.plan.preview}

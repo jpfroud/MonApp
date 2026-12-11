@@ -163,3 +163,64 @@ for (const type of ['rect', 'ellipse']) {
     await expect.poll(async () => (await scene()).objects.map(({ type }) => type)).toEqual([type, type]);
   });
 }
+
+for (const [source, target] of [['text', 'rect'], ['sticky', 'ellipse']]) {
+  test(`a ${source} can become a ${target} through the two-choice menu and revert exactly`, async ({ page }) => {
+    await registerByApi(page, 'Malo conversion');
+    const { user } = await (await page.request.get('/api/auth/me')).json();
+    const text = 'Repère à transformer';
+    const color = source === 'text' ? '#5739a5' : '#fce27d';
+    const object = { id: randomUUID(), type: source, text, color, x: -110, y: -70, w: 230, h: 140,
+      linkUrl: 'https://example.test/forme', ...(source === 'sticky' && { tags: [] }) };
+    const format = { version: 1, label: { basis: text, runs: [{ start: 0, end: 6, underline: true, link: 'https://example.test/repere' }] } };
+    const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Links': '1',
+      'X-MonApp-Native-Archive-Shape-Labels': '1' };
+    const imported = await page.request.post('/api/boards/import', { headers, data: {
+      format: 'canevif-board', version: 2, name: 'Tableau de conversion',
+      scene: { objects: [object], textFormats: [{ objectId: object.id, format }] },
+    } });
+    expect(imported.status()).toBe(201);
+    const { board } = await imported.json();
+    const path = `/api/boards/${board.id}`;
+    const scene = async () => (await page.request.get(path)).json();
+    const before = await scene();
+    const { color: originalColor, tags, ...kept } = before.objects[0];
+    expect(originalColor).toBe(color);
+    expect(tags).toEqual(source === 'sticky' ? [] : undefined);
+    const expected = source === 'sticky'
+      ? { ...kept, type: 'ellipse', shape: 'ellipse', fill: color, stroke: '#25244614', strokeWidth: 1, textAlign: 'center' }
+      : { ...kept, type: 'rect', shape: 'rectangle', textColor: color };
+
+    await page.goto(`/?board=${board.id}`);
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    const canvas = page.getByTestId('board-canvas');
+    const bounds = await canvas.boundingBox();
+    const point = { x: bounds.width / 2 + object.x + object.w / 2, y: bounds.height / 2 + object.y + object.h / 2 };
+    if (source === 'text') {
+      await canvas.click({ position: point });
+      await expect(button(page, 'Convertir en post-it')).toBeVisible();
+      const trigger = button(page, 'Convertir en forme');
+      await trigger.click();
+      await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    } else {
+      await canvas.click({ button: 'right', position: point });
+      const actions = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+      await expect(actions.getByRole('menuitem', { name: 'Convertir en paragraphe', exact: true })).toBeVisible();
+      await actions.getByRole('menuitem', { name: 'Convertir en forme', exact: true }).click();
+    }
+    const chooser = page.getByRole('menu', { name: 'Convertir en forme', exact: true });
+    await expect(chooser.getByRole('menuitem', { name: 'Rectangle', exact: true })).toBeVisible();
+    await expect(chooser.getByRole('menuitem', { name: 'Ellipse', exact: true })).toBeVisible();
+    await chooser.getByRole('menuitem', { name: target === 'rect' ? 'Rectangle' : 'Ellipse', exact: true }).click();
+    await expect(button(page, 'Convertir en post-it')).toBeVisible();
+    await expect.poll(async () => (await scene()).objects).toEqual([expected]);
+    const archive = async () => (await page.request.get(path + '/native-archive', { headers })).json();
+    expect((await archive()).textFormats).toEqual([{ objectId: object.id, format }]);
+    await button(page, 'Annuler (Ctrl+Z)').click();
+    await expect(button(page, 'Convertir en forme')).toBeVisible();
+    await expect.poll(async () => (await scene()).objects).toEqual(before.objects);
+    expect((await archive()).textFormats).toEqual([{ objectId: object.id, format }]);
+    await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
+    await expect.poll(async () => (await scene()).objects).toEqual([expected]);
+  });
+}

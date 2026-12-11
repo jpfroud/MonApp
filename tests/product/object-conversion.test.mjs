@@ -42,11 +42,12 @@ async function fixture(t, start = startServer) {
   for (const [member, role] of [[editor, 'editor'], [reader, 'viewer']]) {
     assert.equal((await call(owner, path + '/share', 'POST', { email: member.email, role })).status, 200);
   }
-  async function open(actor, rich = true, tagReset = false, shapeConversion = false) {
+  async function open(actor, rich = true, tagReset = false, shapeConversion = false, shapeTargets = false) {
     const query = [['account', actor.id], ...(rich
       ? [['richText', '1'], ['richTextLinks', '1'], ['richTextLists', '1']] : []),
     ...(tagReset ? [['objectConversionTagReset', '1']] : []),
-    ...(shapeConversion ? [['richTextShapeLabels', '1'], ['objectShapeConversions', '1']] : [])];
+    ...(shapeConversion ? [['richTextShapeLabels', '1'], ['objectShapeConversions', '1']] : []),
+    ...(shapeTargets ? [['objectShapeConversionTargets', '1']] : [])];
     const live = connectBoard(app.url, board.id, actor.cookie, query);
     clients.add(live);
     await live.open;
@@ -337,7 +338,6 @@ test('a simple ellipse keeps its witness and projects rich text for historical r
   assert.deepEqual(firstView.textFormats, [{ objectId: object.id, format: confirmedFormat }]);
   assert.deepEqual(firstView.comments, [added.data.comment]);
   const current = await f.scene();
-  assert.equal((await f.convert(f.owner, intent(current, note, confirmedFormat, { target: 'ellipse' }))).status, 400);
   assert.equal((await f.convert(f.owner, intent(current, note, confirmedFormat, { target: 'rect', previousId: receipt.requestId }))).data.code,
     'object_conversion_changed');
   const undo = intent(current, note, confirmedFormat, { target: 'ellipse', previousId: receipt.requestId });
@@ -390,11 +390,74 @@ test('workshop restrictions and dependent or specialized shape objects refuse co
   assert.deepEqual((await f.scene(f.editor)).objects, before.objects);
 });
 
-test('the previous binary reads converted objects and the current binary resumes both inverses', {
+test('a sticky becomes a rectangle with exact recovery and snapshots for each older reader', async t => {
+  const f = await fixture(t);
+  const [owner, previous, older] = await Promise.all([f.open(f.owner, true, true, true, true),
+    f.open(f.editor, true, true, true), f.open(f.reader)]);
+  assert.equal(owner.snapshot.objectShapeConversionTargets, true);
+  assert.equal(previous.snapshot.objectShapeConversions, true);
+  assert.equal(previous.snapshot.objectShapeConversionTargets, undefined);
+  const { object, generation } = await f.add(owner, { type: 'sticky', shape: 'ellipse', color: '#fce27d', tags: [] });
+  const confirmedFormat = await applyRichFormat(f, owner, object, generation);
+  const comment = await f.call(f.editor, f.path + '/comments', 'POST', { objectId: object.id, text: 'Commentaire conservé' });
+  assert.equal(comment.status, 201);
+  const before = await f.scene();
+  const convert = intent(before, object, confirmedFormat, { target: 'rect' });
+  const receipt = await appliedConversion(f, f.owner, convert);
+  const committed = await owner.live.next(message => message.op?.id === convert.requestId);
+  assert.deepEqual(committed.op.patch, { type: 'rect', shape: 'rectangle', fill: object.color, color: null, stroke: '#25244614',
+    strokeWidth: 1, textAlign: 'center', tags: [] });
+  const { color, tags, ...kept } = object;
+  assert.deepEqual(tags, []);
+  const expected = { ...kept, type: 'rect', shape: 'rectangle', fill: color, stroke: '#25244614', strokeWidth: 1, textAlign: 'center' };
+  for (const [reader, formats] of [[previous, [{ objectId: object.id, format: confirmedFormat }]], [older, []]]) {
+    const snapshot = await reader.live.next(message => message.type === 'snapshot' && message.revision === receipt.revision);
+    assert.deepEqual(snapshot.objects, [expected]);
+    assert.deepEqual(snapshot.comments, [comment.data.comment]);
+    assert.deepEqual(snapshot.textFormats, formats);
+  }
+  const after = await f.scene();
+  assert.deepEqual(after.objects, [expected]);
+  assert.equal((await f.convert(f.owner, intent(after, expected, confirmedFormat, {
+    target: 'text', previousId: receipt.requestId,
+  }))).data.code, 'object_conversion_changed');
+  const undone = await appliedConversion(f, f.owner, intent(after, expected, confirmedFormat, { previousId: receipt.requestId }));
+  const restored = await previous.live.next(message => message.type === 'snapshot' && message.revision === undone.revision);
+  assert.deepEqual(restored.objects, [object]);
+  const restoredOlder = await older.live.next(message => message.type === 'snapshot' && message.revision === undone.revision);
+  assert.deepEqual(restoredOlder.textFormats, [{ objectId: object.id, format: confirmedFormat }]);
+  const redone = await appliedConversion(f, f.owner, intent(await f.scene(), object, confirmedFormat, {
+    target: 'rect', previousId: undone.requestId,
+  }));
+  assert.deepEqual((await f.scene()).objects, [expected]);
+  assert.equal(incarnation(f.database, object.id), generation);
+  assert.equal(redone.revision, undone.revision + 1);
+});
+
+test('new shape targets retain note dependency checks and the workshop restriction', async t => {
+  const f = await fixture(t);
+  const owner = await f.open(f.owner, true, true, true, true);
+  const { object: note } = await f.add(owner, { type: 'sticky', tags: ['Prioritaire'] });
+  const { object: paragraph } = await f.add(owner, { type: 'text', x: 240 });
+  const { object: rotated } = await f.add(owner, { type: 'text', x: 410, rotation: 20 });
+  const before = await f.scene(f.editor);
+  assert.equal((await f.convert(f.editor, intent(before, note, null, { target: 'ellipse' }))).data.code,
+    'object_conversion_note_dependencies');
+  assert.equal((await f.convert(f.editor, intent(before, rotated, null, { target: 'rect' }))).data.code, 'object_conversion_unavailable');
+  const limits = await f.call(f.owner, f.path + '/workshop/tools?shapeTools=1', 'PATCH', {
+    draftScope: owner.snapshot.draftScope, expectedVersion: 0, active: true, images: true, drawing: true, shapes: false,
+  });
+  assert.equal(limits.status, 200);
+  assert.equal((await f.convert(f.editor, intent(before, paragraph, null, { target: 'rect' }))).data.code, 'workshop_tool_restricted');
+  assert.equal((await f.scene()).revision, before.revision);
+  assert.deepEqual((await f.scene()).objects, before.objects);
+});
+
+test('the previous binary reads converted objects and the current binary resumes their inverses', {
   skip: previousServer ? false : 'Set MONAPP_OBJECT_CONVERSION_PREVIOUS to server/index.mjs of the exact predecessor.',
 }, async t => {
   const f = await fixture(t);
-  const owner = await f.open(f.owner, true, false, true);
+  const owner = await f.open(f.owner, true, false, true, true);
   const { object, generation } = await f.add(owner, { type: 'sticky', tags: [] });
   const confirmedFormat = await applyRichFormat(f, owner, object, generation);
   const convert = intent(await f.scene(), object, confirmedFormat, { target: 'text' });
@@ -402,6 +465,9 @@ test('the previous binary reads converted objects and the current binary resumes
   const { object: shape, generation: shapeGeneration } = await f.add(owner, { type: 'ellipse', x: 220 });
   const shapeFormat = await applyRichFormat(f, owner, shape, shapeGeneration);
   const shapeReceipt = await appliedConversion(f, f.owner, intent(await f.scene(), shape, shapeFormat));
+  const { object: paragraph, generation: paragraphGeneration } = await f.add(owner, { x: 410 });
+  const paragraphFormat = await applyRichFormat(f, owner, paragraph, paragraphGeneration);
+  const paragraphReceipt = await appliedConversion(f, f.owner, intent(await f.scene(), paragraph, paragraphFormat, { target: 'rect' }));
   const current = await f.scene();
   await f.restart(async (dbPath, options) => {
     const { createMonAppServer } = await import(pathToFileURL(previousServer).href);
@@ -411,12 +477,13 @@ test('the previous binary reads converted objects and the current binary resumes
     return { url: `http://127.0.0.1:${app.server.address().port}`, close: app.close };
   });
   assert.deepEqual((await f.scene()).objects, current.objects);
-  const oldFormats = (await f.open(f.owner)).snapshot.textFormats;
-  assert.equal(oldFormats.length, 2);
+  const oldFormats = (await f.open(f.owner, true, false, true)).snapshot.textFormats;
+  assert.equal(oldFormats.length, 3);
   assert.deepEqual(oldFormats.find(item => item.objectId === object.id)?.format, confirmedFormat);
   assert.deepEqual(oldFormats.find(item => item.objectId === shape.id)?.format, shapeFormat);
+  assert.deepEqual(oldFormats.find(item => item.objectId === paragraph.id)?.format, paragraphFormat);
   const history = await f.call(f.owner, f.path + '/history');
-  assert.deepEqual([history.status, history.data.history[0].revision, history.data.history[0].kind], [200, shapeReceipt.revision, 'update']);
+  assert.deepEqual([history.status, history.data.history[0].revision, history.data.history[0].kind], [200, paragraphReceipt.revision, 'update']);
   await f.restart();
   await appliedConversion(f, f.owner, intent(await f.scene(), current.objects[0], confirmedFormat, {
     previousId: receipt.requestId,
@@ -424,7 +491,11 @@ test('the previous binary reads converted objects and the current binary resumes
   await appliedConversion(f, f.owner, intent(await f.scene(), current.objects[1], shapeFormat, {
     target: 'ellipse', previousId: shapeReceipt.requestId,
   }));
+  await appliedConversion(f, f.owner, intent(await f.scene(), current.objects[2], paragraphFormat, {
+    target: 'text', previousId: paragraphReceipt.requestId,
+  }));
   assert.equal(incarnation(f.database, object.id), generation);
   assert.equal(incarnation(f.database, shape.id), shapeGeneration);
-  assert.deepEqual((await f.scene()).objects, [object, shape]);
+  assert.equal(incarnation(f.database, paragraph.id), paragraphGeneration);
+  assert.deepEqual((await f.scene()).objects, [object, shape, paragraph]);
 });
