@@ -10,6 +10,8 @@ Les deux requêtes vérifient la session, le compte actif, les droits sur le tab
 
 Avant le cadrage, le client relit le plan et compare l’incarnation du repère à celle qu’il affiche. Il réutilise la navigation locale du canevas et le cadrage courant. Les repères sont stockés indépendamment de la séquence des cadres, des exports PDF et PowerPoint et de la diffusion commune.
 
+Le plan s’ouvre en liste. La vue **Tuiles** présente des miniatures avec le fond, les proportions, le contour, l’extrait du texte et le croquis des post-it déjà visibles dans la scène. Activer une tuile au clic ou au clavier déclenche la même vérification de cadrage qu’en liste. Le changement de vue est local. [Vues du plan dans Mural](https://support.mural.co/s/article/add-content-to-a-mural-s-outline#navigate-the-outline)
+
 ## Acceptation
 
 - Un éditeur ajoute un post-it, puis un lecteur voit le repère à la réouverture et cadre la note sans écriture sur le tableau.

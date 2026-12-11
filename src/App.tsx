@@ -11237,7 +11237,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }}>
       <PresentationOutline rows={presentationOutline?.steps.flatMap(step => {
         const note = presentationOutlineNote(step.id);
-        return note ? [{ ...step, text: note.text }] : [];
+        return note ? [{ ...step, note }] : [];
       }) ?? []} loading={!presentationOutline && !outlineError} busy={outlineBusy} canEdit={canEditOutline} present={remoteOutline}
         error={outlineError || undefined} onOpen={focusPresentationOutlineNote} onRemove={id => changePresentationOutline('remove', id)}
         onRetry={() => setOutlineRefresh(value => value + 1)}/>

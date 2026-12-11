@@ -78,6 +78,28 @@
 .presentation-sequence-controls { display: flex; align-items: center; gap: 5px; }
 .presentation-sequence-controls label { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: .75rem; }
 .presentation-sequence-controls button { min-height: 30px; min-width: 32px; padding: 2px; }
+.presentation-outline-view { display: flex; justify-content: flex-end; gap: 4px; }
+.presentation-outline-view button { min-height: 30px; }
+.presentation-outline-view button[aria-pressed='true'] { background: var(--accent, #a5f5ee); }
+.presentation-outline-tiles { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 8px; }
+.presentation-outline-tiles li { display: grid; align-content: start; justify-content: stretch; min-width: 0; }
+.presentation-outline-tiles .presentation-sequence-controls { justify-content: flex-end; }
+.presentation-outline-tiles .presentation-sequence-controls:empty { display: none; }
+.presentation-outline-tile {
+  display: grid; place-items: center; min-height: 102px; min-width: 0; padding: 5px;
+  border: 0; border-radius: 6px; background: transparent; cursor: pointer;
+}
+.presentation-outline-tile:hover:not(:disabled) { background: #e8f4f4; }
+.presentation-outline-tile:focus-visible { outline: 2px solid #287278; outline-offset: -2px; }
+.presentation-outline-note {
+  position: relative; display: grid; align-items: center; box-sizing: border-box;
+  border-style: solid; overflow: hidden; box-shadow: 0 2px 6px #25244624;
+}
+.presentation-outline-note svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.presentation-outline-note-label {
+  position: relative; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4;
+  overflow: hidden; overflow-wrap: anywhere; padding-inline: 8%; line-height: 1.15;
+}
 .presentation-sequence-conflict { display: grid; gap: 7px; color: var(--muted); font-size: .79rem; }
 
 .presentation__button:hover:not(:disabled) {

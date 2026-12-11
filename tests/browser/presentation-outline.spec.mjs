@@ -51,7 +51,8 @@ test('a reader can frame a pinned sticky note without changing the board', async
   try {
     const reader = await readerContext.newPage();
     const [, email] = await Promise.all([registerByApi(owner, 'Sacha Propriétaire'), registerByApi(reader, 'Camille Lecture')]);
-    const note = { id: randomUUID(), type: 'sticky', text: 'Point de décision', x: 80, y: 40, w: 160, h: 110 };
+    const note = { id: randomUUID(), type: 'sticky', text: 'Point de décision', x: 80, y: 40, w: 160, h: 110,
+      shape: 'ellipse', fill: '#b6e2d9', stickySketch: [[[200, 200], [600, 350]]] };
     const center = { x: note.x + note.w / 2, y: note.y + note.h / 2 };
     const fixture = await owner.request.post('/api/boards/import', { data: { name: 'Plan de recette', objects: [note] } });
     expect(fixture.status()).toBe(201);
@@ -98,6 +99,25 @@ test('a reader can frame a pinned sticky note without changing the board', async
     const frame = button(panel, `Cadrer ${note.text}`);
     await expect(frame).toBeEnabled();
     if (testInfo.project.name === 'chromium') await reader.screenshot({ path: testInfo.outputPath('plan-de-presentation.png') });
+    const list = button(panel, 'Liste');
+    const tiles = button(panel, 'Tuiles');
+    await expect(list).toHaveAttribute('aria-pressed', 'true');
+    await tiles.press('Enter');
+    await expect(tiles).toHaveAttribute('aria-pressed', 'true');
+    await expect(tiles).toBeFocused();
+    const thumbnail = frame.locator('.presentation-outline-note');
+    await expect(thumbnail).toHaveCSS('background-color', 'rgb(182, 226, 217)');
+    await expect(thumbnail).toHaveCSS('border-radius', '50%');
+    await expect(thumbnail.locator('svg polyline')).toHaveCount(1);
+    await expect(button(panel, `Retirer ${note.text}`)).toHaveCount(0);
+    if (testInfo.project.name === 'chromium') await reader.screenshot({ path: testInfo.outputPath('tuiles-plan-de-presentation.png') });
+    await list.press('Enter');
+    await expect(list).toHaveAttribute('aria-pressed', 'true');
+    await expect(list).toBeFocused();
+    await expect(thumbnail).toHaveCount(0);
+    await tiles.press('Enter');
+    await reader.keyboard.press('Tab');
+    await expect(frame).toBeFocused();
     await frame.press('Enter');
     await expect(panel).toHaveCount(0);
     await expect(reader.getByTestId('board-canvas')).toBeFocused();
