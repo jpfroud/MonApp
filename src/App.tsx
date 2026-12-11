@@ -2337,18 +2337,19 @@ function outlineObjectLabel(object: BoardObject) {
     : object.type === 'table' ? type : object.text?.trim() || type;
 }
 
-const OutlineRow = memo(function OutlineRow({ object, selected, select, reveal, play, editorLabel }: {
+const OutlineRow = memo(function OutlineRow({ object, selected, select, reveal, play, editorLabel, unavailableCopy }: {
   object: BoardObject; selected: boolean; select: (id: string) => void; reveal: (id: string) => void;
   play: (object: BoardObject, trigger: HTMLElement) => void;
   editorLabel?: string;
+  unavailableCopy?: boolean;
 }) {
-  const type = objectLabel(object);
+  const type = unavailableCopy ? '' : objectLabel(object);
   const label = outlineObjectLabel(object);
   const canPlay = object.type === 'video' && !!object.attachmentId;
   return <li className={`outline-row${canPlay ? ' outline-video' : ''}`}>
     <button type="button" className={selected ? 'is-selected' : ''} onClick={() => select(object.id)}>
       <span className="outline-icon" style={object.fill && object.type === 'sticky' ? { backgroundColor: object.fill } : undefined}><Icon name={objectIcons[object.type]} size={16}/></span>
-      <span className="outline-label"><strong>{label}</strong><span>{type}</span>
+      <span className="outline-label"><strong>{label}</strong>{type && <span>{type}</span>}
         {editorLabel && <span>Dernier éditeur : {editorLabel}</span>}</span>
       <Icon name="chevron" size={13}/>
     </button>
@@ -9371,31 +9372,44 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
     return [ids, choices] as const;
   }, [mindMapView.objects, noteEditorFiltersActive, noteEditorSnapshot]);
+  const outlineVisibleObjects = useMemo(() => {
+    if (panel !== 'outline' || !syncedCopies.size) return mindMapView.objects;
+    return mindMapView.objects.map(object => {
+      const source = syncedCopies.get(object.id);
+      if (!source) return object;
+      const { type, text, shape, fill, color } = source;
+      return { ...object, type, text, shape, fill, color };
+    });
+  }, [mindMapView.objects, panel, syncedCopies]);
   const outlineColors = useMemo(() => {
     const counts = new Map<string, number>();
     if (panel !== 'outline' || !outlineFilters || !canFilterNoteColor) return counts;
     if (outlineColor) counts.set(outlineColor, 0);
-    for (const object of mindMapView.objects) {
+    for (const object of outlineVisibleObjects) {
       const color = stickySearchColor(object);
       if (color) counts.set(color, (counts.get(color) ?? 0) + 1);
     }
     return counts;
-  }, [canFilterNoteColor, mindMapView.objects, outlineColor, outlineFilters, panel]);
+  }, [canFilterNoteColor, outlineVisibleObjects, outlineColor, outlineFilters, panel]);
   const outlineObjects = useMemo(() => {
-    if (!searchPattern && !outlineQuery && activeOutlineType === 'all' && !activeOutlineTag && !activeOutlineColor && !activeOutlineEditor) return mindMapView.objects;
-    return mindMapView.objects.filter(object => {
-      if (activeOutlineType !== 'all' && object.type !== activeOutlineType) return false;
+    if (!searchPattern && !outlineQuery && activeOutlineType === 'all' && !activeOutlineTag && !activeOutlineColor && !activeOutlineEditor) return outlineVisibleObjects;
+    return outlineVisibleObjects.filter(object => {
+      const unavailableCopy = linkedCopyIds.has(object.id) && !syncedCopies.has(object.id);
+      if (activeOutlineType !== 'all' && (object.type !== activeOutlineType || unavailableCopy)) return false;
       if (activeOutlineTag && !object.tags?.some(tag => stickyTagKey(tag) === activeOutlineTag)) return false;
       if (activeOutlineColor && stickySearchColor(object) !== activeOutlineColor) return false;
       if (activeOutlineEditor && noteEditorIds.get(object.id) !== activeOutlineEditor) return false;
       if (searchPattern) return matchesObjectText(object, searchPattern, activeOutlineType);
       const text = object.type === 'document' ? boardDocumentPreview(object).text
         : object.type === 'chart' ? chartSearchText(object) : object.text ?? '';
-      return !outlineQuery || foldSearch(`${text} ${object.imageAlt ?? ''} ${object.cardDescription ?? ''} ${objectLabel(object)} ${object.tags?.join(' ') ?? ''}`).includes(outlineQuery);
+      const type = unavailableCopy ? '' : objectLabel(object);
+      return !outlineQuery || foldSearch(`${text} ${object.imageAlt ?? ''} ${object.cardDescription ?? ''} ${type} ${object.tags?.join(' ') ?? ''}`).includes(outlineQuery);
     });
-  }, [mindMapView.objects, searchPattern, activeOutlineType, activeOutlineTag, activeOutlineColor, activeOutlineEditor, noteEditorIds, outlineQuery]);
-  const replaceable = useMemo(() => replacing && searchPattern ? outlineObjects.filter(object => !object.locked && object.type !== 'document' && object.type !== 'chart') : [],
-    [replacing, searchPattern, outlineObjects]);
+  }, [outlineVisibleObjects, searchPattern, activeOutlineType, activeOutlineTag, activeOutlineColor, activeOutlineEditor,
+    linkedCopyIds, syncedCopies, noteEditorIds, outlineQuery]);
+  const replaceable = useMemo(() => replacing && searchPattern
+    ? outlineObjects.filter(object => !linkedCopyIds.has(object.id) && !object.locked && object.type !== 'document' && object.type !== 'chart') : [],
+    [replacing, searchPattern, outlineObjects, linkedCopyIds]);
   const outlinePageCount = Math.max(1, Math.ceil(outlineObjects.length / outlinePageSize));
   const currentOutlinePage = Math.min(outlinePage, outlinePageCount);
   const outlineSelection = useMemo(() => new Set(selectedIds), [selectedIds]);
@@ -10901,7 +10915,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               <button type="button" className="button button-secondary" disabled={!replaceable.length || syncingBatch} onClick={() => replaceMatchingText(false)}>Remplacer une fois</button>
               <button type="button" className="button button-primary" disabled={!replaceable.length || syncingBatch} onClick={() => replaceMatchingText(true)}>Tout remplacer</button>
             </div>
-            {searchPattern && replaceable.length < outlineObjects.length && <small>{outlineObjects.length - replaceable.length} objet(s) verrouillé(s).</small>}
+            {searchPattern && replaceable.length < outlineObjects.length && <small>{outlineObjects.length - replaceable.length} résultat(s) en lecture seule.</small>}
           </div>}
           {outlineResultNavigation ? <nav className="outline-pages outline-result-steps" aria-label="Résultats de recherche">
             <IconButton icon="chevron" label="Résultat précédent" className="outline-prev" onClick={() => stepOutlineResult(-1)}/>
@@ -10918,7 +10932,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           </nav>}
           <ul className="outline-list">{outlineObjects.slice((currentOutlinePage - 1) * outlinePageSize, currentOutlinePage * outlinePageSize).map(object =>
              <OutlineRow key={object.id} object={resolveCardMirror(object, cardLookup)} selected={outlineSelection.has(object.id)} select={replacing ? id => selectAndCenter(id, 'outline') : selectAndCenter} reveal={revealOutlineResult} play={openVideo}
-               editorLabel={noteEditorLabels?.get(object.id)}/>)}</ul>
+               editorLabel={noteEditorLabels?.get(object.id)} unavailableCopy={linkedCopyIds.has(object.id) && !syncedCopies.has(object.id)}/>)}</ul>
         </div>}
         {panel === 'properties' && <ObjectProperties object={selected && resolveCardMirror(selected, cardLookup)} members={members} selectionCount={selectedIds.length} canEdit={canEdit} color={color} update={updateObject} setColor={setColor} remove={removeSelected} duplicate={duplicateSelection}
           hasRichTextFormat={Boolean(selected && scene.richTextFormats?.has(selected.id))}

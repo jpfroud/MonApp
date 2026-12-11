@@ -120,6 +120,28 @@ test('a directly linked sticky sketch updates in Canvas and disappears when sour
       await expect(property.getByText('Note', { exact: true })).toBeVisible();
       await expect(property.getByText('Copie liée', { exact: true })).toBeVisible();
 
+      await reader.keyboard.press('Control+f');
+      const search = reader.getByRole('searchbox', { name: 'Rechercher un objet' });
+      await expect(search).toBeFocused();
+      await search.fill(original.text);
+      const result = reader.locator('.outline-row').filter({ hasText: original.text });
+      await expect(result).toHaveCount(1);
+      await expect(result).toContainText('Note');
+      await button(reader, 'Filtres').click();
+      const type = reader.getByLabel('Type d’objet');
+      await type.selectOption('rect');
+      await expect(result).toHaveCount(0);
+      await type.selectOption('sticky');
+      const colors = reader.getByLabel('Couleur du post-it');
+      await expect(colors.locator('option[value="#fff1a5"]')).toContainText('· 1');
+      await colors.selectOption('#fff1a5');
+      await button(reader, 'Remplacer du texte').click();
+      await expect(result).toHaveCount(1);
+      await expect(button(reader, 'Tout remplacer')).toBeDisabled();
+      await button(reader, 'Remplacer du texte').click();
+      await button(result, `${original.text} Note`).click({ timeout: 5000 });
+      await expect(button(reader, 'Ouvrir l’original')).toBeVisible();
+
       const cookie = (await owner.context().cookies(baseURL)).find(item => item.name === 'monapp_session');
       expect(cookie).toBeTruthy();
       writer = connectBoard(baseURL, source.id, `${cookie.name}=${cookie.value}`, [['account', user.id]]);
@@ -146,12 +168,26 @@ test('a directly linked sticky sketch updates in Canvas and disappears when sour
       expect(svg).toContain(neutral);
       for (const hidden of [original.text, source.id, original.id, sketchInk]) expect(svg).not.toContain(hidden);
 
+      await reader.keyboard.press('Control+f');
+      await search.fill(original.text);
+      await expect(result).toHaveCount(1);
       const masked = waitForProjection(reader, copiesPath, async response => (await response.json()).materials?.length === 0);
       await json(await owner.request.delete(sourcePath + '/share?email=' + encodeURIComponent(email)));
       const revoked = await masked;
       expect(await revoked.request().headerValue('x-monapp-frame-projection')).toBe('8');
       expect(await revoked.json()).toEqual({ copies: [{ id: copyId }], materials: [] });
       await expectPaint(canvas, neutral, []);
+      await expect(result).toHaveCount(0);
+      await expect(reader.getByText('Aucun objet correspondant.')).toBeVisible();
+      await type.selectOption('all');
+      await colors.selectOption('');
+      await search.fill(neutral);
+      await expect(reader.locator('.outline-row')).toHaveCount(1);
+      await expect(button(reader.locator('.outline-row'), neutral)).toBeVisible();
+      await type.selectOption('rect');
+      await expect(reader.locator('.outline-row')).toHaveCount(0);
+      await type.selectOption('all');
+      await button(reader.locator('.outline-row'), neutral).click({ timeout: 5000 });
       await expect(button(reader, 'Ouvrir l’original')).toHaveCount(0);
       await expect(property.getByText('Note', { exact: true })).toHaveCount(0);
       await expect(property.getByText('Copie liée', { exact: true })).toBeVisible();
