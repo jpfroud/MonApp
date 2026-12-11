@@ -299,6 +299,12 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 - [x] Vérifier le redimensionnement proportionnel d’une zone libre et son annulation. Le contenu garde son rattachement et sa position même si la bordure se resserre autour de lui. [Recette](../../tests/browser/canvas-shape-proportions.spec.mjs)
 - [ ] Étudier si les zones en grille ont un geste proportionnel compatible avec leur disposition automatique.
 
+## Rotation des rectangles et ellipses
+
+- [ ] Reconnaître l’angle visuel sans modifier le rendu historique au chargement. Partager le repère entre dessin, sélection, limites, mise en forme, poignées et liaisons. [Plan](plan.md#rotation-des-rectangles-et-ellipses)
+- [ ] Qualifier projections, copies, versions et sorties pour une forme orientée et un objet portant un angle historique. Faire passer les lecteurs et les formats d’échange compatibles avant d’exposer la commande.
+- [ ] Ajouter la poignée, la commande accessible au clavier et la confirmation gardée. Vérifier droits, verrous, tour privé, annulation locale et durable, portée et reprise après conflit.
+
 ## Apparence des post-it
 
 - [x] Ajouter l’action **Apparence du post-it** et vérifier la bordure, les tailles, les trois formats, le retour aux dimensions d’origine et la préférence individuelle après confirmation. Vérifier la lisibilité du texte, l’annulation face à une modification concurrente et la conservation du post-it dans sa zone avec les commandes compatibles. [Critères](spec.md) · [Recette navigateur](../../tests/browser/canvas-sticky-appearance.spec.mjs) · [Concurrence et rejeu](../../tests/product/sticky-selection-resize.test.mjs) · [Zone en grille](../../tests/product/grid-area-runtime.test.mjs)

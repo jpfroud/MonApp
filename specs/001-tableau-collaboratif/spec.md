@@ -60,6 +60,12 @@ Un clic droit court propose les actions de l’objet visé ou celles du tableau 
 
 Au toucher, un membre sélectionne un objet par un appui ou plusieurs objets par un glisser sur le fond en mode **Sélection**. Un appui bref sur **Plus d’actions pour la sélection** ouvre le même menu que le clic droit pour les objets sélectionnés. Une note seule en édition conserve le bouton **Plus d’actions pour la note**. Un lecteur accède aux actions autorisées par son rôle. Fermer le menu rend le focus au bouton qui l’a ouvert, ou au canevas si la sélection a disparu. La sélection seule et l’ouverture ou la fermeture du menu conservent la révision du tableau. [Menu tactile de référence](https://support.mural.co/s/article/using-mural-on-an-interactive-display)
 
+### Rotation des rectangles et ellipses
+
+Le parcours cible commence par une forme locale autonome et une sélection simple. Un éditeur autorisé peut faire glisser une poignée en bas à gauche de la forme ou saisir l’angle depuis une commande accessible au clavier. Le centre reste fixe et l’aperçu tourne le corps et le libellé ensemble. **Échap**, la perte du droit ou une annulation de pointeur abandonne l’aperçu. Un dépôt valide produit une seule révision, visible par les autres lecteurs et réversible avec **Annuler**.
+
+Après rotation, la silhouette, les prises de taille, les liens du libellé et les extrémités des connecteurs correspondent à l’objet peint. La forme reste lisible et son angle est conservé après réouverture, copie native et restauration. Les sorties visuelles portent la même orientation. Les formats modifiables qui refusent une forme tournée indiquent l’alternative visuelle. [Geste de référence dans Miro](https://help.miro.com/hc/en-us/articles/360017730953-Working-with-objects#h_01JFXB44J6NPSESAZJ8M6M57P7)
+
 ### Trouver les commandes pendant le travail
 
 Les options du tableau présentent l’historique, la navigation et la palette de commandes au premier niveau. Les opérations spécialisées sont regroupées par usage, notamment la gestion, l’affichage, l’import, la présentation, les accès et l’export. Ouvrir un groupe affiche ses actions dans le même panneau. Retour et Échap ramènent au niveau précédent et rendent le focus à la commande qui l’a ouvert. Les résultats restent accessibles à la souris et au clavier à une largeur de 390 pixels.
