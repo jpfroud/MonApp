@@ -333,6 +333,14 @@ const schema = `
     PRIMARY KEY (board_id, id)
   ) STRICT, WITHOUT ROWID;
   CREATE INDEX IF NOT EXISTS board_objects_visible ON board_objects(board_id, created_revision, id) WHERE deleted = 0;
+  CREATE TABLE IF NOT EXISTS board_text_backgrounds (
+    board_id TEXT NOT NULL, object_id TEXT NOT NULL,
+    generation INTEGER NOT NULL,
+    applied_revision INTEGER NOT NULL CHECK (applied_revision >= 0 AND applied_revision >= generation),
+    color TEXT NOT NULL CHECK (length(color) = 7 AND substr(color, 1, 1) = '#' AND substr(color, 2) NOT GLOB '*[^0-9a-f]*'),
+    PRIMARY KEY (board_id, object_id),
+    FOREIGN KEY (board_id, object_id) REFERENCES board_objects(board_id, id) ON DELETE CASCADE
+  ) STRICT, WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS board_operations (
     board_id TEXT NOT NULL REFERENCES boards(id), revision INTEGER NOT NULL,
     user_id TEXT NOT NULL REFERENCES users(id), operation_id TEXT NOT NULL,
@@ -574,6 +582,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       LEFT JOIN organization_board_grants g ON g.board_id = m.board_id AND g.user_id = m.user_id
       WHERE m.board_id = ? ORDER BY m.role <> 'owner', u.name, u.id`,
     boardObjects: 'SELECT payload FROM board_objects WHERE board_id = ? AND deleted = 0 ORDER BY created_revision, id',
+    visibleTextBackgrounds: `SELECT t.object_id AS objectId, t.color FROM board_text_backgrounds AS t
+      JOIN board_objects AS o ON o.board_id = t.board_id AND o.id = t.object_id AND o.created_revision = t.generation
+      WHERE t.board_id = ? AND t.applied_revision <= ? AND o.deleted = 0 AND NOT EXISTS (
+        SELECT 1 FROM board_operations AS h WHERE h.board_id = t.board_id AND h.revision > t.applied_revision
+        AND json_type(h.payload, '$.objectTypeConversion') = 'object'
+        AND json_extract(h.payload, '$.objectId') = t.object_id
+      ) ORDER BY t.object_id`,
     visitorObjects: `SELECT object.payload, ${visitorObjectProjection} FROM board_objects object
       ${visitorObjectFormats}
       WHERE object.board_id = :boardId AND object.deleted = 0 ORDER BY object.created_revision, object.id`,
@@ -5247,6 +5262,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     applyDocumentMerge: applyCurrentSessionOperation,
     applyRichText,
     boardTextFormatsForSnapshot,
+    textBackgroundsForSnapshot(boardId, revision, objects) {
+      const backgrounds = statement.visibleTextBackgrounds.all(boardId, revision);
+      if (!backgrounds.length) return backgrounds;
+      const visibleText = new Set(objects.filter(object => object.type === 'text').map(object => object.id));
+      return backgrounds.filter(entry => visibleText.has(entry.objectId));
+    },
     applyRichCell,
     boardTableTextFormatsForSnapshot(boardId, objects) {
       const formats = boardRichCells.active(boardId);

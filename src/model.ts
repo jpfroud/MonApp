@@ -406,6 +406,7 @@ type CommittedOperation = { op: BoardOperation; revision: number; userId: string
 export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCountMessage
   | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true; stickyReactionCounts?: true; stickyReactionToggle?: true;
     canvasBounds?: BoardCanvasBoundsState; workshopTools?: WorkshopToolsState; workshopShapeCopy?: true; workshopShapeBatch?: true; workshopShapeBatchMixed?: true;
+    textBackgrounds?: { objectId: string; color: string }[];
     stickyLockBatches?: true;
     stickyUnlockAll?: true;
     objectTypeConversions?: true; objectShapeConversions?: true; objectShapeConversionTargets?: true } & Snapshot & Partial<BoardRichTextSnapshot>)
@@ -494,6 +495,7 @@ export interface CanvasProps {
   noteEditorLabels?: ReadonlyMap<string, string>;
   objects: BoardObject[];
   richTextFormats?: ReadonlyMap<string, BoardLabelTextFormat>;
+  textBackgrounds?: ReadonlyMap<string, string>;
   richTextLists?: boolean;
   richTextLinks?: boolean;
   richTextShapeLabels?: boolean;

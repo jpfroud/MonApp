@@ -35,6 +35,11 @@ export function renderedLabelColor(object: BoardObject, textColor: string, surfa
   return surfaceInk && !object.textColor && !object.color ? surfaceInk : textColor;
 }
 
+export function textBackgroundInk(background: string) {
+  if ((colorContrast(canvasInk, background) ?? 0) >= 4.5) return canvasInk;
+  return (colorContrast('#ffffff', background) ?? 0) >= 4.5 ? '#ffffff' : '#000000';
+}
+
 export function objectBodyFill(object: BoardObject) {
   return object.fill ?? (object.type === 'sticky' ? object.color ?? '#fff1a5' : object.type === 'frame' ? '#ffffffc9' : '#fff');
 }

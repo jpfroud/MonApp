@@ -66,6 +66,8 @@ Conserver le fond dans une métadonnée annexe de tableau, indexée par objet et
 
 Pour les versions, figer la métadonnée séparément par version et ne l’ajouter qu’aux lecteurs qui comprennent le format. L’export natif, la duplication et la restauration qui conservent le fond emploient une enveloppe négociée. Reprendre la même base sur le binaire précédent et vérifier le rendu des cadres intégrés, la continuité d’édition sur un texte déjà coloré, les vues protégées et la réouverture sur le binaire courant.
 
+Le socle de lecture stocke le fond dans `board_text_backgrounds`. L’instantané WebSocket membre épinglé négocie `textBackgrounds=1` et rattache chaque couleur opaque à un texte de l’instantané et à sa génération confirmée. Un changement de type postérieur retire ce fond de la projection. Le canevas et le composeur appliquent le fond, avec le contraste hérité du texte. Les ateliers masquent cet habillage dans l’interface et le flux membre reste borné aux textes déjà présents dans son instantané autorisé. Le témoin [navigateur](../../tests/browser/canvas-text-background.spec.mjs) initialise une couleur de recette dans SQLite et vérifie le rendu tourné, le rechargement du lecteur et l’absence de remplissage historique. Le [retour de version](../../tests/product/text-background-rollback.test.mjs) ouvre la base avec `e22d832`, applique un déplacement, exerce le projecteur historique de cadres et retrouve le fond sur le serveur courant.
+
 ### Premier incrément vérifiable
 
 - Activer le contrôle sur un titre ou un paragraphe membre visible, autonome et déverrouillé, sur une session négociant la capacité de mise à jour. Réutiliser la palette de sélection. Montrer la couleur courante et la valeur sans fond.

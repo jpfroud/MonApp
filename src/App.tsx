@@ -1576,6 +1576,7 @@ const richTextConflictNotice: Record<RichTextConflict, string> = {
   object_not_found: 'L’objet d’origine a été supprimé.',
 };
 const emptyRichTextFormats: ReadonlyMap<string, BoardLabelTextFormat> = new Map();
+const emptyTextBackgrounds: ReadonlyMap<string, string> = new Map();
 const emptyTableTextFormats: ReadonlyMap<string, BoardCellTextFormat> = new Map();
 const staleRichSelectionCodes = new Set(['rich_text_changed', 'object_replaced', 'object_not_found', 'object_exists', 'synced_copy_read_only']);
 const gridClipboardUnavailable = 'Ce serveur ne permet pas de coller ou de dupliquer une zone en grille.';
@@ -1774,6 +1775,8 @@ interface SyncState {
   richCellWrite?: RichCellWrite;
   richTextFormats: ReadonlyMap<string, BoardLabelTextFormat>;
   publishedRichTextFormats: ReadonlyMap<string, BoardLabelTextFormat>;
+  textBackgrounds: ReadonlyMap<string, string>;
+  publishedTextBackgrounds: ReadonlyMap<string, string>;
   richTextEpoch: number;
   richTextWrite?: RichTextWrite;
   richTextAttempt?: RichTextAttempt;
@@ -1807,6 +1810,7 @@ interface SyncState {
 type PrototypeScene = { epoch: number; incarnations: ReadonlyMap<string, number> };
 const emptyPrototypeScene: PrototypeScene = { epoch: 0, incarnations: new Map() };
 type BoardScene = { objects: BoardObject[]; positionChanges?: ScenePositionChanges; prototype?: PrototypeScene;
+  textBackgrounds?: ReadonlyMap<string, string>;
   richTextFormats?: ReadonlyMap<string, BoardLabelTextFormat>; tableTextFormats?: ReadonlyMap<string, BoardCellTextFormat>;
   observedRevision?: number };
 
@@ -2451,6 +2455,12 @@ function confirmLocalDrafts(state: SyncState, drafts: DraftEntry[]) {
 function commitOperation(state: SyncState, operation: BoardOperation, revision: number) {
   if (revision > state.revision) {
     const { existing, next } = applyIndexedOperation(state.objects, operation);
+    const objectId = operationObjectId(operation);
+    if (state.textBackgrounds.has(objectId) && (operation.kind !== 'update' || existing?.type !== next?.type)) {
+      const backgrounds = new Map(state.textBackgrounds);
+      backgrounds.delete(objectId);
+      state.textBackgrounds = backgrounds;
+    }
     markProjectionChanged(state, existing, next, positionOnly(operation));
     state.revision = revision;
   }
@@ -3283,6 +3293,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     richTextCells: false, richTextCellLists: false, richTextCellLinks: false,
     tableTextFormats: emptyTableTextFormats, publishedTableTextFormats: emptyTableTextFormats,
     richTextFormats: emptyRichTextFormats, publishedRichTextFormats: emptyRichTextFormats,
+    textBackgrounds: emptyTextBackgrounds, publishedTextBackgrounds: emptyTextBackgrounds,
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), historyOrder: 0,
     sent: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
@@ -3667,7 +3678,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }), [readLocalFile]);
   const publishScene = useCallback(() => {
     const formatsChanged = sync.richTextFormats !== sync.publishedRichTextFormats
-      || sync.tableTextFormats !== sync.publishedTableTextFormats;
+      || sync.tableTextFormats !== sync.publishedTableTextFormats || sync.textBackgrounds !== sync.publishedTextBackgrounds;
     if (!sync.objectsDirty && !formatsChanged) return;
     const previous = sync.publishedObjects;
     const projection = sync.objectsDirty ? publishProjection(sync) : { objects: previous };
@@ -3688,8 +3699,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (projection.objects !== previous || formatsChanged) {
       sync.publishedRichTextFormats = sync.richTextFormats;
       sync.publishedTableTextFormats = sync.tableTextFormats;
+      sync.publishedTextBackgrounds = sync.textBackgrounds;
       setScene({ ...projection, prototype: prototypeProjection.current, richTextFormats: sync.richTextFormats,
-        tableTextFormats: sync.tableTextFormats, observedRevision: sync.revision });
+        tableTextFormats: sync.tableTextFormats, textBackgrounds: sync.textBackgrounds, observedRevision: sync.revision });
     }
     sync.framesDirty = false;
   }, [sync]);
@@ -4048,6 +4060,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       clearSharedOutlineCue();
       state.richTextFormats = emptyRichTextFormats;
       state.publishedRichTextFormats = emptyRichTextFormats;
+      state.textBackgrounds = emptyTextBackgrounds;
+      state.publishedTextBackgrounds = emptyTextBackgrounds;
       state.richTextLocalCreations.clear();
       pendingGridStickyFollowers.current.clear();
       state.objects.clear();
@@ -4119,6 +4133,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         stickyLockBatches: '1', stickyUnlockAll: '1',
         account: user.id, presentationVeil: '1', presentationComments: '1', presentationCommentPosting: '1',
         richText: '1', richTextLists: '1', richTextLinks: '1', richTextShapeLabels: '1', richTextCells: '1', richTextCellLists: '1',
+        textBackgrounds: '1',
         richTextCellLinks: '1',
         richCopy: '1', objectDragCopies: '1', gridAreaCopy: '1', gridAreaCut: '1', stickySketchClipboard: '1',
         noteStyleResets: '1', noteTextStyleResets: '1', objectConversionTagReset: '1', objectShapeConversions: '1',
@@ -4722,6 +4737,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               state.richTextFormats = new Map(data.textFormats.filter(entry => labels.has(entry.objectId)).map(entry => [entry.objectId, entry.format]));
             } else {
               state.richTextFormats = emptyRichTextFormats;
+            }
+            if (Array.isArray(data.textBackgrounds) && data.textBackgrounds.length) {
+              const textIds = new Set(data.objects.filter(object => object.type === 'text').map(object => object.id));
+              state.textBackgrounds = new Map(data.textBackgrounds
+                .filter(entry => textIds.has(entry?.objectId) && typeof entry.color === 'string' && /^#[\da-f]{6}$/u.test(entry.color))
+                .map(entry => [entry.objectId, entry.color]));
+            } else {
+              state.textBackgrounds = emptyTextBackgrounds;
             }
             if (!state.connectedShapeActions) for (const [id, batch] of state.pendingBatches) {
               if (batch.connectedShape) {
@@ -11329,6 +11352,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           stickyReactionAction={stickyReactionAction}
           reportStickyReactionViewport={stickyReactionCountsAvailable && stickyReactionConnection && !coverPicking ? reportStickyReactionViewport : undefined}
           noteEditorLabels={sharedCanvas ? undefined : noteEditorLabels}
+          textBackgrounds={privateRoundActive || breakoutSession ? undefined : scene.textBackgrounds}
           richTextFormats={scene.richTextFormats ?? emptyRichTextFormats} richTextScope={richTextScope}
           richTextLists={sync.richTextLists}
           richTextLinks={sync.richTextLinks}

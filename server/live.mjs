@@ -152,9 +152,12 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const remaining = client.ssoLease ? Math.floor(client.ssoLease.validUntil - organizationSsoNow()) : undefined;
     if (remaining !== undefined && remaining <= 0) return closeExpiredSso(client);
     const richText = client.richTextSupported;
-    if (richText && (!hasPresentationSession(client) || !workshopRights(client))) return disconnect(client, 'Board access ended');
+    if ((richText || client.textBackgrounds) && (!hasPresentationSession(client) || !workshopRights(client))) {
+      return disconnect(client, 'Board access ended');
+    }
     send(client, encodeSnapshot({ type: 'snapshot', ...snapshot, tableFieldEdits: true, tableRowFormulas: true, tableRowRelations: true,
       ...(client.canvasBounds && { canvasBounds: store.boardCanvasBounds.read(client.boardId) }),
+      ...(client.textBackgrounds && { textBackgrounds: store.textBackgroundsForSnapshot(client.boardId, snapshot.revision, snapshot.objects) }),
       nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorStepActions: true, diagramMoves: true, documentMerges: true,
       ...(client.stickyLockBatches && { stickyLockBatches: true }),
       ...(client.stickyUnlockAll && { stickyUnlockAll: true }),
@@ -1355,6 +1358,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const presentationComments = url.searchParams.getAll('presentationComments');
       const presentationCommentPosting = url.searchParams.getAll('presentationCommentPosting');
       const richText = url.searchParams.getAll('richText');
+      const textBackgrounds = url.searchParams.getAll('textBackgrounds');
       const richTextLists = url.searchParams.getAll('richTextLists');
       const richTextLinks = url.searchParams.getAll('richTextLinks');
       const richTextShapeLabels = url.searchParams.getAll('richTextShapeLabels');
@@ -1397,6 +1401,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const client = {
         socket: websocket, room, boardId, session, role: snapshot.board.role, draftScope: snapshot.draftScope, ssoPrincipal,
         canvasBounds: accounts.length === 1 && canvasBounds.length === 1 && canvasBounds[0] === '1',
+        textBackgrounds: accounts.length === 1 && textBackgrounds.length === 1 && textBackgrounds[0] === '1',
         workshopTools: canUseWorkshopTools,
         workshopShapeTools: canUseWorkshopTools && workshopShapeTools.length === 1 && workshopShapeTools[0] === '1',
         workshopShapeCopy: canUseWorkshopTools && workshopShapeCopy.length === 1 && workshopShapeCopy[0] === '1',

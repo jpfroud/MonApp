@@ -14,7 +14,7 @@ import { readBoardChart } from './board-chart-view';
 import { documentPreviewStyle, layoutDocumentPreview } from './board-document-preview';
 import { defaultBrushPresets, resolveBrushPreset } from './brush-settings';
 import { cardMirrorContentChanged, cardMirrorSource, isCardMirror, resolveCardMirror } from './card-mirrors';
-import { canvasInk as INK, objectBodyFill, orderObjects, renderedLabelColor, textStyle } from './canvas-object-style';
+import { canvasInk as INK, objectBodyFill, orderObjects, renderedLabelColor, textBackgroundInk, textStyle } from './canvas-object-style';
 import { codeBlockColors, codeBlockMetrics, layoutCodeBlock } from './code-block';
 import { alignMovement, buildAlignmentTargets, type AlignmentGuide, type AlignmentTargets, type GuideBox } from './alignment-guides';
 import { connectionGeometry, connectionLabelArea, connectionLabelBackground, connectionLabelStyle, connectionLanePair,
@@ -851,9 +851,11 @@ function drawObject(
   richTextFormat?: BoardLabelTextFormat,
   noteEditor?: string,
   tableCellFormats?: TableCellTextFormats,
+  textBackground?: string,
 ) {
   const object = item.type === 'card' ? resolveCardMirror(item, objects) : item;
   const box = bounds(object);
+  const explicitBackground = object.type === 'text' ? textBackground : undefined;
   const isFrame = object.type === 'frame';
   const isSticky = object.type === 'sticky';
   const isShape = object.type === 'rect' || object.type === 'ellipse';
@@ -918,6 +920,10 @@ function drawObject(
       context.stroke();
     }
   } else {
+    if (explicitBackground) {
+      context.fillStyle = explicitBackground;
+      context.fillRect(box.x, box.y, box.width, box.height);
+    }
     if (object.type !== 'text') {
       if (bpmn) bpmnBodyPath(context, bpmn);
       else if (isShape || roundedSticky(object)) shapePath(context, object, box);
@@ -985,7 +991,8 @@ function drawObject(
     else if (!editing && (text || hasRichList)) {
       const { fontSize, padding, fontWeight, fontStyle, textColor, textAlign } = textStyle(object, !!bpmn);
       const onBoardSurface = object.type === 'text' || isFrame || (bpmn && bpmn.outline !== 'rounded-rectangle');
-      const ink = renderedLabelColor(object, textColor, onBoardSurface ? surfaceInk : undefined);
+      const ink = renderedLabelColor(object, textColor,
+        explicitBackground ? textBackgroundInk(explicitBackground) : onBoardSurface ? surfaceInk : undefined);
       if (fontSize * zoom >= 7) {
         context.font = `${fontStyle} ${fontWeight} ${fontSize}px ${BOARD_FONT}`;
         context.textBaseline = 'top';
@@ -1567,19 +1574,19 @@ function selectionDamageBox(object: BoardObject, zoom: number, hasHandles: boole
   return { x: area.x - padding, y: area.y - padding, width: area.w + 2 * padding, height: area.h + 2 * padding };
 }
 
-function editorTextInk(object: BoardObject, appearance: typeof boardBackgrounds[keyof typeof boardBackgrounds]) {
+function editorTextInk(object: BoardObject, appearance: typeof boardBackgrounds[keyof typeof boardBackgrounds], textBackground?: string) {
   const bpmn = bpmnObjectGeometry(object);
   const onBoardSurface = object.type === 'text' || object.type === 'frame' || (bpmn && bpmn.outline !== 'rounded-rectangle');
-  const surfaceInk = onBoardSurface && 'ink' in appearance ? appearance.ink : undefined;
+  const surfaceInk = textBackground ? textBackgroundInk(textBackground) : onBoardSurface && 'ink' in appearance ? appearance.ink : undefined;
   return {
     foreground: renderedLabelColor(object, textStyle(object, Boolean(bpmn)).textColor, surfaceInk),
-    background: onBoardSurface ? appearance.surface : objectBodyFill(object),
+    background: textBackground ?? (onBoardSurface ? appearance.surface : objectBodyFill(object)),
     surface: appearance.surface,
   };
 }
 
 function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<string, BoardObject>, area: { width: number; height: number },
-  draft = object.text ?? '', richShape = false): CSSProperties {
+  draft = object.text ?? '', richShape = false, textBackground?: string): CSSProperties {
   if (object.type === 'sticky') {
     const { zoom } = viewport;
     const point = toScreen(object, viewport);
@@ -1632,10 +1639,10 @@ function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<strin
     fontWeight,
     fontStyle,
     textAlign,
-    color: textColor,
+    color: renderedLabelColor(object, textColor, textBackground ? textBackgroundInk(textBackground) : undefined),
     ...(shapeRotationDegrees(object) && { transform: `rotate(${shapeRotationDegrees(object)}deg)`,
       transformOrigin: `${(object.x + object.w / 2 - box.x) * viewport.zoom}px ${(object.y + object.h / 2 - box.y) * viewport.zoom}px` }),
-    backgroundColor: '#fff',
+    backgroundColor: textBackground ?? '#fff',
     outlineColor: SELECTED,
   };
 }
@@ -2157,7 +2164,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           const copy = syncedCopies?.get(placed.id);
           const format = copy ? (copy.type === 'frame' ? undefined : copy.textFormat) : richTextFormats?.get(object.id);
           drawObject(context, labelDraft ? { ...object, text: labelDraft.value } : object, objects, editingId === object.id && !labelDraft, makeImage, camera.zoom, surfaceInk,
-            labelDraft ? labelDraft.rich?.format ?? undefined : format, current.current.noteEditorLabels?.get(placed.id), syncedTableFormats(copy, placed.id));
+            labelDraft ? labelDraft.rich?.format ?? undefined : format, current.current.noteEditorLabels?.get(placed.id), syncedTableFormats(copy, placed.id),
+            copy ? undefined : current.current.textBackgrounds?.get(placed.id));
           if (copy?.type === 'frame') drawSyncedFramePreview(context, object, copy.framePreview, camera.zoom);
         }
         const reactions = reactionNote && editingId !== placed.id && stickyReactionCounts?.get(placed.id);
@@ -2520,7 +2528,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const copy = syncedCopies?.get(object.id);
     const format = copy && copy.type !== 'frame' ? copy.textFormat : richTextFormats?.get(object.id);
     drawObject(context, object, objectsById.current, false, makeImage, scale,
-      'ink' in appearance ? appearance.ink : undefined, format);
+      'ink' in appearance ? appearance.ink : undefined, format, undefined, undefined,
+      copy ? undefined : current.current.textBackgrounds?.get(object.id));
     preview.hidden = false;
   }
 
@@ -3069,7 +3078,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   useEffect(() => {
     requestDraw();
   }, [props.selectedIds, props.gridStyle, props.background, props.showMinimap, props.showShapeDimensions, props.canEdit, props.color, props.shape,
-    props.richTextFormats, props.noteEditorLabels, props.stickyReactionCounts, props.stickyReactionAction, props.reportStickyReactionViewport, props.tool,
+    props.richTextFormats, props.textBackgrounds, props.noteEditorLabels, props.stickyReactionCounts, props.stickyReactionAction, props.reportStickyReactionViewport, props.tool,
     props.prototypeLink, props.notePlacement, props.gridAreaPreview, props.shapeRotationDrag?.objectId, stickyResizeAvailable]);
 
   useLayoutEffect(() => {
@@ -5992,6 +6001,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   const activeRichPermission = edit?.rich && props.notePermissions?.richTextWritable?.(edit.object.id);
   const editedObject = edit && (props.objects.find(object => object.id === edit.object.id) ?? edit.object);
+  const editTextBackground = editedObject?.type === 'text' ? props.textBackgrounds?.get(editedObject.id) : undefined;
   const richEditorBlocked = Boolean(edit?.rich && (!props.canEdit
     || props.notePermissions && activeRichPermission === undefined
     || editedObject?.locked));
@@ -6146,7 +6156,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           data-rich-preview={edit.rich?.preview || undefined}
           maxLength={8192}
           ref={editor}
-          style={{ ...editorStyle(editedObject ?? edit.object, viewport.current, objectsById.current, dimensions.current, edit.value, isRichShapeEdit(edit)),
+          style={{ ...editorStyle(editedObject ?? edit.object, viewport.current, objectsById.current, dimensions.current, edit.value, isRichShapeEdit(edit), editTextBackground),
             ...(edit.rich?.preview && { color: 'transparent', backgroundColor: 'transparent' }) }}
           value={edit.value}
           readOnly={edit.rich?.saving || richEditorBlocked || richTextReadOnly || edit.rich?.conflicted}
@@ -6293,7 +6303,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
             style={{ left: 0, top: 0, pointerEvents: 'auto' }}
             baseMarks={{ bold: editedObject?.fontWeight === 'bold', italic: editedObject?.fontStyle === 'italic' }}
             textInk={editedObject && !props.notePermissions && !richTextReadOnly
-              ? editorTextInk(editedObject, boardBackgrounds[props.background ?? defaultBoardBackground]) : undefined}
+              ? editorTextInk(editedObject, boardBackgrounds[props.background ?? defaultBoardBackground], editTextBackground) : undefined}
             styleClipboard={props.textStyleClipboard && !richTextReadOnly ? { hasStyle: props.textStyleClipboard.hasStyle,
               copy: () => transferEditorTextStyle('copy'), apply: () => transferEditorTextStyle('apply') } : undefined}
             listEnabled={props.richTextLists}
