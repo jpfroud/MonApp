@@ -9638,6 +9638,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const writable = canEdit && !selectedSyncedCopy && single && !single.locked;
       const noteCommands = canEdit && sticky && !selectedSyncedCopy && !sync.pendingByObject.has(sticky.id);
       add('Objet', 'Propriétés', 'settings', () => setPanel('properties'));
+      if (single && context.announceSelection) add('Objet', 'Annoncer la sélection', 'keyboard', context.announceSelection);
       if (canRotateShape(single)) add('Objet', 'Rotation de la forme', 'redo', () => openShapeRotation(single));
       if (canConvertObject(single)) {
         const note = single.type === 'sticky';
@@ -12211,7 +12212,7 @@ function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDr
     { label: 'Parcourir les objets du canevas', key: 'Alt + ← / →' },
     { label: 'Sélectionner le premier ou le dernier objet', key: 'Alt + Origine / Fin' },
     { label: 'Passer au type d’objet précédent ou suivant', key: 'Alt + ↑ / ↓' },
-    { label: 'Annoncer le type et le libellé de la sélection', key: 'Alt + D' },
+    { label: 'Annoncer la sélection (aussi dans le menu contextuel clavier)', key: 'Alt + D' },
     { label: 'Ouvrir les actions contextuelles du canevas', key: 'Ctrl + Entrée ou Maj + F10' },
     { label: 'Agrandir temporairement un objet', key: 'Maintenir X et survoler' },
     { label: 'Ajouter un post-it carré', key: 'Ctrl + Alt + N' },

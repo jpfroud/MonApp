@@ -461,7 +461,9 @@ export interface BoardVersion {
 export type ScenePositionChanges = { before: BoardObject[]; after: BoardObject[]; indices: readonly number[] };
 
 export type PrototypeCanvasLink = { source: BoardObject; frames: ReadonlyMap<string, BoardObject> };
-export type CanvasContextRequest = { clientX: number; clientY: number; objectId?: string; point: Point };
+export type CanvasContextRequest = {
+  clientX: number; clientY: number; objectId?: string; point: Point; announceSelection?: () => void;
+};
 export type CanvasRichTextResult = boolean | 'conflict';
 export type CanvasTextLinkRange = { start: number; end: number; href: string };
 export type BoardRichTextLabelType = 'sticky' | 'text' | 'rect' | 'ellipse';

@@ -3367,12 +3367,13 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       && (!gesture.to || connector.anchor(gesture.to.objectId)?.createdRevision === gesture.to.createdRevision);
   }
 
-  function showContextMenu(canvas: HTMLCanvasElement, screen: Vector, point: Vector, objectId?: string) {
+  function showContextMenu(canvas: HTMLCanvasElement, screen: Vector, point: Vector, objectId?: string, announceSelection?: () => void) {
     if (!pointInCanvas(point)) return;
     const box = canvas.getBoundingClientRect();
     current.current.onContextMenu?.({
       clientX: box.left + screen.x, clientY: box.top + screen.y, point,
       ...(objectId && { objectId }),
+      ...(announceSelection && { announceSelection }),
     });
   }
 
@@ -3417,7 +3418,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const { width, height } = dimensions.current;
     if (!width || !height) return;
     const camera = viewport.current;
-    const selected = current.current.selectedIds.map(id => objectsById.current.get(id)).find(object => object !== undefined);
+    const { selectedIds, syncedCopies, onAnnounceObject } = current.current;
+    const selected = selectedIds.map(id => objectsById.current.get(id)).find(object => object !== undefined);
     if (!selected) {
       const screen = { x: width / 2, y: height / 2 };
       showContextMenu(canvas, screen, toWorld(screen, camera));
@@ -3428,7 +3430,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const frame = current.current.navigationFrame;
     if (frame && !canvasBoundsContainPoint(frame, point)) return;
     const screen = toScreen(point, camera);
-    showContextMenu(canvas, { x: clamp(screen.x, 0, width - 1), y: clamp(screen.y, 0, height - 1) }, point, selected.id);
+    const visible = presentedObject(selected, syncedCopies);
+    const announce = selectedIds.length === 1 && onAnnounceObject && canvasObjectNavigable(visible) ? announceCanvasObject : undefined;
+    showContextMenu(canvas, { x: clamp(screen.x, 0, width - 1), y: clamp(screen.y, 0, height - 1) }, point, selected.id, announce);
   }
 
   function addGroupMember(object: BoardObject) {

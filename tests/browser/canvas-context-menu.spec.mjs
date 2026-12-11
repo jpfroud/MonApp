@@ -844,6 +844,20 @@ test('a reader browses visible object types and can announce the focused selecti
     await expect(live.locator('[data-before-second-announcement]')).toHaveCount(0);
     await expect(live).toHaveText('Note · Note du parcours');
     await expect(canvas).toBeFocused();
+    await live.locator('span').evaluate(node => { node.dataset.beforeMenuAnnouncement = 'true'; });
+    await canvas.press('Control+Enter');
+    const menuAnnouncement = objectActions(reader).getByRole('menuitem', { name: 'Annoncer la sélection', exact: true });
+    await reader.keyboard.press('ArrowDown');
+    await expect(menuAnnouncement).toBeFocused();
+    await reader.keyboard.press('Enter');
+    await expect(live.locator('[data-before-menu-announcement]')).toHaveCount(0);
+    await expect(live).toHaveText('Note · Note du parcours');
+    await expect(objectActions(reader)).toHaveCount(0);
+    await expect(canvas).toBeFocused();
+    await canvas.click({ button: 'right' });
+    await expect(objectActions(reader)).toBeVisible();
+    await expect(menuAnnouncement).toHaveCount(0);
+    await reader.keyboard.press('Escape');
     const query = plan.getByRole('searchbox', { name: 'Rechercher un objet', exact: true });
     await query.focus();
     expect(await query.evaluate(input => ['d', 'ArrowDown'].every(key => input.dispatchEvent(new KeyboardEvent('keydown', {
