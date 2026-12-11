@@ -1620,7 +1620,7 @@ type ConnectorAttachmentInput = { action: 'reattach'; connectorId: string; obser
   destinationId: string; anchor: string } | { action: 'undo' | 'redo'; previousRequestId: string };
 type ConnectorAttachmentReceipt = { requestId: string; connectorId: string; revision: number };
 type OutlineFocus = 'heading' | 'search';
-type DialogMode = 'share' | 'rename' | 'details' | 'appearance' | 'canvas-navigation' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'sticky-sketch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'object-link' | 'quick-destination' | 'sticky-tags' | 'sticky-information' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'shapes' | 'image-crop' | 'connector-attachment' | 'wireframe' | 'brushes' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-outline' | 'presentation-handoff' | 'frame-stage' | 'people' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
+type DialogMode = 'share' | 'rename' | 'details' | 'appearance' | 'canvas-navigation' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'sticky-sketch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'export-commands' | 'object-link' | 'quick-destination' | 'sticky-tags' | 'sticky-information' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'shapes' | 'image-crop' | 'connector-attachment' | 'wireframe' | 'brushes' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-outline' | 'presentation-handoff' | 'frame-stage' | 'people' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
 type NoteTagsDialog = { id: string; scope: string; connection: WebSocket; epoch: number; token: symbol; error?: string };
 type OperationBody = BoardOperation extends infer Operation ? Operation extends BoardOperation ? Omit<Operation, 'id'> : never : never;
 
@@ -9405,6 +9405,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           return;
         }
       }
+      if (canvasFocused && canReplicateContent && !sharedCanvas && event.ctrlKey !== event.metaKey
+        && !event.altKey && !event.shiftKey && !event.isComposing && !event.getModifierState('AltGraph') && event.key.toLowerCase() === 'e') {
+        event.preventDefault();
+        if (!event.repeat) setDialog('export-commands');
+        return;
+      }
       if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.isComposing && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         setDialog('commands');
@@ -9473,7 +9479,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     };
     window.addEventListener('keydown', shortcuts);
     return () => window.removeEventListener('keydown', shortcuts);
-  }, [accessLost, applySelectionStyle, canChat, canEdit, canReplicateSelection, closeDiagram, command, copySelectionStyle, coverPicking, cutGridSelection,
+  }, [accessLost, applySelectionStyle, canChat, canEdit, canReplicateContent, canReplicateSelection, closeDiagram, command, copySelectionStyle, coverPicking, cutGridSelection,
     dialog, duplicateSelection, executeArrangement, focusBoardSurface, getSelection, getViewCenter, insertCanvasObject, loggingOut, presenting,
     onSelection, openCursorChat, openOutline, openQuickDestination, performRedo, performUndo, quickDestinationTarget, removeSelected,
     resumeNavigation, selectedIds.length, sharedCanvas, workshopCreationAllowed]);
@@ -10471,7 +10477,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     render: content => <Dialog title="Grille du tableau" icon="expand" wide onClose={() => setDialog(null)}>{content}</Dialog>,
   } : undefined;
   const exportableFrame = canReplicateContent && selected?.type === 'frame' && selected.w > 0 && selected.h > 0 ? selected : undefined;
-  const selectionForExport = canReplicateContent && selectedIds.length > 0 && (panel === 'properties' || dialog === 'commands') ? getSelection() : [];
+  const exportCommandMode = dialog === 'export-commands';
+  const selectionForExport = canReplicateContent && selectedIds.length > 0
+    && (panel === 'properties' || dialog === 'commands' || exportCommandMode) ? getSelection() : [];
   const exportableFrames = selectionForExport.length === selectedIds.length
     && selectionForExport.every(object => object.type === 'frame' && object.w > 0 && object.h > 0) ? selectionForExport : [];
   const showStyleActions = canReplicateSelection && (panel === 'properties' || dialog === 'commands');
@@ -12164,6 +12172,27 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       describe={objectLabel} moves={moves} exit={() => closeDiagram(true)}/>;
   }
 
+  const exportCommands: CommandItem[] = canReplicateContent && (dialog === 'commands' || exportCommandMode) ? [
+    { icon: 'download' as const, label: 'Exporter en PNG', action: () => void exportImage() },
+    ...(exportableFrame ? [
+      { icon: 'download' as const, label: 'Exporter le cadre en JPEG', action: () => void exportFrameImage(exportableFrame) },
+      { icon: 'download' as const, label: 'Exporter le cadre en SVG', action: () => void exportFrameImage(exportableFrame, 'svg') },
+    ] : []),
+    { icon: 'download' as const, label: 'Exporter en SVG', action: () => void exportSvg() },
+    { icon: 'download' as const, label: 'Exporter en CSV', action: () => void exportTextCsv() },
+    ...(selectedIds.length ? [{ icon: 'download' as const, label: 'Exporter la sélection en CSV', action: () => void exportTextCsv(true) }] : []),
+    ...(canExportDiagramSelection ? [{ icon: 'download' as const, label: 'Exporter l’organigramme en CSV', action: () => void exportOrgChartSelection() }] : []),
+    ...(canExportDiagramSelection ? [{ icon: 'download' as const, label: 'Exporter la sélection en Mermaid', action: exportMermaidSelection }] : []),
+    ...(canExportDiagramSelection ? [{ icon: 'download' as const, label: 'Exporter la sélection en Visio', action: () => void exportVisioSelection() }] : []),
+    ...(!exportingPdf && !exportingPptx ? [
+      ...(exportableFrames.length ? [{ icon: 'download' as const, label: 'Exporter les cadres sélectionnés en PDF', action: () => void exportSelectedFrames(exportableFrames) }] : []),
+      { icon: 'download' as const, label: 'Exporter en PDF', action: () => void exportPdf() },
+      ...(contentReady ? [{ icon: 'download' as const, label: 'Exporter en PowerPoint', action: () => void exportPptx() }] : []),
+      ...(canExportEditablePowerPoint ? [{ icon: 'download' as const, label: 'Exporter en PowerPoint modifiable', action: () => void exportPptx(true) }] : []),
+    ] : []),
+    { icon: 'download' as const, label: 'Exporter le tableau (JSON)', action: exportBoard },
+  ] : [];
+
   return <div className={`board-app${showBoardPanel ? ' has-panel' : ''}${presenting ? ' is-presenting' : ''}${canvasOnlyActive ? ' is-canvas-only' : ''}`} id="board-app" data-panel={showBoardPanel ? panel : undefined}>
     <header className="board-header">
       <div className="board-identity">
@@ -13397,7 +13426,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         }}/> : stageLoadError ? <p className="form-error" role="alert">La préparation n’a pas pu être chargée. Rechargez le tableau pour réessayer.</p>
           : <p role="status">Chargement de la préparation…</p>}
     </Dialog>}
-    {dialog === 'commands' && <CommandDialog close={() => setDialog(null)} items={[
+    {(dialog === 'commands' || exportCommandMode) && <CommandDialog title={exportCommandMode ? 'Exporter' : undefined}
+      close={() => setDialog(null)} items={exportCommandMode ? exportCommands : [
       ...commandTools.filter(item => workshopCanvasToolVisible(item.id, workshopDrawingAllowed, workshopShapesAllowed)
         && (item.id === 'laser' ? canLaser : canEdit || item.id === 'select' || item.id === 'hand')).map(item => ({ icon: item.icon, label: item.label, action: () => {
         if (item.id === 'rect') setShape('rounded-rectangle');
@@ -13459,26 +13489,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       ...(hasFrames ? [{ icon: 'layers' as const, label: 'Ordre de présentation', action: () => { setSequenceRefresh(value => value + 1); setDialog('presentation-sequence'); } }] : []),
       ...(outlineAvailable && !remoteOutline ? [{ icon: 'layers' as const, label: 'Plan de présentation', action: openPresentationOutline }] : []),
       ...(presentationFrames.length ? [{ icon: 'play' as const, label: 'Présenter les cadres', action: startPresentation }] : []),
-      ...(canReplicateContent ? [
-        { icon: 'download' as const, label: 'Exporter en PNG', action: () => void exportImage() },
-        ...(exportableFrame ? [
-          { icon: 'download' as const, label: 'Exporter le cadre en JPEG', action: () => void exportFrameImage(exportableFrame) },
-          { icon: 'download' as const, label: 'Exporter le cadre en SVG', action: () => void exportFrameImage(exportableFrame, 'svg') },
-        ] : []),
-        { icon: 'download' as const, label: 'Exporter en SVG', action: () => void exportSvg() },
-        { icon: 'download' as const, label: 'Exporter en CSV', action: () => void exportTextCsv() },
-        ...(selectedIds.length ? [{ icon: 'download' as const, label: 'Exporter la sélection en CSV', action: () => void exportTextCsv(true) }] : []),
-        ...(canExportDiagramSelection ? [{ icon: 'download' as const, label: 'Exporter l’organigramme en CSV', action: () => void exportOrgChartSelection() }] : []),
-        ...(canExportDiagramSelection ? [{ icon: 'download' as const, label: 'Exporter la sélection en Mermaid', action: exportMermaidSelection }] : []),
-        ...(canExportDiagramSelection ? [{ icon: 'download' as const, label: 'Exporter la sélection en Visio', action: () => void exportVisioSelection() }] : []),
-        ...(!exportingPdf && !exportingPptx ? [
-          ...(exportableFrames.length ? [{ icon: 'download' as const, label: 'Exporter les cadres sélectionnés en PDF', action: () => void exportSelectedFrames(exportableFrames) }] : []),
-          { icon: 'download' as const, label: 'Exporter en PDF', action: () => void exportPdf() },
-          ...(contentReady ? [{ icon: 'download' as const, label: 'Exporter en PowerPoint', action: () => void exportPptx() }] : []),
-          ...(canExportEditablePowerPoint ? [{ icon: 'download' as const, label: 'Exporter en PowerPoint modifiable', action: () => void exportPptx(true) }] : []),
-        ] : []),
-        { icon: 'download' as const, label: 'Exporter le tableau (JSON)', action: exportBoard },
-      ] : []),
+      ...exportCommands,
     ]}/>}
   </div>;
 }
@@ -14730,6 +14741,7 @@ function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDr
   const shortcuts = [
     ...toolShortcuts,
     { label: 'Palette de commandes', key: 'Ctrl / ⌘ + K' },
+    ...(canReplicateContent ? [{ label: 'Ouvrir les commandes d’export', key: 'Ctrl / ⌘ + E' }] : []),
     ...(canReorder ? [{ label: 'Modifier le lien associé à la sélection', key: 'Ctrl / ⌘ + Alt + K' }] : []),
     { label: 'Rechercher un objet', key: 'Ctrl / ⌘ + F' },
     { label: 'Ajuster au contenu', key: '0 ou Alt + 1' },
@@ -14785,7 +14797,9 @@ function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDr
   return <Dialog title="Raccourcis clavier" icon="keyboard" onClose={close}><dl className="shortcut-list">{shortcuts.map(shortcut => <div key={shortcut.label}><dt>{shortcut.label}</dt><dd><kbd>{shortcut.key}</kbd></dd></div>)}</dl></Dialog>;
 }
 
-function CommandDialog({ close, items }: { close: () => void; items: Array<{ icon: IconName; label: string; action: () => void }> }) {
+type CommandItem = { icon: IconName; label: string; action: () => void };
+
+function CommandDialog({ close, items, title = 'Palette de commandes' }: { close: () => void; items: CommandItem[]; title?: string }) {
   const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -14795,7 +14809,7 @@ function CommandDialog({ close, items }: { close: () => void; items: Array<{ ico
     const item = results[index];
     if (item) { close(); item.action(); }
   }
-  return <Dialog title="Palette de commandes" icon="search" onClose={close} initialFocus={search}>
+  return <Dialog title={title} icon="search" onClose={close} initialFocus={search}>
     <label className="panel-search"><Icon name="search" size={16}/><input ref={search} type="search" aria-label="Rechercher une commande" placeholder="Rechercher une commande" value={query} onChange={event => { setQuery(event.target.value); setSelectedIndex(0); }} onKeyDown={event => {
       if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && results.length) {
         event.preventDefault();

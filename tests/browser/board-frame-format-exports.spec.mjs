@@ -109,6 +109,48 @@ function expectColor(observed, wanted) {
   for (const [channel, value] of wanted.entries()) expect(Math.abs(observed[channel] - value)).toBeLessThan(20);
 }
 
+test('canvas export shortcuts open only the shared catalog and respect replication permissions', async ({ page: owner, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, acceptDownloads: true, reducedMotion: 'reduce' });
+  try {
+    const reader = await context.newPage();
+    await Promise.all([registerByApi(owner, 'Lou Catalogue'), registerByApi(reader, 'Ari Lecture')]);
+    const { nested, objects } = scene();
+    const { board, path, publish } = await seed(owner, reader, objects);
+    await reader.goto(`/?board=${board.id}`);
+    await expect(reader.locator('#connection-status')).toContainText('En direct');
+    await selectAt(reader, nested.x + 14, nested.y - 10);
+    const baseline = (await json(await reader.request.get(path))).revision;
+    const downloads = [];
+    reader.on('download', file => downloads.push(file.suggestedFilename()));
+    const exportDialog = reader.getByRole('dialog', { name: 'Exporter', exact: true });
+    for (const modifier of ['Control', 'Meta']) {
+      await canvas(reader).press(`${modifier}+KeyE`);
+      await expect(exportDialog.getByRole('searchbox')).toBeFocused();
+      await expect(button(exportDialog, svgCommand)).toBeVisible();
+      await expect(button(exportDialog, pdfCommand)).toBeVisible();
+      await expect(button(exportDialog, 'Exporter le tableau (JSON)')).toBeVisible();
+      await expect(exportDialog.getByRole('button', { name: 'Sélection', exact: true })).toHaveCount(0);
+      expect(downloads).toEqual([]);
+      await reader.keyboard.press('Escape');
+      await expect(canvas(reader)).toBeFocused();
+    }
+    await panel(reader).getByRole('textbox', { name: 'Texte', exact: true }).press('Control+KeyE');
+    await expect(exportDialog).toHaveCount(0);
+
+    await canvas(reader).press('Control+KeyE');
+    await expect(button(exportDialog, svgCommand)).toBeVisible();
+    await publish(true);
+    await expect(exportDialog.getByText('Aucune commande correspondante.')).toBeVisible();
+    await reader.keyboard.press('Escape');
+    await canvas(reader).press('Meta+KeyE');
+    await expect(exportDialog).toHaveCount(0);
+    const final = await json(await reader.request.get(path));
+    expect(final.board).toMatchObject({ role: 'viewer', classification: { restrictReplication: true } });
+    expect(final.revision).toBe(baseline);
+    expect(downloads).toEqual([]);
+  } finally { await context.close(); }
+});
+
 test('a reader downloads a standalone nested SVG and a PDF in frame selection order without scene changes', async ({ page: owner, browser, baseURL }, testInfo) => {
   test.setTimeout(90_000);
   const context = await browser.newContext({ baseURL, acceptDownloads: true, reducedMotion: 'reduce' });

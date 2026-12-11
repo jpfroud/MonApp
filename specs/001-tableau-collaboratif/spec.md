@@ -212,6 +212,7 @@ Le propriétaire ou un éditeur choisit le fond commun parmi onze teintes. Chaqu
 
 ### Exporter des supports
 
+**Ctrl/⌘+E** ouvre les commandes d’export de la palette quand le canevas a le focus et que le compte peut répliquer le contenu. Le téléchargement démarre au choix d’un format. [Raccourcis Mural](https://support.mural.co/s/article/Keyboard-shortcuts-Mac)
 Les éditeurs règlent l’ordre de présentation des cadres et les pages à inclure. Une modification concurrente permet de reprendre un nouvel ordre depuis la version enregistrée. Le lecteur peut consulter l’ordre. Une présentation conserve la page courante pendant un changement d’ordre et avance vers une page disponible si celle qu’elle affiche est omise. Le réglage s’applique à la présentation et au PDF. Le canevas continue d’afficher les cadres omis. [Ordre des cadres dans Miro](https://help.miro.com/hc/en-us/articles/8512850754962-Interactive-Presentation-Mode)
 
 Le menu et les commandes proposent un PDF avec une page rasterisée par cadre inclus dans l’ordre de présentation, ou une page du tableau en l’absence de cadre. L’export borne le nombre de pages et la mémoire utilisée. Le SVG conserve les vecteurs, le texte, les calques et les images matricielles intégrées, sans script ni requête externe. Les objets qui débordent des cadres restent visibles dans le PNG et le SVG de l’ensemble du tableau. [Ordre des pages du PDF dans Miro](https://help.miro.com/hc/en-us/articles/360017572754-How-to-export-your-board)
