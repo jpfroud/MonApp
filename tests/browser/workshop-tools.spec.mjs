@@ -134,7 +134,10 @@ test('an active atelier withdraws the pen, palette entries and image paste witho
     await canvas.evaluate((surface, base64) => {
       const data = new DataTransfer();
       data.items.add(new File([Uint8Array.from(atob(base64), char => char.charCodeAt(0))], 'recette.png', { type: 'image/png' }));
-      surface.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+      // Firefox drops the files passed to the constructor of a synthetic clipboard event.
+      const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'clipboardData', { value: data });
+      surface.dispatchEvent(event);
     }, pixel);
     await expect(editor.getByText('L’animateur a retiré cet outil pendant l’atelier.', { exact: true })).toBeVisible();
     expect((await scene()).revision).toBe(before.revision);
