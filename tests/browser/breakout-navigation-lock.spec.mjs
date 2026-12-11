@@ -279,6 +279,10 @@ test('compact Plan keeps the assigned camera scope when a result lies outside it
 
     await button(editor, 'Afficher le plan du tableau').click();
     const plan = editor.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+    const search = plan.getByRole('searchbox', { name: 'Rechercher un objet' });
+    await search.fill('cadre');
+    await expect(button(plan, 'Sélectionner les résultats')).toHaveCount(0);
+    await search.clear();
     const outgoing = wire.views.length;
     await button(plan, `Afficher ${outside.text} sur le canevas`).click();
     await expect(plan).toBeVisible();

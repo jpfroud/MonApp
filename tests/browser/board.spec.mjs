@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { makeBoard, register, share, grantByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
+import { makeBoard, register, registerByApi, share, grantByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
 
 async function boardObjects(page, id) {
   const response = await page.request.get(`/api/boards/${id}`);
@@ -358,9 +358,65 @@ test('a reader steps through outline matches with arrow keys and buttons across 
     await search.fill('introuvable');
     await expect(results).toHaveCount(0);
     await expect(reader.getByText('Aucun objet correspondant.')).toBeVisible();
+    const selectResults = reader.getByRole('button', { name: 'Sélectionner les résultats', exact: true });
+    await expect(selectResults).toHaveCount(0);
+    await search.fill('echeance');
+    await selectResults.press('Enter');
+    await expect(reader.getByRole('heading', { name: 'Propriétés' })).toBeFocused();
+    await expect(reader.getByText('50 objets', { exact: true })).toBeVisible();
+    await expect(reader.getByRole('group', { name: 'Ranger la sélection' })).toHaveCount(0);
     expect(await boardObjects(page, board.id)).toEqual(before);
     expect(writes).toEqual([]);
   } finally { await context.close(); }
+});
+
+test('selects matching objects across outline pages and packs them only after a separate command', async ({ page }) => {
+  await registerByApi(page, 'Célia Recherche');
+  const note = (text, x, y, options = {}) => ({ id: randomUUID(), type: 'sticky', text, x, y, w: 70, h: 55, ...options });
+  const matches = Array.from({ length: 50 }, (_, index) =>
+    note(`Revue ${index + 1}`, -650 + (index % 10) * 145, (Math.floor(index / 10) - 2) * 210));
+  const excluded = [
+    note('Autre sujet', 400, 450),
+    note('Revue hors limites', 8700, 100),
+    note('Revue transparente', 190, 450, { opacity: 0 }),
+  ];
+  const created = await page.request.post('/api/boards/import', { data: { name: 'Rangement des résultats', objects: [...matches, ...excluded] } });
+  expect(created.status()).toBe(201);
+  const { board: { id } } = await created.json();
+  const path = `/api/boards/${id}`;
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const { draftScope } = await (await page.request.get(path)).json();
+  const bounded = await page.request.patch(`${path}/appearance/canvas-bounds`, {
+    headers: { 'X-MonApp-Account': user.id }, data: { expectedVersion: 0, bounds: { width: 12000, height: 6000 }, draftScope },
+  });
+  expect(bounded.status()).toBe(200);
+  const snapshot = () => page.request.get(path).then(response => response.json());
+  const before = await snapshot();
+  await page.goto(`/?board=${id}`);
+  await expect(page.locator('#connection-status')).toHaveText('En direct');
+  await page.keyboard.press('Control+f');
+  const search = page.getByRole('searchbox', { name: 'Rechercher un objet' });
+  const selectResults = page.getByRole('button', { name: 'Sélectionner les résultats', exact: true });
+  await expect(search).toBeFocused();
+  await expect(selectResults).toHaveCount(0);
+  await search.fill('revue');
+  await expect(page.getByRole('navigation', { name: 'Pages des objets' })).toContainText('Page 1 / 2');
+  await expect(page.getByRole('navigation', { name: 'Résultats de recherche' })).toContainText('52 résultats');
+  await selectResults.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Propriétés' })).toBeFocused();
+  await expect(page.getByText('50 objets', { exact: true })).toBeVisible();
+  expect((await snapshot()).revision).toBe(before.revision);
+
+  await page.getByRole('button', { name: 'Ranger en rangée', exact: true }).press('Enter');
+  await expect(page.getByRole('status').filter({ hasText: 'Sélection rangée.' })).toBeVisible();
+  const after = await snapshot();
+  const matchIds = new Set(matches.map(object => object.id));
+  const placed = after.objects.filter(object => matchIds.has(object.id));
+  expect(new Set(placed.map(object => object.y)).size).toBe(1);
+  expect(new Set(placed.map(object => object.x)).size).toBe(50);
+  expect(after.objects.filter(object => !matchIds.has(object.id))).toEqual(before.objects.filter(object => !matchIds.has(object.id)));
+  await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
+  await expect.poll(async () => (await snapshot()).objects).toEqual(before.objects);
 });
 
 test('creates a diagram shape and persists its edited styles through reload and undo', async ({ page }) => {

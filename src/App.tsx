@@ -5245,7 +5245,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [comments, contentReady, linkedComment, presenting, selectAndCenter, sharedMode]);
 
   useEffect(() => {
-    if (cameraCommand?.action !== 'center') return;
+    if (cameraCommand?.action !== 'center' && !(cameraCommand?.action === 'selection' && cameraCommand.propertyFocusFrom)) return;
     const active = document.activeElement;
     const { propertyFocusFrom } = cameraCommand;
     if (propertyFocusFrom === undefined || active === propertyFocusFrom || active === document.body) {
@@ -5263,14 +5263,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (outlineFocusRequest?.target === 'search') outlineSearchInput.current?.focus();
   }, [outlineFocusRequest]);
 
-  const command = useCallback((action: Exclude<CameraCommand['action'], 'focus' | 'center' | 'follow' | 'start'>, selectionIds?: readonly string[]) => {
+  const command = useCallback((action: Exclude<CameraCommand['action'], 'focus' | 'center' | 'follow' | 'start'>,
+    selectionIds?: readonly string[], propertyFocusFrom?: Element) => {
     if (action === 'selection' && !selectionIds?.length) return;
     const keepRevealedBounds = Boolean(action === 'selection' && showOutsideCanvas && declaredCanvasBounds && selectionIds?.some(id => {
       const object = getProjectedObject(sync, id);
       return object && !canvasBoundsContainTarget(declaredCanvasBounds, object);
     }));
     resumeNavigation();
-    setCameraCommand(current => ({ action, selectionIds, keepRevealedBounds, token: (current?.token ?? 0) + 1 }));
+    setCameraCommand(current => ({ action, selectionIds, propertyFocusFrom, keepRevealedBounds, token: (current?.token ?? 0) + 1 }));
   }, [declaredCanvasBounds, resumeNavigation, showOutsideCanvas, sync]);
   const togglePanel = (value: Panel) => setPanel(current => current === value ? null : value);
 
@@ -8860,8 +8861,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const outlinePageCount = Math.max(1, Math.ceil(outlineObjects.length / outlinePageSize));
   const currentOutlinePage = Math.min(outlinePage, outlinePageCount);
   const outlineSelection = useMemo(() => new Set(selectedIds), [selectedIds]);
-  const outlineResultNavigation = contentReady && panel === 'outline' && !navigationFrame && outlineObjects.length > 1
+  const activeOutlineResults = contentReady && panel === 'outline' && !navigationFrame
     && Boolean(outlineQuery || searchPattern || activeOutlineType !== 'all' || activeOutlineTag || activeOutlineColor || activeOutlineEditor);
+  const outlineResultNavigation = activeOutlineResults && outlineObjects.length > 1;
   const outlineResultIndex = outlineResultNavigation && selectedIds.length === 1
     ? outlineObjects.findIndex(object => object.id === selectedIds[0]) : -1;
   function stepOutlineResult(step: -1 | 1) {
@@ -8869,6 +8871,25 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const total = outlineObjects.length;
     const index = outlineResultIndex < 0 ? (step === 1 ? 0 : total - 1) : (outlineResultIndex + step + total) % total;
     if (selectAndCenter(outlineObjects[index].id, 'outline')) setOutlinePage(Math.floor(index / outlinePageSize) + 1);
+  }
+  const canSelectOutlineResults = activeOutlineResults && !accessLost && !loggingOut && !renewingSession
+    && !presenting && !replacing && !privateRoundActive;
+  const outlineResultSelection = useMemo(() => {
+    if (!canSelectOutlineResults) return [];
+    const area = showOutsideCanvas ? undefined : declaredCanvasBounds;
+    const indexed = area && new Map(mindMapView.objects.map(object => [object.id, object]));
+    return outlineObjects.filter(object => {
+      if (object.opacity === 0) return false;
+      if (!area || !indexed) return true;
+      const bounds = isConnectionLine(object) ? connectionLineBounds(object, indexed) : object;
+      return canvasBoundsContainPoint(area, { x: bounds.x + bounds.w / 2, y: bounds.y + bounds.h / 2 });
+    }).map(object => object.id);
+  }, [canSelectOutlineResults, declaredCanvasBounds, mindMapView.objects, outlineObjects, showOutsideCanvas]);
+  function selectOutlineResults(trigger: HTMLButtonElement) {
+    if (!outlineResultSelection.length || sync.terminal || breakoutNavigation.current || logoutPending.current) return;
+    onSelection(outlineResultSelection);
+    setTool('select');
+    command('selection', outlineResultSelection, trigger);
   }
   const arrangementSelection = panel === 'properties' && canEdit ? selectionWithGroups(objects, selectedIds) : [];
   const arrangementPending = arrangementSelection.some(object => sync.pendingByObject.has(object.id));
@@ -10287,6 +10308,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             <span aria-live="polite">{outlineResultIndex < 0 ? `${outlineObjects.length} résultats` : `Résultat ${outlineResultIndex + 1} sur ${outlineObjects.length}`}</span>
             <IconButton icon="chevron" label="Résultat suivant" onClick={() => stepOutlineResult(1)}/>
           </nav> : contentReady && <div className="outline-count">{outlineObjects.length} {outlineObjects.length === 1 ? 'élément' : 'éléments'}</div>}
+          {outlineResultSelection.length > 0 && <button type="button" className="button button-secondary"
+            onClick={event => selectOutlineResults(event.currentTarget)}>Sélectionner les résultats</button>}
           {contentReady && outlineObjects.length === 0 && <p className="panel-empty">{objects.length ? 'Aucun objet correspondant.' : 'Les objets apparaîtront ici.'}</p>}
           {outlinePageCount > 1 && <nav className="outline-pages" aria-label="Pages des objets">
             <IconButton icon="chevron" label="Page précédente" className="outline-prev" disabled={currentOutlinePage === 1} onClick={() => setOutlinePage(currentOutlinePage - 1)}/>
