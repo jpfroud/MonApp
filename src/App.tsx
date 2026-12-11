@@ -143,7 +143,7 @@ import { frameAppearance, frameAppearanceProperties, type FrameAppearance as Fra
 import { normalizeNativeGridAreas } from '../server/board-native-grid-areas.mjs';
 
 type PrototypeLinkSession = PrototypeCanvasLink & { connection: WebSocket; draftScope: string; role: Role };
-type BoardContext = CanvasContextRequest & { invalidated?: boolean; shapeTargetSource?: 'text' | 'sticky'; exportImages?: true } & ({ anchor?: undefined }
+type BoardContext = CanvasContextRequest & { invalidated?: boolean; shapeTargetSource?: 'text' | 'sticky'; exportImages?: true; packing?: true } & ({ anchor?: undefined }
   | { anchor: HTMLButtonElement; selectedIds: readonly string[]; scope?: string; frameId?: string });
 type ExternalPasteDraft = { plan: ExternalBoardPaste; point: Point; anchor: Point; session: symbol; scope: string; frame?: BoardObject };
 type CanvasModule = typeof import('./Canvas');
@@ -9486,7 +9486,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setTool('select');
     command('selection', outlineResultSelection, trigger);
   }
-  const arrangementSelection = panel === 'properties' && canEdit ? selectionWithGroups(objects, selectedIds) : [];
+  const arrangementSelection = useMemo(() => canEdit && (panel === 'properties' || selectedIds.length > 1)
+    ? selectionWithGroups(objects, selectedIds) : [], [canEdit, objects, panel, selectedIds]);
   const arrangementPending = arrangementSelection.some(object => sync.pendingByObject.has(object.id));
   const packingLayout = arrangementSelection.some(object => object.type === 'frame')
     ? frameMoveSelection(objects, arrangementSelection.map(object => object.id)) : undefined;
@@ -9970,9 +9971,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const shapeMenuTarget = boardContext?.shapeTargetSource && boardContext.objectId ? getProjectedObject(sync, boardContext.objectId) : undefined;
   const canExportSelectionImages = canReplicateContent && !presenting && !presentationOpen && !sharedPresentation && !presentationOffer
     && !privateRoundActive && !navigationFrame;
+  const canPackSelected = contextMenuEnabled && canEdit && status === 'live' && sync.ready && sync.writeAllowed && !sync.terminal
+    && !privateRoundActive && !navigationFrame && !arrangementPending && packingLayout?.ok !== false
+    && arrangementSelection.length === selectedIds.length && arrangementSelection.length <= 200
+    && arrangementUnitCount(arrangementSelection) > 1
+    && arrangementSelection.every(object => !object.locked && object.opacity !== 0
+      && !mindMapView.hidden.has(object.id) && !linkedCopyIds.has(object.id));
   const selectionContextValid = !boardContext || (!boardContext.invalidated
     && (!boardContext.shapeTargetSource || (canConvertToShape(shapeMenuTarget) && shapeMenuTarget.type === boardContext.shapeTargetSource))
     && (!boardContext.exportImages || canExportSelectionImages)
+    && (!boardContext.packing || canPackSelected)
     && (boardContext.anchor
     ? selectionToolbarEnabled && boardContext.scope === sync.draftScope && boardContext.frameId === navigationFrame?.id
       && boardContext.selectedIds.length === selectedIds.length && boardContext.selectedIds.every((id, index) =>
@@ -10210,12 +10218,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }
 
-  function openSelectionMenu(anchor: HTMLButtonElement, shapesOnly = false) {
+  function openSelectionMenu(anchor: HTMLButtonElement, category?: 'shape' | 'packing') {
     if (boardContext?.anchor === anchor) { closeBoardContext(true); return; }
     const selection = getSelection().filter(object => !mindMapView.hidden.has(object.id));
     const first = selection[0];
     if (!first || selection.length !== selectedIds.length
-      || (shapesOnly && (selection.length !== 1 || !canConvertToShape(first)))) return;
+      || (category === 'shape' && (selection.length !== 1 || !canConvertToShape(first)))
+      || (category === 'packing' && !canPackSelected)) return;
     const view = viewCenter.current;
     const halfWidth = (canvasArea.current?.clientWidth ?? 0) / view.zoom / 2;
     const halfHeight = (canvasArea.current?.clientHeight ?? 0) / view.zoom / 2;
@@ -10237,7 +10246,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const bounds = anchor.getBoundingClientRect();
     setBoardContext({ objectId: first.id, point,
       clientX: bounds.left, clientY: bounds.bottom, anchor, selectedIds, scope: sync.draftScope, frameId: navigationFrame?.id,
-      ...(shapesOnly && canConvertToShape(first) && { shapeTargetSource: first.type }) });
+      ...(category === 'shape' && canConvertToShape(first) && { shapeTargetSource: first.type }),
+      ...(category === 'packing' && { packing: true }) });
   }
 
   function canConvertObject(object: BoardObject | undefined): object is ConversionObject {
@@ -10338,6 +10348,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const target = selection.find(object => object.id === context.objectId);
       if (!target) return [];
       const single = selection.length === 1 ? selection[0] : undefined;
+      if (context.packing) return canPackSelected ? packingCommands.map(([command, label]) => ({
+        label, icon: <Icon name="boards" size={16}/>, run: () => executeArrangement(command),
+      })) : [];
       if (context.exportImages) {
         if (!canExportSelectionImages) return [];
         return (['png', 'svg'] as const).map(format => ({ label: `Télécharger en ${format.toUpperCase()}`,
@@ -10375,6 +10388,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         setBoardContext({ objectId, point, clientX, clientY, shapeTargetSource: single.type });
       });
       add('Objet', 'Ajuster à la sélection', 'expand', () => command('selection', selection.map(object => object.id)));
+      if (canPackSelected) add('Objet', 'Ranger la sélection', 'boards', () => setBoardContext({ ...context, packing: true }));
       if (noteCommands) {
         if (!sticky.locked && !sticky.groupId && canPlaceNote) add('Objet', 'Déplacer la note', 'move', () => startNotePlacement(sticky));
         add('Objet', sticky.locked ? 'Déverrouiller la note' : 'Verrouiller la note', sticky.locked ? 'unlock' : 'lock', () => void toggleNoteLock(sticky));
@@ -10491,7 +10505,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const selectedReactionCounts = selectedIds.length === 1 && selected?.type === 'sticky' && stickyReactionCounts.get(selected.id);
   const selectedReactionSummary = selectedReactionCounts ? selectedReactionCounts.map(({ kind, count }) =>
     `${reactionChoices.find(choice => choice.kind === kind)?.label ?? ''} ${count}`).join(', ') : '';
-  const selectionToolbar = selectionToolbarEnabled && (formattingTarget || toolbarFrame || stickySelectionLock || canvasTouchInput || selectedReactionSummary)
+  const selectionToolbar = selectionToolbarEnabled && (formattingTarget || toolbarFrame || stickySelectionLock || canPackSelected || canvasTouchInput || selectedReactionSummary)
     && (!boardContext || boardContext.anchor)
     && <SelectionFormatting object={formattingTarget} color={color} update={updateObject}
       rememberColor={setColor} focusCanvas={focusBoardSurface} noteActions={toolbarNoteActions}
@@ -10506,6 +10520,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         icon={<Icon name="settings" size={16}/>} busy={sync.pendingByObject.has(toolbarFrame.id)}
         change={patch => changeFrameAppearance(toolbarFrame, patch, zoneStyleRevision, zoneStyleScope)}/>}
       menuAction={<>
+        {canPackSelected && <SelectionMenuButton label="Ranger la sélection" icon="boards" large={canvasTouchInput}
+          expanded={Boolean(boardContext?.anchor && boardContext.packing && selectionContextValid)}
+          onActivate={anchor => openSelectionMenu(anchor, 'packing')}/>}
         {selectedIds.length === 1 && canRotateShape(formattingTarget) &&
           <IconButton icon="redo" label={objectRotationLabel(formattingTarget)} onClick={event => openShapeRotation(formattingTarget, event.currentTarget)}/>}
         {selectedIds.length === 1 && canConvertObject(formattingTarget) &&
@@ -10517,14 +10534,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         {selectedIds.length === 1 && canConvertToShape(formattingTarget) &&
           <SelectionMenuButton label="Convertir en forme" icon="rectangle" large={canvasTouchInput}
             expanded={Boolean(boardContext?.anchor && boardContext.shapeTargetSource && selectionContextValid)}
-            onActivate={anchor => openSelectionMenu(anchor, true)}/>}
+            onActivate={anchor => openSelectionMenu(anchor, 'shape')}/>}
         {selectedReactionSummary && selected && <button className="icon-button" type="button" aria-label="Réactions du post-it"
           title={selectedReactionSummary} aria-description={selectedReactionSummary}
           onClick={() => setStickyReactionTarget({ id: selected.id, observedRevision: scene.observedRevision ?? sync.revision })}>
           <Icon name="spark" size={16}/>
         </button>}
         {(toolbarNote || toolbarFrame || canvasTouchInput) && <SelectionMenuButton label={selectionMenuLabel}
-          expanded={Boolean(boardContext?.anchor && !boardContext.shapeTargetSource && selectionContextValid)}
+          expanded={Boolean(boardContext?.anchor && !boardContext.shapeTargetSource && !boardContext.packing && selectionContextValid)}
           large={canvasTouchInput} onActivate={openSelectionMenu}/>}
       </>}/>;
 
@@ -10799,6 +10816,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         {boardContext && availableContextActions.length > 0 && <BoardContextMenu
           {...(boardContext.anchor ? { anchor: boardContext.anchor } : { x: boardContext.clientX, y: boardContext.clientY })}
           label={boardContext.exportImages ? 'Exporter la sélection en image' : boardContext.shapeTargetSource ? 'Convertir en forme'
+            : boardContext.packing ? 'Ranger la sélection'
             : boardContext.objectId ? 'Actions de la sélection' : 'Actions du tableau'}
           actions={availableContextActions} close={closeBoardContext}/>}
         {externalPaste && contextMenuEnabled && canEdit && !privateRoundActive && <BoardContextMenu

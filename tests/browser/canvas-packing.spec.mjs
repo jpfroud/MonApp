@@ -57,6 +57,41 @@ test('all four packing commands produce the expected layout and are undone as on
   expect(await currentPositions()).toEqual(byType);
 });
 
+test('packing is available from the selection toolbar and context menu without opening Properties', async ({ page }) => {
+  await registerByApi(page, 'Anne Rangement direct');
+  const first = note('A', { x: -180, y: -70 });
+  const second = note('B', { x: -10, y: 30 });
+  const board = await openBoard(page, [first, second]);
+  const before = await snapshot(page, board);
+  const canvas = page.getByTestId('board-canvas');
+  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  await button(properties, 'Fermer le volet').click();
+  await expect(properties).toHaveCount(0);
+  const bar = page.getByRole('group', { name: 'Commandes de la sélection', exact: true });
+  const trigger = button(bar, 'Ranger la sélection');
+  await trigger.press('Enter', { timeout: 5000 });
+  const menu = page.getByRole('menu', { name: 'Ranger la sélection', exact: true });
+  const choices = menu.getByRole('menuitem');
+  await expect(choices).toHaveText(['Ranger en rangée', 'Ranger en colonne', 'Ranger en grille', 'Ranger par type']);
+  await expect(choices.first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+
+  await canvas.press('Shift+F10');
+  const context = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+  await context.getByRole('menuitem', { name: 'Ranger la sélection', exact: true }).press('Enter');
+  await expect(choices.first()).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(menu).toHaveCount(0);
+  await expect(properties).toHaveCount(0);
+  await expect.poll(() => snapshot(page, board)).toMatchObject({
+    revision: before.revision + 1,
+    objects: [expect.objectContaining({ id: first.id, x: -180, y: -70 }), expect.objectContaining({ id: second.id, x: -56, y: -70 })],
+  });
+  await canvas.press('Control+z');
+  await expect.poll(() => snapshot(page, board)).toMatchObject({ objects: before.objects });
+});
+
 test('packing moves a populated frame without detaching its contents or rewriting external connectors', async ({ page }) => {
   await registerByApi(page, 'Camille Rangement');
   const outside = note('À côté', { x: 0, y: 0 });
