@@ -12,12 +12,12 @@ function pick(object, fields) {
   return Object.fromEntries(fields.filter(key => Object.hasOwn(object, key)).map(key => [key, object[key]]));
 }
 
-function root(object) {
+export function connectorRootObject(object) {
   return !object.groupId && !object.frameParentId && !Object.hasOwn(object, 'mindMapParentId') && !object.rotation;
 }
 
-function endShape(object) {
-  return root(object) && object.w > 0 && object.h > 0
+export function connectorRootShape(object) {
+  return connectorRootObject(object) && object.w > 0 && object.h > 0
     && (object.type === 'ellipse' || (object.type === 'rect'
       && (!object.shape || object.shape === 'rectangle' || object.shape === 'rounded-rectangle')));
 }
@@ -45,7 +45,7 @@ export function connectorStepReason(connector, from, to) {
   if (connector?.type !== 'connector' || !from || !to || connector.fromId !== from.id
     || connector.toId !== to.id || from.id === to.id) return 'Choisissez un connecteur attaché à deux formes distinctes.';
   if (connector.locked || from.locked || to.locked) return 'Le connecteur ou une de ses formes est verrouillé.';
-  if (!root(connector) || connector.cardDependency || !endShape(from) || !endShape(to)) {
+  if (!connectorRootObject(connector) || connector.cardDependency || !connectorRootShape(from) || !connectorRootShape(to)) {
     return 'Choisissez un connecteur et deux formes natives ordinaires, à la racine du tableau.';
   }
   if (connector.text !== undefined && connector.text !== '') return 'Les connecteurs étiquetés ne peuvent pas encore recevoir une étape.';
@@ -78,7 +78,7 @@ export function connectorStepAnchor(connector, from, to) {
   return signature([pick(connector, connectorFields), connectorStepEndpointAnchor(from, to)]);
 }
 
-function boundsBetween(start, end, keepPoints) {
+export function connectorAttachmentBounds(start, end, keepPoints) {
   const x = Math.min(start.x, end.x);
   const y = Math.min(start.y, end.y);
   return { x, y, w: Math.abs(start.x - end.x), h: Math.abs(start.y - end.y),
@@ -92,9 +92,9 @@ export function connectorStepPlan(connector, from, to, stepId, upstreamId) {
   const step = boardObjectInput({ id: stepId, type: 'rect', shape: 'rectangle', x: middle.x - stepWidth / 2,
     y: middle.y - stepHeight / 2, w: stepWidth, h: stepHeight, text: 'Étape', fill: '#f0eafa', stroke: '#7051a7' });
   const upstream = boardObjectInput({ id: upstreamId, type: 'connector', fromId: from.id, toId: stepId,
-    ...boundsBetween(center(from), middle, true), ...pick(connector, linkStyle), lineEndArrow: 'none',
+    ...connectorAttachmentBounds(center(from), middle, true), ...pick(connector, linkStyle), lineEndArrow: 'none',
     ...(connector.lineStartArrow !== undefined && { lineStartArrow: connector.lineStartArrow }) });
-  const redirect = { fromId: stepId, ...boundsBetween(middle, center(to), Object.hasOwn(connector, 'points')),
+  const redirect = { fromId: stepId, ...connectorAttachmentBounds(middle, center(to), Object.hasOwn(connector, 'points')),
     ...(connector.lineStartArrow !== undefined && connector.lineStartArrow !== 'none' && { lineStartArrow: 'none' }) };
   const restore = pick(connector, Object.keys(redirect));
   return { step, upstream, redirect, restore };

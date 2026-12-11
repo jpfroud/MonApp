@@ -70,6 +70,10 @@ function rejectUpgrade(socket, status, reason) {
 }
 
 export function publicOperation(operation) {
+  if (operation.connectorAttachment !== undefined) {
+    const { connectorAttachment, ...applied } = operation;
+    return applied;
+  }
   if (operation.stickyLockBatchDigest !== undefined) {
     const { stickyLockBatchDigest, ...applied } = operation;
     return applied;
@@ -160,7 +164,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.canvasBounds && { canvasBounds: store.boardCanvasBounds.read(client.boardId) }),
       ...(client.textBackgrounds && { textBackgroundEdits: true,
         textBackgrounds: store.textBackgroundsForSnapshot(client.boardId, snapshot.revision, snapshot.objects) }),
-      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorStepActions: true, diagramMoves: true, documentMerges: true,
+      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorStepActions: true,
+      connectorAttachmentActions: true, diagramMoves: true, documentMerges: true,
       imageCropActions: true,
       ...(client.stickyLockBatches && { stickyLockBatches: true }),
       ...(client.stickyUnlockAll && { stickyUnlockAll: true }),
@@ -1601,7 +1606,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     }),
     upgrade,
     hasActiveBreakout(boardId) { return Boolean(rooms.get(boardId)?.breakoutSession); },
-    imageCropContextBlocked(boardId) {
+    nativeObjectEditContextBlocked(boardId) {
       const room = rooms.get(boardId);
       return Boolean(room?.privateRoundActive || room?.breakoutSession || room?.sharedPresentation);
     },

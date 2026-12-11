@@ -372,6 +372,11 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 - [x] Déposer un lot de deux à six images, centrer son enveloppe sur le pointeur et vérifier un seul **Annuler** et **Rétablir**. Vérifier les refus atomiques pour un fichier corrompu, un mélange de formats image et non image, le dépassement de taille, les limites du canevas et le groupe d’atelier. [Tests Chromium, Firefox et WebKit](../../tests/browser/board-image-drop.spec.mjs)
 - [x] Ajuster les images à la largeur ou à la hauteur de la référence annoncée dans la sélection ou au clic droit. Vérifier le ratio, le fichier, le rejeu, la compatibilité des lecteurs et le refus intégral en cas de concurrence ou de dépassement des limites du canevas. [Produit](../../tests/product/image-size-batch.test.mjs) · [Navigateurs](../../tests/browser/canvas-image-size-batch.spec.mjs)
 
+## Reconnecter une extrémité d’un connecteur
+
+- [x] Confirmer, annuler et rétablir le rebranchement au serveur et publier la géométrie existante. Vérifier la concurrence, les droits et l’historique de deux rebranchements successifs. [Contrat](contracts/connector-attachments.md) · [Produit](../../tests/product/connector-attachments.test.mjs)
+- [ ] Raccorder les poignées, l’aperçu au pointeur et l’historique du canevas. Vérifier l’abandon et le retrait d’accès.
+
 ## Sauvegarder plusieurs tableaux depuis la bibliothèque
 
 - [x] Télécharger un ZIP de sauvegardes natives avec contrôle des droits sur la sélection entière. Vérifier les noms, le réimport, la classification, la révocation, l’atelier privé, la taille et l’annulation suivie de la reprise. [Produit](../../tests/product/library-native-archive-batch.test.mjs) · [Navigateurs](../../tests/browser/library-native-archive-batch.spec.mjs)

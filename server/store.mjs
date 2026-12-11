@@ -31,6 +31,8 @@ import { gridCutDependencies } from './board-grid-cut-order.mjs';
 import { attachNativeGridAreas, nativeGridAreasFromObjects, normalizeNativeGridAreas } from './board-native-grid-areas.mjs';
 import { anchoredConnector, connectedShapePair, isConnectedShapeSource } from './connected-shape.mjs';
 import { connectorStepAnchor, connectorStepEndpointAnchor, connectorStepPlan, connectorStepReason } from './connector-step-layout.mjs';
+import { connectorAttachmentAnchor, connectorAttachmentChanged, connectorAttachmentEligible, connectorAttachmentPatch,
+  connectorAttachmentShape } from './connector-attachments.mjs';
 import { connectorStepConflict, connectorStepDigest, connectorStepReceiptSchema, createConnectorStepReceipts } from './connector-step-receipts.mjs';
 import { createFacilitatorLocks, initializeFacilitatorLocks, requireFacilitatorLockPrincipal } from './facilitator-locks.mjs';
 import { createStickyUnlockAll, stickyUnlockAllSchema } from './sticky-unlock-all.mjs';
@@ -359,6 +361,9 @@ const schema = `
     WHERE json_extract(payload, '$.objectTypeConversion.previousId') IS NOT NULL;
   CREATE INDEX IF NOT EXISTS board_object_conversion_revision ON board_operations
     (board_id, json_extract(payload, '$.objectId'), revision) WHERE json_type(payload, '$.objectTypeConversion') = 'object';
+  CREATE UNIQUE INDEX IF NOT EXISTS board_connector_attachment_history_step ON board_operations
+    (board_id, user_id, json_extract(payload, '$.connectorAttachment.previousId'))
+    WHERE json_extract(payload, '$.connectorAttachment.previousId') IS NOT NULL;
   CREATE INDEX IF NOT EXISTS board_sticky_lock_change_revision ON board_operations
     (board_id, json_extract(payload, '$.objectId'), revision)
     WHERE json_type(payload, '$.patch.locked') IS NOT NULL OR json_type(payload, '$.patch.type') IS NOT NULL;
@@ -629,6 +634,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       UNION ALL SELECT NULL, NULL, code FROM board_operation_rejections WHERE draft_scope = ? AND kind = 'op' AND entry_id = ?`,
     conversionContinued: `SELECT 1 FROM board_operations WHERE board_id = ? AND user_id = ?
       AND json_extract(payload, '$.objectTypeConversion.previousId') = ?`,
+    connectorAttachmentContinued: `SELECT 1 FROM board_operations WHERE board_id = ? AND user_id = ?
+      AND json_extract(payload, '$.connectorAttachment.previousId') = ?`,
     objectTypeConvertedSince: `SELECT 1 FROM board_operations WHERE board_id = ? AND json_extract(payload, '$.objectId') = ?
       AND revision > ? AND json_type(payload, '$.objectTypeConversion') = 'object' LIMIT 1`,
     imageReplacedSince: `SELECT 1 FROM board_operations WHERE board_id = ? AND revision > ?
@@ -2542,9 +2549,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     AND target.created_revision = c.revision AND target.deleted = 0
     WHERE c.source_board_id = ? AND c.source_object_id = ? AND c.source_generation = ? LIMIT 1`);
 
-  function connectorStepObject(boardId, id) {
+  function connectorStepObject(boardId, id, changed = connectorStepConflict) {
     const row = id && statement.objectById.get(boardId, id);
-    if (!row || row.deleted) throw connectorStepConflict();
+    if (!row || row.deleted) throw changed();
     const object = JSON.parse(row.payload);
     if (object.locked) throw new RequestError(409, 'object_locked', 'Le connecteur ou une de ses formes est verrouillé.');
     if (boardSyncedCopies.isLinked(boardId, id, row.created_revision)) throw syncedCopyReadOnly();
@@ -2811,6 +2818,71 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       AND json_extract(creation.payload, '$.visitorObjectType') = 'connector'
       AND (json_extract(connector.payload, '$.fromId') = :objectId OR json_extract(connector.payload, '$.toId') = :objectId)
     LIMIT 1`);
+  const visitorConnectorCreation = db.prepare(`SELECT 1 FROM board_visitor_operations
+    WHERE board_id = ? AND revision = ? AND object_id = ? AND json_extract(payload, '$.visitorObjectType') = 'connector'`);
+  const connectorAttachmentDigest = value => createHash('sha256').update(signature(value)).digest('hex');
+
+  function attachmentTarget(boardId, objectId) {
+    const target = connectorStepObject(boardId, objectId, connectorAttachmentChanged);
+    facilitatorLocks.requireMutable(boardId, objectId);
+    return target;
+  }
+
+  function attachmentProof(board, userId, requestId) {
+    const row = statement.operationById.get(board.id, userId, requestId, board.draft_scope, requestId);
+    if (!row) return null;
+    const op = row.payload && JSON.parse(row.payload);
+    const proof = op?.connectorAttachment;
+    if (!proof || proof.scopeDigest !== connectorAttachmentDigest(board.draft_scope)) throw connectorAttachmentChanged();
+    return { proof, connectorId: op.objectId, revision: row.revision };
+  }
+
+  function writeConnectorAttachment(board, userId, input) {
+    const { id: boardId } = board;
+    const { action, requestId, previousRequestId } = input;
+    const requestDigest = connectorAttachmentDigest(input);
+    const replay = attachmentProof(board, userId, requestId);
+    if (replay) {
+      if (replay.proof.requestDigest !== requestDigest) throw connectorAttachmentChanged();
+      return { receipt: { requestId, connectorId: replay.connectorId, revision: replay.revision } };
+    }
+
+    const previous = previousRequestId ? attachmentProof(board, userId, previousRequestId) : undefined;
+    if (previousRequestId && (!previous || (action === 'undo') === (previous.proof.action === 'undo')
+      || statement.connectorAttachmentContinued.get(boardId, userId, previousRequestId))) throw connectorAttachmentChanged();
+    const connectorId = previous?.connectorId ?? input.connectorId;
+    const link = attachmentTarget(boardId, connectorId);
+    const connector = link.object;
+    if (visitorConnectorCreation.get(boardId, link.generation, connectorId)) throw connectorAttachmentChanged();
+    const ids = previous?.proof.ids ?? [connector.fromId, connector.toId, input.destinationId];
+    if (ids.some(id => !id || id === connectorId) || new Set(ids).size !== 3) throw connectorAttachmentChanged();
+    const targets = ids.map(id => attachmentTarget(boardId, id));
+    const resolved = new Map(targets.map(({ object }) => [object.id, object]));
+    const from = resolved.get(connector.fromId);
+    const to = resolved.get(connector.toId);
+    if (!connectorAttachmentEligible(connector, from, to) || targets.some(({ object }) => !connectorAttachmentShape(object))) {
+      throw connectorAttachmentChanged();
+    }
+    const forms = targets.map(({ object }) => object);
+    const generations = [link, ...targets].map(({ generation }) => generation);
+    const current = connectorAttachmentAnchor(connector, ...forms);
+    const old = previous?.proof;
+    if (old ? current !== old.afterAnchor || generations.some((generation, index) => generation !== old.generations[index])
+      : current !== input.anchor || input.observedRevision > board.revision || generations.some(generation => generation > input.observedRevision)) {
+      throw connectorAttachmentChanged();
+    }
+    const { before, after } = old ? { before: old.after, after: old.before }
+      : connectorAttachmentPatch(connector, from, to, resolved.get(input.destinationId), input.end);
+    const op = operationInput({ id: requestId, kind: 'update', objectId: connectorId, patch: after });
+    const afterAnchor = connectorAttachmentAnchor({ ...connector, ...op.patch }, ...forms);
+    const proof = { action, requestDigest, scopeDigest: connectorAttachmentDigest(board.draft_scope), ids, generations, before, after: op.patch, afterAnchor,
+      ...(previousRequestId && { previousId: previousRequestId }) };
+    const revision = board.revision + 1;
+    const time = revisionTime();
+    writeOperation(boardId, userId, op, operationSignature({ ...op, connectorAttachment: proof }), revision, time, { requireUnlocked: true });
+    statement.updateRevision.run(revision, time, boardId);
+    return { receipt: { requestId, connectorId, revision }, commit: { op, userId, revision } };
+  }
   const conversionChanged = () => new RequestError(409, 'object_conversion_changed', 'L’objet a changé. Relisez la sélection avant de la convertir.');
 
   function requirePortableNoteForConversion(boardId, userId, object, generation) {
@@ -5914,6 +5986,20 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (receipt) return { receipt, commits: [] };
         if (statement.operationById.get(boardId, userId, input.requestId, input.draftScope, input.requestId)) throw connectorStepConflict();
         return applyConnectorStepWithinTransaction(board, userId, input);
+      });
+    },
+    connectorAttachment(boardId, userId, input, principal, blocked) {
+      return transaction(() => {
+        requireCurrentSession(userId, principal.sessionHash, Date.now());
+        const board = requireWriteBoardWithSso(boardId, userId, input.draftScope, principal);
+        requireReplication(board);
+        if (blocked || privateWorkshop.isActive(boardId) || boardCanvasBounds.read(boardId).bounds) {
+          throw new RequestError(409, 'connector_attachment_unavailable',
+            'Ouvrez le canevas libre hors atelier et présentation pour reconnecter cette liaison.');
+        }
+        const limits = workshopTools.read(boardId);
+        if (board.role !== 'owner' && limits.active && !limits.shapes) throw workshopToolRestriction();
+        return writeConnectorAttachment(board, userId, input);
       });
     },
     previewNoteCluster(boardId, userId, sessionHash, input, principal) {

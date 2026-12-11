@@ -48,6 +48,7 @@ import { createLive, publicOperation } from './live.mjs';
 import { commentMentions, notificationQuery } from './notifications.mjs';
 import { noteClusterBodyLimit, noteClusterInput } from './note-clusters.mjs';
 import { connectorStepInput } from './connector-step-receipts.mjs';
+import { connectorAttachmentInput } from './connector-attachments.mjs';
 import { createNoteKeywordExecutor } from './note-keyword-executor.mjs';
 import { createOidc, oidcCallbackPath, oidcOptions } from './oidc.mjs';
 import { callTurnCredentials } from './call-turn.mjs';
@@ -1306,7 +1307,7 @@ export function createMonAppServer({
       return failNotFound();
     }
 
-    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|visitor-comments|comments|comment-follows|sticky-reactions|history|note-last-editors|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|connector-steps|grid-areas|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|private-workshop|access-requests|ownership|start-view|presenter-notes|presentation-sequence|presentation-outline|presentation-quiz|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock|object-conversion|image-crops)(?:\/([^/]+))?)?$/.exec(path);
+    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|visitor-comments|comments|comment-follows|sticky-reactions|history|note-last-editors|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|connector-steps|connector-attachments|grid-areas|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|private-workshop|access-requests|ownership|start-view|presenter-notes|presentation-sequence|presentation-outline|presentation-quiz|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock|object-conversion|image-crops)(?:\/([^/]+))?)?$/.exec(path);
     if (!boardMatch) return failNotFound();
     const boardId = segment(boardMatch[1]);
     const [, , section, itemId] = boardMatch;
@@ -1321,7 +1322,7 @@ export function createMonAppServer({
         const objectId = identifier(segment(itemId));
         const input = method === 'PUT' ? await readJson(request, false, 768 * 1024) : undefined;
         requirePrincipalSession(request, principal);
-        const blocked = live.imageCropContextBlocked(boardId);
+        const blocked = live.nativeObjectEditContextBlocked(boardId);
         if (method === 'GET') return json(response, 200, store.getImageCropAction(boardId, user.id, objectId, scope, principal, blocked));
         const { receipt, commit } = store.changeImageCropAction(boardId, user.id, objectId, scope, input, principal, blocked);
         if (commit) live.publishOperations(boardId, [commit]);
@@ -1869,6 +1870,18 @@ export function createMonAppServer({
         const { receipt, commits } = store.connectorStep(boardId, user.id, input, principal);
         if (commits.length) live.publishOperations(boardId, commits);
         return json(response, input.action === 'insert' && commits.length ? 201 : 200, { receipt });
+      }
+      case 'connector-attachments': {
+        if (method !== 'POST' || itemId || url.search) break;
+        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+        if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
+          throw new RequestError(403, 'connector_attachment_account_changed', 'Le compte actif a changé. Rouvrez le tableau.');
+        }
+        const input = connectorAttachmentInput(await readJson(request, false, 8192));
+        requirePrincipalSession(request, principal);
+        const { receipt, commit } = store.connectorAttachment(boardId, user.id, input, principal, live.nativeObjectEditContextBlocked(boardId));
+        if (commit) live.publishOperations(boardId, [commit]);
+        return json(response, commit && input.action === 'reattach' ? 201 : 200, { receipt });
       }
       case 'note-clusters':
       case 'note-color-clusters':
