@@ -8829,10 +8829,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         }
       }
       if (canvasFocused && canEdit && !sharedCanvas && selectedIds.length && (event.ctrlKey || event.metaKey)
-        && !event.altKey && !event.shiftKey && !event.isComposing && (event.key === '[' || event.key === ']')) {
-        event.preventDefault();
-        if (!event.repeat) executeArrangement(event.key === ']' ? 'front' : 'back');
-        return;
+        && !event.altKey && !event.isComposing && !event.getModifierState('AltGraph')) {
+        const front = event.key === (event.shiftKey ? 'ArrowUp' : ']');
+        const back = event.key === (event.shiftKey ? 'ArrowDown' : '[');
+        if (front || back) {
+          event.preventDefault();
+          if (!event.repeat) executeArrangement(front ? 'front' : 'back');
+          return;
+        }
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
@@ -13955,8 +13959,8 @@ function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDr
     { label: 'Sélectionner les objets déverrouillés', key: 'Ctrl / ⌘ + A' },
     { label: 'Inclure les objets verrouillés dans la sélection', key: 'Ctrl / ⌘ + Maj + A' },
     ...(canReorder ? [
-      { label: 'Mettre la sélection au premier plan', key: 'Ctrl / ⌘ + ]' },
-      { label: 'Mettre la sélection à l’arrière-plan', key: 'Ctrl / ⌘ + [' },
+      { label: 'Mettre la sélection au premier plan', key: 'Ctrl / ⌘ + ] ou Ctrl / ⌘ + Maj + ↑' },
+      { label: 'Mettre la sélection à l’arrière-plan', key: 'Ctrl / ⌘ + [ ou Ctrl / ⌘ + Maj + ↓' },
     ] : []),
     { label: 'Passer au type d’objet précédent ou suivant', key: 'Alt + ↑ / ↓' },
     { label: 'Annoncer la sélection (aussi dans le menu contextuel clavier)', key: 'Alt + D' },

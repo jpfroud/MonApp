@@ -159,6 +159,20 @@ test('layer shortcuts reorder a focused canvas selection and leave viewers and t
     await expect.poll(layer).toBe(moved.layer);
     expect((await snapshot(page, boardId)).objects).toEqual(initial.objects);
 
+    await editorBoard.canvas.press('Control+Shift+ArrowUp');
+    await expect.poll(layer).toBeGreaterThan(front.layer);
+    await editorBoard.canvas.press('Control+Shift+ArrowDown');
+    await expect.poll(layer).toBeLessThan(rear.layer);
+    await expect(editorBoard.canvas).toBeFocused();
+
+    const altGraphWasIgnored = await editorBoard.canvas.evaluate(node => {
+      const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ctrlKey: true, key: ']' });
+      Object.defineProperty(event, 'getModifierState', { value: key => key === 'AltGraph' });
+      return node.dispatchEvent(event);
+    });
+    expect(altGraphWasIgnored).toBe(true);
+    expect(await layer()).toBeLessThan(rear.layer);
+
     const search = page.getByRole('searchbox', { name: 'Rechercher un objet', exact: true });
     await editorBoard.canvas.press('Control+f');
     await expect(search).toBeFocused();
