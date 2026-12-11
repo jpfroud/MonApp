@@ -106,7 +106,7 @@ import { readGridPreferences, saveGridPreferences, visibleGridSpacing, type Grid
 import { readCanvasWheelMode, saveCanvasWheelMode } from './canvas-navigation-settings';
 import { readStickySize, saveStickySize } from './sticky-size-preference';
 import { stickyTextLayout } from './sticky-text-layout';
-import { colorInput } from './canvas-object-style';
+import { colorInput, objectBodyFill } from './canvas-object-style';
 import { frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation } from './frame-layout';
 import { canOrganizeGridNote, gridAreaPlan, gridAreaVisual, isGridArea, staticGridArea,
   type GridAreaEdit, type GridAreaNoteChange, type GridAreaPlan, type GridAreaPreview, type GridAreaReceipt } from './grid-area';
@@ -1636,6 +1636,7 @@ interface SyncState {
   connectedShapeActions: boolean;
   connectorStepActions: boolean;
   stickyResizeBatches: boolean;
+  stickyFillBatches: boolean;
   stickyAppearance: boolean;
   shapeRotation: boolean;
   labelRotation: boolean;
@@ -1923,7 +1924,7 @@ function StickyTextSizeInput({ value, commit }: { value?: number; commit: (size:
     }}/>;
 }
 
-function SelectionFormatting({ object, color, update, rememberColor, focusCanvas, formatText, noteActions, noteAppearance, sketchAction, frameControls, menuAction }: {
+function SelectionFormatting({ object, color, update, rememberColor, focusCanvas, formatText, noteActions, noteAppearance, sketchAction, frameControls, menuAction, noteFills }: {
   object?: BoardObject;
   color: string;
   update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean;
@@ -1935,18 +1936,21 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
   sketchAction?: ReactNode;
   frameControls?: ReactNode;
   menuAction?: ReactNode;
+  noteFills?: { activeColor: string | null; disabled: boolean; change: (value: string) => void };
 }) {
   const activeColor = ((object?.type === 'text' ? object.textColor : object?.fill) ?? object?.color ?? color).toLowerCase();
   const bold = object?.fontWeight === 'bold';
   const italic = object?.fontStyle === 'italic';
   return <div className={`selection-formatting selection-formatting--member${noteActions ? ' selection-formatting--note' : ''}${frameControls ? ' selection-formatting--frame' : ''}`} role="group"
-    aria-label={!object ? 'Commandes de la sélection' : object.locked ? 'Actions de la note verrouillée' : 'Mise en forme de la sélection'} onKeyDown={event => {
+    aria-label={noteFills || object && !object.locked ? 'Mise en forme de la sélection' : object ? 'Actions de la note verrouillée' : 'Commandes de la sélection'}
+    aria-description={noteFills?.activeColor === null ? 'Les post-it sélectionnés ont des couleurs de fond différentes.' : undefined} onKeyDown={event => {
     if (!event.ctrlKey && !event.metaKey && !isCanvasFocusShortcut(event.nativeEvent)) event.stopPropagation();
     if (event.key === 'Escape') {
       event.preventDefault();
       focusCanvas();
     }
   }}>
+    {noteFills && <SelectionColorSwatches activeColor={noteFills.activeColor} disabled={noteFills.disabled} onChoose={noteFills.change}/>}
     {object && !object.locked && <><SelectionColorSwatches activeColor={activeColor} onChoose={value => {
       if (update(swatchPatch(object.type, value))) rememberColor(value);
     }}/>
@@ -2126,6 +2130,10 @@ function isStickyAppearance(operation: BoardOperation | undefined) {
   return operation?.kind === 'update' && operation.expectedFrameLayout?.stickyAppearance !== undefined;
 }
 
+function isStickyFill(operation: BoardOperation) {
+  return operation.kind === 'update' && operation.expectedFrameLayout?.stickyFill !== undefined;
+}
+
 function isShapeRotation(operation: BoardOperation | OperationBody | undefined) {
   return operation?.kind === 'update' && operation.expectedFrameLayout?.shapeRotation !== undefined;
 }
@@ -2164,7 +2172,8 @@ function isFrameDrop(operation: BoardOperation | undefined): operation is FrameD
   return operation?.kind === 'update' && operation.expectedFrameLayout?.drop !== undefined;
 }
 
-const staleLayoutHistoryCodes = new Set(['frame_layout_changed', 'object_replaced', 'object_not_found', 'synced_copy_read_only']);
+const staleLayoutHistoryCodes = new Set(['frame_layout_changed', 'sticky_fill_changed', 'object_replaced', 'object_not_found', 'synced_copy_read_only']);
+const stickyFillUnavailable = 'Reconnectez le tableau à un serveur compatible avec la couleur groupée des post-it.';
 
 function isDocumentMerge(operation: BoardOperation | undefined) {
   return operation?.kind === 'update' && operation.expectedDocumentRevision !== undefined;
@@ -2417,6 +2426,11 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
     const { stickySketch, ...geometry } = operation.expectedFrameLayout;
     return { kind: 'update', objectId: operation.objectId, patch: { stickySketch: stickySketch.strokes },
       expectedFrameLayout: { ...geometry, stickySketch: { ...stickySketch, strokes: operation.patch.stickySketch ?? null } } };
+  }
+  if (operation.expectedFrameLayout?.stickyFill) {
+    const { stickyFill, ...geometry } = operation.expectedFrameLayout;
+    return { kind: 'update', objectId: operation.objectId, patch: { fill: stickyFill.fill },
+      expectedFrameLayout: { ...geometry, stickyFill: { ...stickyFill, fill: operation.patch.fill ?? null } } };
   }
   if (isPrototypeBranchOperation(operation) && previous.prototypeTargetId != null && previous.prototypeBranch != null) return null;
   if (operation.expectedDocumentRevision !== undefined) {
@@ -3110,7 +3124,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     publishedIndices: new Map(initialSnapshot.objects.map((object, index) => [object.id, index])),
     revision: initialSnapshot.revision, pending: new Map(), pendingByObject: new Map(),
     editorUnlockNeedsCommit: initialBoard.role === 'editor', awaitingCommit: new Set(), facilitatorLockShapes: false, connectedShapeActions: false, connectorStepActions: false,
-    diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false, prototypeBranchAnd: false, stickyResizeBatches: false, stickyAppearance: false,
+    diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false, prototypeBranchAnd: false, stickyResizeBatches: false,
+    stickyFillBatches: false, stickyAppearance: false,
     shapeRotation: false, labelRotation: false, presentationOutline: false, presentationOutlineOrder: false, presentationOutlineFocus: false,
     stickySketches: false, stickySketchClipboard: false, workshopShapeCopy: false, workshopShapeBatch: false, workshopShapeBatchMixed: false,
     stickyLockBatches: false,
@@ -3660,6 +3675,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         refresh();
         continue;
       }
+      if (batchId && atomic && !state.stickyFillBatches && atomic.operations.some(isStickyFill)) {
+        rejectBatch(state, batchId, stickyFillUnavailable, 'sticky_fill_unavailable');
+        setNotice(stickyFillUnavailable);
+        refresh();
+        continue;
+      }
       if ((isStickyAppearance(op) && !state.stickyAppearance) || (isFrameAppearance(op) && !state.frameAppearance)) {
         const message = 'Reconnectez le tableau à un serveur compatible pour modifier cette apparence.';
         finishPending(state, op.id, undefined, message, 'appearance_unavailable');
@@ -4171,6 +4192,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.ready = false;
         state.prototypeBranchAnd = false;
         state.stickyResizeBatches = false;
+        state.stickyFillBatches = false;
         state.stickyAppearance = false;
         state.shapeRotation = false;
         state.labelRotation = false;
@@ -4463,6 +4485,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.connectedShapeActions = data.connectedShapeActions === true;
             state.connectorStepActions = data.connectorStepActions === true;
             state.stickyResizeBatches = data.stickyResizeBatches === true;
+            state.stickyFillBatches = data.stickyFillBatches === true;
             state.stickyAppearance = data.stickyAppearance === true;
             state.shapeRotation = data.shapeRotation === true;
             state.labelRotation = state.shapeRotation && data.labelRotation === true;
@@ -5080,6 +5103,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       setNotice('Le redimensionnement de plusieurs post-it exige une version compatible du tableau.');
       return false;
     }
+    const stickyFill = operations.some(isStickyFill);
+    if (stickyFill && (!atomic || !sync.stickyFillBatches || !sync.ready || !sync.draftScope || socket.current?.readyState !== WebSocket.OPEN)) {
+      setNotice(stickyFillUnavailable);
+      return false;
+    }
+    if (stickyFill && (!replication.current.allowed || cursorChatPrivate.current || liveBreakoutSession.current
+      || presentationOpen || sharedPresentation || presentationOffer)) {
+      setNotice('Revenez au tableau en édition pour modifier la couleur de la sélection.');
+      return false;
+    }
     const stickyAppearance = operations.some(isStickyAppearance);
     const shapeRotation = operations.some(isShapeRotation);
     const zoneAppearance = operations.some(isFrameAppearance);
@@ -5175,7 +5208,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const redo: OperationBody[] = [];
     // Keep commands that need a newer decoder out of the outbox shared by historical clients.
     const outbox = connectedShape || diagramOperation || guardedDocument || guardedPrototype || compoundPrototype || stickyResize
-      || stickyAppearance || stickySketch || zoneAppearance || richSelection || frameDrop || shapeRotation
+      || stickyAppearance || stickySketch || stickyFill || zoneAppearance || richSelection || frameDrop || shapeRotation
       ? null : sync.outbox;
     let confirmed = Boolean(single);
     for (const operation of operations) {
@@ -5195,7 +5228,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         }
       }
       addPending(sync, operation, previous, Boolean(diagramOperation || connectedShape || guardedDocument || compoundPrototype
-        || richSelection || atomic?.waitForCommit || single?.waitForCommit));
+        || richSelection || stickyFill || atomic?.waitForCommit || single?.waitForCommit));
       if (outbox) sync.draftStatus.set(operation.id, 'writing');
     }
     const entry: HistoryEntry | null = undo.length ? { undo: undo.reverse(), redo, atomic: !!atomic, order: ++sync.historyOrder,
@@ -5207,7 +5240,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const record = (revision?: number) => {
       if (!entry) return;
       const accepted = atomic && kind === 'create' && revision !== undefined ? historyForCreationBatch(entry, operations, revision)
-        : richSelection && revision !== undefined ? { ...entry, afterRevision: revision } : entry;
+        : (richSelection || stickyFill) && revision !== undefined ? { ...entry, afterRevision: revision } : entry;
       setUndoHistory(history => [...history, accepted].sort((a, b) => a.order - b.order).slice(-50));
       setRedoHistory([]);
     };
@@ -6992,7 +7025,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const guarded = operations.length === 1 && (entry.afterRevision !== undefined
       || confirmsSingleOperation(operations[0], getProjectedObject(sync, operationObjectId(operations[0]))));
     const stickyResize = operations.some(isStickyResize);
-    const guardedLayout = stickyResize || operations.some(isFrameDrop) || operations.some(isStickyAppearance) || operations.some(isFrameAppearance);
+    const guardedLayout = stickyResize || operations.some(isFrameDrop) || operations.some(isStickyAppearance)
+      || operations.some(isFrameAppearance) || operations.some(isStickyFill);
     const retireOnConflict = guarded || guardedLayout || operations.some(op => op.kind === 'update' && op.expectedText !== undefined);
     const reject = retireOnConflict || entry.connectedShape ? (_message?: string, code?: string) => {
       if (code === 'prototype_branch_interrupted' || code === 'prototype_branch_private_workshop') return;
@@ -7100,7 +7134,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       setUndoHistory(history => [...history, redone].sort((a, b) => a.order - b.order).slice(-50));
     };
     const stickyResize = operations.some(isStickyResize);
-    const guardedLayout = stickyResize || operations.some(isFrameDrop) || operations.some(isStickyAppearance) || operations.some(isFrameAppearance);
+    const guardedLayout = stickyResize || operations.some(isFrameDrop) || operations.some(isStickyAppearance)
+      || operations.some(isFrameAppearance) || operations.some(isStickyFill);
     const retireOnConflict = guarded || Boolean(connectedShape) || guardedLayout || operations.some(op => op.kind === 'update' && op.expectedText !== undefined);
     const reject = retireOnConflict ? (_message?: string, code?: string) => {
       if (code === 'prototype_branch_interrupted' || code === 'prototype_branch_private_workshop') return;
@@ -10540,6 +10575,28 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const zoneStyleRevision = scene.observedRevision ?? sync.revision;
   const toolbarNote = formattingTarget?.type === 'sticky' ? formattingTarget : undefined;
   const lockSelection = getSelection();
+  const canFillStickySelection = canPlaceNote && canReplicateContent && sync.stickyFillBatches
+    && !breakoutSession && !sharedPresentation && !presentationOffer && lockSelection.length >= 2 && lockSelection.length <= 200
+    && lockSelection.length === selectedIds.length && arrangementSelection.length === selectedIds.length
+    && lockSelection.every(note => note.type === 'sticky' && !note.locked && note.opacity !== 0 && note.w > 0 && note.h > 0
+      && !linkedCopyIds.has(note.id) && !mindMapView.hidden.has(note.id) && (!declaredCanvasBounds
+        || canvasBoundsContainPoint(declaredCanvasBounds, { x: note.x + note.w / 2, y: note.y + note.h / 2 })));
+  const selectionFills = canFillStickySelection ? new Set(lockSelection.map(note => objectBodyFill(note).toLowerCase())) : undefined;
+  const selectionFillPending = canFillStickySelection && lockSelection.some(note => sync.pendingByObject.has(note.id));
+
+  function applyStickySelectionFill(value: string) {
+    if (!canFillStickySelection || selectionFillPending || selectionContext.current.selectedIds !== selectedIds
+      || lockSelection.some(note => sync.objects.get(note.id) !== note || sync.pendingByObject.has(note.id))) return;
+    if (selectionFills?.size === 1 && selectionFills.has(value)) return;
+    const observedRevision = sync.revision;
+    const operations = lockSelection.map(note => newOperation({
+      kind: 'update', objectId: note.id, patch: { fill: value }, expectedFrameLayout: {
+        ...frameLayoutGuard(note), stickyFill: { observedRevision, fill: note.fill ?? null, color: note.color ?? null },
+      },
+    }));
+    enqueueOperations(operations, true, { accept: () => setColor(value) });
+  }
+
   const stickySelectionLock = stickySelectionLockAction(lockSelection);
   const unlockStickySelection = canPlaceNote && !boardContext && !breakoutSession
     ? toolbarNote?.locked ? () => void toggleNoteLock(toolbarNote) : stickySelectionLockAction(lockSelection, false)?.run
@@ -10574,11 +10631,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const selectedReactionCounts = selectedIds.length === 1 && selected?.type === 'sticky' && stickyReactionCounts.get(selected.id);
   const selectedReactionSummary = selectedReactionCounts ? selectedReactionCounts.map(({ kind, count }) =>
     `${reactionChoices.find(choice => choice.kind === kind)?.label ?? ''} ${count}`).join(', ') : '';
-  const selectionToolbar = selectionToolbarEnabled && (formattingTarget || toolbarFrame || stickySelectionLock || canPackSelected || canvasTouchInput || selectedReactionSummary)
+  const selectionToolbar = selectionToolbarEnabled && (formattingTarget || toolbarFrame || stickySelectionLock
+    || canFillStickySelection || canPackSelected || canvasTouchInput || selectedReactionSummary)
     && (!boardContext || boardContext.anchor)
     && <SelectionFormatting object={formattingTarget} color={color} update={updateObject}
       rememberColor={setColor} focusCanvas={focusBoardSurface} noteActions={toolbarNoteActions}
       formatText={canFormatObjectText(formattingTarget) ? () => setRichTextEditRequest({ id: formattingTarget.id }) : undefined}
+      noteFills={selectionFills ? { activeColor: selectionFills.size === 1 ? selectionFills.values().next().value ?? null : null,
+        disabled: selectionFillPending, change: applyStickySelectionFill } : undefined}
       noteAppearance={toolbarNote && !toolbarNote.locked && canPlaceNote && sync.stickyAppearance
         && <StickyAppearance key={`${toolbarNote.id}:${sync.draftScope}`} note={toolbarNote} gridManaged={Boolean(selectedGridParent)}
           icon={<Icon name="settings" size={16}/>} change={patch => changeStickyAppearance(toolbarNote, patch)}/>}

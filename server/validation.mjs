@@ -63,7 +63,7 @@ export function coordinate(value, limit = 1e8) {
   return value;
 }
 
-export function operationInput(input, allowStickyResize = false) {
+export function operationInput(input, allowStickyBatch = false) {
   const { id: operationId, kind, object, objectId, patch, expectedText, expectedImageAlt, expectedTags, expectedCardDates,
     expectedCardDetails, expectedCreatedRevision, expectedFrameLayout, expectedPrototypeTargetId, expectedPrototypeBranch, expectedPrototypeRevision,
     expectedTableFields, prototypeBranchVersion } = requireRecord(input);
@@ -138,7 +138,8 @@ export function operationInput(input, allowStickyResize = false) {
           }
         } catch (cause) { throw invalid(cause.message); }
       } else {
-        fields = validateObjectFields(patch, currentTags, { allowFontSizeReset: true, allowSketchReset: true });
+        const allowFillReset = allowStickyBatch && isRecord(expectedFrameLayout) && Object.hasOwn(expectedFrameLayout, 'stickyFill');
+        fields = validateObjectFields(patch, currentTags, { allowFontSizeReset: true, allowSketchReset: true, allowFillReset });
       }
       if (Object.hasOwn(fields, 'mindMapParentId')) throw invalid('Le parent d’un nœud de carte mentale ne peut pas être modifié.');
       if (Object.hasOwn(fields, 'cardDependency')) throw invalid('Une dépendance est définie à la création du connecteur.');
@@ -158,7 +159,10 @@ export function operationInput(input, allowStickyResize = false) {
         throw invalid('Une interaction utilise un lien direct ou une condition.');
       }
       if (assignsFrame && !comparesFrameLayout) throw invalid('Indiquez le cadre et la position actuels avant de modifier le rattachement.');
-      const frameLayout = comparesFrameLayout ? frameLayoutComparison(expectedFrameLayout, allowStickyResize) : undefined;
+      const frameLayout = comparesFrameLayout ? frameLayoutComparison(expectedFrameLayout, allowStickyBatch) : undefined;
+      if (frameLayout?.stickyFill && (Object.keys(fields).length !== 1 || !Object.hasOwn(fields, 'fill'))) {
+        throw invalid('Indiquez le fond observé avant de modifier uniquement la couleur de fond.');
+      }
       if (Boolean(frameLayout?.shapeRotation) !== Object.hasOwn(fields, 'rotationActive')
         || frameLayout?.shapeRotation && (Object.keys(fields).length !== 2 || !Object.hasOwn(fields, 'rotation')
           || fields.rotationActive && (fields.rotation === 0 || Math.abs(fields.rotation) > 180))) throw invalid('Rotation attendue de la forme invalide.');
@@ -185,7 +189,8 @@ export function operationInput(input, allowStickyResize = false) {
           throw invalid('Indiquez les valeurs actuelles des réglages de la zone à modifier.');
         }
       }
-      if (frameLayout && !frameLayout.stickyResize && !frameLayout.stickyAppearance && !frameLayout.stickySketch && !frameLayout.frameAppearance && !frameLayout.shapeRotation
+      if (frameLayout && !frameLayout.stickyResize && !frameLayout.stickyAppearance && !frameLayout.stickySketch && !frameLayout.stickyFill
+        && !frameLayout.frameAppearance && !frameLayout.shapeRotation
         && !assignsFrame && !Object.hasOwn(fields, 'x') && !Object.hasOwn(fields, 'y')) {
         throw invalid('La position attendue doit accompagner un déplacement ou un rattachement.');
       }
@@ -275,17 +280,18 @@ export function richCellOperationInput(input) {
     expectedText: boundedString(expectedText, tableCellLimit), expectedTextFormat, text: boundedString(text, tableCellLimit), textFormat };
 }
 
-function frameLayoutComparison(input, allowStickyResize) {
+function frameLayoutComparison(input, allowStickyBatch) {
   const guard = requireRecord(input);
   const resizing = Object.hasOwn(guard, 'stickyResize');
   const dropping = Object.hasOwn(guard, 'drop');
   const styling = Object.hasOwn(guard, 'stickyAppearance');
   const drawing = Object.hasOwn(guard, 'stickySketch');
+  const filling = Object.hasOwn(guard, 'stickyFill');
   const stylingFrame = Object.hasOwn(guard, 'frameAppearance');
   const rotating = Object.hasOwn(guard, 'shapeRotation');
-  const modeCount = Number(resizing) + Number(dropping) + Number(styling) + Number(drawing) + Number(stylingFrame) + Number(rotating);
-  if ((resizing && allowStickyResize !== true) || modeCount > 1
-    || (allowStickyResize && (dropping || styling || drawing || stylingFrame || rotating))
+  const modeCount = Number(resizing) + Number(dropping) + Number(styling) + Number(drawing) + Number(filling) + Number(stylingFrame) + Number(rotating);
+  if (((resizing || filling) && !allowStickyBatch) || modeCount > 1
+    || (allowStickyBatch && (dropping || styling || drawing || stylingFrame || rotating))
     || Object.keys(guard).length !== 3 + modeCount
     || !['x', 'y', 'parentId'].every(key => Object.hasOwn(guard, key))) {
     throw invalid('Position de cadre attendue invalide.');
@@ -306,6 +312,14 @@ function frameLayoutComparison(input, allowStickyResize) {
       throw invalid('La révision observée du croquis est invalide.');
     }
     return { ...layout, stickySketch: { observedRevision, strokes: strokes === null ? null : stickySketch(strokes) } };
+  }
+  if (filling) {
+    const { observedRevision, fill, color: fallback } = requireRecord(guard.stickyFill);
+    if (Object.keys(guard.stickyFill).length !== 3 || !Number.isSafeInteger(observedRevision) || observedRevision < 0) {
+      throw invalid('La révision observée du fond du post-it est invalide.');
+    }
+    return { ...layout, stickyFill: { observedRevision, fill: fill === null ? null : color(fill),
+      color: fallback === null ? null : color(fallback) } };
   }
   if (stylingFrame) {
     const appearance = requireRecord(guard.frameAppearance);
@@ -611,6 +625,19 @@ export function stickyResizeBatchRevision(operations) {
   return observedRevision;
 }
 
+export function stickyFillBatchRevision(operations) {
+  const fill = operations.find(operation => operation.expectedFrameLayout?.stickyFill !== undefined)?.expectedFrameLayout.stickyFill;
+  if (fill === undefined) return undefined;
+  const { observedRevision } = fill;
+  if (operations.length < 2 || operations.length > 200 || !Number.isSafeInteger(observedRevision) || observedRevision < 0
+    || new Set(operations.map(operation => operation.objectId)).size !== operations.length
+    || operations.some(operation => operation.kind !== 'update' || operation.expectedFrameLayout?.stickyFill?.observedRevision !== observedRevision
+      || Object.keys(operation.patch).length !== 1 || !Object.hasOwn(operation.patch, 'fill'))) {
+    throw invalid('Appliquez le fond à au moins deux post-it distincts depuis la même révision.');
+  }
+  return observedRevision;
+}
+
 export function atomicUpdateOperations(input) {
   if (!Array.isArray(input) || input.length < 1 || input.length > 200) {
     throw invalid('Une action groupée accepte de 1 à 200 objets.');
@@ -625,6 +652,7 @@ export function atomicUpdateOperations(input) {
     return operation;
   });
   stickyResizeBatchRevision(operations);
+  const stickyFillBatch = stickyFillBatchRevision(operations) !== undefined;
   const comparesText = operations[0].expectedText !== undefined;
   const formatting = isFormattingPatch(operations[0].patch);
   const guardedFrameMove = operations.some(operation => operation.expectedFrameLayout !== undefined);
@@ -642,7 +670,7 @@ export function atomicUpdateOperations(input) {
       }
       objects.add(operation.objectId);
     } else if (formatting) {
-      if (guardedFrameMove || !isFormattingPatch(operation.patch) || objects.has(operation.objectId)) {
+      if (guardedFrameMove && !stickyFillBatch || !isFormattingPatch(operation.patch) || objects.has(operation.objectId)) {
         throw invalid('Une mise en forme groupée exige des styles seuls et des objets distincts.');
       }
       objects.add(operation.objectId);
@@ -899,12 +927,13 @@ const fieldValidators = new Map([
   ['cardAssigneeId', cardAssignee],
 ]);
 
-function validateObjectFields(input, currentTags, { allowFontSizeReset = false, allowSketchReset = false } = {}) {
+function validateObjectFields(input, currentTags, { allowFontSizeReset = false, allowSketchReset = false, allowFillReset = false } = {}) {
   const fields = {};
   for (const [key, value] of Object.entries(requireRecord(input))) {
     const validate = fieldValidators.get(key);
     if (!validate) throw invalid('Propriété d’objet invalide.');
-    if (value === null && (allowFontSizeReset && key === 'fontSize' || allowSketchReset && key === 'stickySketch')) fields[key] = null;
+    if (value === null && (allowFontSizeReset && key === 'fontSize' || allowSketchReset && key === 'stickySketch'
+      || allowFillReset && key === 'fill')) fields[key] = null;
     else fields[key] = key === 'tags' && currentTags ? tagsInput(value, { existing: currentTags }) : validate(value);
   }
   return fields;

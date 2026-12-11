@@ -8,7 +8,7 @@ export const boardColorSwatches = [
 ];
 
 export default function SelectionColorSwatches({ activeColor, onChoose, disabled }: {
-  activeColor: string;
+  activeColor: string | null;
   onChoose: (color: string) => void;
   disabled?: boolean;
 }) {

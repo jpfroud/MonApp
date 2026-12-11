@@ -309,6 +309,8 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 
 ## Apparence des post-it
 
+- [x] Changer le fond d’une sélection de post-it depuis la palette flottante et restaurer chaque fond à l’annulation. Vérifier la concurrence, les verrous, le rejeu, la compatibilité serveur précédente et la conservation du texte et du croquis. [Produit](../../tests/product/sticky-selection-fill.test.mjs) · [Navigateur](../../tests/browser/sticky-selection-fill.spec.mjs)
+
 - [x] Ajouter l’action **Apparence du post-it** et vérifier la bordure, les tailles, les trois formats, le retour aux dimensions d’origine et la préférence individuelle après confirmation. Vérifier la lisibilité du texte, l’annulation face à une modification concurrente et la conservation du post-it dans sa zone avec les commandes compatibles. [Critères](spec.md) · [Recette navigateur](../../tests/browser/canvas-sticky-appearance.spec.mjs) · [Concurrence et rejeu](../../tests/product/sticky-selection-resize.test.mjs) · [Zone en grille](../../tests/product/grid-area-runtime.test.mjs)
 
 ## Croquis des post-it

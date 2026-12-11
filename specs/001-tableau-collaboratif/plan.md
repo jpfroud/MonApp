@@ -123,6 +123,10 @@ Le mode en place garde la connexion et l’objet confirmés à l’ouverture. Il
 
 Utiliser le filtrage de navigation du canevas pour relire les niveaux au clavier et à l’ouverture du menu. Un cadre expose ses enfants rattachés directement. Un groupe expose ses membres visibles dans le même parent. Les niveaux restent locaux à la vue et sont relus lorsque le contexte d’atelier ou l’accès change. Le focus et le cadrage empruntent le repère du canevas actif. Vérifier les cadres imbriqués, les membres invisibles d’un groupe, le retour arrière, le menu clavier et l’absence d’écriture pour un propriétaire et un lecteur.
 
+## Fond de plusieurs post-it
+
+La palette commune du canevas envoie une opération par post-it au sein du lot atomique existant. Chaque opération compare la révision observée, la position, le rattachement, le fond explicite et sa couleur de repli. La confirmation garde les contrôles d’édition, de classification et de verrouillage. Le lot reste dans le contexte membre et l’historique inverse la seule propriété de fond. La négociation d’instantané rend la palette disponible au client compatible. Les rotations, textes et croquis utilisent le même rendu après la confirmation.
+
 ## Redimensionnement de plusieurs post-it
 
 Réutiliser les prises du canevas et le lot d’édition du tableau pour deux à 200 post-it sélectionnés hors groupe. Dessiner l’aperçu à partir des géométries visibles au début du geste. Utiliser un delta commun par axe et le borner avant de déplacer les prises, de sorte que l’ancre opposée de chaque note reste fixe. L’aperçu reste local et se prolonge dans la projection du lot à son envoi.

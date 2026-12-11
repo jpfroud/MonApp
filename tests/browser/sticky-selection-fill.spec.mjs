@@ -1,0 +1,115 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { registerByApi } from './support.mjs';
+
+const button = (where, name) => where.getByRole('button', { name, exact: true });
+
+test('one palette changes compatible notes together and restores their exact mixed fills', async ({ page }) => {
+  await page.setViewportSize({ width: 1300, height: 840 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await registerByApi(page, 'Anne Palette multiple');
+  const first = { id: randomUUID(), type: 'sticky', text: 'Première idée', x: -250, y: -79, w: 138, h: 96,
+    color: '#bde9e1', fontWeight: 'bold', stickySketch: [[[200, 300], [750, 300]]] };
+  const other = { ...first, id: randomUUID(), text: 'Deuxième idée', x: -28, color: '#cbdcfa', fill: '#f5c8d3' };
+  const locked = { ...other, id: randomUUID(), text: 'Protégée', x: 208, locked: true };
+  const shape = { id: randomUUID(), type: 'rect', text: 'Rectangle', x: -264, y: 120, w: 121, h: 84 };
+  const source = { ...first, id: randomUUID(), text: 'Note source' };
+  const copyId = randomUUID();
+  async function importBoard(name, objects) {
+    const response = await page.request.post('/api/boards/import', { data: { name, objects } });
+    expect(response.status()).toBe(201);
+    return (await response.json()).board.id;
+  }
+  const [id, sourceBoardId] = await Promise.all([
+    importBoard('Couleurs de plusieurs idées', [first, other, locked, shape]), importBoard('Origine de la note', [source]),
+  ]);
+  const path = `/api/boards/${id}`;
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const headers = { 'X-MonApp-Account': user.id };
+  async function readBoard() {
+    const response = await page.request.get(path, { headers });
+    expect(response.status()).toBe(200);
+    return response.json();
+  }
+  async function scene() {
+    const { revision, objects } = await readBoard();
+    return { revision, objects };
+  }
+  const { draftScope } = await readBoard();
+  const copied = await page.request.post(path + '/synced-copies', { headers, data: {
+    id: copyId, draftScope, sourceBoardId, sourceObjectId: source.id, x: 151, y: 124,
+  } });
+  expect(copied.status()).toBe(201);
+  const before = await scene();
+  const linked = before.objects.find(object => object.id === copyId);
+  expect(linked).toBeTruthy();
+  const startView = { x: 0, y: 0, zoom: 1 };
+  expect((await page.request.put(path + '/start-view', { data: startView })).status()).toBe(200);
+  let view;
+  const writes = [];
+  page.on('websocket', socket => {
+    if (new URL(socket.url()).pathname !== path + '/live') return;
+    socket.on('framesent', ({ payload }) => {
+      const message = JSON.parse(String(payload));
+      if (message.type === 'view') view = message.view;
+      if (message.type.startsWith('op')) writes.push(message);
+    });
+  });
+  await page.goto(`/?board=${id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await expect.poll(() => view).toMatchObject(startView);
+  const canvas = page.getByTestId('board-canvas');
+  const palette = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+  const lilac = button(palette, 'Appliquer la couleur Lilas');
+  const sand = button(palette, 'Appliquer la couleur Sable');
+  const mixed = 'Les post-it sélectionnés ont des couleurs de fond différentes.';
+  async function pick(object, add = false) {
+    const box = await canvas.boundingBox();
+    const position = {
+      x: box.width / 2 + (object.x + object.w / 2 - view.x) * view.zoom,
+      y: box.height / 2 + (object.y + object.h / 2 - view.y) * view.zoom,
+    };
+    await canvas.click({ position, modifiers: add ? ['Shift'] : [] });
+  }
+  const fills = (fill, delta) => ({ revision: before.revision + delta, objects: before.objects.map(object =>
+    object.id === first.id || object.id === other.id ? { ...object, fill } : object) });
+
+  await pick(first);
+  await pick(other, true);
+  await expect(palette).toHaveAttribute('aria-description', mixed);
+  await expect(palette.getByRole('button', { pressed: true })).toHaveCount(0);
+  await lilac.press('Enter');
+  await expect(lilac).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(scene).toEqual(fills('#d8d2fc', 2));
+  await sand.click();
+  await expect(sand).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(scene).toEqual(fills('#f9e1a9', 4));
+  const undo = button(page, 'Annuler (Ctrl+Z)');
+  await undo.click();
+  await expect.poll(scene).toEqual(fills('#d8d2fc', 6));
+  await undo.click();
+  await expect.poll(scene).toEqual({ revision: before.revision + 8, objects: before.objects });
+  await expect(palette).toHaveAttribute('aria-description', mixed);
+  const redo = button(page, 'Rétablir (Ctrl+Maj+Z)');
+  await redo.click();
+  await expect.poll(scene).toEqual(fills('#d8d2fc', 10));
+  await redo.click();
+  const after = fills('#f9e1a9', 12);
+  await expect.poll(scene).toEqual(after);
+
+  const selectionIds = [first.id, other.id].sort();
+  expect(writes).toHaveLength(6);
+  for (const packet of writes) {
+    expect(packet.type).toBe('op-batch');
+    expect(packet.operations.map(operation => operation.objectId).sort()).toEqual(selectionIds);
+    for (const operation of packet.operations) expect(Object.keys(operation.patch)).toEqual(['fill']);
+  }
+  for (const excluded of [locked, shape, linked]) {
+    await canvas.press('Escape');
+    await pick(first);
+    await pick(excluded, true);
+    await expect(button(page, 'Appliquer la couleur Lilas')).toHaveCount(0);
+  }
+  await expect.poll(scene).toEqual(after);
+  expect(writes).toHaveLength(6);
+});
