@@ -6029,7 +6029,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
       return;
     }
-    const keyboardContext = event.key === 'Enter' && event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey
+    const keyboardContext = event.key === 'Enter' && event.ctrlKey !== event.metaKey && !event.altKey && !event.shiftKey
       && !event.nativeEvent.isComposing && !editing.current;
     if (current.current.onContextMenu && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10') || keyboardContext)) {
       event.preventDefault();

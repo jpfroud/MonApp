@@ -1157,7 +1157,7 @@ test('accessible canvas objects are navigable in layer order with focus retained
       await expect.poll(() => view().x).toBeCloseTo(expected.x + expected.w / 2, 0);
       await expect(canvas).toBeFocused();
     }
-    await canvas.press('Control+Enter');
+    await canvas.press('Meta+Enter');
     await expect(objectActions(reader)).toBeVisible();
     await expect(objectActions(reader).locator('[role="menuitem"]:focus')).toHaveCount(1);
     await reader.keyboard.press('Escape');

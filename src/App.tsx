@@ -14727,7 +14727,7 @@ function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDr
     ] : []),
     { label: 'Passer au type d’objet précédent ou suivant', key: 'Alt + ↑ / ↓' },
     { label: 'Annoncer la sélection (aussi dans le menu contextuel clavier)', key: 'Alt + D' },
-    { label: 'Ouvrir les actions contextuelles du canevas', key: 'Ctrl + Entrée ou Maj + F10' },
+    { label: 'Ouvrir les actions contextuelles du canevas', key: 'Ctrl / ⌘ + Entrée ou Maj + F10' },
     { label: 'Agrandir temporairement un objet', key: 'Maintenir X et survoler' },
     { label: 'Ajouter un post-it carré', key: 'Ctrl + Alt + N' },
     { label: 'Ajouter un post-it large', key: 'Ctrl + Alt + M' },
