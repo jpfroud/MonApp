@@ -193,6 +193,42 @@ test('Shift keeps free shape proportions around the opposite corner through prev
   expect((await snapshot(ellipse.id)).object).toEqual(resized);
 });
 
+test('an image corner shows the resize cursor and Shift keeps its proportions', async ({ page }) => {
+  await registerByApi(page, 'Anne Image');
+  const image = { id: randomUUID(), type: 'image', x: -110, y: -79, w: 168, h: 96, imageAlt: 'Image de recette',
+    url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGPQWlb/HwAEnAJP5k9yaQAAAABJRU5ErkJggg==' };
+  const response = await page.request.post('/api/boards/import', {
+    data: { name: 'Redimensionner une image', objects: [image] },
+  });
+  expect(response.status()).toBe(201);
+  const { board: { id } } = await response.json();
+  const boardPath = '/api/boards/' + id;
+  expect((await page.request.put(boardPath + '/start-view', { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+  const read = async () => (await (await page.request.get(boardPath)).json()).objects[0];
+  await page.goto('/?board=' + id);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const canvas = page.getByTestId('board-canvas');
+  const box = await canvas.boundingBox();
+  const x = box.x + box.width / 2 + image.x;
+  const y = box.y + box.height / 2 + image.y;
+  await page.mouse.click(x + image.w / 2, y + image.h / 2);
+  await page.mouse.move(x + image.w, y + image.h);
+  await expect(canvas).toHaveCSS('cursor', 'nwse-resize');
+  await page.keyboard.down('Shift');
+  await page.mouse.down();
+  try { await page.mouse.move(x + image.w + 100, y + image.h + 12, { steps: 4 }); }
+  finally {
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
+  }
+  await expect.poll(async () => (await read()).w).toBeGreaterThan(image.w);
+  const resized = await read();
+  expect(resized).toMatchObject({ x: image.x, y: image.y, url: image.url, imageAlt: image.imageAlt });
+  expect(resized.w / resized.h).toBeCloseTo(image.w / image.h, 8);
+  await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
+  await expect.poll(read).toEqual(image);
+});
+
 test('Shift resizes a freeform frame without moving or detaching its note', async ({ page }) => {
   await registerByApi(page, 'Lou Bordure et contenu');
   const frame = { id: randomUUID(), type: 'frame', text: 'Zone témoin', x: -200, y: -120, w: 320, h: 160 };

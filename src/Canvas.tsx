@@ -4743,10 +4743,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const object = objectsById.current.get(selectedIds[0]);
     if (!object || gridAreaParent(object) || (isGridArea(object) && !current.current.gridAreaControls)
       || !canResizeSelection(object, notePermissions)) return;
-    const proportionalResize = !notePermissions && (basicShape(object.type) || object.type === 'frame' && !isGridArea(object))
+    const proportionalResize = !notePermissions && (object.type === 'image' || basicShape(object.type) || object.type === 'frame' && !isGridArea(object))
       && !object.groupId && !linkedCopyIds?.has(object.id)
       && object.w >= 16 && object.h >= 16;
-    if (shift && !proportionalResize || stickyOnly && !shift && object.type !== 'sticky' && object.rotationActive !== true && !isGridArea(object)
+    if (shift && !proportionalResize || stickyOnly && !shift && object.type !== 'sticky' && object.type !== 'image'
+      && object.rotationActive !== true && !isGridArea(object)
       && !notePermissions?.resize?.target.objectType) return;
     const target = resizeTargetAt(point, object);
     return target && (proportionalResize ? { ...target, keepProportions: shift } : target);
