@@ -4,6 +4,7 @@ const supportedTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/
 export const localImageFileLimit = 12 * 1024 * 1024;
 export const localImageDropBatchLimit = 6;
 const encodedImageLimit = 750_000;
+const encodedImageDimensionLimit = 1_400;
 
 export function isLocalImageType(type: string): boolean {
   return supportedTypes.has(type);
@@ -30,7 +31,7 @@ export async function imageFromFile(file: File, point: Point = { x: 40, y: 40 },
     const nativeWidth = image.naturalWidth;
     const nativeHeight = image.naturalHeight;
     if (!nativeWidth || !nativeHeight) throw new Error('Image vide.');
-    let scale = Math.min(1, 1400 / Math.max(nativeWidth, nativeHeight));
+    let scale = Math.min(1, encodedImageDimensionLimit / Math.max(nativeWidth, nativeHeight));
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d');
     if (!context) throw new Error('Traitement d’image indisponible.');
@@ -53,6 +54,44 @@ export async function imageFromFile(file: File, point: Point = { x: 40, y: 40 },
   } finally {
     URL.revokeObjectURL(source);
   }
+}
+
+export type ImageCropRect = { left: number; top: number; width: number; height: number };
+
+export async function encodeImageCrop(sourceUrl: string, pixelWidth: number, pixelHeight: number, crop: ImageCropRect): Promise<string> {
+  const { left, top, width, height } = crop;
+  if (![pixelWidth, pixelHeight, left, top, width, height].every(Number.isSafeInteger) || left < 0 || top < 0
+    || width < 1 || height < 1 || pixelWidth > encodedImageDimensionLimit || pixelHeight > encodedImageDimensionLimit
+    || left + width > pixelWidth || top + height > pixelHeight) {
+    throw new Error('Le rectangle de recadrage doit tenir dans l’image.');
+  }
+  if (width === pixelWidth && height === pixelHeight) return sourceUrl;
+  const image = new Image();
+  image.src = sourceUrl;
+  await image.decode();
+  if (image.naturalWidth !== pixelWidth || image.naturalHeight !== pixelHeight) throw new Error('L’image a changé. Rouvrez le recadrage.');
+  const output = document.createElement('canvas');
+  output.width = width;
+  output.height = height;
+  const drawing = output.getContext('2d');
+  if (!drawing) throw new Error('Le traitement d’image est indisponible.');
+  drawing.drawImage(image, left, top, width, height, 0, 0, width, height);
+
+  const encodings = [
+    { type: 'image/png' }, { type: 'image/webp', quality: 0.9 }, { type: 'image/webp', quality: 0.76 }, { type: 'image/webp', quality: 0.58 },
+  ];
+  for (const { type, quality } of encodings) {
+    const blob = await new Promise<Blob | null>(resolve => output.toBlob(resolve, type, quality));
+    if (!blob || blob.type !== type || `data:${type};base64,`.length + Math.ceil(blob.size / 3) * 4 > encodedImageLimit) continue;
+    const url = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Le bitmap recadré est illisible.'));
+      reader.onerror = () => reject(new Error('Le bitmap recadré est illisible.'));
+      reader.readAsDataURL(blob);
+    });
+    return url;
+  }
+  throw new Error('L’image recadrée dépasse la taille disponible pour le tableau.');
 }
 
 export function placeImageDropBatch(images: readonly BoardObject[], point: Point): BoardObject[] {
