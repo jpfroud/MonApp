@@ -1759,12 +1759,20 @@ export function createMonAppServer({
         break;
       }
       case 'note-last-editors': {
-        if (itemId || (method !== 'GET' && method !== 'PUT')) break;
+        if ((method !== 'GET' && method !== 'PUT') || (itemId && method !== 'GET')) break;
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
         if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
           throw new RequestError(403, 'note_editor_account_changed', 'Rouvrez le tableau avec le compte actif.');
         }
         if (method === 'GET') {
+          if (itemId) {
+            const value = url.searchParams.get('observedRevision');
+            const observedRevision = Number(value);
+            if (url.searchParams.size !== 1 || value !== String(observedRevision)
+              || !Number.isSafeInteger(observedRevision) || observedRevision < 0) throw invalid('Révision du post-it invalide.');
+            return json(response, 200, store.readStickyInformation(boardId, user.id, principal,
+              identifier(segment(itemId)), observedRevision, live.hasActiveBreakout(boardId)));
+          }
           const badgesOnly = url.search === '?badges=1';
           if (url.search && !badgesOnly) break;
           return json(response, 200, store.readNoteLastEditors(boardId, user.id, principal, badgesOnly));

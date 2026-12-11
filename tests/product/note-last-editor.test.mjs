@@ -137,9 +137,11 @@ test('Board members see confirmed note edits through a pinned private read and a
     return data;
   }
   const note = { id: 'legacy-note', type: 'sticky', text: 'Historique importé', x: 0, y: 0, w: 140, h: 140 };
-  const { board: { id } } = await request(owner, '/api/boards/import', 201, { method: 'POST', body: { name: 'Recherche', objects: [note] } });
+  const lifecycleNote = { ...note, id: 'lifecycle-note', x: 550, text: 'Post-it à remplacer' };
+  const { board: { id } } = await request(owner, '/api/boards/import', 201, { method: 'POST', body: { name: 'Recherche', objects: [note, lifecycleNote] } });
   const board = `/api/boards/${id}`;
   const endpoint = `${board}/note-last-editors`;
+  const information = (id, observed) => endpoint + '/' + id + '?observedRevision=' + observed;
   const share = (member, role) => request(owner, `${board}/share`, 200, { method: 'POST', body: { email: member.email, role } });
   await share(editor, 'editor');
   await share(viewer, 'viewer');
@@ -162,6 +164,15 @@ test('Board members see confirmed note edits through a pinned private read and a
   const observing = await connect(viewer);
   assert.equal(observing.noteEditorBadges, false);
   assert.deepEqual(await request(viewer, endpoint, 200), { revision: own.revision, editors: [] });
+  const initialInformation = information(note.id, own.revision);
+  assert.deepEqual(await request(viewer, initialInformation, 200), { revision: own.revision,
+    note: { id: note.id, type: 'sticky', text: note.text }, editor: null });
+  await request(viewer, endpoint + '/' + note.id, 400);
+  await request(viewer, initialInformation + '&observedRevision=0', 400);
+  await request(null, initialInformation, 401);
+  await request(outsider, initialInformation, 404);
+  await request(viewer, initialInformation, 403, { pin: owner.id });
+  await request(viewer, initialInformation, 403, { pin: '' });
   await request(null, endpoint, 401);
   await request(outsider, endpoint, 404);
   await request(viewer, endpoint, 403, { pin: owner.id });
@@ -173,6 +184,8 @@ test('Board members see confirmed note edits through a pinned private read and a
   assert.equal(previous.revision, same);
   assert.deepEqual(withoutKeys(previous.editors), [{ objectId: note.id, kind: 'member', name: 'Jo' }]);
   assert.equal(JSON.stringify(previous).includes(editor.id), false);
+  const currentInformation = await request(viewer, initialInformation, 200);
+  assert.deepEqual(currentInformation, { revision: same, note: { id: note.id, type: 'sticky', text: 'Un texte saisi' }, editor: previous.editors[0] });
   const format = { version: 1, label: { basis: 'Un texte saisi', runs: [{ start: 0, end: 2, bold: true }] } };
   const formatted = await edit(own, note.id, {}, { observedRevision: first, expectedText: 'Un texte saisi', expectedTextFormat: null, textFormat: format });
   assert.deepEqual(withoutKeys((await request(viewer, endpoint, 200)).editors), [{ objectId: note.id, kind: 'member', name: 'Aude' }]);
@@ -180,6 +193,7 @@ test('Board members see confirmed note edits through a pinned private read and a
   const workshop = (actor, body) => request(actor, `${board}/private-workshop`, 200, { method: 'POST', body });
   const { round: { id: roundId } } = await workshop(owner, { action: 'start', anonymous: true, allowOthersToClose: false });
   await workshop(editor, { action: 'save-note', roundId, noteId: randomUUID(), text: 'Proposition privée', x: 380, y: 210 });
+  await request(viewer, initialInformation, 409);
   assert.deepEqual(withoutKeys((await request(viewer, endpoint, 200)).editors), [{ objectId: note.id, kind: 'member', name: 'Aude' }]);
   await workshop(owner, { action: 'close', roundId });
   const scene = await request(viewer, board, 200);
@@ -189,6 +203,8 @@ test('Board members see confirmed note edits through a pinned private read and a
   assert.ok(finalRevision > formatted);
   const final = await request(viewer, endpoint, 200);
   assert.deepEqual(final.editors.find(entry => entry.objectId === anonymous.id), { objectId: anonymous.id, kind: 'anonymous' });
+  assert.deepEqual(await request(viewer, information(anonymous.id, finalRevision), 200), { revision: finalRevision,
+    note: { id: anonymous.id, type: 'sticky', text: 'Proposition anonyme ajustée' }, editor: { objectId: anonymous.id, kind: 'anonymous' } });
   assert.equal(JSON.stringify(final).includes('Jo'), false);
   assert.equal(JSON.stringify(scene).includes('noteLastEditor'), false);
   const badge = (actor, status, ids, show = true) => request(actor, endpoint, status, { method: 'PUT',
@@ -210,6 +226,20 @@ test('Board members see confirmed note edits through a pinned private read and a
   assert.deepEqual(await observing.live.next(event => event.type === 'note-editor-badges-changed' && event.hasBadges === false),
     { type: 'note-editor-badges-changed', hasBadges: false });
   assert.deepEqual(await request(viewer, badgesOnly, 200), { revision: finalRevision, editors: [] });
+  const lifecycleInformation = information(lifecycleNote.id, finalRevision);
+  const removed = { id: randomUUID(), kind: 'delete', objectId: lifecycleNote.id };
+  own.live.send({ type: 'op', op: removed, draftScope: own.draftScope });
+  const deletion = await own.live.next(event => event.op?.id === removed.id || event.opId === removed.id);
+  assert.equal(deletion.type, 'op', deletion.code);
+  await request(viewer, lifecycleInformation, 409);
+  const recreated = { id: randomUUID(), kind: 'create', object: { ...lifecycleNote, text: 'Nouvelle incarnation' } };
+  own.live.send({ type: 'op', op: recreated, draftScope: own.draftScope });
+  const recreation = await own.live.next(event => event.op?.id === recreated.id || event.opId === recreated.id);
+  assert.equal(recreation.type, 'op', recreation.code);
+  await request(viewer, lifecycleInformation, 409);
+  assert.deepEqual(await request(viewer, information(lifecycleNote.id, recreation.revision), 200), { revision: recreation.revision,
+    note: { id: lifecycleNote.id, type: 'sticky', text: 'Nouvelle incarnation' }, editor: null });
   await request(owner, `${board}/share?email=${encodeURIComponent(viewer.email)}`, 200, { method: 'DELETE' });
   await request(viewer, endpoint, 404);
+  await request(viewer, initialInformation, 404);
 });

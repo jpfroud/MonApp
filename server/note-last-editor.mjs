@@ -90,7 +90,7 @@ export function createNoteLastEditor(db, activeName) {
   const setBadge = db.prepare(`INSERT INTO board_note_last_editor_badges (board_id, object_id, generation) VALUES (?, ?, ?)
     ON CONFLICT(board_id, object_id) DO UPDATE SET generation = excluded.generation WHERE generation <> excluded.generation`);
   const clearBadge = db.prepare('DELETE FROM board_note_last_editor_badges WHERE board_id = ? AND object_id = ? AND generation = ?');
-  const notesWithEvidence = db.prepare(`SELECT n.id, a.object_id IS NOT NULL AS anonymous,
+  const noteEvidence = `SELECT n.id, a.object_id IS NOT NULL AS anonymous,
           member.user_id AS memberId, visitor.author_id AS visitorId,
           'Visiteur ' || upper(substr(visitor.author_id, 1, 8)) AS visitorName, badge.generation IS NOT NULL AS shown
     FROM board_objects n LEFT JOIN board_anonymous_note_attributions a ON a.board_id = n.board_id AND a.object_id = n.id
@@ -103,7 +103,9 @@ export function createNoteLastEditor(db, activeName) {
     LEFT JOIN board_note_last_editor_badges badge ON badge.board_id = n.board_id AND badge.object_id = n.id
       AND badge.generation = n.created_revision
     WHERE n.board_id = ? AND n.deleted = 0 AND json_extract(n.payload, '$.type') = 'sticky'
-      AND (badge.generation IS NOT NULL OR (? = 0 AND (a.object_id IS NOT NULL OR proof.editor_revision IS NOT NULL)))`);
+      AND (badge.generation IS NOT NULL OR (? = 0 AND (a.object_id IS NOT NULL OR proof.editor_revision IS NOT NULL)))`;
+  const notesWithEvidence = db.prepare(noteEvidence);
+  const noteWithEvidence = db.prepare(noteEvidence + ' AND n.id = ?');
 
   return {
     remember(boardId, id, generation, revision, changed) {
@@ -117,10 +119,12 @@ export function createNoteLastEditor(db, activeName) {
       if (!db.isTransaction) throw new Error('Un réglage de post-it exige une transaction SQLite.');
       return (show ? setBadge : clearBadge).run(boardId, id, generation).changes > 0;
     },
-    read(boardId, revision, badgesOnly = false) {
+    read(boardId, revision, badgesOnly = false, objectId) {
       const names = new Map();
       const result = [];
-      for (const { id, anonymous, memberId, visitorId, visitorName, shown } of notesWithEvidence.iterate(revision, boardId, Number(badgesOnly))) {
+      const rows = objectId === undefined ? notesWithEvidence.iterate(revision, boardId, Number(badgesOnly))
+        : noteWithEvidence.iterate(revision, boardId, Number(badgesOnly), objectId);
+      for (const { id, anonymous, memberId, visitorId, visitorName, shown } of rows) {
         const badge = shown ? { badge: true } : {};
         if (anonymous) {
           result.push({ objectId: id, kind: 'anonymous', ...badge });

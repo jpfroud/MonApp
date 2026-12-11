@@ -182,7 +182,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.stickySketchClipboard && { stickySketchClipboard: true }),
       ...(client.stickyReactions && { stickyReactions: true }),
       ...(client.stickyReactionCountsPrincipal && { stickyReactionCounts: true, stickyReactionToggle: true }),
-      ...(client.noteEditors && { noteEditorBadges: store.hasNoteLastEditorBadges(client.boardId) }),
+      ...(client.noteEditors && { noteEditorBadges: store.hasNoteLastEditorBadges(client.boardId), stickyInformation: true }),
       boardNoteGrants: client.noteGrantsAvailable ? snapshot.boardNoteGrants : undefined,
       ...(richText && { richText: { version: 1, labelTypes: client.richTextFeatures.shapeLabels
         ? [...editableRichTextLabelTypes, ...richTextShapeLabelTypes] : editableRichTextLabelTypes,

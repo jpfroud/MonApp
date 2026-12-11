@@ -71,7 +71,7 @@ import { forgetParticipationIntent, participationBoard, participationLink, remem
 import { forgetReplayIntent, rememberReplayIntent, replayFromUrl, replayLink, takeReplayIntent } from './version-replay-link';
 import type { ActivityResultAttemptCache } from './ActivityResultActions';
 import { matchesObjectText, replaceObjectText, searchableObjectTypes, stickySearchColor, textSearchPattern, type TextSearchType } from './board-find';
-import { noteEditorName, useNoteLastEditors, type NoteEditorSnapshot } from './use-note-last-editors';
+import { noteEditorName, useNoteLastEditors, type NoteEditor, type NoteEditorSnapshot } from './use-note-last-editors';
 import { placeExternalBoardPaste, prepareExternalBoardPaste, type ExternalBoardPaste } from './external-board-paste';
 import { boardBackgrounds, defaultBoardBackground, isBoardBackground, type BoardBackground } from './board-background';
 import { isBoardCanvasBoundsState, type BoardCanvasBounds, type BoardCanvasBoundsState } from '../server/board-canvas-bounds.mjs';
@@ -1510,8 +1510,10 @@ function BoardImportDialog({ accountId, close, openBoard, restoreFocus }: {
 
 type LocaleStatus = 'connecting' | 'live' | 'offline';
 type Panel = 'outline' | 'properties' | 'comments' | 'discussion' | 'history' | 'workshop';
+type StickyInformationTarget = { id: string; observedRevision: number; connection: WebSocket; role: Role };
+type StickyInformation = { revision: number; note: { id: string; type: 'sticky'; text: string }; editor: NoteEditor | null };
 type OutlineFocus = 'heading' | 'search';
-type DialogMode = 'share' | 'rename' | 'details' | 'appearance' | 'canvas-navigation' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'sticky-sketch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'object-link' | 'quick-destination' | 'sticky-tags' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'shapes' | 'wireframe' | 'brushes' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-outline' | 'presentation-handoff' | 'frame-stage' | 'people' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
+type DialogMode = 'share' | 'rename' | 'details' | 'appearance' | 'canvas-navigation' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'sticky-sketch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'object-link' | 'quick-destination' | 'sticky-tags' | 'sticky-information' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'shapes' | 'wireframe' | 'brushes' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-outline' | 'presentation-handoff' | 'frame-stage' | 'people' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
 type NoteTagsDialog = { id: string; scope: string; connection: WebSocket; epoch: number; token: symbol; error?: string };
 type OperationBody = BoardOperation extends infer Operation ? Operation extends BoardOperation ? Omit<Operation, 'id'> : never : never;
 
@@ -3169,6 +3171,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [outlineColor, setOutlineColor] = useState('');
   const [outlineEditor, setOutlineEditor] = useState('');
   const [noteEditorBadges, setNoteEditorBadges] = useState<boolean>();
+  const [stickyInformationSupported, setStickyInformationSupported] = useState(false);
+  const [stickyInformation, setStickyInformation] = useState<StickyInformationTarget>();
+  const [stickyInformationResult, setStickyInformationResult] = useState<{ target: StickyInformationTarget; data?: StickyInformation }>();
   const [replaceVisible, showReplace] = useState(false);
   const [replacement, setReplacement] = useState('');
   const [outlineFocusRequest, setOutlineFocusRequest] = useState<{ target: OutlineFocus }>();
@@ -4503,10 +4508,18 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             }
             if (stickyReactionPanelId.current === objectId) setStickyReactionTarget(undefined);
           }
-          if (noteEditorChange.current && (operation.kind === 'create' ? operation.object : state.objects.get(objectId))?.type === 'sticky'
+          if (operation.kind !== 'update' || leavesSticky) {
+            setStickyInformation(current => current?.id === objectId ? undefined : current);
+          }
+          if ((operation.kind === 'create' ? operation.object : state.objects.get(objectId))?.type === 'sticky'
             && (operation.kind !== 'update' || textFormat !== undefined || Object.keys(operation.patch).some(field =>
               ['text', 'fill', 'color', 'stroke', 'strokeWidth', 'textColor', 'fontSize', 'fontWeight', 'fontStyle',
-                'textAlign', 'opacity', 'tags', 'shape', 'stickySketch'].includes(field)))) noteEditorChange.current(revision);
+                'textAlign', 'opacity', 'tags', 'shape', 'stickySketch'].includes(field)))) {
+            noteEditorChange.current?.(revision);
+            if (operation.kind === 'update' && !leavesSticky) {
+              setStickyInformation(current => current?.id === objectId ? { ...current } : current);
+            }
+          }
           if (operation.kind !== 'update') {
             for (const [sourceId, follower] of pendingGridStickyFollowers.current) {
               if (objectId === sourceId || objectId === follower.areaId || (objectId === follower.noteId && operation.kind === 'delete')) {
@@ -4807,6 +4820,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             }
             setVisitorCommentObjectId(current => current && state.objects.get(current)?.type === 'sticky' ? current : undefined);
             setNoteEditorBadges(data.noteEditorBadges);
+            setStickyInformationSupported(data.stickyInformation === true);
+            setStickyInformation(undefined);
             noteEditorChange.current?.(data.revision);
             backgroundChanges.current++;
             setCanvasBounds(isBoardCanvasBoundsState(data.canvasBounds) ? data.canvasBounds : undefined);
@@ -5033,6 +5048,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             return;
           case 'members': {
             noteEditorChange.current?.();
+            setStickyInformation(current => current ? { ...current } : current);
             const currentMember = data.members.find(member => member.userId === user.id);
             applyPresentationCommentRole(currentMember?.role);
             if (!currentMember) discardPresentationCommentContext();
@@ -10312,6 +10328,59 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       focusBoardSurface();
     }
   }, [closeQuickNoteTags, dialog, focusBoardSurface, quickNoteTags, quickTagsNote]);
+  const canReadStickyInformation = stickyInformationSupported && noteEditorSurface && !breakoutSession && !sharedCanvas;
+  function stickyInformationObject(id: string) {
+    const object = sync.objects.get(id);
+    if (!object || object.type !== 'sticky' || object.opacity === 0 || linkedCopyIds.has(id) || mindMapView.hidden.has(id)) return;
+    if (declaredCanvasBounds && !showOutsideCanvas
+      && !canvasBoundsContainPoint(declaredCanvasBounds, { x: object.x + object.w / 2, y: object.y + object.h / 2 })) return;
+    return object;
+  }
+  const stickyInformationObjectNow = stickyInformation && stickyInformationObject(stickyInformation.id);
+  const activeStickyInformation = dialog === 'sticky-information' && canReadStickyInformation && stickyInformationObjectNow
+    && stickyInformation?.connection === socket.current && stickyInformation.role === board.role ? stickyInformation : undefined;
+  const currentStickyInformationResult = stickyInformationResult?.target === activeStickyInformation ? stickyInformationResult : undefined;
+  const stickyInformationLabel = (currentStickyInformationResult?.data?.note.text ?? stickyInformationObjectNow?.text)?.trim() || 'Sans texte';
+  const closeStickyInformation = useCallback(() => {
+    setStickyInformation(undefined);
+    setDialog(current => current === 'sticky-information' ? null : current);
+  }, []);
+  useLayoutEffect(() => {
+    if (dialog === 'sticky-information' && !activeStickyInformation) closeStickyInformation();
+  }, [activeStickyInformation, closeStickyInformation, dialog]);
+  useLayoutEffect(() => {
+    setStickyInformationResult(undefined);
+    if (!activeStickyInformation) return;
+    const target = activeStickyInformation;
+    const controller = new AbortController();
+    const current = () => !controller.signal.aborted && socket.current === target.connection
+      && target.connection.readyState === WebSocket.OPEN && !sync.terminal && replication.current.role === target.role
+      && !logoutPending.current && !cursorChatPrivate.current && !liveBreakoutSession.current && authorizeNoteEditor();
+    if (current()) {
+      const path = '/boards/' + encodeURIComponent(board.id) + '/note-last-editors/' + encodeURIComponent(target.id)
+        + '?observedRevision=' + target.observedRevision;
+      void request<StickyInformation>(path, 'GET', undefined, AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
+        { 'X-MonApp-Account': user.id }).then(data => {
+        if (current() && data.revision >= target.observedRevision && data.note?.id === target.id && data.note.type === 'sticky') {
+          setStickyInformationResult({ target, data });
+        }
+      }).catch(error => {
+        if (!current()) return;
+        if (error instanceof ApiRequestError && [401, 403, 404, 409].includes(error.status)) closeStickyInformation();
+        else setStickyInformationResult({ target });
+      });
+    }
+    return () => controller.abort();
+  }, [activeStickyInformation, authorizeNoteEditor, board.id, closeStickyInformation, logoutPending, sync, user.id]);
+
+  function openStickyInformation(id: string) {
+    const connection = socket.current;
+    if (!canReadStickyInformation || !stickyInformationObject(id) || sync.pendingByObject.has(id)
+      || connection?.readyState !== WebSocket.OPEN || !authorizeNoteEditor()) return;
+    setStickyInformation({ id, observedRevision: sync.revision, role: board.role, connection });
+    setDialog('sticky-information');
+  }
+
   const contextMenuEnabled = contentReady && !accessLost && !loggingOut && !dialog && !presenting && !sharedCanvas && !coverPicking && !prototypeLink;
   const canDropPdf = canEdit && status === 'live' && canReadBoardFiles && workshopImagesAllowed && !declaredCanvasBounds
     && !privateRoundActive && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer && !coverPicking && !prototypeLink;
@@ -10986,6 +11055,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const writable = canEdit && !selectedSyncedCopy && single && !single.locked;
       const noteCommands = canEdit && sticky && !selectedSyncedCopy && !sync.pendingByObject.has(sticky.id);
       add('Objet', 'Propriétés', 'settings', () => setPanel('properties'));
+      if (sticky && canReadStickyInformation && stickyInformationObject(sticky.id) && !sync.pendingByObject.has(sticky.id)) {
+        add('Objet', 'Informations du post-it', 'people', () => openStickyInformation(sticky.id));
+      }
       if (single && context.announceSelection) add('Objet', 'Annoncer la sélection', 'keyboard', context.announceSelection);
       if (context.enterContainer) add('Objet', context.enterContainer.kind === 'frame' ? 'Entrer dans le cadre' : 'Entrer dans le groupe',
         'keyboard', context.enterContainer.run);
@@ -12298,6 +12370,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           ? 'L’aperçu n’a pas pu être ouvert. Fermez puis réessayez.' : 'Préparation de l’aperçu…'}</p>}
     </Dialog>}
     {dialog === 'object-link' && objectLinkId && <ObjectLinkDialog objectId={objectLinkId} boardId={board.id} close={() => setDialog(null)}/>}
+    {activeStickyInformation && <Dialog title="Informations du post-it" icon="people" onClose={closeStickyInformation}
+      restoreFocus={canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[data-testid="board-canvas"]')}>
+      <p><strong>Type</strong> Post-it</p>
+      <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}><strong>Libellé</strong> {stickyInformationLabel}</p>
+      <p role="status"><strong>Dernière modification par</strong> {currentStickyInformationResult
+        ? noteEditorName(currentStickyInformationResult.data?.editor ?? undefined) : 'Chargement…'}</p>
+    </Dialog>}
     {quickTagsNote && <Dialog title="Étiquettes du post-it" icon="tag" onClose={closeQuickNoteTags} initialFocus={quickTagsInput}>
       <StickyTags key={quickTagsNote.id} tags={quickTagsNote.tags ?? []} canEdit available={boardTags} update={writeQuickNoteTags}
         inputRef={quickTagsInput} showHeading={false}/>

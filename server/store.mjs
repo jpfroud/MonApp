@@ -5572,6 +5572,23 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return { revision: board.revision, editors: noteLastEditor.read(boardId, board.revision, badgesOnly) };
       }, 'DEFERRED');
     },
+    readStickyInformation(boardId, userId, principal, id, observedRevision, breakoutActive) {
+      return transaction(() => {
+        requireCurrentSession(userId, principal.sessionHash, Date.now());
+        const board = requireBoardWithSso(boardId, userId, undefined, principal);
+        if (breakoutActive || privateWorkshop.isActive(boardId)) {
+          throw new RequestError(409, 'note_information_unavailable', 'Les informations du post-it sont suspendues pendant l’atelier.');
+        }
+        const row = statement.objectById.get(boardId, id);
+        if (!row || row.deleted) throw missingObject();
+        if (row.created_revision > observedRevision || observedRevision > board.revision
+          || statement.objectTypeConvertedSince.get(boardId, id, observedRevision)) throw objectReplaced();
+        const object = JSON.parse(row.payload);
+        if (object.type !== 'sticky' || object.opacity === 0 || boardSyncedCopies.isLinked(boardId, id, row.created_revision)) throw missingObject();
+        const [editor] = noteLastEditor.read(boardId, board.revision, false, id);
+        return { revision: board.revision, note: { id, type: 'sticky', text: object.text ?? '' }, editor: editor ?? null };
+      }, 'DEFERRED');
+    },
     setNoteLastEditorBadges(boardId, userId, principal, { ids, show, observedRevision, draftScope }) {
       return transaction(() => {
         requireCurrentSession(userId, principal.sessionHash, Date.now());
