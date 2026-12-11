@@ -1567,7 +1567,7 @@ type GridStickyFollower = {
   createdRevision?: number;
   replaced?: true;
 };
-interface RecoveryAttempt { scope: string; order: number; committed: boolean }
+interface RecoveryAttempt { scope: string; order: number; committed: boolean; canReveal: () => boolean }
 const connectedShapeDirections = [
   ['right', 'À droite'], ['down', 'En dessous'], ['left', 'À gauche'], ['up', 'Au-dessus'],
 ] as const satisfies readonly (readonly [ConnectedShapeDirection, string])[];
@@ -2868,6 +2868,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [gridAreaBusy, setGridAreaBusy] = useState(false);
   const [gridAreaPreview, setGridAreaPreview] = useState<{ draftScope: string; changes: GridAreaPreview; revision?: number }>();
   const [createdGridArea, setCreatedGridArea] = useState<{ id: string; revision: number }>();
+  const [recoveredObject, setRecoveredObject] = useState<{ id: string; revision: number; attempt: RecoveryAttempt }>();
   const [createdGridNote, setCreatedGridNote] = useState<{
     id: string; areaId: string; revision: number; draftScope: string; selection: typeof selectionContext.current;
   }>();
@@ -3237,6 +3238,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setUndoHistory(history => [...history, restored].sort((first, second) => first.order - second.order).slice(-50));
     setRedoHistory([]);
     setNotice('Objet récupéré sur le tableau.');
+    if (attempt.canReveal()) setRecoveredObject({ id: operation.object.id, revision: afterRevision, attempt });
   }, [sync]);
 
   const editorRole = board.role === 'owner' || board.role === 'editor';
@@ -5498,6 +5500,19 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [onSelection, resumeNavigation, revealMindMapObject, sync]);
 
   useEffect(() => {
+    if (!recoveredObject || revision < recoveredObject.revision) return;
+    setRecoveredObject(undefined);
+    if (sync.terminal || !sync.writeAllowed || sync.draftScope !== recoveredObject.attempt.scope
+      || !recoveredObject.attempt.canReveal()) return;
+    const object = getProjectedObject(sync, recoveredObject.id);
+    if (!object || object.opacity === 0) return;
+    const center = { x: object.x + object.w / 2, y: object.y + object.h / 2 };
+    if (navigationFrame && !canvasBoundsContainPoint(navigationFrame, center)
+      || declaredCanvasBounds && !showOutsideCanvas && !canvasBoundsContainPoint(declaredCanvasBounds, center)) return;
+    selectAndCenter(object.id, 'history');
+  }, [declaredCanvasBounds, navigationFrame, recoveredObject, revision, selectAndCenter, showOutsideCanvas, sync]);
+
+  useEffect(() => {
     if (!placedNoteCluster || revision < placedNoteCluster.lastRevision) return;
     setPlacedNoteCluster(undefined);
     selectAndCenter(placedNoteCluster.frameId);
@@ -7292,7 +7307,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       throw new Error('Attendez la synchronisation de l’objet avant de le récupérer.');
     }
     const attempts = recoveryAttempts.current;
-    const attempt = attempts.get(operationId) ?? { scope: draftScope, order: ++sync.historyOrder, committed: false };
+    const selection = selectionContext.current;
+    const view = viewCenter.current;
+    const context = contextWriteSession.current;
+    const canReveal = () => context !== undefined && contextWriteSession.current === context
+      && selectionContext.current === selection && selection.panel === 'history' && viewCenter.current === view;
+    const attempt = attempts.get(operationId) ?? { scope: draftScope, order: ++sync.historyOrder, committed: false, canReveal };
     attempts.set(operationId, attempt);
     const oldest = attempts.keys().next().value;
     if (attempts.size > 100 && oldest) attempts.delete(oldest);
