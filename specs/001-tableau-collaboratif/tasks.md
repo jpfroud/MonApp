@@ -104,6 +104,7 @@
 - [x] T098 Présenter les cadres d’un tableau en direct à ses membres. Vérifier l’invitation, la sortie, l’arrivée en cours, l’autorité de l’animateur et l’arrêt lors d’un retrait d’accès.
 - [x] T099 Passer le pilotage d’une présentation commune à un éditeur qui accepte. Vérifier l’échéance, les droits, la continuité du cadre et la nouvelle autorité de pilotage.
 - [x] T100 Alterner entre les cadres présentés et le canevas vivant. Vérifier les droits pendant l’interlude, le retour au cadre courant et la sortie volontaire.
+- [ ] T100a Diffuser le cadrage d’un post-it du plan pendant l’interlude de la présentation commune. Vérifier le pas, l’incarnation, la révocation, l’atelier, le passage de main et le repli historique. [Contrat et critères](contracts/shared-presentation-outline.md)
 - [x] T101 Importer un organigramme Mermaid en formes et connecteurs de tableau. Vérifier les cycles, les directives refusées, la conservation des liens, le compte actif et le rejeu après perte de réponse.
 - [x] T102 Proposer une modification de titre ou de texte dans un document, puis l’accepter, la rejeter ou la retirer selon les droits. Vérifier les modifications concurrentes, la durée de vie de la proposition et l’absence de contenu dans les projections publiques.
 - [x] T103 Poser plusieurs représentations de la même carte sur un tableau. Vérifier la mise à jour commune, l’unicité dans les vues de planification et le devenir des références lors d’une copie ou d’une restauration.

@@ -103,6 +103,16 @@ Le marqueur `labelRotation` négocie cette opération pour le post-it et le para
 
 La poignée reprend la mutation de la commande numérique. Elle garde le centre fixe, affiche l’angle local pendant le glisser et conserve l’orientation affichée pendant la transition vers la projection optimiste. Le test retient le reçu WebSocket et contrôle chaque peinture jusqu’à la confirmation. Il vérifie une seule révision, l’annulation de la rotation et l’abandon avec Échap ou après perte du droit d’édition. Le geste est disponible à la souris ou au stylet sur un canevas libre. [Recette de la poignée](../../tests/browser/shape-rotation-pointer.spec.mjs)
 
+## Cadrer un repère de post-it à distance
+
+Le contrat réutilise la présentation commune, le plan local et l’interlude du canevas. Il propose une capacité WebSocket dédiée et un repère éphémère dans l’état partagé. L’autorité reste attachée à l’onglet de pilotage et la note à sa génération confirmée. L’ancien client reçoit l’interlude ordinaire. La déclaration des cadres et les exports gardent leur contrat. [Contrat et acceptation](contracts/shared-presentation-outline.md)
+
+1. Raccorder le plan persistant de `9c27013` au contrôle serveur d’un seul repère. Vérifier la révision, la classification, l’objet local et les limites dans la même lecture.
+2. Négocier l’extension du canal de présentation et valider le cycle de vie de la cible. Tester le rejeu, la révocation de l’hôte, les membres historiques, la reprise, le changement de génération, les groupes et le passage de main.
+3. Raccorder l’action de l’animateur et le cadrage ponctuel des membres qui suivent. Réutiliser les bornes tournées et la scène confirmée. Exercer clavier, focus, arrivée tardive, délais ou désordre de projection, sortie, retour au cadre et présentation avec clients mixtes. Vérifier le format des messages et l’absence d’écriture sur le tableau.
+
+Le point à revoir avant développement est le choix de l’attestation de révision et de son invalidation côté client. La même garde doit couvrir la connexion initiale, les mises à jour groupées et le changement de pilotage. Prévoir une revue indépendante des droits et un témoin de lecture avec le binaire précédent.
+
 ## Redimensionnement de plusieurs post-it
 
 Réutiliser les prises du canevas et le lot d’édition du tableau pour deux à 200 post-it sélectionnés hors groupe. Dessiner l’aperçu à partir des géométries visibles au début du geste. Utiliser un delta commun par axe et le borner avant de déplacer les prises, de sorte que l’ancre opposée de chaque note reste fixe. L’aperçu reste local et se prolonge dans la projection du lot à son envoi.
