@@ -239,6 +239,56 @@ test('the title shortcut opens native text at the center without interrupting an
   expect(paragraph.fontWeight).toBeUndefined();
 });
 
+test('line connector and image shortcuts reuse the native canvas tools', async ({ page }) => {
+  await registerByApi(page, 'Création clavier');
+  const first = { ...rectangle('Point de départ du connecteur', -320), stroke: '#627899' };
+  const last = rectangle('Arrivée du connecteur', 170);
+  const boardId = await makeBoard(page, 'Liaisons et import au clavier', [first, last]);
+  const { canvas, view } = await openBoard(page, boardId);
+  const button = name => page.getByRole('button', { name, exact: true });
+  const pointFor = object => positionAt(canvas, view(), { x: object.x + object.w / 2, y: object.y + object.h / 2 });
+  await canvas.press('Control+Alt+KeyL');
+  await expect.poll(async () => (await snapshot(page, boardId)).objects.find(object => object.type === 'line'))
+    .toMatchObject({ x: -81, y: 0, w: 162, h: 0, color: expect.stringMatching(/^#[0-9a-f]{6}$/u) });
+
+  await canvas.press('Escape');
+  await canvas.press('Control+Alt+KeyC');
+  await expect(button('Connecteur (L)')).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => (await snapshot(page, boardId)).objects).toHaveLength(3);
+  const bounds = await canvas.boundingBox();
+  const from = await pointFor(first);
+  const to = await pointFor(last);
+  await page.mouse.move(bounds.x + from.x, bounds.y + from.y);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + to.x, bounds.y + to.y, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(async () => (await snapshot(page, boardId)).objects.find(object => object.type === 'connector'))
+    .toMatchObject({ fromId: first.id, toId: last.id });
+  await expect(button('Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
+
+  await canvas.click({ position: await positionAt(canvas, view(), { x: first.x + first.w / 2, y: first.y + first.h / 4 }) });
+  await expect(page.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(first.text);
+  await canvas.press('Control+Alt+KeyC');
+  await expect(page.getByText('Style copié.', { exact: true })).toBeVisible();
+  await expect(button('Connecteur (L)')).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(async () => (await snapshot(page, boardId)).objects).toHaveLength(4);
+
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), canvas.press('Control+Alt+KeyU')]);
+  const bytes = await page.evaluate(async () => {
+    const source = document.createElement('canvas');
+    source.width = 42;
+    source.height = 26;
+    const context = source.getContext('2d');
+    context.fillStyle = '#226e91';
+    context.fillRect(0, 0, source.width, source.height);
+    const blob = await new Promise(resolve => source.toBlob(resolve, 'image/png'));
+    return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  });
+  await chooser.setFiles({ name: 'image-recette.png', mimeType: 'image/png', buffer: Buffer.from(bytes) });
+  await expect.poll(async () => (await snapshot(page, boardId)).objects.find(object => object.type === 'image'))
+    .toMatchObject({ x: -21, y: -13, w: 42, h: 26, url: expect.stringMatching(/^data:image\//u) });
+});
+
 test('a reader fits the selection from its menu and Alt+2 without changing the board', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
   try {

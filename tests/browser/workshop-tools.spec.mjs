@@ -124,6 +124,7 @@ test('withdrawing shape tools cancels a held gesture and keeps existing content 
     const shapes = check(form, 'Ajouter des formes, des lignes ou des connecteurs');
     await expect(shapes).toBeChecked();
     await shapes.uncheck();
+    await check(form, 'Ajouter ou remplacer des images').uncheck();
     await check(form, 'Appliquer les limites de l’atelier').check();
     await button(form, 'Enregistrer les outils').click();
     await expect(button(editor, 'Rectangle (R)')).toHaveCount(0);
@@ -138,6 +139,13 @@ test('withdrawing shape tools cancels a held gesture and keeps existing content 
     await editor.keyboard.press('l');
     await canvas.press('Control+Alt+KeyR');
     await canvas.press('Control+Alt+KeyO');
+    await canvas.press('Control+Alt+KeyL');
+    await canvas.press('Control+Alt+KeyC');
+    const fileChoosers = [];
+    editor.on('filechooser', chooser => fileChoosers.push(chooser));
+    await canvas.press('Control+Alt+KeyU');
+    await expect(editor.getByText('L’animateur a retiré cet outil pendant l’atelier.', { exact: true })).toBeVisible();
+    expect(fileChoosers).toHaveLength(0);
     expect((await scene()).revision).toBe(before.revision);
     await expect(button(editor, 'Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
     await button(editor, 'Palette de commandes (Ctrl+K)').click();
@@ -163,8 +171,9 @@ test('withdrawing shape tools cancels a held gesture and keeps existing content 
     await expect(button(editor, 'Rectangle (R)')).toBeVisible();
     await canvas.press('Control+Alt+KeyR');
     await canvas.press('Control+Alt+KeyO');
+    await canvas.press('Control+Alt+KeyL');
     await expect.poll(async () => (await scene()).objects.map(({ type, shape }) => ({ type, shape })))
-      .toEqual([{ type: 'rect', shape: 'rectangle' }, { type: 'ellipse', shape: 'ellipse' }]);
+      .toEqual([{ type: 'rect', shape: 'rectangle' }, { type: 'ellipse', shape: 'ellipse' }, { type: 'line', shape: undefined }]);
   } finally { await context.close(); }
 });
 

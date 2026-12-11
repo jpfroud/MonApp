@@ -26,7 +26,8 @@ export type ApiRequest = <T>(path: string, method?: string, body?: unknown, sign
   headers?: Record<string, string>, inspectHeaders?: (headers: Headers) => void) => Promise<T>;
 
 export type Tool = 'select' | 'hand' | 'highlight' | 'eraser' | 'laser' | Exclude<ObjectType, 'video'>;
-export type CanvasPlacementKind = 'heading' | 'paragraph' | 'rect' | 'ellipse';
+export type CanvasPlacementKind = 'heading' | 'paragraph' | 'rect' | 'ellipse' | 'line';
+export type CanvasCreationShortcut = 'line' | 'connector' | 'image';
 export type ShapeKind = BpmnShapeKind | 'rectangle' | 'rounded-rectangle' | 'ellipse' | 'triangle' | 'diamond' | 'hexagon' | 'star'
   | 'parallelogram' | 'trapezoid' | 'pentagon' | 'chevron' | 'octagon' | 'block-arrow';
 export type LineRoute = 'straight' | 'elbow' | 'curve';
@@ -539,7 +540,8 @@ export interface CanvasProps {
   cameraCommand?: CameraCommand;
   wheelMode?: CanvasWheelMode;
   keyboardPan?: boolean;
-  keyboardStickyCreation?: boolean;
+  keyboardCreation?: boolean;
+  onCreationShortcut?: (action: CanvasCreationShortcut, point: Point) => void;
   navigationFrame?: Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h'>;
   canvasBounds?: NonNullable<CameraCommand['bounds']>;
   showOutsideCanvas?: boolean;

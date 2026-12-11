@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ClipboardEvent as ReactClipboardEvent, CSSProperties, KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent } from 'react';
-import type { BoardObject, BoardOperation, CanvasPlacementKind, CanvasProps, ObjectType, Point, Presence, ReactionKind, ShapeKind,
+import type { BoardObject, BoardOperation, CanvasCreationShortcut, CanvasPlacementKind, CanvasProps, ObjectType, Point, Presence, ReactionKind, ShapeKind,
   PrototypeCanvasLink, StickyReactionCount, SyncedCopyContent, SyncedFramePreview } from './model';
 import { reactionChoices } from './BoardReactions';
 import { videoTileColors, videoTileLayout } from './board-video-tile';
@@ -1186,6 +1186,11 @@ export function createCanvasObjectAt(point: Point, variant: CanvasPlacementKind,
   if (variant === 'rect' || variant === 'ellipse') {
     return makeObject(variant, crypto.randomUUID(), origin, origin, color, [], true, variant === 'rect' ? 'rectangle' : undefined);
   }
+  if (variant === 'line') {
+    const line = makeObject(variant, crypto.randomUUID(), origin, origin, color, [], true);
+    const start = { x: point.x - line.w / 2, y: point.y };
+    return { ...line, ...(spacing > 0 ? snapGridPoint(start, spacing) : start) };
+  }
   const textBox = makeObject('text', crypto.randomUUID(), origin, origin, '', [], true);
   return variant === 'heading' ? { ...textBox, fontSize: 30, fontWeight: 'bold' } : textBox;
 }
@@ -1234,6 +1239,9 @@ type Interaction =
       snap?: { pointer: Vector; rawEnd: Vector; spacing: number } };
 
 const contextDragThreshold = 4;
+const memberCreationShortcuts = new Map<string, CanvasCreationShortcut>([
+  ['l', 'line'], ['c', 'connector'], ['u', 'image'],
+]);
 const stickyCreationShortcuts = new Map<string, 'square' | 'wide' | 'round'>([
   ['n', 'square'], ['m', 'wide'], ['x', 'round'],
 ] as const);
@@ -4972,7 +4980,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const canvas = event.currentTarget;
     const key = event.key.toLowerCase();
     const preset = stickyCreationShortcuts.get(key);
-    if (preset && canEdit && current.current.keyboardStickyCreation && event.ctrlKey && event.altKey
+    const shortcut = memberCreationShortcuts.get(key);
+    // Ctrl+Alt+C still belongs to style copy when there is a selection.
+    const creationAction = shortcut === 'connector' && selectedIds.length ? undefined : shortcut;
+    if ((preset || creationAction && current.current.onCreationShortcut) && canEdit && current.current.keyboardCreation && event.ctrlKey && event.altKey
       && !event.metaKey && !event.shiftKey && !event.nativeEvent.isComposing && !event.nativeEvent.getModifierState('AltGraph')) {
       event.preventDefault();
       if (!event.repeat && !prototypeLink && !notePlacement && !editing.current && !space.current && !zoomKey.current
@@ -4981,6 +4992,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         const { color, snapToGrid, gridStyle } = current.current;
         const camera = viewport.current;
         const point = toWorld({ x: width / 2, y: height / 2 }, camera);
+        if (creationAction) {
+          current.current.onCreationShortcut?.(creationAction, point);
+          return;
+        }
         const { h } = stickySize('square', 'original');
         const w = preset === 'wide' ? Math.round(h * 5 / 3) : h;
         const spacing = snapToGrid && gridStyle !== 'none' ? visibleGridSpacing(camera.zoom) : 0;

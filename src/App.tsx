@@ -123,7 +123,7 @@ import { canBePrototypeHotspot, detachUnavailablePrototypeBranch } from '../serv
 import { maximumClusterNotes } from '../server/note-cluster-layout.mjs';
 import type { BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, BoardOperation, BoardReaction, BoardStatus, BoardSummary, BoardVersion, BoardView, CameraCommand, CanvasContextRequest, Comment, CursorOverlay, InboxNotification, InboxPage, LineArrow, LinePattern, LineRoute, Member, Point, Presence, PrototypeCanvasLink, ReactionKind, Role, ScenePositionChanges, ServerMessage, ShapeKind, SharedPresentation, SharedPresentationOffer, Snapshot, Tool, User } from './model';
 import { applyBoardObjectPatch } from './model';
-import type { BoardRichCellOperation, BoardRichTextLabelType, BoardRichTextOperation, CanvasPlacementKind, CanvasProps, CanvasTextLinkRange, FrameDropGuard } from './model';
+import type { BoardRichCellOperation, BoardRichTextLabelType, BoardRichTextOperation, CanvasCreationShortcut, CanvasPlacementKind, CanvasProps, CanvasTextLinkRange, FrameDropGuard } from './model';
 import { richTextShapeLabelTypes, type BoardCellTextFormat, type BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { boardRichTextLinks } from './board-rich-text-links';
 import { nativeRichTextImportScene, normalizeNativeRichTextFormats, normalizeNativeTableTextFormats } from '../server/board-native-rich-text.mjs';
@@ -7716,8 +7716,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   const insertCanvasObject = useCallback((point: Point, variant: CanvasPlacementKind) => {
     if (!canEdit || sharedCanvas || prototypeLink || accessLost || loggingOut) return;
-    if ((variant === 'rect' || variant === 'ellipse') && !workshopCreationAllowed(variant)) return;
-    const label = { heading: 'le titre', paragraph: 'le paragraphe', rect: 'le rectangle', ellipse: 'l’ellipse' }[variant];
+    if ((variant === 'rect' || variant === 'ellipse' || variant === 'line') && !workshopCreationAllowed(variant)) return;
+    const label = { heading: 'le titre', paragraph: 'le paragraphe', rect: 'le rectangle', ellipse: 'l’ellipse', line: 'la ligne' }[variant];
     if (hasRichTextWork()) {
       setNotice(`Terminez la saisie en cours avant d’ajouter ${label}.`);
       return;
@@ -7725,7 +7725,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const spacing = grid.snap && grid.style !== 'none' ? visibleGridSpacing(viewCenter.current.zoom) : 0;
     const object = canvasModule.createCanvasObjectAt(point, variant, color, spacing);
     const visibleBounds = navigationFrame ?? (showOutsideCanvas ? undefined : declaredCanvasBounds);
-    if (visibleBounds && !canvasBoundsContainPoint(visibleBounds, object)) {
+    if (visibleBounds && (variant === 'line' ? !canvasBoundsContainTarget(visibleBounds, object)
+      : !canvasBoundsContainPoint(visibleBounds, object))) {
       setNotice(`Choisissez un point dans la zone visible pour ajouter ${label}.`);
       return;
     }
@@ -8361,6 +8362,22 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (!workshopToolAllowed('images')) { setNotice(workshopToolUnavailable); return; }
     replaceImage.current = replace;
     imageInput.current?.click();
+  }
+
+  function runCanvasCreationShortcut(action: CanvasCreationShortcut, point: Point) {
+    if (!canEdit || activeDiagram.current || presenting || sharedCanvas || coverPicking || dialog
+      || accessLost || loggingOut || prototypeLink || !sync.writeAllowed) return;
+    if (action === 'line') {
+      insertCanvasObject(point, 'line');
+      return;
+    }
+    if (hasRichTextWork()) {
+      setNotice('Terminez la saisie en cours avant d’ajouter un objet.');
+      return;
+    }
+    if (action === 'connector') {
+      if (workshopCreationAllowed('connector')) setTool('connector');
+    } else if (!fileJobs.current) chooseLocalImage();
   }
 
   async function addLocalImage(file: File, replace: BoardObject | null) {
@@ -9821,7 +9838,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           selectionToolbarBottomBoundary={canvasControls}
           wheelMode={presenting || sharedCanvas ? undefined : canvasWheelMode}
           keyboardPan={!presenting && !sharedCanvas && !coverPicking && !dialog && !accessLost && !loggingOut}
-          keyboardStickyCreation={!presenting && !sharedCanvas && !coverPicking && !dialog && !accessLost && !loggingOut}
+          keyboardCreation={!presenting && !sharedCanvas && !coverPicking && !dialog && !accessLost && !loggingOut}
+          onCreationShortcut={runCanvasCreationShortcut}
           background={board.background} gridStyle={presenting ? 'none' : grid.style} snapToGrid={!presenting && grid.snap} alignObjects={!presenting && grid.align} showCursors={!presenting && showCursors} showMinimap={!presenting && showMinimap}
           showShapeDimensions={canEdit && !presenting && showShapeDimensions}/>
         {boardContext && availableContextActions.length > 0 && <BoardContextMenu
@@ -10433,7 +10451,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       openBoard={openBoard}
     />}
     {dialog === 'shortcuts' && <ShortcutsDialog canReplicateContent={canReplicateContent} canUseStyleClipboard={canReplicateSelection}
-      workshopDrawingAllowed={workshopDrawingAllowed} workshopShapesAllowed={workshopShapesAllowed} close={() => setDialog(null)}/>}
+      workshopDrawingAllowed={workshopDrawingAllowed} workshopShapesAllowed={workshopShapesAllowed}
+      canInsertImages={canEdit && workshopImagesAllowed} canCreateLines={canEdit && workshopShapesAllowed} close={() => setDialog(null)}/>}
     {dialog === 'shapes' && canEdit && workshopShapesAllowed && <ShapePicker close={() => setDialog(null)} select={value => {
       setShape(value);
       setTool('rect');
@@ -11959,8 +11978,9 @@ function VersionDialog({ boardId, version, ready, canSubmit, close, onSaved, ope
   </Dialog>;
 }
 
-function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDrawingAllowed, workshopShapesAllowed, close }: {
-  canReplicateContent: boolean; canUseStyleClipboard: boolean; workshopDrawingAllowed: boolean; workshopShapesAllowed: boolean; close: () => void;
+function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDrawingAllowed, workshopShapesAllowed, canInsertImages, canCreateLines, close }: {
+  canReplicateContent: boolean; canUseStyleClipboard: boolean; workshopDrawingAllowed: boolean; workshopShapesAllowed: boolean;
+  canInsertImages: boolean; canCreateLines: boolean; close: () => void;
 }) {
   const clipboard = canReplicateContent ? { label: 'Copier, couper et coller', key: 'Ctrl / ⌘ + C, X, V' }
     : { label: 'Coller', key: 'Ctrl / ⌘ + V' };
@@ -11989,6 +12009,11 @@ function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDr
     { label: 'Ajouter un paragraphe', key: 'Ctrl + Alt + T' },
     { label: 'Ajouter un rectangle', key: 'Ctrl + Alt + R' },
     { label: 'Ajouter une ellipse', key: 'Ctrl + Alt + O' },
+    ...(canCreateLines ? [
+      { label: 'Ajouter une ligne', key: 'Ctrl + Alt + L' },
+      { label: 'Activer le connecteur sans sélection', key: 'Ctrl + Alt + C' },
+    ] : []),
+    ...(canInsertImages ? [{ label: 'Importer une image', key: 'Ctrl + Alt + U' }] : []),
     clipboard, ...style,
     { label: 'Dupliquer la sélection', key: 'Ctrl / ⌘ + D' },
     { label: 'Placer une copie des post-it sélectionnés', key: 'Alt + glisser' },
