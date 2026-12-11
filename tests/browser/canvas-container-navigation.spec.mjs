@@ -1,0 +1,144 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { grantByApi, registerByApi } from './support.mjs';
+
+const button = (where, name) => where.getByRole('button', { name, exact: true });
+const item = (type, text, x, y, w, h, fields = {}) => ({ id: randomUUID(), type, text, x, y, w, h, ...fields });
+
+function watchBoard(page, path) {
+  let view;
+  const writes = [];
+  page.on('websocket', socket => {
+    if (new URL(socket.url()).pathname !== path + '/live') return;
+    socket.on('framesent', ({ payload }) => {
+      const command = JSON.parse(String(payload));
+      if (command.type === 'view') view = command.view;
+      if (command.type === 'op' || command.type.startsWith('op-')) writes.push(command.type);
+    });
+  });
+  return { view: () => view, writes };
+}
+
+test('enters nested frames and groups without moving objects or escaping the visible children', async ({ browser, baseURL, page: owner }) => {
+  const readerContext = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
+  try {
+    const reader = await readerContext.newPage();
+    const [, readerEmail] = await Promise.all([registerByApi(owner, 'Sacha Cadres'), registerByApi(reader, 'Camille Groupes')]);
+    const root = item('frame', 'Atelier Azur', -445, -185, 345, 280);
+    const nested = item('frame', 'Discussion Quartz', -418, -149, 160, 140, { frameParentId: root.id, layer: 5 });
+    const nestedNote = item('sticky', 'Idée imbriquée', -402, -101, 100, 72, { frameParentId: nested.id, layer: 100 });
+    const first = item('sticky', 'Consigne Azur', -248, -113, 120, 71, { frameParentId: root.id, layer: -4 });
+    const last = item('text', 'Conclusion Azur', -244, -6, 116, 46, { frameParentId: root.id, layer: 3 });
+    const groupId = randomUUID();
+    const groupFirst = item('sticky', 'Repère Indigo', 4, 56, 125, 86, { groupId, layer: -3 });
+    const groupOrigin = item('rect', 'Repère Opale', 163, 62, 120, 78, { groupId, layer: 7 });
+    const hidden = item('sticky', 'Repère invisible', 12, 208, 112, 80, { groupId, layer: -100, opacity: 0 });
+    const distant = item('sticky', 'Repère hors limites', 786, 205, 128, 80, { groupId, layer: 140 });
+    const ungrouped = item('sticky', 'Repère indépendant', 331, -106, 122, 80, { layer: 120 });
+    const objects = [root, nested, nestedNote, first, last, groupFirst, groupOrigin, hidden, distant, ungrouped];
+    const imported = await owner.request.post('/api/boards/import', { data: { name: 'Navigation des conteneurs', objects } });
+    expect(imported.status()).toBe(201);
+    const { board: { id } } = await imported.json();
+    const path = '/api/boards/' + id;
+    const url = '/?board=' + id;
+    await grantByApi(owner, id, readerEmail, 'viewer');
+    const { user } = await (await owner.request.get('/api/auth/me')).json();
+    const initial = await owner.request.get(path);
+    expect(initial.status()).toBe(200);
+    const { draftScope } = await initial.json();
+    const bounded = await owner.request.patch(path + '/appearance/canvas-bounds', {
+      headers: { 'X-MonApp-Account': user.id },
+      data: { draftScope, expectedVersion: 0, bounds: { width: 1120, height: 900 } },
+    });
+    expect(bounded.status()).toBe(200);
+    expect((await owner.request.put(path + '/start-view', { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+    const boardScene = async () => {
+      const response = await owner.request.get(path);
+      expect(response.status()).toBe(200);
+      const { revision, objects: persisted } = await response.json();
+      return { revision, objects: persisted };
+    };
+    const before = await boardScene();
+    const editing = watchBoard(owner, path);
+    const reading = watchBoard(reader, path);
+    await owner.emulateMedia({ reducedMotion: 'reduce' });
+    await Promise.all([owner.goto(url), reader.goto(url)]);
+    await Promise.all([owner, reader].map(page => expect(page.locator('#connection-status')).toContainText('En direct')));
+    await expect.poll(editing.view).toBeTruthy();
+    await expect.poll(reading.view).toBeTruthy();
+
+    function surface(page) {
+      const canvas = page.getByTestId('board-canvas');
+      const plan = page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+      const announce = page.getByTestId('canvas-object-announcement');
+      const labels = { frame: 'Cadre', sticky: 'Note', text: 'Texte', rect: 'Rectangle arrondi' };
+      const row = object => plan.getByRole('button', { name: new RegExp('^' + object.text + ' ' + labels[object.type] + '(?:$| )', 'u') });
+      async function selected(object) {
+        await canvas.press('Alt+KeyD');
+        await expect(announce).toHaveText(labels[object.type] + ' · ' + object.text);
+        await expect(canvas).toBeFocused();
+      }
+      return { canvas, announce, selected,
+        async choose(object) {
+          if (!await plan.isVisible()) await button(page, 'Afficher le plan du tableau').click();
+          await row(object).click();
+          await selected(object);
+        },
+        async contextAction(label) {
+          await canvas.press('Control+Enter');
+          const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+          const action = menu.getByRole('menuitem', { name: label, exact: true });
+          await expect(action).toBeVisible();
+          return action;
+        },
+      };
+    }
+
+    const editor = surface(owner);
+    await editor.choose(root);
+    const zoomBeforeFrame = editing.view().zoom;
+    await editor.contextAction('Entrer dans le cadre');
+    await owner.keyboard.press('Escape');
+    await editor.canvas.press('Alt+KeyH');
+    await expect(editor.announce).toHaveText('Dans le cadre « Atelier Azur ».');
+    await editor.selected(nested);
+    await expect.poll(() => editing.view().zoom).toBeGreaterThan(zoomBeforeFrame);
+    const frameSteps = [['Alt+ArrowRight', first], ['Alt+End', last], ['Alt+ArrowRight', nested],
+      ['Alt+ArrowDown', first], ['Alt+Home', nested]];
+    for (const [shortcut, expected] of frameSteps) {
+      await editor.canvas.press(shortcut);
+      await editor.selected(expected);
+    }
+    await editor.canvas.press('Alt+KeyH');
+    await expect(editor.announce).toHaveText('Dans le cadre « Discussion Quartz ».');
+    await editor.selected(nestedNote);
+    await editor.canvas.press('Alt+Shift+KeyH');
+    await expect(editor.announce).toHaveText('Retour au niveau précédent.');
+    await editor.selected(nested);
+    const exitFrame = await editor.contextAction('Sortir du conteneur');
+    await exitFrame.press('Enter');
+    await expect(editor.announce).toHaveText('Retour au niveau précédent.');
+    await editor.selected(root);
+
+    const viewer = surface(reader);
+    await viewer.choose(groupOrigin);
+    const enterGroup = await viewer.contextAction('Entrer dans le groupe');
+    await enterGroup.press('Enter');
+    await expect(viewer.announce).toHaveText('Dans le groupe de 2 objets visibles.');
+    await viewer.selected(groupFirst);
+    const groupSteps = [['Alt+End', groupOrigin], ['Alt+ArrowRight', groupFirst],
+      ['Alt+ArrowDown', groupOrigin], ['Alt+Home', groupFirst]];
+    for (const [shortcut, expected] of groupSteps) {
+      await viewer.canvas.press(shortcut);
+      await viewer.selected(expected);
+    }
+    await viewer.canvas.press('Alt+Shift+KeyH');
+    await expect(viewer.announce).toHaveText('Retour au niveau précédent.');
+    await viewer.selected(groupOrigin);
+    await viewer.canvas.press('Alt+End');
+    await viewer.selected(ungrouped);
+    expect(await boardScene()).toEqual(before);
+    expect(editing.writes).toEqual([]);
+    expect(reading.writes).toEqual([]);
+  } finally { await readerContext.close(); }
+});

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ClipboardEvent as ReactClipboardEvent, CSSProperties, KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent } from 'react';
-import type { BoardObject, BoardOperation, CanvasCreationShortcut, CanvasPlacementKind, CanvasProps, ObjectType, Point, Presence, ReactionKind, ShapeKind,
+import type { BoardObject, BoardOperation, CanvasContextRequest, CanvasCreationShortcut, CanvasPlacementKind, CanvasProps, ObjectType, Point, Presence, ReactionKind, ShapeKind,
   PrototypeCanvasLink, StickyReactionCount, SyncedCopyContent, SyncedFramePreview } from './model';
 import { reactionChoices } from './BoardReactions';
 import { videoTileColors, videoTileLayout } from './board-video-tile';
@@ -1299,6 +1299,9 @@ type GridDrag = {
 type StickySketchGesture = { pointerId: number; before: StickySketch; camera: Viewport }
   & ({ outside: Vector; moved: boolean } | { pencil: SketchPoint[] } | { eraser: true });
 type StickySketchDraft = { note: BoardObject; strokes: StickySketch; gesture?: StickySketchGesture; finishing?: boolean };
+type KeyboardContainer = { kind: 'frame'; id: string }
+  | { kind: 'group'; id: string; parentId: string | null; anchorId: string };
+type KeyboardContainerLevel = { container: KeyboardContainer; anchor: BoardObject; children: BoardObject[] };
 
 type Interaction =
   | { kind: 'pan'; screen: Vector; origin: Viewport; secondary?: true }
@@ -1897,6 +1900,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const cursorStamps = useRef(new Map<string, CursorSprite>());
   const interaction = useRef<Interaction | null>(null);
   const activePointer = useRef<number | null>(null);
+  const keyboardContainers = useRef<KeyboardContainer[]>([]);
   const stickySketchDraft = useRef<StickySketchDraft>(undefined);
   const stickySketchBrush = useRef<'pencil' | 'eraser'>('pencil');
   const [stickySketchTool, setStickySketchTool] = useState(stickySketchBrush.current);
@@ -3496,6 +3500,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       clientX: box.left + screen.x, clientY: box.top + screen.y, point,
       ...(objectId && { objectId }),
       ...(announceSelection && { announceSelection }),
+      ...containerMenuActions(objectId),
     });
   }
 
@@ -3518,9 +3523,129 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     onSelection(visible.filter(object => !object.groupId || !incompleteGroups.has(object.groupId)).map(object => object.id));
   }
 
+  function navigableCanvasObjects() {
+    const { syncedCopies } = current.current;
+    return orderedObjects.current.map(object => presentedObject(object, syncedCopies)).filter(canvasObjectNavigable);
+  }
+
+  function groupLevelMember(container: Extract<KeyboardContainer, { kind: 'group' }>, object: BoardObject) {
+    return object.groupId === container.id && (object.frameParentId ?? null) === container.parentId;
+  }
+
+  function sameKeyboardContainer(left: KeyboardContainer, right: KeyboardContainer) {
+    return left.kind === right.kind && left.id === right.id
+      && (left.kind === 'frame' || right.kind === 'group' && left.parentId === right.parentId);
+  }
+
+  function resolveKeyboardContainer(container: KeyboardContainer, eligible: BoardObject[], enclosing: BoardObject[]): KeyboardContainerLevel | undefined {
+    if (container.kind === 'frame') {
+      const anchor = enclosing.find(object => object.id === container.id && object.type === 'frame');
+      if (!anchor || current.current.linkedCopyIds?.has(anchor.id)) return;
+      const children = eligible.filter(object => object.frameParentId === container.id && object.id !== container.id);
+      if (children.length) return { container, anchor, children };
+      return;
+    }
+    const candidates = enclosing.filter(object => groupLevelMember(container, object));
+    const anchor = candidates.find(object => object.id === container.anchorId) ?? candidates[0];
+    if (!anchor) return;
+    const children = eligible.filter(object => groupLevelMember(container, object));
+    if (children.length) return { container, anchor, children };
+  }
+
+  function currentKeyboardContainer(eligible: BoardObject[]): KeyboardContainerLevel | undefined {
+    const { selectedIds, containerNavigationScope } = current.current;
+    if (!containerNavigationScope) return;
+    const levels: KeyboardContainerLevel[] = [];
+    for (const container of keyboardContainers.current) {
+      const level = resolveKeyboardContainer(container, eligible, levels.at(-1)?.children ?? eligible);
+      if (!level) break;
+      levels.push(level);
+    }
+    const selected = new Set(selectedIds);
+    const hasVisibleSelection = selected.size && eligible.some(object => selected.has(object.id));
+    while (levels.length && hasVisibleSelection && !levels.at(-1)!.children.some(object => selected.has(object.id))) {
+      levels.pop();
+    }
+    if (levels.length !== keyboardContainers.current.length) keyboardContainers.current = levels.map(({ container }) => container);
+    return levels.at(-1);
+  }
+
+  function selectedKeyboardContainer(
+    eligible: BoardObject[], active: KeyboardContainerLevel | undefined, ids: readonly string[],
+  ): KeyboardContainerLevel | undefined {
+    const enclosing = active?.children ?? eligible;
+    const selected = new Set(ids);
+    const selection = enclosing.filter(object => selected.has(object.id));
+    const anchor = selection.find(object => object.id === ids[0]) ?? selection[0];
+    if (!anchor) return;
+    const frameRef = { kind: 'frame', id: anchor.id } as const;
+    if (selection.length === 1 && anchor.type === 'frame' && !keyboardContainers.current.some(container => sameKeyboardContainer(container, frameRef))) {
+      const frame = resolveKeyboardContainer(frameRef, eligible, enclosing);
+      if (frame) return frame;
+    }
+    if (!anchor.groupId) return;
+    const group = { kind: 'group', id: anchor.groupId, parentId: anchor.frameParentId ?? null, anchorId: anchor.id } as const;
+    if (!selection.every(object => groupLevelMember(group, object))
+      || keyboardContainers.current.some(container => sameKeyboardContainer(container, group))) return;
+    return resolveKeyboardContainer(group, eligible, enclosing);
+  }
+
+  function focusContainerObject(target: BoardObject, fit?: BoardObject[], announcement?: string) {
+    if (!current.current.onNavigateToObject) return;
+    if (current.current.onNavigateToObject(target.id, { announcement }) === false) return;
+    manualNavigation();
+    const box = enclosingObjectBounds(fit ?? [target], objectsById.current);
+    if (!box) return;
+    const area = { x: box.x, y: box.y, w: box.width, h: box.height };
+    if (fit) focusFrame(area, true);
+    else centerObject(area);
+  }
+
+  function changeKeyboardContainer(leave: boolean, selection = current.current.selectedIds, expected?: KeyboardContainer) {
+    if (!current.current.containerNavigationScope || editing.current) return;
+    const eligible = navigableCanvasObjects();
+    const active = currentKeyboardContainer(eligible);
+    if (leave) {
+      if (!active || expected && !sameKeyboardContainer(active.container, expected)) return;
+      keyboardContainers.current.pop();
+      focusContainerObject(active.anchor, active.container.kind === 'frame' ? [active.anchor] : active.children,
+        'Retour au niveau précédent.');
+      return;
+    }
+    const next = selectedKeyboardContainer(eligible, active, selection);
+    if (!next || expected && !sameKeyboardContainer(next.container, expected)) return;
+    keyboardContainers.current.push(next.container);
+    const frame = next.container.kind === 'frame';
+    const title = next.anchor.text?.trim().replace(/\s+/gu, ' ').slice(0, 100);
+    const announcement = frame ? (title ? `Dans le cadre « ${title} ».` : 'Dans le cadre.')
+      : `Dans le groupe de ${next.children.length} ${next.children.length === 1 ? 'objet visible' : 'objets visibles'}.`;
+    focusContainerObject(next.children[0], frame ? [next.anchor] : next.children, announcement);
+  }
+
+  function containerMenuActions(objectId?: string): Pick<CanvasContextRequest, 'enterContainer' | 'leaveContainer'> {
+    const { containerNavigationScope, selectedIds } = current.current;
+    const target = objectId ? objectsById.current.get(objectId) : undefined;
+    if (!containerNavigationScope || editing.current || (!keyboardContainers.current.length && target?.type !== 'frame' && !target?.groupId)) return {};
+    const eligible = navigableCanvasObjects();
+    const active = currentKeyboardContainer(eligible);
+    const selection = objectId ? [objectId, ...(selectedIds.includes(objectId) ? selectedIds.filter(id => id !== objectId) : [])] : [];
+    const next = selectedKeyboardContainer(eligible, active, selection);
+    const change = (leave: boolean, expected: KeyboardContainer) => {
+      if (current.current.containerNavigationScope === containerNavigationScope) changeKeyboardContainer(leave, selection, expected);
+    };
+    return {
+      ...(next && { enterContainer: { kind: next.container.kind, run: () => change(false, next.container) } }),
+      ...(active && { leaveContainer: () => change(true, active.container) }),
+    };
+  }
+
+  useLayoutEffect(() => { keyboardContainers.current = []; }, [props.containerNavigationScope]);
+
   function moveToCanvasObject({ direction, byType }: ObjectNavigationStep) {
-    const { selectedIds, syncedCopies, onNavigateToObject } = current.current;
-    const eligible = orderedObjects.current.map(object => presentedObject(object, syncedCopies)).filter(canvasObjectNavigable);
+    const { selectedIds, onNavigateToObject } = current.current;
+    const all = navigableCanvasObjects();
+    const container = currentKeyboardContainer(all);
+    const eligible = container?.children ?? all;
     if (!eligible.length) return;
     const selected = selectedIds.length === 1 ? eligible.find(object => object.id === selectedIds[0]) : undefined;
     const firstOfType = new Map<ObjectType, BoardObject>();
@@ -3537,7 +3662,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (direction === 'last') next = last;
     else if (direction === 'previous') next = index <= 0 ? last : index - 1;
     else if (direction === 'next' && index < last) next = index + 1;
-    onNavigateToObject?.(objects[next].id);
+    if (container) focusContainerObject(objects[next]);
+    else onNavigateToObject?.(objects[next].id);
   }
 
   function announceCanvasObject() {
@@ -5561,6 +5687,15 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     const objectStep = objectNavigationShortcuts.get(event.key);
     const announceObject = key === 'd' && current.current.onAnnounceObject;
+    if (current.current.containerNavigationScope && current.current.keyboardPan !== false
+      && (event.code === 'KeyH' || key === 'h') && event.altKey && !event.ctrlKey && !event.metaKey
+      && !event.nativeEvent.isComposing && !event.nativeEvent.getModifierState('AltGraph')) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat && !editing.current && !prototypeLink && !notePlacement && !space.current && !zoomKey.current
+        && activePointer.current === null && !touchGesture.current.navigating) changeKeyboardContainer(event.shiftKey);
+      return;
+    }
     if ((objectStep && current.current.onNavigateToObject || announceObject) && current.current.keyboardPan !== false
       && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
       && !event.nativeEvent.isComposing && !event.nativeEvent.getModifierState('AltGraph')) {

@@ -9887,6 +9887,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   const canvasSketchScope = canvasStickySketch && canSketchOnCanvas
     && (stickySketchSaving || currentCanvasStickySketch(canvasStickySketch)) ? canvasStickySketch : undefined;
+  const containerNavigationScope = contextMenuEnabled && !renewingSession && !privateRoundActive && !canvasSketchScope
+    ? JSON.stringify([board.id, user.id, board.role, breakoutSession?.id, navigationFrame?.id]) : undefined;
   useLayoutEffect(() => {
     if (canvasStickySketch && !canvasSketchScope) setCanvasStickySketch(undefined);
   }, [canvasSketchScope, canvasStickySketch]);
@@ -10383,6 +10385,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const noteCommands = canEdit && sticky && !selectedSyncedCopy && !sync.pendingByObject.has(sticky.id);
       add('Objet', 'Propriétés', 'settings', () => setPanel('properties'));
       if (single && context.announceSelection) add('Objet', 'Annoncer la sélection', 'keyboard', context.announceSelection);
+      if (context.enterContainer) add('Objet', context.enterContainer.kind === 'frame' ? 'Entrer dans le cadre' : 'Entrer dans le groupe',
+        'keyboard', context.enterContainer.run);
+      if (context.leaveContainer) add('Objet', 'Sortir du conteneur', 'keyboard', context.leaveContainer);
       if (canEditOutline && sticky && presentationOutlineNote(sticky.id) && !sync.pendingByObject.has(sticky.id)) {
         add('Objet', 'Ajouter au plan de présentation', 'layers', () => changePresentationOutline('add', sticky.id));
       }
@@ -10459,6 +10464,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       return actions;
     }
     const actions: BoardContextAction[] = [];
+    if (context.leaveContainer) actions.push({ label: 'Sortir du conteneur', icon: <Icon name="keyboard" size={16}/>, run: context.leaveContainer });
     if (resumeUnlockAll) {
       actions.push({ label: 'Reprendre le déverrouillage global', icon: <Icon name="unlock" size={16}/>, run: openStickyUnlockAll });
     }
@@ -10806,7 +10812,18 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           keyboardPan={!presenting && !sharedCanvas && !coverPicking && !dialog && !accessLost && !loggingOut}
           keyboardCreation={!presenting && !sharedCanvas && !coverPicking && !dialog && !accessLost && !loggingOut}
           onCreationShortcut={runCanvasCreationShortcut}
-          onNavigateToObject={id => {
+          containerNavigationScope={containerNavigationScope}
+          onNavigateToObject={(id, scoped) => {
+            if (scoped) {
+              if (!containerNavigationScope || sync.terminal || !getProjectedObject(sync, id)) return false;
+              onSelection([id]);
+              setTool('select');
+              if (scoped.announcement) {
+                const text = scoped.announcement;
+                setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text }));
+              }
+              return true;
+            }
             if (selectAndCenter(id, panel ?? { frame: navigationFrame })) setTool('select');
           }}
           background={board.background} gridStyle={presenting ? 'none' : grid.style} snapToGrid={!presenting && grid.snap} alignObjects={!presenting && grid.align} showCursors={!presenting && showCursors} showMinimap={!presenting && showMinimap}
@@ -13053,6 +13070,8 @@ function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDr
     { label: 'Revenir au canevas', key: 'Alt + =' },
     { label: 'Déplacer la vue sans objet modifiable sélectionné', key: 'Flèches, plus vite avec Maj' },
     { label: 'Parcourir les objets du canevas', key: 'Alt + ← / →' },
+    { label: 'Entrer dans le cadre ou le groupe sélectionné', key: 'Alt + H' },
+    { label: 'Revenir au niveau précédent', key: 'Alt + Maj + H' },
     { label: 'Sélectionner le premier ou le dernier objet', key: 'Alt + Origine / Fin' },
     { label: 'Sélectionner les objets déverrouillés', key: 'Ctrl / ⌘ + A' },
     { label: 'Inclure les objets verrouillés dans la sélection', key: 'Ctrl / ⌘ + Maj + A' },

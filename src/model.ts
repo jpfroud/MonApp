@@ -473,6 +473,8 @@ export type ScenePositionChanges = { before: BoardObject[]; after: BoardObject[]
 export type PrototypeCanvasLink = { source: BoardObject; frames: ReadonlyMap<string, BoardObject> };
 export type CanvasContextRequest = {
   clientX: number; clientY: number; objectId?: string; point: Point; announceSelection?: () => void;
+  enterContainer?: { kind: 'frame' | 'group'; run: () => void };
+  leaveContainer?: () => void;
 };
 export type CanvasRichTextResult = boolean | 'conflict';
 export type CanvasTextLinkRange = { start: number; end: number; href: string };
@@ -576,7 +578,8 @@ export interface CanvasProps {
   keyboardCreation?: boolean;
   onCreationShortcut?: (action: CanvasCreationShortcut, point: Point) => void;
   onUnlockStickySelection?: () => void;
-  onNavigateToObject?: (objectId: string) => void;
+  onNavigateToObject?: (objectId: string, scoped?: { announcement?: string }) => void | boolean;
+  containerNavigationScope?: string;
   onAnnounceObject?: (object?: BoardObject) => void;
   navigationFrame?: Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h'>;
   canvasBounds?: NonNullable<CameraCommand['bounds']>;

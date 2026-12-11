@@ -119,6 +119,10 @@ Le canevas cadre la note sélectionnée et retient les traits dans un brouillon 
 
 Le mode en place garde la connexion et l’objet confirmés à l’ouverture. Il ferme le brouillon si la note change ou quitte le périmètre d’édition. Le serveur réutilise le contrat du croquis existant, qui compare notamment le croquis confirmé et l’incarnation, et enregistre la commande dans l’historique. Les profils autorisés peuvent continuer à ouvrir l’éditeur clavier depuis le menu de la note.
 
+## Navigation clavier dans les conteneurs
+
+Utiliser le filtrage de navigation du canevas pour relire les niveaux au clavier et à l’ouverture du menu. Un cadre expose ses enfants rattachés directement. Un groupe expose ses membres visibles dans le même parent. Les niveaux restent locaux à la vue et sont relus lorsque le contexte d’atelier ou l’accès change. Le focus et le cadrage empruntent le repère du canevas actif. Vérifier les cadres imbriqués, les membres invisibles d’un groupe, le retour arrière, le menu clavier et l’absence d’écriture pour un propriétaire et un lecteur.
+
 ## Redimensionnement de plusieurs post-it
 
 Réutiliser les prises du canevas et le lot d’édition du tableau pour deux à 200 post-it sélectionnés hors groupe. Dessiner l’aperçu à partir des géométries visibles au début du geste. Utiliser un delta commun par axe et le borner avant de déplacer les prises, de sorte que l’ancre opposée de chaque note reste fixe. L’aperçu reste local et se prolonge dans la projection du lot à son envoi.
