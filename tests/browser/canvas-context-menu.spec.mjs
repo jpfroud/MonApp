@@ -124,6 +124,52 @@ async function rightAt(canvas, view, point) {
   await canvas.click({ button: 'right', position: await positionAt(canvas, view, point) });
 }
 
+test('layer shortcuts reorder a focused canvas selection and leave viewers and text fields alone', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const reader = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Anne Calques'), registerByApi(reader, 'Lecture Calques')]);
+    const rear = { ...rectangle('Calque du fond', -152), layer: -3 };
+    const moved = { ...rectangle('Calque mobile', -72), layer: 1 };
+    const front = { ...rectangle('Calque supérieur', 58), layer: 7 };
+    const boardId = await makeBoard(page, 'Calques au clavier', [rear, moved, front]);
+    await grantByApi(page, boardId, email, 'viewer');
+    const [editorBoard, readerBoard] = await Promise.all([openBoard(page, boardId), openBoard(reader, boardId)]);
+    const focusSelection = async ({ canvas, view }) => {
+      await canvas.click({ position: await positionAt(canvas, view(), { x: 0, y: 0 }) });
+      await expect(canvas).toBeFocused();
+    };
+    const layer = async () => (await snapshot(page, boardId)).objects.find(object => object.id === moved.id).layer;
+    const initial = await snapshot(page, boardId);
+    await focusSelection(readerBoard);
+    await readerBoard.canvas.press('Control+]');
+    await readerBoard.canvas.press('Control+[');
+    expect(await snapshot(page, boardId)).toEqual(initial);
+    expect(readerBoard.writes).toEqual([]);
+
+    await focusSelection(editorBoard);
+    await editorBoard.canvas.press('Control+]');
+    await expect.poll(layer).toBeGreaterThan(front.layer);
+    await editorBoard.canvas.press('Control+[');
+    await expect.poll(layer).toBeLessThan(rear.layer);
+    await expect(editorBoard.canvas).toBeFocused();
+    await editorBoard.canvas.press('Control+z');
+    await expect.poll(layer).toBeGreaterThan(front.layer);
+    await editorBoard.canvas.press('Control+z');
+    await expect.poll(layer).toBe(moved.layer);
+    expect((await snapshot(page, boardId)).objects).toEqual(initial.objects);
+
+    const search = page.getByRole('searchbox', { name: 'Rechercher un objet', exact: true });
+    await editorBoard.canvas.press('Control+f');
+    await expect(search).toBeFocused();
+    const writes = editorBoard.writes.length;
+    await search.press('Control+]');
+    await search.press('Control+[');
+    await expect(search).toBeFocused();
+    expect(editorBoard.writes).toHaveLength(writes);
+  } finally { await context.close(); }
+});
+
 test('changes an existing shape from the context menu or the selection without creating a new object', async ({ page }) => {
   await registerByApi(page, 'Anne Géométrie');
   const object = { ...rectangle('Point de décision', -80), fill: '#f9e1a9', linkUrl: 'https://links.example.test/decision' };

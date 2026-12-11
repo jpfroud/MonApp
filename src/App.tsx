@@ -8828,6 +8828,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           return;
         }
       }
+      if (canvasFocused && canEdit && !sharedCanvas && selectedIds.length && (event.ctrlKey || event.metaKey)
+        && !event.altKey && !event.shiftKey && !event.isComposing && (event.key === '[' || event.key === ']')) {
+        event.preventDefault();
+        if (!event.repeat) executeArrangement(event.key === ']' ? 'front' : 'back');
+        return;
+      }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         setDialog('commands');
@@ -12279,7 +12285,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     />}
     {dialog === 'shortcuts' && <ShortcutsDialog canReplicateContent={canReplicateContent} canUseStyleClipboard={canReplicateSelection}
       workshopDrawingAllowed={workshopDrawingAllowed} workshopShapesAllowed={workshopShapesAllowed}
-      canInsertImages={canEdit && workshopImagesAllowed} canCreateLines={canEdit && workshopShapesAllowed} close={() => setDialog(null)}/>}
+      canInsertImages={canEdit && workshopImagesAllowed} canCreateLines={canEdit && workshopShapesAllowed} canReorder={canEdit}
+      close={() => setDialog(null)}/>}
     {dialog === 'shapes' && !shapeBeingChanged && canEdit && workshopShapesAllowed && <ShapePicker close={() => setDialog(null)} select={value => {
       setShape(value);
       setTool('rect');
@@ -13868,9 +13875,10 @@ function VersionDialog({ boardId, version, ready, canSubmit, close, onSaved, ope
   </Dialog>;
 }
 
-function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDrawingAllowed, workshopShapesAllowed, canInsertImages, canCreateLines, close }: {
+function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDrawingAllowed, workshopShapesAllowed,
+  canInsertImages, canCreateLines, canReorder, close }: {
   canReplicateContent: boolean; canUseStyleClipboard: boolean; workshopDrawingAllowed: boolean; workshopShapesAllowed: boolean;
-  canInsertImages: boolean; canCreateLines: boolean; close: () => void;
+  canInsertImages: boolean; canCreateLines: boolean; canReorder: boolean; close: () => void;
 }) {
   const clipboard = canReplicateContent ? { label: 'Copier, couper et coller', key: 'Ctrl / ⌘ + C, X, V' }
     : { label: 'Coller', key: 'Ctrl / ⌘ + V' };
@@ -13902,6 +13910,10 @@ function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDr
     { label: 'Sélectionner le premier ou le dernier objet', key: 'Alt + Origine / Fin' },
     { label: 'Sélectionner les objets déverrouillés', key: 'Ctrl / ⌘ + A' },
     { label: 'Inclure les objets verrouillés dans la sélection', key: 'Ctrl / ⌘ + Maj + A' },
+    ...(canReorder ? [
+      { label: 'Mettre la sélection au premier plan', key: 'Ctrl / ⌘ + ]' },
+      { label: 'Mettre la sélection à l’arrière-plan', key: 'Ctrl / ⌘ + [' },
+    ] : []),
     { label: 'Passer au type d’objet précédent ou suivant', key: 'Alt + ↑ / ↓' },
     { label: 'Annoncer la sélection (aussi dans le menu contextuel clavier)', key: 'Alt + D' },
     { label: 'Ouvrir les actions contextuelles du canevas', key: 'Ctrl + Entrée ou Maj + F10' },
