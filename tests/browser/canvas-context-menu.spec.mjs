@@ -611,6 +611,45 @@ test('a reader exports only the selected scene in PNG and SVG from the context m
   } finally { await context.close(); }
 });
 
+test('Control and Command plus Alt restore canvas zoom without accepting AltGr', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const reader = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Édition taille réelle'), registerByApi(reader, 'Lecture taille réelle')]);
+    const boardId = await makeBoard(page, 'Canevas à taille réelle', [rectangle('Repère', 36)]);
+    await grantByApi(page, boardId, email, 'viewer');
+    const before = await snapshot(page, boardId);
+    for (const actor of [page, reader]) {
+      const { canvas, view, writes } = await openBoard(actor, boardId);
+      const zoomIn = actor.getByRole('button', { name: 'Augmenter le zoom', exact: true });
+      for (const modifier of ['Control', 'Meta']) {
+        await zoomIn.click();
+        await expect.poll(() => view().zoom).toBeGreaterThan(1.1);
+        await canvas.focus();
+        await canvas.press(`${modifier}+Alt+Digit0`);
+        await expect.poll(() => view().zoom).toBeCloseTo(1, 3);
+      }
+      await zoomIn.click();
+      await expect.poll(() => view().zoom).toBeGreaterThan(1.1);
+      const notHandled = await canvas.evaluate(node => {
+        const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ctrlKey: true, altKey: true,
+          key: '0', code: 'Digit0' });
+        Object.defineProperty(event, 'getModifierState', { value: key => key === 'AltGraph' });
+        return node.dispatchEvent(event);
+      });
+      expect(notHandled).toBe(true);
+      await zoomIn.focus();
+      await expect(zoomIn).toBeFocused();
+      await zoomIn.press('Meta+Alt+Digit0');
+      expect(view().zoom).toBeGreaterThan(1.1);
+      expect(writes).toEqual([]);
+    }
+    await reader.getByRole('button', { name: 'Raccourcis clavier', exact: true }).click();
+    await expect(reader.getByRole('dialog', { name: 'Raccourcis clavier' }).getByText('Ctrl / ⌘ + Alt + 0', { exact: true })).toBeVisible();
+    expect(await snapshot(page, boardId)).toEqual(before);
+  } finally { await context.close(); }
+});
+
 test('a reader zooms an arbitrary area in and out without changing the board', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
   try {

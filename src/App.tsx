@@ -9355,14 +9355,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         return;
       }
       const canvasFocused = event.target instanceof HTMLCanvasElement && event.target.classList.contains('monapp-canvas__surface');
-      if (canvasFocused && event.ctrlKey && event.altKey && !event.metaKey && !event.shiftKey && !event.isComposing
+      if (canvasFocused && event.ctrlKey !== event.metaKey && event.altKey && !event.shiftKey && !event.isComposing
         && !event.getModifierState('AltGraph')) {
         if (event.code === 'Digit0') {
           event.preventDefault();
           if (!event.repeat) command('reset');
           return;
         }
-        const placement = canvasPlacementShortcuts.get(event.code);
+        const placement = event.ctrlKey ? canvasPlacementShortcuts.get(event.code) : undefined;
         if (placement && canEdit) {
           event.preventDefault();
           if (!event.repeat) insertCanvasObject(getViewCenter(), placement);
@@ -14705,7 +14705,7 @@ function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDr
     { label: 'Rechercher un objet', key: 'Ctrl / ⌘ + F' },
     { label: 'Ajuster au contenu', key: '0 ou Alt + 1' },
     { label: 'Ajuster à la sélection', key: 'Alt + 2' },
-    { label: 'Revenir à la taille réelle', key: 'Ctrl + Alt + 0' },
+    { label: 'Revenir à la taille réelle', key: 'Ctrl / ⌘ + Alt + 0' },
     { label: 'Zoomer au pointeur ou cadrer une zone', key: 'Maintenir Z + clic ou glisser' },
     { label: 'Dézoomer au pointeur ou depuis une zone', key: 'Maintenir Alt + Z + clic ou glisser' },
     { label: 'Revenir au canevas', key: 'Alt + =' },
