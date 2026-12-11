@@ -1079,7 +1079,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (commit) {
       const richCell = tableTextFormat && { format: tableTextFormat };
       commitOperation(client.room, commit, undefined, false, richCell);
-    } else flushOperations(client.room);
+    }
+    flushOperations(client.room);
     send(client, JSON.stringify({ type: 'table-independent-copy-ack', receipt }));
   }
 

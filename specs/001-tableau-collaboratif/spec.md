@@ -659,7 +659,7 @@ Une sauvegarde en attente d’acquittement et les opérations qui la suivent ret
 
 Le propriétaire duplique un tableau et retrouve les cellules et les champs actifs dans la copie. La copie a ses propres générations, droits et révisions. Une modification suivante de type dans la copie garde la grille d’origine intacte. Les champs suspendus restent absents de la copie.
 
-Le [contrat de duplication d’une seule grille](contracts/table-independent-duplicate.md) définit le parcours à venir sur le même tableau, avec conservation du texte enrichi, des types de champs et de l’historique.
+Sur un tableau membre ouvert en édition, **Dupliquer** ou **Ctrl/⌘+D** crée une copie indépendante d’une grille autonome et déverrouillée. La copie reprend les cellules, les colonnes, leurs formules, l’ordre des lignes, leurs dépendances et la mise en forme enrichie. Après une modification de la source, **Rétablir** restaure le contenu d’origine de la copie. Si quelqu’un a modifié la copie, **Annuler** préserve son travail. [Contrat de duplication d’une grille](contracts/table-independent-duplicate.md)
 
 ### Archiver des grilles typées au format JSON
 

@@ -134,7 +134,8 @@ import { canBePrototypeHotspot, detachUnavailablePrototypeBranch } from '../serv
 import { maximumClusterNotes } from '../server/note-cluster-layout.mjs';
 import type { BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, BoardOperation, BoardReaction, BoardStatus, BoardSummary, BoardVersion, BoardView, CameraCommand, CanvasContextRequest, Comment, CursorOverlay, InboxNotification, InboxPage, LineArrow, LinePattern, LineRoute, Member, Point, Presence, PrototypeCanvasLink, ReactionKind, Role, ScenePositionChanges, ServerMessage, ShapeKind, SharedPresentation, SharedPresentationOffer, Snapshot, Tool, User } from './model';
 import { applyBoardObjectPatch } from './model';
-import type { BoardRichCellOperation, BoardRichTextLabelType, BoardRichTextOperation, CanvasCreationShortcut, CanvasPlacementKind, CanvasProps, CanvasTextLinkRange, FrameDropGuard } from './model';
+import type { BoardRichCellOperation, BoardRichTextLabelType, BoardRichTextOperation, CanvasCreationShortcut, CanvasPlacementKind, CanvasProps, CanvasTextLinkRange, FrameDropGuard,
+  TableIndependentCopyCommand, TableIndependentCopyReceipt } from './model';
 import { richTextShapeLabelTypes, type BoardCellTextFormat, type BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { boardRichTextLinks } from './board-rich-text-links';
 import { nativeRichTextImportScene, normalizeNativeRichTextFormats, normalizeNativeTableTextFormats } from '../server/board-native-rich-text.mjs';
@@ -1554,6 +1555,7 @@ interface HistoryEntry {
   connectorStep?: { requestId: string; draftScope: string };
   stickyLockBatch?: { draftScope: string; items: StickyLockTarget[] };
   stickyUnlockAll?: { draftScope: string; requestId: string };
+  tableIndependentCopy?: { draftScope: string; requestId: string; objectId: string };
   workshopShapeCopy?: { requestId: string; draftScope: string; sourceIds: string[]; observedRevision: number; mixed?: true };
   objectConversion?: { requestId: string; draftScope: string; objectId: string; type: ConversionObject['type'];
     previousType: ConversionObject['type']; shapeTargetConversion?: true };
@@ -1563,6 +1565,15 @@ interface HistoryEntry {
   richCell?: { draftScope: string; op: BoardRichCellOperation; originalRevision: number; previousRevision?: number };
   richSelection?: { kind: 'create' | 'delete'; scene: ClipboardScene; scope: string; cutGrid?: true; cutSketch?: true; localRecovery?: true };
 }
+type TableIndependentCopyAttempt = {
+  command: TableIndependentCopyCommand;
+  objectId: string;
+  order: number;
+  history?: HistoryEntry;
+  selection: object;
+  connection?: WebSocket;
+  timer?: number;
+};
 type RichTextValue = { text: string | null; format: BoardLabelTextFormat | null };
 type RichTextReceipt = RichTextValue & { revision: number };
 type RichTextConflict = 'rich_text_changed' | 'object_replaced' | 'object_not_found';
@@ -1746,6 +1757,7 @@ interface SyncState {
   workshopShapeBatchMixed: boolean;
   stickyLockBatches: boolean;
   stickyUnlockAll: boolean;
+  tableIndependentCopies: boolean;
   objectTypeConversions: boolean;
   objectShapeConversions: boolean;
   objectShapeConversionTargets: boolean;
@@ -2840,6 +2852,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const restoreCanvasControlsFocus = useRef(false);
   const selectionContext = useRef({ selectedIds, tool, panel });
   const contextWriteSession = useRef<symbol | undefined>(undefined);
+  const tableCopyAttempt = useRef<TableIndependentCopyAttempt | undefined>(undefined);
+  const tableCopyLookup = useRef<AbortController | undefined>(undefined);
+  const [tableCopyBusy, setTableCopyBusy] = useState(false);
+  const tableCopyReply = useRef<(result: TableIndependentCopyReceipt | { code: string; message: string }) => void>(() => {});
   useLayoutEffect(() => { selectionContext.current = { selectedIds, tool, panel }; }, [selectedIds, tool, panel]);
   const [dialog, setDialog] = useState<DialogMode | 'sticky-unlock-all' | null>(linkedReplayId ? 'shared-replay' : linkedPrototypeId ? 'prototype' : null);
   const [stickySketchTarget, setStickySketchTarget] = useState<{ note: BoardObject; scope: string; observedRevision: number }>();
@@ -3305,7 +3321,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     presentationOutlineParagraphs: false, presentationOutlineFocus: false, presentationOutlineParagraphFocus: false,
     stickySketches: false, stickySketchClipboard: false, workshopShapeCopy: false, workshopShapeBatch: false, workshopShapeBatchMixed: false,
     stickyLockBatches: false,
-    stickyUnlockAll: false,
+    stickyUnlockAll: false, tableIndependentCopies: false,
     objectTypeConversions: false,
     objectShapeConversions: false,
     objectShapeConversionTargets: false,
@@ -4080,6 +4096,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       state.workshopShapeBatchMixed = false;
       state.stickyLockBatches = false;
       state.stickyUnlockAll = false;
+      state.tableIndependentCopies = false;
       state.objectTypeConversions = false;
       state.objectShapeConversions = false;
       state.objectShapeConversionTargets = false;
@@ -4165,6 +4182,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         canvasBounds: '1',
         workshopTools: '1', workshopShapeTools: '1', workshopShapeCopy: '1', workshopShapeBatch: '1', workshopShapeBatchMixed: '1',
         stickyLockBatches: '1', stickyUnlockAll: '1',
+        tableIndependentCopies: '1',
         account: user.id, presentationVeil: '1', presentationComments: '1', presentationCommentPosting: '1',
         richText: '1', richTextLists: '1', richTextLinks: '1', richTextShapeLabels: '1', richTextCells: '1', richTextCellLists: '1',
         textBackgrounds: '1',
@@ -4414,6 +4432,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.workshopShapeBatchMixed = false;
         state.stickyLockBatches = false;
         state.stickyUnlockAll = false;
+        state.tableIndependentCopies = false;
         state.objectTypeConversions = false;
         state.objectShapeConversions = false;
         state.objectShapeConversionTargets = false;
@@ -4689,6 +4708,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.workshopShapeBatchMixed = data.workshopShapeBatchMixed === true;
             state.stickyLockBatches = data.stickyLockBatches === true;
             state.stickyUnlockAll = data.stickyUnlockAll === true;
+            state.tableIndependentCopies = data.tableIndependentCopies === true;
+            if (!state.tableIndependentCopies) {
+              setUndoHistory(entries => entries.filter(entry => !entry.tableIndependentCopy));
+              setRedoHistory(entries => entries.filter(entry => !entry.tableIndependentCopy));
+            }
             state.objectTypeConversions = data.objectTypeConversions === true;
             state.objectShapeConversions = data.objectShapeConversions === true;
             state.objectShapeConversionTargets = data.objectShapeConversionTargets === true;
@@ -5167,7 +5191,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             applyCardAssignees(state, new Map(data.assignments.map(({ objectId, assigneeId }) => [objectId, assigneeId])));
             break;
           }
+          case 'table-independent-copy-ack':
+            if (data.receipt?.id === tableCopyAttempt.current?.command.id) tableCopyReply.current(data.receipt);
+            break;
           case 'error':
+            if (data.opId && data.opId === tableCopyAttempt.current?.command.id && data.code !== 'write_scope_changed') {
+              tableCopyReply.current(data);
+              break;
+            }
             if (data.code.startsWith('breakout_')) {
               setBreakoutError(data.message);
               setNotice(data.message);
@@ -6945,6 +6976,146 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }, [onSelection, placedShapeCopy, revision, sync]);
 
+  const tableCopyScope = useCallback(() => {
+    const access = replication.current;
+    const presentation = diagramPresentation.current;
+    if (!canEdit || !sync.tableIndependentCopies || !sync.ready || !sync.writeAllowed || sync.terminal || !sync.draftScope
+      || !access.allowed || access.revoked || access.renewingSession || socket.current?.readyState !== WebSocket.OPEN
+      || !checkOrganizationProof.current() || logoutPending.current || cursorChatPrivate.current || liveBreakoutSession.current
+      || presentation.local || presentation.shared || presentation.offerId || activeDiagram.current || prototypeReading.current
+      || coverPickingRef.current || hasRichTextWork()) return null;
+    return sync.draftScope;
+  }, [canEdit, hasRichTextWork, sync]);
+
+  const clearTableCopyAttempt = useCallback(() => {
+    window.clearTimeout(tableCopyAttempt.current?.timer);
+    tableCopyAttempt.current = undefined;
+    setTableCopyBusy(false);
+  }, []);
+
+  const sendTableCopy = useCallback((attempt: TableIndependentCopyAttempt) => {
+    const connection = socket.current;
+    if (!connection || tableCopyScope() !== attempt.command.draftScope) return;
+    attempt.connection = connection;
+    window.clearTimeout(attempt.timer);
+    setTableCopyBusy(true);
+    connection.send(JSON.stringify({ type: 'table-independent-copy', command: attempt.command }));
+    attempt.timer = window.setTimeout(() => {
+      if (tableCopyAttempt.current !== attempt) return;
+      attempt.timer = undefined;
+      setTableCopyBusy(false);
+      setNotice('La copie attend une confirmation. Réessayez la même commande.');
+    }, 6500);
+  }, [tableCopyScope]);
+
+  useLayoutEffect(() => {
+    tableCopyReply.current = result => {
+      const attempt = tableCopyAttempt.current;
+      if (!attempt || sync.draftScope !== attempt.command.draftScope || !sync.writeAllowed || sync.terminal) return;
+      clearTableCopyAttempt();
+      const { action, draftScope } = attempt.command;
+      if ('code' in result) {
+        if ((result.code === 'table_copy_changed' || result.code === 'table_copy_expired') && attempt.history) {
+          setUndoHistory(entries => entries.filter(item => item !== attempt.history));
+          setRedoHistory(entries => entries.filter(item => item !== attempt.history));
+        }
+        setNotice(result.message);
+        return;
+      }
+      if (result.action !== action || result.objectId !== attempt.objectId || !Number.isSafeInteger(result.generation)
+        || !Number.isSafeInteger(result.revision) || result.revision > sync.revision) {
+        setNotice('La copie n’a pas pu être confirmée.');
+        return;
+      }
+      const entry: HistoryEntry = { order: attempt.order, undo: [], redo: [], atomic: false, afterRevision: result.revision,
+        tableIndependentCopy: { draftScope, requestId: result.id, objectId: result.objectId } };
+      if (action === 'undo') {
+        setUndoHistory(entries => entries.filter(item => item !== attempt.history));
+        if (sync.historyOrder === attempt.order) setRedoHistory(entries => [...entries, entry]);
+      } else {
+        setUndoHistory(entries => [...entries, entry].sort((a, b) => a.order - b.order).slice(-50));
+        if (action === 'redo') setRedoHistory(entries => entries.filter(item => item !== attempt.history));
+        else if (sync.historyOrder === attempt.order) setRedoHistory([]);
+        if (selectionContext.current === attempt.selection && sync.objects.has(result.objectId)) {
+          onSelection([result.objectId]);
+          setTool('select');
+        }
+      }
+    };
+  }, [clearTableCopyAttempt, onSelection, sync]);
+
+  useEffect(() => {
+    const attempt = tableCopyAttempt.current;
+    if (!attempt || status !== 'live') return;
+    if (!sync.tableIndependentCopies || sync.draftScope !== attempt.command.draftScope || sync.terminal) clearTableCopyAttempt();
+    else if (attempt.connection !== socket.current) sendTableCopy(attempt);
+  }, [clearTableCopyAttempt, sendTableCopy, status, sync]);
+  useEffect(() => () => {
+    tableCopyLookup.current?.abort();
+    window.clearTimeout(tableCopyAttempt.current?.timer);
+  }, []);
+
+  const changeTableIndependentCopy = useCallback(async (action: TableIndependentCopyCommand['action'], objectId: string, history?: HistoryEntry) => {
+    const scope = tableCopyScope();
+    if (!scope || (history && history.tableIndependentCopy?.draftScope !== scope)) {
+      setNotice('La copie indépendante est disponible sur un tableau en édition avec un serveur compatible.');
+      return;
+    }
+    if (tableCopyLookup.current) return;
+    const retry = tableCopyAttempt.current;
+    if (retry) {
+      if (retry.timer === undefined) sendTableCopy(retry);
+      return;
+    }
+    const base = { id: crypto.randomUUID(), draftScope: scope };
+    const selection = selectionContext.current;
+    const begin = (command: TableIndependentCopyCommand, target: string) => {
+      const order = action === 'undo' ? sync.historyOrder : ++sync.historyOrder;
+      const attempt = { command, objectId: target, selection, order, history };
+      tableCopyAttempt.current = attempt;
+      sendTableCopy(attempt);
+    };
+    if (action !== 'copy') {
+      if (history?.tableIndependentCopy && !sync.pendingByObject.has(objectId)) {
+        begin({ ...base, action, previousId: history.tableIndependentCopy.requestId }, objectId);
+      }
+      return;
+    }
+    const source = sync.objects.get(objectId);
+    if (source?.type !== 'table' || source.locked || source.frameParentId != null || source.groupId != null
+      || linkedCopyIds.has(objectId) || sync.pendingByObject.has(objectId)) {
+      setNotice('Sélectionnez une grille autonome et déverrouillée.');
+      return;
+    }
+    const observedRevision = sync.revision;
+    const controller = new AbortController();
+    const connection = socket.current;
+    const roundEpoch = privateRoundEpoch.current;
+    const replicationEpoch = replication.current.epoch;
+    tableCopyLookup.current = controller;
+    setTableCopyBusy(true);
+    try {
+      const value = await request<unknown>(`/boards/${encodeURIComponent(initialBoard.id)}/table-fields/${encodeURIComponent(objectId)}`,
+        'GET', undefined, AbortSignal.any([controller.signal, AbortSignal.timeout(6500)]), { 'X-MonApp-Account': user.id });
+      const fields = normalizeTableFieldState(value);
+      if (controller.signal.aborted || tableCopyScope() !== scope || socket.current !== connection
+        || privateRoundEpoch.current !== roundEpoch || replication.current.epoch !== replicationEpoch) return;
+      if (!fields || sync.objects.get(objectId) !== source || sync.pendingByObject.has(objectId)) {
+        setNotice('La grille a changé. Sélectionnez de nouveau la grille.');
+        return;
+      }
+      const target = crypto.randomUUID();
+      begin({ ...base, action, sourceId: objectId, sourceGeneration: fields.generation, observedRevision, objectId: target }, target);
+    } catch (error) {
+      if (!controller.signal.aborted) setNotice(errorText(error));
+    } finally {
+      if (tableCopyLookup.current === controller) {
+        tableCopyLookup.current = undefined;
+        if (!tableCopyAttempt.current) setTableCopyBusy(false);
+      }
+    }
+  }, [initialBoard.id, linkedCopyIds, sendTableCopy, sync, tableCopyScope, user.id]);
+
   const duplicateWorkshopShape = useCallback(async (sourceIds: string[], observedRevision: number,
     { redo, mixedSelection = false }: { redo?: HistoryEntry; mixedSelection?: boolean } = {}) => {
     const history = redo?.workshopShapeCopy;
@@ -7323,6 +7494,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (!canEdit || !entry || shapeCopyFlight.current || conversionFlight.current || stickyLockFlight.current || unlockAllFlight.current
       || sync.pendingBatches.size || sync.pendingCompletions.size || sync.richTextWrite || sync.richCellWrite
       || noteClusterWriting.current || connectorStepWriting.current || gridAreaWriting.current) return;
+    const tableCopy = tableCopyAttempt.current;
+    if (tableCopy) { if (tableCopy.timer === undefined) sendTableCopy(tableCopy); return; }
+    if (tableCopyLookup.current) return;
     if (entry.copiedStyle && (!replication.current.allowed || !sync.ready || breakoutNavigation.current)) {
       setNotice('L’annulation du style exige un accès courant à la copie du tableau.');
       return;
@@ -7335,6 +7509,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (entry.noteCluster) { void changeNoteClusterHistory(entry, 'undo'); return; }
     if (entry.stickyLockBatch) { changeStickyLockHistory(entry, 'undo'); return; }
     if (entry.stickyUnlockAll) { void changeStickyUnlockAll('undo', entry); return; }
+    if (entry.tableIndependentCopy) { void changeTableIndependentCopy('undo', entry.tableIndependentCopy.objectId, entry); return; }
     if (entry.gridArea) { void changeGridAreaHistory(entry, 'undo'); return; }
     if (entry.connectorStep) { void changeConnectorStepHistory(entry, 'undo'); return; }
     if (entry.richText) { void changeRichTextHistory(entry, 'undo'); return; }
@@ -7379,7 +7554,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (queued && !entry.atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour annuler ce déplacement.');
   }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
-    changeStickyLockHistory, changeStickyUnlockAll, convertSelectedObject,
+    changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertSelectedObject, sendTableCopy,
     enqueueOperations, members, sync, undoHistory]);
 
   const performRedo = useCallback(() => {
@@ -7387,6 +7562,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (!canEdit || !entry || shapeCopyFlight.current || conversionFlight.current || stickyLockFlight.current || unlockAllFlight.current
       || sync.pendingBatches.size || sync.pendingCompletions.size || sync.richTextWrite || sync.richCellWrite
       || noteClusterWriting.current || connectorStepWriting.current || gridAreaWriting.current) return;
+    const tableCopy = tableCopyAttempt.current;
+    if (tableCopy) { if (tableCopy.timer === undefined) sendTableCopy(tableCopy); return; }
+    if (tableCopyLookup.current) return;
     if (entry.copiedStyle && (!replication.current.allowed || !sync.ready || breakoutNavigation.current)) {
       setNotice('Le rétablissement du style exige un accès courant à la copie du tableau.');
       return;
@@ -7400,6 +7578,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if ((entry.afterRevision ?? 0) <= sync.revision) void changeStickyUnlockAll('redo', entry);
       return;
     }
+    if (entry.tableIndependentCopy) { void changeTableIndependentCopy('redo', entry.tableIndependentCopy.objectId, entry); return; }
     if (entry.gridArea) {
       if ((entry.afterRevision ?? 0) <= sync.revision) void changeGridAreaHistory(entry, 'redo');
       return;
@@ -7471,7 +7650,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (queued && !entry.atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour rétablir ce déplacement.');
   }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
-    changeStickyLockHistory, changeStickyUnlockAll, convertSelectedObject, duplicateWorkshopShape, enqueueOperations, linkedCopyIds, members, navigationFrame,
+    changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertSelectedObject, duplicateWorkshopShape, enqueueOperations, linkedCopyIds, members, navigationFrame, sendTableCopy,
     presenting, privateRoundActive, redoHistory, sync]);
 
   async function recoverHistoryObject(entry: HistoryRevision, operationId: string) {
@@ -8188,6 +8367,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const duplicateSelection = useCallback(() => {
     const selection = getSelection();
     if (!canEdit || !selection.length) return;
+    const content = selection.some(object => object.type === 'frame')
+      ? frameContentSelection(projectObjects(sync), selection.map(object => object.id)) : selection;
+    if (content.some(object => object.type === 'table')) {
+      if (selection.length === 1 && selection[0].type === 'table') void changeTableIndependentCopy('copy', selection[0].id);
+      else setNotice('Pour dupliquer une grille, sélectionnez-la seule.');
+      return;
+    }
     const sourceIds = selection.map(({ id }) => id);
     const attempt = shapeCopyAttempt.current;
     const retry = attempt && attempt.input.draftScope === sync.draftScope
@@ -8210,8 +8396,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       void duplicateWorkshopShape(sourceIds, scene.observedRevision ?? initialSnapshot.revision, { mixedSelection: mixed });
       return;
     }
-    const content = selection.some(object => object.type === 'frame')
-      ? frameContentSelection(projectObjects(sync), selection.map(object => object.id)) : selection;
     try {
       if (content.some(isGridArea) && gridAreaWriting.current) {
         throw new Error('Attendez la synchronisation de la zone en grille avant de la dupliquer.');
@@ -8221,7 +8405,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       createObjects(duplicate.objects, duplicate.textFormats, duplicate.gridAreas);
     }
     catch (error) { setNotice(errorText(error)); }
-  }, [canEdit, createObjects, duplicateWorkshopShape, getSelection, initialSnapshot.revision, linkedCopyIds, scene.observedRevision,
+  }, [canEdit, changeTableIndependentCopy, createObjects, duplicateWorkshopShape, getSelection, initialSnapshot.revision, linkedCopyIds, scene.observedRevision,
     selectionReplicationAccess, sync, workshopToolAllowed]);
 
   function duplicateFrameShell(frame: BoardObject, point?: Point) {
@@ -10086,7 +10270,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const pendingGridPreview = gridAreaAvailable && gridAreaPreview && gridAreaPreview.draftScope === sync.draftScope
     && (gridAreaPreview.revision === undefined || revision < gridAreaPreview.revision) ? gridAreaPreview.changes : undefined;
   const gridAreaSettling = gridAreaBusy || pendingGridPreview !== undefined;
-  const historyBusy = syncingBatch || sync.pendingCompletions.size > 0 || richTextWriting || richCellWriting || noteClusterBusy || gridAreaSettling || unlockAllBusy;
+  const historyBusy = syncingBatch || sync.pendingCompletions.size > 0 || richTextWriting || richCellWriting || noteClusterBusy || gridAreaSettling || unlockAllBusy || tableCopyBusy;
   const statusLabel = status === 'live' ? recoveringDrafts ? 'Récupération des brouillons…' : pendingCount || processingFiles ? 'Synchronisation' : 'En direct' : status === 'offline' ? 'Hors ligne' : 'Connexion…';
   const zoomLabel = `${zoomPercent}%`;
   const panelTitles: Record<Panel, string> = { outline: 'Plan du tableau', properties: 'Propriétés', comments: 'Commentaires', discussion: 'Discussion du tableau', history: 'Historique', workshop: 'Atelier' };

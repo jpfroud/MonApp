@@ -208,6 +208,42 @@ test('independent table copy negotiates writes per connection and projects ordin
   copy(reconnected, command);
   assert.deepEqual(await reconnected.live.next(event => event.type === 'table-independent-copy-ack'), confirmation);
   assert.equal((await f.readScene()).revision, committed.revision);
+
+  const transfer = await f.call(f.owner, `${f.path}/ownership`, 'POST', { userId: f.editor.id });
+  assert.equal(transfer.status, 200);
+  const newOwner = await f.open(f.editor, capable);
+  assert.equal(newOwner.snapshot.board.role, 'owner');
+  const foreignUndo = { action: 'undo', id: randomUUID(), draftScope: newOwner.scope, previousId: command.id };
+  copy(newOwner, foreignUndo);
+  const refusal = await newOwner.live.next(event => event.type === 'error' && event.opId === foreignUndo.id);
+  assert.equal(refusal.code, 'table_copy_changed');
+  assert.equal((await f.readScene()).revision, committed.revision);
+});
+
+test('independent table copy delivers its revision before the receipt when the room batches operations', async t => {
+  const f = await fixture(t);
+  const owner = await f.open(f.owner, { lists: true, links: true, copies: true });
+  await Promise.all(Array.from({ length: 23 }, () => f.open(f.viewer, { rich: false })));
+  const revision = await f.initialize(owner);
+  const objectId = randomUUID();
+  const id = randomUUID();
+  const order = [];
+  owner.live.socket.on('message', raw => {
+    const message = JSON.parse(raw.toString());
+    if (message.type === 'op') order.push(['operation', message.op.id]);
+    if (message.type === 'ops') order.push(...message.operations.map(({ op }) => ['operation', op.id]));
+    if (message.type === 'table-independent-copy-ack') order.push(['receipt', message.receipt.id]);
+  });
+  const scope = owner.scope;
+  owner.live.send({ type: 'table-independent-copy', command: { action: 'copy', id, draftScope: scope, sourceId: f.table.id,
+    sourceGeneration: (await f.readFields()).generation, observedRevision: revision, objectId } });
+  await owner.live.next(event => event.type === 'table-independent-copy-ack' && event.receipt.id === id);
+  assert.deepEqual(order.filter(([, operationId]) => operationId === id), [['operation', id], ['receipt', id]]);
+
+  const undoId = randomUUID();
+  owner.live.send({ type: 'table-independent-copy', command: { action: 'undo', id: undoId, draftScope: scope, previousId: id } });
+  await owner.live.next(event => event.type === 'table-independent-copy-ack' && event.receipt.id === undoId);
+  assert.deepEqual(order.filter(([, operationId]) => operationId === undoId), [['operation', undoId], ['receipt', undoId]]);
 });
 
 test('cell lists are negotiated on live reads while a historical editor cannot flatten a listed cell', async t => {
