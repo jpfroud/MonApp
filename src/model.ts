@@ -332,6 +332,7 @@ export interface Snapshot {
   visitorNoteComments?: true;
   noteEditorBadges?: boolean;
   stickyInformation?: true;
+  imageCropActions?: true;
   activityAudience?: boolean;
   audienceQuizRanking?: boolean;
   versionEmbeds?: boolean;

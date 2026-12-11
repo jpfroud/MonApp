@@ -64,7 +64,9 @@ import WireframePicker from './WireframePicker';
 import { wireframeObjects, type WireframeKind } from './wireframe-components';
 import WorkshopLiveTimer, { workshopLiveDeadline, type WorkshopLiveDeadline } from './WorkshopLiveTimer';
 import type { SpaceSelection } from './WorkspaceLibrary';
-import { downloadFile, imageFromFile, isLocalImageType, localImageDropBatchLimit, localImageFileLimit, placeImageDropBatch } from './board-files';
+import { downloadFile, encodeImageCrop, imageFromFile, isLocalImageType, localImageDropBatchLimit, localImageFileLimit, placeImageDropBatch } from './board-files';
+import { ImageCropDialog, type ImageCropRect } from './ImageCropDialog';
+import { isImageCropRect } from './image-crop-geometry';
 import { boardSelectionMermaid } from './board-mermaid-export';
 import { boardMindmapSelectionMermaid } from './board-mindmap-mermaid-export';
 import { forgetParticipationIntent, participationBoard, participationLink, rememberParticipationIntent, takeParticipationIntent } from './activity-participation';
@@ -1514,8 +1516,14 @@ type LocaleStatus = 'connecting' | 'live' | 'offline';
 type Panel = 'outline' | 'properties' | 'comments' | 'discussion' | 'history' | 'workshop';
 type StickyInformationTarget = { id: string; observedRevision: number; connection: WebSocket; role: Role };
 type StickyInformation = { revision: number; note: { id: string; type: 'sticky'; text: string }; editor: NoteEditor | null };
+type ImageCropLease = { scope: string; connection: WebSocket; role: Role };
+type ImageCropTarget = { object: BoardObject; lease: ImageCropLease; controller: AbortController; trigger?: HTMLElement };
+type ImageCropSource = { originalUrl: string; pixelWidth: number; pixelHeight: number; crop: ImageCropRect; proof: string; version: number | null };
+type ImageCropCommand = { proof: string; crop: ImageCropRect; outputUrl: string } | { action: 'undo' | 'redo'; previousId: string };
+type ImageCropReceipt = { requestId: string; objectId: string; generation: number; revision: number; version: number | null;
+  action: 'crop' | 'undo' | 'redo' };
 type OutlineFocus = 'heading' | 'search';
-type DialogMode = 'share' | 'rename' | 'details' | 'appearance' | 'canvas-navigation' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'sticky-sketch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'object-link' | 'quick-destination' | 'sticky-tags' | 'sticky-information' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'shapes' | 'wireframe' | 'brushes' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-outline' | 'presentation-handoff' | 'frame-stage' | 'people' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
+type DialogMode = 'share' | 'rename' | 'details' | 'appearance' | 'canvas-navigation' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'sticky-sketch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'object-link' | 'quick-destination' | 'sticky-tags' | 'sticky-information' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'shapes' | 'image-crop' | 'wireframe' | 'brushes' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-outline' | 'presentation-handoff' | 'frame-stage' | 'people' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
 type NoteTagsDialog = { id: string; scope: string; connection: WebSocket; epoch: number; token: symbol; error?: string };
 type OperationBody = BoardOperation extends infer Operation ? Operation extends BoardOperation ? Omit<Operation, 'id'> : never : never;
 
@@ -1557,6 +1565,7 @@ interface HistoryEntry {
   stickyLockBatch?: { draftScope: string; items: StickyLockTarget[] };
   stickyUnlockAll?: { draftScope: string; requestId: string };
   tableIndependentCopy?: { draftScope: string; requestId: string; objectId: string };
+  imageCrop?: { draftScope: string; requestId: string; objectId: string };
   workshopShapeCopy?: { requestId: string; draftScope: string; sourceIds: string[]; observedRevision: number; mixed?: true };
   objectConversion?: { requestId: string; draftScope: string; objectId: string; type: ConversionObject['type'];
     previousType: ConversionObject['type']; shapeTargetConversion?: true };
@@ -3201,6 +3210,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [outlineEditor, setOutlineEditor] = useState('');
   const [noteEditorBadges, setNoteEditorBadges] = useState<boolean>();
   const [stickyInformationSupported, setStickyInformationSupported] = useState(false);
+  const [imageCropSupported, setImageCropSupported] = useState(false);
   const [stickyInformation, setStickyInformation] = useState<StickyInformationTarget>();
   const [stickyInformationResult, setStickyInformationResult] = useState<{ target: StickyInformationTarget; data?: StickyInformation }>();
   const [replaceVisible, showReplace] = useState(false);
@@ -4868,6 +4878,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             setVisitorCommentObjectId(current => current && state.objects.get(current)?.type === 'sticky' ? current : undefined);
             setNoteEditorBadges(data.noteEditorBadges);
             setStickyInformationSupported(data.stickyInformation === true);
+            setImageCropSupported(data.imageCropActions === true);
             setStickyInformation(undefined);
             noteEditorChange.current?.(data.revision);
             backgroundChanges.current++;
@@ -7521,11 +7532,122 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }, [sync, unlockAllPath, unlockAllPreview, unlockAllScope, user.id]);
 
+  const [imageCropTarget, setImageCropTarget] = useState<ImageCropTarget>();
+  const [imageCropSource, setImageCropSource] = useState<ImageCropSource>();
+  const [imageCropError, setImageCropError] = useState('');
+  const [imageCropWriting, setImageCropWriting] = useState(false);
+  const imageCropRead = useRef<ImageCropTarget | undefined>(undefined);
+  const imageCropFlight = useRef<AbortController | undefined>(undefined);
+  const imageCropAttempt = useRef<{ key: string; scope: string; id: string } | undefined>(undefined);
+  const imageCropScope = canEdit && canReplicateContent && imageCropSupported && workshopImagesAllowed && status === 'live' && sync.ready && sync.writeAllowed
+    && !presenting && !sharedCanvas && !sharedPresentation && !presentationOffer && !privateRoundActive && !breakoutSession
+    && !navigationFrame && !prototypeLink
+    ? sync.draftScope : undefined;
+  const imageCropCurrentScope = useRef(imageCropScope);
+  imageCropCurrentScope.current = imageCropScope;
+  const imageCropPath = useCallback((objectId: string) =>
+    `/boards/${encodeURIComponent(board.id)}/image-crops/${encodeURIComponent(objectId)}`, [board.id]);
+  const imageCropHeaders = useCallback((lease: ImageCropLease) =>
+    ({ 'X-MonApp-Account': user.id, 'X-MonApp-Draft-Scope': lease.scope }), [user.id]);
+  const isImageCropLeaseCurrent = useCallback((lease: ImageCropLease) => {
+    const { local, shared, offerId } = diagramPresentation.current;
+    return imageCropCurrentScope.current === lease.scope && sync.draftScope === lease.scope && !sync.terminal
+      && sync.ready && sync.writeAllowed && replication.current.role === lease.role && replication.current.allowed
+      && !logoutPending.current && workshopToolAllowed('images')
+      && !cursorChatPrivate.current && !liveBreakoutSession.current && !breakoutNavigation.current && !local && !shared && !offerId
+      && !activeDiagram.current && !prototypeReading.current && !coverPickingRef.current
+      && socket.current === lease.connection && lease.connection.readyState === WebSocket.OPEN;
+  }, [logoutPending, sync, workshopToolAllowed]);
+  const authorizeImageCrop = useCallback((lease: ImageCropLease) =>
+    isImageCropLeaseCurrent(lease) && checkOrganizationProof.current(), [isImageCropLeaseCurrent]);
+  const captureImageCropLease = useCallback(() => {
+    const scope = imageCropCurrentScope.current;
+    const connection = socket.current;
+    const role = replication.current.role;
+    const lease = scope && connection ? { scope, connection, role } : undefined;
+    return lease && authorizeImageCrop(lease) ? lease : undefined;
+  }, [authorizeImageCrop]);
+  const closeImageCrop = useCallback(() => {
+    imageCropRead.current?.controller.abort();
+    imageCropRead.current = undefined;
+    setImageCropTarget(undefined);
+    setImageCropSource(undefined);
+    setImageCropError('');
+    setDialog(current => current === 'image-crop' ? null : current);
+  }, []);
+  useLayoutEffect(() => () => {
+    imageCropRead.current?.controller.abort();
+    imageCropFlight.current?.abort();
+  }, [imageCropScope]);
+
+  const writeImageCrop = useCallback(async (lease: ImageCropLease, objectId: string, command: ImageCropCommand, key: string) => {
+    if (!authorizeImageCrop(lease) || imageCropFlight.current) throw new Error('Rouvrez le tableau en édition pour recadrer cette image.');
+    const existing = imageCropAttempt.current;
+    const attempt = existing?.scope === lease.scope && existing.key === key ? existing : { scope: lease.scope, key, id: crypto.randomUUID() };
+    imageCropAttempt.current = attempt;
+    const controller = new AbortController();
+    imageCropFlight.current = controller;
+    setImageCropWriting(true);
+    try {
+      for (let retry = true; ; retry = false) {
+        try {
+          if (!authorizeImageCrop(lease)) throw new Error('Le droit de recadrage a changé.');
+          const { receipt } = await request<{ receipt: ImageCropReceipt }>(imageCropPath(objectId), 'PUT', { ...command, requestId: attempt.id },
+            AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]), imageCropHeaders(lease));
+          if (!authorizeImageCrop(lease) || controller.signal.aborted) throw new Error('Le droit de recadrage a changé.');
+          if (receipt?.requestId !== attempt.id || receipt.objectId !== objectId || receipt.action !== ('action' in command ? command.action : 'crop')
+            || !Number.isSafeInteger(receipt.revision) || receipt.revision < 1) throw new Error('Le recadrage n’a pas pu être confirmé.');
+          imageCropAttempt.current = undefined;
+          return receipt;
+        } catch (error) {
+          const definitive = error instanceof ApiRequestError && error.status < 500;
+          if (definitive) imageCropAttempt.current = undefined;
+          if (definitive || !retry || controller.signal.aborted || !authorizeImageCrop(lease)) throw error;
+        }
+      }
+    } finally {
+      if (imageCropFlight.current === controller) {
+        imageCropFlight.current = undefined;
+        setImageCropWriting(false);
+      }
+    }
+  }, [authorizeImageCrop, imageCropHeaders, imageCropPath]);
+
+  const changeImageCropHistory = useCallback(async (entry: HistoryEntry, action: 'undo' | 'redo') => {
+    const saved = entry.imageCrop;
+    const lease = captureImageCropLease();
+    if (!saved || !lease || saved.draftScope !== lease.scope || (entry.afterRevision ?? 0) > sync.revision) {
+      setNotice('Attendez la synchronisation du tableau avant de reprendre ce recadrage.');
+      return;
+    }
+    if (sync.pendingByObject.has(saved.objectId)) return;
+    const order = ++sync.historyOrder;
+    try {
+      const receipt = await writeImageCrop(lease, saved.objectId, { action, previousId: saved.requestId }, `${action}/${saved.requestId}`);
+      const updated = { ...entry, order, afterRevision: receipt.revision, imageCrop: { ...saved, requestId: receipt.requestId } };
+      if (action === 'undo') {
+        setUndoHistory(entries => entries.filter(item => item !== entry));
+        if (sync.historyOrder === order) setRedoHistory(entries => [...entries, updated]);
+      } else {
+        setRedoHistory(entries => entries.filter(item => item !== entry));
+        setUndoHistory(entries => [...entries, updated].sort((a, b) => a.order - b.order).slice(-50));
+      }
+    } catch (error) {
+      if (!authorizeImageCrop(lease)) return;
+      if (error instanceof ApiRequestError && error.status === 409 && error.details && typeof error.details === 'object'
+        && 'code' in error.details && error.details.code === 'image_crop_changed') {
+        const from = action === 'undo' ? setUndoHistory : setRedoHistory;
+        from(entries => entries.filter(item => item !== entry));
+      }
+      setNotice(errorText(error));
+    }
+  }, [authorizeImageCrop, captureImageCropLease, sync, writeImageCrop]);
+
   const performUndo = useCallback(() => {
     const entry = undoHistory.at(-1);
     if (!canEdit || !entry || shapeCopyFlight.current || conversionFlight.current || stickyLockFlight.current || unlockAllFlight.current
       || sync.pendingBatches.size || sync.pendingCompletions.size || sync.richTextWrite || sync.richCellWrite
-      || noteClusterWriting.current || connectorStepWriting.current || gridAreaWriting.current) return;
+      || noteClusterWriting.current || connectorStepWriting.current || gridAreaWriting.current || imageCropFlight.current) return;
     const tableCopy = tableCopyAttempt.current;
     if (tableCopy) { if (tableCopy.timer === undefined) sendTableCopy(tableCopy); return; }
     if (tableCopyLookup.current) return;
@@ -7542,6 +7664,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (entry.stickyLockBatch) { changeStickyLockHistory(entry, 'undo'); return; }
     if (entry.stickyUnlockAll) { void changeStickyUnlockAll('undo', entry); return; }
     if (entry.tableIndependentCopy) { void changeTableIndependentCopy('undo', entry.tableIndependentCopy.objectId, entry); return; }
+    if (entry.imageCrop) { void changeImageCropHistory(entry, 'undo'); return; }
     if (entry.gridArea) { void changeGridAreaHistory(entry, 'undo'); return; }
     if (entry.connectorStep) { void changeConnectorStepHistory(entry, 'undo'); return; }
     if (entry.richText) { void changeRichTextHistory(entry, 'undo'); return; }
@@ -7585,7 +7708,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const queued = enqueueOperations(operations, false, entry.atomic ? completion : undefined, guarded ? completion : undefined);
     if (queued && !entry.atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour annuler ce déplacement.');
-  }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
+  }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
     changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertSelectedObject, sendTableCopy,
     enqueueOperations, members, sync, undoHistory]);
 
@@ -7593,7 +7716,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const entry = redoHistory.at(-1);
     if (!canEdit || !entry || shapeCopyFlight.current || conversionFlight.current || stickyLockFlight.current || unlockAllFlight.current
       || sync.pendingBatches.size || sync.pendingCompletions.size || sync.richTextWrite || sync.richCellWrite
-      || noteClusterWriting.current || connectorStepWriting.current || gridAreaWriting.current) return;
+      || noteClusterWriting.current || connectorStepWriting.current || gridAreaWriting.current || imageCropFlight.current) return;
     const tableCopy = tableCopyAttempt.current;
     if (tableCopy) { if (tableCopy.timer === undefined) sendTableCopy(tableCopy); return; }
     if (tableCopyLookup.current) return;
@@ -7611,6 +7734,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       return;
     }
     if (entry.tableIndependentCopy) { void changeTableIndependentCopy('redo', entry.tableIndependentCopy.objectId, entry); return; }
+    if (entry.imageCrop) { void changeImageCropHistory(entry, 'redo'); return; }
     if (entry.gridArea) {
       if ((entry.afterRevision ?? 0) <= sync.revision) void changeGridAreaHistory(entry, 'redo');
       return;
@@ -7681,7 +7805,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const queued = enqueueOperations(operations, false, entry.atomic ? completion : undefined, guarded ? completion : undefined);
     if (queued && !entry.atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour rétablir ce déplacement.');
-  }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
+  }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
     changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertSelectedObject, duplicateWorkshopShape, enqueueOperations, linkedCopyIds, members, navigationFrame, sendTableCopy,
     presenting, privateRoundActive, redoHistory, sync]);
 
@@ -10302,7 +10426,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const pendingGridPreview = gridAreaAvailable && gridAreaPreview && gridAreaPreview.draftScope === sync.draftScope
     && (gridAreaPreview.revision === undefined || revision < gridAreaPreview.revision) ? gridAreaPreview.changes : undefined;
   const gridAreaSettling = gridAreaBusy || pendingGridPreview !== undefined;
-  const historyBusy = syncingBatch || sync.pendingCompletions.size > 0 || richTextWriting || richCellWriting || noteClusterBusy || gridAreaSettling || unlockAllBusy || tableCopyBusy;
+  const historyBusy = syncingBatch || sync.pendingCompletions.size > 0 || richTextWriting || richCellWriting || noteClusterBusy
+    || gridAreaSettling || unlockAllBusy || tableCopyBusy || imageCropWriting;
   const statusLabel = status === 'live' ? recoveringDrafts ? 'Récupération des brouillons…' : pendingCount || processingFiles ? 'Synchronisation' : 'En direct' : status === 'offline' ? 'Hors ligne' : 'Connexion…';
   const zoomLabel = `${zoomPercent}%`;
   const panelTitles: Record<Panel, string> = { outline: 'Plan du tableau', properties: 'Propriétés', comments: 'Commentaires', discussion: 'Discussion du tableau', history: 'Historique', workshop: 'Atelier' };
@@ -11297,6 +11422,68 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       && !linkedCopyIds.has(object.id) && !sync.pendingByObject.has(object.id));
   }
 
+  function canCropImage(object: BoardObject | undefined): object is BoardObject & { url: string } {
+    return Boolean(imageCropScope && object?.type === 'image' && object.url && /^data:image\/(png|webp);base64,/iu.test(object.url)
+      && !object.locked && object.opacity !== 0 && !object.frameParentId && !object.groupId && !object.rotationActive
+      && !linkedCopyIds.has(object.id) && !sync.pendingByObject.has(object.id)
+      && (!declaredCanvasBounds || canvasBoundsContainTarget(declaredCanvasBounds, object)));
+  }
+
+  function currentCropTarget(target: ImageCropTarget) {
+    return imageCropRead.current === target && !target.controller.signal.aborted && authorizeImageCrop(target.lease);
+  }
+
+  async function openImageCrop(object: BoardObject, trigger?: HTMLElement) {
+    const lease = captureImageCropLease();
+    if (!lease || imageCropFlight.current || !canCropImage(object) || sync.objects.get(object.id) !== object) return;
+    imageCropRead.current?.controller.abort();
+    const target = { object, lease, controller: new AbortController(), trigger };
+    imageCropRead.current = target;
+    setImageCropTarget(target);
+    setImageCropSource(undefined);
+    setImageCropError('');
+    setDialog('image-crop');
+    try {
+      const source = await request<ImageCropSource>(imageCropPath(object.id), 'GET', undefined,
+        AbortSignal.any([target.controller.signal, AbortSignal.timeout(8_000)]), imageCropHeaders(lease));
+      if (!currentCropTarget(target)) return;
+      if (!source?.crop || !source.proof || !/^data:image\/(png|webp);base64,/iu.test(source.originalUrl)
+        || !isImageCropRect(source.crop, { width: source.pixelWidth, height: source.pixelHeight })) {
+        throw new Error('L’original de l’image n’a pas pu être lu.');
+      }
+      setImageCropSource(source);
+    } catch (error) {
+      if (currentCropTarget(target)) setImageCropError(errorText(error));
+    }
+  }
+
+  async function confirmImageCrop(target: ImageCropTarget, source: ImageCropSource, crop: ImageCropRect) {
+    const before = source.crop;
+    if (crop.left === before.left && crop.top === before.top && crop.width === before.width && crop.height === before.height) return;
+    if (!currentCropTarget(target)) throw new Error('Le droit de recadrage a changé.');
+    const outputUrl = await encodeImageCrop(source.originalUrl, source.pixelWidth, source.pixelHeight, crop);
+    if (!currentCropTarget(target) || sync.pendingByObject.has(target.object.id) || sync.objects.get(target.object.id) !== target.object) {
+      throw new Error('L’image a changé pendant le recadrage.');
+    }
+    const order = ++sync.historyOrder;
+    const receipt = await writeImageCrop(target.lease, target.object.id, { proof: source.proof, crop, outputUrl },
+      JSON.stringify([target.object.id, source.proof, crop.left, crop.top, crop.width, crop.height]));
+    const entry: HistoryEntry = { order, afterRevision: receipt.revision, atomic: false, undo: [], redo: [],
+      imageCrop: { draftScope: target.lease.scope, requestId: receipt.requestId, objectId: target.object.id } };
+    setUndoHistory(entries => [...entries, entry].sort((a, b) => a.order - b.order).slice(-50));
+    if (sync.historyOrder === order) setRedoHistory([]);
+  }
+
+  const cropLiveObject = imageCropTarget && sync.objects.get(imageCropTarget.object.id);
+  const activeImageCrop = dialog === 'image-crop' && imageCropTarget && !imageCropTarget.controller.signal.aborted
+    && isImageCropLeaseCurrent(imageCropTarget.lease) && canCropImage(cropLiveObject)
+    && (cropLiveObject === imageCropTarget.object || imageCropWriting) ? imageCropTarget : undefined;
+  const imageCropFocus = activeImageCrop?.trigger?.isConnected ? activeImageCrop.trigger
+    : canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[data-testid="board-canvas"]');
+  useLayoutEffect(() => {
+    if (imageCropTarget && (!activeImageCrop || !authorizeImageCrop(imageCropTarget.lease))) closeImageCrop();
+  }, [activeImageCrop, authorizeImageCrop, closeImageCrop, imageCropTarget]);
+
   function openShapeChange(object: BoardObject) {
     if (selected !== object || !canChangeShape(object)) return;
     setShapeBeingChanged(object);
@@ -11387,6 +11574,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         add('Objet', 'Ajuster les images', 'expand', () => setBoardContext({ ...context, arrangement: 'image-size' }));
       }
       if (canChangeShape(single)) add('Objet', 'Changer la forme', 'rectangle', () => openShapeChange(single));
+      if (canCropImage(single)) add('Objet', 'Recadrer l’image', 'frame', () => void openImageCrop(single));
       if (canFormatObjectText(single)) {
         add('Objet', 'Format du texte', 'text', () => setRichTextEditRequest({ id: single.id }));
         add('Objet', 'Alignement du texte', 'alignText', () => setBoardContext({ ...context, textAlignment: true }));
@@ -11604,6 +11792,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         icon={<Icon name="settings" size={16}/>} busy={sync.pendingByObject.has(toolbarFrame.id)}
         change={patch => changeFrameAppearance(toolbarFrame, patch, zoneStyleRevision, zoneStyleScope)}/>}
       menuAction={<>
+        {canCropImage(selected) && <IconButton icon="frame" label="Recadrer l’image"
+          onClick={event => void openImageCrop(selected, event.currentTarget)}/>}
         {canChangeShape(formattingTarget) && <IconButton icon="rectangle" label="Changer la forme"
           onClick={() => openShapeChange(formattingTarget)}/>}
         {canFormatObjectText(formattingTarget) && <SelectionMenuButton label="Alignement du texte" icon="alignText" large={canvasTouchInput}
@@ -12689,6 +12879,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       <p role="status"><strong>Dernière modification par</strong> {currentStickyInformationResult
         ? noteEditorName(currentStickyInformationResult.data?.editor ?? undefined) : 'Chargement…'}</p>
     </Dialog>}
+    {activeImageCrop && (imageCropSource
+      ? <ImageCropDialog DialogComponent={Dialog} sourceUrl={imageCropSource.originalUrl} pixelWidth={imageCropSource.pixelWidth}
+          pixelHeight={imageCropSource.pixelHeight} initialCrop={imageCropSource.crop} onClose={closeImageCrop}
+          restoreFocus={imageCropFocus}
+          onConfirm={crop => confirmImageCrop(activeImageCrop, imageCropSource, crop)}/>
+      : <Dialog title="Recadrer l’image" icon="frame" onClose={closeImageCrop}
+          restoreFocus={imageCropFocus}>
+          <p role={imageCropError ? 'alert' : 'status'}>{imageCropError || 'Chargement de l’image originale…'}</p>
+        </Dialog>)}
     {quickTagsNote && <Dialog title="Étiquettes du post-it" icon="tag" onClose={closeQuickNoteTags} initialFocus={quickTagsInput}>
       <StickyTags key={quickTagsNote.id} tags={quickTagsNote.tags ?? []} canEdit available={boardTags} update={writeQuickNoteTags}
         inputRef={quickTagsInput} showHeading={false}/>
