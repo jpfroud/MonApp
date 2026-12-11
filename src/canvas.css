@@ -21,6 +21,36 @@
   -webkit-user-select: none;
 }
 
+.monapp-canvas__sticky-sketch {
+  position: absolute;
+  z-index: 3;
+  top: 8px;
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 5px;
+  border: 1px solid var(--border, #dce1ea);
+  border-radius: 12px;
+  background: var(--surface, #fff);
+  box-shadow: var(--shadow);
+}
+
+.monapp-canvas__sticky-sketch .button {
+  min-height: 32px;
+}
+
+.monapp-canvas__sticky-sketch button[aria-pressed='true'] {
+  border-color: #007c78;
+  color: #005e5c;
+  background: #e8f6f4;
+}
+
 .monapp-canvas__object-preview {
   position: absolute;
   z-index: 2;

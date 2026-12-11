@@ -1,5 +1,7 @@
 import { stickySketchLimits, type SketchPoint, type StickySketch } from '../server/sticky-sketch.mjs';
+import { rotateShapePoint } from '../server/shape-rotation.mjs';
 import type { BoardObject, Point } from './model';
+import { roundedSticky } from './sticky-appearance';
 
 export const stickySketchInk = '#23475a';
 
@@ -30,6 +32,31 @@ export function boundSketchPoint(x: number, y: number, round = false): SketchPoi
 
 export function sketchPoints(sketch: StickySketch) {
   return sketch.reduce((count, stroke) => count + stroke.length, 0);
+}
+
+export function pointOnStickySketch(object: BoardObject, point: Point): SketchPoint | undefined {
+  const { w, h } = object;
+  if (w <= 0 || h <= 0) return;
+  const local = rotateShapePoint(object, point, true);
+  const x = local.x - object.x;
+  const y = local.y - object.y;
+  if (x < 0 || y < 0 || x > w || y > h) return;
+  const round = roundedSticky(object);
+  if (round && Math.hypot(x / w * 2 - 1, y / h * 2 - 1) > 1) return;
+  if (!round) {
+    const radius = Math.min(7, w / 2, h / 2);
+    if (Math.hypot(Math.max(0, radius - x, x - w + radius), Math.max(0, radius - y, y - h + radius)) > radius) return;
+  }
+  const { coordinate } = stickySketchLimits;
+  return boundSketchPoint(x / w * coordinate, y / h * coordinate, round);
+}
+
+export function appendStickySketchPoint(sketch: StickySketch, stroke: SketchPoint[], point: SketchPoint): SketchPoint[] | null {
+  const previous = stroke.at(-1);
+  if (previous && Math.hypot(previous[0] - point[0], previous[1] - point[1]) < 8) return stroke;
+  const limits = stickySketchLimits;
+  if (sketch.length >= limits.strokes || stroke.length >= limits.pointsPerStroke || sketchPoints(sketch) + stroke.length >= limits.points) return null;
+  return [...stroke, point];
 }
 
 function closeToSegment([x, y]: SketchPoint, [ax, ay]: SketchPoint, [bx, by]: SketchPoint, tolerance: number) {

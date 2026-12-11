@@ -2644,6 +2644,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   useLayoutEffect(() => { selectionContext.current = { selectedIds, tool, panel }; }, [selectedIds, tool, panel]);
   const [dialog, setDialog] = useState<DialogMode | 'sticky-unlock-all' | null>(linkedReplayId ? 'shared-replay' : linkedPrototypeId ? 'prototype' : null);
   const [stickySketchTarget, setStickySketchTarget] = useState<{ note: BoardObject; scope: string; observedRevision: number }>();
+  const [canvasStickySketch, setCanvasStickySketch] = useState<{
+    note: BoardObject; scope: string; observedRevision: number; connection: WebSocket;
+  }>();
   const [shapeRotationTarget, setShapeRotationTarget] = useState<{ shape: RotatableObject; scope: string; observedRevision: number; trigger?: HTMLElement }>();
   const shapeRotationInput = useRef<HTMLInputElement>(null);
   const [stickySketchSaving, setStickySketchSaving] = useState(false);
@@ -9818,11 +9821,58 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setDialog('sticky-sketch');
   }
 
-  async function saveStickySketch(strokes: StickySketch | null) {
-    if (!sketchSession || sketchSession.scope !== sync.draftScope || !sync.ready || !sync.writeAllowed || sync.terminal) {
+  const canSketchOnCanvas = canPlaceNote && !sharedPresentation && !presentationOffer && !breakoutSession
+    && workshopDrawingAllowed && !placingNote && !shapeRotationTarget && !activeDiagram.current;
+  const stickySketchWithinBounds = useCallback((note: BoardObject) =>
+    !declaredCanvasBounds || canvasBoundsContainTarget(declaredCanvasBounds, rotatedShapeBounds(note)), [declaredCanvasBounds]);
+  const currentCanvasStickySketch = useCallback((source: NonNullable<typeof canvasStickySketch>) => {
+    const presentation = diagramPresentation.current;
+    const proof = organizationProofDeadline.current;
+    return canSketchOnCanvas && workshopToolAllowed('drawing') && stickySketchWithinBounds(source.note)
+      && !richTextDraftDirty.current && !cursorChatPrivate.current && !liveBreakoutSession.current && !presentation.local
+      && !presentation.shared && !presentation.offerId && !logoutPending.current
+      && (!proof || (proof.monotonic > performance.now() && proof.wall > Date.now()))
+      && socket.current === source.connection && source.connection.readyState === WebSocket.OPEN
+      && sync.stickySketches && sync.ready && sync.writeAllowed && !sync.terminal && sync.draftScope === source.scope
+      && !linkedCopyIds.has(source.note.id) && sync.objects.get(source.note.id) === source.note
+      && !sync.pendingByObject.has(source.note.id);
+  }, [canSketchOnCanvas, linkedCopyIds, logoutPending, stickySketchWithinBounds, sync, workshopToolAllowed]);
+
+  const canvasSketchScope = canvasStickySketch && canSketchOnCanvas
+    && (stickySketchSaving || currentCanvasStickySketch(canvasStickySketch)) ? canvasStickySketch : undefined;
+  useLayoutEffect(() => {
+    if (canvasStickySketch && !canvasSketchScope) setCanvasStickySketch(undefined);
+  }, [canvasSketchScope, canvasStickySketch]);
+
+  function canvasStickySketchSource(id: string) {
+    const source = canSketchOnCanvas && stickySketchSource(id);
+    const connection = socket.current;
+    if (source && connection?.readyState === WebSocket.OPEN && source.note.opacity !== 0 && source.note.w > 0 && source.note.h > 0
+      && stickySketchWithinBounds(source.note)) {
+      return { ...source, connection };
+    }
+  }
+
+  function openCanvasStickySketch(id: string) {
+    const source = canvasStickySketchSource(id);
+    if (!source || !currentCanvasStickySketch(source)) return;
+    setBoardContext(null);
+    setTool('select');
+    onSelection([id]);
+    setCanvasStickySketch(source);
+    command('selection', [id]);
+  }
+
+  function closeCanvasStickySketch() {
+    setCanvasStickySketch(undefined);
+    focusBoardSurface();
+  }
+
+  async function saveStickySketch(source: typeof stickySketchTarget, strokes: StickySketch | null) {
+    if (!source || source.scope !== sync.draftScope || !sync.ready || !sync.writeAllowed || sync.terminal) {
       return 'Reconnectez le tableau pour enregistrer le croquis.';
     }
-    const { note, observedRevision } = sketchSession;
+    const { note, observedRevision } = source;
     setStickySketchSaving(true);
     try {
       return await new Promise<string | undefined>(resolve => {
@@ -9834,6 +9884,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         })) resolve('Attendez la synchronisation du post-it avant d’enregistrer le croquis.');
       });
     } finally { setStickySketchSaving(false); }
+  }
+
+  async function finishCanvasStickySketch(strokes?: StickySketch | null) {
+    if (!canvasSketchScope || !currentCanvasStickySketch(canvasSketchScope) || !checkOrganizationProof.current()) return;
+    if (strokes === undefined) { closeCanvasStickySketch(); return; }
+    const result = await saveStickySketch(canvasSketchScope, strokes);
+    if (result) setNotice(result);
+    else setCanvasStickySketch(current => current === canvasSketchScope ? undefined : current);
   }
 
   function changeStickyAppearance(note: BoardObject, patch: StickyAppearancePatch) {
@@ -10284,6 +10342,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (resumeUnlockAll) add('Objet', 'Reprendre le déverrouillage global', 'unlock', openStickyUnlockAll);
       else if (target.type === 'sticky' && target.locked && unlockAllScope) add('Objet', 'Déverrouiller tous les post-it', 'unlock', openStickyUnlockAll);
       if (sticky && stickySketchSource(sticky.id)) {
+        if (canvasStickySketchSource(sticky.id)) add('Objet', 'Dessiner sur le post-it', 'edit', () => openCanvasStickySketch(sticky.id));
         add('Objet', 'Croquis du post-it', 'edit', () => openStickySketch(sticky.id));
       }
       if (canEdit && noteEditorSurface && selection.length <= 200 && (!noteEditorBadges || noteEditorSnapshot)
@@ -10647,6 +10706,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           shapeRotationDrag={selectedIds.length === 1 && canRotateShape(selected) && !declaredCanvasBounds
             && !dialog && !shapeRotationTarget && !presenting && !presentationOffer && !sharedPresentation && !coverPicking
             ? { objectId: selected.id, prepare: prepareShapeRotationDrag } : undefined}
+          stickySketchMode={canvasSketchScope ? {
+            note: canvasSketchScope.note, saving: stickySketchSaving,
+            isCurrent: () => currentCanvasStickySketch(canvasSketchScope),
+            finish: finishCanvasStickySketch, cancel: closeCanvasStickySketch,
+          } : undefined}
           getStickySizeForDoubleClick={getStickySizeForDoubleClick}
           notePlacement={notePlacement} onNotePlacementDone={finishNotePlacement}
           onUnlockStickySelection={unlockStickySelection}
@@ -10662,7 +10726,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           }} onZoomChange={displayZoom} cameraCommand={cameraCommand} navigationFrame={navigationFrame}
           canvasBounds={presenting || sharedCanvas ? undefined : declaredCanvasBounds} showOutsideCanvas={showOutsideCanvas}
           onContextMenu={contextMenuEnabled ? openBoardContext : undefined}
-          selectionToolbar={selectionToolbar}
+          selectionToolbar={canvasSketchScope ? undefined : selectionToolbar}
           selectionToolbarFocus={stickySketchFocusRequest}
           selectionToolbarTopBoundary={canvasActions}
           selectionToolbarBottomBoundary={canvasControls}
@@ -10751,7 +10815,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           {canvasBounds?.bounds && <span>{canvasBounds.bounds.width} × {canvasBounds.bounds.height}</span>}
         </div>}
         {!presenting && panel !== 'properties' && selected?.linkUrl && <ObjectDestinationLink url={selected.linkUrl} className="board-object-destination"/>}
-        <div className="canvas-action-row" ref={canvasActions}>
+        {!canvasSketchScope && <div className="canvas-action-row" ref={canvasActions}>
           <IconButton icon="undo" label="Annuler (Ctrl+Z)" onClick={performUndo} disabled={!canEdit || historyBusy || !undoHistory.length}/>
           <IconButton icon="redo" label="Rétablir (Ctrl+Maj+Z)" onClick={performRedo} disabled={!canEdit || historyBusy || !redoHistory.length}/>
           <span className="action-divider"/>
@@ -10764,7 +10828,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           {canChat && <IconButton icon="comment" label="Chat du curseur" active={cursorChatDraft !== null} onClick={cursorChatDraft === null ? openCursorChat : closeCursorChatAndFocus}/>}
           {presentationFrames.length > 0 && !sharedMode && !navigationFrame && <button type="button" id="present-board" ref={presentationButton} className="atelier-button" title="Présenter les cadres du tableau" onClick={startPresentation}><Icon name="play" size={15}/> Présenter</button>}
           {!sharedMode && sharedPresentation && dismissedPresentation === sharedPresentation.id && <button type="button" className="atelier-button" onClick={() => enterPresentation(sharedPresentation.id, sharedPresentation.canvas)}><Icon name="play" size={15}/> Rejoindre la présentation</button>}
-        </div>
+        </div>}
         {!contentReady && <div className="canvas-empty"><p role="status">Chargement des objets du tableau…</p></div>}
         {contentReady && objects.length === 0 && <div className="canvas-empty"><span className="canvas-empty-icon"><Icon name="note" size={28}/></span><h2>{canEdit ? 'Un tableau à remplir' : 'Le tableau est vide'}</h2>{canEdit && <p>En mode Sélection, double-cliquez pour ajouter une note.</p>}</div>}
         <div className="canvas-bottom" ref={canvasControls}>
@@ -11377,7 +11441,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       </div>
     </Dialog>}
     {sketchSession && <Dialog title="Croquis du post-it" icon="edit" onClose={closeStickySketch} dismissible={!stickySketchSaving}>
-      <StickySketchEditor note={sketchSession.note} save={saveStickySketch} close={closeStickySketch}/>
+      <StickySketchEditor note={sketchSession.note} save={strokes => saveStickySketch(sketchSession, strokes)} close={closeStickySketch}/>
     </Dialog>}
     {dialog === 'sticky-batch' && editorRole && !accessLost && !loggingOut && !presenting &&
       <Dialog title="Ajouter des notes en série" icon="note" restoreFocus={stickyBatchTrigger.current} onClose={() => setDialog(null)}>

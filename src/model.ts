@@ -540,6 +540,13 @@ export interface CanvasProps {
   shapeRotationDrag?: { objectId: string; prepare: (source: BoardObject) => {
     current: () => boolean; place: (angle: number) => void;
   } | undefined };
+  stickySketchMode?: {
+    note: BoardObject;
+    saving: boolean;
+    isCurrent: () => boolean;
+    finish: (strokes?: StickySketch | null) => Promise<void>;
+    cancel: () => void;
+  };
   notePlacement?: BoardObject;
   onNotePlacementDone?: (source: BoardObject) => void;
   prototypeLink?: PrototypeCanvasLink;

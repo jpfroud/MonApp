@@ -113,6 +113,12 @@ Le contrat réutilise la présentation commune, le plan local et l’interlude d
 
 Le point à revoir avant développement est le choix de l’attestation de révision et de son invalidation côté client. La même garde doit couvrir la connexion initiale, les mises à jour groupées et le changement de pilotage. Prévoir une revue indépendante des droits et un témoin de lecture avec le binaire précédent.
 
+## Croquis sur la note
+
+Le canevas cadre la note sélectionnée et retient les traits dans un brouillon local. Le repère inverse de la rotation ramène les gestes à l’espace normalisé du croquis. La peinture de la note utilise le brouillon pour le crayon et la gomme, dans le même contour que le rendu confirmé. Le clic de sortie, la confirmation et l’annulation gardent leurs propres gestes.
+
+Le mode en place garde la connexion et l’objet confirmés à l’ouverture. Il ferme le brouillon si la note change ou quitte le périmètre d’édition. Le serveur réutilise le contrat du croquis existant, qui compare notamment le croquis confirmé et l’incarnation, et enregistre la commande dans l’historique. Les profils autorisés peuvent continuer à ouvrir l’éditeur clavier depuis le menu de la note.
+
 ## Redimensionnement de plusieurs post-it
 
 Réutiliser les prises du canevas et le lot d’édition du tableau pour deux à 200 post-it sélectionnés hors groupe. Dessiner l’aperçu à partir des géométries visibles au début du geste. Utiliser un delta commun par axe et le borner avant de déplacer les prises, de sorte que l’ancre opposée de chaque note reste fixe. L’aperçu reste local et se prolonge dans la projection du lot à son envoi.

@@ -35,7 +35,9 @@ import { deriveMindMapBranches, isMindMapNode } from './mind-map';
 import { stickyTagBadge, stickyTagBadgeStyle } from './sticky-tag-badge';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout';
 import { defaultStickyDimensions, roundedSticky, stickyBorderInk, stickySize } from './sticky-appearance';
-import { projectStickySketch, stickySketchInk, stickySketchStrokeWidth } from './sticky-sketch';
+import { appendStickySketchPoint, eraseStickySketchStroke, pointOnStickySketch, projectStickySketch,
+  stickySketchInk, stickySketchStrokeWidth } from './sticky-sketch';
+import type { SketchPoint, StickySketch } from '../server/sticky-sketch.mjs';
 import { clearRichCanvasLayouts, drawRichCanvasText, preloadRichCanvasFonts, readRichCanvasTextLinkRegions } from './board-rich-text-canvas';
 import { isEditableRichTextLabelType, type BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import BoardRichTextLinks from './BoardRichTextLinks';
@@ -1293,6 +1295,9 @@ type GridDrag = {
   candidates: string[];
   preview?: { areaId: string; index: number; expectedArea: ReturnType<typeof gridAreaSnapshot>; box: Box };
 };
+type StickySketchGesture = { pointerId: number; before: StickySketch; camera: Viewport }
+  & ({ outside: Vector; moved: boolean } | { pencil: SketchPoint[] } | { eraser: true });
+type StickySketchDraft = { note: BoardObject; strokes: StickySketch; gesture?: StickySketchGesture; finishing?: boolean };
 
 type Interaction =
   | { kind: 'pan'; screen: Vector; origin: Viewport; secondary?: true }
@@ -1891,6 +1896,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const cursorStamps = useRef(new Map<string, CursorSprite>());
   const interaction = useRef<Interaction | null>(null);
   const activePointer = useRef<number | null>(null);
+  const stickySketchDraft = useRef<StickySketchDraft>(undefined);
+  const stickySketchBrush = useRef<'pencil' | 'eraser'>('pencil');
+  const [stickySketchTool, setStickySketchTool] = useState(stickySketchBrush.current);
+  const [stickySketchLimit, setStickySketchLimit] = useState(false);
+  const stickySketchClick = useRef(false);
+  const doubleClickStartedOnStickySketch = useRef(false);
   const backgroundClick = useRef(false);
   const doubleClickStartedOnBackground = useRef(false);
   const zoomKey = useRef<{ code: string; out: boolean } | null>(null);
@@ -2031,6 +2042,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const surfaceInk = 'ink' in appearance ? appearance.ink : undefined;
     const action = interaction.current;
     const objects = mappedObjects(action);
+    const sketchMode = current.current.stickySketchMode;
+    const sketch = sketchMode && (sketchMode.saving || sketchMode.isCurrent()) ? stickySketchDraft.current : undefined;
     const selected = new Set(selectedIds);
     const view = sceneView(camera, width, height);
     if (damage) {
@@ -2050,7 +2063,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     context.scale(camera.zoom, camera.zoom);
     const previewingPosition = action?.kind === 'move' || action?.kind === 'resize' || action?.kind === 'rotate-shape'
       || Boolean(current.current.gridAreaPreview?.size);
-    let useOverview = !previewingPosition && !focusedFrame.current
+    let useOverview = !sketch && !previewingPosition && !focusedFrame.current
       && camera.zoom <= OVERVIEW_ZOOM && orderedObjects.current.length >= 300;
     if (useOverview && syncedCopies) {
       for (const id of syncedCopies.keys()) {
@@ -2092,7 +2105,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         }
         const placed = previewingPosition ? objects.get(original.id) ?? original : original;
         if (!objectIsVisible(placed, view, objects, camera.zoom)) continue;
-        const object = presentedObject(placed, syncedCopies);
+        const draft = sketch?.note === placed ? sketch : undefined;
+        const pencil = draft?.gesture && 'pencil' in draft.gesture ? draft.gesture.pencil : undefined;
+        const object = draft ? { ...placed, stickySketch: pencil?.length ? [...draft.strokes, pencil] : draft.strokes }
+          : presentedObject(placed, syncedCopies);
         const reactionNote = reactionCandidates && reactionCandidates.length < maximumReactionNotesInView && placed.type === 'sticky'
           && placed.opacity !== 0 && placed.w * camera.zoom >= 56 && !linkedCopyIds?.has(placed.id);
         if (reactionNote) reactionCandidates.push(placed.id);
@@ -2112,11 +2128,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
             opacity = 1;
             context.globalAlpha = opacity;
           }
-          const draft = draftPreview?.object.id === object.id ? draftPreview : undefined;
+          const labelDraft = draftPreview?.object.id === object.id ? draftPreview : undefined;
           const copy = syncedCopies?.get(placed.id);
           const format = copy ? (copy.type === 'frame' ? undefined : copy.textFormat) : richTextFormats?.get(object.id);
-          drawObject(context, draft ? { ...object, text: draft.value } : object, objects, editingId === object.id && !draft, makeImage, camera.zoom, surfaceInk,
-            draft ? draft.rich?.format ?? undefined : format, current.current.noteEditorLabels?.get(placed.id), syncedTableFormats(copy, placed.id));
+          drawObject(context, labelDraft ? { ...object, text: labelDraft.value } : object, objects, editingId === object.id && !labelDraft, makeImage, camera.zoom, surfaceInk,
+            labelDraft ? labelDraft.rich?.format ?? undefined : format, current.current.noteEditorLabels?.get(placed.id), syncedTableFormats(copy, placed.id));
           if (copy?.type === 'frame') drawSyncedFramePreview(context, object, copy.framePreview, camera.zoom);
         }
         const reactions = reactionNote && editingId !== placed.id && stickyReactionCounts?.get(placed.id);
@@ -2242,8 +2258,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const box = objectBounds(object, objects, camera.zoom);
       if (intersects(box, view)) {
         const paintedBounds = { ...toScreen(box, camera), width: box.width * camera.zoom, height: box.height * camera.zoom };
-        const handles = showStickyResizeHandles || (canEdit && selected.size === 1
-          && !gridAreaParent(object) && !isGridArea(object) && canResizeSelection(object, current.current.notePermissions));
+        const handles = !sketch && (showStickyResizeHandles || (canEdit && selected.size === 1
+          && !gridAreaParent(object) && !isGridArea(object) && canResizeSelection(object, current.current.notePermissions)));
         const angle = shapeRotationDegrees(object);
         if (angle) {
           const { x, y } = toScreen(object, camera);
@@ -2254,7 +2270,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           drawSelection(context, { x, y, width, height }, handles);
           context.restore();
         } else drawSelection(context, paintedBounds, handles);
-        if (selected.size === 1 && canStartShapeRotation(object.id)) {
+        if (!sketch && selected.size === 1 && canStartShapeRotation(object.id)) {
           const angleLabel = action?.kind === 'rotate-shape' && action.moved ? Number(action.angle.toFixed(1)) : undefined;
           drawShapeRotationGrip(context, shapeRotationGrip(object, camera), angleLabel);
         }
@@ -2412,6 +2428,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   function stableOverview(camera: Viewport) {
     return camera.zoom <= OVERVIEW_ZOOM && orderedObjects.current.length >= 300 && !!overview.current
+      && !current.current.stickySketchMode
       && !interaction.current && activePointer.current === null && !touchGesture.current.navigating && !editing.current
       && !cameraMotion.current && !focusedFrame.current && !current.current.navigationFrame && !current.current.canvasBounds && !mindMapBranches.current.length
       && !current.current.syncedCopies?.size;
@@ -2983,7 +3000,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     };
     const wheel = (event: WheelEvent) => {
       event.preventDefault();
-      if (activePointer.current !== null || touchGesture.current.navigating || (!event.deltaX && !event.deltaY)) return;
+      if (activePointer.current !== null || stickySketchDraft.current?.gesture || touchGesture.current.navigating
+        || (!event.deltaX && !event.deltaY)) return;
       manualNavigation();
       const multiplier = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? dimensions.current.height : 1;
       const modifiedZoom = event.ctrlKey || event.metaKey || event.altKey;
@@ -3009,6 +3027,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       clearObjectPreview();
       cancelNoteDrag(canvas);
       cancelShapeRotation(canvas);
+      resetStickySketchGesture(canvas);
     };
     window.addEventListener('blur', onWindowBlur);
     resize();
@@ -4466,6 +4485,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   function refreshResizeCursor(canvas: HTMLCanvasElement) {
     if (activePointer.current !== null || touchGesture.current.navigating) return;
+    if (current.current.stickySketchMode) {
+      canvas.style.cursor = stickySketchBrush.current === 'eraser' ? 'cell' : 'crosshair';
+      return;
+    }
     const hover = hoverResize.current;
     const target = !space.current && hover && selectedResizeTarget(toWorld(hover.screen, viewport.current), hover.shift, true);
     const cursor = space.current ? 'grab' : zoomKey.current ? (zoomKey.current.out ? 'zoom-out' : 'zoom-in')
@@ -4529,6 +4552,98 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     requestDraw();
   }
 
+  useLayoutEffect(() => {
+    const canvas = surface.current;
+    const note = props.stickySketchMode?.note;
+    if (!canvas || !note) return;
+    resetCameraGesture(canvas);
+    clearObjectPreview();
+    if (editing.current) updateEdit(null);
+    stickySketchDraft.current = { note, strokes: note.stickySketch ?? [] };
+    stickySketchBrush.current = 'pencil';
+    setStickySketchTool('pencil');
+    setStickySketchLimit(false);
+    refreshResizeCursor(canvas);
+    canvas.focus({ preventScroll: true });
+    requestDraw();
+    return () => {
+      resetStickySketchGesture(canvas);
+      stickySketchDraft.current = undefined;
+      refreshResizeCursor(canvas);
+      requestDraw();
+    };
+  }, [props.stickySketchMode?.note]);
+
+  function resetStickySketchGesture(canvas: HTMLCanvasElement) {
+    const draft = stickySketchDraft.current;
+    const gesture = draft?.gesture;
+    if (!draft || !gesture) return;
+    draft.strokes = gesture.before;
+    draft.gesture = undefined;
+    if (canvas.hasPointerCapture(gesture.pointerId)) canvas.releasePointerCapture(gesture.pointerId);
+    requestDraw();
+  }
+
+  function updateStickySketchGesture(draft: StickySketchDraft, gesture: StickySketchGesture, screen: Vector) {
+    if ('outside' in gesture) {
+      gesture.moved ||= distance(screen, gesture.outside) > contextDragThreshold;
+      return;
+    }
+    const world = toWorld(screen, gesture.camera);
+    const point = pointInCanvas(world) ? pointOnStickySketch(draft.note, world) : undefined;
+    if (!point) return;
+    if ('pencil' in gesture) {
+      const stroke = appendStickySketchPoint(draft.strokes, gesture.pencil, point);
+      if (!stroke) { setStickySketchLimit(true); return; }
+      if (stroke === gesture.pencil) return;
+      gesture.pencil = stroke;
+    } else {
+      const strokes = eraseStickySketchStroke(draft.strokes, point);
+      if (strokes === draft.strokes) return;
+      draft.strokes = strokes;
+      setStickySketchLimit(false);
+    }
+    requestDraw();
+  }
+
+  function startStickySketchGesture(event: ReactPointerEvent<HTMLCanvasElement>, mode: NonNullable<CanvasProps['stickySketchMode']>) {
+    stickySketchClick.current = true;
+    event.preventDefault();
+    const draft = stickySketchDraft.current;
+    if (!event.isPrimary || event.button !== 0 || !draft || draft.gesture || draft.finishing || mode.saving || !mode.isCurrent()) return;
+    const canvas = event.currentTarget;
+    const screen = localPoint(event, canvas);
+    const world = toWorld(screen, viewport.current);
+    const inside = pointInCanvas(world) && pointOnStickySketch(draft.note, world)
+      && hitTest(world, false, false, true)?.id === draft.note.id;
+    stopCameraMotion();
+    canvas.focus({ preventScroll: true });
+    try { canvas.setPointerCapture(event.pointerId); }
+    catch (error) { if (error instanceof DOMException) return; throw error; }
+    const base = { pointerId: event.pointerId, before: draft.strokes, camera: viewport.current };
+    draft.gesture = !inside ? { ...base, outside: screen, moved: false }
+      : stickySketchBrush.current === 'pencil' ? { ...base, pencil: [] } : { ...base, eraser: true };
+    updateStickySketchGesture(draft, draft.gesture, screen);
+  }
+
+  async function finishStickySketchDraft() {
+    const mode = current.current.stickySketchMode;
+    const draft = stickySketchDraft.current;
+    if (!mode || !draft || draft.gesture || draft.finishing || mode.saving || !mode.isCurrent()) return;
+    draft.finishing = true;
+    surface.current?.focus({ preventScroll: true });
+    const changed = JSON.stringify(draft.strokes) !== JSON.stringify(draft.note.stickySketch ?? []);
+    try { await mode.finish(changed ? draft.strokes.length ? draft.strokes : null : undefined); }
+    finally { draft.finishing = false; }
+  }
+
+  function setStickySketchBrush(brush: 'pencil' | 'eraser') {
+    if (surface.current) resetStickySketchGesture(surface.current);
+    stickySketchBrush.current = brush;
+    setStickySketchTool(brush);
+    if (surface.current) refreshResizeCursor(surface.current);
+  }
+
   function updateTouchCamera(event: ReactPointerEvent<HTMLCanvasElement>, touch: TouchGesture) {
     const anchor = touch.anchor;
     if (!anchor?.ids.includes(event.pointerId)) return;
@@ -4549,6 +4664,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
     if (current.current.selectionToolbarFocus) current.current.selectionToolbarFocus.current = null;
     clearObjectPreview();
+    const sketch = current.current.stickySketchMode;
+    if (sketch) { startStickySketchGesture(event, sketch); return; }
+    stickySketchClick.current = false;
     const secondary = event.button === 2 && event.pointerType === 'mouse' && Boolean(current.current.onContextMenu);
     if (event.button !== 0 && event.button !== 1 && !secondary) return;
     const touching = event.pointerType === 'touch';
@@ -4861,6 +4979,15 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function onPointerMove(event: ReactPointerEvent<HTMLCanvasElement>) {
+    const sketch = current.current.stickySketchMode;
+    if (sketch) {
+      const draft = stickySketchDraft.current;
+      if (draft?.gesture?.pointerId === event.pointerId && sketch.isCurrent()) {
+        if (viewport.current === draft.gesture.camera) updateStickySketchGesture(draft, draft.gesture, localPoint(event, event.currentTarget));
+        else resetStickySketchGesture(event.currentTarget);
+      }
+      return;
+    }
     const touch = touchGesture.current;
     const trackedTouch = touch.points.has(event.pointerId);
     if (trackedTouch) touch.points.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -4991,6 +5118,20 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   function finishPointer(event: ReactPointerEvent<HTMLCanvasElement>, save: boolean) {
     const canvas = event.currentTarget;
     const { pointerId } = event;
+    const sketch = current.current.stickySketchMode;
+    if (sketch) {
+      const draft = stickySketchDraft.current;
+      const gesture = draft?.gesture;
+      if (!draft || gesture?.pointerId !== pointerId) return;
+      if (!save || !sketch.isCurrent() || viewport.current !== gesture.camera) { resetStickySketchGesture(canvas); return; }
+      updateStickySketchGesture(draft, gesture, localPoint(event, canvas));
+      draft.gesture = undefined;
+      if ('pencil' in gesture && gesture.pencil.length) draft.strokes = [...draft.strokes, gesture.pencil];
+      if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
+      requestDraw();
+      if ('outside' in gesture && !gesture.moved) void finishStickySketchDraft();
+      return;
+    }
     const touch = touchGesture.current;
     if (touch.navigating && touch.points.delete(pointerId)) {
       if (touch.anchor?.ids.includes(pointerId)) rebaseTouchGesture(canvas);
@@ -5277,6 +5418,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function onKeyboard(event: ReactKeyboardEvent<HTMLCanvasElement>) {
+    if (current.current.stickySketchMode) {
+      event.stopPropagation();
+      return;
+    }
     if (current.current.selectionToolbarFocus) current.current.selectionToolbarFocus.current = null;
     const { canEdit, selectedIds, onOperation, onSelection, onToolChange, onDeleteSelection, prototypeLink, notePlacement, onNotePlacementDone } = current.current;
     const canvas = event.currentTarget;
@@ -5550,14 +5695,21 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     && (!sequenceGrid || props.gridAreaControls?.createNote && props.prepareGridStickyFollower));
 
   return (
-    <div className="monapp-canvas" style={props.background && props.background !== defaultBoardBackground ? { backgroundColor: boardBackgrounds[props.background].surface } : undefined}>
+    <div className="monapp-canvas" style={props.background && props.background !== defaultBoardBackground ? { backgroundColor: boardBackgrounds[props.background].surface } : undefined}
+      onKeyDownCapture={event => {
+        const sketch = props.stickySketchMode;
+        if (!sketch || event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!sketch.saving && !stickySketchDraft.current?.finishing) sketch.cancel();
+      }}>
       <canvas
         className="monapp-canvas__surface"
         data-testid="board-canvas"
         aria-label="Surface du tableau collaboratif"
         ref={surface}
         tabIndex={0}
-        style={{ cursor: toolCursor(props) }}
+        style={{ cursor: props.stickySketchMode ? stickySketchTool === 'eraser' ? 'cell' : 'crosshair' : toolCursor(props) }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={(event) => finishPointer(event, true)}
@@ -5581,6 +5733,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         }}
         onClick={(event) => {
           if (event.detail === 1) {
+            doubleClickStartedOnStickySketch.current = stickySketchClick.current;
             doubleClickStartedOnBackground.current = backgroundClick.current;
             doubleClickStartedOnReaction.current = reactionClick.current;
             doubleClickStartedOnZoom.current = zoomClick.current;
@@ -5595,7 +5748,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           doubleClickStartedOnReaction.current = false;
           const usedZoom = doubleClickStartedOnZoom.current || zoomClick.current;
           doubleClickStartedOnZoom.current = false;
-          if (usedReaction || usedZoom) return;
+          const usedSketch = doubleClickStartedOnStickySketch.current || stickySketchClick.current || current.current.stickySketchMode;
+          doubleClickStartedOnStickySketch.current = false;
+          if (usedReaction || usedZoom || usedSketch) return;
           const { tool, canEdit, color, snapToGrid, gridStyle, prototypeLink, onSelection, getStickySizeForDoubleClick } = current.current;
           if (touchGesture.current.suppressDoubleClick || prototypeLink || tool === 'laser' || (tool === 'eraser' && canEdit)) return;
           const point = toWorld(localPoint(event, event.currentTarget), viewport.current);
@@ -5642,6 +5797,18 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         }}
       />
       <canvas className="monapp-canvas__surface" aria-hidden="true" ref={cursorSurface} style={{ pointerEvents: 'none' }}/>
+      {props.stickySketchMode && <div className="monapp-canvas__sticky-sketch" role="group" aria-label="Outils du croquis sur le post-it"
+        aria-busy={props.stickySketchMode.saving}>
+        <button type="button" className="button button-secondary" aria-pressed={stickySketchTool === 'pencil'}
+          disabled={props.stickySketchMode.saving} onClick={() => setStickySketchBrush('pencil')}>Crayon</button>
+        <button type="button" className="button button-secondary" aria-pressed={stickySketchTool === 'eraser'}
+          disabled={props.stickySketchMode.saving} onClick={() => setStickySketchBrush('eraser')}>Gomme</button>
+        <button type="button" className="button button-primary" disabled={props.stickySketchMode.saving}
+          onClick={() => void finishStickySketchDraft()}>Terminer le croquis</button>
+        <button type="button" className="button button-secondary" disabled={props.stickySketchMode.saving}
+          onClick={props.stickySketchMode.cancel}>Annuler le croquis</button>
+        {stickySketchLimit && <span role="status">Le croquis a atteint sa limite.</span>}
+      </div>}
       <canvas className="monapp-canvas__object-preview" aria-hidden="true" data-testid="canvas-object-preview" ref={objectPreview} hidden/>
       {hasSelectionToolbar && <div className="monapp-canvas__selection-toolbar" ref={setSelectionToolbar}>
         {props.selectionToolbar}

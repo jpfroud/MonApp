@@ -319,6 +319,7 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 - [x] Vérifier l’aperçu propriétaire et la restauration en copie privée avec croquis pour les versions nommées et automatiques. Exercer l’édition indépendante des copies, le refus lecteur et une version sans croquis. [Produit](../../tests/product/sticky-sketch-versions.test.mjs) · [Aperçu peint](../../tests/browser/version-preview.spec.mjs)
 - [x] Projeter les croquis des post-it visibles d’un cadre lié avec la négociation V5, les droits des deux tableaux et le budget de l’aperçu. Vérifier le tracé, son retrait et le repli historique.
 - [x] Afficher le croquis d’un post-it lié directement grâce à la négociation V8. Vérifier le budget restant, la mise à jour du dessin seul, la révocation en session et le marqueur neutre dans les exports. [Produit](../../tests/product/board-synced-frame-drawings-runtime.test.mjs) · [Navigateur](../../tests/browser/board-synced-direct-sketch.spec.mjs)
+- [x] Dessiner et gommer directement sur un post-it du canevas après cadrage. Vérifier le repère tourné, le clic de sortie, Échap, le verrouillage concurrent, la persistance du texte, l’annulation et l’éditeur clavier. [Navigateur](../../tests/browser/canvas-sticky-sketch-inline.spec.mjs)
 
 ## Rattachement des objets par dépôt dans un cadre libre
 

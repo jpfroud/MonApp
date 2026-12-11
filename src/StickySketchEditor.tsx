@@ -3,9 +3,9 @@ import { stickySketchLimits, type SketchPoint, type StickySketch } from '../serv
 import { objectBodyFill } from './canvas-object-style';
 import type { BoardObject } from './model';
 import { roundedSticky } from './sticky-appearance';
-import { boundSketchPoint, eraseStickySketchStroke, sketchPoints, stickySketchInk } from './sticky-sketch';
+import { appendStickySketchPoint, boundSketchPoint, eraseStickySketchStroke, stickySketchInk } from './sticky-sketch';
 
-const { coordinate, strokes: maxStrokes, pointsPerStroke, points: maxPoints } = stickySketchLimits;
+const { coordinate } = stickySketchLimits;
 const middle = coordinate / 2;
 
 export function StickySketchEditor({ note, save, close }: {
@@ -29,14 +29,14 @@ export function StickySketchEditor({ note, save, close }: {
   const changed = JSON.stringify(sketch) !== JSON.stringify(note.stickySketch ?? []);
 
   function draw(point: SketchPoint) {
-    const previous = stroke.current.at(-1);
-    if (previous && Math.hypot(previous[0] - point[0], previous[1] - point[1]) < 8) return;
-    if (sketch.length >= maxStrokes || stroke.current.length >= pointsPerStroke || sketchPoints(sketch) + stroke.current.length >= maxPoints) {
+    const next = appendStickySketchPoint(sketch, stroke.current, point);
+    if (!next) {
       setLimit(true);
       return;
     }
-    stroke.current = [...stroke.current, point];
-    setWorkingStroke(stroke.current);
+    if (next === stroke.current) return;
+    stroke.current = next;
+    setWorkingStroke(next);
   }
 
   function finish(keep: boolean) {
