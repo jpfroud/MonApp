@@ -113,6 +113,46 @@ test('adds free and grid areas at the canvas context point while keeping the rea
   } finally { await guest.close(); }
 });
 
+test('background area commands require the entire rectangle inside a fixed canvas', async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 850 });
+  await registerByApi(page, 'Anne Zones bornées');
+  const boardId = await makeBoard(page, 'Zones et limites');
+  const path = '/api/boards/' + boardId;
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const { draftScope } = await (await page.request.get(path)).json();
+  const bounds = { width: 1100, height: 600 };
+  const bounded = await page.request.patch(path + '/appearance/canvas-bounds', {
+    headers: { 'X-MonApp-Account': user.id }, data: { expectedVersion: 0, bounds, draftScope },
+  });
+  expect(bounded.status()).toBe(200);
+  const { canvas, view } = await openBoard(page, boardId);
+  const before = await snapshot(page, boardId);
+  const options = [
+    { label: 'Ajouter une zone libre', title: 'Cadre', x: -440, y: -260, w: 560, h: 340,
+      error: 'Choisissez un point dans la zone visible pour ajouter la zone libre.' },
+    { label: 'Ajouter une zone en grille', title: 'Zone en grille', x: 75, y: 140, w: 420, h: 80,
+      error: 'Choisissez un emplacement où toute la zone en grille tient dans le canevas.' },
+  ];
+  for (const { label, error } of options) {
+    await rightAt(canvas, view(), { x: 300, y: -200 });
+    await action(boardActions(page), label).click();
+    await expect(page.getByText(error, { exact: true })).toBeVisible();
+    expect(await snapshot(page, boardId)).toEqual(before);
+  }
+  for (const { label, title, x, y, w, h } of options) {
+    await rightAt(canvas, view(), { x, y });
+    await action(boardActions(page), label).click();
+    const placed = async () => (await snapshot(page, boardId)).objects.find(object => object.type === 'frame' && object.text === title);
+    await expect.poll(placed).toMatchObject({ w, h });
+    const object = await placed();
+    expect(Math.abs(object.x - x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(object.y - y)).toBeLessThanOrEqual(1);
+    expect(object.x + object.w).toBeLessThanOrEqual(bounds.width / 2);
+    expect(object.y + object.h).toBeLessThanOrEqual(bounds.height / 2);
+  }
+  expect((await snapshot(page, boardId)).revision).toBe(before.revision + options.length);
+});
+
 function rectangle(text, x) {
   return { id: randomUUID(), type: 'rect', shape: 'rectangle', x, y: -70, w: 165, h: 128, text };
 }
