@@ -114,8 +114,11 @@ test('a directly linked sticky sketch updates in Canvas and disappears when sour
       await expect(reader.locator('#connection-status')).toContainText('En direct');
       await expectSketchProjection(await opening, copyId, source.id, original, original.stickySketch);
       const canvas = reader.getByTestId('board-canvas');
+      const property = reader.locator('.property-object');
       await expectPaint(canvas, original.text, [[[-35, -140], [35, -80]]]);
       await expect(button(reader, 'Ouvrir l’original')).toBeVisible();
+      await expect(property.getByText('Note', { exact: true })).toBeVisible();
+      await expect(property.getByText('Copie liée', { exact: true })).toBeVisible();
 
       const cookie = (await owner.context().cookies(baseURL)).find(item => item.name === 'monapp_session');
       expect(cookie).toBeTruthy();
@@ -150,6 +153,8 @@ test('a directly linked sticky sketch updates in Canvas and disappears when sour
       expect(await revoked.json()).toEqual({ copies: [{ id: copyId }], materials: [] });
       await expectPaint(canvas, neutral, []);
       await expect(button(reader, 'Ouvrir l’original')).toHaveCount(0);
+      await expect(property.getByText('Note', { exact: true })).toHaveCount(0);
+      await expect(property.getByText('Copie liée', { exact: true })).toBeVisible();
       await expect(reader.locator('#connection-status')).toContainText('En direct');
       const final = await json(await reader.request.get(targetPath));
       expect(final.revision).toBe(persisted.revision);
