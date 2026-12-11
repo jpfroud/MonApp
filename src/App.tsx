@@ -1638,6 +1638,7 @@ interface SyncState {
   shapeRotation: boolean;
   labelRotation: boolean;
   presentationOutline: boolean;
+  presentationOutlineOrder: boolean;
   presentationOutlineFocus: boolean;
   stickySketches: boolean;
   stickySketchClipboard: boolean;
@@ -2578,6 +2579,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [presentationFrames, setPresentationFrames] = useState(() => initialSnapshot.objects.filter(object => object.type === 'frame'));
   const [presentationSequence, setPresentationSequence] = useState<PresentationSequence>();
   const [presentationOutline, setPresentationOutline] = useState<PresentationOutlineState>();
+  const [outlineOrderStatus, setOutlineOrderStatus] = useState('');
+  const loadedOutlineScope = useRef<string | undefined>(undefined);
   const [outlineRefresh, setOutlineRefresh] = useState(0);
   const [outlineError, setOutlineError] = useState('');
   const [outlineBusy, setOutlineBusy] = useState(false);
@@ -3087,7 +3090,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     revision: initialSnapshot.revision, pending: new Map(), pendingByObject: new Map(),
     editorUnlockNeedsCommit: initialBoard.role === 'editor', awaitingCommit: new Set(), facilitatorLockShapes: false, connectedShapeActions: false, connectorStepActions: false,
     diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false, prototypeBranchAnd: false, stickyResizeBatches: false, stickyAppearance: false,
-    shapeRotation: false, labelRotation: false, presentationOutline: false, presentationOutlineFocus: false,
+    shapeRotation: false, labelRotation: false, presentationOutline: false, presentationOutlineOrder: false, presentationOutlineFocus: false,
     stickySketches: false, stickySketchClipboard: false, workshopShapeCopy: false, workshopShapeBatch: false, workshopShapeBatchMixed: false,
     stickyLockBatches: false,
     stickyUnlockAll: false,
@@ -3343,6 +3346,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       remoteOutline ? sharedPresentation?.id : null, remoteOutline ? sharedPresentation?.step : null])
     : undefined;
   outlineScope.current = activeOutlineScope;
+  const scopedOutline = loadedOutlineScope.current === activeOutlineScope ? presentationOutline : undefined;
   const canEditOutline = outlineAvailable && !remoteOutline && canEdit && canReplicateContent && sync.writeAllowed && !!sync.draftScope;
   const readPresentationOutline = useCallback((signal: AbortSignal) =>
     request<{ outline: PresentationOutlineState }>(presentationOutlinePath, 'GET', undefined,
@@ -3358,15 +3362,19 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   useEffect(() => {
     if (dialog !== 'presentation-outline') return;
     if (!activeOutlineScope) {
+      loadedOutlineScope.current = undefined;
       setPresentationOutline(undefined);
       setDialog(null);
       return;
     }
+    if (loadedOutlineScope.current !== activeOutlineScope) setOutlineOrderStatus('');
     const controller = new AbortController();
-    setPresentationOutline(undefined);
     setOutlineError('');
     void readPresentationOutline(controller.signal).then(result => {
-      if (!controller.signal.aborted && outlineScope.current === activeOutlineScope) setPresentationOutline(result.outline);
+      if (!controller.signal.aborted && outlineScope.current === activeOutlineScope) {
+        loadedOutlineScope.current = activeOutlineScope;
+        setPresentationOutline(result.outline);
+      }
     }, error => {
       if (!controller.signal.aborted && outlineScope.current === activeOutlineScope) setOutlineError(errorText(error));
     });
@@ -3835,6 +3843,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       state.shapeRotation = false;
       state.labelRotation = false;
       state.presentationOutline = false;
+      state.presentationOutlineOrder = false;
       state.presentationOutlineFocus = false;
       clearSharedOutlineCue();
       state.richTextFormats = emptyRichTextFormats;
@@ -3915,6 +3924,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         noteStyleResets: '1', noteTextStyleResets: '1', objectConversionTagReset: '1', objectShapeConversions: '1',
         objectShapeConversionTargets: '1',
         presentationOutline: '1',
+        presentationOutlineOrder: '1',
         presentationOutlineFocus: '1',
         stickyReactions: '1', stickyReactionCounts: '1', noteEditors: '1',
       });
@@ -4139,6 +4149,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.shapeRotation = false;
         state.labelRotation = false;
         state.presentationOutline = false;
+        state.presentationOutlineOrder = false;
         state.presentationOutlineFocus = false;
         state.stickySketches = false;
         state.stickySketchClipboard = false;
@@ -4430,6 +4441,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.shapeRotation = data.shapeRotation === true;
             state.labelRotation = state.shapeRotation && data.labelRotation === true;
             state.presentationOutline = data.presentationOutline === true;
+            state.presentationOutlineOrder = state.presentationOutline && data.presentationOutlineOrder === true;
             state.presentationOutlineFocus = state.presentationOutline && data.presentationOutlineFocus === true;
             if (!state.labelRotation) {
               const compatible = (entry: HistoryEntry) => [...entry.undo, ...entry.redo].every(op => !isUnsupportedRotation(state, op));
@@ -5572,11 +5584,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (!outlineAvailable) return;
     setPresentationOutline(undefined);
     setOutlineError('');
+    setOutlineOrderStatus('');
     setMenu(false);
     setDialog('presentation-outline');
   }
 
-  async function runPresentationOutlineAction(dialogBound: boolean, work: (signal: AbortSignal, current: () => boolean) => Promise<void>) {
+  async function runPresentationOutlineAction(dialogBound: boolean, work: (signal: AbortSignal, current: () => boolean) => Promise<void>,
+    onFailure = (error: unknown) => setNotice(errorText(error))) {
     const scope = outlineScope.current;
     if (!scope || outlineAction.current || !checkOrganizationProof.current()) return;
     const pending = { controller: new AbortController(), dialogBound };
@@ -5588,7 +5602,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     try { await work(controller.signal, current); }
     catch (error) {
       if (current()) {
-        setNotice(errorText(error));
+        onFailure(error);
         if (error instanceof ApiRequestError && error.status === 409) setOutlineRefresh(value => value + 1);
       }
     } finally {
@@ -5605,7 +5619,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const observedRevision = sync.revision;
     if (!canEditOutline || !note || !draftScope || sync.pendingByObject.has(id)) return;
     void runPresentationOutlineAction(action === 'remove', async (signal, current) => {
-      const expectedVersion = action === 'remove' ? presentationOutline?.version
+      const expectedVersion = action === 'remove' ? scopedOutline?.version
         : (await readPresentationOutline(signal)).outline.version;
       if (!current() || !expectedVersion || !replication.current.allowed || sync.draftScope !== draftScope
         || !sync.ready || !sync.writeAllowed || sync.objects.get(id) !== note || sync.pendingByObject.has(id)) return;
@@ -5617,6 +5631,30 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         setNotice(action === 'add' ? 'Post-it ajouté au plan de présentation.' : 'Repère retiré du plan de présentation.');
       }
     });
+  }
+
+  function movePresentationOutlineStep(id: string, anchorId: string, side: 'before' | 'after') {
+    const note = presentationOutlineNote(id);
+    const anchor = presentationOutlineNote(anchorId);
+    const draftScope = sync.draftScope;
+    const expectedVersion = scopedOutline?.version;
+    const observedRevision = sync.revision;
+    if (!canEditOutline || !sync.presentationOutlineOrder || !note || !anchor || !draftScope || !expectedVersion
+      || sync.pendingByObject.has(id) || sync.pendingByObject.has(anchorId)) return;
+    void runPresentationOutlineAction(true, async (signal, current) => {
+      if (!current() || !replication.current.allowed || sync.draftScope !== draftScope || !sync.ready || !sync.writeAllowed) return;
+      setOutlineOrderStatus('');
+      const { outline } = await request<{ outline: PresentationOutlineState }>(presentationOutlinePath, 'PATCH',
+        { action: 'move', objectId: id, anchorId, side, expectedVersion, observedRevision, draftScope },
+        AbortSignal.any([signal, AbortSignal.timeout(8000)]), { 'X-MonApp-Account': user.id });
+      if (current()) {
+        setPresentationOutline(previous => previous?.version === expectedVersion ? outline : previous);
+        setOutlineRefresh(value => value + 1);
+        const status = outline.version === expectedVersion ? 'Le repère est déjà à cette place.'
+          : side === 'before' ? 'Repère monté dans le Plan.' : 'Repère descendu dans le Plan.';
+        setOutlineOrderStatus(status);
+      }
+    }, error => setOutlineOrderStatus(errorText(error)));
   }
 
   function focusPresentationOutlineNote(id: string, generation: number) {
@@ -11306,10 +11344,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         if (outlineAction.current?.dialogBound) outlineAction.current.controller.abort();
         setDialog(null);
       }}>
-      <PresentationOutline rows={presentationOutline?.steps.flatMap(step => {
+      <PresentationOutline rows={scopedOutline?.steps.flatMap(step => {
         const note = presentationOutlineNote(step.id);
         return note ? [{ ...step, note }] : [];
-      }) ?? []} loading={!presentationOutline && !outlineError} busy={outlineBusy} canEdit={canEditOutline} present={remoteOutline}
+      }) ?? []} loading={!scopedOutline && !outlineError} busy={outlineBusy} canEdit={canEditOutline} present={remoteOutline}
+        orderStatus={outlineOrderStatus} onMove={canEditOutline && sync.presentationOutlineOrder ? movePresentationOutlineStep : undefined}
         error={outlineError || undefined} onOpen={focusPresentationOutlineNote} onRemove={id => changePresentationOutline('remove', id)}
         onRetry={() => setOutlineRefresh(value => value + 1)}/>
     </Dialog>}

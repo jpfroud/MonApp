@@ -175,3 +175,100 @@ test('a reader can frame a pinned sticky note without changing the board', async
     expect(reading.writes).toEqual([]);
   } finally { await readerContext.close(); }
 });
+
+test('reorders pinned notes by keyboard and projects the same order to the reader and tiles', async ({ browser, baseURL, page: owner }) => {
+  const readerContext = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
+  const delayedRead = Promise.withResolvers();
+  try {
+    const reader = await readerContext.newPage();
+    const [, readerEmail] = await Promise.all([registerByApi(owner, 'Sacha Ordre'), registerByApi(reader, 'Camille Lecture du plan')]);
+    const labels = ['Repère Alpha', 'Repère Bêta', 'Repère Gamma'];
+    const notes = labels.map((text, index) => ({
+      id: randomUUID(), type: 'sticky', text, x: (index - 1) * 195, y: 30, w: 158, h: 110,
+    }));
+    const imported = await owner.request.post('/api/boards/import', { data: { name: 'Ordre des repères', objects: notes } });
+    expect(imported.status()).toBe(201);
+    const { board } = await imported.json();
+    const path = '/api/boards/' + board.id;
+    const url = '/?board=' + board.id;
+    const outlinePath = path + '/presentation-outline';
+    await grantByApi(owner, board.id, readerEmail, 'viewer');
+    const { user } = await (await owner.request.get('/api/auth/me')).json();
+    const pin = { 'X-MonApp-Account': user.id };
+    async function scene() {
+      const response = await owner.request.get(path);
+      expect(response.status()).toBe(200);
+      const { revision, objects, draftScope } = await response.json();
+      return { revision, objects, draftScope };
+    }
+    const before = await scene();
+    const initial = await owner.request.get(outlinePath, { headers: pin });
+    expect(initial.status()).toBe(200);
+    let { outline } = await initial.json();
+    for (const note of notes) {
+      const added = await owner.request.patch(outlinePath, { headers: pin, data: {
+        action: 'add', expectedVersion: outline.version, observedRevision: before.revision, objectId: note.id, draftScope: before.draftScope,
+      } });
+      expect(added.status()).toBe(200);
+      ({ outline } = await added.json());
+    }
+
+    const editing = watchBoard(owner, path);
+    const reading = watchBoard(reader, path);
+    await owner.emulateMedia({ reducedMotion: 'reduce' });
+    await Promise.all([owner.goto(url), reader.goto(url)]);
+    await Promise.all([owner, reader].map(page => expect(page.locator('#connection-status')).toContainText('En direct')));
+    const [editorPlan, readerPlan] = await Promise.all([openPlan(owner), openPlan(reader)]);
+
+    async function expectOrder(plan, expected) {
+      const rows = plan.getByRole('list', { name: 'Post-it du plan de présentation' });
+      const entries = rows.getByRole('button', { name: /^Cadrer / });
+      await expect(entries).toHaveCount(expected.length);
+      for (const [index, label] of expected.entries()) await expect(entries.nth(index)).toHaveAccessibleName('Cadrer ' + label);
+    }
+
+    await Promise.all([editorPlan, readerPlan].map(plan => expectOrder(plan, labels)));
+    await expect(button(editorPlan, 'Liste')).toHaveAttribute('aria-pressed', 'true');
+    await expect(button(editorPlan, 'Monter ' + labels[0])).toHaveAttribute('aria-disabled', 'true');
+    await expect(button(editorPlan, 'Descendre ' + labels[2])).toHaveAttribute('aria-disabled', 'true');
+    await expect(readerPlan.getByRole('button', { name: /^(Monter|Descendre|Retirer) / })).toHaveCount(0);
+
+    await owner.route(`**${outlinePath}`, async route => {
+      if (route.request().method() === 'GET') await delayedRead.promise;
+      await route.continue();
+    });
+
+    const down = button(editorPlan, 'Descendre ' + labels[0]);
+    await down.press('Enter');
+    const movedDown = [labels[1], labels[0], labels[2]];
+    await expect(editorPlan.getByRole('status').filter({ hasText: 'Repère descendu dans le Plan.' })).toBeVisible();
+    await Promise.all([editorPlan, readerPlan].map(plan => expectOrder(plan, movedDown)));
+    await expect(down).toBeFocused();
+
+    const up = button(editorPlan, 'Monter ' + labels[2]);
+    await up.press('Space');
+    const movedUp = [labels[1], labels[2], labels[0]];
+    await expect(editorPlan.getByRole('status').filter({ hasText: 'Repère monté dans le Plan.' })).toBeVisible();
+    await Promise.all([editorPlan, readerPlan].map(plan => expectOrder(plan, movedUp)));
+    await expect(up).toBeFocused();
+    delayedRead.resolve();
+
+    for (const plan of [editorPlan, readerPlan]) {
+      const tiles = button(plan, 'Tuiles');
+      await tiles.press('Enter');
+      await expect(tiles).toHaveAttribute('aria-pressed', 'true');
+      await expectOrder(plan, movedUp);
+      await expect(plan.getByRole('button', { name: /^(Monter|Descendre) / })).toHaveCount(0);
+    }
+    const current = await owner.request.get(outlinePath, { headers: pin });
+    expect(current.status()).toBe(200);
+    expect((await current.json()).outline.steps.map(({ id }) => id)).toEqual([notes[1].id, notes[2].id, notes[0].id]);
+    expect(await scene()).toEqual(before);
+    expect(editing.writes).toEqual(['presentation-outline', 'presentation-outline']);
+    expect(reading.writes).toEqual([]);
+  } finally {
+    delayedRead.resolve();
+    await owner.unrouteAll({ behavior: 'wait' });
+    await readerContext.close();
+  }
+});

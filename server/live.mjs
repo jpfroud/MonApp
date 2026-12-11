@@ -159,6 +159,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       prototypeBranchAnd: true,
       objectTypeConversions: true, shapeRotation: true, labelRotation: true,
       ...(client.presentationOutline && { presentationOutline: true }),
+      ...(client.presentationOutlineOrder && { presentationOutlineOrder: true }),
       ...(client.presentationOutlineFocus && { presentationOutlineFocus: true }),
       ...(client.objectShapeConversions && { objectShapeConversions: true }),
       ...(client.objectShapeConversionTargets && { objectShapeConversionTargets: true }),
@@ -1352,6 +1353,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const objectShapeConversions = url.searchParams.getAll('objectShapeConversions');
       const objectShapeConversionTargets = url.searchParams.getAll('objectShapeConversionTargets');
       const presentationOutline = url.searchParams.getAll('presentationOutline');
+      const presentationOutlineOrder = url.searchParams.getAll('presentationOutlineOrder');
       const presentationOutlineFocus = url.searchParams.getAll('presentationOutlineFocus');
       const stickyReactions = url.searchParams.getAll('stickyReactions');
       const stickyReactionCounts = url.searchParams.getAll('stickyReactionCounts');
@@ -1384,6 +1386,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         presentationVeil: presentationVeil.length === 1 && presentationVeil[0] === '1',
         presentationComments: commentsSupported,
         presentationOutline: outlineSupported,
+        presentationOutlineOrder: outlineSupported && presentationOutlineOrder.length === 1 && presentationOutlineOrder[0] === '1',
         presentationOutlineFocus: outlineSupported && presentationOutlineFocus.length === 1 && presentationOutlineFocus[0] === '1',
         noteStyleResets: noteStyleResets.length === 1 && noteStyleResets[0] === '1',
         noteTextStyleResets: noteTextStyleResets.length === 1 && noteTextStyleResets[0] === '1',

@@ -13,12 +13,16 @@ export const presentationOutlineSchema = `
 `;
 
 export function presentationOutlineInput(value) {
-  const { expectedVersion, draftScope, observedRevision, objectId, action } = requireRecord(value);
-  if (Object.keys(value).length !== 5 || typeof expectedVersion !== 'string' || !/^[0-9a-f]{64}$/u.test(expectedVersion)
-    || !Number.isSafeInteger(observedRevision) || observedRevision < 0 || (action !== 'add' && action !== 'remove')) {
+  const { expectedVersion, draftScope, observedRevision, objectId, action, anchorId, side } = requireRecord(value);
+  if (Object.keys(value).length !== (action === 'move' ? 7 : 5) || typeof expectedVersion !== 'string' || !/^[0-9a-f]{64}$/u.test(expectedVersion)
+    || !Number.isSafeInteger(observedRevision) || observedRevision < 0 || !['add', 'remove', 'move'].includes(action)) {
     throw invalid('Modification du plan de présentation invalide.');
   }
-  return { expectedVersion, draftScope: identifier(draftScope), observedRevision, objectId: identifier(objectId), action };
+  const command = { expectedVersion, draftScope: identifier(draftScope), observedRevision, objectId: identifier(objectId), action };
+  if (action !== 'move') return command;
+  const anchor = identifier(anchorId);
+  if (anchor === command.objectId || (side !== 'before' && side !== 'after')) throw invalid('Indiquez un repère distinct pour le déplacement.');
+  return { ...command, anchorId: anchor, side };
 }
 
 function publicOutline(boardId, steps) {
@@ -36,6 +40,9 @@ const eligibleNote = `
   AND json_extract(item.payload, '$.prototypeBranch') IS NULL
   AND json_extract(item.payload, '$.prototypeControl') IS NULL
 `;
+
+const outlineObjectChanged = () => new RequestError(409, 'presentation_outline_object_changed',
+  'Un repère a changé ou ne peut plus faire partie du plan.');
 
 export function createPresentationOutline(db, { transaction, requireBoard, requireWriteBoard, replicationRestricted, privateRoundActive, linkedCopy }) {
   const currentSteps = db.prepare(`
@@ -87,7 +94,7 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
         return outlineFor(boardId);
       }, 'DEFERRED');
     },
-    set(boardId, userId, { expectedVersion, draftScope, observedRevision, objectId, action }, principal, breakoutActive) {
+    set(boardId, userId, { expectedVersion, draftScope, observedRevision, objectId, action, anchorId, side }, principal, breakoutActive) {
       return transaction(() => {
         const board = requireWriteBoard(boardId, userId, draftScope, principal);
         requireAvailable(boardId, breakoutActive);
@@ -101,7 +108,20 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
         const candidate = oneStep.get(boardId, objectId);
         if (!candidate || candidate.generation > observedRevision || observedRevision > board.revision
           || linkedCopy(boardId, objectId, candidate.generation)) {
-          throw new RequestError(409, 'presentation_outline_object_changed', 'Le post-it sélectionné a changé ou ne peut plus faire partie du plan.');
+          throw outlineObjectChanged();
+        }
+        if (action === 'move') {
+          const steps = current.steps.slice();
+          const from = steps.findIndex(step => step.id === objectId);
+          if (from < 0) throw outlineObjectChanged();
+          const [step] = steps.splice(from, 1);
+          const anchor = steps.findIndex(item => item.id === anchorId && item.generation <= observedRevision);
+          if (anchor < 0) throw outlineObjectChanged();
+          const destination = anchor + Number(side === 'after');
+          if (destination === from) return { outline: current, changed: false };
+          steps.splice(destination, 0, step);
+          write.run(boardId, JSON.stringify(steps));
+          return { outline: publicOutline(boardId, steps), changed: true };
         }
         const included = current.steps.some(step => step.id === objectId);
         if (included === (action === 'add')) return { outline: current, changed: false };

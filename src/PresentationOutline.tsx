@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { objectBodyFill, textStyle } from './canvas-object-style';
 import type { BoardObject } from './model';
 import { projectStickySketch, stickySketchInk, stickySketchStrokeWidth } from './sticky-sketch';
@@ -17,6 +17,8 @@ type Props = {
   canEdit: boolean;
   present?: boolean;
   error?: string;
+  orderStatus?: string;
+  onMove?: (id: string, anchorId: string, side: 'before' | 'after') => void;
   onOpen: (id: string, generation: number) => void;
   onRemove: (id: string) => void;
   onRetry: () => void;
@@ -56,8 +58,26 @@ function NotePreview({ note, label }: { note: BoardObject; label: string }) {
   </span>;
 }
 
-export default function PresentationOutline({ rows, loading, busy, canEdit, present, error, onOpen, onRemove, onRetry }: Props) {
+export default function PresentationOutline({ rows, loading, busy, canEdit, present, error, orderStatus, onMove, onOpen, onRemove, onRetry }: Props) {
   const [tiles, setTiles] = useState(false);
+  const listButton = useRef<HTMLButtonElement>(null);
+  const moveFocus = useRef<{ id: string; from: number; trigger: HTMLButtonElement } | undefined>(undefined);
+  useLayoutEffect(() => {
+    const pending = moveFocus.current;
+    if (!pending || rows.findIndex(step => step.id === pending.id) === pending.from) return;
+    moveFocus.current = undefined;
+    if (document.activeElement === document.body) {
+      (pending.trigger.isConnected ? pending.trigger : listButton.current)?.focus({ preventScroll: true });
+    }
+  }, [rows]);
+
+  function move(trigger: HTMLButtonElement, from: number, offset: -1 | 1) {
+    const anchor = rows[from + offset];
+    if (!onMove || busy || !anchor) return;
+    moveFocus.current = { id: rows[from].id, from, trigger };
+    onMove(rows[from].id, anchor.id, offset === -1 ? 'before' : 'after');
+  }
+
   if (loading) return <p className="field-hint" role="status">Chargement du plan de présentation…</p>;
   if (error) return <div className="presentation-sequence">
     <p className="form-error" role="alert">{error}</p>
@@ -67,14 +87,15 @@ export default function PresentationOutline({ rows, loading, busy, canEdit, pres
   const action = present ? 'Présenter' : 'Cadrer';
   return <div className="presentation-sequence">
     {busy && <p className="field-hint" role="status">Mise à jour du plan…</p>}
+    {orderStatus && <p className="field-hint" role="status">{orderStatus}</p>}
     {rows.length ? <>
       <div className="presentation-outline-view" role="group" aria-label="Affichage du plan de présentation">
-        <button type="button" className="button button-secondary" aria-pressed={!tiles} onClick={() => setTiles(false)}>Liste</button>
+        <button ref={listButton} type="button" className="button button-secondary" aria-pressed={!tiles} onClick={() => setTiles(false)}>Liste</button>
         <button type="button" className="button button-secondary" aria-pressed={tiles} onClick={() => setTiles(true)}>Tuiles</button>
       </div>
       <ol className={tiles ? 'presentation-sequence-list presentation-outline-tiles' : 'presentation-sequence-list'} role="list"
         aria-label="Post-it du plan de présentation" aria-busy={busy}>
-        {rows.map(({ id, generation, note }) => {
+        {rows.map(({ id, generation, note }, index) => {
           const label = outlineLabel(note.text);
           return <li key={JSON.stringify([id, generation])}>
             {tiles ? <button type="button" className="presentation-outline-tile" aria-label={`${action} ${label}`}
@@ -83,6 +104,16 @@ export default function PresentationOutline({ rows, loading, busy, canEdit, pres
             <div className="presentation-sequence-controls">
               {!tiles && <button type="button" className="button button-secondary" aria-label={`${action} ${label}`}
                 disabled={busy} onClick={() => onOpen(id, generation)}>{action}</button>}
+              {!tiles && onMove && rows.length > 1 && <>
+                <button type="button" className="button button-secondary presentation-outline-move" aria-label={`Monter ${label}`}
+                  aria-disabled={busy || index === 0} onBlur={event => {
+                    if (event.relatedTarget instanceof Node) moveFocus.current = undefined;
+                  }} onClick={event => move(event.currentTarget, index, -1)}>↑</button>
+                <button type="button" className="button button-secondary presentation-outline-move" aria-label={`Descendre ${label}`}
+                  aria-disabled={busy || index === rows.length - 1} onBlur={event => {
+                    if (event.relatedTarget instanceof Node) moveFocus.current = undefined;
+                  }} onClick={event => move(event.currentTarget, index, 1)}>↓</button>
+              </>}
               {canEdit && <button type="button" className="button button-secondary" aria-label={`Retirer ${label}`}
                 disabled={busy} onClick={() => onRemove(id)}>Retirer</button>}
             </div>

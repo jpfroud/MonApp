@@ -34,8 +34,10 @@ async function fixture(t) {
   const read = (id, actor = owner) => call(actor, outlinePath(id));
   const patch = (id, actor, body) => call(actor, outlinePath(id), 'PATCH', body);
   const scene = (id, actor = owner) => status(call(actor, boardPath(id)), 200);
-  async function open(id, actor = owner, supportsOutline = true) {
-    const socket = connectBoard(app.url, id, actor.cookie, [['account', actor.id], ...(supportsOutline ? [['presentationOutline', '1']] : [])]);
+  async function open(id, actor = owner, supportsOutline = true, supportsOrder = false) {
+    const features = [...(supportsOutline ? [['presentationOutline', '1']] : []),
+      ...(supportsOrder ? [['presentationOutlineOrder', '1']] : [])];
+    const socket = connectBoard(app.url, id, actor.cookie, [['account', actor.id], ...features]);
     sockets.add(socket);
     await socket.open;
     return { socket, snapshot: await socket.next(({ type }) => type === 'snapshot') };
@@ -55,6 +57,70 @@ async function fixture(t) {
 function command(outline, { draftScope, revision }, source, action = 'add') {
   return { action, objectId: source.id, observedRevision: revision, expectedVersion: outline.version, draftScope };
 }
+
+test('outline order compares its observed manifest across two sessions of the same editor', async t => {
+  const f = await fixture(t);
+  const credentials = { email: `${randomUUID()}@example.test`, password: `Qa-${randomUUID()}` };
+  const registered = await f.call(null, '/api/auth/register', 'POST', { name: 'Lou Ordre', ...credentials });
+  assert.equal(registered.status, 201);
+  const login = await f.call(null, '/api/auth/login', 'POST', credentials);
+  assert.equal(login.status, 200);
+  assert.notEqual(registered.cookie, login.cookie);
+  const firstSession = { ...registered.data.user, cookie: registered.cookie };
+  const secondSession = { ...login.data.user, cookie: login.cookie };
+  assert.equal(firstSession.id, secondSession.id);
+  const [first, second, third, extra] = ['Commencer', 'Idées', 'Conclusion', 'Retour'].map(title => object('sticky', title));
+  const id = await f.importBoard([first, second, third, extra]);
+  await Promise.all([f.share(id, firstSession, 'editor'), f.share(id, f.reader, 'viewer')]);
+  const [firstBoard, secondBoard] = await Promise.all([f.scene(id, firstSession), f.scene(id, secondSession)]);
+  const [capable, observer] = await Promise.all([f.open(id, firstSession, true, true), f.open(id, f.reader)]);
+  assert.equal(capable.snapshot.presentationOutlineOrder, true);
+  assert.equal(observer.snapshot.presentationOutlineOrder, undefined);
+  let { outline } = await status(f.read(id, firstSession), 200);
+  for (const note of [first, second, third]) {
+    ({ outline } = await status(f.patch(id, firstSession, command(outline, firstBoard, note)), 200));
+  }
+  const move = (source, anchor, side, manifest = outline, board = firstBoard) =>
+    ({ ...command(manifest, board, source, 'move'), anchorId: anchor.id, side });
+  const orderedIds = value => value.steps.map(({ id }) => id);
+  assert.deepEqual(orderedIds(outline), [first.id, second.id, third.id]);
+  await status(f.patch(id, f.reader, move(first, third, 'after')), 403);
+  await status(f.patch(id, firstSession, move(first, first, 'after')), 400);
+  await status(f.patch(id, firstSession, move(first, third, 'above')), 400);
+  await status(f.patch(id, firstSession, move(extra, third, 'after')), 409, 'presentation_outline_object_changed');
+  await status(f.patch(id, firstSession, move(first, extra, 'after')), 409, 'presentation_outline_object_changed');
+  assert.deepEqual(await status(f.patch(id, firstSession, move(first, second, 'before')), 200), { outline });
+
+  const staleBeforeAdd = move(first, third, 'after');
+  ({ outline } = await status(f.patch(id, secondSession, command(outline, secondBoard, extra)), 200));
+  await status(f.patch(id, firstSession, staleBeforeAdd), 409, 'presentation_outline_changed');
+  const concurrent = [
+    { actor: firstSession, input: move(first, second, 'after'), order: [second.id, first.id, third.id, extra.id] },
+    { actor: secondSession, input: move(first, third, 'after', outline, secondBoard), order: [second.id, third.id, first.id, extra.id] },
+  ];
+  const outcomes = await Promise.all(concurrent.map(({ actor, input }) => f.patch(id, actor, input)));
+  assert.deepEqual(outcomes.map(result => result.status).sort(), [200, 409]);
+  const winner = outcomes.findIndex(result => result.status === 200);
+  const accepted = outcomes[winner].data.outline;
+  assert.deepEqual(orderedIds(accepted), concurrent[winner].order);
+  assert.equal(outcomes[1 - winner].data.code, 'presentation_outline_changed');
+  assert.deepEqual(await status(f.read(id, f.reader), 200), { outline: accepted });
+  assert.deepEqual(await f.scene(id, firstSession), firstBoard);
+
+  await f.restart();
+  assert.deepEqual(await status(f.read(id, f.reader), 200), { outline: accepted });
+  const staleBeforeRemove = move(first, extra, 'after', accepted, firstBoard);
+  const { outline: removed } = await status(f.patch(id, secondSession, command(accepted, secondBoard, extra, 'remove')), 200);
+  await status(f.patch(id, firstSession, staleBeforeRemove), 409, 'presentation_outline_changed');
+  await status(f.patch(id, firstSession, move(first, extra, 'after', removed, firstBoard)), 409, 'presentation_outline_object_changed');
+
+  const owner = await f.open(id);
+  await f.write(owner, { kind: 'update', objectId: third.id, patch: { opacity: 0 } });
+  await status(f.patch(id, firstSession, move(first, third, 'after', removed, firstBoard)), 409, 'presentation_outline_changed');
+  const { outline: visible } = await status(f.read(id, f.reader), 200);
+  assert.equal(visible.steps.some(step => step.id === third.id), false);
+  await status(f.patch(id, firstSession, move(first, third, 'after', visible, firstBoard)), 409, 'presentation_outline_object_changed');
+});
 
 test('a pinned editor registers notes in their own CAS outline without changing the board or its frame sequence', async t => {
   const f = await fixture(t);

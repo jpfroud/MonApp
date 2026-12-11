@@ -81,6 +81,7 @@
 .presentation-outline-view { display: flex; justify-content: flex-end; gap: 4px; }
 .presentation-outline-view button { min-height: 30px; }
 .presentation-outline-view button[aria-pressed='true'] { background: var(--accent, #a5f5ee); }
+.presentation-outline-move[aria-disabled='true'] { opacity: .48; cursor: default; }
 .presentation-outline-tiles { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 8px; }
 .presentation-outline-tiles li { display: grid; align-content: start; justify-content: stretch; min-width: 0; }
 .presentation-outline-tiles .presentation-sequence-controls { justify-content: flex-end; }
