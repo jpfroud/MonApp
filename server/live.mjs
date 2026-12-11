@@ -5,6 +5,7 @@ import { connectedShapeBatchType, connectedShapeGuardInput } from './connected-s
 import { breakoutTypes, createBreakoutFrames } from './breakout-frames.mjs';
 import { createCursorChat, cursorChatInput } from './cursor-chat.mjs';
 import { createLiveSnapshotEncoder } from './live-snapshot.mjs';
+import { imageSizeBatchType } from './image-sizing.mjs';
 import { editableRichTextLabelTypes, projectEditableLabelFormat, richTextShapeLabelTypes } from './board-rich-text.mjs';
 import { projectTableRichCellFormat } from './board-rich-table-cells.mjs';
 import { richCopyBatchInput } from './board-rich-copy.mjs';
@@ -16,7 +17,7 @@ import { stickyReactionCountsInput, stickyReactionCountsMessageLimit } from './s
 import { canComment, canEdit } from './store.mjs';
 import { atomicLifecycleMessageLimit, atomicLifecycleOperations, atomicUpdateMessageLimit, atomicUpdateOperations,
   coordinate, diagramMoveOperationInput, documentMergeOperationInput, frameDropBatchInput, frameDropBatchType,
-  identifier, invalid, operationInput, RequestError, requireRecord, requiredText,
+  identifier, imageSizeBatchInput, invalid, operationInput, RequestError, requireRecord, requiredText,
   richCellOperationInput, richTextOperationInput, textBackgroundOperationInput } from './validation.mjs';
 import { startAutomaticVersions } from './versions.mjs';
 import { workshopToolsProjection } from './workshop-tools.mjs';
@@ -162,6 +163,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorStepActions: true, diagramMoves: true, documentMerges: true,
       ...(client.stickyLockBatches && { stickyLockBatches: true }),
       ...(client.stickyUnlockAll && { stickyUnlockAll: true }),
+      ...(client.imageSizeBatches && { imageSizeBatches: true }),
       ...(client.tableIndependentCopyPrincipal && { tableIndependentCopies: true }),
       prototypeBranchAnd: true,
       objectTypeConversions: true, shapeRotation: true, labelRotation: true,
@@ -975,7 +977,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   function receiveOperationBatch(client, input, byteLength, id, lifecycleKind, richCopyKind) {
     flushCanvasWrites();
     const frameDrop = input.type === frameDropBatchType;
-    const scope = writeScope(client, lifecycleKind || frameDrop ? identifier(input.draftScope) : input.draftScope);
+    const imageSize = input.type === imageSizeBatchType;
+    const scope = writeScope(client, lifecycleKind || frameDrop || imageSize ? identifier(input.draftScope) : input.draftScope);
     requireEditor(client);
     const byteLimit = lifecycleKind || frameDrop ? atomicLifecycleMessageLimit : atomicUpdateMessageLimit;
     if (byteLength > byteLimit) throw invalid('Cette action groupée est trop volumineuse.');
@@ -986,12 +989,19 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (gridCopy && !client.gridAreaCopy) throw invalid('Cette connexion ne prend pas en charge les copies de zones en grille.');
     if (richCopyKind && !client.richCopy) throw invalid('Cette connexion ne prend pas en charge les copies enrichies.');
     if (sketchCut && !client.stickySketchClipboard) throw invalid('Cette connexion ne prend pas en charge la coupe de croquis.');
+    if (imageSize && (!client.imageSizeBatches || Object.keys(input).length !== 4)) {
+      throw invalid('Cette connexion ne prend pas en charge la taille groupée des images.');
+    }
+    if (imageSize && (client.room.breakoutSession || client.room.sharedPresentation)) {
+      throw new RequestError(409, 'image_size_unavailable', 'Quittez l’atelier en sous-groupes ou la présentation avant d’ajuster les images.');
+    }
     const richCopy = richCopyKind && richCopyBatchInput(input, id, richCopyKind,
       gridCut ? 'cut' : gridCopy ? 'copy' : undefined,
       { shapeLabels: client.richTextFeatures.shapeLabels, localRemoval: sketchCut || richRemovalBatchKinds.has(input.type),
         sketchCut, dragNotes: input.type === noteDragBatchType, includeSimpleDragObjects: client.objectDragCopies });
     const frameDropBatch = frameDrop ? frameDropBatchInput(input, id) : undefined;
-    const operations = richCopy?.operations ?? frameDropBatch?.operations
+    const imageSizeBatch = imageSize ? imageSizeBatchInput(input.operations) : undefined;
+    const operations = richCopy?.operations ?? frameDropBatch?.operations ?? imageSizeBatch?.operations
       ?? (lifecycleKind ? atomicLifecycleOperations(input.operations, lifecycleKind) : atomicUpdateOperations(input.operations));
     const stickyFillBatch = operations[0].expectedFrameLayout?.stickyFill !== undefined;
     const stickyTextSizeBatch = operations[0].expectedFrameLayout?.stickyTextSize !== undefined;
@@ -1015,6 +1025,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       result = store.applyRichCopyBatch(client.boardId, userId, richCopy, id, scope, client.session.hash, client.ssoPrincipal);
     } else if (frameDropBatch) {
       result = store.applyFrameDropBatch(client.boardId, userId, frameDropBatch, id, scope, client.session.hash, client.ssoPrincipal);
+    } else if (imageSizeBatch) {
+      result = store.applyImageSizeBatch(client.boardId, userId, imageSizeBatch, id, scope, client.session.hash, client.ssoPrincipal);
     } else if (stickyFillBatch || stickyTextSizeBatch) {
       result = store.applyStickyFormattingBatch(client.boardId, userId, operations, id, scope, client.session.hash, client.ssoPrincipal);
     } else if (input.type === connectedShapeBatchType) {
@@ -1269,7 +1281,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const richCopyKind = gridCopyBatchKinds.get(input.type) ?? richCopyBatchKinds.get(input.type)
         ?? richRemovalBatchKinds.get(input.type) ?? sketchCutBatchKinds.get(input.type);
       const lifecycleKind = input.type === connectedShapeBatchType ? 'create' : richCopyKind ?? lifecycleBatchKinds.get(input.type);
-      if (input.type === 'op-batch' || lifecycleKind || input.type === frameDropBatchType) {
+      if (input.type === 'op-batch' || lifecycleKind || input.type === frameDropBatchType || input.type === imageSizeBatchType) {
         batchId = identifier(input.id);
         if (Object.hasOwn(input, 'expectedDiagramMove')) throw invalid('Utilisez la commande de déplacement du diagramme.');
         if (Object.hasOwn(input, 'expectedDocumentRevision')) throw invalid('Utilisez la commande de fusion du document.');
@@ -1405,6 +1417,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const workshopShapeBatchMixed = url.searchParams.getAll('workshopShapeBatchMixed');
       const stickyLockBatches = url.searchParams.getAll('stickyLockBatches');
       const stickyUnlockAll = url.searchParams.getAll('stickyUnlockAll');
+      const imageSizeBatches = url.searchParams.getAll('imageSizeBatches');
       const tableIndependentCopies = url.searchParams.getAll('tableIndependentCopies');
       const canUseWorkshopTools = accounts.length === 1 && workshopTools.length === 1 && workshopTools[0] === '1';
       const presentationVeil = url.searchParams.getAll('presentationVeil');
@@ -1462,6 +1475,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         workshopShapeBatchMixed: canUseWorkshopShapeBatch && workshopShapeBatchMixed.length === 1 && workshopShapeBatchMixed[0] === '1',
         stickyLockBatches: accounts.length === 1 && stickyLockBatches.length === 1 && stickyLockBatches[0] === '1',
         stickyUnlockAll: accounts.length === 1 && stickyUnlockAll.length === 1 && stickyUnlockAll[0] === '1',
+        imageSizeBatches: accounts.length === 1 && imageSizeBatches.length === 1 && imageSizeBatches[0] === '1',
         tableIndependentCopyPrincipal: cellLists && cellLinks && tableIndependentCopies.length === 1 && tableIndependentCopies[0] === '1'
           ? ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: session.hash, accountPins: accounts } : null,
         visitorCommentPrincipal: visitorComments && accounts.length === 1

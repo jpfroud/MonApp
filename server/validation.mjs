@@ -9,6 +9,7 @@ import { normalizeTableFieldLayout, normalizeTableFieldState, validateTableField
 import { tableCellLimit } from './table-text.mjs';
 import { isShapeRotationTarget } from './shape-rotation.mjs';
 import { isTextBackgroundColor } from './text-background.mjs';
+import { proportionalImageSize } from './image-sizing.mjs';
 
 export class RequestError extends Error {
   constructor(status, code, message) {
@@ -71,6 +72,7 @@ export function operationInput(input, allowStickyBatch = false) {
   if (Object.hasOwn(input, 'expectedDiagramMove')) throw invalid('Utilisez la commande de déplacement du diagramme.');
   if (Object.hasOwn(input, 'expectedDocumentRevision')) throw invalid('Utilisez la commande de fusion du document.');
   if (Object.hasOwn(input, 'expectedTextBackground')) throw invalid('Utilisez la commande de fond du texte.');
+  if (Object.hasOwn(input, 'expectedImageSizing')) throw invalid('Utilisez la commande de taille groupée des images.');
   const id = identifier(operationId);
   const comparesText = Object.hasOwn(input, 'expectedText');
   const comparesImageAlt = Object.hasOwn(input, 'expectedImageAlt');
@@ -711,6 +713,41 @@ export function atomicUpdateOperations(input) {
     if (guardedFrameMove) objects.add(operation.objectId);
   }
   return operations;
+}
+
+export function imageSizeBatchInput(input) {
+  if (!Array.isArray(input) || !input.length || input.length > 32) throw invalid('Sélectionnez de 2 à 32 images.');
+  let guard;
+  const operations = atomicUpdateOperations(input.map(item => {
+    const { expectedImageSizing, ...operation } = requireRecord(item);
+    if (expectedImageSizing !== undefined) {
+      if (guard) throw invalid('L’aperçu des dimensions est fourni une seule fois.');
+      guard = requireRecord(expectedImageSizing);
+    }
+    if (Object.keys(operation).length !== 4 || Object.keys(requireRecord(operation.patch)).length !== 2
+      || !Object.hasOwn(operation.patch, 'w') || !Object.hasOwn(operation.patch, 'h')) {
+      throw invalid('Le lot doit modifier uniquement les dimensions des images.');
+    }
+    return operation;
+  }));
+  const { observedRevision, images } = requireRecord(guard);
+  if (Object.keys(guard).length !== 2 || !Number.isSafeInteger(observedRevision) || observedRevision < 0
+    || !Array.isArray(images) || images.length < 2 || images.length > 32) throw invalid('L’aperçu des dimensions est invalide.');
+  const witnesses = new Map();
+  for (const value of images) {
+    const { id, x, y, w, h, nextW, nextH } = requireRecord(value);
+    if (Object.keys(value).length !== 7 || witnesses.has(id) || !proportionalImageSize(w, h, nextW, nextH)) {
+      throw invalid('Conservez les proportions et indiquez des images distinctes.');
+    }
+    witnesses.set(identifier(id), { id, x: coordinate(x), y: coordinate(y), w, h, nextW, nextH });
+  }
+  const changed = [...witnesses.values()].filter(image => image.w !== image.nextW || image.h !== image.nextH);
+  const changes = new Map(operations.map(operation => [operation.objectId, operation.patch]));
+  if (operations.length !== changed.length || changed.some(image => {
+    const patch = changes.get(image.id);
+    return patch?.w !== image.nextW || patch?.h !== image.nextH;
+  })) throw invalid('Les dimensions à appliquer doivent correspondre à l’aperçu.');
+  return { operations, observedRevision, images: [...witnesses.values()] };
 }
 
 export function atomicLifecycleOperations(input, kind, { requireDeleteGeneration = true } = {}) {

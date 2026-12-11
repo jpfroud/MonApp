@@ -21,6 +21,7 @@ import type { BoardRichTextStyleSample } from './board-rich-text-selection';
 import type { TableRowLayout } from '../server/table-row-layout.mjs';
 import type { TableFieldLayout, TableFieldState } from '../server/table-field-data.mjs';
 import type { StickySketch } from '../server/sticky-sketch.mjs';
+import type { ImageSizeGuard } from '../server/image-sizing.mjs';
 
 export type ApiRequest = <T>(path: string, method?: string, body?: unknown, signal?: AbortSignal,
   headers?: Record<string, string>, inspectHeaders?: (headers: Headers) => void) => Promise<T>;
@@ -265,6 +266,7 @@ export type BoardOperation =
   | { id: string; kind: 'update'; objectId: string; patch: BoardObjectPatch;
       expectedText?: string | null; expectedDocumentRevision?: number; expectedImageAlt?: string | null; expectedTags?: string[]; expectedCardDates?: CardDates; expectedCardDetails?: CardDetails;
       expectedTextBackground?: { observedRevision: number; expectedColor: string | null; color: string | null };
+      expectedImageSizing?: ImageSizeGuard;
       expectedFrameLayout?: { x: number; y: number; parentId: string | null;
         shapeRotation?: { observedRevision: number; w: number; h: number; type: 'rect' | 'ellipse' | 'sticky' | 'text'; shape: ShapeKind | null;
           rotation: number; active: boolean };
@@ -424,6 +426,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
     textBackgrounds?: { objectId: string; color: string }[]; textBackgroundEdits?: true;
     stickyLockBatches?: true;
     stickyUnlockAll?: true;
+    imageSizeBatches?: true;
     tableIndependentCopies?: true;
     objectTypeConversions?: true; objectShapeConversions?: true; objectShapeConversionTargets?: true } & Snapshot & Partial<BoardRichTextSnapshot>)
   | ({ type: 'board-details' } & Pick<BoardSummary, 'name' | 'description' | 'status' | 'updatedAt'>)

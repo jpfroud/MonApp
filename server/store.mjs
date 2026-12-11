@@ -47,6 +47,7 @@ import { boardAppearanceSchema, createBoardAppearance, defaultBoardBackground } 
 import { boardCanvasBoundsSchema, createBoardCanvasBounds } from './board-canvas-bounds.mjs';
 import { isShapeRotationTarget, rotatedShapeBounds, shapeRotationSchema } from './shape-rotation.mjs';
 import { isTextBackgroundTarget } from './text-background.mjs';
+import { imageSizeWithinCanvas, isImageSizeTarget } from './image-sizing.mjs';
 import { formatAsShape, isConversionShapeType, isConvertibleBoardObject, isShapeConversionSource, noteParagraphStyle,
   paragraphNoteStyle, shapeNoteStyle } from './board-object-conversion.mjs';
 import { isDragCopySource } from './note-drag.mjs';
@@ -626,6 +627,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       AND json_extract(payload, '$.objectTypeConversion.previousId') = ?`,
     objectTypeConvertedSince: `SELECT 1 FROM board_operations WHERE board_id = ? AND json_extract(payload, '$.objectId') = ?
       AND revision > ? AND json_type(payload, '$.objectTypeConversion') = 'object' LIMIT 1`,
+    imageReplacedSince: `SELECT 1 FROM board_operations WHERE board_id = ? AND revision > ?
+      AND json_type(payload, '$.patch.url') IS NOT NULL
+      AND json_extract(payload, '$.objectId') IN (SELECT value FROM json_each(?)) LIMIT 1`,
     batchRejection: "SELECT code FROM board_operation_rejections WHERE draft_scope = ? AND kind = 'batch' AND entry_id = ?",
     activityExportReceipt: `SELECT request_digest, receipt FROM board_activity_materializations
       WHERE board_id = ? AND user_id = ? AND request_id = ?`,
@@ -3833,7 +3837,23 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return cutFrames?.size ? { cutFrames, cutoff } : undefined;
   }
 
-  function writeOperationBatch(board, userId, operations, id, scope, { connectedShape, richCopy, frameDropBatch } = {}) {
+  function checkImageSizeBatch(board, { observedRevision, images }) {
+    if (observedRevision > board.revision
+      || statement.imageReplacedSince.get(board.id, observedRevision, JSON.stringify(images.map(image => image.id)))) throw objectReplaced();
+    const limits = boardCanvasBounds.read(board.id).bounds;
+    for (const { id, x, y, w, h, nextW, nextH } of images) {
+      const current = statement.objectById.get(board.id, id);
+      if (!current || current.deleted || current.created_revision > observedRevision) throw objectReplaced();
+      const image = JSON.parse(current.payload);
+      if (image.locked) throw new RequestError(409, 'object_locked', 'Une image de la sélection est verrouillée.');
+      if (!isImageSizeTarget(image) || image.x !== x || image.y !== y || image.w !== w || image.h !== h
+        || !imageSizeWithinCanvas(image, limits) || !imageSizeWithinCanvas({ x, y, w: nextW, h: nextH }, limits)) throw frameLayoutChanged();
+      if (boardSyncedCopies.isLinked(board.id, id, current.created_revision)) throw syncedCopyReadOnly();
+      facilitatorLocks.requireMutable(board.id, id);
+    }
+  }
+
+  function writeOperationBatch(board, userId, operations, id, scope, { connectedShape, richCopy, frameDropBatch, imageSizeBatch } = {}) {
     const boardId = board.id;
     const stickyFormat = stickyFormattingBatch(operations);
     // A frame drop uses the first operation ID as its batch ID. Its per-operation receipts also hold terminal rejections.
@@ -3843,6 +3863,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     db.exec('SAVEPOINT arrangement');
     try {
       const frameDropBatchHash = frameDropBatch && createHash('sha256').update(signature([id, operations])).digest('hex');
+      const imageSizeBatchHash = imageSizeBatch && createHash('sha256').update(signature([id, scope, imageSizeBatch])).digest('hex');
       const stickyFormatHash = stickyFormat && {
         [stickyFormat.guard === 'stickyFill' ? 'stickyFillBatchHash' : 'stickyTextSizeBatchHash']:
           createHash('sha256').update(signature([id, operations])).digest('hex'),
@@ -3868,6 +3889,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         });
         const payload = richCopy ? richPayload(gridProof && { ...gridProof, ...(cut ? { cut } : generation) })
           : frameDropBatchHash ? operationSignature({ ...operation, frameDropBatchHash })
+            : imageSizeBatchHash ? operationSignature({ ...operation, imageSizeBatchHash })
             : stickyFormatHash ? operationSignature({ ...operation, ...stickyFormatHash }) : undefined;
         // Exact old receipts remain replayable, but every fresh cut publishes the new proof.
         const previousPayload = cut ? richPayload({ ...gridProof, ...generation, cutScopeHash,
@@ -3905,6 +3927,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         }
       }
       if (isFormattingUpdate(operations[0]) && replicationRestricted(board)) throw formattingRestricted();
+      if (imageSizeBatch) checkImageSizeBatch(board, imageSizeBatch);
       if (frameDropBatch) checkFrameDropBatch(board, frameDropBatch);
       const validatedFrameBatch = !frameDropBatch && checkFrameBatch(board, operations, stickyFormat);
       const time = revisionTime();
@@ -5507,6 +5530,18 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (privateWorkshop.isActive(boardId)) throw stickyAppearanceWorkshop();
         if (replicationRestricted(board)) throw formattingRestricted();
         return writeOperationBatch(board, userId, operations, id, scope);
+      });
+      if (result.rejection) throw result.rejection;
+      return result;
+    },
+    applyImageSizeBatch(boardId, userId, batch, id, scope, sessionHash, principal) {
+      const result = transaction(() => {
+        requireCurrentSession(userId, sessionHash, Date.now());
+        const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
+        if (privateWorkshop.isActive(boardId)) {
+          throw new RequestError(409, 'image_size_unavailable', 'Quittez l’atelier privé pour ajuster les images.');
+        }
+        return writeOperationBatch(board, userId, batch.operations, id, scope, { imageSizeBatch: batch });
       });
       if (result.rejection) throw result.rejection;
       return result;

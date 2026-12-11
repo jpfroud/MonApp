@@ -370,6 +370,7 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 
 - [x] Déposer un fichier image au pointeur à différentes échelles, puis annuler et rétablir l’insertion. Vérifier le survol sans lecture, les limites, le cadre attribué, le rôle et la perte d’autorisation en cours de décodage. [Tests Chromium, Firefox et WebKit](../../tests/browser/board-image-drop.spec.mjs)
 - [x] Déposer un lot de deux à six images, centrer son enveloppe sur le pointeur et vérifier un seul **Annuler** et **Rétablir**. Vérifier les refus atomiques pour un fichier corrompu, un mélange de formats image et non image, le dépassement de taille, les limites du canevas et le groupe d’atelier. [Tests Chromium, Firefox et WebKit](../../tests/browser/board-image-drop.spec.mjs)
+- [x] Ajuster les images à la largeur ou à la hauteur de la référence annoncée dans la sélection ou au clic droit. Vérifier le ratio, le fichier, le rejeu, la compatibilité des lecteurs et le refus intégral en cas de concurrence ou de dépassement des limites du canevas. [Produit](../../tests/product/image-size-batch.test.mjs) · [Navigateurs](../../tests/browser/canvas-image-size-batch.spec.mjs)
 
 ## Dupliquer une grille indépendante
 
