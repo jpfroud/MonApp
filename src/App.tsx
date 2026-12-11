@@ -9427,10 +9427,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const index = outlineResultIndex < 0 ? (step === 1 ? 0 : total - 1) : (outlineResultIndex + step + total) % total;
     if (selectAndCenter(outlineObjects[index].id, 'outline')) setOutlinePage(Math.floor(index / outlinePageSize) + 1);
   }
-  const canSelectOutlineResults = activeOutlineResults && !accessLost && !loggingOut && !renewingSession
-    && !presenting && !replacing && !privateRoundActive;
-  const outlineResultSelection = useMemo(() => {
-    if (!canSelectOutlineResults) return [];
+  const canShowOutlineResults = activeOutlineResults && !accessLost && !loggingOut && !renewingSession
+    && !presenting && !privateRoundActive;
+  const outlineCanvasMatches = useMemo(() => {
+    if (!canShowOutlineResults) return [];
     const area = showOutsideCanvas ? undefined : declaredCanvasBounds;
     const indexed = area && new Map(mindMapView.objects.map(object => [object.id, object]));
     return outlineObjects.filter(object => {
@@ -9439,7 +9439,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const bounds = isConnectionLine(object) ? connectionLineBounds(object, indexed) : object;
       return canvasBoundsContainPoint(area, { x: bounds.x + bounds.w / 2, y: bounds.y + bounds.h / 2 });
     }).map(object => object.id);
-  }, [canSelectOutlineResults, declaredCanvasBounds, mindMapView.objects, outlineObjects, showOutsideCanvas]);
+  }, [canShowOutlineResults, declaredCanvasBounds, mindMapView.objects, outlineObjects, showOutsideCanvas]);
+  const searchMatchIds = useMemo(() => outlineCanvasMatches.length ? new Set(outlineCanvasMatches) : undefined, [outlineCanvasMatches]);
+  const outlineResultSelection = replacing ? [] : outlineCanvasMatches;
   function selectOutlineResults(trigger: HTMLButtonElement) {
     if (!outlineResultSelection.length || sync.terminal || breakoutNavigation.current || logoutPending.current) return;
     onSelection(outlineResultSelection);
@@ -10672,6 +10674,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           if (event.target instanceof HTMLCanvasElement) setCanvasTouchInput(event.pointerType === 'touch');
         }}>
         <Canvas objects={canvasObjects} layoutObjects={canvasObjects === objects ? undefined : objects}
+          searchMatchIds={searchMatchIds}
           stickyReactionCounts={stickyReactionCounts}
           stickyReactionAction={stickyReactionAction}
           reportStickyReactionViewport={stickyReactionCountsAvailable && stickyReactionConnection && !coverPicking ? reportStickyReactionViewport : undefined}
@@ -10920,10 +10923,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         {panel === 'outline' && <div className="panel-body outline-panel">
           <label className="panel-search"><Icon name="search" size={15}/><input ref={outlineSearchInput} type="search" aria-label="Rechercher un objet" placeholder="Rechercher un objet" maxLength={160} value={outlineSearch} onChange={event => { setOutlineSearch(event.target.value); setOutlinePage(1); }} onKeyDown={event => {
             if (event.nativeEvent.isComposing) return;
-            if (outlineResultNavigation && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey
-              && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+            if (outlineResultNavigation && !event.ctrlKey && !event.metaKey && !event.altKey
+              && (event.key === 'Enter' || (!event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')))) {
               event.preventDefault();
-              stepOutlineResult(event.key === 'ArrowUp' ? -1 : 1);
+              stepOutlineResult(event.key === 'ArrowUp' || event.shiftKey ? -1 : 1);
               return;
             }
             if (event.key !== 'Enter' || outlineObjects.length !== 1) return;

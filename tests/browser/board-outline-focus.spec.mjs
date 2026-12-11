@@ -83,6 +83,65 @@ test('opening the Plan on desktop focuses its title and leaves the board control
   await expect(zoom(page)).toBeHidden();
 });
 
+test('Find emphasizes results on the canvas and clears the local preview without writing', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1300, height: 850 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => {
+    const prototype = CanvasRenderingContext2D.prototype;
+    const { fillText } = prototype;
+    prototype.fillText = function (text, ...coordinates) {
+      if (this.canvas.dataset.testid === 'board-canvas') {
+        if (text === 'Lot amont') this.canvas.dataset.matchAlpha = String(this.globalAlpha);
+        if (text === 'Hors périmètre') this.canvas.dataset.otherAlpha = String(this.globalAlpha);
+      }
+      return Reflect.apply(fillText, this, [text, ...coordinates]);
+    };
+  });
+  await registerByApi(page, 'Malo Recherche');
+  const notes = [
+    { text: 'Lot amont', x: -420, y: -70, fill: '#adede2' },
+    { text: 'Lot aval', x: -250, y: -70, fill: '#adede2' },
+    { text: 'Hors périmètre', x: -80, y: -70, fill: '#fff1a5' },
+  ].map(note => ({ ...note, id: randomUUID(), type: 'sticky', w: 150, h: 120, fontSize: 16 }));
+  const imported = await page.request.post('/api/boards/import', {
+    data: { name: 'Recherche de lot', objects: notes },
+  });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  const path = `/api/boards/${board.id}`;
+  expect((await page.request.put(path + '/start-view', { data: { x: 0, y: 0, zoom: 1 } })).ok()).toBeTruthy();
+  const before = await (await page.request.get(path)).json();
+  await page.goto(`/?board=${board.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const canvas = page.getByTestId('board-canvas');
+  await expect(canvas).toHaveAttribute('data-other-alpha', '1');
+  await page.keyboard.press('Control+f');
+  const search = boardSearch(page);
+  await search.fill('lot');
+  await expect(plan(page).locator('.outline-row')).toHaveCount(2);
+  await expect(canvas).toHaveAttribute('data-match-alpha', '1');
+  await expect.poll(async () => Number(await canvas.getAttribute('data-other-alpha'))).toBeLessThan(0.55);
+  await page.screenshot({ path: testInfo.outputPath('recherche-canevas.png') });
+
+  await search.press('Enter');
+  const results = plan(page).getByRole('navigation', { name: 'Résultats de recherche' });
+  await expect(results).toContainText('Résultat 1 sur 2');
+  await search.press('Shift+Enter');
+  await expect(results).toContainText('Résultat 2 sur 2');
+  await expect(search).toBeFocused();
+  await search.fill('terme introuvable');
+  await expect(plan(page).getByText('Aucun objet correspondant.')).toBeVisible();
+  await expect(canvas).toHaveAttribute('data-other-alpha', '1');
+
+  await search.fill('lot');
+  await expect.poll(async () => Number(await canvas.getAttribute('data-other-alpha'))).toBeLessThan(0.55);
+  await button(plan(page), 'Fermer le volet').click();
+  await expect(canvas).toHaveAttribute('data-other-alpha', '1');
+  const after = await (await page.request.get(path)).json();
+  expect(after.revision).toBe(before.revision);
+  expect(after.objects).toEqual(before.objects);
+});
+
 async function openSearchBoard(page, width) {
   await page.setViewportSize({ width, height: 844 });
   await page.emulateMedia({ reducedMotion: 'reduce' });

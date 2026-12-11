@@ -87,6 +87,7 @@ const selectionHandleHalfSize = 3.5;
 const shapeRotationGripOffset = 18;
 const shapeRotationGripRadius = 9;
 const selectionStrokeWidth = 1.45;
+const searchUnmatchedOpacity = 0.30;
 const drawingPointLimit = 1800;
 const BOARD_FONT = 'Inter, Segoe UI, sans-serif';
 const MIN_ZOOM = 0.12;
@@ -2037,7 +2038,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   function drawScene(context: CanvasRenderingContext2D, camera: Viewport, damage?: ReturnType<typeof overviewDamageClip>) {
     const { width, height, ratio } = dimensions.current;
     const { color, shape, selectedIds, gridStyle = 'dots', background = defaultBoardBackground, canEdit, syncedCopies, richTextFormats,
-      reportStickyReactionViewport, stickyReactionCounts, linkedCopyIds, stickyReactionAction } = current.current;
+      reportStickyReactionViewport, stickyReactionCounts, linkedCopyIds, stickyReactionAction, searchMatchIds } = current.current;
     const appearance = boardBackgrounds[background];
     const surfaceInk = 'ink' in appearance ? appearance.ink : undefined;
     const action = interaction.current;
@@ -2063,7 +2064,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     context.scale(camera.zoom, camera.zoom);
     const previewingPosition = action?.kind === 'move' || action?.kind === 'resize' || action?.kind === 'rotate-shape'
       || Boolean(current.current.gridAreaPreview?.size);
-    let useOverview = !sketch && !previewingPosition && !focusedFrame.current
+    let useOverview = !sketch && !searchMatchIds && !previewingPosition && !focusedFrame.current
       && camera.zoom <= OVERVIEW_ZOOM && orderedObjects.current.length >= 300;
     if (useOverview && syncedCopies) {
       for (const id of syncedCopies.keys()) {
@@ -2100,7 +2101,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       let branchesDrawn = !mindMapBranches.current.length;
       for (const original of orderedObjects.current) {
         if (!branchesDrawn && original.type !== 'frame') {
+          context.save();
+          context.globalAlpha = searchMatchIds ? searchUnmatchedOpacity : 1;
           drawMindMapBranches(context, mindMapBranches.current, objects, view, makeImage);
+          context.restore();
           branchesDrawn = true;
         }
         const placed = previewingPosition ? objects.get(original.id) ?? original : original;
@@ -2113,21 +2117,19 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           && placed.opacity !== 0 && placed.w * camera.zoom >= 56 && !linkedCopyIds?.has(placed.id);
         if (reactionNote) reactionCandidates.push(placed.id);
         const simpleColor = distantFill(object, camera.zoom);
+        const emphasized = !searchMatchIds || searchMatchIds.has(placed.id) || selected.has(placed.id) || editingId === placed.id;
+        const objectAlpha = (emphasized ? 1 : searchUnmatchedOpacity) * (simpleColor ? object.opacity ?? 1 : 1);
+        if (objectAlpha !== opacity) {
+          opacity = objectAlpha;
+          context.globalAlpha = opacity;
+        }
         if (simpleColor) {
           if (simpleColor !== fill) {
             context.fillStyle = simpleColor;
             fill = simpleColor;
           }
-          if ((object.opacity ?? 1) !== opacity) {
-            opacity = object.opacity ?? 1;
-            context.globalAlpha = opacity;
-          }
           context.fillRect(object.x, object.y, object.w, object.h);
         } else {
-          if (opacity !== 1) {
-            opacity = 1;
-            context.globalAlpha = opacity;
-          }
           const labelDraft = draftPreview?.object.id === object.id ? draftPreview : undefined;
           const copy = syncedCopies?.get(placed.id);
           const format = copy ? (copy.type === 'frame' ? undefined : copy.textFormat) : richTextFormats?.get(object.id);
@@ -2140,6 +2142,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           reactionTargets.push({ objectId: placed.id, kind, box });
         }));
       }
+      context.globalAlpha = 1;
     }
     reportStickyReactionViewport?.(reactionCandidates?.sort() ?? []);
     const dimensionsLabel = shapeDimensionsLabel.current;
@@ -2431,7 +2434,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       && !current.current.stickySketchMode
       && !interaction.current && activePointer.current === null && !touchGesture.current.navigating && !editing.current
       && !cameraMotion.current && !focusedFrame.current && !current.current.navigationFrame && !current.current.canvasBounds && !mindMapBranches.current.length
-      && !current.current.syncedCopies?.size;
+      && !current.current.syncedCopies?.size && !current.current.searchMatchIds;
   }
 
   function clipPreviousOverview(damage: Box, camera: Viewport) {
@@ -3045,6 +3048,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }, [props.selectedIds, props.gridStyle, props.background, props.showMinimap, props.showShapeDimensions, props.canEdit, props.color, props.shape,
     props.richTextFormats, props.noteEditorLabels, props.stickyReactionCounts, props.stickyReactionAction, props.reportStickyReactionViewport, props.tool,
     props.prototypeLink, props.notePlacement, props.gridAreaPreview, props.shapeRotationDrag?.objectId, stickyResizeAvailable]);
+
+  useLayoutEffect(() => {
+    requestDraw();
+  }, [props.searchMatchIds]);
 
   useEffect(() => {
     if (!document.fonts) return;

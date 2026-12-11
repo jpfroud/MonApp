@@ -508,6 +508,7 @@ export interface CanvasProps {
   syncedCopies?: ReadonlyMap<string, SyncedCopyContent>;
   linkedCopyIds?: ReadonlySet<string>;
   selectedIds: string[];
+  searchMatchIds?: ReadonlySet<string>;
   selectionToolbar?: ReactNode;
   selectionToolbarFocus?: RefObject<HTMLButtonElement | null>;
   selectionToolbarTopBoundary?: RefObject<HTMLDivElement | null>;
