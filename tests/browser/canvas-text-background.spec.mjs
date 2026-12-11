@@ -1,8 +1,70 @@
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '@playwright/test';
 import { startServer, temporaryDatabase } from '../product/support.mjs';
 import { grantByApi, registerByApi } from './support.mjs';
+
+test('a member chooses and removes a text background with undo, redo, and a selected SVG', async ({ page, browser, baseURL }) => {
+  const audience = await browser.newContext({ baseURL, acceptDownloads: true });
+  try {
+    const reader = await audience.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Anne'), registerByApi(reader, 'Camille')]);
+    const label = { id: randomUUID(), type: 'text', text: 'TitreColoré', x: -180, y: -70, w: 360, h: 140,
+      fill: '#f4104e', rotation: 20, rotationActive: true };
+    const excluded = { ...label, id: randomUUID(), x: 290, text: 'TexteExclu' };
+    const created = await page.request.post('/api/boards/import', { data: { name: 'Fond de texte', objects: [label, excluded] } });
+    expect(created.status()).toBe(201);
+    const { board } = await created.json();
+    await grantByApi(page, board.id, email, 'viewer');
+    const url = '/?board=' + board.id + '#object=' + label.id;
+    await Promise.all([page.goto(url), reader.goto(url)]);
+    const backgrounds = view => view.getByRole('combobox', { name: 'Arrière-plan du texte', exact: true });
+    const choose = backgrounds(page);
+    const undo = page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true });
+    const redo = page.getByRole('button', { name: 'Rétablir (Ctrl+Maj+Z)', exact: true });
+    const readCanvas = reader.getByTestId('board-canvas');
+    const paint = () => readCanvas.evaluate(element => {
+      const pixels = element.getContext('2d').getImageData(0, 0, element.width, element.height).data;
+      for (let index = 0; index < pixels.length; index += 4) {
+        if (pixels[index] === 0xbd && pixels[index + 1] === 0xe9 && pixels[index + 2] === 0xe1) return true;
+      }
+      return false;
+    });
+    await expect(reader.locator('#connection-status')).toContainText('En direct');
+    await expect(backgrounds(reader)).toHaveCount(0);
+
+    await choose.selectOption('#bde9e1');
+    await expect.poll(paint).toBe(true);
+    await expect(choose).toHaveValue('#bde9e1');
+    await undo.click();
+    await expect.poll(paint).toBe(false);
+    await expect(choose).toHaveValue('');
+    await redo.click();
+    await expect.poll(paint).toBe(true);
+    await expect(choose).toHaveValue('#bde9e1');
+    await choose.selectOption('');
+    await expect.poll(paint).toBe(false);
+    await undo.click();
+    await expect.poll(paint).toBe(true);
+    await expect(choose).toHaveValue('#bde9e1');
+    const canonical = await (await page.request.get('/api/boards/' + board.id)).json();
+    expect(canonical.objects).toEqual(expect.arrayContaining([label, excluded]));
+
+    await readCanvas.press('Shift+F10');
+    const actions = reader.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+    await actions.getByRole('menuitem', { name: 'Exporter la sélection en image', exact: true }).click();
+    const formats = reader.getByRole('menu', { name: 'Exporter la sélection en image', exact: true });
+    const [download] = await Promise.all([reader.waitForEvent('download'),
+      formats.getByRole('menuitem', { name: 'Télécharger en SVG', exact: true }).click()]);
+    const svg = await readFile(await download.path(), 'utf8');
+    expect(svg).toContain('fill="#bde9e1"');
+    expect(svg).toMatch(/rotate\(20 .*<rect[^>]*fill="#bde9e1"/u);
+    expect(svg).toContain('TitreColoré');
+    expect(svg).not.toContain('TexteExclu');
+    expect(svg).not.toContain('#f4104e');
+  } finally { await audience.close(); }
+});
 
 test('renders a confirmed background after opening and reloading the member canvas', async ({ browser }) => {
   const database = await temporaryDatabase();

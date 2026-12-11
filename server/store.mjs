@@ -46,6 +46,7 @@ import { attachmentTranscriptSchema, createAttachmentTranscripts } from './attac
 import { boardAppearanceSchema, createBoardAppearance, defaultBoardBackground } from './board-appearance.mjs';
 import { boardCanvasBoundsSchema, createBoardCanvasBounds } from './board-canvas-bounds.mjs';
 import { isShapeRotationTarget, rotatedShapeBounds, shapeRotationSchema } from './shape-rotation.mjs';
+import { isTextBackgroundTarget } from './text-background.mjs';
 import { formatAsShape, isConversionShapeType, isConvertibleBoardObject, isShapeConversionSource, noteParagraphStyle,
   paragraphNoteStyle, shapeNoteStyle } from './board-object-conversion.mjs';
 import { isDragCopySource } from './note-drag.mjs';
@@ -589,6 +590,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         AND json_type(h.payload, '$.objectTypeConversion') = 'object'
         AND json_extract(h.payload, '$.objectId') = t.object_id
       ) ORDER BY t.object_id`,
+    textBackgroundById: `SELECT color, applied_revision FROM board_text_backgrounds
+      WHERE board_id = ? AND object_id = ? AND generation = ?`,
+    setTextBackground: `INSERT INTO board_text_backgrounds (board_id, object_id, generation, applied_revision, color) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (board_id, object_id) DO UPDATE SET generation = excluded.generation, applied_revision = excluded.applied_revision, color = excluded.color`,
+    clearTextBackground: 'DELETE FROM board_text_backgrounds WHERE board_id = ? AND object_id = ?',
     visitorObjects: `SELECT object.payload, ${visitorObjectProjection} FROM board_objects object
       ${visitorObjectFormats}
       WHERE object.board_id = :boardId AND object.deleted = 0 ORDER BY object.created_revision, object.id`,
@@ -869,6 +875,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (code === 'sticky_appearance_private_workshop') return stickyAppearanceWorkshop();
     if (code === 'sticky_fill_changed') return stickyFillChanged();
     if (code === 'sticky_text_size_changed') return stickyTextSizeChanged();
+    if (code === 'text_background_changed') return new RequestError(409, code, 'L’arrière-plan du texte a changé.');
     if (code === 'sticky_sketch_changed') return stickySketchChanged();
     if (code === 'sticky_sketch_private_workshop') return stickySketchWorkshop();
     if (code === 'grid_area_managed') return gridAreaManaged();
@@ -888,7 +895,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function isTerminalFailure(error) {
     return error instanceof RequestError && (terminalOperationErrors.has(error.code) || error.code === 'workshop_tool_restricted'
       || error.code === 'frame_drop_private_workshop' || error.code === 'sticky_appearance_private_workshop' || error.code === 'grid_area_managed'
-      || error.code === 'sticky_fill_changed' || error.code === 'sticky_text_size_changed'
+      || error.code === 'sticky_fill_changed' || error.code === 'sticky_text_size_changed' || error.code === 'text_background_changed'
       || error.code === 'sticky_sketch_changed' || error.code === 'sticky_sketch_private_workshop'
       || error.code === 'rich_text_changed' || error.code === 'rich_text_list_required' || error.code === 'rich_text_link_required'
       || error.code === 'rich_cell_changed' || error.code === 'rich_cell_unavailable' || error.code === 'rich_cell_edit_required'
@@ -3286,6 +3293,52 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return result;
   }
 
+  function applyTextBackground(boardId, userId, operation, scope, sessionHash, principal) {
+    const result = transaction(() => {
+      requireCurrentSession(userId, sessionHash, Date.now());
+      const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
+      if (privateWorkshop.isActive(boardId)) {
+        throw new RequestError(409, 'text_background_unavailable', 'Quittez l’atelier privé pour modifier ce fond.');
+      }
+
+      const { expectedTextBackground, ...plain } = operation;
+      const { observedRevision, expectedColor, color } = expectedTextBackground;
+      const textBackgroundHash = createHash('sha256').update(signature([scope, observedRevision, expectedColor, color])).digest('hex');
+      const { payload, previous } = operationEntry(boardId, userId, plain, scope, operationSignature({ ...plain, textBackgroundHash }));
+      const row = statement.objectById.get(boardId, plain.objectId);
+      const sameIncarnation = Boolean(row && !row.deleted && row.created_revision <= observedRevision && observedRevision <= board.revision
+        && !statement.objectTypeConvertedSince.get(boardId, plain.objectId, observedRevision));
+      if (previous) return { duplicate: true, revision: previous.revision, textBackgroundTargetCurrent: sameIncarnation };
+
+      try {
+        if (!row || row.deleted) throw missingObject();
+        if (!sameIncarnation) throw objectReplaced();
+        const object = JSON.parse(row.payload);
+        if (object.locked) throw new RequestError(409, 'object_locked', 'Ce texte est verrouillé.');
+        if (!isTextBackgroundTarget(object)) throw invalid('Sélectionnez un texte autonome et visible pour modifier son fond.');
+        if (boardSyncedCopies.isLinked(boardId, object.id, row.created_revision)
+          || boardSyncedCopies.isActiveOrigin(boardId, object.id, row.created_revision)) throw syncedCopyReadOnly();
+        const saved = statement.textBackgroundById.get(boardId, object.id, row.created_revision);
+        const visible = saved && !statement.objectTypeConvertedSince.get(boardId, object.id, saved.applied_revision) ? saved.color : null;
+        if (visible !== expectedColor) throw new RequestError(409, 'text_background_changed', 'L’arrière-plan du texte a changé.');
+      } catch (error) {
+        if (!isTerminalFailure(error)) throw error;
+        statement.rememberRejection.run(scope, 'op', plain.id, error.code);
+        return { rejection: error };
+      }
+
+      const revision = board.revision + 1;
+      const time = revisionTime();
+      if (color === null) statement.clearTextBackground.run(boardId, plain.objectId);
+      else statement.setTextBackground.run(boardId, plain.objectId, row.created_revision, revision, color);
+      statement.insertOperation.run(boardId, revision, userId, plain.id, payload, time);
+      statement.updateRevision.run(revision, time, boardId);
+      return { duplicate: false, revision, textBackground: color };
+    });
+    if (result.rejection) throw result.rejection;
+    return result;
+  }
+
   function applyRichText(boardId, userId, operation, scope, sessionHash, principal, { lists = false, links = false, shapeLabels = false } = {}) {
     const result = transaction(() => {
       requireCurrentSession(userId, sessionHash, Date.now());
@@ -5260,6 +5313,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     writeGridAreaPlan,
     applyDiagramMove: applyCurrentSessionOperation,
     applyDocumentMerge: applyCurrentSessionOperation,
+    applyTextBackground,
     applyRichText,
     boardTextFormatsForSnapshot,
     textBackgroundsForSnapshot(boardId, revision, objects) {

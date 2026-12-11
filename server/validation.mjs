@@ -8,6 +8,7 @@ import { normalizeTableRowLayout, validateLegacyRowColumns } from './table-row-l
 import { normalizeTableFieldLayout, normalizeTableFieldState, validateTableFieldCells } from './table-field-data.mjs';
 import { tableCellLimit } from './table-text.mjs';
 import { isShapeRotationTarget } from './shape-rotation.mjs';
+import { isTextBackgroundColor } from './text-background.mjs';
 
 export class RequestError extends Error {
   constructor(status, code, message) {
@@ -69,6 +70,7 @@ export function operationInput(input, allowStickyBatch = false) {
     expectedTableFields, prototypeBranchVersion } = requireRecord(input);
   if (Object.hasOwn(input, 'expectedDiagramMove')) throw invalid('Utilisez la commande de déplacement du diagramme.');
   if (Object.hasOwn(input, 'expectedDocumentRevision')) throw invalid('Utilisez la commande de fusion du document.');
+  if (Object.hasOwn(input, 'expectedTextBackground')) throw invalid('Utilisez la commande de fond du texte.');
   const id = identifier(operationId);
   const comparesText = Object.hasOwn(input, 'expectedText');
   const comparesImageAlt = Object.hasOwn(input, 'expectedImageAlt');
@@ -215,6 +217,17 @@ export function operationInput(input, allowStickyBatch = false) {
     default:
       throw invalid('Type d’opération inconnu.');
   }
+}
+
+export function textBackgroundOperationInput(input) {
+  const { id, kind, objectId, patch, expectedTextBackground } = requireRecord(input);
+  const { observedRevision, expectedColor, color } = requireRecord(expectedTextBackground);
+  if (Object.keys(input).length !== 5 || kind !== 'update' || Object.keys(requireRecord(patch)).length
+    || Object.keys(expectedTextBackground).length !== 3 || !Number.isSafeInteger(observedRevision) || observedRevision < 0
+    || expectedColor === color || ![expectedColor, color].every(value => value === null || isTextBackgroundColor(value))) {
+    throw invalid('La commande de fond du texte est invalide.');
+  }
+  return { id: identifier(id), kind, objectId: identifier(objectId), patch: {}, expectedTextBackground: { observedRevision, expectedColor, color } };
 }
 
 export function diagramMoveOperationInput(input) {

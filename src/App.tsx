@@ -77,6 +77,7 @@ import { boardBackgrounds, defaultBoardBackground, isBoardBackground, type Board
 import { isBoardCanvasBoundsState, type BoardCanvasBounds, type BoardCanvasBoundsState } from '../server/board-canvas-bounds.mjs';
 import { boardCanvasRectangle, canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
 import { isLabelRotationType, isShapeRotationTarget, rotatedShapeBounds, shapeRotationDegrees, type RotatableObject } from '../server/shape-rotation.mjs';
+import { isTextBackgroundColor, isTextBackgroundTarget } from '../server/text-background.mjs';
 import { isWorkshopCopySource, isWorkshopMixedCopyGroup, isWorkshopMixedCopySource, isWorkshopShapeTool, isWorkshopToolsState,
   workshopShapeBatchLimit, type WorkshopShapeBatchInput,
   type WorkshopShapeBatchReceipt, type WorkshopShapeCopyInput, type WorkshopShapeCopyReceipt, type WorkshopToolsSelection,
@@ -1777,6 +1778,7 @@ interface SyncState {
   publishedRichTextFormats: ReadonlyMap<string, BoardLabelTextFormat>;
   textBackgrounds: ReadonlyMap<string, string>;
   publishedTextBackgrounds: ReadonlyMap<string, string>;
+  textBackgroundEdits: boolean;
   richTextEpoch: number;
   richTextWrite?: RichTextWrite;
   richTextAttempt?: RichTextAttempt;
@@ -2025,13 +2027,14 @@ function StickyTextSizeInput({ value, commit, selection = false, mixed = false, 
     }}/>;
 }
 
-function SelectionFormatting({ object, color, update, rememberColor, focusCanvas, formatText, noteActions, noteAppearance, sketchAction, frameControls, menuAction, noteFills }: {
+function SelectionFormatting({ object, color, update, rememberColor, focusCanvas, formatText, textBackgroundControl, noteActions, noteAppearance, sketchAction, frameControls, menuAction, noteFills }: {
   object?: BoardObject;
   color: string;
   update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean;
   rememberColor: (color: string) => void;
   focusCanvas: () => void;
   formatText?: () => void;
+  textBackgroundControl?: ReactNode;
   noteActions?: ReactNode;
   noteAppearance?: ReactNode;
   sketchAction?: ReactNode;
@@ -2064,6 +2067,7 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
         <Icon name="text" size={16}/>
       </button>}
     </div></>}
+    {textBackgroundControl}
     {noteActions && <div className="selection-formatting__note-actions">{noteActions}</div>}
     {noteAppearance}
     {sketchAction}
@@ -2245,6 +2249,10 @@ function isStickySelectionFormat(operation: BoardOperation) {
 
 function isShapeRotation(operation: BoardOperation | OperationBody | undefined) {
   return operation?.kind === 'update' && operation.expectedFrameLayout?.shapeRotation !== undefined;
+}
+
+function isTextBackgroundEdit(operation: BoardOperation | OperationBody | undefined) {
+  return operation?.kind === 'update' && operation.expectedTextBackground !== undefined;
 }
 
 function rotationAvailable(state: Pick<SyncState, 'shapeRotation' | 'labelRotation'>, type: BoardObject['type']) {
@@ -2452,11 +2460,16 @@ function confirmLocalDrafts(state: SyncState, drafts: DraftEntry[]) {
   }
 }
 
-function commitOperation(state: SyncState, operation: BoardOperation, revision: number) {
+function commitOperation(state: SyncState, operation: BoardOperation, revision: number, textBackground?: string | null) {
   if (revision > state.revision) {
     const { existing, next } = applyIndexedOperation(state.objects, operation);
     const objectId = operationObjectId(operation);
-    if (state.textBackgrounds.has(objectId) && (operation.kind !== 'update' || existing?.type !== next?.type)) {
+    if (next?.type === 'text' && (textBackground === null || isTextBackgroundColor(textBackground))) {
+      const backgrounds = new Map(state.textBackgrounds);
+      if (textBackground === null) backgrounds.delete(objectId);
+      else backgrounds.set(objectId, textBackground);
+      state.textBackgrounds = backgrounds;
+    } else if (state.textBackgrounds.has(objectId) && (operation.kind !== 'update' || existing?.type !== next?.type)) {
       const backgrounds = new Map(state.textBackgrounds);
       backgrounds.delete(objectId);
       state.textBackgrounds = backgrounds;
@@ -2524,6 +2537,7 @@ function bodyOf(operation: BoardOperation): OperationBody {
     case 'create': return { kind: operation.kind, object: operation.object };
     case 'update': return { kind: operation.kind, objectId: operation.objectId, patch: operation.patch,
       ...(operation.expectedText !== undefined ? { expectedText: operation.expectedText } : {}),
+      ...(operation.expectedTextBackground !== undefined ? { expectedTextBackground: operation.expectedTextBackground } : {}),
       ...(operation.expectedDocumentRevision !== undefined ? { expectedDocumentRevision: operation.expectedDocumentRevision } : {}),
       ...(operation.expectedImageAlt !== undefined ? { expectedImageAlt: operation.expectedImageAlt } : {}),
       ...(operation.expectedTags !== undefined ? { expectedTags: operation.expectedTags } : {}),
@@ -2544,6 +2558,10 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
   if (operation.kind === 'create') return { kind: 'delete', objectId: operation.object.id };
   if (!previous) return null;
   if (operation.kind === 'delete') return { kind: 'create', object: previous };
+  if (operation.expectedTextBackground) {
+    const { observedRevision, expectedColor, color } = operation.expectedTextBackground;
+    return { kind: 'update', objectId: operation.objectId, patch: {}, expectedTextBackground: { observedRevision, expectedColor: color, color: expectedColor } };
+  }
   if (operation.expectedFrameLayout?.shapeRotation) {
     const { shapeRotation, ...geometry } = operation.expectedFrameLayout;
     return { kind: 'update', objectId: operation.objectId,
@@ -2671,6 +2689,7 @@ function confirmsSingleOperation(operation: BoardOperation, previous?: BoardObje
     || isFrameDrop(operation)
     || isStickyAppearance(operation)
     || isShapeRotation(operation)
+    || isTextBackgroundEdit(operation)
     || isStickySketchEdit(operation)
     || isFrameAppearance(operation)
     || (previous?.type === 'frame' && Object.keys(operation.patch).some(key => ['x', 'y', 'w', 'h', 'rotation', 'groupId'].includes(key)));
@@ -3293,7 +3312,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     richTextCells: false, richTextCellLists: false, richTextCellLinks: false,
     tableTextFormats: emptyTableTextFormats, publishedTableTextFormats: emptyTableTextFormats,
     richTextFormats: emptyRichTextFormats, publishedRichTextFormats: emptyRichTextFormats,
-    textBackgrounds: emptyTextBackgrounds, publishedTextBackgrounds: emptyTextBackgrounds,
+    textBackgrounds: emptyTextBackgrounds, publishedTextBackgrounds: emptyTextBackgrounds, textBackgroundEdits: false,
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), historyOrder: 0,
     sent: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
@@ -3859,6 +3878,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         refresh();
         continue;
       }
+      if (isTextBackgroundEdit(op) && !state.textBackgroundEdits) {
+        const message = 'Reconnectez le tableau à un serveur compatible avec le fond du texte.';
+        finishPending(state, op.id, undefined, message, 'text_background_unavailable');
+        setNotice(message);
+        refresh();
+        continue;
+      }
       if (!state.stickySketches && (atomic?.richSelection && containsStickySketch(atomic.richSelection.scene.objects)
         || (atomic ? atomic.operations.some(usesStickySketch) : usesStickySketch(op)))) {
         const message = 'Revenez à une version compatible pour reprendre ce croquis de post-it.';
@@ -3901,7 +3927,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           }
         }
       } else {
-        const type = diagramMove ? 'op-diagram-move' : documentMerge ? 'op-document-merge' : 'op';
+        const type = diagramMove ? 'op-diagram-move' : documentMerge ? 'op-document-merge'
+          : isTextBackgroundEdit(op) ? 'op-text-background' : 'op';
         connection.send(JSON.stringify({ type, op, draftScope: state.draftScope }));
         state.sent.add(op.id);
         if (diagramMove) state.diagramMovesSent.add(op.id);
@@ -4062,6 +4089,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       state.publishedRichTextFormats = emptyRichTextFormats;
       state.textBackgrounds = emptyTextBackgrounds;
       state.publishedTextBackgrounds = emptyTextBackgrounds;
+      state.textBackgroundEdits = false;
       state.richTextLocalCreations.clear();
       pendingGridStickyFollowers.current.clear();
       state.objects.clear();
@@ -4366,6 +4394,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.stickyTextSizeBatches = false;
         state.stickyAppearance = false;
         state.shapeRotation = false;
+        state.textBackgroundEdits = false;
         state.labelRotation = false;
         state.presentationOutline = false;
         state.presentationOutlineOrder = false;
@@ -4461,7 +4490,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
 
       function commit(operation: BoardOperation, revision: number, fields?: TableFieldState, textFormat?: BoardLabelTextFormat | null,
-        tableTextFormat?: BoardCellTextFormat | null) {
+        tableTextFormat?: BoardCellTextFormat | null, textBackground?: string | null) {
         if (revision > state.revision) {
           const objectId = operationObjectId(operation);
           const leavesSticky = operation.kind === 'update' && operation.patch.type !== undefined && operation.patch.type !== 'sticky';
@@ -4567,7 +4596,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             });
           }
         }
-        commitOperation(state, operation, revision);
+          commitOperation(state, operation, revision, textBackground);
         gridStickyCommit.current?.();
       }
 
@@ -4662,6 +4691,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.stickyTextSizeBatches = data.stickyTextSizeBatches === true;
             state.stickyAppearance = data.stickyAppearance === true;
             state.shapeRotation = data.shapeRotation === true;
+            state.textBackgroundEdits = data.textBackgroundEdits === true && Array.isArray(data.textBackgrounds);
             state.labelRotation = state.shapeRotation && data.labelRotation === true;
             state.presentationOutline = data.presentationOutline === true;
             state.presentationOutlineOrder = state.presentationOutline && data.presentationOutlineOrder === true;
@@ -4741,7 +4771,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             if (Array.isArray(data.textBackgrounds) && data.textBackgrounds.length) {
               const textIds = new Set(data.objects.filter(object => object.type === 'text').map(object => object.id));
               state.textBackgrounds = new Map(data.textBackgrounds
-                .filter(entry => textIds.has(entry?.objectId) && typeof entry.color === 'string' && /^#[\da-f]{6}$/u.test(entry.color))
+                .filter(entry => textIds.has(entry?.objectId) && isTextBackgroundColor(entry.color))
                 .map(entry => [entry.objectId, entry.color]));
             } else {
               state.textBackgrounds = emptyTextBackgrounds;
@@ -4823,7 +4853,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           }
           case 'op':
             commit(data.op, data.revision, data.tableFields && { ...data.tableFields,
-              ...(data.tableRowLayout && { rowLayout: data.tableRowLayout }) }, data.textFormat, data.tableTextFormat);
+              ...(data.tableRowLayout && { rowLayout: data.tableRowLayout }) }, data.textFormat, data.tableTextFormat, data.textBackground);
             if (data.userId === user.id) {
               const cellWrite = state.richCellWrite;
               if (cellWrite?.op.id === data.op.id && data.tableTextFormat !== undefined) {
@@ -4847,7 +4877,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           case 'ops':
             for (const entry of data.operations) {
               commit(entry.op, entry.revision, entry.tableFields && { ...entry.tableFields,
-                ...(entry.tableRowLayout && { rowLayout: entry.tableRowLayout }) }, entry.textFormat, entry.tableTextFormat);
+                ...(entry.tableRowLayout && { rowLayout: entry.tableRowLayout }) }, entry.textFormat, entry.tableTextFormat, entry.textBackground);
               if (entry.userId === user.id) {
                 confirmRecovery(entry.op, entry.revision);
                 finishPending(state, entry.op.id, entry.revision);
@@ -4889,6 +4919,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               break;
             }
             const operation = state.pending.get(data.opId);
+            if (operation?.kind === 'update' && operation.expectedTextBackground
+              && (!data.textBackgroundTargetCurrent || !Number.isSafeInteger(data.revision) || data.revision < 0 || data.revision > state.revision
+                || state.objects.get(operation.objectId)?.type !== 'text'
+                || (state.textBackgrounds.get(operation.objectId) ?? null) !== operation.expectedTextBackground.color)) {
+              const message = 'L’arrière-plan du texte a changé depuis cette commande.';
+              finishPending(state, data.opId, undefined, message, 'text_background_changed');
+              setNotice(message);
+              break;
+            }
             if (operation) {
               const fields = operation.kind === 'update' && operation.expectedTableFields
                 ? { generation: operation.expectedTableFields.generation, fields: operation.patch.tableFields ?? null,
@@ -5305,6 +5344,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
     const stickyAppearance = operations.some(isStickyAppearance);
     const shapeRotation = operations.some(isShapeRotation);
+    const textBackgroundEdit = operations.some(isTextBackgroundEdit);
     const zoneAppearance = operations.some(isFrameAppearance);
     if (operations.some(operation => isUnsupportedRotation(sync, operation))) {
       setNotice('Reconnectez le tableau à un serveur compatible avec la rotation de cet objet.');
@@ -5317,6 +5357,17 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (shapeRotation && (operations.length !== 1 || atomic || !sync.ready || !sync.draftScope
       || socket.current?.readyState !== WebSocket.OPEN || sync.pendingByObject.has(operationObjectId(operations[0]))
       || cursorChatPrivate.current || breakoutNavigation.current || presentationOpen || sharedPresentation || presentationOffer)) return false;
+    if (textBackgroundEdit) {
+      const id = operationObjectId(operations[0]);
+      const source = sync.objects.get(id);
+      if (operations.length !== 1 || atomic || !sync.textBackgroundEdits || !sync.ready || !sync.draftScope
+        || socket.current?.readyState !== WebSocket.OPEN || sync.pendingByObject.has(id) || !isTextBackgroundTarget(source) || source.locked
+        || linkedCopyIds.has(id) || cursorChatPrivate.current || liveBreakoutSession.current
+        || presentationOpen || sharedPresentation || presentationOffer) {
+        setNotice('Rouvrez le tableau en édition pour modifier l’arrière-plan du texte.');
+        return false;
+      }
+    }
     const stickySketch = operations.some(usesStickySketch) || Boolean(richSelection && containsStickySketch(richSelection.scene.objects));
     if (stickySketch && (!sync.stickySketches || !sync.ready || !sync.draftScope || socket.current?.readyState !== WebSocket.OPEN)) {
       setNotice('Reconnectez le tableau à un serveur compatible avec les croquis.');
@@ -5398,7 +5449,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const redo: OperationBody[] = [];
     // Keep commands that need a newer decoder out of the outbox shared by historical clients.
     const outbox = connectedShape || diagramOperation || guardedDocument || guardedPrototype || compoundPrototype || stickyResize
-      || stickyAppearance || stickySketch || stickySelectionFormat || zoneAppearance || richSelection || frameDrop || shapeRotation
+      || stickyAppearance || stickySketch || stickySelectionFormat || zoneAppearance || richSelection || frameDrop || shapeRotation || textBackgroundEdit
       ? null : sync.outbox;
     let confirmed = Boolean(single);
     for (const operation of operations) {
@@ -5418,7 +5469,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         }
       }
       addPending(sync, operation, previous, Boolean(diagramOperation || connectedShape || guardedDocument || compoundPrototype
-        || richSelection || stickySelectionFormat || atomic?.waitForCommit || single?.waitForCommit));
+        || richSelection || stickySelectionFormat || textBackgroundEdit || atomic?.waitForCommit || single?.waitForCommit));
       if (outbox) sync.draftStatus.set(operation.id, 'writing');
     }
     const entry: HistoryEntry | null = undo.length ? { undo: undo.reverse(), redo, atomic: !!atomic, order: ++sync.historyOrder,
@@ -5464,7 +5515,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     } else dispatchPending();
     refresh();
     return true;
-  }, [canEdit, dispatchPending, presentationOffer, presentationOpen, refresh, retireSyncedObject, sharedPresentation, sync, warnDraftStorage, workshopCreationAllowed, workshopToolAllowed]);
+  }, [canEdit, dispatchPending, linkedCopyIds, presentationOffer, presentationOpen, refresh, retireSyncedObject, sharedPresentation, sync, warnDraftStorage, workshopCreationAllowed, workshopToolAllowed]);
 
   const enqueue = useCallback((operation: BoardOperation, track = true) => enqueueOperations([operation], track), [enqueueOperations]);
   const enqueueAtomic = useCallback((operations: BoardOperation[]) => enqueueOperations(operations, true, {}), [enqueueOperations]);
@@ -7285,7 +7336,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       || operations.some(isFrameAppearance) || operations.some(isStickySelectionFormat);
     const retireOnConflict = guarded || guardedLayout || operations.some(op => op.kind === 'update' && op.expectedText !== undefined);
     const reject = retireOnConflict || entry.connectedShape ? (_message?: string, code?: string) => {
-      if (code === 'prototype_branch_interrupted' || code === 'prototype_branch_private_workshop') return;
+      if (code === 'prototype_branch_interrupted' || code === 'prototype_branch_private_workshop' || code === 'text_background_unavailable') return;
       if (guardedLayout && (!code || !staleLayoutHistoryCodes.has(code))) return;
       if (!entry.connectedShape || code === 'object_replaced') {
         setUndoHistory(history => history.filter(candidate => candidate !== entry));
@@ -7394,7 +7445,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       || operations.some(isFrameAppearance) || operations.some(isStickySelectionFormat);
     const retireOnConflict = guarded || Boolean(connectedShape) || guardedLayout || operations.some(op => op.kind === 'update' && op.expectedText !== undefined);
     const reject = retireOnConflict ? (_message?: string, code?: string) => {
-      if (code === 'prototype_branch_interrupted' || code === 'prototype_branch_private_workshop') return;
+      if (code === 'prototype_branch_interrupted' || code === 'prototype_branch_private_workshop' || code === 'text_background_unavailable') return;
       if (guardedLayout && (!code || !staleLayoutHistoryCodes.has(code))) return;
       setRedoHistory(history => history.filter(candidate => candidate !== entry));
     } : undefined;
@@ -9131,7 +9182,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
       if (!selection.length) throw new Error('Aucun objet visible à exporter.');
       const image = format === 'svg'
-        ? await (await import('./board-svg')).renderRichBoardSvg(selection, { area, referenceScene: objects }, scene.richTextFormats)
+        ? await (await import('./board-svg')).renderRichBoardSvg(selection,
+          { area, referenceScene: objects, textBackgrounds: scene.textBackgrounds }, scene.richTextFormats)
         : await renderBoardImage(selection, scene.richTextFormats, objects, area);
       if (!roomAvailable()) throw new Error('Le tableau a changé de mode pendant cet export. Relancez-le depuis le canevas.');
       downloadBoardContent(epoch, image, `${board.name}-selection.${format}`);
@@ -11015,6 +11067,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const availableContextActions = boardContext && contextMenuEnabled && selectionContextValid ? contextActions(boardContext) : [];
   const formattingTarget = selected && canEdit && !selectedSyncedCopy && (selected.type === 'sticky'
     || !selected.locked && (selected.type === 'text' || isShape(selected))) ? selected : undefined;
+  const textBackgroundTarget = selectedIds.length === 1 && isTextBackgroundTarget(formattingTarget) && sync.textBackgroundEdits
+    && sync.ready && status === 'live' && !privateRoundActive && !breakoutSession && !navigationFrame
+    && !presenting && !sharedPresentation && !presentationOffer ? formattingTarget : undefined;
+  const selectedTextBackground = textBackgroundTarget ? scene.textBackgrounds?.get(textBackgroundTarget.id) ?? '' : '';
   const toolbarFrame = selected?.type === 'frame' && selectedIds.length === 1 && canPlaceNote && !selectedSyncedCopy
     && !selected.locked && sync.frameAppearance ? selected : undefined;
   const zoneStyleScope = sync.draftScope;
@@ -11114,6 +11170,22 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       rememberColor={setColor} focusCanvas={focusBoardSurface}
       noteActions={sizeSelectionActions ? <>{sizeSelectionActions}{toolbarNoteActions}</> : toolbarNoteActions}
       formatText={canFormatObjectText(formattingTarget) ? () => setRichTextEditRequest({ id: formattingTarget.id }) : undefined}
+      textBackgroundControl={textBackgroundTarget && <select className="selection-formatting__text-background"
+        aria-label="Arrière-plan du texte" title="Arrière-plan du texte" value={selectedTextBackground}
+        disabled={sync.pendingByObject.has(textBackgroundTarget.id)}
+        onChange={event => {
+          const value = event.currentTarget.value;
+          if (value === selectedTextBackground || value !== '' && !isTextBackgroundColor(value)
+            || sync.objects.get(textBackgroundTarget.id) !== textBackgroundTarget) return;
+          enqueue(newOperation({ kind: 'update', objectId: textBackgroundTarget.id, patch: {}, expectedTextBackground: {
+            observedRevision: scene.observedRevision ?? sync.revision, expectedColor: selectedTextBackground || null, color: value || null,
+          } }));
+        }}>
+        <option value="">Sans arrière-plan</option>
+        {swatches.map(swatch => <option key={swatch.value} value={swatch.value}>{swatch.label}</option>)}
+        {selectedTextBackground && !swatches.some(swatch => swatch.value === selectedTextBackground)
+          && <option value={selectedTextBackground}>{selectedTextBackground}</option>}
+      </select>}
       noteFills={selectionFills ? { activeColor: selectionFills.size === 1 ? selectionFills.values().next().value ?? null : null,
         disabled: selectionFormatPending, change: applyStickySelectionFill } : undefined}
       noteAppearance={toolbarNote && !toolbarNote.locked && canPlaceNote && sync.stickyAppearance

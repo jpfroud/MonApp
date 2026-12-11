@@ -264,6 +264,7 @@ export type BoardOperation =
   | { id: string; kind: 'create'; object: BoardObject; prototypeBranchVersion?: 2 }
   | { id: string; kind: 'update'; objectId: string; patch: BoardObjectPatch;
       expectedText?: string | null; expectedDocumentRevision?: number; expectedImageAlt?: string | null; expectedTags?: string[]; expectedCardDates?: CardDates; expectedCardDetails?: CardDetails;
+      expectedTextBackground?: { observedRevision: number; expectedColor: string | null; color: string | null };
       expectedFrameLayout?: { x: number; y: number; parentId: string | null;
         shapeRotation?: { observedRevision: number; w: number; h: number; type: 'rect' | 'ellipse' | 'sticky' | 'text'; shape: ShapeKind | null;
           rotation: number; active: boolean };
@@ -401,12 +402,12 @@ export type BoardCallAction = OutgoingCallSignal
   | ({ type: 'call-group-screen' } & GroupScreenRequest);
 
 type CommittedOperation = { op: BoardOperation; revision: number; userId: string; tableFields?: TableFieldState; tableRowLayout?: TableRowLayout;
-  textFormat?: BoardLabelTextFormat | null; tableTextFormat?: BoardCellTextFormat | null; richCellPreviousRevision?: number };
+  textFormat?: BoardLabelTextFormat | null; tableTextFormat?: BoardCellTextFormat | null; richCellPreviousRevision?: number; textBackground?: string | null };
 
 export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCountMessage
   | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true; stickyReactionCounts?: true; stickyReactionToggle?: true;
     canvasBounds?: BoardCanvasBoundsState; workshopTools?: WorkshopToolsState; workshopShapeCopy?: true; workshopShapeBatch?: true; workshopShapeBatchMixed?: true;
-    textBackgrounds?: { objectId: string; color: string }[];
+    textBackgrounds?: { objectId: string; color: string }[]; textBackgroundEdits?: true;
     stickyLockBatches?: true;
     stickyUnlockAll?: true;
     objectTypeConversions?: true; objectShapeConversions?: true; objectShapeConversionTargets?: true } & Snapshot & Partial<BoardRichTextSnapshot>)
@@ -424,7 +425,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
   | { type: 'document-suggestions-changed'; objectId: string }
   | ({ type: 'op'; textFormat?: BoardLabelTextFormat | null } & CommittedOperation)
   | { type: 'ops'; operations: CommittedOperation[] }
-  | { type: 'ack'; opId: string; revision: number; richTextTargetCurrent?: boolean; richCellTargetCurrent?: boolean; richCellPreviousRevision?: number }
+  | { type: 'ack'; opId: string; revision: number; richTextTargetCurrent?: boolean; richCellTargetCurrent?: boolean; richCellPreviousRevision?: number; textBackgroundTargetCurrent?: boolean }
   | { type: 'presence'; peers: Presence[] }
   | { type: 'cursor-chat-policy'; epoch: string | null }
   | { type: 'cursor-chat'; updates: CursorChatUpdate[]; removed: string[] }

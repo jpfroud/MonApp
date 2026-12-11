@@ -2,6 +2,8 @@ import type { BoardObject, Point } from './model';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { frameAppearance, frameOutlineDash, frameTitleBox } from '../server/frame-appearance.mjs';
 import { rotatedShapeBounds, shapeRotationDegrees } from '../server/shape-rotation.mjs';
+import { isTextBackgroundColor } from '../server/text-background.mjs';
+import { textBackgroundInk } from './canvas-object-style';
 import { chartSectorPath, chartStyle, layoutBoardChart } from './board-chart-geometry';
 import { readBoardChart } from './board-chart-view';
 import { documentPreviewStyle, layoutDocumentPreview } from './board-document-preview';
@@ -189,13 +191,13 @@ function stickyLabel(scene: Scene, object: BoardObject, text: string) {
   return `<text xml:space="preserve" font-family="${xml(stickyTextFont)}" font-size="${n(layout.size)}" font-weight="${layout.weight}" font-style="${layout.italic}" text-anchor="${anchor}" fill="${paint(object.textColor, ink)}" clip-path="${scene.clip(box)}">${spans}</text>`;
 }
 
-function richObjectLabel(scene: Scene, object: BoardObject, text: string, format: BoardLabelTextFormat, area: Box) {
+function richObjectLabel(scene: Scene, object: BoardObject, text: string, format: BoardLabelTextFormat, area: Box, fallbackInk: string) {
   const sticky = object.type === 'sticky';
   const stickyBox = sticky ? stickyTextBox(object) : undefined;
   const box = stickyBox ? { x: object.x + stickyBox.padding, y: object.y + stickyBox.paddingTop, width: stickyBox.width, height: stickyBox.height }
     : { x: area.x, y: area.y, width: area.w, height: area.h };
   const { width, height } = box;
-  const baseColor = paint(object.textColor, object.type === 'text' ? paint(object.color, ink) : ink);
+  const baseColor = paint(object.textColor, object.type === 'text' ? paint(object.color, fallbackInk) : fallbackInk);
   const layout = readRichCanvasTextLayout(object, text, format, box, baseColor);
   if (!layout) return undefined;
   if (width <= 0 || height <= 0 || layout.size < (sticky ? 4 : 7) || !layout.lines.length) return '';
@@ -212,10 +214,11 @@ function richObjectLabel(scene: Scene, object: BoardObject, text: string, format
   return `<g xml:space="preserve" font-size="${n(layout.size)}" clip-path="${scene.clip({ x: box.x, y: box.y, w: width, h: height })}">${markup.join('')}</g>`;
 }
 
-function objectLabel(scene: Scene, object: BoardObject, text: string, bpmnLabel?: Box, rich?: BoardLabelTextFormat) {
+function objectLabel(scene: Scene, object: BoardObject, text: string, bpmnLabel?: Box, rich?: BoardLabelTextFormat, textBackground?: string) {
   const frame = object.type === 'frame';
   if (frame && object.frameTitleHidden) return '';
   const textOnly = object.type === 'text';
+  const fallbackInk = textBackground ? textBackgroundInk(textBackground) : ink;
   const size = object.fontSize ?? (textOnly ? 23 : frame ? 14 : 17);
   const { box, bounded } = shapeLabelArea(object, bpmnLabel);
   const padding = textOnly ? 2 : frame ? 8 : 15;
@@ -224,7 +227,7 @@ function objectLabel(scene: Scene, object: BoardObject, text: string, bpmnLabel?
   const labelBox = title ? { x: title.x, y: title.y, w: title.width, h: title.height }
     : { x: box.x + inset, y: box.y + inset, w: box.w - 2 * inset, h: box.h - 2 * inset };
   if (rich) {
-    const markup = richObjectLabel(scene, object, text, rich, labelBox);
+    const markup = richObjectLabel(scene, object, text, rich, labelBox, fallbackInk);
     if (markup !== undefined) return markup;
   }
   if (!text) return '';
@@ -233,7 +236,7 @@ function objectLabel(scene: Scene, object: BoardObject, text: string, bpmnLabel?
   return label(scene, object, text, labelBox, {
     size,
     weight: object.fontWeight === 'bold' ? 700 : frame ? 650 : 550,
-    color: paint(object.textColor, textOnly ? paint(object.color, ink) : frame ? '#676581' : ink),
+    color: paint(object.textColor, textOnly ? paint(object.color, fallbackInk) : frame ? '#676581' : ink),
     leading: size * 1.35,
     align: bpmnLabel ? 'center' : undefined,
   });
@@ -302,7 +305,7 @@ function chartPreview(scene: Scene, object: BoardObject) {
   return `${surface}<g clip-path="${scene.clip(object, radius)}" font-family="${fontFamily}">${lines}${bars}${slices}${dots}${labels}</g>`;
 }
 
-function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObject>, rich?: BoardLabelTextFormat) {
+function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObject>, rich?: BoardLabelTextFormat, textBackground?: string) {
   const object = item.type === 'card' ? resolveCardMirror(item, index) : item;
   const { type } = object;
   const line = isConnectionLine(object);
@@ -346,7 +349,9 @@ function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObj
   } else {
     const source = type === 'image' ? rasterSource(object.url) : undefined;
     const tag = sticky ? stickyTagBadge(object) : null;
-    if (type !== 'text') {
+    if (type === 'text' && textBackground) {
+      content = `<rect ${rect(object)} fill="${textBackground}"/>`;
+    } else if (type !== 'text') {
       const fill = paint(object.fill, sticky ? paint(object.color, '#fff1a5') : frame ? '#ffffffc9' : '#fff');
       const shadow = (sticky || type === 'card') && object.w >= 55;
       scene.hasShadow ||= shadow;
@@ -369,7 +374,7 @@ function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObj
       content += `<image ${rect(object)} clip-path="${scene.clip(object, 10)}" preserveAspectRatio="xMidYMid meet" xlink:href="${source}"${alternative}/>`;
     }
     content += type === 'table' ? table(scene, object, stroke, width)
-      : objectLabel(scene, object, object.text || (type === 'image' && !source ? 'Image non intégrée' : ''), bpmn?.label, rich);
+      : objectLabel(scene, object, object.text || (type === 'image' && !source ? 'Image non intégrée' : ''), bpmn?.label, rich, textBackground);
     if (tag) {
       const style = stickyTagBadgeStyle;
       const styleAttrs = `y="${n(tag.y + tag.h / 2)}" dominant-baseline="central" font-family="${fontFamily}" font-size="${style.size}" font-weight="650" fill="${style.ink}"`;
@@ -382,7 +387,8 @@ function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObj
   return content && (opacity === 1 ? content : `<g opacity="${opacity}">${content}</g>`);
 }
 
-type BoardSvgOptions = { area?: Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>; referenceScene?: readonly BoardObject[] };
+type BoardSvgOptions = { area?: Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>; referenceScene?: readonly BoardObject[];
+  textBackgrounds?: ReadonlyMap<string, string> };
 
 const svgFontFiles = {
   sans: { normal: 'NotoSans-VF.woff2', italic: 'NotoSans-Italic-VF.woff2' },
@@ -428,7 +434,7 @@ export function renderBoardSvg(objects: BoardObject[], options: BoardSvgOptions 
   return serializeBoardSvg(objects, options);
 }
 
-function serializeBoardSvg(objects: BoardObject[], { area, referenceScene = objects }: BoardSvgOptions,
+function serializeBoardSvg(objects: BoardObject[], { area, referenceScene = objects, textBackgrounds }: BoardSvgOptions,
   formats?: ReadonlyMap<string, BoardLabelTextFormat>, fonts = ''): Blob {
   if (area && (![area.x, area.y, area.w, area.h].every(Number.isFinite) || area.w <= 0 || area.h <= 0)) {
     throw new Error('La zone à exporter en SVG est invalide.');
@@ -470,9 +476,11 @@ function serializeBoardSvg(objects: BoardObject[], { area, referenceScene = obje
   const content = ordered.map(object => {
     const angle = shapeRotationDegrees(object);
     const format = formats?.get(object.id);
-    if (!angle) return bounded(drawObject(scene, object, index, format));
+    const background = object.type === 'text' ? textBackgrounds?.get(object.id) : undefined;
+    const explicitBackground = isTextBackgroundColor(background) ? background : undefined;
+    if (!angle) return bounded(drawObject(scene, object, index, format, explicitBackground));
     const scoped = { ...scene, include: (box: Box) => scene.include(rotatedShapeBounds(object, box)) };
-    const markup = drawObject(scoped, object, index, format);
+    const markup = drawObject(scoped, object, index, format, explicitBackground);
     scene.hasShadow ||= scoped.hasShadow;
     return bounded(`<g transform="rotate(${n(angle)} ${n(object.x + object.w / 2)} ${n(object.y + object.h / 2)})">${markup}</g>`);
   });

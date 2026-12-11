@@ -153,6 +153,18 @@
   font-variant-numeric: tabular-nums;
 }
 
+.selection-formatting__text-background {
+  max-width: 9.5rem;
+  height: 30px;
+  padding-inline: 5px;
+  color: inherit;
+  background: #fff;
+  border: 1px solid #d5e0e8;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+}
+
 .selection-formatting__font-size::-webkit-inner-spin-button,
 .selection-formatting__font-size::-webkit-outer-spin-button {
   appearance: none;

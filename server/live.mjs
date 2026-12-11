@@ -17,7 +17,7 @@ import { canComment, canEdit } from './store.mjs';
 import { atomicLifecycleMessageLimit, atomicLifecycleOperations, atomicUpdateMessageLimit, atomicUpdateOperations,
   coordinate, diagramMoveOperationInput, documentMergeOperationInput, frameDropBatchInput, frameDropBatchType,
   identifier, invalid, operationInput, RequestError, requireRecord, requiredText,
-  richCellOperationInput, richTextOperationInput } from './validation.mjs';
+  richCellOperationInput, richTextOperationInput, textBackgroundOperationInput } from './validation.mjs';
 import { startAutomaticVersions } from './versions.mjs';
 import { workshopToolsProjection } from './workshop-tools.mjs';
 
@@ -157,7 +157,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     }
     send(client, encodeSnapshot({ type: 'snapshot', ...snapshot, tableFieldEdits: true, tableRowFormulas: true, tableRowRelations: true,
       ...(client.canvasBounds && { canvasBounds: store.boardCanvasBounds.read(client.boardId) }),
-      ...(client.textBackgrounds && { textBackgrounds: store.textBackgroundsForSnapshot(client.boardId, snapshot.revision, snapshot.objects) }),
+      ...(client.textBackgrounds && { textBackgroundEdits: true,
+        textBackgrounds: store.textBackgroundsForSnapshot(client.boardId, snapshot.revision, snapshot.objects) }),
       nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorStepActions: true, diagramMoves: true, documentMerges: true,
       ...(client.stickyLockBatches && { stickyLockBatches: true }),
       ...(client.stickyUnlockAll && { stickyUnlockAll: true }),
@@ -1039,9 +1040,20 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (result.duplicate) {
       flushOperations(client.room);
       send(client, JSON.stringify({ type: 'ack', opId: operation.id, revision: result.revision,
+        ...(result.textBackgroundTargetCurrent !== undefined && { textBackgroundTargetCurrent: result.textBackgroundTargetCurrent }),
         ...(result.richTextTargetCurrent !== undefined && { richTextTargetCurrent: result.richTextTargetCurrent }),
         ...(result.richCellTargetCurrent !== undefined && { richCellTargetCurrent: result.richCellTargetCurrent,
           richCellPreviousRevision: result.richCellPreviousRevision }) }));
+    } else if (result.textBackground !== undefined) {
+      flushOperations(client.room);
+      const applied = { type: 'op', op: operation, revision: result.revision, userId: client.session.user.id };
+      const current = JSON.stringify({ ...applied, textBackground: result.textBackground });
+      const legacy = JSON.stringify(applied);
+      for (const listener of client.room.clients) {
+        if (listener.textBackgrounds) {
+          if (hasPresentationSession(listener) && workshopRights(listener)) send(listener, current);
+        } else if (canReceiveContribution(listener)) send(listener, legacy);
+      }
     } else {
       const richCell = result.tableTextFormat === undefined ? undefined : {
         author: client, format: result.tableTextFormat, previousRevision: result.richCellPreviousRevision,
@@ -1243,7 +1255,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const documentMerge = input.type === 'op-document-merge';
       const richText = input.type === 'op-rich-text';
       const richCell = input.type === 'op-rich-cell';
-      if (input.type !== 'op' && !diagramMove && !documentMerge && !richText && !richCell) {
+      const textBackground = input.type === 'op-text-background';
+      if (input.type !== 'op' && !diagramMove && !documentMerge && !richText && !richCell && !textBackground) {
         flushCanvasWrites();
         if (breakoutTypes.has(input.type)) return breakouts.handle(client, input, raw.length, time);
         if (sharedPresentationTypes.has(input.type)) return presentations.handle(client, input, raw.length, time);
@@ -1291,6 +1304,21 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         const result = store.applyRichCell(client.boardId, client.session.user.id, operation, scope, client.session.hash, client.ssoPrincipal,
           client.richTextFeatures);
         return publishSingleOperation(client, result.op ?? operation, result);
+      }
+      if (textBackground) {
+        requireEditor(client);
+        const scope = writeScope(client, identifier(input.draftScope));
+        if (!client.textBackgrounds || raw.length > 2048 || Object.keys(input).length !== 3) {
+          throw invalid('Modification du fond du texte invalide.');
+        }
+        if (client.room.breakoutSession || client.room.sharedPresentation) {
+          throw new RequestError(409, 'text_background_unavailable', 'Quittez l’atelier en sous-groupes ou la présentation avant de changer ce fond.');
+        }
+        const operation = textBackgroundOperationInput(input.op);
+        const { expectedTextBackground, ...plain } = operation;
+        flushCanvasWrites();
+        return publishSingleOperation(client, plain, store.applyTextBackground(
+          client.boardId, client.session.user.id, operation, scope, client.session.hash, client.ssoPrincipal));
       }
       const scope = writeScope(client, input.draftScope);
       requireEditor(client);
