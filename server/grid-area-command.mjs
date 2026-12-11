@@ -3,6 +3,22 @@ import { boardObjectInput, coordinate, identifier, invalid, requireRecord } from
 
 export const gridAreaRequestLimit = 256 * 1024;
 
+const gridNoteAppearanceFields = [
+  'color', 'fill', 'stroke', 'strokeWidth', 'shape', 'textColor', 'fontWeight', 'fontStyle', 'textAlign', 'fontSize',
+];
+
+export function gridNoteAppearance(object) {
+  return Object.fromEntries(gridNoteAppearanceFields.flatMap(key => {
+    const value = object[key];
+    return value !== undefined && (key !== 'shape' || value === 'ellipse' || value === 'rounded-rectangle')
+      ? [[key, value]] : [];
+  }));
+}
+
+export function needsGridNoteAppearance(object) {
+  return Object.keys(gridNoteAppearance(object)).some(key => key !== 'color' && (key !== 'shape' || object.shape !== 'ellipse' || object.w !== object.h));
+}
+
 function record(value, required, optional = []) {
   const values = requireRecord(value);
   if (!required.every(key => Object.hasOwn(values, key)) || Object.keys(values).some(key => !required.includes(key) && !optional.includes(key))) {
@@ -90,11 +106,14 @@ export function gridAreaPlanInput(input) {
     }
     if (expected === null) {
       if (priorNotes.has(noteId) || !inNext || remove !== undefined) throw invalid('Création de post-it invalide.');
-      const fields = record(create, ['w', 'h', 'text'], ['color', 'shape']);
-      if (Object.hasOwn(fields, 'shape') && fields.shape !== 'ellipse') throw invalid('Contour du post-it invalide.');
-      const { w, h, text, color, shape } = boardObjectInput({ id: noteId, type: 'sticky', x: 0, y: 0, ...fields });
-      if (w === 0 || h === 0 || (shape === 'ellipse' && w !== h)) throw invalid('Dimensions de post-it invalides.');
-      return { id: noteId, expected: null, create: { w, h, text, ...(color !== undefined && { color }), ...(shape && { shape }) },
+      const fields = record(create, ['w', 'h', 'text'], gridNoteAppearanceFields);
+      if (Object.hasOwn(fields, 'shape') && fields.shape !== 'ellipse' && fields.shape !== 'rounded-rectangle') {
+        throw invalid('Contour du post-it invalide.');
+      }
+      const normalized = boardObjectInput({ id: noteId, type: 'sticky', x: 0, y: 0, ...fields });
+      const { w, h, text } = normalized;
+      if (w === 0 || h === 0) throw invalid('Dimensions de post-it invalides.');
+      return { id: noteId, expected: null, create: { w, h, text, ...gridNoteAppearance(normalized) },
         ...(deletedRevision !== undefined && { deletedRevision: revision(deletedRevision) }) };
     }
     if (create !== undefined || deletedRevision !== undefined || remove !== undefined && !priorNotes.has(noteId)) {

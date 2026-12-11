@@ -1,4 +1,5 @@
 import type { BoardObject, Point } from './model';
+import { gridNoteAppearance, type GridNoteAppearance } from '../server/grid-area-command.mjs';
 import { gridAreaLimit, layoutGridArea } from '../server/grid-area-layout.mjs';
 
 export type GridAreaMarker = { version: 1; noteIds: string[] };
@@ -10,7 +11,7 @@ type NoteSnapshot = NotePlacement & { w: number; h: number };
 type GridNotePlan = { id: string } & (
   | { expected: NoteSnapshot; outside?: OutsidePlacement; remove?: { createdRevision: number; requestId: string };
       expectedCreatedRevision?: number; create?: never }
-  | { expected: null; create: { w: number; h: number; text: string; color?: string; shape?: 'ellipse' }; deletedRevision?: number;
+  | { expected: null; create: { w: number; h: number; text: string } & GridNoteAppearance; deletedRevision?: number;
       outside?: never; remove?: never; expectedCreatedRevision?: never }
 );
 export type GridAreaPlan = {
@@ -143,8 +144,8 @@ export function gridAreaPlan(objects: ReadonlyMap<string, BoardObject>, sceneRev
   const ids = new Set(areas.flatMap(({ expected, next }) => [...(expected?.noteIds ?? []), ...(next?.noteIds ?? [])]));
   const notes = [...ids].map<GridNotePlan>(id => {
     if (edit.kind === 'create-note' && id === edit.note.id) {
-      const { w, h, color, shape } = edit.note;
-      return { id, expected: null, create: { w, h, text: '', color, ...(shape === 'ellipse' && { shape }) } };
+      const { w, h } = edit.note;
+      return { id, expected: null, create: { w, h, text: '', ...gridNoteAppearance(edit.note) } };
     }
     const outside = leaving.get(id);
     return { id, expected: expectNote(readNote(objects, id)), ...(outside && { outside }) };

@@ -21,6 +21,7 @@ import { boardRichTableCellsSchema, createBoardRichTableCells, normalizeTableRic
   tableRichCellKey, tableRichCellPosition } from './board-rich-table-cells.mjs';
 import { normalizeNativeRichTextFormats, normalizeNativeTableTextFormats } from './board-native-rich-text.mjs';
 import { layoutGridArea } from './grid-area-layout.mjs';
+import { gridNoteAppearance } from './grid-area-command.mjs';
 import { createGridAreaStore, gridAreaNoteUndoField, gridAreaPermitRequired, gridAreaSchema, withoutGridArea } from './grid-area-store.mjs';
 import { frameAppearance, omitDefaultFrameAppearance } from './frame-appearance.mjs';
 import { gridCutDependencies } from './board-grid-cut-order.mjs';
@@ -1532,8 +1533,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             next: expected === null ? null : gridAreaNext(expected), ...(deleted.has(id) && { deletedRevision: deleted.get(id) }) })),
           notes: plan.notes.map(({ id, expected, create, remove }) => {
             if (remove) {
-              const { w, h, text, color, shape } = notesById.get(id);
-              const create = { w, h, text, ...(color !== undefined && { color }), ...(shape === 'ellipse' && { shape }) };
+              const note = notesById.get(id);
+              const { w, h, text } = note;
+              const create = { w, h, text, ...gridNoteAppearance(note) };
               return { id, expected: null, create, deletedRevision: deleted.get(id) };
             }
             if (create) {
@@ -3674,6 +3676,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       gridAreas: true,
       gridAreaNoteCreation: true,
       gridAreaRoundNotes: true,
+      gridAreaNoteAppearance: true,
       nativeGridAreaArchive: true,
       ...(board.role === 'owner' && versionEmbeds.eligible(boardId) ? { versionEmbeds: true } : {}),
       ...(board.role === 'owner' && liveBoardEmbeds.eligible(boardId) ? { liveBoardEmbeds: true } : {}),

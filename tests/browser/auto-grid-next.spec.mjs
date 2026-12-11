@@ -28,10 +28,10 @@ async function openBoard(page, boardId, observeOperation) {
   return page.getByTestId('board-canvas');
 }
 
-async function fixture(page, peer, { role = 'viewer', extra = 0 } = {}) {
+async function fixture(page, peer, { role = 'viewer', extra = 0, sourceAppearance } = {}) {
   const [, email] = await Promise.all([registerByApi(page, 'Anne Saisie en grille'), registerByApi(peer, 'Camille Collaboration')]);
   const makeNote = (text, y) => ({ id: randomUUID(), type: 'sticky', text, x: -124, y, w: 164, h: 60, fill: color });
-  const source = makeNote('Première piste', 120);
+  const source = { ...makeNote('Première piste', 120), ...sourceAppearance };
   const tail = makeNote('Note déjà suivante', 260);
   const notes = [source, tail, ...Array.from({ length: extra }, (_, index) => makeNote(`Repère ${index + 1}`, 400 + index * 64))];
   const imported = await page.request.post('/api/boards/import', { data: { name: 'Saisie enchaînée en grille', objects: notes } });
@@ -149,6 +149,38 @@ test('Tab and the next-note button insert into the grid order and wrap with the 
     const undone = await expectGrid(f, [first, second, f.tail.text]);
     expect(undone.ordered.map(({ id }) => id)).toEqual([f.source.id, successor.id, f.tail.id]);
     expect(f.ordinaryCreates).toEqual([]);
+  } finally { await context.close(); }
+});
+
+test('Tab creates a grid successor with the source outline, paper and text defaults through redo', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport, reducedMotion: 'reduce' });
+  try {
+    const reader = await context.newPage();
+    const appearance = { shape: 'ellipse', w: 112, h: 88, color: '#fff1a5', fill: '#f5d992', stroke: '#365189',
+      strokeWidth: 3, textColor: '#25304a', fontWeight: 'bold', fontStyle: 'italic', textAlign: 'center', fontSize: 18 };
+    const f = await fixture(page, reader, { sourceAppearance: { ...appearance, linkUrl: 'https://example.test/repere' } });
+    const scene = await f.snapshot();
+    const source = scene.objects.find(object => object.id === f.source.id);
+    const field = await editNote(page, f.canvas, source);
+    await field.fill('Première idée retenue');
+    await field.press('Tab');
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue('');
+
+    const readSuccessor = async () => {
+      const current = await f.snapshot();
+      const grid = current.objects.find(object => object.id === f.grid.id);
+      if (grid.gridArea.noteIds.length < 3) return;
+      return current.objects.find(object => object.id === grid.gridArea.noteIds[1]);
+    };
+    await expect.poll(readSuccessor).toMatchObject({ ...appearance, type: 'sticky', text: '', frameParentId: f.grid.id });
+    const { id } = await readSuccessor();
+    expect((await readSuccessor()).linkUrl).toBeUndefined();
+    await field.press('Escape');
+    await button(page, 'Annuler (Ctrl+Z)').click();
+    await expect.poll(readSuccessor).toBeUndefined();
+    await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
+    await expect.poll(readSuccessor).toMatchObject({ ...appearance, id, type: 'sticky', text: '', frameParentId: f.grid.id });
   } finally { await context.close(); }
 });
 

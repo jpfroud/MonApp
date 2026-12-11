@@ -129,6 +129,7 @@ import { richTextShapeLabelTypes, type BoardCellTextFormat, type BoardLabelTextF
 import { boardRichTextLinks } from './board-rich-text-links';
 import { nativeRichTextImportScene, normalizeNativeRichTextFormats, normalizeNativeTableTextFormats } from '../server/board-native-rich-text.mjs';
 import { StickyAppearance } from './StickyAppearance';
+import { gridNoteAppearance, needsGridNoteAppearance } from '../server/grid-area-command.mjs';
 import type { StickyAppearancePatch } from './sticky-appearance';
 import { StickySketchEditor } from './StickySketchEditor';
 import type { StickySketch } from '../server/sticky-sketch.mjs';
@@ -1480,6 +1481,7 @@ const emptyTableTextFormats: ReadonlyMap<string, BoardCellTextFormat> = new Map(
 const staleRichSelectionCodes = new Set(['rich_text_changed', 'object_replaced', 'object_not_found', 'object_exists', 'synced_copy_read_only']);
 const gridClipboardUnavailable = 'Ce serveur ne permet pas de coller ou de dupliquer une zone en grille.';
 const gridCutUnavailable = 'Ce serveur ne permet pas de couper une zone en grille.';
+const gridNoteAppearanceUnavailable = 'Reconnectez-vous à une version qui conserve cette apparence de post-it en grille.';
 const sketchCutUnavailable = 'Ce serveur ne permet pas de couper ou de rétablir les post-it avec un croquis.';
 const sameRichTextFormat = (a: BoardLabelTextFormat | null, b: BoardLabelTextFormat | null) =>
   a === b || JSON.stringify(a) === JSON.stringify(b);
@@ -1637,6 +1639,7 @@ interface SyncState {
   gridAreas: boolean;
   gridAreaNoteCreation: boolean;
   gridAreaRoundNotes: boolean;
+  gridAreaNoteAppearance: boolean;
   gridAreaCopyBatches: boolean;
   gridAreaCutBatches: boolean;
   frameDropsSent: Set<string>;
@@ -3018,7 +3021,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     stickySketches: false, stickySketchClipboard: false, workshopShapeCopy: false, workshopShapeBatch: false, objectTypeConversions: false,
     objectShapeConversions: false,
     frameAppearance: false,
-    frameObjectDrops: false, frameObjectDropBatches: false, gridAreas: false, gridAreaNoteCreation: false, gridAreaRoundNotes: false,
+    frameObjectDrops: false, frameObjectDropBatches: false, gridAreas: false, gridAreaNoteCreation: false, gridAreaRoundNotes: false, gridAreaNoteAppearance: false,
     gridAreaCopyBatches: false, gridAreaCutBatches: false,
     frameDropsSent: new Set(),
     richTextTypes: [], richTextLists: false, richTextLinks: false, richCopyBatches: false, richDeleteBatches: false, noteDragCopies: false,
@@ -4000,6 +4003,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.gridAreas = false;
         state.gridAreaNoteCreation = false;
         state.gridAreaRoundNotes = false;
+        state.gridAreaNoteAppearance = false;
         state.gridAreaCopyBatches = false;
         state.gridAreaCutBatches = false;
         state.nativeGridAreaArchive = false;
@@ -4273,6 +4277,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.gridAreas = data.gridAreas === true;
             state.gridAreaNoteCreation = state.gridAreas && data.gridAreaNoteCreation === true;
             state.gridAreaRoundNotes = state.gridAreaNoteCreation && data.gridAreaRoundNotes === true;
+            state.gridAreaNoteAppearance = state.gridAreaNoteCreation && data.gridAreaNoteAppearance === true;
             state.gridAreaCopyBatches = state.gridAreas && data.gridAreaCopyBatches === true;
             state.gridAreaCutBatches = state.gridAreaCopyBatches && data.gridAreaCutBatches === true;
             state.diagramMoves = data.diagramMoves === true;
@@ -5543,11 +5548,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [gridAreaAvailable, sync]);
 
   const writeGridArea = useCallback(async (plan: GridAreaPlan, draftScope: string, id: string, canRetry?: () => boolean) => {
-    const roundNoteChange = plan.notes.some(note => note.create?.shape === 'ellipse'
-      || (note.remove && sync.objects.get(note.id)?.shape === 'ellipse'));
-    if (roundNoteChange && !sync.gridAreaRoundNotes) {
-      throw new Error('Reconnectez-vous à une version qui prend en charge les post-it ronds en grille.');
-    }
+    const noteAppearance = plan.notes.flatMap(note => {
+      const object = note.create ?? (note.remove ? sync.objects.get(note.id) : undefined);
+      return object ? [object] : [];
+    });
+    const roundNoteChange = noteAppearance.some(note => note.shape === 'ellipse');
+    const styledNoteChange = noteAppearance.some(needsGridNoteAppearance);
+    const supportsAppearance = () => (!roundNoteChange || sync.gridAreaRoundNotes) && (!styledNoteChange || sync.gridAreaNoteAppearance);
+    if (!supportsAppearance()) throw new Error(gridNoteAppearanceUnavailable);
     const pending = { draftScope, changes: gridAreaVisual(plan, sync.objects) };
     gridAreaWriting.current = true;
     setGridAreaBusy(true);
@@ -5561,7 +5569,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           return receipt;
         } catch (error) {
           if (!retry || gridAreaScope() !== draftScope || canRetry?.() === false
-            || (roundNoteChange && !sync.gridAreaRoundNotes) || (error instanceof ApiRequestError && error.status < 500)) throw error;
+            || !supportsAppearance() || (error instanceof ApiRequestError && error.status < 500)) throw error;
         }
       }
     } catch (error) {
@@ -6958,6 +6966,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (!scope || !sync.gridAreaNoteCreation || source?.type !== 'sticky' || source.frameParentId !== areaId || !isGridArea(area)) {
       return unavailable('La zone ou le post-it a changé.');
     }
+    const nextNoteAppearance = (note: BoardObject) => ({
+      color: note.fill ?? note.color ?? '#fff1a5',
+      ...(sync.gridAreaNoteAppearance ? gridNoteAppearance(note)
+        : sync.gridAreaRoundNotes && note.w === note.h && note.shape === 'ellipse' ? { shape: 'ellipse' as const } : {}),
+    });
     let follower: GridStickyFollower;
     if (previous?.scope === scope && previous.areaId === areaId) {
       follower = previous;
@@ -6968,7 +6981,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const index = area.gridArea.noteIds.indexOf(sourceId);
       if (index < 0 || area.locked || source.locked || linkedCopyIds.has(sourceId)) return unavailable('La zone ou le post-it est indisponible.');
       if (area.gridArea.noteIds.length >= gridAreaLimit) return unavailable('Cette zone en grille est pleine.');
-      const note = { ...canvasModule.createCanvasSticky(source, source.fill ?? source.color ?? '#fff1a5'), w: source.w, h: source.h };
+      const appearance = nextNoteAppearance(source);
+      const note = { ...canvasModule.createCanvasSticky(source, appearance.color), ...appearance, w: source.w, h: source.h };
       try {
         const plan = gridAreaPlan(sync.objects, observedRevision, { kind: 'create-note', source: area, note, index: index + 1, observedRevision });
         if (!plan) return unavailable('La zone a changé.');
@@ -6992,6 +7006,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         throw new Error('La source a changé.');
       }
       if (!follower.receipt) {
+        const planned = follower.plan.notes.find(item => item.id === follower.noteId)?.create;
+        if (follower.order === undefined && planned
+          && JSON.stringify(gridNoteAppearance(planned)) !== JSON.stringify(gridNoteAppearance(nextNoteAppearance(saved)))) {
+          throw new Error('L’apparence du post-it a changé. Reprenez l’enchaînement depuis cette note.');
+        }
         if (gridAreaWriting.current) throw new Error('Attendez la confirmation de la zone, puis réessayez.');
         const order = follower.order ??= ++sync.historyOrder;
         pending.set(sourceId, follower);
@@ -7002,6 +7021,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           const code = error instanceof ApiRequestError && error.details && typeof error.details === 'object' && 'code' in error.details
             ? error.details.code : undefined;
           if (gridAreaScope() === scope && (code === 'grid_area_changed' || code === 'object_locked')) release();
+          if (error instanceof Error && error.message === gridNoteAppearanceUnavailable) throw error;
           if (!(error instanceof ApiRequestError) || error.status >= 500) {
             throw new Error('La création de la note suivante reste à confirmer. Réessayez depuis cette note pour la retrouver.');
           }
