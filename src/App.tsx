@@ -7560,6 +7560,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
       if (event.target instanceof Element && event.target.closest('.board-call-panel, .board-call-loading, .board-call-trigger')) return;
       if (dialog || presenting || coverPicking || event.defaultPrevented || (event.target instanceof HTMLElement && (event.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)))) return;
+      if (!sharedCanvas && !accessLost && !loggingOut && event.altKey && !event.ctrlKey && !event.metaKey
+        && !event.shiftKey && !event.isComposing && !event.getModifierState('AltGraph')
+        && (event.key === '=' || event.code === 'Equal')
+        && !(event.target instanceof Element && event.target.closest('form, dialog, [role="dialog"]'))) {
+        event.preventDefault();
+        if (!event.repeat) focusBoardSurface();
+        return;
+      }
       const canvasFocused = event.target instanceof HTMLCanvasElement && event.target.classList.contains('monapp-canvas__surface');
       if (canvasFocused && event.ctrlKey && event.altKey && !event.metaKey && !event.shiftKey && !event.isComposing
         && !event.getModifierState('AltGraph')) {
@@ -7652,9 +7660,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     };
     window.addEventListener('keydown', shortcuts);
     return () => window.removeEventListener('keydown', shortcuts);
-  }, [applySelectionStyle, canChat, canEdit, canReplicateSelection, closeDiagram, command, copySelectionStyle, coverPicking, cutGridSelection,
-    dialog, duplicateSelection, executeArrangement, getSelection, getViewCenter, insertCanvasObject, presenting, onSelection, openCursorChat, openOutline, performRedo, performUndo,
-    removeSelected, resumeNavigation, selectedIds.length, workshopCreationAllowed]);
+  }, [accessLost, applySelectionStyle, canChat, canEdit, canReplicateSelection, closeDiagram, command, copySelectionStyle, coverPicking, cutGridSelection,
+    dialog, duplicateSelection, executeArrangement, focusBoardSurface, getSelection, getViewCenter, insertCanvasObject, loggingOut, presenting,
+    onSelection, openCursorChat, openOutline, performRedo, performUndo, removeSelected, resumeNavigation, selectedIds.length, sharedCanvas, workshopCreationAllowed]);
 
   useEffect(() => {
     if (tool === 'laser' ? !canLaser : !canEdit && tool !== 'select' && tool !== 'hand') setTool('select');
@@ -9599,6 +9607,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           selectionToolbarTopBoundary={canvasActions}
           selectionToolbarBottomBoundary={canvasControls}
           wheelMode={presenting || sharedCanvas ? undefined : canvasWheelMode}
+          keyboardPan={!presenting && !sharedCanvas && !coverPicking && !dialog && !accessLost && !loggingOut}
           background={board.background} gridStyle={presenting ? 'none' : grid.style} snapToGrid={!presenting && grid.snap} alignObjects={!presenting && grid.align} showCursors={!presenting && showCursors} showMinimap={!presenting && showMinimap}
           showShapeDimensions={canEdit && !presenting && showShapeDimensions}/>
         {boardContext && availableContextActions.length > 0 && <BoardContextMenu
@@ -11745,6 +11754,8 @@ function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDr
     { label: 'Revenir à la taille réelle', key: 'Ctrl + Alt + 0' },
     { label: 'Zoomer au pointeur ou cadrer une zone', key: 'Maintenir Z + clic ou glisser' },
     { label: 'Dézoomer au pointeur ou depuis une zone', key: 'Maintenir Alt + Z + clic ou glisser' },
+    { label: 'Revenir au canevas', key: 'Alt + =' },
+    { label: 'Déplacer la vue sans objet modifiable sélectionné', key: 'Flèches, plus vite avec Maj' },
     { label: 'Ajouter un titre', key: 'Ctrl + Alt + H' },
     { label: 'Ajouter un paragraphe', key: 'Ctrl + Alt + T' },
     { label: 'Ajouter un rectangle', key: 'Ctrl + Alt + R' },

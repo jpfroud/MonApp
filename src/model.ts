@@ -533,6 +533,7 @@ export interface CanvasProps {
   onZoomChange?: (zoom: number) => void;
   cameraCommand?: CameraCommand;
   wheelMode?: CanvasWheelMode;
+  keyboardPan?: boolean;
   navigationFrame?: Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h'>;
   canvasBounds?: NonNullable<CameraCommand['bounds']>;
   showOutsideCanvas?: boolean;

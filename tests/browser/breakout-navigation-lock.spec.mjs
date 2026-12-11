@@ -182,7 +182,9 @@ test('locked breakout navigation clamps the editor viewport until leaving and do
       try { await editor.mouse.wheel(0, -185); }
       finally { await editor.keyboard.up('Control'); }
     }, view => view.zoom > fitZoom * 2);
-    const edge = await lockedMove(editor, wire, first, () => editor.mouse.wheel(5200, 4800), view => view.x > zoomed.x + 100);
+    const keyboardView = await lockedMove(editor, wire, first, () => canvas(editor).press('Shift+ArrowRight'), view => view.x > zoomed.x + 30);
+    expect(keyboardView.zoom).toBe(zoomed.zoom);
+    const edge = await lockedMove(editor, wire, first, () => editor.mouse.wheel(5200, 4800), view => view.x > keyboardView.x + 30 && view.x > zoomed.x + 100);
     expect(edge.x + initialScreen.width / (2 * edge.zoom)).toBeCloseTo(first.x + first.w, 1);
     expect(edge.y + initialScreen.height / (2 * edge.zoom)).toBeCloseTo(first.y + first.h, 1);
     await button(editor, 'Déplacer la vue (H)').click();

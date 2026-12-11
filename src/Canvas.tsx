@@ -59,7 +59,7 @@ import './board-rich-text-fonts.css';
 type Vector = { x: number; y: number };
 type Viewport = Vector & { zoom: number };
 type CanvasDimensions = { width: number; height: number; ratio: number };
-type CameraMotionKind = 'command' | 'wheel' | 'follow';
+type CameraMotionKind = 'command' | 'wheel' | 'follow' | 'keyboard';
 type CameraMotion = { from: Viewport; to: Viewport; start: number; kind: CameraMotionKind };
 type Box = Vector & { width: number; height: number };
 type FrameBounds = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;
@@ -89,7 +89,12 @@ const MIN_FRAME_ZOOM = 0.0001;
 const MAX_ZOOM = 4;
 const MAX_INTERACTION_CHANGES = 200;
 const ERASER_RADIUS = 7;
-const CAMERA_DURATION = { command: 180, wheel: 72, follow: 80 };
+const CAMERA_DURATION = { command: 180, wheel: 72, follow: 80, keyboard: 125 };
+const KEYBOARD_PAN_STEP = 48;
+const ARROW_DIRECTIONS = new Map<string, Vector>([
+  ['ArrowLeft', { x: -1, y: 0 }], ['ArrowRight', { x: 1, y: 0 }],
+  ['ArrowUp', { x: 0, y: -1 }], ['ArrowDown', { x: 0, y: 1 }],
+]);
 const EMBEDDED_IMAGE = /^data:image\/(?:png|jpeg|gif|webp|avif);base64,/i;
 const OVERVIEW_ZOOM = 0.35;
 const reactionCountMinimumZoom = 0.55;
@@ -2435,6 +2440,15 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const { width, height } = dimensions.current;
     const { zoom } = viewport.current;
     setCamera({ x: width / 2 - point.x * zoom, y: height / 2 - point.y * zoom, zoom });
+  }
+
+  function panWithKeyboard(direction: Vector, fast: boolean) {
+    manualNavigation();
+    if (cameraMotion.current?.kind !== 'keyboard') stopCameraMotion();
+    initialViewEstablished.current = true;
+    const camera = cameraTarget('keyboard');
+    const step = KEYBOARD_PAN_STEP * (fast ? 3 : 1);
+    setCamera({ ...camera, x: camera.x - direction.x * step, y: camera.y - direction.y * step }, 'keyboard');
   }
 
   function fit(toScale?: number, animate = false) {
@@ -4905,12 +4919,21 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         if (object && !object.locked) onOperation({ id: crypto.randomUUID(), kind: 'delete', objectId: id });
       }
       onSelection([]);
-    } else if (event.key.startsWith('Arrow') && canEdit && selectedIds.length) {
-      const directions: Record<string, Vector> = {
-        ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 }, ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 },
-      };
-      const direction = directions[event.key];
-      if (!direction) return;
+    } else if (event.key.startsWith('Arrow')) {
+      const direction = ARROW_DIRECTIONS.get(event.key);
+      if (!direction || event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+      const movableSelection = canEdit && selectedIds.some(id => {
+        const object = objectsById.current.get(id);
+        return object && canMove(object);
+      });
+      if (!movableSelection) {
+        if (current.current.keyboardPan !== false && !prototypeLink && !notePlacement && !editing.current
+          && !zoomKey.current && activePointer.current === null && !touchGesture.current.navigating) {
+          event.preventDefault();
+          panWithKeyboard(direction, event.shiftKey);
+        }
+        return;
+      }
       event.preventDefault();
       const increment = event.shiftKey ? 10 : 1;
       if (notePlacement) onNotePlacementDone?.(notePlacement);

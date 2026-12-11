@@ -521,6 +521,76 @@ test('the keyboard opens the background or selected object menu and Escape resto
   expect(writes).toEqual([]);
 });
 
+test('a reader returns to the canvas from the outline and pans without writing', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const reader = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Navigation clavier'), registerByApi(reader, 'Lecture clavier')]);
+    const object = rectangle('Repère en lecture', -100);
+    const boardId = await makeBoard(page, 'Navigation clavier en lecture seule', [object]);
+    await grantByApi(page, boardId, email, 'viewer');
+    const before = await snapshot(page, boardId);
+    const { canvas, view, writes } = await openBoard(reader, boardId);
+
+    await canvas.press('Control+f');
+    const search = reader.getByRole('searchbox', { name: 'Rechercher un objet' });
+    await expect(search).toBeFocused();
+    await search.press('Alt+Equal');
+    await expect(search).toBeFocused();
+    const filters = reader.getByRole('button', { name: 'Filtres', exact: true });
+    await filters.focus();
+    await filters.press('Alt+Equal');
+    await expect(canvas).toBeFocused();
+    const shortcuts = reader.getByRole('button', { name: 'Raccourcis clavier', exact: true });
+    await shortcuts.click();
+    const shortcutsDialog = reader.getByRole('dialog', { name: 'Raccourcis clavier', exact: true });
+    const closeShortcuts = shortcutsDialog.getByRole('button', { name: 'Fermer', exact: true });
+    await closeShortcuts.press('Alt+Equal');
+    await expect(closeShortcuts).toBeFocused();
+    await closeShortcuts.press('Escape');
+    await expect(shortcutsDialog).toHaveCount(0);
+
+    await canvas.click({ position: await positionAt(canvas, view(), { x: object.x + 60, y: object.y + 60 }) });
+    await canvas.press('ArrowRight');
+    await expect.poll(() => view().x).toBeCloseTo(48, 0);
+    await canvas.press('Shift+ArrowUp');
+    await expect.poll(() => view().y).toBeCloseTo(-144, 0);
+    expect(view().zoom).toBe(1);
+
+    await canvas.press('Shift+F10');
+    await expect(objectActions(reader)).toBeVisible();
+    await reader.keyboard.press('Escape');
+    expect(await snapshot(page, boardId)).toEqual(before);
+    expect(writes).toEqual([]);
+  } finally { await context.close(); }
+});
+
+test('the owner keeps the object keyboard step after navigating with arrows', async ({ page }) => {
+  await registerByApi(page, 'Cadrage et déplacement clavier');
+  const movable = rectangle('Repère déplaçable', -150);
+  const locked = { ...rectangle('Repère verrouillé', 140), locked: true };
+  const boardId = await makeBoard(page, 'Navigation clavier et pas objet', [movable, locked]);
+  const { canvas, view, writes } = await openBoard(page, boardId);
+
+  await canvas.press('ArrowLeft');
+  await expect.poll(() => view().x).toBeCloseTo(-48, 0);
+  await canvas.click({ position: await positionAt(canvas, view(), { x: locked.x + 60, y: locked.y + 60 }) });
+  await canvas.press('Shift+ArrowDown');
+  await expect.poll(() => view().y).toBeCloseTo(144, 0);
+  const initialView = view();
+  expect(writes).toEqual([]);
+
+  await canvas.click({ position: await positionAt(canvas, view(), { x: movable.x + 60, y: movable.y + 60 }) });
+  await canvas.press('ArrowRight');
+  await expect.poll(async () => (await snapshot(page, boardId)).objects.find(object => object.id === movable.id)?.x).toBe(movable.x + 1);
+  await canvas.press('Shift+ArrowUp');
+  await expect.poll(async () => (await snapshot(page, boardId)).objects.find(object => object.id === movable.id)?.y).toBe(movable.y - 10);
+  expect(view()).toEqual(initialView);
+  expect((await snapshot(page, boardId)).objects.find(object => object.id === locked.id)).toMatchObject({
+    x: locked.x, y: locked.y, locked: true,
+  });
+});
+
 test('right-drag over objects only pans the camera and leaves the canvas unselected', async ({ page }) => {
   await registerByApi(page, 'Lou Caméra');
   const first = rectangle('Objet sous le départ', -275);
