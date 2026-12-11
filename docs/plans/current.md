@@ -4,6 +4,14 @@
 
 À la fin du développement d’un lot, partager une version installable avec sa référence, la procédure et les parcours à essayer. Traiter les retours d’usage dès leur arrivée. Pendant le développement, garder les vérifications ciblées qui confirment les changements. Lorsque toutes les fonctionnalités du périmètre auront été développées, remettre une version fonctionnelle complète au responsable et mettre l’objectif en pause. La recette approfondie, les optimisations de performance et la qualification de l’installation partagée reprendront après son retour.
 
+## Pause du 11 décembre 2026
+
+Le quota Codex est arrivé à 3 % à 22 h 29, heure de Paris. Le dernier lot validé est intégré sur `codex/canevif-archive-enrichie`. Le commit local `797ec1e` ajoute **Ctrl/⌘+E** pour ouvrir les options d’export, avec le même catalogue et les mêmes droits que dans la palette. Le build et trois scénarios ciblés passent sur Chromium, Firefox et WebKit. [Vérifications de l’export](../../.local/797ec1e-export-clavier-navigateurs.log)
+
+La préversion installable avec Docker et OpenShift est `ddfc492`. La branche privée de reprise pointe sur `f172056`, avec les liens associés au clavier et les zones bornées. Le raccourci d’export est disponible dans la branche locale. [Préversion](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-ddfc492) · [Branche de reprise GitHub](https://github.com/jpfroud/MonApp/tree/codex/canevif-reprise-liens-zones)
+
+Reprendre par les parcours Mural encore ouverts dans l’inventaire et garder la validation fonctionnelle avant la recette approfondie, les 120 éditeurs et l’installation OpenShift partagée. [Écarts d’usage](../project/parite-usage-mural.md)
+
 ## Point de reprise · Interactions du 11 décembre
 
 Le code `09f97e3` ajoute **Ctrl+Alt+K** et **⌘+Option+K** pour ouvrir le lien associé à un objet modifiable sélectionné. **Ctrl/⌘+K** ouvre la palette. Le contrôle TypeScript et le build réussissent. Dix-huit scénarios passent sur Chromium, Firefox et WebKit, dont le menu des zones en lecture, les limites du canevas, la reprise des liens et les commandes de post-it à 390 et 1280 pixels. Les deux zones hors limites sont refusées sans révision. Les touches Mac ont été simulées sur Windows. Le commit de reprise `f172056` a été publié sur la branche privée `codex/canevif-reprise-liens-zones` et son empreinte a été vérifiée sur GitHub. [Branche de reprise](https://github.com/jpfroud/MonApp/tree/codex/canevif-reprise-liens-zones) [Zones bornées et liens](../../.local/09f97e3-zones-bornees-et-lien.log) · [Zones et post-it](../../.local/09f97e3-zones-et-lien.log)
