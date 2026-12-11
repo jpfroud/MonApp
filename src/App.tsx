@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { connectorStepAnchor, connectorStepReason } from '../server/connector-step-layout.mjs';
 import { normalizeTableFieldArchive, normalizeTableFieldState, portableTableFields,
@@ -1906,6 +1906,21 @@ function SelectionMenuButton({ label, expanded, large, onActivate, icon = 'more'
 function isCanvasFocusShortcut(event: KeyboardEvent) {
   return event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.isComposing
     && !event.getModifierState('AltGraph') && (event.key === '=' || event.code === 'Equal');
+}
+
+function StickyTextSizeInput({ value, commit }: { value?: number; commit: (size: number) => void }) {
+  const [draft, setDraft] = useState<string>();
+  return <input type="number" className="selection-formatting__font-size" min={8} max={128} step={1} inputMode="numeric"
+    aria-label="Taille du texte de la note" title="Saisir une taille de 8 à 128, puis appuyer sur Entrée"
+    value={draft ?? value ?? ''} placeholder="Auto"
+    onChange={event => setDraft(event.currentTarget.value)}
+    onBlur={() => setDraft(undefined)}
+    onKeyDown={event => {
+      if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+      event.preventDefault();
+      const field = event.currentTarget;
+      if (!event.repeat && field.value && field.reportValidity() && field.valueAsNumber !== value) commit(field.valueAsNumber);
+    }}/>;
 }
 
 function SelectionFormatting({ object, color, update, rememberColor, focusCanvas, formatText, noteActions, noteAppearance, sketchAction, frameControls, menuAction }: {
@@ -10537,8 +10552,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         const label = step > 0 ? 'Augmenter la taille du texte' : 'Réduire la taille du texte';
         const original = toolbarNote.fontSize ?? Math.round(stickyTextLayout(toolbarNote).size);
         const next = Math.max(8, Math.min(128, original + step));
-        return <button key={step} type="button" aria-label={label} title={label} disabled={original === next}
-          onClick={() => updateObject({ fontSize: next })}>A{step > 0 ? '+' : '−'}</button>;
+        return <Fragment key={step}>
+          <button type="button" aria-label={label} title={label} disabled={original === next}
+            onClick={() => updateObject({ fontSize: next })}>A{step > 0 ? '+' : '−'}</button>
+          {step < 0 && <StickyTextSizeInput key={toolbarNote.id} value={toolbarNote.fontSize}
+            commit={fontSize => updateObject({ fontSize })}/>}
+        </Fragment>;
       })}
       <button type="button" aria-label="Ajuster automatiquement la taille du texte" title="Ajuster automatiquement la taille du texte"
         aria-pressed={toolbarNote.fontSize === undefined} onClick={() => {

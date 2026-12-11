@@ -64,6 +64,19 @@ for (const width of [390, 1280]) {
     expect(bounds.x).toBeGreaterThanOrEqual(8);
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(width - 8);
 
+    const fontSize = quick.getByRole('spinbutton', { name: 'Taille du texte de la note', exact: true });
+    await expect(fontSize).toHaveValue('26');
+    const unchanged = (await scene(page, boardId)).revision;
+    await fontSize.fill('129');
+    await fontSize.press('Enter');
+    expect((await scene(page, boardId)).revision).toBe(unchanged);
+    await fontSize.fill('46');
+    await fontSize.press('Enter');
+    await expect.poll(async () => (await placed(page, boardId, sticky)).fontSize).toBe(46);
+    await canvas.press('Control+z');
+    await expect.poll(async () => (await placed(page, boardId, sticky)).fontSize).toBe(26);
+    await expect(fontSize).toHaveValue('26');
+
     await button(quick, 'Augmenter la taille du texte').click();
     await expect.poll(async () => (await placed(page, boardId, sticky)).fontSize).toBe(28);
     await button(quick, 'Réduire la taille du texte').click();
@@ -72,6 +85,7 @@ for (const width of [390, 1280]) {
     await automatic.click();
     await expect(automatic).toHaveAttribute('aria-pressed', 'true');
     await expect.poll(async () => (await placed(page, boardId, sticky)).fontSize).toBeUndefined();
+    await expect(fontSize).toHaveValue('');
 
     await button(quick, 'Déplacer la note').click();
     await expect(canvas).toBeFocused();
@@ -107,6 +121,7 @@ for (const width of [390, 1280]) {
     await expect.poll(async () => (await placed(page, boardId, sticky)).locked).toBe(true);
     const locked = toolbar(page, true);
     await expect(locked).toBeVisible();
+    await expect(locked.getByRole('spinbutton', { name: 'Taille du texte de la note', exact: true })).toHaveCount(0);
     await expect(button(locked, 'Déplacer la note')).toHaveCount(0);
     await button(locked, 'Déverrouiller la note').click();
     await expect.poll(async () => (await placed(page, boardId, sticky)).locked).toBe(false);
