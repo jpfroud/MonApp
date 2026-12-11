@@ -12,6 +12,8 @@ Les titres du Plan sont indépendants du texte des objets et compatibles avec la
 
 Le code local ajoute **Alt+N** pour alterner le parcours à plat et par niveau. Dans le second, un cadre ou un groupe occupe une entrée puis s’explore avec **Alt+H**. Le parcours respecte l’ordre de lecture et les limites de l’atelier. Les douze scénarios de la branche passent sur Chromium, Firefox et WebKit. [Parcours](../../tests/browser/canvas-container-navigation.spec.mjs)
 
+Le commit local `7520589` rassemble la taille exacte et **Auto** pour une sélection de post-it, la navigation dans les descendants visibles d’un cadre masqué, et les annonces **Alt+I** et **Alt+C**. La taille groupée se confirme et s’annule en une action. Le témoin préserve les anciens modes et refuse tout le lot si une taille a changé entre-temps. Six essais produit, dont deux versions antérieures réelles, et vingt et un scénarios intégrés sur les trois moteurs passent. [Produit](../../.local/taille-lot-produit.log) · [Navigateurs](../../.local/7520589-canevas.log)
+
 La barre d’un post-it modifiable permet d’ouvrir ses étiquettes directement. Le dialogue réutilise la gestion des étiquettes des propriétés, avec ajout, retrait et réemploi des étiquettes du tableau. [Parcours](../../tests/browser/sticky-tags-quick.spec.mjs) · [Vérifications ciblées](../../.local/etiquettes-directes-navigateurs.log)
 
 Le composeur membre permet de changer la couleur d’un passage sans modifier le reste du libellé. **Par défaut** retire l’encre de plage, en conservant le lien et les marques. Les encres du sélecteur tiennent compte du fond clair ou sombre. [Parcours](../../tests/browser/canvas-rich-text-color.spec.mjs) · [Vérifications ciblées](../../.local/couleur-texte-navigateurs.log)
