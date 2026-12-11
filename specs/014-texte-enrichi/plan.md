@@ -52,6 +52,26 @@ La copie d’objets enrichis réemploie le codec d’archive, le remappage des o
 | Listes et clavier | Tab piège la sortie ou le parcours attribue un nouveau numéro à une continuation. | Scénarios clavier et lecteur d’écran sur deux listes hybrides, avec niveaux voisins et sorties de l’éditeur |
 | Coût de mesure | Mise en page à chaque trame de présence, gros document qui force des mesures répétées | Bornes par objet, cache limité fondé sur contenu et géométrie, tests dans les vues à tuiles et mesure de recette comparable |
 
+## Fond d’un titre ou d’un paragraphe
+
+La commande **Arrière-plan du texte** s’applique à l’objet texte sélectionné. **Sans arrière-plan** retire seulement son fond explicite. Le texte, sa taille, ses formats de plage, ses liens, ses limites et sa rotation restent ceux de l’objet. [Couleur de fond dans Mural](https://support.mural.co/s/article/Update-text-formatting)
+
+Le codec accepte déjà `fill` sur les objets texte. Canvas et SVG ne le dessinent pas sous le texte, mais la conversion d’un post-it en paragraphe laisse la valeur en place et la vignette du Plan peut l’utiliser. Réactiver ce champ modifierait l’apparence de textes déjà présents. Le fond à éditer doit donc avoir son propre champ facultatif `textBackground`. Une valeur stockée est un hexadécimal opaque de six chiffres et l’absence garde l’apparence historique de chaque surface. Un retrait explicite supprime la propriété stockée. Les couleurs héritées du thème ou de l’objet et les couleurs choisies sur une plage gardent leur priorité. Pour un texte sans couleur explicite, une encre adaptée au fond utilise le calcul de contraste déjà partagé.
+
+### Premier incrément vérifiable
+
+- Activer le contrôle sur un titre ou un paragraphe membre visible, autonome et déverrouillé, sur une session négociant la capacité de mise à jour. Réutiliser la palette de sélection. Montrer la couleur courante et la valeur sans fond.
+- Réutiliser la commande d’écriture membre et son historique. À la confirmation, comparer le fond attendu et l’incarnation du texte et vérifier le verrou, la portée, le rôle et la preuve d’organisation. Une valeur obsolète laisse la dernière couleur confirmée en place. Vérifier la révision confirmée, le retrait de propriété et le rétablissement exact, y compris si un ancien champ `fill` était déjà présent.
+- Dessiner le fond dans le repère du texte sur le canevas et dans le SVG. L’aperçu au survol, les exports raster et le PDF imagé reprennent le moteur du canevas. Vérifier un titre tourné, un paragraphe enrichi, le résultat chez un lecteur, le rechargement et la sortie vectorielle. Le premier témoin inclut une ancienne note convertie en paragraphe et un texte importé dont `fill` est déjà renseigné.
+- Vérifier le format natif, la duplication et le presse-papiers Canevif sur le même moteur. Un ancien lecteur reste utilisable et une ancienne écriture de géométrie conserve le fond nouvellement stocké. Un ancien importateur qui refuse ce champ doit signaler le refus avant création. Ces garanties demandent un essai du prédécesseur exact sur une copie SQLite synthétique.
+
+### Projections et conversions à qualifier avant diffusion
+
+- Les cadres liés historiques rejettent les clés inconnues. Ajouter une version de projection pour les fonds visibles des textes copiés directement ou inclus dans un cadre. Réutiliser la révision du tableau source pour l’ETag de cette version afin de conserver les déclencheurs et le format des lecteurs historiques. Vérifier la limite d’octets, le changement de couleur, la révocation de l’accès source et le contenu du cadre sous V8. Les exports de copies liées conservent leurs repères neutres.
+- Porter le fond dans les projections visiteur, intégrée et privée qui publient déjà le texte. Les listes de champs des projections filtrées suivent les mêmes droits. Vérifier point de reprise, révocation et données mises à disposition par un lien, sans ajouter de droit d’écriture au visiteur.
+- Dans PowerPoint modifiable, la projection impose aujourd’hui un remplissage nul pour les zones de texte, alors que le générateur sait écrire un remplissage dans une zone de texte. Relier la valeur et vérifier son rendu et sa reprise à l’import. Examiner les sorties éditables de Visio et le formatage de la vignette du Plan avec un texte déjà doté d’un ancien `fill`. Pour une sortie qui ne peut restituer le fond, signaler la limite avant confirmation ou proposer l’export imagé.
+- Lors d’une conversion en post-it ou en forme, définir la reprise du fond dans le remplissage de la cible et la restauration exacte de l’état du paragraphe si l’opération est annulée. La conversion d’une note en paragraphe reste sans fond explicite tant que l’utilisateur ne choisit pas **Arrière-plan du texte**.
+
 ## Constitution et preuve
 
 Les contrôles incluent tests de droits, tests de comparaison, reprise après coupure, revue indépendante du diff, trois moteurs, scan des dépendances et polices et vérification de retour sur deux images exactes. La qualification d’activation réelle conserve les exigences Entreprise déjà définies. Les données de cette recette sont synthétiques et un changement de déploiement suit les autorisations du produit.
