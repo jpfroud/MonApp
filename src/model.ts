@@ -569,6 +569,7 @@ export interface CanvasProps {
   onDeleteSelection?: () => void;
   onImageRequest?: (object: BoardObject) => void;
   onDropLocalImage?: (file: File, point: Point) => void;
+  onDropLocalPdf?: (file: File, point: Point) => void;
   onCodeRequest?: (object: BoardObject, trigger: HTMLCanvasElement | null) => void;
   onDocumentRequest?: (object: BoardObject, trigger: HTMLCanvasElement | null) => void;
   onChartRequest?: (object: BoardObject, trigger: HTMLCanvasElement | null) => void;

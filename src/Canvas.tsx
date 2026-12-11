@@ -3445,9 +3445,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return { x: event.clientX - box.left, y: event.clientY - box.top };
   }
 
-  function localImageDropPoint(event: ReactDragEvent<HTMLCanvasElement>) {
-    const { canEdit, onDropLocalImage, canvasBounds, navigationFrame, stickySketchMode, prototypeLink, notePlacement } = current.current;
-    if (!canEdit || !onDropLocalImage || stickySketchMode || prototypeLink || notePlacement || editing.current || interaction.current) return;
+  function localFileDropPoint(event: ReactDragEvent<HTMLCanvasElement>) {
+    const { canEdit, canvasBounds, navigationFrame, stickySketchMode, prototypeLink, notePlacement } = current.current;
+    if (!canEdit || stickySketchMode || prototypeLink || notePlacement || editing.current || interaction.current) return;
     const screen = localPoint(event, event.currentTarget);
     const { width, height } = dimensions.current;
     if (!contains({ x: 0, y: 0, width, height }, screen)) return;
@@ -3456,22 +3456,28 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return !bounds || canvasBoundsContainPoint(bounds, point) ? point : undefined;
   }
 
-  function onLocalImageDragOver(event: ReactDragEvent<HTMLCanvasElement>) {
+  function onLocalFileDragOver(event: ReactDragEvent<HTMLCanvasElement>) {
     event.preventDefault();
     const data = event.dataTransfer;
     // The browser hides the File objects until the drop. Hover checks only the advertised items.
     const files = Array.from(data.items).filter(item => item.kind === 'file');
-    const acceptsFile = files.length === 1 ? !files[0].type || isLocalImageType(files[0].type)
-      : files.length === 0 && data.types.includes('Files');
-    data.dropEffect = acceptsFile && localImageDropPoint(event) ? 'copy' : 'none';
+    const { onDropLocalImage, onDropLocalPdf } = current.current;
+    const type = files[0]?.type;
+    const singleFile = files.length === 1 || (files.length === 0 && data.types.includes('Files'));
+    const acceptsType = type ? type === 'application/pdf' ? onDropLocalPdf : isLocalImageType(type) && onDropLocalImage
+      : onDropLocalImage || onDropLocalPdf;
+    data.dropEffect = singleFile && acceptsType && localFileDropPoint(event) ? 'copy' : 'none';
   }
 
-  function onLocalImageDrop(event: ReactDragEvent<HTMLCanvasElement>) {
+  function onLocalFileDrop(event: ReactDragEvent<HTMLCanvasElement>) {
     // A refused file or URL must not replace the board in this tab.
     event.preventDefault();
     if (event.dataTransfer.files.length !== 1) return;
-    const point = localImageDropPoint(event);
-    if (point) current.current.onDropLocalImage?.(event.dataTransfer.files[0], point);
+    const file = event.dataTransfer.files[0];
+    const point = localFileDropPoint(event);
+    if (!point) return;
+    if (file.type === 'application/pdf') current.current.onDropLocalPdf?.(file, point);
+    else current.current.onDropLocalImage?.(file, point);
   }
 
   function hitTest(point: Vector, omitLines = false, omitStrokes = false, paintedOnly = false,
@@ -5906,8 +5912,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         ref={surface}
         tabIndex={0}
         style={{ cursor: props.stickySketchMode ? stickySketchTool === 'eraser' ? 'cell' : 'crosshair' : toolCursor(props) }}
-        onDragOver={onLocalImageDragOver}
-        onDrop={onLocalImageDrop}
+        onDragOver={onLocalFileDragOver}
+        onDrop={onLocalFileDrop}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={(event) => finishPointer(event, true)}

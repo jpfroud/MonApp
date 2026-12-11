@@ -5,6 +5,7 @@ import { normalizeTableFieldArchive, normalizeTableFieldState, portableTableFiel
   type PortableTableFieldArchive, type TableFieldState } from '../server/table-field-data.mjs';
 import ImageAltEditor from './ImageAltEditor';
 import type { AttachmentPageAttempts } from './AttachmentPdfPages';
+import type { BoardPdfDrop } from './BoardAttachments';
 import type { EditablePowerPointTextFormat } from './board-pptx-editable-scene';
 import type { BoardSpaceMoveOptions, BoardSpaceMovePreview, BoardSpaceMoveResult } from './BoardSpaceMove';
 import { timelineMilestoneLimit, type TimelineMilestone, type TimelineMilestoneAccess, type TimelineMilestoneState } from './timeline-milestone';
@@ -2586,8 +2587,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [canvasBounds, setCanvasBounds] = useState<BoardCanvasBoundsState>();
   const [revealOutsideCanvas, setRevealOutsideCanvas] = useState(false);
   const declaredCanvasBounds = useMemo(() => canvasBounds?.bounds ? boardCanvasRectangle(canvasBounds.bounds) : undefined, [canvasBounds]);
-  const imageDropBounds = useRef(declaredCanvasBounds);
-  imageDropBounds.current = declaredCanvasBounds;
+  const declaredCanvasBoundsRef = useRef(declaredCanvasBounds);
+  declaredCanvasBoundsRef.current = declaredCanvasBounds;
   const [memberList, setMembers] = useState(initialSnapshot.members);
   const members = memberList ?? emptyMembers;
   const [memberReadFailed, setMemberReadFailed] = useState(false);
@@ -2793,6 +2794,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const pdfPageAttempts = useRef<AttachmentPageAttempts>(new Map());
   const [placedPdfFrame, setPlacedPdfFrame] = useState<{ id: string; revision: number }>();
   const [attachmentTarget, setAttachmentTarget] = useState<string>();
+  const [attachmentPdfDrop, setAttachmentPdfDrop] = useState<BoardPdfDrop>();
   const attachmentOrigin = useRef<HTMLElement | null>(null);
   const [timelineModule, timelineLoadError] = useBoardModule(dialog === 'timeline', loadTimeline);
   const [accessibilityModule, accessibilityLoadError] = useBoardModule(dialog === 'accessibility' && !accessLost && !loggingOut, loadBoardAccessibility);
@@ -9215,12 +9217,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     };
     if (!session || !scope || (role !== 'owner' && role !== 'editor') || fileJobs.current || !stillCurrent()) return;
     if (frameId && (navigationFrame?.id !== frameId || parent?.type !== 'frame' || parent.locked)) return;
-    const bounds = parent ?? imageDropBounds.current;
+    const bounds = parent ?? declaredCanvasBoundsRef.current;
     if (bounds && !canvasBoundsContainPoint(bounds, point)) return;
     try {
       const object = await readImage(file, point);
       if (!stillCurrent()) return;
-      const latestBounds = parent ?? imageDropBounds.current;
+      const latestBounds = parent ?? declaredCanvasBoundsRef.current;
       if (latestBounds && !canvasBoundsContainTarget(latestBounds, object)) {
         setNotice(parent ? 'L’image doit tenir entièrement dans le cadre d’atelier.' : 'L’image doit tenir entièrement dans le canevas.');
         return;
@@ -9230,6 +9232,31 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     } catch (error) {
       if (stillCurrent()) setNotice(errorText(error));
     }
+  }
+
+  function dropLocalPdf(file: File, point: Point) {
+    const connection = socket.current;
+    const scope = sync.draftScope;
+    const role = replication.current.role;
+    const privateEpoch = privateRoundEpoch.current;
+    const authorize = () => {
+      const access = replication.current;
+      const presentation = diagramPresentation.current;
+      return access.role === role && (role === 'owner' || role === 'editor') && access.allowed
+        && !access.revoked && !access.renewingSession && !logoutPending.current
+        && socket.current === connection && connection?.readyState === WebSocket.OPEN
+        && sync.draftScope === scope && sync.ready && sync.writeAllowed && !sync.terminal
+        && !declaredCanvasBoundsRef.current && !liveBreakoutSession.current && !cursorChatPrivate.current
+        && privateRoundEpoch.current === privateEpoch && !coverPickingRef.current && !activeDiagram.current
+        && !presentation.local && !presentation.shared && !presentation.offerId
+        && workshopToolAllowed('images') && checkOrganizationProof.current();
+    };
+    if (!scope || !contextWriteSession.current || hasRichTextWork() || !authorize()) return;
+    attachmentOrigin.current = canvasArea.current?.querySelector<HTMLCanvasElement>('canvas.monapp-canvas__surface') ?? null;
+    setAttachmentTarget(undefined);
+    setAttachmentPdfDrop({ file, point, authorize });
+    setMenu(false);
+    setDialog('attachments');
   }
 
   async function changeWorkshopTools(next: WorkshopToolsSelection, expectedVersion: number) {
@@ -9948,6 +9975,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const destinationObject = canEdit && !accessLost && !loggingOut && !presenting && !sharedCanvas && dialog === 'quick-destination'
     && quickDestination && quickDestination.scope === sync.draftScope && selected?.id === quickDestination.id && !selected.locked ? selected : undefined;
   const contextMenuEnabled = contentReady && !accessLost && !loggingOut && !dialog && !presenting && !sharedCanvas && !coverPicking && !prototypeLink;
+  const canDropPdf = canEdit && status === 'live' && canReadBoardFiles && workshopImagesAllowed && !declaredCanvasBounds
+    && !privateRoundActive && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer && !coverPicking && !prototypeLink;
+  useLayoutEffect(() => {
+    if (!attachmentPdfDrop) return;
+    if (dialog !== 'attachments') setAttachmentPdfDrop(undefined);
+    else if (!canDropPdf || !attachmentPdfDrop.authorize()) {
+      setAttachmentPdfDrop(undefined);
+      setDialog(null);
+    }
+  }, [attachmentPdfDrop, canDropPdf, dialog, sync.draftScope]);
   const stickyReactionConnection = stickyReactionsAvailable && contentReady && !accessLost && !loggingOut && !renewingSession
     && status === 'live' && sync.ready && !privateRoundActive && !presenting && !sharedCanvas && !navigationFrame
     && !prototypeLink && socket.current?.readyState === WebSocket.OPEN ? socket.current : null;
@@ -10974,6 +11011,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           stickyResizeRevision={sync.stickyResizeBatches ? scene.observedRevision : undefined}
           onDropLocalImage={contextMenuEnabled && canEdit && status === 'live' && workshopImagesAllowed && !privateRoundActive
             && !navigationFrame?.locked ? dropLocalImage : undefined}
+          onDropLocalPdf={contextMenuEnabled && canDropPdf ? dropLocalPdf : undefined}
           frameDropRevision={sync.frameObjectDrops && status === 'live' && !privateRoundActive && !navigationFrame
             && !presenting && !presentationOffer ? scene.observedRevision : undefined}
           frameDropBatches={sync.frameObjectDropBatches}
@@ -11539,7 +11577,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     {dialog === 'attachments' && !loggingOut && <Dialog title="Fichiers du tableau" icon="document" wide restoreFocus={attachmentOrigin.current}
       dismissible={!publishingPdfPages} onClose={() => setDialog(null)}>
       {BoardAttachments ? <BoardAttachments boardId={board.id} accountId={user.id} revision={attachmentsRevision}
-        initialVideoId={attachmentTarget} canEdit={canEdit && status === 'live'} canRetrieveFiles={!renewingSession && canReadBoardFiles}
+        initialVideoId={attachmentTarget} initialPdfDrop={attachmentPdfDrop} canEdit={canEdit && status === 'live'}
+        canRetrieveFiles={!renewingSession && canReadBoardFiles}
         connected={status === 'live'} draftScope={canEdit && status === 'live' ? sync.draftScope : undefined}
         getViewCenter={getViewCenter} pdfPageAttempts={pdfPageAttempts.current} onPublishingPdfPages={setPublishingPdfPages} onPlacedPdfPages={receipt => {
           setPublishingPdfPages(false);

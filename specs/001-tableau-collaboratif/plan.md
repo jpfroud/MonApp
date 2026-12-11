@@ -153,3 +153,7 @@ Le contrôle par deux sessions compare la prévisualisation, le brouillon puis l
 ## Déposer une image locale sur le canevas
 
 Convertir les coordonnées du pointeur dans la vue en cours au relâchement. Consulter seulement les types annoncés au survol. Le dépôt d’un fichier réutilise le décodage, le réencodage, la création et l’historique de l’import d’images existant. Avant et après le décodage, vérifier la session connectée, les droits d’édition, le contexte d’atelier et le cadre éventuel. Vérifier la place disponible avant l’envoi de l’opération. Le canevas neutralise l’ouverture native d’un dépôt refusé et ne lit aucune représentation URL ou HTML du glissement.
+
+## Déposer un PDF local sur le canevas
+
+Préremplir la sélection du dialogue des pièces jointes à partir du dépôt d’un seul fichier PDF. Réutiliser la confirmation d’envoi, les quotas, le choix des pages et le reçu d’insertion. Dans le même dialogue, associer le point de dépôt au fichier dans la liste confirmée et l’utiliser comme centre de la première page. Revalider la session, les droits, le mandat et le contexte avant l’envoi du fichier et celui des pages. L’extraction actuelle pose des cadres racines. Le geste de dépôt est donc disponible sur le canevas libre hors groupes d’atelier.

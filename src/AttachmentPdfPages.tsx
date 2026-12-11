@@ -1,9 +1,11 @@
 import { useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import PdfPagePreview, { type PdfPreview } from './PdfPagePreview';
 import { attachmentRequest } from './board-attachment-request';
+import type { Point } from './model';
 import type { LocalPdfImport, PdfCanvasPage } from './pdf-import';
 
 export type AttachmentPdfSource = { id: string; name: string; version: number; byteLength: number };
+export type AttachmentPageAnchor = { point: Point; authorize: () => boolean };
 
 type Props = {
   file: AttachmentPdfSource;
@@ -11,6 +13,7 @@ type Props = {
   accountId: string;
   draftScope: string;
   getViewCenter: () => { x: number; y: number };
+  anchor?: AttachmentPageAnchor;
   attempts: AttachmentPageAttempts;
   onPublishing: (publishing: boolean) => void;
   onPublished: (receipt: AttachmentPageReceipt) => void;
@@ -28,7 +31,7 @@ function transferError(cause: unknown, fallback: string) {
   return cause instanceof Error && !(cause instanceof TypeError) ? cause.message : fallback;
 }
 
-export default function AttachmentPdfPages({ file, boardPath, accountId, draftScope, getViewCenter, attempts, onPublishing, onPublished, close }: Props) {
+export default function AttachmentPdfPages({ file, boardPath, accountId, draftScope, getViewCenter, anchor, attempts, onPublishing, onPublished, close }: Props) {
   const titleId = useId();
   const hintId = useId();
   const title = useRef<HTMLHeadingElement | null>(null);
@@ -52,6 +55,7 @@ export default function AttachmentPdfPages({ file, boardPath, accountId, draftSc
     async function open() {
       let pending: LocalPdfImport | undefined;
       try {
+        if (anchor && !anchor.authorize()) return;
         const transfer = AbortSignal.any([signal, AbortSignal.timeout(25_000)]);
         const [engine, response] = await Promise.all([import('./pdf-import'), attachmentRequest(`${boardPath}/attachments/${fileId}`, {
           signal: transfer, headers: { 'X-MonApp-Account': accountId },
@@ -62,10 +66,12 @@ export default function AttachmentPdfPages({ file, boardPath, accountId, draftSc
         }
         const bytes = await response.blob();
         transfer.throwIfAborted();
+        if (anchor && !anchor.authorize()) return;
         if (bytes.size !== file.byteLength) throw new Error('Le PDF n’a pas été reçu en entier.');
         pending = await engine.openPdfImport(new File([bytes], file.name, { type: 'application/pdf' }), signal);
         const image = await pending.preview(1, signal);
         signal.throwIfAborted();
+        if (anchor && !anchor.authorize()) return;
         const { pageCount } = pending;
         source.current = { pdf: pending, engine };
         pending = undefined;
@@ -94,11 +100,11 @@ export default function AttachmentPdfPages({ file, boardPath, accountId, draftSc
       if (posting.current) onPublishing(false);
       posting.current = false;
     };
-  }, [accountId, boardPath, file.byteLength, file.name, fileId, onPublishing, version]);
+  }, [accountId, anchor, boardPath, file.byteLength, file.name, fileId, onPublishing, version]);
 
   async function turnPage(direction: -1 | 1) {
     const pdf = source.current?.pdf;
-    if (!pdf || !preview || work.current) return;
+    if (!pdf || !preview || work.current || (anchor && !anchor.authorize())) return;
     const page = preview.page + direction;
     if (page < 1 || page > preview.pageCount) return;
     const controller = new AbortController();
@@ -108,6 +114,7 @@ export default function AttachmentPdfPages({ file, boardPath, accountId, draftSc
     try {
       const image = await pdf.preview(page, controller.signal);
       controller.signal.throwIfAborted();
+      if (anchor && !anchor.authorize()) return;
       setPreview({ ...preview, image, page });
     } catch (cause) {
       if (!controller.signal.aborted) setError(transferError(cause, 'Cette page n’a pas pu être affichée.'));
@@ -122,7 +129,7 @@ export default function AttachmentPdfPages({ file, boardPath, accountId, draftSc
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const document = source.current;
-    if (!document || !range.trim() || work.current || posting.current) return;
+    if (!document || !range.trim() || work.current || posting.current || (anchor && !anchor.authorize())) return;
     const controller = new AbortController();
     work.current = controller;
     setError('');
@@ -135,7 +142,8 @@ export default function AttachmentPdfPages({ file, boardPath, accountId, draftSc
         setPhase('preparing');
         const picked = await document.pdf.compactPages(pages, controller.signal, (done, total) => setProgress({ done, total }));
         controller.signal.throwIfAborted();
-        const center = getViewCenter();
+        if (anchor && !anchor.authorize()) return;
+        const center = anchor?.point ?? getViewCenter();
         const coordinate = (value: number) => Math.max(-99_990_000, Math.min(99_990_000, Math.round(value)));
         prepared = { fileId: file.id, fileVersion: file.version, scope: draftScope, data: { requestId: crypto.randomUUID(), pages: picked,
           x: coordinate(center.x - picked[0].w / 2), y: coordinate(center.y - picked[0].h / 2) } };
