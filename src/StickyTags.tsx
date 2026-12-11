@@ -1,11 +1,13 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type RefObject } from 'react';
 import { stickyTagKey, stickyTagLabel, stickyTagLength, stickyTagLimit } from './sticky-tags';
 
-export default function StickyTags({ tags, canEdit, available, update }: {
+export default function StickyTags({ tags, canEdit, available, update, inputRef, showHeading = true }: {
   tags: string[];
   canEdit: boolean;
   available: () => string[];
   update: (next: string[], expected: string[], accept?: () => void) => boolean;
+  inputRef?: RefObject<HTMLInputElement | null>;
+  showHeading?: boolean;
 }) {
   const [input, setInput] = useState('');
   const [choices, setChoices] = useState<string[] | null>(null);
@@ -22,13 +24,14 @@ export default function StickyTags({ tags, canEdit, available, update }: {
 
   if (!canEdit && !tags.length) return null;
   return <section className="sticky-tags" aria-label="Étiquettes de la note">
-    <h3>Étiquettes</h3>
+    {showHeading && <h3>Étiquettes</h3>}
     {!!tags.length && <ul aria-label="Étiquettes appliquées">{tags.map(tag => <li key={stickyTagKey(tag)}>
       <span>{tag}</span>{canEdit && <button type="button" aria-label={`Retirer l’étiquette ${tag}`} onClick={() => update(tags.filter(value => value !== tag), tags)}><span aria-hidden="true">×</span></button>}
     </li>)}</ul>}
     {canEdit && <>
       <form className="sticky-tag-form" onSubmit={add}>
-        <label>Nouvelle étiquette<input value={input} maxLength={stickyTagLength} disabled={full} onChange={event => setInput(event.currentTarget.value)}/></label>
+        <label>Nouvelle étiquette<input ref={inputRef} value={input} maxLength={stickyTagLength} disabled={full}
+          onChange={event => setInput(event.currentTarget.value)}/></label>
         <button type="submit" className="button button-secondary" disabled={full || !label || assigned.has(stickyTagKey(label))}>Ajouter</button>
       </form>
       {!!input.trim() && !label && <small>Utilisez au moins une lettre ou un chiffre.</small>}

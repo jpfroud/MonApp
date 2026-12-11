@@ -212,9 +212,10 @@ function useBoardModule<T>(open: boolean, load: () => Promise<T>) {
   return [module, failed] as const;
 }
 
-type IconName = 'boards' | 'chevron' | 'chevrons' | 'plus' | 'minus' | 'close' | 'undo' | 'redo' | 'share' | 'more' | 'select' | 'hand' | 'note' | 'text' | 'alignText' | 'rectangle' | 'ellipse' | 'connector' | 'pen' | 'comment' | 'discussion' | 'frame' | 'layers' | 'settings' | 'history' | 'search' | 'expand' | 'keyboard' | 'arrow' | 'link' | 'logout' | 'check' | 'trash' | 'download' | 'upload' | 'copy' | 'edit' | 'people' | 'spark' | 'panel' | 'play' | 'star' | 'map' | 'bell' | 'marker' | 'eraser' | 'laser' | 'code' | 'document' | 'chart' | 'video' | 'ruler' | 'move' | 'lock' | 'unlock';
+type IconName = 'boards' | 'chevron' | 'chevrons' | 'plus' | 'minus' | 'close' | 'undo' | 'redo' | 'share' | 'more' | 'select' | 'hand' | 'note' | 'text' | 'alignText' | 'rectangle' | 'ellipse' | 'connector' | 'pen' | 'comment' | 'discussion' | 'frame' | 'layers' | 'settings' | 'history' | 'search' | 'expand' | 'keyboard' | 'arrow' | 'link' | 'logout' | 'check' | 'trash' | 'download' | 'upload' | 'copy' | 'edit' | 'people' | 'spark' | 'panel' | 'play' | 'star' | 'map' | 'bell' | 'marker' | 'eraser' | 'laser' | 'code' | 'document' | 'chart' | 'video' | 'ruler' | 'move' | 'lock' | 'unlock' | 'tag';
 
 const iconPaths: Record<IconName, ReactNode> = {
+  tag: <><path d="M4 4h7l9 9-7 7-9-9V4Z"/><circle cx="7.5" cy="7.5" r="1"/></>,
   move: <path d="M12 3v18M3 12h18M9 6l3-3 3 3m-6 12 3 3 3-3M6 9l-3 3 3 3m12-6 3 3-3 3"/>,
   alignText: <path d="M4 5h16M4 10h10M4 15h16M4 20h10"/>,
   lock: <><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v2"/></>,
@@ -1427,7 +1428,8 @@ function BoardImportDialog({ accountId, close, openBoard, restoreFocus }: {
 type LocaleStatus = 'connecting' | 'live' | 'offline';
 type Panel = 'outline' | 'properties' | 'comments' | 'discussion' | 'history' | 'workshop';
 type OutlineFocus = 'heading' | 'search';
-type DialogMode = 'share' | 'rename' | 'details' | 'appearance' | 'canvas-navigation' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'sticky-sketch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'object-link' | 'quick-destination' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'shapes' | 'wireframe' | 'brushes' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-outline' | 'presentation-handoff' | 'frame-stage' | 'people' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
+type DialogMode = 'share' | 'rename' | 'details' | 'appearance' | 'canvas-navigation' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'sticky-sketch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'object-link' | 'quick-destination' | 'sticky-tags' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'shapes' | 'wireframe' | 'brushes' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-outline' | 'presentation-handoff' | 'frame-stage' | 'people' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
+type NoteTagsDialog = { id: string; scope: string; connection: WebSocket; epoch: number; token: symbol; error?: string };
 type OperationBody = BoardOperation extends infer Operation ? Operation extends BoardOperation ? Omit<Operation, 'id'> : never : never;
 
 type NoteClusterReceipt = { requestId: string; frameId: string; firstRevision: number; lastRevision: number };
@@ -2702,10 +2704,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const shapeRotationInput = useRef<HTMLInputElement>(null);
   const [stickySketchSaving, setStickySketchSaving] = useState(false);
   const restoreStickySketchFocus = useRef(false);
-  const stickySketchFocusRequest = useRef<HTMLButtonElement | null>(null);
+  const selectionToolbarFocusRequest = useRef<HTMLButtonElement | null>(null);
   const stickySketchTrigger = useCallback((button: HTMLButtonElement | null) => {
     if (button && restoreStickySketchFocus.current) {
-      stickySketchFocusRequest.current = button;
+      selectionToolbarFocusRequest.current = button;
       restoreStickySketchFocus.current = false;
     }
   }, []);
@@ -2947,6 +2949,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [placingNote, setPlacingNote] = useState<BoardObject | null>(null);
   const [quickDestination, setQuickDestination] = useState<{ id: string; scope: string } | null>(null);
   const quickDestinationInput = useRef<HTMLInputElement>(null);
+  const [quickNoteTags, setQuickNoteTags] = useState<NoteTagsDialog>();
+  const quickTagsInput = useRef<HTMLInputElement>(null);
+  const restoreQuickTagsFocus = useRef(false);
+  const quickTagsButton = useCallback((button: HTMLButtonElement | null) => {
+    if (button && restoreQuickTagsFocus.current) {
+      selectionToolbarFocusRequest.current = button;
+      restoreQuickTagsFocus.current = false;
+    }
+  }, []);
   const noteLockRequest = useRef<AbortController | null>(null);
   const [commentComposeRequest, setCommentComposeRequest] = useState<{ objectId: string } | null>(null);
   const clearCommentComposeRequest = useCallback(() => setCommentComposeRequest(null), []);
@@ -9870,6 +9881,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     return [...choices.values()].slice(0, 150).sort(new Intl.Collator('fr').compare);
   }
 
+  function changeStickyTags(id: string, tags: string[], expectedTags: string[], completion: PendingCompletion) {
+    return enqueueOperations([newOperation({ kind: 'update', objectId: id, patch: { tags }, expectedTags })], true, undefined, completion);
+  }
+
   function replaceMatchingText(all: boolean) {
     if (!canEdit || !searchPattern || !replaceable.length || syncingBatch) return;
     const targets = all ? replaceable : [replaceable.find(object => selectedIds.includes(object.id)) ?? replaceable[0]];
@@ -10023,6 +10038,25 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   const destinationObject = canEdit && !accessLost && !loggingOut && !presenting && !sharedCanvas && dialog === 'quick-destination'
     && quickDestination && quickDestination.scope === sync.draftScope && selected?.id === quickDestination.id && !selected.locked ? selected : undefined;
+  const canEditQuickNoteTags = canEdit && status === 'live' && sync.ready && sync.writeAllowed && !sync.terminal
+    && !presenting && !sharedCanvas && !privateRoundActive && !navigationFrame && !coverPicking && !prototypeLink;
+  const quickTagsNote = dialog === 'sticky-tags' && canEditQuickNoteTags && quickNoteTags?.scope === sync.draftScope
+    && quickNoteTags?.connection === socket.current && quickNoteTags?.epoch === privateRoundEpoch.current
+    && selected?.type === 'sticky' && selected.id === quickNoteTags?.id && !selected.locked && selected.opacity !== 0
+    && !linkedCopyIds.has(selected.id) ? selected : undefined;
+  const closeQuickNoteTags = useCallback(() => {
+    restoreQuickTagsFocus.current = true;
+    setQuickNoteTags(undefined);
+    setDialog(current => current === 'sticky-tags' ? null : current);
+  }, []);
+  useLayoutEffect(() => {
+    if (dialog === 'sticky-tags' && !quickTagsNote) closeQuickNoteTags();
+    else if (dialog !== 'sticky-tags' && quickNoteTags) setQuickNoteTags(undefined);
+    if (dialog === null && restoreQuickTagsFocus.current) {
+      restoreQuickTagsFocus.current = false;
+      focusBoardSurface();
+    }
+  }, [closeQuickNoteTags, dialog, focusBoardSurface, quickNoteTags, quickTagsNote]);
   const contextMenuEnabled = contentReady && !accessLost && !loggingOut && !dialog && !presenting && !sharedCanvas && !coverPicking && !prototypeLink;
   const canDropPdf = canEdit && status === 'live' && canReadBoardFiles && workshopImagesAllowed && !declaredCanvasBounds
     && !privateRoundActive && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer && !coverPicking && !prototypeLink;
@@ -10438,6 +10472,31 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     requestAnimationFrame(focusBoardSurface);
   }
 
+  function openQuickNoteTags(note: BoardObject) {
+    const connection = socket.current;
+    const scope = sync.draftScope;
+    if (!canEditQuickNoteTags || !connection || connection.readyState !== WebSocket.OPEN || !scope
+      || selectedIds.length !== 1 || selected?.id !== note.id || linkedCopyIds.has(note.id)
+      || note.locked || note.opacity === 0 || !sync.objects.has(note.id) || !checkOrganizationProof.current()) return;
+    setQuickNoteTags({ id: note.id, scope, connection, epoch: privateRoundEpoch.current, token: Symbol() });
+    setDialog('sticky-tags');
+  }
+
+  function writeQuickNoteTags(tags: string[], expectedTags: string[], accept?: () => void) {
+    if (!quickNoteTags || !quickTagsNote) return false;
+    const { id, scope, connection, epoch, token } = quickNoteTags;
+    const note = sync.objects.get(id);
+    const role = replication.current.role;
+    if (!sync.writeAllowed || sync.terminal || sync.draftScope !== scope || socket.current !== connection
+      || connection.readyState !== WebSocket.OPEN || note?.type !== 'sticky' || note.locked || note.opacity === 0
+      || (role !== 'owner' && role !== 'editor') || replication.current.revoked || replication.current.renewingSession || logoutPending.current
+      || epoch !== privateRoundEpoch.current || cursorChatPrivate.current || breakoutNavigation.current
+      || selectionContext.current.selectedIds.length !== 1 || selectionContext.current.selectedIds[0] !== id) return false;
+    const setError = (error?: string) => setQuickNoteTags(current => current?.token === token ? { ...current, error } : current);
+    setError();
+    return changeStickyTags(id, tags, expectedTags, { accept, reject: error => setError(error || 'L’étiquette n’a pas pu être enregistrée.') });
+  }
+
   function openObjectComments(object: BoardObject) {
     if (!canComment) return;
     setCommentsOnlySelection(true);
@@ -10808,6 +10867,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       {canPlaceNote && !toolbarNote.groupId && <IconButton icon="move" label="Déplacer la note"
         disabled={sync.pendingByObject.has(toolbarNote.id)} onClick={() => startNotePlacement(toolbarNote)}/>}
       <IconButton icon="link" label={toolbarNote.linkUrl ? 'Modifier le lien associé' : 'Ajouter un lien associé'} onClick={() => openQuickDestination(toolbarNote)}/>
+      {canEditQuickNoteTags && toolbarNote.opacity !== 0 && <button type="button" ref={quickTagsButton}
+        aria-label="Étiquettes du post-it" title="Étiquettes du post-it" aria-haspopup="dialog"
+        onClick={() => openQuickNoteTags(toolbarNote)}><Icon name="tag" size={16}/></button>}
     </>}
     <IconButton icon={toolbarNote.locked ? 'unlock' : 'lock'} label={toolbarNote.locked ? 'Déverrouiller la note' : 'Verrouiller la note'}
       disabled={sync.pendingByObject.has(toolbarNote.id)} onClick={() => void toggleNoteLock(toolbarNote)}/>
@@ -11114,7 +11176,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           canvasBounds={presenting || sharedCanvas ? undefined : declaredCanvasBounds} showOutsideCanvas={showOutsideCanvas}
           onContextMenu={contextMenuEnabled ? openBoardContext : undefined}
           selectionToolbar={canvasSketchScope ? undefined : selectionToolbar}
-          selectionToolbarFocus={stickySketchFocusRequest}
+          selectionToolbarFocus={selectionToolbarFocusRequest}
           selectionToolbarTopBoundary={canvasActions}
           selectionToolbarBottomBoundary={canvasControls}
           wheelMode={presenting || sharedCanvas ? undefined : canvasWheelMode}
@@ -11536,9 +11598,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               <Icon name="boards" size={15}/> Créer une grille à partir des notes</button>}
             {canCreateGridFromSelection && <button type="button" className="button button-secondary" onClick={() => createGridArea(gridSourceIds)}>
               <Icon name="boards" size={15}/> Créer une zone en grille avec la sélection</button>}
-          </> : null} stickyTags={selected?.type === 'sticky' ? <StickyTags key={`tags:${selected.id}`} tags={selected.tags ?? []} canEdit={canEdit && !selected.locked} available={boardTags} update={(tags, expectedTags, accept) => enqueueOperations([
-          newOperation({ kind: 'update', objectId: selected.id, patch: { tags }, expectedTags }),
-        ], true, undefined, { accept })}/> : null} onPresenterNote={(frame, trigger) => {
+          </> : null} stickyTags={selected?.type === 'sticky' ? <StickyTags key={`tags:${selected.id}`} tags={selected.tags ?? []} canEdit={canEdit && !selected.locked} available={boardTags}
+          update={(tags, expectedTags, accept) => changeStickyTags(selected.id, tags, expectedTags, { accept })}/> : null} onPresenterNote={(frame, trigger) => {
           presenterNotesTrigger.current = trigger;
           setNoteFrameId(frame.id);
           setDialog('presenter-notes');
@@ -11898,6 +11959,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           ? 'L’aperçu n’a pas pu être ouvert. Fermez puis réessayez.' : 'Préparation de l’aperçu…'}</p>}
     </Dialog>}
     {dialog === 'object-link' && objectLinkId && <ObjectLinkDialog objectId={objectLinkId} boardId={board.id} close={() => setDialog(null)}/>}
+    {quickTagsNote && <Dialog title="Étiquettes du post-it" icon="tag" onClose={closeQuickNoteTags} initialFocus={quickTagsInput}>
+      <StickyTags key={quickTagsNote.id} tags={quickTagsNote.tags ?? []} canEdit available={boardTags} update={writeQuickNoteTags}
+        inputRef={quickTagsInput} showHeading={false}/>
+      {quickNoteTags?.error && <p className="form-error" role="alert">{quickNoteTags.error}</p>}
+    </Dialog>}
     {destinationObject && <Dialog title={destinationObject.type === 'sticky' ? 'Lien du post-it' : 'Lien associé à l’objet'}
       icon="link" onClose={closeQuickDestination} initialFocus={quickDestinationInput}>
       <ObjectDestination key={destinationObject.id} url={destinationObject.linkUrl} editable inputRef={quickDestinationInput} update={linkUrl => {

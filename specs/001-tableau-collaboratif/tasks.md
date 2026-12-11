@@ -373,3 +373,7 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 ## Déposer un PDF local sur le canevas
 
 - [x] Présélectionner le PDF dans Fichiers et placer la première des pages choisies au pointeur après les confirmations existantes. Vérifier l’abandon sans envoi, le cadrage, les rôles et les dépôts refusés. [Tests Chromium, Firefox et WebKit](../../tests/browser/board-pdf-drop.spec.mjs)
+
+## Accéder directement aux étiquettes d’un post-it
+
+- [x] Ouvrir le contrôle d’étiquettes depuis la barre du post-it et réutiliser la confirmation et les droits des propriétés. Vérifier ajout, retrait, réemploi, lecture distante et retour du focus. [Navigateur](../../tests/browser/sticky-tags-quick.spec.mjs)
