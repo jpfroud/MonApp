@@ -99,6 +99,11 @@ const ERASER_RADIUS = 7;
 const CAMERA_DURATION = { command: 180, wheel: 72, follow: 80, keyboard: 125 };
 const KEYBOARD_PAN_STEP = 48;
 type ObjectNavigationStep = { direction: 'previous' | 'next' | 'first' | 'last'; byType?: true };
+const readingModes = {
+  layers: { next: 'position', announcement: 'Ordre de lecture par calque.' },
+  position: { next: 'creation', announcement: 'Ordre de lecture par position.' },
+  creation: { next: 'layers', announcement: 'Ordre de lecture par création.' },
+} as const;
 const objectNavigationShortcuts = new Map<string, ObjectNavigationStep>([
   ['ArrowLeft', { direction: 'previous' }], ['ArrowRight', { direction: 'next' }],
   ['Home', { direction: 'first' }], ['End', { direction: 'last' }],
@@ -1913,6 +1918,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const interaction = useRef<Interaction | null>(null);
   const activePointer = useRef<number | null>(null);
   const keyboardContainers = useRef<KeyboardContainer[]>([]);
+  const keyboardReadingOrder = useRef<keyof typeof readingModes>('layers');
   const stickySketchDraft = useRef<StickySketchDraft>(undefined);
   const stickySketchBrush = useRef<'pencil' | 'eraser'>('pencil');
   const [stickySketchTool, setStickySketchTool] = useState(stickySketchBrush.current);
@@ -3571,8 +3577,18 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function navigableCanvasObjects() {
-    const { syncedCopies } = current.current;
-    return orderedObjects.current.map(object => presentedObject(object, syncedCopies)).filter(canvasObjectNavigable);
+    const { objects, syncedCopies } = current.current;
+    const order = keyboardReadingOrder.current;
+    // The scene arrives in creation order, independently of its drawing order.
+    const source = order === 'layers' ? orderedObjects.current : objects;
+    const eligible = source.map(object => presentedObject(object, syncedCopies)).filter(canvasObjectNavigable);
+    return order === 'position' ? eligible.sort((a, b) => a.y - b.y || a.x - b.x) : eligible;
+  }
+
+  function cycleReadingOrder() {
+    const order = readingModes[keyboardReadingOrder.current].next;
+    keyboardReadingOrder.current = order;
+    current.current.onReadingOrderChange?.(readingModes[order].announcement);
   }
 
   function groupLevelMember(container: Extract<KeyboardContainer, { kind: 'group' }>, object: BoardObject) {
@@ -5734,6 +5750,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     const objectStep = objectNavigationShortcuts.get(event.key);
     const announceObject = key === 'd' && current.current.onAnnounceObject;
+    const changeOrder = (event.code === 'KeyR' || key === 'r') && current.current.onReadingOrderChange;
     if (current.current.containerNavigationScope && current.current.keyboardPan !== false
       && (event.code === 'KeyH' || key === 'h') && event.altKey && !event.ctrlKey && !event.metaKey
       && !event.nativeEvent.isComposing && !event.nativeEvent.getModifierState('AltGraph')) {
@@ -5743,13 +5760,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         && activePointer.current === null && !touchGesture.current.navigating) changeKeyboardContainer(event.shiftKey);
       return;
     }
-    if ((objectStep && current.current.onNavigateToObject || announceObject) && current.current.keyboardPan !== false
+    if ((objectStep && current.current.onNavigateToObject || announceObject || changeOrder) && current.current.keyboardPan !== false
       && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
       && !event.nativeEvent.isComposing && !event.nativeEvent.getModifierState('AltGraph')) {
       event.preventDefault();
       if (!editing.current && !prototypeLink && !notePlacement && !space.current && !zoomKey.current
         && activePointer.current === null && !touchGesture.current.navigating) {
         if (objectStep) moveToCanvasObject(objectStep);
+        else if (!event.repeat && changeOrder) cycleReadingOrder();
         else if (!event.repeat) announceCanvasObject();
       }
       return;

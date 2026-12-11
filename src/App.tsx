@@ -11083,6 +11083,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           keyboardCreation={!presenting && !sharedCanvas && !coverPicking && !dialog && !accessLost && !loggingOut}
           onCreationShortcut={runCanvasCreationShortcut}
           containerNavigationScope={containerNavigationScope}
+          onReadingOrderChange={text => setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text }))}
           onNavigateToObject={(id, scoped) => {
             if (scoped) {
               if (!containerNavigationScope || sync.terminal || !getProjectedObject(sync, id)) return false;
@@ -13363,6 +13364,7 @@ function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDr
     { label: 'Revenir au canevas', key: 'Alt + =' },
     { label: 'Déplacer la vue sans objet modifiable sélectionné', key: 'Flèches, plus vite avec Maj' },
     { label: 'Parcourir les objets du canevas', key: 'Alt + ← / →' },
+    { label: 'Changer l’ordre de lecture des objets', key: 'Alt + R' },
     { label: 'Entrer dans le cadre ou le groupe sélectionné', key: 'Alt + H' },
     { label: 'Revenir au niveau précédent', key: 'Alt + Maj + H' },
     { label: 'Sélectionner le premier ou le dernier objet', key: 'Alt + Origine / Fin' },

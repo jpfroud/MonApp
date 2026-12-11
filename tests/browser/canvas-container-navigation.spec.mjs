@@ -142,3 +142,52 @@ test('enters nested frames and groups without moving objects or escaping the vis
     expect(reading.writes).toEqual([]);
   } finally { await readerContext.close(); }
 });
+
+test('switches reading between layers, position and creation without changing the table', async ({ page }) => {
+  await registerByApi(page, 'Camille Lecture');
+  const firstCreated = item('sticky', 'Première idée saisie', 110, -20, 75, 38, { layer: 4 });
+  const topRight = item('sticky', 'Idée en haut à droite', 80, -110, 75, 38, { layer: 5 });
+  const topLeft = item('sticky', 'Idée en haut à gauche', -100, -110, 75, 38, { layer: 9 });
+  const firstLayer = item('sticky', 'Idée sur le premier calque', -100, 90, 75, 38, { layer: -8 });
+  const hidden = item('sticky', 'Idée masquée', -150, -245, 75, 38, { layer: -10, opacity: 0 });
+  const imported = await page.request.post('/api/boards/import', { data: {
+    name: 'Ordre de lecture', objects: [firstCreated, topRight, topLeft, firstLayer, hidden],
+  } });
+  expect(imported.status()).toBe(201);
+  const { board: { id } } = await imported.json();
+  const path = '/api/boards/' + id;
+  const before = await (await page.request.get(path)).json();
+  const activity = watchBoard(page, path);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/?board=' + id);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const canvas = page.getByTestId('board-canvas');
+  const announcement = page.getByTestId('canvas-object-announcement');
+  async function checkSelection(shortcut, target) {
+    await canvas.press(shortcut);
+    await canvas.press('Alt+KeyD');
+    await expect(announcement).toHaveText('Note · ' + target.text);
+    await expect(canvas).toBeFocused();
+  }
+  await checkSelection('Alt+Home', firstLayer);
+
+  await canvas.press('Alt+KeyR');
+  await expect(announcement).toHaveText('Ordre de lecture par position.');
+  await checkSelection('Alt+Home', topLeft);
+  await checkSelection('Alt+ArrowRight', topRight);
+  await checkSelection('Alt+End', firstLayer);
+
+  await canvas.press('Alt+KeyR');
+  await expect(announcement).toHaveText('Ordre de lecture par création.');
+  await checkSelection('Alt+Home', firstCreated);
+  await checkSelection('Alt+ArrowRight', topRight);
+  await checkSelection('Alt+End', firstLayer);
+
+  await canvas.press('Alt+KeyR');
+  await expect(announcement).toHaveText('Ordre de lecture par calque.');
+  await checkSelection('Alt+Home', firstLayer);
+  const after = await (await page.request.get(path)).json();
+  expect(after.revision).toBe(before.revision);
+  expect(after.objects).toEqual(before.objects);
+  expect(activity.writes).toEqual([]);
+});
