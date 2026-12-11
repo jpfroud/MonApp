@@ -11788,6 +11788,7 @@ function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDr
     { label: 'Dézoomer au pointeur ou depuis une zone', key: 'Maintenir Alt + Z + clic ou glisser' },
     { label: 'Revenir au canevas', key: 'Alt + =' },
     { label: 'Déplacer la vue sans objet modifiable sélectionné', key: 'Flèches, plus vite avec Maj' },
+    { label: 'Agrandir temporairement un objet', key: 'Maintenir X et survoler' },
     { label: 'Ajouter un titre', key: 'Ctrl + Alt + H' },
     { label: 'Ajouter un paragraphe', key: 'Ctrl + Alt + T' },
     { label: 'Ajouter un rectangle', key: 'Ctrl + Alt + R' },

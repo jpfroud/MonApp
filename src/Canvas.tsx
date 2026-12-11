@@ -1232,6 +1232,7 @@ type Interaction =
       snap?: { pointer: Vector; rawEnd: Vector; spacing: number } };
 
 const contextDragThreshold = 4;
+const inspectableCanvasTypes = new Set<BoardObject['type']>(['sticky', 'text', 'rect', 'ellipse', 'image', 'document', 'video']);
 
 function frameShellOrigin(action: Extract<Interaction, { kind: 'duplicate-frame' }>): Vector {
   return { x: action.frame.x + action.end.x - action.start.x, y: action.frame.y + action.end.y - action.start.y };
@@ -1764,6 +1765,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const backgroundClick = useRef(false);
   const doubleClickStartedOnBackground = useRef(false);
   const zoomKey = useRef<{ code: string; out: boolean } | null>(null);
+  const inspectKey = useRef<string | null>(null);
+  const objectPreview = useRef<HTMLCanvasElement>(null);
+  const objectPreviewDirty = useRef(false);
   const logicalZCode = useRef('KeyZ');
   const zoomClick = useRef(false);
   const doubleClickStartedOnZoom = useRef(false);
@@ -2265,6 +2269,60 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return overviewDamageClip(damage, camera, dimensions.current);
   }
 
+  function drawObjectPreview(camera: Viewport) {
+    const preview = objectPreview.current;
+    objectPreviewDirty.current = false;
+    if (!preview || inspectKey.current === null) return;
+    const hover = hoverResize.current;
+    const { width, height, ratio } = dimensions.current;
+    const cursor = hover?.screen;
+    const { syncedCopies, richTextFormats, background = defaultBoardBackground } = current.current;
+    const object = activePointer.current === null && !touchGesture.current.navigating
+      && !editing.current && cursor && contains({ x: 0, y: 0, width, height }, cursor)
+      ? hitTest(toWorld(cursor, camera), false, false, true, syncedCopies) : undefined;
+    if (!cursor || !object || !inspectableCanvasTypes.has(object.type) || object.opacity === 0 || object.w <= 0 || object.h <= 0
+      || width < 80 || height < 80) {
+      preview.hidden = true;
+      return;
+    }
+
+    const outline = objectBounds(object, objectsById.current);
+    const padding = 12;
+    const edge = 12;
+    const scale = Math.min(Math.max(1.35, camera.zoom * 1.6),
+      (Math.min(460, width - edge * 2) - padding * 2) / outline.width,
+      (Math.min(360, height - edge * 2) - padding * 2) / outline.height);
+    const panelWidth = Math.ceil(outline.width * scale) + padding * 2;
+    const panelHeight = Math.ceil(outline.height * scale) + padding * 2;
+    const gap = 20;
+    const beside = cursor.x + gap + panelWidth <= width - edge ? cursor.x + gap : cursor.x - gap - panelWidth;
+    const x = clamp(beside, edge, width - panelWidth - edge);
+    const y = clamp(cursor.y - panelHeight / 2, edge, height - panelHeight - edge);
+    const pixelsWide = Math.round(panelWidth * ratio);
+    const pixelsHigh = Math.round(panelHeight * ratio);
+    if (preview.width !== pixelsWide) preview.width = pixelsWide;
+    if (preview.height !== pixelsHigh) preview.height = pixelsHigh;
+    preview.style.width = `${panelWidth}px`;
+    preview.style.height = `${panelHeight}px`;
+    preview.style.transform = `translate(${x}px, ${y}px)`;
+    const context = preview.getContext('2d');
+    if (!context) return;
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    context.clearRect(0, 0, panelWidth, panelHeight);
+    const appearance = boardBackgrounds[background];
+    context.fillStyle = appearance.surface;
+    context.globalAlpha = 0.94;
+    context.fillRect(0, 0, panelWidth, panelHeight);
+    context.globalAlpha = 1;
+    context.translate(padding - outline.x * scale, padding - outline.y * scale);
+    context.scale(scale, scale);
+    const copy = syncedCopies?.get(object.id);
+    const format = copy && copy.type !== 'frame' ? copy.textFormat : richTextFormats?.get(object.id);
+    drawObject(context, object, objectsById.current, false, makeImage, scale,
+      'ink' in appearance ? appearance.ink : undefined, format);
+    preview.hidden = false;
+  }
+
   function render(now: number) {
     pendingFrame.current = 0;
     const previousZoom = viewport.current.zoom;
@@ -2287,7 +2345,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (!motion) current.current.onZoomChange?.(camera.zoom);
     }
     if (motion?.kind === 'wheel' && camera.zoom !== previousZoom) current.current.onZoomChange?.(camera.zoom);
-    if (sceneDirty.current || motion) {
+    const repaintScene = Boolean(sceneDirty.current || motion);
+    if (repaintScene) {
       const context = surface.current?.getContext('2d');
       const requestedPaint = sceneDirty.current;
       sceneDirty.current = null;
@@ -2306,6 +2365,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         }
       }
     }
+    if (objectPreviewDirty.current || (inspectKey.current !== null && repaintScene)) drawObjectPreview(camera);
     const { cursorOverlay, peers: staticPeers, showCursors, laserOverlay } = current.current;
     const peers = cursorOverlay?.peers ?? staticPeers ?? noPeers;
     const paintCursors = showCursors !== false && peers.some(peer => peer.active !== false);
@@ -2690,6 +2750,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const previous = previousCopyContent.current;
     const next = props.syncedCopies;
     previousCopyContent.current = next;
+    if (inspectKey.current !== null && previous !== next) hideObjectPreview();
     if (overview.current) {
       for (const id of new Set([...(previous?.keys() ?? []), ...(next?.keys() ?? [])])) {
         if (previous?.get(id) === next?.get(id)) continue;
@@ -2776,7 +2837,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const observer = new ResizeObserver(resize);
     observer.observe(canvas);
     canvas.addEventListener('wheel', wheel, { passive: false });
-    const onWindowBlur = () => clearAreaZoom(canvas);
+    const onWindowBlur = () => {
+      clearAreaZoom(canvas);
+      clearObjectPreview();
+    };
     window.addEventListener('blur', onWindowBlur);
     resize();
     return () => {
@@ -3161,12 +3225,13 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return { x: event.clientX - box.left, y: event.clientY - box.top };
   }
 
-  function hitTest(point: Vector, omitLines = false, omitStrokes = false, paintedOnly = false) {
+  function hitTest(point: Vector, omitLines = false, omitStrokes = false, paintedOnly = false,
+    projections?: ReadonlyMap<string, SyncedCopyContent>) {
     if (!pointInCanvas(point)) return;
     const objects = orderedObjects.current;
     const context = surface.current?.getContext('2d');
     for (let index = objects.length - 1; index >= 0; index -= 1) {
-      const object = objects[index];
+      const object = projections ? presentedObject(objects[index], projections) : objects[index];
       if (paintedOnly && object.opacity === 0) continue;
       if (omitStrokes && object.type === 'pen') continue;
       if (omitLines && (lineObject(object) || object.type === 'pen' || object.type === 'frame')) continue;
@@ -4177,6 +4242,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
     if (current.current.selectionToolbarFocus) current.current.selectionToolbarFocus.current = null;
+    clearObjectPreview();
     const secondary = event.button === 2 && event.pointerType === 'mouse' && Boolean(current.current.onContextMenu);
     if (event.button !== 0 && event.button !== 1 && !secondary) return;
     const touching = event.pointerType === 'touch';
@@ -4498,7 +4564,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     if (event.pointerType === 'mouse') {
       hoverResize.current = { screen, shift: event.shiftKey };
-      if (!action) refreshResizeCursor(event.currentTarget);
+      if (!action) {
+        refreshResizeCursor(event.currentTarget);
+        if (inspectKey.current !== null) requestObjectPreview();
+      }
     }
     const point = toWorld(screen, viewport.current);
     if (action?.kind === 'laser') {
@@ -4810,10 +4879,25 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const { canEdit, selectedIds, onOperation, onSelection, onToolChange, onDeleteSelection, prototypeLink, notePlacement, onNotePlacementDone } = current.current;
     const canvas = event.currentTarget;
     const key = event.key.toLowerCase();
+    if (key === 'x' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !event.repeat
+      && !event.nativeEvent.isComposing && !editing.current && activePointer.current === null
+      && !touchGesture.current.navigating && !space.current && !zoomKey.current) {
+      inspectKey.current = event.code;
+      requestObjectPreview();
+      event.preventDefault();
+      return;
+    }
+    if (event.key === 'Escape' && inspectKey.current !== null) {
+      clearObjectPreview();
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (key === 'z') logicalZCode.current = event.code;
     const zoomLetter = key === 'z' || (event.altKey && event.code === logicalZCode.current && !/^[a-z]$/i.test(key));
     if (zoomLetter && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.nativeEvent.isComposing
       && !editing.current && activePointer.current === null && !touchGesture.current.navigating) {
+      clearObjectPreview();
       zoomKey.current = { code: event.code, out: event.altKey };
       placeEraserCursor();
       refreshResizeCursor(canvas);
@@ -4875,6 +4959,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return;
     }
     if (event.code === 'Space') {
+      clearObjectPreview();
       event.preventDefault();
       space.current = true;
       event.currentTarget.style.cursor = 'grab';
@@ -4946,6 +5031,21 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
   }
 
+  function requestObjectPreview() {
+    objectPreviewDirty.current = true;
+    requestDraw(false);
+  }
+
+  function hideObjectPreview() {
+    if (objectPreview.current) objectPreview.current.hidden = true;
+  }
+
+  function clearObjectPreview() {
+    inspectKey.current = null;
+    objectPreviewDirty.current = false;
+    hideObjectPreview();
+  }
+
   function clearAreaZoom(canvas: HTMLCanvasElement) {
     zoomKey.current = null;
     if (interaction.current?.kind === 'zoom-area') {
@@ -4990,6 +5090,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
             finishPointer(event, false);
           }
           hoverResize.current = null;
+          if (inspectKey.current !== null) hideObjectPreview();
           refreshResizeCursor(event.currentTarget);
           placeEraserCursor();
           lastShare.current = -Infinity;
@@ -5055,6 +5156,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         onKeyDown={onKeyboard}
         onKeyUp={(event) => {
           if (event.code === 'Space') clearSpace(event.currentTarget);
+          if (event.code === inspectKey.current) clearObjectPreview();
           const zoom = zoomKey.current;
           if (zoom && (event.code === zoom.code || event.key === 'Alt')) {
             if (event.code === zoom.code) zoomKey.current = null;
@@ -5073,9 +5175,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         onBlur={event => {
           clearSpace(event.currentTarget);
           clearAreaZoom(event.currentTarget);
+          clearObjectPreview();
         }}
       />
       <canvas className="monapp-canvas__surface" aria-hidden="true" ref={cursorSurface} style={{ pointerEvents: 'none' }}/>
+      <canvas className="monapp-canvas__object-preview" aria-hidden="true" data-testid="canvas-object-preview" ref={objectPreview} hidden/>
       {hasSelectionToolbar && <div className="monapp-canvas__selection-toolbar" ref={setSelectionToolbar}>
         {props.selectionToolbar}
         {selectedTextLinks && <BoardRichTextLinks key={selectedTextLinks.id} links={selectedTextLinks.links}

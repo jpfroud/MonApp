@@ -375,6 +375,80 @@ test('zoom clicks keep the pointer anchored and canceled drags leave the selecti
   expect(writes).toEqual([]);
 });
 
+test('holding X magnifies only the hovered object without moving the reader camera', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 900, height: 660 } });
+  try {
+    const reader = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Aperçu d’objet'), registerByApi(reader, 'Lecture d’aperçu')]);
+    const note = { id: randomUUID(), type: 'sticky', text: 'Décider ensemble', color: '#f7d96c', x: -220, y: -70, w: 105, h: 84 };
+    const shape = { ...rectangle('Forme à inspecter', 108), fill: '#99bffa' };
+    const boardId = await makeBoard(page, 'Aperçu au survol', [note, shape]);
+    await grantByApi(page, boardId, email, 'viewer');
+    const ellipse = { ...shape, id: randomUUID(), type: 'ellipse', shape: 'ellipse', text: 'Ellipse liée', fill: '#9ce5c8' };
+    const sourceId = await makeBoard(page, 'Origine de l’ellipse', [ellipse]);
+    await grantByApi(page, sourceId, email, 'viewer');
+    const { user } = await (await page.request.get('/api/auth/me')).json();
+    const { draftScope } = await (await page.request.get(`/api/boards/${boardId}`)).json();
+    const projectionPath = `/api/boards/${boardId}/synced-copies`;
+    const copy = await page.request.post(projectionPath, { headers: { 'X-MonApp-Account': user.id }, data: {
+      id: randomUUID(), draftScope, sourceBoardId: sourceId, sourceObjectId: ellipse.id, x: ellipse.x, y: ellipse.y,
+    } });
+    expect(copy.status()).toBe(201);
+    const before = await snapshot(page, boardId);
+    const [opened] = await Promise.all([
+      openBoard(reader, boardId),
+      reader.waitForResponse(response => response.status() === 200 && new URL(response.url()).pathname === projectionPath),
+    ]);
+    const { canvas, view, writes } = opened;
+    const preview = reader.getByTestId('canvas-object-preview');
+    const surface = await canvas.boundingBox();
+    const notePoint = await positionAt(canvas, view(), { x: note.x + note.w / 2, y: note.y + note.h / 2 });
+    const corner = await positionAt(canvas, view(), { x: shape.x + 10, y: shape.y + 10 });
+    const ellipseCenter = await positionAt(canvas, view(), { x: ellipse.x + ellipse.w / 2, y: ellipse.y + ellipse.h / 2 });
+    const hover = ({ x, y }) => reader.mouse.move(surface.x + x, surface.y + y);
+    const painted = (red, green, blue) => preview.evaluate((element, [r, g, b]) => {
+      const data = element.getContext('2d').getImageData(0, 0, element.width, element.height).data;
+      let matching = 0;
+      for (let index = 0; index < data.length; index += 4) {
+        if (data[index] === r && data[index + 1] === g && data[index + 2] === b && data[index + 3] === 255) matching++;
+      }
+      return matching;
+    }, [red, green, blue]);
+
+    await canvas.focus();
+    await hover(notePoint);
+    await expect(preview).toBeHidden();
+    await reader.keyboard.down('x');
+    await expect(preview).toBeVisible();
+    await expect.poll(() => painted(247, 217, 108)).toBeGreaterThan(500);
+    expect((await preview.boundingBox()).width).toBeGreaterThan(note.w * 1.4);
+    if (test.info().project.name === 'chromium') await reader.screenshot({ path: '.local/survol-chromium.png' });
+
+    await hover(corner);
+    await expect.poll(() => painted(153, 191, 250)).toBeGreaterThan(500);
+    await hover(ellipseCenter);
+    await expect.poll(() => painted(156, 229, 200)).toBeGreaterThan(500);
+    const shapePreview = await preview.boundingBox();
+    expect(shapePreview.x).toBeGreaterThanOrEqual(surface.x);
+    expect(shapePreview.x + shapePreview.width).toBeLessThanOrEqual(surface.x + surface.width);
+    await hover({ x: surface.width / 2, y: surface.height / 2 });
+    await expect(preview).toBeHidden();
+    await hover(notePoint);
+    await expect(preview).toBeVisible();
+    await reader.keyboard.up('x');
+    await expect(preview).toBeHidden();
+
+    await reader.keyboard.down('x');
+    await expect(preview).toBeVisible();
+    await reader.keyboard.press('Escape');
+    await expect(preview).toBeHidden();
+    await reader.keyboard.up('x');
+    expect(view()).toMatchObject({ x: 0, y: 0, zoom: 1 });
+    expect(await snapshot(page, boardId)).toEqual(before);
+    expect(writes).toEqual([]);
+  } finally { await context.close(); }
+});
+
 test('duplicating a free frame alone keeps its appearance and leaves its child in the source', async ({ page }) => {
   await registerByApi(page, 'Cadres de recette');
   const frame = { id: randomUUID(), type: 'frame', x: -145, y: -120, w: 360, h: 230, text: 'Cadre libre',

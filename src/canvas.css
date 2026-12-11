@@ -21,6 +21,17 @@
   -webkit-user-select: none;
 }
 
+.monapp-canvas__object-preview {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  border-radius: 12px;
+  outline: 1px solid #586f8860;
+  box-shadow: 0 12px 32px #1f344b38, 0 2px 6px #1f344b24;
+}
+
 .monapp-canvas__selection-toolbar {
   position: absolute;
   z-index: 1;
