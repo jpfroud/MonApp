@@ -2,6 +2,10 @@ import type { BoardObject, Point } from './model';
 
 const supportedTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif']);
 
+export function isLocalImageType(type: string): boolean {
+  return supportedTypes.has(type);
+}
+
 export function downloadFile(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -12,7 +16,7 @@ export function downloadFile(blob: Blob, name: string) {
 }
 
 export async function imageFromFile(file: File, point: Point = { x: 40, y: 40 }): Promise<BoardObject> {
-  if (!supportedTypes.has(file.type) || file.size > 12 * 1024 * 1024) {
+  if (!isLocalImageType(file.type) || file.size > 12 * 1024 * 1024) {
     throw new Error('Choisissez une image PNG, JPEG, GIF, WebP ou AVIF de 12 Mo maximum.');
   }
   const source = URL.createObjectURL(file);

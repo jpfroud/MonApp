@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ClipboardEvent as ReactClipboardEvent, CSSProperties, KeyboardEvent as ReactKeyboardEvent,
+import type { ClipboardEvent as ReactClipboardEvent, CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent } from 'react';
 import type { BoardObject, BoardOperation, CanvasContextRequest, CanvasCreationShortcut, CanvasPlacementKind, CanvasProps, ObjectType, Point, Presence, ReactionKind, ShapeKind,
   PrototypeCanvasLink, StickyReactionCount, SyncedCopyContent, SyncedFramePreview } from './model';
@@ -30,6 +30,7 @@ import { frameAppearance, frameOutlineDash, frameTitleBox } from '../server/fram
 import { rotatedShapeBounds, rotateShapePoint, shapeRotationDegrees } from '../server/shape-rotation.mjs';
 import { constrainFrameCamera, frameLockMinimumZoom } from './frame-camera-lock';
 import { canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
+import { isLocalImageType } from './board-files';
 import { snapGridMove, snapGridPoint, visibleGridSpacing, type GridStyle } from './grid-settings';
 import { deriveMindMapBranches, isMindMapNode } from './mind-map';
 import { stickyTagBadge, stickyTagBadgeStyle } from './sticky-tag-badge';
@@ -3444,6 +3445,35 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return { x: event.clientX - box.left, y: event.clientY - box.top };
   }
 
+  function localImageDropPoint(event: ReactDragEvent<HTMLCanvasElement>) {
+    const { canEdit, onDropLocalImage, canvasBounds, navigationFrame, stickySketchMode, prototypeLink, notePlacement } = current.current;
+    if (!canEdit || !onDropLocalImage || stickySketchMode || prototypeLink || notePlacement || editing.current || interaction.current) return;
+    const screen = localPoint(event, event.currentTarget);
+    const { width, height } = dimensions.current;
+    if (!contains({ x: 0, y: 0, width, height }, screen)) return;
+    const point = toWorld(screen, viewport.current);
+    const bounds = navigationFrame ?? canvasBounds;
+    return !bounds || canvasBoundsContainPoint(bounds, point) ? point : undefined;
+  }
+
+  function onLocalImageDragOver(event: ReactDragEvent<HTMLCanvasElement>) {
+    event.preventDefault();
+    const data = event.dataTransfer;
+    // The browser hides the File objects until the drop. Hover checks only the advertised items.
+    const files = Array.from(data.items).filter(item => item.kind === 'file');
+    const acceptsFile = files.length === 1 ? !files[0].type || isLocalImageType(files[0].type)
+      : files.length === 0 && data.types.includes('Files');
+    data.dropEffect = acceptsFile && localImageDropPoint(event) ? 'copy' : 'none';
+  }
+
+  function onLocalImageDrop(event: ReactDragEvent<HTMLCanvasElement>) {
+    // A refused file or URL must not replace the board in this tab.
+    event.preventDefault();
+    if (event.dataTransfer.files.length !== 1) return;
+    const point = localImageDropPoint(event);
+    if (point) current.current.onDropLocalImage?.(event.dataTransfer.files[0], point);
+  }
+
   function hitTest(point: Vector, omitLines = false, omitStrokes = false, paintedOnly = false,
     projections?: ReadonlyMap<string, SyncedCopyContent>) {
     if (!pointInCanvas(point)) return;
@@ -5872,6 +5902,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         ref={surface}
         tabIndex={0}
         style={{ cursor: props.stickySketchMode ? stickySketchTool === 'eraser' ? 'cell' : 'crosshair' : toolCursor(props) }}
+        onDragOver={onLocalImageDragOver}
+        onDrop={onLocalImageDrop}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={(event) => finishPointer(event, true)}

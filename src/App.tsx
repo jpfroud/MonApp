@@ -2586,6 +2586,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [canvasBounds, setCanvasBounds] = useState<BoardCanvasBoundsState>();
   const [revealOutsideCanvas, setRevealOutsideCanvas] = useState(false);
   const declaredCanvasBounds = useMemo(() => canvasBounds?.bounds ? boardCanvasRectangle(canvasBounds.bounds) : undefined, [canvasBounds]);
+  const imageDropBounds = useRef(declaredCanvasBounds);
+  imageDropBounds.current = declaredCanvasBounds;
   const [memberList, setMembers] = useState(initialSnapshot.members);
   const members = memberList ?? emptyMembers;
   const [memberReadFailed, setMemberReadFailed] = useState(false);
@@ -9172,6 +9174,48 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     } catch (error) { setNotice(errorText(error)); }
   }
 
+  async function dropLocalImage(file: File, point: Point) {
+    const session = contextWriteSession.current;
+    const connection = socket.current;
+    const scope = sync.draftScope;
+    const role = replication.current.role;
+    const breakout = liveBreakoutSession.current;
+    const frameId = breakout?.lockNavigation ? breakout.frameId : undefined;
+    const parent = frameId ? sync.objects.get(frameId) : undefined;
+    const privateEpoch = privateRoundEpoch.current;
+    const stillCurrent = () => {
+      const { revoked, renewingSession, role: currentRole } = replication.current;
+      const presentation = diagramPresentation.current;
+      const latestBreakout = liveBreakoutSession.current;
+      return contextWriteSession.current === session && sync.draftScope === scope && sync.ready && sync.writeAllowed && !sync.terminal
+        && socket.current === connection && connection?.readyState === WebSocket.OPEN
+        && !revoked && !renewingSession && currentRole === role
+        && !logoutPending.current && privateRoundEpoch.current === privateEpoch && !cursorChatPrivate.current
+        && !presentation.local && !presentation.shared && !presentation.offerId && !activeDiagram.current
+        && !coverPickingRef.current && !hasRichTextWork() && workshopToolAllowed('images') && checkOrganizationProof.current()
+        && latestBreakout?.id === breakout?.id && latestBreakout?.lockNavigation === breakout?.lockNavigation
+        && latestBreakout?.frameId === breakout?.frameId
+        && (!parent || sync.objects.get(parent.id) === parent && !sync.pendingByObject.has(parent.id));
+    };
+    if (!session || !scope || (role !== 'owner' && role !== 'editor') || fileJobs.current || !stillCurrent()) return;
+    if (frameId && (navigationFrame?.id !== frameId || parent?.type !== 'frame' || parent.locked)) return;
+    const bounds = parent ?? imageDropBounds.current;
+    if (bounds && !canvasBoundsContainPoint(bounds, point)) return;
+    try {
+      const object = await readImage(file, point);
+      if (!stillCurrent()) return;
+      const latestBounds = parent ?? imageDropBounds.current;
+      if (latestBounds && !canvasBoundsContainTarget(latestBounds, object)) {
+        setNotice(parent ? 'L’image doit tenir entièrement dans le cadre d’atelier.' : 'L’image doit tenir entièrement dans le canevas.');
+        return;
+      }
+      if (parent) object.frameParentId = parent.id;
+      createObjects([object]);
+    } catch (error) {
+      if (stillCurrent()) setNotice(errorText(error));
+    }
+  }
+
   async function changeWorkshopTools(next: WorkshopToolsSelection, expectedVersion: number) {
     const draftScope = sync.draftScope;
     if (board.role !== 'owner' || !canEdit || !draftScope || status !== 'live') throw new Error('Rouvrez le tableau en direct pour modifier les outils.');
@@ -10911,6 +10955,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           onRichTextDraftChange={onRichTextDraftChange}
           positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={syncedCopies} linkedCopyIds={linkedCopyIds} selectedIds={presenting ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} color={color} brushPresets={brushPresets} assistedDrawing={assistedDrawing && workshopShapesAllowed} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={workshopShapesAllowed ? addMindMapBranch : undefined} onSelection={onSelection} onToolChange={setTool} onOperation={enqueueCanvasOperation} onOperations={enqueueAtomic} onEraseStrokes={eraseStrokes} onDeleteSelection={removeSelected} onImageRequest={workshopImagesAllowed ? chooseLocalImage : undefined}
           stickyResizeRevision={sync.stickyResizeBatches ? scene.observedRevision : undefined}
+          onDropLocalImage={contextMenuEnabled && canEdit && status === 'live' && workshopImagesAllowed && !privateRoundActive
+            && !navigationFrame?.locked ? dropLocalImage : undefined}
           frameDropRevision={sync.frameObjectDrops && status === 'live' && !privateRoundActive && !navigationFrame
             && !presenting && !presentationOffer ? scene.observedRevision : undefined}
           frameDropBatches={sync.frameObjectDropBatches}

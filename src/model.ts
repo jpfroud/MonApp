@@ -567,6 +567,7 @@ export interface CanvasProps {
   onMindMapBranch?: (nodeId: string, relation: MindMapRelation) => boolean;
   onDeleteSelection?: () => void;
   onImageRequest?: (object: BoardObject) => void;
+  onDropLocalImage?: (file: File, point: Point) => void;
   onCodeRequest?: (object: BoardObject, trigger: HTMLCanvasElement | null) => void;
   onDocumentRequest?: (object: BoardObject, trigger: HTMLCanvasElement | null) => void;
   onChartRequest?: (object: BoardObject, trigger: HTMLCanvasElement | null) => void;
