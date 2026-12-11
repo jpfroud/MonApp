@@ -67,6 +67,7 @@ import type { SpaceSelection } from './WorkspaceLibrary';
 import { downloadFile, encodeImageCrop, imageFromFile, isLocalImageType, localImageDropBatchLimit, localImageFileLimit, placeImageDropBatch } from './board-files';
 import { ImageCropDialog, type ImageCropRect } from './ImageCropDialog';
 import { isImageCropRect } from './image-crop-geometry';
+import { downloadLibraryNativeArchives, libraryArchiveSelectionLimit } from './library-native-archives';
 import { boardSelectionMermaid } from './board-mermaid-export';
 import { boardMindmapSelectionMermaid } from './board-mindmap-mermaid-export';
 import { forgetParticipationIntent, participationBoard, participationLink, rememberParticipationIntent, takeParticipationIntent } from './activity-participation';
@@ -1001,13 +1002,22 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const favoriteBatch = useRef<AbortController>(undefined);
   const [favoriteBatchBusy, setFavoriteBatchBusy] = useState(false);
   const [favoriteBatchNotice, setFavoriteBatchNotice] = useState('');
+  const archiveBatch = useRef<AbortController>(undefined);
+  const [canDownloadArchiveBatch, setCanDownloadArchiveBatch] = useState(false);
+  const [archiveProgress, setArchiveProgress] = useState<{ value?: number } | null>(null);
+  const [archiveNotice, setArchiveNotice] = useState('');
   useEffect(() => {
     setSelectedBoardIds(null);
     setFavoriteBatchBusy(false);
     setFavoriteBatchNotice('');
+    setCanDownloadArchiveBatch(false);
+    setArchiveProgress(null);
+    setArchiveNotice('');
     return () => {
       favoriteBatch.current?.abort();
       favoriteBatch.current = undefined;
+      archiveBatch.current?.abort();
+      archiveBatch.current = undefined;
     };
   }, [user.id]);
   const [cardAction, setCardAction] = useState<({ boardId: string; trigger: HTMLButtonElement } & (
@@ -1021,15 +1031,17 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const [busy, setBusy] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const selectSpace = useCallback((space: SpaceSelection | null) => {
+    archiveBatch.current?.abort();
     setSelectedSpace(space);
     setLoadAttempt(value => value + 1);
   }, []);
   useEffect(() => {
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
-    request<{ boards: BoardSummary[] }>('/boards', 'GET', undefined, signal, { 'X-MonApp-Account': user.id })
-      .then(({ boards }) => {
+    request<{ boards: BoardSummary[]; nativeArchiveBatch?: boolean }>('/boards', 'GET', undefined, signal, { 'X-MonApp-Account': user.id })
+      .then(({ boards, nativeArchiveBatch }) => {
         if (controller.signal.aborted) return;
+        setCanDownloadArchiveBatch(nativeArchiveBatch === true);
         setBoards(boards);
         setCardAction(current => {
           if (!current) return null;
@@ -1179,9 +1191,11 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const results = organizeLibraryBoards(matchingBoards, { accountId: user.id, ownership, sort });
   const selectingBoards = selectedBoardIds !== null;
   const selectedBoards = selectedBoardIds ? results.filter(board => selectedBoardIds.has(board.id)) : [];
+  const selectionBusy = favoriteBatchBusy || archiveProgress !== null;
 
   function chooseBoard(boardId: string) {
     setFavoriteBatchNotice('');
+    setArchiveNotice('');
     setSelectedBoardIds(previous => {
       if (!previous) return previous;
       const next = new Set(previous);
@@ -1191,7 +1205,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   }
 
   async function changeSelectedFavorites(desired: boolean) {
-    if (favoriteBatch.current) return;
+    if (favoriteBatch.current || archiveBatch.current) return;
     const targets = selectedBoards.filter(board => Boolean(board.favorite) !== desired);
     if (!targets.length || targets.some(board => favoriteRequests.has(board.id))) return;
     const batch = new AbortController();
@@ -1220,6 +1234,30 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     }
   }
 
+  async function downloadSelectedArchives() {
+    if (!canDownloadArchiveBatch || archiveBatch.current || favoriteBatch.current
+      || selectedBoards.length < 2 || selectedBoards.length > libraryArchiveSelectionLimit) return;
+    const batch = new AbortController();
+    archiveBatch.current = batch;
+    setArchiveNotice('');
+    setArchiveProgress({});
+    const signal = AbortSignal.any([batch.signal, AbortSignal.timeout(30_000)]);
+    try {
+      await downloadLibraryNativeArchives(selectedBoards.map(({ id }) => id), user.id, signal, value => {
+        if (archiveBatch.current === batch) setArchiveProgress(previous => previous?.value === value ? previous : { value });
+      });
+      if (archiveBatch.current === batch) setArchiveNotice(`${selectedBoards.length} sauvegardes prêtes.`);
+    } catch (error) {
+      if (archiveBatch.current === batch) setArchiveNotice(batch.signal.aborted ? 'Téléchargement annulé.'
+        : signal.aborted ? 'Le téléchargement a expiré. Réessayez.' : errorText(error));
+    } finally {
+      if (archiveBatch.current === batch) {
+        archiveBatch.current = undefined;
+        setArchiveProgress(null);
+      }
+    }
+  }
+
   return <div className="library-page">
     <header className="library-header"><div className="auth-brand"><Mark/><strong>Canevif</strong></div><div className="header-actions">
       <InboxButton unread={inbox.unread} open={() => setInboxOpen(true)}/><Avatar name={user.name}/><span className="library-user">{user.name}</span>
@@ -1227,7 +1265,10 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
         disabled={nativeImporting || busy} onClick={event => setIdentityVerificationTrigger(event.currentTarget)}/>}
       {identity?.enabled && !identity.linked && <IconButton icon="link" label="Associer une identité d’organisation" onClick={event => setIdentityTrigger(event.currentTarget)}/>}
       <IconButton icon="settings" label="Gérer mes sessions" onClick={event => setSessionsTrigger(event.currentTarget)}/>
-      <IconButton icon="logout" label="Se déconnecter" onClick={() => { void logout().catch(error => setError(errorText(error))); }}/>
+      <IconButton icon="logout" label="Se déconnecter" onClick={() => {
+        archiveBatch.current?.abort();
+        void logout().catch(error => setError(errorText(error)));
+      }}/>
     </div></header>
     <main className="library-main">
       <div className="library-intro">
@@ -1253,10 +1294,11 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
         <div className="library-filter-buttons" role="group" aria-label="Filtrer les tableaux">
           <button type="button" className="button button-secondary" aria-pressed={!onlyFavorites} onClick={() => setOnlyFavorites(false)}>Tous les tableaux</button>
           <button type="button" className="button button-secondary" aria-pressed={onlyFavorites} onClick={() => setOnlyFavorites(true)}><Icon name="star" size={15}/> Favoris</button>
-          <button type="button" className="button button-secondary" aria-pressed={selectingBoards} disabled={favoriteBatchBusy}
+          <button type="button" className="button button-secondary" aria-pressed={selectingBoards} disabled={selectionBusy}
             onClick={() => {
               setCardAction(null);
               setFavoriteBatchNotice('');
+              setArchiveNotice('');
               setSelectedBoardIds(selectingBoards ? null : new Set());
             }}>Sélectionner des tableaux</button>
         </div>
@@ -1277,17 +1319,29 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       {!boards && !error && <p className="muted" role="status">Chargement des tableaux…</p>}
       {selectingBoards && <div className="library-bulk-favorites" role="group" aria-label="Favoris des tableaux sélectionnés">
         <span aria-live="polite">{selectedBoards.length === 1 ? '1 tableau sélectionné' : `${selectedBoards.length} tableaux sélectionnés`}</span>
-        <button type="button" className="button button-secondary" disabled={favoriteBatchBusy || !selectedBoards.some(board => !board.favorite)}
+        <button type="button" className="button button-secondary" disabled={selectionBusy || !selectedBoards.some(board => !board.favorite)}
           onClick={() => void changeSelectedFavorites(true)}>Ajouter aux favoris</button>
-        <button type="button" className="button button-secondary" disabled={favoriteBatchBusy || !selectedBoards.some(board => board.favorite)}
+        <button type="button" className="button button-secondary" disabled={selectionBusy || !selectedBoards.some(board => board.favorite)}
           onClick={() => void changeSelectedFavorites(false)}>Retirer des favoris</button>
         {(favoriteBatchBusy || favoriteBatchNotice) && <span role="status">{favoriteBatchBusy ? 'Mise à jour des favoris…' : favoriteBatchNotice}</span>}
+      </div>}
+      {selectingBoards && canDownloadArchiveBatch && <div className="library-bulk-favorites" role="group" aria-label="Sauvegarder les tableaux sélectionnés">
+        <button type="button" className="button button-secondary" disabled={selectionBusy || selectedBoards.length < 2
+          || selectedBoards.length > libraryArchiveSelectionLimit} onClick={() => void downloadSelectedArchives()}>
+          <Icon name="download" size={16}/> Télécharger les sauvegardes
+        </button>
+        {selectedBoards.length > libraryArchiveSelectionLimit && <span>Sélectionnez au plus {libraryArchiveSelectionLimit} tableaux.</span>}
+        {archiveProgress && <>
+          <progress aria-label="Téléchargement des sauvegardes" max={100} value={archiveProgress.value}/>
+          <button type="button" className="button button-secondary" onClick={() => archiveBatch.current?.abort()}>Annuler le téléchargement</button>
+        </>}
+        {archiveNotice && <span role="status">{archiveNotice}</span>}
       </div>}
       {boards && inSpace.length === 0 && <div className="library-empty"><span className="empty-icon"><Icon name="boards" size={27}/></span><h2>{selectedSpace ? 'Aucun tableau accessible' : 'Votre espace est prêt'}</h2>{!selectedSpace && <p>Créez votre premier tableau pour commencer.</p>}</div>}
       {inSpace.length > 0 && results.length === 0 && <p className="muted" role="status">{onlyFavorites && !query && statusFilter === 'all' && ownership === 'all' ? 'Vous n’avez aucun tableau favori.' : 'Aucun tableau ne correspond aux filtres.'}</p>}
       {results.length > 0 && <ul className="board-grid">{results.map((board, index) => <li key={board.id}><button type="button"
         className="board-card" aria-pressed={selectingBoards ? selectedBoardIds.has(board.id) : undefined}
-        disabled={selectingBoards && favoriteBatchBusy} onClick={() => selectingBoards ? chooseBoard(board.id) : openBoard(board.id)}>
+        disabled={selectingBoards && selectionBusy} onClick={() => selectingBoards ? chooseBoard(board.id) : openBoard(board.id)}>
         <span className={`board-thumbnail board-thumbnail-${index % 3}`} aria-hidden="true"><span/><span/><span/>
           {board.coverTag && <img key={board.coverTag} src={boardCoverUrl(board)} alt="" width={480} height={270} loading="lazy" decoding="async"
             onError={event => { event.currentTarget.hidden = true; }}/>}
@@ -1298,7 +1352,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
         </span>
       </button>{selectingBoards ? <label className="board-card-select">
         <input type="checkbox" aria-label={`Sélectionner « ${board.name} »`} checked={selectedBoardIds.has(board.id)}
-          disabled={favoriteBatchBusy} onChange={() => chooseBoard(board.id)}/>
+          disabled={selectionBusy} onChange={() => chooseBoard(board.id)}/>
       </label> : <div className="board-card-controls">
         <IconButton icon="star" label={`Favori « ${board.name} »`} active={Boolean(board.favorite)} disabled={favoriteRequests.has(board.id)} className="board-favorite" onClick={() => void toggleFavorite(board)}/>
         <button type="button" className="icon-button board-card-menu-button" title="Actions du tableau" aria-label={`Actions de « ${board.name} »`}

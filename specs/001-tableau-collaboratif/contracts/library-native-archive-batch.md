@@ -1,0 +1,11 @@
+# Sauvegardes groupées de la bibliothèque
+
+L’action apparaît avec la capacité `nativeArchiveBatch` de la liste des tableaux. La bibliothèque envoie les identifiants de 2 à 10 tableaux distincts dans l’ordre du tri visible. `POST /api/boards/native-archive-batch` exige une session membre valide et un en-tête unique `X-MonApp-Account` correspondant au compte. Aucun lien visiteur ni jeton délégué ne peut l’utiliser.
+
+SQLite réserve l’écriture pendant la vérification des droits, la lecture de la scène et la construction du ZIP. Le serveur réévalue le compte, le SSO, les droits de réplication et les ateliers avant la réponse, dans la même transaction, sans attente asynchrone. Un seul tableau refusé produit une erreur JSON générique et aucune donnée d’archive. Les décisions de réplication restent celles de l’export natif. Aucun fichier temporaire n’est laissé sur le serveur et cette lecture ne modifie aucun tableau.
+
+Chaque entrée est une archive native V3 à importer séparément après décompression. Elle inclut les objets et formats du même contrat natif, les informations du tableau, les jalons et l’ordre de présentation personnalisé. Elle suit les mêmes limites que l’export natif pour les pièces jointes, le contenu lié et les annexes. Une entrée est limitée à 15 Mio et 10 000 objets, et le lot à 32 Mio avant emballage. Le serveur contrôle aussi les octets source avant matérialisation de la scène. Les noms de fichiers sont assainis et préfixés par leur rang. Les titres à réimporter restent ceux des tableaux.
+
+Le navigateur montre une progression indéterminée pendant la préparation, puis le transfert. L’annulation interrompt sa requête et empêche l’enregistrement. La construction synchrone déjà engagée termine sur le serveur. L’autorisation concerne les données au moment de début de l’envoi. Le service autorise jusqu’à trois envois simultanés et un par compte. Un envoi incomplet après 30 secondes est interrompu pour libérer sa mémoire.
+
+Vérifier le refus atomique sur une sélection mixte, deux noms identiques, le réimport des tableaux, le compte épinglé, le droit retiré, la classification, l’atelier privé, la taille et l’annulation suivie d’une reprise. [Produit](../../../tests/product/library-native-archive-batch.test.mjs) · [Navigateur](../../../tests/browser/library-native-archive-batch.spec.mjs)

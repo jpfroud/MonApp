@@ -113,6 +113,12 @@ export function createPresentationSequences(db, { requireBoard, requireWriteBoar
   }
 
   return {
+    captureNativeOrder(boardId) {
+      const live = readLiveFrames(boardId);
+      const current = currentFrames(boardId, live);
+      return current.some(({ id, omitted }, index) => omitted || id !== live[index].id)
+        ? current.map(({ id, omitted }) => ({ id, omitted })) : undefined;
+    },
     captureFrameOrder(boardId) {
       return currentFrames(boardId, readLiveFrames(boardId)).filter(frame => !frame.omitted).map(frame => frame.id);
     },

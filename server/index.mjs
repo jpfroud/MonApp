@@ -26,6 +26,7 @@ import { attachmentTranscriptInput, attachmentTranscriptRemoval, transcriptBodyL
 import { createBoardBatchImportExecutor } from './board-batch-import-executor.mjs';
 import { boardBatchImportBodyLimit, normalizeImportedObjects } from './board-batch-import-plan.mjs';
 import { nativeRichTextImportScene } from './board-native-rich-text.mjs';
+import { nativeArchiveBatchFilename, nativeArchiveBatchForbidden, nativeArchiveBatchInput } from './native-archive-batch.mjs';
 import { gridAreaPlanInput, gridAreaRequestLimit } from './grid-area-command.mjs';
 import { boardDetailsInput, boardUpdateInput } from './board-details.mjs';
 import { boardReadChangesQuery, boardReadGrantInput, boardReadPageQuery, delegatedBoardBearer } from './board-read-grants.mjs';
@@ -356,6 +357,7 @@ export function createMonAppServer({
   });
   const versionCapture = dbPath === ':memory:' ? null : (versionOptions?.captureExecutor ?? createBoardVersionCaptureExecutor(dbPath));
   const auth = createAuth(store, { secureCookies, authRateLimit, clientAddress: ingress.clientAddress });
+  const nativeArchiveTransfers = new Map();
   const activityWrites = createActivityWriteQueue(store.commitActivityRequests);
   const quizPublisher = dbPath === ':memory:' ? null : createPresentationQuizPublisher({
     databasePath: dbPath, store: store.presentationQuizzes, queue: activityWrites,
@@ -1264,8 +1266,36 @@ export function createMonAppServer({
       return json(response, 200, store.archivedBoards(user.id, archiveQuery(url.searchParams),
         organizationMemberPrincipal(request, user, hash)));
     }
+    if (path === '/api/boards/native-archive-batch' && method === 'POST' && !url.search) {
+      const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+      if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) throw nativeArchiveBatchForbidden();
+      const boardIds = nativeArchiveBatchInput(await readJson(request, false, 2048));
+      requirePrincipalSession(request, principal);
+      if (request.aborted || response.destroyed) return;
+      if (nativeArchiveTransfers.size >= 3 || nativeArchiveTransfers.has(user.id)) {
+        throw new RequestError(429, 'native_archive_batch_busy', 'Un téléchargement est en cours. Réessayez dans un instant.');
+      }
+      const zip = store.nativeArchiveBatch(boardIds, principal, boardId => live.hasActiveBreakout(boardId));
+      if (response.destroyed) return;
+      nativeArchiveTransfers.set(user.id, response);
+      const deadline = setTimeout(() => response.destroy(), 30_000);
+      deadline.unref();
+      const release = () => {
+        clearTimeout(deadline);
+        if (nativeArchiveTransfers.get(user.id) === response) nativeArchiveTransfers.delete(user.id);
+      };
+      response.once('finish', release);
+      response.once('close', release);
+      response.writeHead(200, {
+        'Content-Type': 'application/zip',
+        'Content-Length': zip.byteLength,
+        'Content-Disposition': `attachment; filename="${nativeArchiveBatchFilename}"`,
+        'Cache-Control': 'private, no-store, no-transform',
+      });
+      return response.end(zip);
+    }
     if (path === '/api/boards') {
-      if (method === 'GET') return json(response, 200, { boards: store.boards(user.id, libraryPrincipal(request, user, hash)) });
+      if (method === 'GET') return json(response, 200, { boards: store.boards(user.id, libraryPrincipal(request, user, hash)), nativeArchiveBatch: true });
       if (method === 'POST') {
         const { name, spaceId } = await readJson(request);
         auth.requireSession(request);

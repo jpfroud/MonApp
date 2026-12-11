@@ -21,6 +21,8 @@ import { boardRichTextSchema, createBoardRichTextStore, richTextPermitRequired }
 import { boardRichTableCellsSchema, createBoardRichTableCells, normalizeTableRichCellFormats, preservesTableRichCellFormats, projectTableRichCellFormat,
   tableRichCellKey, tableRichCellPosition } from './board-rich-table-cells.mjs';
 import { normalizeNativeRichTextFormats, normalizeNativeTableTextFormats } from './board-native-rich-text.mjs';
+import { nativeArchiveBatchBytes, nativeArchiveBatchForbidden, nativeArchiveBatchTooLarge, nativeArchiveFileBytes,
+  packNativeArchiveBatch } from './native-archive-batch.mjs';
 import { layoutGridArea } from './grid-area-layout.mjs';
 import { gridNoteAppearance } from './grid-area-command.mjs';
 import { createGridAreaStore, gridAreaNoteUndoField, gridAreaPermitRequired, gridAreaSchema, withoutGridArea } from './grid-area-store.mjs';
@@ -3285,6 +3287,59 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     });
   }
 
+  function readNativeArchiveScene(board, version, { links, shapeLabels, cellFormats }) {
+    const boardId = board.id;
+    if (version >= 2 && !cellFormats && boardRichCells.has(boardId)) {
+      throw new RequestError(409, 'native_archive_rich_cells_unavailable', 'Ouvrez une version de Canevif qui exporte les formats enrichis des cellules.');
+    }
+    const scene = snapshotObjects(board);
+    const byId = scene.some(object => object.prototypeBranch != null) ? new Map(scene.map(object => [object.id, object])) : undefined;
+    const objects = scene.map(object => withoutGridArea(detachVideoAttachment(stripCardAssignee(byId
+      ? detachUnavailablePrototypeBranch(object, id => byId.get(id)) : object))));
+    const layouts = Array.from(tableFields.active(boardId), ([objectId, layout]) => ({ objectId, ...layout }));
+    const formats = version >= 2 ? boardTextFormatsForSnapshot(boardId, objects, { shapeLabels: true }) : undefined;
+    if (!shapeLabels && formats?.length) {
+      const formatted = new Set(formats.map(({ objectId }) => objectId));
+      if (objects.some(({ id, type }) => richTextShapeLabelTypes.includes(type) && formatted.has(id))) {
+        throw new RequestError(409, 'native_archive_shape_labels_required', 'Ouvrez une version de Canevif qui exporte les libellés enrichis des formes.');
+      }
+    }
+    const richCells = version >= 2 && cellFormats ? normalizeNativeTableTextFormats(boardRichCells.active(boardId), objects, layouts) : undefined;
+    if (!links && (formats?.some(({ format }) => hasRichTextLinks(format))
+      || richCells?.some(({ format }) => format.cells.some(({ format: label }) => hasRichTextLinks({ label }))))) {
+      throw new RequestError(409, 'native_archive_links_required', 'Ouvrez une version de Canevif qui exporte les liens de sélection.');
+    }
+    return { revision: board.revision, objects,
+      ...portableTableFields(layouts),
+      ...(formats && { archiveVersion: version, textFormats: normalizeNativeRichTextFormats(formats, objects, { shapeLabels }) }),
+      ...(richCells && { tableTextFormats: richCells }),
+      ...(version === 3 && { gridAreas: normalizeNativeGridAreas(nativeGridAreasFromObjects(scene), objects) }) };
+  }
+
+  const nativeArchiveBatchSourceSize = db.prepare(`SELECT count(*) AS objects, coalesce(sum(length(CAST(payload AS BLOB)) + 1), 0)
+      + (SELECT coalesce(sum(length(CAST(format AS BLOB))), 0) FROM board_rich_text WHERE board_id = :id)
+      + (SELECT coalesce(sum(length(CAST(format AS BLOB))), 0) FROM board_rich_table_cells WHERE board_id = :id)
+      + (SELECT coalesce(sum(length(CAST(fields AS BLOB))), 0) FROM board_table_fields WHERE board_id = :id)
+      + (SELECT coalesce(sum(length(CAST(definitions AS BLOB))), 0) FROM board_table_formula_layouts WHERE board_id = :id)
+      + (SELECT coalesce(sum(length(CAST(layout AS BLOB))), 0) FROM board_table_row_layouts WHERE board_id = :id)
+      + coalesce((SELECT length(CAST(frames AS BLOB)) FROM board_presentation_sequences WHERE board_id = :id), 0)
+      AS bytes FROM board_objects WHERE board_id = :id AND deleted = 0`);
+
+  function readNativeArchiveFile(board) {
+    const { name, description, status, background } = boardSummary(board, null);
+    const { revision, objects, tableFields, tableFormulas, tableRowLayouts, textFormats, tableTextFormats, gridAreas } =
+      readNativeArchiveScene(board, 3, { links: true, shapeLabels: true, cellFormats: true });
+    const presentationSequence = presentationSequences.captureNativeOrder(board.id);
+    const timeline = JSON.parse(timelineMilestones.capture(board.id));
+    return { format: 'canevif-board', version: 3, name, scene: {
+      revision, objects, textFormats, gridAreas,
+      ...(description && { description }), ...(status && { status }), ...(background && { background }),
+      ...(tableFields?.length && { tableFields }), ...(tableFormulas?.length && { tableFormulas }),
+      ...(tableRowLayouts?.length && { tableRowLayouts }), ...(tableTextFormats.length && { tableTextFormats }),
+      ...(presentationSequence && { presentationSequence }), ...(timeline.length && { timelineMilestones: timeline }),
+    } };
+  }
+
   const tableCopyConflict = () => new RequestError(409, 'table_copy_changed', 'La grille ou son historique a changé. Relisez le tableau.');
   const tableCopyRecovery = createTableCopyRecovery(db, transaction, {
     now: deletedObjects.now,
@@ -5079,32 +5134,41 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const board = requireBoard(boardId, userId);
         requireOrganizationSso(board.organization_id, userId, principal);
         requireReplication(board);
-        if (version >= 2 && !cellFormats && boardRichCells.has(boardId)) {
-          throw new RequestError(409, 'native_archive_rich_cells_unavailable', 'Ouvrez une version de Canevif qui exporte les formats enrichis des cellules.');
-        }
-        const scene = snapshotObjects(board);
-        const byId = scene.some(object => object.prototypeBranch != null) ? new Map(scene.map(object => [object.id, object])) : undefined;
-        const objects = scene.map(object => withoutGridArea(detachVideoAttachment(stripCardAssignee(byId
-          ? detachUnavailablePrototypeBranch(object, id => byId.get(id)) : object))));
-        const layouts = Array.from(tableFields.active(boardId), ([objectId, layout]) => ({ objectId, ...layout }));
-        const formats = version >= 2 ? boardTextFormatsForSnapshot(boardId, objects, { shapeLabels: true }) : undefined;
-        if (!shapeLabels && formats?.length) {
-          const formatted = new Set(formats.map(({ objectId }) => objectId));
-          if (objects.some(({ id, type }) => richTextShapeLabelTypes.includes(type) && formatted.has(id))) {
-            throw new RequestError(409, 'native_archive_shape_labels_required', 'Ouvrez une version de Canevif qui exporte les libellés enrichis des formes.');
+        return readNativeArchiveScene(board, version, { links, shapeLabels, cellFormats });
+      }, 'DEFERRED');
+    },
+    nativeArchiveBatch(boardIds, principal, hasActiveBreakout) {
+      // Hold the writer reservation across the snapshot, packing and final checks.
+      // No request handler can publish a membership or classification change in this synchronous section.
+      return transaction(() => {
+        const { accountId, sessionHash, accountPins } = principal;
+        if (accountPins?.length !== 1 || accountPins[0] !== accountId) throw nativeArchiveBatchForbidden();
+        const authorized = () => {
+          requireCurrentSession(accountId, sessionHash, Date.now());
+          return boardIds.map(id => {
+            const board = access(id, accountId);
+            if (!board || replicationRestricted(board) || privateWorkshop.isActive(id) || hasActiveBreakout(id)
+              || organizationSsoDecision(board.organization_id, accountId, principal)?.allowed === false) {
+              throw nativeArchiveBatchForbidden();
+            }
+            return board;
+          });
+        };
+        const boards = authorized();
+        let total = 0;
+        for (const { id } of boards) {
+          const { bytes, objects } = nativeArchiveBatchSourceSize.get({ id });
+          total += bytes;
+          if (objects > 10_000 || bytes > nativeArchiveFileBytes || total > nativeArchiveBatchBytes) {
+            throw nativeArchiveBatchTooLarge();
           }
         }
-        const richCells = version >= 2 && cellFormats ? normalizeNativeTableTextFormats(boardRichCells.active(boardId), objects, layouts) : undefined;
-        if (!links && (formats?.some(({ format }) => hasRichTextLinks(format))
-          || richCells?.some(({ format }) => format.cells.some(({ format: label }) => hasRichTextLinks({ label }))))) {
-          throw new RequestError(409, 'native_archive_links_required', 'Ouvrez une version de Canevif qui exporte les liens de sélection.');
-        }
-        return { revision: board.revision, objects,
-          ...portableTableFields(layouts),
-          ...(formats && { archiveVersion: version, textFormats: normalizeNativeRichTextFormats(formats, objects, { shapeLabels }) }),
-          ...(richCells && { tableTextFormats: richCells }),
-          ...(version === 3 && { gridAreas: normalizeNativeGridAreas(nativeGridAreasFromObjects(scene), objects) }) };
-      }, 'DEFERRED');
+        const zip = packNativeArchiveBatch((function* () {
+          for (const board of boards) yield readNativeArchiveFile(board);
+        })());
+        authorized();
+        return zip;
+      });
     },
     organizationSsoActive: Boolean(organizationSsoGate),
     snapshot(boardId, userId, options, principal) {
