@@ -73,6 +73,46 @@ test('a clipboard read started on the canvas is discarded after leaving that edi
   ]);
 });
 
+test('adds free and grid areas at the canvas context point while keeping the reader menu read-only', async ({ page, browser, baseURL }) => {
+  const guest = await browser.newContext({ baseURL, viewport: { width: 1300, height: 840 } });
+  try {
+    await page.setViewportSize({ width: 1300, height: 840 });
+    const reader = await guest.newPage();
+    const [email] = await Promise.all([registerByApi(reader, 'Camille Lecture'), registerByApi(page, 'Anne Zones')]);
+    const boardId = await makeBoard(page, 'Création de zones');
+    await grantByApi(page, boardId, email, 'viewer');
+    const [editorBoard, readerBoard] = await Promise.all([openBoard(page, boardId), openBoard(reader, boardId)]);
+    const baseline = await snapshot(page, boardId);
+    const points = [{ x: -380, y: -210 }, { x: 180, y: 170 }];
+    const labels = ['Ajouter une zone libre', 'Ajouter une zone en grille'];
+    async function frameAt(title) {
+      return (await snapshot(reader, boardId)).objects.find(object => object.type === 'frame' && object.text === title);
+    }
+    await rightAt(editorBoard.canvas, editorBoard.view(), points[0]);
+    await action(boardActions(page), labels[0]).press('Enter');
+    await expect.poll(() => frameAt('Cadre')).toMatchObject({ w: 560, h: 340 });
+    const free = await frameAt('Cadre');
+    expect(Math.abs(free.x - points[0].x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(free.y - points[0].y)).toBeLessThanOrEqual(1);
+    expect(free.gridArea).toBeUndefined();
+
+    await rightAt(editorBoard.canvas, editorBoard.view(), points[1]);
+    await action(boardActions(page), labels[1]).click();
+    await expect.poll(() => frameAt('Zone en grille')).toMatchObject({ w: 420, h: 80, gridArea: { version: 1, noteIds: [] } });
+    const grid = await frameAt('Zone en grille');
+    expect(Math.abs(grid.x - points[1].x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(grid.y - points[1].y)).toBeLessThanOrEqual(1);
+
+    const confirmed = await snapshot(reader, boardId);
+    expect(confirmed.revision).toBe(baseline.revision + 2);
+    await rightAt(readerBoard.canvas, readerBoard.view(), { x: -420, y: 205 });
+    const readonly = boardActions(reader);
+    await expect(readonly).toBeVisible();
+    for (const label of labels) await expect(action(readonly, label)).toHaveCount(0);
+    expect(await snapshot(reader, boardId)).toEqual(confirmed);
+  } finally { await guest.close(); }
+});
+
 function rectangle(text, x) {
   return { id: randomUUID(), type: 'rect', shape: 'rectangle', x, y: -70, w: 165, h: 128, text };
 }

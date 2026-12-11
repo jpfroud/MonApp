@@ -1293,7 +1293,7 @@ export function createCanvasSticky(point: Point, color: string, spacing = 0): Bo
 
 export function createCanvasObjectAt(point: Point, variant: CanvasPlacementKind, color: string, spacing = 0): BoardObject {
   const origin = spacing > 0 ? snapGridPoint(point, spacing) : point;
-  if (variant === 'rect' || variant === 'ellipse') {
+  if (variant === 'rect' || variant === 'ellipse' || variant === 'frame') {
     return makeObject(variant, crypto.randomUUID(), origin, origin, color, [], true, variant === 'rect' ? 'rectangle' : undefined);
   }
   if (variant === 'line') {

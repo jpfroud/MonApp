@@ -9317,15 +9317,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const insertCanvasObject = useCallback((point: Point, variant: CanvasPlacementKind) => {
     if (!canEdit || sharedCanvas || prototypeLink || accessLost || loggingOut) return;
     if ((variant === 'rect' || variant === 'ellipse' || variant === 'line') && !workshopCreationAllowed(variant)) return;
-    const label = { heading: 'le titre', paragraph: 'le paragraphe', rect: 'le rectangle', ellipse: 'l’ellipse', line: 'la ligne' }[variant];
+    const label = { heading: 'le titre', paragraph: 'le paragraphe', rect: 'le rectangle', ellipse: 'l’ellipse',
+      line: 'la ligne', frame: 'la zone libre' }[variant];
     if (hasRichTextWork()) {
       setNotice(`Terminez la saisie en cours avant d’ajouter ${label}.`);
       return;
     }
     const spacing = grid.snap && grid.style !== 'none' ? visibleGridSpacing(viewCenter.current.zoom) : 0;
-    const object = canvasModule.createCanvasObjectAt(point, variant, color, spacing);
-    const visibleBounds = navigationFrame ?? (showOutsideCanvas ? undefined : declaredCanvasBounds);
-    if (visibleBounds && (variant === 'line' ? !canvasBoundsContainTarget(visibleBounds, object)
+    const object = canvasModule.createCanvasObjectAt(point, variant, color, variant === 'frame' ? 0 : spacing);
+    const visibleBounds = navigationFrame ?? (showOutsideCanvas && variant !== 'frame' ? undefined : declaredCanvasBounds);
+    if (visibleBounds && (variant === 'line' || variant === 'frame' ? !canvasBoundsContainTarget(visibleBounds, object)
       : !canvasBoundsContainPoint(visibleBounds, object))) {
       setNotice(`Choisissez un point dans la zone visible pour ajouter ${label}.`);
       return;
@@ -10690,16 +10691,22 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const canCreateGridFromSelection = gridAreaAvailable && !gridAreaBusy && gridSourceIds.length > 0
     && gridSourceIds.length === selectedIds.length;
 
-  function createGridArea(noteIds: string[] = []) {
+  function createGridArea(noteIds: string[] = [], point?: Point) {
     const center = getViewCenter();
     const notes = noteIds.flatMap(id => {
       const object = sync.objects.get(id);
       return object ? [object] : [];
     }).sort((a, b) => a.y - b.y || a.x - b.x);
-    const x = notes.length ? Math.min(...notes.map(note => note.x)) - 20 : center.x - 210;
-    const y = notes.length ? notes[0].y - 20 : center.y - 40;
+    const width = 420;
+    const emptyHeight = 80;
+    const x = notes.length ? Math.min(...notes.map(note => note.x)) - 20 : point?.x ?? center.x - width / 2;
+    const y = notes.length ? notes[0].y - 20 : point?.y ?? center.y - emptyHeight / 2;
+    if (point && declaredCanvasBounds && !canvasBoundsContainTarget(declaredCanvasBounds, { x, y, w: width, h: emptyHeight })) {
+      setNotice('Choisissez un emplacement où toute la zone en grille tient dans le canevas.');
+      return;
+    }
     if (editGridArea({ kind: 'create', id: crypto.randomUUID(),
-      placement: { x, y, w: 420, text: 'Zone en grille', noteIds: notes.map(note => note.id) } })) {
+      placement: { x, y, w: width, text: 'Zone en grille', noteIds: notes.map(note => note.id) } })) {
       setTool('select');
       focusBoardSurface();
     }
@@ -11919,6 +11926,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       actions.push(
         { label: 'Ajouter une note', icon: <Icon name="note" size={16}/>, run: () => insertContextSticky(context.point) },
         { label: 'Ajouter un titre', icon: <Icon name="text" size={16}/>, run: () => insertCanvasObject(context.point, 'heading') },
+      );
+      if (canPlaceNote && !breakoutSession && !sharedPresentation && !presentationOffer) {
+        actions.push({ label: 'Ajouter une zone libre', icon: <Icon name="frame" size={16}/>,
+          run: () => insertCanvasObject(context.point, 'frame') });
+        if (gridAreaAvailable && !gridAreaSettling) actions.push({ label: 'Ajouter une zone en grille', icon: <Icon name="boards" size={16}/>,
+          run: () => createGridArea([], context.point) });
+      }
+      actions.push(
         { label: 'Coller ici', icon: <Icon name="copy" size={16}/>, run: () => void pasteBoardContext(context) },
       );
     }

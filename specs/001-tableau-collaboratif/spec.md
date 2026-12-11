@@ -365,6 +365,8 @@ La recette compare, avec deux membres, un groupe à cheval sur le bord, une sél
 
 ### Créer et organiser une zone en grille
 
+Sur le fond du canevas, **Ajouter une zone libre** et **Ajouter une zone en grille** placent le coin supérieur gauche de la nouvelle zone au point visé. Ces commandes reprennent les dimensions initiales des outils de création. La grille vide est proposée quand son contrat est disponible. Sur un canevas borné, la zone entière doit tenir dans les limites. [Créer une zone dans Mural](https://support.mural.co/s/article/create-a-new-area)
+
 La commande **Ranger en grille** du panneau **Disposition** réorganise ponctuellement les objets sélectionnés. Une zone en grille dispose automatiquement ses post-it après un changement de composition ou de largeur. Mural documente les zones vides, l’organisation automatique des post-it en rangées et colonnes, l’agrandissement et la contraction de la zone ainsi que le redimensionnement de sa bordure. Le placement, l’historique et les règles de composition ci-dessous sont définis pour Canevif. [À propos des zones](https://support.mural.co/s/article/about-areas) · [Créer une zone](https://support.mural.co/s/article/create-a-new-area) · [Personnaliser une zone](https://support.mural.co/s/article/Customize-an-area)
 
 En édition ordinaire d’un tableau membre, **Ajouter**, puis **Zone en grille**, crée une zone vide que l’éditeur peut renommer dans les Propriétés. **Créer une zone en grille avec la sélection** crée une zone à partir de post-it autonomes et libres de tout cadre. Ces commandes sont accessibles au clavier. Après confirmation, la zone devient la sélection courante.
