@@ -18,7 +18,7 @@ Le premier parcours couvre une image WebP ou PNG statique du tableau membre. Les
 
 ## Critères d’acceptation
 
-1. Une image synthétique à quadrants colorés et transparents est recadrée à la souris puis rééditée au clavier. Un lecteur voit la même composition. Le SVG contient un bitmap dont les dimensions et les pixels correspondent à la zone retenue. Un PNG du tableau et un PDF cadré reflètent le même résultat.
+1. Une image synthétique à quadrants colorés et transparents est recadrée à la souris puis rééditée au clavier. Un lecteur voit la même composition. Le SVG contient un bitmap dont les dimensions et les pixels correspondent à la zone retenue. Un PNG et un PDF du tableau reflètent le même résultat.
 2. Annuler, rétablir, recharger puis restaurer l’image entière. Le texte alternatif, le lien, le calque et l’identité restent en place. Une version antérieure lit et exporte l’image effective, puis la version courante retrouve un original encore applicable sur retour.
 3. Le serveur refuse le même geste après révocation, verrouillage, remplacement concurrent ou changement de génération, et rejette une boîte hors image ou un fichier hors budget. Une réémission d’une demande confirmée retourne le reçu initial avec le même compte autorisé. Une version précédente rejette une écriture invalide sans toucher à l’original, puis réussit une écriture des mêmes octets qui l’invalide durablement, y compris après purge du journal.
 4. Le traitement passe avec PNG et WebP sur Chromium, Firefox et WebKit. Le serveur installé depuis l’image Linux amd64 valide et applique la commande sous UID arbitraire avec une racine de conteneur en lecture seule. La production de l’image conserve le contrôle de dépendances et de licences existant.

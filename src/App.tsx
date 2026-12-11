@@ -11756,8 +11756,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const selectedReactionCounts = selectedIds.length === 1 && selected?.type === 'sticky' && stickyReactionCounts.get(selected.id);
   const selectedReactionSummary = selectedReactionCounts ? selectedReactionCounts.map(({ kind, count }) =>
     `${reactionChoices.find(choice => choice.kind === kind)?.label ?? ''} ${count}`).join(', ') : '';
-  const selectionToolbar = selectionToolbarEnabled && (formattingTarget || toolbarFrame || stickySelectionLock
-    || canFormatStickySelection || packingAvailable || alignmentAvailable || canvasTouchInput || selectedReactionSummary)
+  const cropToolbarImage = canCropImage(selected) ? selected : undefined;
+  const selectionToolbar = selectionToolbarEnabled && (formattingTarget || toolbarFrame || stickySelectionLock || cropToolbarImage
+    || canFormatStickySelection || packingAvailable || alignmentAvailable || imageSizeAvailable || canvasTouchInput || selectedReactionSummary)
     && (!boardContext || boardContext.anchor)
     && <SelectionFormatting object={formattingTarget} color={color} update={updateObject}
       rememberColor={setColor} focusCanvas={focusBoardSurface}
@@ -11792,8 +11793,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         icon={<Icon name="settings" size={16}/>} busy={sync.pendingByObject.has(toolbarFrame.id)}
         change={patch => changeFrameAppearance(toolbarFrame, patch, zoneStyleRevision, zoneStyleScope)}/>}
       menuAction={<>
-        {canCropImage(selected) && <IconButton icon="frame" label="Recadrer l’image"
-          onClick={event => void openImageCrop(selected, event.currentTarget)}/>}
+        {cropToolbarImage && <IconButton icon="frame" label="Recadrer l’image"
+          onClick={event => void openImageCrop(cropToolbarImage, event.currentTarget)}/>}
         {canChangeShape(formattingTarget) && <IconButton icon="rectangle" label="Changer la forme"
           onClick={() => openShapeChange(formattingTarget)}/>}
         {canFormatObjectText(formattingTarget) && <SelectionMenuButton label="Alignement du texte" icon="alignText" large={canvasTouchInput}

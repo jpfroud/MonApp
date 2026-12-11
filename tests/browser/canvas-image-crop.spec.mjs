@@ -1,9 +1,41 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const cropTitle = 'Recadrer l’image';
+
+async function boardExport(page, label) {
+  await page.getByRole('button', { name: 'Options du tableau' }).click();
+  const group = await showBoardOptionsGroup(page, 'Exporter');
+  const [file] = await Promise.all([page.waitForEvent('download'), group.getByRole('button', { name: label, exact: true }).click()]);
+  return readFile(await file.path());
+}
+
+async function imageInks(page, url) {
+  return page.evaluate(async dataUrl => {
+    const image = new Image();
+    image.src = dataUrl;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const drawing = canvas.getContext('2d');
+    drawing.drawImage(image, 0, 0);
+    const data = drawing.getImageData(0, 0, canvas.width, canvas.height).data;
+    const colors = { red: 0, blue: 0, green: 0 };
+    for (let i = 0; i < data.length; i += 4) {
+      if (!data[i + 3]) continue;
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      if (r > 165 && g < 95 && b < 105) colors.red++;
+      if (r < 90 && g < 140 && b > 165) colors.blue++;
+      if (r < 100 && g > 155 && b < 130) colors.green++;
+    }
+    return colors;
+  }, url);
+}
 
 async function openBoard(page, boardId) {
   let view;
@@ -27,7 +59,7 @@ async function openBoard(page, boardId) {
   return { canvas, point };
 }
 
-test('crops a native image with local pixels, exact history, and a visible-only SVG', async ({ page, browser, baseURL }) => {
+test('crops a native image with local pixels, exact history, and a visible-only SVG', async ({ page, browser, baseURL }, artifacts) => {
   const readerContext = await browser.newContext({ baseURL });
   try {
     const reader = await readerContext.newPage();
@@ -66,6 +98,7 @@ test('crops a native image with local pixels, exact history, and a visible-only 
     await expect(dialog.getByTestId('image-crop-preview').locator('img')).toHaveAttribute('src', original);
     await dialog.getByRole('spinbutton', { name: 'Largeur', exact: true }).fill('20');
     await dialog.getByRole('spinbutton', { name: 'Gauche', exact: true }).fill('20');
+    await page.screenshot({ path: artifacts.outputPath('recadrage-image.png'), animations: 'disabled' });
     await dialog.getByRole('button', { name: 'Appliquer le recadrage', exact: true }).click();
     await expect(dialog).toHaveCount(0);
     await expect.poll(() => liveObject(reader)).toMatchObject({ id: before.id, x: 0, y: -75, w: 75, h: 150,
@@ -89,17 +122,30 @@ test('crops a native image with local pixels, exact history, and a visible-only 
     const menu = await openEditorMenu(cropped);
     await menu.getByRole('menuitem', { name: 'Exporter la sélection en image', exact: true }).click();
     const download = page.waitForEvent('download');
-    await page.getByRole('menu', { name: 'Exporter la sélection en image' }).getByRole('menuitem', { name: 'SVG', exact: true }).click();
+    await page.getByRole('menu', { name: 'Exporter la sélection en image' }).getByRole('menuitem', { name: 'Télécharger en SVG', exact: true }).click();
     const svg = await readFile(await (await download).path(), 'utf8');
     expect(svg).toContain(cropped.url);
     expect(svg).not.toContain(original);
+    const png = await boardExport(page, 'Exporter en PNG');
+    const pdf = await boardExport(page, 'Exporter en PDF');
+    const pdfRaster = /<<\s*\/Type\s*\/XObject\s*\/Subtype\s*\/Image\b([^>]*?)>>\s*stream\r?\n/u.exec(pdf.toString('latin1'));
+    expect(pdfRaster?.[1]).toContain('/DCTDecode');
+    const start = pdfRaster.index + pdfRaster[0].length;
+    const length = Number(/\/Length\s+(\d+)/u.exec(pdfRaster[1])[1]);
+    for (const [type, bytes] of [['png', png], ['jpeg', pdf.subarray(start, start + length)]]) {
+      const inks = await imageInks(page, `data:image/${type};base64,${bytes.toString('base64')}`);
+      expect(inks).toMatchObject({ red: 0, blue: 0 });
+      expect(inks.green).toBeGreaterThan(100);
+    }
 
     await editorBoard.canvas.press('Control+z');
     await expect.poll(() => liveObject()).toEqual(before);
     await editorBoard.canvas.press('Control+Shift+z');
     await expect.poll(() => liveObject()).toEqual(cropped);
     await editorBoard.canvas.click({ position: await editorBoard.point(cropped) });
-    await page.getByRole('button', { name: cropTitle, exact: true }).click();
+    const cropFromSelection = page.getByRole('button', { name: cropTitle, exact: true });
+    await expect(cropFromSelection).toBeVisible();
+    await cropFromSelection.click();
     await expect(dialog.getByRole('spinbutton', { name: 'Gauche', exact: true })).toHaveValue('20');
     await expect(dialog.getByTestId('image-crop-preview').locator('img')).toHaveAttribute('src', original);
     await dialog.getByRole('button', { name: 'Restaurer l’image entière', exact: true }).click();
@@ -109,5 +155,13 @@ test('crops a native image with local pixels, exact history, and a visible-only 
     await readerBoard.canvas.click({ position: await readerBoard.point(await liveObject(reader)), button: 'right' });
     await expect(reader.getByRole('menu', { name: 'Actions de la sélection', exact: true })).toBeVisible();
     await expect(reader.getByRole('menuitem', { name: cropTitle, exact: true })).toHaveCount(0);
+
+    await grantByApi(page, boardId, email, 'editor');
+    await reader.getByRole('menuitem', { name: cropTitle, exact: true }).click({ timeout: 7_500 });
+    const editorDialog = reader.getByRole('dialog', { name: cropTitle, exact: true });
+    await expect(editorDialog.getByTestId('image-crop-preview').locator('img')).toHaveAttribute('src', original);
+    await grantByApi(page, boardId, email, 'viewer');
+    await expect(editorDialog).toHaveCount(0);
+    await expect(reader.locator(`img[src="${original}"]`)).toHaveCount(0);
   } finally { await readerContext.close(); }
 });
