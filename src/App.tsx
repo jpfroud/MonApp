@@ -145,7 +145,9 @@ import { frameAppearance, frameAppearanceProperties, type FrameAppearance as Fra
 import { normalizeNativeGridAreas } from '../server/board-native-grid-areas.mjs';
 
 type PrototypeLinkSession = PrototypeCanvasLink & { connection: WebSocket; draftScope: string; role: Role };
-type BoardContext = CanvasContextRequest & { invalidated?: boolean; shapeTargetSource?: 'text' | 'sticky'; exportImages?: true; packing?: true } & ({ anchor?: undefined }
+type BoardContext = CanvasContextRequest & {
+  invalidated?: boolean; shapeTargetSource?: 'text' | 'sticky'; exportImages?: true; arrangement?: 'packing' | 'align';
+} & ({ anchor?: undefined }
   | { anchor: HTMLButtonElement; selectedIds: readonly string[]; scope?: string; frameId?: string });
 type ExternalPasteDraft = { plan: ExternalBoardPaste; point: Point; anchor: Point; session: symbol; scope: string; frame?: BoardObject };
 type CanvasModule = typeof import('./Canvas');
@@ -1864,24 +1866,25 @@ function swatchPatch(type: BoardObject['type'], value: string): Extract<BoardOpe
   return { color: value, fill: value };
 }
 
-function SelectionMenuButton({ label, expanded, large, onActivate, icon = 'more' }: {
+function SelectionMenuButton({ label, expanded, large, onActivate, icon = 'more', disabled }: {
   label: string;
   expanded: boolean;
   large: boolean;
   onActivate: (button: HTMLButtonElement) => void;
   icon?: IconName;
+  disabled?: boolean;
 }) {
   const touch = useRef<{ id: number; x: number; y: number; frame?: number; opened?: boolean } | null>(null);
   return <button type="button" className="selection-formatting__menu" data-touch-target={large || undefined} aria-label={label} title={label}
-    aria-haspopup="menu" aria-expanded={expanded}
+    aria-haspopup="menu" aria-expanded={expanded} aria-disabled={disabled || undefined}
     onPointerDown={event => {
-      touch.current = event.pointerType === 'touch' && event.isPrimary
+      touch.current = !disabled && event.pointerType === 'touch' && event.isPrimary
         ? { id: event.pointerId, x: event.clientX, y: event.clientY } : null;
     }}
     onPointerCancel={() => { touch.current = null; }}
     onPointerUp={event => {
       const press = touch.current;
-      if (!press || press.id !== event.pointerId) return;
+      if (disabled || !press || press.id !== event.pointerId) return;
       const { clientX, clientY, currentTarget } = event;
       if (Math.hypot(clientX - press.x, clientY - press.y) > 12
         || !currentTarget.contains(document.elementFromPoint(clientX, clientY))) return;
@@ -1900,7 +1903,7 @@ function SelectionMenuButton({ label, expanded, large, onActivate, icon = 'more'
         cancelAnimationFrame(press.frame);
         press.frame = undefined;
       }
-      if (event.detail === 0 || !press?.opened) onActivate(event.currentTarget);
+      if (!disabled && (event.detail === 0 || !press?.opened)) onActivate(event.currentTarget);
     }}><Icon name={icon} size={18}/></button>;
 }
 
@@ -10061,16 +10064,23 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const shapeMenuTarget = boardContext?.shapeTargetSource && boardContext.objectId ? getProjectedObject(sync, boardContext.objectId) : undefined;
   const canExportSelectionImages = canReplicateContent && !presenting && !presentationOpen && !sharedPresentation && !presentationOffer
     && !privateRoundActive && !navigationFrame;
-  const canPackSelected = contextMenuEnabled && canEdit && status === 'live' && sync.ready && sync.writeAllowed && !sync.terminal
-    && !privateRoundActive && !navigationFrame && !arrangementPending && packingLayout?.ok !== false
+  const arrangementUnits = arrangementUnitCount(arrangementSelection);
+  const canArrangeSelected = contextMenuEnabled && canEdit && status === 'live' && sync.ready && sync.writeAllowed && !sync.terminal
+    && !privateRoundActive && !navigationFrame
     && arrangementSelection.length === selectedIds.length && arrangementSelection.length <= 200
-    && arrangementUnitCount(arrangementSelection) > 1
+    && arrangementUnits > 1
     && arrangementSelection.every(object => !object.locked && object.opacity !== 0
       && !mindMapView.hidden.has(object.id) && !linkedCopyIds.has(object.id));
+  const packingAvailable = canArrangeSelected && packingLayout?.ok !== false;
+  const alignmentAvailable = canArrangeSelected
+    && arrangementSelection.every(object => object.type !== 'frame' && object.frameParentId == null && !isConnectionLine(object));
+  const canPackSelected = packingAvailable && !arrangementPending;
+  const canAlignSelected = alignmentAvailable && !arrangementPending;
   const selectionContextValid = !boardContext || (!boardContext.invalidated
     && (!boardContext.shapeTargetSource || (canConvertToShape(shapeMenuTarget) && shapeMenuTarget.type === boardContext.shapeTargetSource))
     && (!boardContext.exportImages || canExportSelectionImages)
-    && (!boardContext.packing || canPackSelected)
+    && (boardContext.arrangement !== 'packing' || canPackSelected)
+    && (boardContext.arrangement !== 'align' || canAlignSelected)
     && (boardContext.anchor
     ? selectionToolbarEnabled && boardContext.scope === sync.draftScope && boardContext.frameId === navigationFrame?.id
       && boardContext.selectedIds.length === selectedIds.length && boardContext.selectedIds.every((id, index) =>
@@ -10308,13 +10318,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }
 
-  function openSelectionMenu(anchor: HTMLButtonElement, category?: 'shape' | 'packing') {
+  function openSelectionMenu(anchor: HTMLButtonElement, category?: 'shape' | 'packing' | 'align') {
     if (boardContext?.anchor === anchor) { closeBoardContext(true); return; }
     const selection = getSelection().filter(object => !mindMapView.hidden.has(object.id));
     const first = selection[0];
     if (!first || selection.length !== selectedIds.length
       || (category === 'shape' && (selection.length !== 1 || !canConvertToShape(first)))
-      || (category === 'packing' && !canPackSelected)) return;
+      || (category === 'packing' && !canPackSelected) || (category === 'align' && !canAlignSelected)) return;
     const view = viewCenter.current;
     const halfWidth = (canvasArea.current?.clientWidth ?? 0) / view.zoom / 2;
     const halfHeight = (canvasArea.current?.clientHeight ?? 0) / view.zoom / 2;
@@ -10337,7 +10347,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setBoardContext({ objectId: first.id, point,
       clientX: bounds.left, clientY: bounds.bottom, anchor, selectedIds, scope: sync.draftScope, frameId: navigationFrame?.id,
       ...(category === 'shape' && canConvertToShape(first) && { shapeTargetSource: first.type }),
-      ...(category === 'packing' && { packing: true }) });
+      ...((category === 'packing' || category === 'align') && { arrangement: category }) });
   }
 
   function canConvertObject(object: BoardObject | undefined): object is ConversionObject {
@@ -10443,9 +10453,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const target = selection.find(object => object.id === context.objectId);
       if (!target) return [];
       const single = selection.length === 1 ? selection[0] : undefined;
-      if (context.packing) return canPackSelected ? packingCommands.map(([command, label]) => ({
+      if (context.arrangement === 'packing') return canPackSelected ? packingCommands.map(([command, label]) => ({
         label, icon: <Icon name="boards" size={16}/>, run: () => executeArrangement(command),
       })) : [];
+      if (context.arrangement === 'align') return canAlignSelected ? selectionAlignmentCommands
+        .filter(([command]) => arrangementUnits > 2 || (command !== 'spread-x' && command !== 'spread-y'))
+        .map(([command, label, group]) => ({ label, group, icon: <Icon name="move" size={16}/>, run: () => executeArrangement(command) })) : [];
       if (context.exportImages) {
         if (!canExportSelectionImages) return [];
         return (['png', 'svg'] as const).map(format => ({ label: `Télécharger en ${format.toUpperCase()}`,
@@ -10486,7 +10499,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         setBoardContext({ objectId, point, clientX, clientY, shapeTargetSource: single.type });
       });
       add('Objet', 'Ajuster à la sélection', 'expand', () => command('selection', selection.map(object => object.id)));
-      if (canPackSelected) add('Objet', 'Ranger la sélection', 'boards', () => setBoardContext({ ...context, packing: true }));
+      if (canPackSelected) add('Objet', 'Ranger la sélection', 'boards', () => setBoardContext({ ...context, arrangement: 'packing' }));
+      if (canAlignSelected) add('Objet', 'Aligner la sélection', 'move', () => setBoardContext({ ...context, arrangement: 'align' }));
       if (canFormatObjectText(single)) add('Objet', 'Format du texte', 'text', () => setRichTextEditRequest({ id: single.id }));
       if (noteCommands) {
         if (!sticky.locked && !sticky.groupId && canPlaceNote) add('Objet', 'Déplacer la note', 'move', () => startNotePlacement(sticky));
@@ -10632,7 +10646,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const selectedReactionSummary = selectedReactionCounts ? selectedReactionCounts.map(({ kind, count }) =>
     `${reactionChoices.find(choice => choice.kind === kind)?.label ?? ''} ${count}`).join(', ') : '';
   const selectionToolbar = selectionToolbarEnabled && (formattingTarget || toolbarFrame || stickySelectionLock
-    || canFillStickySelection || canPackSelected || canvasTouchInput || selectedReactionSummary)
+    || canFillStickySelection || packingAvailable || alignmentAvailable || canvasTouchInput || selectedReactionSummary)
     && (!boardContext || boardContext.anchor)
     && <SelectionFormatting object={formattingTarget} color={color} update={updateObject}
       rememberColor={setColor} focusCanvas={focusBoardSurface} noteActions={toolbarNoteActions}
@@ -10650,9 +10664,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         icon={<Icon name="settings" size={16}/>} busy={sync.pendingByObject.has(toolbarFrame.id)}
         change={patch => changeFrameAppearance(toolbarFrame, patch, zoneStyleRevision, zoneStyleScope)}/>}
       menuAction={<>
-        {canPackSelected && <SelectionMenuButton label="Ranger la sélection" icon="boards" large={canvasTouchInput}
-          expanded={Boolean(boardContext?.anchor && boardContext.packing && selectionContextValid)}
+        {packingAvailable && <SelectionMenuButton label="Ranger la sélection" icon="boards" large={canvasTouchInput} disabled={!canPackSelected}
+          expanded={Boolean(boardContext?.anchor && boardContext.arrangement === 'packing' && selectionContextValid)}
           onActivate={anchor => openSelectionMenu(anchor, 'packing')}/>}
+        {alignmentAvailable && <SelectionMenuButton label="Aligner la sélection" icon="move" large={canvasTouchInput} disabled={!canAlignSelected}
+          expanded={Boolean(boardContext?.anchor && boardContext.arrangement === 'align' && selectionContextValid)}
+          onActivate={anchor => openSelectionMenu(anchor, 'align')}/>}
         {selectedIds.length === 1 && canRotateShape(formattingTarget) &&
           <IconButton icon="redo" label={objectRotationLabel(formattingTarget)} onClick={event => openShapeRotation(formattingTarget, event.currentTarget)}/>}
         {selectedIds.length === 1 && canConvertObject(formattingTarget) &&
@@ -10671,7 +10688,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           <Icon name="spark" size={16}/>
         </button>}
         {(toolbarNote || toolbarFrame || canvasTouchInput) && <SelectionMenuButton label={selectionMenuLabel}
-          expanded={Boolean(boardContext?.anchor && !boardContext.shapeTargetSource && !boardContext.packing && selectionContextValid)}
+          expanded={Boolean(boardContext?.anchor && !boardContext.shapeTargetSource && !boardContext.arrangement && selectionContextValid)}
           large={canvasTouchInput} onActivate={openSelectionMenu}/>}
       </>}/>;
 
@@ -10957,7 +10974,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         {boardContext && availableContextActions.length > 0 && <BoardContextMenu
           {...(boardContext.anchor ? { anchor: boardContext.anchor } : { x: boardContext.clientX, y: boardContext.clientY })}
           label={boardContext.exportImages ? 'Exporter la sélection en image' : boardContext.shapeTargetSource ? 'Convertir en forme'
-            : boardContext.packing ? 'Ranger la sélection'
+            : boardContext.arrangement === 'packing' ? 'Ranger la sélection' : boardContext.arrangement === 'align' ? 'Aligner la sélection'
             : boardContext.objectId ? 'Actions de la sélection' : 'Actions du tableau'}
           actions={availableContextActions} close={closeBoardContext}/>}
         {externalPaste && contextMenuEnabled && canEdit && !privateRoundActive && <BoardContextMenu
@@ -12283,6 +12300,13 @@ function ObjectProperties({ object, gridManagedNote, hasRichTextFormat, onRichTe
     {!object && selectionCount > 1 && canEdit && <div className="property-actions"><button type="button" className="button button-secondary" onClick={duplicate}><Icon name="copy" size={15}/> Dupliquer la sélection</button><button type="button" className="button button-danger" onClick={remove}><Icon name="trash" size={15}/> Supprimer la sélection</button></div>}
   </div>;
 }
+
+const selectionAlignmentCommands: ReadonlyArray<[Arrangement, string, string]> = [
+  ['left', 'Aligner à gauche', 'Horizontal'], ['center', 'Aligner au centre', 'Horizontal'],
+  ['right', 'Aligner à droite', 'Horizontal'], ['spread-x', 'Espacer horizontalement', 'Horizontal'],
+  ['top', 'Aligner en haut', 'Vertical'], ['middle', 'Aligner au milieu', 'Vertical'],
+  ['bottom', 'Aligner en bas', 'Vertical'], ['spread-y', 'Espacer verticalement', 'Vertical'],
+];
 
 const packingCommands: ReadonlyArray<[PackingArrangement, string]> = [
   ['pack-row', 'Ranger en rangée'], ['pack-column', 'Ranger en colonne'],

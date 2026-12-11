@@ -177,6 +177,10 @@
   height: 44px;
 }
 
+.selection-formatting__menu[aria-disabled='true'] {
+  opacity: .5;
+}
+
 .sticky-appearance {
   order: 1;
   display: flex;

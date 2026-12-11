@@ -92,6 +92,40 @@ test('packing is available from the selection toolbar and context menu without o
   await expect.poll(() => snapshot(page, board)).toMatchObject({ objects: before.objects });
 });
 
+test('alignment and spacing are accessible on the canvas and undo as a single action', async ({ page }) => {
+  await registerByApi(page, 'Anne Alignement direct');
+  const first = note('A', { x: -180, y: -70 });
+  const second = note('B', { x: -45, y: 30 });
+  const third = note('C', { x: 150, y: 130 });
+  const board = await openBoard(page, [first, second, third]);
+  const before = await snapshot(page, board);
+  const canvas = page.getByTestId('board-canvas');
+  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  await button(properties, 'Fermer le volet').click();
+  await expect(properties).toHaveCount(0);
+  const trigger = button(page.getByRole('group', { name: 'Commandes de la sélection', exact: true }), 'Aligner la sélection');
+  await trigger.press('Enter', { timeout: 5000 });
+  const alignment = page.getByRole('menu', { name: 'Aligner la sélection', exact: true });
+  await expect(alignment.getByRole('group', { name: 'Horizontal', exact: true }).getByRole('menuitem')).toHaveCount(4);
+  await alignment.getByRole('menuitem', { name: 'Aligner en haut', exact: true }).press('Enter');
+  await expect(trigger).toBeFocused();
+  await expect.poll(() => snapshot(page, board)).toMatchObject({
+    revision: before.revision + 2, objects: before.objects.map(object => ({ ...object, y: -70 })),
+  });
+  await canvas.press('Control+z');
+  await expect.poll(() => snapshot(page, board)).toMatchObject({ objects: before.objects });
+  await canvas.press('Shift+F10');
+  const context = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+  await context.getByRole('menuitem', { name: 'Aligner la sélection', exact: true }).press('Enter');
+  await alignment.getByRole('menuitem', { name: 'Espacer horizontalement', exact: true }).press('Enter');
+  await expect(properties).toHaveCount(0);
+  await expect.poll(() => snapshot(page, board)).toMatchObject({
+    objects: before.objects.map(object => object.id === second.id ? { ...object, x: -15 } : object),
+  });
+  await canvas.press('Control+z');
+  await expect.poll(() => snapshot(page, board)).toMatchObject({ objects: before.objects });
+});
+
 test('packing moves a populated frame without detaching its contents or rewriting external connectors', async ({ page }) => {
   await registerByApi(page, 'Camille Rangement');
   const outside = note('À côté', { x: 0, y: 0 });

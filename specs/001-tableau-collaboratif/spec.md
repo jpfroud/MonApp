@@ -102,6 +102,8 @@ Quand le canevas a le focus, **Ctrl/⌘+A** sélectionne les objets déverrouill
 
 Sur un tableau membre connecté et en dehors des ateliers à navigation limitée, **Ranger la sélection** donne accès aux quatre dispositions dans la barre flottante et le menu au clic droit. Le menu n’est proposé que pour plusieurs unités visibles, compatibles et déverrouillées. L’activation utilise la même écriture atomique et le même historique que le volet Propriétés. [Disposition dans Mural](https://support.mural.co/s/article/arrange-align-and-distribute-content)
 
+**Aligner la sélection** ouvre depuis les mêmes entrées les alignements gauche, centre, droite, haut, milieu et bas pour les objets autonomes compatibles visibles. L’espacement s’ajoute à partir de trois unités. Le même geste peut réunir plusieurs objets ou des groupes complets et s’annule en une seule action. [Alignement dans Mural](https://support.mural.co/s/article/arrange-align-and-distribute-content)
+
 La recette de prise en main part d’un compte neuf, aux largeurs 1280 et 390 pixels. Elle enchaîne création du tableau, navigation, création, déplacement, mise en forme, recherche et partage. Une seconde session vérifie l’accès et le rôle accordés. La recette relève les détours nécessaires pour trouver une action, l’ordre du focus et les effets visibles des gestes pendant les animations. [Navigation et barres d’outils Miro](https://help.miro.com/hc/en-us/articles/360017730553-Toolbars) · [Prise en main Mural](https://support.mural.co/s/article/how-to-use-mural-your-quickstart-guide)
 
 ### Retrouver et partager un objet
