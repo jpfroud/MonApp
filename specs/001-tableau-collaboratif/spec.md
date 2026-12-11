@@ -72,6 +72,8 @@ Le parcours cible commence par une forme locale autonome et une sélection simpl
 
 Après rotation, la silhouette, les prises de taille, les liens du libellé et les extrémités des connecteurs correspondent à l’objet peint. La forme reste lisible et son angle est conservé après réouverture, copie native et restauration. Les sorties visuelles portent la même orientation. Les formats modifiables qui refusent une forme tournée indiquent l’alternative visuelle. [Geste de référence dans Miro](https://help.miro.com/hc/en-us/articles/360017730953-Working-with-objects#h_01JFXB44J6NPSESAZJ8M6M57P7)
 
+Le premier parcours ouvre **Rotation de la forme** depuis la sélection ou le clic droit. Un éditeur saisit un angle de −180 à 180 degrés pour un rectangle ou une ellipse autonome. Zéro degré retire la rotation visible. Une forme déjà tournée sur un canevas passé en dimensions fixes peut être remise à zéro. Le groupement, le rattachement à un cadre et la création d’une copie liée redeviennent disponibles à zéro degré. L’angle brut d’une forme historique garde son rendu initial jusqu’à une adoption depuis la commande. La poignée de rotation et l’aperçu au pointeur restent à développer.
+
 ### Trouver les commandes pendant le travail
 
 Les options du tableau présentent l’historique, la navigation et la palette de commandes au premier niveau. Les opérations spécialisées sont regroupées par usage, notamment la gestion, l’affichage, l’import, la présentation, les accès et l’export. Ouvrir un groupe affiche ses actions dans le même panneau. Retour et Échap ramènent au niveau précédent et rendent le focus à la commande qui l’a ouvert. Les résultats restent accessibles à la souris et au clavier à une largeur de 390 pixels.

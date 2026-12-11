@@ -1,6 +1,7 @@
 import type { BoardObject, Point } from './model';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { frameAppearance, frameOutlineDash, frameTitleBox } from '../server/frame-appearance.mjs';
+import { rotatedShapeBounds, shapeRotationDegrees } from '../server/shape-rotation.mjs';
 import { chartSectorPath, chartStyle, layoutBoardChart } from './board-chart-geometry';
 import { readBoardChart } from './board-chart-view';
 import { documentPreviewStyle, layoutDocumentPreview } from './board-document-preview';
@@ -466,7 +467,15 @@ function serializeBoardSvg(objects: BoardObject[], { area, referenceScene = obje
   const branches = deriveMindMapBranches(objects).map(branch => ({ ...branch, layer: Number.MIN_SAFE_INTEGER }));
   const ordered = [...objects, ...branches].sort((a, b) => Number(b.type === 'frame') - Number(a.type === 'frame') || (a.layer ?? 0) - (b.layer ?? 0));
   if (fonts) definitions.push(bounded(fonts));
-  const content = ordered.map(object => bounded(drawObject(scene, object, index, formats?.get(object.id))));
+  const content = ordered.map(object => {
+    const angle = shapeRotationDegrees(object);
+    const format = formats?.get(object.id);
+    if (!angle) return bounded(drawObject(scene, object, index, format));
+    const scoped = { ...scene, include: (box: Box) => scene.include(rotatedShapeBounds(object, box)) };
+    const markup = drawObject(scoped, object, index, format);
+    scene.hasShadow ||= scoped.hasShadow;
+    return bounded(`<g transform="rotate(${n(angle)} ${n(object.x + object.w / 2)} ${n(object.y + object.h / 2)})">${markup}</g>`);
+  });
   if (scene.hasShadow) {
     definitions.push('<filter id="board-shadow" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="5" stdDeviation="6.5" flood-color="#343654" flood-opacity="0.098"/></filter>');
   }

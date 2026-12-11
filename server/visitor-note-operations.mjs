@@ -64,6 +64,7 @@ export function isVisitorBasicShapeType(type) {
 
 export function isVisitorBasicShape(object) {
   return Boolean(object && isVisitorBasicShapeType(object.type) && (object.shape == null || basicShapes.has(object.shape))
+    && object.rotationActive !== true
     && !Object.hasOwn(object, 'mindMapParentId') && !object.groupId && !object.frameParentId && !object.locked
     && !object.prototypeTargetId && !object.prototypeBranch && !object.prototypeControl && !object.linkUrl);
 }

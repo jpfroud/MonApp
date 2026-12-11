@@ -133,6 +133,7 @@ export interface BoardObject extends CardFields, CardDetails {
   fontStyle?: 'normal' | 'italic';
   textAlign?: 'left' | 'center' | 'right';
   rotation?: number;
+  rotationActive?: boolean;
   layer?: number;
   groupId?: string | null;
   locked?: boolean;
@@ -262,6 +263,8 @@ export type BoardOperation =
   | { id: string; kind: 'update'; objectId: string; patch: BoardObjectPatch;
       expectedText?: string | null; expectedDocumentRevision?: number; expectedImageAlt?: string | null; expectedTags?: string[]; expectedCardDates?: CardDates; expectedCardDetails?: CardDetails;
       expectedFrameLayout?: { x: number; y: number; parentId: string | null;
+        shapeRotation?: { observedRevision: number; w: number; h: number; type: 'rect' | 'ellipse'; shape: ShapeKind | null;
+          rotation: number; active: boolean };
         drop?: FrameDropGuard;
         stickyResize?: { w: number; h: number; observedRevision: number };
         stickyAppearance?: { w: number; h: number; shape: ShapeKind; strokeWidth: number; observedRevision: number };
@@ -340,6 +343,7 @@ export interface Snapshot {
   connectorStepActions?: boolean;
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;
+  shapeRotation?: boolean;
   stickySketches?: boolean;
   stickySketchClipboard?: boolean;
   noteDragCopies?: boolean;
@@ -566,6 +570,7 @@ export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPat
     ...(fontStyle != null && { fontStyle }), ...(textColor != null && { textColor }),
     ...(color != null && { color }), ...(fill != null && { fill }), ...(shape != null && { shape }), ...(stroke != null && { stroke }),
     ...(strokeWidth != null && { strokeWidth }), ...(stickySketch != null && { stickySketch }) };
+  if (updated.rotationActive === false) delete updated.rotationActive;
   if (object.type === 'sticky' || patch.type !== undefined) {
     if (fontSize === null) delete updated.fontSize;
     if (textAlign === null) delete updated.textAlign;

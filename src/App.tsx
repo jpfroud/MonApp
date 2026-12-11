@@ -74,6 +74,7 @@ import { placeExternalBoardPaste, prepareExternalBoardPaste, type ExternalBoardP
 import { boardBackgrounds, defaultBoardBackground, isBoardBackground, type BoardBackground } from './board-background';
 import { isBoardCanvasBoundsState, type BoardCanvasBounds, type BoardCanvasBoundsState } from '../server/board-canvas-bounds.mjs';
 import { boardCanvasRectangle, canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
+import { isShapeRotationTarget, shapeRotationDegrees } from '../server/shape-rotation.mjs';
 import { isWorkshopCopySource, isWorkshopShapeTool, isWorkshopToolsState, workshopShapeBatchLimit, type WorkshopShapeBatchInput,
   type WorkshopShapeBatchReceipt, type WorkshopShapeCopyInput, type WorkshopShapeCopyReceipt, type WorkshopToolsSelection,
   type WorkshopToolsState } from '../server/workshop-tools.mjs';
@@ -1628,6 +1629,7 @@ interface SyncState {
   connectorStepActions: boolean;
   stickyResizeBatches: boolean;
   stickyAppearance: boolean;
+  shapeRotation: boolean;
   stickySketches: boolean;
   stickySketchClipboard: boolean;
   workshopShapeCopy: boolean;
@@ -2089,6 +2091,10 @@ function isStickyAppearance(operation: BoardOperation | undefined) {
   return operation?.kind === 'update' && operation.expectedFrameLayout?.stickyAppearance !== undefined;
 }
 
+function isShapeRotation(operation: BoardOperation | OperationBody | undefined) {
+  return operation?.kind === 'update' && operation.expectedFrameLayout?.shapeRotation !== undefined;
+}
+
 function isStickySketchEdit(operation: BoardOperation) {
   return operation.kind === 'update' && operation.expectedFrameLayout?.stickySketch !== undefined;
 }
@@ -2344,6 +2350,13 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
   if (operation.kind === 'create') return { kind: 'delete', objectId: operation.object.id };
   if (!previous) return null;
   if (operation.kind === 'delete') return { kind: 'create', object: previous };
+  if (operation.expectedFrameLayout?.shapeRotation) {
+    const { shapeRotation, ...geometry } = operation.expectedFrameLayout;
+    return { kind: 'update', objectId: operation.objectId,
+      patch: { rotation: shapeRotation.rotation, rotationActive: shapeRotation.active },
+      expectedFrameLayout: { ...geometry, shapeRotation: { ...shapeRotation,
+        rotation: operation.patch.rotation ?? 0, active: operation.patch.rotationActive === true } } };
+  }
   if (operation.expectedFrameLayout?.stickySketch) {
     const { stickySketch, ...geometry } = operation.expectedFrameLayout;
     return { kind: 'update', objectId: operation.objectId, patch: { stickySketch: stickySketch.strokes },
@@ -2453,6 +2466,7 @@ function confirmsSingleOperation(operation: BoardOperation, previous?: BoardObje
     || isDiagramMove(operation)
     || isFrameDrop(operation)
     || isStickyAppearance(operation)
+    || isShapeRotation(operation)
     || isStickySketchEdit(operation)
     || isFrameAppearance(operation)
     || (previous?.type === 'frame' && Object.keys(operation.patch).some(key => ['x', 'y', 'w', 'h', 'rotation', 'groupId'].includes(key)));
@@ -2588,6 +2602,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   useLayoutEffect(() => { selectionContext.current = { selectedIds, tool, panel }; }, [selectedIds, tool, panel]);
   const [dialog, setDialog] = useState<DialogMode | null>(linkedReplayId ? 'shared-replay' : linkedPrototypeId ? 'prototype' : null);
   const [stickySketchTarget, setStickySketchTarget] = useState<{ note: BoardObject; scope: string; observedRevision: number }>();
+  const [shapeRotationTarget, setShapeRotationTarget] = useState<{ shape: BoardObject; scope: string; observedRevision: number; trigger?: HTMLElement }>();
+  const shapeRotationInput = useRef<HTMLInputElement>(null);
   const [stickySketchSaving, setStickySketchSaving] = useState(false);
   const restoreStickySketchFocus = useRef(false);
   const stickySketchFocusRequest = useRef<HTMLButtonElement | null>(null);
@@ -3020,7 +3036,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     publishedIndices: new Map(initialSnapshot.objects.map((object, index) => [object.id, index])),
     revision: initialSnapshot.revision, pending: new Map(), pendingByObject: new Map(),
     editorUnlockNeedsCommit: initialBoard.role === 'editor', awaitingCommit: new Set(), facilitatorLockShapes: false, connectedShapeActions: false, connectorStepActions: false,
-    diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false, prototypeBranchAnd: false, stickyResizeBatches: false, stickyAppearance: false,
+    diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false, prototypeBranchAnd: false, stickyResizeBatches: false, stickyAppearance: false, shapeRotation: false,
     stickySketches: false, stickySketchClipboard: false, workshopShapeCopy: false, workshopShapeBatch: false, objectTypeConversions: false,
     objectShapeConversions: false,
     objectShapeConversionTargets: false,
@@ -3522,6 +3538,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         refresh();
         continue;
       }
+      if (isShapeRotation(op) && !state.shapeRotation) {
+        const message = 'Reconnectez le tableau à un serveur compatible avec la rotation des formes.';
+        finishPending(state, op.id, undefined, message, 'shape_rotation_unavailable');
+        setNotice(message);
+        refresh();
+        continue;
+      }
       if (!state.stickySketches && (atomic?.richSelection && containsStickySketch(atomic.richSelection.scene.objects)
         || (atomic ? atomic.operations.some(usesStickySketch) : usesStickySketch(op)))) {
         const message = 'Revenez à une version compatible pour reprendre ce croquis de post-it.';
@@ -3703,6 +3726,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       state.objectTypeConversions = false;
       state.objectShapeConversions = false;
       state.objectShapeConversionTargets = false;
+      state.shapeRotation = false;
       state.richTextFormats = emptyRichTextFormats;
       state.publishedRichTextFormats = emptyRichTextFormats;
       state.richTextLocalCreations.clear();
@@ -3998,6 +4022,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.prototypeBranchAnd = false;
         state.stickyResizeBatches = false;
         state.stickyAppearance = false;
+        state.shapeRotation = false;
         state.stickySketches = false;
         state.stickySketchClipboard = false;
         state.workshopShapeCopy = false;
@@ -4273,6 +4298,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.connectorStepActions = data.connectorStepActions === true;
             state.stickyResizeBatches = data.stickyResizeBatches === true;
             state.stickyAppearance = data.stickyAppearance === true;
+            state.shapeRotation = data.shapeRotation === true;
+            if (!state.shapeRotation) {
+              setUndoHistory(entries => entries.filter(entry => !entry.undo.some(isShapeRotation)));
+              setRedoHistory(entries => entries.filter(entry => !entry.redo.some(isShapeRotation)));
+            }
             state.stickySketches = data.stickySketches === true;
             state.stickySketchClipboard = state.stickySketches && data.stickySketchClipboard === true;
             if (state.frameAppearance && data.frameAppearance !== true) {
@@ -4858,9 +4888,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       return false;
     }
     const stickyAppearance = operations.some(isStickyAppearance);
+    const shapeRotation = operations.some(isShapeRotation);
     const zoneAppearance = operations.some(isFrameAppearance);
     if ((stickyAppearance || zoneAppearance) && (operations.length !== 1 || atomic
       || (zoneAppearance ? !sync.frameAppearance : !sync.stickyAppearance) || !sync.ready || !sync.draftScope
+      || socket.current?.readyState !== WebSocket.OPEN || sync.pendingByObject.has(operationObjectId(operations[0]))
+      || cursorChatPrivate.current || breakoutNavigation.current || presentationOpen || sharedPresentation || presentationOffer)) return false;
+    if (shapeRotation && (operations.length !== 1 || atomic || !sync.shapeRotation || !sync.ready || !sync.draftScope
       || socket.current?.readyState !== WebSocket.OPEN || sync.pendingByObject.has(operationObjectId(operations[0]))
       || cursorChatPrivate.current || breakoutNavigation.current || presentationOpen || sharedPresentation || presentationOffer)) return false;
     const stickySketch = operations.some(usesStickySketch) || Boolean(richSelection && containsStickySketch(richSelection.scene.objects));
@@ -4944,7 +4978,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const redo: OperationBody[] = [];
     // Keep commands that need a newer decoder out of the outbox shared by historical clients.
     const outbox = connectedShape || diagramOperation || guardedDocument || guardedPrototype || compoundPrototype || stickyResize
-      || stickyAppearance || stickySketch || zoneAppearance || richSelection || frameDrop
+      || stickyAppearance || stickySketch || zoneAppearance || richSelection || frameDrop || shapeRotation
       ? null : sync.outbox;
     let confirmed = Boolean(single);
     for (const operation of operations) {
@@ -6666,6 +6700,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const selection = selectionWithGroups(boardObjects, selectedIds);
     if (selection.length > 200) { setNotice('Sélectionnez au maximum 200 objets pour les organiser.'); return; }
     if (selection.some(object => object.locked)) { setNotice('Déverrouillez tous les objets de la sélection pour les organiser.'); return; }
+    if (action === 'group' && selection.some(object => object.rotationActive === true)) {
+      setNotice('Remettez les formes à zéro degré avant de les grouper.');
+      return;
+    }
     try {
       const operations = arrange(boardObjects, selection, action).map(change => newOperation({ kind: 'update', ...change }));
       if (!isPackingArrangement(action)) { enqueueAtomic(operations); return; }
@@ -8719,7 +8757,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const selectedSyncedCopy = selected !== undefined && linkedCopyIds.has(selected.id);
   const canListSyncedCopies = Boolean(selected && supportsSyncedCopy(selected.type) && sync.objects.has(selected.id))
     && status === 'live' && !accessLost && !loggingOut && !presenting;
-  const canCopyForSync = canListSyncedCopies && canInsertSyncedCopy && canReplicateContent && !selectedSyncedCopy;
+  const canCopyForSync = canListSyncedCopies && canInsertSyncedCopy && canReplicateContent && !selectedSyncedCopy
+    && selected?.rotationActive !== true;
   const navigationActive = canListSyncedCopies && syncedNavigation?.objectId === selected?.id && syncedNavigation?.role === board.role;
   const markerActive = canCopyForSync && syncedMarker?.objectId === selected?.id && syncedMarker?.role === board.role;
   useEffect(() => {
@@ -9524,6 +9563,53 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       && workshopShapesAllowed && isShapeConversionSource(object) && canConvertObject(object);
   }
 
+  function canRotateShape(object: BoardObject | undefined): object is BoardObject & { type: 'rect' | 'ellipse' } {
+    return Boolean(object && canEdit && sync.shapeRotation && sync.ready && sync.writeAllowed && !sync.terminal
+      && !privateRoundActive && !navigationFrame && (!declaredCanvasBounds || object.rotationActive === true)
+      && !object.locked && !linkedCopyIds.has(object.id) && !sync.pendingByObject.has(object.id)
+      && isShapeRotationTarget(object));
+  }
+
+  function openShapeRotation(shape: BoardObject, trigger?: HTMLElement) {
+    if (canRotateShape(shape) && sync.draftScope && sync.objects.get(shape.id) === shape) {
+      setShapeRotationTarget({ shape, scope: sync.draftScope, observedRevision: scene.observedRevision ?? sync.revision, trigger });
+    }
+  }
+
+  function closeShapeRotation() {
+    if (!shapeRotationTarget?.trigger) focusBoardSurface();
+    setShapeRotationTarget(undefined);
+  }
+
+  function saveShapeRotation(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const target = shapeRotationTarget;
+    if (!target) return;
+    const { shape, scope, observedRevision } = target;
+    const angle = shapeRotationInput.current?.valueAsNumber;
+    if (angle === undefined || !Number.isFinite(angle) || Math.abs(angle) > 180) return;
+    if (sync.draftScope !== scope || sync.objects.get(shape.id) !== shape || !canRotateShape(shape)
+      || selectedIds.length !== 1 || selectedIds[0] !== shape.id) {
+      setNotice('La forme ou vos droits ont changé. Rouvrez la rotation.');
+      closeShapeRotation();
+      return;
+    }
+    if (declaredCanvasBounds && angle !== 0) return;
+    if (angle !== shapeRotationDegrees(shape)) {
+      const operation = newOperation({ kind: 'update', objectId: shape.id, patch: { rotation: angle, rotationActive: angle !== 0 },
+        expectedFrameLayout: { ...frameLayoutGuard(shape), shapeRotation: {
+          observedRevision, w: shape.w, h: shape.h, type: shape.type, shape: shape.shape ?? null,
+          rotation: shape.rotation ?? 0, active: shape.rotationActive === true,
+        } },
+      });
+      if (!enqueueOperations([operation])) {
+        setNotice('Reconnectez le tableau avant de modifier la rotation.');
+        return;
+      }
+    }
+    closeShapeRotation();
+  }
+
   function contextActions(context: BoardContext): BoardContextAction[] {
     const selection = context.objectId ? getSelection().filter(object => !mindMapView.hidden.has(object.id)) : [];
     if (context.objectId) {
@@ -9546,6 +9632,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const writable = canEdit && !selectedSyncedCopy && single && !single.locked;
       const noteCommands = canEdit && sticky && !selectedSyncedCopy && !sync.pendingByObject.has(sticky.id);
       add('Objet', 'Propriétés', 'settings', () => setPanel('properties'));
+      if (canRotateShape(single)) add('Objet', 'Rotation de la forme', 'redo', () => openShapeRotation(single));
       if (canConvertObject(single)) {
         const note = single.type === 'sticky';
         add('Objet', note ? 'Convertir en paragraphe' : 'Convertir en post-it', note ? 'text' : 'note',
@@ -9664,6 +9751,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         icon={<Icon name="settings" size={16}/>} busy={sync.pendingByObject.has(toolbarFrame.id)}
         change={patch => changeFrameAppearance(toolbarFrame, patch, zoneStyleRevision, zoneStyleScope)}/>}
       menuAction={<>
+        {selectedIds.length === 1 && canRotateShape(formattingTarget) &&
+          <IconButton icon="redo" label="Rotation de la forme" onClick={event => openShapeRotation(formattingTarget, event.currentTarget)}/>}
         {selectedIds.length === 1 && canConvertObject(formattingTarget) &&
           <IconButton icon={formattingTarget.type === 'sticky' ? 'text' : 'note'}
             label={formattingTarget.type === 'sticky' ? 'Convertir en paragraphe' : 'Convertir en post-it'} onClick={() => {
@@ -10270,10 +10359,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               <button type="button" className="button button-secondary" disabled={gridAreaBusy}
                 onClick={() => moveGridNote('outside')}>Retirer de la zone</button>
             </div>}
-          </fieldset> : selected && !isGridArea(selected) && presentationFrames.some(frame => !isGridArea(frame))
+          </fieldset> : selected && selected.rotationActive !== true && !isGridArea(selected) && presentationFrames.some(frame => !isGridArea(frame))
             ? <FrameParentControl key={selected.id} object={selected} objects={objects} frames={presentationFrames}
               editable={canEdit && !selected.locked} update={frameParentId => updateObject({ frameParentId })}/> : null}
-          prototypeTarget={selected && !selectedSyncedCopy && !selected.prototypeControl && canBePrototypeHotspot(selected)
+          prototypeTarget={selected && selected.rotationActive !== true && !selectedSyncedCopy && !selected.prototypeControl && canBePrototypeHotspot(selected)
             && (presentationFrames.length > 0 || selected.prototypeTargetId || selected.prototypeBranch) ? <PrototypeLinkControl
             key={JSON.stringify([selected.id, board.role, sync.draftScope])} object={selected} confirmed={sync.objects.get(selected.id)}
             readSource={() => {
@@ -10357,6 +10446,21 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       event.currentTarget.value = '';
       if (file && canEdit) void addCsv(file);
     }}/>
+    {shapeRotationTarget && <Dialog title="Rotation de la forme" icon="redo" initialFocus={shapeRotationInput}
+      restoreFocus={shapeRotationTarget.trigger} onClose={closeShapeRotation}>
+      <form className="stack-form" onSubmit={saveShapeRotation}>
+        <label>Angle en degrés
+          <input key={declaredCanvasBounds ? 'bounded' : 'free'} ref={shapeRotationInput} type="number"
+            min={declaredCanvasBounds ? 0 : -180} max={declaredCanvasBounds ? 0 : 180} step="any" required
+            defaultValue={declaredCanvasBounds ? 0 : shapeRotationDegrees(shapeRotationTarget.shape)} />
+        </label>
+        {declaredCanvasBounds && <p>Sur ce canevas de dimensions fixes, la forme peut être remise à zéro degré.</p>}
+        <div className="dialog-actions">
+          <button type="button" className="button button-secondary" onClick={closeShapeRotation}>Annuler</button>
+          <button className="button button-primary">Appliquer</button>
+        </div>
+      </form>
+    </Dialog>}
     {dialog === 'excel-grid' && canEdit && <Dialog title="Importer un classeur Excel" icon="upload" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
       {ExcelGridImport ? <ExcelGridImport center={() => viewCenter.current} close={() => setDialog(null)} insert={object => createObjects([object])}/>
         : excelImportLoadError ? <p className="form-error" role="alert">L’import Excel n’a pas pu être chargé.</p>

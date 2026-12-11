@@ -1,4 +1,5 @@
 import type { BoardObject, Point } from './model';
+import { rotateShapePoint } from '../server/shape-rotation.mjs';
 import { bpmnObjectGeometry, bpmnOutlineAnchor, type BpmnGeometry } from './bpmn-shape.ts';
 
 type Box = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;
@@ -89,6 +90,7 @@ function center(object: Box) {
 
 function outlineAnchor(node: BoardObject, toward: Point, middle = center(node), symbol?: BpmnGeometry): Point {
   if (symbol) return bpmnOutlineAnchor(symbol, toward);
+  toward = rotateShapePoint(node, toward, true);
   const dx = toward.x - middle.x;
   const dy = toward.y - middle.y;
   if ((!dx && !dy) || !node.w || !node.h) return middle;
@@ -97,7 +99,7 @@ function outlineAnchor(node: BoardObject, toward: Point, middle = center(node), 
   let extent = Math.max(xRatio, yRatio);
   if (node.type === 'ellipse' || ((node.type === 'rect' || node.type === 'sticky') && node.shape === 'ellipse')) extent = Math.hypot(xRatio, yRatio);
   if (node.type === 'rect' && node.shape === 'diamond') extent = xRatio + yRatio;
-  return { x: middle.x + dx / extent, y: middle.y + dy / extent };
+  return rotateShapePoint(node, { x: middle.x + dx / extent, y: middle.y + dy / extent });
 }
 
 export function connectionEndpoints(object: BoardObject, objects: ReadonlyMap<string, BoardObject>): readonly [Point, Point, boolean?] {

@@ -43,6 +43,7 @@ import { attachmentPageOperations, attachmentPageReceiptLimits, attachmentPageRe
 import { attachmentTranscriptSchema, createAttachmentTranscripts } from './attachment-transcripts.mjs';
 import { boardAppearanceSchema, createBoardAppearance, defaultBoardBackground } from './board-appearance.mjs';
 import { boardCanvasBoundsSchema, createBoardCanvasBounds } from './board-canvas-bounds.mjs';
+import { isShapeRotationTarget, shapeRotationSchema } from './shape-rotation.mjs';
 import { formatAsShape, isConversionShapeType, isConvertibleBoardObject, isShapeConversionSource, noteParagraphStyle,
   paragraphNoteStyle, shapeNoteStyle } from './board-object-conversion.mjs';
 import { isNoteDragSource } from './note-drag.mjs';
@@ -466,7 +467,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     importStaging = createBoardBatchImportStaging(db, batchImportStageOptions);
     tableFields = createBoardTableFields(db);
     transaction(() => {
-      db.exec(boardRichTextSchema + boardRichTableCellsSchema + gridAreaSchema);
+      db.exec(boardRichTextSchema + boardRichTableCellsSchema + gridAreaSchema + shapeRotationSchema);
       initializeVersionShapeFormats(db);
     });
     boardRichText = createBoardRichTextStore(db);
@@ -1071,6 +1072,23 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         || zoneAppearance.observedRevision > previousBoardRevision)) throw objectReplaced();
       if (!current || current.deleted) throw missingObject();
       const object = JSON.parse(current.payload);
+      const shapeRotation = operation.expectedFrameLayout?.shapeRotation;
+      if (shapeRotation) {
+        if (current.created_revision > shapeRotation.observedRevision || shapeRotation.observedRevision > previousBoardRevision) throw objectReplaced();
+        if (object.w !== shapeRotation.w || object.h !== shapeRotation.h || object.type !== shapeRotation.type || (object.shape ?? null) !== shapeRotation.shape
+          || (object.rotation ?? 0) !== shapeRotation.rotation || (object.rotationActive === true) !== shapeRotation.active) throw frameLayoutChanged();
+        if (!isShapeRotationTarget(object) || privateWorkshop.isActive(boardId)
+          || (operation.patch.rotationActive && boardCanvasBounds.read(boardId).bounds)
+          || boardSyncedCopies.isLinked(boardId, object.id, current.created_revision)
+          || (operation.patch.rotationActive && boardSyncedCopies.isActiveOrigin(boardId, object.id, current.created_revision))) {
+          throw invalid('La rotation est réservée aux formes autonomes sur un canevas libre.');
+        }
+      } else if (object.rotationActive === true && operation.kind === 'update') {
+        const next = { ...object, ...operation.patch };
+        if (!isShapeRotationTarget(next) || next.rotation !== object.rotation || next.shape !== object.shape) {
+          throw invalid('Remettez la forme à zéro degré avant de modifier sa silhouette ou son rattachement.');
+        }
+      }
       if (operation.kind === 'update' && object.type === 'frame' && !zoneAppearance
         && (Object.hasOwn(operation.patch, 'frameTitleHidden') || Object.hasOwn(operation.patch, 'linePattern'))) {
         throw invalid('Indiquez les réglages actuels de la zone.');
@@ -1247,6 +1265,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (assignment === undefined || Object.keys(storedPatch).length) {
           const next = { ...object, ...storedPatch };
           omitDefaultFrameAppearance(next);
+          if (next.rotationActive === false) delete next.rotationActive;
           if (resetsFontSize) delete next.fontSize;
           if (sketch && storedPatch.stickySketch === null) delete next.stickySketch;
           if (visitorStyleField !== null && storedPatch[visitorStyleField] === null) delete next[visitorStyleField];
@@ -1296,7 +1315,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     workshopTools.requireOperation(boardId, userId, operation, options?.workshopShapeCopy);
     try {
       const write = () => writeSceneOperation(boardId, userId, operation, revision, time, options);
-      let permit = false;
+      let permit = Boolean(operation.expectedFrameLayout?.shapeRotation);
       if (!options?.richCellEdit && operation.kind === 'update' && Object.hasOwn(operation.patch, 'tableFields')) {
         const row = statement.objectById.get(boardId, operation.objectId);
         const format = row && !row.deleted && boardRichCells.read(boardId, operation.objectId, row.created_revision);
@@ -4685,7 +4704,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           }
           const original = statement.objectById.get(sourceBoardId, sourceObjectId);
           if (!original || original.deleted || boardSyncedCopies.isLinked(sourceBoardId, sourceObjectId, original.created_revision)
-            || !syncedCopyContent(original.payload)) throw unavailableSyncSource();
+            || JSON.parse(original.payload).rotationActive === true || !syncedCopyContent(original.payload)) throw unavailableSyncSource();
           if (statement.objectById.get(boardId, id)) throw new RequestError(409, 'synced_copy_request_changed', 'Cet identifiant est déjà utilisé.');
           if (boardSyncedCopies.activeCount(boardId) >= maximumSyncedCopies) {
             throw new RequestError(409, 'synced_copy_limit', 'Ce tableau contient déjà 200 copies liées.');

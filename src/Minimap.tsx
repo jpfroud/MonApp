@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useId, useImperativeHandle, useRef } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
 import type { BoardObject, Point } from './model';
+import { rotatedShapeBounds } from '../server/shape-rotation.mjs';
 
 export type MinimapViewport = Point & { width: number; height: number };
 export type MinimapHandle = { setViewport: (view: MinimapViewport) => void };
@@ -25,10 +26,11 @@ function buildDensity(objects: BoardObject[]): Density | null {
   let bottom = -Infinity;
   for (const object of objects) {
     if (object.type === 'connector' && (object.fromId || object.toId)) continue;
-    left = Math.min(left, object.x, object.x + object.w);
-    top = Math.min(top, object.y, object.y + object.h);
-    right = Math.max(right, object.x, object.x + object.w);
-    bottom = Math.max(bottom, object.y, object.y + object.h);
+    const { x, y, w, h } = rotatedShapeBounds(object);
+    left = Math.min(left, x, x + w);
+    top = Math.min(top, y, y + h);
+    right = Math.max(right, x, x + w);
+    bottom = Math.max(bottom, y, y + h);
   }
   if (!Number.isFinite(left)) return null;
   const bounds = { x: left, y: top, width: Math.max(1, right - left), height: Math.max(1, bottom - top) };

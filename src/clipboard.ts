@@ -2,6 +2,7 @@ import { nativeGridAreasFromObjects, normalizeNativeGridAreas, type NativeGridAr
 import { normalizeNativeRichTextFormats } from '../server/board-native-rich-text.mjs';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { layoutGridArea } from '../server/grid-area-layout.mjs';
+import { rotatedShapeBounds } from '../server/shape-rotation.mjs';
 import { boardObjectInput, detachVideoAttachment, isPrototypeBranch, stripCardAssignee } from '../server/validation.mjs';
 import { normalizeMindMapArchive } from '../server/mind-map.mjs';
 import { validateFrameHierarchyArchive } from '../server/frame-hierarchy.mjs';
@@ -253,10 +254,11 @@ function copySelectionObjects(selection: BoardObject[], point?: Point, { restore
     ? new Map(selection.map(object => [object.id, object.frameParentId])) : undefined;
   const cards = new Set(selection.filter(isPlanningCard).map(object => object.id));
   const groups = new Map<string, string>();
-  const left = Math.min(...selection.map(object => object.x));
-  const right = Math.max(...selection.map(object => object.x + object.w));
-  const top = Math.min(...selection.map(object => object.y));
-  const bottom = Math.max(...selection.map(object => object.y + object.h));
+  const areas = selection.map(object => rotatedShapeBounds(object));
+  const left = Math.min(...areas.map(({ x }) => x));
+  const right = Math.max(...areas.map(({ x, w }) => x + w));
+  const top = Math.min(...areas.map(({ y }) => y));
+  const bottom = Math.max(...areas.map(({ y, h }) => y + h));
   const dx = point ? point.x - (left + right) / 2 : 28;
   const dy = point ? point.y - (top + bottom) / 2 : 28;
   const copies = ordered.map(({ fromId, toId, cardDependency, cardMirrorOf, groupId, mindMapParentId, frameParentId,

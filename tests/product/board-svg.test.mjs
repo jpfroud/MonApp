@@ -18,6 +18,15 @@ hook.deregister();
 const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jvyoAAAAASUVORK5CYII=';
 const object = (type, id, settings = {}) => ({ type, id, x: 0, y: 0, w: 200, h: 100, ...settings });
 
+test('SVG rotates only adopted shapes and expands their visual bounds', async () => {
+  const legacy = object('rect', 'legacy', { w: 160, h: 40, rotation: 90 });
+  const adopted = { ...legacy, id: 'adopted', rotationActive: true, text: 'Libellé', fill: '#abcdef' };
+  assert.doesNotMatch(await renderBoardSvg([legacy]).text(), /transform="rotate/);
+  const svg = await renderBoardSvg([adopted]).text();
+  assert.match(svg, /viewBox="28 -92 104 224"/u);
+  assert.match(svg, /<g transform="rotate\(90 80 20\)">.*fill="#abcdef".*Libellé.*<\/g>/u);
+});
+
 test('the SVG paints the dashed outline and respects a hidden zone title', async () => {
   const styled = object('frame', 'zone', { text: 'Atelier', stroke: '#8459a2', strokeWidth: 4, linePattern: 'dashed', fill: '#00000000', fontSize: 22 });
   const svg = await renderBoardSvg([styled]).text();

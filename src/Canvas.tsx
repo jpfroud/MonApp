@@ -27,6 +27,7 @@ import { frameDropParent, frameLayoutGuard, frameMoveSelection, frameObjectDropG
 import { canOrganizeGridNote, gridAreaInsertionIndex, gridAreaSnapshot, isGridArea, type GridAreaObject } from './grid-area';
 import { layoutGridArea } from '../server/grid-area-layout.mjs';
 import { frameAppearance, frameOutlineDash, frameTitleBox } from '../server/frame-appearance.mjs';
+import { rotatedShapeBounds, rotateShapePoint, shapeRotationDegrees } from '../server/shape-rotation.mjs';
 import { constrainFrameCamera, frameLockMinimumZoom } from './frame-camera-lock';
 import { canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
 import { snapGridMove, snapGridPoint, visibleGridSpacing, type GridStyle } from './grid-settings';
@@ -353,18 +354,18 @@ function center(object: BoardObject): Vector {
 }
 
 function objectBounds(object: BoardObject, objects: Map<string, BoardObject>, zoom = 1) {
-  return bounds(lineObject(object) ? connectionLineBounds(object, objects, zoom) : object);
+  return bounds(lineObject(object) ? connectionLineBounds(object, objects, zoom) : rotatedShapeBounds(object));
 }
 
 function objectIsVisible(object: BoardObject, view: Box, objects: Map<string, BoardObject>, zoom = 1) {
-  if (lineObject(object)) return intersects(objectBounds(object, objects, zoom), view);
+  if (lineObject(object) || shapeRotationDegrees(object)) return intersects(objectBounds(object, objects, zoom), view);
   return object.x <= view.x + view.width && object.x + object.w >= view.x
     && object.y <= view.y + view.height && object.y + object.h >= view.y;
 }
 
 function offscreenShape(object: BoardObject, view: Box) {
   return (object.type === 'sticky' || object.type === 'rect' || object.type === 'ellipse' || object.type === 'card')
-    && !object.groupId && !object.linkUrl && !intersects(bounds(object), view);
+    && !object.groupId && !object.linkUrl && !intersects(bounds(rotatedShapeBounds(object)), view);
 }
 
 function hasAnchors(object: BoardObject) {
@@ -445,7 +446,7 @@ function hitPolygon(vertices: readonly (readonly [number, number])[], box: Box, 
 }
 
 function distantFill(object: BoardObject, zoom: number) {
-  if (zoom >= 0.55 || object.type === 'text' || object.type === 'pen' || lineObject(object)) return null;
+  if (zoom >= 0.55 || object.type === 'text' || object.type === 'pen' || lineObject(object) || shapeRotationDegrees(object)) return null;
   if (object.shape && object.shape !== 'rectangle' && object.shape !== 'rounded-rectangle' && object.w * zoom >= 8 && object.h * zoom >= 8) return null;
   if (object.w * zoom >= 54 && object.h * zoom >= 42) return null;
   if (object.type === 'code') return codeBlockColors.surface;
@@ -836,6 +837,8 @@ function drawObject(
   const isLine = lineObject(object);
   const strokeWidth = object.strokeWidth ?? (isLine || isPen ? 2.5 : isSticky || isFrame ? 1 : 1.8);
   context.save();
+  const angle = shapeRotationDegrees(object);
+  if (angle) rotateContext(context, object.x + object.w / 2, object.y + object.h / 2, angle);
   context.globalAlpha *= object.opacity ?? 1;
   context.lineCap = 'round';
   context.lineJoin = 'round';
@@ -1087,6 +1090,12 @@ function hitFrameTitle(context: CanvasRenderingContext2D, object: BoardObject, p
   return width > 0 && contains({ ...title, x, width }, point);
 }
 
+function rotateContext(context: CanvasRenderingContext2D, x: number, y: number, angle: number) {
+  context.translate(x, y);
+  context.rotate(angle * Math.PI / 180);
+  context.translate(-x, -y);
+}
+
 function hitObject(object: BoardObject, point: Vector, zoom: number, objects: Map<string, BoardObject>, context?: CanvasRenderingContext2D | null) {
   if (lineObject(object)) {
     const geometry = connectionGeometry(object, objects);
@@ -1098,6 +1107,7 @@ function hitObject(object: BoardObject, point: Vector, zoom: number, objects: Ma
     context.restore();
     return !!label && contains(bounds(label), point);
   }
+  point = rotateShapePoint(object, point, true);
   const box = bounds(object);
   const shape = object.type === 'rect' || object.type === 'ellipse' || roundedSticky(object) ? effectiveShape(object) : undefined;
   const geometry = bpmnObjectGeometry(object);
@@ -1207,6 +1217,12 @@ const resizeCursor: Record<ResizeHandle, string> = {
   nw: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', se: 'nwse-resize',
   n: 'ns-resize', s: 'ns-resize', w: 'ew-resize', e: 'ew-resize',
 };
+function resizeTargetCursor({ object, handle }: ResizeTarget) {
+  const angle = shapeRotationDegrees(object);
+  if (!angle) return resizeCursor[handle];
+  const diagonal = handle === 'nw' || handle === 'se' ? 45 : 135;
+  return ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'][(Math.round((diagonal + angle) / 45) + 4) % 4];
+}
 const oppositeCorner: Record<Corner, Corner> = { nw: 'se', ne: 'sw', sw: 'ne', se: 'nw' };
 type FrameSelectionObservation = { sources: BoardObject[]; revision: number };
 type GridDrag = {
@@ -1352,6 +1368,21 @@ function isRichShapeEdit(edit: Edit) {
 }
 
 function resized({ anchor, end, handle, object, keepProportions }: Extract<Interaction, { kind: 'resize' }>): Partial<FrameBounds> {
+  if (shapeRotationDegrees(object)) {
+    const fixed = rotateShapePoint(object, anchor, true);
+    const local = rotateShapePoint(object, end, true);
+    const horizontal = handle.includes('w') ? -1 : 1;
+    const vertical = handle.includes('n') ? -1 : 1;
+    const dx = (local.x - fixed.x) * horizontal;
+    const dy = (local.y - fixed.y) * vertical;
+    const { w: previousWidth, h: previousHeight } = object;
+    const scale = clamp((dx * previousWidth + dy * previousHeight) / (previousWidth ** 2 + previousHeight ** 2),
+      Math.max(16 / previousWidth, 16 / previousHeight), Math.min(1e6 / previousWidth, 1e6 / previousHeight));
+    const w = clamp(keepProportions ? previousWidth * scale : dx, 16, 1e6);
+    const h = clamp(keepProportions ? previousHeight * scale : dy, 16, 1e6);
+    const center = rotateShapePoint(object, { x: fixed.x + horizontal * w / 2, y: fixed.y + vertical * h / 2 });
+    return { x: clamp(center.x - w / 2, -1e8, 1e8), y: clamp(center.y - h / 2, -1e8, 1e8), w, h };
+  }
   if (keepProportions) {
     const west = handle.includes('w');
     const north = handle.includes('n');
@@ -1440,8 +1471,10 @@ function drawSelection(context: CanvasRenderingContext2D, box: Box, handles: boo
 
 function selectionDamageBox(object: BoardObject, zoom: number, hasHandles: boolean): Box {
   const handle = hasHandles ? selectionHandleHalfSize : 0;
-  const padding = (selectionOutlinePadding + handle + selectionStrokeWidth / 2 + 1) / zoom;
-  return { x: object.x - padding, y: object.y - padding, width: object.w + 2 * padding, height: object.h + 2 * padding };
+  const rotated = shapeRotationDegrees(object) !== 0;
+  const padding = (selectionOutlinePadding + handle + selectionStrokeWidth / 2 + 1) * (rotated ? Math.SQRT2 : 1) / zoom;
+  const area = rotatedShapeBounds(object, { x: object.x, y: object.y, w: object.w, h: object.h });
+  return { x: area.x - padding, y: area.y - padding, width: area.w + 2 * padding, height: area.h + 2 * padding };
 }
 
 function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<string, BoardObject>, area: { width: number; height: number },
@@ -1498,6 +1531,8 @@ function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<strin
     fontStyle,
     textAlign,
     color: textColor,
+    ...(shapeRotationDegrees(object) && { transform: `rotate(${shapeRotationDegrees(object)}deg)`,
+      transformOrigin: `${(object.x + object.w / 2 - box.x) * viewport.zoom}px ${(object.y + object.h / 2 - box.y) * viewport.zoom}px` }),
     backgroundColor: '#fff',
     outlineColor: SELECTED,
   };
@@ -2127,8 +2162,18 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const box = objectBounds(object, objects, camera.zoom);
       if (intersects(box, view)) {
         const paintedBounds = { ...toScreen(box, camera), width: box.width * camera.zoom, height: box.height * camera.zoom };
-        drawSelection(context, paintedBounds, showStickyResizeHandles || (canEdit && selected.size === 1
-          && !gridAreaParent(object) && !isGridArea(object) && canResizeSelection(object, current.current.notePermissions)));
+        const handles = showStickyResizeHandles || (canEdit && selected.size === 1
+          && !gridAreaParent(object) && !isGridArea(object) && canResizeSelection(object, current.current.notePermissions));
+        const angle = shapeRotationDegrees(object);
+        if (angle) {
+          const { x, y } = toScreen(object, camera);
+          const width = object.w * camera.zoom;
+          const height = object.h * camera.zoom;
+          context.save();
+          rotateContext(context, x + width / 2, y + height / 2, angle);
+          drawSelection(context, { x, y, width, height }, handles);
+          context.restore();
+        } else drawSelection(context, paintedBounds, handles);
         if (canEdit && selected.size === 1 && !object.locked && isGridArea(object) && current.current.gridAreaControls) {
           const x = paintedBounds.x + paintedBounds.width;
           const y = paintedBounds.y + paintedBounds.height / 2;
@@ -3300,8 +3345,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const labelBox = object.type === 'sticky' ? stickyLabelBox(object) : insetShapeLabelBox(object, style.padding, bpmn?.label);
     const zoom = viewport.current.zoom;
     if (object.type !== 'sticky' && style.fontSize * zoom < 7) return;
+    const localPoint = rotateShapePoint(object, point, true);
     const hit = readRichCanvasTextLinkRegions(object, text, format, labelBox,
-      renderedLabelColor(object, style.textColor, surfaceInk), zoom).find(link => contains(link.box, point));
+      renderedLabelColor(object, style.textColor, surfaceInk), zoom).find(link => contains(link.box, localPoint));
     if (hit && authorizeTextLink?.(object.id, hit) !== false) return { objectId: object.id, start: hit.start, end: hit.end, href: hit.href };
   }
 
@@ -3409,16 +3455,18 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return object && isAnchor(object) && canMove(object) ? [object] : [];
     });
     if (!selected.length) return undefined;
-    const x = Math.min(...selected.map(object => object.x));
-    const y = Math.min(...selected.map(object => object.y));
-    const w = Math.max(...selected.map(object => object.x + object.w)) - x;
-    const h = Math.max(...selected.map(object => object.y + object.h)) - y;
+    const box = enclosingObjectBounds(selected, objectsById.current);
+    if (!box) return undefined;
     const camera = viewport.current;
     const { width, height } = dimensions.current;
     const view = { ...toWorld({ x: -20, y: -20 }, camera), width: (width + 40) / camera.zoom, height: (height + 40) / camera.zoom };
-    const candidates = orderedObjects.current.filter(object => !excluded.has(object.id) && isAnchor(object) && intersects(bounds(object), view));
+    const candidates = orderedObjects.current.flatMap(object => {
+      if (excluded.has(object.id) || !isAnchor(object)) return [];
+      const area = rotatedShapeBounds(object);
+      return intersects(bounds(area), view) ? [area] : [];
+    });
     if (!candidates.length) return undefined;
-    return { box: { x, y, w, h }, targets: buildAlignmentTargets(candidates), guides: [] };
+    return { box: { x: box.x, y: box.y, w: box.width, h: box.height }, targets: buildAlignmentTargets(candidates), guides: [] };
   }
 
   function canErase(object: BoardObject | undefined): object is BoardObject {
@@ -3584,7 +3632,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function canDropFrameObject(source: BoardObject) {
-    return source.type !== 'frame' && !source.fromId && !source.toId && !Object.hasOwn(source, 'mindMapParentId')
+    return source.type !== 'frame' && source.rotationActive !== true && !source.fromId && !source.toId && !Object.hasOwn(source, 'mindMapParentId')
       && !current.current.linkedCopyIds?.has(source.id);
   }
 
@@ -4211,6 +4259,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   function resizeTargetAt(point: Vector, object: BoardObject): ResizeTarget | undefined {
     const handles = corners(bounds(object));
+    if (shapeRotationDegrees(object)) {
+      for (const handle of Object.keys(handles) as Corner[]) handles[handle] = rotateShapePoint(object, handles[handle]);
+    }
     const zoom = viewport.current.zoom;
     if (isGridArea(object)) {
       const { nw, se } = handles;
@@ -4253,7 +4304,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const proportionalResize = !notePermissions && (basicShape(object.type) || object.type === 'frame' && !isGridArea(object))
       && !object.groupId && !linkedCopyIds?.has(object.id)
       && object.w >= 16 && object.h >= 16;
-    if (shift && !proportionalResize || stickyOnly && !shift && object.type !== 'sticky' && !isGridArea(object)
+    if (shift && !proportionalResize || stickyOnly && !shift && object.type !== 'sticky' && object.rotationActive !== true && !isGridArea(object)
       && !notePermissions?.resize?.target.objectType) return;
     const target = resizeTargetAt(point, object);
     return target && (proportionalResize ? { ...target, keepProportions: shift } : target);
@@ -4282,7 +4333,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const hover = hoverResize.current;
     const target = !space.current && hover && selectedResizeTarget(toWorld(hover.screen, viewport.current), hover.shift, true);
     const cursor = space.current ? 'grab' : zoomKey.current ? (zoomKey.current.out ? 'zoom-out' : 'zoom-in')
-      : target ? resizeCursor[target.handle] : hover && stickyReactionAt(hover.screen) ? 'pointer' : toolCursor(current.current);
+      : target ? resizeTargetCursor(target) : hover && stickyReactionAt(hover.screen) ? 'pointer' : toolCursor(current.current);
     if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
   }
 
@@ -4494,7 +4545,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const note = target && { ...target, geometry: { x, y, w, h } };
       interaction.current = { kind: 'resize', ...resizeTarget, start, end: resizeTarget.grip, spacing, note,
         gridRevision: isGridArea(resizeTarget.object) ? current.current.gridAreaControls?.observedRevision : undefined };
-      canvas.style.cursor = resizeCursor[resizeTarget.handle];
+      canvas.style.cursor = resizeTargetCursor(resizeTarget);
       return;
     }
     if (event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
@@ -4730,7 +4781,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (action.keepProportions !== undefined) action.keepProportions = event.shiftKey;
       const dx = handle === 'n' || handle === 's' ? 0 : point.x - start.x;
       const dy = handle === 'w' || handle === 'e' ? 0 : point.y - start.y;
-      const anchoredToGrip = object.type === 'sticky' || isGridArea(object) || Boolean(action.note?.objectType);
+      const anchoredToGrip = object.type === 'sticky' || isGridArea(object) || Boolean(action.note?.objectType) || shapeRotationDegrees(object) !== 0;
       const end = anchoredToGrip ? { x: grip.x + dx, y: grip.y + dy } : point;
       action.end = (anchoredToGrip || spacing) && Math.hypot(dx, dy) * viewport.current.zoom <= 3 ? grip
         : spacing ? snapGridPoint(end, spacing) : end;
@@ -4927,9 +4978,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const object = objectsById.current.get(action.object.id);
       const permissions = current.current.notePermissions;
       if (!object || !canResizeSelection(object, permissions) || action.end === action.grip) return;
-      if (action.keepProportions && (object.type !== action.object.type || object.x !== action.object.x || object.y !== action.object.y
+      if ((action.keepProportions || shapeRotationDegrees(action.object) || shapeRotationDegrees(object))
+        && (object.type !== action.object.type || object.x !== action.object.x || object.y !== action.object.y
         || object.w !== action.object.w || object.h !== action.object.h || object.groupId !== action.object.groupId
-        || object.frameParentId !== action.object.frameParentId || current.current.linkedCopyIds?.has(object.id))) {
+        || object.frameParentId !== action.object.frameParentId || shapeRotationDegrees(object) !== shapeRotationDegrees(action.object)
+        || current.current.linkedCopyIds?.has(object.id))) {
         return current.current.onInteractionError?.('L’objet a changé. Reprenez le redimensionnement.');
       }
       if (isGridArea(object)) {

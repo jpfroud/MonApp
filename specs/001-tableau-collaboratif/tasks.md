@@ -301,9 +301,9 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 
 ## Rotation des rectangles et ellipses
 
-- [ ] Reconnaître l’angle visuel sans modifier le rendu historique au chargement. Partager le repère entre dessin, sélection, limites, mise en forme, poignées et liaisons. [Plan](plan.md#rotation-des-rectangles-et-ellipses)
-- [ ] Qualifier projections, copies, versions et sorties pour une forme orientée et un objet portant un angle historique. Faire passer les lecteurs et les formats d’échange compatibles avant d’exposer la commande.
-- [ ] Ajouter la poignée, la commande accessible au clavier et la confirmation gardée. Vérifier droits, verrous, tour privé, annulation locale et durable, portée et reprise après conflit.
+- [x] Adopter l’angle visuel par commande numérique pour un rectangle ou une ellipse autonome. Vérifier le pointage, le redimensionnement, l’annulation, le rétablissement, le lecteur, l’archive, la version, les sorties SVG et PNG, la concurrence et les droits. [Produit](../../tests/product/shape-rotation.test.mjs) · [Navigateur](../../tests/browser/shape-rotation.spec.mjs)
+- [ ] Ajouter la poignée de rotation et son aperçu. Vérifier Échap, la perte de portée en cours de geste et l’annulation durable.
+- [ ] Étendre la rotation aux groupes, aux cadres et aux copies liées avec leur repère et leur contrat de projection. [Plan](plan.md#rotation-des-rectangles-et-ellipses)
 
 ## Apparence des post-it
 

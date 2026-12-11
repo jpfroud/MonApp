@@ -7,6 +7,7 @@ import { frameAppearanceProperties, omitDefaultFrameAppearance } from './frame-a
 import { normalizeTableRowLayout, validateLegacyRowColumns } from './table-row-layout.mjs';
 import { normalizeTableFieldLayout, normalizeTableFieldState, validateTableFieldCells } from './table-field-data.mjs';
 import { tableCellLimit } from './table-text.mjs';
+import { isShapeRotationTarget } from './shape-rotation.mjs';
 
 export class RequestError extends Error {
   constructor(status, code, message) {
@@ -158,6 +159,9 @@ export function operationInput(input, allowStickyResize = false) {
       }
       if (assignsFrame && !comparesFrameLayout) throw invalid('Indiquez le cadre et la position actuels avant de modifier le rattachement.');
       const frameLayout = comparesFrameLayout ? frameLayoutComparison(expectedFrameLayout, allowStickyResize) : undefined;
+      if (Boolean(frameLayout?.shapeRotation) !== Object.hasOwn(fields, 'rotationActive')
+        || frameLayout?.shapeRotation && (Object.keys(fields).length !== 2 || !Object.hasOwn(fields, 'rotation')
+          || fields.rotationActive && (fields.rotation === 0 || Math.abs(fields.rotation) > 180))) throw invalid('Rotation attendue de la forme invalide.');
       if (Boolean(frameLayout?.stickySketch) !== Object.hasOwn(fields, 'stickySketch')
         || frameLayout?.stickySketch && Object.keys(fields).length !== 1) {
         throw invalid('Indiquez le croquis observé avant de modifier uniquement ses traits.');
@@ -181,7 +185,7 @@ export function operationInput(input, allowStickyResize = false) {
           throw invalid('Indiquez les valeurs actuelles des réglages de la zone à modifier.');
         }
       }
-      if (frameLayout && !frameLayout.stickyResize && !frameLayout.stickyAppearance && !frameLayout.stickySketch && !frameLayout.frameAppearance
+      if (frameLayout && !frameLayout.stickyResize && !frameLayout.stickyAppearance && !frameLayout.stickySketch && !frameLayout.frameAppearance && !frameLayout.shapeRotation
         && !assignsFrame && !Object.hasOwn(fields, 'x') && !Object.hasOwn(fields, 'y')) {
         throw invalid('La position attendue doit accompagner un déplacement ou un rattachement.');
       }
@@ -278,14 +282,22 @@ function frameLayoutComparison(input, allowStickyResize) {
   const styling = Object.hasOwn(guard, 'stickyAppearance');
   const drawing = Object.hasOwn(guard, 'stickySketch');
   const stylingFrame = Object.hasOwn(guard, 'frameAppearance');
-  const modeCount = Number(resizing) + Number(dropping) + Number(styling) + Number(drawing) + Number(stylingFrame);
+  const rotating = Object.hasOwn(guard, 'shapeRotation');
+  const modeCount = Number(resizing) + Number(dropping) + Number(styling) + Number(drawing) + Number(stylingFrame) + Number(rotating);
   if ((resizing && allowStickyResize !== true) || modeCount > 1
-    || (allowStickyResize && (dropping || styling || drawing || stylingFrame))
+    || (allowStickyResize && (dropping || styling || drawing || stylingFrame || rotating))
     || Object.keys(guard).length !== 3 + modeCount
     || !['x', 'y', 'parentId'].every(key => Object.hasOwn(guard, key))) {
     throw invalid('Position de cadre attendue invalide.');
   }
   const layout = { x: coordinate(guard.x), y: coordinate(guard.y), parentId: guard.parentId === null ? null : identifier(guard.parentId) };
+  if (rotating) {
+    const { observedRevision, w, h, type, shape, rotation, active } = requireRecord(guard.shapeRotation);
+    if (Object.keys(guard.shapeRotation).length !== 7 || !Number.isSafeInteger(observedRevision) || observedRevision < 0
+      || typeof active !== 'boolean' || !['rect', 'ellipse'].includes(type)) throw invalid('La rotation observée est invalide.');
+    return { ...layout, shapeRotation: { observedRevision, w: dimension(w), h: dimension(h), type,
+      shape: shape === null ? null : styleOption(shape, shapes), rotation: coordinate(rotation), active } };
+  }
   if (dropping) return { ...layout, drop: frameDropComparison(guard.drop) };
   if (drawing) {
     const sketch = requireRecord(guard.stickySketch);
@@ -425,6 +437,10 @@ export function boardObjectInput(input) {
     w: dimension(fields.w),
     h: dimension(fields.h),
   };
+  if (object.rotationActive && (!isShapeRotationTarget(object) || !object.rotation || Math.abs(object.rotation) > 180)) {
+    throw invalid('La rotation active est réservée aux rectangles et ellipses autonomes.');
+  }
+  if (object.rotationActive === false) delete object.rotationActive;
   omitDefaultFrameAppearance(object);
   return object;
 }
@@ -845,6 +861,10 @@ const fieldValidators = new Map([
   ['fontStyle', (value) => styleOption(value, fontStyles)],
   ['textAlign', (value) => styleOption(value, textAlignments)],
   ['fontSize', (value) => dimension(value)], ['rotation', coordinate], ['layer', coordinate],
+  ['rotationActive', (value) => {
+    if (typeof value !== 'boolean') throw invalid('État de rotation invalide.');
+    return value;
+  }],
   ['groupId', (value) => value === null ? null : identifier(value)],
   ['locked', (value) => {
     if (typeof value !== 'boolean') throw invalid('Verrou d’objet invalide.');
