@@ -161,6 +161,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.textBackgrounds && { textBackgroundEdits: true,
         textBackgrounds: store.textBackgroundsForSnapshot(client.boardId, snapshot.revision, snapshot.objects) }),
       nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorStepActions: true, diagramMoves: true, documentMerges: true,
+      imageCropActions: true,
       ...(client.stickyLockBatches && { stickyLockBatches: true }),
       ...(client.stickyUnlockAll && { stickyUnlockAll: true }),
       ...(client.imageSizeBatches && { imageSizeBatches: true }),
@@ -1600,6 +1601,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     }),
     upgrade,
     hasActiveBreakout(boardId) { return Boolean(rooms.get(boardId)?.breakoutSession); },
+    imageCropContextBlocked(boardId) {
+      const room = rooms.get(boardId);
+      return Boolean(room?.privateRoundActive || room?.breakoutSession || room?.sharedPresentation);
+    },
     publishPresentationOutline(boardId, metadata) {
       const room = rooms.get(boardId);
       const message = JSON.stringify({ type: metadata ? `presentation-outline-${metadata}-changed` : 'presentation-outline-changed' });

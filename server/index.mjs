@@ -1276,12 +1276,27 @@ export function createMonAppServer({
       return failNotFound();
     }
 
-    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|visitor-comments|comments|comment-follows|sticky-reactions|history|note-last-editors|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|connector-steps|grid-areas|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|private-workshop|access-requests|ownership|start-view|presenter-notes|presentation-sequence|presentation-outline|presentation-quiz|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock|object-conversion)(?:\/([^/]+))?)?$/.exec(path);
+    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|visitor-comments|comments|comment-follows|sticky-reactions|history|note-last-editors|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|connector-steps|grid-areas|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|private-workshop|access-requests|ownership|start-view|presenter-notes|presentation-sequence|presentation-outline|presentation-quiz|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock|object-conversion|image-crops)(?:\/([^/]+))?)?$/.exec(path);
     if (!boardMatch) return failNotFound();
     const boardId = segment(boardMatch[1]);
     const [, , section, itemId] = boardMatch;
 
     switch (section) {
+      case 'image-crops': {
+        if (!itemId || url.search || (method !== 'GET' && method !== 'PUT')) break;
+        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+        const scopes = request.headersDistinct['x-monapp-draft-scope'];
+        if (scopes?.length !== 1) throw new RequestError(403, 'write_scope_changed', 'Rouvrez le tableau en édition.');
+        const scope = identifier(scopes[0]);
+        const objectId = identifier(segment(itemId));
+        const input = method === 'PUT' ? await readJson(request, false, 768 * 1024) : undefined;
+        requirePrincipalSession(request, principal);
+        const blocked = live.imageCropContextBlocked(boardId);
+        if (method === 'GET') return json(response, 200, store.getImageCropAction(boardId, user.id, objectId, scope, principal, blocked));
+        const { receipt, commit } = store.changeImageCropAction(boardId, user.id, objectId, scope, input, principal, blocked);
+        if (commit) live.publishOperations(boardId, [commit]);
+        return json(response, 200, { receipt });
+      }
       case 'object-conversion': {
         if (!itemId || method !== 'POST' || url.search) break;
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });

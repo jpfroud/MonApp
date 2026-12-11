@@ -44,7 +44,7 @@ async function fixture(t) {
   const save = input => store.savePreparedImageCrop(board.id, owner.user.id, input, owner.principal);
   const command = ({ patch, crop, ...changes } = {}) => {
     const before = read();
-    return { id: randomUUID(), objectId: image.id, draftScope, generation: before.generation, observedRevision: before.observedRevision,
+    return { id: randomUUID(), objectId: image.id, draftScope, generation: before.generation, observedRevision: before.observedRevision, editStamp: before.editStamp,
       expectedCropRevision: before.crop?.cropRevision ?? null, visibleDigest: before.visibleDigest,
       patch: { x: 30, y: 20, w: 50, h: 50, url: pixel, ...patch },
       crop: { sourceWidth: 2, sourceHeight: 2, left: 0, top: 0, width: 1, height: 1, ...crop }, ...changes };

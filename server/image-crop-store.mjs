@@ -3,7 +3,9 @@ import { invalid } from './validation.mjs';
 
 const rasterUrlLimit = 750_000;
 const rasterAxisLimit = 1_400;
-const rasterUrl = /^data:image\/(?:png|webp);base64,([A-Za-z0-9+/]+={0,2})$/u;
+const rasterUrl = /^data:image\/(?:png|webp);base64,([A-Za-z0-9+/]+={0,2})$/iu;
+const cropWrites = ['url', 'x', 'y', 'w', 'h', 'locked', 'groupId', 'frameParentId', 'opacity', 'type']
+  .map(field => `json_type(NEW.payload, '$.patch.${field}') IS NOT NULL`).join(' OR ');
 
 // Old clients can replace a bitmap with identical bytes. Only the committed operation proves that intent.
 export const imageCropStoreSchema = `
@@ -22,12 +24,31 @@ export const imageCropStoreSchema = `
     FOREIGN KEY (board_id, object_id) REFERENCES board_objects(board_id, id) ON DELETE CASCADE
   ) STRICT, WITHOUT ROWID;
 
+  CREATE TABLE IF NOT EXISTS board_image_edit_stamps (
+    board_id TEXT NOT NULL, object_id TEXT NOT NULL,
+    generation INTEGER NOT NULL, revision INTEGER NOT NULL CHECK (revision > generation),
+    PRIMARY KEY (board_id, object_id),
+    FOREIGN KEY (board_id, object_id) REFERENCES board_objects(board_id, id) ON DELETE CASCADE
+  ) STRICT, WITHOUT ROWID;
+
   CREATE TRIGGER IF NOT EXISTS board_image_crops_replace_after_url_write
   AFTER INSERT ON board_operations
   WHEN CASE WHEN json_valid(NEW.payload) THEN json_extract(NEW.payload, '$.kind') = 'update'
     AND json_type(NEW.payload, '$.patch.url') IS NOT NULL ELSE 0 END
   BEGIN
     DELETE FROM board_image_crops WHERE board_id = NEW.board_id AND object_id = json_extract(NEW.payload, '$.objectId');
+  END;
+
+  CREATE TRIGGER IF NOT EXISTS board_image_edit_stamp_after_write
+  AFTER INSERT ON board_operations
+  WHEN CASE WHEN json_valid(NEW.payload) THEN json_extract(NEW.payload, '$.kind') = 'update'
+    AND (${cropWrites}) ELSE 0 END
+  BEGIN
+    INSERT INTO board_image_edit_stamps (board_id, object_id, generation, revision)
+    SELECT board_id, id, created_revision, NEW.revision FROM board_objects
+    WHERE board_id = NEW.board_id AND id = json_extract(NEW.payload, '$.objectId')
+      AND deleted = 0 AND json_extract(payload, '$.type') = 'image'
+    ON CONFLICT (board_id, object_id) DO UPDATE SET generation = excluded.generation, revision = excluded.revision;
   END;
 
   CREATE TRIGGER IF NOT EXISTS board_image_crops_invalidate_incarnation
@@ -38,12 +59,21 @@ export const imageCropStoreSchema = `
   BEGIN
     DELETE FROM board_image_crops WHERE board_id = OLD.board_id AND object_id = OLD.id;
   END;
+
+  CREATE TRIGGER IF NOT EXISTS board_image_edit_stamp_invalidate_incarnation
+  AFTER UPDATE OF created_revision, deleted, payload ON board_objects
+  WHEN EXISTS (SELECT 1 FROM board_image_edit_stamps WHERE board_id = OLD.board_id AND object_id = OLD.id)
+    AND (NEW.created_revision IS NOT OLD.created_revision OR NEW.deleted <> 0
+      OR CASE WHEN json_valid(NEW.payload) THEN json_extract(NEW.payload, '$.type') IS NOT 'image' ELSE 1 END)
+  BEGIN
+    DELETE FROM board_image_edit_stamps WHERE board_id = OLD.board_id AND object_id = OLD.id;
+  END;
 `;
 
 function normalizedRaster(value) {
   if (typeof value !== 'string' || value.length > rasterUrlLimit) return false;
-  const encoded = rasterUrl.exec(value)?.[1];
-  return Boolean(encoded && encoded.length % 4 === 0);
+  const parsed = rasterUrl.exec(value);
+  return parsed?.[0] === value && parsed[1].length % 4 === 0;
 }
 
 export function validateImageCropMetadata({ sourceWidth, sourceHeight, left, top, width, height }) {
@@ -57,6 +87,7 @@ export function validateImageCropMetadata({ sourceWidth, sourceHeight, left, top
 export const imageCropVisibleDigest = url => createHash('sha256').update(url).digest('hex');
 
 export function createImageCropStore(db) {
+  const stamp = db.prepare(`SELECT revision FROM board_image_edit_stamps WHERE board_id = ? AND object_id = ? AND generation = ?`);
   const row = db.prepare(`SELECT c.* FROM board_image_crops c JOIN board_objects o
     ON o.board_id = c.board_id AND o.id = c.object_id AND o.created_revision = c.generation
     WHERE c.board_id = ? AND c.object_id = ? AND c.generation = ? AND o.deleted = 0`);
@@ -65,6 +96,7 @@ export function createImageCropStore(db) {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
 
   return {
+    stamp(boardId, objectId, generation) { return stamp.get(boardId, objectId, generation)?.revision ?? generation; },
     read(boardId, objectId, generation, visibleUrl) {
       const current = row.get(boardId, objectId, generation);
       if (!current || typeof visibleUrl !== 'string' || imageCropVisibleDigest(visibleUrl) !== current.visible_digest) return null;

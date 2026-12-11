@@ -79,6 +79,7 @@ import { changedComment, commentRevisionSchema, deletedComment } from './comment
 import { createDeletedObjectRecovery, deletedObjectRecoveryWindowMs, deletedObjectSchema } from './deleted-objects.mjs';
 import { createTableCopyRecovery, tableCopyRecoverySchema } from './table-copy-recovery.mjs';
 import { createImageCropStore, imageCropStoreSchema, imageCropVisibleDigest, validateImageCropMetadata } from './image-crop-store.mjs';
+import { ImageCropError, inspectImageCropSource, validateCropBitmap } from './image-crop-codec.mjs';
 import { createDocumentSuggestions, documentSuggestionsSchema } from './document-suggestions.mjs';
 import { decodeBoardDocument } from './board-document.mjs';
 import { createFrameStages, frameStageSchema } from './frame-stages.mjs';
@@ -3052,13 +3053,17 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const imageCrops = createImageCropStore(db);
   const imageCropConflict = () => new RequestError(409, 'image_crop_changed', 'L’image ou son cadrage a changé. Rouvrez l’image.');
 
-  function imageCropBoard(boardId, userId, draftScope, principal) {
+  function imageCropBoard(boardId, userId, draftScope, principal, blocked = false) {
     if (principal?.kind !== 'member' || principal.accountId !== userId || principal.accountPins?.length !== 1
       || principal.accountPins[0] !== userId) throw new RequestError(403, 'image_crop_account_changed', 'Rouvrez le tableau avec le compte actif.');
     requireCurrentSession(userId, principal.sessionHash, Date.now());
     const board = requireWriteBoardWithSso(boardId, userId, draftScope, principal);
     requireReplication(board);
-    if (privateWorkshop.isActive(boardId)) throw new RequestError(409, 'image_crop_workshop', 'Quittez l’atelier privé avant de recadrer cette image.');
+    if (blocked || privateWorkshop.isActive(boardId)) {
+      throw new RequestError(409, 'image_crop_workshop', 'Quittez l’atelier ou la présentation avant de recadrer cette image.');
+    }
+    const tools = workshopTools.read(boardId);
+    if (board.role !== 'owner' && tools.active && !tools.images) throw workshopToolRestriction();
     return board;
   }
 
@@ -3075,19 +3080,44 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return { object, generation: row.created_revision };
   }
 
-  function readImageCropSource(boardId, userId, objectId, draftScope, principal) {
-    return transaction(() => {
-      const board = imageCropBoard(boardId, userId, draftScope, principal);
-      const { object, generation } = imageCropTarget(boardId, objectId);
-      const crop = imageCrops.read(boardId, objectId, generation, object.url);
-      return { object, generation, observedRevision: board.revision, visibleDigest: imageCropVisibleDigest(object.url), crop };
-    }, 'DEFERRED');
+  function imageCropSourceState(board, objectId) {
+    const { object, generation } = imageCropTarget(board.id, objectId);
+    const crop = imageCrops.read(board.id, objectId, generation, object.url);
+    return { object, generation, observedRevision: board.revision, editStamp: imageCrops.stamp(board.id, objectId, generation),
+      visibleDigest: imageCropVisibleDigest(object.url), crop };
+  }
+
+  function readImageCropSource(boardId, userId, objectId, draftScope, principal, blocked = false) {
+    return transaction(() => imageCropSourceState(imageCropBoard(boardId, userId, draftScope, principal, blocked), objectId), 'DEFERRED');
+  }
+
+  function validateImageCropPlacement(boardId, { x, y, w, h }) {
+    if (w <= 0 || h <= 0) throw invalid('La zone de recadrage est vide.');
+    coordinate(x + w);
+    coordinate(y + h);
+    const canvas = boardCanvasBounds.read(boardId).bounds;
+    if (canvas && (x < -canvas.width / 2 || y < -canvas.height / 2 || x + w > canvas.width / 2 || y + h > canvas.height / 2)) {
+      throw imageCropConflict();
+    }
+  }
+
+  function publishPreparedImageCrop(board, userId, state, operation, crop, payload) {
+    const { object, generation, crop: current } = state;
+    validateImageCropPlacement(board.id, operation.patch);
+    const revision = board.revision + 1;
+    const time = revisionTime();
+    // The URL write invalidates the old sidecar. Publish its successor before committing the transaction.
+    writeOperation(board.id, userId, operation, payload, revision, time, { requireUnlocked: true });
+    imageCrops.write(board.id, object.id, generation, revision, current?.sourceRevision ?? revision,
+      current?.originalUrl ?? object.url, operation.patch.url, crop);
+    statement.updateRevision.run(revision, time, board.id);
+    return { op: operation, revision, userId };
   }
 
   // The command boundary prepares and validates the raster and its geometry outside the write transaction.
   function savePreparedImageCrop(boardId, userId, input, principal) {
-    const { id, objectId, draftScope, generation, observedRevision, expectedCropRevision, visibleDigest, patch, crop } = input;
-    if (!Number.isSafeInteger(generation) || !Number.isSafeInteger(observedRevision) || observedRevision < 0
+    const { id, objectId, draftScope, generation, observedRevision, editStamp, expectedCropRevision, visibleDigest, patch, crop } = input;
+    if (!Number.isSafeInteger(generation) || !Number.isSafeInteger(editStamp) || !Number.isSafeInteger(observedRevision) || observedRevision < 0
       || (expectedCropRevision !== null && (!Number.isSafeInteger(expectedCropRevision) || expectedCropRevision <= 0))
       || typeof visibleDigest !== 'string' || !/^[0-9a-f]{64}$/u.test(visibleDigest)) throw invalid('Référence de recadrage invalide.');
     const projection = requireRecord(patch);
@@ -3096,33 +3126,162 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
     validateImageCropMetadata(requireRecord(crop));
     const operation = operationInput({ id, objectId, kind: 'update', patch: projection });
-    const bounds = operation.patch;
-    if (bounds.w <= 0 || bounds.h <= 0) throw invalid('La zone de recadrage est vide.');
-    coordinate(bounds.x + bounds.w);
-    coordinate(bounds.y + bounds.h);
-    const proof = createHash('sha256').update(signature([draftScope, generation, observedRevision, expectedCropRevision, visibleDigest, crop])).digest('hex');
+    const proof = createHash('sha256').update(signature([draftScope, generation, editStamp, observedRevision, expectedCropRevision, visibleDigest, crop])).digest('hex');
     return transaction(() => {
       const board = imageCropBoard(boardId, userId, draftScope, principal);
       const { payload, previous } = operationEntry(boardId, userId, operation, draftScope, signature({ ...operation, imageCropDigest: proof }));
       if (previous) return { receipt: { id, generation, revision: previous.revision } };
-      const target = imageCropTarget(boardId, objectId);
-      if (target.generation !== generation || generation > observedRevision || observedRevision > board.revision
-        || board.revision - observedRevision > 2048 || visibleDigest !== imageCropVisibleDigest(target.object.url)
-        || competingObjectChanges({ boardId, objectId, revision: observedRevision, field: 'all' }, null)) throw imageCropConflict();
-      const current = imageCrops.read(boardId, objectId, generation, target.object.url);
+      const state = imageCropSourceState(board, objectId);
+      if (state.generation !== generation || state.editStamp !== editStamp || editStamp > observedRevision || observedRevision > board.revision
+        || state.visibleDigest !== visibleDigest) throw imageCropConflict();
+      const current = state.crop;
       if ((current?.cropRevision ?? null) !== expectedCropRevision || (current &&
         (current.sourceWidth !== crop.sourceWidth || current.sourceHeight !== crop.sourceHeight))) throw imageCropConflict();
-      const canvas = boardCanvasBounds.read(boardId).bounds;
-      if (canvas && (bounds.x < -canvas.width / 2 || bounds.y < -canvas.height / 2
-        || bounds.x + bounds.w > canvas.width / 2 || bounds.y + bounds.h > canvas.height / 2)) throw imageCropConflict();
-      const revision = board.revision + 1;
-      const time = revisionTime();
-      // The URL write invalidates the old sidecar. Publish its successor before committing the transaction.
-      writeOperation(boardId, userId, operation, payload, revision, time, { requireUnlocked: true });
-      imageCrops.write(boardId, objectId, generation, revision, current?.sourceRevision ?? revision,
-        current?.originalUrl ?? target.object.url, bounds.url, crop);
-      statement.updateRevision.run(revision, time, boardId);
-      return { receipt: { id, generation, revision }, commit: { op: operation, revision, userId } };
+      const commit = publishPreparedImageCrop(board, userId, state, operation, crop, payload);
+      return { receipt: { id, generation, revision: commit.revision }, commit };
+    });
+  }
+
+  const imageCropDigest = value => createHash('sha256').update(signature(value)).digest('hex');
+  const imageCropRegion = ({ left, top, width, height }) => ({ left, top, width, height });
+  const imageCropGeometry = ({ x, y, w, h }) => ({ x, y, w, h });
+  const imageCropFullRegion = ({ width, height }) => ({ left: 0, top: 0, width, height });
+
+  function imageCropProof(boardId, userId, draftScope, state) {
+    return imageCropDigest([boardId, userId, draftScope, state.object.id, state.generation, state.editStamp, state.visibleDigest,
+      state.crop?.cropRevision ?? null, imageCropGeometry(state.object)]);
+  }
+
+  function imageCropCodec(verify) {
+    try { return verify(); }
+    catch (error) {
+      if (error instanceof ImageCropError) throw new RequestError(400, error.code, error.message);
+      throw error;
+    }
+  }
+
+  function getImageCropAction(boardId, userId, objectId, draftScope, principal, blocked) {
+    const state = readImageCropSource(boardId, userId, objectId, draftScope, principal, blocked);
+    const originalUrl = state.crop?.originalUrl ?? state.object.url;
+    const source = imageCropCodec(() => inspectImageCropSource(originalUrl));
+    return { originalUrl, pixelWidth: source.width, pixelHeight: source.height,
+      crop: state.crop ? imageCropRegion(state.crop) : imageCropFullRegion(source),
+      proof: imageCropProof(boardId, userId, draftScope, state), version: state.crop?.cropRevision ?? null };
+  }
+
+  function imageCropActionInput(value) {
+    const { requestId, action, previousId, proof, crop, outputUrl } = requireRecord(value);
+    if ((action === 'undo' || action === 'redo') && Object.keys(value).length === 3) {
+      return { requestId: identifier(requestId), action, previousId: identifier(previousId) };
+    }
+    if (action !== undefined || Object.keys(value).length !== 4 || typeof proof !== 'string' || !/^[0-9a-f]{64}$/u.test(proof)
+      || typeof outputUrl !== 'string' || outputUrl.length > 750_000 || Object.keys(requireRecord(crop)).length !== 4) {
+      throw invalid('Commande de recadrage invalide.');
+    }
+    const region = imageCropRegion(crop);
+    if (!Object.values(region).every(Number.isSafeInteger)) throw invalid('Rectangle de recadrage invalide.');
+    return { requestId: identifier(requestId), action: 'crop', proof, crop: region, outputUrl };
+  }
+
+  function imageCropActionReceipt(board, userId, objectId, id) {
+    const row = statement.operationById.get(board.id, userId, id, board.draft_scope, id);
+    if (!row) return null;
+    const op = row.payload && JSON.parse(row.payload);
+    const journal = op?.imageCropAction;
+    if (op?.objectId !== objectId || journal?.scopeDigest !== imageCropDigest(board.draft_scope)) throw imageCropConflict();
+    return { op, journal, receipt: { requestId: id, objectId, generation: journal.generation,
+      revision: row.revision, version: row.revision, action: journal.action } };
+  }
+
+  function replayImageCropAction(board, userId, objectId, id, digest) {
+    const previous = imageCropActionReceipt(board, userId, objectId, id);
+    if (!previous) return null;
+    if (previous.journal.commandDigest !== digest) throw imageCropConflict();
+    return { receipt: previous.receipt };
+  }
+
+  function imageCropPlacement(object, before, next) {
+    const scale = Math.min(object.w / before.width, object.h / before.height);
+    return {
+      x: object.x + (object.w - before.width * scale) / 2 + (next.left - before.left) * scale,
+      y: object.y + (object.h - before.height * scale) / 2 + (next.top - before.top) * scale,
+      w: next.width * scale, h: next.height * scale,
+    };
+  }
+
+  function imageCropValueDigest(crop, object) {
+    return imageCropDigest([imageCropRegion(crop), imageCropGeometry(object), imageCropVisibleDigest(object.url)]);
+  }
+
+  function activeImageCropJournal(boardId, { object, generation, crop }) {
+    if (!crop) return null;
+    const row = statement.operationAtRevision.get(boardId, crop.cropRevision);
+    const operation = row && JSON.parse(row.payload);
+    const journal = operation?.imageCropAction;
+    return operation?.objectId === object.id && journal?.generation === generation && journal.sourceRevision === crop.sourceRevision
+      ? { userId: row.user_id, ...journal } : null;
+  }
+
+  function restoreImageCropAction(board, userId, state, command) {
+    const { object, generation, crop } = state;
+    const previous = imageCropActionReceipt(board, userId, object.id, command.previousId);
+    const active = activeImageCropJournal(board.id, state);
+    if (!previous || !crop || previous.receipt.generation !== generation || crop.cropRevision !== state.editStamp
+      || active?.userId !== userId || active.stateToken !== previous.journal.stateToken
+      || previous.journal.valueDigest !== imageCropValueDigest(crop, object) || previous.journal.sourceRevision !== crop.sourceRevision
+      || (previous.journal.action === 'undo') !== (command.action === 'redo')) throw imageCropConflict();
+    const original = previous.journal.action === 'crop' ? previous : imageCropActionReceipt(board, userId, object.id, previous.journal.originalId);
+    if (original?.journal.action !== 'crop' || original.journal.generation !== generation
+      || original.journal.sourceRevision !== crop.sourceRevision) throw imageCropConflict();
+    const originalId = original.receipt.requestId;
+    if (command.action === 'redo') return { crop: original.journal.after, patch: original.op.patch, originalId, stateToken: originalId };
+    const { rectangle, geometry, bitmapRevision } = original.journal.before;
+    let url = crop.originalUrl;
+    if (bitmapRevision !== null) {
+      const entry = statement.operationAtRevision.get(board.id, bitmapRevision);
+      const operation = entry && JSON.parse(entry.payload);
+      if (operation?.objectId !== object.id || typeof operation.patch?.url !== 'string') throw imageCropConflict();
+      url = operation.patch.url;
+    }
+    return { crop: rectangle, patch: { ...geometry, url }, originalId, stateToken: original.journal.before.stateToken };
+  }
+
+  function changeImageCropAction(boardId, userId, objectId, draftScope, input, principal, blocked) {
+    const command = imageCropActionInput(input);
+    const { requestId, action } = command;
+    const digest = imageCropDigest([boardId, userId, objectId, draftScope, command]);
+    let prepared;
+    if (action === 'crop') {
+      const preflight = transaction(() => {
+        const board = imageCropBoard(boardId, userId, draftScope, principal, blocked);
+        return replayImageCropAction(board, userId, objectId, requestId, digest) ?? imageCropSourceState(board, objectId);
+      }, 'DEFERRED');
+      if (preflight.receipt) return preflight;
+      if (imageCropProof(boardId, userId, draftScope, preflight) !== command.proof) throw imageCropConflict();
+      const originalUrl = preflight.crop?.originalUrl ?? preflight.object.url;
+      const { source } = imageCropCodec(() => validateCropBitmap(originalUrl, command.crop, command.outputUrl));
+      const before = preflight.crop ? imageCropRegion(preflight.crop) : imageCropFullRegion(source);
+      const crop = { ...command.crop, sourceWidth: source.width, sourceHeight: source.height };
+      prepared = { crop, patch: { ...imageCropPlacement(preflight.object, before, crop), url: command.outputUrl },
+        before: { bitmapRevision: preflight.crop?.cropRevision ?? null, geometry: imageCropGeometry(preflight.object),
+          rectangle: { ...before, sourceWidth: source.width, sourceHeight: source.height } } };
+    }
+    return transaction(() => {
+      const board = imageCropBoard(boardId, userId, draftScope, principal, blocked);
+      const replay = replayImageCropAction(board, userId, objectId, requestId, digest);
+      if (replay) return replay;
+      const state = imageCropSourceState(board, objectId);
+      if (action === 'crop' && imageCropProof(boardId, userId, draftScope, state) !== command.proof) throw imageCropConflict();
+      const next = prepared ?? restoreImageCropAction(board, userId, state, command);
+      const operation = operationInput({ id: requestId, objectId, kind: 'update', patch: next.patch });
+      const journal = { action, scopeDigest: imageCropDigest(draftScope), commandDigest: digest, generation: state.generation,
+        sourceRevision: state.crop?.sourceRevision ?? board.revision + 1, stateToken: prepared ? requestId : next.stateToken,
+        valueDigest: imageCropValueDigest(next.crop, operation.patch),
+        ...(prepared ? { before: { ...prepared.before, stateToken: activeImageCropJournal(board.id, state)?.stateToken ?? null },
+          after: prepared.crop } : { originalId: next.originalId }) };
+      const payload = signature({ ...operation, imageCropAction: journal });
+      const commit = publishPreparedImageCrop(board, userId, state, operation, next.crop, payload);
+      return { commit, receipt: { requestId, objectId, generation: state.generation, revision: commit.revision, version: commit.revision, action } };
     });
   }
 
@@ -4181,6 +4340,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     changeIndependentTableCopy,
     readImageCropSource,
     savePreparedImageCrop,
+    getImageCropAction,
+    changeImageCropAction,
     convertBoardObject,
     boardReadGrants, boardNoteGrants,
     timelineMilestones,
