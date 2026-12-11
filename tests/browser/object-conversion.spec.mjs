@@ -72,3 +72,38 @@ test('a paragraph becomes a sticky in place with its styling and conversation in
     expect((await readArchive()).textFormats).toEqual([{ objectId: object.id, format }]);
   } finally { await memberContext.close(); }
 });
+
+test('a sticky becomes a paragraph from the context menu and history restores its exact appearance', async ({ page }) => {
+  await registerByApi(page, 'Malo post-it');
+  const note = { id: randomUUID(), type: 'sticky', text: 'Repère à transformer', color: '#fce27d',
+    shape: 'ellipse', fontSize: 24, tags: [], x: -110, y: -70, w: 230, h: 140 };
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Tableau de conversion', objects: [note] } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  const path = `/api/boards/${board.id}`;
+  const scene = async () => (await page.request.get(path)).json();
+  const before = await scene();
+  const { color, tags, ...kept } = before.objects[0];
+  expect(color).toBe(note.color);
+  expect(tags).toEqual([]);
+  const paragraph = { ...kept, type: 'text' };
+  await page.goto(`/?board=${board.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const canvas = page.getByTestId('board-canvas');
+  const bounds = await canvas.boundingBox();
+  const point = { x: bounds.width / 2 + note.x + note.w / 2, y: bounds.height / 2 + note.y + note.h / 2 };
+  await canvas.click({ button: 'right', position: point });
+  const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+  await menu.getByRole('menuitem', { name: 'Convertir en paragraphe', exact: true }).click();
+  await expect(button(page, 'Convertir en post-it')).toBeVisible();
+  await expect.poll(async () => (await scene()).objects).toEqual([paragraph]);
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect(button(page, 'Convertir en paragraphe')).toBeVisible();
+  await expect.poll(async () => (await scene()).objects).toEqual(before.objects);
+  await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
+  await expect(button(page, 'Convertir en post-it')).toBeVisible();
+  await expect.poll(async () => (await scene()).objects).toEqual([paragraph]);
+  await canvas.focus();
+  await page.keyboard.press('Control+d');
+  await expect.poll(async () => (await scene()).objects.map(({ type }) => type)).toEqual(['text', 'text']);
+});

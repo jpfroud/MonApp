@@ -182,6 +182,15 @@ test('concurrent identical visitor comment requests publish one comment and one 
   const after = await f.call(visitorBoard, visitor);
   assert.equal(after.data.revision, initial.data.revision);
   assert.equal(after.data.version, initial.data.version);
+  const memberPath = '/api/boards/' + boardId;
+  const memberScene = (await f.call(memberPath, identity)).data;
+  const conversion = await f.call(memberPath + '/object-conversion/' + note.id, {
+    ...identity, method: 'POST', body: { requestId: randomUUID(), draftScope: memberScene.draftScope,
+      observedRevision: memberScene.revision, currentObject: memberScene.objects[0], currentFormat: null, target: 'text' },
+  });
+  assert.equal(conversion.data.code, 'object_conversion_note_dependencies');
+  assert.deepEqual((await f.call(`${comments}?${query}`, visitor)).data, page.data);
+  assert.deepEqual((await f.call(memberPath, identity)).data.objects, memberScene.objects);
   const db = f.database();
   try {
     assert.equal(db.prepare('SELECT count(*) AS total FROM board_visitor_comments WHERE board_id = ?').get(boardId).total, 1);

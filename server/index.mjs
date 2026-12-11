@@ -1288,7 +1288,7 @@ export function createMonAppServer({
         const input = objectConversionInput(await readJson(request, false, 96 * 1024));
         requirePrincipalSession(request, principal);
         const { receipt, commit } = store.convertBoardObject(boardId, user.id, objectId, input, principal);
-        if (commit) live.publishOperation(boardId, commit);
+        if (commit) live.publishObjectConversion(boardId, commit);
         return json(response, commit ? 201 : 200, { receipt });
       }
       case 'sticky-reactions': {

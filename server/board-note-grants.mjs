@@ -124,6 +124,15 @@ function versionTag({ payload, created_revision: generation }) {
   return '"' + digest(JSON.stringify([generation, payload])) + '"';
 }
 
+export function prepareActiveManagedNote(db, now = Date.now) {
+  const active = db.prepare(`SELECT 1 FROM board_note_grants grant_row
+    JOIN board_note_grant_management management ON management.grant_id = grant_row.id
+    JOIN board_note_grant_receipts receipt ON receipt.grant_id = grant_row.id
+    WHERE grant_row.board_id = ? AND grant_row.expires_at > ?
+      AND receipt.object_id = ? AND receipt.revision = ? LIMIT 1`);
+  return (boardId, objectId, generation) => Boolean(active.get(boardId, now(), objectId, generation));
+}
+
 export function createBoardNoteGrants(db, {
   access, requireBoard, requireCurrentSession, accountActive, privateRound, transaction, publishNote, changeNote, readObject, now = Date.now,
 }) {

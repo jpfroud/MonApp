@@ -565,6 +565,7 @@ export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPat
     if (color === null) delete updated.color;
     if (fill === null) delete updated.fill;
     if (stickySketch === null) delete updated.stickySketch;
+    if (patch.type === 'text' && patch.tags?.length === 0) delete updated.tags;
   }
   omitDefaultFrameAppearance(updated);
   return updated;

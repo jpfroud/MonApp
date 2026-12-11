@@ -19,11 +19,11 @@ function intent(snapshot, object, currentFormat = null, changes = {}) {
     currentObject: object, currentFormat, target: 'sticky', ...changes };
 }
 
-async function fixture(t) {
+async function fixture(t, start = startServer) {
   const database = await temporaryDatabase();
   const clients = new Set();
   const options = { staticDir: null, secureCookies: false, authRateLimit: false };
-  let app = await startServer(database.path, options);
+  let app = await start(database.path, options);
   async function stop() {
     try { await Promise.all([...clients].map(client => client.close())); }
     finally { clients.clear(); await app?.close(); app = undefined; }
@@ -42,9 +42,10 @@ async function fixture(t) {
   for (const [member, role] of [[editor, 'editor'], [reader, 'viewer']]) {
     assert.equal((await call(owner, path + '/share', 'POST', { email: member.email, role })).status, 200);
   }
-  async function open(actor, rich = true) {
+  async function open(actor, rich = true, tagReset = false) {
     const query = [['account', actor.id], ...(rich
-      ? [['richText', '1'], ['richTextLinks', '1'], ['richTextLists', '1']] : [])];
+      ? [['richText', '1'], ['richTextLinks', '1'], ['richTextLists', '1']] : []),
+    ...(tagReset ? [['objectConversionTagReset', '1']] : [])];
     const live = connectBoard(app.url, board.id, actor.cookie, query);
     clients.add(live);
     await live.open;
@@ -70,7 +71,20 @@ async function fixture(t) {
     return call(actor, `${path}/object-conversion/${id}`, 'POST', input, headers);
   }
   return { database, owner, editor, reader, outsider, createBoard, path, call, open, scene, send, add, convert,
-    async restart(factory = startServer) { await stop(); app = await factory(database.path, options); } };
+    async restart(factory = start) { await stop(); app = await factory(database.path, options); } };
+}
+
+function startWithNoteGrants(enabled) {
+  return (dbPath, options) => {
+    const previous = process.env.MONAPP_BOARD_NOTE_API;
+    try {
+      process.env.MONAPP_BOARD_NOTE_API = enabled ? '1' : '';
+      return startServer(dbPath, options);
+    } finally {
+      if (previous === undefined) delete process.env.MONAPP_BOARD_NOTE_API;
+      else process.env.MONAPP_BOARD_NOTE_API = previous;
+    }
+  };
 }
 
 async function applyRichFormat(f, client, object, revision) {
@@ -207,14 +221,108 @@ test('active linked origins and private workshops protect an otherwise editable 
   assert.deepEqual((await f.scene()).objects, [object, free]);
 });
 
-test('the previous binary reads a converted board and its history and the current binary resumes the inverse', {
+test('a sticky becomes a paragraph with exact style recovery and a compatible legacy snapshot', async t => {
+  const f = await fixture(t);
+  const [owner, legacy] = await Promise.all([f.open(f.owner, true, true), f.open(f.reader)]);
+  const { object, generation } = await f.add(owner, { type: 'sticky', color: '#fce27d', shape: 'ellipse', fontSize: 24, layer: 9, tags: [] });
+  const confirmedFormat = await applyRichFormat(f, owner, object, generation);
+  const added = await f.call(f.editor, f.path + '/comments', 'POST', { objectId: object.id, text: 'Commentaire conservé' });
+  assert.equal(added.status, 201);
+  const noteEditors = () => f.call(f.owner, f.path + '/note-last-editors').then(response => response.data.editors);
+  const attribution = await noteEditors();
+  assert.equal(attribution.find(item => item.objectId === object.id)?.name, 'Lou');
+  const before = await f.scene();
+  const toText = intent(before, object, confirmedFormat, { target: 'text' });
+  const first = await appliedConversion(f, f.owner, toText);
+  const currentOp = await owner.live.next(message => message.op?.id === toText.requestId);
+  assert.deepEqual(currentOp.op.patch, { type: 'text', color: null, tags: [] });
+  const { color, tags, ...kept } = object;
+  assert.equal(color, '#fce27d');
+  assert.deepEqual(tags, []);
+  const paragraph = { ...kept, type: 'text' };
+  const legacyView = await legacy.live.next(message => message.type === 'snapshot' && message.revision === first.revision);
+  assert.deepEqual(legacyView.objects, [paragraph]);
+  assert.deepEqual(legacyView.textFormats, [{ objectId: object.id, format: confirmedFormat }]);
+  const converted = await f.scene();
+  assert.deepEqual(converted.objects, [paragraph]);
+  assert.deepEqual(converted.comments, [added.data.comment]);
+  assert.deepEqual(await noteEditors(), []);
+
+  const undo = intent(converted, paragraph, confirmedFormat, { previousId: first.requestId });
+  const undone = await appliedConversion(f, f.owner, undo);
+  assert.deepEqual((await f.scene()).objects, before.objects);
+  assert.deepEqual(await noteEditors(), attribution);
+  const restored = await legacy.live.next(message => message.op?.id === undo.requestId);
+  assert.deepEqual(restored.op.patch, { type: 'sticky', color, tags });
+  const redo = intent(await f.scene(), object, confirmedFormat, { previousId: undone.requestId, target: 'text' });
+  await appliedConversion(f, f.owner, redo);
+  assert.deepEqual((await f.scene()).objects, [paragraph]);
+  assert.equal(incarnation(f.database, object.id), generation);
+});
+
+test('note-only data and an active attribution badge refuse conversion before the journal changes', async t => {
+  const f = await fixture(t);
+  const owner = await f.open(f.owner);
+  const tagged = await f.add(owner, { type: 'sticky', tags: ['Prioritaire'] });
+  const sketched = await f.add(owner, { type: 'sticky', stickySketch: [[[200, 300], [720, 340]]] });
+  const reacted = await f.add(owner, { type: 'sticky' });
+  const badged = await f.add(owner, { type: 'sticky' });
+  assert.equal((await f.call(f.editor, f.path + '/sticky-reactions/' + reacted.object.id, 'PUT', {
+    kind: 'approve', createdRevision: reacted.generation, present: true,
+  })).status, 200);
+  const setup = await f.scene();
+  const badgeEndpoint = f.path + '/note-last-editors';
+  const badge = show => f.call(f.owner, badgeEndpoint, 'PUT', { ids: [badged.object.id], show,
+    observedRevision: setup.revision, draftScope: setup.draftScope });
+  assert.equal((await badge(true)).status, 200);
+  const before = await f.scene();
+  for (const [candidate, reason] of [[tagged, /étiquettes/u], [sketched, /croquis/u], [reacted, /réactions/u], [badged, /badge/u]]) {
+    const refused = await f.convert(f.owner, intent(before, candidate.object, null, { target: 'text' }));
+    assert.equal(refused.status, 409);
+    assert.equal(refused.data.code, 'object_conversion_note_dependencies');
+    assert.match(refused.data.message, reason);
+    assert.equal((await f.scene()).revision, before.revision);
+  }
+  assert.deepEqual((await f.scene()).objects, before.objects);
+  assert.equal((await badge(false)).status, 200);
+  await appliedConversion(f, f.owner, intent(await f.scene(), badged.object, null, { target: 'text' }));
+});
+
+test('an active note-management grant keeps ownership of its note across server settings changes', async t => {
+  const f = await fixture(t, startWithNoteGrants(true));
+  const grantPath = f.path + '/note-grants';
+  const issued = await f.call(f.owner, grantPath, 'POST', { label: 'Gestion de recette', lifetime: '1h', scope: 'manage-created' });
+  assert.equal(issued.status, 201, issued.data.message);
+  const { grant, token } = issued.data;
+  const notesPath = '/api/v1' + f.path.slice('/api'.length) + '/sticky-notes';
+  const bearer = { Authorization: 'Bearer ' + token };
+  const published = await f.call(null, notesPath, 'POST', { text: 'Note de gestion', x: 50, y: 80 },
+    { ...bearer, 'Idempotency-Key': randomUUID() });
+  assert.equal(published.status, 201, published.data.message);
+  const scene = await f.scene();
+  const [note] = scene.objects;
+  const convert = intent(scene, note, null, { target: 'text' });
+  assert.equal((await f.call(null, notesPath + '/' + note.id, 'GET', undefined, bearer)).status, 200);
+  assert.equal((await f.convert(f.editor, { ...convert, draftScope: (await f.scene(f.editor)).draftScope })).data.code,
+    'object_conversion_note_dependencies');
+
+  await f.restart(startWithNoteGrants(false));
+  assert.equal((await f.convert(f.owner, convert)).data.code, 'object_conversion_note_dependencies');
+  assert.deepEqual((await f.scene()).objects, [note]);
+  await f.restart();
+  assert.equal((await f.call(f.owner, grantPath + '/' + grant.id, 'DELETE')).status, 200);
+  await appliedConversion(f, f.owner, convert);
+  assert.equal((await f.scene()).objects[0].type, 'text');
+});
+
+test('the previous binary reads a converted sticky and the current binary resumes the inverse', {
   skip: previousServer ? false : 'Set MONAPP_OBJECT_CONVERSION_PREVIOUS to server/index.mjs of the exact predecessor.',
 }, async t => {
   const f = await fixture(t);
   const owner = await f.open(f.owner);
-  const { object, generation } = await f.add(owner);
+  const { object, generation } = await f.add(owner, { type: 'sticky', tags: [] });
   const confirmedFormat = await applyRichFormat(f, owner, object, generation);
-  const convert = intent(await f.scene(), object, confirmedFormat);
+  const convert = intent(await f.scene(), object, confirmedFormat, { target: 'text' });
   const receipt = await appliedConversion(f, f.owner, convert);
   const current = await f.scene();
   await f.restart(async (dbPath, options) => {
@@ -228,10 +336,9 @@ test('the previous binary reads a converted board and its history and the curren
   assert.deepEqual((await f.open(f.owner)).snapshot.textFormats, [{ objectId: object.id, format: confirmedFormat }]);
   const history = await f.call(f.owner, f.path + '/history');
   assert.deepEqual([history.status, history.data.history[0].revision, history.data.history[0].kind], [200, receipt.revision, 'update']);
-  assert.equal((await f.convert(f.owner, convert)).status, 404);
   await f.restart();
   await appliedConversion(f, f.owner, intent(await f.scene(), current.objects[0], confirmedFormat, {
-    target: 'text', previousId: receipt.requestId,
+    previousId: receipt.requestId,
   }));
   assert.equal(incarnation(f.database, object.id), generation);
   assert.deepEqual((await f.scene()).objects, [object]);

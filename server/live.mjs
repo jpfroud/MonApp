@@ -1314,6 +1314,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const stickySketchClipboard = url.searchParams.getAll('stickySketchClipboard');
       const noteStyleResets = url.searchParams.getAll('noteStyleResets');
       const noteTextStyleResets = url.searchParams.getAll('noteTextStyleResets');
+      const objectConversionTagReset = url.searchParams.getAll('objectConversionTagReset');
       const stickyReactions = url.searchParams.getAll('stickyReactions');
       const stickyReactionCounts = url.searchParams.getAll('stickyReactionCounts');
       const noteEditors = url.searchParams.getAll('noteEditors');
@@ -1341,6 +1342,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         presentationComments: commentsSupported,
         noteStyleResets: noteStyleResets.length === 1 && noteStyleResets[0] === '1',
         noteTextStyleResets: noteTextStyleResets.length === 1 && noteTextStyleResets[0] === '1',
+        objectConversionTagReset: objectConversionTagReset.length === 1 && objectConversionTagReset[0] === '1',
         stickyReactions: accounts.length === 1 && stickyReactions.length === 1 && stickyReactions[0] === '1',
         stickyReactionCountsPrincipal: accounts.length === 1 && stickyReactionCounts.length === 1 && stickyReactionCounts[0] === '1'
           ? ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: session.hash, accountPins: accounts } : null,
@@ -1472,6 +1474,14 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     publishOperation(boardId, commit, textFormat) {
       const room = rooms.get(boardId);
       if (room) commitOperation(room, commit, textFormat);
+    },
+    publishObjectConversion(boardId, commit) {
+      const room = rooms.get(boardId);
+      if (!room) return;
+      if (commit.op.patch.type === 'text' && commit.op.patch.tags?.length === 0) {
+        return broadcastOperationBatch(room, [commit], (target, message) => broadcastNoteStyleReset(target, message, 'objectConversionTagReset'));
+      }
+      commitOperation(room, commit);
     },
     publishWorkshopShapeBatch(boardId, operations, formats) {
       broadcastRichCopy(rooms.get(boardId), operations, formats);

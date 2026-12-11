@@ -42,7 +42,7 @@ import { attachmentPageOperations, attachmentPageReceiptLimits, attachmentPageRe
 import { attachmentTranscriptSchema, createAttachmentTranscripts } from './attachment-transcripts.mjs';
 import { boardAppearanceSchema, createBoardAppearance, defaultBoardBackground } from './board-appearance.mjs';
 import { boardCanvasBoundsSchema, createBoardCanvasBounds } from './board-canvas-bounds.mjs';
-import { isConvertibleTextObject, paragraphNoteStyle } from './board-object-conversion.mjs';
+import { isConvertibleTextObject, noteParagraphStyle, paragraphNoteStyle } from './board-object-conversion.mjs';
 import { archiveRecoveryWindow, boardArchiveSchema, createBoardArchive } from './board-archive.mjs';
 import { boardRetentionSchema, boardUnderRetentionHold, createBoardRetention } from './board-retention.mjs';
 import { boardAttachmentsSchema, createBoardAttachments } from './board-attachments.mjs';
@@ -52,7 +52,7 @@ import { boardBatchImportStagingSchema, createBoardBatchImportStaging, importedO
 import { boardTableFieldsSchema, createBoardTableFields } from './board-table-fields.mjs';
 import { boardTableSharedViewSchema, createBoardTableSharedViews } from './board-table-shared-view.mjs';
 import { boardReadGrantSchema, createBoardReadGrants, initializeBoardReadGrantChangeFeed } from './board-read-grants.mjs';
-import { boardNoteGrantSchema, createBoardNoteGrants } from './board-note-grants.mjs';
+import { boardNoteGrantSchema, createBoardNoteGrants, prepareActiveManagedNote } from './board-note-grants.mjs';
 import { portableTableFields, sameTableFieldState, validateTableFieldCells } from './table-field-data.mjs';
 import { parseTableText, serializeTableText, validateTableEditText } from './table-text.mjs';
 import { applyTableFormulas } from './table-formula.mjs';
@@ -1144,7 +1144,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const cardPatch = hasCardFields(operation.patch);
         if (cardPatch && object.type !== 'card') throw invalid('Ces propriétés sont réservées aux cartes.');
         const tagPatch = Object.hasOwn(operation.patch, 'tags');
-        if (tagPatch && object.type !== 'sticky') throw invalid('Les étiquettes sont réservées aux notes autocollantes.');
+        const restoresEmptyTags = objectTypeConversion && operation.patch.type === 'sticky' && operation.patch.tags?.length === 0;
+        if (tagPatch && object.type !== 'sticky' && !restoresEmptyTags) throw invalid('Les étiquettes sont réservées aux notes autocollantes.');
         const imageAltPatch = Object.hasOwn(operation.patch, 'imageAlt');
         if (imageAltPatch && object.type !== 'image') throw invalid('Le texte alternatif est réservé aux images.');
         const lineStylePatch = validateLineStyleTarget(object.type, operation.patch);
@@ -1248,14 +1249,16 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (visitorStyleField !== null && storedPatch[visitorStyleField] === null) delete next[visitorStyleField];
           if (visitorRichTextReset) delete next.text;
           if (objectTypeConversion) {
+            if (storedPatch.color === null) delete next.color;
             if (storedPatch.fill === null) delete next.fill;
             if (storedPatch.textColor === null) delete next.textColor;
+            if (next.type === 'text' && storedPatch.tags?.length === 0) delete next.tags;
           }
           if (hasCardDates(storedPatch)) validateCardDateRange(next);
           if (editsPrototypeControl || linksPrototype) validatePrototypeControl(next);
           if (changesPrototypeBranch && next.prototypeBranch === null) delete next.prototypeBranch;
           statement.updateObject.run(JSON.stringify(next), boardId, operation.objectId);
-          if (object.type === 'sticky' && (noteFormatChanged !== undefined || isNoteEditorPatch(storedPatch))) {
+          if (objectTypeConversion || (object.type === 'sticky' && (noteFormatChanged !== undefined || isNoteEditorPatch(storedPatch)))) {
             noteLastEditor.remember(boardId, object.id, current.created_revision, revision, noteEditorChanged(object, next, noteFormatChanged));
           }
           if (object.type !== next.type || object.text !== next.text || object.tags !== next.tags || (object.cardDescription ?? null) !== (next.cardDescription ?? null)
@@ -2672,7 +2675,27 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   const competingObjectChanges = prepareCompetingWrites(db);
+  const activeManagedNote = prepareActiveManagedNote(db, boardNoteGrantNow);
+  const visitorConnectorAnchorInUse = db.prepare(`SELECT 1 FROM board_objects connector
+    JOIN board_visitor_operations creation ON creation.board_id = connector.board_id AND creation.revision = connector.created_revision
+      AND creation.object_id = connector.id
+    WHERE connector.board_id = :boardId AND connector.deleted = 0 AND json_extract(connector.payload, '$.type') = 'connector'
+      AND json_extract(creation.payload, '$.visitorObjectType') = 'connector'
+      AND (json_extract(connector.payload, '$.fromId') = :objectId OR json_extract(connector.payload, '$.toId') = :objectId)
+    LIMIT 1`);
   const conversionChanged = () => new RequestError(409, 'object_conversion_changed', 'L’objet a changé. Relisez la sélection avant de la convertir.');
+
+  function requirePortableNoteForConversion(boardId, userId, object, generation) {
+    const reject = message => { throw new RequestError(409, 'object_conversion_note_dependencies', message); };
+    const { id: objectId } = object;
+    if (object.stickySketch !== undefined) reject('Retirez le croquis avant de convertir ce post-it.');
+    if (object.tags?.length) reject('Retirez les étiquettes avant de convertir ce post-it.');
+    if (visitorComments.has(boardId, objectId, generation)) reject('Ce post-it contient une conversation avec des invités.');
+    if (stickyReactions.read(boardId, objectId, generation, userId, false).reactions.length) reject('Ce post-it contient des réactions.');
+    if (noteLastEditor.hasObjectBadge(boardId, objectId, generation)) reject('Masquez le badge de dernier éditeur avant de convertir ce post-it.');
+    if (activeManagedNote(boardId, objectId, generation)) reject('Ce post-it est géré par un jeton de notes actif.');
+    if (visitorConnectorAnchorInUse.get({ boardId, objectId })) reject('Ce post-it sert d’extrémité à un connecteur créé par un invité.');
+  }
 
   function convertBoardObject(boardId, userId, objectId, input, principal) {
     return transaction(() => {
@@ -2696,20 +2719,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         || board.revision - observedRevision > 2048) throw conversionChanged();
       const original = JSON.parse(row.payload);
       facilitatorLocks.requireMutable(boardId, objectId);
-      if (original.locked) throw new RequestError(409, 'object_locked', 'Déverrouillez le paragraphe avant de le convertir.');
+      if (original.locked) throw new RequestError(409, 'object_locked', 'Déverrouillez l’objet avant de le convertir.');
       if (!isConvertibleTextObject(original) || boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)
         || boardSyncedCopies.isActiveOrigin(boardId, objectId, row.created_revision)) {
-        throw new RequestError(409, 'object_conversion_unavailable', 'Sélectionnez un paragraphe autonome pour le convertir.');
+        throw new RequestError(409, 'object_conversion_unavailable', 'Sélectionnez un paragraphe ou un post-it autonome pour le convertir.');
       }
       const format = boardRichText.read(boardId, objectId, row.created_revision);
       if (signature(original) !== signature(currentObject) || signature(format) !== signature(currentFormat)
         || competingObjectChanges({ boardId, objectId, revision: observedRevision, field: 'all' }, null)) throw conversionChanged();
-      if (target === 'text' && (visitorComments.has(boardId, objectId, row.created_revision)
-        || stickyReactions.read(boardId, objectId, row.created_revision, userId, false).reactions.length)) throw conversionChanged();
+      if (target === 'text') requirePortableNoteForConversion(boardId, userId, original, row.created_revision);
 
       const scopeHash = createHash('sha256').update(draftScope).digest('hex');
       const stateDigest = object => createHash('sha256').update(signature([object, format])).digest('hex');
-      let style = paragraphNoteStyle(original);
+      let style = original.type === 'sticky' ? noteParagraphStyle(original) : paragraphNoteStyle(original);
       if (previousId) {
         const previous = statement.operationById.get(boardId, userId, previousId, draftScope, previousId);
         const preceding = previous?.payload && JSON.parse(previous.payload);
@@ -2723,8 +2745,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const next = { ...original, ...patch };
       const inverseStyle = {};
       for (const field of Object.keys(style)) {
-        inverseStyle[field] = original[field] ?? null;
-        if (next[field] === null) delete next[field];
+        inverseStyle[field] = original[field] ?? (field === 'tags' ? [] : null);
+        if (next[field] === null || (target === 'text' && field === 'tags')) delete next[field];
       }
       const approved = boardObjectInput(next);
       const op = { id: requestId, kind: 'update', objectId, patch };

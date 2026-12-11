@@ -77,7 +77,7 @@ import { boardCanvasRectangle, canvasBoundsContainPoint, canvasBoundsContainTarg
 import { isWorkshopCopySource, isWorkshopShapeTool, isWorkshopToolsState, workshopShapeBatchLimit, type WorkshopShapeBatchInput,
   type WorkshopShapeBatchReceipt, type WorkshopShapeCopyInput, type WorkshopShapeCopyReceipt, type WorkshopToolsSelection,
   type WorkshopToolsState } from '../server/workshop-tools.mjs';
-import { isConvertibleTextObject, type BoardObjectConversionInput, type BoardObjectConversionReceipt } from '../server/board-object-conversion.mjs';
+import { isConvertibleTextObject, type BoardObjectConversionInput, type BoardObjectConversionReceipt, type ConversionObject } from '../server/board-object-conversion.mjs';
 import { boardStylePatch, copyBoardObjectStyle, type BoardObjectStyle } from './board-style-clipboard';
 import type { BoardRichTextStyleSample } from './board-rich-text-selection';
 import { chartSearchText, readBoardChart } from './board-chart-view';
@@ -3752,7 +3752,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         richText: '1', richTextLists: '1', richTextLinks: '1', richTextShapeLabels: '1', richTextCells: '1', richTextCellLists: '1',
         richTextCellLinks: '1',
         richCopy: '1', gridAreaCopy: '1', gridAreaCut: '1', stickySketchClipboard: '1',
-        noteStyleResets: '1', noteTextStyleResets: '1', stickyReactions: '1', stickyReactionCounts: '1', noteEditors: '1',
+        noteStyleResets: '1', noteTextStyleResets: '1', objectConversionTagReset: '1', stickyReactions: '1', stickyReactionCounts: '1', noteEditors: '1',
       });
       const handshakeStarted = { monotonic: performance.now(), wall: Date.now() };
       const connection = new WebSocket(`${protocol}//${window.location.host}/api/boards/${encodeURIComponent(initialBoard.id)}/live?${liveQuery}`);
@@ -6221,7 +6221,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }, [canEdit, navigationFrame, noteClusterPath, presenting, sync, user.id]);
 
-  const convertTextObject = useCallback(async (objectId: string, direction?: 'undo' | 'redo', history?: HistoryEntry) => {
+  const convertTextObject = useCallback(async (objectId: string, expectedType: ConversionObject['type'], direction?: 'undo' | 'redo', history?: HistoryEntry) => {
     const saved = history?.objectConversion;
     const scope = sync.draftScope;
     if (!canEdit || !sync.objectTypeConversions || !sync.ready || !sync.writeAllowed || !scope || sync.terminal
@@ -6235,7 +6235,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       setNotice('Enregistrez le texte et attendez la synchronisation de l’objet avant de le convertir.');
       return;
     }
-    const expectedType = saved?.type ?? 'text';
     const currentObject = sync.objects.get(objectId);
     const moveFrom = direction === 'undo' ? setUndoHistory : setRedoHistory;
     let attempt = conversionAttempt.current;
@@ -6312,7 +6311,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       return;
     }
     if ((entry.afterRevision ?? 0) > sync.revision) { setNotice('Attendez la synchronisation de l’objet avant d’annuler.'); return; }
-    if (entry.objectConversion) { void convertTextObject(entry.objectConversion.objectId, 'undo', entry); return; }
+    if (entry.objectConversion) { void convertTextObject(entry.objectConversion.objectId, entry.objectConversion.type, 'undo', entry); return; }
     if (entry.noteCluster) { void changeNoteClusterHistory(entry, 'undo'); return; }
     if (entry.gridArea) { void changeGridAreaHistory(entry, 'undo'); return; }
     if (entry.connectorStep) { void changeConnectorStepHistory(entry, 'undo'); return; }
@@ -6374,7 +6373,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
     if (entry.connectorStep) { void changeConnectorStepHistory(entry, 'redo'); return; }
     if (entry.objectConversion) {
-      if ((entry.afterRevision ?? 0) <= sync.revision) void convertTextObject(entry.objectConversion.objectId, 'redo', entry);
+      if ((entry.afterRevision ?? 0) <= sync.revision) void convertTextObject(entry.objectConversion.objectId, entry.objectConversion.type, 'redo', entry);
       return;
     }
     if (entry.workshopShapeCopy) {
@@ -9393,9 +9392,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       clientX: bounds.left, clientY: bounds.bottom, anchor, selectedIds, scope: sync.draftScope, frameId: navigationFrame?.id });
   }
 
-  function canConvertParagraph(object: BoardObject | undefined): object is BoardObject {
+  function canConvertTextObject(object: BoardObject | undefined): object is ConversionObject {
     return canEdit && sync.objectTypeConversions && sync.ready && sync.writeAllowed && !privateRoundActive && !navigationFrame
-      && isConvertibleTextObject(object) && object.type === 'text' && !linkedCopyIds.has(object.id) && !sync.pendingByObject.has(object.id);
+      && isConvertibleTextObject(object) && !linkedCopyIds.has(object.id) && !sync.pendingByObject.has(object.id);
   }
 
   function contextActions(context: CanvasContextRequest): BoardContextAction[] {
@@ -9411,7 +9410,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const writable = canEdit && !selectedSyncedCopy && single && !single.locked;
       const noteCommands = canEdit && sticky && !selectedSyncedCopy && !sync.pendingByObject.has(sticky.id);
       add('Objet', 'Propriétés', 'settings', () => setPanel('properties'));
-      if (canConvertParagraph(single)) add('Objet', 'Convertir en post-it', 'note', () => void convertTextObject(single.id));
+      if (canConvertTextObject(single)) {
+        const paragraph = single.type === 'text';
+        add('Objet', paragraph ? 'Convertir en post-it' : 'Convertir en paragraphe', paragraph ? 'note' : 'text',
+          () => void convertTextObject(single.id, single.type));
+      }
       add('Objet', 'Ajuster à la sélection', 'expand', () => command('selection', selection.map(object => object.id)));
       if (noteCommands) {
         if (!sticky.locked && !sticky.groupId && canPlaceNote) add('Objet', 'Déplacer la note', 'move', () => startNotePlacement(sticky));
@@ -9521,10 +9524,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         icon={<Icon name="settings" size={16}/>} busy={sync.pendingByObject.has(toolbarFrame.id)}
         change={patch => changeFrameAppearance(toolbarFrame, patch, zoneStyleRevision, zoneStyleScope)}/>}
       menuAction={<>
-        {selectedIds.length === 1 && canConvertParagraph(formattingTarget) &&
-          <IconButton icon="note" label="Convertir en post-it" onClick={() => {
+        {selectedIds.length === 1 && canConvertTextObject(formattingTarget) &&
+          <IconButton icon={formattingTarget.type === 'text' ? 'note' : 'text'}
+            label={formattingTarget.type === 'text' ? 'Convertir en post-it' : 'Convertir en paragraphe'} onClick={() => {
             focusBoardSurface();
-            void convertTextObject(formattingTarget.id);
+            void convertTextObject(formattingTarget.id, formattingTarget.type);
           }}/>}
         {selectedReactionSummary && selected && <button className="icon-button" type="button" aria-label="Réactions du post-it"
           title={selectedReactionSummary} aria-description={selectedReactionSummary}

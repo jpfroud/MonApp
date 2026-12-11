@@ -86,6 +86,7 @@ export function createNoteLastEditor(db, activeName) {
   const badgeRows = `FROM board_note_last_editor_badges AS badge JOIN board_objects AS current ON current.board_id = badge.board_id
     AND current.id = badge.object_id AND current.created_revision = badge.generation AND current.deleted = 0`;
   const hasBadge = db.prepare(`SELECT 1 ${badgeRows} WHERE badge.board_id = ? LIMIT 1`);
+  const hasObjectBadge = db.prepare(`SELECT 1 ${badgeRows} WHERE badge.board_id = ? AND badge.object_id = ? AND badge.generation = ?`);
   const setBadge = db.prepare(`INSERT INTO board_note_last_editor_badges (board_id, object_id, generation) VALUES (?, ?, ?)
     ON CONFLICT(board_id, object_id) DO UPDATE SET generation = excluded.generation WHERE generation <> excluded.generation`);
   const clearBadge = db.prepare('DELETE FROM board_note_last_editor_badges WHERE board_id = ? AND object_id = ? AND generation = ?');
@@ -111,6 +112,7 @@ export function createNoteLastEditor(db, activeName) {
       save.run(boardId, id, generation, revision, changed ? revision : null);
     },
     hasBadges: boardId => Boolean(hasBadge.get(boardId)),
+    hasObjectBadge: (boardId, objectId, generation) => Boolean(hasObjectBadge.get(boardId, objectId, generation)),
     setBadge(boardId, id, generation, show) {
       if (!db.isTransaction) throw new Error('Un réglage de post-it exige une transaction SQLite.');
       return (show ? setBadge : clearBadge).run(boardId, id, generation).changes > 0;

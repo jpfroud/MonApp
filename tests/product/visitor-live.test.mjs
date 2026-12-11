@@ -381,6 +381,14 @@ test('guest connectors publish one native object and preserve v9 history through
   assert.equal(duplicate.status, 200);
   assert.deepEqual(duplicate.data, { ...created.data, duplicate: true });
   assert.equal((await send({ ...create, to: f.anchor(initial.data, f.spare) })).status, 409);
+  const beforeConversion = (await f.memberCall('')).data;
+  const attemptedConversion = await f.memberCall('/object-conversion/' + from.objectId, { method: 'POST', body: {
+    requestId: randomUUID(), draftScope: beforeConversion.draftScope, observedRevision: beforeConversion.revision,
+    currentObject: beforeConversion.objects.find(object => object.id === from.objectId), currentFormat: null, target: 'text',
+  } });
+  assert.equal(attemptedConversion.data.code, 'object_conversion_note_dependencies');
+  assert.match(attemptedConversion.data.message, /connecteur/u);
+  assert.deepEqual((await f.memberCall('')).data.objects, beforeConversion.objects);
 
   await legacy.next(message => message.type === 'board-changed' && message.revision === createdAt);
   const oldCurrent = await f.get(guest, {});
