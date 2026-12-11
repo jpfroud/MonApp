@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { identifier, invalid, RequestError, requireRecord } from './validation.mjs';
 import { createOutlineInstructions, outlineInstructionSchema } from './presentation-outline-instructions.mjs';
+import { createOutlineTitles, outlineTitleInput, outlineTitleSchema } from './presentation-outline-titles.mjs';
 
 const stepLimit = 10_000;
 const storedOutlineLimit = 2 * 1024 * 1024;
@@ -29,17 +30,19 @@ export const presentationOutlineSchema = `
   BEGIN
     SELECT RAISE(ABORT, 'presentation_outline_paragraph_client_required');
   END;
-` + outlineInstructionSchema;
+` + outlineInstructionSchema + outlineTitleSchema;
 
-export function presentationOutlineInput(value, paragraphs = false) {
+export function presentationOutlineInput(value, paragraphs = false, titles = false) {
   const { expectedVersion, draftScope, observedRevision, objectId, action, anchorId, side, kind } = requireRecord(value);
   const typedAdd = paragraphs && action === 'add';
-  if (Object.keys(value).length !== (action === 'move' ? 7 : typedAdd ? 6 : 5)
+  const rename = titles && action === 'rename';
+  if (Object.keys(value).length !== (rename ? 8 : action === 'move' ? 7 : typedAdd ? 6 : 5)
     || (typedAdd && kind !== 'sticky' && kind !== 'text') || typeof expectedVersion !== 'string' || !/^[0-9a-f]{64}$/u.test(expectedVersion)
-    || !Number.isSafeInteger(observedRevision) || observedRevision < 0 || !['add', 'remove', 'move'].includes(action)) {
+    || !Number.isSafeInteger(observedRevision) || observedRevision < 0 || (!rename && !['add', 'remove', 'move'].includes(action))) {
     throw invalid('Modification du plan de présentation invalide.');
   }
   const command = { expectedVersion, draftScope: identifier(draftScope), observedRevision, objectId: identifier(objectId), action };
+  if (rename) return { ...command, ...outlineTitleInput(value) };
   if (typedAdd) return { ...command, kind };
   if (action !== 'move') return command;
   const anchor = identifier(anchorId);
@@ -104,6 +107,7 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
   const grantWrite = db.prepare('INSERT INTO board_presentation_outline_paragraph_writes (board_id) VALUES (?)');
   const endWrite = db.prepare('DELETE FROM board_presentation_outline_paragraph_writes WHERE board_id = ?');
   const instructions = createOutlineInstructions(db);
+  const titles = createOutlineTitles(db);
 
   function requireAvailable(boardId, breakoutActive) {
     if (breakoutActive || privateRoundActive(boardId)) {
@@ -143,8 +147,9 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
     if (!outline.steps.some(step => step.id === objectId && step.generation === generation)) throw outlineObjectChanged();
   }
 
-  function projectedOutline(boardId, outline, includeInstructions) {
-    return includeInstructions ? instructions.list(boardId, outline) : outline;
+  function projectedOutline(boardId, outline, { showInstructions, showTitles }) {
+    const projected = showInstructions ? instructions.list(boardId, outline) : outline;
+    return showTitles ? titles.list(boardId, projected) : projected;
   }
 
   return {
@@ -152,11 +157,11 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
       const row = pinnedObject.get(boardId, id, generation, kind);
       return row && !linkedCopy(boardId, id, generation) ? JSON.parse(row.payload) : null;
     },
-    read(boardId, userId, principal, breakoutActive, { showInstructions, paragraphs } = {}) {
+    read(boardId, userId, principal, breakoutActive, options = {}) {
       return transaction(() => {
         requireBoard(boardId, userId, undefined, principal);
         requireAvailable(boardId, breakoutActive);
-        return projectedOutline(boardId, publicOutline(boardId, activeSteps(boardId), paragraphs), showInstructions);
+        return projectedOutline(boardId, publicOutline(boardId, activeSteps(boardId), options.paragraphs), options);
       }, 'DEFERRED');
     },
     readInstruction(boardId, userId, target, principal, breakoutActive, paragraphs) {
@@ -178,15 +183,16 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
         return { ...instructions.change(boardId, input), outlineVersion: outline.version };
       });
     },
-    set(boardId, userId, { expectedVersion, draftScope, observedRevision, objectId, action, anchorId, side, kind }, principal,
-      breakoutActive, { showInstructions, paragraphs } = {}) {
+    set(boardId, userId, input, principal, breakoutActive, options = {}) {
+      const { expectedVersion, draftScope, observedRevision, objectId, action, anchorId, side, kind } = input;
+      const { paragraphs, showTitles } = options;
       return transaction(() => {
         const board = writeBoard(boardId, userId, draftScope, principal, breakoutActive);
         const live = liveSteps(boardId);
         const active = live.filter(step => step.eligible).map(reference);
         const current = publicOutline(boardId, active, paragraphs);
         if (current.version !== expectedVersion) throw outlineChanged();
-        const result = (changed, outline = current) => ({ outline: projectedOutline(boardId, outline, showInstructions), changed });
+        const result = (changed, outline = current) => ({ outline: projectedOutline(boardId, outline, options), changed });
         const save = steps => {
           saveOutline(boardId, steps);
           return result(true, publicOutline(boardId, activeSteps(boardId), paragraphs));
@@ -196,6 +202,11 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
           || (!paragraphs && candidate.kind) || (kind && kind !== (candidate.kind ?? 'sticky'))
           || linkedCopy(boardId, objectId, candidate.generation)) {
           throw outlineObjectChanged();
+        }
+        if (action === 'rename') {
+          if (!showTitles) throw invalid('Format de titre indisponible.');
+          requireOutlinedStep(current, input);
+          return result(titles.change(boardId, input));
         }
         // A live paragraph can be temporarily hidden or nested. Preserve its pin and instruction while editing other steps.
         const steps = live.filter(step => step.eligible || step.kind === 'text').map(reference);
@@ -218,7 +229,10 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
         if (action === 'remove') return save(steps.filter(step => step.id !== objectId));
         const saved = JSON.parse(stored.get(boardId)?.steps ?? '[]');
         if (saved.some(step => step.id === objectId && step.generation === candidate.generation
-          && step.kind !== (candidate.kind ?? undefined))) instructions.discard(boardId, objectId, candidate.generation);
+          && step.kind !== (candidate.kind ?? undefined))) {
+          instructions.discard(boardId, objectId, candidate.generation);
+          titles.discard(boardId, objectId, candidate.generation);
+        }
         return save([...steps, reference(candidate)]);
       });
     },

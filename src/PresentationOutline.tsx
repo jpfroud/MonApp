@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { objectBodyFill, textStyle } from './canvas-object-style';
 import type { BoardObject } from './model';
 import OutlineInstruction, { type OutlineInstructionAccess, type OutlineInstructionTarget } from './OutlineInstruction';
+import OutlineTitleEditor, { type OutlineTitleAccess } from './OutlineTitleEditor';
 import { projectStickySketch, stickySketchInk, stickySketchStrokeWidth } from './sticky-sketch';
 import { stickyTextLayout } from './sticky-text-layout';
 import './presentation.css';
@@ -10,7 +11,8 @@ export type PresentationOutlineState = {
   version: string;
   instructionsSupported?: boolean;
   paragraphsSupported?: boolean;
-  steps: { id: string; generation: number; kind?: 'text'; instructionPreview?: string }[];
+  titlesSupported?: boolean;
+  steps: { id: string; generation: number; kind?: 'text'; instructionPreview?: string; title?: string | null; titleVersion?: string }[];
 };
 
 type Props = {
@@ -22,6 +24,7 @@ type Props = {
   error?: string;
   orderStatus?: string;
   instructionAccess?: OutlineInstructionAccess;
+  titleAccess?: OutlineTitleAccess;
   onMove?: (id: string, anchorId: string, side: 'before' | 'after') => void;
   onOpen: (id: string, generation: number) => void;
   onRemove: (id: string) => void;
@@ -65,10 +68,12 @@ function StepPreview({ note, label }: { note: BoardObject; label: string }) {
   </span>;
 }
 
-export default function PresentationOutline({ rows, loading, busy, canEdit, present, error, orderStatus, instructionAccess, onMove, onOpen,
+export default function PresentationOutline({ rows, loading, busy, canEdit, present, error, orderStatus, instructionAccess, titleAccess, onMove, onOpen,
   onRemove, onRetry }: Props) {
   const [tiles, setTiles] = useState(false);
   const [instruction, setInstruction] = useState<(OutlineInstructionTarget & { trigger: HTMLButtonElement })>();
+  const [titleTarget, setTitleTarget] = useState<(OutlineInstructionTarget & { trigger: HTMLElement })>();
+  const [titleStatus, setTitleStatus] = useState('');
   const listButton = useRef<HTMLButtonElement>(null);
   const moveFocus = useRef<{ id: string; from: number; trigger: HTMLButtonElement } | undefined>(undefined);
   useLayoutEffect(() => {
@@ -88,15 +93,28 @@ export default function PresentationOutline({ rows, loading, busy, canEdit, pres
   }
 
   const instructionNote = instruction && rows.find(row => row.id === instruction.id && row.generation === instruction.generation);
+  const titleNote = titleTarget && rows.find(row => row.id === titleTarget.id && row.generation === titleTarget.generation);
   useLayoutEffect(() => {
     if (!instruction || instructionNote) return;
     setInstruction(undefined);
     if (document.activeElement === document.body) listButton.current?.focus({ preventScroll: true });
   }, [instruction, instructionNote]);
 
+  useLayoutEffect(() => {
+    if (!titleTarget || (titleNote && titleAccess)) return;
+    setTitleTarget(undefined);
+    if (document.activeElement === document.body) listButton.current?.focus({ preventScroll: true });
+  }, [titleTarget, titleNote, titleAccess]);
+
   function closeInstruction() {
     setInstruction(undefined);
     if (instruction?.trigger.isConnected) instruction.trigger.focus({ preventScroll: true });
+    else listButton.current?.focus({ preventScroll: true });
+  }
+
+  function closeTitle() {
+    setTitleTarget(undefined);
+    if (titleTarget?.trigger instanceof HTMLButtonElement && titleTarget.trigger.isConnected) titleTarget.trigger.focus({ preventScroll: true });
     else listButton.current?.focus({ preventScroll: true });
   }
 
@@ -110,8 +128,15 @@ export default function PresentationOutline({ rows, loading, busy, canEdit, pres
   return <div className="presentation-sequence">
     {busy && <p className="field-hint" role="status">Mise à jour du plan…</p>}
     {orderStatus && <p className="field-hint" role="status">{orderStatus}</p>}
+    {titleStatus && <p className="field-hint" role="status">{titleStatus}</p>}
+    {titleAccess && titleNote && <OutlineTitleEditor key={JSON.stringify([titleNote.id, titleNote.generation])} target={titleNote}
+      sourceLabel={outlineLabel(titleNote.note)} initial={{ title: titleNote.title ?? null, titleVersion: titleNote.titleVersion ?? null,
+        outlineVersion: titleAccess.outlineVersion }} access={titleAccess} onClose={closeTitle} onSaved={text => {
+        setTitleStatus(text ? 'Titre du repère enregistré.' : 'Titre du repère réinitialisé.');
+        closeTitle();
+      }}/>}
     {instructionAccess && instructionNote && <OutlineInstruction key={JSON.stringify([instructionNote.id, instructionNote.generation])}
-      id={instructionNote.id} generation={instructionNote.generation} label={outlineLabel(instructionNote.note)}
+      id={instructionNote.id} generation={instructionNote.generation} label={instructionNote.title ?? outlineLabel(instructionNote.note)}
       access={instructionAccess} onClose={closeInstruction}/>}
     {rows.length ? <>
       <div className="presentation-outline-view" role="group" aria-label="Affichage du plan de présentation">
@@ -120,13 +145,21 @@ export default function PresentationOutline({ rows, loading, busy, canEdit, pres
       </div>
       <ol className={tiles ? 'presentation-sequence-list presentation-outline-tiles' : 'presentation-sequence-list'} role="list"
         aria-label="Repères du plan de présentation" aria-busy={busy}>
-        {rows.map(({ id, generation, note, instructionPreview }, index) => {
-          const label = outlineLabel(note);
+        {rows.map(({ id, generation, note, instructionPreview, title }, index) => {
+          const sourceLabel = outlineLabel(note);
+          const label = title ?? sourceLabel;
           const instructionAction = instructionAccess?.save ? instructionPreview ? 'Modifier' : 'Ajouter' : 'Lire';
+          const rename = (trigger: HTMLElement) => {
+            setTitleStatus('');
+            setTitleTarget({ id, generation, trigger });
+          };
           return <li key={JSON.stringify([id, generation])}>
             {tiles ? <button type="button" className="presentation-outline-tile" aria-label={`${action} ${label}`}
-              disabled={busy} onClick={() => onOpen(id, generation)}><StepPreview note={note} label={label}/></button>
-              : <div className="presentation-sequence-name"><strong>{label}</strong>
+              disabled={busy} onClick={() => onOpen(id, generation)}>
+              <StepPreview note={note} label={sourceLabel}/>
+              {title && <span className="presentation-outline-tile-title" aria-hidden="true">{title}</span>}
+            </button>
+              : <div className="presentation-sequence-name"><strong onDoubleClick={titleAccess && !busy ? event => rename(event.currentTarget) : undefined}>{label}</strong>
                 {instructionPreview && <span className="presentation-outline-instruction-preview">{instructionPreview}</span>}
               </div>}
             <div className="presentation-sequence-controls">
@@ -144,6 +177,9 @@ export default function PresentationOutline({ rows, loading, busy, canEdit, pres
               </>}
               {canEdit && <button type="button" className="button button-secondary" aria-label={`Retirer ${label}`}
                 disabled={busy} onClick={() => onRemove(id)}>Retirer</button>}
+              {!tiles && titleAccess && <button type="button" className="button button-secondary" aria-label={`Renommer ${label}`}
+                aria-expanded={titleTarget?.id === id && titleTarget.generation === generation}
+                disabled={busy} onClick={event => rename(event.currentTarget)}>Renommer</button>}
               {instructionAccess && (instructionAccess.save || instructionPreview) &&
                 <button type="button" className="button button-secondary" aria-label={`${instructionAction} la consigne de ${label}`}
                   disabled={busy} onClick={event => setInstruction({ id, generation, trigger: event.currentTarget })}>

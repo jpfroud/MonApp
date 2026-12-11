@@ -2107,18 +2107,21 @@ export function createMonAppServer({
           requirePrincipalSession(request, principal);
           const { changed, ...result } = store.presentationOutline.setInstruction(boardId, user.id, input, principal,
             live.hasActiveBreakout(boardId), paragraphs);
-          if (changed) live.publishPresentationOutline(boardId, { instructionsOnly: true });
+          if (changed) live.publishPresentationOutline(boardId, 'instructions');
           return json(response, 200, result);
         }
         const previewHeaders = request.headersDistinct['x-monapp-outline-instructions'];
         if (previewHeaders && (previewHeaders.length !== 1 || previewHeaders[0] !== '1')) throw invalid('Format de consigne invalide.');
-        const input = method === 'PATCH' ? presentationOutlineInput(await readJson(request, false, 1024), paragraphs) : undefined;
+        const titleHeaders = request.headersDistinct['x-monapp-outline-titles'];
+        if (titleHeaders && (titleHeaders.length !== 1 || titleHeaders[0] !== '1')) throw invalid('Format de titre invalide.');
+        const showTitles = Boolean(titleHeaders);
+        const input = method === 'PATCH' ? presentationOutlineInput(await readJson(request, false, showTitles ? 2048 : 1024), paragraphs, showTitles) : undefined;
         requirePrincipalSession(request, principal);
         const breakoutActive = live.hasActiveBreakout(boardId);
-        const outlineOptions = { showInstructions: Boolean(previewHeaders), paragraphs };
+        const outlineOptions = { showInstructions: Boolean(previewHeaders), paragraphs, showTitles };
         if (!input) return json(response, 200, { outline: store.presentationOutline.read(boardId, user.id, principal, breakoutActive, outlineOptions) });
         const { outline, changed } = store.presentationOutline.set(boardId, user.id, input, principal, breakoutActive, outlineOptions);
-        if (changed) live.publishPresentationOutline(boardId);
+        if (changed) live.publishPresentationOutline(boardId, input.action === 'rename' ? 'titles' : undefined);
         return json(response, 200, { outline });
       }
       case 'presentation-sequence': {

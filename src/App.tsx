@@ -120,6 +120,7 @@ import { createMindMapBranch, createMindMapRoot, isMindMapNode, mindMapAncestors
 import { orderedPresentationFrames, projectPresentationFrames, type PresentationSequence } from './presentation-sequence';
 import PresentationOutline, { type PresentationOutlineState } from './PresentationOutline';
 import type { OutlineInstructionRecord, OutlineInstructionTarget } from './OutlineInstruction';
+import type { OutlineTitleProof } from './OutlineTitleEditor';
 import { shapeVertices } from './shape-geometry';
 import { stickyTagKey, stickyTagLength } from './sticky-tags';
 import { maximumSummaryNotes } from './note-summary';
@@ -3399,7 +3400,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   outlineScope.current = activeOutlineScope;
   const scopedOutline = loadedOutlineScope.current === activeOutlineScope ? presentationOutline : undefined;
   const canEditOutline = outlineAvailable && !remoteOutline && canEdit && canReplicateContent && sync.writeAllowed && !!sync.draftScope;
-  const outlineHeaders = useMemo<Record<string, string>>(() => ({ 'X-MonApp-Account': user.id,
+  const outlineHeaders = useMemo<Record<string, string>>(() => ({ 'X-MonApp-Account': user.id, 'X-MonApp-Outline-Titles': '1',
     ...(outlineParagraphs && { 'X-MonApp-Outline-Paragraphs': '1' }) }), [outlineParagraphs, user.id]);
   const readPresentationOutline = useCallback((signal: AbortSignal) =>
     request<{ outline: PresentationOutlineState }>(presentationOutlinePath, 'GET', undefined,
@@ -4899,6 +4900,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             setOutlineRefresh(value => value + 1);
             return;
           case 'presentation-outline-instructions-changed':
+          case 'presentation-outline-titles-changed':
             setOutlineRefresh(value => value + 1);
             return;
           case 'document-suggestions-changed': {
@@ -5765,6 +5767,43 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (outlineScope.current !== scope) throw new Error('Le Plan actif a changé.');
       setOutlineRefresh(value => value + 1);
       return result;
+    } catch (error) {
+      if (!signal.aborted && outlineScope.current === scope && error instanceof ApiRequestError && error.status === 409) {
+        setOutlineRefresh(value => value + 1);
+      }
+      throw error;
+    }
+  }
+
+  async function readOutlineTitle(target: OutlineInstructionTarget, signal: AbortSignal): Promise<OutlineTitleProof> {
+    const scope = outlineScope.current;
+    const { outline } = await readPresentationOutline(signal);
+    signal.throwIfAborted();
+    const step = outline.steps.find(step => step.id === target.id && step.generation === target.generation);
+    if (!scope || scope !== outlineScope.current || !outline.titlesSupported || !step) throw new Error('Ce repère ne figure plus dans le Plan.');
+    return { title: step.title ?? null, titleVersion: step.titleVersion ?? null, outlineVersion: outline.version };
+  }
+
+  async function saveOutlineTitle(target: OutlineInstructionTarget, proof: OutlineTitleProof, text: string | null, signal: AbortSignal) {
+    const scope = outlineScope.current;
+    const draftScope = sync.draftScope;
+    if (!scope || !canEditOutline || !draftScope || !sync.ready || !replication.current.allowed || !checkOrganizationProof.current()
+      || !presentationOutlineSource(target.id) || !scopedOutline?.titlesSupported || sync.pendingByObject.has(target.id)) {
+      throw new Error('Rouvrez le Plan avant de modifier ce titre.');
+    }
+    try {
+      const { outline } = await request<{ outline: PresentationOutlineState }>(presentationOutlinePath, 'PATCH', {
+        action: 'rename', objectId: target.id, generation: target.generation, text, expectedTitleVersion: proof.titleVersion,
+        expectedVersion: proof.outlineVersion, observedRevision: sync.revision, draftScope,
+      }, AbortSignal.any([signal, AbortSignal.timeout(8000)]), outlineHeaders);
+      signal.throwIfAborted();
+      if (outlineScope.current !== scope) throw new Error('Le Plan actif a changé.');
+      const updated = outline.steps.find(step => step.id === target.id && step.generation === target.generation);
+      if (updated) setPresentationOutline(previous => previous?.version === proof.outlineVersion ? {
+        ...previous, steps: previous.steps.map(step => step.id === target.id && step.generation === target.generation
+          && (step.titleVersion ?? null) === proof.titleVersion ? { ...step, title: updated.title, titleVersion: updated.titleVersion } : step),
+      } : previous);
+      setOutlineRefresh(value => value + 1);
     } catch (error) {
       if (!signal.aborted && outlineScope.current === scope && error instanceof ApiRequestError && error.status === 409) {
         setOutlineRefresh(value => value + 1);
@@ -11677,6 +11716,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         orderStatus={outlineOrderStatus} onMove={canEditOutline && sync.presentationOutlineOrder ? movePresentationOutlineStep : undefined}
         instructionAccess={scopedOutline?.instructionsSupported ? { refresh: outlineRefresh, read: readOutlineInstruction,
           save: canEditOutline ? saveOutlineInstruction : undefined } : undefined}
+        titleAccess={canEditOutline && scopedOutline?.titlesSupported ? { outlineVersion: scopedOutline.version,
+          read: readOutlineTitle, save: saveOutlineTitle } : undefined}
         error={outlineError || undefined} onOpen={focusPresentationOutlineSource} onRemove={id => changePresentationOutline('remove', id)}
         onRetry={() => setOutlineRefresh(value => value + 1)}/>
     </Dialog>}

@@ -1521,13 +1521,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     }),
     upgrade,
     hasActiveBreakout(boardId) { return Boolean(rooms.get(boardId)?.breakoutSession); },
-    publishPresentationOutline(boardId, { instructionsOnly = false } = {}) {
+    publishPresentationOutline(boardId, metadata) {
       const room = rooms.get(boardId);
-      const message = JSON.stringify({ type: instructionsOnly ? 'presentation-outline-instructions-changed' : 'presentation-outline-changed' });
+      const message = JSON.stringify({ type: metadata ? `presentation-outline-${metadata}-changed` : 'presentation-outline-changed' });
       for (const client of room?.clients ?? []) {
         if (client.presentationOutline && canDeliver(client) && canReceiveContribution(client)) send(client, message);
       }
-      if (room && !instructionsOnly) presentations.outlineChanged(room);
+      if (room && !metadata) presentations.outlineChanged(room);
     },
     presentationQuizContext(boardId, { presentation, frame, step }) {
       const room = rooms.get(boardId);

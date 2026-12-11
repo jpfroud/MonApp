@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { connectBoard } from '../product/support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const actions = page => page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
@@ -34,6 +35,92 @@ function watchBoard(page, path) {
   });
   return { view: () => view, writes };
 }
+
+test('renaming a paragraph step updates both outline views without changing its source text', async ({ browser, baseURL, page: owner }, testInfo) => {
+  const readerContext = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
+  let writer;
+  try {
+    const reader = await readerContext.newPage();
+    const [, readerEmail] = await Promise.all([registerByApi(owner, 'Sacha Titres'), registerByApi(reader, 'Camille Titres')]);
+    const paragraph = { id: randomUUID(), type: 'text', text: 'Présenter la décision', x: -40, y: 30, w: 200, h: 90 };
+    const imported = await owner.request.post('/api/boards/import', { data: { name: 'Titres indépendants', objects: [paragraph] } });
+    expect(imported.status()).toBe(201);
+    const { board } = await imported.json();
+    const path = `/api/boards/${board.id}`;
+    const outlinePath = `${path}/presentation-outline`;
+    await grantByApi(owner, board.id, readerEmail, 'viewer');
+    const { user } = await (await owner.request.get('/api/auth/me')).json();
+    const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Titles': '1' };
+    const scene = async () => {
+      const { revision, draftScope, objects } = await (await owner.request.get(path)).json();
+      return { revision, draftScope, objects };
+    };
+    const before = await scene();
+    const { outline } = await (await owner.request.get(outlinePath, { headers })).json();
+    const pinned = await owner.request.patch(outlinePath, { headers, data: {
+      action: 'add', kind: 'text', objectId: paragraph.id, observedRevision: before.revision, expectedVersion: outline.version, draftScope: before.draftScope,
+    } });
+    expect(pinned.status()).toBe(200);
+    const url = `/?board=${board.id}`;
+    await Promise.all([owner.goto(url), reader.goto(url)]);
+    await Promise.all([owner, reader].map(page => expect(page.locator('#connection-status')).toContainText('En direct')));
+    const [editorPlan, readerPlan] = await Promise.all([openPlan(owner), openPlan(reader)]);
+
+    const title = '<b>Décision collective</b>';
+    const input = editorPlan.getByRole('textbox', { name: 'Titre du repère' });
+    const save = button(editorPlan, 'Enregistrer le titre');
+    await expect(button(readerPlan, `Renommer ${paragraph.text}`)).toHaveCount(0);
+    await editorPlan.getByText(paragraph.text, { exact: true }).dblclick();
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue(paragraph.text);
+    await input.fill(title);
+    await input.press('Enter');
+    await expect(editorPlan.getByRole('status')).toHaveText('Titre du repère enregistré.');
+    await expect(button(readerPlan, `Cadrer ${title}`)).toBeVisible();
+    await expect(readerPlan.locator('b')).toHaveCount(0);
+    expect(await scene()).toEqual(before);
+
+    await button(readerPlan, 'Tuiles').press('Enter');
+    const tile = button(readerPlan, `Cadrer ${title}`);
+    await expect(tile.locator('.presentation-outline-tile-title')).toHaveText(title);
+    await expect(tile.locator('.presentation-outline-paragraph')).toHaveText(paragraph.text);
+    if (testInfo.project.name === 'chromium') await reader.screenshot({ path: testInfo.outputPath('titre-personnalise-plan-tuiles.png') });
+
+    const session = (await owner.context().cookies()).find(cookie => cookie.name === 'monapp_session');
+    expect(session).toBeTruthy();
+    writer = connectBoard(baseURL, board.id, `${session.name}=${session.value}`, [['account', user.id]]);
+    await writer.open;
+    const { draftScope } = await writer.next(message => message.type === 'snapshot');
+    const updatedText = 'Présenter la décision révisée';
+    const op = { id: randomUUID(), kind: 'update', objectId: paragraph.id, patch: { text: updatedText } };
+    writer.send({ type: 'op', op, draftScope });
+    const commit = await writer.next(message => message.op?.id === op.id || message.opId === op.id);
+    expect(commit.type).toBe('op');
+    await expect(tile.locator('.presentation-outline-paragraph')).toHaveText(updatedText);
+    await expect(tile.locator('.presentation-outline-tile-title')).toHaveText(title);
+
+    await button(editorPlan, `Renommer ${title}`).press('Enter');
+    await expect(input).toHaveValue(title);
+    const { outline: renamed } = await (await owner.request.get(outlinePath, { headers })).json();
+    const [step] = renamed.steps;
+    const concurrentTitle = 'Décision modifiée ailleurs';
+    const concurrent = await owner.request.patch(outlinePath, { headers, data: { action: 'rename', objectId: step.id,
+      generation: step.generation, text: concurrentTitle, expectedTitleVersion: step.titleVersion,
+      expectedVersion: renamed.version, observedRevision: commit.revision, draftScope: before.draftScope } });
+    expect(concurrent.status()).toBe(200);
+    await input.fill('Mon brouillon de titre');
+    await save.click();
+    await expect(editorPlan.getByRole('alert')).toContainText('Le titre a changé');
+    await expect(input).toHaveValue('Mon brouillon de titre');
+    await button(editorPlan, 'Remplacer la saisie par le titre actuel').click();
+    await expect(input).toHaveValue(concurrentTitle);
+    await button(editorPlan, 'Revenir au texte de l’objet').click();
+    await expect(editorPlan.getByRole('status')).toHaveText('Titre du repère réinitialisé.');
+    await expect(button(readerPlan, `Cadrer ${updatedText}`)).toBeVisible();
+    await expect(readerPlan.locator('.presentation-outline-tile-title')).toHaveCount(0);
+    expect(await scene()).toEqual({ ...before, revision: commit.revision, objects: [{ ...before.objects[0], text: updatedText }] });
+  } finally { await writer?.close(); await readerContext.close(); }
+});
 
 test('shares plain-text outline instructions with readers and preserves a conflicting editor draft', async ({ browser, baseURL, page: owner }, testInfo) => {
   const readerContext = await browser.newContext({ baseURL, reducedMotion: 'reduce' });

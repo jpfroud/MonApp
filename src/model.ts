@@ -416,7 +416,8 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
   | { type: 'board-visitor-links-changed' }
   | { type: 'note-editor-badges-changed'; hasBadges: boolean }
   | { type: 'synced-copies-added' | 'synced-copies-invalidated' }
-  | { type: 'presentation-sequence-changed' | 'presentation-outline-changed' | 'presentation-outline-instructions-changed' }
+  | { type: 'presentation-sequence-changed' | 'presentation-outline-changed' | 'presentation-outline-instructions-changed'
+    | 'presentation-outline-titles-changed' }
   | { type: 'document-suggestions-changed'; objectId: string }
   | ({ type: 'op'; textFormat?: BoardLabelTextFormat | null } & CommittedOperation)
   | { type: 'ops'; operations: CommittedOperation[] }

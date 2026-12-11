@@ -106,6 +106,7 @@ const joinedInterlude = (kind, capableObserver) => async ({ browser, baseURL, pa
       draftScope: hosting.snapshot.draftScope, ...(kind === 'text' && { kind }),
     } });
     expect(added.status()).toBe(200);
+    const { outline: pinned } = await added.json();
     await expect.poll(() => observing.view).toMatchObject({ x: 0, y: 0, zoom: 1 });
     const beforeInvitation = observing.view;
     await button(owner, 'Options du tableau').click();
@@ -135,6 +136,15 @@ const joinedInterlude = (kind, capableObserver) => async ({ browser, baseURL, pa
     expect(observing.presentation.canvas).toBe(true);
     expect(observing.presentation.outlineTarget?.id).toBe(capableObserver ? note.id : undefined);
     expect(observing.view).toEqual(beforeInvitation);
+    if (kind === 'sticky') {
+      const { id, generation } = pinned.steps[0];
+      const renamed = await owner.request.patch(outlinePath, { headers: { ...headers, 'X-MonApp-Outline-Titles': '1' }, data: {
+        action: 'rename', objectId: id, generation, text: 'Décision pendant la présentation', expectedTitleVersion: null,
+        expectedVersion: pinned.version, observedRevision: before.revision, draftScope: hosting.snapshot.draftScope,
+      } });
+      expect(renamed.status()).toBe(200);
+      expect((await renamed.json()).outline.steps[0].title).toBe('Décision pendant la présentation');
+    }
     if (testInfo.project.name === 'chromium') await reader.screenshot({ path: testInfo.outputPath('repere-cadre-en-direct.png') });
     await button(observer, 'Rejoindre la présentation').click();
     if (capableObserver) await expect.poll(() => cameraError(observing)).toBeLessThan(32);

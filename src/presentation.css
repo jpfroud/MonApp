@@ -97,6 +97,11 @@
   border: 1px solid var(--border); border-radius: 6px; background: white;
 }
 .presentation-outline-instruction-text { margin: 0; font-size: .86rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.presentation-outline-title-editor input {
+  width: 100%; padding: 7px; color: var(--ink); border: 1px solid var(--border); border-radius: 6px; background: white;
+}
+.presentation-outline-title-editor .presentation-sequence-controls { flex-wrap: wrap; }
+.presentation-outline-tile-title { max-width: 100%; color: var(--ink); font-size: .77rem; overflow-wrap: anywhere; }
 .presentation-outline-tiles { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 8px; }
 .presentation-outline-tiles li { display: grid; align-content: start; justify-content: stretch; min-width: 0; }
 .presentation-outline-tiles .presentation-sequence-controls { justify-content: flex-end; }

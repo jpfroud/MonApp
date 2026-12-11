@@ -4,35 +4,39 @@ import { identifier, invalid, RequestError, requireRecord } from './validation.m
 const textLimit = 2000;
 const previewLimit = 160;
 const boardLimit = 128;
-const instructionVersion = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+export const outlineMetadataVersion = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const controls = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u;
 export const outlineInstructionBodyLimit = 16_384;
 
-export const outlineInstructionSchema = `
-  CREATE TABLE IF NOT EXISTS board_outline_instructions (
+export function outlineMetadataSchema(table, limit) {
+  return `
+  CREATE TABLE IF NOT EXISTS ${table} (
     board_id TEXT NOT NULL REFERENCES board_presentation_outlines(board_id) ON DELETE CASCADE,
     object_id TEXT NOT NULL,
     generation INTEGER NOT NULL,
     version TEXT NOT NULL CHECK (length(version) = 36),
-    text TEXT CHECK (text IS NULL OR length(CAST(text AS BLOB)) <= ${textLimit * 3}),
+    text TEXT CHECK (text IS NULL OR length(CAST(text AS BLOB)) <= ${limit * 3}),
     PRIMARY KEY (board_id, object_id, generation),
     FOREIGN KEY (board_id, object_id) REFERENCES board_objects(board_id, id) ON DELETE CASCADE
   ) STRICT, WITHOUT ROWID;
-  CREATE TRIGGER IF NOT EXISTS board_outline_instructions_discard_unpinned
+  CREATE TRIGGER IF NOT EXISTS ${table}_discard_unpinned
   AFTER UPDATE OF steps ON board_presentation_outlines
   BEGIN
-    DELETE FROM board_outline_instructions WHERE board_id = NEW.board_id
+    DELETE FROM ${table} WHERE board_id = NEW.board_id
       AND (object_id, generation) NOT IN (
         SELECT json_extract(value, '$.id'), json_extract(value, '$.generation') FROM json_each(NEW.steps)
       );
   END;
-  CREATE TRIGGER IF NOT EXISTS board_outline_instructions_discard_deleted_object
+  CREATE TRIGGER IF NOT EXISTS ${table}_discard_deleted_object
   AFTER UPDATE OF deleted, created_revision ON board_objects
     WHEN (OLD.deleted = 0 AND NEW.deleted = 1) OR NEW.created_revision <> OLD.created_revision
   BEGIN
-    DELETE FROM board_outline_instructions WHERE board_id = OLD.board_id AND object_id = OLD.id;
+    DELETE FROM ${table} WHERE board_id = OLD.board_id AND object_id = OLD.id;
   END;
 `;
+}
+
+export const outlineInstructionSchema = outlineMetadataSchema('board_outline_instructions', textLimit);
 
 export function outlineInstructionTarget(objectId, generation) {
   if (!Number.isSafeInteger(generation)) throw invalid('Version de repère invalide.');
@@ -43,7 +47,7 @@ export function outlineInstructionInput(value) {
   const { objectId, generation, text, expectedVersion, expectedOutlineVersion, observedRevision, draftScope } = requireRecord(value);
   if (Object.keys(value).length !== 7 || typeof expectedOutlineVersion !== 'string' || !/^[0-9a-f]{64}$/u.test(expectedOutlineVersion)
     || !Number.isSafeInteger(observedRevision) || observedRevision < 0
-    || (expectedVersion !== null && (typeof expectedVersion !== 'string' || !instructionVersion.test(expectedVersion)))) {
+    || (expectedVersion !== null && (typeof expectedVersion !== 'string' || !outlineMetadataVersion.test(expectedVersion)))) {
     throw invalid('Modification de consigne invalide.');
   }
   if (text !== null && (typeof text !== 'string' || text.length > textLimit || !text.isWellFormed() || controls.test(text))) {
