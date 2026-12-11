@@ -78,6 +78,7 @@ import { isWorkshopCopySource, isWorkshopShapeTool, isWorkshopToolsState, worksh
   type WorkshopShapeBatchReceipt, type WorkshopShapeCopyInput, type WorkshopShapeCopyReceipt, type WorkshopToolsSelection,
   type WorkshopToolsState } from '../server/workshop-tools.mjs';
 import { isConvertibleTextObject, type BoardObjectConversionInput, type BoardObjectConversionReceipt, type ConversionObject } from '../server/board-object-conversion.mjs';
+import { isNoteDragSource, noteDragBatchType } from '../server/note-drag.mjs';
 import { boardStylePatch, copyBoardObjectStyle, type BoardObjectStyle } from './board-style-clipboard';
 import type { BoardRichTextStyleSample } from './board-rich-text-selection';
 import { chartSearchText, readBoardChart } from './board-chart-view';
@@ -1561,7 +1562,8 @@ function samePeerRoster(before: readonly BoardPeer[], next: readonly Presence[])
   });
 }
 type TimedReaction = BoardReaction & { expiresAt: number };
-type RichSelectionBatch = ({ kind: 'create'; scene: ClipboardScene; expectedDeletions?: { objectId: string; revision: number }[] }
+type NoteDragProof = { observedRevision: number; sources: string[] };
+type RichSelectionBatch = ({ kind: 'create'; scene: ClipboardScene; expectedDeletions?: { objectId: string; revision: number }[]; noteDrag?: NoteDragProof }
   | { kind: 'delete'; scene: ClipboardScene; observedRevision: number; requireRecovery?: true; cutGrid?: true; workshopCopyUndo?: string }) & {
   localRecovery?: true; cutSketch?: true;
 };
@@ -1578,9 +1580,11 @@ function atomicBatchMessage(id: string, operations: BoardOperation[], draftScope
   richSelection?: RichSelectionBatch) {
   const gridAreas = richSelection?.scene.gridAreas;
   if (richSelection?.kind === 'create') return JSON.stringify({
-    type: richSelection.cutSketch ? 'op-batch-restore-cut-with-sketches' : richSelection.localRecovery ? 'op-batch-restore-removed-with-text-formats'
+    type: richSelection.noteDrag ? noteDragBatchType
+      : richSelection.cutSketch ? 'op-batch-restore-cut-with-sketches' : richSelection.localRecovery ? 'op-batch-restore-removed-with-text-formats'
       : gridAreas?.length ? 'op-batch-create-grid-areas' : 'op-batch-create-rich-text', id, draftScope, operations,
     textFormats: richSelection.scene.textFormats,
+    ...(richSelection.noteDrag && { noteDrag: richSelection.noteDrag }),
     ...(gridAreas?.length && { gridAreas }),
     ...(richSelection.expectedDeletions && { expectedDeletions: richSelection.expectedDeletions }) });
   if (richSelection?.kind === 'delete') return JSON.stringify({
@@ -1642,6 +1646,7 @@ interface SyncState {
   richTextLists: boolean;
   richTextLinks: boolean;
   richCopyBatches: boolean;
+  noteDragCopies: boolean;
   richDeleteBatches: boolean;
   richTextCells: boolean;
   richTextCellLists: boolean;
@@ -3013,7 +3018,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     frameObjectDrops: false, frameObjectDropBatches: false, gridAreas: false, gridAreaNoteCreation: false, gridAreaRoundNotes: false,
     gridAreaCopyBatches: false, gridAreaCutBatches: false,
     frameDropsSent: new Set(),
-    richTextTypes: [], richTextLists: false, richTextLinks: false, richCopyBatches: false, richDeleteBatches: false,
+    richTextTypes: [], richTextLists: false, richTextLinks: false, richCopyBatches: false, richDeleteBatches: false, noteDragCopies: false,
     richTextCells: false, richTextCellLists: false, richTextCellLinks: false,
     tableTextFormats: emptyTableTextFormats, publishedTableTextFormats: emptyTableTextFormats,
     richTextFormats: emptyRichTextFormats, publishedRichTextFormats: emptyRichTextFormats,
@@ -3453,6 +3458,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const gridSelection = atomic?.richSelection?.scene.gridAreas?.length;
       const cutGrid = atomic?.richSelection?.kind === 'delete' && atomic.richSelection.cutGrid;
       const cutSketch = atomic?.richSelection?.cutSketch;
+      if (batchId && atomic?.richSelection?.kind === 'create' && atomic.richSelection.noteDrag && !state.noteDragCopies) {
+        const message = 'Ce serveur ne peut pas reprendre la duplication de post-it par glisser.';
+        rejectBatch(state, batchId, message, 'rich_copy_unavailable');
+        setNotice(message);
+        refresh();
+        continue;
+      }
       if (batchId && cutSketch && !state.stickySketchClipboard) {
         rejectBatch(state, batchId, sketchCutUnavailable, 'sticky_sketch_unavailable');
         setNotice(sketchCutUnavailable);
@@ -3666,6 +3678,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       state.richTextLists = false;
       state.richTextLinks = false;
       state.richCopyBatches = false;
+      state.noteDragCopies = false;
       state.richDeleteBatches = false;
       state.richTextCells = false;
       state.richTextCellLists = false;
@@ -4268,6 +4281,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.richTextLinks = richTextLinks;
             state.richCopyBatches = richTextLists && richTextLinks && data.richText?.createBatch === true;
             state.richDeleteBatches = state.richCopyBatches && data.richText?.deleteBatch === true;
+            state.noteDragCopies = state.richDeleteBatches && data.noteDragCopies === true;
             const richTextCells = data.richText?.version === 1 && data.richText.cells === true && Array.isArray(data.tableTextFormats);
             const richTextCellLists = richTextCells && data.richText?.cellLists === true;
             const richTextCellLinks = richTextCells && data.richText?.cellLinks === true;
@@ -6620,19 +6634,20 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     } catch (failure) { setNotice(errorText(failure)); }
   }, [canEdit, enqueueAtomic, enqueueOperations, selectedIds, sync]);
 
-  const createObjects = useCallback((newObjects: BoardObject[], textFormats?: ClipboardScene['textFormats'], gridAreas?: ClipboardScene['gridAreas']) => {
+  const createObjects = useCallback((newObjects: BoardObject[], textFormats?: ClipboardScene['textFormats'],
+    gridAreas?: ClipboardScene['gridAreas'], noteDrag?: NoteDragProof) => {
     if (!canEdit || sync.terminal || !newObjects.length) return false;
     const operations = newObjects.map(object => newOperation({ kind: 'create', object }));
     const selectCreatedObjects = () => {
       onSelection(newObjects.map(object => object.id));
       setTool('select');
     };
-    const selectionBatch = textFormats?.length || gridAreas?.length || containsStickySketch(newObjects);
+    const selectionBatch = noteDrag || textFormats?.length || gridAreas?.length || containsStickySketch(newObjects);
     if (selectionBatch || operations.some(usesCompoundPrototype)) {
       const context = selectionContext.current;
       return enqueueOperations(operations, true, { accept: () => {
         if (selectionContext.current === context) selectCreatedObjects();
-      }, ...(selectionBatch && { richSelection: { kind: 'create', scene: {
+      }, ...(selectionBatch && { richSelection: { kind: 'create', noteDrag, scene: {
         objects: newObjects, textFormats: textFormats ?? [], ...(gridAreas?.length && { gridAreas }),
       } } }) });
     }
@@ -7191,6 +7206,38 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         duplicateFrameShell(frame, point);
       }
     };
+  }
+
+  function prepareNoteDragCopy(sources: BoardObject[]) {
+    const observed = selectionReplicationAccess();
+    const selection = selectionContext.current;
+    const connection = socket.current;
+    const epoch = privateRoundEpoch.current;
+    const observedRevision = sync.revision;
+    const formats = sources.map(source => sync.richTextFormats.get(source.id));
+    const current = () => {
+      const access = selectionReplicationAccess();
+      return Boolean(observed && access?.scope === observed.scope && access.epoch === observed.epoch
+        && socket.current === connection && privateRoundEpoch.current === epoch && selectionContext.current === selection
+        && !cursorChatPrivate.current && !diagramPresentation.current.local && !diagramPresentation.current.shared
+        && !diagramPresentation.current.offerId && sync.noteDragCopies
+        && sources.every((source, index) => isNoteDragSource(source) && sync.objects.get(source.id) === source
+          && sync.richTextFormats.get(source.id) === formats[index] && !sync.pendingByObject.has(source.id)
+          && sync.richTextAttempt?.op.objectId !== source.id && !getSyncedCopySource(source.id) && !linkedCopyIds.has(source.id)));
+    };
+    if (!sources.length || sources.length > 200 || !current()) return;
+    return { current, place: (translation: Point) => {
+      if (!current()) return;
+      try {
+        const x = (Math.min(...sources.map(source => source.x)) + Math.max(...sources.map(source => source.x + source.w))) / 2;
+        const y = (Math.min(...sources.map(source => source.y)) + Math.max(...sources.map(source => source.y + source.h))) / 2;
+        const portable = selectionWithTextFormats(sources, sync);
+        const copy = copyClipboardScene(portable, {
+          x: x + translation.x, y: y + translation.y,
+        });
+        createObjects(copy.objects, copy.textFormats, undefined, { observedRevision, sources: sources.map(source => source.id) });
+      } catch (error) { setNotice(errorText(error)); }
+    } };
   }
 
   async function createBreakoutCopies(sourceId: string, count: number) {
@@ -9753,6 +9800,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           gridAreaPreview={pendingGridPreview}
           prototypeLink={prototypeLink ?? undefined} onPrototypeLinkFinish={finishPrototypeLink} onMoveFinished={finishCanvasMove}
           prepareFrameShellDrag={privateRoundActive ? undefined : prepareFrameShellDrag}
+          prepareNoteDragCopy={sync.noteDragCopies && !privateRoundActive && !dialog && !coverPicking ? prepareNoteDragCopy : undefined}
           getStickySizeForDoubleClick={getStickySizeForDoubleClick}
           notePlacement={notePlacement} onNotePlacementDone={finishNotePlacement}
           onCodeRequest={presenting ? undefined : openTextFormat} onDocumentRequest={presenting ? undefined : openTextFormat}
@@ -11943,6 +11991,7 @@ function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDr
     { label: 'Ajouter une ellipse', key: 'Ctrl + Alt + O' },
     clipboard, ...style,
     { label: 'Dupliquer la sélection', key: 'Ctrl / ⌘ + D' },
+    { label: 'Placer une copie des post-it sélectionnés', key: 'Alt + glisser' },
     { label: 'Grouper', key: 'Ctrl / ⌘ + G' },
     { label: 'Dissocier', key: 'Ctrl / ⌘ + Maj + G' },
     { label: 'Annuler', key: 'Ctrl / ⌘ + Z' },

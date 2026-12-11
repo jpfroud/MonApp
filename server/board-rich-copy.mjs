@@ -7,7 +7,7 @@ import { atomicLifecycleOperations, boardObjectInput, identifier, invalid, requi
 const createKeys = ['id', 'kind', 'object', 'prototypeBranchVersion'];
 const deleteKeys = ['id', 'kind', 'objectId', 'expectedCreatedRevision'];
 
-export function richCopyBatchInput(input, id, kind, gridMode, { shapeLabels = false, localRemoval = false, sketchCut = false } = {}) {
+export function richCopyBatchInput(input, id, kind, gridMode, { shapeLabels = false, localRemoval = false, sketchCut = false, dragNotes = false } = {}) {
   const gridCopy = gridMode !== undefined;
   const gridCut = gridMode === 'cut';
   const field = kind === 'create' ? 'textFormats' : 'expectedScene';
@@ -16,7 +16,7 @@ export function richCopyBatchInput(input, id, kind, gridMode, { shapeLabels = fa
     throw invalid('Indiquez les suppressions à annuler.');
   }
   const recoveryMode = sketchCut ? { mode: 'sketch-cut', scope: identifier(input.draftScope) } : { mode: 'local-removal' };
-  if (Object.keys(input).length !== (restores ? 6 : 5) + Number(gridCopy && kind === 'create')
+  if (Object.keys(input).length !== (restores ? 6 : 5) + Number(gridCopy && kind === 'create') + Number(dragNotes)
     || !Object.hasOwn(input, field)) throw invalid('Copie enrichie invalide.');
   const operations = atomicLifecycleOperations(input.operations, kind, { requireDeleteGeneration: gridCopy && !gridCut });
   if (operations[0].id !== id) throw invalid('L’identifiant du lot doit être celui de sa première opération.');
@@ -29,6 +29,16 @@ export function richCopyBatchInput(input, id, kind, gridMode, { shapeLabels = fa
     if (sketchCut) requireSketch(objects);
     const textFormats = normalizeNativeRichTextFormats(input.textFormats, objects, { shapeLabels });
     const deletions = restores ? expectedDeletions(input.expectedDeletions, operations) : undefined;
+    if (dragNotes) {
+      const { observedRevision, sources } = requireRecord(input.noteDrag);
+      if (restores || Object.keys(input.noteDrag).length !== 2 || !Number.isSafeInteger(observedRevision) || observedRevision < 0
+        || !Array.isArray(sources) || sources.length !== objects.length || new Set(sources).size !== sources.length) {
+        throw invalid('La sélection de post-it à dupliquer est invalide.');
+      }
+      const noteDrag = { observedRevision, sources: sources.map(identifier) };
+      return { operations, textFormats, noteDrag,
+        digest: fingerprint(id, kind, operations, { noteDrag, textFormats, scope: identifier(input.draftScope) }) };
+    }
     if (localRemoval) {
       return { operations, textFormats, deletions, localRemoval, sketchCut,
         digest: fingerprint(id, kind, operations, { ...recoveryMode, textFormats, deletions }) };

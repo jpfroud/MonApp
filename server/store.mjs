@@ -43,6 +43,7 @@ import { attachmentTranscriptSchema, createAttachmentTranscripts } from './attac
 import { boardAppearanceSchema, createBoardAppearance, defaultBoardBackground } from './board-appearance.mjs';
 import { boardCanvasBoundsSchema, createBoardCanvasBounds } from './board-canvas-bounds.mjs';
 import { isConvertibleTextObject, noteParagraphStyle, paragraphNoteStyle } from './board-object-conversion.mjs';
+import { isNoteDragSource } from './note-drag.mjs';
 import { archiveRecoveryWindow, boardArchiveSchema, createBoardArchive } from './board-archive.mjs';
 import { boardRetentionSchema, boardUnderRetentionHold, createBoardRetention } from './board-retention.mjs';
 import { boardAttachmentsSchema, createBoardAttachments } from './board-attachments.mjs';
@@ -3413,6 +3414,32 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
   }
 
+  function checkNoteDragSources(board, { noteDrag, operations }, formats) {
+    const { id: boardId } = board;
+    const { observedRevision, sources } = noteDrag;
+    const changed = () => new RequestError(409, 'note_drag_changed', 'Les post-it ont changé. Reprenez la duplication depuis le tableau.');
+    if (observedRevision > board.revision || board.revision - observedRevision > 2048) throw changed();
+    let translation;
+    for (const [index, objectId] of sources.entries()) {
+      const row = statement.objectById.get(boardId, objectId);
+      if (!row || row.deleted || row.created_revision > observedRevision
+        || boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)) throw changed();
+      const source = JSON.parse(row.payload);
+      facilitatorLocks.requireMutable(boardId, objectId);
+      if (!isNoteDragSource(source) || competingObjectChanges({ boardId, objectId, revision: observedRevision, field: 'all' }, null)) {
+        throw changed();
+      }
+      const { object } = operations[index];
+      const { groupId, ...fields } = source;
+      const expected = boardObjectInput({ ...fields, id: object.id, x: object.x, y: object.y, locked: false });
+      const format = boardRichText.read(boardId, objectId, row.created_revision);
+      if (signature(expected) !== signature(object) || signature(format) !== signature(formats.get(object.id) ?? null)) throw changed();
+      const delta = { x: object.x - source.x, y: object.y - source.y };
+      translation ??= delta;
+      if (Math.abs(delta.x - translation.x) > 1e-7 || Math.abs(delta.y - translation.y) > 1e-7) throw changed();
+    }
+  }
+
   function checkRichCopyCreate(boardId, userId, scope, { operations, deletions, gridIds, localRemoval, sketchCut }, formats) {
     const cutoff = deletions && deletedObjects.now();
     const scopeHash = (gridIds || localRemoval) && deletions && createHash('sha256').update(scope).digest('hex');
@@ -3515,6 +3542,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (richCopy?.gridCut && privateWorkshop.isActive(boardId)) throw richCopyPrivateWorkshop();
       fresh = true;
       let cutRecovery;
+      if (richCopy?.noteDrag) checkNoteDragSources(board, richCopy, formats);
       if (richCopy?.expected) checkRichCopyDelete(board, userId, richCopy, formats);
       else if (richCopy) cutRecovery = checkRichCopyCreate(boardId, userId, scope, richCopy, formats);
       if (connectedShape) {

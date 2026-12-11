@@ -8,6 +8,7 @@ import { createLiveSnapshotEncoder } from './live-snapshot.mjs';
 import { editableRichTextLabelTypes, projectEditableLabelFormat, richTextShapeLabelTypes } from './board-rich-text.mjs';
 import { projectTableRichCellFormat } from './board-rich-table-cells.mjs';
 import { richCopyBatchInput } from './board-rich-copy.mjs';
+import { noteDragBatchType } from './note-drag.mjs';
 import { isVisitorCommentWatch } from './visitor-comment-live.mjs';
 import { visitorNoteTextStyleField } from './visitor-note-operations.mjs';
 import { createSharedPresentations, sharedPresentationTypes } from './shared-presentation.mjs';
@@ -41,7 +42,7 @@ const documentMergeMessageLimit = 64 * 1024;
 const richTextMessageLimit = 128 * 1024;
 const atomicOperationLimit = 400;
 const lifecycleBatchKinds = new Map([['op-batch-create', 'create'], ['op-batch-delete', 'delete']]);
-const richCopyBatchKinds = new Map([['op-batch-create-rich-text', 'create'], ['op-batch-delete-rich-text', 'delete']]);
+const richCopyBatchKinds = new Map([['op-batch-create-rich-text', 'create'], ['op-batch-delete-rich-text', 'delete'], [noteDragBatchType, 'create']]);
 const richRemovalBatchKinds = new Map([
   ['op-batch-remove-with-text-formats', 'delete'],
   ['op-batch-restore-removed-with-text-formats', 'create'],
@@ -156,6 +157,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.workshopTools && { workshopTools: workshopToolsProjection(store.workshopTools.read(client.boardId), client.workshopShapeTools) }),
       ...(client.workshopShapeCopy && { workshopShapeCopy: true }),
       ...(client.workshopShapeBatch && { workshopShapeBatch: true }),
+      ...(client.richCopy && { noteDragCopies: true }),
       ...(client.stickySketchClipboard && { stickySketchClipboard: true }),
       ...(client.stickyReactions && { stickyReactions: true }),
       ...(client.stickyReactionCountsPrincipal && { stickyReactionCounts: true, stickyReactionToggle: true }),
@@ -948,7 +950,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (sketchCut && !client.stickySketchClipboard) throw invalid('Cette connexion ne prend pas en charge la coupe de croquis.');
     const richCopy = richCopyKind && richCopyBatchInput(input, id, richCopyKind,
       gridCut ? 'cut' : gridCopy ? 'copy' : undefined,
-      { shapeLabels: client.richTextFeatures.shapeLabels, localRemoval: sketchCut || richRemovalBatchKinds.has(input.type), sketchCut });
+      { shapeLabels: client.richTextFeatures.shapeLabels, localRemoval: sketchCut || richRemovalBatchKinds.has(input.type),
+        sketchCut, dragNotes: input.type === noteDragBatchType });
     const frameDropBatch = frameDrop ? frameDropBatchInput(input, id) : undefined;
     const operations = richCopy?.operations ?? frameDropBatch?.operations
       ?? (lifecycleKind ? atomicLifecycleOperations(input.operations, lifecycleKind) : atomicUpdateOperations(input.operations));

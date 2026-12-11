@@ -28,7 +28,7 @@ import { canOrganizeGridNote, gridAreaInsertionIndex, gridAreaSnapshot, isGridAr
 import { layoutGridArea } from '../server/grid-area-layout.mjs';
 import { frameAppearance, frameOutlineDash, frameTitleBox } from '../server/frame-appearance.mjs';
 import { constrainFrameCamera, frameLockMinimumZoom } from './frame-camera-lock';
-import { canvasBoundsContainPoint } from './canvas-bounds';
+import { canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
 import { snapGridMove, snapGridPoint, visibleGridSpacing, type GridStyle } from './grid-settings';
 import { deriveMindMapBranches, isMindMapNode } from './mind-map';
 import { stickyTagBadge, stickyTagBadgeStyle } from './sticky-tag-badge';
@@ -1215,6 +1215,8 @@ type Interaction =
   | { kind: 'zoom-area'; start: Vector; end: Vector; out: boolean }
   | { kind: 'prototype-link'; link: PrototypeCanvasLink; frames: BoardObject[]; start: Vector; end: Vector }
   | { kind: 'duplicate-frame'; frame: BoardObject; size: Pick<FrameBounds, 'w' | 'h'>; start: Vector; end: Vector; place: (point: Point) => void }
+  | { kind: 'duplicate-notes'; sources: BoardObject[]; start: Vector; end: Vector;
+      current: () => boolean; place: (translation: Point) => void }
   | { kind: 'move'; start: Vector; end: Vector; ids: string[]; snap?: { origin: Vector; spacing: number };
       frameLayout?: ReturnType<typeof frameMoveSelection>; nestingFrame?: BoardObject; notePlacement?: BoardObject;
       lockMoveAxis?: true; axis?: 'x' | 'y'; pointer?: Vector; clickSelection?: string[];
@@ -2016,6 +2018,18 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           context.fill();
         }
       }
+    } else if (action?.kind === 'duplicate-notes' && action.current()
+      && distance(action.start, action.end) * camera.zoom > contextDragThreshold) {
+      const translation = noteDragTranslation(action);
+      if (translation) {
+        context.globalAlpha = 0.68;
+        for (const source of action.sources) {
+          const preview = { ...source, x: source.x + translation.x, y: source.y + translation.y };
+          if (objectIsVisible(preview, view, objects, camera.zoom)) {
+            drawObject(context, preview, objects, false, noPreviewImage, camera.zoom, surfaceInk, richTextFormats?.get(source.id));
+          }
+        }
+      }
     } else if (dimensionsLabel && action?.kind === 'resize') {
       measuredShape = objects.get(action.object.id);
     }
@@ -2465,6 +2479,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return !bounds || canvasBoundsContainPoint(bounds, point);
   }
 
+  function noteDragTranslation({ sources, start, end }: Extract<Interaction, { kind: 'duplicate-notes' }>) {
+    const translation = { x: end.x - start.x, y: end.y - start.y };
+    const bounds = activeBoardBounds();
+    if (!bounds || sources.every(source => canvasBoundsContainTarget(bounds, {
+      x: source.x + translation.x, y: source.y + translation.y, w: source.w, h: source.h,
+    }))) return translation;
+  }
+
   function limitNavigation(view: Viewport) {
     const frame = current.current.navigationFrame ?? activeBoardBounds();
     return frame ? constrainFrameCamera(view, frame, dimensions.current) : view;
@@ -2843,6 +2865,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const onWindowBlur = () => {
       clearAreaZoom(canvas);
       clearObjectPreview();
+      cancelNoteDrag(canvas);
     };
     window.addEventListener('blur', onWindowBlur);
     resize();
@@ -3118,6 +3141,13 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       requestDraw();
     }
   }, [props.prepareFrameShellDrag]);
+
+  useLayoutEffect(() => {
+    const active = interaction.current;
+    if (surface.current && active?.kind === 'duplicate-notes' && (!props.prepareNoteDragCopy || !active.current())) {
+      cancelNoteDrag(surface.current);
+    }
+  }, [props.prepareNoteDragCopy, props.objects, props.richTextFormats, props.canEdit]);
 
   useEffect(() => {
     const id = props.nodeToEdit;
@@ -4251,6 +4281,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (action?.kind === 'prototype-link') current.current.onPrototypeLinkFinish?.(action.link);
   }
 
+  function cancelNoteDrag(canvas: HTMLCanvasElement) {
+    if (interaction.current?.kind !== 'duplicate-notes') return;
+    resetCameraGesture(canvas);
+    requestDraw();
+  }
+
   function updateTouchCamera(event: ReactPointerEvent<HTMLCanvasElement>, touch: TouchGesture) {
     const anchor = touch.anchor;
     if (!anchor?.ids.includes(event.pointerId)) return;
@@ -4445,6 +4481,23 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (place) {
         const size = isGridArea(target) ? layoutGridArea(target, []) : { w: target.w, h: target.h };
         interaction.current = { kind: 'duplicate-frame', frame: target, size, start, end: start, place };
+        requestDraw();
+      }
+      event.preventDefault();
+      return;
+    }
+    if (tool === 'select' && event.isPrimary && event.pointerType === 'mouse' && event.button === 0
+      && event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey && target?.type === 'sticky'
+      && !current.current.notePermissions) {
+      const ids = selectTarget(target, selectedIds, false);
+      const sources = ids.flatMap(id => {
+        const object = objectsById.current.get(id);
+        return object ? [object] : [];
+      });
+      const copy = canEdit && !editing.current && sources.length === ids.length ? current.current.prepareNoteDragCopy?.(sources) : undefined;
+      if (copy) {
+        interaction.current = { kind: 'duplicate-notes', sources, start, end: start, ...copy };
+        canvas.style.cursor = 'copy';
         requestDraw();
       }
       event.preventDefault();
@@ -4745,6 +4798,17 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
       return;
     }
+    if (action?.kind === 'duplicate-notes') {
+      const { width, height } = dimensions.current;
+      if (save && event.button === 0 && current.current.canEdit && current.current.tool === 'select' && action.current()
+        && pointInCanvas(action.end) && contains({ x: 0, y: 0, width, height }, localPoint(event, canvas))
+        && distance(action.start, action.end) * viewport.current.zoom > contextDragThreshold) {
+        const translation = noteDragTranslation(action);
+        if (translation) action.place(translation);
+        else current.current.onInteractionError?.('Placez tous les post-it dans les limites visibles du tableau.');
+      }
+      return;
+    }
     if (action?.kind === 'prototype-link') {
       const { prototypeLink, canEdit, onPrototypeLinkFinish } = current.current;
       const { width, height } = dimensions.current;
@@ -5016,7 +5080,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     } else if (event.key === 'Escape') {
       event.preventDefault();
       reactionPress.current = null;
-      if (interaction.current?.kind === 'resize' || interaction.current?.kind === 'duplicate-frame'
+      if (interaction.current?.kind === 'resize' || interaction.current?.kind === 'duplicate-frame' || interaction.current?.kind === 'duplicate-notes'
         || interaction.current?.kind === 'create' && interaction.current.connector) {
         resetCameraGesture(event.currentTarget);
       } else interaction.current = null;
@@ -5209,6 +5273,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           clearSpace(event.currentTarget);
           clearAreaZoom(event.currentTarget);
           clearObjectPreview();
+          cancelNoteDrag(event.currentTarget);
         }}
       />
       <canvas className="monapp-canvas__surface" aria-hidden="true" ref={cursorSurface} style={{ pointerEvents: 'none' }}/>
