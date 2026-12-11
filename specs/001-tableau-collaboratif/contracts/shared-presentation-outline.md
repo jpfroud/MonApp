@@ -36,3 +36,9 @@ Les opérations confirmées sur la note et les changements du plan, des limites,
 | Handoff compatible ou historique | L’offre n’altère pas la vue avant acceptation. Une fois acceptée, la cible est effacée et seul le nouvel animateur peut en choisir une, si sa version et ses droits le permettent. |
 | Texte et croquis et référence liée | Le post-it natif reprend ses styles et son croquis habituels. Une copie liée est refusée dans la commande même avec un accès à son original. Le message WS ne contient aucun contenu de note. |
 | Sorties et comportement historique | La séquence, les commentaires et quiz de cadres, les archives, le PDF et le PowerPoint passent leurs tests existants. |
+
+## Vérification de l’interlude
+
+- `tests/browser/shared-presentation-outline-focus.spec.mjs` vérifie le cadrage d’une note tournée dans l’interlude avec un animateur, un lecteur qui suit et un lecteur qui choisit de rejoindre après l’invitation. Le retour au cadre et la révision de scène sont contrôlés sur Chromium, Firefox et WebKit.
+- `tests/product/shared-presentation-outline-focus.test.mjs` vérifie l’étape, l’incarnation, la compatibilité historique, l’arrivée tardive et l’invalidation après changement des limites, masquage, passage de main ou retrait du plan.
+- Le plan commun s’ouvre depuis l’interlude d’une présentation démarrée sur un cadre. Le cadrage demeure une consigne de caméra à durée de vie limitée à la présentation. Le plan local et la séquence des cadres continuent à servir leurs usages propres.

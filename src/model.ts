@@ -95,6 +95,7 @@ export interface SharedPresentation {
   commentsAvailable?: true;
   commentsPosting?: true;
   frameIds?: string[];
+  outlineTarget?: { id: string; generation: number; sourceRevision: number };
 }
 
 export interface SharedPresentationOffer {
@@ -347,6 +348,7 @@ export interface Snapshot {
   shapeRotation?: boolean;
   labelRotation?: boolean;
   presentationOutline?: boolean;
+  presentationOutlineFocus?: boolean;
   stickySketches?: boolean;
   stickySketchClipboard?: boolean;
   noteDragCopies?: boolean;
@@ -449,6 +451,7 @@ export interface CameraCommand {
   action: 'in' | 'out' | 'fit' | 'selection' | 'reset' | 'focus' | 'center' | 'follow' | 'start';
   token: number;
   animate?: boolean;
+  canApply?: () => boolean;
   bounds?: { x: number; y: number; w: number; h: number };
   selectionIds?: readonly string[];
   view?: BoardView;

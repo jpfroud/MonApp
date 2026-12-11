@@ -4,6 +4,7 @@ import { identifier, invalid, RequestError } from './validation.mjs';
 const commandFields = new Map([
   ['shared-presentation-start', 2],
   ['shared-presentation-frame', 5],
+  ['shared-presentation-outline-focus', 6],
   ['shared-presentation-mode', 5],
   ['shared-presentation-veil', 5],
   ['shared-presentation-comments', 5],
@@ -19,16 +20,18 @@ const stopped = JSON.stringify({ type: 'shared-presentation', presentation: null
 const offerCleared = JSON.stringify({ type: 'shared-presentation-offer', offer: null });
 const changed = () => new RequestError(409, 'shared_presentation_changed', 'Cette présentation a changé. Actualisez le cadre avant de réessayer.');
 const unavailable = () => new RequestError(409, 'shared_presentation_frame_unavailable', 'Ce cadre ne figure plus dans cette présentation.');
+const outlineUnavailable = () => new RequestError(409, 'shared_presentation_outline_unavailable', 'Ce post-it ne peut plus être présenté depuis le plan.');
 const offerChanged = () => new RequestError(409, 'shared_presentation_offer_changed', 'Cette invitation au pilotage n’est plus disponible.');
 const veilIncompatible = () => new RequestError(409, 'shared_presentation_veil_incompatible', 'Tous les onglets du tableau doivent prendre en charge le voile.');
 const canReceiveState = (client, state) => !state.veiled || client.presentationVeil === true;
 
 const commentsAvailable = state => state.commentsOpen && state.mode === 'frames' && !state.veiled;
 
-function project(state, includeComments = false, includePosting = false) {
+function project(state, includeComments = false, includePosting = false, outlineTarget = undefined) {
   const { id, step, index, frames, host, mode, veiled } = state;
   return { id, step, frameId: frames[index].id, index, count: frames.length,
     ...(mode === 'canvas' && { canvas: true }),
+    ...(outlineTarget && { outlineTarget }),
     ...(veiled && { veiled: true }),
     ...(includeComments && commentsAvailable(state) && { commentsAvailable: true }),
     ...(includePosting && commentsAvailable(state) && state.host.presentationCommentPosting && { commentsPosting: true }),
@@ -45,7 +48,13 @@ function affectedId(operation) {
   return undefined;
 }
 
-export function createSharedPresentations({ send, distribute, verifyEditor, editorScope, flushOperations, readDeck, isLiveRootFrame },
+function touchesOutlineTarget(state, operation) {
+  const { outlineTarget } = state;
+  return Boolean(outlineTarget && (operation.kind === 'create' ? operation.object.id : operation.objectId) === outlineTarget.id);
+}
+
+export function createSharedPresentations({ send, distribute, verifyEditor, editorScope, flushOperations, readDeck, isLiveRootFrame,
+  resolveOutlineTarget = () => null, canReceiveOutlineTarget = () => false },
   { now = () => performance.now() } = {}) {
   function verifyCommentAuthority(state) {
     if (!commentsAvailable(state)) return true;
@@ -59,9 +68,42 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
     return false;
   }
 
+  function readOutlineTarget(client, id, generation) {
+    const target = resolveOutlineTarget(client, id, generation);
+    if (target?.id !== id || target.generation !== generation
+      || !Number.isSafeInteger(target.sourceRevision) || target.sourceRevision < 0) return null;
+    return { id, generation, sourceRevision: target.sourceRevision };
+  }
+
+  function refreshOutlineTarget(state) {
+    if (!state.outlineTarget) return false;
+    const { host, scope, outlineTarget } = state;
+    const { room } = host;
+    const currentScope = editorScope(host);
+    if (room.sharedPresentation !== state) return false;
+    if (currentScope !== scope) {
+      stop(room);
+      return false;
+    }
+    const target = state.mode === 'canvas' && !state.veiled && !room.privateRoundActive && !room.breakoutSession
+      ? readOutlineTarget(host, outlineTarget.id, outlineTarget.generation) : null;
+    if (room.sharedPresentation !== state) return false;
+    state.outlineTarget = target ?? undefined;
+    if (target) return false;
+    state.step++;
+    return true;
+  }
+
+  function outlineForClient(client, state) {
+    return state.outlineTarget && client.presentationOutlineFocus === true && canReceiveOutlineTarget(client)
+      ? state.outlineTarget : undefined;
+  }
+
   function sendCheckedState(client, state, includeFrames) {
     if (!canReceiveState(client, state)) return;
-    const presentation = project(state, client.presentationComments, client.presentationCommentPosting);
+    const target = outlineForClient(client, state);
+    if (client.room.sharedPresentation !== state) return;
+    const presentation = project(state, client.presentationComments, client.presentationCommentPosting, target);
     if (state.host === client) {
       presentation.canControl = true;
       if (client.presentationVeil) presentation.veilSupported = true;
@@ -72,21 +114,33 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
   }
 
   function sendState(client, state, includeFrames = false) {
-    if (verifyCommentAuthority(state)) sendCheckedState(client, state, includeFrames);
+    if (!verifyCommentAuthority(state)) return;
+    if (state.outlineTarget) flushOperations(client.room);
+    if (client.room.sharedPresentation !== state) return;
+    if (refreshOutlineTarget(state)) return publish(client.room, true);
+    if (client.room.sharedPresentation === state) sendCheckedState(client, state, includeFrames);
   }
 
   function publish(room, includeFrames = false) {
     const state = room.sharedPresentation;
     if (!state || !verifyCommentAuthority(state)) return;
+    if (state.outlineTarget) flushOperations(room);
+    if (room.sharedPresentation !== state) return;
+    refreshOutlineTarget(state);
+    if (room.sharedPresentation !== state) return;
     sendCheckedState(state.host, state, includeFrames);
     if (room.sharedPresentation !== state) return;
     const payload = message(project(state));
     const withComments = commentsAvailable(state) ? message(project(state, true)) : payload;
     const withPosting = commentsAvailable(state) && state.host.presentationCommentPosting
       ? message(project(state, true, true)) : withComments;
+    const withOutline = state.outlineTarget ? message(project(state, false, false, state.outlineTarget)) : undefined;
     for (const client of room.clients) {
       if (client !== state.host && canReceiveState(client, state)) {
-        send(client, client.presentationCommentPosting ? withPosting : client.presentationComments ? withComments : payload);
+        const target = outlineForClient(client, state);
+        if (room.sharedPresentation !== state) return;
+        const legacy = client.presentationCommentPosting ? withPosting : client.presentationComments ? withComments : payload;
+        send(client, target ? withOutline : legacy);
       }
     }
   }
@@ -174,6 +228,7 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
     const offerHost = state.host;
     state.host = client;
     state.scope = scope;
+    state.outlineTarget = undefined;
     if (!client.presentationComments) state.commentsOpen = false;
     state.step++;
     clearOffer(state, offerHost);
@@ -275,6 +330,18 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
       if (!Number.isSafeInteger(input.step) || input.step < 0) throw invalid('Étape de présentation invalide.');
       if (input.step !== state.step) { sendState(client, state, true); throw changed(); }
       if (type === 'shared-presentation-handoff') return offerControl(state, identifier(input.targetUserId));
+      if (type === 'shared-presentation-outline-focus') {
+        const objectId = identifier(input.objectId);
+        const { generation } = input;
+        if (!Number.isSafeInteger(generation)) throw invalid('Incarnation du post-it invalide.');
+        if (client.presentationOutlineFocus !== true || state.mode !== 'canvas' || state.veiled
+          || room.privateRoundActive || room.breakoutSession) throw outlineUnavailable();
+        const target = readOutlineTarget(client, objectId, generation);
+        if (!target || room.sharedPresentation !== state) throw outlineUnavailable();
+        state.outlineTarget = target;
+        state.step++;
+        return publish(room);
+      }
       if (type === 'shared-presentation-comments') {
         const { enabled } = input;
         if (typeof enabled !== 'boolean') throw invalid('Ouverture des commentaires invalide.');
@@ -322,6 +389,7 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
         }
         if (mode === state.mode) return sendState(client, state);
         state.mode = mode;
+        state.outlineTarget = undefined;
         state.commentsOpen = false;
         state.step++;
         return publish(room);
@@ -361,10 +429,17 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
       if (state.host === client && (!canEdit || state.scope !== client.draftScope)) return stop(client.room);
       const invitedScope = state.offer?.recipients.get(client);
       if (invitedScope && (!canEdit || invitedScope !== client.draftScope)) forgetRecipient(state, client, true);
+      if (state.outlineTarget && client.presentationOutlineFocus === true) sendState(client, state);
     },
     pause(room) { if (room.privateRoundActive) stop(room); },
     stop,
-    affects(room, operation) { return room.sharedPresentation?.byId.has(affectedId(operation)) ?? false; },
+    outlineChanged(room) {
+      if (room?.sharedPresentation?.outlineTarget) publish(room);
+    },
+    affects(room, operation) {
+      const state = room.sharedPresentation;
+      return Boolean(state && (state.byId.has(affectedId(operation)) || touchesOutlineTarget(state, operation)));
+    },
     sceneChanged(room, commits) {
       const state = room.sharedPresentation;
       if (!state) return;
@@ -374,7 +449,8 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
         const frame = state.byId.get(id);
         if (frame && !removed.has(id) && !isLiveRootFrame(state.host.boardId, id, frame.generation)) removed.add(id);
       }
-      prune(room, removed);
+      if (removed.size) return prune(room, removed);
+      if (commits.some(({ op }) => touchesOutlineTarget(state, op))) publish(room);
     },
   };
 }

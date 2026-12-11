@@ -3241,7 +3241,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         return object && (!visibleArea || intersects(objectBounds(object, objectsById.current), bounds(visibleArea))) ? [object] : [];
       });
       const box = enclosingObjectBounds(selected, objectsById.current, 35);
-      if (box) focusFrame({ x: box.x, y: box.y, w: box.width, h: box.height }, true);
+      if (box && command.canApply?.() !== false) focusFrame({ x: box.x, y: box.y, w: box.width, h: box.height }, true);
       return;
     }
     const { width, height } = dimensions.current;

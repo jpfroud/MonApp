@@ -44,7 +44,7 @@ import { attachmentPageOperations, attachmentPageReceiptLimits, attachmentPageRe
 import { attachmentTranscriptSchema, createAttachmentTranscripts } from './attachment-transcripts.mjs';
 import { boardAppearanceSchema, createBoardAppearance, defaultBoardBackground } from './board-appearance.mjs';
 import { boardCanvasBoundsSchema, createBoardCanvasBounds } from './board-canvas-bounds.mjs';
-import { isShapeRotationTarget, shapeRotationSchema } from './shape-rotation.mjs';
+import { isShapeRotationTarget, rotatedShapeBounds, shapeRotationSchema } from './shape-rotation.mjs';
 import { formatAsShape, isConversionShapeType, isConvertibleBoardObject, isShapeConversionSource, noteParagraphStyle,
   paragraphNoteStyle, shapeNoteStyle } from './board-object-conversion.mjs';
 import { isDragCopySource } from './note-drag.mjs';
@@ -3810,6 +3810,21 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     organizations,
     presentationSequences,
     presentationOutline,
+    resolvePresentationOutlineFocus(boardId, userId, scope, id, generation, principal) {
+      return transaction(() => {
+        const board = requireWriteBoardWithSso(boardId, userId, scope, principal);
+        if (privateWorkshop.isActive(boardId) || replicationRestricted(board)) return null;
+        const note = presentationOutline.pinnedNote(boardId, id, generation);
+        if (!note || note.w <= 0 || note.h <= 0) return null;
+        const limits = boardCanvasBounds.read(boardId).bounds;
+        if (limits) {
+          const box = rotatedShapeBounds(note);
+          const { width, height } = limits;
+          if (box.x < -width / 2 || box.y < -height / 2 || box.x + box.w > width / 2 || box.y + box.h > height / 2) return null;
+        }
+        return { id, generation, sourceRevision: board.revision };
+      }, 'DEFERRED');
+    },
     presentationQuizzes,
     editablePresentationScene(boardId, userId, principal, { includeTextFormats = false } = {}) {
       return transaction(() => {

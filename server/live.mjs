@@ -158,6 +158,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       prototypeBranchAnd: true,
       objectTypeConversions: true, shapeRotation: true, labelRotation: true,
       ...(client.presentationOutline && { presentationOutline: true }),
+      ...(client.presentationOutlineFocus && { presentationOutlineFocus: true }),
       ...(client.objectShapeConversions && { objectShapeConversions: true }),
       ...(client.objectShapeConversionTargets && { objectShapeConversionTargets: true }),
       ...(client.gridAreaCopy && { gridAreaCopyBatches: true }),
@@ -216,6 +217,21 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     send: sendGroupEvent, distribute: distributeGroupEvent, flushOperations,
     readDeck: store.presentationSequences.sharedDeck,
     isLiveRootFrame: store.presentationSequences.isLiveRootFrame,
+    canReceiveOutlineTarget(client) {
+      return client.presentationOutlineFocus && !client.room.privateRoundActive && !client.room.breakoutSession
+        && hasPresentationSession(client) && Boolean(workshopRights(client));
+    },
+    resolveOutlineTarget(client, id, generation) {
+      if (!client.presentationOutlineFocus || client.room.privateRoundActive || client.room.breakoutSession
+        || !hasPresentationSession(client)) return null;
+      const { user, hash } = client.session;
+      const principal = client.ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: hash, accountPins: [user.id] };
+      try { return store.resolvePresentationOutlineFocus(client.boardId, user.id, client.draftScope, id, generation, principal); }
+      catch (error) {
+        if (error instanceof RequestError) return null;
+        throw error;
+      }
+    },
     editorScope(client) {
       if (!hasPresentationSession(client)) return null;
       const rights = workshopRights(client);
@@ -1334,6 +1350,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const objectShapeConversions = url.searchParams.getAll('objectShapeConversions');
       const objectShapeConversionTargets = url.searchParams.getAll('objectShapeConversionTargets');
       const presentationOutline = url.searchParams.getAll('presentationOutline');
+      const presentationOutlineFocus = url.searchParams.getAll('presentationOutlineFocus');
       const stickyReactions = url.searchParams.getAll('stickyReactions');
       const stickyReactionCounts = url.searchParams.getAll('stickyReactionCounts');
       const noteEditors = url.searchParams.getAll('noteEditors');
@@ -1349,6 +1366,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         && workshopShapeBatch.length === 1 && workshopShapeBatch[0] === '1';
       const canCopyGridArea = canCopyRichText && gridAreaCopy.length === 1 && gridAreaCopy[0] === '1';
       const commentsSupported = presentationComments.length === 1 && presentationComments[0] === '1';
+      const outlineSupported = accounts.length === 1 && presentationOutline.length === 1 && presentationOutline[0] === '1';
       const client = {
         socket: websocket, room, boardId, session, role: snapshot.board.role, draftScope: snapshot.draftScope, ssoPrincipal,
         canvasBounds: accounts.length === 1 && canvasBounds.length === 1 && canvasBounds[0] === '1',
@@ -1362,7 +1380,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           ? ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: session.hash, accountPins: accounts } : null,
         presentationVeil: presentationVeil.length === 1 && presentationVeil[0] === '1',
         presentationComments: commentsSupported,
-        presentationOutline: accounts.length === 1 && presentationOutline.length === 1 && presentationOutline[0] === '1',
+        presentationOutline: outlineSupported,
+        presentationOutlineFocus: outlineSupported && presentationOutlineFocus.length === 1 && presentationOutlineFocus[0] === '1',
         noteStyleResets: noteStyleResets.length === 1 && noteStyleResets[0] === '1',
         noteTextStyleResets: noteTextStyleResets.length === 1 && noteTextStyleResets[0] === '1',
         objectConversionTagReset: objectConversionTagReset.length === 1 && objectConversionTagReset[0] === '1',
@@ -1476,10 +1495,12 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     upgrade,
     hasActiveBreakout(boardId) { return Boolean(rooms.get(boardId)?.breakoutSession); },
     publishPresentationOutline(boardId) {
+      const room = rooms.get(boardId);
       const message = JSON.stringify({ type: 'presentation-outline-changed' });
-      for (const client of rooms.get(boardId)?.clients ?? []) {
+      for (const client of room?.clients ?? []) {
         if (client.presentationOutline && canDeliver(client) && canReceiveContribution(client)) send(client, message);
       }
+      if (room) presentations.outlineChanged(room);
     },
     presentationQuizContext(boardId, { presentation, frame, step }) {
       const room = rooms.get(boardId);
@@ -1489,12 +1510,18 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         || current.mode !== 'frames' || room.privateRoundActive || room.breakoutSession || !hasPresentationSession(current.host)) return null;
       return { frame: active, deck: current.byId, host: current.host, scope: current.scope };
     },
-    broadcast(boardId, message) { broadcast(rooms.get(boardId), message); },
+    broadcast(boardId, message) {
+      const room = rooms.get(boardId);
+      broadcast(room, message);
+      if (room && message.type === 'board-classification-changed') presentations.outlineChanged(room);
+    },
     publishCanvasBounds(boardId, canvasBounds) {
+      const room = rooms.get(boardId);
       const message = JSON.stringify({ type: 'board-canvas-bounds', canvasBounds });
-      for (const client of rooms.get(boardId)?.clients ?? []) {
+      for (const client of room?.clients ?? []) {
         if (client.canvasBounds && canReceiveContribution(client)) send(client, message);
       }
+      if (room) presentations.outlineChanged(room);
     },
     broadcastContribution(boardId, message) { broadcastContribution(rooms.get(boardId), message); },
     publishWorkshopTools(boardId, workshopTools) {
@@ -1572,7 +1599,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     refreshClassifications(organizationId) {
       if (!rooms.size) return;
       for (const { boardId, label } of store.classifications.forOpenBoards(organizationId, rooms.keys())) {
-        broadcast(rooms.get(boardId), { type: 'board-classification-invalidated', label });
+        const room = rooms.get(boardId);
+        broadcast(room, { type: 'board-classification-invalidated', label });
+        if (room) presentations.outlineChanged(room);
       }
     },
     refreshVisitorLinks(organizationId) {
