@@ -76,6 +76,7 @@ import { cardMirrorRejection, cardMirrorSchema, createCardMirrors, isCardMirrorR
 import { commentFollowSchema, createCommentFollows } from './comment-follows.mjs';
 import { changedComment, commentRevisionSchema, deletedComment } from './comment-revisions.mjs';
 import { createDeletedObjectRecovery, deletedObjectRecoveryWindowMs, deletedObjectSchema } from './deleted-objects.mjs';
+import { createTableCopyRecovery, tableCopyRecoverySchema } from './table-copy-recovery.mjs';
 import { createDocumentSuggestions, documentSuggestionsSchema } from './document-suggestions.mjs';
 import { decodeBoardDocument } from './board-document.mjs';
 import { createFrameStages, frameStageSchema } from './frame-stages.mjs';
@@ -484,7 +485,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     importStaging = createBoardBatchImportStaging(db, batchImportStageOptions);
     tableFields = createBoardTableFields(db);
     transaction(() => {
-      db.exec(boardRichTextSchema + boardRichTableCellsSchema + gridAreaSchema + shapeRotationSchema);
+      db.exec(boardRichTextSchema + boardRichTableCellsSchema + tableCopyRecoverySchema + gridAreaSchema + shapeRotationSchema);
       initializeVersionShapeFormats(db);
     });
     boardRichText = createBoardRichTextStore(db);
@@ -3044,6 +3045,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   const tableCopyConflict = () => new RequestError(409, 'table_copy_changed', 'La grille ou son historique a changé. Relisez le tableau.');
+  const tableCopyRecovery = createTableCopyRecovery(db, transaction, {
+    now: deletedObjects.now,
+    removeSidecars(boardId, objectId, generation) {
+      boardRichCells.write(boardId, objectId, generation, null);
+      tableFields.write(boardId, objectId, generation, '', null);
+    },
+  });
 
   function tableCopyInput(value) {
     const { action, id, draftScope, sourceId, sourceGeneration, observedRevision, objectId, previousId } = requireRecord(value);
@@ -3148,6 +3156,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const row = statement.objectById.get(boardId, object.id);
           if (previous.proof.action !== 'undo' || previous.receipt.objectId !== object.id || previous.receipt.generation !== oldGeneration
             || !row?.deleted || row.created_revision !== oldGeneration) throw tableCopyConflict();
+          if (!tableCopyRecovery.has(boardId, object.id, oldGeneration, previous.receipt.revision)) {
+            throw new RequestError(409, 'table_copy_expired', 'Le délai de rétablissement de cette grille est écoulé.');
+          }
           retiredGeneration = oldGeneration;
           generation = revision;
         }
@@ -3175,6 +3186,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       };
       if (state.format && action !== 'copy') boardRichText.withPermit(boardId, object.id, write);
       else write();
+      if (action === 'undo') tableCopyRecovery.hold(boardId, object.id, generation, revision);
+      if (action === 'redo') tableCopyRecovery.restored(boardId, object.id);
       const commit = { op, revision, userId, ...(fields && { tableFields: fields }) };
       const tableTextFormat = action === 'undo' ? undefined : state.format ?? undefined;
       if (Buffer.byteLength(JSON.stringify({ type: 'op', ...commit, tableTextFormat })) > atomicLifecycleMessageLimit) {
@@ -5836,6 +5849,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     },
     pruneDeletedObjects() {
       deletedObjects.prune();
+      tableCopyRecovery.prune();
       presenterNotes.pruneCuts();
     },
     createComment(boardId, userId, { text, objectId, parentId, mentions = [], mentionBoard = false }, principal, presentation) {

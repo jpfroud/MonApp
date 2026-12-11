@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
+import { deletedObjectRecoveryWindowMs } from '../../server/deleted-objects.mjs';
 import { createStore } from '../../server/store.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { operationInput } from '../../server/validation.mjs';
@@ -18,9 +19,9 @@ const format = (basis, color) => ({ version: 1, label: { basis, list: [{ start: 
   runs: [{ start: 0, end: basis.length, color, link: 'https://links.example.test/grille' }] } });
 const alpha = format('Alpha', '#432190');
 
-async function fixture(t) {
+async function fixture(t, now = Date.now) {
   const database = await temporaryDatabase();
-  let store = createStore(database.path);
+  let store = createStore(database.path, {}, {}, { now });
   t.after(async () => { try { store.close(); } finally { await database.close(); } });
   function member(name) {
     const user = store.createUser(name, `${randomUUID()}@example.test`, 'fixture-inutilisable');
@@ -60,7 +61,8 @@ async function fixture(t) {
     { objectId, parentId: null, text: 'Commentaire concurrent' }, editor.principal);
   const setBounds = bounds => store.boardCanvasBounds.update(board.id, owner.user.id, { bounds, expectedVersion: 0, draftScope: scope }, owner.principal);
   return { database, owner, viewer, source, formatted, apply, edit, comment, command, history, change, snapshot, readFields, archive, archiveWithoutCellFormats, setBounds,
-    restart(factory = createStore) { store.close(); store = factory(database.path); } };
+    prune() { store.pruneDeletedObjects(); },
+    restart(factory = createStore) { store.close(); store = factory(database.path, {}, {}, { now }); } };
 }
 
 const predecessor = process.env.MONAPP_TABLE_COPY_PREVIOUS_STORE;
@@ -117,6 +119,11 @@ test('grid copy rejects obsolete observations and history never removes edited o
   assert.throws(() => f.change(f.command(), f.viewer), { code: 'forbidden' });
   assert.throws(() => f.change(f.command(), { ...f.owner, principal: { ...f.owner.principal, accountPins: [] } }), { code: 'table_copy_account_changed' });
   assert.throws(() => f.change({ ...f.command(), draftScope: randomUUID() }), { code: 'write_scope_changed' });
+  f.apply({ kind: 'update', objectId: f.source.id, patch: { locked: true } });
+  const locked = f.snapshot();
+  assert.throws(() => f.change(f.command()), { code: 'table_copy_changed' });
+  assert.deepEqual(f.snapshot(), locked);
+  f.apply({ kind: 'update', objectId: f.source.id, patch: { locked: false } });
   const valid = f.command();
   assert.equal(f.snapshot().objects.length, 1);
   f.change(valid);
@@ -153,4 +160,25 @@ test('a failed rich-cell write rolls back the copy, the typed fields and the com
     assert.equal(confirmed.receipt.revision, original.revision + 1);
     assert.deepEqual(f.change(copy), { receipt: confirmed.receipt });
   } finally { sql.close(); }
+});
+
+test('an expired undo releases the copied sidecars and retains the replay receipt', async t => {
+  let now = Date.now();
+  const f = await fixture(t, () => now);
+  const copy = f.command();
+  f.change(copy);
+  const undo = f.history('undo', copy.id);
+  const { receipt } = f.change(undo);
+  const revision = f.snapshot().revision;
+  now += deletedObjectRecoveryWindowMs;
+  assert.throws(() => f.change(f.history('redo', undo.id)), { code: 'table_copy_expired' });
+  f.prune();
+  const sql = new DatabaseSync(f.database.path, { readOnly: true });
+  try {
+    for (const table of ['board_table_fields', 'board_rich_table_cells', 'board_table_copy_recovery']) {
+      assert.equal(sql.prepare(`SELECT 1 FROM ${table} WHERE object_id = ?`).get(copy.objectId), undefined);
+    }
+  } finally { sql.close(); }
+  assert.equal(f.snapshot().revision, revision);
+  assert.deepEqual(f.change(undo), { receipt });
 });
