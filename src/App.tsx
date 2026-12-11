@@ -9587,6 +9587,36 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setShapeRotationTarget(undefined);
   }
 
+  function applyShapeRotation(shape: BoardObject & { type: 'rect' | 'ellipse' }, observedRevision: number, angle: number) {
+    if (angle === shapeRotationDegrees(shape)) return true;
+    const operation = newOperation({ kind: 'update', objectId: shape.id, patch: { rotation: angle, rotationActive: angle !== 0 },
+      expectedFrameLayout: { ...frameLayoutGuard(shape), shapeRotation: {
+        observedRevision, w: shape.w, h: shape.h, type: shape.type, shape: shape.shape ?? null,
+        rotation: shape.rotation ?? 0, active: shape.rotationActive === true,
+      } },
+    });
+    if (enqueueOperations([operation])) return true;
+    setNotice('Reconnectez le tableau avant de modifier la rotation.');
+    return false;
+  }
+
+  function prepareShapeRotationDrag(shape: BoardObject) {
+    if (!canRotateShape(shape) || !sync.draftScope || declaredCanvasBounds || getSyncedCopySource(shape.id)) return;
+    const scope = sync.draftScope;
+    const observedRevision = sync.revision;
+    const selection = selectionContext.current;
+    const connection = socket.current;
+    const roundEpoch = privateRoundEpoch.current;
+    const current = () => selectionContext.current === selection && privateRoundEpoch.current === roundEpoch
+      && socket.current === connection && connection?.readyState === WebSocket.OPEN
+      && sync.draftScope === scope && sync.shapeRotation && sync.ready && sync.writeAllowed && !sync.terminal
+      && sync.objects.get(shape.id) === shape && !sync.pendingByObject.has(shape.id);
+    if (!current()) return;
+    return { current, place: (angle: number) => {
+      if (current() && applyShapeRotation(shape, observedRevision, angle)) finishCanvasMove();
+    } };
+  }
+
   function saveShapeRotation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const target = shapeRotationTarget;
@@ -9601,19 +9631,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       return;
     }
     if (declaredCanvasBounds && angle !== 0) return;
-    if (angle !== shapeRotationDegrees(shape)) {
-      const operation = newOperation({ kind: 'update', objectId: shape.id, patch: { rotation: angle, rotationActive: angle !== 0 },
-        expectedFrameLayout: { ...frameLayoutGuard(shape), shapeRotation: {
-          observedRevision, w: shape.w, h: shape.h, type: shape.type, shape: shape.shape ?? null,
-          rotation: shape.rotation ?? 0, active: shape.rotationActive === true,
-        } },
-      });
-      if (!enqueueOperations([operation])) {
-        setNotice('Reconnectez le tableau avant de modifier la rotation.');
-        return;
-      }
-    }
-    closeShapeRotation();
+    if (applyShapeRotation(shape, observedRevision, angle)) closeShapeRotation();
   }
 
   function contextActions(context: BoardContext): BoardContextAction[] {
@@ -9995,6 +10013,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           prototypeLink={prototypeLink ?? undefined} onPrototypeLinkFinish={finishPrototypeLink} onMoveFinished={finishCanvasMove}
           prepareFrameShellDrag={privateRoundActive ? undefined : prepareFrameShellDrag}
           prepareNoteDragCopy={sync.noteDragCopies && !privateRoundActive && !dialog && !coverPicking ? prepareNoteDragCopy : undefined}
+          shapeRotationDrag={selectedIds.length === 1 && canRotateShape(selected) && !declaredCanvasBounds
+            && !dialog && !shapeRotationTarget && !presenting && !presentationOffer && !sharedPresentation && !coverPicking
+            ? { objectId: selected.id, prepare: prepareShapeRotationDrag } : undefined}
           getStickySizeForDoubleClick={getStickySizeForDoubleClick}
           notePlacement={notePlacement} onNotePlacementDone={finishNotePlacement}
           onCodeRequest={presenting ? undefined : openTextFormat} onDocumentRequest={presenting ? undefined : openTextFormat}

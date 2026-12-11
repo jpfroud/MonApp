@@ -302,7 +302,7 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 ## Rotation des rectangles et ellipses
 
 - [x] Adopter l’angle visuel par commande numérique pour un rectangle ou une ellipse autonome. Vérifier le pointage, le redimensionnement, l’annulation, le rétablissement, le lecteur, l’archive, la version, les sorties SVG et PNG, la concurrence et les droits. [Produit](../../tests/product/shape-rotation.test.mjs) · [Navigateur](../../tests/browser/shape-rotation.spec.mjs)
-- [ ] Ajouter la poignée de rotation et son aperçu. Vérifier Échap, la perte de portée en cours de geste et l’annulation durable.
+- [x] Ajouter la poignée de rotation et son aperçu avec centre fixe. Vérifier la continuité d’affichage jusqu’à la confirmation, Échap, la perte du droit d’édition et l’annulation. [Navigateur](../../tests/browser/shape-rotation-pointer.spec.mjs)
 - [ ] Étendre la rotation aux groupes, aux cadres et aux copies liées avec leur repère et leur contrat de projection. [Plan](plan.md#rotation-des-rectangles-et-ellipses)
 
 ## Apparence des post-it

@@ -527,6 +527,9 @@ export interface CanvasProps {
   onMoveFinished?: () => void;
   prepareFrameShellDrag?: (frame: BoardObject) => ((point: Point) => void) | undefined;
   prepareNoteDragCopy?: (sources: BoardObject[]) => { current: () => boolean; place: (translation: Point) => void } | undefined;
+  shapeRotationDrag?: { objectId: string; prepare: (source: BoardObject) => {
+    current: () => boolean; place: (angle: number) => void;
+  } | undefined };
   notePlacement?: BoardObject;
   onNotePlacementDone?: (source: BoardObject) => void;
   prototypeLink?: PrototypeCanvasLink;

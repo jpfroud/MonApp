@@ -82,6 +82,8 @@ type FramePreviewDrawing = ReturnType<typeof framePreviewDrawing>;
 const SELECTED = '#007c78';
 const selectionOutlinePadding = 5;
 const selectionHandleHalfSize = 3.5;
+const shapeRotationGripOffset = 18;
+const shapeRotationGripRadius = 9;
 const selectionStrokeWidth = 1.45;
 const drawingPointLimit = 1800;
 const BOARD_FONT = 'Inter, Segoe UI, sans-serif';
@@ -1110,6 +1112,51 @@ function rotateContext(context: CanvasRenderingContext2D, x: number, y: number, 
   context.translate(-x, -y);
 }
 
+function shapeRotationGrip(object: BoardObject, camera: Viewport) {
+  const offset = shapeRotationGripOffset / camera.zoom;
+  return toScreen(rotateShapePoint(object, { x: object.x - offset, y: object.y + object.h + offset }), camera);
+}
+
+function drawShapeRotationGrip(context: CanvasRenderingContext2D, { x, y }: Vector, angle?: number) {
+  context.save();
+  context.beginPath();
+  context.arc(x, y, shapeRotationGripRadius, 0, Math.PI * 2);
+  context.fillStyle = angle === undefined ? '#fff' : SELECTED;
+  context.fill();
+  context.strokeStyle = SELECTED;
+  context.lineWidth = 1.5;
+  context.stroke();
+  context.strokeStyle = angle === undefined ? SELECTED : '#fff';
+  context.beginPath();
+  context.arc(x, y, 4, -Math.PI / 2, Math.PI * 1.1);
+  context.stroke();
+  context.beginPath();
+  context.moveTo(x - 5, y - 3.5);
+  context.lineTo(x - 3.8, y - 1.3);
+  context.lineTo(x - 1.5, y - 2.4);
+  context.stroke();
+  if (angle !== undefined) {
+    const label = `${String(angle).replace('.', ',')}°`;
+    context.font = '600 12px system-ui, sans-serif';
+    const width = context.measureText(label).width + 12;
+    roundedRect(context, { x: x + 13, y: y - 10, width, height: 20 }, 5);
+    context.fillStyle = '#22283a';
+    context.fill();
+    context.fillStyle = '#fff';
+    context.textBaseline = 'middle';
+    context.fillText(label, x + 19, y);
+  }
+  context.restore();
+}
+
+function normalizedShapeAngle(angle: number) {
+  return ((angle + 180) % 360 + 360) % 360 - 180;
+}
+
+function pointerAngle(center: Vector, pointer: Vector) {
+  return Math.atan2(pointer.y - center.y, pointer.x - center.x) * 180 / Math.PI;
+}
+
 function hitObject(object: BoardObject, point: Vector, zoom: number, objects: Map<string, BoardObject>, context?: CanvasRenderingContext2D | null) {
   if (lineObject(object)) {
     const geometry = connectionGeometry(object, objects);
@@ -1255,6 +1302,8 @@ type Interaction =
   | { kind: 'duplicate-frame'; frame: BoardObject; size: Pick<FrameBounds, 'w' | 'h'>; start: Vector; end: Vector; place: (point: Point) => void }
   | { kind: 'duplicate-notes'; sources: BoardObject[]; start: Vector; end: Vector;
       current: () => boolean; place: (translation: Point) => void }
+  | { kind: 'rotate-shape'; object: BoardObject; center: Vector; start: Vector; angle: number; pointerAngle?: number; moved: boolean;
+      current: () => boolean; place: (angle: number) => void }
   | { kind: 'move'; start: Vector; end: Vector; ids: string[]; snap?: { origin: Vector; spacing: number };
       frameLayout?: ReturnType<typeof frameMoveSelection>; nestingFrame?: BoardObject; notePlacement?: BoardObject;
       lockMoveAxis?: true; axis?: 'x' | 'y'; pointer?: Vector; clickSelection?: string[];
@@ -1872,7 +1921,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   function mappedObjects(action: Interaction | null) {
     const preview = current.current.gridAreaPreview;
-    if (action?.kind !== 'move' && action?.kind !== 'resize' && !preview?.size) return objectsById.current;
+    if (action?.kind !== 'move' && action?.kind !== 'resize' && action?.kind !== 'rotate-shape' && !preview?.size) return objectsById.current;
     if (action?.kind === 'resize' && action.selection && !stickyResizeSelectionCurrent(action.selection)) return objectsById.current;
     const positions = new Map(objectsById.current);
     reuseConnectionLanes(objectsById.current, positions);
@@ -1903,6 +1952,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           if (note) positions.set(id, { ...note, x, y });
         }
       } else if (object) positions.set(object.id, { ...object, ...resized(action) });
+    } else if (action?.kind === 'rotate-shape' && action.moved) {
+      positions.set(action.object.id, { ...action.object, rotation: action.angle, rotationActive: action.angle !== 0 });
     }
     return positions;
   }
@@ -1983,7 +2034,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     context.save();
     context.translate(camera.x, camera.y);
     context.scale(camera.zoom, camera.zoom);
-    const previewingPosition = action?.kind === 'move' || action?.kind === 'resize' || Boolean(current.current.gridAreaPreview?.size);
+    const previewingPosition = action?.kind === 'move' || action?.kind === 'resize' || action?.kind === 'rotate-shape'
+      || Boolean(current.current.gridAreaPreview?.size);
     let useOverview = !previewingPosition && !focusedFrame.current
       && camera.zoom <= OVERVIEW_ZOOM && orderedObjects.current.length >= 300;
     if (useOverview && syncedCopies) {
@@ -2188,6 +2240,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           drawSelection(context, { x, y, width, height }, handles);
           context.restore();
         } else drawSelection(context, paintedBounds, handles);
+        if (selected.size === 1 && canStartShapeRotation(object.id)) {
+          const angleLabel = action?.kind === 'rotate-shape' && action.moved ? Number(action.angle.toFixed(1)) : undefined;
+          drawShapeRotationGrip(context, shapeRotationGrip(object, camera), angleLabel);
+        }
         if (canEdit && selected.size === 1 && !object.locked && isGridArea(object) && current.current.gridAreaControls) {
           const x = paintedBounds.x + paintedBounds.width;
           const y = paintedBounds.y + paintedBounds.height / 2;
@@ -2937,6 +2993,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       clearAreaZoom(canvas);
       clearObjectPreview();
       cancelNoteDrag(canvas);
+      cancelShapeRotation(canvas);
     };
     window.addEventListener('blur', onWindowBlur);
     resize();
@@ -2953,7 +3010,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     requestDraw();
   }, [props.selectedIds, props.gridStyle, props.background, props.showMinimap, props.showShapeDimensions, props.canEdit, props.color, props.shape,
     props.richTextFormats, props.noteEditorLabels, props.stickyReactionCounts, props.stickyReactionAction, props.reportStickyReactionViewport, props.tool,
-    props.prototypeLink, props.notePlacement, props.gridAreaPreview, stickyResizeAvailable]);
+    props.prototypeLink, props.notePlacement, props.gridAreaPreview, props.shapeRotationDrag?.objectId, stickyResizeAvailable]);
 
   useEffect(() => {
     if (!document.fonts) return;
@@ -3099,7 +3156,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       requestDraw();
     }
     refreshResizeCursor(canvas);
-  }, [props.canEdit, props.tool, props.prototypeLink, props.notePlacement, props.selectedIds, props.objects, props.stickyResizeRevision,
+  }, [props.canEdit, props.tool, props.prototypeLink, props.notePlacement, props.selectedIds, props.objects, props.stickyResizeRevision, props.shapeRotationDrag?.objectId,
     noteResizeTarget?.id, noteResizeTarget?.scope, noteResizeTarget?.generation, noteResizeTarget?.objectType,
     noteResizeTarget?.connectionEpoch, basicShapesEpoch, connectorEpoch, props.notePermissions?.connector]);
 
@@ -3222,6 +3279,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       cancelNoteDrag(surface.current);
     }
   }, [props.prepareNoteDragCopy, props.objects, props.richTextFormats, props.canEdit]);
+
+  useLayoutEffect(() => {
+    const active = interaction.current;
+    const canvas = surface.current;
+    if (canvas && active?.kind === 'rotate-shape' && (!canStartShapeRotation(active.object.id) || !active.current())) {
+      cancelShapeRotation(canvas);
+    }
+  }, [props.shapeRotationDrag?.objectId, props.objects, props.canEdit, props.tool, props.selectedIds, props.prototypeLink, props.notePlacement]);
 
   useEffect(() => {
     const id = props.nodeToEdit;
@@ -4372,6 +4437,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const hover = hoverResize.current;
     const target = !space.current && hover && selectedResizeTarget(toWorld(hover.screen, viewport.current), hover.shift, true);
     const cursor = space.current ? 'grab' : zoomKey.current ? (zoomKey.current.out ? 'zoom-out' : 'zoom-in')
+      : hover && rotationGripAt(hover.screen) ? 'grab'
       : target ? resizeTargetCursor(target) : hover && stickyReactionAt(hover.screen) ? 'pointer' : toolCursor(current.current);
     if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
   }
@@ -4406,6 +4472,27 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   function cancelNoteDrag(canvas: HTMLCanvasElement) {
     if (interaction.current?.kind !== 'duplicate-notes') return;
+    resetCameraGesture(canvas);
+    requestDraw();
+  }
+
+  function canStartShapeRotation(id: string) {
+    const { shapeRotationDrag, canEdit, tool, selectedIds, prototypeLink, notePlacement } = current.current;
+    return shapeRotationDrag?.objectId === id && canEdit && tool === 'select' && !prototypeLink && !notePlacement
+      && !editing.current && selectedIds.length === 1 && selectedIds[0] === id;
+  }
+
+  function rotationGripAt(screen: Vector) {
+    const id = current.current.shapeRotationDrag?.objectId;
+    const object = id && canStartShapeRotation(id) ? objectsById.current.get(id) : undefined;
+    const camera = viewport.current;
+    const { width, height } = dimensions.current;
+    if (object && intersects(objectBounds(object, objectsById.current, camera.zoom), sceneView(camera, width, height))
+      && distance(shapeRotationGrip(object, camera), screen) <= shapeRotationGripRadius + 3) return object;
+  }
+
+  function cancelShapeRotation(canvas: HTMLCanvasElement) {
+    if (interaction.current?.kind !== 'rotate-shape') return;
     resetCameraGesture(canvas);
     requestDraw();
   }
@@ -4574,6 +4661,22 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       interaction.current = { kind: 'create', id: crypto.randomUUID(), type: tool, start: origin, end: origin, path: [start], strokeStyle, snap, shapeEpoch,
         ...(connector && from && { connector: { epoch: connector.epoch, from } }),
         assistedDrawing: tool === 'pen' && assistedDrawing };
+      requestDraw();
+      return;
+    }
+    const rotationObject = !touching && event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey
+      ? rotationGripAt(screen) : undefined;
+    if (rotationObject) {
+      const prepared = current.current.shapeRotationDrag?.prepare(rotationObject);
+      if (!prepared) {
+        resetCameraGesture(canvas);
+        return;
+      }
+      const midpoint = center(rotationObject);
+      interaction.current = { kind: 'rotate-shape', object: rotationObject, center: midpoint, start, moved: false,
+        angle: shapeRotationDegrees(rotationObject), pointerAngle: pointerAngle(midpoint, start), ...prepared };
+      canvas.style.cursor = 'grabbing';
+      event.preventDefault();
       requestDraw();
       return;
     }
@@ -4774,6 +4877,24 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
     }
     const point = toWorld(screen, viewport.current);
+    if (action?.kind === 'rotate-shape') {
+      if (!canStartShapeRotation(action.object.id) || !action.current()) {
+        cancelShapeRotation(event.currentTarget);
+        return;
+      }
+      const { zoom } = viewport.current;
+      if (!action.moved && distance(action.start, point) * zoom <= contextDragThreshold) return;
+      action.moved = true;
+      if (distance(action.center, point) * zoom <= 12) {
+        action.pointerAngle = undefined;
+      } else {
+        const nextAngle = pointerAngle(action.center, point);
+        if (action.pointerAngle !== undefined) action.angle = normalizedShapeAngle(action.angle + nextAngle - action.pointerAngle);
+        action.pointerAngle = nextAngle;
+      }
+      requestDraw();
+      return;
+    }
     if (action?.kind === 'laser') {
       if (current.current.canLaser && Math.abs(point.x) <= 1e8 && Math.abs(point.y) <= 1e8
         && Math.hypot(point.x - action.last.x, point.y - action.last.y) * viewport.current.zoom >= 1) {
@@ -4929,6 +5050,16 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         const translation = noteDragTranslation(action);
         if (translation) action.place(translation);
         else current.current.onInteractionError?.('Placez tous les post-it dans les limites visibles du tableau.');
+      }
+      return;
+    }
+    if (action?.kind === 'rotate-shape') {
+      const { width, height } = dimensions.current;
+      if (save && event.button === 0 && action.moved && canStartShapeRotation(action.object.id) && action.current()
+        && contains({ x: 0, y: 0, width, height }, localPoint(event, canvas))) {
+        const previous = shapeRotationDegrees(action.object);
+        // Preserve the exact orientation when the pointer returns to its starting ray.
+        if (Math.abs(normalizedShapeAngle(action.angle - previous)) >= 0.05) action.place(Number(action.angle.toFixed(1)));
       }
       return;
     }
@@ -5115,6 +5246,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (current.current.selectionToolbarFocus) current.current.selectionToolbarFocus.current = null;
     const { canEdit, selectedIds, onOperation, onSelection, onToolChange, onDeleteSelection, prototypeLink, notePlacement, onNotePlacementDone } = current.current;
     const canvas = event.currentTarget;
+    if (interaction.current?.kind === 'rotate-shape') {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        cancelShapeRotation(canvas);
+      }
+      return;
+    }
     const key = event.key.toLowerCase();
     const increase = key === '+' || event.code === 'NumpadAdd';
     const decrease = key === '-' || key === '−' || event.code === 'NumpadSubtract' || (key === '_' && event.code === 'Minus');
@@ -5455,6 +5594,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           clearAreaZoom(event.currentTarget);
           clearObjectPreview();
           cancelNoteDrag(event.currentTarget);
+          cancelShapeRotation(event.currentTarget);
         }}
       />
       <canvas className="monapp-canvas__surface" aria-hidden="true" ref={cursorSurface} style={{ pointerEvents: 'none' }}/>

@@ -68,11 +68,11 @@ Au toucher, un membre sélectionne un objet par un appui ou plusieurs objets par
 
 ### Rotation des rectangles et ellipses
 
-Le parcours cible commence par une forme locale autonome et une sélection simple. Un éditeur autorisé peut faire glisser une poignée en bas à gauche de la forme ou saisir l’angle depuis une commande accessible au clavier. Le centre reste fixe et l’aperçu tourne le corps et le libellé ensemble. **Échap**, la perte du droit ou une annulation de pointeur abandonne l’aperçu. Un dépôt valide produit une seule révision, visible par les autres lecteurs et réversible avec **Annuler**.
+Un éditeur peut sélectionner un rectangle ou une ellipse autonome, puis faire glisser la poignée en bas à gauche. Le centre reste fixe et l’aperçu local affiche l’angle. Le corps et le libellé tournent ensemble. **Échap**, la perte du droit ou une annulation de pointeur abandonne le geste. Au relâchement, les autres lecteurs reçoivent une seule révision, réversible avec **Annuler**. Le nouveau dessin reste à l’écran pendant la confirmation.
 
 Après rotation, la silhouette, les prises de taille, les liens du libellé et les extrémités des connecteurs correspondent à l’objet peint. La forme reste lisible et son angle est conservé après réouverture, copie native et restauration. Les sorties visuelles portent la même orientation. Les formats modifiables qui refusent une forme tournée indiquent l’alternative visuelle. [Geste de référence dans Miro](https://help.miro.com/hc/en-us/articles/360017730953-Working-with-objects#h_01JFXB44J6NPSESAZJ8M6M57P7)
 
-Le premier parcours ouvre **Rotation de la forme** depuis la sélection ou le clic droit. Un éditeur saisit un angle de −180 à 180 degrés pour un rectangle ou une ellipse autonome. Zéro degré retire la rotation visible. Une forme déjà tournée sur un canevas passé en dimensions fixes peut être remise à zéro. Le groupement, le rattachement à un cadre et la création d’une copie liée redeviennent disponibles à zéro degré. L’angle brut d’une forme historique garde son rendu initial jusqu’à une adoption depuis la commande. La poignée de rotation et l’aperçu au pointeur restent à développer.
+**Rotation de la forme** s’ouvre depuis la sélection ou le clic droit et permet de saisir au clavier un angle de −180 à 180 degrés. Zéro degré retire la rotation visible. Sur un canevas de dimensions fixes, cette commande permet de remettre une forme déjà tournée à zéro. Le groupement, le rattachement à un cadre et la création d’une copie liée redeviennent disponibles à zéro degré. L’angle brut d’une forme historique garde son rendu initial jusqu’à une rotation volontaire.
 
 ### Trouver les commandes pendant le travail
 
